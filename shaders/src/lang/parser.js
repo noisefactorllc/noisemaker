@@ -237,9 +237,11 @@ export function parse(tokens, options = {}) {
     // these names in a value is a random construct.
     const RANDOM_FUNCTIONS = new Set(['rand', 'randInt', 'pick', 'chance', 'randColor', 'choices'])
     let sceneExprDepth = 0
+    let iterateExprDepth = 0
     const isDeferred = (node) => node && (node.type === 'Random' || node.type === 'Binary' || node.type === 'Unary' ||
         (sceneExprDepth > 0 && (['Call', 'Ident', 'Member'].includes(node.type) ||
             (node.type === 'Number' && !Number.isFinite(node.value)))))
+    const exprLoc = (node) => node?.loc ?? (node?.position ? { line: node.position.line, col: node.position.column } : undefined)
 
     const exprStartTokens = new Set([
         'PLUS', 'MINUS', 'NUMBER', 'HEX', 'FUNC', 'STRING',
@@ -1629,50 +1631,78 @@ export function parse(tokens, options = {}) {
         const kwargs = {}
         let keyword = false
         let positional = false
+        let positionalBeforeBinder = null
+        let duplicateBinderKey = null
         const allowMixed = true
-        if (nameToken.lexeme === 'scene') sceneExprDepth++
+        const isSceneExprCall = nameToken.lexeme === 'scene' || nameToken.lexeme === 'iterate'
+        const isIterateExprCall = nameToken.lexeme === 'iterate'
         // The comments not yet given to an argument (keepComments).
         let pending = collectComments()
-        if (peek().type !== 'RPAREN') {
-            while (true) {
-                pending.push(...collectComments())
-                if (peek().type === 'IDENT' && tokens[current + 1]?.type === 'COLON') {
-                    if (positional && !allowMixed) {
+        if (isSceneExprCall) sceneExprDepth++
+        if (isIterateExprCall) iterateExprDepth++
+        try {
+            if (peek().type !== 'RPAREN') {
+                while (true) {
+                    pending.push(...collectComments())
+                    if (sceneExprDepth > 0 && peek().type === 'LET') {
                         const t = peek()
-                        throw parserError('P007', `Cannot mix positional and keyword arguments at line ${t.line} col ${t.col}`, t)
+                        throw parserError('P001', `Cannot assign or declare a binder with 'let' inside scene() at line ${t.line} col ${t.col}`, t)
                     }
-                    keyword = true
-                    if (sceneExprDepth && isSignalCall(nameToken.lexeme) && Object.hasOwn(kwargs, peek().lexeme)) {
-                        const t = peek()
-                        throw parserError('P003', `Duplicate ${nameToken.lexeme}() argument '${t.lexeme}' at line ${t.line} col ${t.col}`, t)
+                    if (peek().type === 'IDENT' && tokens[current + 1]?.type === 'COLON') {
+                        if (positional && !allowMixed) {
+                            const t = peek()
+                            throw parserError('P007', `Cannot mix positional and keyword arguments at line ${t.line} col ${t.col}`, t)
+                        }
+                        if (nameToken.lexeme === 'iterate') {
+                            if (positional && !keyword && !positionalBeforeBinder) {
+                                positionalBeforeBinder = args[0]
+                            }
+                            const keyTok = peek()
+                            if (Object.hasOwn(kwargs, keyTok.lexeme) && !duplicateBinderKey) {
+                                duplicateBinderKey = { key: keyTok.lexeme, loc: locOf(keyTok) }
+                            }
+                        }
+                        if (sceneExprDepth && isSignalCall(nameToken.lexeme) && Object.hasOwn(kwargs, peek().lexeme)) {
+                            const t = peek()
+                            throw parserError('P003', `Duplicate ${nameToken.lexeme}() argument '${t.lexeme}' at line ${t.line} col ${t.col}`, t)
+                        }
+                        keyword = true
+                        parseKwarg(kwargs, pending)
+                    } else {
+                        if (keyword && !allowMixed) {
+                            const t = peek()
+                            throw parserError('P007', `Cannot mix positional and keyword arguments at line ${t.line} col ${t.col}`, t)
+                        }
+                        positional = true
+                        const fromNamespace = (nameToken.lexeme === 'from' && args.length === 0 && !keyword)
+                            ? parseFromNamespaceKeyword()
+                            : null
+                        args.push(fromNamespace || parseArg())
+                        keepComments(args[args.length - 1], 'commentsBefore', pending)
                     }
-                    parseKwarg(kwargs, pending)
-                } else {
-                    if (keyword && !allowMixed) {
-                        const t = peek()
-                        throw parserError('P007', `Cannot mix positional and keyword arguments at line ${t.line} col ${t.col}`, t)
-                    }
-                    positional = true
-                    const fromNamespace = (nameToken.lexeme === 'from' && args.length === 0 && !keyword)
-                        ? parseFromNamespaceKeyword()
-                        : null
-                    args.push(fromNamespace || parseArg())
-                    keepComments(args[args.length - 1], 'commentsBefore', pending)
+                    pending = collectComments()
+                    if (peek().type !== 'COMMA') break
+                    advance()
+                    pending.push(...collectComments())
+                    if (peek().type === 'RPAREN') break
                 }
-                pending = collectComments()
-                if (peek().type !== 'COMMA') break
-                advance()
-                pending.push(...collectComments())
-                if (peek().type === 'RPAREN') break
             }
+        } finally {
+            if (isSceneExprCall) sceneExprDepth--
+            if (isIterateExprCall) iterateExprDepth--
         }
         expect('RPAREN', "Expect ')'")
-        if (nameToken.lexeme === 'scene') sceneExprDepth--
         // Record where the call was written. Scene nodes are handed to the
         // scene compiler as raw AST and it reports errors from `loc`; without
         // this every scene diagnostic reads "line 0 col 0".
         const call = {type: 'Call', name: nameToken.lexeme, args, loc: locOf(nameToken)}
         keepComments(call, 'commentsAtEnd', pending)
+        if (positionalBeforeBinder) {
+            Object.defineProperty(call, '_positionalBeforeBinder', { value: positionalBeforeBinder, enumerable: false, configurable: true, writable: true })
+        }
+        if (duplicateBinderKey) {
+            Object.defineProperty(call, '_duplicateBinderKey', { value: duplicateBinderKey, enumerable: false, configurable: true, writable: true })
+        }
         if (keyword) call.kwargs = kwargs
         if (nameToken.lexeme === 'from') {
             return transformFromInvocation(call, nameToken)
@@ -1799,7 +1829,18 @@ export function parse(tokens, options = {}) {
     }
 
     function parseArg() {
-        return parseAdditive()
+        const expr = parseAdditive()
+        if (sceneExprDepth > 0 && peek().type === 'EQUAL') {
+            const eq = peek()
+            const target = expr?.type === 'Member'
+                ? expr.path.join('.')
+                : (expr?.type === 'Ident' ? expr.name : 'expression')
+            const detail = iterateExprDepth > 0
+                ? `Cannot assign to '${target}'; iterate() binders are immutable at line ${eq.line} col ${eq.col}`
+                : `Cannot assign to '${target}' inside scene() at line ${eq.line} col ${eq.col}`
+            throw parserError('P001', detail, eq)
+        }
+        return expr
     }
 
     function parseAdditive() {
@@ -1808,7 +1849,7 @@ export function parse(tokens, options = {}) {
             const op = advance().type
             const right = parseMultiplicative()
             if (isDeferred(node) || isDeferred(right)) {
-                node = {type: 'Binary', op: op === 'PLUS' ? '+' : '-', left: node, right, loc: node.loc}
+                node = {type: 'Binary', op: op === 'PLUS' ? '+' : '-', left: node, right, loc: exprLoc(node)}
                 continue
             }
             const l = toNumber(node)
@@ -1824,7 +1865,7 @@ export function parse(tokens, options = {}) {
             const op = advance().lexeme
             const right = parseUnary()
             if (isDeferred(node) || isDeferred(right)) {
-                node = {type: 'Binary', op, left: node, right, loc: node.loc}
+                node = {type: 'Binary', op, left: node, right, loc: exprLoc(node)}
                 continue
             }
             const l = toNumber(node)
@@ -1842,7 +1883,7 @@ export function parse(tokens, options = {}) {
         if (peek().type === 'MINUS') {
             advance()
             const val = parseUnary()
-            if (isDeferred(val)) return {type: 'Unary', op: '-', arg: val, loc: val.loc}
+            if (isDeferred(val)) return {type: 'Unary', op: '-', arg: val, loc: exprLoc(val)}
             return {type: 'Number', value: -toNumber(val), loc: val.loc}
         }
         return parsePrimary()

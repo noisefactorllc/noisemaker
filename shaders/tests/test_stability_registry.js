@@ -259,6 +259,12 @@ function builds(type) {
         const tree = SceneTree.fromIR(graph.sceneIR)
         return tree.getById('node')?.replication?.copies === 1 && tree.expandReplicatedInstances().size === 1
     }
+    if (type === 'iterate') {
+        const graph = compileGraph('search synth\nscene(iterate(i: 2, mesh("box", id: "node"))).write(o0)\nrender(o0)')
+        const tree = SceneTree.fromIR(graph.sceneIR)
+        const node = tree.getById('node')
+        return node?.parent?.iteration?.count === 2 && tree.expandReplicatedInstances().get(node)?.length === 2
+    }
     const tree = SceneTree.fromIR({
         camera: type === 'camera' ? { fov: 60 } : null,
         lights: type === 'light' ? [{ type: 'directional' }] : [],

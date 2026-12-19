@@ -509,7 +509,7 @@ Groups and transforms
 ---------------------
 
 ``group()`` nests nodes. Its positional arguments are child ``mesh()``,
-``volume()``, ``replicate()`` or ``group()`` chains, and its transform applies to the whole
+``volume()``, ``replicate()``, ``iterate()`` or ``group()`` chains, and its transform applies to the whole
 subtree. Its only keywords are the four transform keywords below. Anything
 else raises ``Unknown keyword '<name>' for group()``. An ``environment()``
 or ``fog()`` inside a group is an error.
@@ -1247,6 +1247,70 @@ step factors alternate reflections. Zero scale, interpolation through
 zero, non-finite transforms and inverses outside the float32 range are
 errors. The compiler checks static transforms. Live values are checked
 before the renderer uploads any copy.
+
+.. _shader-scene-iterate:
+
+``iterate()`` and named binders
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``iterate(i: N, ...children)`` declares an immutable lexical binder as its first
+keyword argument and expands its mesh-only subtree into instanced copies:
+
+.. code-block:: none
+
+   iterate(outer: 6,
+     group(
+       rot: [0, 360 * outer.index / outer.count, 0],
+       group(
+         pos: [1.35 + outer.pos * 0.85, 0, 0],
+         iterate(inner: 5,
+           group(
+             rot: [0, 360 * inner.index / inner.count, 0],
+             mesh("box", size: [0.24, 0.24, 0.24], pos: [0.38, 0, 0])
+               .material(solid(color: [0.2 + outer.pos * 0.75, 0.3 + inner.pos * 0.6, 0.85]))
+           )
+         )
+       )
+     )
+   )
+
+The binder keyword value is a compile-time integer count from ``1`` to
+``65535``. Inside ``iterate()`` children only, three read-only fields are in
+scope:
+
+- ``i.index`` — zero-based integer index ``0 .. count - 1``.
+- ``i.pos`` — normalized open ramp ``index / max(count - 1, 1)`` (``0`` at
+  ``count = 1``, and both endpoints ``0`` and ``1`` for ``count >= 2``).
+- ``i.count`` — the integer count.
+
+Use ``i.pos`` for an open ramp that includes both endpoints, and
+``i.index / i.count`` turns (or ``360 * i.index / i.count`` degrees) for a
+closed circle with equal spacing across the wrap. In a nested ring of rings,
+driving outer transforms from the outer binder alone guarantees that changing
+the inner count leaves every outer transform unchanged.
+
+Rules and diagnostics:
+
+- Nested ``iterate()`` blocks may read outer binders and may not shadow a
+  visible binder name.
+- Binders are immutable and lexical: unknown binder names or properties,
+  binders referenced outside their ``iterate()`` scope (including through outer
+  ``let`` bindings), shadowed binders, and assignment attempts are compile
+  diagnostics at their source positions.
+- ``iterate()`` accepts only mesh-only subtrees (``mesh()``, ``group()``,
+  ``replicate()``, and nested ``iterate()``). ``volume()``, ``camera()``,
+  ``light()``, ``environment()``, ``fog()``, and ``.reflector()`` are rejected
+  anywhere inside ``iterate()``, including through nested groups or parts.
+- ``iterate()`` and ``replicate()`` share the scene instancing pipeline and
+  limits (65,535 instances per scene, 4 nested instancing scopes, 256 batch
+  keys, and 268,435,456 submitted vertices across views).
+- ``group()`` material inheritance and child ``.material()`` overrides apply
+  per copy and flow into the instanced stream.
+- The unparser preserves the authored binder name and expressions
+  (``iterate(i: 12, ...)``).
+- Every copy's composed world transform is validated before GPU upload; zero
+  scale, non-finite values, or a world matrix that is singular in float32 raise
+  a diagnostic naming the field and nested index path.
 
 .. _shader-scene-tiled-export:
 

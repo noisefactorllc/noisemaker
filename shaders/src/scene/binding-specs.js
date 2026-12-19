@@ -9,6 +9,7 @@
  */
 
 import { mat4 } from './linalg.js'
+import { hasBinderSignal } from './signals.js'
 
 const range = (min, max) => Object.freeze({ min, max })
 
@@ -96,8 +97,22 @@ function assertNonZeroDirection(dir, scope) {
     }
 }
 
+function isInsideIteratedScope(node) {
+    for (let cur = node; cur && typeof cur === 'object'; cur = cur.parent) {
+        if (cur.iteration) return true
+    }
+    for (const key of ['_position', '_rotation', '_scale']) {
+        const arr = node?.[key]
+        if (Array.isArray(arr) && arr.some(hasBinderSignal)) {
+            return true
+        }
+    }
+    return false
+}
+
 function assertNonSingularParent(node, scope) {
     if (!node || !Array.isArray(node.children) || node.children.length === 0) return
+    if (isInsideIteratedScope(node)) return
     if (typeof node.getWorldMatrix !== 'function') return
     const scopeText = formatDiagnosticValue(scope)
     const world = node.getWorldMatrix()

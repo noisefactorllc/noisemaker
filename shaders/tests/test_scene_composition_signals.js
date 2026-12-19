@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { describe, test } from 'node:test'
 import { cornerHash, latticeOffset, snoise } from '../src/scene/signal-noise.js'
-import { colorMix } from '../src/scene/colors.js'
+import { colorMix, hsl } from '../src/scene/colors.js'
 import { referenceNoise, SIGNAL_GOLDENS } from './helpers/scene-signal-reference.mjs'
 import { seamFrameTime } from '../../scripts/lib/loop-seam.mjs'
 import { SimulationClock } from '../src/runtime/simulation-clock.js'
@@ -784,4 +784,316 @@ test('GAP-632: validateEvaluatedSceneBindings formats null-prototype/Symbol valu
         }]),
         (err) => err instanceof RangeError && /non-finite parent transform/.test(err.message)
     )
+})
+
+describe('Scene iterate() binder math, closed circle, ring of rings, and bindings', () => {
+    const expandFirst = (ir) => {
+        const tree = SceneTree.fromIR(ir)
+        const [copies] = tree.expandReplicatedInstances().values()
+        return { tree, copies }
+    }
+
+    test('exact index, pos, and count at counts 1, 2, 5, and 12 (open ramp includes endpoints)', () => {
+        for (const n of [1, 2, 5, 12]) {
+            const ir = compileScene(compile(`search synth\nscene(iterate(i: ${n}, mesh("box", pos: [i.index, i.pos, i.count]))).write(o0)\nrender(o0)`))
+            const { copies } = expandFirst(ir)
+            assert.equal(copies.length, n)
+            for (let k = 0; k < n; k++) {
+                const expectedPos = n === 1 ? 0 : k / (n - 1)
+                assert.deepEqual(copies[k].indexPath, [k])
+                assert.equal(copies[k].worldMatrix[12], k)
+                approx(copies[k].worldMatrix[13], expectedPos, 1e-6, `count=${n} copy=${k} pos`)
+                assert.equal(copies[k].worldMatrix[14], n)
+            }
+            if (n === 1) {
+                assert.equal(copies[0].worldMatrix[13], 0, 'count 1 pos is 0')
+            } else {
+                assert.equal(copies[0].worldMatrix[13], 0, 'open ramp starts at 0')
+                assert.equal(copies[n - 1].worldMatrix[13], 1, 'open ramp ends at 1')
+            }
+        }
+    })
+
+    test('closed circle using 360 * i.index / i.count has unique centers and equal gaps across the wrap', () => {
+        const n = 8
+        const radius = 2.5
+        const ir = compileScene(compile(`search synth
+scene(
+  iterate(i: ${n},
+    group(
+      rot: [0, 360 * i.index / i.count, 0],
+      mesh("box", pos: [${radius}, 0, 0])
+    )
+  )
+).write(o0)
+render(o0)`))
+        const { copies } = expandFirst(ir)
+        assert.equal(copies.length, n)
+        const centers = copies.map(rec => [rec.worldMatrix[12], rec.worldMatrix[13], rec.worldMatrix[14]])
+        const seen = new Set()
+        for (const c of centers) {
+            approx(Math.hypot(c[0], c[2]), radius, 1e-5, 'circle radius')
+            approx(c[1], 0, 1e-6, 'circle y')
+            const key = `${Math.round(c[0] * 1000)},${Math.round(c[2] * 1000)}`
+            assert.ok(!seen.has(key), `duplicate center ${key}`)
+            seen.add(key)
+        }
+        const expectedChord = 2 * radius * Math.sin(Math.PI / n)
+        for (let k = 0; k < n; k++) {
+            const a = centers[k]
+            const b = centers[(k + 1) % n]
+            const gap = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+            approx(gap, expectedChord, 1e-5, `chord ${k} -> ${(k + 1) % n}`)
+        }
+    })
+
+    test('ring of rings: changing inner count leaves outer transforms and ring centers unchanged', () => {
+        const makeRingOfRings = (innerCount) => compileScene(compile(`search synth
+scene(
+  iterate(outer: 6,
+    group(
+      rot: [0, 360 * outer.index / outer.count, 0],
+      group(
+        pos: [1.35 + outer.pos * 0.85, 0, 0],
+        iterate(inner: ${innerCount},
+          group(
+            rot: [0, 360 * inner.index / inner.count, 0],
+            mesh("box", id: "ring_node", pos: [0.38, 0, 0])
+          )
+        )
+      )
+    )
+  )
+).write(o0)
+render(o0)`))
+
+        const ringCentroids = (ir, innerCount) => {
+            const { copies } = expandFirst(ir)
+            assert.equal(copies.length, 6 * innerCount)
+            const centroids = []
+            for (let o = 0; o < 6; o++) {
+                let sx = 0, sy = 0, sz = 0
+                for (let k = 0; k < innerCount; k++) {
+                    const rec = copies[o * innerCount + k]
+                    assert.deepEqual(rec.indexPath, [o, k])
+                    sx += rec.worldMatrix[12]
+                    sy += rec.worldMatrix[13]
+                    sz += rec.worldMatrix[14]
+                }
+                centroids.push([sx / innerCount, sy / innerCount, sz / innerCount])
+            }
+            return centroids
+        }
+
+        const c5 = ringCentroids(makeRingOfRings(5), 5)
+        const c9 = ringCentroids(makeRingOfRings(9), 9)
+        const c3 = ringCentroids(makeRingOfRings(3), 3)
+        for (let o = 0; o < 6; o++) {
+            const expectedRadius = 1.35 + (o / 5) * 0.85
+            approx(Math.hypot(c5[o][0], c5[o][2]), expectedRadius, 1e-5, `outer[${o}] radius`)
+            for (let axis = 0; axis < 3; axis++) {
+                approx(c9[o][axis], c5[o][axis], 1e-5, `outer[${o}][${axis}] inner 5 vs 9`)
+                approx(c3[o][axis], c5[o][axis], 1e-5, `outer[${o}][${axis}] inner 5 vs 3`)
+            }
+        }
+    })
+
+    test('group material inheritance, child override, and negative-determinant cull split inside iterate()', () => {
+        const src = `search synth
+gradient().write(o1)
+scene(
+  iterate(i: 4,
+    group(
+      pos: [i.index * 2, 0, 0],
+      scale: [-1 + 2 * i.index, 1, 1],
+      mesh("box", id: "inh"),
+      mesh("sphere", id: "ovr").material(solid(color: [0.9, i.pos, 0.1]).pbr(metallic: 0.75, roughness: 0.2).emit(strength: i.pos))
+    ).material(solid(color: [i.pos, 0.4, 1 - i.pos]).pbr(metallic: i.pos, roughness: 0.3))
+  )
+).write(o0)
+render(o0)`
+        const ir = compileScene(compile(src))
+        const tree = SceneTree.fromIR(ir)
+        tree.expandReplicatedInstances()
+        const inh = tree.getById('inh')
+        const ovr = tree.getById('ovr')
+        assert.equal(inh.instances.length, 4)
+        assert.equal(ovr.instances.length, 4)
+        approx(inh.instances[0].baseColor[0], 0, 1e-6)
+        approx(inh.instances[3].baseColor[0], 1, 1e-6)
+        approx(inh.instances[3].metallic, 1, 1e-6)
+        approx(ovr.instances[2].baseColor[1], 2 / 3, 1e-6)
+        approx(ovr.instances[3].emission, 1, 1e-6)
+
+        // Copy 0 has scale.x = -1 (det < 0), copies 1..3 have scale.x = 1, 3, 5 (det > 0)
+        const handle = { meshId: 'box_h', texWidth: 8, texHeight: 8, vertexCount: 36 }
+        const plan = planInstancedBatches([{
+            node: inh,
+            handle,
+            material: { baseColor: [1, 1, 1], uvScale: [1, 1], uvOffset: [0, 0], metallic: 0, roughness: 1, emission: 0, albedoSurface: null },
+            instances: inh.instances
+        }])
+        assert.equal(plan.totalInstances, 4)
+        assert.equal(plan.draws.length, 2, 'neg-det copy 0 splits into front cull draw while copies 1..3 keep back cull')
+        assert.deepEqual(plan.draws.map(d => [d.cullMode, d.instanceCount]), [['back', 3], ['front', 1]])
+    })
+
+    test('live bindings and audio discovery inside and around iterate() preserve IR immutability and publish only complete frames', () => {
+        const src = `search synth
+scene(
+  group(id: "rig", pos: [osc(type: saw), 0, 0], scale: [osc(type: saw, min: 0, max: 1), 1, 1],
+    iterate(i: 3,
+      mesh("box", id: "live_box", pos: [i.index, audio(band: low, name: "Desk Mic", channel: 2), 0])
+        .material(solid(color: [i.pos, audio(band: raw, name: "Desk Mic", channel: 2), 0.5]))
+    )
+  )
+).write(o0)
+render(o0)`
+        const compiled = compile(src)
+        assert.deepEqual(compiled.diagnostics, [])
+        const ir = compileScene(compiled)
+        const tree = SceneTree.fromIR(ir)
+        const bindings = collectBindings(tree)
+        assert.equal(bindings.length, 4, 'hoisted rig pos/scale + template audio pos/color once per template')
+
+        // Audio discovery deduplicates across expanded instances and keeps IR intact
+        const pipe = Object.create(Pipeline.prototype)
+        pipe.graph = { passes: [], camera: null, sceneIR: ir }
+        const reqs = pipe.getAudioInputRequirements()
+        assert.equal(reqs.selected.length, 1)
+        assert.deepEqual(reqs.selected[0], { id: null, name: 'Desk Mic', channel: 2, needsRaw: true })
+
+        // At t=0, rig scale.x = 0 -> evaluateBindings catches singular parent immediately
+        assert.throws(
+            () => evaluateBindings(bindings, 0),
+            /rig\.scale.*singular/i
+        )
+
+        // At t=0.5, rig scale.x = 0.5 -> valid plan succeeds
+        evaluateBindings(bindings, 0.5)
+        tree.expandReplicatedInstances()
+        const box = tree.getById('live_box')
+        const handle = { meshId: 'box_h', texWidth: 8, texHeight: 8, vertexCount: 36 }
+        const mat = { baseColor: [1, 1, 1], uvScale: [1, 1], uvOffset: [0, 0], metallic: 0, roughness: 1, emission: 0, albedoSurface: null }
+        const validPlan = planInstancedBatches([{ node: box, handle, material: mat, instances: box.instances }])
+        assert.equal(validPlan.totalInstances, 3)
+        assert.equal(validPlan.draws.length, 1)
+
+        // Live per-instance singular scale at t=0 rejected by expandReplicatedInstances before mutating previous valid frame
+        const liveInst = buildBoundScene(`search synth
+scene(
+  iterate(i: 2,
+    mesh("box", id: "live_inst", pos: [i.index, 0, 0], scale: [osc(type: saw, min: 0, max: 1), 1, 1])
+  )
+).write(o0)
+render(o0)`)
+        evaluateBindings(liveInst.bindings, 0.5)
+        liveInst.tree.expandReplicatedInstances()
+        const instNode = liveInst.tree.getById('live_inst')
+        const publishedValid = instNode.instances
+        assert.equal(publishedValid.length, 2)
+
+        evaluateBindings(liveInst.bindings, 0)
+        assert.throws(
+            () => liveInst.tree.expandReplicatedInstances(),
+            /live_inst.*\[0\].*scale.*zero/i
+        )
+        assert.equal(instNode.instances, publishedValid, 'failed live frame must leave previously published instances untouched')
+
+        evaluateBindings(liveInst.bindings, 0.5)
+        liveInst.tree.expandReplicatedInstances()
+        assert.equal(planInstancedBatches([{ node: instNode, handle, material: mat, instances: instNode.instances }]).totalInstances, 2)
+    })
+
+    test('iterate() binders compose through shared signals.js with time, math, map, snoise, hsl, colorMix, and CanvasRenderer phase', () => {
+        const src = `search synth
+scene(
+  iterate(i: 4,
+    mesh(
+      "box",
+      id: "sig_iter",
+      pos: [
+        sin(2 * Math.PI * (time + i.pos)),
+        map(i.pos, [0, 1], [-2, 2]) + (i.index % 2),
+        snoise(i.pos, time, 0, seed: 7)
+      ]
+    ).material(
+      solid(color: hsl(fract(i.pos + time), 0.8, 0.5))
+        .pbr(metallic: i.pos, roughness: 0.25)
+    )
+  )
+).write(o0)
+render(o0)`
+        const compiled = compile(src)
+        assert.deepEqual(compiled.diagnostics, [])
+        const ir = compileScene(compiled)
+        const tree = SceneTree.fromIR(ir)
+        const bindings = collectBindings(tree)
+        // Every animated component depends on binder i, so none are hoisted onto the template node.
+        assert.equal(bindings.length, 0)
+
+        // Drive phase via CanvasRenderer._advanceSceneState even with zero template bindings.
+        const renderer = new CanvasRenderer({ width: 8, height: 8 })
+        renderer._sceneTree = tree
+        renderer._sceneBindings = bindings
+        for (const phase of [0, 0.25, 0.5]) {
+            renderer._advanceSceneState(phase * 1000, phase)
+            tree.expandReplicatedInstances()
+            const mesh = tree.getById('sig_iter')
+            assert.equal(mesh.instances.length, 4)
+            for (let k = 0; k < 4; k++) {
+                const pos = k / 3
+                const rec = mesh.instances[k]
+                approx(rec.worldMatrix[12], Math.sin(2 * Math.PI * (phase + pos)), 1e-5, `x@${phase}[${k}]`)
+                approx(rec.worldMatrix[13], (-2 + 4 * pos) + (k % 2), 1e-5, `y@${phase}[${k}]`)
+                approx(rec.worldMatrix[14], snoise(pos, phase, 0, 7), 1e-5, `z@${phase}[${k}]`)
+                const expectedHue = (pos + phase) - Math.floor(pos + phase)
+                const expectedRgb = hsl(expectedHue, 0.8, 0.5)
+                for (let c = 0; c < 3; c++) {
+                    approx(rec.baseColor[c], expectedRgb[c], 1e-5, `rgb[${c}]@${phase}[${k}]`)
+                }
+            }
+        }
+
+        // colorMix() with binder amount and mixed iterate/replicate with live binder+time translation
+        const mixIr = compileScene(compile(`search synth
+scene(
+  iterate(i: 2,
+    replicate(copies: 2, translation: [1 + sin(2 * Math.PI * (time + i.pos)), 0, 0],
+      mesh("box", id: "mix_box").material(solid(color: colorMix(#ff0000, #0000ff, amount: i.pos, space: "hsl")))
+    )
+  )
+).write(o0)
+render(o0)`))
+        const mixTree = SceneTree.fromIR(mixIr)
+        assert.equal(collectBindings(mixTree).length, 0)
+        mixTree.expandReplicatedInstances(0.25)
+        const mixCopies = mixTree.getById('mix_box').instances
+        assert.equal(mixCopies.length, 4)
+        // i=0 (i.pos=0): sin(pi/2)=1 -> translation.x=2; copy 1 at x=2
+        approx(mixCopies[1].worldMatrix[12], 2, 1e-5)
+        // i=1 (i.pos=1): sin(5*pi/2)=1 -> translation.x=2; red->blue endpoint colors
+        approx(mixCopies[0].baseColor[0], 1, 1e-5)
+        approx(mixCopies[0].baseColor[2], 0, 1e-5)
+        approx(mixCopies[2].baseColor[0], 0, 1e-5)
+        approx(mixCopies[2].baseColor[2], 1, 1e-5)
+
+        // Partial evaluation catches static binder division-by-zero even inside a time expression
+        assert.throws(
+            () => compileScene(compile('search synth\nscene(iterate(i: 2, mesh("box", pos: [time + 1 / i.index, 0, 0]))).write(o0)\nrender(o0)')),
+            /\[0\].*non-finite/i
+        )
+
+        // Runtime binder+time singular scale leaves previously published frame untouched
+        const singIr = compileScene(compile('search synth\nscene(iterate(i: 2, mesh("box", id: "st", scale: [time + i.index, 1, 1]))).write(o0)\nrender(o0)'))
+        const singTree = SceneTree.fromIR(singIr)
+        singTree.expandReplicatedInstances(0.5)
+        const good = singTree.getById('st').instances
+        assert.equal(good.length, 2)
+        assert.throws(
+            () => singTree.expandReplicatedInstances(0),
+            /st.*\[0\].*scale.*zero/i
+        )
+        assert.equal(singTree.getById('st').instances, good)
+    })
 })

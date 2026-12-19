@@ -976,3 +976,72 @@ describe('Scene instancing substrate resource contract', () => {
         }
     })
 })
+
+describe('Scene iterate() MeshRenderer batching and resource lifecycle', () => {
+    test('iterate-grid, iterate-nested, and iterate-material emit one instanced draw per batch key and free textures on dispose', async () => {
+        const fs = await import('node:fs')
+        const path = await import('node:path')
+        const { fileURLToPath } = await import('node:url')
+        const fixturesDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'scene-composition')
+
+        const cases = [
+            ['iterate-grid.dsl', 1, 20],
+            ['iterate-nested.dsl', 1, 30],
+            ['iterate-material.dsl', 3, 15]
+        ]
+
+        for (const [fixture, expectedDraws, expectedInstances] of cases) {
+            const backend = stubInstancingBackend('webgl2')
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 64)
+
+            const src = fs.readFileSync(path.join(fixturesDir, fixture), 'utf8')
+            const ir = compileScene(compile(src))
+            const tree = SceneTree.fromIR(ir)
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+
+            const stats = renderer.meshRenderer.lastInstancingStats
+            assert.ok(stats, `${fixture}: expected instancing stats`)
+            assert.equal(stats.drawCount, expectedDraws, `${fixture}: draw count`)
+            assert.equal(stats.instanceCount, expectedInstances, `${fixture}: instance count`)
+            assert.ok(backend.textures.has(DEFAULT_INSTANCE_TEXTURE_ID), `${fixture}: instance texture uploaded`)
+
+            const uploadsAfterFirst = backend.dataUploads.length
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+            assert.equal(backend.dataUploads.length, uploadsAfterFirst, `${fixture}: static second render skips redundant upload`)
+
+            renderer.dispose()
+            assert.equal(backend.textures.has(DEFAULT_INSTANCE_TEXTURE_ID), false, `${fixture}: instance texture released on dispose`)
+        }
+    })
+
+    test('live singular parent on iterate() refuses expansion before mutating existing GPU instance storage', () => {
+        const backend = stubInstancingBackend('webgl2')
+        const meshRenderer = new MeshRenderer(backend)
+        const cam = mockCamera()
+        const ir = compileScene(compile(`search synth
+scene(
+  group(id: "parent_rig", scale: [1, 1, 1],
+    iterate(i: 3, mesh("box", id: "cell", pos: [i.index, 0, 0]))
+  )
+).write(o0)
+render(o0)`))
+        const tree = SceneTree.fromIR(ir)
+        tree.expandReplicatedInstances()
+        const firstPasses = meshRenderer.buildMeshPasses(tree.getMeshNodes(), tree.materials, cam, 64, 64)
+        assert.equal(firstPasses.length, 1)
+        assert.equal(firstPasses[0].instanceCount, 3)
+        const uploadsBefore = backend.dataUploads.length
+        const validInstances = tree.getById('cell').instances
+
+        // Collapse parent scale to 0 -> must throw SceneInstancingError before touching published instances or GPU upload
+        tree.getById('parent_rig').scale = [0, 1, 1]
+        assert.throws(
+            () => tree.expandReplicatedInstances(),
+            (err) => err instanceof SceneInstancingError && /cell.*\[0\].*scale.*zero/i.test(err.message)
+        )
+        assert.equal(tree.getById('cell').instances, validInstances, 'failed expansion keeps last published instances')
+        assert.equal(backend.dataUploads.length, uploadsBefore, 'failed validation must not upload to GPU')
+        meshRenderer.dispose()
+    })
+})

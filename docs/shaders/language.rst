@@ -67,8 +67,10 @@ Grammar
    GroupArg       ::= Kwarg | NodeChain | GroupView
    GroupView      ::= CameraCall | LightCall  (experimental)
    FogCall        ::= 'fog' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
-   NodeChain      ::= ( MeshCall | VolumeCall | GroupCall | ReplicateCall ) ( '.' NodeLink )*
+   NodeChain      ::= ( MeshCall | VolumeCall | GroupCall | ReplicateCall | IterateCall ) ( '.' NodeLink )*
    ReplicateCall  ::= 'replicate' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'  (experimental)
+   IterateCall    ::= 'iterate' '(' IterateBinder ( ',' NodeChain )* ','? ')'  (experimental)
+   IterateBinder  ::= Ident ':' Expr  (experimental)
    MeshCall       ::= 'mesh' '(' ( MeshPrimitive | ExtendedMeshPrimitive | LoadedMeshRef ) ( ',' Kwarg )* ','? ')'
    MeshPrimitive  ::= '"sphere"' | '"box"' | '"plane"' | '"cylinder"' | '"torus"'
    ExtendedMeshPrimitive ::= '"cone"' | '"capsule"' | '"icosphere"' | '"grid"'  (experimental)
@@ -125,8 +127,9 @@ Productions marked ``(experimental)`` are experimental. See :ref:`shader-experim
 
 .. stability:end grammar
 
-``SceneCall`` and everything reachable from it (``SceneArg``, ``FogCall``, ``NodeChain``,
-``VolumeCall``, ``ReplicateCall``, ``NodeLink``, ``MaterialCall``, ``MaterialSpec`` and
+``SceneCall`` and everything reachable from it (``SceneArg``, ``FogCall``,
+``ReplicateCall``, ``IterateCall``, ``IterateBinder``, ``NodeChain``,
+``VolumeCall``, ``NodeLink``, ``MaterialCall``, ``MaterialSpec`` and
 ``MaterialTerm``) form the scene vocabulary: see :ref:`shader-scene`.
 ``CameraCall`` is both a ``SceneArg`` and, as ``CameraStmt``, a statement of a
 program with no scene: see :ref:`shader-language-camera`. Within scene
@@ -780,7 +783,7 @@ output composes with the 2D effect library.
   ).write(o0)
 
 The scene vocabulary is ``scene``, ``camera``, ``light``, ``environment``,
-``mesh``, ``volume``, ``group``, ``replicate``, ``material``, ``solid``, ``surface``, ``pbr``
+``mesh``, ``volume``, ``group``, ``replicate``, ``iterate``, ``material``, ``solid``, ``surface``, ``pbr``
 and ``emit``. ``reflector()`` is a chain link on a node inside the scene, not
 a vocabulary word of its own.
 
@@ -825,6 +828,12 @@ calls. All descendants must be of those kinds. The compiler rejects a
 ``volume()``, camera or light at any depth inside a copy. A scalar
 ``scale`` expands to a vector in canonical text. See
 :ref:`shader-scene-replicate` for the transform order and limits.
+
+``iterate(i: N, ...)`` declares an immutable lexical binder exposing
+``i.index``, ``i.pos`` and ``i.count`` across a mesh-only subtree (``mesh()``,
+``group()``, ``replicate()`` and nested ``iterate()``). Unknown, escaped,
+shadowed and assigned binders are compile diagnostics at their source
+positions. See :ref:`shader-scene-iterate` for the binder semantics and limits.
 
 See :ref:`shader-scene` for the full node, material and settings reference,
 :ref:`shader-scene-instancing` for the scene instancing substrate registered

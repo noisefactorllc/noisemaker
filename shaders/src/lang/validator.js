@@ -138,7 +138,10 @@ export function clamp(value, min, max) {
 // A chain link's `leadingComments` is carried only where it is non-enumerable,
 // as substitute() keeps it inside scene(); an enumerable one is copied with
 // the node's other fields.
-const KEPT_COMMENTS = ['commentsBefore', 'commentsAtEnd', 'leadingComments', '_choiceLiteral']
+const KEPT_COMMENTS = [
+    'commentsBefore', 'commentsAtEnd', 'leadingComments', '_choiceLiteral',
+    '_positionalBeforeBinder', '_duplicateBinderKey', '_outerBinderNames'
+]
 function carrySourceInfo(from, to) {
     if (!from || typeof from !== 'object' || !to || typeof to !== 'object' || from === to) return to
     copySourceLocation(from, to)
@@ -1204,8 +1207,27 @@ export function validate(ast, options = {}) {
     // node, and whether the node belongs to the scene() call being compiled.
     const expanding = []
     const expandingNames = new Set()
+    const sceneBinders = new Set()
     let literalDepth = 0
     let inScene = false
+
+    // Tag references inside an outer `let` value expanded within an active
+    // iterate() scope so they cannot dynamically capture lexical binders.
+    function markOuterBinders(node, blockedNames, seen = new Set()) {
+        if (!node || typeof node !== 'object' || seen.has(node) || blockedNames.size === 0) return
+        seen.add(node)
+        if (Array.isArray(node)) {
+            for (const item of node) markOuterBinders(item, blockedNames, seen)
+            return
+        }
+        if ((node.type === 'Member' && Array.isArray(node.path) && blockedNames.has(node.path[0])) ||
+            (node.type === 'Ident' && blockedNames.has(node.name))) {
+            const existing = node._outerBinderNames
+            const merged = existing ? new Set([...existing, ...blockedNames]) : new Set(blockedNames)
+            Object.defineProperty(node, '_outerBinderNames', { value: merged, enumerable: false, configurable: true, writable: true })
+        }
+        for (const value of Object.values(node)) markOuterBinders(value, blockedNames, seen)
+    }
     const literalReadLimit = 4096
     const literalLimitReached = Symbol('literal read limit')
     let literalReadCount = 0
@@ -1292,6 +1314,9 @@ export function validate(ast, options = {}) {
             }
             return {type:'Number', value:0, _automationInvalid:true}
         }
+        if (inScene && node.type === 'Ident' && sceneBinders.has(node.name)) {
+            return node
+        }
         if (node.type === 'Ident' && symbols.has(node.name)) {
             // Inside a literal, a name that leads back to the `let` being read
             // stays a name: reading it again would never end.
@@ -1301,6 +1326,7 @@ export function validate(ast, options = {}) {
             expandingNames.add(node.name)
             resolving.path.push(node.name)
             resolving.names.add(node.name)
+            const blockedForOuterLet = inScene && sceneBinders.size > 0 ? new Set(sceneBinders) : null
             let result
             try {
                 result = substitute(clone(symbols.get(node.name)), resolving)
@@ -1312,6 +1338,7 @@ export function validate(ast, options = {}) {
             }
             if (result && typeof result === 'object') {
                 result._varRef = node.name
+                if (blockedForOuterLet) markOuterBinders(result, blockedForOuterLet)
                 if (sceneProgram && literalSource(node)) literalSources.set(result, literalSource(node))
             }
             return result
@@ -1347,31 +1374,54 @@ export function validate(ast, options = {}) {
             }
             return withLiteralSource(node, mapped)
         }
+        function substituteCallNode(call, resolving) {
+            let kw
+            let mappedArgs
+            if (inScene && call.name === 'iterate') {
+                let binderName = null
+                if (call.kwargs) {
+                    kw = {}
+                    const entries = Object.entries(call.kwargs)
+                    if (entries.length > 0) binderName = entries[0][0]
+                    for (const [k, v] of entries) kw[k] = substitute(v, resolving)
+                }
+                const alreadyBound = binderName !== null && sceneBinders.has(binderName)
+                if (binderName !== null && !alreadyBound) sceneBinders.add(binderName)
+                try {
+                    mappedArgs = call.args.map(a => substitute(a, resolving))
+                } finally {
+                    if (binderName !== null && !alreadyBound) sceneBinders.delete(binderName)
+                }
+            } else {
+                mappedArgs = call.args.map(a => substitute(a, resolving))
+                if (call.kwargs) {
+                    kw = {}
+                    for (const [k, v] of Object.entries(call.kwargs)) kw[k] = substitute(v, resolving)
+                }
+            }
+            const mappedCall = { type: 'Call', name: call.name, args: mappedArgs }
+            // Carry the source location across the rebuild. Scene nodes are
+            // handed to the scene compiler as raw AST, and it reports errors
+            // from `loc`; without this every scene error says line 0 col 0.
+            if (call.loc) mappedCall.loc = call.loc
+            if (call.namespace) mappedCall.namespace = call.namespace
+            if (call.positionalsByIndex) mappedCall.positionalsByIndex = call.positionalsByIndex
+            if (call.letApplied) mappedCall.letApplied = true
+            copyLetMarks(call, mappedCall)
+            // A call that comes from a let: its element is written in the
+            // let. Not enumerable, so the compiled output is unchanged. The
+            // mark stays when the call is substituted again, as an argument
+            // value is.
+            if (resolving.path.length > 0 || call.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
+            if (kw) mappedCall.kwargs = kw
+            const resolvedCall = (inScene && sceneBinders.has(call.name)) ? mappedCall : resolveCall(mappedCall)
+            return withLiteralSource(call, resolvedCall)
+        }
         if (node.type === 'Chain') {
             const mapped = node.chain.map(c => {
                 if (c.type !== 'Call') return substitute(c, resolving)
                 markChoices(c)
-                const mappedArgs = c.args.map(a => substitute(a, resolving))
-                let mappedCall = {type:'Call', name:c.name, args:mappedArgs}
-                // Carry the source location across the rebuild. Scene nodes are
-                // handed to the scene compiler as raw AST, and it reports errors
-                // from `loc`; without this every scene error says line 0 col 0.
-                if (c.loc) mappedCall.loc = c.loc
-                if (c.namespace) mappedCall.namespace = c.namespace
-                if (c.positionalsByIndex) mappedCall.positionalsByIndex = c.positionalsByIndex
-                if (c.letApplied) mappedCall.letApplied = true
-                copyLetMarks(c, mappedCall)
-                // A call that comes from a let: its element is written in the
-                // let. Not enumerable, so the compiled output is unchanged. The
-                // mark stays when the call is substituted again, as an argument
-                // value is.
-                if (resolving.path.length > 0 || c.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
-                if (c.kwargs) {
-                    const kw = {}
-                    for (const [k,v] of Object.entries(c.kwargs)) kw[k] = substitute(v, resolving)
-                    mappedCall.kwargs = kw
-                }
-                const link = withLiteralSource(c, resolveCall(mappedCall))
+                const link = substituteCallNode(c, resolving)
                 // Inside scene(), a comment before a link of a chain stays with
                 // the link for the scene emitter. Not enumerable, so the
                 // compiled output is unchanged.
@@ -1384,22 +1434,7 @@ export function validate(ast, options = {}) {
             return withLiteralSource(node, {type:'Chain', chain:mapped})
         }
         if (node.type === 'Call') {
-            const mappedArgs = node.args.map(a => substitute(a, resolving))
-            let mappedCall = {type:'Call', name:node.name, args:mappedArgs}
-            if (node.loc) mappedCall.loc = node.loc
-            if (node.namespace) mappedCall.namespace = node.namespace
-            if (node.positionalsByIndex) mappedCall.positionalsByIndex = node.positionalsByIndex
-            if (node.letApplied) mappedCall.letApplied = true
-            copyLetMarks(node, mappedCall)
-            // A call held by a let: its element is written in the let. Not
-            // enumerable. The mark stays when the call is substituted again.
-            if (resolving.path.length > 0 || node.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
-            if (node.kwargs) {
-                const kw = {}
-                for (const [k,v] of Object.entries(node.kwargs)) kw[k] = substitute(v, resolving)
-                mappedCall.kwargs = kw
-            }
-            return withLiteralSource(node, resolveCall(mappedCall))
+            return substituteCallNode(node, resolving)
         }
         // A name inside an array literal resolves only inside scene(). In
         // every other call the elements stay as written, the stable

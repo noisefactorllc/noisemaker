@@ -55,6 +55,7 @@ export const SURFACE = Object.freeze({
         volume: 'scene.volume',
         group: 'scene',
         replicate: 'scene.instancing',
+        iterate: 'scene.instancing',
         material: 'scene',
         reflector: 'scene.deferred',
         solid: 'scene',
@@ -86,6 +87,8 @@ export const SURFACE = Object.freeze({
         GroupView: 'scene.hierarchy2',
         ExtendedMeshPrimitive: 'scene.geometry2',
         LoadedMeshRef: 'scene.geometry2',
+        IterateCall: 'scene.instancing',
+        IterateBinder: 'scene.instancing',
         VolumeCall: 'scene.volume',
         Object: 'lang.objectLiteral',
         MixedArgs: 'lang.mixedArguments'
@@ -100,7 +103,8 @@ export const SURFACE = Object.freeze({
         light: 'scene',
         environment: 'scene',
         fog: 'scene.fog',
-        volume: 'scene.volume'
+        volume: 'scene.volume',
+        iterate: 'scene.instancing'
     }),
 
     // Members of CanvasRenderer that exist only for a feature.

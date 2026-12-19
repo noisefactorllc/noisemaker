@@ -109,7 +109,7 @@ function formatOscillator(osc) {
  * effect. A scene is routinely thirty lines of nodes; joined with ', ' it came
  * back from the demo's parameter round-trip as a single unreadable line.
  */
-const SCENE_BLOCK_CALLS = new Set(['scene', 'group', 'replicate'])
+const SCENE_BLOCK_CALLS = new Set(['scene', 'group', 'replicate', 'iterate'])
 const REPLICATE_KEY_RANK = new Map(['copies', 'origin', 'translation', 'rotation', 'orientation', 'scale', 'curve', 'mode', 'id'].map((key, i) => [key, i]))
 const FOG_CANONICAL_KEYS = Object.freeze(['mode', 'distance', 'color', 'near', 'far', 'density'])
 const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
@@ -165,6 +165,8 @@ function sceneChildren(node) {
             ? Object.values(node.properties)
             : []
         case 'Chain': return Array.isArray(node.chain) ? node.chain : []
+        case 'Binary': return [node.left, node.right]
+        case 'Unary': return [node.arg]
         case 'Oscillator':
         case 'Audio':
         case 'Midi': return valueNodeFields(node).fields.map(([, value]) => value)
@@ -249,10 +251,15 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                     }
                     return `${callName}(\n${blockLines(entries, node, inner)}\n${indent})`
                 }
-                const parts = positionals.map(arg => argText(arg, null))
-                for (const [key, value] of keywords) {
-                    parts.push(`${key}: ${argText(value, null)}`)
-                }
+                const parts = node.name === 'iterate'
+                    ? [
+                        ...keywords.map(([key, value]) => `${key}: ${argText(value, null)}`),
+                        ...positionals.map(arg => argText(arg, null))
+                    ]
+                    : [
+                        ...positionals.map(arg => argText(arg, null)),
+                        ...keywords.map(([key, value]) => `${key}: ${argText(value, null)}`)
+                    ]
                 return `${callName}(${parts.join(', ')})`
             }
             case 'Chain':

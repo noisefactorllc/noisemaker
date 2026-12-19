@@ -99,6 +99,7 @@ export class SceneTree {
     this.materials = {}
     this.environment = null
     this.fog = null
+    this.signalPhase = 0
   }
 
   static fromIR(ir, loadedMeshes) {
@@ -203,6 +204,8 @@ export class SceneTree {
           for (const field of REPLICATE_VECTORS) {
             node.replication[field] = isVectorLike(desc[field]) ? Array.from(desc[field]) : desc[field]
           }
+        } else if (desc.type === 'iterate') {
+          node.iteration = { binder: desc.binder, count: desc.count }
         }
         return node
       })
@@ -225,8 +228,8 @@ export class SceneTree {
         }
       })
 
-      if (nodes.some(node => node?.replication)) {
-        tree._replicationPlan = createReplicationPlan(ir, nodes)
+      if (nodes.some(node => node?.replication || node?.iteration)) {
+        tree._replicationPlan = createReplicationPlan(ir, nodes, tree.materials)
       }
     }
 
@@ -251,8 +254,8 @@ export class SceneTree {
     return Boolean(this._replicationPlan)
   }
 
-  expandReplicatedInstances() {
-    return this._replicationPlan?.expand() ?? new Map()
+  expandReplicatedInstances(phase = this.signalPhase ?? 0) {
+    return this._replicationPlan?.expand(phase) ?? new Map()
   }
 
   getById(id) {

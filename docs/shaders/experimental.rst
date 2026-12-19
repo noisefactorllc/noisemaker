@@ -101,7 +101,7 @@ Scene instancing
 
 ``scene.instancing``
 
-Instanced mesh batches draw repeated copies of a mesh geometry in one geometry draw call per batch key through a shared per-scene instance stream on both WebGL2 and WebGPU, carrying per-instance world and inverse-transpose normal matrices plus per-instance color, material, UV, and scalar slots.
+``iterate(i: N, ...)`` declares an immutable lexical binder (``i.index``, ``i.pos``, ``i.count``) over a mesh-only subtree, and instanced mesh batches draw repeated copies of a mesh geometry in one geometry draw call per batch key through a shared per-scene instance stream on both WebGL2 and WebGPU, carrying per-instance world and inverse-transpose normal matrices plus per-instance color, material, UV, and scalar slots.
 
 Current limits: Capped at 65,535 instances per scene, 4 nested instancing scopes, 256 distinct instanced batch keys, and 16,384 instances per draw call (larger valid batches split automatically). Exceeding a scene cap or supplying a singular or non-finite transform raises a diagnostic before upload.
 

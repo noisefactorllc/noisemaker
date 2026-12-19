@@ -410,7 +410,8 @@ async function main() {
             const CUBEMAP_REF_CASES = [
                 { fixture: 'fog-linear.dsl', time: 0 },
                 { fixture: 'bindings-light.dsl', time: 0.25 },
-                { fixture: 'instancing-basic.dsl', time: 0.25 }
+                { fixture: 'instancing-basic.dsl', time: 0.25 },
+                { fixture: 'iterate-nested.dsl', time: 0.25 }
             ]
 
             let realizedBackend = null
@@ -480,7 +481,7 @@ async function main() {
                 if (fix.name === 'geometry-loaded-obj.dsl') {
                     await replaceDuringExport(renderer, fix.dsl, prepare, faces1)
                 }
-                const isHierarchyFixture = !fix.name.startsWith('fog-') && !fix.name.startsWith('bindings-') && !fix.name.startsWith('instancing-')
+                const isHierarchyFixture = !fix.name.startsWith('fog-') && !fix.name.startsWith('bindings-') && !fix.name.startsWith('instancing-') && !fix.name.startsWith('iterate-')
                 const refs = isHierarchyFixture ? await checkHierarchyCubemapRefs(fix, 0.25, faces1) : {}
                 if (renderer.pipeline.backend.gl?.getError()) throw new Error('GL error after ' + fix.name)
                 const hasActiveScreenSpace = SCREEN_SPACE_ACTIVE_FIXTURES.has(fix.name)

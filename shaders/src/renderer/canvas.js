@@ -2011,6 +2011,9 @@ export class CanvasRenderer {
         if (this._clock) {
             this._clock.tick(timeMs)
         }
+        if (this._sceneTree) {
+            this._sceneTree.signalPhase = normalizedTime
+        }
         if (this._sceneBindings && this._sceneBindings.length > 0 && sceneModules) {
             // The third argument is the pipeline's own externalState record —
             // the same object setMidiState/setAudioState write into — so

@@ -1,5 +1,6 @@
 import { mat4, quat } from './linalg.js'
 import { isVectorLike } from './node.js'
+import { bindSignal, evaluateSignal, hasBinderSignal, isSceneSignal } from './signals.js'
 import { createMeshGeometry } from '../geometry/primitives.js'
 import {
   MAX_INSTANCED_BATCH_KEYS, SceneInstancingError,
@@ -23,6 +24,50 @@ export const REPLICATE_CURVES = Object.freeze({
 
 const ZERO = [0, 0, 0]
 const ONE = [1, 1, 1]
+const UV_ONE = [1, 1]
+const UV_ZERO = [0, 0]
+
+function materialHasBinderSignal(mat) {
+  if (!mat || typeof mat !== 'object') return false
+  return hasBinderSignal(mat.baseColor) ||
+    hasBinderSignal(mat.uvScale) ||
+    hasBinderSignal(mat.uvOffset) ||
+    hasBinderSignal(mat.pbr?.metallic) ||
+    hasBinderSignal(mat.pbr?.roughness) ||
+    hasBinderSignal(mat.emission)
+}
+
+function formatIndexPath(indexPath) {
+  return Array.isArray(indexPath) && indexPath.length > 0 ? `[${indexPath.join(',')}]` : ''
+}
+
+function resolveLeafSignal(signal, env, context, field, compiling, phase, signalCache) {
+  let value
+  try {
+    value = compiling
+      ? bindSignal(signal, env, signalCache)
+      : evaluateSignal(signal, phase, signalCache, env)
+  } catch (error) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_TRANSFORM',
+      `Instance '${formatNodeId(context.nodeId)}'${formatIndexPath(context.indexPath)} field '${field}': ${error.message}`,
+      { field, nodeId: context.nodeId, indexPath: [...context.indexPath], location: signal.loc }
+    )
+  }
+  if (isSceneSignal(value)) {
+    context.bound = true
+    if (field === 'scale') context.boundScale = true
+    return { bound: true, value: undefined }
+  }
+  if (!Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_TRANSFORM',
+      `Instance '${formatNodeId(context.nodeId)}'${formatIndexPath(context.indexPath)} field '${field}' evaluated to a non-finite value`,
+      { field, nodeId: context.nodeId, indexPath: [...context.indexPath], location: signal.loc }
+    )
+  }
+  return { bound: false, value }
+}
 
 function formatValue(value) {
   if (typeof value === 'string') return value
@@ -43,7 +88,7 @@ function formatNodeId(nodeId) {
   return formatValue(nodeId)
 }
 
-function collectLeaves(ir, nodes) {
+function collectLeaves(ir, nodes, materials = null) {
   if (!ir || typeof ir !== 'object' || Array.isArray(ir)) {
     throw new TypeError('createReplicationPlan requires an IR object')
   }
@@ -53,6 +98,7 @@ function collectLeaves(ir, nodes) {
   if (nodes !== null && !Array.isArray(nodes)) {
     throw new TypeError('createReplicationPlan nodes must be an array or null')
   }
+  const activeMaterials = materials ?? ir.materials
   const leaves = []
   const empty = new Set()
   ir.nodes.forEach((desc, index) => {
@@ -98,22 +144,51 @@ function collectLeaves(ir, nodes) {
           throw new RangeError(`replicate() unknown curve '${formatValue(repeat.curve)}'`)
         }
         multipliers.unshift(repeat.copies)
-        chain.unshift({ repeat })
+        chain.unshift({
+          repeat,
+          hasBinder: REPLICATE_VECTORS.some(field => hasBinderSignal(repeat[field]))
+        })
+      } else if (part.type === 'iterate') {
+        let iter
+        if (nodes) {
+          const liveNode = nodes[i]
+          if (!liveNode || typeof liveNode !== 'object' || !liveNode.iteration || typeof liveNode.iteration !== 'object') {
+            throw new TypeError(`createReplicationPlan nodes[${i}].iteration must be an object`)
+          }
+          iter = liveNode.iteration
+        } else {
+          iter = part
+        }
+        if (typeof iter.binder !== 'string' || iter.binder.length === 0) {
+          throw new TypeError(`iterate() binder must be a non-empty string, got ${String(iter.binder)}`)
+        }
+        if (!Number.isSafeInteger(iter.count) || iter.count < 1) {
+          throw new RangeError(`iterate() count must be a positive safe integer, got ${String(iter.count)}`)
+        }
+        multipliers.unshift(iter.count)
+        chain.unshift({ iterate: { binder: iter.binder, count: iter.count } })
       } else {
         const transform = nodes ? nodes[i] : part.transform
         if (!transform || typeof transform !== 'object') {
           throw new TypeError(`createReplicationPlan transform at node index ${i} must be an object`)
         }
-        chain.unshift({ transform })
+        const hasBinder = hasBinderSignal(transform.position) ||
+          hasBinderSignal(transform.rotation) ||
+          hasBinderSignal(transform.scale)
+        chain.unshift({ transform, hasBinder })
       }
     }
     if (!multipliers.length) return
     const mesh = nodes?.[index]
     const params = mesh?.meshParams ?? desc.meshParams
     const geometry = desc.meshType === 'loaded' ? [params.meshId ?? desc.meshRef, params.generation] : params
-    const surface = ir.materials?.[desc.material]?.albedoSurface
+    const material = activeMaterials && typeof activeMaterials === 'object' && Object.hasOwn(activeMaterials, desc.material)
+      ? activeMaterials[desc.material]
+      : null
+    const surface = material?.albedoSurface ?? ir.materials?.[desc.material]?.albedoSurface
     leaves.push({
       nodeId: desc.id, chain, mesh, multipliers,
+      material, hasMaterialExpr: materialHasBinderSignal(material),
       meshType: desc.meshType, params, geometryKey: JSON.stringify([desc.meshType, geometry]),
       batchKey: JSON.stringify([desc.meshType, geometry, surface, Boolean(desc.planarReflection)])
     })
@@ -122,21 +197,33 @@ function collectLeaves(ir, nodes) {
   return leaves
 }
 
-function invalid(context, field, reason) {
+function invalid(context, field, reason, location = undefined) {
   const { nodeId, indexPath } = context
   throw new SceneInstancingError('ERR_SCENE_INSTANCE_TRANSFORM',
     `replicate() '${formatNodeId(nodeId)}'[${indexPath.join(',')}] ${field} ${reason}`,
-    { nodeId, field, indexPath: [...indexPath] })
+    { nodeId, field, indexPath: [...indexPath], ...(location && { location }) })
 }
 
-function checkVector(context, field, values, compiling) {
-  if (!isVectorLike(values) || values.length < 3) {
-    invalid(context, field, 'must be a 3-component vector')
+function checkVector(context, field, values, compiling, env = null, length = 3, phase = 0, signalCache = null) {
+  if (!isVectorLike(values) || values.length < length) {
+    invalid(context, field, `must be a ${length}-component vector`)
   }
   let result = values
-  for (let i = 0; i < 3; i++) {
-    const v = values[i]
-    if (compiling && v && typeof v === 'object') {
+  for (let i = 0; i < length; i++) {
+    let v = values[i]
+    let loc
+    if (hasBinderSignal(v)) {
+      if (!env) continue
+      loc = v.loc
+      const resolved = resolveLeafSignal(v, env, context, field, compiling, phase, signalCache)
+      if (result === values) result = [...values]
+      if (resolved.bound) {
+        result[i] = field === 'scale' ? 1 : 0
+        continue
+      }
+      v = resolved.value
+      result[i] = v
+    } else if (compiling && v && typeof v === 'object') {
       // Rotations and translations cannot change winding. Use the neutral
       // component only to classify static cull keys, never for rendering.
       context.bound = true
@@ -146,11 +233,46 @@ function checkVector(context, field, values, compiling) {
       continue
     }
     if (!Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
-      invalid(context, field, `component ${i} is not finite in float32`)
+      invalid(context, field, `component ${i} is not finite in float32`, loc)
     }
-    if (field === 'scale' && Math.fround(v) === 0) invalid(context, field, `component ${i} is zero`)
+    if (field === 'scale' && Math.fround(v) === 0) invalid(context, field, `component ${i} is zero`, loc)
   }
   return result
+}
+
+function resolveMaterialScalar(raw, fallback, env, context, field, min, max, compiling, phase = 0, signalCache = null) {
+  if (raw === undefined) return fallback
+  let v = raw
+  let loc
+  if (hasBinderSignal(v)) {
+    loc = v.loc
+    const resolved = resolveLeafSignal(v, env, context, field, compiling, phase, signalCache)
+    if (resolved.bound) return fallback
+    v = resolved.value
+  } else if (compiling && v && typeof v === 'object') {
+    return fallback
+  }
+  if (typeof v !== 'number' || !Number.isFinite(v)) {
+    invalid(context, field, 'must be a finite number', loc)
+  }
+  if (min !== undefined && v < min) {
+    invalid(context, field, `must be ${min === 0 ? 'non-negative' : `>= ${min}`} (got ${v})`, loc)
+  }
+  if (max !== undefined && v > max) {
+    invalid(context, field, `must be <= ${max} (got ${v})`, loc)
+  }
+  return v
+}
+
+function resolveMaterialColor(raw, env, context, field, compiling, phase = 0, signalCache = null) {
+  const vec = checkVector(context, field, raw ?? ONE, compiling, env, 3, phase, signalCache)
+  for (let i = 0; i < 3; i++) {
+    if (vec[i] < 0) {
+      const loc = isSceneSignal(raw?.[i]) ? raw[i].loc : undefined
+      invalid(context, field, `component ${i} must be non-negative (got ${vec[i]})`, loc)
+    }
+  }
+  return [vec[0], vec[1], vec[2]]
 }
 
 function composeCopy(out, repeat, k, scratch, context) {
@@ -190,11 +312,16 @@ function composeCopy(out, repeat, k, scratch, context) {
 // is bound. A complete live matrix is checked after all bindings have run.
 function prepareChain(leaf, context, compiling, q) {
   for (const part of leaf.chain) {
+    if (part.iterate) continue
     if (part.repeat) {
       for (const field of REPLICATE_VECTORS) {
         const value = checkVector(context, field, part.repeat[field], compiling)
-        if (compiling) part.repeat[field] = value
+        if (compiling && !part.hasBinder) part.repeat[field] = value
       }
+    } else if (part.hasBinder) {
+      checkVector(context, 'position', part.transform.position ?? ZERO, compiling)
+      checkVector(context, 'rotation', part.transform.rotation ?? ZERO, compiling)
+      checkVector(context, 'scale', part.transform.scale ?? ONE, compiling)
     } else {
       const position = checkVector(context, 'position', part.transform.position ?? ZERO, compiling)
       const rotation = checkVector(context, 'rotation', part.transform.rotation ?? ZERO, compiling)
@@ -205,15 +332,19 @@ function prepareChain(leaf, context, compiling, q) {
   }
 }
 
-function expandLeaf(leaf, scratch, keys, records) {
-  const { nodeId, chain, multipliers, batchKey } = leaf
+function expandLeaf(leaf, scratch, keys, records, phase = 0) {
+  const { nodeId, chain, multipliers, batchKey, material, hasMaterialExpr } = leaf
+  const compiling = !records
   const indexPath = multipliers.map(() => 0)
   const context = { nodeId, indexPath, bound: false, boundScale: false }
-  prepareChain(leaf, context, !records, scratch.q)
+  prepareChain(leaf, context, compiling, scratch.q)
   const count = multipliers.reduce((a, b) => a * b, 1)
+  const env = Object.create(null)
+  const signalCache = new Map()
   let positive = false
   let negative = false
   for (let slot = 0; slot < count; slot++) {
+    signalCache.clear()
     // Mixed-radix paths keep the inner index contiguous within a template.
     let remainder = slot
     for (let i = multipliers.length - 1; i >= 0; i--) {
@@ -223,8 +354,45 @@ function expandLeaf(leaf, scratch, keys, records) {
     const world = mat4.identity(scratch.world)
     let depth = 0
     for (const part of chain) {
-      if (part.repeat) composeCopy(part.matrix, part.repeat, indexPath[depth++], scratch, context)
+      if (part.iterate) {
+        const k = indexPath[depth++]
+        const n = part.iterate.count
+        env[part.iterate.binder] = { index: k, pos: n > 1 ? k / (n - 1) : 0, count: n }
+        continue
+      }
+      if (part.repeat) {
+        const k = indexPath[depth++]
+        if (part.hasBinder) {
+          const resolved = { copies: part.repeat.copies, curve: part.repeat.curve, mode: part.repeat.mode }
+          for (const field of REPLICATE_VECTORS) {
+            resolved[field] = checkVector(context, field, part.repeat[field], compiling, env, 3, phase, signalCache)
+          }
+          composeCopy(part.matrix, resolved, k, scratch, context)
+        } else {
+          composeCopy(part.matrix, part.repeat, k, scratch, context)
+        }
+        mat4.multiply(world, world, part.matrix)
+        continue
+      }
+      if (part.hasBinder) {
+        const position = checkVector(context, 'position', part.transform.position ?? ZERO, compiling, env, 3, phase, signalCache)
+        const rotation = checkVector(context, 'rotation', part.transform.rotation ?? ZERO, compiling, env, 3, phase, signalCache)
+        const scale = checkVector(context, 'scale', part.transform.scale ?? ONE, compiling, env, 3, phase, signalCache)
+        quat.fromEuler(scratch.q, rotation[0], rotation[1], rotation[2])
+        mat4.fromRotationTranslationScale(part.matrix, scratch.q, position, scale)
+      }
       mat4.multiply(world, world, part.matrix)
+    }
+    let matFields = null
+    if (hasMaterialExpr && material) {
+      const colorField = material.albedoSurface ? 'surface.tint' : 'solid.color'
+      const baseColor = resolveMaterialColor(material.baseColor, env, context, colorField, compiling, phase, signalCache)
+      const uvScale = checkVector(context, 'uvScale', material.uvScale ?? UV_ONE, compiling, env, 2, phase, signalCache)
+      const uvOffset = checkVector(context, 'uvOffset', material.uvOffset ?? UV_ZERO, compiling, env, 2, phase, signalCache)
+      const metallic = resolveMaterialScalar(material.pbr?.metallic, 0, env, context, 'metallic', 0, 1, compiling, phase, signalCache)
+      const roughness = resolveMaterialScalar(material.pbr?.roughness, 1, env, context, 'roughness', 0, 1, compiling, phase, signalCache)
+      const emission = resolveMaterialScalar(material.emission, 0, env, context, 'emission', 0, undefined, compiling, phase, signalCache)
+      matFields = { baseColor, uvScale: [uvScale[0], uvScale[1]], uvOffset: [uvOffset[0], uvOffset[1]], metallic, roughness, emission }
     }
     if (context.boundScale) continue
     const negativeDeterminant = context.bound
@@ -235,6 +403,14 @@ function expandLeaf(leaf, scratch, keys, records) {
     if (records) {
       const record = records[slot] ??= { indexPath: [...indexPath], worldMatrix: mat4.create() }
       record.worldMatrix.set(world)
+      if (matFields) {
+        record.baseColor = matFields.baseColor
+        record.uvScale = matFields.uvScale
+        record.uvOffset = matFields.uvOffset
+        record.metallic = matFields.metallic
+        record.roughness = matFields.roughness
+        record.emission = matFields.emission
+      }
     }
   }
   if (positive) keys.add(batchKey + ':back')
@@ -246,8 +422,8 @@ function expandLeaf(leaf, scratch, keys, records) {
   }
 }
 
-export function createReplicationPlan(ir, nodes = null) {
-  const leaves = collectLeaves(ir, nodes)
+export function createReplicationPlan(ir, nodes = null, materials = null) {
+  const leaves = collectLeaves(ir, nodes, materials)
   // Reject an unsafe product, sibling sum or key count before building
   // any geometry. Count each distinct geometry once, before expansion.
   validateSceneInstancingBudget({ leaves })
@@ -268,7 +444,9 @@ export function createReplicationPlan(ir, nodes = null) {
   }
   const keys = new Set()
   for (const leaf of leaves) {
-    for (const part of leaf.chain) part.matrix = mat4.create()
+    for (const part of leaf.chain) {
+      if (!part.iterate) part.matrix = mat4.create()
+    }
     if (!nodes) expandLeaf(leaf, scratch, keys, null)
   }
   if (!nodes) return { budget }
@@ -280,10 +458,10 @@ export function createReplicationPlan(ir, nodes = null) {
   let next = 0
   return {
     budget,
-    expand() {
+    expand(phase = 0) {
       const buffer = buffers[next]
       keys.clear()
-      for (const leaf of leaves) expandLeaf(leaf, scratch, keys, buffer.get(leaf.mesh))
+      for (const leaf of leaves) expandLeaf(leaf, scratch, keys, buffer.get(leaf.mesh), phase)
       for (const [mesh, records] of buffer) mesh.instances = records
       next = 1 - next
       return buffer

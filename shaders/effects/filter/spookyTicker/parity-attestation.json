@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/spookyTicker",
-  "sourceHash": "0fb5ca7066d3ef9691c8c6cae30319aed6c8b59286d5a433ef09927bd758ef71",
+  "sourceHash": "094ae16b84d25257f25076b7faab0b2bf4300cabb01802ed6d38cba7f0c0ab47",
   "caseHash": "1c0060235adeea6f218b649b6ba4dd1e5ab917ec0a4ebc61c00ea55929d3aaa4",
   "resolution": [
     64,

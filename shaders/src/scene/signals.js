@@ -7,9 +7,11 @@ export function isSceneSignal(value) {
 }
 
 function diagnostic(ErrorType, message, loc) {
-    const error = new ErrorType(`${message} at line ${loc.line} col ${loc.col}`)
+    const line = loc?.line ?? 0
+    const col = loc?.col ?? 0
+    const error = new ErrorType(`${message} at line ${line} col ${col}`)
     error.code = ErrorType === RangeError ? 'ERR_SCENE_SIGNAL_RANGE' : 'ERR_SCENE_SIGNAL_TYPE'
-    error.loc = loc
+    error.loc = { line, col }
     return error
 }
 
@@ -50,19 +52,70 @@ function checked(op, args, loc) {
 // Fold closed subtrees with the same operations used by the live evaluator.
 // Keep data only in the scene IR so a saved tree never carries executable code.
 function expression(op, args, loc) {
-    if (op !== 'time' && !args.some(v => Array.isArray(v) ? v.some(isSceneSignal) : isSceneSignal(v))) {
+    if (op !== 'time' && op !== 'binder' && !args.some(v => Array.isArray(v) ? v.some(isSceneSignal) : isSceneSignal(v))) {
         return checked(op, args, loc)
     }
     const signal = { type: 'SceneSignal', op, args: Object.freeze(args) }
-    Object.defineProperty(signal, 'loc', { value: Object.freeze({ ...loc }) })
+    Object.defineProperty(signal, 'loc', { value: Object.freeze({ line: loc?.line ?? 0, col: loc?.col ?? 0 }) })
     return Object.freeze(signal)
 }
 
-export function evaluateSignal(signal, phase, cache = new Map()) {
+export function binderSignal(name, prop, loc) {
+    return expression('binder', [name, prop], loc)
+}
+
+export function hasBinderSignal(value) {
+    if (Array.isArray(value)) return value.some(hasBinderSignal)
+    if (!isSceneSignal(value)) return false
+    if (value.op === 'binder') return true
+    return value.args.some(hasBinderSignal)
+}
+
+export function hasTimeSignal(value) {
+    if (Array.isArray(value)) return value.some(hasTimeSignal)
+    if (!isSceneSignal(value)) return false
+    if (value.op === 'time') return true
+    return value.args.some(hasTimeSignal)
+}
+
+function readBinder(signal, binders) {
+    const [name, prop] = signal.args
+    const entry = binders?.[name]
+    if (!entry || !Object.hasOwn(entry, prop)) {
+        throw diagnostic(ReferenceError, `Iterate binder '${name}.${prop}' is not bound`, signal.loc)
+    }
+    return entry[prop]
+}
+
+export function bindSignal(signal, binders, cache = new Map()) {
+    if (!isSceneSignal(signal)) return signal
     if (cache.has(signal)) return cache.get(signal)
-    const resolve = v => isSceneSignal(v) ? evaluateSignal(v, phase, cache) : v
-    const args = signal.args.map(v => Array.isArray(v) ? v.map(resolve) : resolve(v))
-    const value = signal.op === 'time' ? phase : checked(signal.op, args, signal.loc)
+    let value
+    if (signal.op === 'time') {
+        value = signal
+    } else if (signal.op === 'binder') {
+        value = readBinder(signal, binders)
+    } else {
+        const resolve = v => isSceneSignal(v) ? bindSignal(v, binders, cache) : v
+        const args = signal.args.map(v => Array.isArray(v) ? v.map(resolve) : resolve(v))
+        value = expression(signal.op, args, signal.loc)
+    }
+    cache.set(signal, value)
+    return value
+}
+
+export function evaluateSignal(signal, phase, cache = new Map(), binders = null) {
+    if (cache.has(signal)) return cache.get(signal)
+    let value
+    if (signal.op === 'time') {
+        value = phase
+    } else if (signal.op === 'binder') {
+        value = readBinder(signal, binders)
+    } else {
+        const resolve = v => isSceneSignal(v) ? evaluateSignal(v, phase, cache, binders) : v
+        const args = signal.args.map(v => Array.isArray(v) ? v.map(resolve) : resolve(v))
+        value = checked(signal.op, args, signal.loc)
+    }
     cache.set(signal, value)
     return value
 }

@@ -983,3 +983,399 @@ describe('Scene replicate() language, defaults, diagnostics, and fixture contrac
         assert.equal(at(0), first + inner.scale[0])
     })
 })
+
+describe('Scene iterate() and named binders language contract', () => {
+    const expandIter = (ir, loadedMeshes = null) => {
+        const tree = SceneTree.fromIR(ir, loadedMeshes)
+        const expanded = tree.expandReplicatedInstances()
+        return { tree, expanded }
+    }
+
+    test('iterate(i: N, mesh("box")) exposes i.index, i.pos and i.count at counts 1 and 2 and unparses canonically', () => {
+        assert.equal(SCENE_CALL_KINDS.iterate, 'node', 'SCENE_CALL_KINDS must declare iterate')
+
+        const probeBare = compileSceneDsl(`search synth
+scene(iterate(i: 2, mesh("box"))).write(o0)
+render(o0)`)
+        const bareMeshes = probeBare.ir.nodes.filter(n => n.type === 'mesh')
+        assert.equal(bareMeshes.length, 1, 'bare iterate(i: 2, mesh("box")) emits one instanced mesh template')
+        assert.equal(bareMeshes[0].meshType, 'box')
+        const [bareCopies] = expandIter(probeBare.ir).expanded.values()
+        assert.equal(bareCopies.length, 2, 'bare probe expands to 2 instances')
+        assert.deepEqual(bareCopies.map(r => r.indexPath), [[0], [1]])
+        const bareText = unparse(probeBare.compiled)
+        assert.match(bareText, /iterate\(\s*i:\s*2,\s*mesh\("box"\)\s*\)/, 'canonical unparse preserves binder name and count')
+        const bareRecompiled = compile(bareText)
+        assert.deepEqual(bareRecompiled.diagnostics, [])
+        assert.equal(unparse(bareRecompiled), bareText, 'bare probe unparse must be byte-for-byte idempotent')
+
+        const count1 = compileSceneDsl(`search synth
+scene(
+  iterate(i: 1,
+    mesh("box", pos: [i.index, i.pos, i.count])
+  )
+).write(o0)
+render(o0)`)
+        const [copies1] = expandIter(count1.ir).expanded.values()
+        assert.equal(copies1.length, 1)
+        assert.deepEqual(copies1[0].indexPath, [0])
+        assert.deepEqual([copies1[0].worldMatrix[12], copies1[0].worldMatrix[13], copies1[0].worldMatrix[14]], [0, 0, 1])
+
+        const count2 = compileSceneDsl(`search synth
+scene(
+  iterate(i: 2,
+    mesh("box", pos: [i.index, i.pos, i.count])
+  )
+).write(o0)
+render(o0)`)
+        const [copies2] = expandIter(count2.ir).expanded.values()
+        assert.equal(copies2.length, 2)
+        assert.deepEqual(copies2[0].indexPath, [0])
+        assert.deepEqual([copies2[0].worldMatrix[12], copies2[0].worldMatrix[13], copies2[0].worldMatrix[14]], [0, 0, 2])
+        assert.deepEqual(copies2[1].indexPath, [1])
+        assert.deepEqual([copies2[1].worldMatrix[12], copies2[1].worldMatrix[13], copies2[1].worldMatrix[14]], [1, 1, 2])
+
+        const text2 = unparse(count2.compiled)
+        assert.match(text2, /iterate\(\s*i:\s*2,/)
+        assert.match(text2, /pos:\s*\[i\.index,\s*i\.pos,\s*i\.count\]/)
+        const recompiled2 = compile(text2)
+        assert.deepEqual(recompiled2.diagnostics, [])
+        assert.equal(unparse(recompiled2), text2, 'binder probe unparse must be byte-for-byte idempotent')
+        assert.deepEqual(compileScene(recompiled2), count2.ir, 'binder probe round-trip preserves compiled IR')
+    })
+
+    test('all valid iterate fixtures compile, expand exact instance counts, and unparse idempotently', () => {
+        const expectedValid = [
+            ['iterate-grid.dsl', 1, 20, ['grid_cell']],
+            ['iterate-nested.dsl', 1, 30, ['ring_node']],
+            ['iterate-material.dsl', 3, 15, ['inherited_box', 'override_sphere', 'textured_tile']]
+        ]
+        const found = fs.readdirSync(FIXTURES_DIR)
+            .filter(name => name.startsWith('iterate-') && name.endsWith('.dsl'))
+            .sort()
+        assert.deepEqual(found, [
+            'iterate-grid.dsl',
+            'iterate-material.dsl',
+            'iterate-nested.dsl',
+            'iterate-scope-errors.dsl'
+        ])
+
+        for (const [name, expectedTemplates, expectedInstances, expectedIds] of expectedValid) {
+            const source = fs.readFileSync(path.join(FIXTURES_DIR, name), 'utf8')
+            const { compiled, ir } = compileSceneDsl(source)
+            const meshes = ir.nodes.filter(n => n.type === 'mesh')
+            assert.equal(meshes.length, expectedTemplates, `${name}: template count`)
+            assert.deepEqual(meshes.map(m => m.id), expectedIds, `${name}: template ids`)
+            const { expanded } = expandIter(ir)
+            let total = 0
+            for (const copies of expanded.values()) total += copies.length
+            assert.equal(total, expectedInstances, `${name}: total instances`)
+
+            const once = unparse(compiled)
+            const recompiled = compile(once)
+            assert.deepEqual(recompiled.diagnostics, [], `${name}: reparsed unparse must be clean`)
+            assert.equal(unparse(recompiled), once, `${name}: unparse must be byte-for-byte idempotent`)
+            assert.deepEqual(compileScene(recompiled), ir, `${name}: round-trip preserves compiled IR`)
+        }
+    })
+
+    test('preserves authored binder names, comments, let refs, sibling reuse, and template ids (0 and false)', () => {
+        const src = `search synth
+let n = 3
+let step = 1.5
+scene(
+  // first iterator
+  iterate(row: n,
+    mesh("box", id: 0, pos: [row.index * step, row.pos, 0])
+  ),
+  // sibling reuses same binder name after scope closes
+  iterate(row: 2,
+    mesh("sphere", id: false, pos: [-row.pos, 1, 0])
+  )
+).write(o0)
+render(o0)`
+        const { compiled, ir } = compileSceneDsl(src)
+        const { tree } = expandIter(ir)
+        const zeroMesh = tree.getById(0)
+        const falseMesh = tree.getById(false)
+        assert.ok(zeroMesh && falseMesh, 'zero and false template ids survive iterate() compilation')
+        assert.equal(zeroMesh.instances.length, 3)
+        assert.deepEqual(zeroMesh.instances.map(r => [r.worldMatrix[12], r.worldMatrix[13], r.worldMatrix[14]]), [
+            [0, 0, 0],
+            [1.5, 0.5, 0],
+            [3, 1, 0]
+        ])
+        assert.equal(falseMesh.instances.length, 2)
+        assert.deepEqual(falseMesh.instances.map(r => [r.worldMatrix[12], r.worldMatrix[13], r.worldMatrix[14]]), [
+            [0, 1, 0],
+            [-1, 1, 0]
+        ])
+
+        const text = unparse(compiled)
+        assert.match(text, /row:\s*n,/)
+        assert.match(text, /row\.index \* step/)
+        assert.match(text, /first iterator/)
+        assert.match(text, /sibling reuses same binder name/)
+        const recompiled = compile(text)
+        assert.deepEqual(recompiled.diagnostics, [])
+        assert.equal(unparse(recompiled), text)
+    })
+
+    test('unknown, escaped, shadowed, and assigned binders report diagnostics with source positions', () => {
+        const expectLocatedError = (source, pattern, label) => {
+            try {
+                const compiled = compile(source)
+                if (compiled.diagnostics.length > 0) {
+                    const diag = compiled.diagnostics[0]
+                    assert.match(diag.message, pattern, `${label}: diagnostic message`)
+                    assert.ok(diag.location && diag.location.line > 0, `${label}: expected positive line`)
+                    return
+                }
+                compileScene(compiled)
+                assert.fail(`${label}: expected failure matching ${pattern}`)
+            } catch (err) {
+                assert.match(err.message, pattern, `${label}: error message`)
+                assert.match(err.message, /at line [1-9]\d* col [1-9]\d*/, `${label}: expected source position in '${err.message}'`)
+            }
+        }
+
+        // Invalid fixture
+        const scopeFixture = fs.readFileSync(path.join(FIXTURES_DIR, 'iterate-scope-errors.dsl'), 'utf8')
+        expectLocatedError(scopeFixture, /shadows outer binder 'i'/i, 'iterate-scope-errors.dsl shadowed binder')
+
+        // Shadowed binder
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, iterate(i: 3, mesh("box")))).write(o0)',
+            /shadows outer binder 'i'/i,
+            'nested shadowed binder'
+        )
+
+        // Unknown binder & unknown property & bare binder
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, mesh("box", pos: [j.index, 0, 0]))).write(o0)',
+            /Unknown iterate\(\) binder 'j'/i,
+            'unknown binder j.index'
+        )
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, mesh("box", pos: [i.foo, 0, 0]))).write(o0)',
+            /Unknown binder property 'i\.foo'/i,
+            'unknown binder property i.foo'
+        )
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, mesh("box", pos: [i, 0, 0]))).write(o0)',
+            /must be read as 'i\.index', 'i\.pos' or 'i\.count'/i,
+            'bare binder i'
+        )
+        expectLocatedError(
+            'search synth\nlet i = 5\nscene(iterate(i: 2, mesh("box", pos: [i, 0, 0]))).write(o0)',
+            /must be read as 'i\.index', 'i\.pos' or 'i\.count'/i,
+            'outer let i must not silently satisfy bare binder i inside iterate'
+        )
+
+        // Escaped binders (sibling after, setting before, sibling iterate, outer let capture)
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, mesh("box")), mesh("sphere", pos: [i.index, 0, 0])).write(o0)',
+            /binder 'i' escaped/i,
+            'escaped binder in sibling mesh'
+        )
+        expectLocatedError(
+            'search synth\nscene(ambient: i.pos, iterate(i: 2, mesh("box"))).write(o0)',
+            /binder 'i' escaped/i,
+            'escaped binder in scene setting'
+        )
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, mesh("box")), iterate(j: 2, mesh("box", pos: [i.index, 0, 0]))).write(o0)',
+            /binder 'i' escaped/i,
+            'escaped binder in later sibling iterate'
+        )
+        expectLocatedError(
+            'search synth\nlet escaped = i.index\nscene(iterate(i: 2, mesh("box", pos: [escaped, 0, 0]))).write(o0)',
+            /not in lexical scope|escaped/i,
+            'outer let cannot dynamically capture lexical binder'
+        )
+
+        // Assigned binders
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, i = 3, mesh("box"))).write(o0)',
+            /Cannot assign to 'i'/i,
+            'direct binder assignment i = 3'
+        )
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, i.index = 3, mesh("box"))).write(o0)',
+            /Cannot assign to 'i\.index'/i,
+            'binder property assignment i.index = 3'
+        )
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, mesh("box", pos: [i.index = 3, 0, 0]))).write(o0)',
+            /Cannot assign to 'i\.index'/i,
+            'binder property assignment inside array'
+        )
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, let i = 3, mesh("box"))).write(o0)',
+            /Cannot assign or declare a binder/i,
+            'let assignment inside iterate'
+        )
+        expectLocatedError(
+            'search synth\nscene(iterate(i: 2, i: 3, mesh("box"))).write(o0)',
+            /Cannot reassign iterate\(\) binder 'i'/i,
+            'duplicate binder keyword reassignment'
+        )
+        // Assignment outside iterate() in scene() does not falsely claim iterate() binder immutability
+        expectLocatedError(
+            'search synth\nscene(mesh("box", pos: [x = 1, 0, 0])).write(o0)',
+            /Cannot assign to 'x' inside scene\(\)/i,
+            'non-binder assignment outside iterate()'
+        )
+    })
+
+    test('forbidden subtrees inside iterate() are rejected directly, via group(), and via part, with one legal sibling outside', () => {
+        const cases = [
+            ['volume direct', 'search synth, synth3d\nnoise3d().write3d(vol0, geo0)\nscene(volume(vol0), iterate(i: 2, volume(vol0))).write(o0)', /does not support volume\(\) in Phase 1/i],
+            ['volume via group', 'search synth, synth3d\nnoise3d().write3d(vol0, geo0)\nscene(volume(vol0), iterate(i: 2, group(volume(vol0)))).write(o0)', /does not support volume\(\) in Phase 1/i],
+            ['volume via part', 'search synth, synth3d\nnoise3d().write3d(vol0, geo0)\npart badVol { volume(vol0) }\nscene(volume(vol0), iterate(i: 2, use(badVol))).write(o0)', /volume\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['camera direct', 'search synth\nscene(camera(pos: [0, 0, 5]), iterate(i: 2, camera())).write(o0)', /camera\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['camera via group', 'search synth\nscene(camera(pos: [0, 0, 5]), iterate(i: 2, group(camera()))).write(o0)', /camera\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['camera via part', 'search synth\npart badCam { camera() }\nscene(camera(pos: [0, 0, 5]), iterate(i: 2, use(badCam))).write(o0)', /camera\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['light direct', 'search synth\nscene(light(type: "directional"), iterate(i: 2, light(type: "point"))).write(o0)', /light\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['light via group', 'search synth\nscene(light(type: "directional"), iterate(i: 2, group(light(type: "point")))).write(o0)', /light\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['light via part', 'search synth\npart badLight { light(type: "point") }\nscene(light(type: "directional"), iterate(i: 2, use(badLight))).write(o0)', /light\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['environment direct', 'search synth\ngradient().write(o1)\nscene(environment(o1), iterate(i: 2, environment(o1))).write(o0)', /environment\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['environment via group', 'search synth\ngradient().write(o1)\nscene(environment(o1), iterate(i: 2, group(environment(o1)))).write(o0)', /environment\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['environment via part', 'search synth\ngradient().write(o1)\npart badEnv { environment(o1) }\nscene(environment(o1), iterate(i: 2, use(badEnv))).write(o0)', /environment\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['fog direct', 'search synth\nscene(fog(), iterate(i: 2, fog())).write(o0)', /fog\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['fog via group', 'search synth\nscene(fog(), iterate(i: 2, group(fog()))).write(o0)', /fog\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['fog via part', 'search synth\npart badFog { fog() }\nscene(fog(), iterate(i: 2, use(badFog))).write(o0)', /fog\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['reflector on mesh', 'search synth\nscene(mesh("plane").reflector(), iterate(i: 2, mesh("plane").reflector())).write(o0)', /reflector\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['reflector via group', 'search synth\nscene(mesh("plane").reflector(), iterate(i: 2, group(mesh("plane").reflector()))).write(o0)', /reflector\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['reflector via part', 'search synth\npart badRef { mesh("plane").reflector() }\nscene(mesh("plane").reflector(), iterate(i: 2, use(badRef))).write(o0)', /reflector\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['reflector on iterate', 'search synth\nscene(mesh("plane").reflector(), iterate(i: 2, mesh("plane")).reflector()).write(o0)', /reflector\(\) is not allowed inside replicate\(\)\/iterate\(\)/i],
+            ['camera via nested part and group', 'search synth\npart innerCam { camera() }\npart wrapCam { group(use(innerCam)) }\nscene(camera(pos: [0, 0, 5]), iterate(i: 2, use(wrapCam))).write(o0)', /camera\(\) is not allowed inside replicate\(\)\/iterate\(\)/i]
+        ]
+        for (const [label, source, pattern] of cases) {
+            expectSceneError(source, pattern, label)
+        }
+    })
+
+    test('iterate() and replicate() share one instancing pipeline, cross-nesting, combined budgets, and static checks', () => {
+        expectSceneError('search synth\niterate(i: 2, mesh("box")).write(o0)', /only valid inside scene\(\)/i, 'top-level iterate')
+        expectSceneError('search synth\nscene(iterate(mesh("box"))).write(o0)', /iterate\(\) requires a binder keyword/i, 'missing binder')
+        expectSceneError('search synth\nscene(iterate(mesh("box"), i: 2)).write(o0)', /binder keyword must be the first argument/i, 'positional before binder')
+        expectSceneError('search synth\nscene(iterate(i: 2, j: 3, mesh("box"))).write(o0)', /only one binder keyword/i, 'two binder keywords')
+        expectSceneError('search synth\nscene(iterate(i: 0, mesh("box"))).write(o0)', /integer between 1 and 65535/i, 'count 0')
+        expectSceneError('search synth\nscene(iterate(i: -1, mesh("box"))).write(o0)', /integer between 1 and 65535/i, 'count -1')
+        expectSceneError('search synth\nscene(iterate(i: 2.5, mesh("box"))).write(o0)', /integer between 1 and 65535/i, 'fractional count')
+        expectSceneError('search synth\nscene(iterate(i: 65536, mesh("box"))).write(o0)', /integer between 1 and 65535/i, 'count 65536')
+        expectSceneError('search synth\nscene(iterate(i: osc(), mesh("box"))).write(o0)', /compile-time integer/i, 'osc count')
+        expectSceneError('search synth\nscene(iterate(mesh: 2, mesh("box"))).write(o0)', /Invalid iterate\(\) binder name/i, 'reserved binder name')
+        expectSceneError('search synth\nscene(iterate(i: 2, mesh("box", size: [i.pos + 1, 1, 1]))).write(o0)', /geometry parameter 'size' cannot reference iterate\(\) binder 'i'/i, 'binder in geometry param')
+
+        // Cross-nesting: iterate() inside replicate() and replicate() inside iterate() share one path
+        const repOuter = compileSceneDsl('search synth\nscene(camera(projection: "orthographic"), replicate(copies: 2, translation: [1, 0, 0], iterate(i: 2, mesh("box", pos: [0, i.pos, 0])))).write(o0)\nrender(o0)')
+        const [repOuterCopies] = expandIter(repOuter.ir).expanded.values()
+        assert.deepEqual(repOuterCopies.map(r => r.indexPath), [[0, 0], [0, 1], [1, 0], [1, 1]])
+        assert.deepEqual(repOuterCopies.map(r => [r.worldMatrix[12], r.worldMatrix[13]]), [[0, 0], [0, 1], [1, 0], [1, 1]])
+
+        const iterOuter = compileSceneDsl('search synth\nscene(camera(projection: "orthographic"), iterate(i: 2, replicate(copies: 2, translation: [1 + i.pos, 0, 0], mesh("box", pos: [0, i.pos, 0])))).write(o0)\nrender(o0)')
+        const [iterOuterCopies] = expandIter(iterOuter.ir).expanded.values()
+        assert.deepEqual(iterOuterCopies.map(r => r.indexPath), [[0, 0], [0, 1], [1, 0], [1, 1]])
+        assert.deepEqual(iterOuterCopies.map(r => [r.worldMatrix[12], r.worldMatrix[13]]), [[0, 0], [1, 0], [0, 1], [2, 1]])
+
+        // Nesting depth 4 passes (pure and mixed); 5 rejected before expansion
+        const depth4 = compileSceneDsl('search synth\nscene(iterate(a: 2, iterate(b: 2, iterate(c: 2, iterate(d: 2, mesh("box", pos: [a.index, b.index, c.index + d.index])))))).write(o0)')
+        const [depth4Copies] = expandIter(depth4.ir).expanded.values()
+        assert.equal(depth4Copies.length, 16)
+        expectSceneError(
+            'search synth\nscene(iterate(a: 2, iterate(b: 2, iterate(c: 2, iterate(d: 2, iterate(e: 2, mesh("box"))))))).write(o0)',
+            /nesting depth 5 exceeds the maximum of 4/i,
+            'depth 5 rejected'
+        )
+        expectSceneError(
+            'search synth\nscene(replicate(copies: 2, iterate(a: 2, replicate(copies: 2, iterate(b: 2, replicate(copies: 2, mesh("box"))))))).write(o0)',
+            /nesting depth 5 exceeds the maximum of 4/i,
+            'mixed depth 5 rejected'
+        )
+
+        // Shared scene budgets across iterate() and replicate(): 65535 instances, vertex workload, multi-view, loaded mesh, 256 batch keys
+        expectSceneError(
+            'search synth\nscene(iterate(a: 256, iterate(b: 257, mesh("box")))).write(o0)',
+            /65792.*65535/i,
+            'iterate instance cap exceeded'
+        )
+        expectSceneError(
+            'search synth\nscene(replicate(copies: 40000, mesh("box")), iterate(i: 40000, mesh("box", pos: [i.pos, 0, 0]))).write(o0)',
+            /80000.*65535/i,
+            'combined replicate + iterate scene cap exceeded'
+        )
+        expectSceneError(
+            'search synth\nscene(iterate(i: 65535, mesh("sphere", segments: 256, pos: [i.pos, 0, 0]))).write(o0)',
+            /Submitted instanced vertex workload.*exceeds budget/i,
+            'iterate vertex workload budget exceeded'
+        )
+        expectSceneError(
+            'search synth\nscene(reflectionProbe: [0, 0, 0], iterate(i: 20000, mesh("sphere", pos: [i.pos, 0, 0]))).write(o0)',
+            /7 views/i,
+            'iterate multi-view reflection probe vertex workload exceeded'
+        )
+        const loadedIter = compileSceneDsl('search synth\nscene(iterate(i: 65535, mesh(mesh0, pos: [i.pos, 0, 0]))).write(o0)\nrender(o0)').ir
+        assert.throws(
+            () => SceneTree.fromIR(loadedIter, new Map([['mesh0', { snapshot: { vertexCount: 5000 } }]])),
+            /vertex workload/i,
+            'loaded mesh inside iterate enforces vertex workload in SceneTree.fromIR'
+        )
+        const iterBoxes = Array.from({ length: 129 }, (_, idx) => `mesh("sphere", radius: ${idx + 1}, segments: 3)`)
+        expectSceneError(
+            `search synth\nscene(iterate(i: 2, group(scale: [-1 + 2 * i.index, 1, 1], ${iterBoxes.join(', ')}))).write(o0)`,
+            /batch key count.*256/i,
+            'iterate batch key cap exceeded'
+        )
+
+        // Static singular / zero scale / division by zero / negative color report field and index path
+        expectSceneError(
+            'search synth\nscene(iterate(i: 3, mesh("box", scale: [i.index, 1, 1]))).write(o0)',
+            /\[0\].*scale.*zero/i,
+            'zero scale at [0]'
+        )
+        expectSceneError(
+            'search synth\nscene(iterate(outer: 2, iterate(inner: 2, mesh("box", scale: [outer.index + inner.index, 1, 1])))).write(o0)',
+            /\[0,0\].*scale.*zero/i,
+            'zero scale at nested [0,0]'
+        )
+        expectSceneError(
+            'search synth\nscene(iterate(outer: 2, iterate(inner: 2, mesh("box", scale: [0.000000000000000000000000000000000000001, 1, 1])))).write(o0)',
+            /\[0,0\].*not invertible in float32/i,
+            'non-zero float32-non-invertible scale at nested [0,0]'
+        )
+        expectSceneError(
+            'search synth\nscene(group(scale: [1, 0, 1], iterate(i: 2, mesh("box")))).write(o0)',
+            /scale.*zero|singular/i,
+            'singular static parent group'
+        )
+        expectSceneError(
+            'search synth\nscene(iterate(i: 2, mesh("box", pos: [1 / i.index, 0, 0]))).write(o0)',
+            /\[0\].*(?:non-finite|division by zero)/i,
+            'division by zero at [0]'
+        )
+        expectSceneError(
+            'search synth\nscene(iterate(i: 2, mesh("box").material(solid(color: [0.5 - i.pos, 0, 0])))).write(o0)',
+            /\[1\].*non-negative/i,
+            'negative color at [1]'
+        )
+
+        // Previous-frame S015 warning still fires inside iterate()
+        const prevFrame = compile('search synth\nscene(iterate(i: 2, mesh("plane").material(surface(o2)))).write(o0)\ngradient().write(o2)\nrender(o0)')
+        assert.ok(prevFrame.diagnostics.some(d => d.code === 'S015' && d.message.includes('o2')), 'S015 previous-frame read inside iterate()')
+
+        // Scope preservation: scenes inside maybe() branches remain ignored by compileScene()
+        const maybeScene = compile('search synth\nseed 3\nmaybe(1) {\n  scene(camera(pos: [0, 0, 5]), mesh("box")).write(o0)\n}\nrender(o0)')
+        assert.equal(compileScene(maybeScene), null, 'maybe() branch scenes remain outside compileScene()')
+    })
+
+    test('iterate() stability and surface registration', () => {
+        assert.equal(FEATURES['scene.instancing'], 'experimental')
+        assert.equal(SURFACE.sceneCalls.iterate, 'scene.instancing')
+        assert.equal(SURFACE.nodeTypes.iterate, 'scene.instancing')
+        assert.equal(SURFACE.grammar.IterateCall, 'scene.instancing')
+        assert.equal(SURFACE.grammar.IterateBinder, 'scene.instancing')
+        assert.equal(SCENE_CALL_KINDS.iterate, 'node')
+    })
+})

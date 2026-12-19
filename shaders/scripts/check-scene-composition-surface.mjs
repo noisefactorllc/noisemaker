@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 
 import { FEATURES, SURFACE } from '../src/stability.js'
 import { SCENE_CALL_KINDS, compileScene } from '../src/rendering/scene-compiler.js'
+import { createReplicationPlan } from '../src/scene/replicate.js'
 import { compile } from '../src/lang/index.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
@@ -168,6 +169,24 @@ const FEATURE_SPECS = Object.freeze({
         kitAdaptations: [
             'Web universal kits (web-esm, web-iife, babylon, three): inherit instanced mesh rendering directly from the bundled browser runtime with no Portable v2 schema expansion.',
             'Native universal kits (unity-graph, godot-shader): require matching port instancing runtime support (shared instance buffer/texture layout, 16,384-per-draw batch split, negative-determinant cull flip) before exporting instanced scenes natively.'
+        ]
+    },
+    iterate: {
+        stabilityId: 'scene.instancing',
+        sceneCalls: ['iterate'],
+        grammar: ['IterateCall', 'IterateBinder'],
+        nodeTypes: ['iterate'],
+        modules: ['scene/replicate.js', 'rendering/mesh-instancing.js'],
+        fixtures: ['iterate-grid.dsl', 'iterate-nested.dsl', 'iterate-material.dsl'],
+        invalidFixtures: ['iterate-scope-errors.dsl'],
+        portAdaptations: [
+            'Scene compiler / DSL: support `iterate(binder: count, ...children)` with compile-time integer count 1..65535 and lexical binder properties `binder.index` (0..count-1), `binder.pos` (index / max(count - 1, 1)), and `binder.count` (count); diagnose unknown, escaped, shadowed, and assigned binders with source positions.',
+            'Subtree and budget validation: accept mesh-only subtrees (`mesh`, `group`, `replicate`, nested `iterate`), reject `volume`, `camera`, `light`, `environment`, `fog`, and `.reflector()` anywhere inside (including through `group` or `part`), preserve group material inheritance and child overrides, and share the scene instancing caps (65,535 instances/scene, 4 nested scopes, 256 batch keys, 268,435,456 submitted vertices across views, and float32 world-matrix invertibility before upload) with `replicate()`.',
+            'Unparser: preserve the authored binder name (`iterate(i: N, ...)`) and binder arithmetic expressions idempotently.'
+        ],
+        kitAdaptations: [
+            'Web universal kits (web-esm, web-iife, babylon, three): inherit compiled `iterate()` instanced mesh streams directly from the bundled scene compiler and runtime with no Portable v2 schema expansion.',
+            'Native universal kits (unity-graph, godot-shader): require matching port `iterate()` expansion and instanced mesh runtime support before exporting iterated scenes natively.'
         ]
     }
 })
@@ -329,12 +348,51 @@ export function runSceneCompositionSurfaceCheck(args) {
                     cameraParent: ir.camera.parent ?? null, groupedLights })
                 continue
             }
+            if (name === 'iterate') {
+                const scopes = ir.nodes.filter(n => n.type === 'iterate').map(n => n.count)
+                const meshes = ir.nodes.filter(n => n.type === 'mesh')
+                const { budget } = createReplicationPlan(ir)
+                if (!scopes.length || !meshes.length || budget.totalInstances === 0) {
+                    errors.push(`Fixture ${fixture} produced no instanced meshes`)
+                }
+                fixtureResults.push({
+                    fixture,
+                    ok: true,
+                    templateCount: meshes.length,
+                    instanceCount: budget.totalInstances
+                })
+                continue
+            }
             fixtureResults.push({
                 fixture,
                 ok: true,
                 fogMode: ir.fog?.mode ?? null,
                 fogDistance: ir.fog?.distance ?? null
             })
+        }
+        for (const badFixture of spec.invalidFixtures ?? []) {
+            const fixturePath = path.join(FIXTURES_DIR, badFixture)
+            if (!fs.existsSync(fixturePath)) {
+                errors.push(`Missing required invalid fixture: shaders/tests/fixtures/scene-composition/${badFixture}`)
+                continue
+            }
+            const src = fs.readFileSync(fixturePath, 'utf8')
+            const compiled = compile(src)
+            let rejected = compiled.diagnostics.length > 0
+            let diagnostic = compiled.diagnostics[0]?.message ?? null
+            if (!rejected) {
+                try {
+                    compileScene(compiled)
+                } catch (err) {
+                    rejected = true
+                    diagnostic = err.message
+                }
+            }
+            if (!rejected) {
+                errors.push(`Invalid fixture ${badFixture} unexpectedly compiled without diagnostic`)
+                continue
+            }
+            fixtureResults.push({ fixture: badFixture, expectedError: true, diagnostic })
         }
 
         report.features[name] = {

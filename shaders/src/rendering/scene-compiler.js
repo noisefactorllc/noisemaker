@@ -18,12 +18,17 @@ import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
 import { sceneCameras } from '../scene/hierarchy.js'
-import { compileSignal, isSceneSignal } from '../scene/signals.js'
+import { binderSignal, compileSignal, isSceneSignal } from '../scene/signals.js'
 import { isSignalCall } from '../scene/signal-specs.js'
-import { REPLICATE_CURVES, REPLICATE_MODES, REPLICATE_VECTORS, createReplicationPlan } from '../scene/replicate.js'
-import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
-import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
 import { MAX_PRIMITIVE_COUNTS } from '../geometry/primitives.js'
+import {
+    REPLICATE_CURVES,
+    REPLICATE_MODES,
+    REPLICATE_VECTORS,
+    createReplicationPlan
+} from '../scene/replicate.js'
+import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
+import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
 
 /** Texture the scene renderer presents into. */
 export const SCENE_COLOR_TEXTURE = 'scene_color'
@@ -57,6 +62,7 @@ export const SCENE_CALL_KINDS = Object.freeze({
     volume: 'node',
     group: 'node',
     replicate: 'node',
+    iterate: 'node',
     material: 'link',
     reflector: 'link',
     solid: 'materialSpec',
@@ -229,8 +235,8 @@ function expected(values) {
 }
 
 function locOf(node) {
-    const loc = diagnosticLocation(node?.loc)
-    return { line: loc?.line ?? 0, col: loc?.col ?? 0 }
+    const loc = diagnosticLocation(node?.loc ?? node?.position)
+    return { line: loc?.line ?? 0, col: loc?.col ?? loc?.column ?? 0 }
 }
 
 function formatValueSafely(value) {
@@ -257,7 +263,60 @@ function sceneError(message, node) {
  * VALUE, or to a bare positional, routes through here.
  */
 function located(node, fallback) {
-    return node?.loc ? node : fallback
+    return (node?.loc || node?.position) ? node : fallback
+}
+
+const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
+const RESERVED_BINDER_NAMES = new Set([
+    ...Object.keys(SURFACE.sceneCalls),
+    ...Object.keys(SURFACE.sceneValues),
+    'vec3', 'Math', 'time', 'true', 'false', 'null'
+])
+const ITERATE_FORBIDDEN_CALLS = new Set(['volume', 'camera', 'light', 'environment', 'fog'])
+
+/**
+ * Active lexical binder evaluation state during compileScene().
+ * Restored in try/finally so concurrent or re-entrant calls never leak state.
+ * @type {?{ declaredBinders: Set<string>, scopeBinders: Set<string>, forbidBindersReason: ?string }}
+ */
+const EMPTY_SET = Object.freeze(new Set())
+
+let activeEvalContext = null
+
+function withEvalContext(ctx, fn) {
+    const prev = activeEvalContext
+    activeEvalContext = ctx
+    try {
+        return fn()
+    } finally {
+        activeEvalContext = prev
+    }
+}
+
+function withForbidBinders(reason, fn) {
+    if (!activeEvalContext) return fn()
+    const prev = activeEvalContext.forbidBindersReason
+    activeEvalContext.forbidBindersReason = reason
+    try {
+        return fn()
+    } finally {
+        activeEvalContext.forbidBindersReason = prev
+    }
+}
+
+function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
+    if (!node || typeof node !== 'object' || seen.has(node)) return out
+    seen.add(node)
+    if (Array.isArray(node)) {
+        for (const item of node) collectDeclaredBinders(item, out, seen)
+        return out
+    }
+    if (node.type === 'Call' && node.name === 'iterate' && node.kwargs) {
+        const keys = Object.keys(node.kwargs)
+        if (keys.length > 0) out.add(keys[0])
+    }
+    for (const value of Object.values(node)) collectDeclaredBinders(value, out, seen)
+    return out
 }
 
 /**
@@ -450,6 +509,71 @@ function litValue(node, anchor) {
         case 'String':
         case 'Boolean':
             return node.value
+        case 'Member': {
+            const path = Array.isArray(node.path) ? node.path : []
+            const root = path[0]
+            const prop = path[1]
+            const ctx = activeEvalContext
+            if (node._outerBinderNames?.has(root)) {
+                throw sceneError(
+                    `Iterate binder '${root}' is not in lexical scope (cannot escape through let binding)`,
+                    here
+                )
+            }
+            if (ctx?.scopeBinders?.has(root)) {
+                if (ctx.forbidBindersReason) {
+                    throw sceneError(
+                        `${ctx.forbidBindersReason} cannot reference iterate() binder '${root}'`,
+                        here
+                    )
+                }
+                if (path.length !== 2 || !BINDER_PROPERTIES.has(prop)) {
+                    throw sceneError(
+                        `Unknown binder property '${path.join('.')}' on iterate() binder '${root}' (expected: index, pos, count)`,
+                        here
+                    )
+                }
+                return binderSignal(root, prop, locOf(here))
+            }
+            if (ctx?.declaredBinders?.has(root)) {
+                throw sceneError(
+                    `Iterate binder '${root}' escaped its iterate() scope`,
+                    here
+                )
+            }
+            throw sceneError(
+                `Unknown iterate() binder '${root}' in '${path.join('.')}'`,
+                here
+            )
+        }
+        case 'Ident': {
+            const ctx = activeEvalContext
+            if (node._outerBinderNames?.has(node.name)) {
+                throw sceneError(
+                    `Iterate binder '${node.name}' is not in lexical scope (cannot escape through let binding)`,
+                    here
+                )
+            }
+            if (ctx?.scopeBinders?.has(node.name)) {
+                if (ctx.forbidBindersReason) {
+                    throw sceneError(
+                        `${ctx.forbidBindersReason} cannot reference iterate() binder '${node.name}'`,
+                        here
+                    )
+                }
+                throw sceneError(
+                    `Iterate binder '${node.name}' must be read as '${node.name}.index', '${node.name}.pos' or '${node.name}.count'`,
+                    here
+                )
+            }
+            if (ctx?.declaredBinders?.has(node.name)) {
+                throw sceneError(
+                    `Iterate binder '${node.name}' escaped its iterate() scope`,
+                    here
+                )
+            }
+            throw sceneError(`Unknown identifier '${node.name}' in scene()`, here)
+        }
         case 'ArrayLiteral':
             return node.elements.map(element => litValue(element, here))
         case 'Oscillator':
@@ -985,10 +1109,9 @@ function volumeMode(call) {
 }
 
 /**
- * Resolve an inline `.material(...)` link into a material record, interning it
- * under a generated key. Returns the key, or undefined when absent.
+ * Resolve an inline `.material(...)` link into a plain material record.
  */
-function internMaterial(materialCall, materials) {
+function resolveMaterialSpec(materialCall) {
     const spec = asCallChain(materialCall.args?.[0])
     if (!spec) {
         throw sceneError(
@@ -1074,6 +1197,15 @@ function internMaterial(materialCall, materials) {
         )
     }
 
+    return material
+}
+
+/**
+ * Resolve an inline `.material(...)` link into a material record, interning it
+ * under a generated key. Returns the key, or undefined when absent.
+ */
+function internMaterial(materialCall, materials) {
+    const material = resolveMaterialSpec(materialCall)
     const key = `mat_${Object.keys(materials).length}`
     materials[key] = material
     return key
@@ -1119,23 +1251,34 @@ const REPLICATE_KEYS = new Set(['id', 'copies', ...REPLICATE_VECTORS, 'curve', '
 
 function buildReplicate(call) {
     assertKnownKeywords(call, REPLICATE_KEYS)
-    const copies = kw(call, 'copies') ?? 1
+    const { copies, curve, mode } = withForbidBinders('replicate() copies, curve, or mode', () => ({
+        copies: kw(call, 'copies') ?? 1,
+        curve: kw(call, 'curve') ?? 'linear',
+        mode: kw(call, 'mode') ?? 'lerp'
+    }))
     if (!Number.isInteger(copies) || copies < 1 || copies > MAX_INSTANCES_PER_SCENE) {
         throw sceneError(`replicate() copies must be a compile-time integer from 1 to ${MAX_INSTANCES_PER_SCENE}`, call)
     }
-    const curve = kw(call, 'curve') ?? 'linear'
-    const mode = kw(call, 'mode') ?? 'lerp'
     if (typeof curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, curve)) {
         throw sceneError(`Unknown replicate() curve${expected(Object.keys(REPLICATE_CURVES))}`, call)
     }
     if (!REPLICATE_MODES.includes(mode)) throw sceneError('replicate() mode must be "lerp" or "step"', call)
-    if (!call.args?.length) throw sceneError('replicate() requires a mesh, group or replicate child', call)
+    if (!call.args?.length) throw sceneError('replicate() requires a mesh, group, replicate or iterate child', call)
     const result = { copies, curve, mode }
     for (const key of REPLICATE_VECTORS) {
         const scale = key === 'scale'
-        const scalar = scale && call.kwargs?.scale?.type === 'Number'
-        result[key] = scalar ? Array(3).fill(kw(call, key))
-            : bindableVectorKw(call, key, scale ? [1, 1, 1] : [0, 0, 0], 3)
+        const rawNode = call.kwargs?.[key]
+        const maybeScalar = scale && rawNode !== undefined &&
+            rawNode.type !== 'ArrayLiteral' &&
+            !(rawNode.type === 'Call' && rawNode.name === 'vec3')
+        if (maybeScalar) {
+            const evaluated = litValue(rawNode, call)
+            if ((typeof evaluated === 'number' && Number.isFinite(evaluated)) || isSceneSignal(evaluated)) {
+                result[key] = [evaluated, evaluated, evaluated]
+                continue
+            }
+        }
+        result[key] = bindableVectorKw(call, key, scale ? [1, 1, 1] : [0, 0, 0], 3)
     }
     return result
 }
@@ -1156,9 +1299,159 @@ function addPlacement(ir, call, parent) {
     else ir.lights.push(item)
 }
 
+function findForbiddenInPart(partDecl, partsMap, seen = new Set()) {
+    if (!partDecl || typeof partDecl !== 'object' || seen.has(partDecl)) return null
+    seen.add(partDecl)
+    const walkAst = (node) => {
+        if (!node || typeof node !== 'object') return null
+        if (Array.isArray(node)) {
+            for (const item of node) {
+                const hit = walkAst(item)
+                if (hit) return hit
+            }
+            return null
+        }
+        if (node.type === 'Use') {
+            const targetName = node.target?.type === 'Ident' ? node.target.name : null
+            if (targetName && partsMap?.has(targetName)) {
+                return findForbiddenInPart(partsMap.get(targetName), partsMap, seen)
+            }
+            return null
+        }
+        if (node.type === 'Call') {
+            if (ITERATE_FORBIDDEN_CALLS.has(node.name) || node.name === 'reflector') {
+                return node
+            }
+        }
+        for (const value of Object.values(node)) {
+            const hit = walkAst(value)
+            if (hit) return hit
+        }
+        return null
+    }
+    return walkAst(partDecl.body)
+}
+
+function parseIterateHeader(head, links, scopeBinders) {
+    if (links.length > 0) {
+        const firstLink = links[0]
+        if (firstLink.name === 'reflector') {
+            throw sceneError('reflector() is not allowed inside replicate()/iterate()', located(firstLink, head))
+        }
+        throw sceneError(
+            `Unknown link '${firstLink.name}()' on iterate(); iterate() takes no links`,
+            located(firstLink, head)
+        )
+    }
+    if (head._duplicateBinderKey) {
+        throw sceneError(
+            `Cannot reassign iterate() binder '${head._duplicateBinderKey.key}'`,
+            head._duplicateBinderKey
+        )
+    }
+    if (head._positionalBeforeBinder) {
+        throw sceneError(
+            'iterate() binder keyword must be the first argument (e.g. iterate(i: 4, ...))',
+            located(head._positionalBeforeBinder, head)
+        )
+    }
+    const kwEntries = Object.entries(head.kwargs ?? {})
+    if (kwEntries.length === 0) {
+        throw sceneError(
+            'iterate() requires a binder keyword as its first argument (e.g. iterate(i: 4, ...))',
+            head
+        )
+    }
+    if (kwEntries.length > 1) {
+        const [extraKey, extraVal] = kwEntries[1]
+        throw sceneError(
+            `iterate() accepts only one binder keyword; unexpected keyword '${extraKey}'`,
+            located(extraVal, head)
+        )
+    }
+    const [binderName, countAst] = kwEntries[0]
+    const countAnchor = located(countAst, head)
+    if (RESERVED_BINDER_NAMES.has(binderName)) {
+        throw sceneError(`Invalid iterate() binder name '${binderName}'`, countAnchor)
+    }
+    if (scopeBinders.has(binderName)) {
+        throw sceneError(
+            `Iterate binder '${binderName}' shadows outer binder '${binderName}'`,
+            countAnchor
+        )
+    }
+    const countVal = withForbidBinders('iterate() count', () => litValue(countAst, head))
+    if (isAnimationDescriptor(countVal)) {
+        throw sceneError(
+            `iterate() count for binder '${binderName}' must be a compile-time integer between 1 and ${MAX_INSTANCES_PER_SCENE}`,
+            countAnchor
+        )
+    }
+    if (typeof countVal !== 'number' || !Number.isInteger(countVal) || countVal < 1 || countVal > MAX_INSTANCES_PER_SCENE) {
+        throw sceneError(
+            `iterate() count for binder '${binderName}' must be an integer between 1 and ${MAX_INSTANCES_PER_SCENE}`,
+            countAnchor
+        )
+    }
+    return { binderName, count: countVal }
+}
+
+function parseMeshHeader(head, { forbidBinders = false } = {}) {
+    // mesh() takes exactly one positional, the type. Anything after it was
+    // read past and ignored, so `mesh("box", "sphere")` compiled clean;
+    // with none at all the type read as undefined and the author was told
+    // "Unknown mesh type 'undefined'", naming a type they never wrote
+    // instead of the argument they left out.
+    const meshArgs = Array.isArray(head.args) ? head.args : []
+    if (meshArgs.length !== 1) {
+        throw sceneError(
+            'mesh() takes one positional argument, the mesh type',
+            located(meshArgs[1], head)
+        )
+    }
+    const loaded = meshArgs[0]?.type === 'MeshRef'
+    const meshType = loaded
+        ? 'loaded'
+        : (forbidBinders ? withForbidBinders('mesh() type', () => litValue(meshArgs[0], head)) : litValue(meshArgs[0], head))
+    const meshRef = loaded ? meshArgs[0].name : undefined
+    if (loaded) {
+        if (!/^mesh[0-7]$/.test(meshRef)) {
+            throw sceneError('Expected a mesh reference (mesh0..mesh7)', located(meshArgs[0], head))
+        }
+    } else if (!MESH_TYPES.has(meshType)) {
+        throw sceneError(
+            `Unknown mesh type '${formatValueSafely(meshType)}'${expected(MESH_TYPES)}`,
+            located(meshArgs[0], head)
+        )
+    }
+    const meshParams = { ...GEOMETRY_DEFAULTS[meshType] }
+    const shapeKeys = loaded ? new Set() : MESH_PARAM_KEYS[meshType]
+    const meshKwargs = head.kwargs && typeof head.kwargs === 'object' && !Array.isArray(head.kwargs) ? head.kwargs : {}
+    for (const [key, val] of Object.entries(meshKwargs)) {
+        if (TRANSFORM_KEYS.has(key)) continue
+        const anchor = located(val, head)
+        if (!shapeKeys.has(key)) {
+            throw sceneError(
+                `Unknown keyword '${key}' for mesh(${loaded ? meshRef : JSON.stringify(meshType)})` +
+                expected([...TRANSFORM_KEYS, ...shapeKeys]),
+                anchor
+            )
+        }
+        const paramVal = forbidBinders
+            ? withForbidBinders(`mesh() geometry parameter '${key}'`, () => litValue(val, head))
+            : litValue(val, head)
+        meshParams[key] = validateMeshParam(key, paramVal, anchor, meshType)
+    }
+    if (meshType === 'capsule' && meshParams.height < 2 * meshParams.radius) {
+        throw sceneError('capsule height must be at least twice its radius', located(head.kwargs?.height, head))
+    }
+    return { meshType, meshParams, ...(meshRef !== undefined && { meshRef }) }
+}
+
 /**
- * Flatten a mesh/volume/group child into the node array, returning its index.
- * Nodes are pushed before recursing so parent indices stay stable.
+ * Flatten a mesh/volume/group/replicate/iterate child into the node array,
+ * returning its index. Nodes are pushed before recursing so parent indices
+ * stay stable.
  */
 function walkNode(
     child,
@@ -1167,9 +1460,26 @@ function walkNode(
     inheritedMaterial = undefined,
     reflectorState = { seen: false },
     parentCall = null,
-    replicationDepth = 0
+    replicationDepth = 0,
+    scopeBinders = EMPTY_SET,
+    partsMap = null
 ) {
     const { nodes, materials } = ir
+    if (replicationDepth > 0 && child?.type === 'Use') {
+        const targetName = child.target?.type === 'Ident' ? child.target.name : null
+        const partDecl = targetName ? partsMap?.get(targetName) : null
+        const forbidden = findForbiddenInPart(partDecl, partsMap)
+        if (forbidden) {
+            throw sceneError(
+                `${forbidden.name}() is not allowed inside replicate()/iterate() (expanded via part '${targetName}')`,
+                located(forbidden, child)
+            )
+        }
+        throw sceneError(
+            'use() is not allowed inside replicate()/iterate(); replicate()/iterate() accepts only mesh(), group(), replicate() and iterate() children',
+            located(child, parentCall)
+        )
+    }
     const resolved = asCallChain(child)
     // A positional that is not a call chain names no node at all. Returning
     // null dropped it in silence, so `group("oops", mesh("box"))` compiled
@@ -1187,12 +1497,18 @@ function walkNode(
         if (head.name === 'volume') {
             throw sceneError('replicate()/iterate() does not support volume() in Phase 1', head)
         }
-        if (!['mesh', 'group', 'replicate'].includes(head.name)) {
-            throw sceneError('replicate() accepts only mesh(), group() and replicate() children', head)
+        if (!['mesh', 'group', 'replicate', 'iterate'].includes(head.name)) {
+            const detail = ITERATE_FORBIDDEN_CALLS.has(head.name)
+                ? `${head.name}() is not allowed inside replicate()/iterate(); replicate()/iterate() accepts only mesh(), group(), replicate() and iterate() children`
+                : `replicate()/iterate() accepts only mesh(), group(), replicate() and iterate() children`
+            throw sceneError(detail, head)
         }
     }
-    if (head.name === 'replicate' && ++replicationDepth > MAX_INSTANCE_NESTING_DEPTH) {
-        throw sceneError(`replicate() nesting depth exceeds ${MAX_INSTANCE_NESTING_DEPTH}`, head)
+    if ((head.name === 'replicate' || head.name === 'iterate') && ++replicationDepth > MAX_INSTANCE_NESTING_DEPTH) {
+        throw sceneError(
+            `Instancing nesting depth ${replicationDepth} exceeds the maximum of ${MAX_INSTANCE_NESTING_DEPTH}`,
+            head
+        )
     }
     if (head.name === 'camera' || head.name === 'light') {
         if (links.length) throw sceneError(`${head.name}() takes no links`, located(links[0], head))
@@ -1214,6 +1530,11 @@ function walkNode(
     // Unchecked, a mistyped keyword was dropped in silence and the group
     // rendered at the origin with nothing reporting why.
     if (head.name === 'group') assertKnownKeywords(head, TRANSFORM_KEYS)
+
+    let iterSpec = null
+    if (head.name === 'iterate') {
+        iterSpec = parseIterateHeader(head, links, scopeBinders)
+    }
 
     // Links are filtered down to the two the scene graph understands, so
     // anything else used to be dropped without a word: `mesh("sphere")
@@ -1237,63 +1558,32 @@ function walkNode(
         : undefined
     const material = ownMaterial ?? inheritedMaterial
     const reflectorLinks = links.filter(link => link.name === 'reflector')
+    if (reflectorLinks.length > 0 && replicationDepth > 0) {
+        throw sceneError('reflector() is not allowed inside replicate()/iterate()', located(reflectorLinks[0], head))
+    }
     if (reflectorLinks.length > 1 || (reflectorLinks.length === 1 && reflectorState.seen)) {
         throw sceneError('Only one reflector() is supported per scene', reflectorLinks.at(-1))
     }
 
+    const isContainer = head.name === 'replicate' || head.name === 'iterate'
     const node = {
-        id: nodeId(head),
+        id: head.name === 'iterate' ? undefined : nodeId(head),
         type: head.name,
-        transform: head.name === 'replicate' ? {} : buildTransform(head),
+        transform: isContainer ? {} : buildTransform(head),
         children: [],
         parent: parentIndex
     }
 
     if (head.name === 'replicate') Object.assign(node, buildReplicate(head))
+    if (head.name === 'iterate') {
+        node.binder = iterSpec.binderName
+        node.count = iterSpec.count
+    }
     if (head.name === 'mesh') {
-        // mesh() takes exactly one positional, the type. Anything after it was
-        // read past and ignored, so `mesh("box", "sphere")` compiled clean;
-        // with none at all the type read as undefined and the author was told
-        // "Unknown mesh type 'undefined'", naming a type they never wrote
-        // instead of the argument they left out.
-        const meshArgs = Array.isArray(head.args) ? head.args : []
-        if (meshArgs.length !== 1) {
-            throw sceneError(
-                'mesh() takes one positional argument, the mesh type',
-                located(meshArgs[1], head)
-            )
-        }
-        const loaded = meshArgs[0]?.type === 'MeshRef'
-        const meshType = loaded ? 'loaded' : litValue(meshArgs[0], head)
-        if (loaded) {
-            node.meshRef = meshArgs[0].name
-            if (!/^mesh[0-7]$/.test(node.meshRef)) {
-                throw sceneError('Expected a mesh reference (mesh0..mesh7)', located(meshArgs[0], head))
-            }
-        } else if (!MESH_TYPES.has(meshType)) {
-            throw sceneError(
-                `Unknown mesh type '${formatValueSafely(meshType)}'${expected(MESH_TYPES)}`,
-                located(meshArgs[0], head)
-            )
-        }
-        node.meshType = meshType
-        node.meshParams = { ...GEOMETRY_DEFAULTS[meshType] }
-        const shapeKeys = loaded ? new Set() : MESH_PARAM_KEYS[meshType]
-        for (const [key, val] of Object.entries(head.kwargs ?? {})) {
-            if (TRANSFORM_KEYS.has(key)) continue
-            const anchor = located(val, head)
-            if (!shapeKeys.has(key)) {
-                throw sceneError(
-                    `Unknown keyword '${key}' for mesh(${loaded ? node.meshRef : JSON.stringify(meshType)})` +
-                    expected([...TRANSFORM_KEYS, ...shapeKeys]),
-                    anchor
-                )
-            }
-            node.meshParams[key] = validateMeshParam(key, litValue(val, head), anchor, meshType)
-        }
-        if (meshType === 'capsule' && node.meshParams.height < 2 * node.meshParams.radius) {
-            throw sceneError('capsule height must be at least twice its radius', located(head.kwargs?.height, head))
-        }
+        const meshHeader = parseMeshHeader(head, { forbidBinders: scopeBinders.size > 0 })
+        node.meshType = meshHeader.meshType
+        node.meshParams = meshHeader.meshParams
+        if (meshHeader.meshRef !== undefined) node.meshRef = meshHeader.meshRef
     }
     if (head.name === 'volume') {
         assertKnownKeywords(head, VOLUME_KEYS)
@@ -1338,19 +1628,30 @@ function walkNode(
     const index = nodes.length
     nodes.push(node)
 
-    if (head.name === 'group' || head.name === 'replicate') {
-        const groupArgs = Array.isArray(head.args) ? head.args : []
-        for (const grandchild of groupArgs) {
-            const childIndex = walkNode(
-                grandchild,
-                index,
-                ir,
-                material,
-                reflectorState,
-                head,
-                replicationDepth
-            )
-            if (childIndex !== null) node.children.push(childIndex)
+    if (head.name === 'group' || head.name === 'replicate' || head.name === 'iterate') {
+        const childBinders = head.name === 'iterate'
+            ? new Set([...scopeBinders, iterSpec.binderName])
+            : scopeBinders
+        const prevScopeBinders = activeEvalContext?.scopeBinders
+        if (activeEvalContext) activeEvalContext.scopeBinders = childBinders
+        try {
+            const groupArgs = Array.isArray(head.args) ? head.args : []
+            for (const grandchild of groupArgs) {
+                const childIndex = walkNode(
+                    grandchild,
+                    index,
+                    ir,
+                    material,
+                    reflectorState,
+                    head,
+                    replicationDepth,
+                    childBinders,
+                    partsMap
+                )
+                if (childIndex !== null) node.children.push(childIndex)
+            }
+        } finally {
+            if (activeEvalContext) activeEvalContext.scopeBinders = prevScopeBinders
         }
     }
 
@@ -1362,7 +1663,7 @@ function walkNode(
  * @param {object} compilationResult - Output of compile() from lang/index.js
  * @returns {object|null} Scene IR, or null when the program has no scene()
  */
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'mesh', 'volume', 'group', 'replicate']
+const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'mesh', 'volume', 'group', 'replicate', 'iterate']
 
 export function compileScene(compilationResult) {
     const sceneSteps = []
@@ -1407,147 +1708,161 @@ export function compileScene(compilationResult) {
     }
     checkLiteralLimit(sceneAst)
 
-    const settings = {}
-    const sceneKwargs = sceneAst.kwargs && typeof sceneAst.kwargs === 'object' && !Array.isArray(sceneAst.kwargs)
-        ? sceneAst.kwargs
-        : {}
-    for (const [key, val] of Object.entries(sceneKwargs)) {
-        if (!SCENE_SETTING_KEYS.has(key)) {
-            throw sceneError(
-                `Unknown keyword '${key}' for scene()${expected(SCENE_SETTING_KEYS)}`,
-                located(val, sceneAst)
-            )
-        }
-        const spec = SCENE_SETTING_SPEC[key]
-        if (!spec) {
-            // The two probe settings, checked against each other below.
-            settings[key] = litValue(val, sceneAst)
-        } else if (spec.kind === 'vec3') {
-            settings[key] = bindableVectorKw(sceneAst, key, spec.fallback, 3, { nonNegative: true })
-        } else {
-            settings[key] = bindableScalarKw(sceneAst, key, spec.fallback, {
-                min: spec.min,
-                rangeLabel: spec.rangeLabel
-            })
-        }
-    }
-    const reflectionProbe = settings.reflectionProbe
-    const reflectionProbeNode = located(sceneAst.kwargs?.reflectionProbe, sceneAst)
-    if (reflectionProbe !== undefined) {
-        const validProbe = Array.isArray(reflectionProbe) &&
-            reflectionProbe.length === 3 &&
-            reflectionProbe.every(value => typeof value === 'number' && Number.isFinite(value))
-        if (!validProbe) {
-            throw sceneError('reflectionProbe must be a finite vec3', reflectionProbeNode)
-        }
-    }
-    if (settings.reflectionProbeSize !== undefined) {
-        if (reflectionProbe === undefined) {
-            throw sceneError(
-                'reflectionProbeSize requires reflectionProbe',
-                located(sceneAst.kwargs?.reflectionProbeSize, sceneAst)
-            )
-        }
-        const size = settings.reflectionProbeSize
-        if (!Number.isInteger(size) || size < 16 || size > 512) {
-            throw sceneError(
-                'reflectionProbeSize must be an integer between 16 and 512',
-                located(sceneAst.kwargs?.reflectionProbeSize, sceneAst)
-            )
-        }
+    const partsMap = new Map(
+        Array.isArray(compilationResult?.parts)
+            ? compilationResult.parts.filter(p => p && typeof p.name === 'string').map(p => [p.name, p])
+            : []
+    )
+    const evalCtx = {
+        declaredBinders: collectDeclaredBinders(sceneAst),
+        scopeBinders: EMPTY_SET,
+        forbidBindersReason: null
     }
 
-    const ir = {
-        camera: null,
-        lights: [],
-        settings,
-        materials: {},
-        nodes: [],
-        environment: null,
-        fog: null
-    }
-    const reflectorState = { seen: false }
-
-    const sceneArgs = Array.isArray(sceneAst.args) ? sceneAst.args : []
-    for (const child of sceneArgs) {
-        const resolved = asCallChain(child)
-        // Children are calls; settings are keywords. A bare positional is
-        // neither — most often a setting whose name the author left off — and
-        // skipping it dropped `scene(0.15, camera())` in silence.
-        if (!resolved) {
-            throw sceneError(
-                `Unknown scene child '${describePositional(child)}'; ` +
-                `scene() takes node chains as positional arguments ` +
-                `(${SCENE_CHILDREN.join(', ')}) and settings as keyword arguments`,
-                located(child, sceneAst)
-            )
-        }
-
-        // camera(), light() and environment() take no link. One written
-        // there was dropped with its arguments, so
-        // `light(type: "point").emit(strength: 5)` compiled clean.
-        if (LEAF_CALLS.has(resolved.head.name) && resolved.links.length > 0) {
-            const link = resolved.links[0]
-            throw sceneError(
-                `Unknown link '${link.name}()' on ${resolved.head.name}(); ` +
-                `${resolved.head.name}() takes no links`,
-                located(link, resolved.head)
-            )
-        }
-
-        switch (resolved.head.name) {
-            case 'camera':
-            case 'light':
-                addPlacement(ir, resolved.head, null)
-                break
-            case 'environment':
-                // A scene lights from one environment map. A second call used
-                // to replace the first in silence, so the surface the author
-                // could see in the frame was not the one they had wired last.
-                if (ir.environment) {
-                    throw sceneError(
-                        'Only one environment() per scene is supported',
-                        resolved.head
-                    )
-                }
-                ir.environment = buildEnvironment(resolved.head)
-                break
-            case 'fog':
-                if (ir.fog) {
-                    throw sceneError(
-                        'Only one fog() per scene is supported',
-                        resolved.head
-                    )
-                }
-                ir.fog = buildFog(resolved.head)
-                break
-            case 'mesh':
-            case 'volume':
-            case 'group':
-            case 'replicate':
-                walkNode(child, null, ir, undefined, reflectorState)
-                break
-            default:
+    return withEvalContext(evalCtx, () => {
+        const settings = {}
+        const sceneKwargs = sceneAst.kwargs && typeof sceneAst.kwargs === 'object' && !Array.isArray(sceneAst.kwargs)
+            ? sceneAst.kwargs
+            : {}
+        for (const [key, val] of Object.entries(sceneKwargs)) {
+            if (!SCENE_SETTING_KEYS.has(key)) {
                 throw sceneError(
-                    `Unknown scene child '${formatValueSafely(resolved.head.name)}' (allowed: ${SCENE_CHILDREN.join(', ')})`,
-                    resolved.head
+                    `Unknown keyword '${key}' for scene()${expected(SCENE_SETTING_KEYS)}`,
+                    located(val, sceneAst)
                 )
+            }
+            const spec = SCENE_SETTING_SPEC[key]
+            if (!spec) {
+                // The two probe settings, checked against each other below.
+                settings[key] = litValue(val, sceneAst)
+            } else if (spec.kind === 'vec3') {
+                settings[key] = bindableVectorKw(sceneAst, key, spec.fallback, 3, { nonNegative: true })
+            } else {
+                settings[key] = bindableScalarKw(sceneAst, key, spec.fallback, {
+                    min: spec.min,
+                    rangeLabel: spec.rangeLabel
+                })
+            }
         }
-    }
-
-    // A scene may legitimately declare no camera — every camera keyword has a
-    // default, so the node as a whole is optional too. Filling it in here keeps
-    // the renderer's contract simple: ir.camera is always present. Leaving it
-    // null made mesh-renderer dereference it once per frame, which surfaced as
-    // a black canvas and a console.error inside the render loop.
-    if (!ir.camera) ir.camera = defaultCamera()
-    if (ir.nodes.some(node => node.type === 'replicate')) {
-        try {
-            createReplicationPlan(ir)
-        } catch (error) {
-            throw sceneError(error.message, sceneAst)
+        const reflectionProbe = settings.reflectionProbe
+        const reflectionProbeNode = located(sceneAst.kwargs?.reflectionProbe, sceneAst)
+        if (reflectionProbe !== undefined) {
+            const validProbe = Array.isArray(reflectionProbe) &&
+                reflectionProbe.length === 3 &&
+                reflectionProbe.every(value => typeof value === 'number' && Number.isFinite(value))
+            if (!validProbe) {
+                throw sceneError('reflectionProbe must be a finite vec3', reflectionProbeNode)
+            }
         }
-    }
+        if (settings.reflectionProbeSize !== undefined) {
+            if (reflectionProbe === undefined) {
+                throw sceneError(
+                    'reflectionProbeSize requires reflectionProbe',
+                    located(sceneAst.kwargs?.reflectionProbeSize, sceneAst)
+                )
+            }
+            const size = settings.reflectionProbeSize
+            if (!Number.isInteger(size) || size < 16 || size > 512) {
+                throw sceneError(
+                    'reflectionProbeSize must be an integer between 16 and 512',
+                    located(sceneAst.kwargs?.reflectionProbeSize, sceneAst)
+                )
+            }
+        }
 
-    return ir
+        const ir = {
+            camera: null,
+            lights: [],
+            settings,
+            materials: {},
+            nodes: [],
+            environment: null,
+            fog: null
+        }
+        const reflectorState = { seen: false }
+
+        const sceneArgs = Array.isArray(sceneAst.args) ? sceneAst.args : []
+        for (const child of sceneArgs) {
+            const resolved = asCallChain(child)
+            // Children are calls; settings are keywords. A bare positional is
+            // neither — most often a setting whose name the author left off — and
+            // skipping it dropped `scene(0.15, camera())` in silence.
+            if (!resolved) {
+                throw sceneError(
+                    `Unknown scene child '${describePositional(child)}'; ` +
+                    `scene() takes node chains as positional arguments ` +
+                    `(${SCENE_CHILDREN.join(', ')}) and settings as keyword arguments`,
+                    located(child, sceneAst)
+                )
+            }
+
+            // camera(), light() and environment() take no link. One written
+            // there was dropped with its arguments, so
+            // `light(type: "point").emit(strength: 5)` compiled clean.
+            if (LEAF_CALLS.has(resolved.head.name) && resolved.links.length > 0) {
+                const link = resolved.links[0]
+                throw sceneError(
+                    `Unknown link '${link.name}()' on ${resolved.head.name}(); ` +
+                    `${resolved.head.name}() takes no links`,
+                    located(link, resolved.head)
+                )
+            }
+
+            switch (resolved.head.name) {
+                case 'camera':
+                case 'light':
+                    addPlacement(ir, resolved.head, null)
+                    break
+                case 'environment':
+                    // A scene lights from one environment map. A second call used
+                    // to replace the first in silence, so the surface the author
+                    // could see in the frame was not the one they had wired last.
+                    if (ir.environment) {
+                        throw sceneError(
+                            'Only one environment() per scene is supported',
+                            resolved.head
+                        )
+                    }
+                    ir.environment = buildEnvironment(resolved.head)
+                    break
+                case 'fog':
+                    if (ir.fog) {
+                        throw sceneError(
+                            'Only one fog() per scene is supported',
+                            resolved.head
+                        )
+                    }
+                    ir.fog = buildFog(resolved.head)
+                    break
+                case 'mesh':
+                case 'volume':
+                case 'group':
+                case 'replicate':
+                case 'iterate':
+                    walkNode(child, null, ir, undefined, reflectorState, sceneAst, 0, EMPTY_SET, partsMap)
+                    break
+                default:
+                    throw sceneError(
+                        `Unknown scene child '${formatValueSafely(resolved.head.name)}' (allowed: ${SCENE_CHILDREN.join(', ')})`,
+                        resolved.head
+                    )
+            }
+        }
+
+        // A scene may legitimately declare no camera — every camera keyword has a
+        // default, so the node as a whole is optional too. Filling it in here keeps
+        // the renderer's contract simple: ir.camera is always present. Leaving it
+        // null made mesh-renderer dereference it once per frame, which surfaced as
+        // a black canvas and a console.error inside the render loop.
+        if (!ir.camera) ir.camera = defaultCamera()
+        if (ir.nodes.some(node => node.type === 'replicate' || node.type === 'iterate')) {
+            try {
+                createReplicationPlan(ir)
+            } catch (error) {
+                throw sceneError(error.message, error?.location ? { loc: error.location } : sceneAst)
+            }
+        }
+
+        return ir
+    })
 }

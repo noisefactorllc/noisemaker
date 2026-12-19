@@ -137,7 +137,8 @@ await withSceneBrowser(async ({ browser, port }) => {
             'geometry-loaded-obj.dsl', 'geometry-instanced-loaded.dsl',
             'bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl',
             'instancing-basic.dsl', 'replicate-line.dsl', 'replicate-ring.dsl',
-            'replicate-nested.dsl', 'replicate-limits.dsl'
+            'replicate-nested.dsl', 'replicate-limits.dsl',
+            'iterate-grid.dsl', 'iterate-nested.dsl', 'iterate-material.dsl'
         ]) {
             assert.ok(fixtureNames.includes(req), `missing required fixture ${req}`)
         }
@@ -307,7 +308,7 @@ render(o0)` })
                 const cx = Math.floor(width / 2)
                 const cy = Math.floor(height / 2)
                 results[fix.name] = {
-                    ...(fix.name.startsWith('replicate-') && {
+                    ...((fix.name.startsWith('replicate-') || fix.name.startsWith('iterate-')) && {
                         stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
                     }),
                     width: frame0.width,
@@ -1104,6 +1105,42 @@ render(o0)`
             instSummary[name] = { instances, draws, covered, repeatDiff, seekBackDiff }
         }
 
+        // Scene iterate() fixture draw-call and instance-count verification
+        const iterateSummary = {}
+        for (const [name, expectedDraws, expectedInstances] of [
+            ['iterate-grid.dsl', 1, 20],
+            ['iterate-nested.dsl', 1, 30],
+            ['iterate-material.dsl', 3, 15]
+        ]) {
+            const entry = runResult.results[name]
+            assert.ok(entry?.stats, `${name}: expected instancing stats`)
+            assert.equal(entry.stats.drawCount, expectedDraws, `${name}: expected ${expectedDraws} instanced draw(s)`)
+            assert.equal(entry.stats.instanceCount, expectedInstances, `${name}: expected ${expectedInstances} instances`)
+            const bg = entry.bgPixel
+            let fgPixels = 0
+            const buckets = new Set()
+            for (let i = 0; i < entry.data.length; i += 4) {
+                const d = Math.max(
+                    Math.abs(entry.data[i] - bg[0]),
+                    Math.abs(entry.data[i + 1] - bg[1]),
+                    Math.abs(entry.data[i + 2] - bg[2])
+                )
+                if (d > 15) {
+                    fgPixels++
+                    buckets.add(`${entry.data[i] >> 4},${entry.data[i + 1] >> 4},${entry.data[i + 2] >> 4}`)
+                }
+            }
+            assert.ok(fgPixels > 1000, `${name}: expected visible instanced foreground coverage (fgPixels=${fgPixels})`)
+            assert.ok(buckets.size >= 10, `${name}: expected per-instance color variation (uniqueColorBuckets=${buckets.size})`)
+            iterateSummary[name] = {
+                draws: entry.stats.drawCount,
+                instances: entry.stats.instanceCount,
+                bytes: entry.stats.textureBytes,
+                fgPixels,
+                uniqueColorBuckets: buckets.size
+            }
+        }
+
         // 3. WebGL2 reference save / WebGPU cross-backend parity per §2.3
         //    (6 for mesh and background; 8 for smooth volume, 7 for voxel volume)
         const SMOOTH_VOLUME_PARITY_CEILING = 8
@@ -1164,6 +1201,7 @@ render(o0)`
                 invalidDirErrorCount: bg.invalidDirErrors.length
             },
             instancingSummary: instSummary,
+            iterateSummary,
             paritySummary
         }, null, 2))
     } finally {

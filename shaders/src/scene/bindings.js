@@ -15,7 +15,9 @@ import { evaluateOscillator, evaluateMidi, evaluateAudio } from '../runtime/pipe
 import { isAnimationDescriptor } from '../rendering/scene-compiler.js'
 import { SCENE_BINDING_RANGES, UNSAFE_CHANNEL_KEYS, validateEvaluatedSceneBindings } from './binding-specs.js'
 import { REPLICATE_VECTORS } from './replicate.js'
-import { evaluateSignal, isSceneSignal } from './signals.js'
+import { evaluateSignal, hasBinderSignal, isSceneSignal } from './signals.js'
+
+const isHoistableBinding = value => isAnimationDescriptor(value) && !hasBinderSignal(value)
 
 const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale']
 const ROTATION_RANGE = Object.freeze({ min: 0, max: 360 })
@@ -88,7 +90,7 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
 
 function hoistScalar(bindings, target, channel, range, meta, now) {
     if (!target || typeof target !== 'object') return
-    if (!isAnimationDescriptor(target[channel])) return
+    if (!isHoistableBinding(target[channel])) return
     const binding = {
         target,
         channel,
@@ -104,7 +106,7 @@ function hoistScalar(bindings, target, channel, range, meta, now) {
 function hoistVector(bindings, target, channel, arr, range, meta, now) {
     if (!target || typeof target !== 'object' || !Array.isArray(arr)) return
     for (let i = 0; i < arr.length; i++) {
-        if (!isAnimationDescriptor(arr[i])) continue
+        if (!isHoistableBinding(arr[i])) continue
         const binding = {
             target,
             channel,
@@ -140,7 +142,7 @@ export function collectBindings(tree) {
             const arr = node[`_${channel}`]
             if (!Array.isArray(arr)) continue
             for (let i = 0; i < arr.length; i++) {
-                if (isAnimationDescriptor(arr[i])) {
+                if (isHoistableBinding(arr[i])) {
                     const binding = {
                         target: node,
                         channel,
@@ -163,7 +165,7 @@ export function collectBindings(tree) {
                     angle ? ROTATION_RANGE : null, { kind: 'vector', scope: nodeScope, field: channel }, now)
             }
         }
-        if (isAnimationDescriptor(node.threshold)) {
+        if (isHoistableBinding(node.threshold)) {
             hoistScalar(bindings, node, 'threshold', SCENE_BINDING_RANGES.volume.threshold, {
                 kind: 'scalar',
                 scope: nodeScope,
