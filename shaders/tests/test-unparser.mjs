@@ -1692,6 +1692,24 @@ test('GAP-804: unparse and unparseCall require own option properties', () => {
     assertEqual(ownUndef, 'search synth\n');
 });
 
+test('GAP-813: formatValue and unparseCall require own option properties', () => {
+    const inh = Object.create({
+        customFormatter: () => 'CUSTOM',
+        formatTemp: () => 'TEMP',
+        enums: { mode: { a: 1 } },
+    });
+    assertEqual(formatValue(1.5, null, inh), '1.5');
+    assertEqual(formatValue({ kind: 'temp', index: 0 }, null, inh), formatValue({ kind: 'temp', index: 0 }, null, {}));
+    assertEqual(formatValue({ kind: 'temp', index: 0 }, null, { formatTemp: (i) => `OWN_TEMP_${i}` }), 'OWN_TEMP_0');
+    assertEqual(unparseCall({ name: 'osc', kwargs: { speed: 1.5 }, args: [] }, inh), 'osc(speed: 1.5)');
+    assertEqual(formatValue(1.5, null, { customFormatter: () => 'OWN' }), 'OWN');
+    assertEqual(
+        formatValue(1.5, null, Object.assign(Object.create({ customFormatter: () => 'CUSTOM' }), { customFormatter: undefined })),
+        '1.5'
+    );
+    assertEqual(formatValue(1.5, null, () => 'LEGACY'), 'LEGACY');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

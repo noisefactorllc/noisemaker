@@ -559,10 +559,13 @@ function formatValue(value, spec, options = {}, sourceForm) {
         ? { customFormatter: options } // Legacy: 3rd arg was customFormatter
         : (options && typeof options === 'object' ? options : {})
     // Temporary surfaces represent nested effect chains, not named surfaces.
-    if (value?.kind === 'temp' && safeOptions.formatTemp) {
-        return safeOptions.formatTemp(value.index)
+    const formatTemp = ownProp(safeOptions, 'formatTemp')
+    if (value?.kind === 'temp' && formatTemp) {
+        return formatTemp(value.index)
     }
-    const { customFormatter, enums = {} } = safeOptions
+    const customFormatter = ownProp(safeOptions, 'customFormatter')
+    const rawEnums = ownProp(safeOptions, 'enums')
+    const enums = rawEnums === undefined ? {} : rawEnums
 
     // Try custom formatter first if provided
     if (customFormatter) {
