@@ -33,7 +33,7 @@ export function isValidDiscreteIntBound(value) {
  * @returns {{ ok: true, rounded: number, value: number, outOfRange: boolean } | { ok: false, reason: 'non-finite' | 'out-of-precision' }}
  */
 export function coerceDiscreteInt(raw, bounds = {}, validateClampedResult = false) {
-    const safeBounds = bounds && typeof bounds === 'object' ? bounds : {}
+    const safeBounds = bounds && typeof bounds === 'object' && !Array.isArray(bounds) ? bounds : {}
     const min = Object.hasOwn(safeBounds, 'min') ? safeBounds.min : undefined
     const max = Object.hasOwn(safeBounds, 'max') ? safeBounds.max : undefined
     if (typeof raw !== 'number' || !Number.isFinite(raw)) {

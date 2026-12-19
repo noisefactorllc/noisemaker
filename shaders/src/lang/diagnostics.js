@@ -46,10 +46,14 @@ const diagnostics = {
 const sourceLocations = new WeakMap()
 
 export function rememberSourceLocation(loc, position) {
-  if (!loc || typeof loc !== 'object' || !position || typeof position !== 'object') return
+  if (!loc || typeof loc !== 'object' || Array.isArray(loc) || !position || typeof position !== 'object' || Array.isArray(position)) return
   sourceLocations.set(loc, {
-    line: loc.line, col: loc.col,
-    source: { line: position.line, col: position.column }
+    line: Object.hasOwn(loc, 'line') ? loc.line : undefined,
+    col: Object.hasOwn(loc, 'col') ? loc.col : undefined,
+    source: {
+      line: Object.hasOwn(position, 'line') ? position.line : undefined,
+      col: Object.hasOwn(position, 'column') ? position.column : undefined,
+    }
   })
 }
 

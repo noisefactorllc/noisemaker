@@ -35,6 +35,10 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
             if (Array.isArray(v)) {
                 const items = new Array(v.length)
                 for (let index = 0; index < v.length; index++) {
+                    if (!Object.hasOwn(v, index)) {
+                        items[index] = 'null'
+                        continue
+                    }
                     let item
                     try {
                         item = v[index]

@@ -10,10 +10,14 @@ export function normalizeMemberPath(value) {
     }
     if (!value) { return null }
     if (Array.isArray(value)) {
-        const parts = value
-            .filter(seg => typeof seg === 'string')
-            .map(seg => seg.trim())
-            .filter(Boolean)
+        const parts = []
+        for (let i = 0; i < value.length; i++) {
+            if (!Object.hasOwn(value, i)) continue
+            const seg = value[i]
+            if (typeof seg !== 'string') continue
+            const trimmed = seg.trim()
+            if (trimmed) parts.push(trimmed)
+        }
         return parts.length ? parts : null
     }
     if (typeof value === 'string') {
@@ -30,6 +34,7 @@ export function pathStartsWith(path, prefix) {
     if (!Array.isArray(prefix) || !prefix.length) { return true }
     if (!Array.isArray(path) || path.length < prefix.length) { return false }
     for (let i = 0; i < prefix.length; i++) {
+        if (!Object.hasOwn(path, i) || !Object.hasOwn(prefix, i)) { return false }
         if (path[i] !== prefix[i]) { return false }
     }
     return true
@@ -69,14 +74,20 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 // A parameter's own table is independent of same-named program bindings.
 export function parameterChoices(spec, registry = enums) {
-    const path = normalizeMemberPath(spec?.enum || spec?.enumPath)
-    if (!path) return spec?.choices
+    if (!isPlainRecord(spec)) return undefined
+    const choices = ownProp(spec, 'choices')
+    const path = normalizeMemberPath(ownProp(spec, 'enum') || ownProp(spec, 'enumPath'))
+    if (!path) return choices
     let table = isPlainRecord(registry) && Object.hasOwn(registry, path[0]) ? registry
         : Object.hasOwn(enums, path[0]) ? enums : stdEnums
     for (const segment of path) {
-        if (!isPlainRecord(table) || !Object.hasOwn(table, segment)) return spec.choices
+        if (!isPlainRecord(table) || !Object.hasOwn(table, segment)) return choices
         table = table[segment]
     }
     return table
@@ -91,12 +102,12 @@ export function choiceValue(table, name) {
 // Only shorten a member in the slot that gives it meaning. Older programs
 // may use another standard enum (e.g. oscType.linear for oscKind.tri).
 export function bareMemberName(node, spec) {
-    if (node?.type !== 'Member' || !Array.isArray(node.path)) return undefined
+    if (!isPlainRecord(node) || ownProp(node, 'type') !== 'Member' || !Array.isArray(ownProp(node, 'path'))) return undefined
     const path = node.path
     const name = path.at(-1)
     const table = parameterChoices(spec)
     if (!isPlainRecord(table) || !isBareName(name)) return undefined
-    const prefix = normalizeMemberPath(spec.enum || spec.enumPath)
+    const prefix = normalizeMemberPath(ownProp(spec, 'enum') || ownProp(spec, 'enumPath'))
     if (prefix && path.length === prefix.length + 1 && pathStartsWith(path, prefix) &&
         choiceValue(table, name) !== undefined) return name
     if (path.length !== 2 || !Object.hasOwn(stdEnums, path[0])) return undefined
@@ -111,7 +122,7 @@ export function bareMemberName(node, spec) {
 // are independent expressions.
 export function enumArguments(call, searchOrder, fallback) {
     const slots = new Map()
-    if (!call || typeof call !== 'object') return slots
+    if (!isPlainRecord(call)) return slots
     function add(value, spec) {
         if (!value || !spec || !(spec.choices || spec.enumPath || spec.enum)) return
         if (value.type === 'Random' && value.fn === 'pick') {
@@ -133,7 +144,7 @@ export function enumArguments(call, searchOrder, fallback) {
         for (const ns of order) {
             if (typeof ns !== 'string' || !ns) continue
             const op = `${ns}.${call.name}`
-            const opArgs = ops[op]?.args
+            const opArgs = Object.hasOwn(ops, op) ? ops[op]?.args : undefined
             const fbArgs = isPlainRecord(fallback) && Object.hasOwn(fallback, op) ? fallback[op] : undefined
             const args = Array.isArray(opArgs) ? opArgs : (Array.isArray(fbArgs) ? fbArgs : null)
             if (!args) continue

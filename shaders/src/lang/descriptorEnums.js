@@ -28,10 +28,13 @@ import { stdEnums } from './std_enums.js'
  */
 function asEnumNumber(resolved) {
     if (typeof resolved === 'number') return Number.isFinite(resolved) ? resolved : undefined
-    if (resolved && resolved.type === 'Number') {
-        return typeof resolved.value === 'number' && Number.isFinite(resolved.value) ? resolved.value : undefined
+    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved)) return undefined
+    const type = Object.hasOwn(resolved, 'type') ? resolved.type : undefined
+    const value = Object.hasOwn(resolved, 'value') ? resolved.value : undefined
+    if (type === 'Number') {
+        return typeof value === 'number' && Number.isFinite(value) ? value : undefined
     }
-    if (resolved && resolved.type === 'Boolean') return resolved.value ? 1 : 0
+    if (type === 'Boolean') return value ? 1 : 0
     return undefined
 }
 
@@ -47,7 +50,9 @@ function asEnumNumber(resolved) {
 export function resolveStdEnumPath(path) {
     if (!Array.isArray(path) || path.length === 0) return undefined
     let cur = stdEnums
-    for (const part of path) {
+    for (let i = 0; i < path.length; i++) {
+        if (!Object.hasOwn(path, i)) return undefined
+        const part = path[i]
         if (typeof part !== 'string') return undefined
         if (!cur || typeof cur !== 'object') return undefined
         if (!Object.prototype.hasOwnProperty.call(cur, part)) return undefined
@@ -79,13 +84,15 @@ export function resolveStdEnumPath(path) {
  * @returns {number|undefined} The enum's numeric value, or undefined
  */
 export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEnumPath) {
-    if (!node || typeof node !== 'object') return undefined
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return undefined
     const resolve = typeof resolvePath === 'function' ? resolvePath : resolveStdEnumPath
-    if (node.type === 'Number') {
-        return typeof node.value === 'number' && Number.isFinite(node.value) ? node.value : undefined
+    const type = Object.hasOwn(node, 'type') ? node.type : undefined
+    if (type === 'Number') {
+        const value = Object.hasOwn(node, 'value') ? node.value : undefined
+        return typeof value === 'number' && Number.isFinite(value) ? value : undefined
     }
-    if (node.type === 'Member') return asEnumNumber(resolve(node.path))
-    if (node.type === 'Ident') return asEnumNumber(resolve([enumName, node.name]))
+    if (type === 'Member') return asEnumNumber(resolve(Object.hasOwn(node, 'path') ? node.path : undefined))
+    if (type === 'Ident') return asEnumNumber(resolve([enumName, Object.hasOwn(node, 'name') ? node.name : undefined]))
     return undefined
 }
 
