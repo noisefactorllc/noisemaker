@@ -1166,6 +1166,9 @@ function runWebGL2UnfilteredPass(backend, fragmentSource, inputEntries, dstTextu
     let fbo = null
     try {
         vs = gl.createShader(gl.VERTEX_SHADER)
+        if (!vs) {
+            throw new Error(`${label}: failed to create vertex shader`)
+        }
         gl.shaderSource(vs, FULLSCREEN_GLSL_VERT)
         gl.compileShader(vs)
         if (!gl.getShaderParameter(vs, gl.COMPILE_STATUS)) {
@@ -1173,6 +1176,9 @@ function runWebGL2UnfilteredPass(backend, fragmentSource, inputEntries, dstTextu
         }
 
         fs = gl.createShader(gl.FRAGMENT_SHADER)
+        if (!fs) {
+            throw new Error(`${label}: failed to create fragment shader`)
+        }
         gl.shaderSource(fs, fragmentSource)
         gl.compileShader(fs)
         if (!gl.getShaderParameter(fs, gl.COMPILE_STATUS)) {
@@ -1180,6 +1186,9 @@ function runWebGL2UnfilteredPass(backend, fragmentSource, inputEntries, dstTextu
         }
 
         program = gl.createProgram()
+        if (!program) {
+            throw new Error(`${label}: failed to create program`)
+        }
         gl.attachShader(program, vs)
         gl.attachShader(program, fs)
         gl.linkProgram(program)
@@ -1188,7 +1197,13 @@ function runWebGL2UnfilteredPass(backend, fragmentSource, inputEntries, dstTextu
         }
 
         vao = gl.createVertexArray()
+        if (!vao) {
+            throw new Error(`${label}: failed to create vertex array`)
+        }
         fbo = gl.createFramebuffer()
+        if (!fbo) {
+            throw new Error(`${label}: failed to create framebuffer`)
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, dstTex.handle, 0)
         const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)

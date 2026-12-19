@@ -13,6 +13,7 @@ import {
     decodePointIdLimbs,
     encodePointIdLimbs,
     readRawRgbaTexture,
+    runUnfilteredRgba32fCopyGpuPass,
     validatePointOperator,
     writeRawRgbaTexture,
 } from '../src/runtime/point-resource.js'
@@ -185,4 +186,79 @@ test('resolveLegacyEmitterBinding enforces canonical non-negative safe-integer s
         emitterStep: 0n,
     })
     assert.equal(explicitZero.ownerStep, 0)
+})
+
+test('runUnfilteredRgba32fCopyGpuPass rejects null WebGL2 shader, program, VAO, and framebuffer allocations and cleans up earlier objects', async () => {
+    const cases = [
+        ['vs', /failed to create vertex shader/, { deleted: [] }],
+        ['fs', /failed to create fragment shader/, { deleted: ['vs'] }],
+        ['program', /failed to create program/, { deleted: ['vs', 'fs'] }],
+        ['vao', /failed to create vertex array/, { deleted: ['program', 'vs', 'fs'] }],
+        ['fbo', /failed to create framebuffer/, { deleted: ['vao', 'program', 'vs', 'fs'] }],
+    ]
+
+    for (const [failAt, pattern, expected] of cases) {
+        const deleted = []
+        let boundFbo = 'unset'
+        const gl = {
+            VERTEX_SHADER: 0x8b31,
+            FRAGMENT_SHADER: 0x8b30,
+            COMPILE_STATUS: 0x8b81,
+            LINK_STATUS: 0x8b82,
+            FRAMEBUFFER: 0x8d40,
+            TEXTURE0: 0x84c0,
+            CURRENT_PROGRAM: 1,
+            VERTEX_ARRAY_BINDING: 2,
+            FRAMEBUFFER_BINDING: 3,
+            VIEWPORT: 4,
+            ACTIVE_TEXTURE: 5,
+            TEXTURE_BINDING_2D: 6,
+            BLEND: 7,
+            SCISSOR_TEST: 8,
+            DEPTH_TEST: 9,
+            CULL_FACE: 10,
+            getParameter: (p) => {
+                if (p === 4) return [0, 0, 1, 1]
+                if (p === 5) return 0x84c0
+                return null
+            },
+            isEnabled: () => false,
+            activeTexture: () => {},
+            createShader: (type) => {
+                if (type === 0x8b31) return failAt === 'vs' ? null : 'vs'
+                return failAt === 'fs' ? null : 'fs'
+            },
+            shaderSource: () => {},
+            compileShader: () => {},
+            getShaderParameter: () => true,
+            createProgram: () => failAt === 'program' ? null : 'program',
+            attachShader: () => {},
+            linkProgram: () => {},
+            getProgramParameter: () => true,
+            createVertexArray: () => failAt === 'vao' ? null : 'vao',
+            createFramebuffer: () => failAt === 'fbo' ? null : 'fbo',
+            bindFramebuffer: (_target, fbo) => { boundFbo = fbo },
+            bindVertexArray: () => {},
+            useProgram: () => {},
+            bindTexture: () => {},
+            enable: () => {},
+            disable: () => {},
+            viewport: () => {},
+            deleteFramebuffer: (f) => deleted.push(f),
+            deleteVertexArray: (v) => deleted.push(v),
+            deleteProgram: (p) => deleted.push(p),
+            deleteShader: (s) => deleted.push(s),
+        }
+        const backend = {
+            name: 'webgl2',
+            gl,
+            textures: new Map([
+                ['src', { handle: 'hsrc', width: 1, height: 1, format: 'rgba32f' }],
+                ['dst', { handle: 'hdst', width: 1, height: 1, format: 'rgba32f' }],
+            ]),
+        }
+        await assert.rejects(() => runUnfilteredRgba32fCopyGpuPass(backend, 'src', 'dst'), pattern)
+        assert.deepEqual(deleted, expected.deleted, `cleanup mismatch when ${failAt} creation fails`)
+        assert.equal(boundFbo, null, 'finally must restore previous framebuffer binding')
+    }
 })
