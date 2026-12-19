@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { FogNode, computeFogDistance, applyFogLinear } from '../src/scene/fog.js'
+import { FogNode, FOG_MODE_CODE, FOG_DISTANCE_CODE, computeFogDistance, applyFogLinear } from '../src/scene/fog.js'
 import { SceneNode, isVectorLike } from '../src/scene/node.js'
 import { CameraNode } from '../src/scene/camera.js'
 import { LightNode } from '../src/scene/light.js'
@@ -87,4 +87,39 @@ test('backend diagnostics reject array spec, filter non-finite line/col, and tol
     const diag = toDiagnostic(toxic, { backend: 'webgpu', stage: 'compile' })
     assert.ok(diag instanceof ShaderDiagnostic)
     assert.equal(diag.detail, 'fallback-text')
+})
+
+test('FogNode requires own type for descriptors and fog code maps use null prototypes (GAP-751)', () => {
+    assert.equal(Object.getPrototypeOf(FOG_MODE_CODE), null)
+    assert.equal(Object.getPrototypeOf(FOG_DISTANCE_CODE), null)
+    for (const key of ['toString', 'constructor', '__proto__']) {
+        assert.equal(FOG_MODE_CODE[key], undefined)
+        assert.equal(FOG_DISTANCE_CODE[key], undefined)
+    }
+
+    const inheritedOsc = Object.create({ type: 'Oscillator', oscType: 0 })
+    const inheritedSig = Object.create({ type: 'SceneSignal' })
+    const fromInherited = new FogNode({
+        color: [inheritedOsc, 0.2, 0.3],
+        near: inheritedSig,
+        far: inheritedOsc,
+        density: inheritedOsc,
+    })
+    assert.deepEqual(fromInherited.color, [0, 0.2, 0.3])
+    assert.equal(fromInherited.near, 0)
+    assert.equal(fromInherited.far, 100)
+    assert.equal(fromInherited.density, 0.01)
+
+    const ownOsc = { type: 'Oscillator', oscType: 0 }
+    const ownSig = { type: 'SceneSignal' }
+    const fromOwn = new FogNode({
+        color: [ownOsc, 0.2, 0.3],
+        near: ownSig,
+        far: ownOsc,
+        density: ownOsc,
+    })
+    assert.equal(fromOwn.color[0], ownOsc)
+    assert.equal(fromOwn.near, ownSig)
+    assert.equal(fromOwn.far, ownOsc)
+    assert.equal(fromOwn.density, ownOsc)
 })

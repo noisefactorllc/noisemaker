@@ -11,18 +11,18 @@
 export const FOG_MODES = Object.freeze(['linear', 'exp', 'exp2'])
 export const FOG_DISTANCE_MODES = Object.freeze(['radial', 'plane', 'planeAbs'])
 
-export const FOG_MODE_CODE = Object.freeze({
+export const FOG_MODE_CODE = Object.freeze(Object.assign(Object.create(null), {
     none: 0,
     linear: 1,
     exp: 2,
     exp2: 3
-})
+}))
 
-export const FOG_DISTANCE_CODE = Object.freeze({
+export const FOG_DISTANCE_CODE = Object.freeze(Object.assign(Object.create(null), {
     radial: 0,
     plane: 1,
     planeAbs: 2
-})
+}))
 
 export const FOG_DEFAULTS = Object.freeze({
     mode: 'linear',
@@ -46,6 +46,7 @@ function isAnimationDescriptor(value) {
     return Boolean(
         value &&
         typeof value === 'object' &&
+        Object.hasOwn(value, 'type') &&
         (value.type === 'Oscillator' || value.type === 'Midi' || value.type === 'Audio' || value.type === 'SceneSignal')
     )
 }
