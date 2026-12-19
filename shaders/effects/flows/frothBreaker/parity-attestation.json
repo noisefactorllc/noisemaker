@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothBreaker",
-  "sourceHash": "2fd000ca838454625f3a4c5bf35b264020d245be20799d95adc55e43b6dc7f8c",
+  "sourceHash": "ff5a98403975cc219d7f575978045ae8ac61e138b03d6211fce25411331c3a9f",
   "caseHash": "07614f2e02633415cee98f8519bd29817d85ab28d26b793d8185cd89d44bbb95",
   "resolution": [
     64,
