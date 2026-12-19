@@ -316,6 +316,7 @@ const testEntries = [
   { file: 'shaders/tests/test_scene_hierarchy_tree_replicate_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_procedural_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_binding_specs_channel_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_worm_overlay_strict_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

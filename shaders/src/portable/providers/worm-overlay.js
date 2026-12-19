@@ -168,6 +168,33 @@ function defaultCreateCanvas(width, height) {
  * @param {{createCanvas?: Function}} [host] - Host services
  * @param {{key: string|null, canvas: object|null}} [cache] - The full trace, kept for the next tile
  */
+function formatValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function assertPositiveSafeInteger(value, label) {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+        throw new RangeError(`drawWormOverlay ${label} must be a positive safe integer, got ${formatValue(value)}`)
+    }
+    return value
+}
+
+function assertNonNegativeSafeInteger(value, label) {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+        throw new RangeError(`drawWormOverlay ${label} must be a non-negative safe integer, got ${formatValue(value)}`)
+    }
+    return value
+}
+
 export async function drawWormOverlay(recipe, parameters, texture, context, host = {}, cache = null) {
     if (!recipe || typeof recipe !== 'object' || Array.isArray(recipe)) {
         throw new TypeError('drawWormOverlay requires a recipe object')
@@ -179,19 +206,32 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     if (typeof updateTexture !== 'function') {
         throw new TypeError('drawWormOverlay requires context.updateTexture to be a function')
     }
+    checkWormOverlayRecipe(recipe)
+    assertPositiveSafeInteger(width, 'width')
+    assertPositiveSafeInteger(height, 'height')
     // Worms depend on the whole image, so a tile traces the full image and
     // uploads its own window. Without a tile region the full resolution is
     // the canvas size, and the trace and upload are unchanged.
-    const fullResolution = context.fullResolution && typeof context.fullResolution === 'object'
-        ? context.fullResolution
-        : [width, height]
-    const drawWidth = fullResolution[0] ?? width
-    const drawHeight = fullResolution[1] ?? height
-    const tileOffset = context.tileOffset && typeof context.tileOffset === 'object'
-        ? context.tileOffset
-        : [0, 0]
+    let drawWidth = width
+    let drawHeight = height
+    if (context.fullResolution !== undefined && context.fullResolution !== null) {
+        if (typeof context.fullResolution !== 'object') {
+            throw new RangeError(`drawWormOverlay fullResolution must be a 2-element dimension pair, got ${formatValue(context.fullResolution)}`)
+        }
+        drawWidth = assertPositiveSafeInteger(context.fullResolution[0], 'drawWidth')
+        drawHeight = assertPositiveSafeInteger(context.fullResolution[1], 'drawHeight')
+    }
+    let tileX = 0
+    let tileY = 0
+    if (context.tileOffset !== undefined && context.tileOffset !== null) {
+        if (typeof context.tileOffset !== 'object') {
+            throw new RangeError(`drawWormOverlay tileOffset must be a 2-element offset pair, got ${formatValue(context.tileOffset)}`)
+        }
+        tileX = assertNonNegativeSafeInteger(context.tileOffset[0], 'tileOffset[0]')
+        tileY = assertNonNegativeSafeInteger(context.tileOffset[1], 'tileOffset[1]')
+    }
     const tiled = drawWidth !== width || drawHeight !== height ||
-        tileOffset[0] !== 0 || tileOffset[1] !== 0
+        tileX !== 0 || tileY !== 0
     const safeParameters = parameters && typeof parameters === 'object' ? parameters : {}
     const safeParams = params && typeof params === 'object' ? params : {}
     const seedKey = safeParameters.seed
@@ -220,7 +260,7 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
             throw new Error('drawWormOverlay: unable to acquire 2d canvas context for tile output')
         }
         outCtx.drawImage(source,
-            tileOffset[0], drawHeight - height - tileOffset[1], width, height,
+            tileX, drawHeight - height - tileY, width, height,
             0, 0, width, height)
         updateTexture(texture, output)
     }
@@ -299,7 +339,7 @@ export function checkWormOverlayRecipe(recipe) {
         throw new Error('the worm overlay recipe is refused: recipe must be an object')
     }
     const problems = []
-    if (!Number.isInteger(recipe.layers) || recipe.layers < 1) {
+    if (!Number.isSafeInteger(recipe.layers) || recipe.layers < 1) {
         problems.push('layers must be a positive integer')
     }
     for (const key of ['densityDefault', 'stride', 'strideDeviation']) {
@@ -377,7 +417,7 @@ export function checkWormOverlayRecipe(recipe) {
             if (typeof spec.base !== 'number' || !Number.isFinite(spec.base)) {
                 problems.push(`${field}.base must be a finite number`)
             }
-            if (spec.modulus !== undefined && (!Number.isInteger(spec.modulus) || spec.modulus < 1)) {
+            if (spec.modulus !== undefined && (!Number.isSafeInteger(spec.modulus) || spec.modulus < 1)) {
                 problems.push(`${field}.modulus must be a positive integer`)
             }
             if (spec.divide !== undefined && (typeof spec.divide !== 'number' || !Number.isFinite(spec.divide) || spec.divide <= 0)) {
