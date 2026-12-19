@@ -1,5 +1,38 @@
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function assertPositiveSafeInt(value, name) {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+        throw new RangeError(`${name} must be a positive safe integer (got ${formatValue(value)})`)
+    }
+}
+
 function particleTexture(graph) {
-    const textures = [...graph.textures].filter(([id]) => /^global_xyz_(node|id)_/.test(id))
+    if (!graph || typeof graph !== 'object' || Array.isArray(graph)) {
+        throw new TypeError('matched particle workload requires a graph object')
+    }
+    if (!graph.textures || typeof graph.textures === 'string' || typeof graph.textures[Symbol.iterator] !== 'function') {
+        throw new TypeError('matched particle workload requires an iterable graph.textures collection')
+    }
+    const textures = []
+    for (const entry of graph.textures) {
+        if (!Array.isArray(entry) || entry.length < 2) continue
+        const [id, texture] = entry
+        if (typeof id === 'string' && /^global_xyz_(node|id)_/.test(id)) {
+            textures.push([id, texture])
+        }
+    }
     if (textures.length !== 1) {
         throw new Error('A matched workload must have one scoped particle texture')
     }
@@ -7,12 +40,24 @@ function particleTexture(graph) {
 }
 
 function matchParticleGraph(graph, stateSize) {
+    assertPositiveSafeInt(stateSize, 'stateSize')
     const [, texture] = particleTexture(graph)
+    if (!texture || typeof texture !== 'object') {
+        throw new TypeError('The scoped particle texture metadata must be an object')
+    }
     const scope = texture.width?.param
     if (typeof scope !== 'string' || !scope.startsWith('stateSize_') || texture.height?.param !== scope) {
         throw new Error('The particle texture must use the same scoped size on both axes')
     }
-    const passes = graph.passes.filter(({ uniforms }) => uniforms && Object.hasOwn(uniforms, scope))
+    if (!Array.isArray(graph.passes)) {
+        throw new TypeError('matched particle workload requires a graph.passes array')
+    }
+    for (const pass of graph.passes) {
+        if (!pass || typeof pass !== 'object' || Array.isArray(pass)) {
+            throw new TypeError('matched particle workload graph.passes entries must be objects')
+        }
+    }
+    const passes = graph.passes.filter(({ uniforms }) => uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, scope))
     if (!passes.some(({ uniforms }) => uniforms[scope] === stateSize)) {
         throw new Error('The compiled graph does not contain the authored particle size')
     }
@@ -23,10 +68,20 @@ function matchParticleGraph(graph, stateSize) {
 }
 
 export function installMatchedParticleWorkload(renderer, stateSize) {
+    if (!renderer || typeof renderer !== 'object' || Array.isArray(renderer) || typeof renderer._createRuntime !== 'function') {
+        throw new TypeError('installMatchedParticleWorkload requires a renderer with _createRuntime()')
+    }
+    assertPositiveSafeInt(stateSize, 'stateSize')
     const createRuntime = renderer._createRuntime
     renderer._createRuntime = async function (dsl, options) {
+        if (!options || typeof options !== 'object' || Array.isArray(options) || !options.graph || typeof options.graph !== 'object') {
+            throw new TypeError('installMatchedParticleWorkload requires options.graph')
+        }
         matchParticleGraph(options.graph, stateSize)
         const pipeline = await createRuntime.call(this, dsl, options)
+        if (!pipeline || typeof pipeline !== 'object' || typeof pipeline.compilePrograms !== 'function') {
+            throw new TypeError('installMatchedParticleWorkload requires pipeline.compilePrograms()')
+        }
         const compilePrograms = pipeline.compilePrograms
         pipeline.compilePrograms = function (graph) {
             if (graph) matchParticleGraph(graph, stateSize)
@@ -37,11 +92,25 @@ export function installMatchedParticleWorkload(renderer, stateSize) {
 }
 
 export function readMatchedParticleCount(pipeline, stateSize) {
+    assertPositiveSafeInt(stateSize, 'stateSize')
+    if (
+        !pipeline ||
+        typeof pipeline !== 'object' ||
+        Array.isArray(pipeline) ||
+        !pipeline.surfaces ||
+        typeof pipeline.surfaces.get !== 'function' ||
+        !pipeline.backend ||
+        typeof pipeline.backend !== 'object' ||
+        !pipeline.backend.textures ||
+        typeof pipeline.backend.textures.get !== 'function'
+    ) {
+        throw new TypeError('readMatchedParticleCount requires a pipeline with graph, surfaces, and backend.textures')
+    }
     const [id] = particleTexture(pipeline.graph)
     const surface = pipeline.surfaces.get(id.slice('global_'.length))
     const texture = pipeline.backend.textures.get(surface?.read)
     if (!texture || texture.width !== stateSize || texture.height !== stateSize) {
-        throw new Error(`Expected a ${stateSize}x${stateSize} particle texture, got ${texture?.width}x${texture?.height}`)
+        throw new Error(`Expected a ${stateSize}x${stateSize} particle texture, got ${formatValue(texture?.width)}x${formatValue(texture?.height)}`)
     }
     return texture.width * texture.height
 }

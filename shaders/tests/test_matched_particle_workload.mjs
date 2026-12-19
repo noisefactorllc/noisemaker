@@ -71,3 +71,73 @@ test('the matched fixture records each original DSL hash and authored particle s
         assert.equal(program.matchedParticleStateSize, expected[id])
     }
 })
+
+test('installMatchedParticleWorkload and readMatchedParticleCount validate renderer, pipeline, graph, and stateSize', async () => {
+    for (const badRenderer of [null, undefined, 42, [], {}]) {
+        assert.throws(
+            () => installMatchedParticleWorkload(badRenderer, 1024),
+            (err) => err instanceof TypeError && /renderer/i.test(err.message),
+        )
+    }
+
+    const validRenderer = () => ({
+        async _createRuntime() {
+            return { compilePrograms() {} }
+        },
+    })
+    for (const badSize of [0, -1, 1.5, NaN, Infinity, '1024', null, Symbol('size')]) {
+        assert.throws(
+            () => installMatchedParticleWorkload(validRenderer(), badSize),
+            (err) => err instanceof RangeError && /stateSize/i.test(err.message),
+        )
+    }
+
+    const missingOptionsRenderer = validRenderer()
+    installMatchedParticleWorkload(missingOptionsRenderer, 1024)
+    await assert.rejects(
+        () => missingOptionsRenderer._createRuntime('', null),
+        (err) => err instanceof TypeError && /graph/i.test(err.message),
+    )
+    await assert.rejects(
+        () => missingOptionsRenderer._createRuntime('', { graph: { textures: null, passes: [] } }),
+        (err) => err instanceof TypeError && /textures/i.test(err.message),
+    )
+    await assert.rejects(
+        () => missingOptionsRenderer._createRuntime('', {
+            graph: {
+                textures: new Map([[Symbol('sym'), {}], [surfaceId, { width: { param: sizeUniform }, height: { param: sizeUniform } }]]),
+                passes: [null, { uniforms: { stateSize: 1024, [sizeUniform]: 1024 } }],
+            },
+        }),
+        (err) => err instanceof TypeError && /pass/i.test(err.message),
+    )
+
+    const badPipelineRenderer = {
+        async _createRuntime() {
+            return {}
+        },
+    }
+    installMatchedParticleWorkload(badPipelineRenderer, 1024)
+    await assert.rejects(
+        () => badPipelineRenderer._createRuntime('', { graph: graph() }),
+        (err) => err instanceof TypeError && /compilePrograms/i.test(err.message),
+    )
+
+    for (const badPipeline of [null, undefined, 42, {}, { graph: graph() }, { graph: graph(), surfaces: {} }]) {
+        assert.throws(
+            () => readMatchedParticleCount(badPipeline, 1024),
+            (err) => err instanceof TypeError && /pipeline/i.test(err.message),
+        )
+    }
+    const validPipeline = {
+        graph: graph(),
+        surfaces: new Map([['xyz_node_2', { read: 'particle-read' }]]),
+        backend: { textures: new Map([['particle-read', { width: 1024, height: 1024 }]]) },
+    }
+    for (const badSize of [0, -1, 1.5, NaN, Infinity, '1024', Symbol('size')]) {
+        assert.throws(
+            () => readMatchedParticleCount(validPipeline, badSize),
+            (err) => err instanceof RangeError && /stateSize/i.test(err.message),
+        )
+    }
+})
