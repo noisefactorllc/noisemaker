@@ -600,11 +600,12 @@ export function measurePipelineBytes(pipeline, options = {}) {
         return { totalBytes: 0, liveHandles: 0, byCategory, textures, handleMap }
     }
 
-    const explicitObject = toIdSet(opts.objectTextureIds)
-    const explicitOrder = toIdSet(opts.orderTextureIds)
-    const explicitView = toIdSet(opts.viewTextureIds)
-    const explicitTarget = toIdSet(opts.targetTextureIds)
-    const rowAlignment = opts.rowAlignment === undefined ? 1 : opts.rowAlignment
+    const explicitObject = toIdSet(ownProp(opts, 'objectTextureIds'))
+    const explicitOrder = toIdSet(ownProp(opts, 'orderTextureIds'))
+    const explicitView = toIdSet(ownProp(opts, 'viewTextureIds'))
+    const explicitTarget = toIdSet(ownProp(opts, 'targetTextureIds'))
+    const rawRowAlignment = ownProp(opts, 'rowAlignment')
+    const rowAlignment = rawRowAlignment === undefined ? 1 : rawRowAlignment
 
     const seenHandles = new Set()
     let totalBytes = 0

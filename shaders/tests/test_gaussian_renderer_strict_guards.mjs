@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
-import { GpuMemoryBudget, computeTextureBytes, computeStagingBufferBytes } from '../src/runtime/gpu-memory-budget.js'
+import { GpuMemoryBudget, computeTextureBytes, computeStagingBufferBytes, measurePipelineBytes } from '../src/runtime/gpu-memory-budget.js'
 import { mat4 } from '../src/scene/math.js'
 
 function mockResource(budget = new GpuMemoryBudget()) {
@@ -184,4 +184,37 @@ test('GAP-778: computeTextureBytes and computeStagingBufferBytes require own pro
         computeStagingBufferBytes({ width: 4, height: 4, format: 'rgba8', backend: 'webgl2' }),
         64
     )
+})
+
+test('GAP-782: measurePipelineBytes ignores inherited prototype options', () => {
+    const pipeline = {
+        backend: {
+            textures: new Map([
+                ['tex_a', { width: 4, height: 4, format: 'rgba8', handle: {} }],
+                ['tex_b', { width: 4, height: 4, format: 'rgba8', handle: {} }],
+                ['tex_c', { width: 4, height: 4, format: 'rgba8', handle: {} }],
+                ['tex_d', { width: 4, height: 4, format: 'rgba8', handle: {} }],
+            ]),
+        },
+    }
+
+    const inherited = measurePipelineBytes(pipeline, Object.create({
+        objectTextureIds: ['tex_a'],
+        orderTextureIds: ['tex_b'],
+        viewTextureIds: ['tex_c'],
+        targetTextureIds: ['tex_d'],
+        rowAlignment: 256,
+    }))
+    assert.equal(inherited.totalBytes, 256)
+    assert.deepEqual(inherited.byCategory, { object: 0, order: 0, view: 0, target: 256 })
+
+    const own = measurePipelineBytes(pipeline, {
+        objectTextureIds: ['tex_a'],
+        orderTextureIds: ['tex_b'],
+        viewTextureIds: ['tex_c'],
+        targetTextureIds: ['tex_d'],
+        rowAlignment: 256,
+    })
+    assert.equal(own.totalBytes, 4096)
+    assert.deepEqual(own.byCategory, { object: 1024, order: 1024, view: 1024, target: 1024 })
 })
