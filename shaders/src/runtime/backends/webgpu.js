@@ -4458,21 +4458,24 @@ export class WebGPUBackend extends Backend {
      */
     createStorageBuffer(binding, pass, state) {
         const bufferName = binding.name
+        const rawWidth = state?.screenWidth
+        const rawHeight = state?.screenHeight
+        const width = rawWidth === undefined || rawWidth === null ? 1280 : rawWidth
+        const height = rawHeight === undefined || rawHeight === null ? 720 : rawHeight
+        if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+            return null
+        }
 
         // Determine buffer size based on binding type and context
         let byteSize = 0
 
         // For output buffers (both naming conventions): 4 floats per pixel (RGBA) * width * height
         if (bufferName === 'output_buffer' || bufferName === 'outputBuffer') {
-            const width = state?.screenWidth || 1280
-            const height = state?.screenHeight || 720
             byteSize = width * height * 4 * 4 // 4 channels * 4 bytes per float
         }
         // For stats_buffer: enough for all workgroups + 2 for final result
         // Max workgroups = ceil(width/8) * ceil(height/8)
         else if (bufferName === 'stats_buffer') {
-            const width = state?.screenWidth || 1280
-            const height = state?.screenHeight || 720
             const workgroupsX = Math.ceil(width / 8)
             const workgroupsY = Math.ceil(height / 8)
             const numWorkgroups = workgroupsX * workgroupsY
@@ -4482,21 +4485,23 @@ export class WebGPUBackend extends Backend {
         }
         // For downsample buffers and others, estimate based on typical usage
         else if (bufferName.includes('downsample')) {
-            const width = state?.screenWidth || 1280
-            const height = state?.screenHeight || 720
             // Assume 1/16 of original size
             byteSize = Math.ceil(width / 4) * Math.ceil(height / 4) * 4 * 4
         }
         else {
             // Default to screen-sized RGBA buffer
-            const width = state?.screenWidth || 1280
-            const height = state?.screenHeight || 720
             byteSize = width * height * 4 * 4
         }
 
+        if (!Number.isSafeInteger(byteSize) || byteSize <= 0) return null
+
         // Ensure minimum size and alignment
         byteSize = Math.max(256, byteSize)
-        byteSize = Math.ceil(byteSize / 256) * 256 // Align to 256 bytes
+        const alignedByteSize = Math.ceil(byteSize / 256) * 256 // Align to 256 bytes
+        if (!Number.isSafeInteger(alignedByteSize) || alignedByteSize <= 0) return null
+        const maxBufferSize = this.device?.limits?.maxBufferSize
+        if (maxBufferSize !== undefined && alignedByteSize > maxBufferSize) return null
+        byteSize = alignedByteSize
 
         const existing = this.storageBuffers.get(bufferName)
         if (existing?.size >= byteSize) return existing
@@ -5294,8 +5299,15 @@ export class WebGPUBackend extends Backend {
         const bytesPerPixel = format === 'rgba16float' ? 8 : 4
         const width = canvasTexture.width
         const height = canvasTexture.height
-        const bytesPerRow = Math.ceil(width * bytesPerPixel / 256) * 256
-        const size = bytesPerRow * height
+        const rowBytes = Number.isSafeInteger(width) && width > 0 ? width * bytesPerPixel : Number.NaN
+        const bytesPerRow = Number.isSafeInteger(rowBytes) ? Math.ceil(rowBytes / 256) * 256 : Number.NaN
+        const size = Number.isSafeInteger(bytesPerRow) && Number.isSafeInteger(height) && height > 0
+            ? bytesPerRow * height
+            : Number.NaN
+        if (!Number.isSafeInteger(size) || size <= 0) {
+            for (const { reject } of requests) reject(new RangeError(`Invalid canvas copy dimensions ${width}x${height}`))
+            return null
+        }
         const limit = this.device.limits?.maxBufferSize
         if (limit !== undefined && size > limit) {
             for (const { reject } of requests) reject(new Error(`The canvas copy needs ${size} bytes, more than the device's maxBufferSize of ${limit}`))

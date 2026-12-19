@@ -450,5 +450,49 @@ test('createSingleUniformBuffer and _safeUniformArrayCount guard oversized array
     assert.deepStrictEqual(Array.from(new Float32Array(lastWrite.bytes.buffer)), [1, 2, 3, 4, 5, 0])
 })
 
+test('_encodeCanvasCopy and createStorageBuffer reject non-positive and unsafe buffer sizes', () => {
+    const prevUsage = globalThis.GPUBufferUsage
+    globalThis.GPUBufferUsage = { COPY_DST: 4, MAP_READ: 1, STORAGE: 128, COPY_SRC: 2 }
+    try {
+        const b = backend()
+        let createCalls = 0
+        b.canvasFormat = 'rgba8unorm'
+        b.storageBuffers = new Map()
+        b.retiredStorageBuffers = []
+        b.device = {
+            limits: { maxBufferSize: 1024 * 1024 },
+            createBuffer(desc) {
+                createCalls++
+                return { size: desc.size, destroy() {} }
+            }
+        }
+
+        for (const dims of [{ width: 10, height: Number.NaN }, { width: 10, height: -1 }, { width: 0, height: 10 }, { width: 2 ** 52, height: 2 }]) {
+            let rejected = null
+            b._canvasCopyRequests = [{ reject(err) { rejected = err } }]
+            assert.strictEqual(b._encodeCanvasCopy({ copyTextureToBuffer() {} }, dims), null)
+            assert.ok(rejected instanceof RangeError, `expected RangeError for ${dims.width}x${dims.height}`)
+        }
+        assert.strictEqual(createCalls, 0)
+
+        for (const state of [
+            { screenWidth: Number.NaN, screenHeight: 10 },
+            { screenWidth: -10, screenHeight: 10 },
+            { screenWidth: 0, screenHeight: 10 },
+            { screenWidth: 1e200, screenHeight: 1e200 },
+            { screenWidth: 1024, screenHeight: 1024 }
+        ]) {
+            assert.strictEqual(b.createStorageBuffer({ name: 'output_buffer' }, {}, state), null)
+        }
+        assert.strictEqual(createCalls, 0)
+
+        const ok = b.createStorageBuffer({ name: 'output_buffer' }, {}, { screenWidth: 16, screenHeight: 16 })
+        assert.strictEqual(ok.size, 4096)
+        assert.strictEqual(createCalls, 1)
+    } finally {
+        globalThis.GPUBufferUsage = prevUsage
+    }
+})
+
 console.log(`\nWebGPU struct layout: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
