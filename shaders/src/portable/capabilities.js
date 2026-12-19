@@ -45,7 +45,7 @@ function refuse(diagnostics) {
     return error
 }
 
-function formatCapabilityValue(value) {
+function formatValue(value) {
     if (typeof value === 'string') return value
     if (typeof value === 'symbol') return value.toString()
     try {
@@ -59,11 +59,10 @@ function formatCapabilityValue(value) {
     }
 }
 
-const keyOf = (id, version) => (
-    typeof id === 'string' && typeof version === 'number' && Number.isInteger(version)
-        ? `${id}@${version}`
-        : null
-)
+function keyOf(id, version) {
+    if (typeof id !== 'string' || typeof version !== 'number' || !Number.isInteger(version)) return null
+    return `${id}@${version}`
+}
 
 /**
  * A registry of providers. The engine has one, which the registration
@@ -80,12 +79,12 @@ export function createCapabilityRegistry() {
             const diagnostics = []
             if (read.descriptor.id !== id || read.descriptor.version !== version) {
                 diagnostics.push(diagnostic('invalid-descriptor', 'descriptor',
-                    `the descriptor describes ${read.descriptor.id} version ${read.descriptor.version}, not ${formatCapabilityValue(id)} version ${formatCapabilityValue(version)}`))
+                    `the descriptor describes ${read.descriptor.id} version ${read.descriptor.version}, not ${formatValue(id)} version ${formatValue(version)}`))
             }
             if (typeof create !== 'function') diagnostics.push(diagnostic('invalid-provider', 'create', 'create must be a function'))
             const key = keyOf(id, version)
             if (key !== null && providers.has(key)) {
-                diagnostics.push(diagnostic('duplicate-provider', 'id', `a provider of ${id} version ${version} is already registered`))
+                diagnostics.push(diagnostic('duplicate-provider', 'id', `a provider of ${formatValue(id)} version ${formatValue(version)} is already registered`))
             }
             if (diagnostics.length > 0) throw refuse(diagnostics)
             const provider = Object.freeze({ id, version, descriptor: Object.freeze(read.descriptor), create })
@@ -94,7 +93,7 @@ export function createCapabilityRegistry() {
         },
         get(id, version) {
             const key = keyOf(id, version)
-            return key !== null ? (providers.get(key) ?? null) : null
+            return key === null ? null : (providers.get(key) ?? null)
         },
         versions(id) {
             if (typeof id !== 'string') return []
@@ -151,9 +150,9 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
         const versions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declaration.id) : []
         diagnostics.push(versions.length > 0
             ? diagnostic('incompatible-provider', `capabilities.${index}.version`,
-                `${formatCapabilityValue(declaration.id)} is provided for version ${versions.join(', ')}, not ${formatCapabilityValue(declaration.version)}`)
+                `${formatValue(declaration.id)} is provided for version ${versions.join(', ')}, not ${formatValue(declaration.version)}`)
             : diagnostic('missing-provider', `capabilities.${index}`,
-                `no provider is registered for capability ${formatCapabilityValue(declaration.id)} version ${formatCapabilityValue(declaration.version)}`))
+                `no provider is registered for capability ${formatValue(declaration.id)} version ${formatValue(declaration.version)}`))
     })
     if (diagnostics.length === 0) {
         diagnostics.push(...checkCapabilityDeclarations(definition, resolved.map(entry => entry.provider.descriptor)).diagnostics)
@@ -173,7 +172,20 @@ const capabilityUse = new WeakMap()
  *   names whose values start a regeneration, and the texture names whose
  *   allocation does
  */
-export function setCapabilityUse(effect, { dependencies, resources = [] }) {
+export function setCapabilityUse(effect, use) {
+    if (!effect || typeof effect !== 'object') {
+        throw new TypeError('setCapabilityUse requires an effect object')
+    }
+    if (!use || typeof use !== 'object') {
+        throw new TypeError('setCapabilityUse requires a usage object')
+    }
+    const { dependencies, resources = [] } = use
+    if (!dependencies || typeof dependencies === 'string' || typeof dependencies[Symbol.iterator] !== 'function') {
+        throw new TypeError('setCapabilityUse requires iterable dependencies')
+    }
+    if (!resources || typeof resources === 'string' || typeof resources[Symbol.iterator] !== 'function') {
+        throw new TypeError('setCapabilityUse requires iterable resources')
+    }
     capabilityUse.set(effect, Object.freeze({ dependencies: Object.freeze([...dependencies]), resources: Object.freeze([...resources]) }))
 }
 
@@ -185,7 +197,7 @@ export function setCapabilityUse(effect, { dependencies, resources = [] }) {
  * @returns {{dependencies: string[], resources: string[]}|null}
  */
 export function capabilityUseOf(effect) {
-    return (effect && capabilityUse.get(effect)) ?? null
+    return (effect && typeof effect === 'object' ? capabilityUse.get(effect) : null) ?? null
 }
 
 /**

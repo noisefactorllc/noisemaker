@@ -254,3 +254,16 @@ test('constructor and replay guard null/non-object renderer, options, and entrie
     assert.deepEqual(fresh.calls, [])
     assert.equal(fresh.history.cursor, 0)
 })
+
+test('EditHistory guards null renderer, null options, and malformed replay entries', async () => {
+    assert.throws(() => new EditHistory(null), /Expected a renderer object/)
+    assert.throws(() => new EditHistory('bad'), /Expected a renderer object/)
+
+    const renderer = { currentDsl: initial, compile: async () => ({}) }
+    const history = new EditHistory(renderer, null)
+    assert.equal(history.cursor, 0)
+
+    await assert.rejects(() => history.replay(null), TypeError)
+    await assert.rejects(() => history.replay('not-an-array'), TypeError)
+    await assert.rejects(() => history.replay([null]), /Invalid edit history chain/)
+})

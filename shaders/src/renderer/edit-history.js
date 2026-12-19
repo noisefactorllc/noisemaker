@@ -27,9 +27,7 @@ export class EditHistory {
     #pending = Promise.resolve()
 
     constructor(renderer, options = {}) {
-        if (!renderer || typeof renderer !== 'object') {
-            throw new TypeError('Expected a renderer with compile()')
-        }
+        if (!renderer || typeof renderer !== 'object') throw new TypeError('Expected a renderer object')
         const { maxEntries = 100, maxBytes = 8 * 1024 * 1024 } =
             options && typeof options === 'object' ? options : {}
         program(renderer.currentDsl)
@@ -140,13 +138,9 @@ export class EditHistory {
 
     /** Validate the entire chain first. A compile failure keeps the accepted prefix. */
     async replay(entries) {
-        if (!Array.isArray(entries)) {
-            throw new TypeError('Expected an array of edit history entries')
-        }
+        if (!Array.isArray(entries)) throw new TypeError('Expected an array of edit history entries')
         const chain = entries.map(entry => {
-            if (!entry || typeof entry !== 'object') {
-                throw new Error('Invalid edit history chain')
-            }
+            if (!entry || typeof entry !== 'object') throw new Error('Invalid edit history chain')
             const { revision, route, before, after } = entry
             return { revision, route, before, after }
         })

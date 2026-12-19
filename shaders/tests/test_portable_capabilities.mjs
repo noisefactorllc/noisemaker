@@ -1758,3 +1758,42 @@ test('GAP-637: drawWormOverlay validates updateTexture and acquired 2D canvas co
         /2d canvas context/,
     )
 })
+
+test('capabilities registry and setCapabilityUse guard Symbol/null-prototype keys and invalid usage inputs', async () => {
+    const {
+        createCapabilityRegistry,
+        getPortableCapability,
+        resolvePortableCapabilities,
+        setCapabilityUse,
+        capabilityUseOf,
+    } = await import('../src/portable/capabilities.js')
+
+    const nullProto = Object.create(null)
+    assert.equal(getPortableCapability(Symbol('id'), 1), null)
+    assert.equal(getPortableCapability('example/cap', nullProto), null)
+
+    const reg = createCapabilityRegistry()
+    assert.throws(
+        () => reg.register({
+            id: Symbol('id'),
+            version: nullProto,
+            descriptor: { id: 'example/cap', version: 1 },
+            create: () => ({}),
+        }),
+        /Portable capability:.*Symbol\(id\).*\[object Object\]/
+    )
+
+    const resolved = resolvePortableCapabilities({
+        capabilities: [{ id: Symbol('cap'), version: nullProto }],
+    }, reg)
+    assert.deepEqual(resolved.resolved, [])
+    assert.equal(resolved.diagnostics.length, 1)
+    assert.equal(resolved.diagnostics[0].code, 'missing-provider')
+
+    assert.throws(() => setCapabilityUse(null, { dependencies: [] }), TypeError)
+    assert.throws(() => setCapabilityUse({}, null), TypeError)
+    assert.throws(() => setCapabilityUse({}, { dependencies: 123 }), TypeError)
+    assert.throws(() => setCapabilityUse({}, { dependencies: 'abc' }), TypeError)
+    assert.throws(() => setCapabilityUse({}, { dependencies: [], resources: 123 }), TypeError)
+    assert.equal(capabilityUseOf(Symbol('eff')), null)
+})

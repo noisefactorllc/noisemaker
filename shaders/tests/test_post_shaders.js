@@ -30,4 +30,10 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
   assert.ok(src.includes('2.2'), 'has gamma constant')
 }
 
+// Null options fall back to default non-linearized present shader
+{
+  assert.strictEqual(presentShader('glsl', null), presentShader('glsl'))
+  assert.strictEqual(presentShader('wgsl', null), presentShader('wgsl'))
+}
+
 console.log('Post shader tests passed')
