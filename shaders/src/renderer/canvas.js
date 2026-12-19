@@ -3723,7 +3723,7 @@ export class CanvasRenderer {
                     choicesToRegister[namespace][instance.func][key] = Object.create(null)
 
                     for (const [name, val] of Object.entries(spec.choices)) {
-                        if (name.endsWith(':')) continue
+                        if (val === null || name.endsWith(':')) continue
                         choicesToRegister[namespace][instance.func][key][name] = { type: 'Number', value: val }
                         const sanitized = sanitizeEnumName(name)
                         if (sanitized && sanitized !== name) {

@@ -716,3 +716,25 @@ test('CanvasRenderer guards Symbol/null-prototype inputs, malformed options/bund
     renderer.applyStepParameterValues({ step_0: { bad: 1, u: 3.5 } })
     assert.equal(renderer._pipeline.graph.passes[0].uniforms.u, 3.5)
 })
+
+test('registerEffectWithRuntime skips null choice entries matching shaders-pragma and effect-validator (GAP-729)', () => {
+    const renderer = Object.create(CanvasRenderer.prototype)
+    const registered = renderer.registerEffectWithRuntime({
+        namespace: 'user',
+        name: 'gap729NullChoices',
+        instance: {
+            func: 'gap729NullChoices',
+            globals: {
+                mode: {
+                    type: 'int',
+                    default: 0,
+                    choices: { 'Section:': null, divider: null, 'alt divider': null, alpha: 0, beta: 1 },
+                },
+            },
+        },
+    })
+    const modeChoices = registered.user.gap729NullChoices.mode
+    assert.deepEqual(Object.keys(modeChoices), ['alpha', 'beta'])
+    assert.deepEqual(modeChoices.alpha, { type: 'Number', value: 0 })
+    assert.deepEqual(modeChoices.beta, { type: 'Number', value: 1 })
+})
