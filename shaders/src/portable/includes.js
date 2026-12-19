@@ -49,10 +49,24 @@ function foldCase(name) {
     return folded
 }
 
+function safeText(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 /** Compare two strings by unsigned UTF-8 byte order (lexical byte comparison). */
 export function compareUtf8Bytes(a, b) {
-    const ba = ENCODER.encode(a)
-    const bb = ENCODER.encode(b)
+    const ba = ENCODER.encode(safeText(a))
+    const bb = ENCODER.encode(safeText(b))
     const len = Math.min(ba.length, bb.length)
     for (let i = 0; i < len; i++) {
         if (ba[i] !== bb[i]) return ba[i] - bb[i]
@@ -79,7 +93,7 @@ function decodeUtf8(bytes) {
 
 function encodeUtf8(value) {
     if (value instanceof Uint8Array) return value
-    return ENCODER.encode(String(value))
+    return ENCODER.encode(safeText(value))
 }
 
 function hasNonEmptyIncludeStem(entry, lang) {

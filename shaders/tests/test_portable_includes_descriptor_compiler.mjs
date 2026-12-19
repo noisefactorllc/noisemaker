@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+    compareUtf8Bytes,
+    resolvePackageIncludes,
+    computeStageIncludeDigest,
+} from '../src/portable/includes.js'
+import {
+    normalizeCapabilityDescriptors,
+    checkCapabilityDeclarations,
+    sameDescriptor,
+} from '../src/portable/descriptor.js'
+import { swapGraph } from '../src/runtime/compiler.js'
+
+test('includes helpers handle Symbol, null-prototype, and non-string map keys without TypeError', () => {
+    assert.equal(typeof compareUtf8Bytes(Symbol('a'), 'b'), 'number')
+    assert.equal(typeof compareUtf8Bytes(Object.create(null), 'b'), 'number')
+
+    const res = resolvePackageIncludes({
+        fileMap: new Map([
+            [null, 'ignored'],
+            [123, 'ignored'],
+            [Symbol('k'), 'ignored'],
+            ['shared/extra.glsl', 'float x() { return 1.0; }'],
+        ]),
+        declaredIncludes: [],
+        stageEntries: [],
+    })
+    assert.equal(res.diagnostics.length, 1)
+    assert.equal(res.diagnostics[0].code, 'undeclared-shared-file')
+
+    const digest = computeStageIncludeDigest({
+        stagePath: 'glsl/a.glsl',
+        sourceBytes: Object.create(null),
+        reachableIncludes: [Symbol('dep'), Object.create(null)],
+    })
+    assert.match(digest, /^[0-9a-f]{64}$/)
+})
+
+test('descriptor helpers safely format Symbol/null-prototype values and distinguish Symbols in sameDescriptor', () => {
+    const symRead = normalizeCapabilityDescriptors([{}], Symbol('caps'))
+    assert.ok(symRead.diagnostics.length > 0)
+    assert.ok(symRead.diagnostics[0].path.startsWith('Symbol(caps).0'))
+
+    const nullProtoRead = normalizeCapabilityDescriptors([{}], Object.create(null))
+    assert.ok(nullProtoRead.diagnostics.length > 0)
+    assert.ok(nullProtoRead.diagnostics[0].path.startsWith('[object Object].0'))
+
+    const desc = {
+        id: 'acme/demo',
+        version: 1,
+        bindings: { parameters: { gain: { types: ['float'] } } },
+    }
+
+    const verCheck = checkCapabilityDeclarations(
+        { capabilities: [{ id: 'acme/demo', version: Symbol('v') }] },
+        [desc]
+    )
+    assert.equal(verCheck.diagnostics.length, 1)
+    assert.equal(verCheck.diagnostics[0].code, 'unsupported-capability-version')
+    assert.ok(verCheck.diagnostics[0].message.includes('Symbol(v)'))
+
+    const typeCheck = checkCapabilityDeclarations(
+        {
+            globals: { g: { type: Symbol('t') } },
+            capabilities: [{ id: 'acme/demo', version: 1, bindings: { parameters: { gain: 'g' } } }],
+        },
+        [desc]
+    )
+    assert.equal(typeCheck.diagnostics.length, 1)
+    assert.equal(typeCheck.diagnostics[0].code, 'invalid-binding')
+    assert.ok(typeCheck.diagnostics[0].message.includes('Symbol(t)'))
+
+    const boundNameCheck = checkCapabilityDeclarations(
+        {
+            globals: { g: { type: 'float' } },
+            capabilities: [{ id: 'acme/demo', version: 1, bindings: { parameters: { gain: Object.create(null) } } }],
+        },
+        [desc]
+    )
+    assert.equal(boundNameCheck.diagnostics.length, 1)
+    assert.equal(boundNameCheck.diagnostics[0].code, 'invalid-binding')
+    assert.ok(boundNameCheck.diagnostics[0].message.includes('[object Object]'))
+
+    const sharedSym = Symbol('same')
+    assert.equal(sameDescriptor(sharedSym, sharedSym), true)
+    assert.equal(sameDescriptor(Symbol('a'), Symbol('a')), false)
+    assert.equal(sameDescriptor(Symbol('a'), Symbol('b')), false)
+    assert.doesNotThrow(() => sameDescriptor({ toJSON() { throw new Error('boom') } }, {}))
+    assert.equal(sameDescriptor({ toJSON() { return undefined } }, { a: 1 }), false)
+})
+
+test('swapGraph rejects array pipelines and tolerates thrown errors with throwing getters or undefined toJSON', () => {
+    const arrPipeline = []
+    assert.equal(swapGraph(arrPipeline, { passes: [] }), false)
+    assert.equal(Object.hasOwn(arrPipeline, 'swapRefusal'), false)
+
+    const origError = console.error
+    const logged = []
+    console.error = (...args) => logged.push(args)
+    try {
+        const throwingMessageErr = {
+            get code() { throw new Error('toxic code') },
+            get message() { throw new Error('toxic message') },
+            get detail() { throw new Error('toxic detail') },
+            toJSON() { throw new Error('toxic json') },
+        }
+        const pipeline1 = {
+            runPendingLifecycleInits() {
+                throw throwingMessageErr
+            },
+        }
+        assert.equal(swapGraph(pipeline1, { passes: [] }), false)
+        assert.equal(pipeline1.swapRefusal, throwingMessageErr)
+
+        const undefinedJsonErr = { toJSON() { return undefined } }
+        const pipeline2 = {
+            runPendingLifecycleInits() {
+                throw undefinedJsonErr
+            },
+        }
+        assert.equal(swapGraph(pipeline2, { passes: [] }), false)
+        assert.equal(logged.length, 2)
+        for (const [, text] of logged) {
+            assert.equal(typeof text, 'string')
+            assert.ok(text.length > 0)
+        }
+    } finally {
+        console.error = origError
+    }
+})

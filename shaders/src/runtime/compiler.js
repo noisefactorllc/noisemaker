@@ -10,7 +10,7 @@ import { createPipeline } from './pipeline.js'
 import { compileScene, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 
 function normalizeOptions(options) {
-    return options && typeof options === 'object' ? options : {}
+    return options && typeof options === 'object' && !Array.isArray(options) ? options : {}
 }
 
 /**
@@ -416,13 +416,13 @@ function formatError(err) {
         return safeString(err)
     }
     const code = readErrorProp(err, 'code')
-    const diagnostics = readErrorProp(err, 'diagnostics')
+    const diagnostics = code === 'ERR_COMPILATION_FAILED' ? readErrorProp(err, 'diagnostics') : null
     if (code === 'ERR_COMPILATION_FAILED' && Array.isArray(diagnostics)) {
         return diagnostics
-            .filter(d => d && readErrorProp(d, 'severity') === 'error')
+            .filter(d => d && typeof d === 'object' && readErrorProp(d, 'severity') === 'error')
             .map(d => {
-                const dMsg = readErrorProp(d, 'message')
-                let msg = dMsg ? safeString(dMsg) : 'Unknown error'
+                const rawMsg = readErrorProp(d, 'message')
+                let msg = rawMsg ? safeString(rawMsg) : 'Unknown error'
                 const loc = readErrorProp(d, 'location')
                 if (loc && typeof loc === 'object') {
                     msg += ` (line ${safeString(readErrorProp(loc, 'line'))}, col ${safeString(readErrorProp(loc, 'column'))})`
@@ -431,28 +431,33 @@ function formatError(err) {
             })
             .join('; ') || 'Unknown compilation error'
     }
-    const errors = readErrorProp(err, 'errors')
+    const errors = (code === 'ERR_EXPANSION_FAILED' || code === 'ERR_VOLUME_ATLAS_SIZE')
+        ? readErrorProp(err, 'errors')
+        : null
     if ((code === 'ERR_EXPANSION_FAILED' || code === 'ERR_VOLUME_ATLAS_SIZE')
         && Array.isArray(errors)) {
         return errors
             .map(e => {
-                const eMsg = readErrorProp(e, 'message')
-                return eMsg ? safeString(eMsg) : safeString(e)
+                const rawMsg = e && typeof e === 'object' ? readErrorProp(e, 'message') : undefined
+                return rawMsg ? safeString(rawMsg) : safeString(e)
             })
             .join('; ')
     }
-    const detail = readErrorProp(err, 'detail')
     if (code === 'ERR_SHADER_COMPILE') {
+        const detail = readErrorProp(err, 'detail')
         return detail ? safeString(detail) : 'Shader compile error'
     }
     const message = readErrorProp(err, 'message')
     if (message) return safeString(message)
+    const detail = readErrorProp(err, 'detail')
     if (detail) return safeString(detail)
     try {
-        return JSON.stringify(err)
+        const json = JSON.stringify(err)
+        if (typeof json === 'string') return json
     } catch {
-        return safeString(err)
+        // Fall through to safeString.
     }
+    return safeString(err)
 }
 
 /**
@@ -506,7 +511,7 @@ export function compileGraphFor(pipeline, newSource, options = {}) {
  * @returns {boolean} False when the pipeline could not take the graph
  */
 export function swapGraph(pipeline, newGraph) {
-    if (!pipeline || typeof pipeline !== 'object') {
+    if (!pipeline || typeof pipeline !== 'object' || Array.isArray(pipeline)) {
         return false
     }
     pipeline.swapRefusal = null

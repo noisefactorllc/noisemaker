@@ -223,12 +223,12 @@ function readObject(value, path, diagnostics, state, depth) {
 
 // A value's JSON form with object keys in sorted order, so that two values
 // compare equal whatever order their keys were written in.
-function canonical(value, active = new Map()) {
+function canonical(value, active = new Map(), symbols = new Map()) {
     if (Array.isArray(value)) {
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
-            return `[${value.map(item => canonical(item, active)).join(',')}]`
+            return `[${value.map(item => canonical(item, active, symbols)).join(',')}]`
         } finally {
             active.delete(value)
         }
@@ -237,13 +237,22 @@ function canonical(value, active = new Map()) {
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
-            return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key], active)}`).join(',')}}`
+            return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key], active, symbols)}`).join(',')}}`
         } finally {
             active.delete(value)
         }
     }
     if (typeof value === 'bigint') return `<BigInt:${value.toString()}>`
-    return JSON.stringify(value)
+    if (typeof value === 'symbol') {
+        if (!symbols.has(value)) symbols.set(value, symbols.size)
+        return `<Symbol:${symbols.get(value)}:${value.toString()}>`
+    }
+    try {
+        const json = JSON.stringify(value)
+        return json !== undefined ? json : `<${typeof value}>`
+    } catch {
+        return `<Unserializable:${formatLabel(value)}>`
+    }
 }
 
 function unknownFields(value, known, path, diagnostics, of) {
@@ -470,7 +479,8 @@ export function normalizeCapabilityDescriptor(raw) {
  * @returns {boolean}
  */
 export function sameDescriptor(a, b) {
-    return canonical(a) === canonical(b)
+    const symbols = new Map()
+    return canonical(a, new Map(), symbols) === canonical(b, new Map(), symbols)
 }
 
 /**
