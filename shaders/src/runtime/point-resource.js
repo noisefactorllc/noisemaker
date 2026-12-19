@@ -513,12 +513,14 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
         createNames.add(item.name)
     }
 
+    const opts = options && typeof options === 'object' ? options : {}
+    const kind = Object.hasOwn(opts, 'kind') ? opts.kind : undefined
     if (operator.requiresGaussian === true) {
-        if (options.kind !== 'gaussians' || !existingNames.has('scale') || !existingNames.has('rotation')) {
+        if (kind !== 'gaussians' || !existingNames.has('scale') || !existingNames.has('rotation')) {
             throw new PointResourceError(
                 `Operator "${operator.name}" requires a Gaussian point resource with scale and rotation`,
                 'POINT_RESOURCE_NOT_GAUSSIAN',
-                { operator: operator.name, kind: options.kind }
+                { operator: operator.name, kind }
             )
         }
     }
@@ -555,7 +557,7 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
 
     for (const name of drops) {
         if (CORE_REQUIRED_ATTRIBUTE_NAMES.has(name) ||
-            (options.kind === 'gaussians' && GAUSSIAN_REQUIRED_ATTRIBUTE_NAMES.has(name))) {
+            (kind === 'gaussians' && GAUSSIAN_REQUIRED_ATTRIBUTE_NAMES.has(name))) {
             throw new PointOperatorContractError(
                 `Operator "${operator.name}" cannot drop required attribute "${name}"`,
                 'POINT_OPERATOR_REQUIRED_ATTRIBUTE_DROP',

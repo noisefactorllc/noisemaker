@@ -2166,3 +2166,42 @@ test('convertToGaussians reuses existing linearColor when linearColorData is nul
     points.dispose()
     assert.equal(budget.liveBytes, 0)
 })
+
+test('validatePointOperator requires own kind option property and handles null options (GAP-826)', () => {
+    const gaussianOp = {
+        name: 'gap826Gauss',
+        topologyChange: 'none',
+        reads: ['position'],
+        writes: ['position'],
+        requiresGaussian: true,
+    }
+    const gaussianAttrs = { position: {}, scale: {}, rotation: {} }
+    assert.throws(
+        () => validatePointOperator(gaussianOp, gaussianAttrs, Object.create({ kind: 'gaussians' })),
+        (err) => err.code === 'POINT_RESOURCE_NOT_GAUSSIAN'
+    )
+    assert.throws(
+        () => validatePointOperator(gaussianOp, gaussianAttrs, Object.assign(Object.create({ kind: 'gaussians' }), { kind: undefined })),
+        (err) => err.code === 'POINT_RESOURCE_NOT_GAUSSIAN'
+    )
+    assert.throws(
+        () => validatePointOperator(gaussianOp, gaussianAttrs, null),
+        (err) => err.code === 'POINT_RESOURCE_NOT_GAUSSIAN'
+    )
+    assert.doesNotThrow(
+        () => validatePointOperator(gaussianOp, gaussianAttrs, { kind: 'gaussians' })
+    )
+
+    const dropScaleOp = {
+        name: 'gap826Drop',
+        topologyChange: 'none',
+        drops: ['scale'],
+    }
+    assert.doesNotThrow(
+        () => validatePointOperator(dropScaleOp, gaussianAttrs, Object.create({ kind: 'gaussians' }))
+    )
+    assert.throws(
+        () => validatePointOperator(dropScaleOp, gaussianAttrs, { kind: 'gaussians' }),
+        (err) => err.code === 'POINT_OPERATOR_REQUIRED_ATTRIBUTE_DROP'
+    )
+})
