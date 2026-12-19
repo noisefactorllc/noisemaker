@@ -106,7 +106,7 @@ export class PointAttributeLayoutError extends Error {
     constructor(diagnostics, message = null) {
         const list = Array.isArray(diagnostics) && diagnostics.length > 0
             ? diagnostics.map(entry => ({
-                code: String(entry?.code || 'invalid-point-attribute-layout'),
+                code: typeof entry?.code === 'string' && entry.code ? entry.code : (entry?.code ? formatValue(entry.code) : 'invalid-point-attribute-layout'),
                 path: typeof entry?.path === 'string' ? entry.path : '',
                 message: typeof entry?.message === 'string' ? entry.message : 'invalid point attribute layout',
             }))

@@ -725,3 +725,14 @@ test('replaceFromPortablePackage refuses missing or renamed live attributes befo
     resource.dispose()
     assert.equal(budget.liveBytes, 0)
 })
+
+test('PointAttributeLayoutError formats null-prototype and throwing entry.code values without raw TypeError', () => {
+    const nullProto = Object.create(null)
+    const badCode = { toString() { throw new Error('boom') } }
+    for (const code of [nullProto, badCode, Symbol('c')]) {
+        const err = new PointAttributeLayoutError([{ code, path: 'pointAttributeLayout', message: 'bad' }])
+        assert.equal(err instanceof PointAttributeLayoutError, true)
+        assert.equal(typeof err.code, 'string')
+        assert.ok(err.code.length > 0)
+    }
+})
