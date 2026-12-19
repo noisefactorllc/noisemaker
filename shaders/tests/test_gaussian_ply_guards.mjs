@@ -207,7 +207,7 @@ test('gaussian point resource and package helpers validate point records, custom
     )
 })
 
-test('GAP-797: gaussian-ply.js option reads require own properties', () => {
+test('GAP-797: gaussian-ply.js option reads require own properties', async () => {
     const inherited = generateProceduralGaussians(Object.create({ seed: 99, count: 4, objectId: 7 }))
     assert.equal(inherited.seed, 1)
     assert.equal(inherited.count, 8)
@@ -223,6 +223,17 @@ test('GAP-797: gaussian-ply.js option reads require own properties', () => {
     assert.equal(ownUndef.count, 8)
     assert.equal(ownUndef.points[0].objectId, 0)
 
+    // readFiniteVectorOption ignores inherited center/spread/logScaleRange/opacityLogitRange
+    assert.deepEqual(
+        generateProceduralGaussians(Object.create({
+            center: [5, 5, 5],
+            spread: [0, 0, 0],
+            logScaleRange: [0, 0],
+            opacityLogitRange: [0, 0],
+        })),
+        generateProceduralGaussians({})
+    )
+
     // computeGaussianStorageDimensions ignores inherited width/height
     assert.deepEqual(
         computeGaussianStorageDimensions(4, Object.create({ width: 99, height: 99 })),
@@ -230,8 +241,43 @@ test('GAP-797: gaussian-ply.js option reads require own properties', () => {
     )
     // encodeGaussianPly ignores inherited propertyOrder
     const v = [makeValidRawVertex()]
+    const plyBytes = encodeGaussianPly(v)
     assert.deepEqual(
         encodeGaussianPly(v, Object.create({ propertyOrder: ['invalid'] })),
-        encodeGaussianPly(v)
+        plyBytes
+    )
+
+    // validateGaussianSourceMetadata (via importGaussianSourcePackage) ignores inherited budget options
+    const metaBytes = new TextEncoder().encode(JSON.stringify({
+        version: 1,
+        kind: 'ply',
+        profile: 'binary_little_endian-1.0-dc-only',
+        sourceAsset: 'assets/source.ply',
+    }))
+    const loaded = {
+        files: new Map(),
+        diagnostics: [],
+        definition: {},
+        pointAttributeLayout: { kind: 'gaussians' },
+        assets: new Map([
+            ['assets/gaussian-source.json', metaBytes],
+            ['assets/source.ply', plyBytes],
+        ]),
+    }
+    await assert.rejects(
+        () => importGaussianSourcePackage(null, loaded, Object.create({ inputBudgetBytes: 10 })),
+        /requires a GPU backend/
+    )
+    await assert.rejects(
+        () => importGaussianSourcePackage(null, loaded, Object.create({ remainingGpuBudgetBytes: 10 })),
+        /requires a GPU backend/
+    )
+    await assert.rejects(
+        () => importGaussianSourcePackage(null, loaded, { inputBudgetBytes: 10 }),
+        (err) => err?.code === 'input-budget-exceeded'
+    )
+    await assert.rejects(
+        () => importGaussianSourcePackage(null, loaded, { remainingGpuBudgetBytes: 10 }),
+        (err) => err?.code === 'gpu-budget-exceeded'
     )
 })

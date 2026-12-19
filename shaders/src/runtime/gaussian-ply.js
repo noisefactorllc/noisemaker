@@ -103,7 +103,7 @@ function clonePlainJsonObject(value, label) {
 }
 
 function readFiniteVectorOption(opts, label, defaults) {
-    const value = opts[label]
+    const value = ownProp(opts, label)
     if (value === undefined) return [...defaults]
     if (typeof value === 'string' || !value || typeof value[Symbol.iterator] !== 'function') {
         throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
@@ -883,8 +883,8 @@ function validateGaussianSourceMetadata(loaded, options = {}) {
         }
         decodeGaussianPly(raw, {
             profile: metadata.profile,
-            inputBudgetBytes: options.inputBudgetBytes,
-            remainingGpuBudgetBytes: computeRemainingBudget(options.budget, options.remainingGpuBudgetBytes),
+            inputBudgetBytes: ownProp(options, 'inputBudgetBytes'),
+            remainingGpuBudgetBytes: computeRemainingBudget(ownProp(options, 'budget'), ownProp(options, 'remainingGpuBudgetBytes')),
             objectId: metadata.objectId ?? 0,
         })
         plyBytes = new Uint8Array(raw)
