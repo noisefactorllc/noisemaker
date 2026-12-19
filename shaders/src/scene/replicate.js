@@ -1,4 +1,5 @@
 import { mat4, quat } from './linalg.js'
+import { isVectorLike } from './node.js'
 import { createMeshGeometry } from '../geometry/primitives.js'
 import {
   MAX_INSTANCED_BATCH_KEYS, SceneInstancingError,
@@ -23,13 +24,23 @@ export const REPLICATE_CURVES = Object.freeze({
 const ZERO = [0, 0, 0]
 const ONE = [1, 1, 1]
 
-function formatNodeId(nodeId) {
-  if (nodeId === undefined || nodeId === null) return 'unnamed'
-  return typeof nodeId === 'string' ? nodeId : String(nodeId)
+function formatValue(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
 }
 
-function isVector3Like(values) {
-  return values != null && typeof values === 'object' && (Array.isArray(values) || ArrayBuffer.isView(values)) && values.length >= 3
+function formatNodeId(nodeId) {
+  if (nodeId === undefined || nodeId === null) return 'unnamed'
+  return formatValue(nodeId)
 }
 
 function collectLeaves(ir, nodes) {
@@ -55,7 +66,7 @@ function collectLeaves(ir, nodes) {
     const seen = new Set()
     for (let i = index; i != null; i = ir.nodes[i].parent) {
       if (!Number.isInteger(i) || i < 0 || i >= ir.nodes.length) {
-        throw new RangeError(`createReplicationPlan parent index ${String(i)} out of bounds for ${ir.nodes.length} nodes`)
+        throw new RangeError(`createReplicationPlan parent index ${formatValue(i)} out of bounds for ${ir.nodes.length} nodes`)
       }
       if (seen.has(i)) {
         throw new RangeError(`createReplicationPlan detected a parent cycle at node index ${i}`)
@@ -78,13 +89,13 @@ function collectLeaves(ir, nodes) {
           repeat = { ...part }
         }
         if (!Number.isSafeInteger(repeat.copies) || repeat.copies < 1) {
-          throw new RangeError(`replicate() copies must be a positive safe integer, got ${String(repeat.copies)}`)
+          throw new RangeError(`replicate() copies must be a positive safe integer, got ${formatValue(repeat.copies)}`)
         }
         if (!REPLICATE_MODES.includes(repeat.mode)) {
-          throw new RangeError(`replicate() mode must be "lerp" or "step", got ${String(repeat.mode)}`)
+          throw new RangeError(`replicate() mode must be "lerp" or "step", got ${formatValue(repeat.mode)}`)
         }
         if (typeof repeat.curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, repeat.curve)) {
-          throw new RangeError(`replicate() unknown curve '${String(repeat.curve)}'`)
+          throw new RangeError(`replicate() unknown curve '${formatValue(repeat.curve)}'`)
         }
         multipliers.unshift(repeat.copies)
         chain.unshift({ repeat })
@@ -119,7 +130,7 @@ function invalid(context, field, reason) {
 }
 
 function checkVector(context, field, values, compiling) {
-  if (!isVector3Like(values)) {
+  if (!isVectorLike(values) || values.length < 3) {
     invalid(context, field, 'must be a 3-component vector')
   }
   let result = values
@@ -153,7 +164,7 @@ function composeCopy(out, repeat, k, scratch, context) {
   }
   const step = mode === 'step'
   if (!step && (typeof curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, curve))) {
-    invalid(context, 'curve', `is unknown ('${String(curve)}')`)
+    invalid(context, 'curve', `is unknown ('${formatValue(curve)}')`)
   }
   const u = step ? k : k === 0 ? 0 : k === copies - 1 ? 1 : REPLICATE_CURVES[curve](k / (copies - 1))
   for (let i = 0; i < 3; i++) {

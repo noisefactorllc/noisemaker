@@ -1,5 +1,5 @@
 // shaders/src/scene/tree.js
-import { SceneNode } from './node.js'
+import { SceneNode, isVectorLike } from './node.js'
 import { ProgramCamera, defaultProgramCamera } from './camera-contract.js'
 import { LightNode } from './light.js'
 import { FogNode } from './fog.js'
@@ -61,7 +61,7 @@ function programCameraFromIR(camera) {
   for (const [from, to] of [['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
     const v = src[from]
     if (
-      (Array.isArray(v) || (ArrayBuffer.isView(v) && !(v instanceof DataView) && !(v instanceof BigInt64Array) && !(v instanceof BigUint64Array))) &&
+      isVectorLike(v) &&
       v.length === 3 &&
       typeof v[0] === 'number' && Number.isFinite(v[0]) &&
       typeof v[1] === 'number' && Number.isFinite(v[1]) &&
@@ -200,7 +200,9 @@ export class SceneTree {
         const node = new SceneNode(opts)
         if (desc.type === 'replicate') {
           node.replication = { copies: desc.copies, mode: desc.mode, curve: desc.curve }
-          for (const field of REPLICATE_VECTORS) node.replication[field] = [...desc[field]]
+          for (const field of REPLICATE_VECTORS) {
+            node.replication[field] = isVectorLike(desc[field]) ? Array.from(desc[field]) : desc[field]
+          }
         }
         return node
       })

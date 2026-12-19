@@ -1,4 +1,5 @@
 import { mat4 } from './math.js'
+import { isVectorLike } from './node.js'
 
 function* walkSceneCameras(scene, seen) {
     if (!scene || typeof scene !== 'object' || seen.has(scene)) return
@@ -18,14 +19,24 @@ export function* sceneCameras(scene) {
 }
 
 function assertTransformArgs(out, m, v, fnName) {
-    if (!out || typeof out !== 'object') {
+    if (!Array.isArray(out) && !(isVectorLike(out) && out.length >= 3)) {
         throw new TypeError(`${fnName} requires an output vector`)
     }
-    if (!m || typeof m !== 'object' || typeof m.length !== 'number' || m.length < 16) {
+    if (!isVectorLike(m) || m.length < 16) {
         throw new TypeError(`${fnName} requires a 16-element matrix`)
     }
-    if (!v || typeof v !== 'object' || typeof v.length !== 'number' || v.length < 3) {
+    if (!isVectorLike(v) || v.length < 3) {
         throw new TypeError(`${fnName} requires a 3-element vector`)
+    }
+    for (let i = 0; i < 16; i++) {
+        if (typeof m[i] !== 'number' || !Number.isFinite(m[i])) {
+            throw new RangeError(`${fnName} requires a finite 16-element matrix`)
+        }
+    }
+    for (let i = 0; i < 3; i++) {
+        if (typeof v[i] !== 'number' || !Number.isFinite(v[i])) {
+            throw new RangeError(`${fnName} requires a finite 3-element vector`)
+        }
     }
 }
 
@@ -35,6 +46,9 @@ export function worldPoint(out, m, v) {
     const ox = m[0] * x + m[4] * y + m[8] * z + m[12]
     const oy = m[1] * x + m[5] * y + m[9] * z + m[13]
     const oz = m[2] * x + m[6] * y + m[10] * z + m[14]
+    if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(oz)) {
+        throw new RangeError('Invalid transformed point')
+    }
     out[0] = ox
     out[1] = oy
     out[2] = oz
