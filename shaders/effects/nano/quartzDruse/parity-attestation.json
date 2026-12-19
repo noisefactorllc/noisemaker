@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/quartzDruse",
-  "sourceHash": "713773e6b13e0c8d3256bad0452dd324613ceb9ad08cc77cbbd1badbba197e82",
+  "sourceHash": "ad95ac63f5b669fb4f1ac9067bcffd9b716dfb7bf1428440f849ccd36da9b83c",
   "caseHash": "621057617098de54963c60e317dcb89837313e5acd384bc3ed4abdeb8285e482",
   "resolution": [
     64,

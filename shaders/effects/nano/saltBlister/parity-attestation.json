@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/saltBlister",
-  "sourceHash": "04a974bc4f22d872574f9fdb5187aabcaebf3ce26e469fc26abb0d9654f7e77c",
+  "sourceHash": "f4aea99cd436632a0280766a73a4f41fc2b9194b11e41decf6794b7d8a30a28d",
   "caseHash": "abd79b61ccf288d05fa8be9cf860a611fbac12885debf250f93d7bc8b8212046",
   "resolution": [
     64,

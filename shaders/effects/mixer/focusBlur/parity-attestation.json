@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "mixer/focusBlur",
-  "sourceHash": "d12dc59075b238eadf07c9ab7b48d46d16b0aa4d2f69d8702e88d9dcf704d705",
+  "sourceHash": "aaf546ff2574bd5fca1f2882c7e3e619404eb84d1677a9d336b61c3c21326de8",
   "caseHash": "451dff27a322958d0d68f2161e017105b0fc4fd2d4d56923760f2a5592a1cdb0",
   "resolution": [
     64,

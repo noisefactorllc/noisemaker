@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/plasmaSurge",
-  "sourceHash": "dc9cd8cd546c6fb9cb98ea0a9e6e3e3614dc84ee370c7f2300de70b49ac3ddee",
+  "sourceHash": "39bf8d39dc957c140146635712b904921f6c07ec5a68bea5fb8580a598806d9f",
   "caseHash": "56122c4d5dde55a6cd228288b6fb2fb9c6f0b0b459521af97543919ddc65435b",
   "resolution": [
     64,
