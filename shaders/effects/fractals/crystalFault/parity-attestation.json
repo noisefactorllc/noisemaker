@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/crystalFault",
-  "sourceHash": "4e33bbe1c3dbb6d94374ddbffdc5c1946cd8ba5a13fb6b459bc2c44c92991638",
+  "sourceHash": "055cf55d48d0d729949509dcc98b7d967f9912a5fe0fbe6cfb987c7bf965dffa",
   "caseHash": "1ce77a0bf2463e9270859e76f8a1ebcf0c89678b2e73386fe84da55eb9916338",
   "resolution": [
     64,
