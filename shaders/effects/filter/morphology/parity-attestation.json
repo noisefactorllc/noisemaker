@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/morphology",
-  "sourceHash": "a290e3b31fe9345d5cbdfa9279540863f0c8dc0561fb2d1afcbc14097af3b2b5",
+  "sourceHash": "d6433a927ce60f56926c8fbaa528864aca7354a4d23f99013a09c220ec5dd21b",
   "caseHash": "f3529ff79b8363aab380cccb3ff723cbd334640e649e16237e92cb065eae380e",
   "resolution": [
     64,
