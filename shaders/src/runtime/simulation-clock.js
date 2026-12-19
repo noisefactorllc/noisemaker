@@ -174,7 +174,7 @@ export class SimulationClock {
      *   after a start or a seek.
      */
     advance(t, options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawStopped = Object.hasOwn(opts, 'stopped') ? opts.stopped : undefined
         const stopped = rawStopped === undefined ? true : rawStopped
         const result = { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 }

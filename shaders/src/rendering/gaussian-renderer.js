@@ -7,7 +7,8 @@ import { createGaussianGL, createGaussianGPU } from './gaussian-passes.js'
 let nextView = 0
 
 function isFiniteMat4(value) {
-    const isNumericList = Array.isArray(value) || (
+    const isArray = Array.isArray(value)
+    const isNumericList = isArray || (
         ArrayBuffer.isView(value) &&
         !(value instanceof DataView) &&
         !(value instanceof BigInt64Array) &&
@@ -15,6 +16,7 @@ function isFiniteMat4(value) {
     )
     if (!isNumericList || value.length !== 16) return false
     for (let i = 0; i < 16; i++) {
+        if (isArray && !Object.hasOwn(value, i)) return false
         if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
     }
     return true
@@ -61,7 +63,9 @@ function cameraBlock() {
 export class GaussianRenderer {
     constructor(backend, resource) {
         assertBackend(backend)
-        const resources = Array.isArray(resource) ? resource.slice() : [resource]
+        const resources = Array.isArray(resource)
+            ? Array.from({ length: resource.length }, (_, i) => (Object.hasOwn(resource, i) ? resource[i] : undefined))
+            : [resource]
         if (!resources.length) throw new RangeError('A Gaussian view requires a point resource')
         for (const item of resources) {
             assertGaussianRenderable(item)

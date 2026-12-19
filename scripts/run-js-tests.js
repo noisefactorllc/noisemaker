@@ -210,6 +210,7 @@ const testEntries = [
   { file: 'shaders/tests/test_procedural.js', parity: false },
   { file: 'shaders/tests/test_procedural_cube_signal_guards.mjs', parity: false },
   { file: 'shaders/tests/test_clock.js', parity: false },
+  { file: 'shaders/tests/test_runtime_options_jsdoc_sparse_guards.mjs', parity: false },
   // DSL language and round-trip
   { file: 'shaders/tests/test_array_literal_additive.mjs', parity: false },
   { file: 'shaders/tests/test_array_literal_roundtrip.mjs', parity: false },

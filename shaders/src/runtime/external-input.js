@@ -6,10 +6,6 @@
  * reads them during uniform resolution for midi() and audio() functions.
  */
 
-/**
- * MIDI channel state for a single channel.
- * Tracks note number, velocity, gate state, and timing for trigger modes.
- */
 let midiNoteOrder = 0
 const unscopedMidiOrigin = Symbol('unscoped MIDI input')
 const retainedResetControllers = new Set([0, 32, 7, 10, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 91, 92, 93, 94, 95])
@@ -54,6 +50,10 @@ function sampleBand(fftData, indices) {
     return count > 0 ? (sum / count) / 255 : 0
 }
 
+/**
+ * MIDI channel state for a single channel.
+ * Tracks note number, velocity, gate state, and timing for trigger modes.
+ */
 export class MidiChannelState {
     constructor() {
         /** @type {number} Last note number (0-127) */
@@ -209,7 +209,7 @@ export class MidiChannelState {
  */
 export class MidiState {
     constructor(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawPortRegistry = Object.hasOwn(opts, 'portRegistry') ? opts.portRegistry : undefined
         const portRegistry = rawPortRegistry === undefined ? true : rawPortRegistry
         /** @type {Object.<number, MidiChannelState>} Per-channel state (1-16) */
@@ -237,7 +237,7 @@ export class MidiState {
      * @returns {MidiState|null} Isolated state for this port
      */
     registerPort(port) {
-        if (!this._ports || !port || typeof port !== 'object') return null
+        if (!this._ports || !port || typeof port !== 'object' || Array.isArray(port)) return null
         const id = Object.hasOwn(port, 'id') ? port.id : undefined
         if (typeof id !== 'string' || !id) return null
         const name = Object.hasOwn(port, 'name') && typeof port.name === 'string' ? port.name : ''
@@ -634,7 +634,7 @@ function _avgBins(buf, from, to) {
  */
 export class AudioState {
     constructor(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawDeviceRegistry = Object.hasOwn(opts, 'deviceRegistry') ? opts.deviceRegistry : undefined
         const deviceRegistry = rawDeviceRegistry === undefined ? true : rawDeviceRegistry
         /** @type {number} Low frequency band level (0-1) */

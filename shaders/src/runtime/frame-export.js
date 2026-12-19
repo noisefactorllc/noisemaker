@@ -12,7 +12,7 @@ function validateAdapter(adapter) {
 export class FrameExportQueue {
     constructor(adapter, options = {}) {
         validateAdapter(adapter)
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawSlots = Object.hasOwn(opts, 'slots') ? opts.slots : undefined
         const slots = rawSlots === undefined ? 3 : rawSlots
         const onError = Object.hasOwn(opts, 'onError') ? opts.onError : undefined
@@ -179,7 +179,7 @@ export class FrameExportQueue {
     close(options = {}) {
         if (this._closed) return
 
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         this._closed = true
         this._generation++
         this._backendLost = Object.hasOwn(opts, 'backendLost') && opts.backendLost === true

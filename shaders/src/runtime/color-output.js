@@ -178,13 +178,6 @@ export function configureWebGL2ColorOutput(gl) {
     }
 }
 
-/**
- * Refuse a pass that writes to 'screen' under 'display-p3'. Such a pass renders
- * into the canvas directly and skips the present conversion, so its colors
- * would show as Display P3 values. No effect writes to 'screen'.
- * @param {'srgb'|'display-p3'} colorOutput
- * @param {string} passId
- */
 function formatPassId(passId) {
     if (typeof passId === 'string') return passId
     try {
@@ -198,6 +191,13 @@ function formatPassId(passId) {
     }
 }
 
+/**
+ * Refuse a pass that writes to 'screen' under 'display-p3'. Such a pass renders
+ * into the canvas directly and skips the present conversion, so its colors
+ * would show as Display P3 values. No effect writes to 'screen'.
+ * @param {'srgb'|'display-p3'} colorOutput
+ * @param {string} passId
+ */
 export function refuseScreenOutput(colorOutput, passId) {
     if (colorOutput === DISPLAY_P3) {
         throw new Error(`Pass ${formatPassId(passId)} writes to screen, which skips the present conversion; under display-p3 a pass writes to a surface`)
