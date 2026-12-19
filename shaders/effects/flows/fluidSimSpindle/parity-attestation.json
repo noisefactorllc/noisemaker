@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimSpindle",
-  "sourceHash": "9c64e7ff3eb321033236c5c8047ec111e3e06c46eb6f49345818d02a9b8b90a4",
+  "sourceHash": "d47c0411b2a2c8d8cd4d2ae961c89eb9393c047a8a28fcd59557393685a4d63a",
   "caseHash": "9943a46d93d8948eb095c244b14d7e48076feae2addea02e9fb89abe508577aa",
   "resolution": [
     64,

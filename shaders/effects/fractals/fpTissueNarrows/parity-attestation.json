@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/fpTissueNarrows",
-  "sourceHash": "fc94320648e3ecdecafdbd3ac1e54cdd3c52728d799be04156e7e050b81c2f7d",
+  "sourceHash": "d0c181d52776359f9d35b6beaf8383b837583be11f0d8af416ab123615e844c1",
   "caseHash": "98130ab65d7a79133316ba4b1a71926f5186db56d51a7873a73de8f853f200da",
   "resolution": [
     64,
