@@ -1500,3 +1500,30 @@ test('computeProgramOverlap ignores prototype-inherited kind, name, and index on
     assert.equal(rOwnTemp.canTile, true)
     assert.equal(rOwnTemp.overlap, 5)
 })
+
+test('GAP-801: evaluateSamplingRadius and computeProgramOverlap require own option properties', () => {
+    const inhEvalOpts = Object.create({ renderScale: 4, globals: { r: { default: 5 } } })
+    assert.equal(evaluateSamplingRadius({ param: 'r' }, {}, inhEvalOpts), 0)
+    assert.equal(evaluateSamplingRadius({ param: 'r', renderScale: true }, { r: 2 }, inhEvalOpts), 2)
+    assert.equal(evaluateSamplingRadius({ param: 'r', renderScale: true }, { r: 2 }, { renderScale: 4, globals: { r: { default: 5 } } }), 8)
+    assert.equal(evaluateSamplingRadius({ param: 'r', renderScale: true }, {}, Object.assign(Object.create({ renderScale: 4, globals: { r: { default: 5 } } }), { renderScale: undefined, globals: undefined })), 0)
+
+    let inheritedGetterCalled = false
+    const inhOverlapOpts = Object.create({
+        renderScale: 4,
+        getEffect: () => {
+            inheritedGetterCalled = true
+            return null
+        },
+    })
+    computeProgramOverlap({ plans: [{ chain: [{ temp: 0, op: 'filter.blur', args: { radiusX: 2, radiusY: 2 } }] }] }, inhOverlapOpts)
+    assert.equal(inheritedGetterCalled, false)
+    let ownGetterCalled = false
+    computeProgramOverlap({ plans: [{ chain: [{ temp: 0, op: 'filter.blur', args: { radiusX: 2, radiusY: 2 } }] }] }, {
+        getEffect: () => {
+            ownGetterCalled = true
+            return null
+        },
+    })
+    assert.equal(ownGetterCalled, true)
+})

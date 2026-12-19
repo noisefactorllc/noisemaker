@@ -245,12 +245,18 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
     }
 }
 
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function evaluateSamplingRadius(spec, paramValues = {}, options = {}) {
     const opts = isRecord(options) ? options : {}
-    const renderScale = isFiniteNumber(opts.renderScale) && opts.renderScale > 0
-        ? opts.renderScale
+    const rawRenderScale = ownProp(opts, 'renderScale')
+    const renderScale = isFiniteNumber(rawRenderScale) && rawRenderScale > 0
+        ? rawRenderScale
         : 1
-    const globals = isRecord(opts.globals) ? opts.globals : null
+    const rawGlobals = ownProp(opts, 'globals')
+    const globals = isRecord(rawGlobals) ? rawGlobals : null
     return evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, 0, new Set())
 }
 
@@ -351,9 +357,11 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     }
 
     const opts = isRecord(options) ? options : {}
-    const lookupEffect = typeof opts.getEffect === 'function' ? opts.getEffect : getEffect
-    const renderScale = isFiniteNumber(opts.renderScale) && opts.renderScale > 0
-        ? opts.renderScale
+    const rawGetEffect = ownProp(opts, 'getEffect')
+    const lookupEffect = typeof rawGetEffect === 'function' ? rawGetEffect : getEffect
+    const rawRenderScale = ownProp(opts, 'renderScale')
+    const renderScale = isFiniteNumber(rawRenderScale) && rawRenderScale > 0
+        ? rawRenderScale
         : 1
 
     const plans = Array.isArray(compiled?.plans) ? compiled.plans : []
