@@ -208,6 +208,7 @@ const testEntries = [
   { file: 'shaders/tests/test_volume_atlas_size.js', parity: false },
   { file: 'shaders/tests/test_scene_renderer.js', parity: false },
   { file: 'shaders/tests/test_procedural.js', parity: false },
+  { file: 'shaders/tests/test_procedural_cube_signal_guards.mjs', parity: false },
   { file: 'shaders/tests/test_clock.js', parity: false },
   // DSL language and round-trip
   { file: 'shaders/tests/test_array_literal_additive.mjs', parity: false },

@@ -1,6 +1,12 @@
 // Apply real arithmetic even to integer binder operands. GLSL mod() rounds
 // down, whereas a scene remainder truncates the quotient toward zero.
 export function lowerSignalBinary(language, op, left, right) {
+    if (language !== 'glsl' && language !== 'wgsl') {
+        throw new TypeError('lowerSignalBinary requires language "glsl" or "wgsl"')
+    }
+    if (typeof left !== 'string' || !left.length || typeof right !== 'string' || !right.length) {
+        throw new TypeError('lowerSignalBinary requires non-empty string operands')
+    }
     const real = language === 'wgsl' ? 'f32' : 'float'
     const a = `${real}(${left})`
     const b = `${real}(${right})`

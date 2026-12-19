@@ -458,16 +458,6 @@ function normalize(v) {
   return null
 }
 
-/**
- * Marching cubes algorithm (CPU version).
- *
- * @param {Float32Array} field - 3D scalar field flattened in z-major order (z * yRes * xRes + y * xRes + x)
- * @param {number} xRes - Resolution along x axis
- * @param {number} yRes - Resolution along y axis
- * @param {number} zRes - Resolution along z axis
- * @param {number} threshold - Iso-value; values < threshold are "inside"
- * @returns {Geometry} The extracted triangle mesh
- */
 function formatDiagnosticArg(value) {
   try {
     return String(value)
@@ -480,6 +470,16 @@ function formatDiagnosticArg(value) {
   }
 }
 
+/**
+ * Marching cubes algorithm (CPU version).
+ *
+ * @param {Float32Array} field - 3D scalar field flattened in z-major order (z * yRes * xRes + y * xRes + x)
+ * @param {number} xRes - Resolution along x axis
+ * @param {number} yRes - Resolution along y axis
+ * @param {number} zRes - Resolution along z axis
+ * @param {number} threshold - Iso-value; values < threshold are "inside"
+ * @returns {Geometry} The extracted triangle mesh
+ */
 export function marchingCubes(field, xRes, yRes, zRes, threshold) {
   if (
     field == null ||
@@ -509,7 +509,7 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
   }
   if (!ArrayBuffer.isView(field)) {
     for (let i = 0; i < expectedLength; i++) {
-      if (typeof field[i] !== 'number') {
+      if (!Object.hasOwn(field, i) || typeof field[i] !== 'number') {
         throw new TypeError(`marchingCubes field[${i}] must be a number`)
       }
     }
