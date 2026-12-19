@@ -12,7 +12,7 @@
 // Replaces the older test-noise-variants.mjs which only covered
 // classicNoisedeck/noise.
 import { chromium } from 'playwright'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,47 +23,72 @@ import { fileURLToPath } from 'node:url'
 // owns and then exit. The 'exit' listener is the last-resort fallback for the
 // process.exit() paths below, where only synchronous work still runs.
 let activeContext = null
+let activeReleaseServer = null
 let shuttingDown = false
 
 async function shutdownAndExit(code) {
     if (shuttingDown) return
     shuttingDown = true
     const context = activeContext
+    const release = activeReleaseServer
     activeContext = null
+    activeReleaseServer = null
     try {
         await context?.close()
     } catch {
         // Already closed.
     }
     try {
-        releaseServer()
+        await release?.()
     } catch {
         // Server already released.
     }
     process.exit(code)
 }
 
-process.on('SIGINT', () => { shutdownAndExit(130) })
-process.on('SIGTERM', () => { shutdownAndExit(143) })
-process.on('exit', () => {
-    try { activeContext?.close() } catch { /* already closed */ }
-    try { releaseServer() } catch { /* already released */ }
-})
-
-// Portable and self-contained: start the repo's own static harness server and
-// drive playwright's bundled Chromium headless with a platform-appropriate
-// ANGLE backend. No machine-specific browser path and no externally-started
-// server -- this runs for any contributor on macOS, Linux, or Windows.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const effectsDir = join(repoRoot, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
-process.env.SHADE_PROJECT_ROOT = repoRoot
-const { acquireServer, releaseServer } = await import(join(repoRoot, 'vendor/shade-mcp/harness/index.js'))
-const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
-const VIEWER_BASE = `${baseUrl}/demo/shaders/`
+
+export function parseDefineVariantsArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseDefineVariantsArgs requires an argument array')
+    }
+    for (const arg of argv) {
+        if (typeof arg !== 'string' || arg.includes('\0')) {
+            throw new TypeError('parseDefineVariantsArgs arguments must be strings without NUL bytes')
+        }
+        throw new Error(`Unknown argument: ${arg}`)
+    }
+    return {}
+}
+
+export function filterVariantErrors(errors) {
+    if (!Array.isArray(errors)) {
+        throw new TypeError('filterVariantErrors requires an array of error strings')
+    }
+    const filtered = []
+    for (const item of errors) {
+        if (typeof item !== 'string') {
+            throw new TypeError('filterVariantErrors entries must be strings')
+        }
+        if (!/passive event/i.test(item)) {
+            filtered.push(item)
+        }
+    }
+    return filtered
+}
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return resolve(argv1) === resolve(fileURLToPath(import.meta.url))
+    }
+}
 
 // Each entry: { effect: 'namespace.func', variants: [{ param, values }, ...] }
-const SUITES = [
+export const SUITES = [
     {
         effect: 'synth.noise',
         variants: [
@@ -159,7 +184,14 @@ const SUITES = [
     },
 ]
 
-async function main() {
+async function main(argv = process.argv.slice(2)) {
+    parseDefineVariantsArgs(argv)
+    process.env.SHADE_EFFECTS_DIR = effectsDir
+    process.env.SHADE_PROJECT_ROOT = repoRoot
+    const { acquireServer, releaseServer } = await import(join(repoRoot, 'vendor/shade-mcp/harness/index.js'))
+    activeReleaseServer = releaseServer
+    const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
+    const viewerBase = `${baseUrl}/demo/shaders/`
     const userDataDir = mkdtempSync(join(tmpdir(), 'noisemaker-variants-'))
     const ctx = await chromium.launchPersistentContext(userDataDir, {
         headless: true,
@@ -186,7 +218,7 @@ async function main() {
         page.on('console', errorListener)
         page.on('pageerror', pageErrorListener)
 
-        const url = `${VIEWER_BASE}?backend=glsl&effect=${encodeURIComponent(suite.effect)}`
+        const url = `${viewerBase}?backend=glsl&effect=${encodeURIComponent(suite.effect)}`
         try {
             await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 })
             await page.waitForFunction(() => window.__noisemakerProgramState != null, { timeout: 25000 })
@@ -212,7 +244,7 @@ async function main() {
                     ps.setValue(stepKey, p, val)
                 }, { p: param, val: v })
                 await page.waitForTimeout(400)
-                const newErrors = errors.slice(errorsBefore).filter(e => !/passive event/i.test(e))
+                const newErrors = filterVariantErrors(errors.slice(errorsBefore))
                 totalChecks++
                 suiteChecks++
                 if (newErrors.length > 0) {
@@ -235,10 +267,19 @@ async function main() {
         console.log(`(${suiteFailures} suite(s) failed to load and were skipped)`)
     }
     await ctx.close()
+    activeContext = null
     try { rmSync(userDataDir, { recursive: true, force: true }) } catch {}
     return totalFailures > 0 || suiteFailures > 0
 }
 
-main()
-    .then(async (failed) => { await releaseServer(); process.exit(failed ? 1 : 0) })
-    .catch(async (e) => { console.error(e); await releaseServer(); process.exit(1) })
+if (isDirectEntry()) {
+    process.on('SIGINT', () => { shutdownAndExit(130) })
+    process.on('SIGTERM', () => { shutdownAndExit(143) })
+    process.on('exit', () => {
+        try { activeContext?.close() } catch { /* already closed */ }
+        try { activeReleaseServer?.() } catch { /* already released */ }
+    })
+    main()
+        .then(async (failed) => { await activeReleaseServer?.(); activeReleaseServer = null; process.exit(failed ? 1 : 0) })
+        .catch(async (e) => { console.error(e); await activeReleaseServer?.(); activeReleaseServer = null; process.exit(1) })
+}

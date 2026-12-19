@@ -19,29 +19,67 @@
 //   node shaders/tests/test-define-recompile.mjs --backend wgsl
 
 import { chromium } from 'playwright'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const effectsDir = join(repoRoot, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
-process.env.SHADE_PROJECT_ROOT = repoRoot
-const { acquireServer, releaseServer } = await import(join(repoRoot, 'vendor/shade-mcp/harness/index.js'))
-const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
-const VIEWER_BASE = `${baseUrl}/demo/shaders/`
 
 const NAV_TIMEOUT_MS = 20_000
 const PIPELINE_TIMEOUT_MS = 30_000
+const SUPPORTED_BACKENDS = new Set(['glsl', 'wgsl'])
 
-function arg(name, def = null) {
-    const i = process.argv.indexOf(`--${name}`)
-    if (i < 0) return def
-    return process.argv[i + 1] ?? true
+export function parseDefineRecompileArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseDefineRecompileArgs requires an argument array')
+    }
+    let backend = 'glsl'
+    let sawBackend = false
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (typeof arg !== 'string' || arg.includes('\0')) {
+            throw new TypeError('parseDefineRecompileArgs arguments must be strings without NUL bytes')
+        }
+        if (arg === '--backend' || arg.startsWith('--backend=')) {
+            if (sawBackend) {
+                throw new Error('Duplicate flag: --backend')
+            }
+            sawBackend = true
+            const raw = arg === '--backend' ? argv[++i] : arg.slice('--backend='.length)
+            if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0') || raw.startsWith('-')) {
+                throw new Error('--backend requires a value (glsl or wgsl)')
+            }
+            if (!SUPPORTED_BACKENDS.has(raw)) {
+                throw new RangeError(`--backend must be glsl or wgsl (got ${raw})`)
+            }
+            backend = raw
+        } else {
+            throw new Error(`Unknown argument: ${arg}`)
+        }
+    }
+    return { backend }
 }
 
-const backend = arg('backend', 'glsl')
+export function buildViewerUrl(viewerBase, backend) {
+    if (typeof viewerBase !== 'string' || !viewerBase.trim() || viewerBase.includes('\0')) {
+        throw new TypeError('buildViewerUrl requires a non-empty viewerBase URL string')
+    }
+    if (typeof backend !== 'string' || !SUPPORTED_BACKENDS.has(backend)) {
+        throw new RangeError(`buildViewerUrl requires backend glsl or wgsl (got ${String(backend)})`)
+    }
+    return `${viewerBase}?backend=${backend}&effect=${encodeURIComponent('synth.noise')}`
+}
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return resolve(argv1) === resolve(fileURLToPath(import.meta.url))
+    }
+}
 
 // Snapshot the backend's compiled program cache keys. Variant compilation is
 // observable here directly; the old [compile-...] console tracing this test
@@ -52,7 +90,13 @@ const programKeys = (page) => page.evaluate(() => {
     return programs ? Array.from(programs.keys()) : []
 })
 
-async function main() {
+async function main(argv = process.argv.slice(2)) {
+    const { backend } = parseDefineRecompileArgs(argv)
+    process.env.SHADE_EFFECTS_DIR = effectsDir
+    process.env.SHADE_PROJECT_ROOT = repoRoot
+    const { acquireServer, releaseServer } = await import(join(repoRoot, 'vendor/shade-mcp/harness/index.js'))
+    const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
+    const viewerBase = `${baseUrl}/demo/shaders/`
     const userDataDir = mkdtempSync(join(tmpdir(), 'noisemaker-define-recompile-'))
     console.log(`backend=${backend}  userDataDir=${userDataDir}`)
 
@@ -71,7 +115,7 @@ async function main() {
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
     page.on('pageerror', err => errors.push(`pageerror: ${err.message}`))
 
-    const url = `${VIEWER_BASE}?backend=${backend}&effect=${encodeURIComponent('synth.noise')}`
+    const url = buildViewerUrl(viewerBase, backend)
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS })
     await page.waitForFunction(
         () => window.__noisemakerRenderingPipeline != null,
@@ -138,16 +182,21 @@ async function main() {
         failed = true
     }
 
-    await ctx.close()
-    rmSync(userDataDir, { recursive: true, force: true })
-    await releaseServer()
+    try {
+        await ctx.close()
+    } finally {
+        rmSync(userDataDir, { recursive: true, force: true })
+        await releaseServer()
+    }
 
     if (failed) process.exit(1)
     console.log('\nPASS: noise type change recompiled new __NOISE_TYPE_0 variant')
     console.log('PASS: regular runtime uniform change did not trigger any recompile')
 }
 
-main().catch(err => {
-    console.error(err)
-    process.exit(1)
-})
+if (isDirectEntry()) {
+    main().catch(err => {
+        console.error(err)
+        process.exit(1)
+    })
+}
