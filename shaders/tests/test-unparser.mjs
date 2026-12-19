@@ -1405,6 +1405,24 @@ test('buildSourceCallEdits preserves promoted __proto__ positional parameters (G
     assertIncludes(outMulti, 'x: 9', 'edited sibling kwarg must be emitted');
 });
 
+test('formatValue ignores prototype-inherited type, oscillator, and _ast properties (GAP-755)', () => {
+    for (const [label, val] of [
+        ['inherited Oscillator', Object.create({ type: 'Oscillator', oscType: 0 })],
+        ['inherited oscillator:true', Object.create({ oscillator: true })],
+        ['inherited Midi', Object.create({ type: 'Midi', channel: 1 })],
+        ['inherited Audio', Object.create({ type: 'Audio', band: 1 })],
+        ['inherited _ast Oscillator', Object.create({ _ast: { type: 'Oscillator' } })],
+        ['inherited _ast Midi', Object.create({ _ast: { type: 'Midi' } })],
+        ['inherited _ast Audio', Object.create({ _ast: { type: 'Audio' } })],
+    ]) {
+        assertEqual(formatValue(val, 'float'), '[object Object]', `${label} with float type`);
+        assertEqual(formatValue(val, null), '[object Object]', `${label} with null type`);
+    }
+    assertIncludes(formatValue({ type: 'Oscillator', oscType: 0, min: 0, max: 1, speed: 1, offset: 0 }, 'float'), 'osc(');
+    assertIncludes(formatValue({ type: 'Midi', channel: 1, min: 0, max: 1, sensitivity: 1 }, 'float'), 'midi(');
+    assertIncludes(formatValue({ type: 'Audio', band: 1, min: 0, max: 1 }, 'float'), 'audio(');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

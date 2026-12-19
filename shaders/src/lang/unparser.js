@@ -684,13 +684,15 @@ function formatValue(value, spec, options = {}, sourceForm) {
 
     // Handle automation objects (Oscillator, Midi, Audio)
     if (value && typeof value === 'object') {
-        if (value.type === 'Oscillator' || value.oscillator === true) {
+        const ownType = Object.hasOwn(value, 'type') ? value.type : undefined
+        const ownOscillator = Object.hasOwn(value, 'oscillator') ? value.oscillator : undefined
+        if (ownType === 'Oscillator' || ownOscillator === true) {
             return formatOscillator(value)
         }
-        if (value.type === 'Midi') {
+        if (ownType === 'Midi') {
             return formatMidi(value)
         }
-        if (value.type === 'Audio') {
+        if (ownType === 'Audio') {
             return formatAudio(value)
         }
     }
@@ -792,35 +794,38 @@ function formatValue(value, spec, options = {}, sourceForm) {
     }
 
     if (typeof value === 'object') {
+        const ownType = Object.hasOwn(value, 'type') ? value.type : undefined
+        const ownAst = Object.hasOwn(value, '_ast') && value._ast && typeof value._ast === 'object' ? value._ast : null
+        const ownAstType = ownAst && Object.hasOwn(ownAst, 'type') ? ownAst.type : undefined
         // Handle String AST node
-        if (value.type === 'String') {
+        if (ownType === 'String') {
             return formatStringLiteral(value.value)
         }
         // Handle oscillator configuration
-        if (value.type === 'Oscillator') {
+        if (ownType === 'Oscillator') {
             return formatOscillator(value)
         }
         // Handle oscillator AST from _ast property
-        if (value._ast && value._ast.type === 'Oscillator') {
+        if (ownAstType === 'Oscillator') {
             return formatOscillator(value)
         }
         // Handle MIDI configuration
-        if (value.type === 'Midi' && (typeof value.channel === 'number' || typeof value.zone === 'number')) {
+        if (ownType === 'Midi' && (typeof value.channel === 'number' || typeof value.zone === 'number')) {
             return formatMidi(value)
         }
         // Handle MIDI AST from _ast property
-        if (value._ast && value._ast.type === 'Midi') {
+        if (ownAstType === 'Midi') {
             return formatMidi(value)
         }
         // Handle Audio configuration
-        if (value.type === 'Audio' && typeof value.band === 'number') {
+        if (ownType === 'Audio' && typeof value.band === 'number') {
             return formatAudio(value)
         }
         // Handle Audio AST from _ast property
-        if (value._ast && value._ast.type === 'Audio') {
+        if (ownAstType === 'Audio') {
             return formatAudio(value)
         }
-        if (value.type === 'Midi' || value.type === 'Audio') return formatLetExpr(value, options)
+        if (ownType === 'Midi' || ownType === 'Audio') return formatLetExpr(value, options)
         // Handle Read node (pipeline built-in)
         if (value.type === 'Read') {
             const surfaceName = value.surface?.name || value.surface
