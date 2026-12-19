@@ -379,5 +379,33 @@ let ok = uniforms.data[0].w;
     assert.strictEqual(b.parsePackedUniformLayout('let bad = uniforms.data[9007199254740993].x;'), null)
 })
 
+test('unsafe WGSL array counts and byte sizes bail cleanly', () => {
+    const b = backend()
+    assert.deepStrictEqual(
+        b.computeWgslTypeSize('array<vec4<f32>, 99999999999999999999>'),
+        { size: 0, align: 4 },
+        'unsafe array count must return { size: 0, align: 4 }'
+    )
+    assert.deepStrictEqual(
+        b.computeWgslTypeSize('array<vec4<f32>, 562949953421312>'),
+        { size: 0, align: 4 },
+        'safe count whose stride*count exceeds MAX_SAFE_INTEGER must return { size: 0, align: 4 }'
+    )
+    assert.deepStrictEqual(
+        b.computeWgslTypeSize('array<vec4<f32>, 2>'),
+        { size: 32, align: 16 },
+        'valid array count must preserve expected byte size and alignment'
+    )
+
+    const hugeWgsl = 'struct Huge { items: array<vec4<f32>, 99999999999999999999> }'
+    const hugeBytesWgsl = 'struct HugeBytes { items: array<vec4<f32>, 562949953421312> }'
+    const hugeNestedWgsl = 'struct Inner { x: vec4<f32> } struct HugeNested { items: array<Inner, 562949953421312> }'
+    captureWarnings(() => {
+        assert.strictEqual(b.getBindingStructLayout(programWith(hugeWgsl), 'Huge'), null)
+        assert.strictEqual(b.getBindingStructLayout(programWith(hugeBytesWgsl), 'HugeBytes'), null)
+        assert.strictEqual(b.getBindingStructLayout(programWith(hugeNestedWgsl), 'HugeNested'), null)
+    })
+})
+
 console.log(`\nWebGPU struct layout: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

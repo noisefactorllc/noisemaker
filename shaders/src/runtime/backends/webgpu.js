@@ -2371,7 +2371,8 @@ export class WebGPUBackend extends Backend {
             const arrayMatch = /^array<(.+),(\d+)>$/.exec(typeExpr)
             if (arrayMatch) {
                 const elemType = arrayMatch[1]
-                const count = parseInt(arrayMatch[2], 10)
+                const count = Number(arrayMatch[2])
+                if (!Number.isSafeInteger(count)) return null
                 // Resolve element: nested struct, or scalar/vector/matrix with 16-byte uniform stride
                 const elemBody = /^[A-Za-z_]\w*$/.test(elemType) && !visiting.has(elemType)
                     ? extractWgslStructBody(source, elemType)
@@ -2383,7 +2384,9 @@ export class WebGPUBackend extends Backend {
                     if (!elemLayout) return null
                     // Array element stride rounds up to 16
                     const stride = Math.ceil(elemLayout.structSize / 16) * 16
+                    const totalBytes = stride * count
                     offset = Math.ceil(offset / 16) * 16
+                    if (!Number.isSafeInteger(totalBytes) || !Number.isSafeInteger(offset + totalBytes)) return null
                     if (!isPad) {
                         for (let i = 0; i < count; i++) {
                             for (const e of elemLayout.entries) {
@@ -2396,14 +2399,16 @@ export class WebGPUBackend extends Backend {
                             }
                         }
                     }
-                    offset += stride * count
+                    offset += totalBytes
                     maxAlign = Math.max(maxAlign, 16)
                     continue
                 }
                 const elemPrim = resolvePrimitive(elemType)
                 if (!elemPrim) return null
                 const stride = Math.ceil(elemPrim.size / 16) * 16
+                const totalBytes = stride * count
                 offset = Math.ceil(offset / 16) * 16
+                if (!Number.isSafeInteger(totalBytes) || !Number.isSafeInteger(offset + totalBytes)) return null
                 if (!isPad) {
                     for (let i = 0; i < count; i++) {
                         entries.push({
@@ -2414,7 +2419,7 @@ export class WebGPUBackend extends Backend {
                         })
                     }
                 }
-                offset += stride * count
+                offset += totalBytes
                 maxAlign = Math.max(maxAlign, 16)
                 continue
             }
@@ -2576,11 +2581,14 @@ export class WebGPUBackend extends Backend {
         const arrayMatch = /^array\s*<\s*(.+?)\s*,\s*(\d+)\s*>$/.exec(typeExpr)
         if (arrayMatch) {
             const elemType = arrayMatch[1]
-            const count = parseInt(arrayMatch[2], 10)
+            const count = Number(arrayMatch[2])
+            if (!Number.isSafeInteger(count)) return { size: 0, align: 4 }
             const elem = this.computeWgslTypeSize(elemType, source, visiting)
             // For uniform buffers, the array element stride rounds up to 16 bytes.
             const stride = elem.size > 0 ? Math.ceil(elem.size / 16) * 16 : 16
-            return { size: stride * count, align: Math.max(elem.align, 16) }
+            const totalBytes = stride * count
+            if (!Number.isSafeInteger(totalBytes)) return { size: 0, align: 4 }
+            return { size: totalBytes, align: Math.max(elem.align, 16) }
         }
         // Scalars and vectors
         const t = typeExpr.replace(/\s+/g, '')
