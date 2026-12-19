@@ -303,6 +303,7 @@ const testEntries = [
   { file: 'shaders/tests/test_record_portable_performance_reference_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_mesh_instancing_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_replicate_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_gaussian_editor_strict_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

@@ -8,9 +8,19 @@ import { unchargedBytes } from './point-view.js'
 
 export const gaussianEdit = Symbol('Gaussian center edit')
 
+function isPlainObject(value) {
+    return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
 // A named, empty group supplies a local position without moving any other
 // scene objects. Keep the surrounding source intact, including comments.
 function centerSource(dsl, nodeId) {
+    if (typeof dsl !== 'string') {
+        throw new TypeError('centerSource requires a string DSL program (currentDsl)')
+    }
+    if (typeof nodeId !== 'string' || !nodeId.length) {
+        throw new TypeError('centerSource requires a non-empty string nodeId')
+    }
     const tokens = lex(dsl)
     const groups = parse(tokens).plans.flatMap(plan => plan.chain ?? [])
         .filter(call => call.name === 'scene')
@@ -37,6 +47,15 @@ function reservePipeline(pipeline, { budget }, owner) {
 }
 
 export function createGaussianView(renderer, resource, checkBinding) {
+    if (!isPlainObject(renderer)) {
+        throw new TypeError('createGaussianView requires a renderer object')
+    }
+    if (!isPlainObject(resource)) {
+        throw new TypeError('createGaussianView requires a resource object')
+    }
+    if (checkBinding !== undefined && typeof checkBinding !== 'function') {
+        throw new TypeError('createGaussianView checkBinding must be a function')
+    }
     const { pipeline } = renderer
     function checkLive() {
         checkBinding?.()
@@ -69,8 +88,18 @@ export function createGaussianView(renderer, resource, checkBinding) {
 }
 
 /** Bind a single authored center to one live identity, never a texture slot. */
-export function createGaussianEditor(renderer, resource, { objectId, birthId }, nodeId) {
+export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
+    if (!isPlainObject(renderer)) {
+        throw new TypeError('createGaussianEditor requires a renderer object')
+    }
     assertGaussianRenderable(resource)
+    if (!isPlainObject(identityArg)) {
+        throw new TypeError('createGaussianEditor requires an identity object')
+    }
+    if (typeof nodeId !== 'string' || !nodeId.length) {
+        throw new TypeError('createGaussianEditor requires a non-empty string nodeId')
+    }
+    const { objectId, birthId } = identityArg
     const identity = { objectId: assertValidObjectId(objectId), birthId: assertValidBirthId(birthId) }
     const { pipeline, sceneTree } = renderer
     const node = sceneTree?.getById(nodeId)
@@ -85,11 +114,20 @@ export function createGaussianEditor(renderer, resource, { objectId, birthId }, 
 
     async function apply(graph) {
         checkLive()
+        if (!isPlainObject(graph) || typeof graph.source !== 'string') {
+            throw new TypeError('Gaussian center edit requires a compiled graph object with a string source')
+        }
         const next = centerSource(graph.source, nodeId)
         if (prefix !== next.prefix || suffix !== next.suffix) {
             throw new Error('A Gaussian center edit may only change the selected group position')
         }
-        const position = graph.sceneIR.nodes.find(n => n.type === 'group' && n.id === nodeId).transform.position
+        const targetGroup = Array.isArray(graph.sceneIR?.nodes)
+            ? graph.sceneIR.nodes.find(n => n?.type === 'group' && n.id === nodeId)
+            : null
+        if (!targetGroup?.transform || !Array.isArray(targetGroup.transform.position)) {
+            throw new Error('A Gaussian center edit requires a compiled target group transform')
+        }
+        const position = targetGroup.transform.position
         const release = reservePipeline(pipeline, resource, resource.id)
         try {
             await resource.moveCenterByIdentity(identity, position)
@@ -120,6 +158,9 @@ export function createGaussianEditor(renderer, resource, { objectId, birthId }, 
         history,
         moveCenter,
         applyNode(edited) {
+            if (!isPlainObject(edited)) {
+                throw new TypeError('applyNode requires an edited scene node object')
+            }
             if (edited.id !== nodeId) throw new RangeError('Wrong scene node for this center')
             return moveCenter(edited.position, 'nodes')
         },
