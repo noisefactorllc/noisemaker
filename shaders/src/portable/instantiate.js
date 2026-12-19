@@ -196,12 +196,12 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
                     const globalSpec = ownGlobals && typeof name === 'string' && Object.hasOwn(ownGlobals, name) && isRecord(ownGlobals[name])
                         ? ownGlobals[name]
                         : null
-                    const uniformName = globalSpec && Object.hasOwn(globalSpec, 'uniform') && globalSpec.uniform !== undefined
+                    const uniformName = globalSpec && Object.hasOwn(globalSpec, 'uniform') && globalSpec.uniform != null
                         ? globalSpec.uniform
                         : name
                     return [role, uniformName]
                 }))
-            const ownOptions = Object.hasOwn(declaration, 'options') && declaration.options !== undefined
+            const ownOptions = Object.hasOwn(declaration, 'options') && declaration.options != null
                 ? declaration.options
                 : {}
             const lifecycle = provider.create({

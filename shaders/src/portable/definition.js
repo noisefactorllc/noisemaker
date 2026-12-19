@@ -701,7 +701,8 @@ export function toPortablePackage(declaration) {
                 if (!isRecord(entry)) {
                     throw new TypeError(`toPortablePackage pass at index ${index} must be an object`)
                 }
-                const { name, ...pass } = entry
+                const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
+                const pass = omit(entry, ['name'])
                 if (typeof name !== 'string' || !IDENTIFIER.test(name)) {
                     throw new RangeError(`toPortablePackage pass at index ${index} must have a DSL identifier name, got ${formatDiagnosticJsonValue(name)}`)
                 }
@@ -732,5 +733,6 @@ export function toPortablePackage(declaration) {
  * @returns {'noise'|'exact'}
  */
 export function effectiveLoopLevel(definition) {
-    return LOOP_LEVELS.includes(definition?.loopLevel) ? definition.loopLevel : DEFAULT_LOOP_LEVEL
+    const level = isRecord(definition) && Object.hasOwn(definition, 'loopLevel') ? definition.loopLevel : undefined
+    return LOOP_LEVELS.includes(level) ? level : DEFAULT_LOOP_LEVEL
 }

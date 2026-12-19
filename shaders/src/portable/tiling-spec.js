@@ -20,6 +20,10 @@ function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value)
 }
@@ -214,7 +218,10 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
 export function validateTilingDeclaration(def) {
     const diagnostics = []
     if (!isRecord(def)) return diagnostics
-    const { tiling, tilingReason, samplingRadius, globals } = def
+    const tiling = ownProp(def, 'tiling')
+    const tilingReason = ownProp(def, 'tilingReason')
+    const samplingRadius = ownProp(def, 'samplingRadius')
+    const globals = ownProp(def, 'globals')
 
     if (tiling === undefined) {
         if (tilingReason !== undefined) {
@@ -308,9 +315,14 @@ export function validateTilingDeclaration(def) {
 }
 
 function normalizePassesArray(def) {
-    if (Array.isArray(def?.passes)) return def.passes
-    if (isRecord(def?.passes)) {
-        return Object.entries(def.passes).map(([name, pass]) => ({ name, ...pass }))
+    const rawPasses = ownProp(def, 'passes')
+    if (Array.isArray(rawPasses)) return rawPasses
+    if (isRecord(rawPasses)) {
+        const out = []
+        for (const [name, pass] of Object.entries(rawPasses)) {
+            if (isRecord(pass)) out.push({ name, ...pass })
+        }
+        return out
     }
     return []
 }
@@ -334,17 +346,21 @@ function dimSpecsEqual(a, b, seen = new WeakMap()) {
 }
 
 function viewportCoversOutputs(pass, textures) {
-    const viewport = pass.viewport
+    const viewport = ownProp(pass, 'viewport')
     if (!viewport) return true
     if (typeof viewport === 'string') return viewport === 'screen' || viewport === 'full' || viewport === '100%'
     if (!isRecord(viewport)) return false
-    if ((viewport.x ?? 0) !== 0 || (viewport.y ?? 0) !== 0) return false
-    const widthSpec = viewport.width ?? viewport.w
-    const heightSpec = viewport.height ?? viewport.h
+    const vx = ownProp(viewport, 'x') ?? 0
+    const vy = ownProp(viewport, 'y') ?? 0
+    if (vx !== 0 || vy !== 0) return false
+    const widthSpec = ownProp(viewport, 'width') ?? ownProp(viewport, 'w')
+    const heightSpec = ownProp(viewport, 'height') ?? ownProp(viewport, 'h')
     if (widthSpec === undefined || heightSpec === undefined) return false
+    const passOutputsMap = ownProp(pass, 'outputs')
+    const passStorageMap = ownProp(pass, 'storageTextures')
     const outputs = [
-        ...(isRecord(pass.outputs) ? Object.values(pass.outputs) : []),
-        ...(isRecord(pass.storageTextures) ? Object.values(pass.storageTextures) : [])
+        ...(isRecord(passOutputsMap) ? Object.values(passOutputsMap) : []),
+        ...(isRecord(passStorageMap) ? Object.values(passStorageMap) : [])
     ]
     if (outputs.length === 0) return false
     return outputs.every(id => {
@@ -353,8 +369,10 @@ function viewportCoversOutputs(pass, textures) {
         if (!isRecord(spec)) {
             return dimSpecsEqual(widthSpec, 'screen') && dimSpecsEqual(heightSpec, 'screen')
         }
-        const specWidth = spec.width === undefined ? 'screen' : spec.width
-        const specHeight = spec.height === undefined ? 'screen' : spec.height
+        const rawSpecWidth = ownProp(spec, 'width')
+        const rawSpecHeight = ownProp(spec, 'height')
+        const specWidth = rawSpecWidth === undefined ? 'screen' : rawSpecWidth
+        const specHeight = rawSpecHeight === undefined ? 'screen' : rawSpecHeight
         return dimSpecsEqual(specWidth, widthSpec) && dimSpecsEqual(specHeight, heightSpec)
     })
 }
@@ -371,22 +389,25 @@ export function inferEffectTilingRestrictions(effectDef) {
     const reasons = []
     if (!isRecord(effectDef)) return { requiresNone: false, reasons }
 
-    const textures = isRecord(effectDef.textures) ? effectDef.textures : {}
-    const textures3d = isRecord(effectDef.textures3d) ? effectDef.textures3d : {}
+    const rawTextures = ownProp(effectDef, 'textures')
+    const rawTextures3d = ownProp(effectDef, 'textures3d')
+    const textures = isRecord(rawTextures) ? rawTextures : {}
+    const textures3d = isRecord(rawTextures3d) ? rawTextures3d : {}
     const passes = normalizePassesArray(effectDef)
 
     const persistentNames = new Set()
     for (const map of [textures, textures3d]) {
         for (const [texName, spec] of Object.entries(map)) {
-            if (isRecord(spec) && spec.persistent === true && !persistentNames.has(texName)) {
+            if (isRecord(spec) && ownProp(spec, 'persistent') === true && !persistentNames.has(texName)) {
                 persistentNames.add(texName)
                 reasons.push(`declares persistent texture '${texName}'`)
             }
         }
     }
 
-    if (typeof effectDef.externalMesh === 'string' && effectDef.externalMesh.length > 0) {
-        reasons.push(`reads host-filled mesh geometry ('${effectDef.externalMesh}')`)
+    const externalMesh = ownProp(effectDef, 'externalMesh')
+    if (typeof externalMesh === 'string' && externalMesh.length > 0) {
+        reasons.push(`reads host-filled mesh geometry ('${externalMesh}')`)
     }
 
     const globalRefs = new Set()
@@ -395,7 +416,7 @@ export function inferEffectTilingRestrictions(effectDef) {
     }
     for (const pass of passes) {
         if (!isRecord(pass)) continue
-        for (const map of [pass.inputs, pass.outputs, pass.storageTextures]) {
+        for (const map of [ownProp(pass, 'inputs'), ownProp(pass, 'outputs'), ownProp(pass, 'storageTextures')]) {
             if (!isRecord(map)) continue
             for (const ref of Object.values(map)) {
                 if (typeof ref === 'string' && ref.startsWith('global_')) {
@@ -412,17 +433,19 @@ export function inferEffectTilingRestrictions(effectDef) {
     const scatterDrawModes = new Set()
     for (const pass of passes) {
         if (!isRecord(pass)) continue
-        if (typeof pass.drawMode === 'string' && pass.drawMode.length > 0 && pass.drawMode !== 'quad') {
-            scatterDrawModes.add(pass.drawMode)
+        const drawMode = ownProp(pass, 'drawMode')
+        if (typeof drawMode === 'string' && drawMode.length > 0 && drawMode !== 'quad') {
+            scatterDrawModes.add(drawMode)
         }
-        if (isRecord(pass.inputs)) {
-            for (const ref of Object.values(pass.inputs)) {
+        const inputs = ownProp(pass, 'inputs')
+        if (isRecord(inputs)) {
+            for (const ref of Object.values(inputs)) {
                 if (ref === 'feedback' || ref === 'selfTex' || (typeof ref === 'string' && ref.startsWith('feedback_') && ref.length > 'feedback_'.length)) {
                     feedbackInputs.add(ref)
                 }
             }
         }
-        for (const map of [pass.outputs, pass.storageTextures]) {
+        for (const map of [ownProp(pass, 'outputs'), ownProp(pass, 'storageTextures')]) {
             if (!isRecord(map)) continue
             for (const ref of Object.values(map)) {
                 if (typeof ref === 'string' && ref.startsWith('feedback_')) {
@@ -450,7 +473,7 @@ export function inferEffectTilingRestrictions(effectDef) {
         }
         const passOutputs = []
         const seenOut = new Set()
-        for (const map of [pass.outputs, pass.storageTextures]) {
+        for (const map of [ownProp(pass, 'outputs'), ownProp(pass, 'storageTextures')]) {
             if (!isRecord(map)) continue
             for (const ref of Object.values(map)) {
                 if (typeof ref === 'string' && !seenOut.has(ref)) {
@@ -460,19 +483,25 @@ export function inferEffectTilingRestrictions(effectDef) {
             }
         }
         const passInputs = new Set()
-        if (isRecord(pass.inputs)) {
-            for (const ref of Object.values(pass.inputs)) {
+        const inputs = ownProp(pass, 'inputs')
+        if (isRecord(inputs)) {
+            for (const ref of Object.values(inputs)) {
                 if (typeof ref === 'string') passInputs.add(ref)
             }
         }
-        const partialViewport = Boolean(pass.viewport && !pass.clear && !viewportCoversOutputs(pass, { ...textures, ...textures3d }))
-        const partial = Boolean((pass.drawMode && pass.drawMode !== 'quad') || pass.blend || partialViewport)
+        const viewport = ownProp(pass, 'viewport')
+        const clear = ownProp(pass, 'clear')
+        const drawMode = ownProp(pass, 'drawMode')
+        const blend = ownProp(pass, 'blend')
+        const conditions = ownProp(pass, 'conditions')
+        const partialViewport = Boolean(viewport && !clear && !viewportCoversOutputs(pass, { ...textures, ...textures3d }))
+        const partial = Boolean((drawMode && drawMode !== 'quad') || blend || partialViewport)
         if (partial) {
             for (const key of passOutputs) passInputs.add(key)
         }
         reads.push(passInputs)
         writes.push(passOutputs)
-        definite.push(!pass.conditions && !partial)
+        definite.push(!conditions && !partial)
     }
 
     const definitelyWritten = new Set()

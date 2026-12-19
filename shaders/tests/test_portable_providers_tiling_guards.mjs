@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createMediaDimensions } from '../src/portable/providers/media-dimensions.js'
+import { programCameraProvider } from '../src/portable/providers/program-camera.js'
+import { validateTilingDeclaration, inferEffectTilingRestrictions } from '../src/portable/tiling-spec.js'
+import { toPortablePackage, effectiveLoopLevel } from '../src/portable/definition.js'
+import { createCapabilityRegistry, setCapabilityUse } from '../src/portable/capabilities.js'
+import { instantiatePortableEffect } from '../src/portable/instantiate.js'
+
+test('createMediaDimensions requires own uniforms/size and never mutates prototype state', () => {
+    assert.throws(
+        () => createMediaDimensions(Object.create({ uniforms: { size: 'u_size' } })),
+        TypeError
+    )
+    assert.throws(
+        () => createMediaDimensions({ uniforms: Object.create({ size: 'u_size' }) }),
+        TypeError
+    )
+
+    const lifecycle = createMediaDimensions({ uniforms: { size: 'u_size' } })
+    const protoState = { imageWidth: 640, imageHeight: 480 }
+    const receiver = Object.create({ state: protoState })
+
+    // onUpdate must ignore prototype state
+    assert.deepEqual(lifecycle.onUpdate.call(receiver), { u_size: [1, 1] })
+
+    // onInit and setMediaDimensions must allocate own state instead of mutating protoState
+    lifecycle.onInit.call(receiver)
+    assert.equal(Object.hasOwn(receiver, 'state'), true)
+    assert.deepEqual(protoState, { imageWidth: 640, imageHeight: 480 })
+
+    const receiver2 = Object.create({ state: protoState })
+    lifecycle.methods.setMediaDimensions.call(receiver2, 1920, 1080)
+    assert.equal(Object.hasOwn(receiver2, 'state'), true)
+    assert.deepEqual(protoState, { imageWidth: 640, imageHeight: 480 })
+    assert.deepEqual(lifecycle.onUpdate.call(receiver2), { u_size: [1920, 1080] })
+})
+
+test('programCameraProvider ignores prototype uniforms/entries and rejects DataView and BigInt typed arrays', () => {
+    const lifecycle = programCameraProvider.create()
+    const validUniforms = {
+        viewMatrix: new Float32Array(16),
+        projectionMatrix: new Float32Array(16),
+        inverseViewProjection: new Float32Array(16),
+        viewPosition: [0, 0, 5],
+        viewNear: 0.1,
+        viewFar: 1000,
+        viewTanHalfFov: 0.5,
+        viewOrthoHeight: 2,
+    }
+
+    assert.doesNotThrow(() => lifecycle.onUpdate({ uniforms: validUniforms }))
+    assert.throws(() => lifecycle.onUpdate(Object.create({ uniforms: validUniforms })), /ERR_PORTABLE_EXECUTION_CAPABILITY/)
+    assert.throws(() => lifecycle.onUpdate({ uniforms: Object.create(validUniforms) }), /ERR_PORTABLE_EXECUTION_CAPABILITY/)
+    assert.throws(() => lifecycle.onUpdate({
+        uniforms: { ...validUniforms, viewMatrix: new BigInt64Array(16) }
+    }), /ERR_PORTABLE_EXECUTION_CAPABILITY/)
+    assert.throws(() => lifecycle.onUpdate({
+        uniforms: { ...validUniforms, viewMatrix: new DataView(new ArrayBuffer(64)) }
+    }), /ERR_PORTABLE_EXECUTION_CAPABILITY/)
+})
+
+test('tiling-spec ignores inherited definition/pass fields and skips non-record keyed passes', () => {
+    const inheritedDef = Object.create({
+        tiling: 'overlap',
+        tilingReason: 'should not leak',
+        samplingRadius: 4,
+    })
+    assert.deepEqual(validateTilingDeclaration(inheritedDef), [])
+
+    const inheritedStateDef = Object.create({
+        textures: { buf: { persistent: true } },
+        externalMesh: 'hostMesh',
+        passes: [{ drawMode: 'points', inputs: { a: 'feedback' } }],
+    })
+    assert.deepEqual(inferEffectTilingRestrictions(inheritedStateDef), { requiresNone: false, reasons: [] })
+
+    const inheritedPassField = {
+        passes: [Object.create({ drawMode: 'points', inputs: { a: 'feedback' } })],
+    }
+    assert.deepEqual(inferEffectTilingRestrictions(inheritedPassField), { requiresNone: false, reasons: [] })
+
+    // Keyed passes with non-record entries (null / string) must not crash or trigger false restrictions
+    assert.deepEqual(
+        inferEffectTilingRestrictions({ passes: { main: null, extra: 'bad' } }),
+        { requiresNone: false, reasons: [] }
+    )
+})
+
+test('definition toPortablePackage and effectiveLoopLevel require own properties', () => {
+    const inheritedPass = Object.create({ name: 'main' })
+    assert.throws(() => toPortablePackage({ name: 'fx', passes: [inheritedPass] }), RangeError)
+
+    assert.equal(effectiveLoopLevel(Object.create({ loopLevel: 'exact' })), 'noise')
+    assert.equal(effectiveLoopLevel({ loopLevel: 'exact' }), 'exact')
+})
+
+test('capabilities registry/setCapabilityUse require own fields and instantiate restores own null fallbacks', () => {
+    const registry = createCapabilityRegistry()
+    const descriptor = {
+        id: 'example/null-fallback',
+        version: 1,
+        description: 'Checks own null fallback on uniform and options',
+        bindings: { parameters: { size: { types: ['vec2'], required: true } } },
+        dependencies: { parameters: [], resources: [] },
+    }
+
+    assert.throws(
+        () => registry.register(Object.create({
+            id: descriptor.id,
+            version: 1,
+            descriptor,
+            create: () => ({}),
+        })),
+        (err) => Array.isArray(err?.diagnostics) && err.diagnostics.length > 0
+    )
+    assert.throws(
+        () => registry.register(Object.assign(Object.create({
+            id: descriptor.id,
+            version: 1,
+            create: () => ({}),
+        }), { descriptor })),
+        (err) => Array.isArray(err?.diagnostics) &&
+            err.diagnostics.some(d => d.code === 'invalid-descriptor') &&
+            err.diagnostics.some(d => d.code === 'invalid-provider')
+    )
+
+    assert.throws(
+        () => setCapabilityUse({}, Object.create({ dependencies: ['seed'] })),
+        TypeError
+    )
+
+    let seenInput = null
+    registry.register({
+        id: descriptor.id,
+        version: 1,
+        descriptor,
+        create(input) {
+            seenInput = input
+            return {}
+        },
+    })
+
+    instantiatePortableEffect({
+        definition: {
+            name: 'nullFallbackFx',
+            globals: { imgSize: { type: 'vec2', uniform: null, default: [1, 1] } },
+            passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
+            capabilities: [{
+                id: descriptor.id,
+                version: 1,
+                options: null,
+                bindings: { parameters: { size: 'imgSize' } },
+            }],
+        },
+    }, { capabilities: registry })
+
+    assert.deepEqual(seenInput.options, {})
+    assert.deepEqual(seenInput.uniforms, { size: 'imgSize' })
+})

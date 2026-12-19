@@ -73,7 +73,13 @@ export function createCapabilityRegistry() {
     const providers = new Map()
     return Object.freeze({
         register(providerRecord = {}) {
-            const { id, version, descriptor, create } = providerRecord && typeof providerRecord === 'object' ? providerRecord : {}
+            const rec = providerRecord && typeof providerRecord === 'object' && !Array.isArray(providerRecord)
+                ? providerRecord
+                : {}
+            const id = Object.hasOwn(rec, 'id') ? rec.id : undefined
+            const version = Object.hasOwn(rec, 'version') ? rec.version : undefined
+            const descriptor = Object.hasOwn(rec, 'descriptor') ? rec.descriptor : undefined
+            const create = Object.hasOwn(rec, 'create') ? rec.create : undefined
             const read = normalizeCapabilityDescriptor(descriptor)
             if (!read.descriptor) throw refuse(read.diagnostics.map(entry => ({ ...entry, path: entry.path ? `descriptor.${entry.path}` : 'descriptor' })))
             const diagnostics = []
@@ -181,10 +187,11 @@ export function setCapabilityUse(effect, use) {
     if (!effect || typeof effect !== 'object') {
         throw new TypeError('setCapabilityUse requires an effect object')
     }
-    if (!use || typeof use !== 'object') {
+    if (!use || typeof use !== 'object' || Array.isArray(use)) {
         throw new TypeError('setCapabilityUse requires a usage object')
     }
-    const { dependencies, resources = [] } = use
+    const dependencies = Object.hasOwn(use, 'dependencies') ? use.dependencies : undefined
+    const resources = Object.hasOwn(use, 'resources') && use.resources !== undefined ? use.resources : []
     if (!dependencies || typeof dependencies === 'string' || typeof dependencies[Symbol.iterator] !== 'function') {
         throw new TypeError('setCapabilityUse requires iterable dependencies')
     }

@@ -27,6 +27,10 @@ export const MEDIA_DIMENSIONS_DESCRIPTOR = Object.freeze({
     methods: ['setMediaDimensions'],
 })
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function sanitizeDimension(value) {
     return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1
 }
@@ -38,31 +42,34 @@ function sanitizeDimension(value) {
  *   shader uniform of each bound parameter role
  */
 export function createMediaDimensions(input) {
-    const size = input && typeof input === 'object' && input.uniforms && typeof input.uniforms === 'object'
-        ? input.uniforms.size
+    const uniforms = isRecord(input) && Object.hasOwn(input, 'uniforms') && isRecord(input.uniforms)
+        ? input.uniforms
         : null
+    const size = uniforms && Object.hasOwn(uniforms, 'size') ? uniforms.size : null
     if (typeof size !== 'string' || !size) {
         throw new TypeError('createMediaDimensions requires an options object with uniforms.size')
     }
     return {
         onInit() {
             if (!this || typeof this !== 'object') return
-            if (!this.state || typeof this.state !== 'object') this.state = {}
+            if (!Object.hasOwn(this, 'state') || !isRecord(this.state)) this.state = {}
             this.state.imageWidth = 1
             this.state.imageHeight = 1
         },
         onUpdate() {
-            const state = this && typeof this === 'object' && this.state && typeof this.state === 'object'
+            const state = this && typeof this === 'object' && Object.hasOwn(this, 'state') && isRecord(this.state)
                 ? this.state
                 : null
+            const width = state && Object.hasOwn(state, 'imageWidth') ? state.imageWidth : undefined
+            const height = state && Object.hasOwn(state, 'imageHeight') ? state.imageHeight : undefined
             return {
-                [size]: [sanitizeDimension(state?.imageWidth), sanitizeDimension(state?.imageHeight)]
+                [size]: [sanitizeDimension(width), sanitizeDimension(height)]
             }
         },
         methods: {
             setMediaDimensions(width, height) {
                 if (!this || typeof this !== 'object') return
-                if (!this.state || typeof this.state !== 'object') this.state = {}
+                if (!Object.hasOwn(this, 'state') || !isRecord(this.state)) this.state = {}
                 this.state.imageWidth = width
                 this.state.imageHeight = height
             }
