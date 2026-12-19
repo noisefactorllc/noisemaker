@@ -4013,8 +4013,9 @@ export class Pipeline {
         }
 
         const budgets = new Set()
-        if (opts.budget && typeof opts.budget.reserve === 'function') {
-            budgets.add(opts.budget)
+        const optBudget = Object.hasOwn(opts, 'budget') ? opts.budget : undefined
+        if (optBudget && typeof optBudget.reserve === 'function') {
+            budgets.add(optBudget)
         }
         if (this._pointResources && typeof this._pointResources.values === 'function') {
             for (const resource of this._pointResources.values()) {
@@ -4094,7 +4095,7 @@ export class Pipeline {
                 }
             }
             this._writtenSurfaces = writtenSurfaces
-            this.presentRenderSurface(opts.presentationTimestamp)
+            this.presentRenderSurface(Object.hasOwn(opts, 'presentationTimestamp') ? opts.presentationTimestamp : undefined)
             this.publishWrittenSurfaces()
             this._writtenSurfaces = null
             this.lastPassCount = passCount
@@ -5589,10 +5590,16 @@ export class Pipeline {
  */
 export async function createPipeline(graph, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
+    const preferWebGPU = Object.hasOwn(opts, 'preferWebGPU') ? opts.preferWebGPU : undefined
+    const optCanvas = Object.hasOwn(opts, 'canvas') ? opts.canvas : undefined
+    const optColorOutput = Object.hasOwn(opts, 'colorOutput') ? opts.colorOutput : undefined
+    const optToneMapping = Object.hasOwn(opts, 'toneMapping') ? opts.toneMapping : undefined
+    const optWidth = Object.hasOwn(opts, 'width') ? opts.width : undefined
+    const optHeight = Object.hasOwn(opts, 'height') ? opts.height : undefined
     let backend
 
     // Determine backend
-    if (opts.preferWebGPU && await WebGPUBackend.isAvailable()) {
+    if (preferWebGPU && await WebGPUBackend.isAvailable()) {
         const adapter = await navigator.gpu.requestAdapter()
         if (adapter) {
             // Request higher limits for MRT with high-precision textures
@@ -5620,8 +5627,8 @@ export async function createPipeline(graph, options = {}) {
             let canvasConfigured = false
             try {
                 let canvasOptions = {}
-                if (opts.canvas) {
-                    context = opts.canvas.getContext('webgpu')
+                if (optCanvas) {
+                    context = optCanvas.getContext('webgpu')
                     if (context) {
                         const configuration = {
                             device: device,
@@ -5629,8 +5636,8 @@ export async function createPipeline(graph, options = {}) {
                             usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
                             alphaMode: 'premultiplied'
                         }
-                        const requested = opts.colorOutput ?? SRGB
-                        const toneMapping = opts.toneMapping ?? 'standard'
+                        const requested = optColorOutput ?? SRGB
+                        const toneMapping = optToneMapping ?? 'standard'
                         const configured = configureWebGPUCanvas(context, configuration, { requested, toneMapping })
                         canvasConfigured = true
                         canvasOptions = {
@@ -5656,19 +5663,19 @@ export async function createPipeline(graph, options = {}) {
                 }
                 throw setupError
             }
-        } else if (!opts.canvas) {
+        } else if (!optCanvas) {
             throw new Error('WebGPU adapter not available')
         }
     }
     if (!backend) {
-        if (opts.canvas) {
-            const gl = opts.canvas.getContext('webgl2', { preserveDrawingBuffer: true })
+        if (optCanvas) {
+            const gl = optCanvas.getContext('webgl2', { preserveDrawingBuffer: true })
             if (!gl) {
                 throw new Error('WebGL2 not available')
             }
-            const requested = opts.colorOutput ?? SRGB
+            const requested = optColorOutput ?? SRGB
             const colorOutput = configureWebGL2Canvas(gl, { requested })
-            backend = new WebGL2Backend(gl, opts.canvas, { colorOutput, colorRequest: { requested } })
+            backend = new WebGL2Backend(gl, optCanvas, { colorOutput, colorRequest: { requested } })
         } else {
             throw new Error('No backend available or canvas not provided')
         }
@@ -5676,7 +5683,7 @@ export async function createPipeline(graph, options = {}) {
 
     const pipeline = new Pipeline(graph, backend, opts)
     try {
-        await pipeline.init(opts.width || 800, opts.height || 600)
+        await pipeline.init(optWidth || 800, optHeight || 600)
     } catch (error) {
         // The caller drops a pipeline that fails here: dispose any GPU
         // resources and display listeners allocated during partial init

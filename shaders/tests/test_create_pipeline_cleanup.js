@@ -266,6 +266,67 @@ test('createPipeline preserves primary init error when dispose and fallback clea
     }
 })
 
+test('GAP-821: createPipeline requires own option properties', async () => {
+    const inh = Object.create({
+        preferWebGPU: true,
+        canvas: { getContext: () => { throw new Error('inherited canvas used') } },
+        colorOutput: 'display-p3',
+        toneMapping: 'extended',
+        width: 123,
+        height: 456,
+    })
+    for (const badOpts of [
+        inh,
+        Object.assign(Object.create({
+            canvas: { getContext: () => { throw new Error('inherited canvas used') } },
+        }), { canvas: undefined }),
+    ]) {
+        let threw = null
+        try {
+            await createPipeline({ passes: [], programs: {}, textures: new Map() }, badOpts)
+        } catch (err) {
+            threw = err
+        }
+        assert(threw && /No backend available or canvas not provided/.test(threw.message), `Expected missing-canvas error, got: ${threw}`)
+    }
+
+    let gotWidth = null
+    let gotHeight = null
+    const savedInit = Pipeline.prototype.init
+    const savedDispose = Pipeline.prototype.dispose
+    Pipeline.prototype.init = async function (w, h) {
+        gotWidth = w
+        gotHeight = h
+    }
+    Pipeline.prototype.dispose = () => {}
+    try {
+        const fakeCanvas = {
+            getContext(kind) {
+                if (kind === 'webgl2') {
+                    return {
+                        drawingBufferColorSpace: 'srgb',
+                        getExtension: () => null,
+                        getParameter: () => 0,
+                        canvas: fakeCanvas,
+                    }
+                }
+                return null
+            },
+        }
+        const ownOpts = Object.assign(
+            Object.create({ width: 111, height: 222, colorOutput: 'display-p3' }),
+            { canvas: fakeCanvas }
+        )
+        const pipeline = await createPipeline({ passes: [], programs: {}, textures: new Map() }, ownOpts)
+        assert(gotWidth === 800, `gotWidth=${gotWidth}`)
+        assert(gotHeight === 600, `gotHeight=${gotHeight}`)
+        assert(pipeline.backend.colorOutput === 'srgb', `colorOutput=${pipeline.backend.colorOutput}`)
+    } finally {
+        Pipeline.prototype.init = savedInit
+        Pipeline.prototype.dispose = savedDispose
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running createPipeline Init-Failure Cleanup Tests ===\n')
     for (const { name, fn } of tests) {
