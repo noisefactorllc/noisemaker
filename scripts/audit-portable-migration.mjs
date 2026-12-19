@@ -1670,6 +1670,15 @@ export function perfBudget(roundMediansMs, policy = PERF_POLICY) {
     if (roundMediansMs.length === 0) {
         throw new RangeError('perfBudget requires a non-empty array of round medians')
     }
+    if (!policy || typeof policy !== 'object' || Array.isArray(policy)) {
+        throw new TypeError('perfBudget requires a plain policy object')
+    }
+    if (typeof policy.budgetFactor !== 'number' || !Number.isFinite(policy.budgetFactor) || policy.budgetFactor <= 0) {
+        throw new RangeError('perfBudget policy.budgetFactor must be a positive finite number')
+    }
+    if (typeof policy.budgetFloorMs !== 'number' || !Number.isFinite(policy.budgetFloorMs) || policy.budgetFloorMs < 0) {
+        throw new RangeError('perfBudget policy.budgetFloorMs must be a non-negative finite number')
+    }
     for (const ms of roundMediansMs) {
         if (typeof ms !== 'number') {
             throw new TypeError('perfBudget round medians must be finite non-negative numbers')
@@ -1682,10 +1691,59 @@ export function perfBudget(roundMediansMs, policy = PERF_POLICY) {
     return Math.round(Math.max(policy.budgetFloorMs, worst * policy.budgetFactor) * 100) / 100
 }
 
-function median(values) {
+export function median(values) {
+    if (!Array.isArray(values)) {
+        throw new TypeError('median requires an array of numbers')
+    }
+    if (values.length === 0) {
+        throw new RangeError('median requires a non-empty array of finite numbers')
+    }
+    for (const value of values) {
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+            throw new RangeError('median requires finite numeric values')
+        }
+    }
     const sorted = [...values].sort((a, b) => a - b)
     const mid = Math.floor(sorted.length / 2)
     return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+export function evaluatePerfBudgets(id, result, budgets, gpu) {
+    const problems = []
+    if (!budgets || typeof budgets !== 'object' || Array.isArray(budgets)) {
+        problems.push(`${id}: it has no recorded budgets`)
+        return problems
+    }
+    if (budgets.gpu !== gpu) {
+        problems.push(`${id}: its budgets were measured on ${budgets.gpu}, and this GPU is ${gpu}`)
+        return problems
+    }
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+        problems.push(`${id}: invalid measured performance result`)
+        return problems
+    }
+    for (const [name, medians] of Object.entries(result)) {
+        const budget = budgets[name]?.budgetMs
+        if (budget === undefined) {
+            problems.push(`${id}: no ${name} budget is recorded`)
+            continue
+        }
+        if (typeof budget !== 'number' || !Number.isFinite(budget) || budget <= 0) {
+            problems.push(`${id}: invalid ${name} budget ${String(budget)}`)
+            continue
+        }
+        if (!Array.isArray(medians) || medians.length === 0 || medians.some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+            problems.push(`${id}: invalid ${name} measured medians`)
+            continue
+        }
+        const now = median(medians)
+        if (!Number.isFinite(now) || now < 0) {
+            problems.push(`${id}: invalid ${name} median frame time ${String(now)}`)
+        } else if (now > budget) {
+            problems.push(`${id}: the ${name} median frame time ${now} ms exceeds its budget ${budget} ms`)
+        }
+    }
+    return problems
 }
 
 /** Runs inside a page: one case on one backend, set up as the pin tool sets it up, then timed frame by frame. */
@@ -1826,17 +1884,7 @@ export async function perf(repo, { mode, listed, replace = false, log = () => {}
             if (mode === 'record') {
                 recorded[id] = { gpu, ...Object.fromEntries(Object.entries(result).map(([name, medians]) => [name, { budgetMs: perfBudget(medians) }])) }
             } else {
-                const budgets = pinCase.performance
-                if (!budgets) problems.push(`${id}: it has no recorded budgets`)
-                else if (budgets.gpu !== gpu) problems.push(`${id}: its budgets were measured on ${budgets.gpu}, and this GPU is ${gpu}`)
-                else {
-                    for (const [name, medians] of Object.entries(result)) {
-                        const budget = budgets[name]?.budgetMs
-                        const now = median(medians)
-                        if (budget === undefined) problems.push(`${id}: no ${name} budget is recorded`)
-                        else if (now > budget) problems.push(`${id}: the ${name} median frame time ${now} ms exceeds its budget ${budget} ms`)
-                    }
-                }
+                problems.push(...evaluatePerfBudgets(id, result, pinCase.performance, gpu))
             }
             measured.push(id)
             log(`ok ${id} ${started} ${measurements[id].ended} ${JSON.stringify(result)}`)
