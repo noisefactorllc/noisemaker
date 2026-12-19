@@ -1136,3 +1136,15 @@ test('formatDslError and isDslSyntaxError reject unsafe and overflowing location
     // Zero line header formatting remains supported.
     assert.equal(formatDslError('line1\nline2', new SyntaxError('bad at line 0 col 1')), 'SyntaxError: bad\n  --> line 0, column 1')
 })
+
+test('GAP-812: formatDslError requires own contextLines option property', () => {
+    const src = 'l1\nl2\nl3\nl4\nl5\nl6\n'
+    const err = new SyntaxError('bad at line 3 col 1')
+    const plain = formatDslError(src, err, {})
+    assert.equal(formatDslError(src, err, Object.create({ contextLines: 0 })), plain)
+    assert.equal(
+        formatDslError(src, err, Object.assign(Object.create({ contextLines: 0 }), { contextLines: undefined })),
+        plain
+    )
+    assert.notEqual(formatDslError(src, err, { contextLines: 0 }), plain)
+})

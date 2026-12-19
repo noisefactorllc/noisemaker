@@ -33,7 +33,7 @@ function readErrorMessage(error) {
 function readContextLines(options) {
     if (!options || typeof options !== 'object') return undefined
     try {
-        return options.contextLines
+        return Object.hasOwn(options, 'contextLines') ? options.contextLines : undefined
     } catch {
         return undefined
     }
