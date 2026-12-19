@@ -404,3 +404,94 @@ struct Uniforms {
         throw new Error('annotated component struct should still return null')
     }
 })
+
+test('detectEntryPoints ignores line, block, and nested block comments', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    const source = `
+// @vertex fn old_vs() -> @builtin(position) vec4f { return vec4f(0.0); }
+/* @fragment fn old_fs() -> @location(0) vec4f { return vec4f(0.0); }
+   /* @compute @workgroup_size(8) fn old_cs() {} */
+*/
+@vertex
+fn real_vs() -> @builtin(position) vec4f { return vec4f(0.0); }
+@fragment
+fn real_fs() -> @location(0) vec4f { return vec4f(1.0); }
+@compute @workgroup_size(buf_x, 8)
+fn sim_main() {}
+`
+    const detected = backend.detectEntryPoints(source)
+    if (detected.vertex !== 'real_vs' || detected.fragment !== 'real_fs' || detected.compute !== 'sim_main') {
+        throw new Error(`unexpected detected entry points: ${JSON.stringify(detected)}`)
+    }
+})
+
+test('entry-point scanners match @compute attributes with lowercase f and nested parens', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    const source = `
+const buf_x: u32 = 8u;
+@group(0) @binding(0) var outTex: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(1) var nestedTex: texture_storage_2d<rgba8unorm, write>;
+@compute @workgroup_size(buf_x, 8)
+fn sim_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    textureStore(outTex, vec2i(id.xy), vec4f(1.0));
+}
+@compute @workgroup_size((buf_x), (4 + 4))
+fn nested_main(@builtin(global_invocation_id) id: vec3<u32>) {
+    textureStore(nestedTex, vec2i(id.xy), vec4f(0.5));
+}
+`
+    const detected = backend.detectEntryPoints(source)
+    if (detected.compute !== 'sim_main') {
+        throw new Error(`expected compute entry point 'sim_main', got ${JSON.stringify(detected)}`)
+    }
+    const bindings = backend.parseShaderBindings(source)
+    const epBindings = backend.parseEntryPointBindings(source, bindings)
+    if (JSON.stringify([...(epBindings.get('sim_main') || [])]) !== '[0]') {
+        throw new Error(`expected sim_main bindings [0], got ${JSON.stringify([...(epBindings.get('sim_main') || [])])}`)
+    }
+    if (JSON.stringify([...(epBindings.get('nested_main') || [])]) !== '[1]') {
+        throw new Error(`expected nested_main bindings [1], got ${JSON.stringify([...(epBindings.get('nested_main') || [])])}`)
+    }
+})
+
+try {
+    console.log('Running test: compileComputeProgram strips comments and detects compute entry points with f and nested parens')
+    const backend = Object.create(WebGPUBackend.prototype)
+    const created = []
+    backend.programs = new Map()
+    backend.device = {
+        createShaderModule: () => ({
+            async getCompilationInfo() { return { messages: [] } }
+        }),
+        createComputePipeline: ({ compute }) => {
+            created.push(compute.entryPoint)
+            return { entryPoint: compute.entryPoint }
+        }
+    }
+    const source = `
+const buf_x: u32 = 8u;
+@group(0) @binding(0) var outTex: texture_storage_2d<rgba8unorm, write>;
+// @compute @workgroup_size(8) fn commented_main() {}
+/* @compute @workgroup_size(8) fn block_commented() {} */
+@compute @workgroup_size(buf_x, 8)
+fn sim_main() {
+    textureStore(outTex, vec2i(0, 0), vec4f(1.0));
+}
+@compute @workgroup_size((buf_x), (4 + 4))
+fn nested_main() {
+    textureStore(outTex, vec2i(1, 0), vec4f(1.0));
+}
+`
+    const program = await backend.compileComputeProgram('test_compute', source, {})
+    if (JSON.stringify(program.entryPoints) !== JSON.stringify(['sim_main', 'nested_main'])) {
+        throw new Error(`expected entryPoints ['sim_main', 'nested_main'], got ${JSON.stringify(program.entryPoints)}`)
+    }
+    if (program.entryPoint !== 'sim_main' || JSON.stringify(created) !== JSON.stringify(['sim_main'])) {
+        throw new Error(`expected default entryPoint 'sim_main', got ${program.entryPoint} (created=${JSON.stringify(created)})`)
+    }
+    console.log('PASS: compileComputeProgram strips comments and detects compute entry points with f and nested parens')
+} catch (error) {
+    console.error('FAIL: compileComputeProgram strips comments and detects compute entry points with f and nested parens')
+    console.error(error)
+    process.exit(1)
+}
