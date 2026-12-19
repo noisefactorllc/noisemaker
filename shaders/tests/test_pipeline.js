@@ -4,7 +4,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { Pipeline, createPipeline, evaluateOscillator, evaluateMidi, evaluateAudio } from '../src/runtime/pipeline.js'
+import { Pipeline, createPipeline, evaluateOscillator, evaluateMidi, evaluateAudio, isRuntimeIntegerFunction } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { FrameExportQueue } from '../src/runtime/frame-export.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
@@ -2947,6 +2947,28 @@ test('Pipeline - resolveUniformValue ignores prototype-inherited automation prop
     const ownAstOsc = { _ast: { type: 'Oscillator', oscType: 0, min: 0.5, max: 1 }, oscType: 0, min: 0.5, max: 1, speed: 0, offset: 0, seed: 1 }
     if (typeof p.resolveUniformValue(ownAstOsc, 0, spec) !== 'number') {
         throw new Error('Expected own _ast Oscillator descriptor to evaluate to a number')
+    }
+})
+
+test('Pipeline - isRuntimeIntegerFunction requires own type and fn properties (GAP-760)', () => {
+    const inheritedFn = Object.create({ fn: () => 1 })
+    const inheritedType = Object.create({ type: 'int' })
+    const ownFn = { fn: () => 1 }
+    const ownType = { type: 'int' }
+    if (isRuntimeIntegerFunction(inheritedFn, ownType, null) !== false) {
+        throw new Error('Expected prototype-inherited fn to return false')
+    }
+    if (isRuntimeIntegerFunction(ownFn, inheritedType, null) !== false) {
+        throw new Error('Expected prototype-inherited spec.type to return false')
+    }
+    if (isRuntimeIntegerFunction(null, ownType, null) !== false) {
+        throw new Error('Expected null value to return false')
+    }
+    if (isRuntimeIntegerFunction(ownFn, null, null) !== false) {
+        throw new Error('Expected null spec to return false')
+    }
+    if (isRuntimeIntegerFunction(ownFn, ownType, null) !== true) {
+        throw new Error('Expected own fn and own int spec to return true')
     }
 })
 

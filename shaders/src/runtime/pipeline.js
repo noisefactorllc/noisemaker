@@ -303,7 +303,11 @@ function isAutomationValue(value) {
 }
 
 export function isRuntimeIntegerFunction(value, spec, graph) {
-    return spec?.type === 'int' && typeof value?.fn === 'function' && !isLegacy1xEdition(graph)
+    return Boolean(
+        spec && typeof spec === 'object' && Object.hasOwn(spec, 'type') && spec.type === 'int' &&
+        value && typeof value === 'object' && Object.hasOwn(value, 'fn') && typeof value.fn === 'function' &&
+        !isLegacy1xEdition(graph)
+    )
 }
 
 // A vector whose components include a binding, such as vec3(0, osc(), 0).
