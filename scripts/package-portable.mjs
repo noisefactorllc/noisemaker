@@ -90,6 +90,7 @@ export function collectionPackage(dir, output) {
         .replace(/^search [^\n]+/, line => line.replace(new RegExp('\\b' + namespace + '\\b'), 'user'))
         .replace(func + '(', portableFunc + '(')
     if (def.feature === 'effects.spatialCamera') delete def.feature
+    delete def.paramAliases
     def.namespace = 'user'
     def.func = portableFunc
     fs.mkdirSync(folder, { recursive: true })

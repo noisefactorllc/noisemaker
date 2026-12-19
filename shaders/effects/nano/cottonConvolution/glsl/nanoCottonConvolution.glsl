@@ -5,12 +5,13 @@ precision highp int;
 uniform vec2 fullResolution;
 uniform float time;
 uniform float zoom;
-uniform float angle;
+uniform float rotation;
 uniform float phase;
 uniform float shape;
 uniform float motion;
 out vec4 fragColor;
 
+const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 
 vec2 rot(vec2 p, float angleRad) {
@@ -93,7 +94,7 @@ vec4 renderAt(vec2 coord) {
     vec2 q = uv + uv * (0.012 * dot(uv, uv));
     float track = t + 0.645;
     vec2 orbit = vec2(0.18 * cos(track), 0.105 * sin(track));
-    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;
+    vec2 p = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
     p += rot(orbit, 1.512) * drive;
     vec4 surface = specimen(p, t, drive);
     float grain = noise2(p * 87.0) - 0.5;

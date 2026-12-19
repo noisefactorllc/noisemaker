@@ -13,7 +13,7 @@ vec3 nmHighlight(vec3 light) {
 uniform vec2 fullResolution;
 uniform float time;
 uniform float zoom;
-uniform float angle;
+uniform float rotation;
 uniform float phase;
 uniform float motion;
 uniform float form;
@@ -52,6 +52,7 @@ vec3 rigDirection(vec3 ray, vec3 right, vec3 up, vec3 ahead) {
 }
 
 
+const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 
 float grainHash(ivec2 tile) {
@@ -166,7 +167,7 @@ struct SheetView { vec3 eye; vec3 ray; vec3 ahead; };
 
 SheetView sheetView(vec3 eye, vec3 ray, vec3 up, float distanceToSheet) {
     // The effect's own rotation has already been applied to the film.
-    float roll = TAU * angle;
+    float roll = rotation * PI / 180.0;
     vec3 cameraRight = vec3(cos(roll), sin(roll) * up.yz);
     vec3 cameraUp = vec3(-sin(roll), cos(roll) * up.yz);
     vec3 ahead = -eye / distanceToSheet;
@@ -306,7 +307,7 @@ vec4 scene(vec2 p, float t) {
 
 vec4 renderAt(vec2 coord) {
     vec2 uv = (coord - 0.5 * fullResolution) / (fullResolution.y * zoom);
-    float theta = TAU * angle;
+    float theta = rotation * PI / 180.0;
     vec2 p = cos(theta) * uv + sin(theta) * vec2(-uv.y, uv.x);
     float t = TAU * fract(motion == 0.0 ? phase : time + phase);
     return scene(p, t);

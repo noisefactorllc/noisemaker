@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/amberRoom",
-  "sourceHash": "e8e0ca3c20f6a054f7f74c10f8d39e570ab27bbfbac9057f6d16b642658968f8",
+  "sourceHash": "10e6a40aab78dba3d0e653b3fe1373b725ceb63ad4b98e461cad5d75d9c44f00",
   "caseHash": "89f45be50b411d22fab016379a89b770ac58bb49a466e6903ec241d408e4c2ac",
   "resolution": [
     64,
@@ -29,23 +29,9 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 1,
-    "meanDiff": 0.00006103515625,
-    "mismatchCount": 1,
-    "mismatchPercent": 0.006103515625
-  },
-  "near": {
-    "status": "near",
-    "policyHash": "93bedd20441bfcc7ce30579019f1a356dc3418257bd1a86efdc1707946849bde",
-    "differences": [
-      {
-        "x": 14,
-        "y": 34,
-        "channel": 0,
-        "webgl2": 157,
-        "webgpu": 158,
-        "difference": 1
-      }
-    ]
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
   }
 }

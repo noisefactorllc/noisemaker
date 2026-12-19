@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/sundownSaddle",
-  "sourceHash": "78c601d197f5afa9fa065d6ecaf34b0c511bac741e150930daef3d8a9e6de385",
+  "sourceHash": "15d15adcebdfc89c5ef1260c71876066c468e59c07fd310e389fffc703fd8309",
   "caseHash": "893eb778fab880eb8857a6a3dafc13c316a0907bdfd5c9c0546311e3d0f2d663",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2643
+      "uniqueColors": 2642
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2643
+      "uniqueColors": 2642
     }
   },
   "execution": {

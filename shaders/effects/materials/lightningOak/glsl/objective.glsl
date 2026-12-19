@@ -29,7 +29,7 @@ uniform float focus;
 uniform float aperture;
 uniform float tilt;
 uniform float rack;
-uniform float hue;
+uniform float hueRotation;
 uniform sampler2D exposureTex;
 out vec4 fragColor;
 
@@ -76,7 +76,7 @@ vec4 renderAt(vec2 coord) {
     }
     vec3 c = mix(baseSample.rgb, accum / total, smoothstep(0.15, 1.4, radius));
     vec3 axis = vec3(0.57735026919);
-    float a = TAU * hue;
+    float a = TAU * (hueRotation / 360.0);
     vec3 shifted = c * cos(a) + cross(axis, c) * sin(a) + axis * dot(axis, c) * (1.0 - cos(a));
     float vignette = 1.0 / (1.0 + 0.054 * dot(uv, uv));
     if (nmExtendedColor) { return vec4(nmP3ToWorking(shifted * vignette), 1.0); }

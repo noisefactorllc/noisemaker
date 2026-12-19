@@ -53,7 +53,7 @@ export default new Effect({
             "ui": {
                 "label": "plume width",
                 "control": "slider",
-                "category": "motion"
+                "category": "agents"
             }
         },
         "life": {
@@ -92,7 +92,7 @@ export default new Effect({
             "ui": {
                 "label": "pulse phase",
                 "control": "slider",
-                "category": "view"
+                "category": "motion"
             }
         },
         "swirl": {
@@ -173,13 +173,12 @@ export default new Effect({
                 "control": "slider"
             }
         },
-        "angle": {
+        "rotation": {
             "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
+            "min": -180,
+            "max": 180,
             "default": 0,
-            "uniform": "angle",
+            "uniform": "rotation",
             "ui": {
                 "label": "rotation",
                 "control": "slider",
@@ -402,7 +401,7 @@ export default new Effect({
                 "jitter": "jitter",
                 "shading": "shading",
                 "glint": "glint",
-                "angle": "angle",
+                "rotation": "rotation",
                 "buoyancy": "buoyancy",
                 "seed": "seed",
                 "resetState": "resetState",

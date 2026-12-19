@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/blackEpicycle",
-  "sourceHash": "223214f0ec04c405227f0be1480086cff547df1a8d7c60ee32b0007d2156ab84",
+  "sourceHash": "ecd522b94c48ac98be11382e6a52e0f5294439c2cbba54a6c3f2690c4c63f4ff",
   "caseHash": "70d2e97901d482e9464b912fad2abf3a13b43a71445943c99cf6e5a2acd60204",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3097
+      "uniqueColors": 3098
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3097
+      "uniqueColors": 3098
     }
   },
   "execution": {

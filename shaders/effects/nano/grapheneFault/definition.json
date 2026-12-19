@@ -23,13 +23,12 @@
                 "category": "view"
             }
         },
-        "angle": {
+        "rotation": {
             "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.0,
-            "uniform": "angle",
+            "min": -180,
+            "max": 180,
+            "default": 0,
+            "uniform": "rotation",
             "ui": {
                 "label": "rotation",
                 "control": "slider",
@@ -190,15 +189,14 @@
                 "category": "color"
             }
         },
-        "hue": {
+        "hueRotation": {
             "type": "float",
             "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.0,
-            "uniform": "hue",
+            "max": 360,
+            "default": 0,
+            "uniform": "hueRotation",
             "ui": {
-                "label": "hue rotation",
+                "label": "hue rotate",
                 "control": "slider",
                 "category": "color"
             }

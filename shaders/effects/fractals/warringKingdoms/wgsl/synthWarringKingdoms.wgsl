@@ -9,7 +9,7 @@ fn nmHighlight(light: vec3f) -> vec3f {
 @group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
-@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(3) var<uniform> rotation: f32;
 @group(0) @binding(4) var<uniform> phase: f32;
 @group(0) @binding(5) var<uniform> motion: f32;
 @group(0) @binding(6) var<uniform> form: f32;
@@ -47,6 +47,7 @@ fn rigDirection(ray: vec3f, right: vec3f, up: vec3f, ahead: vec3f) -> vec3f {
 }
 
 
+const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;
 
 fn rect(p: vec2f, extent: vec2f) -> f32 {
@@ -260,7 +261,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
 
 fn renderAt(coord: vec2f) -> vec4f {
     let uv = (coord - 0.5 * fullResolution) / (fullResolution.y * zoom);
-    let theta = TAU * angle;
+    let theta = rotation * PI / 180.0;
     let p = cos(theta) * uv + sin(theta) * vec2f(-uv.y, uv.x);
     let t = TAU * fract(select(time + phase, phase, motion == 0.0));
     return scene(p, t);

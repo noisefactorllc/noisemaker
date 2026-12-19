@@ -24,13 +24,12 @@ export default new Effect({
                 "category": "view"
             }
         },
-        "angle": {
+        "rotation": {
             "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
+            "min": -180,
+            "max": 180,
             "default": 0,
-            "uniform": "angle",
+            "uniform": "rotation",
             "ui": {
                 "label": "rotation",
                 "control": "slider",
@@ -87,15 +86,14 @@ export default new Effect({
                 "category": "motion"
             }
         },
-        "hue": {
+        "hueRotation": {
             "type": "float",
             "min": 0,
-            "max": 1,
-            "step": 0.001,
+            "max": 360,
             "default": 0,
-            "uniform": "hue",
+            "uniform": "hueRotation",
             "ui": {
-                "label": "hue rotation",
+                "label": "hue rotate",
                 "control": "slider",
                 "category": "color"
             }

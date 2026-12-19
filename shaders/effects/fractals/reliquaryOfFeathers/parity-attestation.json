@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/reliquaryOfFeathers",
-  "sourceHash": "a03de87d61202feb4c843620fe652d9b301f0673ef212a421d547112de92d271",
+  "sourceHash": "eade64924712b974e08901543768c7c8a599f905f9affc4ca009bc95a495e841",
   "caseHash": "0ad985755df1792667ebdf141d9e1b78506fe17cc9615d5256296b243473055d",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3613
+      "uniqueColors": 3614
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3613
+      "uniqueColors": 3614
     }
   },
   "execution": {

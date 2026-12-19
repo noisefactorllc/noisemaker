@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/skySpindle",
-  "sourceHash": "f538775f04880bd25a3e5b1f2dc8d851eac75c7a52ae3563a7578a1465c71337",
+  "sourceHash": "9c80b43464bafef3dd5bf17f5d959712a53bb7c42bc26eb8d10820c8de7adda9",
   "caseHash": "656693a3958739941504b156c6086776086904a1699ecaae7fb741abe8b26848",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2685
+      "uniqueColors": 2684
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2685
+      "uniqueColors": 2684
     }
   },
   "execution": {

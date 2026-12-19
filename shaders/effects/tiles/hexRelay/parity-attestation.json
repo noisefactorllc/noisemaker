@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/hexRelay",
-  "sourceHash": "7ff2c5b67ecf87ce6e7b59910b8c87c6fd0da08386bcec66af83232cbce01eb0",
+  "sourceHash": "2e541a53aace72d8e39a0435029644507d4ca720f9e3aeea7e1b2910c1055522",
   "caseHash": "0d64a53cd515779fb9a8aa7c5b26e5b47556b4b70bad8bcb5644afe407873860",
   "resolution": [
     64,
@@ -29,39 +29,9 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 1,
-    "meanDiff": 0.00018310546875,
-    "mismatchCount": 3,
-    "mismatchPercent": 0.018310546875
-  },
-  "near": {
-    "status": "near",
-    "policyHash": "4d330384afb6de653c1966c9c6b8af803a7dafbf022fa0b58f20ea1540bb6796",
-    "differences": [
-      {
-        "x": 1,
-        "y": 1,
-        "channel": 2,
-        "webgl2": 230,
-        "webgpu": 229,
-        "difference": 1
-      },
-      {
-        "x": 1,
-        "y": 33,
-        "channel": 0,
-        "webgl2": 153,
-        "webgpu": 154,
-        "difference": 1
-      },
-      {
-        "x": 12,
-        "y": 37,
-        "channel": 2,
-        "webgl2": 98,
-        "webgpu": 99,
-        "difference": 1
-      }
-    ]
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
   }
 }

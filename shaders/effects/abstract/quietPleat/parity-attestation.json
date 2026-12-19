@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/quietPleat",
-  "sourceHash": "d217699beea59a2becd88feb622aa5e6dda78ed55fa23b899c048d29633d8026",
+  "sourceHash": "91a33535e6ba474e6f25b7f88564cd677ad1c72681352943b6dc2857358a0fe4",
   "caseHash": "eb6f07b8867625bbc0d1d8b22c4539d0aae5af06ee2d02946b99ce2f515e970d",
   "resolution": [
     64,
@@ -29,23 +29,9 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 1,
-    "meanDiff": 0.00006103515625,
-    "mismatchCount": 1,
-    "mismatchPercent": 0.006103515625
-  },
-  "near": {
-    "status": "near",
-    "policyHash": "1882780562775a1af353c455ffeac92a3509acd852b170fcc0db865bb7ecf734",
-    "differences": [
-      {
-        "x": 42,
-        "y": 29,
-        "channel": 0,
-        "webgl2": 164,
-        "webgpu": 163,
-        "difference": 1
-      }
-    ]
+    "maxDiff": 0,
+    "meanDiff": 0,
+    "mismatchCount": 0,
+    "mismatchPercent": 0
   }
 }

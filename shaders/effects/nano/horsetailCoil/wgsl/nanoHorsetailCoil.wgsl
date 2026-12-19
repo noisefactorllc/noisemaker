@@ -1,7 +1,7 @@
 @group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
-@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(3) var<uniform> rotation: f32;
 @group(0) @binding(4) var<uniform> phase: f32;
 @group(0) @binding(5) var<uniform> shape: f32;
 @group(0) @binding(6) var<uniform> motion: f32;
@@ -112,7 +112,7 @@ fn renderAt(coord: vec2f) -> vec4f {
     var q: vec2f = uv + uv * (0.012 * dot(uv, uv));
     var track: f32 = t + 1.3545;
     var orbit: vec2f = vec2f(0.18 * cos(track), 0.105 * sin(track));
-    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -angle * TAU + 0.065 * drive * sin(track)) / zoom;
+    var p: vec2f = rot(q * (1.0 - 0.080 * drive * cos(t)), -rotation * PI / 180.0 + 0.065 * drive * sin(track)) / zoom;
     p += rot(orbit, 2.376) * drive;
     var surface: vec4f = specimen(p, t, drive);
     var grain: f32 = noise2(p * 87.0) - 0.5;

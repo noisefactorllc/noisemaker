@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/midnightRampart",
-  "sourceHash": "13e9127092c7f98bdd66c5e03d4e0260d68b29025099eae623152f5b69128216",
+  "sourceHash": "2ccdb5226d9b846ee77e9c79ba2816abf0b504e2a6ba5c22a53c58a0e1139a18",
   "caseHash": "12ed0440c01054c52d38796f9b78001b483d31fdf8a01461f59fca51d034a005",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2531
+      "uniqueColors": 2532
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2531
+      "uniqueColors": 2532
     }
   },
   "execution": {

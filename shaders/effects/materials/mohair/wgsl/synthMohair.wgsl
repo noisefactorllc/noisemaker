@@ -3,7 +3,7 @@ const nmExtendedColor: bool = false;
 @group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
-@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(3) var<uniform> rotation: f32;
 @group(0) @binding(4) var<uniform> phase: f32;
 @group(0) @binding(5) var<uniform> motion: f32;
 @group(0) @binding(6) var<uniform> foldDepth: f32;
@@ -11,6 +11,7 @@ const nmExtendedColor: bool = false;
 @group(0) @binding(8) var<uniform> detail: f32;
 @group(0) @binding(9) var<uniform> lighting: f32;
 
+const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;
 
 fn spindleHash(ij: vec2i) -> f32 {
@@ -143,7 +144,7 @@ fn scene(p: vec2f, t: f32) -> vec4f {
 
 fn renderAt(coord: vec2f) -> vec4f {
     let uv = (coord - 0.5 * fullResolution) / (fullResolution.y * zoom);
-    let theta = TAU * angle;
+    let theta = rotation * PI / 180.0;
     let p = cos(theta) * uv + sin(theta) * vec2f(-uv.y, uv.x);
     let t = TAU * fract(select(time + phase, phase, motion == 0.0));
     return scene(p, t);

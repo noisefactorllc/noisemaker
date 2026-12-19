@@ -13,7 +13,7 @@ vec3 nmHighlight(vec3 light) {
 uniform vec2 fullResolution;
 uniform float time;
 uniform float zoom;
-uniform float angle;
+uniform float rotation;
 uniform float phase;
 uniform float motion;
 uniform float form;
@@ -22,6 +22,7 @@ uniform float detail;
 uniform float lighting;
 out vec4 fragColor;
 
+const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 
 vec2 abRotate(vec2 u,float a){
@@ -134,7 +135,7 @@ vec4 scene(vec2 p,float t){
 
 vec4 renderAt(vec2 coord) {
     vec2 uv = (coord - 0.5 * fullResolution) / (fullResolution.y * zoom);
-    float theta = TAU * angle;
+    float theta = rotation * PI / 180.0;
     vec2 p = cos(theta) * uv + sin(theta) * vec2(-uv.y, uv.x);
     float t = TAU * fract(motion == 0.0 ? phase : time + phase);
     return scene(p, t);

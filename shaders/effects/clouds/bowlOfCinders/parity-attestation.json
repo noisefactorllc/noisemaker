@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/bowlOfCinders",
-  "sourceHash": "24303ad9350a4c435c0238b4726a6c38cd330c4607316c89a062bc9a2a1b1a41",
+  "sourceHash": "6b535ceae9d2b14c179e4b4ae9b73da40fefdac69235d621c0b69bc4c8bdde0c",
   "caseHash": "ac93fa4866d1c5cb6f3f08d3ec4b380da91acb648987e5ccc609925d69747441",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3238
+      "uniqueColors": 3239
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3238
+      "uniqueColors": 3239
     }
   },
   "execution": {

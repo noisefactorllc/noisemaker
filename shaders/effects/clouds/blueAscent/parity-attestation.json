@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/blueAscent",
-  "sourceHash": "dd5b54098140ec48a40923fcd3506b87c4b35a79ad1e44edd54399af76981aed",
+  "sourceHash": "ceaee5719379b6f8ef729aeffcf48343b0f449b71af63c6e4d4e737c18688f14",
   "caseHash": "337e5fb87f5aea8694d717843169a52cf96c681248310fe06ca99931dc69ec60",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3278
+      "uniqueColors": 3277
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3278
+      "uniqueColors": 3277
     }
   },
   "execution": {

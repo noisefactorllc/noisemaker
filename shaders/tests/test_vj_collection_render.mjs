@@ -48,7 +48,7 @@ for (const id of selection.length ? selection : ids) {
     assert.equal(def.version, 2)
     assert(!funcs.has(def.func), id)
     funcs.add(def.func)
-    assert.deepEqual(Object.keys(def.globals), ['zoom', 'phase', 'hue', 'glow', 'backdrop'])
+    assert.deepEqual(Object.keys(def.globals), ['zoom', 'phase', 'hue', 'glow', 'bgAlpha'])
     const controls = structuredClone(def.globals)
     delete controls.hue.default
     layout ??= controls
@@ -198,8 +198,8 @@ async function render(page, backend, job) {
                 audio.setBands(0, 0, 0)
             }
             const step = renderer.pipeline.graph.passes.find(pass => pass.effectFunc === data.definition.func).stepIndex
-            for (const backdrop of [0, 0.5]) {
-                renderer.applyStepParameterValues({ ['step_' + step]: { backdrop } })
+            for (const bgAlpha of [0, 0.5]) {
+                renderer.applyStepParameterValues({ ['step_' + step]: { bgAlpha } })
                 const layer = await draw(0.31)
                 // On the presented canvas RGB is straight. Its premultiplied value must
                 // match the opaque frame when only background opacity changes.
@@ -207,7 +207,7 @@ async function render(page, backend, job) {
                 for (let i = 0; i < layer.length; i += 4) {
                     const alpha = layer[i + 3]
                     const peak = Math.max(original[i], original[i + 1], original[i + 2])
-                    if (Math.abs(alpha - (peak + backdrop * (255 - peak))) > 2) throw new Error('Backdrop coverage ' + alpha + ' for peak ' + peak)
+                    if (Math.abs(alpha - (peak + bgAlpha * (255 - peak))) > 2) throw new Error('Background coverage ' + alpha + ' for peak ' + peak)
                     for (let c = 0; c < 3; c++) {
                         if (Math.abs(layer[i + c] * alpha / 255 - original[i + c]) > 2) throw new Error('Layer brightness changed')
                     }

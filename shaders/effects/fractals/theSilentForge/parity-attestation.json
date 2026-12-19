@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theSilentForge",
-  "sourceHash": "1e868bd7ac92bc5a8325488a7c3858a0dec9a5650752a59ace17aa798dec26e5",
+  "sourceHash": "e743f9509347f65882193f74710ea60f775ec06b8415dc24f524f6ee31d16bf0",
   "caseHash": "0dfcc5f8b1014b6aba289031519253136d7574deced8c7ef6005d188a684618f",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2812
+      "uniqueColors": 2813
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2812
+      "uniqueColors": 2813
     }
   },
   "execution": {

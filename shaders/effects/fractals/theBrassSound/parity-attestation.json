@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/theBrassSound",
-  "sourceHash": "304daab2c1a9dd099670faf259df6872405bdca2455297920e5796706a941169",
+  "sourceHash": "dcf910f1941fb838cb06baec24dc704705f4824ef33d4d8bc0b10794e251c2da",
   "caseHash": "698a302f93fea5c9aeea72660403495b1fc532e1c140daf474af972a9dfc1a51",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3365
+      "uniqueColors": 3366
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3365
+      "uniqueColors": 3366
     }
   },
   "execution": {

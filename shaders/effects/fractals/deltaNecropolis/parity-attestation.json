@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/deltaNecropolis",
-  "sourceHash": "5387b32f671f53d2af29cfe4dc7160d9b409e7c9e06c77b0e919b0663771ce66",
+  "sourceHash": "4621b99097cd3975d8061992d4064f7274a6f2336404eb144bcab675a4796982",
   "caseHash": "b0489a0c4a46e7436eec9647186deb16e73024fe7c875e2bc96fd50d90658966",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3583
+      "uniqueColors": 3584
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3583
+      "uniqueColors": 3584
     }
   },
   "execution": {

@@ -26,7 +26,7 @@ vec3 nmHighlight(vec3 light) {
 }
 
 uniform float glow;
-uniform float backdrop;
+uniform float bgAlpha;
 uniform sampler2D sceneTex;
 uniform sampler2D veilTex;
 out vec4 fragColor;
@@ -60,7 +60,7 @@ void main() {
         float peak = max(energy.r, max(energy.g, energy.b));
         float white = 1.0 - exp(-0.82 * peak);
         float roll = 0.29 * smoothstep(1.3, 6.2, peak);
-        float alpha = mix(mix(1.0 - exp(-1.12 * peak), white, roll), 1.0, backdrop);
+        float alpha = mix(mix(1.0 - exp(-1.12 * peak), white, roll), 1.0, bgAlpha);
         vec3 mapped = sign(col) * (vec3(1.0) - exp(-1.12 * energy));
         vec3 rgb = mix(mapped, vec3(white), roll) + sign(col) * nmHighlight(1.12 * energy);
         rgb = nmP3ToWorking(rgb / max(alpha, 0.000001)) * alpha;
@@ -72,6 +72,6 @@ void main() {
     vec3 rgb = vec3(1.0) - exp(-1.12 * col);
     rgb = mix(rgb, vec3(1.0 - exp(-0.82 * level)), 0.29 * smoothstep(1.3, 6.2, level));
     float peak = max(rgb.r, max(rgb.g, rgb.b));
-    float alpha = mix(peak, 1.0, backdrop);
+    float alpha = mix(peak, 1.0, bgAlpha);
     fragColor = vec4(rgb, alpha) * surface.a;
 }

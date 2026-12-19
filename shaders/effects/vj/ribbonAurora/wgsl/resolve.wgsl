@@ -23,7 +23,7 @@ fn nmHighlight(light: vec3f) -> vec3f {
 }
 
 @group(0) @binding(0) var<uniform> glow: f32;
-@group(0) @binding(1) var<uniform> backdrop: f32;
+@group(0) @binding(1) var<uniform> bgAlpha: f32;
 @group(0) @binding(2) var sceneTex: texture_2d<f32>;
 @group(0) @binding(3) var veilTex: texture_2d<f32>;
 
@@ -57,7 +57,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
         var peak: f32 = max(energy.r, max(energy.g, energy.b));
         var white: f32 = 1.0 - exp(-0.82 * peak);
         var roll: f32 = 0.29 * smoothstep(1.3, 6.2, peak);
-        var alpha: f32 = mix(mix(1.0 - exp(-1.12 * peak), white, roll), 1.0, backdrop);
+        var alpha: f32 = mix(mix(1.0 - exp(-1.12 * peak), white, roll), 1.0, bgAlpha);
         var mapped: vec3f = sign(col) * (vec3f(1.0) - exp(-1.12 * energy));
         var rgb: vec3f = mix(mapped, vec3f(white), roll) + sign(col) * nmHighlight(1.12 * energy);
         rgb = nmP3ToWorking(rgb / max(alpha, 0.000001)) * alpha;
@@ -68,6 +68,6 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var rgb: vec3f = vec3f(1.0) - exp(-1.12 * col);
     rgb = mix(rgb, vec3f(1.0 - exp(-0.82 * level)), 0.29 * smoothstep(1.3, 6.2, level));
     var peak: f32 = max(rgb.r, max(rgb.g, rgb.b));
-    var alpha: f32 = mix(peak, 1.0, backdrop);
+    var alpha: f32 = mix(peak, 1.0, bgAlpha);
     return vec4f(rgb, alpha) * surface.a;
 }

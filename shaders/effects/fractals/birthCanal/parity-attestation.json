@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/birthCanal",
-  "sourceHash": "8f3eaaf51eb03c1286110e1abe981cdb64123c0eab1ec5fb7f40a95d5d9a2e2f",
+  "sourceHash": "a6416562db3a9253f84cae7062ab4381e7754de008b67ca4543b2af2bdfebeb5",
   "caseHash": "10910ad31116d652f48d07598c2bb0332bf970ab806c38644cb2d112aea91fc4",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3054
+      "uniqueColors": 3053
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3054
+      "uniqueColors": 3053
     }
   },
   "execution": {

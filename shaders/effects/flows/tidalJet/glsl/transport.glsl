@@ -6,7 +6,7 @@ precision highp sampler2D;
 uniform float time;
 uniform float phase;
 uniform float motion;
-uniform float angle;
+uniform float rotation;
 uniform float width;
 uniform float swirl;
 uniform float dyeDecay;
@@ -19,6 +19,7 @@ uniform sampler2D predictionTex;
 uniform sampler2D forceTex;
 out vec4 fragColor;
 
+const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 
 float cycle() {
@@ -140,7 +141,7 @@ vec4 renderAt(vec2 coord) {
     vec2 size = vec2(textureSize(dyeTex, 0));
     vec4 here = texelFetch(dyeTex, ivec2(coord), 0);
     float t = cycle();
-    vec2 q = rotateFrame((coord - 0.5 * size) / min(size.x, size.y), -TAU * angle);
+    vec2 q = rotateFrame((coord - 0.5 * size) / min(size.x, size.y), -rotation * PI / 180.0);
     vec3 dye = vec3(0.0);
     if (resetState || here.a < 0.5) {
         dye = initialInk(q, t);

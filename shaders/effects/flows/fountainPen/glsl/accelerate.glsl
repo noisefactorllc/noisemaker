@@ -6,7 +6,7 @@ precision highp sampler2D;
 uniform float time;
 uniform float phase;
 uniform float motion;
-uniform float angle;
+uniform float rotation;
 uniform float width;
 uniform float swirl;
 uniform float velocityDecay;
@@ -17,6 +17,7 @@ uniform sampler2D velocityTex;
 uniform sampler2D forceTex;
 out vec4 fragColor;
 
+const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 
 float cycle() {
@@ -88,7 +89,7 @@ vec4 renderAt(vec2 coord) {
     vec4 here = texelFetch(velocityTex, ivec2(coord), 0);
     bool start = resetState || here.w < 0.5;
     float t = cycle();
-    float theta = TAU * angle;
+    float theta = rotation * PI / 180.0;
     vec2 q = rotateFrame((coord - 0.5 * size) / scale, -theta);
     vec2 drift = current(q, t);
     vec2 forcing = feed(q,-1.0,t,1.63).xy + feed(q,1.0,t,1.63).xy;

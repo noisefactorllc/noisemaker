@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/seaOfGlass",
-  "sourceHash": "9a2f3500a36011830e021e6a4f6f7abb1aa1b50abeb7f29616cfcf38e099bd67",
+  "sourceHash": "2dddbb580e3270960eb8365bb3b88ec0460c1efd426e32d1ff7efbe5606761f6",
   "caseHash": "716a20866ebce8654dc27dd10cc0ce011480cdb3e39bbb69a34f78959dd77397",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1743
+      "uniqueColors": 1742
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 1743
+      "uniqueColors": 1742
     }
   },
   "execution": {

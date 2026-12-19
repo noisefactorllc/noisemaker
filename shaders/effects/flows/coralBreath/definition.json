@@ -52,7 +52,7 @@
             "ui": {
                 "label": "source width",
                 "control": "slider",
-                "category": "motion"
+                "category": "agents"
             }
         },
         "life": {
@@ -91,7 +91,7 @@
             "ui": {
                 "label": "pulse phase",
                 "control": "slider",
-                "category": "view"
+                "category": "motion"
             }
         },
         "swirl": {
@@ -172,13 +172,12 @@
                 "control": "slider"
             }
         },
-        "angle": {
+        "rotation": {
             "type": "float",
-            "min": 0,
-            "max": 1,
-            "step": 0.001,
-            "default": 0.076,
-            "uniform": "angle",
+            "min": -180,
+            "max": 180,
+            "default": 27.36,
+            "uniform": "rotation",
             "ui": {
                 "label": "rotation",
                 "control": "slider",
@@ -394,7 +393,7 @@
                 "jitter": "jitter",
                 "shading": "shading",
                 "glint": "glint",
-                "angle": "angle",
+                "rotation": "rotation",
                 "buoyancy": "buoyancy",
                 "seed": "seed",
                 "resetState": "resetState",

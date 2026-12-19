@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/plainsOfSilence",
-  "sourceHash": "dcce1ed978ca8ca4d61ada292b2b6418de88721e694e52aea1d4b64d8aaaeecc",
+  "sourceHash": "782a5f3c50a8276e989670778fa2f7188b08fb51ad83eb00174d20d5e38c794d",
   "caseHash": "2fa9e4ee8f82f5e8284441b51714daade2dc0999d9cb76eb7c2456cb78304fb2",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3212
+      "uniqueColors": 3213
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3212
+      "uniqueColors": 3213
     }
   },
   "execution": {

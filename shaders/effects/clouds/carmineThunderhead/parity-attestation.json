@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/carmineThunderhead",
-  "sourceHash": "02e97c9e6abe8200d3e901d0d126492128aaf7dac9749ca88e67b7bed0fc03b5",
+  "sourceHash": "cb4bee0949aadbd9f1c976a5a84f3f68b9b8fdabccaec3cf91be2dd9197862e4",
   "caseHash": "d6af92ace3b757be8cd5132dab83e3b257b70abe067d4d6b6c10b20780d90b17",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2492
+      "uniqueColors": 2493
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2492
+      "uniqueColors": 2493
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 @group(0) @binding(0) var<uniform> time: f32;
 @group(0) @binding(1) var<uniform> phase: f32;
 @group(0) @binding(2) var<uniform> motion: f32;
-@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(3) var<uniform> rotation: f32;
 @group(0) @binding(4) var<uniform> width: f32;
 @group(0) @binding(5) var<uniform> swirl: f32;
 @group(0) @binding(6) var<uniform> velocityDecay: f32;
@@ -12,6 +12,7 @@
 @group(0) @binding(11) var forceSampler: sampler;
 @group(0) @binding(12) var forceTex: texture_2d<f32>;
 
+const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;
 
 fn cycle() -> f32 {
@@ -82,7 +83,7 @@ fn renderAt(coord: vec2f) -> vec4f {
     var here: vec4f = textureLoad(velocityTex, vec2i(coord), 0);
     var start: bool = (resetState != 0u) || here.w < 0.5;
     var t: f32 = cycle();
-    var theta: f32 = TAU * angle;
+    var theta: f32 = rotation * PI / 180.0;
     var q: vec2f = rotateFrame((coord - 0.5 * size) / scale, -theta);
     var drift: vec2f = current(q, t);
     var forcing: vec2f = vec2f(0.0);

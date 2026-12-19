@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/voluteTower",
-  "sourceHash": "2cbf9ad7fdb48293b4889c7960009821d281dd31925d860759522a669ebde93a",
+  "sourceHash": "21cf684aa1abbe7f670219201129cbc5549bc750c64b9f643437dc1b83347816",
   "caseHash": "9c8dd3e4e167b47624cdee690d4b6e51d400f28413d3f953bb0c299b2aa32472",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2904
+      "uniqueColors": 2906
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2904
+      "uniqueColors": 2906
     }
   },
   "execution": {

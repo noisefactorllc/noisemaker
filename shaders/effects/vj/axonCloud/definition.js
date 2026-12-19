@@ -63,15 +63,14 @@ export default new Effect({
                 "category": "color"
             }
         },
-        "backdrop": {
+        "bgAlpha": {
             "type": "float",
             "min": 0,
             "max": 1,
-            "step": 0.001,
             "default": 1,
-            "uniform": "backdrop",
+            "uniform": "bgAlpha",
             "ui": {
-                "label": "background opacity",
+                "label": "bg opacity",
                 "control": "slider",
                 "category": "color"
             }
@@ -142,5 +141,8 @@ export default new Effect({
     "defaultProgram": "search vj\n\naxonCloud(\n    zoom: audio(band: low, min: 0.30232558, max: 0.36744186),\n    phase: audio(band: mid, min: 0, max: 0.025),\n    glow: audio(band: high, min: 0.65, max: 1)\n).write(o0)\nrender(o0)",
     "loopLevel": "exact",
     "tiling": "none",
-    "tilingReason": "The bloom and diffraction passes gather light from the entire frame."
+    "tilingReason": "The bloom and diffraction passes gather light from the entire frame.",
+    "paramAliases": {
+        "backdrop": "bgAlpha"
+    }
 })

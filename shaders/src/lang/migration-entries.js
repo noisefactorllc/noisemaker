@@ -24,6 +24,37 @@
  * Revisions start at 1. Each set of new entries takes the next revision.
  */
 
+// Original draw keys for the tile inputs converted from turns at revision
+// 12. Freeze the published ops so later additions keep their own units.
+export const TILE_TURN_OPS = Object.freeze([
+    'tiles.abaloneSteps', 'tiles.bullseyeBrick', 'tiles.cairoFan', 'tiles.caneSeat',
+    'tiles.cedarHemp', 'tiles.chairInflation', 'tiles.chevronFolds', 'tiles.columnarTide',
+    'tiles.compoundEye', 'tiles.coolingFins', 'tiles.copperCross', 'tiles.corrugatedTiles',
+    'tiles.crossStitch', 'tiles.cubicBores', 'tiles.cutworkGrid', 'tiles.dovetailDance',
+    'tiles.dragonflyGlass', 'tiles.duneRidges', 'tiles.elongatedCells', 'tiles.fibonacciRain',
+    'tiles.foldedIslands', 'tiles.fourfoldCrease', 'tiles.goldenKiln', 'tiles.granadaBraid',
+    'tiles.greatCircles', 'tiles.gyroidFolds', 'tiles.hexRelay', 'tiles.hexagonalCrystals',
+    'tiles.hexagonalWells', 'tiles.honeyArmour', 'tiles.ikatFlight', 'tiles.interferenceGrille',
+    'tiles.irisBank', 'tiles.janusArcade', 'tiles.kelvinCells', 'tiles.kilimHorns',
+    'tiles.kiteQuartet', 'tiles.linkedTori', 'tiles.lotusPods', 'tiles.mengerVoids',
+    'tiles.mirrorDisk', 'tiles.moonHareTriad', 'tiles.morphoVeil', 'tiles.nestedCages',
+    'tiles.oakHerringbone', 'tiles.obliqueBlocks', 'tiles.octahedralShells', 'tiles.octaveLock',
+    'tiles.octetTruss', 'tiles.opalFoam', 'tiles.owlParliament', 'tiles.paddyTerraces',
+    'tiles.pantiles', 'tiles.peacockMail', 'tiles.piercedDuodecagon', 'tiles.pinwheelSplit',
+    'tiles.pistonGrid', 'tiles.pivotCountry', 'tiles.pivotSquares', 'tiles.pleatedDrums',
+    'tiles.porcelainFret', 'tiles.powerDiagram', 'tiles.prismNet', 'tiles.pulseGrid',
+    'tiles.pythagoras', 'tiles.quarterTurns', 'tiles.radialPress', 'tiles.reciprocalOgee',
+    'tiles.reefKnot', 'tiles.rhombicTransit', 'tiles.ribbedBond', 'tiles.rookery',
+    'tiles.saddleStack', 'tiles.saltPans', 'tiles.shellExchange', 'tiles.shoalCut',
+    'tiles.silicaWheel', 'tiles.silverWindow', 'tiles.smithFold', 'tiles.sphereStrings',
+    'tiles.spiralTreads', 'tiles.steppedGables', 'tiles.steppedPyramids', 'tiles.stippleWaves',
+    'tiles.stomata', 'tiles.tetrahedralHoneycomb', 'tiles.tidalFans', 'tiles.triadCourt',
+    'tiles.triadicRift', 'tiles.triangularPrisms', 'tiles.triskelionInlay', 'tiles.truchetPipes',
+    'tiles.tulipVault', 'tiles.turquoiseFault', 'tiles.twelveChimes', 'tiles.twillShift',
+    'tiles.vaultGlass', 'tiles.vaultedGrid', 'tiles.velvetPaws', 'tiles.vesperCuts'
+])
+export const TILE_TURN_INPUTS = Object.freeze({ rotation: 'angle', hueRotation: 'hue' })
+
 /** The entries, in revision order. */
 export const MIGRATION_ENTRIES = Object.freeze([
     Object.freeze({ revision: 1, kind: 'rule', name: 'camera' }),
@@ -113,7 +144,108 @@ export const MIGRATION_ENTRIES = Object.freeze([
     Object.freeze({ revision: 10, kind: 'rule', name: 'bareEnumMembers' }),
     Object.freeze({ revision: 11, kind: 'rule', name: 'moveEffects' }),
     Object.freeze({ revision: 11, kind: 'renameEffect', from: 'tiles.hexagonalCrystals', to: 'tiles.facetedHexagons' }),
-    Object.freeze({ revision: 11, kind: 'renameEffect', from: 'tiles.sphereStrings', to: 'tiles.staggeredSpheres' })
+    Object.freeze({ revision: 11, kind: 'renameEffect', from: 'tiles.sphereStrings', to: 'tiles.staggeredSpheres' }),
+    Object.freeze({ revision: 12, kind: 'rule', name: 'collectionInputs' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.afterimageCourt', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.amberFault', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.asterion', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.axonCloud', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.binaryReef', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.blackIce', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.cardioidRelay', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.cathedralLung', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.causticCrown', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.chlorophyll', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.chromaticHarp', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.chrysalisPassage', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.clearInterval', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.coilExchange', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.crownOfEyes', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.crystalEngine', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.cubicOracle', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.deepSignal', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.deltaGate', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.departureBoard', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.doubleHorizon', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.dreamRay', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.dreamViaduct', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.drosteArcade', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.drownedFresco', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.endlessOssuary', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.endlessPrint', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.eventHorizon', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.fernCrown', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.foldingGem', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.frostVault', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.glassHive', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.glassRain', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.gordianCurrent', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.gyroidLantern', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.helixLadder', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.horizonBloom', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.hornedSentinel', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.infiniteAbacus', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.infinityEngine', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.ionNautilus', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.irisRelay', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.jadeThroat', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.jellyCircuit', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.jellyShepherd', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.lacunaChoir', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.lastMeridian', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.lightningAtlas', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.liquidFlake', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.liquidSplice', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.machinePsalm', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.magmaLace', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.magneticBloom', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.mercuryLock', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.mirrorMoth', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.motherOfPearl', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.negativeSun', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.nightFerry', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.opalineDrift', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.oracleBeetle', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.orbitScript', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.orreryFrieze', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.parallaxInk', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.peacockDial', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.petrolCathedral', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.plasmaScript', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.prismSwarm', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.prismaticLift', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.pulsarBraid', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.quasarMuzzle', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.rainGate', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.ribbonAurora', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.riftLens', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.rollerGhost', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.rootMemory', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.saffronStatic', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.sapphireAtrium', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.serpentBanner', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.serratedSun', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.silkVortex', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.solarFloe', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.solarWhisk', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.spectralAccordion', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.sphericalLoom', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.splitReliquary', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.sporeChoir', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.squidChoir', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.synapticWell', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.tessera', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.threeSisters', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.tidalCrucible', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.timeMosaic', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.trinaryRising', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.vanishingCity', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.veiledGiant', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.velvetAtom', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.venusComb', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.vitreousSeed', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.waterClock', from: 'backdrop', to: 'bgAlpha' }),
+    Object.freeze({ revision: 12, kind: 'renameParam', op: 'vj.wovenDiamond', from: 'backdrop', to: 'bgAlpha' })
 ])
 
 /** The current migration revision: the highest revision among the entries. */
@@ -170,8 +302,15 @@ export function drawKeyParamName(op, param, entries = MIGRATION_ENTRIES) {
     const seen = new Set([name])
     for (;;) {
         const entry = only(entries, e => e.kind === 'renameParam' && ops.has(e.op) && e.to === name)
-        if (!entry || seen.has(entry.from)) return name
-        name = entry.from
+        // A unit conversion cannot be a parameter alias. It still draws
+        // under the saved input's name when its rule is present.
+        let from = entry?.from
+        if (!from && Object.hasOwn(TILE_TURN_INPUTS, name) && TILE_TURN_OPS.some(op => ops.has(op)) &&
+            only(entries, e => e.kind === 'rule' && e.revision === 12 && e.name === 'collectionInputs')) {
+            from = TILE_TURN_INPUTS[name]
+        }
+        if (!from || seen.has(from)) return name
+        name = from
         seen.add(name)
     }
 }

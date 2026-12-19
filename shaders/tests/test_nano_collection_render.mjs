@@ -53,7 +53,7 @@ for (const id of selection.length ? selection : ids) {
     assert.equal(def.func, 'nano' + id.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(''))
     assert(!funcs.has(def.func), id)
     funcs.add(def.func)
-    assert.deepEqual(Object.keys(def.globals), ['zoom', 'angle', 'phase', 'shape', 'relief', 'motion', 'focus', 'aperture', 'tilt', 'rack', 'parallax', 'detector', 'azimuth', 'stain', 'hue'])
+    assert.deepEqual(Object.keys(def.globals), ['zoom', 'rotation', 'phase', 'shape', 'relief', 'motion', 'focus', 'aperture', 'tilt', 'rack', 'parallax', 'detector', 'azimuth', 'stain', 'hueRotation'])
     const controls = structuredClone(def.globals)
     assert(def.starter && controls.shape.ui.label.trim(), id)
     assert.deepEqual(Object.values(controls).map(ctrl => ctrl.ui.category), ['view', 'view', 'view', undefined, undefined, 'motion', 'lens', 'lens', 'lens', 'lens', 'lens', 'edges', 'lighting', 'color', 'color'])
@@ -177,7 +177,7 @@ async function render(page, backend, job) {
             const change = {}
             const set = values => renderer.applyStepParameterValues({ ['step_' + step]: values })
             const controls = data.definition.globals
-            for (const [key, value] of Object.entries({ zoom: 1.37, angle: 0.097, phase: 0.18, shape: 0.97, relief: 0, motion: 0, focus: 0.12, aperture: 1, tilt: 0.04, rack: 1, parallax: 0.93, detector: 0, azimuth: 0.82, stain: 0, hue: 0.23 })) {
+            for (const [key, value] of Object.entries({ zoom: 1.37, rotation: 34.92, phase: 0.18, shape: 0.97, relief: 0, motion: 0, focus: 0.12, aperture: 1, tilt: 0.04, rack: 1, parallax: 0.93, detector: 0, azimuth: 0.82, stain: 0, hueRotation: 82.8 })) {
                 set({ [key]: value })
                 const altered = await draw(0.31)
                 change[key] = delta(altered, frames[1])

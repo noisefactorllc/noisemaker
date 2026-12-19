@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/underTheEiderdown",
-  "sourceHash": "c73d758ff83309fc5c415aae1ed628112afd2bf2a6f0ba88adec51254f0b8f95",
+  "sourceHash": "d1961f33e4ba04a0e87f1e1e8b68b40fc160c3acb5bdf7648ecff4ed8ba67690",
   "caseHash": "4e930f144d4a50dc5cbcede97746e499edaebaebe57b81dfe3e2d45ec027c2d5",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2188
+      "uniqueColors": 2186
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2188
+      "uniqueColors": 2186
     }
   },
   "execution": {

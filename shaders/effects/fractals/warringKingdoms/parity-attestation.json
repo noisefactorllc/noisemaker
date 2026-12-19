@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/warringKingdoms",
-  "sourceHash": "10e7a8f45f160cfaed737eccc7a9b8624e497f2952085c8a0d8f5c38ada90966",
+  "sourceHash": "172de05fe623d498a02038f64c0b6bcb018774b5218039e6fad0e68a5d75ae31",
   "caseHash": "bec7a47fa24afd7e5e0fa1bc5a3173a0af860493c23d599a679676b67702ea48",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3632
+      "uniqueColors": 3630
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3632
+      "uniqueColors": 3630
     }
   },
   "execution": {

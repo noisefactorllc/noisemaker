@@ -43,7 +43,7 @@ release:
   ``caustic``, ``moodscape``, ``noise3d`` and ``splat`` to ``shaders 1``.
   Revision 10 writes bare member names in typed parameters. For example,
   ``osc(oscKind.saw)`` becomes ``osc(saw)``. Every 2.x DSL example below
-  includes ``migration 11`` so a host that migrates on import leaves it
+  includes ``migration 12`` so a host that migrates on import leaves it
   unchanged. A program at a later
   revision than the engine's also comes back unchanged, and the report says so.
 - **The report** is plain data for the host to show or keep. Each entry names
@@ -252,7 +252,7 @@ draws stay unchanged. Hand-written 2.x programs may instead add ``filter`` or
 .. code-block:: text
 
    search synth, classicNoisedeck
-   migration 11
+   migration 12
    noise().from(filter, kaleido(sides: 6)).write(o0)
    render(o0)
 
@@ -305,7 +305,7 @@ unchanged.
 .. code-block:: text
 
    search synth, mixer
-   migration 11
+   migration 12
    noise().write(o1)
    solid(color: #336699).blendMode(blendTex: read(o1)).write(o0)
    render(o0)
@@ -451,7 +451,7 @@ DSL programs keep using the same choice names before and after:
 .. code-block:: text
 
    search synth, filter
-   migration 11
+   migration 12
    noise().dither(palette: pico8).write(o0)
    render(o0)
 
@@ -498,7 +498,7 @@ and clamping rule. Dynamic expressions (``osc()``, ``rand()``, ``pick()``,
 .. code-block:: text
 
    search synth
-   migration 11
+   migration 12
    modPattern(repeat1: 4, repeat2: 2).write(o1)
    osc2d(rotation: 0).write(o0)
    render(o0)
@@ -694,7 +694,7 @@ A program built from ``exact`` and ``overlap`` effects tiles automatically:
 .. code-block:: text
 
    search synth, filter
-   migration 11
+   migration 12
    noise().blur(radiusX: 4, radiusY: 4).write(o0)
    render(o0)
 
@@ -748,7 +748,7 @@ downstream particle behavior and both particle renderers
 .. code-block:: text
 
    search synth, points, render
-   migration 11
+   migration 12
    camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
    perlin().write(o1)
    noise(colorMode: rgb).write(o2)
@@ -762,7 +762,7 @@ downstream particle behavior and both particle renderers
 .. code-block:: text
 
    search synth, points, render
-   migration 11
+   migration 12
    perlin().write(o1)
    noise(colorMode: rgb).write(o2)
    solid().pointsEmit(stateSize: x64, heightTex: read(o1), diffuseTex: read(o2)).flow().pointsRender().write(o0)
@@ -834,7 +834,7 @@ camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
 .. code-block:: text
 
    search render
-   migration 11
+   migration 12
    camera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 1.333333)
    meshLoader().meshRender(offset: vec3(0.35, 0.2, 0), rotation: vec3(-20, 30, 0), translation: vec3(0, 0, 0), zoom: 1).write(o0)
    render(o0)
@@ -844,7 +844,7 @@ camera (:ref:`shader-camera`) alongside ``render/renderLandscape3d``,
 .. code-block:: text
 
    search synth3d, render
-   migration 11
+   migration 12
    camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
    noise3d().renderLit3d(rotation: vec3(14.036243, 0, 0), translation: vec3(0, 0, -1.607717), zoom: 1.154701, lightDirection: vec3(0.408248, 0.19803, 0.891133), orbitSpeed: 0).write(o0)
    render(o0)
@@ -979,7 +979,7 @@ Inline Starters
 .. code-block:: text
 
    search synth
-   migration 11
+   migration 12
    noise().cellularAutomata(_id: "ca").write(o0)
    render(o0)
 
@@ -1017,7 +1017,7 @@ Per-Instance State Scopes and ``cooperatingGroups``
 .. code-block:: text
 
    search synth, synth3d
-   migration 11
+   migration 12
    cellularAutomata(_id: "ca2d").cellularAutomata3d(_id: "ca3d", volumeSize: x32).write3d(vol0, geo0)
    solid().write(o0)
    render(o0)
@@ -1145,7 +1145,7 @@ without altering existing ``synth/noise`` draw keys.
 .. code-block:: text
 
    search synth, filter, classicNoisedeck
-   migration 11
+   migration 12
    from(synth, noise(type: simplex, scaleX: 40, scaleY: 60, colorMode: mono)).refract(amount: 35).kaleido(sides: 6, metric: hexagon, speed: 0).palette(index: afterimage, rotation: fwd, offset: 13, repeat: 2).write(o0)
    render(o0)
 
@@ -1261,7 +1261,7 @@ draw keys.
 .. code-block:: text
 
    search synth, filter, classicNoisedeck
-   migration 11
+   migration 12
    shape(loopAOffset: square, loopBOffset: diamond, loopAScale: 25, loopBScale: 40, speedA: 50, speedB: -25, wrap: true).palette(index: netOfGems, rotation: back, offset: 15, repeat: 2).write(o0)
    render(o0)
 
@@ -1334,6 +1334,6 @@ report. Seeded or randomized programs preserve legacy
 .. code-block:: text
 
    search synth, filter, classicNoisedeck
-   migration 11
+   migration 12
    cell(shape: hexagon, scale: 60, cellScale: 50, cellSmooth: 20, variation: 40, speed: 2).palette(index: barstow, rotation: back, offset: 15, repeat: 2).write(o0)
    render(o0)

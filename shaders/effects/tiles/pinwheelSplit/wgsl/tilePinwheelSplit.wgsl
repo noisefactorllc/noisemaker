@@ -19,12 +19,12 @@ fn nmP3ToWorking(c: vec3f) -> vec3f {
 @group(0) @binding(0) var<uniform> fullResolution: vec2f;
 @group(0) @binding(1) var<uniform> time: f32;
 @group(0) @binding(2) var<uniform> zoom: f32;
-@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(3) var<uniform> rotation: f32;
 @group(0) @binding(4) var<uniform> phase: f32;
 @group(0) @binding(5) var<uniform> shape: f32;
 @group(0) @binding(6) var<uniform> relief: f32;
 @group(0) @binding(7) var<uniform> motion: f32;
-@group(0) @binding(8) var<uniform> hue: f32;
+@group(0) @binding(8) var<uniform> hueRotation: f32;
 @group(0) @binding(9) var<uniform> tileOffset: vec2f;
 
 const TAU: f32 = 6.28318530718;
@@ -119,10 +119,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
     var p: vec2f = (2.0 * (position.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     var t: f32 = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
-    var color: vec3f = pattern(rot(p, -angle * TAU), t);
+    var color: vec3f = pattern(rot(p, -rotation * PI / 180.0), t);
     // Rotate chroma around the neutral axis without changing the grays.
     var axis: vec3f = vec3f(0.57735026919);
-    var a: f32 = TAU * hue;
+    var a: f32 = TAU * (hueRotation / 360.0);
     var shifted: vec3f = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
     if (nmExtendedColor) { return vec4f(nmP3ToWorking(shifted), 1.0); }
     return vec4f(clamp(shifted, vec3f(0.0), vec3f(1.0)), 1.0);

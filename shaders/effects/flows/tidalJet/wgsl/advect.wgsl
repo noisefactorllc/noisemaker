@@ -37,7 +37,7 @@ struct Uniforms {
     glint: f32,
     resetState: i32,
     seed: i32,
-    angle: f32,
+    rotation: f32,
 }
 struct AgentOutputs {
     @location(0) xyz: vec4f,
@@ -54,6 +54,7 @@ struct AgentOutputs {
 @group(0) @binding(6) var velocityTex: texture_2d<f32>;
 @group(0) @binding(7) var dyeTex: texture_2d<f32>;
 
+const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.283185307179586;
 fn spin(v: vec2f, a: f32) -> vec2f { return v*cos(a)+vec2f(-v.y,v.x)*sin(a); }
 fn eddy(d: vec3f, axis: vec3f, radius: f32) -> vec3f {
@@ -113,7 +114,7 @@ fn spawnSite(r: vec3f, t: f32) -> vec3f {
     var x: f32 =s*(0.305+0.113*cos(2.0*t+s));
     var y: f32 =s*(0.086+0.109*sin(2.0*t+0.82*s));
     var ribbon: vec2f =spin(vec2f(-s*(0.395*r.x),h*w+0.091*sin(8.0*r.x+5.3*k+t)),0.12+0.39*sin(3.0*t-0.9*s));
-    var pt: vec3f =vec3f(vec2f(x,y)+ribbon-vec2f(0.0,0.037),k*0.143+0.116*cos(a+4.9*h));return vec3f(spin(pt.xy,u.angle*TAU),pt.z);
+    var pt: vec3f =vec3f(vec2f(x,y)+ribbon-vec2f(0.0,0.037),k*0.143+0.116*cos(a+4.9*h));return vec3f(spin(pt.xy,u.rotation * PI / 180.0),pt.z);
 }
 fn wind(p: vec3f, t: f32, key: f32) -> vec3f {
     var v: vec3f =velocityAt(p);

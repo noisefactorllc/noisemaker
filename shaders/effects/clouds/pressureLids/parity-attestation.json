@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/pressureLids",
-  "sourceHash": "a03f65606503a9175522b24d81d86a10d04b4131d14d13eaa10e87c42f943da8",
+  "sourceHash": "a8b5b7abd04ef5509c0bdfcb6c53de0a07ced5a766824d11388b0fe375c12ef6",
   "caseHash": "1c58e527d333b0ba646cb3830860b00a832481fd117c3cee0b1246639ac34b63",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2297
+      "uniqueColors": 2298
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2297
+      "uniqueColors": 2298
     }
   },
   "execution": {

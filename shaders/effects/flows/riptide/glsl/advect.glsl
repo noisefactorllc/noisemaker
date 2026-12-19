@@ -40,7 +40,7 @@ uniform float shading;
 uniform float glint;
 uniform int resetState;
 uniform int seed;
-uniform float angle;
+uniform float rotation;
 uniform sampler2D xyzTex;
 uniform sampler2D velTex;
 uniform sampler2D rgbaTex;
@@ -53,6 +53,7 @@ layout(location=1) out vec4 outVel;
 layout(location=2) out vec4 outRGBA;
 layout(location=3) out vec4 outMemory;
 
+const float PI = 3.14159265359;
 const float TAU = 6.283185307179586;
 vec2 spin(vec2 v,float a) { return v*cos(a)+vec2(-v.y,v.x)*sin(a); }
 vec3 eddy(vec3 d, vec3 axis, float radius) {
@@ -109,7 +110,7 @@ vec3 spawnSite(vec3 r,float t) {
     float s=sign(r.z-0.5);
     float k=fract(2.0*r.z)-0.5;
     float w=(0.016+0.10*width);
-    float x=(floor(r.y*5.0)-2.0-0.25*s)*0.163;vec2 e=vec2(x,0.16*s+0.045*sin(x*18.0+t));vec3 pt=vec3(e+(0.034+0.56*w*k)*vec2(cos(a),sin(a)),0.083*sin(a*2.0)+0.051*s);return vec3(spin(pt.xy,angle*TAU),pt.z);
+    float x=(floor(r.y*5.0)-2.0-0.25*s)*0.163;vec2 e=vec2(x,0.16*s+0.045*sin(x*18.0+t));vec3 pt=vec3(e+(0.034+0.56*w*k)*vec2(cos(a),sin(a)),0.083*sin(a*2.0)+0.051*s);return vec3(spin(pt.xy,rotation * PI / 180.0),pt.z);
 }
 vec3 wind(vec3 p,float t,float key) {
     vec3 v=velocityAt(p);

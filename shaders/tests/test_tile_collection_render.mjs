@@ -49,7 +49,7 @@ for (const id of selection.length ? selection : ids) {
     assert.equal(def.func, 'tile' + id.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(''))
     assert(!funcs.has(def.func), id)
     funcs.add(def.func)
-    assert.deepEqual(Object.keys(def.globals), ['zoom', 'angle', 'phase', 'shape', 'relief', 'motion', 'hue'])
+    assert.deepEqual(Object.keys(def.globals), ['zoom', 'rotation', 'phase', 'shape', 'relief', 'motion', 'hueRotation'])
     const controls = structuredClone(def.globals)
     assert(def.starter && controls.shape.ui.label.trim(), id)
     assert.deepEqual(Object.values(controls).map(ctrl => ctrl.ui.category), ['view', 'view', 'view', undefined, undefined, 'motion', 'color'])
@@ -172,7 +172,7 @@ async function render(page, backend, job) {
             const change = {}
             const set = values => renderer.applyStepParameterValues({ ['step_' + step]: values })
             const controls = data.definition.globals
-            for (const [key, value] of Object.entries({ zoom: 1.37, angle: 0.097, phase: 0.18, shape: 0.97, relief: 0, motion: 0, hue: 0.23 })) {
+            for (const [key, value] of Object.entries({ zoom: 1.37, rotation: 34.92, phase: 0.18, shape: 0.97, relief: 0, motion: 0, hueRotation: 82.8 })) {
                 set({ [key]: value })
                 const altered = await draw(0.31)
                 change[key] = delta(altered, frames[1])

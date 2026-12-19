@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/stairwellToDawn",
-  "sourceHash": "46a0b8de7b6ed0f212ee197786da57872942c1d87514a25addd21ba2cfe15978",
+  "sourceHash": "c7668dbc5b781f25427f1fd8dd9fccc4c7add78efb3a7cb358b9b144a2c88c60",
   "caseHash": "c17f4736f1a41a2aeffef1ab44a5791931b318897164e080b0fc6cd0674c5ab3",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3296
+      "uniqueColors": 3297
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3296
+      "uniqueColors": 3297
     }
   },
   "execution": {

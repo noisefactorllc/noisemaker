@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/silverNucleus",
-  "sourceHash": "b0c8925d2ab8ffaf31ead5148e3ddc762f77fdac2e8c75a4596a56a73a28ca95",
+  "sourceHash": "950987919c850a551726c5a3b258017cce90ef61950c2380e85fae876d593b5a",
   "caseHash": "d42cb3f3ab1297689556028ba21c3ea9fcf208327628bb4a34bfcbb7b9235c38",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3584
+      "uniqueColors": 3585
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3584
+      "uniqueColors": 3585
     }
   },
   "execution": {

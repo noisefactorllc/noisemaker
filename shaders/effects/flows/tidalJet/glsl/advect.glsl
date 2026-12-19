@@ -40,7 +40,7 @@ uniform float shading;
 uniform float glint;
 uniform int resetState;
 uniform int seed;
-uniform float angle;
+uniform float rotation;
 uniform sampler2D xyzTex;
 uniform sampler2D velTex;
 uniform sampler2D rgbaTex;
@@ -53,6 +53,7 @@ layout(location=1) out vec4 outVel;
 layout(location=2) out vec4 outRGBA;
 layout(location=3) out vec4 outMemory;
 
+const float PI = 3.14159265359;
 const float TAU = 6.283185307179586;
 vec2 spin(vec2 v,float a) { return v*cos(a)+vec2(-v.y,v.x)*sin(a); }
 vec3 eddy(vec3 d, vec3 axis, float radius) {
@@ -112,7 +113,7 @@ vec3 spawnSite(vec3 r,float t) {
     float x=s*(0.305+0.113*cos(2.0*t+s));
     float y=s*(0.086+0.109*sin(2.0*t+0.82*s));
     vec2 ribbon=spin(vec2(-s*(0.395*r.x),h*w+0.091*sin(8.0*r.x+5.3*k+t)),0.12+0.39*sin(3.0*t-0.9*s));
-    vec3 pt=vec3(vec2(x,y)+ribbon-vec2(0.0,0.037),k*0.143+0.116*cos(a+4.9*h));return vec3(spin(pt.xy,angle*TAU),pt.z);
+    vec3 pt=vec3(vec2(x,y)+ribbon-vec2(0.0,0.037),k*0.143+0.116*cos(a+4.9*h));return vec3(spin(pt.xy,rotation * PI / 180.0),pt.z);
 }
 vec3 wind(vec3 p,float t,float key) {
     vec3 v=velocityAt(p);

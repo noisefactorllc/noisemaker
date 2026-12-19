@@ -169,7 +169,7 @@ test('only the rules after a program\'s revision run, and the directive takes th
 })
 
 test('MIGRATION_REVISION is the highest entry revision, the entries are frozen, and both entry points export the module', () => {
-    assert.equal(MIGRATION_REVISION, 11)
+    assert.equal(MIGRATION_REVISION, 12)
     assert.equal(Math.max(...MIGRATION_ENTRIES.map(e => e.revision)), MIGRATION_REVISION)
     assert.ok(Object.isFrozen(MIGRATION_ENTRIES) && MIGRATION_ENTRIES.every(Object.isFrozen))
     for (const index of [langIndex, engineIndex]) {
@@ -633,6 +633,123 @@ test('revision 11 leaves a shadowed tile call and local or custom definitions al
         const src = body + '\nrender(o0)'
         assert.equal(migrate(src).source, writeMigrationDirective(src), src)
     }
+})
+
+test('revision 12 maps the saved tile and VJ slots without changing unrelated calls', () => {
+    const cases = [
+        ['tiles', 'abaloneSteps(angle: .75, hue: .25)', 'abaloneSteps(rotation: -90, hueRotation: 90)'],
+        ['tiles', 'abaloneSteps(2, .5, 0, .33, .4, 0, 1)', 'abaloneSteps(2, 180, 0, .33, .4, 0, 360)'],
+        ['tiles', 'abaloneSteps(zoom: 1, .25, hue: .125, .4)', 'abaloneSteps(zoom: 1, 90, hueRotation: 45, .4)'],
+        ['tiles', 'abaloneSteps(angle: .25, rotation: -8, hueRotation: 10, hue: .4)', 'abaloneSteps(rotation: -8, hueRotation: 10)'],
+        ['tiles', 'abaloneSteps(angle: 1, hue: 1 / 3)', 'abaloneSteps(rotation: 0, hueRotation: 120)'],
+        ['user, tiles', 'from(tiles, abaloneSteps(angle: .125))', 'from(tiles, abaloneSteps(rotation: 45))'],
+        ['tiles, vj', 'afterimageCourt(.8, .5, .1, .2, .3, .85, .3, .2)', 'afterimageCourt(.8, .5, .85, .3, .2)'],
+        ['vj', 'afterimageCourt(.8, phase: .25, .1, mid: .2, .3, hue: .9, .45, .75)', 'afterimageCourt(.8, phase: .25, hue: .9, .45, .75)'],
+        ['vj', 'afterimageCourt(hue: .125, bass: 1, mid: .1, treble: .2)', 'afterimageCourt(hue: .125)'],
+        ['vj', 'afterimageCourt(bass: .2, hue: .5, treble: .6, glow: .7, mid: .8)', 'afterimageCourt(hue: .5, glow: .7)'],
+        ['vj', 'afterimageCourt(backdrop: midi(channel: 1), hue: .2)', 'afterimageCourt(bgAlpha: midi(channel: 1), hue: .2)'],
+        ['tiles, vj', 'from(user, afterimageCourt(bass: .25, backdrop: 1))'],
+        ['user, tiles', 'abaloneSteps(angle: .75)'],
+        ['user, vj', 'afterimageCourt(bass: 1)'],
+        ['tiles', 'let abaloneSteps = from(user, tile())\nabaloneSteps(angle: .25)'],
+        ['vj', 'let afterimageCourt = from(user, source())\nafterimageCourt(backdrop: .4)'],
+        ['tiles', 'let n = facetedHexagons()\nn(angle: .25)', 'let n = facetedHexagons()\nn(rotation: 90)'],
+        ['vj', 'let n = afterimageCourt()\nlet m = n\nm(bass: .2, backdrop: .4)', 'let n = afterimageCourt()\nlet m = n\nm(bgAlpha: .4)'],
+        ['vj', 'let n = afterimageCourt(.8, .5)\nn(.1, .2, .3, .85, .3, .2)', 'let n = afterimageCourt(.8, .5)\nn(.85, .3, .2)'],
+        ['tiles', 'let n = abaloneSteps(.9)\nn(.75, .4)', 'let n = abaloneSteps(.9)\nn(-90, .4)'],
+        ['vj', 'afterimageCourt(hue: .45, zoom: audio(band: low), phase: .15)']
+    ]
+    for (const [ns, before, after = before] of cases) {
+        const source = 'search ' + ns + '\nmigration 11\n' + before + '.write(o0)\nrender(o0)'
+        const out = migrate(source)
+        assert.equal(out.source, source.replace('migration 11', 'migration ' + MIGRATION_REVISION).replace(before, after), before)
+        assert.equal(migrate(out.source).changed, false)
+        assert.doesNotThrow(() => parse(lex(out.source)))
+    }
+})
+
+test('revision 12 reports each explicit VJ band and leaves authored automation and comments intact', () => {
+    const zoom = 'zoom: audio(band: low, min: .3, max: .41)'
+    const bands = ['audio(band: low)', 'midi(channel: 2)', 'osc(type: tri, offset: .2)']
+    const removed = 'bass: ' + bands[0] + ',\n    mid: ' + bands[1] + ',\n    treble: ' + bands[2]
+    const source = 'search vj\nmigration 11\nafterimageCourt(\n    ' + zoom + ',\n    ' + removed +
+        ',\n    /* detail */ glow:  .70, backdrop: .4\n).write(o0)\nrender(o0)'
+    const out = migrate(source)
+    assert.equal(out.source, source.replace('migration 11', 'migration ' + MIGRATION_REVISION)
+        .replace(removed + ',\n    ', '').replace('backdrop', 'bgAlpha'))
+    const drops = out.report.filter(e => e.kind === 'droppedParam')
+    assert.deepEqual(drops.map(e => e.value), bands)
+    assert.deepEqual(drops.map(e => e.input), ['bass', 'mid', 'treble'])
+    assert(drops.every(e => e.effect === 'vj/afterimageCourt' && e.line === 3))
+    assert.equal(migrate(source.replace(zoom + ',\n    ', '').replace(',\n    /* detail */ glow:  .70, backdrop: .4', '')).source,
+        'search vj\nmigration ' + MIGRATION_REVISION + '\nafterimageCourt().write(o0)\nrender(o0)')
+})
+
+test('revision 12 remaps normalized endpoints once, retaining oscillator phase, channel and speed', () => {
+    for (const [before, after] of [
+        ['osc(type: sine, min: .125, max: .25, speed: 3, offset: .2)', 'osc(type: sine, min: 0.625, max: 0.75, speed: 3, offset: .2)'],
+        ['osc(sine, .75, .625, 2, .4)', 'osc(sine, min: 0.25, max: 0.125, 2, .4)'],
+        ['midi(channel: 2, min: .75)', 'midi(channel: 2, min: 0.25, max: 0.5)'],
+        ['audio(band: low, max: .375)', 'audio(band: low, max: 0.875, min: 0.5)'],
+        ['osc(min: audio(band: high, max: .25), max: .5)', 'osc(min: audio(band: high, max: 0.75, min: 0.5), max: 1)'],
+        ['rand(.125, .25, seed: 3)', 'rand(45, 90, seed: 3)'],
+        ['rand(.5, .75)', 'rand(-180, -90)'],
+        ['pick(.125, .75)', 'pick(45, -90)']
+    ]) {
+        const src = 'search tiles\nmigration 11\nfacetedHexagons(angle: ' + before + ', hue: audio(band: high)).write(o0)\nrender(o0)'
+        const out = migrate(src)
+        assert.equal(out.source, src.replace('migration 11','migration ' + MIGRATION_REVISION)
+            .replace('angle: ' + before,'rotation: ' + after).replace('hue:', 'hueRotation:'), before)
+        assert.equal(migrate(out.source).changed, false)
+        assert.doesNotThrow(() => parse(lex(out.source)))
+    }
+    const src = 'search tiles\nmigration 10\nlet a = .75\nlet h = osc(type: tri)\nsphereStrings(phase: a, angle: a, hue: h).write(o0)\nrender(o0)'
+    const out = migrate(src)
+    assert.equal(out.source, src.replace('migration 10','migration ' + MIGRATION_REVISION)
+        .replace('sphereStrings(phase: a, angle: a, hue: h)', 'from(tiles, staggeredSpheres(phase: a, rotation: -90, hueRotation: h))'))
+})
+
+test('revision 12 preserves the original program when signed rotation cannot represent the input', () => {
+    for (const value of ['osc(type: sine)', 'midi(channel: 2, min: .2, max: .8)', 'audio(band: low)', 'rand()']) {
+        const src = 'search tiles, vj\nmigration 10\nafterimageCourt(mid: .1).write(o1)\nsphereStrings(angle: ' + value + ').write(o0)\nrender(o0)'
+        const out = migrate(src)
+        assert.equal(out.source, src)
+        assert.equal(out.changed, false)
+        assert.equal(out.revision.to, 10)
+        assert.ok(out.report.some(e => e.kind === 'failed' && e.input === 'angle' && e.value === value))
+    }
+})
+
+test('revision 12 keeps a partial application if removing a band would rebind its hue to phase', () => {
+    const src = 'search vj\nmigration 11\nlet n = afterimageCourt(phase: .2)\nn(.8, bass: 1, .2, .3, .9).write(o0)\nrender(o0)'
+    const out = migrate(src)
+    assert.equal(out.source, src)
+    assert.equal(out.revision.to, 11)
+    assert.ok(out.report.some(e => e.kind === 'failed' && e.input === 'n'))
+})
+
+test('revision 12 keeps original identifiers for seeded tile and VJ draws', () => {
+    assert.deepEqual(MIGRATION_ENTRIES.filter(e => e.revision === 12 && e.kind === 'rule').map(e => e.name), ['collectionInputs'])
+    const names = MIGRATION_ENTRIES.filter(e => e.revision === 12 && e.kind === 'renameParam')
+    assert.ok(names.length > 0)
+    for (const { op, from, to } of names) {
+        assert.ok(op.startsWith('vj.') && from === 'backdrop' && to === 'bgAlpha', op)
+        assert.equal(drawKeyParamName(op, to), from, op)
+    }
+    const earlier = MIGRATION_ENTRIES.filter(e => e.revision < 12)
+    assert.equal(drawKeyParamName('tiles.abaloneSteps', 'rotation', earlier), 'rotation')
+    assert.equal(drawKeyParamName('tiles.abaloneSteps', 'hueRotation', earlier), 'hueRotation')
+    assert.equal(drawKeyParamName('tiles.abaloneSteps', 'rotation'), 'angle')
+    assert.equal(drawKeyParamName('tiles.sphereStrings', 'rotation'), 'angle')
+    assert.equal(drawKeyParamName('tiles.unrelated', 'rotation'), 'rotation')
+    assert.equal(drawKeyParamName('user.abaloneSteps', 'hueRotation'), 'hueRotation')
+    const converted = migrate('search tiles\nmigration 11\nabaloneSteps(angle: .25, hue: .5).write(o0)\nrender(o0)')
+    assert.ok(!converted.report.some(e => e.kind === 'renameParam'))
+    assert.equal(drawKeyEffectName('tiles.staggeredSpheres'), 'tiles.sphereStrings')
+    assert.equal(drawKeyParamName('tiles.staggeredSpheres', 'rotation'), 'angle')
+    assert.equal(drawKeyParamName('tiles.facetedHexagons', 'hueRotation'), 'hue')
+    assert.equal(drawKeyParamName('vj.afterimageCourt', 'bgAlpha'), 'backdrop')
+    assert.equal(drawKeyParamName('vj.afterimageCourt', 'hue'), 'hue')
 })
 
 // ------------------------------------------------ Revision 2: moved effects
@@ -2056,4 +2173,28 @@ test('migrate handles custom rules omitting report and rejects non-object rule r
         }),
         TypeError
     )
+})
+
+test('revision 12 compiles saved calls against the current tile and VJ definitions', async () => {
+    const renderer = new engineIndex.CanvasRenderer()
+    for (const id of ['tiles/staggeredSpheres', 'vj/afterimageCourt']) {
+        const { default: instance } = await import(`../effects/${id}/definition.js`)
+        const { namespace, name, func } = instance
+        renderer.registerEffectWithRuntime({ namespace, name, instance })
+        engineIndex.registerStarterOps([`${namespace}.${func}`])
+    }
+    const compile = body => {
+        const out = migrate('search tiles, vj\nmigration 10\n' + body + '.write(o0)\nrender(o0)')
+        const compiled = langIndex.compile(out.source)
+        assert.deepEqual(compiled.diagnostics, [], out.source)
+        return compiled.plans[0].chain[0].args
+    }
+    const tile = compile('let n = sphereStrings(.9)\nn(.75, .4, hue: .25)')
+    assert.deepEqual([tile.zoom, tile.rotation, tile.phase, tile.hueRotation], [.9, -90, .4, 90])
+    const animated = compile('sphereStrings(angle: osc(sine, .75, .625, 2, .4), hue: audio(band: low))')
+    const { min, max, speed, offset } = animated.rotation
+    assert.deepEqual([min, max, speed, offset], [.25, .125, 2, .4])
+    assert.equal(animated.hueRotation.type, 'Audio')
+    const vj = compile('let n = afterimageCourt(.8, .5)\nn(.1, .2, .3, .85, .3, .2)')
+    assert.deepEqual(vj, { zoom: .8, phase: .5, hue: .85, glow: .3, bgAlpha: .2 })
 })

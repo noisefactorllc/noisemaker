@@ -24,14 +24,15 @@ uniform vec2 fullResolution;
 uniform vec2 tileOffset;
 uniform float time;
 uniform float zoom;
-uniform float angle;
+uniform float rotation;
 uniform float phase;
 uniform float shape;
 uniform float relief;
 uniform float motion;
-uniform float hue;
+uniform float hueRotation;
 out vec4 fragColor;
 
+const float PI = 3.14159265359;
 const float TAU = 6.28318530718;
 
 float px() {
@@ -119,10 +120,10 @@ void main() {
     vec2 p = (2.0 * (gl_FragCoord.xy + tileOffset) - fullResolution) / (fullResolution.y * zoom);
     float t = TAU * fract(time + phase);
     if (motion == 0.0) { t = TAU * fract(phase); }
-    vec3 color = pattern(rot(p, -angle * TAU), t);
+    vec3 color = pattern(rot(p, -rotation * PI / 180.0), t);
     // Rotate chroma around the neutral axis without changing the grays.
     vec3 axis = vec3(0.57735026919);
-    float a = TAU * hue;
+    float a = TAU * (hueRotation / 360.0);
     vec3 shifted = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
     if (nmExtendedColor) { fragColor = vec4(nmP3ToWorking(shifted), 1.0); return; }
     fragColor = vec4(clamp(shifted, vec3(0.0), vec3(1.0)), 1.0);

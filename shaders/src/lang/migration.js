@@ -32,7 +32,7 @@ import { parse } from './parser.js'
 import { ops } from './ops.js'
 import { evaluateOscillator } from '../runtime/pipeline.js'
 import { viewMatrix } from '../scene/camera-contract.js'
-import { MIGRATION_ENTRIES, MIGRATION_REVISION, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
+import { MIGRATION_ENTRIES, MIGRATION_REVISION, TILE_TURN_OPS, TILE_TURN_INPUTS, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
 import { coerceDiscreteInt } from './discrete-int.js'
 import { enumArguments, bareMemberName } from './enumPaths.js'
 import { stdEnums } from './std_enums.js'
@@ -165,7 +165,8 @@ const RULES = freezeTable({
     retireClassicEffects: (text, context) => migrateRetireClassicEffects(text, context),
     mergeClassicShapes: (text) => migrateMergeClassicShapes(text),
     mergeClassicCellNoise: (text) => migrateMergeClassicCellNoise(text),
-    bareEnumMembers: migrateBareEnumMembers
+    bareEnumMembers: migrateBareEnumMembers,
+    collectionInputs: migrateCollectionInputs
 })
 
 function formatDiagnosticValue(value) {
@@ -2100,6 +2101,295 @@ function migrateInputTextures(text, { entries = MIGRATION_ENTRIES, revision } = 
         }
     })
 
+    return { source: applyEdits(parseable, edits, text, header), report }
+}
+
+// The parser binds positionals to the slots that no keyword filled, even
+// when a keyword lies between two positionals. Use the saved call's layout.
+function positionalNames(span, order, renames = new Map()) {
+    const filled = new Set(span.items.map(i => renames.get(i.name) ?? i.name))
+    return order.filter(key => !filled.has(renames.get(key) ?? key))
+}
+
+// Tiles stored turns. Literal values become degrees. Automation endpoints
+// select fractions of the consumer range, so hue keeps its binding verbatim.
+// A signed rotation binding can shift by half a turn only if its entire
+// interval lies on one side of the discontinuity. Never clip it to fit.
+function tileDegrees(src, item, node, target, resolveLet, report) {
+    const signed = target === 'rotation'
+    const degrees = v => {
+        const d = 360 * Math.min(1, Math.max(0, v))
+        return formatNumber(signed && d > 180 ? d - 360 : d)
+    }
+    const read = value => {
+        if (value?.type === 'Ident') value = resolveLet(value)
+        if (value?.type === 'Number' && Number.isFinite(value.value)) {
+            return { kind: 'number', value: Math.min(1, Math.max(0, value.value)) }
+        }
+        if (!DESCRIPTORS.has(value?.type)) return null
+        const index = src.indexAt(value.loc)
+        const span = index === undefined ? null : src.args(index)
+        if (!span) return null
+        // Only the output endpoints change. Preserve device selectors,
+        // oscillator phase offsets, speed and seeds.
+        const order = value.type === 'Oscillator' ? ['type', 'min', 'max', 'speed', 'offset', 'seed']
+            : value.type === 'Midi' ? ['channel', 'mode', 'min', 'max', 'sensitivity'] : ['band', 'min', 'max']
+        const open = positionalNames(span, order)
+        const fields = {}
+        for (const arg of span.items) {
+            const name = arg.name ?? open.shift()
+            if (name !== 'min' && name !== 'max') continue
+            arg.name = name
+            fields[name] = read(value[name])
+            if (!fields[name]) return null
+        }
+        return { kind: 'descriptor', node: value, index, span, fields }
+    }
+    const value = node?.type === 'Ident' ? resolveLet(node) : node
+    if (!value) return null
+    if (value.type === 'Number' && Number.isFinite(value.value)) return degrees(value.value)
+    if (DESCRIPTORS.has(value.type)) {
+        if (!signed) return src.valueText(item)
+        const binding = read(value)
+        if (!binding) return null
+        const [lo, hi] = intervalOf(binding)
+        if (lo < 0.5 && hi > 0.5) return null
+        const remap = remapOf(360, hi > 0.5 ? -360 : 0, { min: 0, max: 1 }, { min: -180, max: 180 })
+        return remapText(src, binding, remap, target, { id: 'tiles', line: value.loc.line }, report)
+    }
+    // Preserve the random call and its position in the draw tree. Wrapping
+    // it in multiplication would give the draw a different operand key.
+    if (node.type === 'Random' && (node.fn === 'rand' || node.fn === 'pick')) {
+        const at = src.indexAt(node.loc)
+        const span = at === undefined ? null : src.args(at)
+        if (!span) return null
+        const edits = []
+        const numbers = []
+        let pos = 0
+        for (const arg of span.items) {
+            if (arg.name === 'seed') continue
+            const n = arg.name ? node.kwargs?.[arg.name] : node.args[pos++]
+            if (n?.type !== 'Number' || !Number.isFinite(n.value) || n.value < 0 || n.value > 1) return null
+            numbers.push(n.value)
+            edits.push({ start: src.start(arg.value) - src.start(item.value), end: src.end(arg.last) - src.start(item.value), text: degrees(n.value) })
+        }
+        if (node.fn === 'rand') {
+            if (!numbers.length && !signed) {
+                const point = src.end(span.open) - src.start(item.value)
+                edits.push({ start: point, end: point, text: span.items.length ? '0, 360, ' : '0, 360' })
+            } else if (numbers.length !== 2) return null
+            else if (signed && Math.max(...numbers) > 0.5) {
+                if (Math.min(...numbers) < 0.5) return null
+                // At half a turn either sign is exact. Keep this interval
+                // continuous on the negative side of the signed range.
+                for (const [i, n] of numbers.entries()) if (n === 0.5) edits[i].text = '-180'
+            }
+        }
+        return applyEdits(src.valueText(item), edits, '', {})
+    }
+    return null
+}
+
+// Revision 12 converts Tiles' turn inputs to degrees and retires the
+// VJ band controls. Only backdrop is a direct input rename.
+function migrateCollectionInputs(text, { entries, revision }) {
+    const tileInputs = new Map(Object.entries(TILE_TURN_INPUTS).map(([to, from]) => [from, to]))
+    const moved = new Map(entries.filter(e => e.kind === 'renameEffect' && e.revision === 11).map(e => [e.from, e.to]))
+    const targets = new Map()
+    for (const original of TILE_TURN_OPS) {
+        const op = moved.get(original) ?? original
+        targets.set(op, tileInputs)
+    }
+    for (const e of entries) {
+        if (e.kind === 'renameParam' && e.revision === revision && e.op.startsWith('vj.')) {
+            targets.set(e.op, new Map([[e.from, e.to]]))
+        }
+    }
+
+    const header = readHeader(text)
+    const parseable = parseableText(text, header)
+    let ast
+    try {
+        ast = parse(lex(parseable))
+    } catch {
+        return { source: text, report: [] }
+    }
+
+    const src = new Source(parseable)
+    const searchOrder = ast.namespace?.searchOrder ?? []
+    const edits = []
+    const report = []
+    let bindings
+    const letBindings = () => bindings ??= analyzeClassicLetBindings(ast, src)
+    const resolveLet = node => {
+        const { infoByDecl } = letBindings()
+        const seen = new Set()
+        while (node?.type === 'Ident') {
+            if (seen.has(node)) return null
+            seen.add(node)
+            const owners = [...infoByDecl.values()].filter(info => info.identUses.includes(node) ||
+                info.aliases.some(alias => alias.expr === node))
+            if (owners.length !== 1 || owners[0].overriddenByUse) return null
+            node = owners[0].node.expr
+        }
+        return node
+    }
+
+    const retired = (ns, key) => ns === 'vj' && ['bass', 'mid', 'treble'].includes(key)
+    const rewriteArguments = (node, span, matchedNs, name, paramMap, slots) => {
+        const presentNames = new Set(span.items.filter(item => item.name).map(item => item.name))
+        const removed = new Set()
+        let pos = 0
+
+        for (const item of span.items) {
+            const from = item.name ?? slots[pos]
+            const value = item.name ? node.kwargs?.[from] : node.args?.[pos++]
+            if (retired(matchedNs, from)) {
+                removed.add(item)
+                report.push({
+                    kind: 'droppedParam', line: node.loc.line, effect: `vj/${name}`,
+                    input: from, value: src.valueText(item),
+                    note: `Dropped the retired ${from} input of vj/${name}.`
+                })
+                continue
+            }
+            const to = paramMap.get(from)
+            if (!to) continue
+            if (presentNames.has(to)) {
+                removed.add(item)
+            } else {
+                if (item.name) edits.push({ start: src.start(item.first), end: src.end(item.first), text: to })
+                if (matchedNs === 'tiles') {
+                    const replacement = tileDegrees(src, item, value, to, resolveLet, report)
+                    if (replacement === null) {
+                        report.push({
+                            kind: 'failed', effect: matchedNs + '/' + name, line: node.loc.line,
+                            input: from, value: src.valueText(item), conversion: from + ' in turns to ' + to + ' in degrees',
+                            note: 'This input cannot be converted to degrees without changing its values. The original program is preserved.'
+                        })
+                        continue
+                    }
+                    if (replacement !== src.valueText(item)) {
+                        edits.push({ start: src.start(item.value), end: src.end(item.last), text: replacement })
+                    }
+                }
+                presentNames.add(to)
+            }
+            if (matchedNs === 'vj') report.push({
+                kind: 'renameParam',
+                line: node.loc.line,
+                op: `${matchedNs}.${name}`,
+                from,
+                to,
+                note: `Renamed '${from}' to '${to}' on ${matchedNs}.${name}.`
+            })
+        }
+        // Delete a run of adjacent arguments together so its separators
+        // cannot overlap. Keep untouched arguments and their comments.
+        for (let i = 0; i < span.items.length; i++) {
+            const first = span.items[i]
+            if (!removed.has(first)) continue
+            const prev = span.items[i - 1]
+            while (removed.has(span.items[i + 1])) i++
+            const next = span.items[i + 1]
+            if (next) edits.push({ start: src.start(first.lead), end: src.start(next.lead), text: '' })
+            else if (prev) {
+                const start = src.start(previousSignificant(src.tokens, first.lead, true))
+                edits.push({ start, end: src.end(span.items[i].last), text: '' })
+            } else edits.push({ start: src.end(span.open), end: src.start(span.close), text: '' })
+        }
+        return span.items.filter(item => !removed.has(item))
+    }
+
+    walkWithLets(ast, (node, lets) => {
+        if (node.type !== 'Call') return
+        const matches = ns => targets.has(ns + '.' + node.name)
+        if (!matches('tiles') && !matches('vj')) return
+
+        const callIndex = src.indexAt(node.loc)
+        if (callIndex === undefined) return
+        const span = src.args(callIndex)
+        if (!span) return
+
+        let matchedNs = null
+        if (node.namespace?.fromOverride) {
+            if (matches(node.namespace.name)) matchedNs = node.namespace.name
+        } else {
+            const prevTok = previousSignificant(src.tokens, callIndex)
+            const isChainHead = prevTok?.type !== 'DOT'
+            if (isChainHead && lets.has(node.name)) return
+            for (const ns of searchOrder) {
+                if (ops[`${ns}.${node.name}`]) {
+                    if (matches(ns)) matchedNs = ns
+                    break
+                }
+                if (!migrationBuiltin(ns, revision)) break
+                if (matches(ns)) {
+                    matchedNs = ns
+                    break
+                }
+            }
+        }
+        if (!matchedNs) return
+
+        const paramMap = targets.get(matchedNs + '.' + node.name)
+        const order = matchedNs === 'tiles'
+            ? ['zoom', 'angle', 'phase', 'shape', 'relief', 'motion', 'hue']
+            : ['zoom', 'phase', 'bass', 'mid', 'treble', 'hue', 'glow', 'backdrop']
+        const slots = positionalNames(span, order, paramMap)
+        const kept = rewriteArguments(node, span, matchedNs, node.name, paramMap, slots)
+
+        // Keyword overrides and positionals can be supplied later, where a
+        // let holding this effect is called. As in validator.resolveCall,
+        // positionals append and use their own index unless one of the
+        // written calls mixed positional arguments and keywords.
+        const analysis = letBindings()
+        const mixed = items => items.some(item => item.name) && items.some(item => !item.name)
+        const uses = [{ node, span, slots, mixed: mixed(span.items), stillMixed: mixed(kept) }]
+        for (const use of uses) {
+            const decl = analysis.bindingOfExpr.get(use.node)
+            if (!decl || !analysis.hasAnyCalls(decl)) continue
+            const count = use.span.items.filter(arg => !arg.name).length
+            for (const alias of [decl, ...analysis.collectTransitiveAliases(decl)]) {
+                const info = analysis.infoByDecl.get(alias)
+                const fail = () => report.push({
+                    kind: 'failed', effect: matchedNs + '/' + node.name, line: alias.expr?.loc?.line ?? node.loc.line,
+                    input: alias.name, value: 'let ' + alias.name, conversion: 'effect input migration',
+                    note: 'The saved arguments bind to different inputs at different call sites. The original program is preserved.'
+                })
+                if (info.ambiguousCall || info.overriddenByUse) {
+                    fail()
+                    continue
+                }
+                for (const call of info.calls) {
+                    if (!call.span || call.node.namespace?.fromOverride || previousSignificant(src.tokens, call.callIndex)?.type === 'DOT') continue
+                    const combined = { items: [...use.span.items, ...call.span.items] }
+                    const isMixed = use.mixed || mixed(call.span.items)
+                    const merged = isMixed ? positionalNames(combined, order, paramMap) : order
+                    if (use.slots.slice(0, count).some((slot, i) => slot !== merged[i])) {
+                        fail()
+                        continue
+                    }
+                    const retained = rewriteArguments(call.node, call.span, matchedNs, node.name, paramMap, merged.slice(count))
+                    const stillMixed = use.stillMixed || mixed(retained)
+                    // Removing the only keyword from one side of a partial
+                    // application can switch the compiler back to indexing.
+                    if (isMixed && !stillMixed) {
+                        const keep = key => !retired(matchedNs, key)
+                        const indexed = order.filter(keep)
+                        const occupied = merged.slice(0, count + call.node.args.length).filter(keep)
+                        if (occupied.some((slot, i) => slot !== indexed[i])) {
+                            fail()
+                            continue
+                        }
+                    }
+                    if (call.enclosingVarAssign) uses.push({ node: call.node, span: combined, slots: merged, mixed: isMixed, stillMixed })
+                }
+            }
+        }
+    })
+
+    if (report.some(item => item.kind === 'failed')) return { source: text, report, failed: true }
     return { source: applyEdits(parseable, edits, text, header), report }
 }
 

@@ -24,7 +24,7 @@ fn nmP3ToWorking(c: vec3f) -> vec3f {
 @group(0) @binding(5) var<uniform> aperture: f32;
 @group(0) @binding(6) var<uniform> tilt: f32;
 @group(0) @binding(7) var<uniform> rack: f32;
-@group(0) @binding(8) var<uniform> hue: f32;
+@group(0) @binding(8) var<uniform> hueRotation: f32;
 @group(0) @binding(9) var exposureSampler: sampler;
 @group(0) @binding(10) var exposureTex: texture_2d<f32>;
 
@@ -71,7 +71,7 @@ fn renderAt(coord: vec2f) -> vec4f {
     }
     var c: vec3f = mix(baseSample.rgb, accum / total, smoothstep(0.15, 1.4, radius));
     var axis: vec3f = vec3f(0.57735026919);
-    var a: f32 = TAU * hue;
+    var a: f32 = TAU * (hueRotation / 360.0);
     var shifted: vec3f = c * cos(a) + cross(axis, c) * sin(a) + axis * dot(axis, c) * (1.0 - cos(a));
     var vignette: f32 = 1.0 / (1.0 + 0.054 * dot(uv, uv));
     if (nmExtendedColor) { return vec4f(nmP3ToWorking(shifted * vignette), 1.0); }

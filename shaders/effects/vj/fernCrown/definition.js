@@ -68,15 +68,14 @@ const capabilities = composeCatalogCapabilities({
                 "category": "color"
             }
         },
-        "backdrop": {
+        "bgAlpha": {
             "type": "float",
             "min": 0,
             "max": 1,
-            "step": 0.001,
             "default": 1,
-            "uniform": "backdrop",
+            "uniform": "bgAlpha",
             "ui": {
-                "label": "background opacity",
+                "label": "bg opacity",
                 "control": "slider",
                 "category": "color"
             }
@@ -154,7 +153,10 @@ const capabilities = composeCatalogCapabilities({
             "version": 1
         }
     ],
-    "feature": "effects.spatialCamera"
+    "feature": "effects.spatialCamera",
+    "paramAliases": {
+        "backdrop": "bgAlpha"
+    }
 })
 
 const effect = new class extends Effect {

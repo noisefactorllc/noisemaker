@@ -1,7 +1,7 @@
 @group(0) @binding(0) var<uniform> time: f32;
 @group(0) @binding(1) var<uniform> phase: f32;
 @group(0) @binding(2) var<uniform> motion: f32;
-@group(0) @binding(3) var<uniform> angle: f32;
+@group(0) @binding(3) var<uniform> rotation: f32;
 @group(0) @binding(4) var<uniform> width: f32;
 @group(0) @binding(5) var<uniform> swirl: f32;
 @group(0) @binding(6) var<uniform> dyeDecay: f32;
@@ -14,6 +14,7 @@
 @group(0) @binding(13) var forceSampler: sampler;
 @group(0) @binding(14) var forceTex: texture_2d<f32>;
 
+const PI: f32 = 3.14159265359;
 const TAU: f32 = 6.28318530718;
 
 fn cycle() -> f32 {
@@ -120,7 +121,7 @@ fn renderAt(coord: vec2f) -> vec4f {
     var size: vec2f = vec2f(vec2i(textureDimensions(dyeTex, 0)));
     var here: vec4f = textureLoad(dyeTex, vec2i(coord), 0);
     var t: f32 = cycle();
-    var q: vec2f = rotateFrame((coord - 0.5 * size) / min(size.x, size.y), -TAU * angle);
+    var q: vec2f = rotateFrame((coord - 0.5 * size) / min(size.x, size.y), -rotation * PI / 180.0);
     var dye: vec3f = vec3f(0.0);
     if ((resetState != 0u) || here.a < 0.5) {
         dye = initialInk(q, t);

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/summitCrossing",
-  "sourceHash": "4cc1471e2226eae3fd5c237a6aa75abb9a20cbdec8c742fab9ab47c639a36b26",
+  "sourceHash": "fa3579993256443035dd15817f12bda088c12bc97991b5f9c836b7c7af86acf1",
   "caseHash": "54b69639d3ae3e0f36d358b51fd88e3c825cf02ef32d88651ac488af924de5ab",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2794
+      "uniqueColors": 2793
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2794
+      "uniqueColors": 2793
     }
   },
   "execution": {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "clouds/ochrePillars",
-  "sourceHash": "2b0652ebd6fcd382d0eea6f2bc9abb201578557df05d3a0097d25d5c4d6d3571",
+  "sourceHash": "510f6525df035bc4d314e37a0b62afeda9d2d542ebdce65fbea4abd8111aa6e0",
   "caseHash": "726e4e5776453aebf2628e92d00e7b7117134157fcfbfb8000618155b507bca2",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2930
+      "uniqueColors": 2931
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2930
+      "uniqueColors": 2931
     }
   },
   "execution": {

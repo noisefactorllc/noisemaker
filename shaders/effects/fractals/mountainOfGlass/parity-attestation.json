@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/mountainOfGlass",
-  "sourceHash": "0ef5b08e35fbc926a8309b6b7a19e19e83c66e60018d116e89e9a75a4e99f21e",
+  "sourceHash": "8d79e7c73df94cce89e35d4ae0240af85ffc3816ebcfeb910188442c4234862d",
   "caseHash": "576616af8499a375b2f6ebdf75e1bea381b88d9d4eb3d97d03b45462e7cb1ecb",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2700
+      "uniqueColors": 2701
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4096,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 2700
+      "uniqueColors": 2701
     }
   },
   "execution": {
