@@ -100,36 +100,46 @@ void main() {
 }
 `
 
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function validateDescriptor(descriptor) {
-    if (!descriptor || typeof descriptor !== 'object') {
+    if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
         throw new TypeError('Frame export descriptor must be an object')
     }
-    if (!Number.isSafeInteger(descriptor.width) || descriptor.width <= 0) {
+    const width = ownProp(descriptor, 'width')
+    const height = ownProp(descriptor, 'height')
+    const format = ownProp(descriptor, 'format')
+    const colorSpace = ownProp(descriptor, 'colorSpace')
+    const alphaMode = ownProp(descriptor, 'alphaMode')
+    const fps = ownProp(descriptor, 'fps')
+    if (!Number.isSafeInteger(width) || width <= 0) {
         throw new RangeError('Frame export width must be a positive integer')
     }
-    if (!Number.isSafeInteger(descriptor.height) || descriptor.height <= 0) {
+    if (!Number.isSafeInteger(height) || height <= 0) {
         throw new RangeError('Frame export height must be a positive integer')
     }
-    if (descriptor.format !== 'rgba8unorm' && descriptor.format !== 'rgba16float') {
+    if (format !== 'rgba8unorm' && format !== 'rgba16float') {
         throw new TypeError("WebGL2 frame export format must be 'rgba8unorm' or 'rgba16float'")
     }
-    if (descriptor.colorSpace !== 'srgb' && descriptor.colorSpace !== 'display-p3') {
+    if (colorSpace !== 'srgb' && colorSpace !== 'display-p3') {
         throw new TypeError("WebGL2 frame export colorSpace must be 'srgb' or 'display-p3'")
     }
-    if (typeof descriptor.alphaMode !== 'string' || !Object.hasOwn(ALPHA_MODE, descriptor.alphaMode)) {
+    if (typeof alphaMode !== 'string' || !Object.hasOwn(ALPHA_MODE, alphaMode)) {
         throw new TypeError("WebGL2 frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'")
     }
-    if (!Number.isFinite(descriptor.fps) || descriptor.fps <= 0) {
+    if (!Number.isFinite(fps) || fps <= 0) {
         throw new RangeError('Frame export fps must be finite and positive')
     }
 
-    const half = descriptor.format === 'rgba16float'
-    const readWidth = half ? Math.ceil(descriptor.width / 2) : descriptor.width
-    const byteLength = readWidth * descriptor.height * (half ? 16 : 4)
+    const half = format === 'rgba16float'
+    const readWidth = half ? Math.ceil(width / 2) : width
+    const byteLength = readWidth * height * (half ? 16 : 4)
     if (!Number.isSafeInteger(byteLength)) {
         throw new RangeError('Frame export dimensions are too large')
     }
-    return { half, readWidth, byteLength, rowStride: descriptor.width * (half ? 8 : 4) }
+    return { width, height, format, colorSpace, alphaMode, half, readWidth, byteLength, rowStride: width * (half ? 8 : 4) }
 }
 
 function deleteIfPresent(gl, method, value) {
@@ -170,20 +180,20 @@ export class WebGL2FrameExportAdapter {
     }
 
     createSlot(index, descriptor) {
-        const { half, readWidth, byteLength, rowStride } = validateDescriptor(descriptor)
-        if (Math.max(descriptor.width, descriptor.height) > this.backend.capabilities?.maxTextureSize) {
+        const { width, height, format, colorSpace, alphaMode, half, readWidth, byteLength, rowStride } = validateDescriptor(descriptor)
+        if (Math.max(width, height) > this.backend.capabilities?.maxTextureSize) {
             throw new RangeError('Frame export source exceeds maxTextureSize')
         }
         const gl = this.gl
         const slot = {
             index,
-            width: descriptor.width,
-            height: descriptor.height,
+            width,
+            height,
             byteLength,
             half,
             readWidth,
-            colorSpace: descriptor.colorSpace,
-            alphaMode: ALPHA_MODE[descriptor.alphaMode],
+            colorSpace,
+            alphaMode: ALPHA_MODE[alphaMode],
             texture: null,
             framebuffer: null,
             pbo: null,
@@ -191,18 +201,18 @@ export class WebGL2FrameExportAdapter {
             ready: false,
             destroyed: false,
             registered: false,
-            data: new Uint8Array(rowStride * descriptor.height),
+            data: new Uint8Array(rowStride * height),
             frame: null
         }
         slot.frame = {
-            width: descriptor.width,
-            height: descriptor.height,
+            width,
+            height,
             rowStride,
             data: slot.data,
-            colorSpace: descriptor.colorSpace
+            colorSpace
         }
 
-        if (half) slot.frame.format = descriptor.format
+        if (half) slot.frame.format = format
 
         let failed = false
         try {

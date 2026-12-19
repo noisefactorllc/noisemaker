@@ -44,6 +44,14 @@
  *     }
  *   }
  */
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export class Effect {
     /**
      * @param {object} [config] - Optional configuration object
@@ -70,47 +78,80 @@ export class Effect {
         this.state = {}
         this.uniforms = {}
 
-        const cfg = config && typeof config === 'object' && !Array.isArray(config) ? config : {}
+        const cfg = isPlainRecord(config) ? config : {}
 
         // Apply config properties
-        if (cfg.name) this.name = cfg.name
-        if (cfg.namespace) this.namespace = cfg.namespace
-        if (cfg.func) this.func = cfg.func
-        if (cfg.description) this.description = cfg.description
-        if (cfg.tags) this.tags = cfg.tags
-        if (cfg.globals) this.globals = cfg.globals
-        if (cfg.passes) this.passes = cfg.passes
-        if (cfg.textures) this.textures = cfg.textures
-        if (cfg.textures3d) this.textures3d = cfg.textures3d
-        if (cfg.shaders) this.shaders = cfg.shaders
-        if (cfg.externalTexture) this.externalTexture = cfg.externalTexture
-        if (cfg.externalMesh) this.externalMesh = cfg.externalMesh
-        if (cfg.builtinMeshes) this.builtinMeshes = cfg.builtinMeshes
+        const name = ownProp(cfg, 'name')
+        const namespace = ownProp(cfg, 'namespace')
+        const func = ownProp(cfg, 'func')
+        const description = ownProp(cfg, 'description')
+        const tags = ownProp(cfg, 'tags')
+        const globals = ownProp(cfg, 'globals')
+        const passes = ownProp(cfg, 'passes')
+        const textures = ownProp(cfg, 'textures')
+        const textures3d = ownProp(cfg, 'textures3d')
+        const shaders = ownProp(cfg, 'shaders')
+        const externalTexture = ownProp(cfg, 'externalTexture')
+        const externalMesh = ownProp(cfg, 'externalMesh')
+        const builtinMeshes = ownProp(cfg, 'builtinMeshes')
+        const outputTex = ownProp(cfg, 'outputTex')
+        const outputTex3d = ownProp(cfg, 'outputTex3d')
+        const outputGeo = ownProp(cfg, 'outputGeo')
+        const outputXyz = ownProp(cfg, 'outputXyz')
+        const outputVel = ownProp(cfg, 'outputVel')
+        const outputRgba = ownProp(cfg, 'outputRgba')
+        const cooperatingGroups = ownProp(cfg, 'cooperatingGroups')
+        const uniformLayout = ownProp(cfg, 'uniformLayout')
+        const uniformLayouts = ownProp(cfg, 'uniformLayouts')
+        const paramAliases = ownProp(cfg, 'paramAliases')
+        const openCategories = ownProp(cfg, 'openCategories')
+        const defaultProgram = ownProp(cfg, 'defaultProgram')
+        const hidden = ownProp(cfg, 'hidden')
+        const deprecatedBy = ownProp(cfg, 'deprecatedBy')
+        const tiling = ownProp(cfg, 'tiling')
+        const tilingReason = ownProp(cfg, 'tilingReason')
+        const samplingRadius = ownProp(cfg, 'samplingRadius')
+        const loopLevel = ownProp(cfg, 'loopLevel')
+        const starter = ownProp(cfg, 'starter')
+
+        if (name) this.name = name
+        if (namespace) this.namespace = namespace
+        if (func) this.func = func
+        if (description) this.description = description
+        if (tags) this.tags = tags
+        if (globals) this.globals = globals
+        if (passes) this.passes = passes
+        if (textures) this.textures = textures
+        if (textures3d) this.textures3d = textures3d
+        if (shaders) this.shaders = shaders
+        if (externalTexture) this.externalTexture = externalTexture
+        if (externalMesh) this.externalMesh = externalMesh
+        if (builtinMeshes) this.builtinMeshes = builtinMeshes
         // The textures an effect hands on to the next effect in its chain.
-        if (cfg.outputTex) this.outputTex = cfg.outputTex
-        if (cfg.outputTex3d) this.outputTex3d = cfg.outputTex3d
-        if (cfg.outputGeo) this.outputGeo = cfg.outputGeo
-        if (cfg.outputXyz) this.outputXyz = cfg.outputXyz
-        if (cfg.outputVel) this.outputVel = cfg.outputVel
-        if (cfg.outputRgba) this.outputRgba = cfg.outputRgba
-        if (cfg.cooperatingGroups) this.cooperatingGroups = cfg.cooperatingGroups
-        if (cfg.uniformLayout) this.uniformLayout = cfg.uniformLayout
-        if (cfg.uniformLayouts) this.uniformLayouts = cfg.uniformLayouts
-        if (cfg.paramAliases) this.paramAliases = cfg.paramAliases
-        if (cfg.openCategories) this.openCategories = cfg.openCategories
-        if (cfg.defaultProgram) this.defaultProgram = cfg.defaultProgram
-        if (cfg.hidden) this.hidden = true
-        if (cfg.deprecatedBy) this.deprecatedBy = cfg.deprecatedBy
-        if (cfg.tiling !== undefined) this.tiling = cfg.tiling
-        if (cfg.tilingReason !== undefined) this.tilingReason = cfg.tilingReason
-        if (cfg.samplingRadius !== undefined) this.samplingRadius = cfg.samplingRadius
-        if (cfg.loopLevel !== undefined) this.loopLevel = cfg.loopLevel
+        if (outputTex) this.outputTex = outputTex
+        if (outputTex3d) this.outputTex3d = outputTex3d
+        if (outputGeo) this.outputGeo = outputGeo
+        if (outputXyz) this.outputXyz = outputXyz
+        if (outputVel) this.outputVel = outputVel
+        if (outputRgba) this.outputRgba = outputRgba
+        if (cooperatingGroups) this.cooperatingGroups = cooperatingGroups
+        if (uniformLayout) this.uniformLayout = uniformLayout
+        if (uniformLayouts) this.uniformLayouts = uniformLayouts
+        if (paramAliases) this.paramAliases = paramAliases
+        if (openCategories) this.openCategories = openCategories
+        if (defaultProgram) this.defaultProgram = defaultProgram
+        if (hidden) this.hidden = true
+        if (deprecatedBy) this.deprecatedBy = deprecatedBy
+        if (tiling !== undefined) this.tiling = tiling
+        if (tilingReason !== undefined) this.tilingReason = tilingReason
+        if (samplingRadius !== undefined) this.samplingRadius = samplingRadius
+        if (loopLevel !== undefined) this.loopLevel = loopLevel
         // Whether the effect starts a chain, which the manifest reads when the
         // definition declares it. It is not enumerable, so the effect's own
         // keys, its schema and a clone of it are what they were before the
         // Effect kept it: the effects that declare it are the same effects.
-        if (typeof cfg.starter === 'boolean') {
-            Object.defineProperty(this, 'starter', { value: cfg.starter, writable: true, configurable: true, enumerable: false })
+        if (typeof starter === 'boolean') {
+            Object.defineProperty(this, 'starter', { value: starter, writable: true, configurable: true, enumerable: false })
         }
 
         // Allow lifecycle hooks via config
@@ -167,7 +208,8 @@ export const DEFAULT_CATEGORY = 'general'
  * @returns {string} The category name (defaults to 'general')
  */
 export function getUniformCategory(spec) {
-    const category = spec?.ui?.category
+    const ui = ownProp(spec, 'ui')
+    const category = ownProp(ui, 'category')
     return typeof category === 'string' && category ? category : DEFAULT_CATEGORY
 }
 
@@ -182,17 +224,18 @@ export function getUniformCategory(spec) {
  * @returns {Object.<string, Array<[string, object]>>} Categorized globals
  */
 export function groupGlobalsByCategory(globals, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
-    const rawIncludeHidden = Object.hasOwn(opts, 'includeHidden') ? opts.includeHidden : undefined
+    const opts = isPlainRecord(options) ? options : {}
+    const rawIncludeHidden = ownProp(opts, 'includeHidden')
     const includeHidden = rawIncludeHidden === undefined ? false : rawIncludeHidden
     const categories = Object.create(null)
     const categoryOrder = []
 
-    if (!globals || typeof globals !== 'object' || Array.isArray(globals)) return {}
+    if (!isPlainRecord(globals)) return {}
 
     for (const [key, spec] of Object.entries(globals)) {
         // Skip hidden controls unless requested
-        if (!includeHidden && (spec?.ui?.control === false || spec?.ui?.hidden === true)) continue
+        const ui = ownProp(spec, 'ui')
+        if (!includeHidden && (ownProp(ui, 'control') === false || ownProp(ui, 'hidden') === true)) continue
 
         const category = getUniformCategory(spec)
 

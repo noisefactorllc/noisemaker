@@ -12,8 +12,12 @@ const PACKED_COMPONENT_OFFSET = Object.freeze({ x: 0, y: 4, z: 8, w: 12 })
 const MAX_PACKED_UNIFORM_SLOT = Math.floor(Number.MAX_SAFE_INTEGER / 16) - 1
 const MAX_BYTE_LAYOUT_SIZE = Math.floor(Number.MAX_SAFE_INTEGER / 16) * 16
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 function isNonNegativeSafeInt(value) {
@@ -49,7 +53,12 @@ export class Backend {
     }
 
     _isUniformArray(value) {
-        return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+        return Array.isArray(value) || (
+            ArrayBuffer.isView(value) &&
+            !(value instanceof DataView) &&
+            !(value instanceof BigInt64Array) &&
+            !(value instanceof BigUint64Array)
+        )
     }
 
     _isValidPackedSlot(slot) {
@@ -69,12 +78,14 @@ export class Backend {
 
     _byteLayoutSize(entries, structSize = 0) {
         if (!Array.isArray(entries)) return 16
-        const explicitSize = ownProp(entries, 'structSize') || structSize
+        const explicitSize = (Object.hasOwn(entries, 'structSize') ? entries.structSize : undefined) || structSize
         let size = isNonNegativeSafeInt(explicitSize) && explicitSize > 0 && explicitSize <= MAX_BYTE_LAYOUT_SIZE
             ? explicitSize
             : 0
         if (!size) {
-            for (const entry of entries) {
+            for (let idx = 0; idx < entries.length; idx++) {
+                if (!Object.hasOwn(entries, idx)) continue
+                const entry = entries[idx]
                 const offset = ownProp(entry, 'offset')
                 const entrySize = ownProp(entry, 'size')
                 if (!isNonNegativeSafeInt(offset) || !isNonNegativeSafeInt(entrySize)) continue
@@ -87,7 +98,10 @@ export class Backend {
     }
 
     _writeByteUniforms(view, uniforms, entries) {
-        for (const entry of entries) {
+        if (!Array.isArray(entries)) return
+        for (let idx = 0; idx < entries.length; idx++) {
+            if (!Object.hasOwn(entries, idx)) continue
+            const entry = entries[idx]
             const offset = ownProp(entry, 'offset')
             const size = ownProp(entry, 'size')
             if (!isNonNegativeSafeInt(offset) || !isNonNegativeSafeInt(size)) continue
@@ -108,10 +122,12 @@ export class Backend {
                 (type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f' || type === 'mat3x3<f32>')
             const signed = SIGNED_UNIFORM.test(type)
             const unsigned = UNSIGNED_UNIFORM.test(type)
+            const isJsArray = Array.isArray(value)
 
             for (let i = 0; i < count; i++) {
                 const at = offset + (padColumns ? i + Math.floor(i / 3) : i) * 4
                 if (!Number.isSafeInteger(at) || at < 0 || at + 4 > view.byteLength) continue
+                if (isJsArray && !Object.hasOwn(value, i)) continue
                 const raw = vector ? value[i] : value
                 if (typeof raw !== 'number' && typeof raw !== 'boolean') continue
                 const component = Number(raw)

@@ -108,32 +108,42 @@ function checkedProduct(left, right, message) {
     return value
 }
 
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function validateDescriptor(descriptor) {
-    if (!descriptor || typeof descriptor !== 'object') {
+    if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
         throw new TypeError('Frame export descriptor must be an object')
     }
-    if (!Number.isSafeInteger(descriptor.width) || descriptor.width <= 0) {
+    const width = ownProp(descriptor, 'width')
+    const height = ownProp(descriptor, 'height')
+    const format = ownProp(descriptor, 'format')
+    const colorSpace = ownProp(descriptor, 'colorSpace')
+    const alphaMode = ownProp(descriptor, 'alphaMode')
+    const fps = ownProp(descriptor, 'fps')
+    if (!Number.isSafeInteger(width) || width <= 0) {
         throw new RangeError('Frame export width must be a positive integer')
     }
-    if (!Number.isSafeInteger(descriptor.height) || descriptor.height <= 0) {
+    if (!Number.isSafeInteger(height) || height <= 0) {
         throw new RangeError('Frame export height must be a positive integer')
     }
-    if (descriptor.format !== 'rgba8unorm' && descriptor.format !== 'rgba16float') {
+    if (format !== 'rgba8unorm' && format !== 'rgba16float') {
         throw new TypeError("WebGPU frame export format must be 'rgba8unorm' or 'rgba16float'")
     }
-    if (descriptor.colorSpace !== 'srgb' && descriptor.colorSpace !== 'display-p3') {
+    if (colorSpace !== 'srgb' && colorSpace !== 'display-p3') {
         throw new TypeError("WebGPU frame export colorSpace must be 'srgb' or 'display-p3'")
     }
-    if (!ALPHA_MODES.includes(descriptor.alphaMode)) {
+    if (!ALPHA_MODES.includes(alphaMode)) {
         throw new TypeError("WebGPU frame export alphaMode must be 'opaque', 'straight', or 'premultiplied'")
     }
-    if (!Number.isFinite(descriptor.fps) || descriptor.fps <= 0) {
+    if (!Number.isFinite(fps) || fps <= 0) {
         throw new RangeError('Frame export fps must be finite and positive')
     }
 
     const rowStride = checkedProduct(
-        descriptor.width,
-        descriptor.format === 'rgba16float' ? 8 : 4,
+        width,
+        format === 'rgba16float' ? 8 : 4,
         'Frame export dimensions are too large'
     )
     const alignedRows = Math.ceil(rowStride / 256)
@@ -144,16 +154,16 @@ function validateDescriptor(descriptor) {
     )
     const bufferSize = checkedProduct(
         bytesPerRow,
-        descriptor.height,
+        height,
         'Frame export dimensions are too large'
     )
     const packedSize = checkedProduct(
         rowStride,
-        descriptor.height,
+        height,
         'Frame export dimensions are too large'
     )
 
-    return { rowStride, bytesPerRow, bufferSize, packedSize }
+    return { width, height, format, colorSpace, alphaMode, rowStride, bytesPerRow, bufferSize, packedSize }
 }
 
 const NO_ERROR = Symbol('no-error')
@@ -196,27 +206,27 @@ export class WebGPUFrameExportAdapter {
         if (layout.bufferSize > limits?.maxBufferSize) {
             throw new RangeError('Frame export staging buffer exceeds maxBufferSize')
         }
-        if (Math.max(descriptor.width, descriptor.height) > limits?.maxTextureDimension2D) {
+        if (Math.max(layout.width, layout.height) > limits?.maxTextureDimension2D) {
             throw new RangeError('Frame export texture exceeds maxTextureDimension2D')
         }
         const constants = this._getConstants()
         const data = new Uint8Array(layout.packedSize)
         const slot = {
             index,
-            width: descriptor.width,
-            height: descriptor.height,
-            colorSpace: descriptor.colorSpace,
-            alphaMode: descriptor.alphaMode,
+            width: layout.width,
+            height: layout.height,
+            colorSpace: layout.colorSpace,
+            alphaMode: layout.alphaMode,
             rowStride: layout.rowStride,
             bytesPerRow: layout.bytesPerRow,
             bufferSize: layout.bufferSize,
             data,
             frame: {
-                width: descriptor.width,
-                height: descriptor.height,
+                width: layout.width,
+                height: layout.height,
                 rowStride: layout.rowStride,
                 data,
-                colorSpace: descriptor.colorSpace
+                colorSpace: layout.colorSpace
             },
             resolveTexture: null,
             resolveView: null,
@@ -231,8 +241,8 @@ export class WebGPUFrameExportAdapter {
 
         try {
             this._ensureShared(constants)
-            if (descriptor.format === 'rgba16float') {
-                slot.frame.format = descriptor.format
+            if (layout.format === 'rgba16float') {
+                slot.frame.format = layout.format
                 slot.pipelines = this._floatPipelines(slot)
             } else {
                 this._ensureBytePipelines()
@@ -244,7 +254,7 @@ export class WebGPUFrameExportAdapter {
                     height: slot.height,
                     depthOrArrayLayers: 1
                 },
-                format: descriptor.format,
+                format: layout.format,
                 usage: constants.GPUTextureUsage.RENDER_ATTACHMENT |
                     constants.GPUTextureUsage.COPY_SRC
             })
