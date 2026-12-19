@@ -99,9 +99,10 @@ function checkLifecycle(lifecycle, provider, index) {
         }
     }
     const declared = Array.isArray(provider.descriptor?.methods) ? provider.descriptor.methods : []
-    const hasMethods = lifecycle.methods !== undefined
-    const methodsObj = hasMethods && lifecycle.methods !== null && typeof lifecycle.methods === 'object' && !Array.isArray(lifecycle.methods)
-        ? lifecycle.methods
+    const rawMethods = ownProp(lifecycle, 'methods')
+    const hasMethods = rawMethods !== undefined
+    const methodsObj = hasMethods && isRecord(rawMethods)
+        ? rawMethods
         : null
     if (hasMethods && !methodsObj) {
         diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave methods that is not an object` })
@@ -244,15 +245,17 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     const config = {}
     if (has('onInit')) {
         config.onInit = function onInit() {
-            for (const lifecycle of lifecycles) lifecycle.onInit?.call(this)
+            for (const lifecycle of lifecycles) {
+                if (typeof lifecycle.onInit === 'function') lifecycle.onInit.call(this)
+            }
         }
     }
     if (has('onUpdate')) {
         config.onUpdate = function onUpdate(context) {
             const uniforms = {}
             for (const lifecycle of lifecycles) {
-                const returned = lifecycle.onUpdate?.call(this, context)
-                if (returned && typeof returned === 'object') {
+                const returned = typeof lifecycle.onUpdate === 'function' ? lifecycle.onUpdate.call(this, context) : undefined
+                if (isRecord(returned)) {
                     for (const [key, value] of Object.entries(returned)) {
                         Object.defineProperty(uniforms, key, {
                             value,
@@ -272,13 +275,17 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
                 // Between providers only: the first checks for itself, as an inline
                 // implementation does, so a single provider makes its own checks alone.
                 if (index > 0 && typeof context?.isCancelled === 'function' && context.isCancelled()) return
-                if (lifecycle.asyncInit) await lifecycle.asyncInit.call(this, providerContext(context, resolved[index].provider.descriptor))
+                if (typeof lifecycle.asyncInit === 'function') {
+                    await lifecycle.asyncInit.call(this, providerContext(context, resolved[index].provider.descriptor))
+                }
             }
         }
     }
     if (has('onDestroy')) {
         config.onDestroy = function onDestroy() {
-            for (const lifecycle of [...lifecycles].reverse()) lifecycle.onDestroy?.call(this)
+            for (const lifecycle of [...lifecycles].reverse()) {
+                if (typeof lifecycle.onDestroy === 'function') lifecycle.onDestroy.call(this)
+            }
         }
     }
     // A method a provider adds is a new name on the effect: never one the
@@ -290,14 +297,16 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     try {
         const probe = new Effect({ ...fields, ...config })
         lifecycles.forEach((lifecycle, index) => {
-            for (const name of Object.keys(lifecycle.methods ?? {})) {
+            const rawLifecycleMethods = ownProp(lifecycle, 'methods')
+            const lifecycleMethods = isRecord(rawLifecycleMethods) ? rawLifecycleMethods : {}
+            for (const name of Object.keys(lifecycleMethods)) {
                 if (name.startsWith('_') || name in probe) {
                     problems.push({ code: 'invalid-provider', path: `capabilities.${index}`, message: `the method ${name} would replace a member of the effect` })
                 } else if (added.has(name)) {
                     problems.push({ code: 'duplicate-method', path: `capabilities.${index}`, message: `the method ${name} is also added by capabilities.${added.get(name)}` })
                 } else {
                     added.set(name, index)
-                    const method = lifecycle.methods[name]
+                    const method = lifecycleMethods[name]
                     methods[name] = function (...args) { return method.apply(this, args) }
                 }
             }

@@ -44,14 +44,22 @@ export const DIAGNOSTIC_CODES = Object.freeze({
     DEVICE_VALIDATION: 'ERR_DEVICE_VALIDATION'
 })
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+const DEFAULT_COLLECTOR_CAP = 64
+
 /**
  * A capped, queryable collector for structured diagnostics that are recorded
  * rather than thrown — the silent WebGL format and dimension fallbacks
  * keep their historical behavior (no new rejection) but now surface
  * structured records instead of silence.
  */
-const DEFAULT_COLLECTOR_CAP = 64
-
 export class DiagnosticCollector {
     constructor(cap = DEFAULT_COLLECTOR_CAP) {
         this.cap = typeof cap === 'number' && Number.isFinite(cap) && cap >= 1
@@ -98,23 +106,34 @@ export class ShaderDiagnostic extends Error {
      * @param {number} [spec.bindingIndex] parsed problem binding index
      */
     constructor(spec) {
-        const s = spec && typeof spec === 'object' && !Array.isArray(spec) ? spec : {}
-        const detail = s.detail !== undefined && s.detail !== null
-            ? safeToString(s.detail)
+        const s = isRecord(spec) ? spec : {}
+        const rawDetail = ownProp(s, 'detail')
+        const detail = rawDetail !== undefined && rawDetail !== null
+            ? safeToString(rawDetail)
             : ''
         super(detail)
 
         this.name = 'ShaderDiagnostic'
-        if (s.code !== undefined) this.code = s.code
-        this.backend = s.backend
-        this.stage = s.stage
+        const code = ownProp(s, 'code')
+        if (code !== undefined) this.code = code
+        this.backend = ownProp(s, 'backend')
+        this.stage = ownProp(s, 'stage')
         this.detail = detail
-        this.messages = Array.isArray(s.messages) ? s.messages : []
+        const messages = ownProp(s, 'messages')
+        this.messages = Array.isArray(messages) ? messages : []
 
-        if (s.program !== undefined) this.program = s.program
-        if (s.source !== undefined) this.source = s.source
-        if (s.bindingIndex !== undefined) this.bindingIndex = s.bindingIndex
+        const program = ownProp(s, 'program')
+        const source = ownProp(s, 'source')
+        const bindingIndex = ownProp(s, 'bindingIndex')
+        if (program !== undefined) this.program = program
+        if (source !== undefined) this.source = source
+        if (bindingIndex !== undefined) this.bindingIndex = bindingIndex
     }
+}
+
+function parseSafeNonNegativeInt(digits) {
+    const value = Number(digits)
+    return Number.isSafeInteger(value) && value >= 0 ? value : undefined
 }
 
 /**
@@ -125,11 +144,6 @@ export class ShaderDiagnostic extends Error {
  * @param {string} log
  * @returns {DiagnosticMessage[]}
  */
-function parseSafeNonNegativeInt(digits) {
-    const value = Number(digits)
-    return Number.isSafeInteger(value) && value >= 0 ? value : undefined
-}
-
 export function parseGLSLInfoLog(log) {
     if (typeof log !== 'string' || log.length === 0) return []
 
@@ -166,8 +180,10 @@ export function parseWebGPUCompilationMessages(entries) {
     if (!Array.isArray(entries)) return []
 
     const messages = []
-    for (const entry of entries) {
-        if (!entry || typeof entry !== 'object') continue
+    for (let i = 0; i < entries.length; i++) {
+        if (!Object.hasOwn(entries, i)) continue
+        const entry = entries[i]
+        if (!isRecord(entry)) continue
         messages.push({
             severity: entry.type,
             line: typeof entry.lineNum === 'number' && Number.isFinite(entry.lineNum) ? entry.lineNum : undefined,
@@ -204,15 +220,6 @@ export function parseDiagnosticText(text) {
     return parsed
 }
 
-/**
- * Normalize any thrown value into a `ShaderDiagnostic`. `ShaderDiagnostic`
- * instances pass through unchanged; plain objects and `Error`s from the
- * browser are wrapped with their message/detail parsed as a
- * browser/compiler string.
- * @param {unknown} err
- * @param {{ backend: string, stage: string, program?: string }} context
- * @returns {ShaderDiagnostic}
- */
 const DEFINE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 const WGSL_I32_MIN = -2147483648
 const WGSL_I32_MAX = 2147483647
@@ -236,10 +243,9 @@ function safeToString(value) {
  * @param {'webgl2'|'webgpu'} backend
  * @param {{ checkInt32?: boolean }} [options]
  */
-export function validateDefineEntry(key, value, backend, options) {
-    const opts = options && typeof options === 'object' ? options : {}
-    const checkInt32 = Object.hasOwn(opts, 'checkInt32') && opts.checkInt32 !== undefined ? opts.checkInt32 : false
-    if (!DEFINE_NAME_RE.test(key)) {
+export function validateDefineEntry(key, value, backend, options = {}) {
+    const checkInt32 = Boolean(ownProp(options, 'checkInt32'))
+    if (typeof key !== 'string' || !DEFINE_NAME_RE.test(key)) {
         throw new ShaderDiagnostic({
             code: DIAGNOSTIC_CODES.COMPILE,
             backend,
@@ -286,10 +292,19 @@ export function validateDefineEntry(key, value, backend, options) {
     })
 }
 
+/**
+ * Normalize any thrown value into a `ShaderDiagnostic`. `ShaderDiagnostic`
+ * instances pass through unchanged; plain objects and `Error`s from the
+ * browser are wrapped with their message/detail parsed as a
+ * browser/compiler string.
+ * @param {unknown} err
+ * @param {{ backend: string, stage: string, program?: string }} context
+ * @returns {ShaderDiagnostic}
+ */
 export function toDiagnostic(err, context) {
     if (err instanceof ShaderDiagnostic) return err
 
-    const ctx = context && typeof context === 'object' ? context : {}
+    const ctx = isRecord(context) ? context : {}
     let detail
     if (err && typeof err === 'object') {
         try {
@@ -303,11 +318,11 @@ export function toDiagnostic(err, context) {
 
     return new ShaderDiagnostic({
         code: undefined,
-        backend: ctx.backend,
-        stage: ctx.stage,
+        backend: ownProp(ctx, 'backend'),
+        stage: ownProp(ctx, 'stage'),
         detail,
         messages: parsed.messages,
-        program: ctx.program,
+        program: ownProp(ctx, 'program'),
         bindingIndex: parsed.bindingIndex
     })
 }

@@ -102,15 +102,34 @@ export const GAUSSIAN_REQUIRED_POINT_ATTRIBUTES = /* @__PURE__ */ Object.freeze(
     'rotation',
 ])
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export class PointAttributeLayoutError extends Error {
     constructor(diagnostics, message = null) {
-        const list = Array.isArray(diagnostics) && diagnostics.length > 0
-            ? diagnostics.map(entry => ({
-                code: typeof entry?.code === 'string' && entry.code ? entry.code : (entry?.code ? formatValue(entry.code) : 'invalid-point-attribute-layout'),
-                path: typeof entry?.path === 'string' ? entry.path : '',
-                message: typeof entry?.message === 'string' ? entry.message : 'invalid point attribute layout',
-            }))
-            : [{ code: 'invalid-point-attribute-layout', path: 'pointAttributeLayout', message: message || 'invalid point attribute layout' }]
+        const list = []
+        if (Array.isArray(diagnostics)) {
+            for (let i = 0; i < diagnostics.length; i++) {
+                if (!Object.hasOwn(diagnostics, i)) continue
+                const entry = diagnostics[i]
+                const rawCode = ownProp(entry, 'code')
+                const rawPath = ownProp(entry, 'path')
+                const rawMessage = ownProp(entry, 'message')
+                list.push({
+                    code: typeof rawCode === 'string' && rawCode ? rawCode : (rawCode ? formatValue(rawCode) : 'invalid-point-attribute-layout'),
+                    path: typeof rawPath === 'string' ? rawPath : '',
+                    message: typeof rawMessage === 'string' ? rawMessage : 'invalid point attribute layout',
+                })
+            }
+        }
+        if (list.length === 0) {
+            list.push({ code: 'invalid-point-attribute-layout', path: 'pointAttributeLayout', message: message || 'invalid point attribute layout' })
+        }
         const summary = message || `Point attribute layout: ${list.map(entry => (entry.path ? `${entry.message} (${entry.path})` : entry.message)).join('; ')}`
         super(summary)
         this.name = 'PointAttributeLayoutError'
@@ -519,10 +538,6 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
     return { layout, diagnostics: [] }
 }
 
-function ownProp(obj, key) {
-    return Object.hasOwn(obj, key) ? obj[key] : undefined
-}
-
 /**
  * Validate binary payload assets declared by a normalized `pointAttributeLayout`.
  *
@@ -532,36 +547,44 @@ function ownProp(obj, key) {
  * @returns {Array<{code: string, path: string, message: string}>}
  */
 export function validatePackagePointAttributePayloads(layout, assets, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = isRecord(options) ? options : {}
     const requireAllPayloads = ownProp(opts, 'requireAllPayloads') === true
     const rawBasePath = ownProp(opts, 'basePath')
     const basePath = typeof rawBasePath === 'string' && rawBasePath.length > 0 ? rawBasePath : 'pointAttributeLayout'
     const diagnostics = []
-    if (!layout || typeof layout !== 'object' || !Array.isArray(layout.attributes)) {
+    const attributes = ownProp(layout, 'attributes')
+    if (!Array.isArray(attributes)) {
         return [diagnostic('invalid-value', basePath, `${basePath} must be a normalized point attribute layout`)]
     }
     const assetMap = assets instanceof Map ? assets : new Map()
 
-    for (let index = 0; index < layout.attributes.length; index++) {
-        const attr = layout.attributes[index]
+    for (let index = 0; index < attributes.length; index++) {
+        if (!Object.hasOwn(attributes, index)) continue
+        const attr = attributes[index]
+        if (!isRecord(attr)) continue
         const assetPath = `${basePath}.attributes.${index}.asset`
-        if (attr.asset === undefined) {
+        const attrAsset = ownProp(attr, 'asset')
+        const attrName = ownProp(attr, 'name')
+        if (attrAsset === undefined) {
             if (requireAllPayloads) {
                 diagnostics.push(diagnostic('missing-attribute-payload', assetPath,
-                    `attribute '${attr.name}' is missing its binary payload asset declaration`))
+                    `attribute '${attrName}' is missing its binary payload asset declaration`))
             }
             continue
         }
-        const bytes = assetMap.get(attr.asset)
+        const bytes = assetMap.get(attrAsset)
         if (!(bytes instanceof Uint8Array)) {
             diagnostics.push(diagnostic('missing-attribute-payload', assetPath,
-                `attribute '${attr.name}' payload '${attr.asset}' is missing from the package`))
+                `attribute '${attrName}' payload '${attrAsset}' is missing from the package`))
             continue
         }
-        const expected = expectedPointAttributePayloadBytes(layout.width, layout.height, attr.format)
+        const layoutWidth = ownProp(layout, 'width')
+        const layoutHeight = ownProp(layout, 'height')
+        const attrFormat = ownProp(attr, 'format')
+        const expected = expectedPointAttributePayloadBytes(layoutWidth, layoutHeight, attrFormat)
         if (bytes.byteLength !== expected) {
             diagnostics.push(diagnostic('attribute-payload-size-mismatch', assetPath,
-                `attribute '${attr.name}' payload '${attr.asset}' has ${bytes.byteLength} bytes, expected ${expected} bytes for ${layout.width}x${layout.height} ${attr.format}`))
+                `attribute '${attrName}' payload '${attrAsset}' has ${bytes.byteLength} bytes, expected ${expected} bytes for ${layoutWidth}x${layoutHeight} ${attrFormat}`))
         }
     }
     return diagnostics
@@ -577,53 +600,79 @@ export function validatePackagePointAttributePayloads(layout, assets, options = 
  * @returns {{ ok: boolean, diagnostics: Array<{code: string, path: string, message: string}> }}
  */
 export function checkPointAttributeLayoutCompatibility(currentLayout, candidateLayout, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = isRecord(options) ? options : {}
     const rawBasePath = ownProp(opts, 'basePath')
     const basePath = typeof rawBasePath === 'string' && rawBasePath.length > 0 ? rawBasePath : 'pointAttributeLayout'
     const diagnostics = []
 
-    if (!currentLayout || typeof currentLayout !== 'object' || !Array.isArray(currentLayout.attributes)) {
+    const currentAttributes = ownProp(currentLayout, 'attributes')
+    if (!Array.isArray(currentAttributes)) {
         return {
             ok: false,
             diagnostics: [diagnostic('invalid-value', basePath, 'current point attribute layout is invalid')],
         }
     }
-    if (!candidateLayout || typeof candidateLayout !== 'object' || !Array.isArray(candidateLayout.attributes)) {
+    const candidateAttributes = ownProp(candidateLayout, 'attributes')
+    if (!Array.isArray(candidateAttributes)) {
         return {
             ok: false,
             diagnostics: [diagnostic('invalid-value', basePath, 'candidate point attribute layout is invalid')],
         }
     }
 
-    if (candidateLayout.version !== POINT_ATTRIBUTE_LAYOUT_VERSION) {
+    const candidateVersion = ownProp(candidateLayout, 'version')
+    if (candidateVersion !== POINT_ATTRIBUTE_LAYOUT_VERSION) {
         diagnostics.push(diagnostic('unsupported-layout-version', `${basePath}.version`,
-            `point attribute layout version ${formatValue(candidateLayout.version)} is not supported; expected ${POINT_ATTRIBUTE_LAYOUT_VERSION}`))
+            `point attribute layout version ${formatValue(candidateVersion)} is not supported; expected ${POINT_ATTRIBUTE_LAYOUT_VERSION}`))
         return { ok: false, diagnostics }
     }
-    if (candidateLayout.kind !== currentLayout.kind) {
+    const currentKind = ownProp(currentLayout, 'kind')
+    const candidateKind = ownProp(candidateLayout, 'kind')
+    if (candidateKind !== currentKind) {
         diagnostics.push(diagnostic('layout-kind-mismatch', `${basePath}.kind`,
-            `cannot replace '${currentLayout.kind}' point resource with '${candidateLayout.kind}' layout`))
+            `cannot replace '${currentKind}' point resource with '${candidateKind}' layout`))
     }
+    const currentWidth = ownProp(currentLayout, 'width')
+    const currentHeight = ownProp(currentLayout, 'height')
+    const candidateWidth = ownProp(candidateLayout, 'width')
+    const candidateHeight = ownProp(candidateLayout, 'height')
     if (ownProp(opts, 'requireMatchingDimensions') === true &&
-        (candidateLayout.width !== currentLayout.width || candidateLayout.height !== currentLayout.height)) {
+        (candidateWidth !== currentWidth || candidateHeight !== currentHeight)) {
         diagnostics.push(diagnostic('layout-dimensions-mismatch', basePath,
-            `replacement layout dimensions ${candidateLayout.width}x${candidateLayout.height} must match attached resource ${currentLayout.width}x${currentLayout.height}`))
+            `replacement layout dimensions ${candidateWidth}x${candidateHeight} must match attached resource ${currentWidth}x${currentHeight}`))
     }
 
-    const currentByName = new Map(currentLayout.attributes.map(attr => [attr.name, attr]))
-    const candidateByName = new Map(candidateLayout.attributes.map(attr => [attr.name, attr]))
-    for (const existing of currentLayout.attributes) {
-        if (!candidateByName.has(existing.name)) {
+    const currentByName = new Map()
+    for (let index = 0; index < currentAttributes.length; index++) {
+        if (!Object.hasOwn(currentAttributes, index)) continue
+        const attr = currentAttributes[index]
+        if (!isRecord(attr)) continue
+        currentByName.set(ownProp(attr, 'name'), attr)
+    }
+    const candidateByName = new Map()
+    for (let index = 0; index < candidateAttributes.length; index++) {
+        if (!Object.hasOwn(candidateAttributes, index)) continue
+        const attr = candidateAttributes[index]
+        if (!isRecord(attr)) continue
+        candidateByName.set(ownProp(attr, 'name'), attr)
+    }
+    for (const existing of currentByName.values()) {
+        const existingName = ownProp(existing, 'name')
+        if (!candidateByName.has(existingName)) {
             diagnostics.push(diagnostic('missing-live-attribute', `${basePath}.attributes`,
-                `replacement layout is missing live attribute '${existing.name}' (${existing.format})`))
+                `replacement layout is missing live attribute '${existingName}' (${ownProp(existing, 'format')})`))
         }
     }
-    for (let index = 0; index < candidateLayout.attributes.length; index++) {
-        const attr = candidateLayout.attributes[index]
-        const existing = currentByName.get(attr.name)
-        if (existing && existing.format !== attr.format) {
+    for (let index = 0; index < candidateAttributes.length; index++) {
+        if (!Object.hasOwn(candidateAttributes, index)) continue
+        const attr = candidateAttributes[index]
+        if (!isRecord(attr)) continue
+        const attrName = ownProp(attr, 'name')
+        const attrFormat = ownProp(attr, 'format')
+        const existing = currentByName.get(attrName)
+        if (existing && ownProp(existing, 'format') !== attrFormat) {
             diagnostics.push(diagnostic('attribute-format-mismatch', `${basePath}.attributes.${index}.format`,
-                `attribute '${attr.name}' format '${attr.format}' does not match live resource format '${existing.format}'`))
+                `attribute '${attrName}' format '${attrFormat}' does not match live resource format '${ownProp(existing, 'format')}'`))
         }
     }
 

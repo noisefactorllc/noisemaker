@@ -10,7 +10,7 @@ import { createPipeline } from './pipeline.js'
 import { compileScene, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 function normalizeOptions(options) {
@@ -425,30 +425,34 @@ function formatError(err) {
     const code = readErrorProp(err, 'code')
     const diagnostics = code === 'ERR_COMPILATION_FAILED' ? readErrorProp(err, 'diagnostics') : null
     if (code === 'ERR_COMPILATION_FAILED' && Array.isArray(diagnostics)) {
-        return diagnostics
-            .filter(d => d && typeof d === 'object' && readErrorProp(d, 'severity') === 'error')
-            .map(d => {
-                const rawMsg = readErrorProp(d, 'message')
-                let msg = rawMsg ? safeString(rawMsg) : 'Unknown error'
-                const loc = readErrorProp(d, 'location')
-                if (loc && typeof loc === 'object') {
-                    msg += ` (line ${safeString(readErrorProp(loc, 'line'))}, col ${safeString(readErrorProp(loc, 'column'))})`
-                }
-                return msg
-            })
-            .join('; ') || 'Unknown compilation error'
+        const formatted = []
+        for (let i = 0; i < diagnostics.length; i++) {
+            if (!Object.hasOwn(diagnostics, i)) continue
+            const d = diagnostics[i]
+            if (!d || typeof d !== 'object' || readErrorProp(d, 'severity') !== 'error') continue
+            const rawMsg = readErrorProp(d, 'message')
+            let msg = rawMsg ? safeString(rawMsg) : 'Unknown error'
+            const loc = readErrorProp(d, 'location')
+            if (loc && typeof loc === 'object') {
+                msg += ` (line ${safeString(readErrorProp(loc, 'line'))}, col ${safeString(readErrorProp(loc, 'column'))})`
+            }
+            formatted.push(msg)
+        }
+        return formatted.join('; ') || 'Unknown compilation error'
     }
     const errors = (code === 'ERR_EXPANSION_FAILED' || code === 'ERR_VOLUME_ATLAS_SIZE')
         ? readErrorProp(err, 'errors')
         : null
     if ((code === 'ERR_EXPANSION_FAILED' || code === 'ERR_VOLUME_ATLAS_SIZE')
         && Array.isArray(errors)) {
-        return errors
-            .map(e => {
-                const rawMsg = e && typeof e === 'object' ? readErrorProp(e, 'message') : undefined
-                return rawMsg ? safeString(rawMsg) : safeString(e)
-            })
-            .join('; ')
+        const formatted = []
+        for (let i = 0; i < errors.length; i++) {
+            if (!Object.hasOwn(errors, i)) continue
+            const e = errors[i]
+            const rawMsg = e && typeof e === 'object' ? readErrorProp(e, 'message') : undefined
+            formatted.push(rawMsg ? safeString(rawMsg) : safeString(e))
+        }
+        return formatted.join('; ')
     }
     if (code === 'ERR_SHADER_COMPILE') {
         const detail = readErrorProp(err, 'detail')

@@ -76,16 +76,21 @@ export function faceDirection(face, u, v) {
   ])
 }
 
+function isNumericVectorLike(value) {
+  if (Array.isArray(value)) return true
+  return ArrayBuffer.isView(value)
+    && !(value instanceof DataView)
+    && !(value instanceof BigInt64Array)
+    && !(value instanceof BigUint64Array)
+}
+
 // Inverse, correct by construction: choose the face whose forward axis is most
 // aligned with dir, then recover (u, v) by projecting onto that face's basis.
 export function directionToFaceUV(dir) {
-  if (!dir || typeof dir !== 'object' || typeof dir.length !== 'number' || dir.length < 3) {
+  if (!isNumericVectorLike(dir) || dir.length < 3) {
     throw new RangeError('directionToFaceUV requires a 3-element numeric vector')
   }
-  const hasOwnIndices = ArrayBuffer.isView(dir) || (
-    Object.hasOwn(dir, 0) && Object.hasOwn(dir, 1) && Object.hasOwn(dir, 2)
-  )
-  if (!hasOwnIndices) {
+  if (Array.isArray(dir) && !(Object.hasOwn(dir, 0) && Object.hasOwn(dir, 1) && Object.hasOwn(dir, 2))) {
     throw new RangeError('directionToFaceUV requires a 3-element numeric vector')
   }
   const dx = dir[0], dy = dir[1], dz = dir[2]
