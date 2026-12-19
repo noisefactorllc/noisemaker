@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothSurge",
-  "sourceHash": "1090e91e2831185c8cd26d4cf6a905bc59161a30d19006a5edce7312f821b5ce",
+  "sourceHash": "03221cd5cb1b2e0f6bb3b4b1277e30c802c5e7c590664702d800a8c4dc23d7f5",
   "caseHash": "0ae8eae20b55e17fbaac9dd6f76bc2e126e83c8b1e0ac0531fd60ebdbc61fd7b",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/windsweptDivide",
-  "sourceHash": "0c6f96438f696995dbd444aabfe10a40355567d96c6a5c5e9bf78c5ef8d66cf1",
+  "sourceHash": "65eeee7ed7bc5731b784a89657a9d863c462b6bd1b95d6063b41dc7f773f24dd",
   "caseHash": "c8f5d95ecf9459835b2788c255309853345874307fdd28799d90325905e9e30b",
   "resolution": [
     64,

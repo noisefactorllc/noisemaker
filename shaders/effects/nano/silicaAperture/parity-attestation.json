@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/silicaAperture",
-  "sourceHash": "830ba67f43def7f34db0a520db8923158855d4df7a0257802109ed2b1025cbf4",
+  "sourceHash": "6cc7ea93366ec9cefe05efb0c955fc2b7507406b46736940ecaadd846e1a774f",
   "caseHash": "49814901affe57bdce9dc46bf4a6d42eae9ac593525f8124f1d127d687b9886f",
   "resolution": [
     64,
