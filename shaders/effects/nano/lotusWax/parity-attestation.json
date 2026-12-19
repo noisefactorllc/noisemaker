@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/lotusWax",
-  "sourceHash": "185bf867d5e5f0bb7b568793316d476dd57e789ff5f805633e9efbde95271ce9",
+  "sourceHash": "310c80aa2829cfea2ca6e3bbc1e49d66c79cea7acc582a2174dd95374bc65409",
   "caseHash": "d723123db41f81946ea65d91045e6c1cd25f7faeb1af2db047c7e00551779a5c",
   "resolution": [
     64,
