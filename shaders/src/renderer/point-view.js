@@ -36,7 +36,7 @@ function billboardStep(pipeline, resource, step) {
     if (matches.length !== 1) throw new RangeError('Select one pointsBillboardRender consumer step')
     const index = ownProp(matches[0], 'step')
     const stepStateKeys = pipeline.graph?.stepStateKeys
-    const binding = isPlainOptionsObject(stepStateKeys) && Object.hasOwn(stepStateKeys, index)
+    const binding = stepStateKeys && typeof stepStateKeys === 'object' && Object.hasOwn(stepStateKeys, index)
         ? stepStateKeys[index]
         : null
     const shared = ownProp(binding, 'shared')
