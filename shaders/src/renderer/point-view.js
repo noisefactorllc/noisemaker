@@ -4,18 +4,35 @@ import { validateProgramCamera } from '../scene/camera-contract.js'
 
 let nextView = 0
 
+function isPlainOptionsObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 // Only the read-only billboard consumer may run against committed particles.
 // The step is required when the emitter has more than one such consumer.
 function billboardStep(pipeline, resource, step) {
-    if (!pipeline || !resource || resource.disposed || pipeline.getPointResource(resource.id) !== resource) {
+    if (!pipeline || typeof pipeline !== 'object' || typeof pipeline.getPointResource !== 'function' ||
+        !resource || typeof resource !== 'object' || resource.disposed ||
+        !Array.isArray(resource.consumers) ||
+        pipeline.getPointResource(resource.id) !== resource) {
         throw new TypeError('Expected an attached point resource from this renderer')
     }
+    if (step !== undefined && (typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0)) {
+        throw new RangeError('Point view step must be a non-negative integer')
+    }
     const matches = resource.consumers.filter(consumer =>
-        consumer.op === 'render.pointsBillboardRender' && (step === undefined || step === consumer.step))
+        consumer && consumer.op === 'render.pointsBillboardRender' && (step === undefined || step === consumer.step))
     if (matches.length !== 1) throw new RangeError('Select one pointsBillboardRender consumer step')
     const index = matches[0].step
-    const binding = pipeline.graph.stepStateKeys[index]
-    const particles = Object.values(binding.shared).filter(entry => entry.group === 'particles')
+    const stepStateKeys = pipeline.graph?.stepStateKeys
+    const binding = stepStateKeys && typeof stepStateKeys === 'object' && Object.hasOwn(stepStateKeys, index)
+        ? stepStateKeys[index]
+        : null
+    const shared = binding?.shared
+    if (!shared || typeof shared !== 'object') {
+        throw new Error('Point views require a read-only billboard consumer')
+    }
+    const particles = Object.values(shared).filter(entry => entry && entry.group === 'particles')
     if (!particles.length || particles.some(entry => entry.ownerStep !== resource.ownerStep ||
         entry.role !== 'reader' || entry.resourceRole !== 'read')) {
         throw new Error('Point views require a read-only billboard consumer')
@@ -68,13 +85,33 @@ function planTargets(frame, resource, step, width, height, owner) {
 // Count primary textures and other consumers which the resource's budget
 // does not own. Texture aliases share a physical handle.
 export function unchargedBytes(pipeline, budget) {
+    if (!isPlainOptionsObject(budget) || typeof budget.entries !== 'function') {
+        throw new TypeError('unchargedBytes requires a budget with entries()')
+    }
     const { textures, handleMap } = measurePipelineBytes(pipeline)
     const charged = new Set(budget.entries().map(record => record.handle).filter(Boolean))
     return textures.reduce((sum, record) => sum + (charged.has(handleMap.get(record.id)) ? 0 : record.bytes), 0)
 }
 
-export function createPointView(pipeline, resource, { step } = {}) {
+export function createPointView(pipeline, resource, options = {}) {
+    if (!isPlainOptionsObject(options)) {
+        throw new TypeError('createPointView options must be an object')
+    }
+    const { step } = options
     const index = billboardStep(pipeline, resource, step)
+    if (!isPlainOptionsObject(pipeline.backend)) {
+        throw new TypeError('createPointView requires a pipeline backend')
+    }
+    if (!isPlainOptionsObject(resource.budget) ||
+        typeof resource.budget.assertCanAdmit !== 'function' ||
+        typeof resource.budget.transaction !== 'function' ||
+        typeof resource.budget.updateHandle !== 'function' ||
+        typeof resource.budget.releaseOwner !== 'function') {
+        throw new TypeError('createPointView requires a point resource with a GPU budget')
+    }
+    if (!isPlainOptionsObject(resource._views) || typeof resource._views.add !== 'function' || typeof resource._views.delete !== 'function') {
+        throw new TypeError('createPointView requires a point resource with a view registry')
+    }
     // Borrow only the compiled graph and GPU. Construct without a backend so
     // the view cannot install a canvas sink or replace the primary gamut hook.
     const frame = new Pipeline(pipeline.graph, null)
@@ -123,7 +160,11 @@ export function createPointView(pipeline, resource, { step } = {}) {
         }
     }
 
-    function render(camera, { width = pipeline.width, height = pipeline.height } = {}) {
+    function render(camera, options = {}) {
+        if (!isPlainOptionsObject(options)) {
+            throw new TypeError('PointView.render options must be an object')
+        }
+        const { width = pipeline.width, height = pipeline.height } = options
         if (disposed || pipeline.graph !== frame.graph || resource.disposed) throw new Error('Point view is no longer active')
         if (pipeline._frameOpen || pipeline.isCompiling) throw new Error('Cannot render a point view during a frame or compilation')
         validateProgramCamera(camera)
@@ -159,7 +200,11 @@ export function createPointView(pipeline, resource, { step } = {}) {
         return result
     }
 
-    function dispose({ backendLost = false } = {}) {
+    function dispose(options = {}) {
+        if (!isPlainOptionsObject(options)) {
+            throw new TypeError('PointView.dispose options must be an object')
+        }
+        const { backendLost = false } = options
         if (disposed) return
         disposed = true
         if (!backendLost) destroy(current)

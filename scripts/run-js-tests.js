@@ -308,6 +308,7 @@ const testEntries = [
   { file: 'shaders/tests/test_mesh_renderer_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gaussian_renderer_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_primitives_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_point_view_strict_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

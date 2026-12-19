@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createPointView, unchargedBytes } from '../src/renderer/point-view.js'
+import { GpuMemoryBudget } from '../src/runtime/gpu-memory-budget.js'
+
+function mockPipelineAndResource() {
+    const budget = new GpuMemoryBudget()
+    const resource = {
+        id: 'pt_0',
+        disposed: false,
+        width: 2,
+        height: 2,
+        ownerStep: 0,
+        revision: 1,
+        budget,
+        consumers: [{ op: 'render.pointsBillboardRender', step: 0 }],
+        _views: new Set(),
+    }
+    const graph = {
+        textures: new Map([
+            ['depthOrderA', { width: 1, height: 1, format: 'rgba32f' }],
+            ['depthOrderB', { width: 1, height: 1, format: 'rgba32f' }],
+            ['billboardOut', { width: 1, height: 1, format: 'rgba16f' }],
+            ['global_billboard_trail', { width: 1, height: 1, format: 'rgba16f' }],
+        ]),
+        passes: [
+            {
+                id: 'billboard_color',
+                program: 'billboard_color',
+                stepIndex: 0,
+                effectFunc: 'pointsBillboardRender',
+                inputs: {},
+                outputs: { fragColor: 'billboardOut' },
+                uniforms: {},
+            },
+        ],
+        programs: { billboard_color: { fragment: 'void main() {}' } },
+        stepStateKeys: [{
+            state: { depthOrderA: 'depthOrderA', depthOrderB: 'depthOrderB', global_billboard_trail: 'global_billboard_trail' },
+            shared: {
+                xyz: { group: 'particles', ownerStep: 0, role: 'reader', resourceRole: 'read' },
+            },
+        }],
+    }
+    const backend = {
+        textures: new Map(),
+        createTexture: () => ({}),
+        destroyTexture: () => {},
+        clearTexture: () => {},
+        beginFrame: () => {},
+        endFrame: () => {},
+        abortFrame: () => {},
+        executePass: () => {},
+    }
+    const pipeline = {
+        graph,
+        backend,
+        width: 4,
+        height: 4,
+        frameIndex: 0,
+        lastTime: 0,
+        externalState: {},
+        surfaces: new Map(),
+        _frameOpen: false,
+        isCompiling: false,
+        getPointResource(id) { return id === resource.id ? resource : null },
+    }
+    return { pipeline, resource, budget }
+}
+
+test('unchargedBytes and createPointView validate pipeline, resource, budget, step, and options upfront', () => {
+    const { pipeline, resource } = mockPipelineAndResource()
+
+    // unchargedBytes must validate budget.entries() instead of crashing with null dereference
+    for (const badBudget of [null, undefined, {}, 'budget', []]) {
+        assert.throws(
+            () => unchargedBytes(pipeline, badBudget),
+            /unchargedBytes requires a budget with entries\(\)/
+        )
+    }
+
+    // createPointView must reject malformed pipeline/resource/options/step cleanly
+    assert.throws(
+        () => createPointView({}, resource),
+        /Expected an attached point resource from this renderer/
+    )
+    assert.throws(
+        () => createPointView({ ...pipeline, backend: null }, resource),
+        /createPointView requires a pipeline backend/
+    )
+    assert.throws(
+        () => createPointView(pipeline, { ...resource, consumers: null }),
+        /Expected an attached point resource from this renderer/
+    )
+    const noBudget = { ...resource, budget: null }
+    assert.throws(
+        () => createPointView({ ...pipeline, getPointResource: id => (id === noBudget.id ? noBudget : null) }, noBudget),
+        /createPointView requires a point resource with a GPU budget/
+    )
+    const noViews = { ...resource, _views: null }
+    assert.throws(
+        () => createPointView({ ...pipeline, getPointResource: id => (id === noViews.id ? noViews : null) }, noViews),
+        /createPointView requires a point resource with a view registry/
+    )
+    assert.throws(
+        () => createPointView({ ...pipeline, graph: { ...pipeline.graph, stepStateKeys: [] } }, resource),
+        /Point views require a read-only billboard consumer/
+    )
+
+    for (const badOpts of [null, 'bad', 42, []]) {
+        assert.throws(
+            () => createPointView(pipeline, resource, badOpts),
+            /createPointView options must be an object/
+        )
+    }
+    for (const badStep of [-1, 1.5, NaN, Infinity, '0', null]) {
+        assert.throws(
+            () => createPointView(pipeline, resource, { step: badStep }),
+            RangeError
+        )
+    }
+})
+
+test('PointView.render and PointView.dispose reject null, primitive, or array options cleanly', () => {
+    const { pipeline, resource } = mockPipelineAndResource()
+    const view = createPointView(pipeline, resource, { step: 0 })
+    const validCam = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+
+    for (const badOpts of [null, '64x64', 64, []]) {
+        assert.throws(
+            () => view.render(validCam, badOpts),
+            /PointView\.render options must be an object/
+        )
+    }
+    for (const badOpts of [null, 'lost', true, []]) {
+        assert.throws(
+            () => view.dispose(badOpts),
+            /PointView\.dispose options must be an object/
+        )
+    }
+    view.dispose()
+    assert.equal(resource._views.size, 0)
+
+    // Real compiled graphs store stepStateKeys as a plain object keyed by step index
+    const objectKeyedPipeline = {
+        ...pipeline,
+        graph: {
+            ...pipeline.graph,
+            stepStateKeys: { 0: pipeline.graph.stepStateKeys[0] },
+        },
+    }
+    const objView = createPointView(objectKeyedPipeline, resource, { step: 0 })
+    objView.dispose()
+    assert.equal(resource._views.size, 0)
+})
