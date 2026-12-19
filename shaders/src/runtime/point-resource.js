@@ -154,7 +154,7 @@ export class PointOperatorContractError extends Error {
     }
 }
 
-function safeDescribeValue(value) {
+function formatValue(value) {
     if (typeof value === 'symbol') return value.toString()
     try {
         return String(value)
@@ -179,7 +179,7 @@ function assertPointIdLimbTuple(tuple, label) {
     for (let i = 0; i < 4; i++) {
         const value = tuple[i]
         if (typeof value !== 'number' || !Number.isFinite(value)) {
-            throw new RangeError(`comparePointIdLimbs ${label}[${i}] must be a finite number, got ${safeDescribeValue(value)}`)
+            throw new RangeError(`comparePointIdLimbs ${label}[${i}] must be a finite number, got ${formatValue(value)}`)
         }
     }
 }
@@ -187,7 +187,7 @@ function assertPointIdLimbTuple(tuple, label) {
 export function assertRgbaPointFormat(format, label = 'point attribute') {
     if (typeof format !== 'string' || !VALID_POINT_FORMATS.has(format)) {
         throw new TypeError(
-            `${safeDescribeValue(label)} must use an RGBA point texture format ('rgba32f' or 'rgba8'), got ${safeDescribeValue(format)}`
+            `${formatValue(label)} must use an RGBA point texture format ('rgba32f' or 'rgba8'), got ${formatValue(format)}`
         )
     }
     return format
@@ -195,14 +195,14 @@ export function assertRgbaPointFormat(format, label = 'point attribute') {
 
 export function assertValidObjectId(objectId) {
     if (typeof objectId !== 'number' || !Number.isSafeInteger(objectId) || objectId < 0 || objectId > MAX_POINT_OBJECT_ID) {
-        throw new RangeError(`objectId must be an integer in [0, ${MAX_POINT_OBJECT_ID}], got ${safeDescribeValue(objectId)}`)
+        throw new RangeError(`objectId must be an integer in [0, ${MAX_POINT_OBJECT_ID}], got ${formatValue(objectId)}`)
     }
     return objectId
 }
 
 export function assertValidBirthId(birthId) {
     if (typeof birthId !== 'number' || !Number.isSafeInteger(birthId) || birthId < 0 || birthId > MAX_POINT_BIRTH_ID) {
-        throw new RangeError(`birthId must be an integer in [0, ${MAX_POINT_BIRTH_ID}], got ${safeDescribeValue(birthId)}`)
+        throw new RangeError(`birthId must be an integer in [0, ${MAX_POINT_BIRTH_ID}], got ${formatValue(birthId)}`)
     }
     return birthId
 }
@@ -224,7 +224,7 @@ export function encodePointIdLimbs(objectId, birthId, target = null, offset = 0)
             throw new TypeError('encodePointIdLimbs target must be an Array or numeric TypedArray')
         }
         if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) {
-            throw new RangeError(`encodePointIdLimbs offset must be a non-negative safe integer, got ${safeDescribeValue(offset)}`)
+            throw new RangeError(`encodePointIdLimbs offset must be a non-negative safe integer, got ${formatValue(offset)}`)
         }
         if (ArrayBuffer.isView(target) && offset + 4 > target.length) {
             throw new RangeError(`encodePointIdLimbs target length ${target.length} is too small for offset ${offset}`)
@@ -250,7 +250,7 @@ export function decodePointIdLimbs(r, g, b, a) {
     ]
     for (const [value, channel, min, max] of limbs) {
         if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
-            throw new RangeError(`Invalid RGBA32F ID limb ${channel}: expected integer in [${min}, ${max}], got ${safeDescribeValue(value)}`)
+            throw new RangeError(`Invalid RGBA32F ID limb ${channel}: expected integer in [${min}, ${max}], got ${formatValue(value)}`)
         }
     }
     return {
@@ -287,7 +287,7 @@ export function pointIdKey(objectId, birthId) {
 export function decodeLegacyPremulRgba8ToLinear(r8, g8, b8, a8) {
     for (const [value, channel] of [[r8, 'r'], [g8, 'g'], [b8, 'b'], [a8, 'a']]) {
         if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
-            throw new RangeError(`RGBA8 channel ${channel} must be an integer in [0, 255], got ${safeDescribeValue(value)}`)
+            throw new RangeError(`RGBA8 channel ${channel} must be an integer in [0, 255], got ${formatValue(value)}`)
         }
     }
     if (a8 === 0) {
@@ -311,10 +311,10 @@ export class PointIdAllocator {
         const initialObjectId = opts.initialObjectId === undefined ? 0 : opts.initialObjectId
         const initialBirthId = opts.initialBirthId === undefined ? 0 : opts.initialBirthId
         if (!Number.isSafeInteger(initialObjectId) || initialObjectId < 0 || initialObjectId > MAX_POINT_OBJECT_ID + 1) {
-            throw new RangeError(`initialObjectId out of range: ${safeDescribeValue(initialObjectId)}`)
+            throw new RangeError(`initialObjectId out of range: ${formatValue(initialObjectId)}`)
         }
         if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
-            throw new RangeError(`initialBirthId out of range: ${safeDescribeValue(initialBirthId)}`)
+            throw new RangeError(`initialBirthId out of range: ${formatValue(initialBirthId)}`)
         }
         this._nextObjectId = initialObjectId
         this._defaultInitialBirthId = initialBirthId
@@ -331,7 +331,7 @@ export class PointIdAllocator {
 
     preflightObjectIds(count = 1) {
         if (!Number.isSafeInteger(count) || count < 0) {
-            throw new RangeError(`objectId count must be a non-negative safe integer, got ${safeDescribeValue(count)}`)
+            throw new RangeError(`objectId count must be a non-negative safe integer, got ${formatValue(count)}`)
         }
         const remaining = this.remainingObjectIds()
         if (count > remaining) {
@@ -348,7 +348,7 @@ export class PointIdAllocator {
         this.preflightObjectIds(1)
         const objectId = this._nextObjectId
         if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
-            throw new RangeError(`initialBirthId out of range: ${safeDescribeValue(initialBirthId)}`)
+            throw new RangeError(`initialBirthId out of range: ${formatValue(initialBirthId)}`)
         }
         this._nextObjectId += 1
         this._birthCounters.set(objectId, initialBirthId)
@@ -358,7 +358,7 @@ export class PointIdAllocator {
     registerObjectId(objectId, initialBirthId = this._defaultInitialBirthId) {
         assertValidObjectId(objectId)
         if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
-            throw new RangeError(`initialBirthId out of range: ${safeDescribeValue(initialBirthId)}`)
+            throw new RangeError(`initialBirthId out of range: ${formatValue(initialBirthId)}`)
         }
         if (!this._birthCounters.has(objectId)) {
             this._birthCounters.set(objectId, initialBirthId)
@@ -385,7 +385,7 @@ export class PointIdAllocator {
     preflightBirthIds(objectId, count = 1) {
         assertValidObjectId(objectId)
         if (!Number.isSafeInteger(count) || count < 0) {
-            throw new RangeError(`birthId count must be a non-negative safe integer, got ${safeDescribeValue(count)}`)
+            throw new RangeError(`birthId count must be a non-negative safe integer, got ${formatValue(count)}`)
         }
         const remaining = this.remainingBirthIds(objectId)
         if (count > remaining) {
@@ -457,7 +457,7 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     }
     if (!VALID_TOPOLOGY_CHANGES.has(operator.topologyChange)) {
         throw new PointOperatorContractError(
-            `Operator "${operator.name}" has invalid topologyChange "${safeDescribeValue(operator.topologyChange)}"`
+            `Operator "${operator.name}" has invalid topologyChange "${formatValue(operator.topologyChange)}"`
         )
     }
 
@@ -630,7 +630,7 @@ function normalizeMat4(mat) {
     for (let i = 0; i < 16; i++) {
         const value = mat[i]
         if (typeof value !== 'number' || !Number.isFinite(value)) {
-            throw new RangeError(`localTransform[${i}] must be a finite number, got ${safeDescribeValue(value)}`)
+            throw new RangeError(`localTransform[${i}] must be a finite number, got ${formatValue(value)}`)
         }
         out[i] = value
     }
@@ -686,7 +686,7 @@ function normalizeRgbaTextureFormat(rawFormat) {
     if (rawFormat === 'rgba32f' || rawFormat === 'rgba32float') return 'rgba32f'
     if (rawFormat === 'rgba16f' || rawFormat === 'rgba16float') return 'rgba16f'
     if (rawFormat === 'rgba8' || rawFormat === 'rgba8unorm') return 'rgba8'
-    throw new TypeError(`Unsupported raw RGBA texture format: ${safeDescribeValue(rawFormat)}`)
+    throw new TypeError(`Unsupported raw RGBA texture format: ${formatValue(rawFormat)}`)
 }
 
 function pointTransferFormat(tex) {
@@ -914,17 +914,17 @@ export async function writeRawRgbaTexture(backend, textureId, data) {
 function validateRgbaUpload(backend, textureId, data) {
     const tex = backend?.textures?.get?.(textureId)
     if (!tex) {
-        throw new Error(`writeRawRgbaTexture: texture "${safeDescribeValue(textureId)}" not found`)
+        throw new Error(`writeRawRgbaTexture: texture "${formatValue(textureId)}" not found`)
     }
     const format = pointTransferFormat(tex)
     const { width, height } = tex
     const expectedLength = width * height * 4
     if (format === 'rgba32f') {
         if (!(data instanceof Float32Array) || data.length !== expectedLength) {
-            throw new TypeError(`writeRawRgbaTexture("${safeDescribeValue(textureId)}") expects Float32Array(${expectedLength})`)
+            throw new TypeError(`writeRawRgbaTexture("${formatValue(textureId)}") expects Float32Array(${expectedLength})`)
         }
     } else if (!(data instanceof Uint8Array) || data.length !== expectedLength) {
-        throw new TypeError(`writeRawRgbaTexture("${safeDescribeValue(textureId)}") expects Uint8Array(${expectedLength})`)
+        throw new TypeError(`writeRawRgbaTexture("${formatValue(textureId)}") expects Uint8Array(${expectedLength})`)
     }
     return tex
 }
@@ -954,7 +954,7 @@ function uploadRawRgbaTexture(backend, textureId, tex, data) {
             )
             const err = gl.getError()
             if (err !== gl.NO_ERROR) {
-                throw new Error(`WebGL2 writeRawRgbaTexture("${safeDescribeValue(textureId)}") failed with GL error 0x${err.toString(16)}`)
+                throw new Error(`WebGL2 writeRawRgbaTexture("${formatValue(textureId)}") failed with GL error 0x${err.toString(16)}`)
             }
         } finally {
             gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, prevFlipY)
@@ -1006,7 +1006,7 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
     const tex = backend?.textures?.get?.(textureId)
     if (!tex) {
-        throw new Error(`readRawRgbaTexture: texture "${safeDescribeValue(textureId)}" not found`)
+        throw new Error(`readRawRgbaTexture: texture "${formatValue(textureId)}" not found`)
     }
     const format = pointTransferFormat(tex)
     const { width, height } = tex
@@ -1018,7 +1018,7 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
         const prevPackAlign = gl.getParameter(gl.PACK_ALIGNMENT)
         const fbo = gl.createFramebuffer()
         if (!fbo) {
-            throw new Error(`readRawRgbaTexture("${safeDescribeValue(textureId)}"): failed to create framebuffer`)
+            throw new Error(`readRawRgbaTexture("${formatValue(textureId)}"): failed to create framebuffer`)
         }
         const out = format === 'rgba32f' ? new Float32Array(expectedLength) : new Uint8Array(expectedLength)
         try {
@@ -1026,7 +1026,7 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
             gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.handle, 0)
             const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
             if (status !== gl.FRAMEBUFFER_COMPLETE) {
-                throw new Error(`readRawRgbaTexture("${safeDescribeValue(textureId)}"): incomplete framebuffer 0x${status.toString(16)}`)
+                throw new Error(`readRawRgbaTexture("${formatValue(textureId)}"): incomplete framebuffer 0x${status.toString(16)}`)
             }
             gl.pixelStorei(gl.PACK_ALIGNMENT, 1)
             gl.readPixels(
@@ -1040,7 +1040,7 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
             )
             const err = gl.getError()
             if (err !== gl.NO_ERROR) {
-                throw new Error(`WebGL2 readRawRgbaTexture("${safeDescribeValue(textureId)}") failed with GL error 0x${err.toString(16)}`)
+                throw new Error(`WebGL2 readRawRgbaTexture("${formatValue(textureId)}") failed with GL error 0x${err.toString(16)}`)
             }
         } finally {
             gl.pixelStorei(gl.PACK_ALIGNMENT, prevPackAlign)
@@ -1059,15 +1059,15 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
         const alignedBytesPerRow = alignBytes(srcRowBytes, 256)
         const bufferSize = alignedBytesPerRow * height
         const budget = opts.budget || null
-        const stagingBudgetId = budget ? `__raw_readback_staging_${++nextStagingBudgetId}_${safeDescribeValue(textureId)}` : null
+        const stagingBudgetId = budget ? `__raw_readback_staging_${++nextStagingBudgetId}_${formatValue(textureId)}` : null
         if (budget) {
             budget.reserve({
                 id: stagingBudgetId,
                 category: opts.category || 'object',
                 bytes: bufferSize,
                 owner: opts.owner || 'raw_readback_staging',
-                label: `staging:${safeDescribeValue(textureId)}`,
-            }, `readback-staging:${safeDescribeValue(textureId)}`)
+                label: `staging:${formatValue(textureId)}`,
+            }, `readback-staging:${formatValue(textureId)}`)
         }
         let stagingBuffer = null
         let mapped = false
