@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/vesperEngine",
-  "sourceHash": "979e0a657f6918133ca89b95a78f540cecc6bf2102cb0c10756152012fe38d37",
+  "sourceHash": "84bef63f2bde8ff53ef0ff37ae2761f2d86dd10c07401df8e25e93dedbe20877",
   "caseHash": "6f6d224bef3e0f7c0eed99468cbda8be3fe03d785931fccdb47b763f6cb5cc1c",
   "resolution": [
     64,

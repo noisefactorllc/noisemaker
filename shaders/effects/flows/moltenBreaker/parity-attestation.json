@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/moltenBreaker",
-  "sourceHash": "36a811ce5012cc3d39e1b4a18181145f2bfcbd62e09368af34ed3bac383b8dbc",
+  "sourceHash": "682596f473ecbaed438850449e1ae4bee1b0c9161e3a19a08604673a65acae6c",
   "caseHash": "54e9fc012322347761f60c1464d5ba4a88c97ec7034c6ca99f9df4d42c9cdf18",
   "resolution": [
     64,
