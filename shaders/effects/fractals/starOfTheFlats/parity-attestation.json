@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/starOfTheFlats",
-  "sourceHash": "381b03d55b7827d02b4ca5111f3b0d0832ed0a4df64938cf312b50084a03baf1",
+  "sourceHash": "e0c6357d22126759c446756e86b0b7311cff62eb835ca2b24549d15643064230",
   "caseHash": "24b12381d212ac82c77b9eb3679f47fdec791cf5b43e2bb98d911e6ca01184f2",
   "resolution": [
     64,
