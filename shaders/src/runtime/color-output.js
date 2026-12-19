@@ -104,8 +104,17 @@ const RENDER_ATTACHMENT = 0x10
  * @param {object} [options.env=globalThis] - Provides matchMedia
  * @returns {{colorOutput: 'srgb'|'display-p3', configuration: GPUCanvasConfiguration}}
  */
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function configureWebGPUCanvas(context, configuration, options = {}) {
-    const { requested = SRGB, env = globalThis } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawRequested = ownProp(opts, 'requested')
+    const requested = rawRequested === undefined ? SRGB : rawRequested
+    const rawEnv = ownProp(opts, 'env')
+    const env = rawEnv === undefined ? globalThis : rawEnv
+    const toneMapping = ownProp(opts, 'toneMapping')
     if (typeof context?.configure !== 'function') {
         return { colorOutput: SRGB, configuration }
     }
@@ -116,7 +125,7 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
             return { colorOutput: SRGB, configuration }
         }
         const wide = { ...config, format: P3_CANVAS_FORMAT, usage: (config.usage ?? RENDER_ATTACHMENT) | COPY_SRC }
-        if (options?.toneMapping === 'extended') {
+        if (toneMapping === 'extended') {
             const hdr = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode: 'extended' } }
             try {
                 context.configure(hdr)
@@ -239,7 +248,11 @@ function setDrawingBufferFormat(gl, format) {
  * @returns {'srgb'|'display-p3'}
  */
 export function configureWebGL2Canvas(gl, options = {}) {
-    const { requested = SRGB, env = globalThis } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawRequested = ownProp(opts, 'requested')
+    const requested = rawRequested === undefined ? SRGB : rawRequested
+    const rawEnv = ownProp(opts, 'env')
+    const env = rawEnv === undefined ? globalThis : rawEnv
     if (requested === DISPLAY_P3 && displaySupportsP3(env) && configureWebGL2ColorOutput(gl) === DISPLAY_P3 &&
         setDrawingBufferFormat(gl, RGBA16F)) {
         return DISPLAY_P3
@@ -291,7 +304,15 @@ export function restoreWebGL2Canvas(gl) {
  * @returns {'srgb'|'display-p3'}
  */
 export function resolveColorOutput(options = {}) {
-    const { requested = SRGB, backend, env = globalThis, gl, context, configuration } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawRequested = ownProp(opts, 'requested')
+    const requested = rawRequested === undefined ? SRGB : rawRequested
+    const backend = ownProp(opts, 'backend')
+    const rawEnv = ownProp(opts, 'env')
+    const env = rawEnv === undefined ? globalThis : rawEnv
+    const gl = ownProp(opts, 'gl')
+    const context = ownProp(opts, 'context')
+    const configuration = ownProp(opts, 'configuration')
     if (requested !== DISPLAY_P3 || !displaySupportsP3(env)) return SRGB
     if (backend === 'webgpu') return context && configuration ? configureWebGPUColorOutput(context, configuration) : SRGB
     if (backend === 'webgl2') return configureWebGL2ColorOutput(gl)

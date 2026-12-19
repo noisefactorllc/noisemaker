@@ -198,3 +198,47 @@ test('configureWebGL2Canvas and restoreWebGL2Canvas fall back to srgb when lost-
     assert.equal(configureWebGL2Canvas(throwingGl, { requested: SRGB, env: p3Env }), SRGB)
     assert.doesNotThrow(() => restoreWebGL2Canvas(throwingGl))
 })
+
+test('GAP-789: configureWebGPUCanvas, configureWebGL2Canvas, and resolveColorOutput ignore inherited prototype options', () => {
+    const p3Env = display(true)
+    const gl = webgl2Context()
+    const glForCanvas = {
+        ...webgl2Context(),
+        RGBA16F: 0x881A,
+        drawingBufferFormat: 0x881A,
+        getExtension: name => name === 'EXT_color_buffer_float' ? {} : null,
+        drawingBufferStorage() {},
+    }
+    const ctx = webgpuContext()
+
+    const inhResolve = resolveColorOutput(Object.create({
+        requested: DISPLAY_P3,
+        backend: 'webgl2',
+        env: p3Env,
+        gl,
+    }))
+    assert.equal(inhResolve, SRGB)
+    assert.equal(resolveColorOutput({ requested: DISPLAY_P3, backend: 'webgl2', env: p3Env, gl }), DISPLAY_P3)
+
+    const inhGpu = configureWebGPUCanvas(ctx, configuration, Object.create({ requested: DISPLAY_P3, env: p3Env }))
+    assert.equal(inhGpu.colorOutput, SRGB)
+    const inhTone = configureWebGPUCanvas(
+        webgpuContext(),
+        configuration,
+        Object.assign(Object.create({ toneMapping: 'extended' }), { requested: DISPLAY_P3, env: p3Env })
+    )
+    assert.equal(inhTone.colorOutput, DISPLAY_P3)
+    assert.equal(inhTone.configuration.toneMapping?.mode, 'standard')
+    assert.equal(configureWebGPUCanvas(webgpuContext(), configuration, { requested: DISPLAY_P3, env: p3Env }).colorOutput, DISPLAY_P3)
+
+    const inhGl = configureWebGL2Canvas(glForCanvas, Object.create({ requested: DISPLAY_P3, env: p3Env }))
+    assert.equal(inhGl, SRGB)
+    const ownGl = {
+        drawingBufferColorSpace: SRGB,
+        RGBA16F: 0x881A,
+        drawingBufferFormat: 0x881A,
+        getExtension: name => name === 'EXT_color_buffer_float' ? {} : null,
+        drawingBufferStorage() {},
+    }
+    assert.equal(configureWebGL2Canvas(ownGl, { requested: DISPLAY_P3, env: p3Env }), DISPLAY_P3)
+})
