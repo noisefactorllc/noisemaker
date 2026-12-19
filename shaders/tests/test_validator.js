@@ -919,6 +919,7 @@ for (const [label, callExpr, key, expected, defaultArr] of [
         const diags = result.diagnostics
         assert.ok(diags.length >= 1, `Expected diagnostic for ${label}, got none`)
         assert.ok(diags.every(d => d.code === 'S002'), `Expected S002 diagnostics, got ${JSON.stringify(diags)}`)
+        assert.ok(diags.every(d => d.message.includes('requires a finite number')), `Expected finite-number S002 message, got ${JSON.stringify(diags)}`)
         assert.ok(diags.every(d => !d.message.includes('clamped to NaN')), `Unexpected clamped-to-NaN message: ${JSON.stringify(diags)}`)
         const val = result.plans[0].chain[0].args[key]
         assert.deepStrictEqual(val, expected, `Expected default for ${label}, got ${JSON.stringify(val)}`)
@@ -927,3 +928,12 @@ for (const [label, callExpr, key, expected, defaultArr] of [
         }
     })
 }
+
+test('non-finite let reference keeps _varRef while falling back to default',
+    'search synth\nlet z = 1 / 0\nfiniteprobe(f: z).write(o0)\nrender(o0)', (result) => {
+        const diags = result.diagnostics
+        assert.strictEqual(diags.length, 1, `Expected 1 diagnostic, got ${JSON.stringify(diags)}`)
+        assert.strictEqual(diags[0].code, 'S002')
+        assert.strictEqual(diags[0].message, "Argument out of range for 'f' in finiteprobe() (got Infinity, requires a finite number)")
+        assert.deepStrictEqual(result.plans[0].chain[0].args.f, { _varRef: 'z', value: 1 })
+    })

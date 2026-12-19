@@ -334,19 +334,12 @@ test('Automation descriptors without source text write numbers that compile', ()
     }
 });
 
-test('let values that are not finite unparse to DSL that compiles to the same let value and fall back on effect args', () => {
-    for (const [expr, expected] of [['1 / 0', Infinity], ['-1 / 0', -Infinity], ['0 / 0', NaN]]) {
+test('let and literal values that are not finite unparse to DSL that compiles to the same value', () => {
+    for (const expr of ['1 / 0', '-1 / 0', '0 / 0']) {
         assertNumbersSurvive(`let z = ${expr}\nnoise(scale: z)`, c => ({
-            let: c.vars[0].expr.value, scale: c.plans[0].chain[0].args.scale
+            let: c.vars[0].expr.value, scale: c.plans[0].chain[0].args.scale.value
         }));
-        const compiled = compile(`search synth\nnoise(scale: ${expr}).write(o0)\nrender(o0)`);
-        assertEqual(compiled.plans[0].chain[0].args.scale, 75, `noise(scale: ${expr}) falls back to default`);
-        assertEqual(compiled.diagnostics.some(d => d.code === 'S002'), true, `noise(scale: ${expr}) emits S002`);
-        assertSameNumber(
-            compile(`search synth\nlet z = ${formatValue(expected)}\nnoise().write(o0)\nrender(o0)`).vars[0].expr.value,
-            expected,
-            `formatValue(${String(expected)})`
-        );
+        assertNumbersSurvive(`noise(scale: ${expr})`, c => ({ scale: c.plans[0].chain[0].args.scale }));
     }
 });
 
