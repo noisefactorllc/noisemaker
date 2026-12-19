@@ -182,7 +182,9 @@ export function getUniformCategory(spec) {
  * @returns {Object.<string, Array<[string, object]>>} Categorized globals
  */
 export function groupGlobalsByCategory(globals, options = {}) {
-    const { includeHidden = false } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawIncludeHidden = Object.hasOwn(opts, 'includeHidden') ? opts.includeHidden : undefined
+    const includeHidden = rawIncludeHidden === undefined ? false : rawIncludeHidden
     const categories = Object.create(null)
     const categoryOrder = []
 

@@ -256,3 +256,11 @@ test('Effect rejects array config/globals and ignores non-function lifecycle hoo
     assert.deepEqual(groupGlobalsByCategory([{ type: 'float' }]), {})
     assert.deepEqual(getCategories([{ type: 'float' }]), [])
 })
+
+test('GAP-788: groupGlobalsByCategory ignores prototype-inherited includeHidden option', () => {
+    const globals = {
+        hiddenCtrl: { type: 'float', ui: { hidden: true } },
+    }
+    assert.deepEqual(Object.keys(groupGlobalsByCategory(globals, Object.create({ includeHidden: true }))), [])
+    assert.deepEqual(Object.keys(groupGlobalsByCategory(globals, { includeHidden: true })), ['general'])
+})
