@@ -1063,6 +1063,36 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-19 — candidate pair: Noisemaker
+    `c6e427f0867f4df52ae6789255c0946d9e82151d` and Shade MCP
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
+    identities. The Noisemaker source is `c6e427f`. The Shade source is
+    `5fdbd18`. The configured immutable pin stays `5fdbd18` (release v0.7.1).
+    The vendor delivery stays release v0.7.5 (tag target `8f7ac08`). Audited
+    Noisemaker drift `34b6d41..c6e427f`. It changes validator argument
+    handling, the lexer reference boundary, uniform byte-layout packing, scene
+    input validation, volume producer resolution, preflight format prediction,
+    WebGPU texture and readback paths, audio input inventory, and the scene
+    math guards. The corrected contract statements cover the reference-token
+    boundary, the `vec2` validator branch, the non-finite argument fallback,
+    the shared byte-layout packer, a non-finite scene `id`, the volume producer
+    rule, and the preflight format sources. Audited Shade drift
+    `8f7ac08..f3dda3e`. It changes knowledge text, its tests, and dependency
+    ranges. Shade changed none of the delivered `ai/`, `analysis/`, `formats/`
+    and `harness/` subtrees, and the newest release stays v0.7.5, so the
+    delivery needs no new release or pin move. Verified: the source probes for
+    every corrected statement (exit 0), the focused tests for the changed
+    subsystems (exit 0), `npm run lint` (exit 0), `node
+    scripts/run-js-tests.js --skip-parity` in four shards (exit 0), Shade `npm
+    run typecheck` (exit 0) and `npm test` (exit 0), one stdio session at the
+    pin (`shade-mcp` 0.7.1, protocol `2025-06-18`, 24 tools, `ok` for
+    `checkEffectStructure`, `analyzeEffect`, WebGL2 and WebGPU
+    `compileEffect`, and WebGL2 and WebGPU `renderEffectFrame` at time 0.25
+    with mean_rgb 0.5493291022702783 on both backends), and the viewer smoke
+    test with `NOISEMAKER` set, which passed every check at the documented
+    120000 ms session timeout. A first run at a 45000 ms session timeout
+    timed out one DSL batch. Unverified here: exact-source CI for this
+    commit. The checkpoints stay at the last completed pair until it clears.
   - 2026-12-14 — candidate pair: Noisemaker
     `34b6d413f95e955d6d2fecdca9342a862c18f67a` and Shade MCP
     `8f7ac085f88fc142b8ffc1a388e369c7773fcd9c`. The four identities. The
