@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/silkUndertow",
-  "sourceHash": "d20b569e0f8b12a7ae5c408f4412b36320134d7c13e16b96305c6e8cd71b9dda",
+  "sourceHash": "39d67c0d95128b0e4cf42e92b834c7bd88c740056fa4459346b3cafe58cc2682",
   "caseHash": "beac73ee9ca21f71adf12b2a165965c4292bde642eff7d0ab28e41146f225d4d",
   "resolution": [
     64,
