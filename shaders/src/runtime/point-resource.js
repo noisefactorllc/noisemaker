@@ -1616,6 +1616,12 @@ function isPointsEmitOp(op) {
     return typeof op === 'string' && (op === 'pointsEmit' || op.endsWith('.pointsEmit') || op.endsWith('/pointsEmit'))
 }
 
+function parseCanonicalStepKey(key) {
+    if (typeof key !== 'string' || !/^(?:0|[1-9]\d*)$/.test(key)) return null
+    const step = Number(key)
+    return Number.isSafeInteger(step) ? step : null
+}
+
 function resolveLegacyEmitterBinding(pipeline, emitterStep) {
     const stepStateKeys = pipeline?.graph?.stepStateKeys
     if (!stepStateKeys || typeof stepStateKeys !== 'object') {
@@ -1629,16 +1635,18 @@ function resolveLegacyEmitterBinding(pipeline, emitterStep) {
         const key = (typeof emitterStep === 'string' || typeof emitterStep === 'number' || typeof emitterStep === 'bigint')
             ? String(emitterStep)
             : null
-        const rec = key !== null && Object.hasOwn(stepStateKeys, key) ? stepStateKeys[key] : null
+        const parsedStep = parseCanonicalStepKey(key)
+        const rec = parsedStep !== null && Object.hasOwn(stepStateKeys, key) ? stepStateKeys[key] : null
         if (!rec || !isPointsEmitOp(rec.op)) {
             throw new PointResourceError(`Step ${formatValue(emitterStep)} is not a pointsEmit owner`, 'POINT_EMITTER_NOT_FOUND')
         }
-        resolvedStep = Number(key)
+        resolvedStep = parsedStep
         ownerRecord = rec
     } else {
         for (const [key, rec] of Object.entries(stepStateKeys)) {
-            if (rec && isPointsEmitOp(rec.op) && rec.state?.global_xyz) {
-                resolvedStep = Number(key)
+            const parsedStep = parseCanonicalStepKey(key)
+            if (parsedStep !== null && rec && isPointsEmitOp(rec.op) && rec.state?.global_xyz) {
+                resolvedStep = parsedStep
                 ownerRecord = rec
                 break
             }
@@ -1672,13 +1680,14 @@ function resolveLegacyEmitterBinding(pipeline, emitterStep) {
 
     const consumers = []
     for (const [stepKey, rec] of Object.entries(stepStateKeys)) {
-        if (!rec?.shared) continue
+        const parsedStep = parseCanonicalStepKey(stepKey)
+        if (parsedStep === null || !rec?.shared) continue
         const sharedEntries = Object.values(rec.shared).filter(
             entry => entry && entry.group === 'particles' && entry.ownerStep === resolvedStep
         )
         if (sharedEntries.length > 0) {
             consumers.push({
-                step: Number(stepKey),
+                step: parsedStep,
                 op: rec.op,
                 resources: sharedEntries.map(entry => ({ resource: entry.resource, key: entry.key, role: entry.role })),
             })

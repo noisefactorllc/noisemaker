@@ -117,3 +117,72 @@ test('PointResource.attachToLegacyEmitter and createStandalone format Symbol, nu
         )
     }
 })
+
+test('resolveLegacyEmitterBinding enforces canonical non-negative safe-integer step keys (GAP-696)', () => {
+    const makePipeline = (stepStateKeys) => {
+        const textures = new Map([
+            ['t1', { width: 2, height: 2, format: 'rgba32f' }],
+            ['t2', { width: 2, height: 2, format: 'rgba32f' }],
+            ['t3', { width: 2, height: 2, format: 'rgba32f' }],
+        ])
+        return {
+            graph: { stepStateKeys },
+            surfaces: new Map([
+                ['xyz', { read: 't1' }],
+                ['vel', { read: 't2' }],
+                ['rgba', { read: 't3' }],
+            ]),
+            parseGlobalName: (v) => v,
+            backend: {
+                textures,
+                createTexture(id, spec) { textures.set(id, { ...spec }); return id },
+                uploadData() {},
+                destroyTexture(id) { textures.delete(id) },
+                deleteTexture(id) { textures.delete(id) },
+            },
+        }
+    }
+    const owner = { op: 'pointsEmit', state: { global_xyz: 'xyz', global_vel: 'vel', global_rgba: 'rgba' } }
+    const badKeys = ['foo', '01', '-1', '1.5', '9007199254740993']
+
+    for (const badKey of badKeys) {
+        assert.throws(
+            () => PointResource.attachToLegacyEmitter({ pipeline: makePipeline({ [badKey]: owner }), emitterStep: badKey }),
+            (e) => e instanceof PointResourceError && e.code === 'POINT_EMITTER_NOT_FOUND'
+        )
+        assert.throws(
+            () => PointResource.attachToLegacyEmitter({ pipeline: makePipeline({ [badKey]: owner }) }),
+            (e) => e instanceof PointResourceError && e.code === 'POINT_EMITTER_NOT_FOUND'
+        )
+    }
+
+    assert.throws(
+        () => PointResource.attachToLegacyEmitter({
+            pipeline: makePipeline({ '9007199254740993': owner }),
+            emitterStep: 9007199254740993n,
+        }),
+        (e) => e instanceof PointResourceError && e.code === 'POINT_EMITTER_NOT_FOUND'
+    )
+
+    const mixedAuto = PointResource.attachToLegacyEmitter({
+        pipeline: makePipeline({
+            foo: owner,
+            '-1': owner,
+            '01': owner,
+            '9007199254740993': owner,
+            '2': owner,
+            bar: { op: 'pointsRender', shared: { p: { group: 'particles', ownerStep: 2, resource: 'xyz', key: 'global_xyz', role: 'read' } } },
+            '03': { op: 'pointsRender', shared: { p: { group: 'particles', ownerStep: 2, resource: 'xyz', key: 'global_xyz', role: 'read' } } },
+            '9007199254740993 ': { op: 'pointsRender', shared: { p: { group: 'particles', ownerStep: 2, resource: 'xyz', key: 'global_xyz', role: 'read' } } },
+            '3': { op: 'pointsRender', shared: { p: { group: 'particles', ownerStep: 2, resource: 'xyz', key: 'global_xyz', role: 'read' } } },
+        }),
+    })
+    assert.equal(mixedAuto.ownerStep, 2)
+    assert.deepEqual(mixedAuto._legacyBinding.consumers.map(c => c.step), [3])
+
+    const explicitZero = PointResource.attachToLegacyEmitter({
+        pipeline: makePipeline({ '0': owner }),
+        emitterStep: 0n,
+    })
+    assert.equal(explicitZero.ownerStep, 0)
+})
