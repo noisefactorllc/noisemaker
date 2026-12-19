@@ -1649,7 +1649,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                         prediction
                     }
                 }
-                preservedAstKwargs[canonicalKey] = valNode
+                defineOwnDataProp(preservedAstKwargs, canonicalKey, valNode)
                 partPreservedParamNames.add(canonicalKey)
             }
 
@@ -1659,7 +1659,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                     oldSpec?.args || [], [], {}, callPosArgs, callNode.kwargs || {}, oldAliases
                 )
                 const newPosBinding = bindPositionalArgNames(
-                    specArgs, [], { ...preservedAstKwargs, ...canonicalProvided }, callPosArgs, {}, aliases
+                    specArgs, [], {}, callPosArgs, { ...preservedAstKwargs, ...canonicalProvided }, aliases
                 )
                 let needKeepPosArgs = false
                 for (let j = 0; j < callPosArgs.length; j++) {

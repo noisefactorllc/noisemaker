@@ -1664,4 +1664,108 @@ test('rebuildReplacedStep preserves own __proto__ in argSources, randomSources, 
     }
 })
 
+test('replaceEffect preserves own __proto__ kwarg in part preservedAstKwargs and positional binding (GAP-748)', () => {
+    const defineProto = (obj, val) => Object.defineProperty(obj, '__proto__', { value: val, writable: true, enumerable: true, configurable: true })
+
+    registerOp('filter.gap748Old', {
+        name: 'gap748Old',
+        args: [
+            { name: '__proto__', type: 'float', default: 0 },
+            { name: 'y', type: 'float', default: 0 },
+            { name: 'x', type: 'float', default: 0 },
+        ],
+    })
+    registerOp('filter.gap748New', {
+        name: 'gap748New',
+        args: [
+            { name: '__proto__', type: 'float', default: 0 },
+            { name: 'y', type: 'float', default: 0 },
+            { name: 'x', type: 'float', default: 0 },
+        ],
+    })
+
+    const callKwOnly = {
+        type: 'Call',
+        name: 'gap748Old',
+        args: [],
+        kwargs: defineProto({}, { type: 'Ident', name: 'p' }),
+    }
+    const partKwOnly = {
+        type: 'PartDecl',
+        name: 'gap748PartKw',
+        body: [
+            { type: 'VarAssign', name: 'p', expr: { type: 'Number', value: 1 } },
+            { chain: [callKwOnly] },
+        ],
+    }
+    const useKwOnly = {
+        type: 'Use',
+        target: { type: 'Ident', name: 'gap748PartKw' },
+        kwargs: { p: { type: 'Number', value: 3 } },
+    }
+    const stepArgsKw = Object.create(null)
+    stepArgsKw.__proto__ = 3
+    stepArgsKw.y = 0
+    stepArgsKw.x = 0
+    const compiledKw = {
+        searchNamespaces: ['filter'],
+        parts: [partKwOnly],
+        plans: [{
+            source: useKwOnly,
+            chain: [
+                { op: 'synth.solid', temp: 0, from: null, args: {} },
+                { op: 'filter.gap748Old', temp: 1, from: 0, args: stepArgsKw, sourceCall: callKwOnly },
+            ],
+        }],
+    }
+    const resKw = replaceEffect(compiledKw, 1, 'gap748New', { x: 9 })
+    assertTrue(resKw.success, `kw-only replaceEffect failed: ${resKw.error}`)
+    const newCallKw = resKw.program.plans[0].chain[1].sourceCall
+    assertTrue(Object.hasOwn(newCallKw.kwargs, '__proto__'), 'sourceCall.kwargs must retain own __proto__ key')
+    assertEqual(Object.getPrototypeOf(newCallKw.kwargs), Object.prototype, 'sourceCall.kwargs prototype must stay Object.prototype')
+    assertEqual(Object.getOwnPropertyDescriptor(newCallKw.kwargs, '__proto__').value.name, 'p', 'preserved __proto__ AST node must be p')
+    assertEqual(resKw.program.plans[0].chain[1].args.__proto__, 3, 'step args must keep __proto__ value')
+
+    const callWithPos = {
+        type: 'Call',
+        name: 'gap748Old',
+        args: [{ type: 'Ident', name: 'q' }],
+        kwargs: defineProto({}, { type: 'Ident', name: 'p' }),
+    }
+    const partWithPos = {
+        type: 'PartDecl',
+        name: 'gap748PartPos',
+        body: [
+            { type: 'VarAssign', name: 'p', expr: { type: 'Number', value: 1 } },
+            { type: 'VarAssign', name: 'q', expr: { type: 'Number', value: 2 } },
+            { chain: [callWithPos] },
+        ],
+    }
+    const useWithPos = {
+        type: 'Use',
+        target: { type: 'Ident', name: 'gap748PartPos' },
+        kwargs: { p: { type: 'Number', value: 3 }, q: { type: 'Number', value: 4 } },
+    }
+    const stepArgsPos = Object.create(null)
+    stepArgsPos.__proto__ = 3
+    stepArgsPos.y = 4
+    stepArgsPos.x = 0
+    const compiledPos = {
+        searchNamespaces: ['filter'],
+        parts: [partWithPos],
+        plans: [{
+            source: useWithPos,
+            chain: [
+                { op: 'synth.solid', temp: 0, from: null, args: {} },
+                { op: 'filter.gap748Old', temp: 1, from: 0, args: stepArgsPos, sourceCall: callWithPos },
+            ],
+        }],
+    }
+    const resPos = replaceEffect(compiledPos, 1, 'gap748New', { x: 9 })
+    assertTrue(resPos.success, `positional+__proto__ replaceEffect failed: ${resPos.error}`)
+    const newCallPos = resPos.program.plans[0].chain[1].sourceCall
+    assertTrue(Object.hasOwn(newCallPos.kwargs, '__proto__'), 'positional+__proto__ sourceCall.kwargs must retain own __proto__ key')
+    assertEqual(newCallPos.args[0].name, 'q', 'positional arg q must be preserved')
+})
+
 console.log('\nAll transform tests completed!')
