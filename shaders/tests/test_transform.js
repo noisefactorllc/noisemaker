@@ -1627,4 +1627,41 @@ test('transform kwarg merges preserve own __proto__ properties without mutating 
     assertTrue(Object.hasOwn(partRes.program.plans[0].chain[1].args, 'x'), 'part step.args must retain x')
 })
 
+test('rebuildReplacedStep preserves own __proto__ in argSources, randomSources, rawKwargs, and sourceArgValues (GAP-737)', () => {
+    const protoArg = { name: '__proto__', type: 'float', default: 1 }
+    registerOp('synth.gap737Base', { name: 'gap737Base', args: [protoArg, { name: 'x', type: 'float', default: 0 }] })
+    registerOp('synth.gap737Target', { name: 'gap737Target', args: [protoArg, { name: 'x', type: 'float', default: 0 }] })
+    registerStarterOps(['synth.gap737Base', 'synth.gap737Target'])
+    const src = 'search synth, mixer\nlet base = gap737Base(x: 1)\ngapGrad().gapBlend(blendTex: base(__proto__: 2)).write(o0)\nrender(o0)'
+    const initial = compile(src)
+    assertEqual(initial.diagnostics.length, 0, JSON.stringify(initial.diagnostics))
+    const useStep = initial.plans.flatMap(p => p.chain).find(s => s.letCall === 'base')
+    assertTrue(Boolean(useStep), 'expected letCall step for base')
+    const defineProto = (obj, val) => Object.defineProperty(obj, '__proto__', { value: val, writable: true, enumerable: true, configurable: true })
+    defineProto(useStep.args, 2)
+    useStep.argSources = defineProto({}, 'array')
+    useStep.randomSources = defineProto({}, { type: 'Random', fn: 'rand' })
+    useStep.rawKwargs = defineProto({}, { type: 'Number', value: 2 })
+    Object.defineProperty(useStep, 'sourceArgValues', {
+        value: defineProto({}, '2'),
+        configurable: true
+    })
+
+    const res = replaceEffect(initial, useStep.temp, 'synth.gap737Target', { x: 3 })
+    assertTrue(res.success, `replaceEffect failed: ${res.error}`)
+    const updated = res.program.plans.flatMap(p => p.chain).find(s => s.op === 'synth.gap737Target' && s.letCall === 'base')
+    assertTrue(Boolean(updated), 'expected updated letCall step')
+    for (const [label, obj, expected] of [
+        ['argSources', updated.argSources, 'array'],
+        ['randomSources', updated.randomSources, { type: 'Random', fn: 'rand' }],
+        ['rawKwargs', updated.rawKwargs, { type: 'Number', value: 2 }],
+        ['sourceArgValues', updated.sourceArgValues, '2'],
+    ]) {
+        assertTrue(Boolean(obj), `${label} must be preserved`)
+        assertEqual(Object.getPrototypeOf(obj), Object.prototype, `${label} prototype must stay Object.prototype`)
+        assertTrue(Object.hasOwn(obj, '__proto__'), `${label} must retain own __proto__ key`)
+        assertEqual(JSON.stringify(Object.getOwnPropertyDescriptor(obj, '__proto__').value), JSON.stringify(expected), `${label} __proto__ value mismatch`)
+    }
+})
+
 console.log('\nAll transform tests completed!')

@@ -1137,7 +1137,7 @@ function rebuildReplacedStep(prevStep, {
             if (!src || typeof src !== 'object') return null
             const filtered = {}
             for (const [k, v] of Object.entries(src)) {
-                if (keepUseSiteKeys.has(k)) filtered[k] = v
+                if (keepUseSiteKeys.has(k)) defineOwnDataProp(filtered, k, v)
             }
             return Object.keys(filtered).length > 0 ? filtered : null
         }
@@ -1151,7 +1151,7 @@ function rebuildReplacedStep(prevStep, {
             const keptSourceArgValues = {}
             for (const key of keepUseSiteKeys) {
                 if (Object.hasOwn(prevStep.sourceArgValues, key) && Object.hasOwn(stepArgs, key)) {
-                    keptSourceArgValues[key] = argValueKey(stepArgs[key])
+                    defineOwnDataProp(keptSourceArgValues, key, argValueKey(stepArgs[key]))
                 }
             }
             if (Object.keys(keptSourceArgValues).length > 0) {
