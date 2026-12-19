@@ -209,8 +209,14 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   }
   const fast = gpuBundles.slice(gpuBundles.indexOf('    - name: Check presented-frame bundle evidence')).split(/\n {4}- /)[0]
   assert.doesNotMatch(fast, /^ {6}if:/m, 'the fast bundle evidence runs in deep and prerelease runs')
-  assert.match(prerelease, /\[ "\$NAMED" != "\$GITHUB_SHA" \]/, 'the prerelease refuses a SHA other than the one the run checked out')
-  assert.match(prerelease, /-f sha=\$\{\{ github\.sha \}\}/, 'the prerelease dispatches the tested commit')
+  assert.match(prerelease, /permissions:\n +contents: read\n +actions: read/)
+  assert.match(prerelease, /GH_TOKEN: \$\{\{ github\.token \}\}/)
+  assert.match(prerelease, /NAMED: \$\{\{ inputs\.sha \}\}/)
+  assert.match(prerelease, /ref: \$\{\{ inputs\.sha \}\}\n +fetch-depth: 0/)
+  assert.match(prerelease, /git tag --merged "\$NAMED" --list 'v1\.\*' --sort=-v:refname/)
+  assert.match(prerelease, /\.version == \$version and \.source == \$source' shaders\/tests\/fixtures\/portable\/delivery-reference\.json/)
+  assert.doesNotMatch(prerelease, /github\.sha/)
+  assert.match(prerelease, /-f "sha=\$NAMED"/, 'the prerelease dispatches the tested commit')
   assert.match(prerelease, /-f line=prerelease/)
 })
 
@@ -292,10 +298,16 @@ const stubDir = t => {
   const dir = mkdtempSync(join(tmpdir(), 'deep-tier-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const tool = (name, body) => { writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(join(dir, name), 0o755) }
-  // git: answers ls-remote for 2.x with the fixture head.
-  tool('git', '[ "$1" = ls-remote ] && [ "$3" = refs/heads/2.x ] && { printf \'%s\\trefs/heads/2.x\\n\' "$STUB_HEAD"; exit 0; }\nexit 2')
-  // The compare endpoints return the requested behind_by count. The runs
-  // endpoint returns "id status title", as the decision's --jq program
+  // The prerelease checkout and dispatch head can differ.
+  tool('git', [
+    'case "$*" in',
+    '  "rev-parse HEAD") echo "${STUB_CHECKOUT-$NAMED}" ;;',
+    '  "merge-base --is-ancestor $NAMED $GITHUB_SHA") exit "${STUB_ANCESTOR_EXIT:-0}" ;;',
+    '  "ls-remote "*" refs/heads/2.x") printf \'%s\\trefs/heads/2.x\\n\' "$STUB_HEAD" ;;',
+    '  *) exit 2 ;;',
+    'esac'].join('\n'))
+  // Compare returns behind_by. A successful push returns its SHA.
+  // The dispatch runs endpoint returns "id status title", as the decision's --jq program
   // prints them. A POST to the dispatches endpoint records the dispatch, lists
   // its run as queued and prints its workflow_run_id, unless the fixture's
   // STUB_RUN_ID is "none". A read of /actions/runs/<id> answers as GitHub does
@@ -305,10 +317,13 @@ const stubDir = t => {
   // fails the first STUB_CONFIRM_FAILURES reads.
   tool('gh', [
     'echo "$*" >> "$STUB_DIR/calls"',
+    '[ "$1" = workflow ] && exit 0',
     '[ "$1" = api ] || exit 2',
     'case "$*" in',
-    '  "api repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...2.x --jq .behind_by") echo "${STUB_BRANCH_BEHIND-0}" ;;',
-    '  "api repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA --jq .behind_by") echo "${STUB_MAIN_BEHIND-0}"; exit "${STUB_COMPARE_EXIT:-0}" ;;',
+    '  "api repos/$GITHUB_REPOSITORY/compare/$NAMED...2.x --jq .behind_by") echo "${STUB_BRANCH_BEHIND-0}"; exit "${STUB_BRANCH_EXIT:-0}" ;;',
+    '  "api repos/$GITHUB_REPOSITORY/compare/main...$NAMED --jq .behind_by") echo "${STUB_MAIN_BEHIND-0}"; exit "${STUB_COMPARE_EXIT:-0}" ;;',
+    '  *"/actions/workflows/shaders-2x.yml/runs?event=push&"*) echo "${STUB_SHADERS_PUSH-$NAMED}"; exit "${STUB_PUSH_EXIT:-0}" ;;',
+    '  *"/actions/workflows/js.yml/runs?event=push&"*) echo "${STUB_JS_PUSH-$NAMED}" ;;',
     '  *"--method POST"*/actions/workflows/shaders-2x.yml/dispatches*)',
     '    [ "$STUB_DISPATCH" = fail ] && { echo "HTTP 422" >&2; exit 1; }',
     '    ref=; mode=; sha=',
@@ -345,44 +360,54 @@ const runDispatchScript = (t, script, { head, active = [], env = {}, dir = null 
   return { ...result, why: `${result.stdout}${result.stderr}`, calls, dispatches: calls.filter(call => call.startsWith('dispatch ')) }
 }
 
-test('a prerelease requires the tested SHA to remain on 2.x and contain main', t => {
+test('a prerelease accepts the tested commit behind the dispatch head and sends only that SHA', t => {
   const job = jobBlock(workflow('shaders-2x'), 'prerelease')
-  assert.match(job, /permissions:\n +contents: read/)
-  assert.match(job, /GH_TOKEN: \$\{\{ github\.token \}\}/)
   const script = stepScript(job, stepNames(job)[0])
-  assert.ok(script)
   const sha = 'a'.repeat(40), newer = 'b'.repeat(40)
-  const run = (head, env = {}) => runDispatchScript(t, script, { head, env: { NAMED: sha, GITHUB_SHA: sha, ...env } })
   const branch = `api repos/owner/repository/compare/${sha}...2.x --jq .behind_by`
   const main = `api repos/owner/repository/compare/main...${sha} --jq .behind_by`
-
-  // An equal head and a later descendant are both zero commits behind the tested SHA.
   for (const head of [newer, sha]) {
-    const allowed = run(head)
+    const env = { NAMED: sha, GITHUB_SHA: head }
+    const allowed = runDispatchScript(t, script, { head, env })
     assert.equal(allowed.status, 0, allowed.why)
-    assert.deepEqual(allowed.calls, [branch, main])
+    assert.deepEqual(allowed.calls.slice(0, 2), [branch, main])
+    assert.equal(allowed.calls.length, 4)
+    for (const [i, file] of ['shaders-2x.yml', 'js.yml'].entries()) {
+      assert.equal(allowed.calls[i + 2], `api repos/owner/repository/actions/workflows/${file}/runs?event=push&branch=2.x&head_sha=${sha}&per_page=1 --jq ` +
+        '.workflow_runs[0] | select(.status == "completed" and .conclusion == "success") | .head_sha')
+    }
+    const release = stepScript(job, 'Dispatch the prerelease of noisemaker')
+    const sent = runDispatchScript(t, release, { head, env: { ...env, RELEASE_REPOSITORY: 'releases',
+      LIBRARY_RELEASE_WORKFLOW: 'library.yml', GITHUB_REPOSITORY_OWNER: 'owner' } })
+    assert.equal(sent.status, 0, sent.why)
+    assert.deepEqual(sent.calls, [`workflow run library.yml --repo owner/releases --ref main -f library=noisemaker -f sha=${sha} -f line=prerelease`])
   }
-  const removed = run(newer, { STUB_BRANCH_BEHIND: '1' })
-  assert.equal(removed.status, 1, removed.why)
-  assert.match(removed.stdout, /::error::.*on 2\.x/)
-  assert.deepEqual(removed.calls, [branch])
+})
 
-  const stale = run(sha, { STUB_MAIN_BEHIND: '1' })
-  assert.equal(stale.status, 1, stale.why)
-  assert.match(stale.stdout, /::error::.*contains main/)
-  assert.deepEqual(stale.calls, [branch, main])
-
-  const missing = run(sha, { STUB_MAIN_BEHIND: '' })
-  assert.equal(missing.status, 1, missing.why)
-  assert.match(missing.stdout, /::error::.*contains main/)
-
-  const failed = run(sha, { STUB_COMPARE_EXIT: '1' })
-  assert.equal(failed.status, 1, failed.why)
-  assert.match(failed.stdout, /::error::.*contains main/)
-
-  const mismatch = run(newer, { NAMED: newer })
-  assert.equal(mismatch.status, 1, mismatch.why)
-  assert.deepEqual(mismatch.calls, [])
+test('a prerelease refuses a missing ancestor, stale main or unproven push', t => {
+  const job = jobBlock(workflow('shaders-2x'), 'prerelease')
+  const script = stepScript(job, stepNames(job)[0])
+  const sha = 'a'.repeat(40), head = 'b'.repeat(40)
+  const run = env => runDispatchScript(t, script, { head, env: { NAMED: sha, GITHUB_SHA: head, ...env } })
+  for (const [env, error, calls] of [
+    [{ NAMED: 'main' }, /full commit SHA/, 0],
+    [{ STUB_CHECKOUT: head }, /checked out/, 0],
+    [{ STUB_ANCESTOR_EXIT: '1' }, /dispatch head/, 0],
+    [{ STUB_BRANCH_BEHIND: '1' }, /on 2\.x/, 1],
+    [{ STUB_BRANCH_EXIT: '1' }, /on 2\.x/, 1],
+    [{ STUB_MAIN_BEHIND: '1' }, /contains main/, 2],
+    [{ STUB_MAIN_BEHIND: '' }, /contains main/, 2],
+    [{ STUB_COMPARE_EXIT: '1' }, /contains main/, 2],
+    [{ STUB_SHADERS_PUSH: '' }, /shaders-2x\.yml/, 3],
+    [{ STUB_JS_PUSH: head }, /js\.yml/, 4],
+    [{ STUB_PUSH_EXIT: '1' }, /shaders-2x\.yml/, 3]
+  ]) {
+    const denied = run(env)
+    assert.equal(denied.status, 1, denied.why)
+    assert.match(denied.stdout, /::error::/)
+    assert.match(denied.stdout, error)
+    assert.equal(denied.calls.length, calls)
+  }
 })
 
 test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in dispatch runs, and cancels no run', () => {

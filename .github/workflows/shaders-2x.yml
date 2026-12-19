@@ -10,11 +10,11 @@
 # A dispatch runs every test at the named SHA. In mode deep it is the batched
 # GPU tier: its last job records the commits it covers and, if 2.x has moved,
 # dispatches the next deep run for the new head. In mode prerelease (the
-# default) it also runs the full prerelease gates. The tested SHA must match
-# the dispatch commit, remain on 2.x and contain main at publication. The
+# default) it also runs the full prerelease gates. The tested SHA must be in
+# the dispatch head's history, remain on 2.x and contain main. The
 # library release publishes that SHA as 2.0.0-pre.N with no rolling alias.
 #
-#   gh workflow run shaders-2x.yml --ref 2.x -f sha=<2.x SHA at dispatch containing main>
+#   gh workflow run shaders-2x.yml --ref 2.x -f sha=<tested 2.x SHA containing main>
 #   gh workflow run shaders-2x.yml --ref 2.x -f mode=deep -f sha=<a 2.x commit>
 name: Shaders 2.x
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('Shaders 2.x {0} @ {1}', inputs.mode, inputs.sha) || format('Shaders 2.x push @ {0}', github.sha) }}
@@ -39,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: 'The 2.x commit to test. A prerelease requires the dispatch SHA to remain on 2.x and contain main'
+        description: 'The 2.x commit to test. A prerelease requires a commit on the dispatched branch with passing push checks, current delivery reference and all of main'
         required: true
         type: string
       mode:
@@ -536,24 +536,57 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     permissions:
       contents: read
+      actions: read
+    env:
+      NAMED: ${{ inputs.sha }}
 
     steps:
-    - name: Require the tested SHA to match this run, remain on 2.x and contain main
+    - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      with:
+        ref: ${{ inputs.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+
+    - name: Check the tested commit's ancestry and push runs
       env:
-        NAMED: ${{ github.event.inputs.sha }}
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        if [ "$NAMED" != "$GITHUB_SHA" ]; then
-          echo "::error::The dispatch names ${NAMED}, but this run checked out ${GITHUB_SHA}; nothing is published"
+        if ! [[ "$NAMED" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::A prerelease requires a full commit SHA."
           exit 1
         fi
-        if ! behind=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...2.x" --jq '.behind_by') || [ "$behind" != 0 ]; then
-          echo "::error::Cannot verify that ${GITHUB_SHA} remains on 2.x. Nothing is published."
+        if ! checked=$(git rev-parse HEAD) || [ "$checked" != "$NAMED" ]; then
+          echo "::error::Cannot verify that this job checked out ${NAMED}."
           exit 1
         fi
-        if ! behind=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${GITHUB_SHA}" --jq '.behind_by') || [ "$behind" != 0 ]; then
-          echo "::error::Cannot verify that ${GITHUB_SHA} contains main. Nothing is published."
+        if ! git merge-base --is-ancestor "$NAMED" "$GITHUB_SHA"; then
+          echo "::error::${NAMED} is outside the history of the 2.x dispatch head ${GITHUB_SHA}."
+          exit 1
+        fi
+        if ! behind=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${NAMED}...2.x" --jq '.behind_by') || [ "$behind" != 0 ]; then
+          echo "::error::Cannot verify that ${NAMED} remains on 2.x. Nothing is published."
+          exit 1
+        fi
+        if ! behind=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${NAMED}" --jq '.behind_by') || [ "$behind" != 0 ]; then
+          echo "::error::Cannot verify that ${NAMED} contains main. Nothing is published."
+          exit 1
+        fi
+        for workflow in shaders-2x.yml js.yml; do
+          if ! passed=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?event=push&branch=2.x&head_sha=${NAMED}&per_page=1" \
+            --jq '.workflow_runs[0] | select(.status == "completed" and .conclusion == "success") | .head_sha') || [ "$passed" != "$NAMED" ]; then
+            echo "::error::Cannot verify a successful 2.x push run of ${workflow} for ${NAMED}."
+            exit 1
+          fi
+        done
+
+    - name: Check the delivery reference against the newest stable release merged into the tested commit
+      run: |
+        set -euo pipefail
+        if ! tag=$(git tag --merged "$NAMED" --list 'v1.*' --sort=-v:refname | grep -E '^v1\.[0-9]+\.[0-9]+$' | sed -n '1p') ||
+           ! source=$(git rev-parse "${tag}^{commit}") ||
+           ! jq -e --arg version "${tag#v}" --arg source "$source" '.version == $version and .source == $source' shaders/tests/fixtures/portable/delivery-reference.json; then
+          echo "::error::Cannot verify the newest merged stable 1.x delivery reference for ${NAMED}."
           exit 1
         fi
 
@@ -589,9 +622,9 @@ jobs:
           --repo "$GITHUB_REPOSITORY_OWNER/$RELEASE_REPOSITORY" \
           --ref main \
           -f library=noisemaker \
-          -f sha=${{ github.sha }} \
+          -f "sha=$NAMED" \
           -f line=prerelease
-        echo "Dispatched the prerelease of noisemaker @ ${{ github.sha }}"
+        echo "Dispatched the prerelease of noisemaker @ ${NAMED}"
 
   # When the quick tier passes on a 2.x push, start a deep run for the head of
   # 2.x, unless a deep run is already waiting or running: that run's chain
