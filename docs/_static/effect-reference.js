@@ -156,7 +156,10 @@
                 input.appendChild(option);
             });
             input.addEventListener('change', () => {
-                const idx = parseInt(input.value, 10);
+                const raw = input.value;
+                const idx = typeof raw === 'number'
+                    ? Math.trunc(raw)
+                    : (typeof raw === 'string' ? parseInt(raw, 10) : NaN);
                 if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length) {
                     onChange(key, choiceEntries[idx][1]);
                 }
@@ -203,7 +206,12 @@
             valueDisplay.textContent = type === 'int' ? Math.round(initialDisplay) : initialDisplay.toFixed(2);
 
             input.addEventListener('input', () => {
-                const val = type === 'int' ? parseInt(input.value, 10) : parseFloat(input.value);
+                const raw = input.value;
+                const val = typeof raw === 'number'
+                    ? (type === 'int' ? Math.trunc(raw) : raw)
+                    : (typeof raw === 'string'
+                        ? (type === 'int' ? parseInt(raw, 10) : parseFloat(raw))
+                        : NaN);
                 if (!Number.isFinite(val)) return;
                 valueDisplay.textContent = type === 'int' ? val : val.toFixed(2);
                 onChange(key, val);
@@ -290,8 +298,13 @@
         if (typeof markdown !== 'string' || !markdown) return '<p><em>No documentation available for this effect.</em></p>';
         
         // Use marked.js if available
-        if (window.marked && window.marked.parse) {
-            return window.marked.parse(markdown);
+        if (window.marked && typeof window.marked.parse === 'function') {
+            try {
+                const rendered = window.marked.parse(markdown);
+                if (typeof rendered === 'string') return rendered;
+            } catch {
+                // Fall through to escaped preformatted fallback.
+            }
         }
         
         // Fallback: very basic markdown rendering
@@ -363,7 +376,7 @@
             // Build controls
             const controlResult = buildControlsForEffect(paramsContainer, currentEffect.instance, (newValues, uniformMap) => {
                 currentUniforms = newValues;
-                if (renderer._pipeline) {
+                if (renderer?._pipeline && typeof renderer._pipeline.setUniform === 'function') {
                     for (const [k, v] of Object.entries(newValues)) {
                         const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                         renderer._pipeline.setUniform(uniformName, v);
@@ -480,14 +493,19 @@
         // Build effects list
         effects = [];
         for (const dir of EFFECT_DIRS) {
-            const effectNames = renderer.getEffectsFromManifest(dir.namespace);
+            const effectNames = typeof renderer.getEffectsFromManifest === 'function'
+                ? renderer.getEffectsFromManifest(dir.namespace)
+                : [];
             if (!Array.isArray(effectNames)) continue;
             for (const effectName of effectNames) {
+                if (typeof effectName !== 'string' || !effectName) continue;
                 const effectId = `${dir.namespace}/${effectName}`;
                 effects.push({
                     namespace: dir.namespace,
                     name: effectName,
-                    description: renderer.getEffectDescription(effectId),
+                    description: typeof renderer.getEffectDescription === 'function'
+                        ? renderer.getEffectDescription(effectId)
+                        : '',
                     instance: null,
                     loaded: false,
                     help: null
@@ -544,7 +562,7 @@
         if (randomBtn) {
             randomBtn.addEventListener('click', () => {
                 const newSeed = Math.floor(Math.random() * 100) + 1;
-                if (renderer?._pipeline) {
+                if (renderer?._pipeline && typeof renderer._pipeline.setUniform === 'function') {
                     renderer._pipeline.setUniform('seed', newSeed);
                 }
             });

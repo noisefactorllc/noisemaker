@@ -152,7 +152,10 @@
                 input.appendChild(option);
             });
             input.addEventListener('change', () => {
-                const idx = parseInt(input.value, 10);
+                const raw = input.value;
+                const idx = typeof raw === 'number'
+                    ? Math.trunc(raw)
+                    : (typeof raw === 'string' ? parseInt(raw, 10) : NaN);
                 if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length) {
                     onChange(key, choiceEntries[idx][1]);
                 }
@@ -199,7 +202,12 @@
             valueDisplay.textContent = type === 'int' ? Math.round(initialDisplay) : initialDisplay.toFixed(2);
 
             input.addEventListener('input', () => {
-                const val = type === 'int' ? parseInt(input.value, 10) : parseFloat(input.value);
+                const raw = input.value;
+                const val = typeof raw === 'number'
+                    ? (type === 'int' ? Math.trunc(raw) : raw)
+                    : (typeof raw === 'string'
+                        ? (type === 'int' ? parseInt(raw, 10) : parseFloat(raw))
+                        : NaN);
                 if (!Number.isFinite(val)) return;
                 valueDisplay.textContent = type === 'int' ? val : val.toFixed(2);
                 onChange(key, val);
@@ -265,7 +273,7 @@
         const dslOverlay = container.querySelector('.shader-viewer-dsl-overlay');
 
         // Allow filtering namespaces via data-namespaces attribute (comma-separated)
-        const namespacesAttr = container.dataset.namespaces;
+        const namespacesAttr = container.dataset?.namespaces;
         let EFFECT_DIRS;
         if (namespacesAttr) {
             const parsed = namespacesAttr.split(',').map(ns => ns.trim()).filter(Boolean).map(ns => ({ namespace: ns }));
@@ -337,14 +345,19 @@
         // Build effects list - matches demo/shaders/index.html loadEffects() exactly
         const effects = [];
         for (const dir of EFFECT_DIRS) {
-            const effectNames = renderer.getEffectsFromManifest(dir.namespace);
+            const effectNames = typeof renderer.getEffectsFromManifest === 'function'
+                ? renderer.getEffectsFromManifest(dir.namespace)
+                : [];
             if (!Array.isArray(effectNames)) continue;
             for (const effectName of effectNames) {
+                if (typeof effectName !== 'string' || !effectName) continue;
                 const effectId = `${dir.namespace}/${effectName}`;
                 effects.push({
                     namespace: dir.namespace,
                     name: effectName,
-                    description: renderer.getEffectDescription(effectId),
+                    description: typeof renderer.getEffectDescription === 'function'
+                        ? renderer.getEffectDescription(effectId)
+                        : '',
                     instance: null,
                     loaded: false
                 });
@@ -382,7 +395,9 @@
                 option.textContent = camelToSpaceCase(effect.name);
                 if (effect.description) {
                     option.classList.add('tooltip');
-                    option.dataset.title = effect.description;
+                    if (option.dataset) {
+                        option.dataset.title = effect.description;
+                    }
                 }
                 optgroup.appendChild(option);
             });
@@ -477,7 +492,7 @@
                     const emitResult = buildControlsForEffect(emitSection, pointsEmitEffect.instance, (newValues, uniformMap) => {
                         Object.assign(allUniforms, newValues);
                         Object.assign(allUniformMaps, uniformMap);
-                        if (renderer._pipeline) {
+                        if (renderer?._pipeline && typeof renderer._pipeline.setUniform === 'function') {
                             for (const [k, v] of Object.entries(newValues)) {
                                 const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                                 renderer._pipeline.setUniform(uniformName, v);
@@ -498,7 +513,7 @@
                     const behaviorResult = buildControlsForEffect(behaviorSection, currentEffect.instance, (newValues, uniformMap) => {
                         Object.assign(allUniforms, newValues);
                         Object.assign(allUniformMaps, uniformMap);
-                        if (renderer._pipeline) {
+                        if (renderer?._pipeline && typeof renderer._pipeline.setUniform === 'function') {
                             for (const [k, v] of Object.entries(newValues)) {
                                 const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                                 renderer._pipeline.setUniform(uniformName, v);
@@ -535,7 +550,7 @@
                     const renderResult = buildControlsForEffect(renderSection, pointsRenderInstance, (newValues, uniformMap) => {
                         Object.assign(allUniforms, newValues);
                         Object.assign(allUniformMaps, uniformMap);
-                        if (renderer._pipeline) {
+                        if (renderer?._pipeline && typeof renderer._pipeline.setUniform === 'function') {
                             for (const [k, v] of Object.entries(newValues)) {
                                 const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                                 renderer._pipeline.setUniform(uniformName, v);
@@ -550,7 +565,7 @@
                     // Regular effect - just build controls for the selected effect
                     const controlResult = buildControlsForEffect(paramsContainer, currentEffect.instance, (newValues, uniformMap) => {
                         currentUniforms = newValues;
-                        if (renderer._pipeline) {
+                        if (renderer?._pipeline && typeof renderer._pipeline.setUniform === 'function') {
                             for (const [k, v] of Object.entries(newValues)) {
                                 const uniformName = Object.hasOwn(uniformMap, k) ? uniformMap[k] : k;
                                 renderer._pipeline.setUniform(uniformName, v);
@@ -616,7 +631,7 @@
         if (randomButton) {
             randomButton.addEventListener('click', () => {
                 const newSeed = Math.floor(Math.random() * 100) + 1;
-                if (renderer?._pipeline) {
+                if (renderer?._pipeline && typeof renderer._pipeline.setUniform === 'function') {
                     renderer._pipeline.setUniform('seed', newSeed);
                 }
             });
@@ -627,7 +642,7 @@
         }
         
         // Check for explicit default effect via data-default-effect attribute
-        const defaultEffectAttr = container.dataset.defaultEffect;
+        const defaultEffectAttr = container.dataset?.defaultEffect;
         let defaultEffect = null;
         
         if (defaultEffectAttr) {

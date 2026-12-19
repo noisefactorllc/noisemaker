@@ -770,3 +770,270 @@ test('GAP-646: docs/_static viewers guard null-prototype versions, bad content_r
   vm.runInNewContext(`${escRef[0]}\n${helpRef[0]}`, helpCtx)
   assert.match(helpCtx.renderHelp({ bad: true }), /No documentation available/)
 })
+
+test('GAP-664: docs/_static viewers prevent protocol-relative version redirects, preserve Symbol diagnostic messages, drop stale offscreen renders, and guard marked/manifest/dataset/input values', async () => {
+  // 1. version-switcher.js normalizes content_root without trailing slash and ignores stale HEAD responses
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/version-switcher.js'), 'utf8')
+    const fetchedTargets = []
+    let navigated = null
+    let selectEl = null
+    const pendingFetches = []
+    const ctx = {
+      DOCUMENTATION_OPTIONS: { VERSION: '2.0.0' },
+      document: {
+        readyState: 'complete',
+        documentElement: { dataset: { content_root: '/2.x' } },
+        querySelector: () => ({ insertAdjacentElement() {} }),
+        createElement: (tag) => {
+          const el = new MockElement(tag)
+          el.append = (...nodes) => nodes.forEach((n) => el.children.push(n))
+          el.add = (opt) => el.children.push(opt)
+          if (tag === 'select') selectEl = el
+          return el
+        },
+      },
+      window: {
+        location: {
+          get href() { return navigated || 'https://docs.noisemaker.graphics/2.x/shaders/scene/' },
+          set href(v) { navigated = v },
+          pathname: '/2.x/shaders/scene/',
+          hash: '#top',
+        },
+      },
+      Option: class { constructor(label, value) { this.label = label; this.value = value } },
+      URL,
+      fetch: (target) => {
+        fetchedTargets.push(target)
+        return new Promise((resolve) => pendingFetches.push(resolve))
+      },
+    }
+    vm.runInNewContext(src, ctx)
+    selectEl.value = '1.x'
+    selectEl.dispatch('change')
+    assert.equal(fetchedTargets[0], '/shaders/scene/')
+    assert.ok(!fetchedTargets[0].startsWith('//'), `must not emit protocol-relative URL: ${fetchedTargets[0]}`)
+
+    // Trigger a second open before the first resolves; stale resolution must not navigate
+    selectEl.dispatch('change')
+    pendingFetches[1]({ ok: false })
+    await flushMicrotasks()
+    await flushMicrotasks()
+    assert.equal(navigated, '/')
+    pendingFetches[0]({ ok: true })
+    await flushMicrotasks()
+    await flushMicrotasks()
+    assert.equal(navigated, '/')
+  }
+
+  // 2. scene-viewer.js preserves message on Symbol/null-proto diagnostic fields and guards offscreen stale render + missing container.dataset
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/scene-viewer.js'), 'utf8')
+    const safeMatch = src.match(/function safeString\(value\) \{[\s\S]*?\n {4}\}/)
+    const fmtMatch = src.match(/function formatError\(err\) \{[\s\S]*?\n {4}\}/)
+    const ctx = {}
+    vm.runInNewContext(`${safeMatch[0]}\n${fmtMatch[0]}`, ctx)
+    assert.equal(
+      ctx.formatError({ diagnostics: [{ severity: 'error', code: Symbol('S1'), message: 'real msg', location: { line: Symbol('1'), column: 2 } }] }),
+      'error Symbol(S1): real msg (line Symbol(1), col 2)'
+    )
+    assert.equal(
+      ctx.formatError({ diagnostics: [{ severity: Object.create(null), message: 'keep msg' }] }),
+      '[object Object]: keep msg'
+    )
+
+    // Offscreen stale render completion must not overwrite status with superseded scene label
+    const container = new MockElement('div')
+    delete container.dataset
+    const canvas = new MockElement('canvas'); canvas.className = 'scene-viewer-canvas'
+    const select = new MockElement('select'); select.className = 'scene-viewer-select'
+    const code = new MockElement('textarea'); code.className = 'scene-viewer-code'
+    const status = new MockElement('div'); status.className = 'scene-viewer-status'
+    const loading = new MockElement('div'); loading.className = 'scene-viewer-loading'
+    container.appendChild(canvas); container.appendChild(select); container.appendChild(code)
+    container.appendChild(status); container.appendChild(loading)
+
+    const pendingRenders = []
+    let observerCb = null
+    const win = {
+      location: { pathname: '/shaders/scene/' },
+      addEventListener() {},
+      NoisemakerShadersCore: {
+        extractEffectNamesFromDsl: () => [],
+        CanvasRenderer: class {
+          constructor() { this.manifest = {}; this.loadedEffects = new Set() }
+          async loadManifest() {}
+          async compile() {}
+          start() {}
+          stop() {}
+          render() { return new Promise((resolve) => pendingRenders.push(resolve)) }
+        },
+      },
+    }
+    const viewerCtx = {
+      window: win,
+      document: {
+        readyState: 'complete',
+        documentElement: { style: {} },
+        querySelectorAll: (sel) => (sel === '.scene-viewer-container' ? [container] : []),
+        createElement: (tag) => new MockElement(tag),
+      },
+      IntersectionObserver: class {
+        constructor(cb) { observerCb = cb }
+        observe() { observerCb([{ isIntersecting: false }]) }
+      },
+      navigator: { platform: 'Linux' },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout,
+    }
+    vm.runInNewContext(src, viewerCtx)
+    for (let i = 0; i < 6; i++) await flushMicrotasks()
+    assert.equal(pendingRenders.length, 1)
+
+    // Trigger second run while first offscreen render is still pending
+    select.value = 'quick-start'
+    select.dispatch('change')
+    for (let i = 0; i < 6; i++) await flushMicrotasks()
+    assert.equal(pendingRenders.length, 2)
+
+    pendingRenders[1]()
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    assert.match(status.textContent, /Quick start/)
+
+    pendingRenders[0]()
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    assert.match(status.textContent, /Quick start/)
+  }
+
+  // 3. effect-reference.js guards non-function/throwing marked.parse, non-string manifest names, Symbol control values, and missing setUniform
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/effect-reference.js'), 'utf8')
+    const escMatch = src.match(/function escapeHtml\(str\) \{[\s\S]*?\n {4}\}/)
+    const helpMatch = src.match(/function renderHelp\(markdown\) \{[\s\S]*?\n {4}\}/)
+    const nonFnCtx = { window: { marked: { parse: true } } }
+    vm.runInNewContext(`${escMatch[0]}\n${helpMatch[0]}`, nonFnCtx)
+    assert.equal(nonFnCtx.renderHelp('<b>hi</b>'), '<pre>&lt;b&gt;hi&lt;/b&gt;</pre>')
+
+    const throwingCtx = { window: { marked: { parse() { throw new Error('marked boom') } } } }
+    vm.runInNewContext(`${escMatch[0]}\n${helpMatch[0]}`, throwingCtx)
+    assert.equal(throwingCtx.renderHelp('# title'), '<pre># title</pre>')
+
+    const els = new Map([
+      ['effect-ref-select', new MockElement('select')],
+      ['effect-ref-canvas', new MockElement('canvas')],
+      ['effect-ref-loading', new MockElement('div')],
+      ['effect-ref-help-content', new MockElement('div')],
+      ['effect-ref-params', new MockElement('div')],
+    ])
+    const refWin = {
+      location: { pathname: '/shaders/effect-reference/' },
+      NoisemakerShadersCore: {
+        UIController: { prototype: { buildDslSource: () => 'search synth\nnoise().write(o0)\nrender(o0)' } },
+        extractEffectNamesFromDsl: () => [],
+        CanvasRenderer: class {
+          constructor() {
+            this.manifest = { 'synth/noise': {} }
+            this.loadedEffects = new Set()
+            this._pipeline = {}
+          }
+          async loadManifest() {}
+          getEffectsFromManifest(ns) { return ns === 'synth' ? [null, 42, Symbol('bad'), 'noise'] : [] }
+          getEffectDescription() { return 'desc' }
+          async loadEffect() {
+            return {
+              instance: {
+                globals: {
+                  mode: { type: 'string', default: 'a', choices: { A: 'a' } },
+                  gain: { type: 'float', min: 0, max: 1, default: 0.5 },
+                },
+              },
+            }
+          }
+          async dispose() {}
+          async loadEffects() {}
+          async compile() {}
+          start() {}
+        },
+      },
+    }
+    const refCtx = {
+      window: refWin,
+      document: {
+        readyState: 'complete',
+        getElementById: (id) => els.get(id) || null,
+        createElement: (tag) => new MockElement(tag),
+      },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout,
+    }
+    vm.runInNewContext(src, refCtx)
+    for (let i = 0; i < 8; i++) await flushMicrotasks()
+    const selectCtrl = els.get('effect-ref-params').children[0].children.find((c) => c.tagName === 'SELECT')
+    const rangeCtrl = els.get('effect-ref-params').children[1].children[1].children[0]
+    selectCtrl.value = Symbol('bad')
+    rangeCtrl.value = Symbol('bad')
+    assert.doesNotThrow(() => selectCtrl.dispatch('change'))
+    assert.doesNotThrow(() => rangeCtrl.dispatch('input'))
+  }
+
+  // 4. shader-viewer.js guards missing container.dataset, non-string manifest names, Symbol control values, and missing setUniform
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/shader-viewer.js'), 'utf8')
+    const container = new MockElement('div')
+    delete container.dataset
+    const canvas = new MockElement('canvas'); canvas.className = 'shader-viewer-canvas'
+    const select = new MockElement('select'); select.className = 'shader-viewer-select'
+    const params = new MockElement('div'); params.className = 'shader-viewer-params'
+    container.appendChild(canvas); container.appendChild(select); container.appendChild(params)
+
+    const svWin = {
+      location: { pathname: '/shaders/' },
+      NoisemakerShadersCore: {
+        UIController: { prototype: { buildDslSource: () => 'search synth\nnoise().write(o0)\nrender(o0)' } },
+        extractEffectNamesFromDsl: () => [],
+        CanvasRenderer: class {
+          constructor() {
+            this.manifest = { 'synth/noise': {} }
+            this.loadedEffects = new Set()
+            this._pipeline = {}
+          }
+          async loadManifest() {}
+          getEffectsFromManifest(ns) { return ns === 'synth' ? [null, Symbol('bad'), 'noise'] : [] }
+          getEffectDescription() { return 'Noise' }
+          async loadEffect() {
+            return {
+              instance: {
+                globals: {
+                  mode: { type: 'string', default: 'a', choices: { A: 'a' } },
+                  gain: { type: 'float', min: 0, max: 1, default: 0.5 },
+                },
+              },
+            }
+          }
+          async dispose() {}
+          async loadEffects() {}
+          async compile() {}
+          start() {}
+        },
+      },
+    }
+    const svCtx = {
+      window: svWin,
+      document: {
+        readyState: 'complete',
+        querySelectorAll: (sel) => (sel === '.shader-viewer-container' ? [container] : []),
+        createElement: (tag) => new MockElement(tag),
+      },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout,
+    }
+    vm.runInNewContext(src, svCtx)
+    for (let i = 0; i < 8; i++) await flushMicrotasks()
+    const selectCtrl = params.children[0].children.find((c) => c.tagName === 'SELECT')
+    const rangeCtrl = params.children[1].children[1].children[0]
+    selectCtrl.value = Symbol('bad')
+    rangeCtrl.value = Symbol('bad')
+    assert.doesNotThrow(() => selectCtrl.dispatch('change'))
+    assert.doesNotThrow(() => rangeCtrl.dispatch('input'))
+  }
+})

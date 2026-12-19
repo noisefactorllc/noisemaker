@@ -44,15 +44,23 @@
             return '';
         }
         const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
-        return path.startsWith(root) ? path.slice(root.length) : '';
+        const normalizedRoot = root.endsWith('/') ? root : root + '/';
+        return path.startsWith(normalizedRoot) ? path.slice(normalizedRoot.length).replace(/^\/+/, '') : '';
     }
 
+    let openSequence = 0;
+
     async function open(version) {
+        if (!window.location) return;
+        const currentOpen = ++openSequence;
         const target = version.root + pagePath();
+        const hash = typeof window.location.hash === 'string' ? window.location.hash : '';
         try {
             const response = await fetch(target, { method: 'HEAD' });
-            window.location.href = response?.ok ? target + (window.location?.hash || '') : version.root;
+            if (currentOpen !== openSequence) return;
+            window.location.href = response?.ok ? target + hash : version.root;
         } catch (error) {
+            if (currentOpen !== openSequence) return;
             window.location.href = version.root;
         }
     }

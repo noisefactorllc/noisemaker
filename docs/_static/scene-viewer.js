@@ -287,10 +287,13 @@
                         continue;
                     }
                     try {
+                        const fmtField = (v) => v == null ? String(v) : safeString(v);
                         const where = d.location && typeof d.location === 'object'
-                            ? ` (line ${d.location.line}, col ${d.location.column})`
+                            ? ` (line ${fmtField(d.location.line)}, col ${fmtField(d.location.column)})`
                             : '';
-                        const prefix = [d.severity || 'error', d.code].filter(Boolean).join(' ');
+                        const severity = d.severity ? safeString(d.severity) : 'error';
+                        const code = d.code ? safeString(d.code) : '';
+                        const prefix = [severity, code].filter(Boolean).join(' ');
                         lines.push(`${prefix}: ${safeString(d.message)}${where}`);
                     } catch {
                         lines.push(safeString(d));
@@ -425,7 +428,7 @@
             select.appendChild(option);
         }
 
-        const requestedDefault = container.dataset.defaultScene;
+        const requestedDefault = container.dataset?.defaultScene;
         const initialExample = SCENE_EXAMPLES.find((ex) => ex.id === requestedDefault) || SCENE_EXAMPLES[0];
         select.value = initialExample.id;
         codeInput.value = initialExample.dsl;
@@ -560,15 +563,18 @@
 
                 isCompiled = true;
                 if (isVisible) {
-                    renderer.start();
-                } else {
+                    renderer.start?.();
+                } else if (typeof renderer.render === 'function') {
                     await renderer.render(0);
+                    if (currentRun !== runSequence) return;
                 }
 
                 canvas.style.opacity = '1';
                 setLoading(null);
                 setStatus(sceneLabel ? `${sceneLabel} — ${runHint}` : `Compiled — ${runHint}`, false);
-                container.dataset.ready = 'true';
+                if (container.dataset) {
+                    container.dataset.ready = 'true';
+                }
             } catch (err) {
                 if (currentRun !== runSequence) return;
                 console.error('Scene compile failed:', err);
