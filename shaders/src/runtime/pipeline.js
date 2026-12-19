@@ -801,12 +801,12 @@ export class Pipeline {
         // The view context effect passes take their view globals from. A
         // renderer passes its own, which its scene renderer also reads; a
         // pipeline made alone views through a default camera.
-        this.viewContext = opts.viewContext ?? new ViewContext()
+        this.viewContext = (Object.hasOwn(opts, 'viewContext') ? opts.viewContext : undefined) ?? new ViewContext()
         // Opt-in consumption of the analyzer's physical allocation plan
         // (graph.allocations): pooled virtual textures share one backend
         // texture. Default off preserves the historical one-texture-per-virtual
         // behavior for every existing program.
-        this.texturePooling = opts.texturePooling === true
+        this.texturePooling = Object.hasOwn(opts, 'texturePooling') && opts.texturePooling === true
         // virtualId -> storageId for pooled textures (rebuilt per recreateTextures)
         this._textureAliases = new Map()
         this.sinkManager = new SinkManager({ onError: reportSinkError })
@@ -3693,7 +3693,7 @@ export class Pipeline {
      */
     resolveDimension(spec, screenSize, uniforms = {}, options = {}) {
         const uniformMap = uniforms && typeof uniforms === 'object' ? uniforms : {}
-        const rawMin = options && typeof options === 'object' && options.min !== undefined ? options.min : 1
+        const rawMin = options && typeof options === 'object' && Object.hasOwn(options, 'min') && options.min !== undefined ? options.min : 1
         const min = Number.isFinite(rawMin) ? rawMin : 1
         const fallback = Number.isFinite(screenSize) ? Math.max(min, Math.floor(screenSize)) : min
 
@@ -3893,10 +3893,11 @@ export class Pipeline {
     renderFrozenPointConsumers(options = {}) {
         if (this._disposed || this.isCompiling) return 0
         const opts = options && typeof options === 'object' ? options : {}
-        const time = opts.time !== undefined ? opts.time : this.lastTime
+        const time = Object.hasOwn(opts, 'time') && opts.time !== undefined ? opts.time : this.lastTime
         const targetOwnerSteps = new Set()
-        if (opts.emitterStep !== undefined && opts.emitterStep !== null) {
-            const ownerStep = parseCanonicalStepKey(opts.emitterStep)
+        const emitterStep = Object.hasOwn(opts, 'emitterStep') ? opts.emitterStep : undefined
+        if (emitterStep !== undefined && emitterStep !== null) {
+            const ownerStep = parseCanonicalStepKey(emitterStep)
             if (ownerStep === null) return 0
             targetOwnerSteps.add(ownerStep)
         }

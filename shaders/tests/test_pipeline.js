@@ -3046,4 +3046,54 @@ test('GAP-791: Pipeline.dispose requires own loseContext and backendLost option 
     )
 })
 
+test('GAP-796: Pipeline constructor, resolveDimension, and renderFrozenPointConsumers require own options', () => {
+    const vcSentinel = { sentinel: true }
+    const inherited = new Pipeline({ passes: [], textures: new Map() }, new MockBackend(), Object.create({
+        viewContext: vcSentinel,
+        texturePooling: true,
+    }))
+    if (inherited.viewContext === vcSentinel) throw new Error('inherited viewContext should be ignored')
+    if (inherited.texturePooling !== false) throw new Error('inherited texturePooling should be ignored')
+    if (inherited.resolveDimension(0, 100, {}, Object.create({ min: 50 })) !== 1) {
+        throw new Error('inherited min should be ignored')
+    }
+
+    const own = new Pipeline({ passes: [], textures: new Map() }, new MockBackend(), {
+        viewContext: vcSentinel,
+        texturePooling: true,
+    })
+    if (own.viewContext !== vcSentinel) throw new Error('own viewContext should be honored')
+    if (own.texturePooling !== true) throw new Error('own texturePooling should be honored')
+    if (own.resolveDimension(0, 100, {}, { min: 50 }) !== 50) {
+        throw new Error('own min should be honored')
+    }
+    if (own.resolveDimension(0, 100, {}, { min: undefined }) !== 1) {
+        throw new Error('own undefined min should default to 1')
+    }
+
+    // renderFrozenPointConsumers: inherited emitterStep: 'bad' must not abort; own emitterStep: 'bad' aborts with 0
+    const frozenPipeline = new Pipeline({
+        passes: [{ id: 'c0', program: 'c0', stepIndex: 0, inputs: {}, outputs: { fragColor: 'out' }, uniforms: {} }],
+        textures: new Map([['out', { width: 1, height: 1, format: 'rgba16f' }]]),
+        stepStateKeys: [{
+            state: {},
+            shared: { xyz: { group: 'particles', ownerStep: 0, role: 'reader', resourceRole: 'read' } },
+        }],
+    }, new MockBackend())
+    let seenTime = null
+    frozenPipeline.lastTime = 1.25
+    frozenPipeline.writeViewGlobals = () => {}
+    frozenPipeline.updateGlobalUniforms = (t) => { seenTime = t }
+    frozenPipeline.executeGraphPass = () => 1
+    frozenPipeline.backend.beginFrame = () => {}
+    frozenPipeline.backend.endFrame = () => {}
+    frozenPipeline.renderFrozenPointConsumers(Object.create({ time: 99, emitterStep: 'bad' }))
+    if (seenTime !== 1.25) throw new Error(`inherited time/emitterStep should be ignored, got seenTime=${seenTime}`)
+    seenTime = null
+    frozenPipeline.renderFrozenPointConsumers({ time: 7.5 })
+    if (seenTime !== 7.5) throw new Error(`own time should be honored, got seenTime=${seenTime}`)
+    const aborted = frozenPipeline.renderFrozenPointConsumers({ emitterStep: 'bad' })
+    if (aborted !== 0) throw new Error(`own invalid emitterStep should return 0, got ${aborted}`)
+})
+
 runTests()
