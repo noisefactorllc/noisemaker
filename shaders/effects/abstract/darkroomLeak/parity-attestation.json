@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/darkroomLeak",
-  "sourceHash": "09786f4ff9b8ccc3f44585a559fa6c8246a309ca2fa4af9647e015bd0b2c5bd7",
+  "sourceHash": "c74b822d628419d0bbd511175fabb929bf1b3347a8f454d232c16f20cf97308b",
   "caseHash": "7ee02ec0d33aa2557907946f2ed20e6a6f170e6e9bbe3d661eb942e6842b1912",
   "resolution": [
     64,
