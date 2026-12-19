@@ -2522,6 +2522,31 @@ test('GAP-768: MidiState.registerPort, MidiState.getZoneVoice, and AudioState.re
     assertEqual(inhCountDev.channelCount, 1)
 })
 
+test('GAP-767: MidiState.getPortState, AudioState.setChannelValues, and AudioState.getDeviceChannelState require own properties', () => {
+    const ms = new MidiState()
+    ms.registerPort({ id: 'port1', name: 'keys', connected: true })
+    assertEqual(ms.getPortState(Object.create({ id: 'port1' })), ms)
+    assertEqual(ms.getPortState(Object.create({ name: 'keys' })), ms)
+    assertEqual(ms.getPortState({ id: 'port1' }) !== ms, true)
+    assertEqual(ms.getPortState({ name: 'keys' }) !== ms, true)
+
+    const as = new AudioState()
+    as.registerDevice({ id: 'dev1', name: 'mic', connected: true, channelCount: 2 })
+    as.setChannelValues('dev1', 1, Object.create({ low: 0.9, mid: 0.8, high: 0.7, vol: 0.6, raw: 0.5 }))
+    const ch1 = as.getDeviceChannelState({ id: 'dev1', channel: 1 })
+    assertEqual(ch1.low, 0)
+    assertEqual(ch1.mid, 0)
+    assertEqual(ch1.high, 0)
+    assertEqual(ch1.vol, 0)
+    assertEqual(ch1.raw, 0)
+    as.setChannelValues('dev1', 1, { low: 0.4 })
+    assertEqual(ch1.low, 0.4)
+    assertEqual(as.getDeviceChannelState(Object.create({ id: 'dev1', channel: 1 })), as)
+    assertEqual(as.getDeviceChannelState(Object.create({ name: 'mic', channel: 1 })), as)
+    assertEqual(as.getDeviceChannelState({ id: 'dev1', channel: 1 }), ch1)
+    assertEqual(as.getDeviceChannelState({ name: 'mic', channel: 1 }), ch1)
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

@@ -318,16 +318,18 @@ export class MidiState {
      */
     getPortState(selector = {}) {
         const sel = selector && typeof selector === 'object' ? selector : {}
-        if (!sel.name && !sel.id) return this
-        if (sel.id) {
-            const entry = this._ports?.get(sel.id)
+        const selName = Object.hasOwn(sel, 'name') ? sel.name : undefined
+        const selId = Object.hasOwn(sel, 'id') ? sel.id : undefined
+        if (!selName && !selId) return this
+        if (selId) {
+            const entry = this._ports?.get(selId)
             return entry?.connected ? entry.state : null
         }
         if (this._portInventory) {
-            const entry = this._ports?.get(this._portInventory.get(sel.name))
+            const entry = this._ports?.get(this._portInventory.get(selName))
             return entry?.connected ? entry.state : null
         }
-        return this._portsByName?.get(sel.name) ?? null
+        return this._portsByName?.get(selName) ?? null
     }
 
     /** Physical discovery is independent of which inputs could be opened. */
@@ -853,11 +855,11 @@ export class AudioState {
         if (!state) return false
         if (!values || typeof values !== 'object') return true
         for (const key of ['low', 'mid', 'high', 'vol']) {
-            if (Number.isFinite(values[key])) {
+            if (Object.hasOwn(values, key) && Number.isFinite(values[key])) {
                 state[key] = Math.max(0, Math.min(1, values[key]))
             }
         }
-        if (Number.isFinite(values.raw)) state.setRaw(values.raw)
+        if (Object.hasOwn(values, 'raw') && Number.isFinite(values.raw)) state.setRaw(values.raw)
         return true
     }
 
@@ -876,19 +878,22 @@ export class AudioState {
      */
     getDeviceChannelState(selector = {}) {
         const sel = selector && typeof selector === 'object' ? selector : {}
-        if (!sel.name && !sel.id && sel.channel === undefined) return this
-        if (!Number.isInteger(sel.channel) || sel.channel < 1 || sel.channel > 32) return null
-        if (!sel.name && !sel.id) return this.getDefaultChannelState(sel.channel)
+        const selName = Object.hasOwn(sel, 'name') ? sel.name : undefined
+        const selId = Object.hasOwn(sel, 'id') ? sel.id : undefined
+        const selChannel = Object.hasOwn(sel, 'channel') ? sel.channel : undefined
+        if (!selName && !selId && selChannel === undefined) return this
+        if (!Number.isInteger(selChannel) || selChannel < 1 || selChannel > 32) return null
+        if (!selName && !selId) return this.getDefaultChannelState(selChannel)
         let entry
-        if (sel.id) {
-            entry = this._devices?.get(sel.id)
-        } else if (sel.name) {
+        if (selId) {
+            entry = this._devices?.get(selId)
+        } else if (selName) {
             entry = this._deviceInventory
-                ? this._devices?.get(this._deviceInventory.get(sel.name))
-                : this._devicesByName?.get(sel.name)
+                ? this._devices?.get(this._deviceInventory.get(selName))
+                : this._devicesByName?.get(selName)
         }
         if (!entry?.connected) return null
-        return entry.channels.get(sel.channel) || null
+        return entry.channels.get(selChannel) || null
     }
 
     /** Mark one audio device unavailable while retaining its identity. */
