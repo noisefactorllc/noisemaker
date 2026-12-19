@@ -849,17 +849,19 @@ export class WebGPUBackend extends Backend {
         const hasUsageEnum = typeof GPUTextureUsage !== 'undefined'
         const missingCopySrc = hasUsageEnum && srcUsage !== 0 && (srcUsage & GPUTextureUsage.COPY_SRC) === 0
         const missingCopyDst = hasUsageEnum && dstUsage !== 0 && (dstUsage & GPUTextureUsage.COPY_DST) === 0
-        const incompatible = srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
-            srcFormat !== dstFormat || missingCopySrc || missingCopyDst
+        const incompatible = srcFormat !== dstFormat || missingCopySrc || missingCopyDst
 
         if (srcTex.is3D || dstTex.is3D) {
             // The resample pass only accepts 2D textures.
-            if (!srcTex.is3D || !dstTex.is3D || incompatible || srcTex.depth !== dstTex.depth ||
+            if (!srcTex.is3D || !dstTex.is3D || incompatible ||
+                srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
+                srcTex.depth !== dstTex.depth ||
                 !Number.isInteger(srcTex.depth) || srcTex.depth <= 0) {
                 console.warn(`[copyTexture] Incompatible 3D texture copy: src=${srcId}, dst=${dstId}`)
                 return
             }
-        } else if (incompatible || srcTex.mipLevels > 1 || dstTex.mipLevels > 1) {
+        } else if (srcTex.width !== dstTex.width || srcTex.height !== dstTex.height ||
+            srcTex.mipLevels > 1 || dstTex.mipLevels > 1 || incompatible) {
             this.copyTextureScaled(srcId, dstId)
             return
         }
