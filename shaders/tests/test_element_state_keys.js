@@ -11,7 +11,7 @@ import {
     registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums, loadPortablePackage
 } from '../src/index.js'
 import { compileGraph, recompile } from '../src/runtime/compiler.js'
-import { elementIdentity, elementStateKey } from '../src/runtime/expander.js'
+import { expand, elementIdentity, elementStateKey } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
@@ -390,4 +390,18 @@ test('elementIdentity and elementStateKey validate object and string inputs', ()
         assert.throws(() => elementStateKey(bad, 'synth.noise'), TypeError)
         assert.throws(() => elementStateKey('a', bad), TypeError)
     }
+})
+
+test('elementKeys preserves own __proto__ identity without mutating prototype (GAP-743)', () => {
+    const res = expand({
+        plans: [{ chain: [{ op: 'filter.feedback', temp: 0, args: { _id: '__proto__' } }] }],
+    })
+    assert.equal(Object.getPrototypeOf(res.elementKeys), Object.prototype)
+    assert.equal(Object.hasOwn(res.elementKeys, '__proto__'), true)
+    assert.equal(Object.getOwnPropertyDescriptor(res.elementKeys, '__proto__').value.op, 'filter.feedback')
+    assert.equal(res.stepStateKeys[0].op, 'filter.feedback')
+    assert.equal(
+        Object.getOwnPropertyDescriptor(res.elementKeys, '__proto__').value.state._selfTex,
+        res.stepStateKeys[0].state._selfTex
+    )
 })

@@ -31,6 +31,16 @@ function safeText(value) {
 function ownProp(obj, key) {
     return hasOwn(obj, key) ? obj[key] : undefined
 }
+
+function defineOwnProp(obj, key, value) {
+    Object.defineProperty(obj, key, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true
+    })
+    return obj
+}
 // Compiled control-flow plan type -> DSL keyword
 const CONTROL_FLOW_KEYWORDS = Object.assign(Object.create(null), {
     Branch: 'if',
@@ -858,18 +868,24 @@ export function expand(compilationResult, options = {}) {
             const identity = !legacy1x && typeof step.args?._id === 'string' && !step.idDuplicate ? elementIdentity(step) : null
             const stateKey = identity !== null ? elementStateKey(identity, step.op) : null
             const stateId = stateKey ?? nodeId
-            const elementState = stateKey ? (elementKeys[identity] = { op: step.op, key: stateKey, state: {} }).state : null
+            let elementState = null
+            if (stateKey) {
+                const record = { op: step.op, key: stateKey, state: {} }
+                defineOwnProp(elementKeys, identity, record)
+                elementState = record.state
+            }
             // Each element's own state names, keyed or by position, for a host
             // that moves an element's state as it names it (stateKeysOf()).
-            const stepRecord = (stepStateKeys[tempKey] = { op: step.op, state: {} })
+            const stepRecord = { op: step.op, state: {} }
+            defineOwnProp(stepStateKeys, tempKey, stepRecord)
             const ownState = stepRecord.state
             const recordState = (name, keyed, own) => {
-                if (own) ownState[name] = keyed
-                if (elementState && keyed.includes(stateKey)) elementState[name] = keyed
+                if (own) defineOwnProp(ownState, name, keyed)
+                if (elementState && keyed.includes(stateKey)) defineOwnProp(elementState, name, keyed)
             }
             const recordSharedBinding = (texName, groupMeta, virtualTexId) => {
                 if (!stepRecord.shared) stepRecord.shared = {}
-                if (!stepRecord.shared[texName]) {
+                if (!hasOwn(stepRecord.shared, texName)) {
                     const entry = {
                         step: step.temp,
                         op: step.op,
@@ -884,7 +900,7 @@ export function expand(compilationResult, options = {}) {
                         ownerKey: groupMeta.ownerKey ?? null,
                         key: virtualTexId
                     }
-                    stepRecord.shared[texName] = entry
+                    defineOwnProp(stepRecord.shared, texName, entry)
                     cooperatingBindings.push(entry)
                 }
             }
