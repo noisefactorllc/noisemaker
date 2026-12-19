@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/plasmaBreaker",
-  "sourceHash": "f7827d8977bf021582e2853945f949bd9b73d7dd915e2ce1577fafdc45ab3ea6",
+  "sourceHash": "03f5c05bfed5b442dbc20e5ca69b3f991cff9a3681cd5ddeb129c27aca868f24",
   "caseHash": "fa8adcedcc30b6d7bc6cd2da91c3688d0ba370d3e46117834bbb01286cec9518",
   "resolution": [
     64,
