@@ -1024,5 +1024,19 @@ test('GAP-637: withLegacyEdition validates fn before mutating edition and regist
     assert.equal(Object.keys(ed.paramAliases).length, 0, 'string paramAliases is not registered')
 })
 
+test('GAP-787: withLegacyEdition ignores prototype-inherited userEffects option', async () => {
+    const { createLegacyEdition, withLegacyEdition } = await import('../src/runtime/shaders-pragma.js')
+    const ed = createLegacyEdition('1', 'cdn')
+    const userEffects = new Map([['user/inh787', { namespace: 'user', name: 'inh787', instance: { func: 'inh787' } }]])
+
+    let inheritedSize = -1
+    withLegacyEdition(ed, () => { inheritedSize = ed.effects.size }, Object.create({ userEffects }))
+    assert.equal(inheritedSize, 0)
+
+    let ownSize = -1
+    withLegacyEdition(ed, () => { ownSize = ed.effects.size }, { userEffects })
+    assert.equal(ownSize, 2)
+})
+
 // Keep import referenced even if no test adds a global effect directly.
 assert.equal(typeof registerEffect, 'function')

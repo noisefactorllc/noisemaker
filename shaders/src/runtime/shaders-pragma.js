@@ -254,7 +254,9 @@ export function withLegacyEdition(edition, fn, options = {}) {
     if (typeof fn !== 'function') {
         throw new TypeError('withLegacyEdition: fn must be a function')
     }
-    const { userEffects = null } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawUserEffects = Object.hasOwn(opts, 'userEffects') ? opts.userEffects : undefined
+    const userEffects = rawUserEffects === undefined ? null : rawUserEffects
     const addedUserKeys = []
     const addedUserOps = []
     const addedUserStarters = []
