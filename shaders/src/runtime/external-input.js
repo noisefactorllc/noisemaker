@@ -13,6 +13,7 @@
 let midiNoteOrder = 0
 const unscopedMidiOrigin = Symbol('unscoped MIDI input')
 const retainedResetControllers = new Set([0, 32, 7, 10, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 91, 92, 93, 94, 95])
+const MAX_ANALYSER_BINS = 65536
 
 function formatErrorValue(value) {
     if (typeof value === 'string') return value
@@ -724,7 +725,7 @@ export class AudioState {
             : 5
 
         const binCount = Number.isInteger(analyser.frequencyBinCount) && analyser.frequencyBinCount >= 0
-            ? analyser.frequencyBinCount
+            ? Math.min(analyser.frequencyBinCount, MAX_ANALYSER_BINS)
             : 0
         if (!this._frequencyData || this._frequencyData.length !== binCount) {
             this._frequencyData = new Uint8Array(binCount)

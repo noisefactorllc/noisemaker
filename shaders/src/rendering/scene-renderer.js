@@ -206,9 +206,23 @@ class MainView extends CameraNode {
  * @param {number} face - CUBE_FACES index
  * @param {number} upSign - +1 for a cube-texture capture, -1 for a readback
  */
+function formatDiagnosticValue(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
+}
+
 function aimCameraAtCubeFace(camera, position, face, upSign) {
   if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
-    throw new RangeError(`Invalid cubemap face index ${face}: expected an integer in 0..${CUBE_FACES.length - 1}`)
+    throw new RangeError(`Invalid cubemap face index ${formatDiagnosticValue(face)}: expected an integer in 0..${CUBE_FACES.length - 1}`)
   }
   const cubeFace = CUBE_FACES[face]
   for (let i = 0; i < 3; i++) {
@@ -280,10 +294,18 @@ const ZERO_LIGHT_COLOR = Object.freeze([0, 0, 0])
 const DEFAULT_LIGHT_DIRECTION = Object.freeze([0, -1, 0])
 
 function safeLightDirection(dir) {
-  if (!dir || dir.length < 3) return DEFAULT_LIGHT_DIRECTION
-  const x = Number(dir[0])
-  const y = Number(dir[1])
-  const z = Number(dir[2])
+  if (!dir || typeof dir !== 'object' || !(dir.length >= 3)) return DEFAULT_LIGHT_DIRECTION
+  let x, y, z
+  try {
+    if (typeof dir[0] === 'symbol' || typeof dir[1] === 'symbol' || typeof dir[2] === 'symbol') {
+      return DEFAULT_LIGHT_DIRECTION
+    }
+    x = Number(dir[0])
+    y = Number(dir[1])
+    z = Number(dir[2])
+  } catch {
+    return DEFAULT_LIGHT_DIRECTION
+  }
   if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
     return DEFAULT_LIGHT_DIRECTION
   }
@@ -308,7 +330,7 @@ const GBUF_OUTPUTS = Object.freeze({
 })
 
 /** Hoisted out of `meshNodes.find(...)`, which built a closure every frame. */
-const IS_PLANAR_REFLECTOR = node => node.planarReflection
+const IS_PLANAR_REFLECTOR = node => Boolean(node && node.planarReflection)
 const HAS_INSTANCES = node => Boolean(node && Array.isArray(node.instances) && node.instances.length > 0)
 
 /**
@@ -738,7 +760,7 @@ export class SceneRenderer {
 
   resize(width, height) {
     if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
-      throw new RangeError(`SceneRenderer resize dimensions must be positive integers, got ${width}x${height}`)
+      throw new RangeError(`SceneRenderer resize dimensions must be positive integers, got ${formatDiagnosticValue(width)}x${formatDiagnosticValue(height)}`)
     }
     this._width = width
     this._height = height
@@ -776,9 +798,11 @@ export class SceneRenderer {
 
     const camera = cameraOverride || this._mainView
     if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances()
-    const meshNodes = sceneTree.getMeshNodes()
-    const volumeNodes = sceneTree.getVolumeNodes()
-    const lights = sceneTree.lights || []
+    const rawMeshNodes = sceneTree.getMeshNodes()
+    const rawVolumeNodes = sceneTree.getVolumeNodes()
+    const meshNodes = Array.isArray(rawMeshNodes) ? rawMeshNodes : []
+    const volumeNodes = Array.isArray(rawVolumeNodes) ? rawVolumeNodes : []
+    const lights = Array.isArray(sceneTree.lights) ? sceneTree.lights : []
     const settings = sceneTree.settings || {}
     const materials = sceneTree.materials || {}
     const width = this._width
@@ -1418,7 +1442,7 @@ export class SceneRenderer {
    */
   async renderCubemapFace(sceneTree, clock, face, target) {
     if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
-      throw new RangeError(`Invalid cubemap face index ${face}: expected an integer in 0..${CUBE_FACES.length - 1}`)
+      throw new RangeError(`Invalid cubemap face index ${formatDiagnosticValue(face)}: expected an integer in 0..${CUBE_FACES.length - 1}`)
     }
     if (!sceneTree || typeof sceneTree !== 'object') {
       throw new TypeError('SceneRenderer.renderCubemapFace requires a SceneTree')

@@ -756,5 +756,24 @@ render(o0)`
     assert.strictEqual(mesh2.kwargs.rot.elements[0].id.value, mesh1.kwargs.rot.elements[0].id.value)
 })
 
+test('unparse tolerates non-array scene AST args, elements, chain, and comment fields', () => {
+    const c1 = compile('search synth\nscene(mesh("box")).write(o0)')
+    c1.plans[0].chain[0].args._ast.args = 123
+    assert.match(unparse(c1), /scene\(\)/)
+
+    const c2 = compile('search synth\nscene(mesh("box")).write(o0)')
+    c2.plans[0].chain[0].args._ast.args[0].commentsBefore = 42
+    c2.plans[0].chain[0].args._ast.commentsAtEnd = { length: 1 }
+    assert.match(unparse(c2), /mesh\("box"\)/)
+
+    const c3 = compile('search synth\nscene(mesh("box")).write(o0)')
+    c3.plans[0].chain[0].args._ast.args[0] = { type: 'ArrayLiteral', elements: 123 }
+    assert.match(unparse(c3), /\[\]/)
+
+    const c4 = compile('search synth\nscene(mesh("box")).write(o0)')
+    c4.plans[0].chain[0].args._ast.args[0] = { type: 'Chain', chain: 123 }
+    assert.match(unparse(c4), /scene\(/)
+})
+
 console.log(`\nScene round-trip: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

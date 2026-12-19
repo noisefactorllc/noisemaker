@@ -2464,6 +2464,38 @@ await asyncTest('GAP-636: MidiState, AudioState, MidiInputManager, and AudioInpu
     }
 })
 
+test('MIDI status validation, analyser bin cap, and manager callback guards', () => {
+    const midi = new MidiState()
+    midi.handleMessage([Symbol('s'), 60, 100])
+    midi.handleMessage([Object.create(null), 60, 100])
+    midi.handleMessage([-1, 60, 100])
+    midi.handleMessage([256, 60, 100])
+    assertEqual(midi.clockCount, 0, 'invalid status bytes are ignored')
+    assertEqual(midi.getChannel(1).gate, 0, 'invalid status bytes do not mutate channel state')
+
+    const audio = new AudioState()
+    let seenLen = -1
+    audio.updateFromAnalyser({
+        frequencyBinCount: Number.MAX_SAFE_INTEGER,
+        getByteFrequencyData(buf) { seenLen = buf.length },
+    })
+    assert(seenLen > 0 && seenLen <= 65536, `huge frequencyBinCount is capped safely, got ${seenLen}`)
+
+    const midiMgr = new MidiInputManager({})
+    midiMgr.onStatusChange(123)
+    midiMgr.onPortsChange('not-a-fn')
+    midiMgr.disable()
+    midiMgr._onStatusChange = 123
+    midiMgr._onPortsChange = {}
+    midiMgr.disable()
+
+    const audioMgr = new AudioInputManager({})
+    audioMgr.onStatusChange(123)
+    audioMgr._notifyStatus('ignored')
+    audioMgr._onStatusChange = 123
+    audioMgr._notifyStatus('ignored')
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

@@ -3506,4 +3506,34 @@ function recordingBackend() {
   )
 }
 
+// SceneRenderer formats Symbol/null-prototype resize/face inputs safely and normalizes non-array lights/nodes
+{
+  const backend = stubBackend()
+  const renderer = new SceneRenderer(backend, null)
+  await renderer.initialize(32, 32)
+
+  for (const bad of [Symbol('d'), Object.create(null)]) {
+    assert.throws(() => renderer.resize(bad, 10), RangeError)
+    assert.throws(() => renderer.resize(10, bad), RangeError)
+    await assert.rejects(() => renderer.renderCubemapFace({}, null, bad, 'screen'), RangeError)
+  }
+
+  // Non-convertible light direction entries fall back cleanly instead of throwing TypeError
+  renderer._buildLightingUniforms(
+    renderer._lightingPassState,
+    [0, 0, 5],
+    [{ direction: [Symbol('x'), 0, 0] }, { direction: [Object.create(null), 0, 0] }],
+    [0, 0, 0], [0, 0, 0], [0, 0, 0], 0, 0
+  )
+  assert.deepStrictEqual([...renderer._lightingPassState.pass.uniforms['u_lights[0].direction']], [0, -1, 0])
+  assert.deepStrictEqual([...renderer._lightingPassState.pass.uniforms['u_lights[1].direction']], [0, -1, 0])
+
+  // Non-array lights / null mesh entries render without crashing
+  await renderer.render({
+    getMeshNodes: () => [null],
+    getVolumeNodes: () => null,
+    lights: {},
+  }, null)
+}
+
 console.log('Scene renderer tests passed')

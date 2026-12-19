@@ -124,8 +124,8 @@ function canonicalSceneKeywords(callName, kwargs) {
 
 // The comments the parser keeps inside a call, an array or an object
 // (keepComments in parser.js): before an entry, and after the last one.
-const commentsBefore = node => (node && typeof node === 'object' && Array.isArray(node.commentsBefore) ? node.commentsBefore : [])
-const commentsAtEnd = node => (node && typeof node === 'object' && Array.isArray(node.commentsAtEnd) ? node.commentsAtEnd : [])
+const commentsBefore = node => (node && typeof node === 'object' && Array.isArray(node.commentsBefore)) ? node.commentsBefore : []
+const commentsAtEnd = node => (node && typeof node === 'object' && Array.isArray(node.commentsAtEnd)) ? node.commentsAtEnd : []
 
 // The fields of the value nodes that osc(), audio() and midi() become, in the
 // parser's parameter order, with the call that writes each.
@@ -150,9 +150,17 @@ function valueNodeFields(node) {
 function sceneChildren(node) {
     if (!node || typeof node !== 'object') return []
     switch (node.type) {
-        case 'Call': return [...Object.values(node.kwargs ?? {}), ...(Array.isArray(node.args) ? node.args : [])]
+        case 'Call': {
+            const kw = node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs)
+                ? Object.values(node.kwargs)
+                : []
+            const args = Array.isArray(node.args) ? node.args : []
+            return [...kw, ...args]
+        }
         case 'ArrayLiteral': return Array.isArray(node.elements) ? node.elements : []
-        case 'Object': return Object.values(node.properties ?? {})
+        case 'Object': return node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)
+            ? Object.values(node.properties)
+            : []
         case 'Chain': return Array.isArray(node.chain) ? node.chain : []
         case 'Oscillator':
         case 'Audio':
@@ -216,7 +224,10 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??
                     formatSceneAst(value, depth, searchOrder, active)
                 const positionals = Array.isArray(node.args) ? node.args : []
-                const keywords = canonicalSceneKeywords(node.name, node.kwargs)
+                const keywords = canonicalSceneKeywords(
+                    node.name,
+                    node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs) ? node.kwargs : undefined
+                )
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
                     (SCENE_BLOCK_CALLS.has(node.name) || hasSceneComments(node))) {
                     // Settings first, then children, one per line. Positional and
@@ -261,7 +272,9 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 return `[${elements.map(element => formatSceneAst(element, null, searchOrder, active)).join(', ')}]`
             }
             case 'Object': {
-                const properties = Object.entries(node.properties ?? {})
+                const properties = node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)
+                    ? Object.entries(node.properties)
+                    : []
                 if (indent !== null && hasSceneComments(node)) {
                     const inner = `${indent}  `
                     const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active)}` }))
