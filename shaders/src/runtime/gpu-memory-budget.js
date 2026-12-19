@@ -43,16 +43,36 @@ export const TEXTURE_FORMAT_BYTES_PER_PIXEL = Object.freeze({
     'depth24plus-stencil8': 4,
 })
 
+function formatValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function toIdSet(value) {
+    if (value == null || typeof value === 'string' || typeof value[Symbol.iterator] !== 'function') {
+        return new Set()
+    }
+    return new Set(value)
+}
+
 function assertNonNegativeSafeInteger(value, label) {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-        throw new RangeError(`${label} must be a non-negative safe integer, got ${value}`)
+        throw new RangeError(`${label} must be a non-negative safe integer, got ${formatValue(value)}`)
     }
     return value
 }
 
 function assertPositiveSafeInteger(value, label) {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
-        throw new RangeError(`${label} must be a positive safe integer, got ${value}`)
+        throw new RangeError(`${label} must be a positive safe integer, got ${formatValue(value)}`)
     }
     return value
 }
@@ -92,7 +112,7 @@ export function alignBytes(bytes, alignment = 1) {
 
 export function bytesPerPixelForFormat(format) {
     if (typeof format !== 'string' || !Object.hasOwn(TEXTURE_FORMAT_BYTES_PER_PIXEL, format)) {
-        throw new TypeError(`Unsupported texture format for memory accounting: ${String(format)}`)
+        throw new TypeError(`Unsupported texture format for memory accounting: ${formatValue(format)}`)
     }
     return TEXTURE_FORMAT_BYTES_PER_PIXEL[format]
 }
@@ -167,13 +187,14 @@ export function computeBufferBytes(byteLength, alignment = 4) {
 export class GpuMemoryBudgetError extends RangeError {
     constructor(message, details = {}) {
         super(message)
+        const safeDetails = details && typeof details === 'object' ? details : {}
         this.name = 'GpuMemoryBudgetError'
         this.code = 'GPU_MEMORY_BUDGET_EXCEEDED'
-        this.requiredBytes = details.requiredBytes ?? 0
-        this.liveBytes = details.liveBytes ?? 0
-        this.additionalBytes = details.additionalBytes ?? 0
-        this.limitBytes = details.limitBytes ?? 0
-        this.context = details.context ?? 'allocation'
+        this.requiredBytes = safeDetails.requiredBytes ?? 0
+        this.liveBytes = safeDetails.liveBytes ?? 0
+        this.additionalBytes = safeDetails.additionalBytes ?? 0
+        this.limitBytes = safeDetails.limitBytes ?? 0
+        this.context = safeDetails.context ?? 'allocation'
     }
 }
 
@@ -185,7 +206,7 @@ function normalizeAllocationRecord(record) {
         throw new TypeError('Budget allocation record requires a non-empty string id')
     }
     if (!VALID_CATEGORIES.has(record.category)) {
-        throw new TypeError(`Invalid GPU memory category: ${String(record.category)}`)
+        throw new TypeError(`Invalid GPU memory category: ${formatValue(record.category)}`)
     }
     const bytes = assertNonNegativeSafeInteger(record.bytes, `allocation "${record.id}" bytes`)
     return {
@@ -270,7 +291,7 @@ export class GpuMemoryBudget {
         const check = this.canAdmit(additionalBytes)
         if (!check.ok) {
             throw new GpuMemoryBudgetError(
-                `GPU memory budget exceeded during ${context}: required ${check.requiredBytes} B ` +
+                `GPU memory budget exceeded during ${formatValue(context)}: required ${check.requiredBytes} B ` +
                 `(live ${check.liveBytes} B + new ${check.additionalBytes} B) > limit ${check.limitBytes} B`,
                 { ...check, context }
             )
@@ -308,7 +329,7 @@ export class GpuMemoryBudget {
     updateHandle(id, handle) {
         const entry = this._allocations.get(id)
         if (!entry) {
-            throw new Error(`Cannot update handle for unknown GPU memory allocation id: ${id}`)
+            throw new Error(`Cannot update handle for unknown GPU memory allocation id: ${formatValue(id)}`)
         }
         entry.handle = handle
     }
@@ -323,7 +344,7 @@ export class GpuMemoryBudget {
 
     releaseMany(ids) {
         let released = 0
-        for (const id of ids) {
+        for (const id of toIdSet(ids)) {
             const entry = this._allocations.get(id)
             if (entry) {
                 this._allocations.delete(id)
@@ -378,7 +399,7 @@ export class GpuMemoryBudget {
                 throw new Error(`Allocation id "${entry.id}" already exists and is not listed in releaseIds`)
             }
             seenFinalIds.add(entry.id)
-            additionalBytes = safeAddBytes(additionalBytes, entry.bytes, `${context} bytes`)
+            additionalBytes = safeAddBytes(additionalBytes, entry.bytes, `${formatValue(context)} bytes`)
             normalized.push(entry)
         }
 
@@ -428,7 +449,7 @@ export class GpuMemoryBudget {
         if (!callbacks || typeof callbacks.allocate !== 'function') {
             throw new TypeError('GpuMemoryBudget.transaction requires callbacks.allocate')
         }
-        const releaseSet = new Set(callbacks.releaseIds || [])
+        const releaseSet = toIdSet(callbacks.releaseIds)
         const context = callbacks.context || 'staged-replacement'
         const stagedKeys = this._stageTransaction(plannedRecords, releaseSet, context)
 
@@ -476,7 +497,7 @@ export class GpuMemoryBudget {
         if (!callbacks || typeof callbacks.allocate !== 'function') {
             throw new TypeError('GpuMemoryBudget.transactionAsync requires callbacks.allocate')
         }
-        const releaseSet = new Set(callbacks.releaseIds || [])
+        const releaseSet = toIdSet(callbacks.releaseIds)
         const context = callbacks.context || 'staged-replacement'
         const stagedKeys = this._stageTransaction(plannedRecords, releaseSet, context)
 
@@ -517,17 +538,19 @@ export class GpuMemoryBudget {
     breakdown() {
         const byCategory = { object: 0, order: 0, view: 0, target: 0 }
         const byOwner = Object.create(null)
+        const addOwner = (entry) => {
+            if (entry.owner !== null && entry.owner !== undefined) {
+                const ownerKey = typeof entry.owner === 'string' ? entry.owner : formatValue(entry.owner)
+                byOwner[ownerKey] = (byOwner[ownerKey] || 0) + entry.bytes
+            }
+        }
         for (const entry of this._allocations.values()) {
             byCategory[entry.category] += entry.bytes
-            if (entry.owner !== null) {
-                byOwner[entry.owner] = (byOwner[entry.owner] || 0) + entry.bytes
-            }
+            addOwner(entry)
         }
         for (const entry of this._staged.values()) {
             byCategory[entry.category] += entry.bytes
-            if (entry.owner !== null) {
-                byOwner[entry.owner] = (byOwner[entry.owner] || 0) + entry.bytes
-            }
+            addOwner(entry)
         }
         return {
             totalBytes: this._liveBytes,
@@ -558,13 +581,6 @@ const OBJECT_TEXTURE_RE = /(?:^global_(?:xyz|vel|rgba|ids)(?:_|$)|^point_resourc
  *   rowAlignment?: number
  * }} [options]
  */
-function toIdSet(value) {
-    if (value == null || typeof value === 'string' || typeof value[Symbol.iterator] !== 'function') {
-        return new Set()
-    }
-    return new Set(value)
-}
-
 export function measurePipelineBytes(pipeline, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
     const backend = pipeline?.backend

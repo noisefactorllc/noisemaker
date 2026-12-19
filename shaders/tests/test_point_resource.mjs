@@ -5,6 +5,7 @@ import {
     GpuMemoryBudget,
     GpuMemoryBudgetError,
     alignBytes,
+    bytesPerPixelForFormat,
     computeBufferBytes,
     computeStagingBufferBytes,
     computeTextureBytes,
@@ -1783,4 +1784,80 @@ test('measurePipelineBytes tolerates null options, non-iterable ID lists, and Sy
     })
     assert.equal(withExplicitSym.byCategory.order, 64)
     assert.equal(withExplicitSym.byCategory.target, 0)
+})
+
+test('GpuMemoryBudget and byte helpers safely handle Symbol, null-prototype, null details, and non-iterable IDs (#1002)', async () => {
+    const nullProto = Object.create(null)
+    const badToString = { toString() { throw new Error('boom') } }
+    const sym = Symbol('x')
+
+    for (const bad of [sym, nullProto, badToString]) {
+        assert.throws(() => alignBytes(bad), RangeError)
+        assert.throws(() => alignBytes(16, bad), RangeError)
+        assert.throws(() => bytesPerPixelForFormat(bad), (err) => err instanceof TypeError && /Unsupported texture format/.test(err.message))
+    }
+
+    const errWithNull = new GpuMemoryBudgetError('boom', null)
+    assert.equal(errWithNull.requiredBytes, 0)
+    assert.equal(errWithNull.liveBytes, 0)
+    assert.equal(errWithNull.additionalBytes, 0)
+    assert.equal(errWithNull.limitBytes, 0)
+    assert.equal(errWithNull.context, 'allocation')
+
+    const budget = new GpuMemoryBudget({ limitBytes: 256 })
+    for (const bad of [sym, nullProto, badToString]) {
+        assert.throws(
+            () => budget.reserve({ id: 'bad_cat', category: bad, bytes: 16 }),
+            (err) => err instanceof TypeError && /Invalid GPU memory category/.test(err.message)
+        )
+        assert.throws(
+            () => budget.assertCanAdmit(512, bad),
+            GpuMemoryBudgetError
+        )
+        assert.throws(
+            () => budget.updateHandle(bad, {}),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /unknown GPU memory allocation id/.test(err.message)
+        )
+    }
+
+    budget.reserve({ id: 'a', category: 'object', bytes: 32, owner: nullProto })
+    budget.reserve({ id: 'b', category: 'view', bytes: 16, owner: sym })
+    budget.reserve({ id: 'c', category: 'target', bytes: 8, owner: 'node_0' })
+    budget.reserve({ id: 'd', category: 'order', bytes: 4, owner: badToString })
+
+    assert.equal(budget.releaseMany(null), 0)
+    assert.equal(budget.releaseMany(123), 0)
+    assert.equal(budget.releaseMany('a'), 0)
+    assert.equal(budget.releaseMany({}), 0)
+    assert.equal(budget.liveBytes, 60)
+
+    let stagedBreakdown = null
+    const syncRes = budget.transaction(
+        [{ id: 'staged_1', category: 'object', bytes: 12, owner: nullProto }],
+        {
+            releaseIds: 123,
+            allocate: () => {
+                stagedBreakdown = budget.breakdown()
+                return 'ok'
+            },
+        }
+    )
+    assert.equal(syncRes, 'ok')
+    assert.equal(stagedBreakdown.totalBytes, 72)
+    assert.equal(stagedBreakdown.byOwner['[object Object]'], 48)
+    assert.equal(stagedBreakdown.byOwner['Symbol(x)'], 16)
+    assert.equal(stagedBreakdown.byOwner.node_0, 8)
+
+    const asyncRes = await budget.transactionAsync([], {
+        releaseIds: 123,
+        allocate: async () => 'async_ok',
+    })
+    assert.equal(asyncRes, 'async_ok')
+
+    const finalBreakdown = budget.breakdown()
+    assert.equal(finalBreakdown.totalBytes, 72)
+    assert.equal(finalBreakdown.byOwner.node_0, 8)
+    assert.equal(finalBreakdown.byOwner['Symbol(x)'], 16)
+    assert.equal(budget.releaseMany(['a', 'b', 'c', 'd', 'staged_1']), 72)
+    assert.equal(budget.liveBytes, 0)
 })
