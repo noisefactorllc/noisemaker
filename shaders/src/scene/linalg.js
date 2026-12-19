@@ -2,6 +2,19 @@
 const multiplyScratch = new Float64Array(16)
 const inverseScratch = new Float64Array(32)
 
+function normalize3(vx, vy, vz) {
+  const sq = vx * vx + vy * vy + vz * vz
+  if (sq > 0 && Number.isFinite(sq)) {
+    const inv = 1 / Math.sqrt(sq)
+    return [vx * inv, vy * inv, vz * inv]
+  }
+  const max = Math.max(Math.abs(vx), Math.abs(vy), Math.abs(vz))
+  if (max === 0 || !Number.isFinite(max)) return [0, 0, 0]
+  const sx = vx / max, sy = vy / max, sz = vz / max
+  const len = Math.hypot(sx, sy, sz)
+  return len > 0 ? [sx / len, sy / len, sz / len] : [0, 0, 0]
+}
+
 export const vec3 = {
   create: () => new Float32Array(3),
   fromValues: (x, y, z) => new Float32Array([x, y, z])
@@ -41,12 +54,16 @@ export const mat4 = {
     return out
   },
   invert(out, a) {
+    if (!a || !out) return null
+    for (let i = 0; i < 16; i++) {
+      if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) return null
+    }
     const m = inverseScratch
     for (let row = 0; row < 4; row++) for (let col = 0; col < 8; col++) m[row * 8 + col] = col < 4 ? a[col * 4 + row] : Number(col - 4 === row)
     for (let col = 0; col < 4; col++) {
       let pivot = col
       for (let row = col + 1; row < 4; row++) if (Math.abs(m[row * 8 + col]) > Math.abs(m[pivot * 8 + col])) pivot = row
-      if (!m[pivot * 8 + col]) return null
+      if (!m[pivot * 8 + col] || !Number.isFinite(m[pivot * 8 + col])) return null
       if (pivot !== col) for (let j = 0; j < 8; j++) { const v = m[pivot * 8 + j]; m[pivot * 8 + j] = m[col * 8 + j]; m[col * 8 + j] = v }
       const factor = m[col * 8 + col]
       for (let j = 0; j < 8; j++) m[col * 8 + j] /= factor
@@ -54,6 +71,9 @@ export const mat4 = {
         const scale = m[row * 8 + col]
         for (let j = 0; j < 8; j++) m[row * 8 + j] -= scale * m[col * 8 + j]
       }
+    }
+    for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
+      if (!Number.isFinite(m[row * 8 + col + 4])) return null
     }
     for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) out[col * 4 + row] = m[row * 8 + col + 4]
     return out
@@ -74,7 +94,15 @@ export const mat4 = {
     out[0] = Math.hypot(m[0], m[1], m[2]); out[1] = Math.hypot(m[4], m[5], m[6]); out[2] = Math.hypot(m[8], m[9], m[10]); return out
   },
   getRotation(out, m) {
+    if (!m || typeof m !== 'object') {
+      out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
+      return out
+    }
     const sx = Math.fround(Math.hypot(m[0], m[1], m[2])), sy = Math.fround(Math.hypot(m[4], m[5], m[6])), sz = Math.fround(Math.hypot(m[8], m[9], m[10]))
+    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(sz) || sx === 0 || sy === 0 || sz === 0) {
+      out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
+      return out
+    }
     const a = m[0] / sx, b = m[1] / sy, c = m[2] / sz, d = m[4] / sx, e = m[5] / sy, f = m[6] / sz, g = m[8] / sx, h = m[9] / sy, i = m[10] / sz
     const trace = a + e + i
     let t
@@ -82,6 +110,9 @@ export const mat4 = {
     else if (a > e && a > i) { t = Math.sqrt(1 + a - e - i) * 2; out[3] = (f - h) / t; out[0] = t / 4; out[1] = (b + d) / t; out[2] = (g + c) / t }
     else if (e > i) { t = Math.sqrt(1 + e - a - i) * 2; out[3] = (g - c) / t; out[0] = (b + d) / t; out[1] = t / 4; out[2] = (f + h) / t }
     else { t = Math.sqrt(1 + i - a - e) * 2; out[3] = (b - d) / t; out[0] = (g + c) / t; out[1] = (f + h) / t; out[2] = t / 4 }
+    if (!Number.isFinite(out[0]) || !Number.isFinite(out[1]) || !Number.isFinite(out[2]) || !Number.isFinite(out[3])) {
+      out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
+    }
     return out
   },
   perspective(out, fovy, aspect, near, far) {
@@ -100,11 +131,16 @@ export const mat4 = {
   lookAt(out, eye, center, up) {
     let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2]
     if (Math.abs(zx) < 1e-6 && Math.abs(zy) < 1e-6 && Math.abs(zz) < 1e-6) return mat4.identity(out)
-    let n = 1 / Math.sqrt(zx * zx + zy * zy + zz * zz); zx *= n; zy *= n; zz *= n
-    let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx
-    n = Math.sqrt(xx * xx + xy * xy + xz * xz); n = n ? 1 / n : 0; xx *= n; xy *= n; xz *= n
+    ;[zx, zy, zz] = normalize3(zx, zy, zz)
+    let ux = up[0], uy = up[1], uz = up[2]
+    const upMax = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz))
+    if (upMax > 1e150 || (upMax > 0 && upMax < 1e-150)) {
+      ;[ux, uy, uz] = normalize3(ux, uy, uz)
+    }
+    let xx = uy * zz - uz * zy, xy = uz * zx - ux * zz, xz = ux * zy - uy * zx
+    ;[xx, xy, xz] = normalize3(xx, xy, xz)
     let yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx
-    n = Math.sqrt(yx * yx + yy * yy + yz * yz); n = n ? 1 / n : 0; yx *= n; yy *= n; yz *= n
+    ;[yx, yy, yz] = normalize3(yx, yy, yz)
     out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0
     out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0
     out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0

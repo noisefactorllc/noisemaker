@@ -282,3 +282,26 @@ console.log('Scene math tests passed')
     -0.6601867079734802, -0.3923961818218231, -5.248826503753662, 1
   ])
 }
+
+// GAP-281: decomposeTransform, viewUp, planeFromWorldMatrix, and perspective/tile projection guards
+{
+  const decomposed = decomposeTransform([1.5e308, 1.5e308, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+  assert.ok(decomposed.rotation.every(Number.isFinite), `expected finite rotation, got ${JSON.stringify(decomposed.rotation)}`)
+
+  const upOut = new Float64Array(3)
+  assert.deepStrictEqual(Array.from(viewUp(upOut, [0, 1e40, 0], [0, 0, 0], [0, 1, 0])), [0, 0, -1])
+
+  for (const scale of [1e200, 1e-200]) {
+    const pt = new Float32Array(3)
+    const n = new Float32Array(3)
+    planeFromWorldMatrix(pt, n, [scale, 0, 0, 0, 0, 1, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1])
+    vecApprox(n, [0, 1, 0])
+  }
+
+  assert.throws(() => perspectiveMatrix(mat4.create(), 60, 1, 1e200, 2e200), RangeError)
+  assert.throws(() => perspectiveMatrix(mat4.create(), 60, 1e-320, 0.1, 100), RangeError)
+  assert.throws(
+    () => tileFrustumMatrix(mat4.create(), 60, 1e200, 2e200, { x: 0, y: 0, width: 10, height: 10, fullWidth: 10, fullHeight: 10 }),
+    RangeError
+  )
+}
