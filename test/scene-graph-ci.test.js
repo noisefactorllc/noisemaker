@@ -174,7 +174,7 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.doesNotMatch(text, /STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW|QUEUE_REPOSITORY|-f site=|(?<!actions\/workflows\/shaders-2x\.yml)\/dispatches\b/,
     'shaders-2x.yml dispatches no site, docs, export-kit or downstream release')
   const prerelease = jobBlock(text, 'prerelease')
-  assert.match(prerelease, /\n {4}needs: \[test, bundle, gpu-bundles, gpu-pragma-p3, docs\]\n/, 'no prerelease without run creation time, bundle and full pragma parity checks')
+  assert.match(prerelease, /\n {4}needs: \[test, bundle, gpu-bundles, gpu-pragma-p3, gpu-prerelease-w25, docs\]\n/, 'no prerelease without run creation time, bundle, full pragma parity, and W25 prerelease checks')
   // The bundle contract on the dist/ the bundle job builds, and its render
   // from the artifact on each GPU backend.
   assert.match(jobBlock(text, 'bundle'), /\n {6}run: node --test shaders\/tests\/test_portable_bundle_compat\.mjs\n/)
@@ -240,6 +240,11 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
   assert.match(pragmaFull, /\n {4}timeout-minutes: 90\n/)
   assert.match(pragmaFull, /^ {6}run: npm run test:shaders:pragma:gpu$/m)
   assert.doesNotMatch(pragmaFull.replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}(if|continue-on-error):/m)
+  const prereleaseW25 = jobBlock(line, 'gpu-prerelease-w25')
+  assert.match(prereleaseW25, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/)
+  assert.match(prereleaseW25, /\n {4}timeout-minutes: 30\n/)
+  assert.match(prereleaseW25, /^ {6}run: npm run test:shaders:prerelease-w25$/m)
+  assert.doesNotMatch(prereleaseW25.replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}(if|continue-on-error):/m)
 })
 
 test('Linux runs the shared GPU contracts while device-specific pins stay on the existing runner', () => {
@@ -250,7 +255,7 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
   for (const job of [linux, matrix]) {
     assert.match(job, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
   }
-  for (const job of [linux, matrix, jobBlock(line, 'gpu-pragma-p3')]) {
+  for (const job of [linux, matrix, jobBlock(line, 'gpu-pragma-p3'), jobBlock(line, 'gpu-prerelease-w25')]) {
     assert.match(job, /\n {6}group: noisemaker-linux-gpu\n/)
     assert.match(job, /\n {6}labels: \[noisemaker-linux-gpu\]\n/)
     assert.match(job, /\n {6}NOISEMAKER_TEST_GPU: nvidia\n/)

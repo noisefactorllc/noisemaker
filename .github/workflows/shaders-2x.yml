@@ -302,11 +302,11 @@ jobs:
     - name: Verify full 1.x shaders pragma parity corpus on both GPU backends
       run: npm run test:shaders:pragma:gpu
 
-  # W25 merge proofs and GPU tests measured over 60s. Runs on a prerelease
-  # dispatch (the prerelease exit gate) with its own timeout on the Linux GPU
-  # runner, keeping the deep gpu job within its 75-minute budget.
-  gpu-prerelease-deep:
-    name: Deep W25 merge proofs and long GPU suites
+  # W25 merge proofs and long GPU checks. Runs on a prerelease dispatch (the
+  # prerelease exit gate) with its own timeout on the Linux GPU runner, keeping
+  # the existing gpu job within its budget.
+  gpu-prerelease-w25:
+    name: Prerelease W25 merge proofs and GPU checks
     needs: named-sha
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     runs-on:
@@ -335,8 +335,8 @@ jobs:
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
 
-    - name: Verify deep-tier W25 merge proofs and long GPU suites
-      run: npm run test:shaders:deep
+    - name: Verify W25 merge proofs and long GPU checks on both GPU backends
+      run: npm run test:shaders:prerelease-w25
 
   gpu-linux:
     name: Linux GPU tests
@@ -591,7 +591,7 @@ jobs:
   prerelease:
     name: Dispatch the prerelease
     runs-on: ubuntu-latest
-    needs: [test, bundle, gpu-bundles, gpu-pragma-p3, docs]
+    needs: [test, bundle, gpu-bundles, gpu-pragma-p3, gpu-prerelease-w25, docs]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     permissions:
       contents: read
