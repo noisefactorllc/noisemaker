@@ -312,3 +312,26 @@ test('param alias helpers reject array aliases/kwargs and non-object/array regis
         assert.equal(arrKwargs.newA, undefined)
     })
 })
+
+test('param alias helpers ignore self-aliases so oldName === newName preserves kwargs (GAP-724)', () => {
+    const paramReg = Object.create(null)
+    withParamAliasRegistry(paramReg, () => {
+        registerParamAliases('synth.noise', { foo: 'foo', oldKey: 'newKey' })
+        assert.deepEqual(getParamAliases('synth.noise'), { oldKey: 'newKey' })
+
+        const kw1 = { foo: 42, oldKey: 7 }
+        const w1 = resolveParamAliases('synth.noise', kw1)
+        assert.deepEqual(kw1, { foo: 42, newKey: 7 })
+        assert.equal(w1.length, 1)
+        assert.match(w1[0], /'oldKey'.*'newKey'/)
+    })
+
+    const prePopulated = { 'synth.noise': { foo: 'foo', oldKey: 'newKey' } }
+    withParamAliasRegistry(prePopulated, () => {
+        const kw2 = { foo: 99, oldKey: 5 }
+        const w2 = resolveParamAliases('synth.noise', kw2)
+        assert.deepEqual(kw2, { foo: 99, newKey: 5 })
+        assert.equal(w2.length, 1)
+        assert.match(w2[0], /'oldKey'.*'newKey'/)
+    })
+})

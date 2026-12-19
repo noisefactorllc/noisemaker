@@ -51,7 +51,7 @@ export function registerParamAliases(opName, aliases) {
     }
     const target = registry[opName]
     for (const [oldName, newName] of Object.entries(aliases)) {
-        if (typeof newName !== 'string' || !newName) continue
+        if (typeof newName !== 'string' || !newName || oldName === newName) continue
         Object.defineProperty(target, oldName, {
             value: newName,
             writable: true,
@@ -94,7 +94,7 @@ export function resolveParamAliases(opName, kwargs) {
     if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return warnings
 
     for (const [oldName, newName] of Object.entries(aliases)) {
-        if (typeof newName !== 'string' || !newName) continue
+        if (typeof newName !== 'string' || !newName || oldName === newName) continue
         if (!Object.hasOwn(kwargs, oldName)) continue
 
         // If the new name is NOT already present, migrate the value.
