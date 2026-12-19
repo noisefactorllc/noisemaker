@@ -12,6 +12,10 @@ const PACKED_COMPONENT_OFFSET = Object.freeze({ x: 0, y: 4, z: 8, w: 12 })
 const MAX_PACKED_UNIFORM_SLOT = Math.floor(Number.MAX_SAFE_INTEGER / 16) - 1
 const MAX_BYTE_LAYOUT_SIZE = Math.floor(Number.MAX_SAFE_INTEGER / 16) * 16
 
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isNonNegativeSafeInt(value) {
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
@@ -41,7 +45,7 @@ export class Backend {
     }
 
     _isByteLayout(layout) {
-        return !Array.isArray(layout) && layout?.type === 'byte' && Array.isArray(layout.layout)
+        return !Array.isArray(layout) && ownProp(layout, 'type') === 'byte' && Array.isArray(ownProp(layout, 'layout'))
     }
 
     _isUniformArray(value) {
@@ -65,14 +69,16 @@ export class Backend {
 
     _byteLayoutSize(entries, structSize = 0) {
         if (!Array.isArray(entries)) return 16
-        const explicitSize = entries.structSize || structSize
+        const explicitSize = ownProp(entries, 'structSize') || structSize
         let size = isNonNegativeSafeInt(explicitSize) && explicitSize > 0 && explicitSize <= MAX_BYTE_LAYOUT_SIZE
             ? explicitSize
             : 0
         if (!size) {
             for (const entry of entries) {
-                if (!isNonNegativeSafeInt(entry?.offset) || !isNonNegativeSafeInt(entry?.size)) continue
-                const end = entry.offset + entry.size
+                const offset = ownProp(entry, 'offset')
+                const entrySize = ownProp(entry, 'size')
+                if (!isNonNegativeSafeInt(offset) || !isNonNegativeSafeInt(entrySize)) continue
+                const end = offset + entrySize
                 if (!Number.isSafeInteger(end) || end > MAX_BYTE_LAYOUT_SIZE) continue
                 size = Math.max(size, end)
             }
@@ -82,16 +88,20 @@ export class Backend {
 
     _writeByteUniforms(view, uniforms, entries) {
         for (const entry of entries) {
-            if (!isNonNegativeSafeInt(entry?.offset) || !isNonNegativeSafeInt(entry?.size)) continue
-            const { name, offset, size, type } = entry
+            const offset = ownProp(entry, 'offset')
+            const size = ownProp(entry, 'size')
+            if (!isNonNegativeSafeInt(offset) || !isNonNegativeSafeInt(size)) continue
+            const name = ownProp(entry, 'name')
+            const type = ownProp(entry, 'type')
             const value = this._resolveUniformAlias(name, uniforms, BYTE_LAYOUT_ALIASES)
             const vector = this._isUniformArray(value)
             if (!vector && typeof value !== 'number' && typeof value !== 'boolean') continue
 
             const capacity = Math.floor(size / 4)
             const width = /^(?:[iu]?vec)([234])(?:[fiu]|<[fiu]32>)?$/.exec(type)
-            const components = Number.isInteger(entry.components) && entry.components > 0
-                ? entry.components
+            const entryComponents = ownProp(entry, 'components')
+            const components = Number.isInteger(entryComponents) && entryComponents > 0
+                ? entryComponents
                 : width ? Number(width[1]) : capacity
             const count = Math.min(components, capacity, vector ? value.length : 1)
             const padColumns = vector && value.length <= 9 && capacity >= 12 &&

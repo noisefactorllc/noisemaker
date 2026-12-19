@@ -20,6 +20,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { Backend } from '../src/runtime/backend.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import {
@@ -1023,4 +1024,47 @@ test('parseGLSLInfoLog and parseDiagnosticText reject unsafe and overflowing int
     const bindValid = parseDiagnosticText('binding index 7 not present')
     assert.equal(bindValid.stage, 'bind')
     assert.equal(bindValid.bindingIndex, 7)
+})
+
+test('GAP-772: Backend byte-layout helpers require own properties', () => {
+    const backend = new Backend({})
+    backend._resolveUniformAlias = (name, uniforms) => (
+        Object.hasOwn(uniforms, name) ? uniforms[name] : undefined
+    )
+
+    assert.equal(backend._isByteLayout(Object.create({ type: 'byte', layout: [] })), false)
+    assert.equal(backend._isByteLayout(Object.assign(Object.create({ type: 'byte' }), { layout: [] })), false)
+    assert.equal(backend._isByteLayout(Object.assign(Object.create({ layout: [] }), { type: 'byte' })), false)
+    assert.equal(backend._isByteLayout({ type: 'byte', layout: [] }), true)
+
+    const entriesInhStructSize = []
+    Object.setPrototypeOf(entriesInhStructSize, Object.assign(Object.create(Array.prototype), { structSize: 64 }))
+    assert.equal(backend._byteLayoutSize(entriesInhStructSize), 16)
+    assert.equal(backend._byteLayoutSize([Object.create({ offset: 32, size: 16 })]), 16)
+    assert.equal(backend._byteLayoutSize([{ offset: 32, size: 16 }]), 48)
+    const entriesOwnStructSize = []
+    entriesOwnStructSize.structSize = 64
+    assert.equal(backend._byteLayoutSize(entriesOwnStructSize), 64)
+
+    const buf = new ArrayBuffer(16)
+    const view = new DataView(buf)
+    backend._writeByteUniforms(view, { x: 1.5, y: [2.0, 3.0] }, [
+        Object.create({ name: 'x', offset: 0, size: 4, type: 'f32' }),
+        Object.assign(Object.create({ name: 'x' }), { offset: 0, size: 4, type: 'f32' }),
+        Object.assign(Object.create({ offset: 0 }), { name: 'x', size: 4, type: 'f32' }),
+        Object.assign(Object.create({ size: 4 }), { name: 'x', offset: 0, type: 'f32' }),
+        Object.assign(Object.create({ type: 'i32' }), { name: 'x', offset: 4, size: 4 }),
+        Object.assign(Object.create({ components: 1 }), { name: 'y', offset: 8, size: 8, type: 'vec2<f32>' }),
+    ])
+    assert.equal(view.getFloat32(0, true), 0)
+    // Inherited type 'i32' must not force integer rounding; falls back to f32 write
+    assert.equal(view.getFloat32(4, true), 1.5)
+    // Inherited components=1 must not truncate vec2<f32>
+    assert.equal(view.getFloat32(8, true), 2.0)
+    assert.equal(view.getFloat32(12, true), 3.0)
+
+    const ownBuf = new ArrayBuffer(16)
+    const ownView = new DataView(ownBuf)
+    backend._writeByteUniforms(ownView, { x: 1.5 }, [{ name: 'x', offset: 0, size: 4, type: 'f32' }])
+    assert.equal(ownView.getFloat32(0, true), 1.5)
 })
