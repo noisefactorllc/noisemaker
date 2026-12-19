@@ -1193,6 +1193,66 @@ test('loadEffects resolves with the loaded effects, an empty failed list, and on
     assert.deepEqual((await renderer.loadEffects([])).failed, [], 'an empty request lists no failures')
 })
 
+test('CanvasRenderer._compileSource replays stored _tileRegion onto initial, replacement, and post-dispose pipelines', async () => {
+    const renderer = new CanvasRenderer({ basePath: SHADERS_URL, width: 64, height: 64 })
+    await withFetch(fileFetch, async () => {
+        await renderer.loadManifest()
+        await renderer.loadEffects(['synth/noise'])
+    })
+
+    let seq = 0
+    const makeFakePipeline = (id) => ({
+        id,
+        tileRegion: null,
+        setTileRegion(r) { this.tileRegion = r },
+        clearTileRegion() { this.tileRegion = null },
+        setLoopDuration() {},
+        setLoopRunning() {},
+        compilePrograms: async () => {},
+        restorePrograms() {},
+        dispose() {},
+        backend: { programs: new Map(), textures: new Map(), releaseProgram() {} },
+        // Omitting textures/surfaces compatibility causes swapGraph() to return false on recompile
+        graph: { passes: [], textures: new Map(), mediaSteps: [] },
+    })
+    renderer._createRuntime = async () => makeFakePipeline(++seq)
+
+    const region = { offset: [64, 128], fullResolution: [256, 256], renderScale: 1 }
+    const dsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+
+    // 1. setTileRegion before initial compile
+    renderer.setTileRegion(region)
+    await renderer.compile(dsl)
+    assert.equal(renderer._pipeline.id, 1, 'initial pipeline created')
+    assert.deepEqual(renderer._pipeline.tileRegion, region, 'initial pipeline receives stored _tileRegion')
+
+    // 2. Replacement pipeline when swapGraph fails (force via null textures on old pipeline)
+    renderer._pipeline.graph = null
+    await renderer.compile(dsl)
+    assert.equal(renderer._pipeline.id, 2, 'replacement pipeline created')
+    assert.deepEqual(renderer._pipeline.tileRegion, region, 'replacement pipeline receives stored _tileRegion')
+
+    // 3. Recompile after dispose()
+    await renderer.dispose()
+    await renderer.compile(dsl)
+    assert.equal(renderer._pipeline.id, 3, 'post-dispose pipeline created')
+    assert.deepEqual(renderer._pipeline.tileRegion, region, 'post-dispose pipeline receives stored _tileRegion')
+
+    // 4. Recompile after switchBackend()
+    await renderer.switchBackend(true)
+    await renderer.compile(dsl)
+    assert.equal(renderer._pipeline.id, 4, 'post-switchBackend pipeline created')
+    assert.deepEqual(renderer._pipeline.tileRegion, region, 'post-switchBackend pipeline receives stored _tileRegion')
+
+    // 5. clearTileRegion() clears both renderer and future pipelines
+    renderer.clearTileRegion()
+    assert.equal(renderer._pipeline.tileRegion, null, 'clearTileRegion clears active pipeline')
+    await renderer.dispose()
+    await renderer.compile(dsl)
+    assert.equal(renderer._pipeline.id, 5, 'post-clear pipeline created')
+    assert.equal(renderer._pipeline.tileRegion, null, 'post-clear pipeline stays untiled')
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()

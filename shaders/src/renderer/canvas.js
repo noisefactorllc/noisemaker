@@ -1691,6 +1691,9 @@ export class CanvasRenderer {
             if (this._audioState) {
                 this._pipeline.setAudioState(this._audioState)
             }
+            if (this._tileRegion) {
+                this._pipeline.setTileRegion?.(this._tileRegion)
+            }
         } else {
             const compilationPipeline = this._pipeline
             // Keep the render loop off the backend while shaders compile
@@ -1804,6 +1807,9 @@ export class CanvasRenderer {
                         if (this._audioState) {
                             replacementPipeline.setAudioState(this._audioState)
                         }
+                    }
+                    if (this._tileRegion) {
+                        replacementPipeline.setTileRegion?.(this._tileRegion)
                     }
                     try {
                         previousPipeline?.dispose?.()
