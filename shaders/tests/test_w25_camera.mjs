@@ -127,4 +127,15 @@ test('camera-contract helpers reject null/invalid camera or matrix arguments wit
     assert.throws(() => programCameraWrites(null), isExplicitTypeError('programCameraWrites'))
     assert.throws(() => clearProgramCameraWrites(null), isExplicitTypeError('clearProgramCameraWrites'))
     assert.throws(() => programCameraState(null), isExplicitTypeError('programCameraState'))
+
+    // GAP-636: BigInt typed arrays and fake _state/_written objects are rejected with documented TypeErrors
+    for (const bigMat of [new BigInt64Array(16), new BigUint64Array(16)]) {
+        assert.throws(() => viewMatrix(bigMat, cam), isExplicitTypeError('viewMatrix'))
+        assert.throws(() => projectionMatrix(bigMat, cam, { width: 100, height: 100 }), isExplicitTypeError('projectionMatrix'))
+        assert.throws(() => toWebGPUClip(bigMat), isExplicitTypeError('toWebGPUClip'))
+    }
+    assert.throws(() => commitProgramCamera({ _state: 123 }, {}), isExplicitTypeError('commitProgramCamera'))
+    assert.throws(() => programCameraWrites({ _written: 123 }), isExplicitTypeError('programCameraWrites'))
+    assert.throws(() => clearProgramCameraWrites({ _written: {} }), isExplicitTypeError('clearProgramCameraWrites'))
+    assert.throws(() => programCameraState({ _state: 123 }), isExplicitTypeError('programCameraState'))
 })

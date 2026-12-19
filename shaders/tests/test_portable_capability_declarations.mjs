@@ -17,7 +17,7 @@ import test from 'node:test'
 
 import { CanvasRenderer, getEffect } from '../src/index.js'
 import { normalizePortableDefinition } from '../src/portable/definition.js'
-import { checkCapabilityDeclarations, normalizeCapabilityDescriptor, sameDescriptor } from '../src/portable/descriptor.js'
+import { checkCapabilityDeclarations, normalizeCapabilityDescriptor, normalizeCapabilityDescriptors, sameDescriptor } from '../src/portable/descriptor.js'
 import { loadPortablePackage } from '../src/portable/package.js'
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
@@ -436,4 +436,38 @@ test('createMediaDimensions hooks tolerate missing receiver or missing state', a
     const effectInit = {}
     hooks.onInit.call(effectInit)
     assert.deepEqual(hooks.onUpdate.call(effectInit), { uSize: [1, 1] })
+})
+
+test('GAP-636: normalizeCapabilityDescriptors and checkCapabilityDeclarations format Symbol and null-prototype inputs safely', () => {
+    const nullProto = Object.create(null)
+    for (const pathOf of [Symbol('p'), nullProto, () => Symbol('fn'), () => nullProto]) {
+        const res = normalizeCapabilityDescriptors([{ id: 'bad' }], pathOf)
+        assert.ok(res.diagnostics.length > 0, 'invalid descriptor produces diagnostics without throwing')
+        assert.ok(res.diagnostics.every(d => typeof d.path === 'string' && typeof d.message === 'string'))
+    }
+
+    const desc = [{
+        id: 'acme/cap',
+        version: 1,
+        bindings: { parameters: { p: { types: ['float'], required: true } } },
+    }]
+    for (const badVal of [Symbol('v'), nullProto]) {
+        const versionCheck = checkCapabilityDeclarations({ capabilities: [{ id: 'acme/cap', version: badVal }] }, desc)
+        assert.equal(versionCheck.complete, false)
+        assert.ok(versionCheck.diagnostics.some(d => d.code === 'unsupported-capability-version'))
+
+        const nameCheck = checkCapabilityDeclarations(
+            { globals: {}, capabilities: [{ id: 'acme/cap', version: 1, bindings: { parameters: { p: badVal } } }] },
+            desc,
+        )
+        assert.equal(nameCheck.complete, false)
+        assert.ok(nameCheck.diagnostics.some(d => d.code === 'invalid-binding'))
+
+        const typeCheck = checkCapabilityDeclarations(
+            { globals: { g: { type: badVal } }, capabilities: [{ id: 'acme/cap', version: 1, bindings: { parameters: { p: 'g' } } }] },
+            desc,
+        )
+        assert.equal(typeCheck.complete, false)
+        assert.ok(typeCheck.diagnostics.some(d => d.code === 'invalid-binding'))
+    }
 })

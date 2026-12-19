@@ -27,6 +27,18 @@ function formatErrorValue(value) {
     }
 }
 
+function stopStreamTracks(stream) {
+    const tracks = typeof stream?.getTracks === 'function' ? stream.getTracks() : null
+    if (Array.isArray(tracks)) {
+        for (const track of tracks) track?.stop?.()
+    }
+}
+
+function firstAudioTrack(stream) {
+    const tracks = typeof stream?.getAudioTracks === 'function' ? stream.getAudioTracks() : null
+    return Array.isArray(tracks) ? (tracks[0] ?? null) : null
+}
+
 function sampleBand(fftData, indices) {
     if (!fftData || !fftData.length) return 0
     let sum = 0
@@ -472,13 +484,16 @@ export class MidiState {
      * @param {{id: string, name: string}} [port] - Originating Web MIDI port
      */
     handleMessage(data, port) {
-        if (!data || data.length < 1) return
+        if (!data || typeof data !== 'object' ||
+            data instanceof BigInt64Array || data instanceof BigUint64Array ||
+            typeof data.length !== 'number' || data.length < 1) return
+        const status = data[0]
+        if (typeof status !== 'number' || !Number.isInteger(status) || status < 0 || status > 255) return
         const sourceState = this._ports
             ? (port ? this.registerPort(port) : this._unscopedState)
             : null
         if (port && this._ports && !sourceState) return
         const parameterChange = sourceState?.handleMessage(data)
-        const status = data[0]
         if (status === 0xf8) { this.clockCount++; return }
         const key = data[1]
         const velocity = data[2]
@@ -905,7 +920,9 @@ export class AudioState {
      * @param {Uint8Array} frequencyData - Raw bytes from AnalyserNode.getByteFrequencyData() (0-255)
      */
     setSpectrum(frequencyData) {
-        if (!frequencyData || typeof frequencyData.length !== 'number') return
+        if (!frequencyData || typeof frequencyData !== 'object' ||
+            frequencyData instanceof BigInt64Array || frequencyData instanceof BigUint64Array ||
+            typeof frequencyData.length !== 'number') return
         const len = Math.min(frequencyData.length, 128)
         for (let i = 0; i < len; i++) {
             const raw = frequencyData[i]
@@ -920,7 +937,9 @@ export class AudioState {
      * @param {Uint8Array} timeDomainData - Raw bytes from AnalyserNode.getByteTimeDomainData() (0-255, 128 = silence)
      */
     setWaveform(timeDomainData) {
-        if (!timeDomainData || typeof timeDomainData.length !== 'number') return
+        if (!timeDomainData || typeof timeDomainData !== 'object' ||
+            timeDomainData instanceof BigInt64Array || timeDomainData instanceof BigUint64Array ||
+            typeof timeDomainData.length !== 'number') return
         const len = Math.min(timeDomainData.length, 128)
         for (let i = 0; i < len; i++) {
             const raw = timeDomainData[i]
@@ -1046,30 +1065,30 @@ export class MidiInputManager {
             // Install lifecycle tracking before any input.open() can yield.
             this._midiAccess.onstatechange = async (event) => {
                 if (generation !== this._generation) return
-                if (event.port.type === 'input') {
-                    this._syncPortInventory()
-                    const currentInput = this._midiAccess.inputs.get(event.port.id)
-                    if (currentInput && currentInput !== event.port) return
-                    if (event.port.state === 'connected' && this._midiAccess.inputs.get(event.port.id) === event.port) {
-                        const opened = await this._connectInput(event.port, generation, midiState)
-                        if (generation !== this._generation) return
-                        if (opened) {
-                            this._notifyStatus(`MIDI connected: ${event.port.name}`, {
-                                state: 'connected',
-                                deviceCount: this.getPorts().filter(port => port.connected).length,
-                                port: { id: event.port.id, name: event.port.name || '' }
-                            })
-                        }
-                    } else {
-                        event.port.onmidimessage = null
-                        this._notifyStatus(`MIDI disconnected: ${event.port.name}`, {
-                            state: 'disconnected',
+                const eventPort = event?.port
+                if (!eventPort || eventPort.type !== 'input') return
+                this._syncPortInventory()
+                const currentInput = this._midiAccess?.inputs?.get?.(eventPort.id)
+                if (currentInput && currentInput !== eventPort) return
+                if (eventPort.state === 'connected' && this._midiAccess?.inputs?.get?.(eventPort.id) === eventPort) {
+                    const opened = await this._connectInput(eventPort, generation, midiState)
+                    if (generation !== this._generation) return
+                    if (opened) {
+                        this._notifyStatus(`MIDI connected: ${eventPort.name}`, {
+                            state: 'connected',
                             deviceCount: this.getPorts().filter(port => port.connected).length,
-                            port: { id: event.port.id, name: event.port.name || '' }
+                            port: { id: eventPort.id, name: eventPort.name || '' }
                         })
                     }
-                    this._notifyPortsChange()
+                } else {
+                    eventPort.onmidimessage = null
+                    this._notifyStatus(`MIDI disconnected: ${eventPort.name}`, {
+                        state: 'disconnected',
+                        deviceCount: this.getPorts().filter(port => port.connected).length,
+                        port: { id: eventPort.id, name: eventPort.name || '' }
+                    })
                 }
+                this._notifyPortsChange()
             }
 
             this._syncPortInventory()
@@ -1170,7 +1189,7 @@ export class MidiInputManager {
      * @param {function(string)} callback
      */
     onStatusChange(callback) {
-        this._onStatusChange = callback
+        this._onStatusChange = typeof callback === 'function' ? callback : null
     }
 
     /**
@@ -1178,7 +1197,7 @@ export class MidiInputManager {
      * @param {function(Array<{id: string, name: string, connected: boolean}>)} callback
      */
     onPortsChange(callback) {
-        this._onPortsChange = callback
+        this._onPortsChange = typeof callback === 'function' ? callback : null
     }
 
     /**
@@ -1283,20 +1302,20 @@ export class MidiInputManager {
     }
 
     _handleMidiMessage(event, port) {
-        if (!this._midiState) return
+        if (!this._midiState || !event || typeof event !== 'object') return
         this._midiState.handleMessage(event.data, port)
     }
 
     _notifyStatus(message, detail = {}) {
         this._status = { ...detail, message }
-        if (this._onStatusChange) {
+        if (typeof this._onStatusChange === 'function') {
             // Keep the message as the first argument for existing consumers.
             this._onStatusChange(message, this.getStatus())
         }
     }
 
     _notifyPortsChange() {
-        if (this._onPortsChange) {
+        if (typeof this._onPortsChange === 'function') {
             this._onPortsChange(this.getPorts())
         }
     }
@@ -1376,7 +1395,7 @@ export class AudioInputManager {
                 }
             })
             if (generation !== this._generation) {
-                stream?.getTracks?.().forEach(track => track.stop())
+                stopStreamTracks(stream)
                 return false
             }
 
@@ -1397,7 +1416,7 @@ export class AudioInputManager {
             this._timeDomainData = new Uint8Array(this._analyser.fftSize)
 
             // Identify the browser-selected input device and its channel count
-            const track = this._stream.getAudioTracks()[0] ?? null
+            const track = firstAudioTrack(this._stream)
             const settings = track?.getSettings?.() ?? {}
             this._channelCount = Number.isInteger(settings.channelCount) && settings.channelCount >= 1
                 ? Math.min(32, settings.channelCount)
@@ -1470,7 +1489,7 @@ export class AudioInputManager {
         for (const capture of this._captures.values()) this._stopCapture(capture)
 
         if (this._stream) {
-            this._stream.getTracks().forEach(track => track.stop())
+            stopStreamTracks(this._stream)
             this._stream = null
         }
         if (this._source) {
@@ -1563,7 +1582,7 @@ export class AudioInputManager {
      * @param {function(string)} callback
      */
     onStatusChange(callback) {
-        this._onStatusChange = callback
+        this._onStatusChange = typeof callback === 'function' ? callback : null
     }
 
     /** Device ids captured by this manager (the browser-selected one included). */
@@ -1627,7 +1646,7 @@ export class AudioInputManager {
     _openDeviceCapture(stream, deviceId, deviceName) {
         let source = null
         try {
-            const track = stream.getAudioTracks()[0] ?? null
+            const track = firstAudioTrack(stream)
             const settings = track?.getSettings?.() ?? {}
             const channelCount = Number.isInteger(settings.channelCount) && settings.channelCount >= 1
                 ? Math.min(32, settings.channelCount)
@@ -1641,7 +1660,7 @@ export class AudioInputManager {
             )
             capture.stream = stream
         } catch (err) {
-            stream?.getTracks?.().forEach(track => track.stop())
+            stopStreamTracks(stream)
             try {
                 source?.disconnect?.()
             } catch {
@@ -1652,7 +1671,7 @@ export class AudioInputManager {
     }
 
     _stopCapture(capture) {
-        capture.stream?.getTracks?.().forEach(track => track.stop())
+        stopStreamTracks(capture?.stream)
         try {
             capture.source?.disconnect()
         } catch {
@@ -1686,7 +1705,7 @@ export class AudioInputManager {
             if (!Array.isArray(devices)) return null
             const inventory = []
             for (const device of devices) {
-                if (device.kind !== 'audioinput') continue
+                if (!device || typeof device !== 'object' || device.kind !== 'audioinput') continue
                 if (typeof device.deviceId !== 'string' || !device.deviceId ||
                     device.deviceId === 'default' || device.deviceId === 'communications') continue
                 inventory.push({ id: device.deviceId, name: typeof device.label === 'string' ? device.label : '' })
@@ -1783,7 +1802,7 @@ export class AudioInputManager {
                     }
                 })
                 if (token !== this._syncToken) {
-                    stream.getTracks().forEach(track => track.stop())
+                    stopStreamTracks(stream)
                     return unmet
                 }
                 this._openDeviceCapture(stream, deviceId, deviceName)
@@ -1898,7 +1917,7 @@ export class AudioInputManager {
     }
 
     _notifyStatus(message) {
-        if (this._onStatusChange) {
+        if (typeof this._onStatusChange === 'function') {
             this._onStatusChange(message)
         }
     }

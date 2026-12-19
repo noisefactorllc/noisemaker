@@ -75,12 +75,14 @@ export class CameraNode extends SceneNode {
     // Only complain when a parent would actually have moved us: an unparented
     // camera, or one under an identity transform, loses nothing. Warn once —
     // this sits on the per-frame path.
-    if (!this._warnedParenting && this.parent) {
+    if (!this._warnedParenting && this.parent && typeof this.parent.getWorldMatrix === 'function') {
       const parentWorld = this.parent.getWorldMatrix()
       let identity = true
-      for (let i = 0; i < 16; i++) {
-        const expected = (i % 5 === 0) ? 1 : 0
-        if (parentWorld[i] !== expected) { identity = false; break }
+      if (parentWorld && typeof parentWorld === 'object' && parentWorld.length >= 16) {
+        for (let i = 0; i < 16; i++) {
+          const expected = (i % 5 === 0) ? 1 : 0
+          if (parentWorld[i] !== expected) { identity = false; break }
+        }
       }
       if (!identity) {
         this._warnedParenting = true

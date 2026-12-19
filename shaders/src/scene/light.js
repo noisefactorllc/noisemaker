@@ -41,10 +41,14 @@ export class LightNode extends SceneNode {
   }
 
   get worldPosition() {
-    return this.group ? worldPoint(this._worldPosition, this.group.getWorldMatrix(), this.position) : this.position
+    return this.group && typeof this.group.getWorldMatrix === 'function'
+      ? worldPoint(this._worldPosition, this.group.getWorldMatrix(), this.position)
+      : this.position
   }
 
   get worldDirection() {
-    return this.group ? worldDirection(this._worldDirection, this.group.getWorldMatrix(), this.direction) : this.direction
+    return this.group && typeof this.group.getWorldMatrix === 'function'
+      ? worldDirection(this._worldDirection, this.group.getWorldMatrix(), this.direction)
+      : this.direction
   }
 }

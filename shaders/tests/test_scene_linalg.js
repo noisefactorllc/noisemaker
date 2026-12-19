@@ -66,4 +66,67 @@ assert.strictEqual(q[3], 1) // identity quaternion w=1
   assert.deepStrictEqual(Array.from(look.slice(0, 12), v => v + 0), [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0])
 }
 
+// GAP-636: numeric buffer validation across quat and mat4 operations
+{
+  const id = mat4.create()
+  const dv = new DataView(new ArrayBuffer(64))
+  const bi = new BigInt64Array(16)
+  const bu = new BigUint64Array(16)
+  const shortMat = new Float32Array(4)
+  const shortVec = new Float32Array(2)
+
+  for (const bad of [null, undefined, 'bad', dv, bi, bu, shortMat]) {
+    assert.throws(() => mat4.identity(bad), TypeError)
+    assert.throws(() => mat4.copy(bad, id), TypeError)
+    assert.throws(() => mat4.copy(mat4.create(), bad), TypeError)
+    assert.throws(() => mat4.multiply(bad, id, id), TypeError)
+    assert.throws(() => mat4.multiply(mat4.create(), bad, id), TypeError)
+    assert.throws(() => mat4.multiply(mat4.create(), id, bad), TypeError)
+    assert.throws(() => mat4.transpose(bad, id), TypeError)
+    assert.throws(() => mat4.transpose(mat4.create(), bad), TypeError)
+    assert.strictEqual(mat4.invert(bad, id), null)
+    assert.strictEqual(mat4.invert(mat4.create(), bad), null)
+    assert.throws(() => mat4.perspective(bad, Math.PI / 2, 1, 0.1, 100), TypeError)
+    assert.throws(() => mat4.frustum(bad, -1, 1, -1, 1, 0.1, 100), TypeError)
+    assert.throws(() => mat4.lookAt(bad, [0, 0, 5], [0, 0, 0], [0, 1, 0]), TypeError)
+    assert.throws(() => mat4.getTranslation(vec3.create(), bad), TypeError)
+    assert.throws(() => mat4.getScaling(vec3.create(), bad), TypeError)
+    assert.deepStrictEqual(Array.from(mat4.getRotation(quat.create(), bad)), [0, 0, 0, 1])
+  }
+
+  for (const badQuat of [null, undefined, dv, new BigInt64Array(4), shortVec]) {
+    assert.throws(() => quat.fromEuler(badQuat, 0, 0, 0), TypeError)
+    assert.throws(() => mat4.getRotation(badQuat, id), TypeError)
+    assert.throws(() => mat4.fromRotationTranslationScale(mat4.create(), badQuat, [0, 0, 0], [1, 1, 1]), TypeError)
+  }
+
+  for (const badVec of [null, undefined, dv, new BigInt64Array(3), shortVec]) {
+    assert.throws(() => mat4.getTranslation(badVec, id), TypeError)
+    assert.throws(() => mat4.getScaling(badVec, id), TypeError)
+    assert.throws(() => mat4.fromRotationTranslationScale(mat4.create(), [0, 0, 0, 1], badVec, [1, 1, 1]), TypeError)
+    assert.throws(() => mat4.fromRotationTranslationScale(mat4.create(), [0, 0, 0, 1], [0, 0, 0], badVec), TypeError)
+    assert.throws(() => mat4.lookAt(mat4.create(), badVec, [0, 0, 0], [0, 1, 0]), TypeError)
+    assert.throws(() => mat4.lookAt(mat4.create(), [0, 0, 5], badVec, [0, 1, 0]), TypeError)
+    assert.throws(() => mat4.lookAt(mat4.create(), [0, 0, 5], [0, 0, 0], badVec), TypeError)
+  }
+
+  // Array-like quaternion in fromRotationTranslationScale and array-like output in perspective/frustum
+  const rts = mat4.fromRotationTranslationScale(mat4.create(), { 0: 0, 1: 0, 2: 0, 3: 1, length: 4 }, [1, 2, 3], [2, 3, 4])
+  assert.strictEqual(rts[0], 2)
+  assert.strictEqual(rts[5], 3)
+  assert.strictEqual(rts[10], 4)
+  assert.strictEqual(rts[12], 1)
+  assert.strictEqual(rts[13], 2)
+  assert.strictEqual(rts[14], 3)
+
+  const arrayLikeOut = { length: 16 }
+  mat4.perspective(arrayLikeOut, Math.PI / 2, 1, 0.1, 100)
+  assert.strictEqual(arrayLikeOut[11], -1)
+  assert.strictEqual(arrayLikeOut[1], 0)
+  const arrayLikeFrustum = { length: 16 }
+  mat4.frustum(arrayLikeFrustum, -1, 1, -1, 1, 0.1, 100)
+  assert.strictEqual(arrayLikeFrustum[11], -1)
+  assert.strictEqual(arrayLikeFrustum[1], 0)
+}
+
 console.log('scene linear algebra smoke tests passed')

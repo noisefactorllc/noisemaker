@@ -3,6 +3,22 @@ const multiplyScratch = new Float64Array(16)
 const inverseScratch = new Float64Array(32)
 const normalizeScratch = new Float64Array(3)
 
+function isNumericBuffer(value, minLength) {
+  return value !== null &&
+    typeof value === 'object' &&
+    !(value instanceof DataView) &&
+    !(value instanceof BigInt64Array) &&
+    !(value instanceof BigUint64Array) &&
+    typeof value.length === 'number' &&
+    value.length >= minLength
+}
+
+function assertNumericBuffer(value, minLength, caller, argName) {
+  if (!isNumericBuffer(value, minLength)) {
+    throw new TypeError(`${caller}: ${argName} must be a ${minLength}-element numeric buffer`)
+  }
+}
+
 function normalize3Into(out, vx, vy, vz) {
   const sq = vx * vx + vy * vy + vz * vz
   if (sq > 0 && Number.isFinite(sq)) {
@@ -32,6 +48,7 @@ export const vec3 = {
 export const quat = {
   create: () => new Float32Array([0, 0, 0, 1]),
   fromEuler(out, x, y, z) {
+    assertNumericBuffer(out, 4, 'quat.fromEuler', 'out')
     const sx = Math.sin(x * Math.PI / 360), cx = Math.cos(x * Math.PI / 360)
     const sy = Math.sin(y * Math.PI / 360), cy = Math.cos(y * Math.PI / 360)
     const sz = Math.sin(z * Math.PI / 360), cz = Math.cos(z * Math.PI / 360)
@@ -46,9 +63,21 @@ export const quat = {
 export const mat4 = {
   create() { return new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) },
   fromValues(...values) { return new Float32Array(values) },
-  identity(out) { for (let i = 0; i < 16; i++) out[i] = i % 5 === 0 ? 1 : 0; return out },
-  copy(out, a) { for (let i = 0; i < 16; i++) out[i] = a[i]; return out },
+  identity(out) {
+    assertNumericBuffer(out, 16, 'mat4.identity', 'out')
+    for (let i = 0; i < 16; i++) out[i] = i % 5 === 0 ? 1 : 0
+    return out
+  },
+  copy(out, a) {
+    assertNumericBuffer(out, 16, 'mat4.copy', 'out')
+    assertNumericBuffer(a, 16, 'mat4.copy', 'a')
+    for (let i = 0; i < 16; i++) out[i] = a[i]
+    return out
+  },
   multiply(out, a, b) {
+    assertNumericBuffer(out, 16, 'mat4.multiply', 'out')
+    assertNumericBuffer(a, 16, 'mat4.multiply', 'a')
+    assertNumericBuffer(b, 16, 'mat4.multiply', 'b')
     for (let col = 0; col < 4; col++) {
       for (let row = 0; row < 4; row++) {
         multiplyScratch[col * 4 + row] = a[row] * b[col * 4] + a[4 + row] * b[col * 4 + 1] + a[8 + row] * b[col * 4 + 2] + a[12 + row] * b[col * 4 + 3]
@@ -58,12 +87,14 @@ export const mat4 = {
     return out
   },
   transpose(out, a) {
+    assertNumericBuffer(out, 16, 'mat4.transpose', 'out')
+    assertNumericBuffer(a, 16, 'mat4.transpose', 'a')
     for (let col = 0; col < 4; col++) for (let row = 0; row < 4; row++) multiplyScratch[col * 4 + row] = a[row * 4 + col]
     for (let i = 0; i < 16; i++) out[i] = multiplyScratch[i]
     return out
   },
   invert(out, a) {
-    if (!a || !out) return null
+    if (!isNumericBuffer(a, 16) || !isNumericBuffer(out, 16)) return null
     for (let i = 0; i < 16; i++) {
       if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) return null
     }
@@ -92,7 +123,11 @@ export const mat4 = {
     return out
   },
   fromRotationTranslationScale(out, q, p, s) {
-    const [x, y, z, w] = q
+    assertNumericBuffer(out, 16, 'mat4.fromRotationTranslationScale', 'out')
+    assertNumericBuffer(q, 4, 'mat4.fromRotationTranslationScale', 'q')
+    assertNumericBuffer(p, 3, 'mat4.fromRotationTranslationScale', 'p')
+    assertNumericBuffer(s, 3, 'mat4.fromRotationTranslationScale', 's')
+    const x = q[0], y = q[1], z = q[2], w = q[3]
     const xx = x * x * 2, yy = y * y * 2, zz = z * z * 2
     const xy = x * y * 2, xz = x * z * 2, yz = y * z * 2
     const wx = w * x * 2, wy = w * y * 2, wz = w * z * 2
@@ -102,12 +137,24 @@ export const mat4 = {
     out[12] = p[0]; out[13] = p[1]; out[14] = p[2]; out[15] = 1
     return out
   },
-  getTranslation(out, m) { out[0] = m[12]; out[1] = m[13]; out[2] = m[14]; return out },
+  getTranslation(out, m) {
+    assertNumericBuffer(out, 3, 'mat4.getTranslation', 'out')
+    assertNumericBuffer(m, 16, 'mat4.getTranslation', 'm')
+    out[0] = m[12]; out[1] = m[13]; out[2] = m[14]; return out
+  },
   getScaling(out, m) {
+    assertNumericBuffer(out, 3, 'mat4.getScaling', 'out')
+    assertNumericBuffer(m, 16, 'mat4.getScaling', 'm')
     out[0] = Math.hypot(m[0], m[1], m[2]); out[1] = Math.hypot(m[4], m[5], m[6]); out[2] = Math.hypot(m[8], m[9], m[10]); return out
   },
   getRotation(out, m) {
-    if (!m || typeof m !== 'object') {
+    assertNumericBuffer(out, 4, 'mat4.getRotation', 'out')
+    if (
+      !isNumericBuffer(m, 16) ||
+      typeof m[0] !== 'number' || typeof m[1] !== 'number' || typeof m[2] !== 'number' ||
+      typeof m[4] !== 'number' || typeof m[5] !== 'number' || typeof m[6] !== 'number' ||
+      typeof m[8] !== 'number' || typeof m[9] !== 'number' || typeof m[10] !== 'number'
+    ) {
       out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
       return out
     }
@@ -211,8 +258,10 @@ export const mat4 = {
     return out
   },
   perspective(out, fovy, aspect, near, far) {
+    assertNumericBuffer(out, 16, 'mat4.perspective', 'out')
     const f = 1 / Math.tan(fovy / 2)
-    out.fill(0); out[0] = f / aspect; out[5] = f; out[11] = -1
+    for (let i = 0; i < 16; i++) out[i] = 0
+    out[0] = f / aspect; out[5] = f; out[11] = -1
     if (far != null && far !== Infinity) {
       const inv = 1 / (near - far)
       const m10 = (far + near) * inv
@@ -224,11 +273,12 @@ export const mat4 = {
     return out
   },
   frustum(out, left, right, bottom, top, near, far) {
+    assertNumericBuffer(out, 16, 'mat4.frustum', 'out')
     const rl = 1 / (right - left), tb = 1 / (top - bottom), nf = 1 / (near - far)
     const m8 = (right + left) * rl
     const m9 = (top + bottom) * tb
     const m10 = (far + near) * nf
-    out.fill(0)
+    for (let i = 0; i < 16; i++) out[i] = 0
     out[0] = 2 * near * rl
     out[5] = 2 * near * tb
     out[8] = Number.isFinite(m8) ? m8 : right * rl + left * rl
@@ -240,6 +290,10 @@ export const mat4 = {
     return out
   },
   lookAt(out, eye, center, up) {
+    assertNumericBuffer(out, 16, 'mat4.lookAt', 'out')
+    assertNumericBuffer(eye, 3, 'mat4.lookAt', 'eye')
+    assertNumericBuffer(center, 3, 'mat4.lookAt', 'center')
+    assertNumericBuffer(up, 3, 'mat4.lookAt', 'up')
     let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2]
     if (!Number.isFinite(zx) || !Number.isFinite(zy) || !Number.isFinite(zz)) {
       const scale = Math.max(

@@ -837,4 +837,19 @@ scene(
   assert.strictEqual(safeTree.materials.mat0.pbr.metallic, 0.5)
 }
 
+// GAP-636: CameraNode.getViewMatrix and LightNode.worldPosition/worldDirection guard non-node parents/groups
+{
+  const cam = new CameraNode({ position: [0, 0, 5], target: [0, 0, 0] })
+  cam.parent = {}
+  const view = cam.getViewMatrix()
+  assert.strictEqual(view.length, 16)
+  cam.parent = { getWorldMatrix: () => null }
+  assert.strictEqual(cam.getViewMatrix().length, 16)
+
+  const light = new LightNode({ position: [1, 2, 3], direction: [0, -1, 0] })
+  light.group = {}
+  assert.deepStrictEqual(light.worldPosition, [1, 2, 3])
+  assert.deepStrictEqual(light.worldDirection, [0, -1, 0])
+}
+
 console.log('Scene tree tests passed')

@@ -86,8 +86,28 @@ function formatError(error) {
     }
 }
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') {
+        return String(value)
+    }
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 function join(path, key) {
-    return path ? `${path}.${key}` : String(key)
+    const base = path ? formatValue(path) : ''
+    const segment = formatValue(key)
+    return base ? `${base}.${segment}` : segment
 }
 
 // The deepest nesting a descriptor may have. A descriptor nests a few levels;
@@ -465,7 +485,10 @@ export function sameDescriptor(a, b) {
 export function normalizeCapabilityDescriptors(list, pathOf = 'capabilityDescriptors') {
     const descriptors = []
     const diagnostics = []
-    const at = typeof pathOf === 'function' ? pathOf : index => `${pathOf}.${index}`
+    const basePath = typeof pathOf === 'function' ? null : formatValue(pathOf)
+    const at = typeof pathOf === 'function'
+        ? index => formatValue(pathOf(index))
+        : index => `${basePath}.${index}`
     if (list === undefined || list === null) return { descriptors, diagnostics }
     if (!Array.isArray(list)) {
         return { descriptors, diagnostics: [diagnostic('invalid-value', typeof pathOf === 'string' ? pathOf : '', 'capability descriptors are a list')] }
@@ -554,10 +577,10 @@ function checkBindings(declaration, descriptor, globals, path, diagnostics) {
                 continue
             }
             const types = slots[role].types
-            const globalEntry = isRecord(globals) && Object.hasOwn(globals, name) ? globals[name] : undefined
+            const globalEntry = isRecord(globals) && typeof name === 'string' && Object.hasOwn(globals, name) ? globals[name] : undefined
             const type = globalEntry?.type
             if (kind === 'parameters' && types && !types.includes(type)) {
-                diagnostics.push(diagnostic('invalid-binding', rolePath, `${rolePath}: the role takes a ${types.join(' or ')} global, and ${name} is ${type}`))
+                diagnostics.push(diagnostic('invalid-binding', rolePath, `${rolePath}: the role takes a ${types.join(' or ')} global, and ${formatValue(name)} is ${formatValue(type)}`))
             }
         }
         for (const [role, slot] of Object.entries(slots)) {
@@ -596,7 +619,7 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
         if (!match) {
             if (sameId.length > 0) {
                 diagnostics.push(diagnostic('unsupported-capability-version', `${path}.version`,
-                    `${path}.version: ${declaration.id} is described for version ${sameId.map(entry => entry.version).join(', ')}, not ${declaration.version}`))
+                    `${path}.version: ${formatValue(declaration.id)} is described for version ${sameId.map(entry => entry.version).join(', ')}, not ${formatValue(declaration.version)}`))
             } else {
                 unresolved.push({ id: declaration.id, version: declaration.version })
             }

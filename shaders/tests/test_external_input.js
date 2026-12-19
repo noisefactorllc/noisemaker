@@ -2415,6 +2415,55 @@ await asyncTest('GAP-343: MidiInputManager._openInput reports null-prototype/Sym
     }
 })
 
+await asyncTest('GAP-636: MidiState, AudioState, MidiInputManager, and AudioInputManager guard malformed inputs and callbacks', async () => {
+    const midi = new MidiState()
+    midi.handleMessage([0x90n, 60, 100])
+    midi.handleMessage([Symbol('s'), 60, 100])
+    midi.handleMessage(new BigUint64Array([0x90n, 60n, 100n]))
+    midi.handleMessage('abc')
+    assertEqual(midi.getChannel(1).gate, 0, 'malformed status bytes do not alter channel state')
+    assertEqual(midi.clockCount, 0, 'malformed status bytes do not increment clockCount')
+
+    const audio = new AudioState()
+    audio.spectrum[0] = 0.75
+    audio.waveform[0] = 0.25
+    audio.setSpectrum('hello')
+    audio.setSpectrum(new BigInt64Array(4))
+    audio.setWaveform('hello')
+    audio.setWaveform(new BigUint64Array(4))
+    assertApprox(audio.spectrum[0], 0.75, 1e-6, 'string/BigInt setSpectrum leaves buffer untouched')
+    assertApprox(audio.waveform[0], 0.25, 1e-6, 'string/BigInt setWaveform leaves buffer untouched')
+
+    const mm = new MidiInputManager({ setMidiState: () => new MidiState() })
+    mm.onStatusChange(123)
+    mm.onPortsChange('bad')
+    mm.disable()
+    mm._midiState = new MidiState()
+    mm._handleMidiMessage(null, { id: 'p1', name: 'P1' })
+    mm._handleMidiMessage(undefined, { id: 'p1', name: 'P1' })
+
+    const am = new AudioInputManager({ setAudioState: () => new AudioState() })
+    am.onStatusChange(123)
+    am._notifyStatus('safe')
+    am._stopCapture({ stream: { getTracks: () => null } })
+    const origNav = globalThis.navigator
+    Object.defineProperty(globalThis, 'navigator', {
+        value: {
+            mediaDevices: {
+                enumerateDevices: async () => [null, { kind: 'audioinput', deviceId: 'mic-1', label: 'Mic 1' }]
+            }
+        },
+        configurable: true
+    })
+    try {
+        const listed = await am._enumerateInputDevices()
+        assertEqual(listed.length, 1, 'null entry in enumerateDevices does not discard valid devices')
+        assertEqual(listed[0].id, 'mic-1', 'valid audioinput device is retained')
+    } finally {
+        Object.defineProperty(globalThis, 'navigator', { value: origNav, configurable: true })
+    }
+})
+
 // ============================================================================
 // Summary
 // ============================================================================
