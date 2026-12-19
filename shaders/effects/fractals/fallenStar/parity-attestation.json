@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/fallenStar",
-  "sourceHash": "d1af9c24db8338416f9fd3c7840657f197ca6347c662b4063375ec8f323e8bad",
+  "sourceHash": "3a35bf9cd17d7bc40c4ec1651da56e75345473e207d6eda83084445dfdaa976f",
   "caseHash": "690a2e9c0c08fef1dbf8d77992e779d76a62d8f7ba1603b18fd952d6b8ca0ad4",
   "resolution": [
     64,
