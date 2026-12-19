@@ -360,5 +360,24 @@ struct SceneLights {
     assert.strictEqual(cycLayout, null, 'cyclic struct must bail to null without stack overflow')
 })
 
+test('parsePackedUniformLayout skips unsafe uniforms.data slot indices', () => {
+    const b = backend()
+    b.parseWgslStructByteLayout = () => null
+    b.parseNamedStructLayout = () => null
+    b.parseParamsAccessLayout = () => null
+
+    const wgsl = `
+let bad = uniforms.data[9007199254740993].x;
+let huge = uniforms.data[99999999999999999999].y;
+let okLead = uniforms.data[01].z;
+let ok = uniforms.data[0].w;
+`
+    assert.deepStrictEqual(b.parsePackedUniformLayout(wgsl), [
+        { name: 'ok', slot: 0, components: 'w' },
+        { name: 'okLead', slot: 1, components: 'z' }
+    ])
+    assert.strictEqual(b.parsePackedUniformLayout('let bad = uniforms.data[9007199254740993].x;'), null)
+})
+
 console.log(`\nWebGPU struct layout: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

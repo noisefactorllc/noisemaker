@@ -2682,7 +2682,8 @@ export class WebGPUBackend extends Backend {
         let match
         while ((match = unpackRegex.exec(source)) !== null) {
             const name = match[1]
-            const slot = parseInt(match[2], 10)
+            const slot = Number(match[2])
+            if (!Number.isSafeInteger(slot)) continue
             const components = match[3]
 
             layout.push({ name, slot, components })
