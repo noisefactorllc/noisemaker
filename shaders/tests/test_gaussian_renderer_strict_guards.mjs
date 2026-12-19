@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
+import { GpuMemoryBudget } from '../src/runtime/gpu-memory-budget.js'
+import { mat4 } from '../src/scene/math.js'
+
+function mockResource(budget = new GpuMemoryBudget()) {
+    return {
+        kind: 'gaussians',
+        disposed: false,
+        width: 2,
+        height: 2,
+        capacity: 4,
+        budget,
+        localTransform: mat4.create(),
+        revision: 1,
+        attributes: {
+            xyz: { textureId: 'xyz_tex', owned: false },
+            scale: { textureId: 'scale_tex', owned: false },
+            rotation: { textureId: 'rot_tex', owned: false },
+            linearColor: { textureId: 'color_tex', owned: false },
+            ids: { textureId: 'ids_tex', owned: false },
+        },
+        getAttributeTextureId: () => 'ids_tex',
+    }
+}
+
+function mockBackend(extra = {}) {
+    return {
+        gl: null,
+        device: null,
+        textures: new Map(),
+        capabilities: { maxTextureSize: 4096 },
+        getName: () => 'webgl2',
+        createTexture: () => ({}),
+        destroyTexture: () => {},
+        ...extra,
+    }
+}
+
+test('GaussianRenderer constructor validates backend shape and WebGPU uniform alignment capability', () => {
+    const res = mockResource()
+
+    for (const badBackend of [
+        null,
+        undefined,
+        'webgl2',
+        42,
+        [],
+        {},
+        mockBackend({ textures: null }),
+        mockBackend({ textures: {} }),
+        mockBackend({ capabilities: null }),
+        mockBackend({ getName: 'webgl2' }),
+        mockBackend({ destroyTexture: null }),
+        mockBackend({ device: {} }),
+        mockBackend({ device: { limits: {} } }),
+        mockBackend({ device: { limits: { minUniformBufferOffsetAlignment: 0 } } }),
+        mockBackend({ device: { limits: { minUniformBufferOffsetAlignment: NaN } } }),
+    ]) {
+        assert.throws(
+            () => new GaussianRenderer(badBackend, res),
+            /GaussianRenderer/
+        )
+    }
+
+    const ok = new GaussianRenderer(mockBackend(), res)
+    assert.equal(ok.disposed, false)
+    ok.dispose()
+})
+
+test('GaussianRenderer.render and renderScene validate disposed state, options, scene camera, dimensions, and matrices', () => {
+    const budget = new GpuMemoryBudget()
+    const res = mockResource(budget)
+    const textures = new Map([
+        ['scene_gbuf_depth', { width: 64, height: 64, format: 'r32f' }],
+        ['scene_lit_color', { width: 64, height: 64, format: 'rgba16f' }],
+    ])
+    const backend = mockBackend({ textures })
+    const renderer = new GaussianRenderer(backend, res)
+
+    const validCamera = {
+        pos: [0, 0, 3],
+        target: [0, 0, 0],
+        up: [0, 1, 0],
+        fov: 60,
+        near: 0.1,
+        far: 100,
+        orthoHeight: 2,
+    }
+
+    // render() must reject missing, null, primitive, or array viewport options with a contextual TypeError
+    for (const badOptions of [undefined, null, '64x64', 64, []]) {
+        assert.throws(
+            () => renderer.render(validCamera, badOptions),
+            /GaussianRenderer\.render requires a viewport options object/
+        )
+    }
+
+    // renderScene() must validate camera object, matrix methods, near/far bounds, dimensions, and matrix outputs
+    for (const badCam of [
+        null,
+        undefined,
+        {},
+        { getViewMatrix: () => mat4.create(), near: 0.1, far: 100 },
+        { getProjectionMatrix: () => mat4.create(), near: 0.1, far: 100 },
+        { getViewMatrix: () => mat4.create(), getProjectionMatrix: () => mat4.create(), near: NaN, far: 100 },
+        { getViewMatrix: () => mat4.create(), getProjectionMatrix: () => mat4.create(), near: 10, far: 10 },
+        { getViewMatrix: () => mat4.create(), getProjectionMatrix: () => mat4.create(), near: 10, far: 5 },
+    ]) {
+        assert.throws(
+            () => renderer.renderScene(badCam, 64, 64),
+            /GaussianRenderer\.renderScene/
+        )
+    }
+
+    const okSceneCam = {
+        near: 0.1,
+        far: 100,
+        getViewMatrix: () => mat4.create(),
+        getProjectionMatrix: () => mat4.create(),
+    }
+
+    for (const [w, h] of [[0, 64], [64, 0], [-64, 64], [NaN, 64], [64, 1.5]]) {
+        assert.throws(
+            () => renderer.renderScene(okSceneCam, w, h),
+            RangeError
+        )
+    }
+
+    // Matrix outputs that are non-16-element or contain NaN must be rejected cleanly
+    for (const badMatrix of [null, [1, 2, 3], new Float32Array(16).fill(NaN), new BigInt64Array(16)]) {
+        assert.throws(
+            () => renderer.renderScene({ ...okSceneCam, getViewMatrix: () => badMatrix }, 64, 64),
+            /GaussianRenderer\.renderScene/
+        )
+        assert.throws(
+            () => renderer.renderScene({ ...okSceneCam, getProjectionMatrix: () => badMatrix }, 64, 64),
+            /GaussianRenderer\.renderScene/
+        )
+    }
+
+    // Disposed renderer must fail immediately before reading camera or scene targets
+    renderer.dispose()
+    assert.throws(
+        () => renderer.render(null, null),
+        /Cannot render a disposed Gaussian view/
+    )
+    assert.throws(
+        () => renderer.renderScene(null, 0, 0),
+        /Cannot render a disposed Gaussian view/
+    )
+})

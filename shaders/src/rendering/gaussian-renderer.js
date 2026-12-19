@@ -6,6 +6,41 @@ import { createGaussianGL, createGaussianGPU } from './gaussian-passes.js'
 
 let nextView = 0
 
+function isFiniteMat4(value) {
+    const isNumericList = Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
+    if (!isNumericList || value.length !== 16) return false
+    for (let i = 0; i < 16; i++) {
+        if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
+    }
+    return true
+}
+
+function assertBackend(backend) {
+    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+        throw new TypeError('GaussianRenderer requires a backend object')
+    }
+    if (!backend.textures || typeof backend.textures.get !== 'function') {
+        throw new TypeError('GaussianRenderer requires backend.textures Map')
+    }
+    if (!backend.capabilities || typeof backend.capabilities !== 'object' || Array.isArray(backend.capabilities)) {
+        throw new TypeError('GaussianRenderer requires backend.capabilities object')
+    }
+    if (typeof backend.getName !== 'function' || typeof backend.destroyTexture !== 'function') {
+        throw new TypeError('GaussianRenderer requires backend.getName() and backend.destroyTexture()')
+    }
+    if (backend.device) {
+        const align = backend.device?.limits?.minUniformBufferOffsetAlignment
+        if (typeof align !== 'number' || !Number.isSafeInteger(align) || align <= 0) {
+            throw new TypeError('GaussianRenderer requires WebGPU device.limits.minUniformBufferOffsetAlignment to be a positive safe integer')
+        }
+    }
+}
+
 // The last uniform vector holds the live capacity and the object's first row.
 function cameraBlock() {
     const bytes = new ArrayBuffer(160)
@@ -25,6 +60,7 @@ function cameraBlock() {
  */
 export class GaussianRenderer {
     constructor(backend, resource) {
+        assertBackend(backend)
         const resources = Array.isArray(resource) ? resource.slice() : [resource]
         if (!resources.length) throw new RangeError('A Gaussian view requires a point resource')
         for (const item of resources) {
@@ -87,6 +123,9 @@ export class GaussianRenderer {
             context: 'Gaussian view',
             releaseIds: retired,
             allocate: () => {
+                if (typeof backend.createTexture !== 'function') {
+                    throw new TypeError('GaussianRenderer requires backend.createTexture()')
+                }
                 if (!old) this.passes = backend.gl ? createGaussianGL(backend) : createGaussianGPU(backend)
                 return this.passes.run(draw => {
                     for (const item of records) {
@@ -139,7 +178,12 @@ export class GaussianRenderer {
         return output
     }
 
-    render(camera, { width, height, projection = 'perspective' }) {
+    render(camera, options) {
+        if (this.disposed) throw new Error('Cannot render a disposed Gaussian view')
+        if (!options || typeof options !== 'object' || Array.isArray(options)) {
+            throw new TypeError('GaussianRenderer.render requires a viewport options object')
+        }
+        const { width, height, projection = 'perspective' } = options
         validateProgramCamera(camera)
         const { camera: block, backend } = this
         viewMatrix(this.view, camera)
@@ -149,13 +193,32 @@ export class GaussianRenderer {
 
     // Use exactly the latched mesh matrices, including the tile sub-frustum.
     renderScene(camera, width, height) {
+        if (this.disposed) throw new Error('Cannot render a disposed Gaussian view')
+        if (!camera || typeof camera !== 'object' ||
+            typeof camera.getViewMatrix !== 'function' ||
+            typeof camera.getProjectionMatrix !== 'function') {
+            throw new TypeError('GaussianRenderer.renderScene requires a camera with getViewMatrix() and getProjectionMatrix()')
+        }
+        if (typeof camera.near !== 'number' || !Number.isFinite(camera.near) ||
+            typeof camera.far !== 'number' || !Number.isFinite(camera.far) ||
+            !(camera.far > camera.near)) {
+            throw new RangeError('GaussianRenderer.renderScene requires finite camera.near < camera.far')
+        }
+        if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+            throw new RangeError('Invalid Gaussian view dimensions')
+        }
         const { backend, camera: block } = this
         const depth = backend.textures.get('scene_gbuf_depth')
         const color = backend.textures.get('scene_lit_color')
         if (!depth || !color || depth.width !== width || depth.height !== height ||
             color.width !== width || color.height !== height) throw new Error('Missing Gaussian scene targets')
-        this.view.set(camera.getViewMatrix())
-        block.projection.set(camera.getProjectionMatrix(width / height))
+        const view = camera.getViewMatrix()
+        const proj = camera.getProjectionMatrix(width / height)
+        if (!isFiniteMat4(view) || !isFiniteMat4(proj)) {
+            throw new TypeError('GaussianRenderer.renderScene requires 16-element finite view and projection matrices')
+        }
+        this.view.set(view)
+        block.projection.set(proj)
         if (backend.device) toWebGPUClip(block.projection)
         return this._draw(camera, width, height, { depth, color })
     }
@@ -163,7 +226,10 @@ export class GaussianRenderer {
     _draw(camera, width, height, scene) {
         const { resources, backend, camera: block } = this
         if (this.disposed) throw new Error('Cannot render a disposed Gaussian view')
-        const limit = backend.capabilities.maxTextureSize
+        const limit = backend.capabilities?.maxTextureSize
+        if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit <= 0) {
+            throw new RangeError('Invalid backend maxTextureSize capability')
+        }
         let resourceWidth = 0, resourceHeight = 0
         for (const resource of resources) {
             if (resource.disposed) throw new Error('Cannot render a disposed Gaussian resource')
@@ -177,6 +243,9 @@ export class GaussianRenderer {
         const { textures } = backend
         const inputs = resources.map(resource => {
             const attributes = resource.attributes
+            if (!attributes || typeof attributes !== 'object') {
+                throw new Error(`Missing Gaussian attributes on ${backend.getName()}`)
+            }
             const attribute = key => {
                 const descriptor = attributes[key]
                 const id = descriptor?.textureId
