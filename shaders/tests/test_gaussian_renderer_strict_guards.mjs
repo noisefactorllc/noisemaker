@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { GaussianRenderer } from '../src/rendering/gaussian-renderer.js'
-import { GpuMemoryBudget } from '../src/runtime/gpu-memory-budget.js'
+import { GpuMemoryBudget, computeTextureBytes, computeStagingBufferBytes } from '../src/runtime/gpu-memory-budget.js'
 import { mat4 } from '../src/scene/math.js'
 
 function mockResource(budget = new GpuMemoryBudget()) {
@@ -149,5 +149,39 @@ test('GaussianRenderer.render and renderScene validate disposed state, options, 
     assert.throws(
         () => renderer.renderScene(null, 0, 0),
         /Cannot render a disposed Gaussian view/
+    )
+})
+
+test('GAP-778: computeTextureBytes and computeStagingBufferBytes require own properties', () => {
+    assert.throws(() => computeTextureBytes(Object.create({ width: 4, height: 4, format: 'rgba8' })), RangeError)
+    assert.equal(
+        computeTextureBytes(Object.assign(Object.create({ mipmaps: true, depth: 2 }), { width: 4, height: 4, format: 'rgba8' })),
+        64
+    )
+    assert.equal(
+        computeTextureBytes(Object.assign(Object.create({ rowAlignment: 256 }), { width: 4, height: 4, format: 'rgba8' })),
+        64
+    )
+    assert.throws(
+        () => computeTextureBytes(Object.assign(Object.create({ format: 'rgba8' }), { width: 4, height: 4 })),
+        TypeError
+    )
+    assert.equal(
+        computeTextureBytes({ width: 4, height: 4, depth: 2, format: 'rgba8', mipmaps: true }),
+        148
+    )
+
+    assert.throws(() => computeStagingBufferBytes(Object.create({ width: 4, height: 4, format: 'rgba8' })), RangeError)
+    assert.equal(
+        computeStagingBufferBytes(Object.assign(Object.create({ backend: 'webgl2' }), { width: 4, height: 4, format: 'rgba8' })),
+        1024
+    )
+    assert.equal(
+        computeStagingBufferBytes(Object.assign(Object.create({ rowAlignment: 512 }), { width: 4, height: 4, format: 'rgba8' })),
+        1024
+    )
+    assert.equal(
+        computeStagingBufferBytes({ width: 4, height: 4, format: 'rgba8', backend: 'webgl2' }),
+        64
     )
 })

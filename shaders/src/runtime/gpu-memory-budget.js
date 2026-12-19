@@ -122,16 +122,22 @@ export function bytesPerPixelForFormat(format) {
  * @param {{ width: number, height: number, format: string, depth?: number, mipmaps?: boolean, rowAlignment?: number }} spec
  * @returns {number}
  */
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function computeTextureBytes(spec) {
     if (!spec || typeof spec !== 'object') {
         throw new TypeError('computeTextureBytes requires a texture spec object')
     }
-    const width = assertPositiveSafeInteger(spec.width, 'width')
-    const height = assertPositiveSafeInteger(spec.height, 'height')
-    const depth = spec.depth === undefined ? 1 : assertPositiveSafeInteger(spec.depth, 'depth')
-    const rowAlignment = spec.rowAlignment === undefined ? 1 : assertPositiveSafeInteger(spec.rowAlignment, 'rowAlignment')
-    const bpp = bytesPerPixelForFormat(spec.format)
-    const mipmaps = spec.mipmaps === true
+    const width = assertPositiveSafeInteger(ownProp(spec, 'width'), 'width')
+    const height = assertPositiveSafeInteger(ownProp(spec, 'height'), 'height')
+    const rawDepth = ownProp(spec, 'depth')
+    const depth = rawDepth === undefined ? 1 : assertPositiveSafeInteger(rawDepth, 'depth')
+    const rawAlignment = ownProp(spec, 'rowAlignment')
+    const rowAlignment = rawAlignment === undefined ? 1 : assertPositiveSafeInteger(rawAlignment, 'rowAlignment')
+    const bpp = bytesPerPixelForFormat(ownProp(spec, 'format'))
+    const mipmaps = ownProp(spec, 'mipmaps') === true
 
     const levelBytes = (w, h, d) => {
         const rowBytes = alignBytes(safeMultiplyBytes(w, bpp, 'row bytes'), rowAlignment)
@@ -167,14 +173,16 @@ export function computeStagingBufferBytes(spec) {
     if (!spec || typeof spec !== 'object') {
         throw new TypeError('computeStagingBufferBytes requires a spec object')
     }
-    const backend = typeof spec.backend === 'string' ? spec.backend.toLowerCase() : 'webgpu'
+    const rawBackend = ownProp(spec, 'backend')
+    const backend = typeof rawBackend === 'string' ? rawBackend.toLowerCase() : 'webgpu'
     const defaultAlignment = backend === 'webgpu' ? 256 : 4
-    const rowAlignment = spec.rowAlignment === undefined ? defaultAlignment : spec.rowAlignment
+    const rawAlignment = ownProp(spec, 'rowAlignment')
+    const rowAlignment = rawAlignment === undefined ? defaultAlignment : rawAlignment
     return computeTextureBytes({
-        width: spec.width,
-        height: spec.height,
+        width: ownProp(spec, 'width'),
+        height: ownProp(spec, 'height'),
         depth: 1,
-        format: spec.format,
+        format: ownProp(spec, 'format'),
         mipmaps: false,
         rowAlignment,
     })
