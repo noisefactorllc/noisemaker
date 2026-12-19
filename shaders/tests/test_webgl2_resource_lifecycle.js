@@ -2626,6 +2626,69 @@ test('webgl2 resource error messages format Symbol, null-prototype, and throwing
     }
 })
 
+test('GAP-814: updateTextureFromSource requires own flipY and context2d option properties', () => {
+    const prevCanvas = globalThis.HTMLCanvasElement
+    const prevVideo = globalThis.HTMLVideoElement
+    const prevImage = globalThis.HTMLImageElement
+    const prevBitmap = globalThis.ImageBitmap
+    globalThis.HTMLCanvasElement = class {}
+    globalThis.HTMLVideoElement = class {}
+    globalThis.HTMLImageElement = class {}
+    globalThis.ImageBitmap = class {}
+    try {
+        const make = () => {
+            const flips = []
+            const b = Object.create(WebGL2Backend.prototype)
+            b.gl = {
+                UNPACK_FLIP_Y_WEBGL: 1,
+                TEXTURE_2D: 2, RGBA: 3, UNSIGNED_BYTE: 4,
+                LINEAR: 5, CLAMP_TO_EDGE: 6,
+                TEXTURE_MIN_FILTER: 7, TEXTURE_MAG_FILTER: 8, TEXTURE_WRAP_S: 9, TEXTURE_WRAP_T: 10,
+                createTexture: () => ({}), bindTexture: () => {},
+                pixelStorei: (p, v) => { if (p === 1) flips.push(v) },
+                texParameteri: () => {}, texImage2D: () => {},
+            }
+            b.textures = new Map()
+            b.capabilities = {}
+            b.gamutOf = () => 'srgb'
+            b._budget = null
+            return { b, flips }
+        }
+        const canvas = Object.assign(new globalThis.HTMLCanvasElement(), { width: 2, height: 2 })
+
+        const inh = make()
+        inh.b.updateTextureFromSource('t1', canvas, Object.create({ flipY: false }))
+        assertEqual(inh.flips[0], true, 'inherited flipY: false must be ignored')
+
+        const own = make()
+        own.b.updateTextureFromSource('t1', canvas, { flipY: false })
+        assertEqual(own.flips[0], false, 'own flipY: false must apply')
+
+        const shadowed = make()
+        shadowed.b.updateTextureFromSource('t1', canvas, Object.assign(Object.create({ flipY: false }), { flipY: undefined }))
+        assertEqual(shadowed.flips[0], true, 'own undefined flipY must fall back to default true')
+
+        const nil = make()
+        nil.b.updateTextureFromSource('t1', canvas, null)
+        assertEqual(nil.flips[0], true, 'null options must fall back to default true')
+
+        let ctxGetterCalls = 0
+        const ctxProto = {}
+        Object.defineProperty(ctxProto, 'context2d', { get() { ctxGetterCalls++; return { getContextAttributes: () => ({ colorSpace: 'display-p3' }) } } })
+        const p3 = make()
+        p3.b.gamutOf = () => 'p3'
+        p3.b.gl.unpackColorSpace = 'srgb'
+        p3.b._canConvertDisplayP3 = () => false
+        p3.b.updateTextureFromSource('t1', canvas, Object.create(ctxProto))
+        assertEqual(ctxGetterCalls, 0, 'inherited context2d getter must not be invoked')
+    } finally {
+        globalThis.HTMLCanvasElement = prevCanvas
+        globalThis.HTMLVideoElement = prevVideo
+        globalThis.HTMLImageElement = prevImage
+        globalThis.ImageBitmap = prevBitmap
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

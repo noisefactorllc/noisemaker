@@ -1357,7 +1357,9 @@ ${DISPLAY_P3_GLSL}
         if (!gl) return { width: 0, height: 0 }
         let tex = this.textures.get(id)
 
-        const flipY = options.flipY !== false
+        const opts = options && typeof options === 'object' ? options : null
+        const flipY = !(opts && Object.hasOwn(opts, 'flipY') && opts.flipY === false)
+        const context2d = opts && Object.hasOwn(opts, 'context2d') ? opts.context2d : undefined
 
         // Get source dimensions
         let width, height
@@ -1391,7 +1393,7 @@ ${DISPLAY_P3_GLSL}
         const nativeDecode = 'unpackColorSpace' in gl
         const canDecodePhoto = this.capabilities?.colorBufferFloat &&
             typeof HTMLImageElement === 'function' && source instanceof HTMLImageElement
-        if (this.gamutOf?.() === 'p3' && decodesInDisplayP3(source, options.context2d) &&
+        if (this.gamutOf?.() === 'p3' && decodesInDisplayP3(source, context2d) &&
             (nativeDecode || canDecodePhoto) && this._canConvertDisplayP3()) {
             const pixels = nativeDecode ? null : decodePhotoRgba8(source, width, height, DISPLAY_P3)
             if (nativeDecode || pixels) return this._uploadDisplayP3(id, source, width, height, flipY, pixels)
