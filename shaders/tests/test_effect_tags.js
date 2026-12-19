@@ -15,7 +15,7 @@
 import { readdirSync, existsSync, statSync } from 'fs'
 import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
-import { VALID_TAGS, getTagDefinition } from '../src/runtime/tags.js'
+import { VALID_TAGS, getTagDefinition, registerNamespace } from '../src/runtime/tags.js'
 import { readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -87,6 +87,19 @@ test('getTagDefinition returns null for unknown, non-string, and Object.prototyp
     const valid = getTagDefinition(VALID_TAGS[0])
     if (!valid || typeof valid !== 'object') {
         throw new Error(`Expected getTagDefinition(${JSON.stringify(VALID_TAGS[0])}) to return a tag object`)
+    }
+})
+
+test('registerNamespace rejects array descriptors even with a description property', () => {
+    const arrDescriptor = Object.assign([], { description: 'array descriptor' })
+    let threw = false
+    try {
+        registerNamespace('arrayDescTestNs', arrDescriptor)
+    } catch (err) {
+        threw = err instanceof Error && /Invalid descriptor/.test(err.message)
+    }
+    if (!threw) {
+        throw new Error('Expected registerNamespace to reject an Array descriptor')
     }
 })
 

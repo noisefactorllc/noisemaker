@@ -341,7 +341,7 @@ export function registerNamespace(id, descriptor) {
     if (_builtinIds.has(id)) {
         throw new Error(`Cannot register namespace '${id}': built-in namespace`)
     }
-    if (descriptor === null || typeof descriptor !== 'object') {
+    if (descriptor === null || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
         throw new Error(`Invalid descriptor for namespace '${id}': must be an object`)
     }
     if (typeof descriptor.description !== 'string' || descriptor.description.length === 0) {

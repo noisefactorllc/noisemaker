@@ -4,6 +4,7 @@ import { compile } from '../src/lang/index.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
+import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { MidiState, AudioState } from '../src/runtime/external-input.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 
@@ -485,6 +486,102 @@ for (const selector of [
   assert.strictEqual(Object.hasOwn(target, 'constructor'), false)
   assert.strictEqual(Object.hasOwn(target, 'prototype'), false)
   assert.strictEqual(Object.hasOwn(target, 'undefined'), false)
+}
+
+// GAP-648: light-vector position validation, safe diagnostic formatting, null world matrices,
+// null-prototype node ids, array materials, and unsafe/missing scalar channels.
+{
+  // Light-vector position bindings must route to the light-vector branch and report `field` ("pos")
+  assert.throws(
+    () => validateEvaluatedSceneBindings(null, [{
+      target: { _position: [NaN, 0, 0] },
+      channel: 'position',
+      index: 0,
+      kind: 'light-vector',
+      scope: 'light[0]',
+      field: 'pos'
+    }]),
+    (err) => err instanceof RangeError && err.message.includes('light[0].pos[0]'),
+    'light-vector position binding must report field name pos'
+  )
+
+  // Null-prototype / Symbol / unformattable values and scopes throw deterministic RangeError, not TypeError
+  const unformattable = Object.create(null)
+  Object.defineProperty(unformattable, Symbol.toStringTag, { get() { throw new Error('boom') } })
+  assert.throws(
+    () => validateEvaluatedSceneBindings(null, [{
+      target: { emission: Object.create(null) },
+      channel: 'emission',
+      scope: Object.create(null),
+      field: Symbol('emit')
+    }]),
+    (err) => err instanceof RangeError && err.message.includes('Symbol(emit)'),
+    'null-prototype value/scope and Symbol field must throw RangeError'
+  )
+  assert.throws(
+    () => validateEvaluatedSceneBindings(null, [{
+      target: { emission: unformattable },
+      channel: 'emission',
+      scope: unformattable,
+      field: 'emission'
+    }]),
+    (err) => err instanceof RangeError && err.message.includes('[unformattable value]'),
+    'unformattable value/scope must throw RangeError'
+  )
+
+  // Null or short getWorldMatrix() on a bound parent scale throws RangeError, not TypeError
+  for (const badMatrix of [null, undefined, [1, 2, 3]]) {
+    assert.throws(
+      () => validateEvaluatedSceneBindings(null, [{
+        target: { _scale: [1, 1, 1], children: [{}], getWorldMatrix: () => badMatrix },
+        channel: 'scale',
+        index: 0,
+        kind: 'transform',
+        scope: 'parent0'
+      }]),
+      RangeError,
+      'invalid parent world matrix must throw RangeError'
+    )
+  }
+
+  // Non-numeric min/max bounds (e.g. Symbol) do not throw TypeError on comparison
+  assert.doesNotThrow(
+    () => validateEvaluatedSceneBindings(null, [{
+      target: { intensity: 0.5 },
+      channel: 'intensity',
+      scope: 'light[0]',
+      min: Symbol('min'),
+      max: Symbol('max')
+    }]),
+    'Symbol min/max must not throw TypeError'
+  )
+
+  // collectBindings formats null-prototype / Symbol / throwing node.id safely and ignores array materials
+  const oscDesc = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
+  const idBindings = collectBindings({
+    root: {
+      id: Object.create(null),
+      _position: [{ ...oscDesc }, 0, 0],
+      children: [{ id: Symbol('child'), _position: [{ ...oscDesc }, 0, 0], children: [] }]
+    },
+    materials: [{ baseColor: [{ ...oscDesc }, 0, 0] }]
+  })
+  assert.strictEqual(idBindings.length, 2, 'array materials must be ignored while node bindings still collect')
+  assert.strictEqual(idBindings[0].scope, '[object Object]')
+  assert.strictEqual(idBindings[1].scope, 'Symbol(child)')
+
+  // evaluateBindings ignores missing/empty/unsafe scalar channels without writing target.undefined or __proto__
+  const scalarTarget = {}
+  const origProto = Object.getPrototypeOf(scalarTarget)
+  evaluateBindings([
+    { target: scalarTarget, channel: undefined, descriptor: oscDesc },
+    { target: scalarTarget, channel: '', descriptor: oscDesc },
+    { target: scalarTarget, channel: '__proto__', descriptor: oscDesc },
+    { target: scalarTarget, channel: 'constructor', descriptor: oscDesc },
+    { target: scalarTarget, channel: 'prototype', descriptor: oscDesc }
+  ], 0.5)
+  assert.deepStrictEqual(Object.keys(scalarTarget), [], 'unsafe/missing scalar channels must not mutate target')
+  assert.strictEqual(Object.getPrototypeOf(scalarTarget), origProto)
 }
 
 console.log('Scene bindings tests passed')

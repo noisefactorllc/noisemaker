@@ -124,7 +124,7 @@ function ownShaderSource(bucket, key) {
 }
 
 function isWGSLBucket(bucket) {
-    if (!bucket || typeof bucket !== 'object') return false
+    if (!isPlainRecord(bucket)) return false
     // WebGPU resolveWGSLSource(): wgsl, then non-GLSL source, then non-GLSL fragment.
     if (ownShaderSource(bucket, 'wgsl')) return true
     const source = ownShaderSource(bucket, 'source')
@@ -134,7 +134,7 @@ function isWGSLBucket(bucket) {
 }
 
 function isGLSLBucket(bucket) {
-    if (!bucket || typeof bucket !== 'object') return false
+    if (!isPlainRecord(bucket)) return false
     // WebGL2 compileProgram(): source, then glsl, then fragment. A vertex
     // shader alone is not a program source.
     const source = ownShaderSource(bucket, 'source')
@@ -168,9 +168,9 @@ function formatIdentifier(value) {
 function definitionPasses(definition) {
     if (!definition || typeof definition !== 'object') return []
     if (Array.isArray(definition.passes)) return definition.passes
-    if (definition.passes && typeof definition.passes === 'object') {
+    if (isPlainRecord(definition.passes)) {
         return Object.entries(definition.passes).map(([name, pass]) => (
-            pass && typeof pass === 'object' && !pass.name ? { name, ...pass } : pass
+            isPlainRecord(pass) && !pass.name ? { name, ...pass } : pass
         ))
     }
     return []
@@ -178,7 +178,7 @@ function definitionPasses(definition) {
 
 function toTextureMap(value) {
     if (value instanceof Map) return value
-    if (value && typeof value === 'object') return new Map(Object.entries(value))
+    if (isPlainRecord(value)) return new Map(Object.entries(value))
     return null
 }
 
@@ -230,7 +230,7 @@ export function preflightEffect(definition, capabilities, shaders) {
     const maxTextureSize = isPositiveFinite(caps.maxTextureSize) ? caps.maxTextureSize : null
     const effectiveFormats = new Map()
     const formatOf = (texId, spec) => (
-        effectiveFormats.has(texId) ? effectiveFormats.get(texId) : (spec && spec.format)
+        effectiveFormats.has(texId) ? effectiveFormats.get(texId) : (isPlainRecord(spec) ? spec.format : undefined)
     )
 
     for (const pass of passes) {
@@ -292,10 +292,10 @@ export function preflightEffect(definition, capabilities, shaders) {
     // Predict maxTextureSize clamps for explicit texture dimensions.
     if (textures && maxTextureSize !== null) {
         for (const [texId, spec] of textures) {
-            if (!spec || typeof spec !== 'object') continue
+            if (!isPlainRecord(spec)) continue
             for (const field of ['width', 'height', 'depth']) {
                 const value = spec[field]
-                if (typeof value === 'number' && value > maxTextureSize) {
+                if (typeof value === 'number' && Number.isFinite(value) && value > maxTextureSize) {
                     clamps.push({ texture: texId, field, requested: value, limit: maxTextureSize })
                 }
             }

@@ -28,7 +28,12 @@ export const ops = new Proxy(defaultOps, {
         return Reflect.ownKeys(activeOps)
     },
     getOwnPropertyDescriptor(_target, prop) {
-        return Reflect.getOwnPropertyDescriptor(activeOps, prop)
+        const desc = Reflect.getOwnPropertyDescriptor(activeOps, prop)
+        if (!desc) return undefined
+        return desc.configurable ? desc : { ...desc, configurable: true }
+    },
+    defineProperty(_target, prop, descriptor) {
+        return Reflect.defineProperty(activeOps, prop, descriptor)
     },
 })
 

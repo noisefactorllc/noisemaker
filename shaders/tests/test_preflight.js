@@ -542,6 +542,47 @@ await test('preflightEffect rejects non-string and whitespace-only shader source
     }
 })
 
+await test('preflightEffect rejects non-finite texture sizes and array shader/pass/texture tables', () => {
+    const infReport = preflightEffect(
+        {
+            passes: [{ name: 'main', program: 'main' }],
+            textures: { t: { width: Infinity, height: -Infinity, depth: NaN } },
+        },
+        { maxTextureSize: 4096 }
+    )
+    assert.deepEqual(infReport.clamps, [], 'non-finite dimensions must not emit clamps')
+
+    const arrTexReport = preflightEffect(
+        {
+            passes: [{ name: 'main', program: 'main' }],
+            textures: [{ width: 8192, height: 8192 }],
+            textures3d: [{ width: 8192, depth: 8192 }],
+        },
+        { maxTextureSize: 4096 }
+    )
+    assert.deepEqual(arrTexReport.clamps, [], 'array textures/textures3d must not produce clamps')
+
+    const arrSpecReport = preflightEffect(
+        {
+            passes: [{ name: 'main', program: 'main' }],
+            textures: { t: Object.assign([], { width: 8192 }) },
+        },
+        { maxTextureSize: 4096 }
+    )
+    assert.deepEqual(arrSpecReport.clamps, [], 'array texture spec must be ignored')
+
+    const arrBucket = Object.assign([], {
+        glsl: '#version 300 es\nvoid main() {}',
+        wgsl: '@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
+    })
+    const arrBucketReport = preflightEffect(
+        { passes: [{ name: 'main', program: 'p' }], shaders: { p: arrBucket } },
+        {}
+    )
+    assert.equal(arrBucketReport.backends.webgl2.authorable, false, 'array shader bucket must not count as GLSL')
+    assert.equal(arrBucketReport.backends.webgpu.authorable, false, 'array shader bucket must not count as WGSL')
+})
+
 // ---------------------------------------------------------------------------
 
 console.log(`\n${passed} passed, ${failed} failed`)

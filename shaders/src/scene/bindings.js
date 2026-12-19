@@ -18,19 +18,16 @@ import { REPLICATE_VECTORS } from './replicate.js'
 
 const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale']
 const ROTATION_RANGE = Object.freeze({ min: 0, max: 360 })
+const UNSAFE_CHANNEL_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
-function isUnsafeKey(key) {
-    return key === '__proto__' || key === 'constructor' || key === 'prototype'
-}
-
-function formatScope(value) {
-    if (typeof value === 'string') return value
-    if (typeof value === 'symbol') return value.toString()
+function formatNodeScope(id) {
+    if (typeof id === 'string') return id
+    if (typeof id === 'symbol') return id.toString()
     try {
-        return String(value)
+        return String(id)
     } catch {
         try {
-            return Object.prototype.toString.call(value)
+            return Object.prototype.toString.call(id)
         } catch {
             return 'node'
         }
@@ -130,7 +127,7 @@ export function collectBindings(tree) {
     const scanNode = (node) => {
         if (!node || typeof node !== 'object' || visited.has(node)) return
         visited.add(node)
-        const nodeScope = node.id != null ? formatScope(node.id) : 'node'
+        const nodeScope = node.id != null ? formatNodeScope(node.id) : 'node'
         for (const channel of TRANSFORM_CHANNELS) {
             const arr = node[`_${channel}`]
             if (!Array.isArray(arr)) continue
@@ -207,7 +204,7 @@ export function collectBindings(tree) {
     }
 
     // Materials: baseColor (solid.color / surface.tint), uvScale, uvOffset, pbr.metallic/roughness, emission
-    if (tree.materials && typeof tree.materials === 'object') {
+    if (tree.materials && typeof tree.materials === 'object' && !Array.isArray(tree.materials)) {
         for (const [matKey, mat] of Object.entries(tree.materials)) {
             if (!mat || typeof mat !== 'object') continue
             const colorField = mat.albedoSurface ? 'surface.tint' : 'solid.color'
@@ -336,7 +333,7 @@ function applyBinding(b, normalizedTime, externalState, now) {
         arr[b.index] = bindingValue(b, normalizedTime, externalState, now)
         return
     }
-    if (typeof b.channel !== 'string' || isUnsafeKey(b.channel)) return
+    if (typeof b.channel !== 'string' || !b.channel || UNSAFE_CHANNEL_KEYS.has(b.channel)) return
     b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now)
 }
 
