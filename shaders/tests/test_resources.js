@@ -279,3 +279,55 @@ test('Non-string nodeId and stateId values are ignored without template coercion
         }
     }
 })
+
+test('GAP-775: resources.js ignores prototype-inherited pass fields', () => {
+    const inhPass = Object.create({
+        inputs: { a: 'inh_in' },
+        outputs: { o: 'inh_out' },
+        storageTextures: { s: 'inh_st' }
+    })
+    const inhLive = analyzeLiveness([inhPass])
+    if (inhLive.size !== 0) {
+        throw new Error(`Inherited pass fields leaked lifetimes: ${JSON.stringify([...inhLive.entries()])}`)
+    }
+    const inhAlloc = allocateResources([inhPass])
+    if (inhAlloc.size !== 0) {
+        throw new Error(`Inherited pass fields leaked allocations: ${JSON.stringify([...inhAlloc.entries()])}`)
+    }
+
+    const aliasInh = [
+        { nodeId: 'node_0', outputs: { color: 'node_0_out' } },
+        Object.assign(
+            Object.create({ nodeId: 'node_1', stateId: 'node_1' }),
+            { inputs: { inputColor: 'node_1_inputColor' }, outputs: { color: 'node_1_out' } }
+        )
+    ]
+    const aliasLive = analyzeLiveness(aliasInh)
+    const n0 = aliasLive.get('node_0_out')
+    if (!n0 || n0.end !== 0) {
+        throw new Error(`Inherited nodeId/stateId aliased node_0_out: ${JSON.stringify(n0)}`)
+    }
+
+    const inhStateId = [
+        { nodeId: 'node_0', outputs: { color: 'node_0_out' } },
+        Object.assign(
+            Object.create({ stateId: 'alias_1' }),
+            { nodeId: 'node_1', inputs: { inputColor: 'alias_1_inputColor' }, outputs: { color: 'node_1_out' } }
+        )
+    ]
+    const inhStateLive = analyzeLiveness(inhStateId)
+    if (inhStateLive.get('node_0_out')?.end !== 0) {
+        throw new Error(`Inherited stateId aliased node_0_out: ${JSON.stringify(inhStateLive.get('node_0_out'))}`)
+    }
+
+    const ownPass = {
+        nodeId: 'node_0',
+        inputs: { a: 'own_in' },
+        outputs: { o: 'node_0_out' },
+        storageTextures: { s: 'own_st' }
+    }
+    const ownAlloc = allocateResources([ownPass])
+    if (!ownAlloc.has('node_0_out') || !ownAlloc.has('own_st')) {
+        throw new Error(`Own pass allocations broken: ${JSON.stringify([...ownAlloc.entries()])}`)
+    }
+})

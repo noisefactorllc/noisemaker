@@ -17,6 +17,10 @@ function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Every texture id written by a pass, covering both render outputs and
  * compute storage texture targets.
@@ -26,13 +30,15 @@ function isRecord(value) {
 function passOutputTextures(pass) {
     if (!isRecord(pass)) return []
     const written = []
-    if (isRecord(pass.outputs)) {
-        for (const texId of Object.values(pass.outputs)) {
+    const outputs = ownProp(pass, 'outputs')
+    if (isRecord(outputs)) {
+        for (const texId of Object.values(outputs)) {
             if (typeof texId === 'string' && texId) written.push(texId)
         }
     }
-    if (isRecord(pass.storageTextures)) {
-        for (const texId of Object.values(pass.storageTextures)) {
+    const storageTextures = ownProp(pass, 'storageTextures')
+    if (isRecord(storageTextures)) {
+        for (const texId of Object.values(storageTextures)) {
             if (typeof texId === 'string' && texId) written.push(texId)
         }
     }
@@ -99,17 +105,20 @@ function buildInputAliases(passes) {
 
     for (let i = 0; i < passes.length; i++) {
         const pass = passes[i]
-        if (!isRecord(pass) || !isRecord(pass.inputs)) continue
-        if (typeof pass.nodeId !== 'string' || !pass.nodeId) continue
-        const ownId = pass.stateId ?? pass.nodeId
+        if (!isRecord(pass)) continue
+        const inputs = ownProp(pass, 'inputs')
+        if (!isRecord(inputs)) continue
+        const nodeId = ownProp(pass, 'nodeId')
+        if (typeof nodeId !== 'string' || !nodeId) continue
+        const ownId = ownProp(pass, 'stateId') ?? nodeId
         if (typeof ownId !== 'string' || !ownId) continue
 
-        for (const texId of Object.values(pass.inputs)) {
+        for (const texId of Object.values(inputs)) {
             if (typeof texId !== 'string') continue
             if (written.has(texId) || aliases.has(texId)) continue
             if (!PIPELINE_COLOR_INPUTS.some(name => texId === `${ownId}_${name}`)) continue
 
-            const upstream = findUpstreamChainTexture(passes, i, pass.nodeId)
+            const upstream = findUpstreamChainTexture(passes, i, nodeId)
             if (upstream) aliases.set(texId, upstream)
         }
     }
@@ -144,8 +153,9 @@ export function analyzeLiveness(passes) {
     passes.forEach((pass, index) => {
         if (!isRecord(pass)) return
         // Inputs are read at this index, through the texture they actually name
-        if (isRecord(pass.inputs)) {
-            Object.values(pass.inputs).forEach(tex => touch(aliases.get(tex) ?? tex, index))
+        const inputs = ownProp(pass, 'inputs')
+        if (isRecord(inputs)) {
+            Object.values(inputs).forEach(tex => touch(aliases.get(tex) ?? tex, index))
         }
         // Outputs (render targets and compute storage targets) are written at this index
         for (const tex of passOutputTextures(pass)) {
@@ -203,8 +213,9 @@ export function allocateResources(passes) {
         // and output); release it at most once so its slot is never handed to
         // two textures that are live together.
         const touched = new Set()
-        if (isRecord(pass.inputs)) {
-            for (const inputId of Object.values(pass.inputs)) {
+        const inputs = ownProp(pass, 'inputs')
+        if (isRecord(inputs)) {
+            for (const inputId of Object.values(inputs)) {
                 const texId = aliases.get(inputId) ?? inputId
                 if (typeof texId === 'string') touched.add(texId)
             }
