@@ -1279,7 +1279,7 @@ function irFor(src) {
   assert.throws(() => irFor(`
     search synth
     scene(group("oops", mesh("box"))).write(o0)
-  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), camera\(\), light\(\) children.*line/s,
+  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), replicate\(\), camera\(\), light\(\) children.*line/s,
     'bare positional in group() rejected')
 
   // A loc-less positional (a surface reference) anchors to the group instead

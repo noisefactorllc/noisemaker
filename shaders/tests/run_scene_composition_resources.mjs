@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 import {
     REPO_ROOT,
+    isRenderableFixture,
     parseRunnerArgs,
     withSceneBrowser,
     openCleanPage
@@ -76,7 +77,7 @@ async function main() {
     const { context, page, errors } = await openCleanPage(browser, port)
     try {
         const fixtureNames = (await fs.readdir(FIXTURES_DIR))
-            .filter(name => name.endsWith('.dsl') && !name.includes('-invalid'))
+            .filter(isRenderableFixture)
             .sort()
         const dsls = []
         for (const name of fixtureNames) {
@@ -194,6 +195,19 @@ async function main() {
                 if (warmTemplate) warmTemplate.instances = makeInstances(2)
                 instanceGeometry(renderer)
                 await renderer.render(0)
+                if (dsl.includes('replicate(copies: 16385,')) {
+                    const previous = renderer.sceneTree
+                    const before = JSON.stringify(countResources())
+                    let error
+                    try {
+                        await renderer.compile(dsl.replace('copies: 16385', 'copies: 65536'))
+                    } catch (cause) { error = cause }
+                    if (!error?.message.includes('65535') || renderer.sceneTree !== previous ||
+                        JSON.stringify(countResources()) !== before) {
+                        throw new Error('Rejected replicate count damaged the active scene or its resources: ' + error)
+                    }
+                    await renderer.render(0)
+                }
                 renderer.sceneRenderer?.dispose?.()
                 renderer._sceneRenderer = null
                 baselineByFixture.push(countResources())

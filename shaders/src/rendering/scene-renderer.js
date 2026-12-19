@@ -775,6 +775,7 @@ export class SceneRenderer {
     }
 
     const camera = cameraOverride || this._mainView
+    if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances()
     const meshNodes = sceneTree.getMeshNodes()
     const volumeNodes = sceneTree.getVolumeNodes()
     const lights = sceneTree.lights || []

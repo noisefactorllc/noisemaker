@@ -11,6 +11,11 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 export const REPO_ROOT = resolve(__dirname, '../..')
 
+// Rejections are exercised by the language tests and surface check.
+export function isRenderableFixture(name) {
+    return name.endsWith('.dsl') && !name.includes('-invalid') && name !== 'replicate-volume-error.dsl'
+}
+
 // The two polished faces catch a directional highlight at equal angles.
 // The hidden green core and clipped blue box must stay out of both views.
 export const ORTHO_MIRROR = `search synth

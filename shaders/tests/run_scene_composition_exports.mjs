@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 import {
     REPO_ROOT,
+    isRenderableFixture,
     ORTHO_MIRROR,
     parseRunnerArgs,
     withSceneBrowser,
@@ -184,7 +185,7 @@ async function main() {
     const { context, page, errors } = await openCleanPage(browser, port)
     try {
         const fixtureNames = (await fs.readdir(FIXTURES_DIR))
-            .filter(name => name.endsWith('.dsl') && !name.includes('-invalid'))
+            .filter(isRenderableFixture)
             .sort()
         const fixtures = []
         for (const name of fixtureNames) {

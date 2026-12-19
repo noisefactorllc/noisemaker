@@ -65,7 +65,8 @@ Grammar
    GroupArg       ::= Kwarg | NodeChain | GroupView
    GroupView      ::= CameraCall | LightCall  (experimental)
    FogCall        ::= 'fog' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
-   NodeChain      ::= ( MeshCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
+   NodeChain      ::= ( MeshCall | VolumeCall | GroupCall | ReplicateCall ) ( '.' NodeLink )*
+   ReplicateCall  ::= 'replicate' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'  (experimental)
    MeshCall       ::= 'mesh' '(' ( MeshPrimitive | ExtendedMeshPrimitive | LoadedMeshRef ) ( ',' Kwarg )* ','? ')'
    MeshPrimitive  ::= '"sphere"' | '"box"' | '"plane"' | '"cylinder"' | '"torus"'
    ExtendedMeshPrimitive ::= '"cone"' | '"capsule"' | '"icosphere"' | '"grid"'  (experimental)
@@ -123,7 +124,7 @@ Productions marked ``(experimental)`` are experimental. See :ref:`shader-experim
 .. stability:end grammar
 
 ``SceneCall`` and everything reachable from it (``SceneArg``, ``FogCall``, ``NodeChain``,
-``VolumeCall``, ``NodeLink``, ``MaterialCall``, ``MaterialSpec`` and
+``VolumeCall``, ``ReplicateCall``, ``NodeLink``, ``MaterialCall``, ``MaterialSpec`` and
 ``MaterialTerm``) form the scene vocabulary: see :ref:`shader-scene`.
 ``CameraCall`` is both a ``SceneArg`` and, as ``CameraStmt``, a statement of a
 program with no scene: see :ref:`shader-language-camera`. Within scene
@@ -777,7 +778,7 @@ output composes with the 2D effect library.
   ).write(o0)
 
 The scene vocabulary is ``scene``, ``camera``, ``light``, ``environment``,
-``mesh``, ``volume``, ``group``, ``material``, ``solid``, ``surface``, ``pbr``
+``mesh``, ``volume``, ``group``, ``replicate``, ``material``, ``solid``, ``surface``, ``pbr``
 and ``emit``. ``reflector()`` is a chain link on a node inside the scene, not
 a vocabulary word of its own.
 
@@ -789,7 +790,7 @@ the 2D effect.
 Only ``scene`` falls through to the scene layer when no effect matches, and it
 must start its chain — ``noise().scene(...)`` would discard the incoming surface
 and instead raises ``scene() is a generator and must start a chain``. The other
-eleven names are scene *children*; they live inside a ``scene()`` call and never
+names are scene *children*. They live inside a ``scene()`` call and never
 reach the chain. Used as a chain element with no effect behind them they raise
 ``Unknown effect: '<name>'. Scene nodes like <name>() are only valid inside
 scene().`` One of them has a second place: a ``camera(…)`` statement on its
@@ -810,6 +811,12 @@ one performance.
 In ``mesh("grid", segX: 4)``, the quoted name selects a primitive. In
 ``mesh(mesh0)``, the bare reference selects the slot's loaded geometry at
 compile time. See :ref:`shader-scene-geometry` for parameters and loading.
+
+``replicate()`` accepts mesh templates, groups and nested ``replicate()``
+calls. All descendants must be of those kinds. The compiler rejects a
+``volume()``, camera or light at any depth inside a copy. A scalar
+``scale`` expands to a vector in canonical text. See
+:ref:`shader-scene-replicate` for the transform order and limits.
 
 See :ref:`shader-scene` for the full node, material and settings reference,
 :ref:`shader-scene-instancing` for the scene instancing substrate registered

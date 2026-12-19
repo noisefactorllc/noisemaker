@@ -4,6 +4,7 @@ import { ProgramCamera, defaultProgramCamera } from './camera-contract.js'
 import { LightNode } from './light.js'
 import { FogNode } from './fog.js'
 import { MeshNode } from './mesh-node.js'
+import { createReplicationPlan, REPLICATE_VECTORS } from './replicate.js'
 import { VolumeNode } from './volume-node.js'
 import { SURFACE } from '../stability.js'
 
@@ -177,9 +178,13 @@ export class SceneTree {
             mode: desc.mode,
             material: desc.material
           })
-        } else {
-          return new SceneNode(opts)
         }
+        const node = new SceneNode(opts)
+        if (desc.type === 'replicate') {
+          node.replication = { copies: desc.copies, mode: desc.mode, curve: desc.curve }
+          for (const field of REPLICATE_VECTORS) node.replication[field] = [...desc[field]]
+        }
+        return node
       })
 
       // Second pass: wire up parent-child using children arrays
@@ -200,6 +205,10 @@ export class SceneTree {
         }
       })
 
+      if (nodes.some(node => node?.replication)) {
+        tree._replicationPlan = createReplicationPlan(ir, nodes)
+      }
+
       // Keep local camera fields and light bindings separate from the
       // world-space values each view draws with.
       const parentOf = index => {
@@ -216,6 +225,14 @@ export class SceneTree {
     }
 
     return tree
+  }
+
+  get hasReplicateNodes() {
+    return Boolean(this._replicationPlan)
+  }
+
+  expandReplicatedInstances() {
+    return this._replicationPlan?.expand() ?? new Map()
   }
 
   getById(id) {

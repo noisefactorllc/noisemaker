@@ -18,6 +18,8 @@ import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
 import { sceneCameras } from '../scene/hierarchy.js'
+import { REPLICATE_CURVES, REPLICATE_VECTORS, createReplicationPlan } from '../scene/replicate.js'
+import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
 import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
 
 /** Texture the scene renderer presents into. */
@@ -51,6 +53,7 @@ export const SCENE_CALL_KINDS = Object.freeze({
     mesh: 'node',
     volume: 'node',
     group: 'node',
+    replicate: 'node',
     material: 'link',
     reflector: 'link',
     solid: 'materialSpec',
@@ -1102,6 +1105,31 @@ function buildTransform(call) {
     return transform
 }
 
+const REPLICATE_KEYS = new Set(['id', 'copies', ...REPLICATE_VECTORS, 'curve', 'mode'])
+
+function buildReplicate(call) {
+    assertKnownKeywords(call, REPLICATE_KEYS)
+    const copies = kw(call, 'copies') ?? 1
+    if (!Number.isInteger(copies) || copies < 1 || copies > MAX_INSTANCES_PER_SCENE) {
+        throw sceneError(`replicate() copies must be a compile-time integer from 1 to ${MAX_INSTANCES_PER_SCENE}`, call)
+    }
+    const curve = kw(call, 'curve') ?? 'linear'
+    const mode = kw(call, 'mode') ?? 'lerp'
+    if (typeof curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, curve)) {
+        throw sceneError(`Unknown replicate() curve${expected(Object.keys(REPLICATE_CURVES))}`, call)
+    }
+    if (mode !== 'step' && mode !== 'lerp') throw sceneError('replicate() mode must be "lerp" or "step"', call)
+    if (!call.args?.length) throw sceneError('replicate() requires a mesh, group or replicate child', call)
+    const result = { copies, curve, mode }
+    for (const key of REPLICATE_VECTORS) {
+        const scale = key === 'scale'
+        const scalar = scale && call.kwargs?.scale?.type === 'Number'
+        result[key] = scalar ? Array(3).fill(kw(call, key))
+            : bindableVectorKw(call, key, scale ? [1, 1, 1] : [0, 0, 0], 3)
+    }
+    return result
+}
+
 function addPlacement(ir, call, parent) {
     const camera = call.name === 'camera'
     if (camera && ir.camera) throw sceneError('Only one camera() per scene is supported', call)
@@ -1128,7 +1156,8 @@ function walkNode(
     ir,
     inheritedMaterial = undefined,
     reflectorState = { seen: false },
-    parentCall = null
+    parentCall = null,
+    replicationDepth = 0
 ) {
     const { nodes, materials } = ir
     const resolved = asCallChain(child)
@@ -1144,12 +1173,23 @@ function walkNode(
     }
 
     const { head, links } = resolved
+    if (replicationDepth > 0) {
+        if (head.name === 'volume') {
+            throw sceneError('replicate()/iterate() does not support volume() in Phase 1', head)
+        }
+        if (!['mesh', 'group', 'replicate'].includes(head.name)) {
+            throw sceneError('replicate() accepts only mesh(), group() and replicate() children', head)
+        }
+    }
+    if (head.name === 'replicate' && ++replicationDepth > MAX_INSTANCE_NESTING_DEPTH) {
+        throw sceneError(`replicate() nesting depth exceeds ${MAX_INSTANCE_NESTING_DEPTH}`, head)
+    }
     if (head.name === 'camera' || head.name === 'light') {
         if (links.length) throw sceneError(`${head.name}() takes no links`, located(links[0], head))
         addPlacement(ir, head, parentIndex)
         return null
     }
-    if (head.name !== 'mesh' && head.name !== 'group' && head.name !== 'volume') {
+    if (SCENE_CALL_KINDS[head.name] !== 'node') {
         const placement = SCENE_LEVEL_ONLY.has(head.name)
             ? `; ${head.name}() belongs at scene() level`
             : ''
@@ -1194,11 +1234,12 @@ function walkNode(
     const node = {
         id: nodeId(head),
         type: head.name,
-        transform: buildTransform(head),
+        transform: head.name === 'replicate' ? {} : buildTransform(head),
         children: [],
         parent: parentIndex
     }
 
+    if (head.name === 'replicate') Object.assign(node, buildReplicate(head))
     if (head.name === 'mesh') {
         // mesh() takes exactly one positional, the type. Anything after it was
         // read past and ignored, so `mesh("box", "sphere")` compiled clean;
@@ -1287,7 +1328,7 @@ function walkNode(
     const index = nodes.length
     nodes.push(node)
 
-    if (head.name === 'group') {
+    if (head.name === 'group' || head.name === 'replicate') {
         for (const grandchild of head.args ?? []) {
             const childIndex = walkNode(
                 grandchild,
@@ -1295,7 +1336,8 @@ function walkNode(
                 ir,
                 material,
                 reflectorState,
-                head
+                head,
+                replicationDepth
             )
             if (childIndex !== null) node.children.push(childIndex)
         }
@@ -1309,7 +1351,7 @@ function walkNode(
  * @param {object} compilationResult - Output of compile() from lang/index.js
  * @returns {object|null} Scene IR, or null when the program has no scene()
  */
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'mesh', 'volume', 'group']
+const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'mesh', 'volume', 'group', 'replicate']
 
 export function compileScene(compilationResult) {
     const sceneSteps = []
@@ -1467,6 +1509,7 @@ export function compileScene(compilationResult) {
             case 'mesh':
             case 'volume':
             case 'group':
+            case 'replicate':
                 walkNode(child, null, ir, undefined, reflectorState)
                 break
             default:
@@ -1483,6 +1526,13 @@ export function compileScene(compilationResult) {
     // null made mesh-renderer dereference it once per frame, which surfaced as
     // a black canvas and a console.error inside the render loop.
     if (!ir.camera) ir.camera = defaultCamera()
+    if (ir.nodes.some(node => node.type === 'replicate')) {
+        try {
+            createReplicationPlan(ir)
+        } catch (error) {
+            throw sceneError(error.message, sceneAst)
+        }
+    }
 
     return ir
 }

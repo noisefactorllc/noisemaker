@@ -509,7 +509,7 @@ Groups and transforms
 ---------------------
 
 ``group()`` nests nodes. Its positional arguments are child ``mesh()``,
-``volume()`` or ``group()`` chains, and its transform applies to the whole
+``volume()``, ``replicate()`` or ``group()`` chains, and its transform applies to the whole
 subtree. Its only keywords are the four transform keywords below. Anything
 else raises ``Unknown keyword '<name>' for group()``. An ``environment()``
 or ``fog()`` inside a group is an error.
@@ -1156,6 +1156,47 @@ Limits:
 - Exceeding a scene, nesting, or batch-key limit, or supplying a singular or
   non-finite transform, raises a ``SceneInstancingError`` before GPU allocation
   or upload, leaving prior scene resources intact.
+
+.. _shader-scene-replicate:
+
+Repeating a mesh or group
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The experimental ``replicate()`` node uses the scene instance stream. Set
+``copies`` to a compile-time integer from 1 to 65535. A mesh, group or
+nested ``replicate()`` can supply the template. Its ``id`` still identifies
+the authored node. Each copy has a path of indices, outermost first.
+The scene limits above apply to the total after multiplying nested copy
+counts and adding sibling meshes. A volume anywhere in a template is an
+error.
+
+.. code-block:: none
+
+   scene(
+     replicate(copies: 4, origin: [1, 0, 0], rotation: [0, 0, 90], mode: "step",
+       mesh("box", size: [0.5, 0.25, 0.25]))
+   ).write(o0)
+
+The first copy uses the constant ``origin``, even when it is the only
+copy. Each copy applies its child's local transform, then scale, local
+``orientation``, the ``origin`` offset, orbital ``rotation``, final
+``translation`` and the parent transform. Both rotations use degrees.
+Vector components accept the scene automation descriptors. Defaults are
+one copy, unit scale and zero on all other axes.
+
+In the default ``"lerp"`` mode the curve maps the normalized index to
+``u``, from zero to one. Translation and angles are multiplied by ``u``.
+Each scale component interpolates from 1 to its target ``s`` as
+``(1-u) + u*s``. The default curve is ``"linear"``. Other choices are
+``"quadIn"``, ``"quadOut"``, ``"quadInOut"``, ``"cubicInOut"``,
+``"expIn"``, ``"expOut"`` and ``"sineInOut"``.
+
+In ``"step"`` mode copy index ``k`` multiplies the translation and angles
+directly, without easing. Its scale is ``s ** k`` on each axis. Negative
+step factors alternate reflections. Zero scale, interpolation through
+zero, non-finite transforms and inverses outside the float32 range are
+errors. The compiler checks static transforms. Live values are checked
+before the renderer uploads any copy.
 
 .. _shader-scene-tiled-export:
 

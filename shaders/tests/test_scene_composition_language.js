@@ -19,6 +19,8 @@ import { registerStarterOps } from '../src/lang/validator.js'
 import { compileProgramCamera, compileProgramCameraCall, compileScene, isAnimationDescriptor, SCENE_CALL_KINDS } from '../src/rendering/scene-compiler.js'
 import { CAMERA_FIELDS, ProgramCamera } from '../src/scene/camera-contract.js'
 import { SceneTree } from '../src/scene/tree.js'
+import { REPLICATE_CURVES, createReplicationPlan } from '../src/scene/replicate.js'
+import { createMeshGeometry } from '../src/geometry/primitives.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { FEATURES, SURFACE } from '../src/stability.js'
 import { groupGlobalsByCategory } from '../src/runtime/effect.js'
@@ -704,5 +706,219 @@ describe('Scene instancing language, fixture, and surface contract', () => {
         assert.ok(sceneDoc.includes('.. _shader-scene-instancing:'), 'scene.rst must document shader-scene-instancing')
         assert.ok(sceneDoc.includes('.. stability:begin scene.instancing'), 'scene.rst must include scene.instancing stability region')
         assert.ok(langDoc.includes('scene.instancing'), 'language.rst must reference scene.instancing')
+    })
+})
+
+describe('Scene replicate() language, defaults, diagnostics, and fixture contract', () => {
+    test('probe: replicate(copies: 2, mesh("box")) parses, unparses canonically, and expands both endpoint transforms', () => {
+        const source = 'search synth\nscene(replicate(copies: 2, mesh("box"))).write(o0)\nrender(o0)\n'
+        const { compiled, ir } = compileSceneDsl(source)
+        assert.equal(SCENE_CALL_KINDS.replicate, 'node')
+
+        const repNode = ir.nodes.find((node) => node.type === 'replicate')
+        assert.ok(repNode, 'expected replicate IR node')
+        assert.equal(repNode.copies, 2)
+        assert.deepEqual(repNode.origin, [0, 0, 0])
+        assert.deepEqual(repNode.translation, [0, 0, 0])
+        assert.deepEqual(repNode.rotation, [0, 0, 0])
+        assert.deepEqual(repNode.orientation, [0, 0, 0])
+        assert.deepEqual(repNode.scale, [1, 1, 1])
+        assert.equal(repNode.curve, 'linear')
+        assert.equal(repNode.mode, 'lerp')
+        assert.equal(repNode.children.length, 1)
+        assert.equal(ir.nodes[repNode.children[0]].type, 'mesh')
+        assert.equal(ir.nodes[repNode.children[0]].meshType, 'box')
+
+        const canonical = unparse(compiled)
+        assert.match(canonical, /replicate\(\n\s+copies: 2,\n\s+mesh\("box"\)\n\s+\)/)
+        assert.doesNotMatch(canonical, /origin:|translation:|rotation:|orientation:|curve:|mode:/)
+        const recompiled = compile(canonical)
+        assert.deepEqual(recompiled.diagnostics, [])
+        assert.equal(unparse(recompiled), canonical)
+        assert.deepEqual(compileScene(recompiled), ir)
+
+        const tree = SceneTree.fromIR(ir)
+        assert.equal(tree.hasReplicateNodes, true)
+        const expanded = tree.expandReplicatedInstances()
+        assert.equal(expanded.size, 1)
+        const [records] = expanded.values()
+        assert.equal(records.length, 2)
+        assert.deepEqual(records.map((r) => r.indexPath), [[0], [1]])
+        const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        assert.deepEqual(Array.from(records[0].worldMatrix), identity)
+        assert.deepEqual(Array.from(records[1].worldMatrix), identity)
+
+        // Endpoint transforms for a translated two-copy replicate
+        const translated = compileSceneDsl(
+            'search synth\nscene(replicate(copies: 2, origin: [1, 0, 0], translation: [4, 2, -1], scale: [2, 1, 0.5], mesh("box"))).write(o0)\nrender(o0)\n'
+        )
+        const [tRecs] = SceneTree.fromIR(translated.ir).expandReplicatedInstances().values()
+        assert.equal(tRecs.length, 2)
+        assert.deepEqual([tRecs[0].worldMatrix[12], tRecs[0].worldMatrix[13], tRecs[0].worldMatrix[14]], [1, 0, 0])
+        assert.deepEqual([tRecs[1].worldMatrix[12], tRecs[1].worldMatrix[13], tRecs[1].worldMatrix[14]], [5, 2, -1])
+        assert.equal(tRecs[0].worldMatrix[0], 1)
+        assert.equal(tRecs[1].worldMatrix[0], 2)
+        assert.equal(tRecs[1].worldMatrix[10], 0.5)
+    })
+
+    const source = children => `search synth\nscene(${children}).write(o0)\nrender(o0)\n`
+    const treeFor = children => SceneTree.fromIR(compileSceneDsl(source(children)).ir)
+    const records = children => treeFor(children).expandReplicatedInstances().values().next().value
+    const fixture = name => fs.readFileSync(path.join(FIXTURES_DIR, 'replicate-' + name + '.dsl'), 'utf8')
+    const near = (value, expected) => assert.ok(Math.abs(value - expected) < 1e-6, `${value} != ${expected}`)
+
+    test('replicate fixtures preserve canonical text, template ids, paths and authored fields', () => {
+        assert.equal(SURFACE.sceneCalls.replicate, 'scene.instancing')
+        assert.equal(SURFACE.nodeTypes.replicate, 'scene.instancing')
+        assert.equal(SURFACE.grammar.ReplicateCall, 'scene.instancing')
+        for (const [name, count, id] of [['line', 5, 0], ['ring', 4, false], ['nested', 6], ['limits', 16385]]) {
+            const { scene, text } = hierarchyRoundTrip(fixture(name))
+            const tree = SceneTree.fromIR(scene)
+            const [[mesh, copies]] = tree.expandReplicatedInstances()
+            assert.equal(copies.length, count)
+            assert.equal(mesh.instances, copies)
+            if (id !== undefined) assert.equal(tree.getById(id), mesh)
+            if (name === 'line') assert.match(text, /scale: \[0\.5, 0\.5, 0\.5\]/)
+            if (name === 'nested') {
+                assert.deepEqual(copies.map(c => c.indexPath), [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2]])
+                for (const { indexPath: [i, j], worldMatrix: m } of copies) {
+                    near(m[12], 1 - j)
+                    near(m[13], i - 0.5)
+                    near(m[2], j === 1 ? 1 : -1)
+                }
+            }
+        }
+        const { text } = hierarchyRoundTrip(source(`replicate(mode: "step", copies: 2,
+            // preserve this template
+            mesh("box", id: "mark"))`))
+        assert.ok(text.indexOf('copies:') < text.indexOf('mode:'))
+        assert.match(text, /preserve this template/)
+    })
+
+    test('single-copy origin and noncommuting local, orbital and parent rotations', () => {
+        const [a] = records('replicate(origin: [3, 2, -1], translation: [2, 0, 0], scale: 0.25, mesh("box"))')
+        assert.deepEqual([...a.worldMatrix.slice(12)], [3, 2, -1, 1])
+        assert.equal(a.worldMatrix[0], 1)
+        const [, b] = records(`group(rot: [90, 0, 0],
+          replicate(copies: 2, scale: [2, 3, 4], orientation: [0, 0, 90],
+            origin: [1, 0, 0], rotation: [0, 90, 0], translation: [0, 0, 3],
+            mesh("box", pos: [1, 0, 0], rot: [0, 0, 90])))`)
+        // (1,0,0) -> (0,2,0) -> (1,2,0) -> (0,2,-1) -> (0,2,2) -> (0,-2,2).
+        for (const [i, value] of [0, -2, 2].entries()) near(b.worldMatrix[12 + i], value)
+        near(b.worldMatrix[1], -3)
+    })
+
+    test('all curves have exact endpoints and the specified interior progression', () => {
+        const expected = { linear: 0.25, quadIn: 1 / 16, quadOut: 7 / 16, quadInOut: 1 / 8,
+            cubicInOut: 1 / 16, expIn: (2 ** 2.5 - 1) / 1023, expOut: 1 - (2 ** 7.5 - 1) / 1023,
+            sineInOut: (1 - Math.SQRT1_2) / 2 }
+        assert.deepEqual(Object.keys(REPLICATE_CURVES).sort(), Object.keys(expected).sort())
+        for (const [curve, u] of Object.entries(expected)) {
+            assert.equal(REPLICATE_CURVES[curve](0), 0)
+            assert.equal(REPLICATE_CURVES[curve](1), 1)
+            const copies = records(`replicate(copies: 5, translation: [4, 0, 0], scale: 0.8, curve: "${curve}", mesh("box"))`)
+            assert.equal(copies[0].worldMatrix[0], 1)
+            near(copies[1].worldMatrix[0], (1 - u) + u * 0.8)
+            near(copies[1].worldMatrix[12], 4 * u)
+            assert.equal(copies[4].worldMatrix[0], Math.fround(0.8))
+            assert.equal(copies[4].worldMatrix[12], 4)
+        }
+    })
+
+    test('step mode ignores easing and raises signed factors to the integer index', () => {
+        const copies = records(`replicate(copies: 8, mode: "step", curve: "expIn", translation: [2, 0, 0],
+            scale: [0.8, -1, 1], mesh("box", scale: [1, -1, 1]))`)
+        near(copies[5].worldMatrix[0], 0.32768)
+        near(copies[7].worldMatrix[0], 0.2097152)
+        for (const [k, { worldMatrix: m }] of copies.entries()) {
+            assert.equal(m[12], k * 2)
+            assert.equal(m[5], k % 2 === 0 ? -1 : 1)
+        }
+    })
+
+    test('nested and direct volume refusals, syntax and static transform errors', () => {
+        const volumeError = /replicate\(\)\/iterate\(\) does not support volume\(\) in Phase 1/
+        expectSceneError(fixture('volume-error'), volumeError, 'nested volume')
+        for (const [child, error] of [
+            ['volume(vol0)', volumeError],
+            ['group(light())', /accepts only/],
+            ['camera()', /accepts only/],
+            ['group()', /mesh descendant/],
+            ['', /requires/],
+            ['offset: [0, 0, 0], mesh("box")', /Unknown keyword/],
+            ['mode: "Step", mesh("box")', /mode/],
+            ['curve: "toString", mesh("box")', /curve/],
+            ['scale: [1, 2], mesh("box")', /scale/],
+            ['scale: 0, mesh("box")', /\[0\] scale.*zero/],
+            ['copies: 2, scale: -2, mesh("box")', /\[1\] scale.*crosses zero/],
+            ['copies: 2, scale: -2, translation: [osc(), 0, 0], mesh("box")', /scale.*crosses zero/],
+            ['copies: 2, replicate(copies: 2, scale: [0.000000000000000000000000000000000000001, 1, 1], mesh("box"))', /\[0,1\].*float32/],
+            ['copies: 3, mode: "step", scale: 10000000000000000000000000, mesh("box")', /\[2\] scale.*finite/],
+            ['copies: 4, mode: "step", scale: 0.0000000000000001, mesh("box")', /\[3\] scale.*zero/],
+            ['copies: 2, scale: [0.00000000000000000001, 1, 1], mesh("box", scale: [0.00000000000000000001, 1, 1])', /\[1\].*float32/]
+        ]) expectSceneError(source(`replicate(${child})`), error, child)
+        for (const n of ['0', '-1', '2.5', '65536', 'osc()']) {
+            expectSceneError(source(`replicate(copies: ${n}, mesh("box"))`), /copies/, n)
+        }
+    })
+
+    test('checked products, sibling totals, reflected workloads and effective batch keys', () => {
+        const reject = (child, regex) => expectSceneError(source(child), regex, child.slice(0, 60))
+        const scopes = n => 'replicate('.repeat(n) + 'mesh("box")' + ')'.repeat(n)
+        assert.deepEqual(records(scopes(4))[0].indexPath, [0, 0, 0, 0])
+        reject(scopes(5), /depth/)
+        reject('replicate(copies: 256, replicate(copies: 256, mesh("box")))', /65535/)
+        reject(Array(64).fill('replicate(copies: 1024, group(mesh("box")))').join(', '), /65535/)
+        reject('replicate(copies: 65535, mesh("sphere", segments: 512))', /vertex workload/)
+        reject('reflectionProbe: [0, 0, 0], replicate(copies: 20000, mesh("sphere"))', /7 views/)
+        const boxes = Array.from({ length: 129 }, (_, i) => `mesh("sphere", radius: ${i + 1}, segments: 3)`)
+        reject(`replicate(copies: 2, mode: "step", scale: [-1, 1, 1], ${boxes.join(', ')})`, /batch key count.*256/)
+        reject(`replicate(copies: 2, translation: [osc(), 0, 0], mode: "step", scale: [-1, 1, 1],
+            ${boxes.join(', ')})`, /batch key count.*256/)
+        assert.equal(records('replicate(copies: 65535, mesh("box"))').length, 65535)
+        const loaded = compileSceneDsl(source('replicate(copies: 65535, mesh(mesh0))')).ir
+        assert.throws(() => SceneTree.fromIR(loaded, new Map([['mesh0', { snapshot: { vertexCount: 5000 } }]])), /vertex workload/)
+    })
+
+    test('budgeted de-indexed vertex counts match generated indices', () => {
+        for (const dsl of ['"plane"', '"box"', '"sphere"', '"sphere", segments: 3', '"cylinder", segments: 7',
+            '"torus"', '"cone"', '"capsule"', '"capsule", height: 1', '"icosphere"', '"grid", segX: 3, segY: 4']) {
+            const { ir } = compileSceneDsl(source(`replicate(copies: 3, mesh(${dsl}))`))
+            const { meshType, meshParams } = ir.nodes[1]
+            const { geo } = createMeshGeometry(meshType, meshParams)
+            assert.equal(createReplicationPlan(ir).budget.totalVerticesPerView, 3 * geo.indices.length, dsl)
+        }
+    })
+
+    test('live fields and animated templates keep copy identity and publish only complete frames', () => {
+        const { scene } = hierarchyRoundTrip(source(`group(pos: [1, 0, 0],
+            replicate(id: 0, copies: 2, translation: [osc(type: sine, min: 0, max: 1), 0, 0],
+              replicate(id: false, copies: 2, scale: [osc(type: sine, min: 0.5, max: 1), 1, 1],
+                mesh("box", id: "leaf", pos: [1, 0, 0]))))`))
+        const tree = SceneTree.fromIR(scene)
+        const bindings = collectBindings(tree)
+        assert.equal(bindings.length, 2)
+        const mesh = tree.getById('leaf')
+        const inner = tree.getById(false).replication
+        const at = t => {
+            evaluateBindings(bindings, t)
+            const copies = tree.expandReplicatedInstances().get(mesh)
+            assert.deepEqual(copies.map(c => c.indexPath), [[0, 0], [0, 1], [1, 0], [1, 1]])
+            return copies[3].worldMatrix[12]
+        }
+        const first = at(0)
+        assert.notEqual(at(0.25), first)
+        assert.equal(at(0), first)
+        assert.ok(isAnimationDescriptor(scene.nodes[1].translation[0]))
+        const valid = mesh.instances
+        mesh.position[0] += 1
+        for (const [value, pattern] of [[0, /\[0,0\] scale/], [-2, /\[0,1\] scale.*crosses zero/],
+            [Infinity, /\[0,0\] scale/], [1e-39, /\[0,1\].*float32/]]) {
+            inner.scale[0] = value
+            assert.throws(() => tree.expandReplicatedInstances(), pattern)
+            assert.equal(mesh.instances, valid)
+            assert.equal(valid[0].worldMatrix[12], 2)
+        }
+        assert.equal(at(0), first + inner.scale[0])
     })
 })

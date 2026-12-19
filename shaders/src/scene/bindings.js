@@ -14,6 +14,7 @@
 import { evaluateOscillator, evaluateMidi, evaluateAudio } from '../runtime/pipeline.js'
 import { isAnimationDescriptor } from '../rendering/scene-compiler.js'
 import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from './binding-specs.js'
+import { REPLICATE_VECTORS } from './replicate.js'
 
 const TRANSFORM_CHANNELS = ['position', 'rotation', 'scale']
 const ROTATION_RANGE = Object.freeze({ min: 0, max: 360 })
@@ -130,6 +131,13 @@ export function collectBindings(tree) {
                     bindings.push(binding)
                     arr[i] = bindingValue(binding, 0, null, now)
                 }
+            }
+        }
+        if (node.replication) {
+            for (const channel of REPLICATE_VECTORS) {
+                const angle = channel === 'rotation' || channel === 'orientation'
+                hoistVector(bindings, node.replication, channel, node.replication[channel],
+                    angle ? ROTATION_RANGE : null, { kind: 'vector', scope: nodeScope, field: channel }, now)
             }
         }
         if (isAnimationDescriptor(node.threshold)) {

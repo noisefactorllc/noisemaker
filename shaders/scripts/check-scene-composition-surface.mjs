@@ -108,6 +108,22 @@ const FEATURE_SPECS = Object.freeze({
             'Web kits use the bundled scene runtime. Load mesh assets before compiling references. Native kits need matching geometry builders, immutable slot resolution and instanced draws in their ports.'
         ]
     },
+    replicate: {
+        stabilityId: 'scene.instancing',
+        sceneCalls: ['replicate'],
+        grammar: ['ReplicateCall'],
+        nodeTypes: ['replicate'],
+        modules: ['scene/replicate.js', 'rendering/mesh-instancing.js'],
+        fixtures: ['replicate-line.dsl', 'replicate-ring.dsl', 'replicate-nested.dsl',
+            'replicate-limits.dsl', 'replicate-volume-error.dsl'],
+        portAdaptations: [
+            'Preserve template ids and nested copy indices. Compose scale, orientation, origin, orbital rotation and translation in order, then apply the parent transform.',
+            'Match curve endpoints, signed step powers, instancing budgets and mirrored culling. Reject volumes and invalid composed transforms before upload.'
+        ],
+        kitAdaptations: [
+            'Web kits use the bundled scene runtime. Native kits require matching replicate expansion and instanced mesh draws in the host port.'
+        ]
+    },
     instancing: {
         stabilityId: 'scene.instancing',
         sceneCalls: [],
@@ -252,7 +268,21 @@ export function runSceneCompositionSurfaceCheck(args) {
                 errors.push(`Fixture ${fixture} failed validation: ${JSON.stringify(compiled.diagnostics)}`)
                 continue
             }
+            if (fixture === 'replicate-volume-error.dsl') {
+                const expected = 'replicate()/iterate() does not support volume() in Phase 1'
+                let diagnostic
+                try { compileScene(compiled) } catch (error) { diagnostic = error.message }
+                if (!diagnostic?.includes(expected)) errors.push(`Fixture ${fixture} expected ${expected}, got ${diagnostic}`)
+                fixtureResults.push({ fixture, diagnostic })
+                continue
+            }
             const ir = compileScene(compiled)
+            if (name === 'replicate') {
+                const copies = ir.nodes.filter(n => n.type === 'replicate').map(n => n.copies)
+                if (!copies.length) errors.push(`Fixture ${fixture} lost its replicate scope`)
+                fixtureResults.push({ fixture, copies })
+                continue
+            }
             if (name === 'geometry2') {
                 const meshes = ir.nodes.filter(n => n.type === 'mesh').map(n => n.meshRef ?? n.meshType)
                 if (!meshes.length) errors.push(`Fixture ${fixture} lost its meshes`)

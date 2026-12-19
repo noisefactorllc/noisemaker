@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/abMeltingCurrent",
-  "sourceHash": "a8a46d503a383098687ce02c23948d35f25a62bfc0716c20610fc7fed227629a",
+  "sourceHash": "be3ed570e813e5af10c3580d012259ea7cfc38d73b7bf4edd60c6a76b83088ea",
   "caseHash": "0884b0fd71b3d59875bbc39b543d7c30da3d196777052535a77bb98a3e6655bd",
   "resolution": [
     64,

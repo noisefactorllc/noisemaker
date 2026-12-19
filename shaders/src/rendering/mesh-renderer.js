@@ -1,8 +1,5 @@
 // shaders/src/rendering/mesh-renderer.js
-import {
-  createSphere, createBox, createPlane, createCylinder, createTorus,
-  createCone, createCapsule, createIcosphere, createGrid
-} from '../geometry/primitives.js'
+import { createMeshGeometry } from '../geometry/primitives.js'
 import { meshTextureSize } from '../geometry/geometry.js'
 import { mat4 } from '../scene/math.js'
 import {
@@ -429,9 +426,9 @@ export class MeshRenderer {
     if (cached) {
       return { key: resolved.key, handle: cached, cached: true, meshType, params: resolved.params, geo: null }
     }
-    const geo = this._createPrimitive(meshType, resolved.params)
-    if (!geo) return null
-    const vertexCount = meshType === 'loaded' ? geo.vertexCount : geo.indices.length
+    const geometry = createMeshGeometry(meshType, resolved.params)
+    if (!geometry) return null
+    const { geo, vertexCount } = geometry
     const { texWidth, texHeight } = meshTextureSize(vertexCount)
     return {
       key: resolved.key,
@@ -785,21 +782,5 @@ export class MeshRenderer {
     }
 
     return passes
-  }
-
-  _createPrimitive(meshType, meshParams) {
-    switch (meshType) {
-      case 'sphere': return createSphere(meshParams)
-      case 'box': return createBox(meshParams)
-      case 'plane': return createPlane(meshParams)
-      case 'cylinder': return createCylinder(meshParams)
-      case 'torus': return createTorus(meshParams)
-      case 'cone': return createCone(meshParams)
-      case 'capsule': return createCapsule(meshParams)
-      case 'icosphere': return createIcosphere(meshParams, true)
-      case 'grid': return createGrid(meshParams)
-      case 'loaded': return meshParams
-      default: return null
-    }
   }
 }

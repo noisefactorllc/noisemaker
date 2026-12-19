@@ -108,13 +108,15 @@ function formatOscillator(osc) {
  * effect. A scene is routinely thirty lines of nodes; joined with ', ' it came
  * back from the demo's parameter round-trip as a single unreadable line.
  */
-const SCENE_BLOCK_CALLS = new Set(['scene', 'group'])
+const SCENE_BLOCK_CALLS = new Set(['scene', 'group', 'replicate'])
+const REPLICATE_KEY_RANK = new Map(['copies', 'origin', 'translation', 'rotation', 'orientation', 'scale', 'curve', 'mode', 'id'].map((key, i) => [key, i]))
 const FOG_CANONICAL_KEYS = Object.freeze(['mode', 'distance', 'color', 'near', 'far', 'density'])
 const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
 const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'].map((key, i) => [key, i]))
 function canonicalSceneKeywords(callName, kwargs) {
     const entries = Object.entries(kwargs ?? {})
     const ranks = callName === 'fog' ? FOG_KEY_RANK
+        : callName === 'replicate' ? REPLICATE_KEY_RANK
         : callName === 'camera' && kwargs?.projection ? CAMERA_KEY_RANK : null
     if (!ranks || entries.length <= 1) return entries
     return entries.sort(([a], [b]) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity))
@@ -223,8 +225,11 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                     // Any other call with a comment inside it is laid out the same
                     // way, because a line comment cannot share a line with code.
                     const inner = `${indent}  `
-                    const entries = keywords.map(([key, value]) =>
-                        ({ node: value, text: `${key}: ${argText(value, inner)}` }))
+                    const entries = keywords.map(([key, value]) => {
+                        const text = argText(value, inner)
+                        const scalar = node.name === 'replicate' && key === 'scale' && value.type === 'Number'
+                        return { node: value, text: `${key}: ${scalar ? `[${text}, ${text}, ${text}]` : text}` }
+                    })
                     for (const arg of positionals) {
                         entries.push({ node: arg, text: argText(arg, inner) })
                     }

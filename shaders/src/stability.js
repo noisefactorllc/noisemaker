@@ -52,6 +52,7 @@ export const SURFACE = Object.freeze({
         mesh: 'scene',
         volume: 'scene.volume',
         group: 'scene',
+        replicate: 'scene.instancing',
         material: 'scene',
         reflector: 'scene.deferred',
         solid: 'scene',
@@ -71,6 +72,7 @@ export const SURFACE = Object.freeze({
     // Productions of the grammar in docs/shaders/language.rst, by name.
     grammar: Object.freeze({
         SceneCall: 'scene',
+        ReplicateCall: 'scene.instancing',
         FogCall: 'scene.fog',
         SceneProjection: 'scene.hierarchy2',
         GroupView: 'scene.hierarchy2',
@@ -84,6 +86,7 @@ export const SURFACE = Object.freeze({
     // The node types a scene tree builds.
     nodeTypes: Object.freeze({
         group: 'scene',
+        replicate: 'scene.instancing',
         mesh: 'scene',
         camera: 'scene',
         light: 'scene',
@@ -135,6 +138,7 @@ export const SURFACE = Object.freeze({
         'scene/hierarchy.js': 'scene.hierarchy2',
         'scene/light.js': 'scene',
         'scene/mesh-node.js': 'scene',
+        'scene/replicate.js': 'scene.instancing',
         'scene/node.js': 'scene',
         'scene/tree.js': 'scene',
         'scene/volume-node.js': 'scene.volume'

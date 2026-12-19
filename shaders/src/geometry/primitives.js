@@ -1,5 +1,26 @@
 import { Geometry } from './geometry.js'
 
+// The renderer and the pre-upload instance budget consume the same
+// de-indexed vertex count, including the seam-split icosphere.
+export function createMeshGeometry(meshType, meshParams) {
+  let geo
+  switch (meshType) {
+    case 'sphere': geo = createSphere(meshParams); break
+    case 'box': geo = createBox(meshParams); break
+    case 'plane': geo = createPlane(meshParams); break
+    case 'cylinder': geo = createCylinder(meshParams); break
+    case 'torus': geo = createTorus(meshParams); break
+    case 'cone': geo = createCone(meshParams); break
+    case 'capsule': geo = createCapsule(meshParams); break
+    case 'icosphere': geo = createIcosphere(meshParams, true); break
+    case 'grid': geo = createGrid(meshParams); break
+    case 'loaded': geo = meshParams; break
+    default: return null
+  }
+  const vertexCount = meshType === 'loaded' ? geo.vertexCount : geo.indices.length
+  return { geo, vertexCount }
+}
+
 // Texture coordinates of the mesh primitives (sphere, box, plane, cylinder,
 // torus, cone, capsule, icosphere, grid). A material samples a 2D program at uv with u to the right
 // of the program and v to its top. Seen from outside, each face shows the

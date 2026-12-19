@@ -21,6 +21,7 @@ import { geometryViews } from './helpers/scene-geometry.mjs'
 
 import {
     REPO_ROOT,
+    isRenderableFixture,
     ORTHO_MIRROR,
     parseRunnerArgs,
     withSceneBrowser,
@@ -125,7 +126,7 @@ await withSceneBrowser(async ({ browser, port }) => {
     const { context, page, errors } = await openCleanPage(browser, port)
     try {
         const fixtureNames = (await fs.readdir(FIXTURES_DIR))
-            .filter(name => name.endsWith('.dsl') && !name.includes('-invalid'))
+            .filter(isRenderableFixture)
             .sort()
         for (const req of [
             'fog-bound.dsl', 'fog-exp.dsl', 'fog-exp2.dsl', 'fog-linear.dsl',
@@ -133,7 +134,8 @@ await withSceneBrowser(async ({ browser, port }) => {
             'geometry-grid.dsl', 'geometry-primitives2.dsl', 'geometry-loaded-gltf.dsl',
             'geometry-loaded-obj.dsl', 'geometry-instanced-loaded.dsl',
             'bindings-fog.dsl', 'bindings-light.dsl', 'bindings-material.dsl', 'bindings-volume-scene.dsl',
-            'instancing-basic.dsl'
+            'instancing-basic.dsl', 'replicate-line.dsl', 'replicate-ring.dsl',
+            'replicate-nested.dsl', 'replicate-limits.dsl'
         ]) {
             assert.ok(fixtureNames.includes(req), `missing required fixture ${req}`)
         }
@@ -298,6 +300,9 @@ render(o0)` })
                 const cx = Math.floor(width / 2)
                 const cy = Math.floor(height / 2)
                 results[fix.name] = {
+                    ...(fix.name.startsWith('replicate-') && {
+                        stats: { ...renderer.sceneRenderer.meshRenderer.lastInstancingStats }
+                    }),
                     width: frame0.width,
                     height: frame0.height,
                     data: frame0.data,
@@ -991,6 +996,34 @@ render(o0)`
             }
             assert.ok(leftHits > 200 && rightHits > 200, `negative-det mirrored instance must render (leftHits=${leftHits}, rightHits=${rightHits})`)
             instSummary['instancing-negative-det'] = { draws: cNeg.stats.drawCount, instances: cNeg.stats.instanceCount, leftHits, rightHits }
+        }
+
+        // Each fixture uses a four-unit orthographic view. Check the entire
+        // emission mask independently of the renderer's world matrices.
+        const layouts = {
+            line: [5, 1, Array.from({ length: 5 }, (_, k) =>
+                [-1.5 + k * 0.75, 0, 0.5 - k / 16, 0.5 - k / 16])],
+            ring: [4, 1, [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => [x, y, 0.5, 0.25])],
+            nested: [6, 2, [-1, 0, 1].flatMap(x => [-0.5, 0.5].map(y => [x, y, 0.375, 0.375]))],
+            limits: [16385, 2, [[0, 0, 0.5, 0.5]]]
+        }
+        for (const [layout, [instances, draws, boxes]] of Object.entries(layouts)) {
+            const name = `replicate-${layout}.dsl`
+            const { data, width, height, stats, repeatDiff, seekBackDiff } = runResult.results[name]
+            assert.equal(stats.instanceCount, instances, name + ' instances')
+            assert.equal(stats.drawCount, draws, name + ' draws')
+            assert.equal(repeatDiff, 0, name + ' repeat')
+            assert.equal(seekBackDiff, 0, name + ' seek')
+            let covered = 0
+            for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+                const px = 4 * ((x + 0.5) / width - 0.5)
+                const py = 4 * ((y + 0.5) / height - 0.5)
+                const expected = boxes.some(([cx, cy, w, h]) => Math.abs(px - cx) < w / 2 && Math.abs(py - cy) < h / 2)
+                const hit = data[(y * width + x) * 4] > 100
+                if (hit !== expected) assert.fail(`${name} coverage at (${x}, ${y}) expected ${expected}`)
+                if (hit) covered++
+            }
+            instSummary[name] = { instances, draws, covered, repeatDiff, seekBackDiff }
         }
 
         // 3. WebGL2 reference save / WebGPU cross-backend parity per §2.3
