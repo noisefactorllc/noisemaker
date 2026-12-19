@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "points/life",
-  "sourceHash": "dc1fdf5bb49b85fef6db24411162e39f4800783094736fbb9a3d3ec54c3a96bc",
+  "sourceHash": "2d0b9cd31d73ff49a08924452036c93a43c476394c69d6382f1787eb6381a37b",
   "caseHash": "72a3dac8e5d6b086791edd66a0f9f067d3bd9446811c2b19539014db18983057",
   "resolution": [
     64,

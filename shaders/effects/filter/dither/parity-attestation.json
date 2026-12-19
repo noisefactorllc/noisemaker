@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/dither",
-  "sourceHash": "4c3503291fce9c212e527efc9617053cd6ddc93f7755395445566c77205e3e7e",
+  "sourceHash": "b6c9dedfe2c2db16bcfcbd4e03487f70ed24bcd4ef2c60a8644c93f63967824d",
   "caseHash": "397c4fd5c40eba3758135083f5e71cf90bc4260d7e299512041708043d5bece1",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/fpRootLabyrinth",
-  "sourceHash": "2eb29f620081ce09bb672013590ee9a065c439828fcb473f8f09c1eede51178b",
+  "sourceHash": "4b8ffd0d3cc1cb99f8a0247979fd68be96e6ef05b5a130c89d95a5304b6e907c",
   "caseHash": "1e1a96ad5014745969070832303aca8f1b2db8009c3d0358fc819d44d3baffdf",
   "resolution": [
     64,

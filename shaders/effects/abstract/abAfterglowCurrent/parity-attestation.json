@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/abAfterglowCurrent",
-  "sourceHash": "c17acdb8947b2befdcc35f78f5e52da1b2e0d948be7ea8b606325c4ae2a865a9",
+  "sourceHash": "580ed449347163a835183ef3ea8f31a3e2dad4c1bd849e7914c64df5f0ebd80f",
   "caseHash": "09805971e9942bdd0590d273244c1a2ea25b3ffd7bf21aea09f35555262d9eb7",
   "resolution": [
     64,
