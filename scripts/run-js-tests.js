@@ -236,6 +236,7 @@ const testEntries = [
   // Renderer and host integration
   { file: 'shaders/tests/test_canvas_apply_step_params.js', parity: false },
   { file: 'shaders/tests/test_canvas_renderer_helpers.mjs', parity: false },
+  { file: 'shaders/tests/test_software_rendering.js', parity: false },
   // External input (MIDI / audio)
   { file: 'shaders/tests/test_midi.js', parity: false },
   { file: 'shaders/tests/test_midi_audio_integration.js', parity: false },
