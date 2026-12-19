@@ -2496,6 +2496,32 @@ test('MIDI status validation, analyser bin cap, and manager callback guards', ()
     audioMgr._notifyStatus('ignored')
 })
 
+test('GAP-768: MidiState.registerPort, MidiState.getZoneVoice, and AudioState.registerDevice require own properties', () => {
+    const ms = new MidiState()
+    assertEqual(ms.registerPort(Object.create({ id: 'p-inh', name: 'protoKeys' })), null)
+    assertEqual(ms.getPorts().length, 0)
+    const ownPort = ms.registerPort({ id: 'p-own', name: 'ownKeys' })
+    assertEqual(ownPort !== null, true)
+    assertEqual(ms.getPorts().length, 1)
+    ms.registerPort(Object.assign(Object.create({ name: 'protoName' }), { id: 'p-own2' }))
+    assertEqual(ms.getPorts().find(p => p.id === 'p-own2').name, '')
+
+    ms.handleMessage([0x91, 60, 100])
+    assertEqual(ms.getZoneVoice(Object.create({ zone: 0, members: 2 })), null)
+    assertEqual(ms.getZoneVoice({ zone: 0, members: 2 })?.key, 60)
+    assertEqual(ms.getZoneVoice(Object.assign(Object.create({ members: 1 }), { zone: 0 }))?.key, 60)
+
+    const as = new AudioState()
+    assertEqual(as.registerDevice(Object.create({ id: 'd-inh', name: 'protoMic', channelCount: 3 })), null)
+    assertEqual(as.getDeviceChannelState({ id: 'd-inh', channel: 1 }), null)
+    const ownDev = as.registerDevice({ id: 'd-own', name: 'ownMic', channelCount: 3 })
+    assertEqual(ownDev !== null, true)
+    assertEqual(as.getDeviceChannelState({ id: 'd-own', channel: 3 }) !== null, true)
+    const inhCountDev = as.registerDevice(Object.assign(Object.create({ name: 'protoName', channelCount: 4 }), { id: 'd-own2' }))
+    assertEqual(inhCountDev.name, '')
+    assertEqual(inhCountDev.channelCount, 1)
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

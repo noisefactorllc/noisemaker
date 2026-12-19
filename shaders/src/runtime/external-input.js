@@ -235,18 +235,20 @@ export class MidiState {
      * @returns {MidiState|null} Isolated state for this port
      */
     registerPort(port) {
-        if (!this._ports || !port || typeof port.id !== 'string' || !port.id) return null
-        const name = typeof port.name === 'string' ? port.name : ''
-        let entry = this._ports.get(port.id)
+        if (!this._ports || !port || typeof port !== 'object') return null
+        const id = Object.hasOwn(port, 'id') ? port.id : undefined
+        if (typeof id !== 'string' || !id) return null
+        const name = Object.hasOwn(port, 'name') && typeof port.name === 'string' ? port.name : ''
+        let entry = this._ports.get(id)
         let topologyChanged = false
         if (!entry) {
             entry = {
-                id: port.id,
+                id,
                 name,
                 connected: true,
                 state: new MidiState({ portRegistry: false })
             }
-            this._ports.set(port.id, entry)
+            this._ports.set(id, entry)
             topologyChanged = true
         } else {
             topologyChanged = entry.name !== name || !entry.connected
@@ -387,7 +389,9 @@ export class MidiState {
 
     /** Newest physically held note; each port resolves its own zone first. */
     getZoneVoice(options = {}) {
-        const { zone, members } = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const zone = Object.hasOwn(opts, 'zone') ? opts.zone : undefined
+        const members = Object.hasOwn(opts, 'members') ? opts.members : undefined
         if ((zone !== 0 && zone !== 1) || (members !== undefined &&
             (!Number.isInteger(members) || members < 1 || members > 15))) return null
         let newest = null
@@ -795,22 +799,25 @@ export class AudioState {
      * @returns {object|null}
      */
     registerDevice(device) {
-        if (!this._devices || !device || typeof device.id !== 'string' || !device.id) return null
-        const name = typeof device.name === 'string' ? device.name : ''
-        const channelCount = Number.isInteger(device.channelCount) && device.channelCount >= 1
-            ? Math.min(32, device.channelCount)
+        if (!this._devices || !device || typeof device !== 'object') return null
+        const id = Object.hasOwn(device, 'id') ? device.id : undefined
+        if (typeof id !== 'string' || !id) return null
+        const name = Object.hasOwn(device, 'name') && typeof device.name === 'string' ? device.name : ''
+        const rawChannelCount = Object.hasOwn(device, 'channelCount') ? device.channelCount : undefined
+        const channelCount = Number.isInteger(rawChannelCount) && rawChannelCount >= 1
+            ? Math.min(32, rawChannelCount)
             : 1
-        let entry = this._devices.get(device.id)
+        let entry = this._devices.get(id)
         let topologyChanged = false
         if (!entry) {
             entry = {
-                id: device.id,
+                id,
                 name,
                 connected: true,
                 channelCount,
                 channels: new Map()
             }
-            this._devices.set(device.id, entry)
+            this._devices.set(id, entry)
             topologyChanged = true
         } else {
             topologyChanged = entry.name !== name || !entry.connected || entry.channelCount !== channelCount
