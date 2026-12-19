@@ -868,6 +868,53 @@ test('WebGPUBackend.readPixels computes bytesPerRow and decodes r8unorm, rg8unor
         assert.deepEqual(Array.from(bgra.result.data), [
             30, 20, 10, 40, 70, 80, 90, 255
         ])
+
+        for (const [gpuFormat, width, stride, first, second, expected, formatKey = 'gpuFormat'] of [
+            ['r8unorm', 2, 256, new Uint8Array([10, 200]), new Uint8Array([50, 125]),
+                [10, 10, 10, 255, 200, 200, 200, 255, 50, 50, 50, 255, 125, 125, 125, 255]],
+            ['r8unorm', 257, 512, new Uint8Array([10]), new Uint8Array([200]),
+                [10, 10, 10, 255, 200, 200, 200, 255]],
+            ['rg8unorm', 129, 512, new Uint8Array([12, 34]), new Uint8Array([240, 128]),
+                [12, 34, 0, 255, 240, 128, 0, 255]],
+            ['rg16float', 65, 512, new Uint16Array([0x3c00, 0x3800]), new Uint16Array([0, 0x4000]),
+                [255, 128, 0, 255, 0, 255, 0, 255]],
+            ['rg32float', 64, 512, new Float32Array([0.5, 1]), new Float32Array([-0.25, 2]),
+                [128, 255, 0, 255, 0, 255, 0, 255]],
+            ['bgra8unorm', 65, 512, new Uint8Array([10, 20, 30, 40]), new Uint8Array([90, 80, 70, 255]),
+                [30, 20, 10, 40, 70, 80, 90, 255]],
+            ['r16float', 129, 512, new Uint16Array([0x3800]), new Uint16Array([0x3c00]),
+                [128, 128, 128, 255, 255, 255, 255, 255]],
+            ['r32float', 65, 512, new Float32Array([0.5]), new Float32Array([-1]),
+                [128, 128, 128, 255, 0, 0, 0, 255]],
+            ['rgba8unorm', 65, 512, new Uint8Array([10, 20, 30, 40]), new Uint8Array([90, 80, 70, 255]),
+                [10, 20, 30, 40, 90, 80, 70, 255]],
+            ['rgba16float', 33, 512, new Uint16Array([0x3800, 0, 0x3c00, 0]), new Uint16Array([0, 0x3c00, 0, 0x3800]),
+                [128, 0, 255, 0, 0, 255, 0, 128]],
+            ['rgba32float', 17, 512, new Float32Array([0.5, 0, 1, 0]), new Float32Array([0, 1, 0, 0.5]),
+                [128, 0, 255, 0, 0, 255, 0, 128], 'format']
+        ]) {
+            const length = expected.length / 2
+            for (const rowOrder of [undefined, 'top-down']) {
+                const label = `${gpuFormat} width ${width} (${rowOrder ?? 'default'})`
+                const { result, copyRecord } = await runRead({
+                    width, height: 2, [formatKey]: gpuFormat, rowOrder,
+                    fillBuffer(buffer, size) {
+                        assert.equal(size, 2 * stride, label)
+                        const bytes = new Uint8Array(buffer)
+                        bytes.set(new Uint8Array(first.buffer))
+                        bytes.set(new Uint8Array(second.buffer), stride)
+                    }
+                })
+                assert.equal(copyRecord.dst.bytesPerRow, stride, label)
+                assert.equal(result.data.length, width * 2 * 4, label)
+                const top = result.data.slice(0, length)
+                const bottom = result.data.slice(width * 4, width * 4 + length)
+                const topDown = rowOrder === 'top-down'
+                    ? expected
+                    : [...expected.slice(length), ...expected.slice(0, length)]
+                assert.deepEqual([...top, ...bottom], topDown, label)
+            }
+        }
     } finally {
         if (prevBufferUsage === undefined) delete globalThis.GPUBufferUsage
         else globalThis.GPUBufferUsage = prevBufferUsage
