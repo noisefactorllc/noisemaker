@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/malachiteBloom",
-  "sourceHash": "1f52a0c6f45f2a166372059f17ecac36bba530030e62f6fa34710cecd1c83ab2",
+  "sourceHash": "d4a0922315ff029a6913bc8f1519a0adca4442fd834434cd3bac8db98e704b88",
   "caseHash": "e09da0c7e38e809a89a4e9067a366dea3aa7b42831f4598c9a6e05d120acf10d",
   "resolution": [
     64,
