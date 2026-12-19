@@ -286,4 +286,19 @@ if (process.argv.includes('--record')) {
         })
         assert.ok(autoKey.includes('"__proto__":{"tag":"autoProto"}'))
     })
+
+    test('GAP-753: compiledRecompileKey ignores prototype-inherited automation and subchain properties', () => {
+        const keyFor = (argVal) => compiledRecompileKey({
+            plans: [{ chain: [{ op: 'blur', args: { x: argVal } }] }],
+        })
+        const emptyKey = keyFor({})
+
+        for (const kind of ['Oscillator', 'Midi', 'Audio']) {
+            assert.equal(keyFor(Object.create({ type: kind })), emptyKey)
+            assert.notEqual(keyFor({ type: kind }), emptyKey)
+        }
+        assert.equal(keyFor(Object.create({ type: 'subchain', steps: [{ op: 'foo', args: {} }] })), emptyKey)
+        assert.equal(keyFor(Object.assign(Object.create({ steps: [{ op: 'foo', args: {} }] }), { type: 'subchain' })), emptyKey)
+        assert.notEqual(keyFor({ type: 'subchain', steps: [{ op: 'foo', args: {} }] }), emptyKey)
+    })
 }

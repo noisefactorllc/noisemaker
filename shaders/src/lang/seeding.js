@@ -409,11 +409,12 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
 }
 
 function isAutomationValue(value) {
-    return !!(value && typeof value === 'object' && (
+    if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'type')) return false
+    return (
         value.type === 'Oscillator' ||
         value.type === 'Midi' ||
         value.type === 'Audio'
-    ))
+    )
 }
 
 function normalizeAstValue(node, active = new Set()) {
@@ -470,7 +471,7 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                     // a change to its binding needs a recompile, as a scalar's does.
                     if (isAutomationValue(val) || (Array.isArray(val) && val.some(isAutomationValue))) {
                         automations.push([key, normalizeAutomation(val)])
-                    } else if (val && typeof val === 'object' && val.type === 'subchain' && Array.isArray(val.steps)) {
+                    } else if (val && typeof val === 'object' && Object.hasOwn(val, 'type') && val.type === 'subchain' && Object.hasOwn(val, 'steps') && Array.isArray(val.steps)) {
                         subchains.push([key, summarizeSteps(val.steps, getEffect, active)])
                     }
                 }
