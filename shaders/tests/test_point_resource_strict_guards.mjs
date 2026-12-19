@@ -321,3 +321,20 @@ test('point-resource GPU pass helpers format Symbol, null-prototype, and throwin
         )
     }
 })
+
+test('GAP-798: point-resource.js opts reads require own properties', () => {
+    const inherited = new PointIdAllocator(Object.create({ initialObjectId: 9, initialBirthId: 42 }))
+    assert.equal(inherited.nextObjectId, 0)
+    assert.equal(inherited._defaultInitialBirthId, 0)
+    assert.equal(inherited.allocateObjectId(), 0)
+
+    const own = new PointIdAllocator({ initialObjectId: 9, initialBirthId: 42 })
+    assert.equal(own.nextObjectId, 9)
+    assert.equal(own._defaultInitialBirthId, 42)
+    assert.equal(own.allocateObjectId(), 9)
+
+    const ownUndef = new PointIdAllocator({ initialObjectId: undefined, initialBirthId: undefined })
+    assert.equal(ownUndef.nextObjectId, 0)
+    assert.equal(ownUndef._defaultInitialBirthId, 0)
+    assert.equal(ownUndef.allocateObjectId(), 0)
+})

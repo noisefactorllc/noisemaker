@@ -305,11 +305,15 @@ export function decodeLegacyPremulRgba8ToLinear(r8, g8, b8, a8) {
  * Monotonic, non-reusing allocator for 32-bit objectIds and 48-bit per-object birthIds.
  * Preflights full batch capacity before advancing any counter.
  */
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export class PointIdAllocator {
     constructor(options = {}) {
         const opts = options && typeof options === 'object' ? options : {}
-        const initialObjectId = opts.initialObjectId === undefined ? 0 : opts.initialObjectId
-        const initialBirthId = opts.initialBirthId === undefined ? 0 : opts.initialBirthId
+        const initialObjectId = ownProp(opts, 'initialObjectId') === undefined ? 0 : ownProp(opts, 'initialObjectId')
+        const initialBirthId = ownProp(opts, 'initialBirthId') === undefined ? 0 : ownProp(opts, 'initialBirthId')
         if (!Number.isSafeInteger(initialObjectId) || initialObjectId < 0 || initialObjectId > MAX_POINT_OBJECT_ID + 1) {
             throw new RangeError(`initialObjectId out of range: ${formatValue(initialObjectId)}`)
         }
@@ -1058,14 +1062,14 @@ export async function readRawRgbaTexture(backend, textureId, options = {}) {
         const srcRowBytes = computeTextureBytes({ width, height: 1, format: storage })
         const alignedBytesPerRow = alignBytes(srcRowBytes, 256)
         const bufferSize = alignedBytesPerRow * height
-        const budget = opts.budget || null
+        const budget = ownProp(opts, 'budget') || null
         const stagingBudgetId = budget ? `__raw_readback_staging_${++nextStagingBudgetId}_${formatValue(textureId)}` : null
         if (budget) {
             budget.reserve({
                 id: stagingBudgetId,
-                category: opts.category || 'object',
+                category: ownProp(opts, 'category') || 'object',
                 bytes: bufferSize,
-                owner: opts.owner || 'raw_readback_staging',
+                owner: ownProp(opts, 'owner') || 'raw_readback_staging',
                 label: `staging:${formatValue(textureId)}`,
             }, `readback-staging:${formatValue(textureId)}`)
         }
@@ -1763,11 +1767,11 @@ export class PointResource {
 
     static attachToLegacyEmitter(options = {}) {
         const opts = options && typeof options === 'object' ? options : {}
-        const pipeline = opts.pipeline
+        const pipeline = ownProp(opts, 'pipeline')
         if (!pipeline || !pipeline.backend) {
             throw new TypeError('PointResource.attachToLegacyEmitter requires a live pipeline with a backend')
         }
-        const kind = opts.kind === undefined ? 'points' : opts.kind
+        const kind = ownProp(opts, 'kind') === undefined ? 'points' : ownProp(opts, 'kind')
         if (!VALID_KINDS.has(kind)) {
             throw new TypeError(`Invalid point resource kind: ${formatValue(kind)}`)
         }
@@ -1778,7 +1782,7 @@ export class PointResource {
             )
         }
 
-        const binding = resolveLegacyEmitterBinding(pipeline, opts.emitterStep)
+        const binding = resolveLegacyEmitterBinding(pipeline, ownProp(opts, 'emitterStep'))
         const backend = pipeline.backend
         const xyzSurface = pipeline.surfaces.get(binding.xyzSurfaceName)
         const xyzTex = backend.textures.get(xyzSurface.read)
@@ -1789,34 +1793,34 @@ export class PointResource {
         const width = xyzTex.width
         const height = xyzTex.height
         const storageSlots = width * height
-        const capacity = opts.capacity === undefined ? storageSlots : opts.capacity
+        const capacity = ownProp(opts, 'capacity') === undefined ? storageSlots : ownProp(opts, 'capacity')
         if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > storageSlots) {
             throw new RangeError(`capacity must be an integer in [0, ${storageSlots}], got ${capacity}`)
         }
 
-        const localTransform = normalizeMat4(opts.localTransform)
-        const initialBirthId = opts.initialBirthId ?? 0
+        const localTransform = normalizeMat4(ownProp(opts, 'localTransform'))
+        const initialBirthId = ownProp(opts, 'initialBirthId') ?? 0
         if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
             throw new RangeError(`initialBirthId out of range: ${initialBirthId}`)
         }
 
-        const customDefs = normalizeCustomAttributes(opts.customAttributes, kind)
-        const budget = opts.budget || new GpuMemoryBudget()
-        const idAllocator = opts.idAllocator || new PointIdAllocator({
-            initialObjectId: opts.objectId ?? 0,
+        const customDefs = normalizeCustomAttributes(ownProp(opts, 'customAttributes'), kind)
+        const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
+        const idAllocator = ownProp(opts, 'idAllocator') || new PointIdAllocator({
+            initialObjectId: ownProp(opts, 'objectId') ?? 0,
             initialBirthId,
         })
 
         // Preflight objectId BEFORE touching any GPU resources.
-        const useExplicitObjectId = opts.objectId !== undefined && opts.objectId !== null
+        const useExplicitObjectId = ownProp(opts, 'objectId') !== undefined && ownProp(opts, 'objectId') !== null
         if (useExplicitObjectId) {
-            assertValidObjectId(opts.objectId)
+            assertValidObjectId(ownProp(opts, 'objectId'))
         } else {
             idAllocator.preflightObjectIds(1)
         }
 
-        const id = typeof opts.id === 'string' && opts.id.length > 0
-            ? opts.id
+        const id = typeof ownProp(opts, 'id') === 'string' && ownProp(opts, 'id').length > 0
+            ? ownProp(opts, 'id')
             : `pr_${++nextPointResourceInstanceId}_step_${binding.ownerStep}`
         const ownerKey = `point_resource:${id}`
 
@@ -1824,7 +1828,7 @@ export class PointResource {
             { name: 'ids', format: 'rgba32f', role: 'identity-limbs', defaultValue: [0, 0, 0, 0] },
             ...customDefs,
         ]
-        if (opts.includeLinearColor === true) {
+        if (ownProp(opts, 'includeLinearColor') === true) {
             ownedSpecs.push({ name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0] })
         }
 
@@ -1879,7 +1883,7 @@ export class PointResource {
         }
 
         const objectId = useExplicitObjectId
-            ? idAllocator.registerObjectId(opts.objectId, initialBirthId)
+            ? idAllocator.registerObjectId(ownProp(opts, 'objectId'), initialBirthId)
             : idAllocator.allocateObjectId(initialBirthId)
 
         const initialAttributes = [
@@ -1906,7 +1910,7 @@ export class PointResource {
             idAllocator,
             objectId,
             kind,
-            space: opts.space || 'agent',
+            space: ownProp(opts, 'space') || 'agent',
             localTransform,
             width,
             height,
@@ -1920,47 +1924,47 @@ export class PointResource {
 
     static createStandalone(options = {}) {
         const opts = options && typeof options === 'object' ? options : {}
-        const backend = opts.backend
+        const backend = ownProp(opts, 'backend')
         if (!backend || typeof backend.createTexture !== 'function') {
             throw new TypeError('PointResource.createStandalone requires a GPU backend')
         }
-        const width = opts.width
-        const height = opts.height
+        const width = ownProp(opts, 'width')
+        const height = ownProp(opts, 'height')
         if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
             throw new RangeError(`PointResource dimensions must be positive integers, got ${formatValue(width)}x${formatValue(height)}`)
         }
         const storageSlots = width * height
-        const capacity = opts.capacity === undefined ? storageSlots : opts.capacity
+        const capacity = ownProp(opts, 'capacity') === undefined ? storageSlots : ownProp(opts, 'capacity')
         if (!Number.isSafeInteger(capacity) || capacity < 0 || capacity > storageSlots) {
             throw new RangeError(`capacity must be an integer in [0, ${storageSlots}], got ${formatValue(capacity)}`)
         }
-        const kind = opts.kind === undefined ? 'points' : opts.kind
+        const kind = ownProp(opts, 'kind') === undefined ? 'points' : ownProp(opts, 'kind')
         if (!VALID_KINDS.has(kind)) {
             throw new TypeError(`Invalid point resource kind: ${formatValue(kind)}`)
         }
 
-        const localTransform = normalizeMat4(opts.localTransform)
-        const initialBirthId = opts.initialBirthId ?? 0
+        const localTransform = normalizeMat4(ownProp(opts, 'localTransform'))
+        const initialBirthId = ownProp(opts, 'initialBirthId') ?? 0
         if (!Number.isSafeInteger(initialBirthId) || initialBirthId < 0 || initialBirthId > MAX_POINT_BIRTH_ID + 1) {
             throw new RangeError(`initialBirthId out of range: ${formatValue(initialBirthId)}`)
         }
 
-        const customDefs = normalizeCustomAttributes(opts.customAttributes, kind)
-        const budget = opts.budget || new GpuMemoryBudget()
-        const idAllocator = opts.idAllocator || new PointIdAllocator({
-            initialObjectId: opts.objectId ?? 0,
+        const customDefs = normalizeCustomAttributes(ownProp(opts, 'customAttributes'), kind)
+        const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
+        const idAllocator = ownProp(opts, 'idAllocator') || new PointIdAllocator({
+            initialObjectId: ownProp(opts, 'objectId') ?? 0,
             initialBirthId,
         })
 
-        const useExplicitObjectId = opts.objectId !== undefined && opts.objectId !== null
+        const useExplicitObjectId = ownProp(opts, 'objectId') !== undefined && ownProp(opts, 'objectId') !== null
         if (useExplicitObjectId) {
-            assertValidObjectId(opts.objectId)
+            assertValidObjectId(ownProp(opts, 'objectId'))
         } else {
             idAllocator.preflightObjectIds(1)
         }
 
-        const id = typeof opts.id === 'string' && opts.id.length > 0
-            ? opts.id
+        const id = typeof ownProp(opts, 'id') === 'string' && ownProp(opts, 'id').length > 0
+            ? ownProp(opts, 'id')
             : `pr_${++nextPointResourceInstanceId}_standalone`
         const ownerKey = `point_resource:${id}`
 
@@ -1970,7 +1974,7 @@ export class PointResource {
             { name: 'legacyRgba', format: 'rgba8', role: 'legacy-premul-srgb', defaultValue: [0, 0, 0, 0] },
             { name: 'ids', format: 'rgba32f', role: 'identity-limbs', defaultValue: [0, 0, 0, 0] },
         ]
-        if (opts.includeLinearColor === true || kind === 'gaussians') {
+        if (ownProp(opts, 'includeLinearColor') === true || kind === 'gaussians') {
             ownedSpecs.push({ name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0] })
         }
         if (kind === 'gaussians') {
@@ -2030,7 +2034,7 @@ export class PointResource {
         }
 
         const objectId = useExplicitObjectId
-            ? idAllocator.registerObjectId(opts.objectId, initialBirthId)
+            ? idAllocator.registerObjectId(ownProp(opts, 'objectId'), initialBirthId)
             : idAllocator.allocateObjectId(initialBirthId)
 
         return new PointResource({
@@ -2042,7 +2046,7 @@ export class PointResource {
             idAllocator,
             objectId,
             kind,
-            space: opts.space || 'local',
+            space: ownProp(opts, 'space') || 'local',
             localTransform,
             width,
             height,
@@ -2129,14 +2133,14 @@ export class PointResource {
     getAttributeLayout(options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const hasAssetPrefix = Object.hasOwn(opts, 'assetPrefix') && opts.assetPrefix !== undefined
-        const assetPrefix = hasAssetPrefix ? opts.assetPrefix : null
+        const hasAssetPrefix = Object.hasOwn(opts, 'assetPrefix') && ownProp(opts, 'assetPrefix') !== undefined
+        const assetPrefix = hasAssetPrefix ? ownProp(opts, 'assetPrefix') : null
         if (assetPrefix !== null && (typeof assetPrefix !== 'string' || !assetPrefix.startsWith('assets/'))) {
             throw new TypeError('getAttributeLayout assetPrefix must be null or a string starting with "assets/"')
         }
         const descs = [...this._attributes.values()]
         const allHaveStoredAssets = descs.length > 0 && descs.every(desc => typeof desc.asset === 'string')
-        const includeStoredAssets = !hasAssetPrefix && opts.includeAssets !== false && allHaveStoredAssets
+        const includeStoredAssets = !hasAssetPrefix && ownProp(opts, 'includeAssets') !== false && allHaveStoredAssets
         return {
             version: POINT_ATTRIBUTE_LAYOUT_VERSION,
             kind: this._kind,
@@ -2204,13 +2208,13 @@ export class PointResource {
     async exportToPortablePackage(basePackageFiles, options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const hasExplicitPrefix = Object.hasOwn(opts, 'assetPrefix') && opts.assetPrefix !== undefined
+        const hasExplicitPrefix = Object.hasOwn(opts, 'assetPrefix') && ownProp(opts, 'assetPrefix') !== undefined
         const defaultPrefix = 'assets/points-'
-        const explicitPrefix = hasExplicitPrefix ? opts.assetPrefix : null
+        const explicitPrefix = hasExplicitPrefix ? ownProp(opts, 'assetPrefix') : null
         if (explicitPrefix !== null && (typeof explicitPrefix !== 'string' || !explicitPrefix.startsWith('assets/'))) {
             throw new TypeError('exportToPortablePackage assetPrefix must start with "assets/"')
         }
-        const backendProfile = resolveBackendProfile(this._backend, opts.backend)
+        const backendProfile = resolveBackendProfile(this._backend, ownProp(opts, 'backend'))
         const baseLoaded = isLoadedPortablePackage(basePackageFiles)
             ? basePackageFiles
             : loadPortablePackage(basePackageFiles, { backend: backendProfile })
@@ -2280,7 +2284,7 @@ export class PointResource {
 
         const encodedPayloads = []
         for (const attr of layout.attributes) {
-            const { data } = await this.readAttribute(attr.name, { chargeBudget: opts.chargeBudget })
+            const { data } = await this.readAttribute(attr.name, { chargeBudget: ownProp(opts, 'chargeBudget') })
             const payload = attr.name === 'legacyRgba' && data instanceof Float32Array
                 ? Uint8Array.from(data, portableColorByte) : data
             encodedPayloads.push([attr.asset, encodePointAttributePayload(payload, attr.format)])
@@ -2323,12 +2327,12 @@ export class PointResource {
      */
     static async fromPortablePackage(packageInput, options = {}) {
         const opts = options && typeof options === 'object' ? options : {}
-        const pipeline = opts.pipeline || null
-        const backend = pipeline ? pipeline.backend : opts.backend
+        const pipeline = ownProp(opts, 'pipeline') || null
+        const backend = pipeline ? pipeline.backend : ownProp(opts, 'backend')
         if (!backend || typeof backend.createTexture !== 'function') {
             throw new TypeError('PointResource.fromPortablePackage requires a GPU backend or live pipeline')
         }
-        const backendProfile = resolveBackendProfile(backend, opts.backendProfile)
+        const backendProfile = resolveBackendProfile(backend, ownProp(opts, 'backendProfile'))
         const { layout, decodedBuffers, liveIdentities, metrics } = loadAndDecodePointLayoutPackage(packageInput, {
             backendProfile,
         })
@@ -2338,15 +2342,15 @@ export class PointResource {
             .map(attr => ({ name: attr.name, format: attr.format, defaultValue: [...attr.defaultValue] }))
         const includeLinearColor = layout.attributes.some(attr => attr.name === 'linearColor')
 
-        const budget = opts.budget || new GpuMemoryBudget()
-        const idAllocator = opts.idAllocator || new PointIdAllocator({
-            initialObjectId: opts.objectId ?? layout.objectId ?? 0,
-            initialBirthId: opts.initialBirthId ?? 0,
+        const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
+        const idAllocator = ownProp(opts, 'idAllocator') || new PointIdAllocator({
+            initialObjectId: ownProp(opts, 'objectId') ?? layout.objectId ?? 0,
+            initialBirthId: ownProp(opts, 'initialBirthId') ?? 0,
         })
-        const resolvedObjectId = opts.objectId ?? layout.objectId
+        const resolvedObjectId = ownProp(opts, 'objectId') ?? layout.objectId
 
         if (pipeline) {
-            const binding = resolveLegacyEmitterBinding(pipeline, opts.emitterStep)
+            const binding = resolveLegacyEmitterBinding(pipeline, ownProp(opts, 'emitterStep'))
             adaptImportedEmitterColors(binding, layout, decodedBuffers)
             const xyzSurface = pipeline.surfaces.get(binding.xyzSurfaceName)
             const velSurface = pipeline.surfaces.get(binding.velSurfaceName)
@@ -2366,16 +2370,16 @@ export class PointResource {
             ]
             const borrowedNames = new Set(['xyz', 'vel', 'legacyRgba'])
             const resource = PointResource.attachToLegacyEmitter({
-                id: opts.id,
+                id: ownProp(opts, 'id'),
                 pipeline,
-                emitterStep: opts.emitterStep,
+                emitterStep: ownProp(opts, 'emitterStep'),
                 budget,
                 idAllocator,
                 objectId: resolvedObjectId,
-                initialBirthId: opts.initialBirthId,
+                initialBirthId: ownProp(opts, 'initialBirthId'),
                 capacity: layout.capacity,
-                space: layout.space ?? opts.space ?? 'agent',
-                localTransform: layout.localTransform ?? opts.localTransform,
+                space: layout.space ?? ownProp(opts, 'space') ?? 'agent',
+                localTransform: layout.localTransform ?? ownProp(opts, 'localTransform'),
                 kind: layout.kind,
                 includeLinearColor,
                 customAttributes,
@@ -2410,16 +2414,16 @@ export class PointResource {
         }
 
         const resource = PointResource.createStandalone({
-            id: opts.id,
+            id: ownProp(opts, 'id'),
             backend,
             width: layout.width,
             height: layout.height,
             capacity: layout.capacity,
             kind: layout.kind,
-            space: layout.space ?? opts.space ?? 'local',
-            localTransform: layout.localTransform ?? opts.localTransform,
+            space: layout.space ?? ownProp(opts, 'space') ?? 'local',
+            localTransform: layout.localTransform ?? ownProp(opts, 'localTransform'),
             objectId: resolvedObjectId,
-            initialBirthId: opts.initialBirthId,
+            initialBirthId: ownProp(opts, 'initialBirthId'),
             idAllocator,
             budget,
             includeLinearColor,
@@ -2525,7 +2529,7 @@ export class PointResource {
     async syncFromLegacyGpu(options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const assignIds = opts.assignIds !== false
+        const assignIds = ownProp(opts, 'assignIds') !== false
         const { data: xyzData } = await this.readAttribute('xyz')
         const { activeCount, bounds } = computeConservativeBounds(xyzData, this._capacity)
 
@@ -2667,7 +2671,7 @@ export class PointResource {
             throw new PointResourceError(`Unknown point attribute "${name}"`, 'POINT_ATTRIBUTE_NOT_FOUND')
         }
         const opts = options && typeof options === 'object' ? options : {}
-        const chargeBudget = opts.chargeBudget !== false
+        const chargeBudget = ownProp(opts, 'chargeBudget') !== false
         return readRawRgbaTexture(
             this._backend,
             texId,
@@ -2762,9 +2766,9 @@ export class PointResource {
             throw new TypeError('writeSlots requires an array of slot entries')
         }
         const opts = options && typeof options === 'object' ? options : {}
-        const clearUnlisted = opts.clearUnlisted === true
-        if (opts.operator) {
-            validatePointOperator(opts.operator, this.attributes, { kind: this._kind })
+        const clearUnlisted = ownProp(opts, 'clearUnlisted') === true
+        if (ownProp(opts, 'operator')) {
+            validatePointOperator(ownProp(opts, 'operator'), this.attributes, { kind: this._kind })
         }
 
         const seenSlots = new Set()
@@ -2993,13 +2997,13 @@ export class PointResource {
     async compact(options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const order = opts.order === 'reverse' ? 'reverse' : 'forward'
-        const startSlot = opts.startSlot === undefined ? 0 : opts.startSlot
+        const order = ownProp(opts, 'order') === 'reverse' ? 'reverse' : 'forward'
+        const startSlot = ownProp(opts, 'startSlot') === undefined ? 0 : ownProp(opts, 'startSlot')
         if (!Number.isSafeInteger(startSlot) || startSlot < 0) {
             throw new RangeError(`compact startSlot must be a non-negative integer, got ${startSlot}`)
         }
 
-        const operator = opts.operator || {
+        const operator = ownProp(opts, 'operator') || {
             name: 'compact',
             reads: ['xyz', 'ids'],
             writes: ['xyz', 'vel', 'legacyRgba', 'ids'],
@@ -3102,7 +3106,7 @@ export class PointResource {
         }
 
         const opts = options && typeof options === 'object' ? options : {}
-        const operator = opts.operator || {
+        const operator = ownProp(opts, 'operator') || {
             name: 'moveCenter',
             reads: ['xyz', 'ids'],
             writes: ['xyz'],
@@ -3168,7 +3172,7 @@ export class PointResource {
         assertValidBirthId(identity.birthId)
 
         const opts = options && typeof options === 'object' ? options : {}
-        const operator = opts.operator || {
+        const operator = ownProp(opts, 'operator') || {
             name: 'kill',
             reads: ['xyz', 'ids'],
             writes: ['xyz'],
@@ -3229,7 +3233,7 @@ export class PointResource {
             throw new TypeError('respawnIntoSlot requires payload.position as a finite [x, y, z] tuple')
         }
         const opts = options && typeof options === 'object' ? options : {}
-        const operator = opts.operator || {
+        const operator = ownProp(opts, 'operator') || {
             name: 'respawn',
             reads: ['xyz', 'ids'],
             writes: ['xyz', 'vel', 'legacyRgba', 'ids'],
@@ -3270,7 +3274,7 @@ export class PointResource {
     async adaptLegacyRgbaToLinear(options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const operator = opts.operator || {
+        const operator = ownProp(opts, 'operator') || {
             name: 'adaptLegacyRgbaToLinear',
             reads: ['legacyRgba'],
             writes: ['linearColor'],
@@ -3558,8 +3562,8 @@ export class PointResource {
     async stageReplaceOwnedAttributes(options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const nextWidth = opts.width === undefined ? this._width : opts.width
-        const nextHeight = opts.height === undefined ? this._height : opts.height
+        const nextWidth = ownProp(opts, 'width') === undefined ? this._width : ownProp(opts, 'width')
+        const nextHeight = ownProp(opts, 'height') === undefined ? this._height : ownProp(opts, 'height')
         if (!Number.isSafeInteger(nextWidth) || nextWidth < 1 || !Number.isSafeInteger(nextHeight) || nextHeight < 1) {
             throw new RangeError(`Replacement dimensions must be positive integers, got ${nextWidth}x${nextHeight}`)
         }
@@ -3567,7 +3571,7 @@ export class PointResource {
             throw new RangeError('Legacy-attached PointResource replacement must match legacy emitter dimensions')
         }
         const storageSlots = nextWidth * nextHeight
-        const nextCapacity = opts.capacity === undefined ? Math.min(this._capacity, storageSlots) : opts.capacity
+        const nextCapacity = ownProp(opts, 'capacity') === undefined ? Math.min(this._capacity, storageSlots) : ownProp(opts, 'capacity')
         if (!Number.isSafeInteger(nextCapacity) || nextCapacity < 0 || nextCapacity > storageSlots) {
             throw new RangeError(`Replacement capacity must be in [0, ${storageSlots}], got ${nextCapacity}`)
         }
@@ -3598,7 +3602,7 @@ export class PointResource {
         // peak GPU residency equals exact simultaneous old + new texture bytes with
         // zero uncharged staging readback buffers. Only if a backend lacks GPU-to-GPU
         // copy does it fall back to budget-charged readback staging.
-        const preserveSameDims = nextWidth === this._width && nextHeight === this._height && opts.preserveContents !== false
+        const preserveSameDims = nextWidth === this._width && nextHeight === this._height && ownProp(opts, 'preserveContents') !== false
         const canDirectGpuCopy =
             typeof this._backend.copyTexture === 'function' ||
             (isWebGPUBackend(this._backend) && typeof this._backend.device?.createCommandEncoder === 'function')
@@ -3764,7 +3768,7 @@ export class PointResource {
     async replaceFromPortablePackage(packageInput, options = {}) {
         this._assertAlive()
         const opts = options && typeof options === 'object' ? options : {}
-        const backendProfile = resolveBackendProfile(this._backend, opts.backend)
+        const backendProfile = resolveBackendProfile(this._backend, ownProp(opts, 'backend'))
         const currentLayout = this.getAttributeLayout()
 
         const { layout, decodedBuffers, liveIdentities, metrics } = loadAndDecodePointLayoutPackage(packageInput, {
@@ -3954,9 +3958,9 @@ export class PointResource {
         }
         const opts = options && typeof options === 'object' ? options : {}
         const requiredSpecs = [
-            { name: 'scale', format: 'rgba32f', role: 'gaussian-scale', defaultValue: [1, 1, 1, 0], data: opts.scaleData },
-            { name: 'rotation', format: 'rgba32f', role: 'gaussian-rotation', defaultValue: [0, 0, 0, 1], data: opts.rotationData },
-            { name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0], data: opts.linearColorData },
+            { name: 'scale', format: 'rgba32f', role: 'gaussian-scale', defaultValue: [1, 1, 1, 0], data: ownProp(opts, 'scaleData') },
+            { name: 'rotation', format: 'rgba32f', role: 'gaussian-rotation', defaultValue: [0, 0, 0, 1], data: ownProp(opts, 'rotationData') },
+            { name: 'linearColor', format: 'rgba32f', role: 'straight-linear-color', defaultValue: [0, 0, 0, 0], data: ownProp(opts, 'linearColorData') },
         ]
         const toAllocate = []
         const reused = []
