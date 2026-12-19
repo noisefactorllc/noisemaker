@@ -511,7 +511,9 @@ function normalizePasses(passes, diagnostics) {
  * @returns {{profile: 'legacy'|'v2'|null, definition: object|null, diagnostics: Array<{code: string, path: string, message: string}>}}
  */
 export function normalizePortableDefinition(pkg, options = {}) {
-    const { loadedShaders = false } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawLoadedShaders = Object.hasOwn(opts, 'loadedShaders') ? opts.loadedShaders : undefined
+    const loadedShaders = rawLoadedShaders === undefined ? false : rawLoadedShaders
     if (!isRecord(pkg)) {
         return { profile: null, definition: null, diagnostics: [diagnostic('not-an-object', '', 'a package is a JSON object')] }
     }

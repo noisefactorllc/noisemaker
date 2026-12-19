@@ -1125,3 +1125,13 @@ test('GAP-635: packageFiles rejects non-string paths and non-Uint8Array byte pay
         (err) => err instanceof TypeError && /string paths/.test(err.message)
     )
 })
+
+test('GAP-793: readFileMap requires own copy option property', () => {
+    const bytes = new Uint8Array([1, 2, 3])
+    const inherited = readFileMap({ 'a.txt': bytes }, Object.create({ copy: false }))
+    assert.notEqual(inherited.files.get('a.txt'), bytes)
+    const ownUndef = readFileMap({ 'a.txt': bytes }, { copy: undefined })
+    assert.notEqual(ownUndef.files.get('a.txt'), bytes)
+    const ownFalse = readFileMap({ 'a.txt': bytes }, { copy: false })
+    assert.equal(ownFalse.files.get('a.txt'), bytes)
+})

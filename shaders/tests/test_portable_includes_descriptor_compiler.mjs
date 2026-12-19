@@ -1,3 +1,4 @@
+import { scanIncludeDirectives } from '../src/portable/includes.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -129,4 +130,13 @@ test('swapGraph rejects array pipelines and tolerates thrown errors with throwin
     } finally {
         console.error = origError
     }
+})
+
+test('GAP-793: scanIncludeDirectives requires own isIncluded option property', () => {
+    const inherited = scanIncludeDirectives('#version 300 es\n', 'glsl', 'main.glsl', Object.create({ isIncluded: true }))
+    assert.deepEqual(inherited.diagnostics, [])
+    const ownUndef = scanIncludeDirectives('#version 300 es\n', 'glsl', 'main.glsl', { isIncluded: undefined })
+    assert.deepEqual(ownUndef.diagnostics, [])
+    const ownTrue = scanIncludeDirectives('#version 300 es\n', 'glsl', 'main.glsl', { isIncluded: true })
+    assert.ok(ownTrue.diagnostics.some(d => d.code === 'forbidden-include-directive'))
 })

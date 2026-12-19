@@ -149,3 +149,20 @@ test('normalizePortableDefinition rejects unsafe integer capability versions', (
     assert.equal(res.definition, null)
     assert.ok(res.diagnostics.some(d => d.code === 'invalid-value' && d.path === 'capabilities.0.version'))
 })
+
+test('GAP-793: normalizePortableDefinition requires own loadedShaders option property', () => {
+    const pkg = {
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        func: 'ownLoadedShaders',
+        namespace: 'user',
+        passes: { main: { program: 'main', outputs: { fragColor: 'outputTex' } } },
+        shaders: { main: { glsl: 'void main() {}' } },
+    }
+    const inherited = normalizePortableDefinition(pkg, Object.create({ loadedShaders: true }))
+    assert.ok(inherited.diagnostics.some(d => d.path === 'shaders'))
+    const ownUndef = normalizePortableDefinition(pkg, { loadedShaders: undefined })
+    assert.ok(ownUndef.diagnostics.some(d => d.path === 'shaders'))
+    const ownTrue = normalizePortableDefinition(pkg, { loadedShaders: true })
+    assert.equal(ownTrue.diagnostics.some(d => d.path === 'shaders'), false)
+})

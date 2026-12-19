@@ -159,7 +159,9 @@ export function validateDeclaredIncludes(includes, diagnostics) {
  */
 function scanPhysicalLines(source, options = {}) {
     if (typeof source !== 'string') return []
-    const { nestedBlockComments = false } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawNested = Object.hasOwn(opts, 'nestedBlockComments') ? opts.nestedBlockComments : undefined
+    const nestedBlockComments = rawNested === undefined ? false : rawNested
     const lines = []
     let pos = 0
     let blockCommentDepth = 0
@@ -230,7 +232,9 @@ function scanPhysicalLines(source, options = {}) {
  * `#version`/`enable`/`requires` directives inside included files).
  */
 export function scanIncludeDirectives(source, language, stagePath, options = {}) {
-    const { isIncluded = false } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawIsIncluded = Object.hasOwn(opts, 'isIncluded') ? opts.isIncluded : undefined
+    const isIncluded = rawIsIncluded === undefined ? false : rawIsIncluded
     if (typeof source !== 'string') {
         return { lines: [], directives: [], diagnostics: [] }
     }

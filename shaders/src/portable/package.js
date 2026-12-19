@@ -151,7 +151,9 @@ function formatPath(value) {
  * @returns {{files: Map<string, Uint8Array>|null, diagnostics: Array}}
  */
 export function readFileMap(files, options = {}) {
-    const { copy = true } = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const rawCopy = Object.hasOwn(opts, 'copy') ? opts.copy : undefined
+    const copy = rawCopy === undefined ? true : rawCopy
     const entries = files instanceof Map
         ? [...files]
         : (files && typeof files === 'object' && !Array.isArray(files) ? Object.entries(files) : null)
