@@ -3128,4 +3128,38 @@ test('GAP-831: renderPaced tolerates null options and requires own drainAfterDra
     }
 })
 
+test('GAP-832: asyncInit updateTexture tolerates null options and requires own orientation', () => {
+    let capturedCtx = null
+    const p = Object.create(Pipeline.prototype)
+    p._asyncRenders = new Map()
+    p._asyncLifetimes = new Map()
+    p._asyncParamCache = new Map()
+    p._pendingAsyncUploads = new Map()
+    p._asyncInitPromises = new Map()
+    p._clearPendingAsyncUploads = () => {}
+    p._disposed = false
+    p.width = 4
+    p.height = 4
+    p.globalUniforms = {}
+    p.stateIdOf = () => 's0'
+    p._startAsyncInit('n0', { asyncInit(ctx) { capturedCtx = ctx; return Promise.resolve() } })
+
+    const read = (options) => {
+        p._pendingAsyncUploads.clear()
+        capturedCtx.updateTexture('t', {}, options)
+        return [...p._pendingAsyncUploads.values()][0]?.orientation
+    }
+    if (read(null) !== 'flipY') throw new Error('null options must default orientation to flipY')
+    if (read(undefined) !== 'flipY') throw new Error('undefined options must default orientation to flipY')
+    if (read(Object.create({ orientation: 'none' })) !== 'flipY') throw new Error('inherited orientation must be ignored')
+    Object.prototype.orientation = 'none'
+    try {
+        if (read({}) !== 'flipY') throw new Error('Object.prototype.orientation must be ignored')
+        if (read({ orientation: undefined }) !== 'flipY') throw new Error('own undefined orientation must default to flipY')
+        if (read({ orientation: 'none' }) !== 'none') throw new Error('own orientation: none must be honored')
+    } finally {
+        delete Object.prototype.orientation
+    }
+})
+
 runTests()

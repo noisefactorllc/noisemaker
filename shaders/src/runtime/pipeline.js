@@ -1739,7 +1739,9 @@ export class Pipeline {
         const context = {
             // orientation: 'flipY' (the default) turns the canvas over, so that
             // its top row is the texture's last row; 'none' uploads it as it is.
-            updateTexture: (texName, canvas, { orientation = 'flipY' } = {}) => {
+            updateTexture: (texName, canvas, options) => {
+                const opts = options && typeof options === 'object' ? options : {}
+                const orientation = Object.hasOwn(opts, 'orientation') && opts.orientation !== undefined ? opts.orientation : 'flipY'
                 if (cancelled || !canvas) return
                 // Coalesce progressive uploads by stable element state id until
                 // a rendered frame or this async generation completes.

@@ -81,7 +81,8 @@ describe('AI development contract tracks the frame-lifetime behaviors', () => {
         assert.match(pipeline,
             /updateTextureFromSource\(texId, canvas, \{ flipY: orientation !== 'none', context2d: canvas\.getContext\?\.\('2d'\) \}\)/,
             'pipeline.js no longer passes the overlay 2D context to the upload')
-        assert.match(pipeline, /updateTexture: \(texName, canvas, \{ orientation = 'flipY' \} = \{\}\) =>/,
+        assert.match(pipeline,
+            /updateTexture: \(texName, canvas, options\) => \{\s*const opts = options && typeof options === 'object' \? options : \{\}\s*const orientation = Object\.hasOwn\(opts, 'orientation'\) && opts\.orientation !== undefined \? opts\.orientation : 'flipY'/,
             'pipeline.js no longer defaults an overlay upload to flipY')
         // A canvas without a rendering context uploads as transparent black,
         // as WebGL2 uploads it.
