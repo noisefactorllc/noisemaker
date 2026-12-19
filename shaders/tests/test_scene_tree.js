@@ -852,4 +852,19 @@ scene(
   assert.deepStrictEqual(light.worldDirection, [0, -1, 0])
 }
 
+// GAP-745: SceneNode.lookAt rescales difference vector when target - position overflows
+{
+  const wideYaw = new SceneNode({ position: [-0.5e308, 0, -1e308] })
+  wideYaw.lookAt([0.5e308, 0, 1e308])
+  const unitYaw = new SceneNode({ position: [-0.5, 0, -1] })
+  unitYaw.lookAt([0.5, 0, 1])
+  assert.deepStrictEqual(wideYaw.rotation, unitYaw.rotation)
+
+  const widePitch = new SceneNode({ position: [-0.5e308, -1e308, 0] })
+  widePitch.lookAt([0.5e308, 1e308, 0])
+  const unitPitch = new SceneNode({ position: [-0.5, -1, 0] })
+  unitPitch.lookAt([0.5, 1, 0])
+  assert.deepStrictEqual(widePitch.rotation, unitPitch.rotation)
+}
+
 console.log('Scene tree tests passed')

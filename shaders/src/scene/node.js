@@ -145,9 +145,20 @@ export class SceneNode {
 
   lookAt(target) {
     const t = assertVec3(target, 'SceneNode.lookAt')
-    const dx = t[0] - this._position[0]
-    const dy = t[1] - this._position[1]
-    const dz = t[2] - this._position[2]
+    let dx = t[0] - this._position[0]
+    let dy = t[1] - this._position[1]
+    let dz = t[2] - this._position[2]
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) {
+      const scale = Math.max(
+        Math.abs(t[0]), Math.abs(t[1]), Math.abs(t[2]),
+        Math.abs(this._position[0]), Math.abs(this._position[1]), Math.abs(this._position[2])
+      )
+      if (scale > 0 && Number.isFinite(scale)) {
+        dx = (t[0] / scale) - (this._position[0] / scale)
+        dy = (t[1] / scale) - (this._position[1] / scale)
+        dz = (t[2] / scale) - (this._position[2] / scale)
+      }
+    }
     const dist = Math.hypot(dx, dz)
     // Pitch (rotation around X): angle from horizontal
     this._rotation[0] = -Math.atan2(dy, dist) * 180 / Math.PI
