@@ -157,3 +157,44 @@ test('createGaussianGPU rejects malformed backend, non-function render, prototyp
     )
     runner.dispose()
 })
+
+test('createGaussianGL and createGaussianGPU safely format null-prototype/throwing pass names and reject null IO entries', () => {
+    const nullProto = Object.create(null)
+    const badName = { toString() { throw new Error('boom') } }
+
+    const glBackend = makeMockGLBackend()
+    const glRunner = createGaussianGL(glBackend)
+    for (const name of [nullProto, badName]) {
+        assert.throws(
+            () => glRunner.run((draw) => draw(name, [], [{ width: 4, height: 4, handle: {} }])),
+            RangeError
+        )
+    }
+    assert.throws(
+        () => glRunner.run((draw) => draw('project', [null], [{ width: 4, height: 4, handle: {} }])),
+        /input/i
+    )
+    assert.throws(
+        () => glRunner.run((draw) => draw('project', [], [null])),
+        /output/i
+    )
+    glRunner.dispose()
+
+    const gpuBackend = makeMockGPUBackend()
+    const gpuRunner = createGaussianGPU(gpuBackend)
+    for (const name of [nullProto, badName]) {
+        assert.throws(
+            () => gpuRunner.run((draw) => draw(name, [], [{ renderView: {} }])),
+            RangeError
+        )
+    }
+    assert.throws(
+        () => gpuRunner.run((draw) => draw('project', [null], [{ renderView: {} }])),
+        /input/i
+    )
+    assert.throws(
+        () => gpuRunner.run((draw) => draw('project', [], [null])),
+        /output/i
+    )
+    gpuRunner.dispose()
+})
