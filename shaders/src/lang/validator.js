@@ -2810,7 +2810,7 @@ export function validate(ast, options = {}) {
                         node = resolveRandomAt(node, joinKey(elementKey, paramKey(def.name)), callSeed, restartsKeys || absoluteKey, def.type === 'int' ? 'S016' : null)
                         if (node !== undefined) {
                             randomSources = randomSources || {}
-                            randomSources[argKey] = source
+                            defineOwnProp(randomSources, argKey, source)
                         }
                     } else if (node && readsRandomLet(binding.node) && (
                         ['color', 'boolean', 'vec2', 'vec3', 'vec4'].includes(def.type) ||
@@ -2819,7 +2819,7 @@ export function validate(ast, options = {}) {
                         // A random let was already drawn at its declaration.
                         // Keep the authored expression beside the runtime value.
                         randomSources = randomSources || {}
-                        randomSources[argKey] = binding.node
+                        defineOwnProp(randomSources, argKey, binding.node)
                     }
                     // Array literal — additive input form. Only fires when
                     // the source contains a literal `[…]`. Existing programs
@@ -2855,7 +2855,7 @@ export function validate(ast, options = {}) {
                         }
                         args[argKey] = value
                         argSources = argSources || {}
-                        argSources[argKey] = 'array'
+                        defineOwnProp(argSources, argKey, 'array')
                         continue
                     }
                     if (def.type === 'surface') {

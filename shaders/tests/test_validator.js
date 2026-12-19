@@ -1701,3 +1701,33 @@ test('validator preserves own __proto__ properties across keyword merges and AST
     assert.equal(Object.hasOwn(randKwargs, '__proto__'), true)
     assert.equal(Object.getPrototypeOf(randKwargs), Object.prototype)
 })
+
+test('validator preserves own __proto__ keys in randomSources and argSources (GAP-738)', 'search synth', () => {
+    registerOp('synth.gap738Rand', {
+        name: 'gap738Rand',
+        args: [{ name: '__proto__', type: 'vec2', default: [0, 0] }]
+    })
+    registerStarterOps(['synth.gap738Rand'])
+
+    const inlineRand = compile('search synth\nseed 1\ngap738Rand(__proto__: [rand(0, 1), rand(0, 1)]).write(o0)')
+    assert.equal(inlineRand.diagnostics.length, 0, JSON.stringify(inlineRand.diagnostics))
+    const rs1 = inlineRand.plans[0].chain[0].randomSources
+    assert.ok(rs1, 'expected randomSources for inline rand')
+    assert.equal(Object.hasOwn(rs1, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(rs1), Object.prototype)
+
+    const letRand = compile('search synth\nseed 1\nlet v = [rand(0, 1), rand(0, 1)]\ngap738Rand(__proto__: v).write(o0)')
+    assert.equal(letRand.diagnostics.length, 0, JSON.stringify(letRand.diagnostics))
+    const rs2 = letRand.plans[0].chain[0].randomSources
+    assert.ok(rs2, 'expected randomSources for random let')
+    assert.equal(Object.hasOwn(rs2, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(rs2), Object.prototype)
+
+    const arrLit = compile('search synth\ngap738Rand(__proto__: [1, 2]).write(o0)')
+    assert.equal(arrLit.diagnostics.length, 0, JSON.stringify(arrLit.diagnostics))
+    const as = arrLit.plans[0].chain[0].argSources
+    assert.ok(as, 'expected argSources for array literal')
+    assert.equal(Object.hasOwn(as, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(as), Object.prototype)
+    assert.equal(Object.getOwnPropertyDescriptor(as, '__proto__').value, 'array')
+})
