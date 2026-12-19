@@ -98,7 +98,7 @@ export class ShaderDiagnostic extends Error {
      * @param {number} [spec.bindingIndex] parsed problem binding index
      */
     constructor(spec) {
-        const s = spec && typeof spec === 'object' ? spec : {}
+        const s = spec && typeof spec === 'object' && !Array.isArray(spec) ? spec : {}
         const detail = s.detail !== undefined && s.detail !== null
             ? safeToString(s.detail)
             : ''
@@ -165,8 +165,8 @@ export function parseWebGPUCompilationMessages(entries) {
         if (!entry || typeof entry !== 'object') continue
         messages.push({
             severity: entry.type,
-            line: typeof entry.lineNum === 'number' ? entry.lineNum : undefined,
-            column: typeof entry.linePos === 'number' ? entry.linePos : undefined,
+            line: typeof entry.lineNum === 'number' && Number.isFinite(entry.lineNum) ? entry.lineNum : undefined,
+            column: typeof entry.linePos === 'number' && Number.isFinite(entry.linePos) ? entry.linePos : undefined,
             message: entry.message
         })
     }
@@ -221,17 +221,15 @@ export function toDiagnostic(err, context) {
     if (err instanceof ShaderDiagnostic) return err
 
     const ctx = context && typeof context === 'object' ? context : {}
-    let rawMessage
+    let detail
     if (err && typeof err === 'object') {
         try {
-            rawMessage = err.message
+            if (typeof err.message === 'string') detail = err.message
         } catch {
-            rawMessage = undefined
+            // Fall through to safeToString(err).
         }
     }
-    const detail = typeof rawMessage === 'string'
-        ? rawMessage
-        : safeToString(err)
+    if (detail === undefined) detail = safeToString(err)
     const parsed = parseDiagnosticText(detail)
 
     return new ShaderDiagnostic({

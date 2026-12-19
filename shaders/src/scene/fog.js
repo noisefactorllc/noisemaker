@@ -65,16 +65,34 @@ function cloneScalarOrDescriptor(value, fallback) {
  * Supports static numeric values as well as live animation descriptors that
  * `scene/bindings.js` hoists and updates in place each frame.
  */
+function isNumericVectorLike(v) {
+    return Array.isArray(v) || (
+        ArrayBuffer.isView(v) &&
+        !(v instanceof DataView) &&
+        !(v instanceof BigInt64Array) &&
+        !(v instanceof BigUint64Array)
+    )
+}
+
+function toFiniteComponent(value) {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : NaN
+    if (typeof value === 'string' && value.trim() !== '') {
+        const parsed = Number(value)
+        return Number.isFinite(parsed) ? parsed : NaN
+    }
+    return NaN
+}
+
 export class FogNode {
     constructor(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         this.mode = typeof opts.mode === 'string' && FOG_MODES.includes(opts.mode)
             ? opts.mode
             : FOG_DEFAULTS.mode
         this.distance = typeof opts.distance === 'string' && FOG_DISTANCE_MODES.includes(opts.distance)
             ? opts.distance
             : FOG_DEFAULTS.distance
-        const rawColor = Array.isArray(opts.color) && opts.color.length >= 3
+        const rawColor = isNumericVectorLike(opts.color) && opts.color.length >= 3
             ? opts.color
             : FOG_DEFAULTS.color
         this.color = [
@@ -85,17 +103,6 @@ export class FogNode {
         this.near = cloneScalarOrDescriptor(opts.near, FOG_DEFAULTS.near)
         this.far = cloneScalarOrDescriptor(opts.far, FOG_DEFAULTS.far)
         this.density = cloneScalarOrDescriptor(opts.density, FOG_DEFAULTS.density)
-    }
-}
-
-function toFiniteCoord(value) {
-    if (typeof value === 'number') return Number.isFinite(value) ? value : NaN
-    if (typeof value === 'symbol') return NaN
-    try {
-        const n = Number(value)
-        return Number.isFinite(n) ? n : NaN
-    } catch {
-        return NaN
     }
 }
 
@@ -117,9 +124,9 @@ function readRgbComponent(color, index, fallback) {
  */
 export function computeFogDistance(viewPos, distanceMode = 'radial') {
     if (!viewPos || typeof viewPos !== 'object' || typeof viewPos.length !== 'number' || viewPos.length < 3) return 0
-    const vx = toFiniteCoord(viewPos[0])
-    const vy = toFiniteCoord(viewPos[1])
-    const vz = toFiniteCoord(viewPos[2])
+    const vx = toFiniteComponent(viewPos[0])
+    const vy = toFiniteComponent(viewPos[1])
+    const vz = toFiniteComponent(viewPos[2])
     if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) return 0
     if (distanceMode === 'plane') return Math.max(-vz, 0)
     if (distanceMode === 'planeAbs') return Math.abs(vz)

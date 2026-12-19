@@ -26,9 +26,9 @@ export class LightNode extends SceneNode {
       options && typeof options === 'object' ? options : {}
     super({ id: `light_${formatType(type)}`, position })
     this.lightType = type
-    this.color = isVectorLike(color) ? [...color] : [1, 1, 1]
+    this.color = isVectorLike(color) && color.length >= 3 ? [color[0], color[1], color[2]] : [1, 1, 1]
     this.intensity = intensity
-    this.direction = isVectorLike(direction) ? [...direction] : [0, -1, 0]
+    this.direction = isVectorLike(direction) && direction.length >= 3 ? [direction[0], direction[1], direction[2]] : [0, -1, 0]
     this.group = null
     this._worldPosition = [0, 0, 0]
     this._worldDirection = [0, -1, 0]

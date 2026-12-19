@@ -37,8 +37,8 @@ export class CameraNode extends SceneNode {
     this.orthoHeight = 2
     this.near = near
     this.far = far
-    this.target = isVectorLike(target) ? [...target] : [0, 0, 0]
-    this.up = isVectorLike(up) ? [...up] : [0, 1, 0]
+    this.target = isVectorLike(target) && target.length >= 3 ? [target[0], target[1], target[2]] : [0, 0, 0]
+    this.up = isVectorLike(up) && up.length >= 3 ? [up[0], up[1], up[2]] : [0, 1, 0]
     this._warnedParenting = false
     /**
      * Tile rectangle for tiled hi-res export, or null for a full frame.

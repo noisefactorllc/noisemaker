@@ -11,12 +11,11 @@ export function hasId(id) {
 }
 
 export function isVectorLike(v) {
-  return (
-    Array.isArray(v) ||
-    (ArrayBuffer.isView(v) &&
-      !(v instanceof DataView) &&
-      !(v instanceof BigInt64Array) &&
-      !(v instanceof BigUint64Array))
+  return Array.isArray(v) || (
+    ArrayBuffer.isView(v) &&
+    !(v instanceof DataView) &&
+    !(v instanceof BigInt64Array) &&
+    !(v instanceof BigUint64Array)
   )
 }
 
