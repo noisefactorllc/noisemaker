@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/mothHeat",
-  "sourceHash": "6560263d58c709125f3da5c119678a0c06a9db6ff41dd73dddc5634ed94f5ea1",
+  "sourceHash": "ce542e48dc90a53126a747451c84ba30ace316a33072c7105670700efd87a5af",
   "caseHash": "9ef2fd51144d29a1359f086030a09adb45e42ecfab79b2a5ac8982eeb3d1e265",
   "resolution": [
     64,

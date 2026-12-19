@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothOrbit",
-  "sourceHash": "1c50bd430bb2f9f7ac6d5c81d3ab135ae45902cbe2ae004e8717297e8c3ae33c",
+  "sourceHash": "ad60a51ba848d618c6aa14d1ff0987cf3f59632a5d1f00c4ce06208647e73d8f",
   "caseHash": "1b14c5bcf3d99542c5eb036c3f5e1650c69e9bad8dc29b97d1b9197380331ae9",
   "resolution": [
     64,
