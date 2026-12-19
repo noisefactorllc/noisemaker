@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/siroccoSurge",
-  "sourceHash": "80e9b37b4b93a2cc923f551a1ff576b19730da0c66e20e0e4ba0cbb2f1be7a6c",
+  "sourceHash": "f1b98fac61c57667b2d3f4bae096f626636199827c22c0e79c0894af3d0d0843",
   "caseHash": "12ce9c8eaffafadcce89a350d065cedf1072e34430cd83cd71c6e4b92ea02529",
   "resolution": [
     64,
