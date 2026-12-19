@@ -1418,6 +1418,7 @@ export class WebGL2Backend extends Backend {
     }
 
     getPackedUniformLayoutSize(layout) {
+        if (this._isByteLayout(layout)) return this._byteLayoutSize(layout.layout)
         const layoutArray = this.normalizePackedUniformLayout(layout)
         let maxSlot = 0
         for (const entry of layoutArray) {
@@ -2045,13 +2046,9 @@ export class WebGL2Backend extends Backend {
     }
 
     packUniformsWithLayout(uniforms, layout, minSize = 0) {
-        const layoutArray = this.normalizePackedUniformLayout(layout)
-        let maxSlot = 0
-        for (const entry of layoutArray) {
-            maxSlot = Math.max(maxSlot, entry.slot)
-        }
-
-        const bufferSize = Math.max(minSize, (maxSlot + 1) * 16)
+        const byteLayout = this._isByteLayout(layout)
+        const layoutArray = byteLayout ? layout : this.normalizePackedUniformLayout(layout)
+        const bufferSize = Math.max(minSize, this.getPackedUniformLayoutSize(layoutArray))
         if (bufferSize > this._packedUniformBuffer.byteLength) {
             this._packedUniformBuffer = new ArrayBuffer(bufferSize)
             this._packedUniformView = new DataView(this._packedUniformBuffer)
@@ -2061,6 +2058,10 @@ export class WebGL2Backend extends Backend {
         const bytes = this._packedUniformBytes
         const view = this._packedUniformView
         bytes.fill(0, 0, bufferSize)
+        if (byteLayout) {
+            this._writeByteUniforms(view, uniforms, layout.layout)
+            return bytes.subarray(0, bufferSize)
+        }
 
         const componentOffset = { x: 0, y: 4, z: 8, w: 12 }
 
@@ -2078,7 +2079,7 @@ export class WebGL2Backend extends Backend {
                 }
             } else if (entry.components.length === 2) {
                 const offset = slotOffset + componentOffset[entry.components[0]]
-                if (Array.isArray(value)) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 2); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -2087,7 +2088,7 @@ export class WebGL2Backend extends Backend {
                 }
             } else if (entry.components.length === 3) {
                 const offset = slotOffset + componentOffset[entry.components[0]]
-                if (Array.isArray(value)) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 3); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -2096,7 +2097,7 @@ export class WebGL2Backend extends Backend {
                 }
             } else if (entry.components.length === 4) {
                 const offset = slotOffset
-                if (Array.isArray(value)) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 4); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }

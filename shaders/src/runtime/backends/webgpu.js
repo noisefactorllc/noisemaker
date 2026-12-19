@@ -4237,7 +4237,7 @@ export class WebGPUBackend extends Backend {
 
     packUniformsWithLayout(uniforms, layout) {
         // Check for byte-based layout format
-        if (layout && layout.type === 'byte' && Array.isArray(layout.layout)) {
+        if (this._isByteLayout(layout)) {
             return this.packUniformsWithByteLayout(uniforms, layout.layout)
         }
 
@@ -4288,7 +4288,7 @@ export class WebGPUBackend extends Backend {
                 const startComp = entry.components[0]
                 const offset = slotOffset + componentOffset[startComp]
 
-                if (Array.isArray(value)) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 2); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -4300,7 +4300,7 @@ export class WebGPUBackend extends Backend {
                 const startComp = entry.components[0]
                 const offset = slotOffset + componentOffset[startComp]
 
-                if (Array.isArray(value)) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 3); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -4311,7 +4311,7 @@ export class WebGPUBackend extends Backend {
                 // Four components (xyzw)
                 const offset = slotOffset
 
-                if (Array.isArray(value)) {
+                if (this._isUniformArray(value)) {
                     for (let i = 0; i < Math.min(value.length, 4); i++) {
                         view.setFloat32(offset + i * 4, value[i], true)
                     }
@@ -4329,72 +4329,12 @@ export class WebGPUBackend extends Backend {
      * Each entry specifies exact byte offset and type for the uniform.
      *
      * @param {Object} uniforms - Map of uniform names to values
-     * @param {Array<{name: string, offset: number, size: number, type: string, components: number}>} layout
+     * @param {Array<{name: string, offset: number, size: number, type: string, components?: number}>} layout
      * @returns {Uint8Array}
      */
     packUniformsWithByteLayout(uniforms, layout) {
-        // Use structSize if available, otherwise calculate from entries
-        let totalSize = layout.structSize || 0
-        if (!totalSize) {
-            for (const entry of layout) {
-                totalSize = Math.max(totalSize, entry.offset + entry.size)
-            }
-        }
-
-        // Round up to 16-byte alignment for uniform buffer
-        const bufferSize = Math.ceil(totalSize / 16) * 16
-        const buffer = new ArrayBuffer(Math.max(bufferSize, 16))
-        const view = new DataView(buffer)
-
-        for (const entry of layout) {
-            const value = this._resolveUniformAlias(entry.name, uniforms, { includeChannelCount: true })
-            if (value === undefined || value === null) {
-                continue
-            }
-
-            const { offset, type, components } = entry
-
-            if (components === 1) {
-                // Scalar value
-                if (typeof value === 'boolean') {
-                    if (type === 'int' || type === 'uint') {
-                        view.setInt32(offset, value ? 1 : 0, true)
-                    } else {
-                        view.setFloat32(offset, value ? 1.0 : 0.0, true)
-                    }
-                } else if (typeof value === 'number') {
-                    if (type === 'int') {
-                        view.setInt32(offset, Math.round(value), true)
-                    } else if (type === 'uint') {
-                        view.setUint32(offset, Math.round(value), true)
-                    } else {
-                        view.setFloat32(offset, value, true)
-                    }
-                }
-            } else if (Array.isArray(value)) {
-                // Vector value
-                for (let i = 0; i < Math.min(value.length, components); i++) {
-                    const compOffset = offset + i * 4
-                    if (type === 'int') {
-                        view.setInt32(compOffset, Math.round(value[i]), true)
-                    } else if (type === 'uint') {
-                        view.setUint32(compOffset, Math.round(value[i]), true)
-                    } else {
-                        view.setFloat32(compOffset, value[i], true)
-                    }
-                }
-            } else if (typeof value === 'number') {
-                // Scalar assigned to vector - fill first component
-                if (type === 'int') {
-                    view.setInt32(offset, Math.round(value), true)
-                } else if (type === 'uint') {
-                    view.setUint32(offset, Math.round(value), true)
-                } else {
-                    view.setFloat32(offset, value, true)
-                }
-            }
-        }
-
+        const buffer = new ArrayBuffer(this._byteLayoutSize(layout))
+        this._writeByteUniforms(new DataView(buffer), uniforms, layout)
         return new Uint8Array(buffer)
     }
 

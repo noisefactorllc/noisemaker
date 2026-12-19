@@ -9,6 +9,9 @@ import { describe, test } from 'node:test'
 
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compile, getEffect, registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums } from '../src/index.js'
+import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
+import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { expand } from '../src/runtime/expander.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 
@@ -85,4 +88,68 @@ describe('pass-level uniform aliases', () => {
         state.setValue('step_1', 'layout', 4)
         assert.equal(init.uniforms.layoutMode, 4)
     })
+})
+
+describe('uniform layout packing', () => {
+    const layout = {
+        type: 'byte',
+        layout: [
+            { name: 'color', offset: 0, size: 12, type: 'vec3' },
+            { name: 'enabled', offset: 12, size: 4, type: 'int' },
+            { name: 'mask', offset: 16, size: 4, type: 'uint' },
+            { name: 'indices', offset: 24, size: 8, type: 'ivec2' },
+            { name: 'transform', offset: 32, size: 48, type: 'mat3' },
+            { name: 'opacity', offset: 80, size: 4, type: 'float' }
+        ]
+    }
+
+    test('the effect validator accepts byte entries without component counts', () => {
+        assert.deepEqual(validateEffectDefinition({
+            name: 'TestByte', passes: [{ program: 'main' }], uniformLayout: layout
+        }), [])
+    })
+
+    const gl = new WebGL2Backend({})
+    const gpu = new WebGPUBackend({ addEventListener() {} }, {})
+
+    test('WebGL2 aligns the end of the last byte entry and respects the block minimum', () => {
+        assert.equal(gl.getPackedUniformLayoutSize(layout), 96)
+        assert.equal(gl.packUniformsWithLayout({}, layout, 128).byteLength, 128)
+    })
+
+    for (const backend of [gl, gpu]) {
+        test(backend.getName() + ' writes arrays and typed arrays at declared byte offsets', () => {
+            const values = {
+                color: [0.25, 0.5, 0.75], enabled: true, mask: 0xf0000001,
+                indices: [-3, 9], transform: [1, 2, 3, 4, 5, 6, 7, 8, 9], opacity: true
+            }
+            const expected = new Uint8Array(96)
+            const view = new DataView(expected.buffer)
+            view.setFloat32(0, 0.25, true)
+            view.setFloat32(4, 0.5, true)
+            view.setFloat32(8, 0.75, true)
+            view.setInt32(12, 1, true)
+            view.setUint32(16, values.mask, true)
+            view.setInt32(24, -3, true)
+            view.setInt32(28, 9, true)
+            new Float32Array(expected.buffer, 32, 12).set([1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0])
+            view.setFloat32(80, 1, true)
+            assert.deepEqual(backend.packUniformsWithLayout(values, layout), expected)
+            assert.deepEqual(backend.packUniformsWithLayout({
+                ...values, color: new Float32Array(values.color),
+                indices: new Int32Array(values.indices), transform: new Float32Array(values.transform)
+            }, layout), expected)
+            assert.deepEqual(backend.packUniformsWithLayout({}, layout), new Uint8Array(96))
+        })
+
+        test(backend.getName() + ' accepts typed vectors with explicit components', () => {
+            const color = new Float32Array([0.25, 0.5, 0.75])
+            const expected = new Uint8Array(16)
+            expected.set(new Uint8Array(color.buffer))
+            const explicit = { type: 'byte', layout: [{ ...layout.layout[0], type: 'float', components: 3 }] }
+            assert.deepEqual(backend.packUniformsWithLayout({ color }, explicit), expected)
+            const slots = [{ name: 'color', slot: 0, components: 'xyz' }]
+            assert.deepEqual(backend.packUniformsWithLayout({ color }, slots), expected)
+        })
+    }
 })

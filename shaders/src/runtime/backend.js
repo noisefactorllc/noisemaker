@@ -5,6 +5,10 @@
 
 /* eslint-disable no-unused-vars */
 
+const BYTE_LAYOUT_ALIASES = { includeChannelCount: true }
+const SIGNED_UNIFORM = /^(?:int|i32|ivec[234]|vec[234](?:i|<i32>))$/
+const UNSIGNED_UNIFORM = /^(?:uint|u32|uvec[234]|vec[234](?:u|<u32>))$/
+
 export class Backend {
     constructor(context) {
         this.context = context
@@ -26,6 +30,47 @@ export class Backend {
             maxTextureSize: 4096,
             maxColorBytesPerSample: 64,
             maxStateSize: 2048  // Default max particle state texture size
+        }
+    }
+
+    _isByteLayout(layout) {
+        return layout?.type === 'byte' && Array.isArray(layout.layout)
+    }
+
+    _isUniformArray(value) {
+        return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    }
+
+    _byteLayoutSize(entries) {
+        let size = entries.structSize || 0
+        if (!size) {
+            for (const entry of entries) size = Math.max(size, entry.offset + entry.size)
+        }
+        return Math.max(16, Math.ceil(size / 16) * 16)
+    }
+
+    _writeByteUniforms(view, uniforms, entries) {
+        for (const entry of entries) {
+            const { name, offset, size, type } = entry
+            const value = this._resolveUniformAlias(name, uniforms, BYTE_LAYOUT_ALIASES)
+            const vector = this._isUniformArray(value)
+            if (!vector && typeof value !== 'number' && typeof value !== 'boolean') continue
+
+            const capacity = Math.floor(size / 4)
+            const components = entry.components ?? capacity
+            const count = Math.min(components, capacity, vector ? value.length : 1)
+            const padColumns = vector && value.length === 9 && capacity === 12 &&
+                (type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f' || type === 'mat3x3<f32>')
+            const signed = SIGNED_UNIFORM.test(type)
+            const unsigned = UNSIGNED_UNIFORM.test(type)
+
+            for (let i = 0; i < count; i++) {
+                const at = offset + (padColumns ? i + Math.floor(i / 3) : i) * 4
+                const component = Number(vector ? value[i] : value)
+                if (signed) view.setInt32(at, Math.round(component), true)
+                else if (unsigned) view.setUint32(at, Math.round(component), true)
+                else view.setFloat32(at, component, true)
+            }
         }
     }
 
