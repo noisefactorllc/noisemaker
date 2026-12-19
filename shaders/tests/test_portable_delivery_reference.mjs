@@ -122,6 +122,24 @@ test('the delivery pin uses numeric release order and peels annotated tags, igno
     } finally { fs.rmSync(history.directory, { recursive: true, force: true }) }
 })
 
+test('a tag added to merged history after run creation cannot change the delivery pin', async () => {
+    const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const { directory, git, old, current } = releaseHistory()
+    try {
+        const tagged = git('tag', '--list', 'v' + current.version, '--format=%(taggerdate:unix)')
+        const before = String(Number(tagged) - 1)
+        const verify = (pin, cutoff) => verifyMergedDeliveryReference(directory, pin, 'HEAD', cutoff)
+        assert.deepEqual(verify(old, before), old)
+        assert.throws(() => verify(current, before), /newest merged stable/)
+        assert.throws(() => verify(old, tagged), /newest merged stable/)
+        assert.deepEqual(verify(current, tagged), current)
+        assert.throws(() => verify({ ...current, source: old.source }, tagged), /tag source/)
+        for (const invalid of ['', '0', 'now', '123.4']) {
+            assert.throws(() => verify(current, invalid), /run creation time/)
+        }
+    } finally { fs.rmSync(directory, { recursive: true, force: true }) }
+})
+
 test('a newer release outside the candidate ancestry does not replace its merged reference', async () => {
     const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
     const history = releaseHistory()
@@ -143,6 +161,6 @@ test('the checked-in delivery reference equals the newest merged stable 1.x rele
     const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
-    const verified = verifyMergedDeliveryReference(root, pinned, 'HEAD')
+    const verified = verifyMergedDeliveryReference(root, pinned, 'HEAD', process.env.NOISEMAKER_RUN_CREATED_AT)
     assert.deepEqual(verified, pinned)
 })

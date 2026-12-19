@@ -8,7 +8,7 @@ import { REFERENCE_ORIGIN } from '../../scripts/audit-portable-migration.mjs'
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 
 /** Check the reference against the candidate's merged release history. */
-export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD') {
+export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', runCreatedAt) {
     if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
         throw new TypeError('verifyMergedDeliveryReference requires a non-empty repository path without NUL bytes')
     }
@@ -22,8 +22,14 @@ export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD') 
         throw new RangeError('verifyMergedDeliveryReference candidate must not start with a flag prefix')
     }
     const git = args => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-    const tags = git(['tag', '--merged', candidate, '--list', 'v1.*', '--sort=-v:refname'])
-        .split('\n').filter(tag => /^v1\.\d+\.\d+$/.test(tag))
+    if (runCreatedAt !== undefined) {
+        assert.match(runCreatedAt, /^[1-9]\d{0,9}$/, 'Invalid workflow run creation time')
+    }
+    // A lightweight tag has no tagger date, so it cannot be excluded as a later release.
+    const tags = git(['tag', '--merged', candidate, '--list', 'v1.*', '--sort=-v:refname', '--format=%(refname:strip=2) %(taggerdate:unix)'])
+        .split('\n').map(line => line.split(' '))
+        .filter(([tag, date]) => /^v1\.\d+\.\d+$/.test(tag) && (runCreatedAt === undefined || !date || Number(date) <= Number(runCreatedAt)))
+        .map(([tag]) => tag)
     assert.ok(tags.length, 'No merged stable 1.x release tag; fetch the complete release history')
     assert.equal(`v${pinned.version}`, tags[0], 'The delivery reference must equal the newest merged stable 1.x release')
     const source = git(['rev-parse', `${tags[0]}^{commit}`])

@@ -40,7 +40,7 @@ test('each delivered catalog renders with both cores on both backends', { timeou
     t.signal.addEventListener('abort', abort, { once: true })
     try {
         const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
-        verifyMergedDeliveryReference(root, pinned, source)
+        verifyMergedDeliveryReference(root, pinned, source, process.env.NOISEMAKER_RUN_CREATED_AT)
         const reference = await fetchDeliveryReference(referenceDirectory, { expectedIds: referenceIds, ...pinned })
         execFileSync('git', ['merge-base', '--is-ancestor', reference.source, 'origin/main'], { cwd: root, stdio: 'pipe' })
         const directories = { '1.x': referenceDirectory, '2.x': candidate }

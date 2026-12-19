@@ -174,12 +174,12 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.doesNotMatch(text, /STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW|QUEUE_REPOSITORY|-f site=|(?<!actions\/workflows\/shaders-2x\.yml)\/dispatches\b/,
     'shaders-2x.yml dispatches no site, docs, export-kit or downstream release')
   const prerelease = jobBlock(text, 'prerelease')
-  assert.match(prerelease, /\n {4}needs: \[bundle, gpu-bundles, gpu-pragma-p3, docs\]\n/, 'no prerelease without bundle and full pragma parity checks')
+  assert.match(prerelease, /\n {4}needs: \[test, bundle, gpu-bundles, gpu-pragma-p3, docs\]\n/, 'no prerelease without run creation time, bundle and full pragma parity checks')
   // The bundle contract on the dist/ the bundle job builds, and its render
   // from the artifact on each GPU backend.
   assert.match(jobBlock(text, 'bundle'), /\n {6}run: node --test shaders\/tests\/test_portable_bundle_compat\.mjs\n/)
   const gpuBundles = jobBlock(text, 'gpu-bundles')
-  assert.match(gpuBundles, /\n {4}needs: \[named-sha, bundle\]\n/)
+  assert.match(gpuBundles, /\n {4}needs: \[named-sha, test, bundle\]\n/)
   assert.match(gpuBundles, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/, 'gpu-bundles runs for 2.x dispatches only, as the gpu job does')
   assert.match(gpuBundles, /\n {6}group: noisemaker-gpu\n/)
   assert.match(gpuBundles, /\n {8}name: noisemaker-shaders\n/)
@@ -359,6 +359,52 @@ const runDispatchScript = (t, script, { head, active = [], env = {}, dir = null 
   const calls = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean).slice(before)
   return { ...result, why: `${result.stdout}${result.stderr}`, calls, dispatches: calls.filter(call => call.startsWith('dispatch ')) }
 }
+
+test('the CPU, delivery matrix and prerelease gates use the same workflow creation time', t => {
+  const line = workflow('shaders-2x')
+  const cpu = jobBlock(line, 'test')
+  const getTime = stepScript(cpu, 'Read the workflow run creation time')
+  assert.match(getTime, /actions\/runs\/\$\{GITHUB_RUN_ID\}.*\.created_at \| fromdateiso8601/)
+  assert.match(cpu, /created_at: \$\{\{ steps\.run_time\.outputs\.created_at \}\}/)
+  assert.match(cpu, /NOISEMAKER_RUN_CREATED_AT: \$\{\{ steps\.run_time\.outputs\.created_at \}\}\n +run: npm run test:shaders:portable\n/)
+  const delivery = jobBlock(line, 'gpu-bundles').split(/\n {4}- /).find(step => step.includes('test_portable_delivery_matrix.mjs'))
+  const release = jobBlock(line, 'prerelease')
+  for (const block of [delivery, release]) assert.match(block, /NOISEMAKER_RUN_CREATED_AT: \$\{\{ needs\.test\.outputs\.created_at \}\}/)
+  for (const suite of ['reference', 'matrix']) {
+    const file = '../shaders/tests/test_portable_delivery_' + suite + '.mjs'
+    assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /verifyMergedDeliveryReference\(root, pinned, [^,]+, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
+  }
+  const dir = stubDir(t), output = join(dir, 'output')
+  const read = value => runDispatchScript(t, getTime, { dir, head: 'a'.repeat(40), env: { GITHUB_OUTPUT: output, STUB_RUN: value } })
+  assert.equal(read('1700000000').status, 0)
+  assert.equal(readFileSync(output, 'utf8').trim(), 'created_at=1700000000')
+  assert.notEqual(read('null').status, 0)
+})
+
+test('the release gate considers only stable merged tags present at run creation', t => {
+  const release = jobBlock(workflow('shaders-2x'), 'prerelease')
+  const gate = stepScript(release, 'Check the delivery reference against the newest stable release merged into the tested commit')
+  assert.ok(gate)
+  const script = [
+    'git() {',
+    '  case "$1" in',
+    '    tag) printf "%s\\n" "v1.6.0-pre.1 100" "v1.5.11 101" "v1.5.10 100" "v1.5.9 " ;;',
+    '    rev-parse) echo "$2" ;;',
+    '    *) return 2 ;;',
+    '  esac',
+    '}',
+    'jq() { [[ "$4" == "$PIN" && "$7" == "v$PIN^{commit}" ]]; }',
+    gate,
+  ].join('\n')
+  const run = (cutoff, pin) => runDispatchScript(t, script, { head: 'a'.repeat(40),
+    env: { NAMED: 'b'.repeat(40), NOISEMAKER_RUN_CREATED_AT: cutoff, PIN: pin } })
+  const current = run('100', '1.5.10')
+  assert.equal(current.status, 0, current.why)
+  assert.notEqual(run('100', '1.5.9').status, 0)
+  assert.notEqual(run('101', '1.5.10').status, 0)
+  assert.equal(run('99', '1.5.9').status, 0)
+  assert.notEqual(run('', '1.5.11').status, 0)
+})
 
 test('Portable evidence checks the named checkout even when the dispatch head has advanced', async () => {
   const steps = jobBlock(workflow('shaders-2x'), 'gpu-bundles').split(/\n {4}- /)
