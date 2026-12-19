@@ -200,6 +200,83 @@ render(o0)`
     assert.ok(message.includes('vol1') && message.includes('128'), `reports vol1 at 128: ${message}`)
 })
 
+check('x64 followed by x32 writing vol0 before scene() throws ERR_VOLUME_ATLAS_SIZE', () => {
+    const source = `search synth3d
+noise3d(speed: 0, seed: 1, volumeSize: x64).write3d(vol0, geo0)
+noise3d(speed: 0, seed: 2, volumeSize: x32).write3d(vol0, geo0)
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+render(o0)`
+    const err = compileError(source)
+    assert.ok(err, 'later x32 write before scene() must fail')
+    assert.strictEqual(err.code, 'ERR_VOLUME_ATLAS_SIZE', `unexpected error: ${JSON.stringify(err)}`)
+    assert.strictEqual(err.errors.length, 1)
+    assert.strictEqual(err.errors[0].surface, 'vol0')
+    assert.strictEqual(err.errors[0].volumeSize, 32)
+})
+
+check('x32 followed by x64 writing vol0 before scene() compiles and pins the active x64 chain', () => {
+    const source = `search synth3d
+noise3d(speed: 0, seed: 1, volumeSize: x32).write3d(vol0, geo0)
+noise3d(speed: 0, seed: 2, volumeSize: x64).write3d(vol0, geo0)
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+render(o0)`
+    const graph = compileGraph(source)
+    assert.deepStrictEqual(graph.sceneVolumeAtlasScopes, {
+        volumeSize_chain_1: { surface: 'vol0', size: 64 }
+    })
+})
+
+check('write3d after scene() does not override an earlier x64 write visible to scene()', () => {
+    const source = `search synth3d
+noise3d(speed: 0, seed: 1, volumeSize: x64).write3d(vol0, geo0)
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+noise3d(speed: 0, seed: 2, volumeSize: x32).write3d(vol0, geo0)
+render(o0)`
+    const graph = compileGraph(source)
+    assert.deepStrictEqual(graph.sceneVolumeAtlasScopes, {
+        volumeSize_chain_0: { surface: 'vol0', size: 64 }
+    })
+})
+
+check('previous-frame read of a post-scene x32 write3d throws ERR_VOLUME_ATLAS_SIZE', () => {
+    const source = `search synth3d
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+noise3d(speed: 0, seed: 1, volumeSize: x32).write3d(vol0, geo0)
+render(o0)`
+    const err = compileError(source)
+    assert.ok(err, 'post-scene x32 write feeding next frame must fail')
+    assert.strictEqual(err.code, 'ERR_VOLUME_ATLAS_SIZE', `unexpected error: ${JSON.stringify(err)}`)
+    assert.strictEqual(err.errors[0].surface, 'vol0')
+    assert.strictEqual(err.errors[0].volumeSize, 32)
+})
+
+check('previous-frame read resolves to the last post-scene write3d in the frame', () => {
+    const source = `search synth3d
+scene(
+  ${CAMERA},
+  volume(vol0, threshold: 0.5)
+).write(o0)
+noise3d(speed: 0, seed: 1, volumeSize: x32).write3d(vol0, geo0)
+noise3d(speed: 0, seed: 2, volumeSize: x64).write3d(vol0, geo0)
+render(o0)`
+    const graph = compileGraph(source)
+    assert.deepStrictEqual(graph.sceneVolumeAtlasScopes, {
+        volumeSize_chain_2: { surface: 'vol0', size: 64 }
+    })
+})
+
 // ---------------------------------------------------------------------------
 // Runtime updates. A slider drag never re-enters compileGraph, so the same
 // constraint has to hold on the in-place uniform patch paths.
