@@ -2731,6 +2731,27 @@ test('GAP-824: WebGL2Backend.destroy requires own skipTextures and loseContext o
     assertEqual(nil.getLost(), 0, 'null options must not lose context')
 })
 
+test('createDisplayP3PresentProgram requires own unclamped option and tolerates null (GAP-830)', () => {
+    const capture = (options) => {
+        const b = Object.create(WebGL2Backend.prototype)
+        let fsSeen = null
+        b._linkPresentProgram = (fs) => { fsSeen = fs; return 'ok' }
+        b.createDisplayP3PresentProgram(options)
+        return fsSeen.includes('fragColor = nmPresentDisplayP3Unclamped(')
+    }
+    assertEqual(capture(null), false, 'null options must default unclamped to false')
+    assertEqual(capture(undefined), false, 'undefined options must default unclamped to false')
+    assertEqual(capture(Object.create({ unclamped: true })), false, 'inherited unclamped must be ignored')
+    Object.prototype.unclamped = true
+    try {
+        assertEqual(capture({}), false, 'Object.prototype.unclamped must be ignored')
+        assertEqual(capture({ unclamped: undefined }), false, 'undefined own unclamped must default to false')
+        assertEqual(capture({ unclamped: true }), true, 'own unclamped: true must be honored')
+    } finally {
+        delete Object.prototype.unclamped
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

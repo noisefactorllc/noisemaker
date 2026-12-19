@@ -610,7 +610,9 @@ export class WebGL2Backend extends Backend {
      * @param {object} [options]
      * @param {boolean} [options.unclamped=false] - Skip the sRGB clamp, for a program that declares `gamut p3`
      */
-    createDisplayP3PresentProgram({ unclamped = false } = {}) {
+    createDisplayP3PresentProgram(options) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const unclamped = Object.hasOwn(opts, 'unclamped') && opts.unclamped !== undefined ? opts.unclamped : false
         const fs = `#version 300 es
         precision highp float;
         in vec2 v_texCoord;

@@ -1446,6 +1446,29 @@ test('GAP-825: WebGPUBackend.destroy requires own skipTextures option property',
     assertEqual(nil.getDestroyed(), 1, 'null options must destroy textures')
 })
 
+test('getBlitPipeline requires own unclamped option and tolerates null (GAP-830)', () => {
+    const run = (options, cachedKey) => {
+        const b = Object.create(WebGPUBackend.prototype)
+        b.canvasConfiguration = { toneMapping: { mode: 'extended' } }
+        b.colorOutput = 'display-p3'
+        b._blitPipeline = 'cached'
+        b._blitPipelineColorOutput = cachedKey
+        b.device = { createShaderModule() { throw new Error('unexpected-compile') } }
+        return b.getBlitPipeline(options)
+    }
+    assertEqual(run(null, 'display-p3'), 'cached', 'null options must default unclamped to false')
+    assertEqual(run(undefined, 'display-p3'), 'cached', 'undefined options must default unclamped to false')
+    assertEqual(run(Object.create({ unclamped: true }), 'display-p3'), 'cached', 'inherited unclamped must be ignored')
+    Object.prototype.unclamped = true
+    try {
+        assertEqual(run({}, 'display-p3'), 'cached', 'Object.prototype.unclamped must be ignored')
+        assertEqual(run({ unclamped: undefined }, 'display-p3'), 'cached', 'undefined own unclamped must default to false')
+        assertEqual(run({ unclamped: true }, 'display-p3:extended'), 'cached', 'own unclamped: true must select extended key')
+    } finally {
+        delete Object.prototype.unclamped
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

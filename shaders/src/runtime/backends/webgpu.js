@@ -5508,7 +5508,9 @@ export class WebGPUBackend extends Backend {
      * @param {object} [options]
      * @param {boolean} [options.unclamped=false]
      */
-    getBlitPipeline({ unclamped = false } = {}) {
+    getBlitPipeline(options) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const unclamped = Object.hasOwn(opts, 'unclamped') && opts.unclamped !== undefined ? opts.unclamped : false
         const extended = unclamped && this.canvasConfiguration?.toneMapping?.mode === 'extended'
         const conversion = extended ? 'nmPresentDisplayP3Extended' : unclamped ? 'nmPresentDisplayP3Unclamped' : 'nmPresentDisplayP3'
         const key = this.colorOutput === DISPLAY_P3 ? `${DISPLAY_P3}${extended ? ':extended' : unclamped ? ':unclamped' : ''}` : this.colorOutput
