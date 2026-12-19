@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/flFluorescentBreaker",
-  "sourceHash": "72b4193223ade3e443f4c48d46c6c3868e0098126eecb61467182486ec32a089",
+  "sourceHash": "083e28c817774c8b761179061c5db4a9c6885e614843410f080ff45ddfbf239b",
   "caseHash": "2456cafd509ccdab935db93636201624e16bccd0c7eae407c3d4d2e6d58ccfb0",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimCrosswind",
-  "sourceHash": "306d3a9f5eb30b5225f7fa55d51a2a12d552f4d16393bb774310fba7c139e07c",
+  "sourceHash": "509f7a3c63c1361d9f13b99ef0e20d997edc7c3b96d66d888b93e7acddac6b2c",
   "caseHash": "67e0a3de587065d64c0acaa0c2bf0bf7ae4c4ea80e3074d4a8e4d465c4ff9718",
   "resolution": [
     64,
