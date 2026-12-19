@@ -13,7 +13,9 @@ export class FrameExportQueue {
     constructor(adapter, options = {}) {
         validateAdapter(adapter)
         const opts = options && typeof options === 'object' ? options : {}
-        const { slots = 3, onError } = opts
+        const rawSlots = Object.hasOwn(opts, 'slots') ? opts.slots : undefined
+        const slots = rawSlots === undefined ? 3 : rawSlots
+        const onError = Object.hasOwn(opts, 'onError') ? opts.onError : undefined
         if (!Number.isInteger(slots) || slots < 2 || slots > 8) {
             throw new RangeError('Frame export slots must be an integer from 2 through 8')
         }

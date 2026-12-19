@@ -838,3 +838,33 @@ test('FrameExportQueue teardown propagates and reports falsy destroySlot throws'
         assert.equal(Object.is(reported[0], falsy), true, `reported error must equal ${String(falsy)}`)
     }
 })
+
+test('GAP-780: FrameExportQueue ignores inherited prototype slots and onError options', () => {
+    const adapter = new FakeAdapter()
+    let inheritedErrorCalls = 0
+    const inheritedOptions = Object.create({
+        slots: 5,
+        onError: () => { inheritedErrorCalls++ }
+    })
+    const inheritedQueue = new FrameExportQueue(adapter, inheritedOptions)
+    assert.equal(inheritedQueue._slots.length, 3)
+    assert.equal(inheritedQueue._onError, undefined)
+
+    inheritedQueue.configure({ width: 4, height: 4 })
+    adapter.beginErrorForTexture = 'fail-inherited'
+    assert.equal(inheritedQueue.enqueue('fail-inherited', 1, () => {}), false)
+    assert.equal(inheritedErrorCalls, 0)
+
+    let ownErrorCalls = 0
+    const ownQueue = new FrameExportQueue(adapter, {
+        slots: 5,
+        onError: () => { ownErrorCalls++ }
+    })
+    assert.equal(ownQueue._slots.length, 5)
+    assert.equal(typeof ownQueue._onError, 'function')
+
+    ownQueue.configure({ width: 4, height: 4 })
+    adapter.beginErrorForTexture = 'fail-own'
+    assert.equal(ownQueue.enqueue('fail-own', 2, () => {}), false)
+    assert.equal(ownErrorCalls, 1)
+})
