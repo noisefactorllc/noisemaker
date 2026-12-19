@@ -131,7 +131,7 @@ export class ViewContext {
      *   when omitted
      */
     constructor(camera = new ProgramCamera()) {
-        if (camera != null && typeof camera !== 'object') {
+        if (camera != null && (typeof camera !== 'object' || Array.isArray(camera))) {
             throw new TypeError('ViewContext camera must be a ProgramCamera')
         }
         /** @type {ProgramCamera} */
@@ -423,7 +423,7 @@ export class ViewContext {
      * @returns {object} globals
      */
     writeGlobals(globals, backend) {
-        if (!globals || typeof globals !== 'object') {
+        if (!globals || typeof globals !== 'object' || Array.isArray(globals)) {
             throw new TypeError('ViewContext.writeGlobals requires a globals object')
         }
         const set = this.matrices(backend, 'perspective')

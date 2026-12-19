@@ -5,8 +5,19 @@ import {
   mergeIntoIsolatedEnumStore,
   withEnumsStore,
 } from '../src/lang/enums.js'
-import { normalizeMemberPath, stripEnumPrefix, enumArguments } from '../src/lang/enumPaths.js'
-import { resolveStdEnumPath, resolveDescriptorEnum } from '../src/lang/descriptorEnums.js'
+import {
+  normalizeMemberPath,
+  stripEnumPrefix,
+  parameterChoices,
+  bareMemberName,
+  enumArguments,
+} from '../src/lang/enumPaths.js'
+import {
+  resolveStdEnumPath,
+  resolveDescriptorEnum,
+  isBareName,
+  enumAlternatives,
+} from '../src/lang/descriptorEnums.js'
 import { rememberSourceLocation, copySourceLocation, diagnosticLocation } from '../src/lang/diagnostics.js'
 
 // Enum sources can come from parsed JSON, where "__proto__" is an own key.
@@ -175,6 +186,64 @@ assert.equal(mergeIntoIsolatedEnumStore({ mutable: Object.freeze({}), frozen: {}
   const globalBefore = await mergeIntoEnums(['ignored'])
   assert.equal(Object.hasOwn(globalBefore, '0'), false, 'mergeIntoEnums must ignore array sources')
   await assert.rejects(() => mergeIntoEnums({ safeCheck: { v: 1 } }, 'not-a-fn'), TypeError, 'mergeIntoEnums must reject non-function mergeEnumsFn')
+}
+
+// GAP-650: isBareName / enumAlternatives / resolveDescriptorEnum / enumPaths guards
+{
+  assert.equal(isBareName('o8'), false, 'out-of-range surface ref o8 must return false instead of throwing SyntaxError')
+  assert.equal(isBareName('o99'), false, 'out-of-range surface ref o99 must return false')
+  assert.equal(isBareName('o0'), false, 'surface ref o0 is not a bare identifier name')
+  assert.equal(isBareName('normal'), true, 'valid identifier remains bare name')
+
+  assert.equal(enumAlternatives({ o8: 1, ok: 2, empty: null }), 'ok', 'enumAlternatives skips out-of-range surface keys without throwing')
+  assert.equal(enumAlternatives('abc'), '', 'enumAlternatives rejects string tables')
+  assert.equal(enumAlternatives(['a', 'b']), '', 'enumAlternatives rejects array tables')
+
+  assert.equal(
+    resolveDescriptorEnum({ type: 'Ident', name: 'high' }, 'audioBand', null),
+    2,
+    'resolveDescriptorEnum falls back to resolveStdEnumPath when resolvePath is not a function'
+  )
+
+  assert.equal(
+    parameterChoices({ enum: 'a.0', choices: { ok: 1 } }, { a: 'xyz' }).ok,
+    1,
+    'parameterChoices must not traverse string characters as enum tables'
+  )
+  assert.equal(
+    bareMemberName({ type: 'Member', path: ['ns', 'o8'] }, { choices: { o8: 1 } }),
+    undefined,
+    'bareMemberName must return undefined for out-of-range surface names without throwing'
+  )
+
+  assert.equal(enumArguments(null).size, 0, 'enumArguments(null) returns empty Map')
+  assert.equal(enumArguments(undefined).size, 0, 'enumArguments(undefined) returns empty Map')
+  assert.equal(
+    enumArguments({ type: 'Call', name: 'noise', namespace: { searchOrder: 123 } }).size,
+    0,
+    'enumArguments ignores non-array searchOrder'
+  )
+  assert.equal(
+    enumArguments({
+      type: 'Call',
+      name: 'customOp',
+      namespace: { searchOrder: ['ns'] },
+      kwargs: ['bad'],
+      args: 'not-array',
+    }, null, { 'ns.customOp': [{ name: 'mode', choices: { a: 1 } }] }).size,
+    0,
+    'enumArguments ignores non-plain kwargs and non-array args'
+  )
+  assert.equal(
+    enumArguments({
+      type: 'Call',
+      name: 'customOp',
+      namespace: { searchOrder: ['ns'] },
+      kwargs: { mode: { type: 'Random', fn: 'pick', args: 42 } },
+    }, null, { 'ns.customOp': [{ name: 'mode', choices: { a: 1 } }] }).size,
+    1,
+    'enumArguments guards non-array Random pick args without throwing'
+  )
 }
 
 console.log('PASS: enum merge ignores prototype-polluting keys, caller aliasing, and cycles')

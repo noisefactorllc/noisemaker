@@ -65,21 +65,25 @@ export function stripEnumPrefix(path, prefix) {
     return normalizedPath
 }
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 // A parameter's own table is independent of same-named program bindings.
 export function parameterChoices(spec, registry = enums) {
     const path = normalizeMemberPath(spec?.enum || spec?.enumPath)
     if (!path) return spec?.choices
-    let table = registry && Object.hasOwn(registry, path[0]) ? registry
+    let table = isPlainRecord(registry) && Object.hasOwn(registry, path[0]) ? registry
         : Object.hasOwn(enums, path[0]) ? enums : stdEnums
     for (const segment of path) {
-        if (!table || !Object.hasOwn(table, segment)) return spec.choices
+        if (!isPlainRecord(table) || !Object.hasOwn(table, segment)) return spec.choices
         table = table[segment]
     }
     return table
 }
 
 export function choiceValue(table, name) {
-    if (!table || typeof name !== 'string' || !Object.hasOwn(table, name) || name.endsWith(':')) return undefined
+    if (!isPlainRecord(table) || typeof name !== 'string' || !Object.hasOwn(table, name) || name.endsWith(':')) return undefined
     const entry = table[name]
     return entry?.type === 'Number' || entry?.type === 'Boolean' ? entry.value : entry ?? undefined
 }
@@ -91,7 +95,7 @@ export function bareMemberName(node, spec) {
     const path = node.path
     const name = path.at(-1)
     const table = parameterChoices(spec)
-    if (!table || !isBareName(name)) return undefined
+    if (!isPlainRecord(table) || !isBareName(name)) return undefined
     const prefix = normalizeMemberPath(spec.enum || spec.enumPath)
     if (prefix && path.length === prefix.length + 1 && pathStartsWith(path, prefix) &&
         choiceValue(table, name) !== undefined) return name
@@ -126,33 +130,30 @@ export function enumArguments(call, searchOrder, fallback) {
         const order = Array.isArray(call.namespace?.searchOrder)
             ? call.namespace.searchOrder
             : (Array.isArray(searchOrder) ? searchOrder : [])
-        const callArgs = Array.isArray(call.args) ? call.args : []
-        const callKwargs = call.kwargs && typeof call.kwargs === 'object' && !Array.isArray(call.kwargs)
-            ? call.kwargs
-            : {}
         for (const ns of order) {
             if (typeof ns !== 'string' || !ns) continue
             const op = `${ns}.${call.name}`
-            const fallbackArgs = fallback && typeof fallback === 'object' && Object.hasOwn(fallback, op)
-                ? fallback[op]
-                : undefined
-            const args = Array.isArray(ops[op]?.args)
-                ? ops[op].args
-                : (Array.isArray(fallbackArgs) ? fallbackArgs : null)
+            const opArgs = ops[op]?.args
+            const fbArgs = isPlainRecord(fallback) && Object.hasOwn(fallback, op) ? fallback[op] : undefined
+            const args = Array.isArray(opArgs) ? opArgs : (Array.isArray(fbArgs) ? fbArgs : null)
             if (!args) continue
             const aliases = getParamAliases(op)
             const filled = new Set()
-            for (const [key, value] of Object.entries(callKwargs)) {
-                const name = Object.hasOwn(aliases, key) ? aliases[key] : key
-                filled.add(name)
-                add(value, args.find(arg => arg && arg.name === name))
+            if (isPlainRecord(call.kwargs)) {
+                for (const [key, value] of Object.entries(call.kwargs)) {
+                    const name = Object.hasOwn(aliases, key) ? aliases[key] : key
+                    filled.add(name)
+                    add(value, args.find(arg => arg && arg.name === name))
+                }
             }
-            let index = 0
-            for (const spec of args) {
-                if (!spec || typeof spec !== 'object') continue
-                if (index >= callArgs.length) break
-                if (filled.has(spec.name) && !call.positionalsByIndex) continue
-                add(callArgs[index++], spec)
+            if (Array.isArray(call.args)) {
+                let index = 0
+                for (const spec of args) {
+                    if (!spec || typeof spec !== 'object') continue
+                    if (index >= call.args.length) break
+                    if (filled.has(spec.name) && !call.positionalsByIndex) continue
+                    add(call.args[index++], spec)
+                }
             }
             break
         }

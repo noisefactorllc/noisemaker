@@ -221,3 +221,24 @@ test('Effect ignores non-function lifecycle hooks in config and methods without 
     assert.doesNotThrow(() => effect.onDestroy())
     await assert.doesNotReject(() => effect.asyncInit({}))
 })
+
+test('Effect rejects array config/globals and ignores non-function lifecycle hooks (GAP-650)', async () => {
+    const arrConfig = Object.assign([], { name: 'ShouldIgnore', namespace: 'synth' })
+    const fromArr = new Effect(arrConfig)
+    assert.equal(fromArr.name, undefined)
+    assert.equal(fromArr.namespace, undefined)
+
+    const fx = new Effect({
+        onInit: 'not-a-fn',
+        onUpdate: 123,
+        onDestroy: {},
+        asyncInit: true,
+    })
+    assert.doesNotThrow(() => fx.onInit())
+    assert.deepEqual(fx.onUpdate({}), {})
+    assert.doesNotThrow(() => fx.onDestroy())
+    await assert.doesNotReject(() => fx.asyncInit({}))
+
+    assert.deepEqual(groupGlobalsByCategory([{ type: 'float' }]), {})
+    assert.deepEqual(getCategories([{ type: 'float' }]), [])
+})

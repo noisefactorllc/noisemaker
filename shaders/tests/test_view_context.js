@@ -807,6 +807,10 @@ check('GAP-292: ViewContext guards null options, null constructor/copyFrom/write
     const vcZeroW = new ViewContext().latch(100, 100)
     vcZeroW.width = 0
     assert.deepEqual(vcZeroW.pixelToWorld([1, 2, 3], 50, 50, 0.5), [0, 0, 0])
+
+    // GAP-650: array camera and array globals are rejected explicitly
+    assert.throws(() => new ViewContext([]), TypeError)
+    assert.throws(() => vc.writeGlobals([], 'webgl2'), TypeError)
 })
 
 check('ViewContext.copyFrom validates before mutating receiver and latch normalizes invalid renderScale', () => {

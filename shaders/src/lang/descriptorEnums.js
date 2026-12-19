@@ -80,12 +80,12 @@ export function resolveStdEnumPath(path) {
  */
 export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEnumPath) {
     if (!node || typeof node !== 'object') return undefined
-    const resolver = typeof resolvePath === 'function' ? resolvePath : resolveStdEnumPath
+    const resolve = typeof resolvePath === 'function' ? resolvePath : resolveStdEnumPath
     if (node.type === 'Number') {
         return typeof node.value === 'number' && Number.isFinite(node.value) ? node.value : undefined
     }
-    if (node.type === 'Member') return asEnumNumber(resolver(node.path))
-    if (node.type === 'Ident') return asEnumNumber(resolver([enumName, node.name]))
+    if (node.type === 'Member') return asEnumNumber(resolve(node.path))
+    if (node.type === 'Ident') return asEnumNumber(resolve([enumName, node.name]))
     return undefined
 }
 
@@ -98,10 +98,17 @@ export const descriptorEnumFields = Object.freeze({
 
 export function isBareName(name) {
     if (typeof name !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) return false
-    const [token] = lex(name)
-    return token.type === 'IDENT' && token.lexeme === name
+    let tokens
+    try {
+        tokens = lex(name)
+    } catch {
+        return false
+    }
+    const [token] = tokens
+    return Boolean(token && token.type === 'IDENT' && token.lexeme === name)
 }
 
 export function enumAlternatives(table) {
-    return Object.keys(table || {}).filter(name => isBareName(name) && table[name] != null).join(', ')
+    if (!table || typeof table !== 'object' || Array.isArray(table)) return ''
+    return Object.keys(table).filter(name => isBareName(name) && table[name] != null).join(', ')
 }

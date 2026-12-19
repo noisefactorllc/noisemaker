@@ -70,7 +70,7 @@ export class Effect {
         this.state = {}
         this.uniforms = {}
 
-        const cfg = config && typeof config === 'object' ? config : {}
+        const cfg = config && typeof config === 'object' && !Array.isArray(config) ? config : {}
 
         // Apply config properties
         if (cfg.name) this.name = cfg.name
@@ -186,7 +186,7 @@ export function groupGlobalsByCategory(globals, options = {}) {
     const categories = Object.create(null)
     const categoryOrder = []
 
-    if (!globals || typeof globals !== 'object') return {}
+    if (!globals || typeof globals !== 'object' || Array.isArray(globals)) return {}
 
     for (const [key, spec] of Object.entries(globals)) {
         // Skip hidden controls unless requested
