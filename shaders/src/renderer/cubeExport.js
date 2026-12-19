@@ -46,11 +46,11 @@ export function crossLayout(faces) {
   if (faces.length !== 6) {
     throw new RangeError(`crossLayout requires 6 faces, got ${faces.length}`)
   }
-  const first = faces[0]
+  const first = Object.hasOwn(faces, 0) ? faces[0] : undefined
   if (!first || typeof first !== 'object') {
     throw new TypeError('crossLayout face 0 must be an object')
   }
-  const size = first.width
+  const size = Object.hasOwn(first, 'width') ? first.width : undefined
   if (!Number.isSafeInteger(size) || size <= 0) {
     throw new RangeError(`crossLayout face size must be a positive safe integer, got ${formatValue(size)}`)
   }
@@ -59,30 +59,35 @@ export function crossLayout(faces) {
   if (!Number.isSafeInteger(expectedBytes) || !Number.isSafeInteger(totalCrossBytes)) {
     throw new RangeError(`crossLayout output buffer size exceeds safe integer limit for face size ${size}`)
   }
+  const faceData = new Array(6)
   for (let f = 0; f < 6; f++) {
-    const face = faces[f]
+    const face = Object.hasOwn(faces, f) ? faces[f] : undefined
     if (!face || typeof face !== 'object') {
       throw new TypeError(`crossLayout face ${f} must be an object`)
     }
-    if (face.width !== size || face.height !== size) {
+    const faceWidth = Object.hasOwn(face, 'width') ? face.width : undefined
+    const faceHeight = Object.hasOwn(face, 'height') ? face.height : undefined
+    if (faceWidth !== size || faceHeight !== size) {
       throw new RangeError(
-        `crossLayout face ${f} dimensions (${formatValue(face.width)}x${formatValue(face.height)}) must match ${size}x${size}`
+        `crossLayout face ${f} dimensions (${formatValue(faceWidth)}x${formatValue(faceHeight)}) must match ${size}x${size}`
       )
     }
-    if (!(face.data instanceof Uint8Array)) {
+    const faceBytes = Object.hasOwn(face, 'data') ? face.data : undefined
+    if (!(faceBytes instanceof Uint8Array)) {
       throw new TypeError(`crossLayout face ${f} data must be a Uint8Array`)
     }
-    if (face.data.byteLength < expectedBytes) {
+    if (faceBytes.byteLength < expectedBytes) {
       throw new RangeError(
-        `crossLayout face ${f} data is too short (${face.data.byteLength} < ${expectedBytes} bytes)`
+        `crossLayout face ${f} data is too short (${faceBytes.byteLength} < ${expectedBytes} bytes)`
       )
     }
+    faceData[f] = faceBytes
   }
   const W = size * 4, H = size * 3
   const data = new Uint8Array(W * H * 4)
   for (let f = 0; f < 6; f++) {
     const [cx, cy] = CROSS_CELL[f]
-    const src = faces[f].data
+    const src = faceData[f]
     const ox = cx * size, oy = cy * size
     for (let y = 0; y < size; y++) {
       const dstRow = ((oy + y) * W + ox) * 4

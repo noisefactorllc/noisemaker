@@ -97,7 +97,7 @@ export function createPointView(pipeline, resource, options = {}) {
     if (!isPlainOptionsObject(options)) {
         throw new TypeError('createPointView options must be an object')
     }
-    const { step } = options
+    const step = Object.hasOwn(options, 'step') ? options.step : undefined
     const index = billboardStep(pipeline, resource, step)
     if (!isPlainOptionsObject(pipeline.backend)) {
         throw new TypeError('createPointView requires a pipeline backend')

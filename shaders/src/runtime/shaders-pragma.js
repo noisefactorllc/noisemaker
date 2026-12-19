@@ -23,6 +23,10 @@ import { Effect } from './effect.js'
 export const SHADERS_PRAGMA_PATTERN = /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/
 export const DEFAULT_SHADERS_CDN_ORIGIN = 'https://shaders.noisedeck.app'
 
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Whether a pragma version string or compiled graph targets the 1.x shader
  * edition (major version 1). Keeps 2.x-only runtime transforms off `shaders 1*`
@@ -31,7 +35,7 @@ export const DEFAULT_SHADERS_CDN_ORIGIN = 'https://shaders.noisedeck.app'
 export function isLegacy1xEdition(versionOrGraph) {
     const version = typeof versionOrGraph === 'string'
         ? versionOrGraph
-        : (versionOrGraph && typeof versionOrGraph === 'object' ? versionOrGraph.shaders : null)
+        : (versionOrGraph && typeof versionOrGraph === 'object' ? ownProp(versionOrGraph, 'shaders') : null)
     return typeof version === 'string' && SHADERS_PRAGMA_PATTERN.test(version)
 }
 
@@ -74,8 +78,9 @@ export function parseShadersPragma(version) {
  * Otherwise resolves to `${origin}/${version}` on the CDN (`https://shaders.noisedeck.app`).
  */
 export function resolveShadersPragmaSource(version, options = {}) {
-    const { legacyShadersOrigin, legacyShadersProvider } =
-        options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' ? options : {}
+    const legacyShadersOrigin = ownProp(opts, 'legacyShadersOrigin')
+    const legacyShadersProvider = ownProp(opts, 'legacyShadersProvider')
     const parsed = parseShadersPragma(version)
     let supplied = null
     if (typeof legacyShadersProvider === 'function') {
@@ -99,15 +104,18 @@ export function resolveShadersPragmaSource(version, options = {}) {
         }
     }
     if (supplied && typeof supplied === 'object' && !Array.isArray(supplied)) {
-        const baseUrl = typeof supplied.baseUrl === 'string' ? supplied.baseUrl.replace(/\/+$/, '') : null
-        const manifestUrl = typeof supplied.manifestUrl === 'string' && supplied.manifestUrl.trim()
-            ? supplied.manifestUrl
+        const rawBaseUrl = ownProp(supplied, 'baseUrl')
+        const rawManifestUrl = ownProp(supplied, 'manifestUrl')
+        const rawManifest = ownProp(supplied, 'manifest')
+        const baseUrl = typeof rawBaseUrl === 'string' ? rawBaseUrl.replace(/\/+$/, '') : null
+        const manifestUrl = typeof rawManifestUrl === 'string' && rawManifestUrl.trim()
+            ? rawManifestUrl
             : (baseUrl ? `${baseUrl}/effects/manifest.json` : null)
         return {
             ...parsed,
             kind: 'host-provider',
             baseUrl,
-            manifest: supplied.manifest ?? null,
+            manifest: rawManifest ?? null,
             manifestUrl,
             loadEffect: typeof supplied.loadEffect === 'function' ? supplied.loadEffect : null,
             effectBundleUrl: typeof supplied.effectBundleUrl === 'function'
@@ -176,15 +184,16 @@ export function registerLegacyManifestStarterOps(edition) {
     }
     const starterNames = []
     for (const [effectId, entry] of Object.entries(edition.manifest)) {
-        if (!entry?.starter) continue
+        if (!ownProp(entry, 'starter')) continue
         const parts = effectId.split('/')
         if (parts.length === 2) {
             starterNames.push(parts[1])
             starterNames.push(`${parts[0]}.${parts[1]}`)
         }
-        if (typeof entry.func === 'string' && entry.func) {
-            starterNames.push(entry.func)
-            if (parts.length === 2) starterNames.push(`${parts[0]}.${entry.func}`)
+        const entryFunc = ownProp(entry, 'func')
+        if (typeof entryFunc === 'string' && entryFunc) {
+            starterNames.push(entryFunc)
+            if (parts.length === 2) starterNames.push(`${parts[0]}.${entryFunc}`)
         }
     }
     if (starterNames.length > 0) {
@@ -374,7 +383,9 @@ export function registerLegacyEffectInEdition(edition, effect) {
     if (!effect || typeof effect !== 'object') {
         throw new TypeError('registerLegacyEffectInEdition: effect must be an object')
     }
-    const { namespace, name: effectName, instance } = effect
+    const namespace = ownProp(effect, 'namespace')
+    const effectName = ownProp(effect, 'name')
+    const instance = ownProp(effect, 'instance')
     if (!instance || typeof instance !== 'object') {
         throw new TypeError('registerLegacyEffectInEdition: effect.instance must be an object')
     }

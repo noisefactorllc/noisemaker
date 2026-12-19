@@ -198,11 +198,11 @@ export class GpuMemoryBudgetError extends RangeError {
         const safeDetails = details && typeof details === 'object' ? details : {}
         this.name = 'GpuMemoryBudgetError'
         this.code = 'GPU_MEMORY_BUDGET_EXCEEDED'
-        this.requiredBytes = safeDetails.requiredBytes ?? 0
-        this.liveBytes = safeDetails.liveBytes ?? 0
-        this.additionalBytes = safeDetails.additionalBytes ?? 0
-        this.limitBytes = safeDetails.limitBytes ?? 0
-        this.context = safeDetails.context ?? 'allocation'
+        this.requiredBytes = ownProp(safeDetails, 'requiredBytes') ?? 0
+        this.liveBytes = ownProp(safeDetails, 'liveBytes') ?? 0
+        this.additionalBytes = ownProp(safeDetails, 'additionalBytes') ?? 0
+        this.limitBytes = ownProp(safeDetails, 'limitBytes') ?? 0
+        this.context = ownProp(safeDetails, 'context') ?? 'allocation'
     }
 }
 
@@ -210,27 +210,34 @@ function normalizeAllocationRecord(record) {
     if (!record || typeof record !== 'object') {
         throw new TypeError('Budget allocation record must be an object')
     }
-    if (typeof record.id !== 'string' || record.id.length === 0) {
+    const id = ownProp(record, 'id')
+    const category = ownProp(record, 'category')
+    const rawBytes = ownProp(record, 'bytes')
+    const owner = ownProp(record, 'owner')
+    const handle = ownProp(record, 'handle')
+    const label = ownProp(record, 'label')
+    if (typeof id !== 'string' || id.length === 0) {
         throw new TypeError('Budget allocation record requires a non-empty string id')
     }
-    if (!VALID_CATEGORIES.has(record.category)) {
-        throw new TypeError(`Invalid GPU memory category: ${formatValue(record.category)}`)
+    if (!VALID_CATEGORIES.has(category)) {
+        throw new TypeError(`Invalid GPU memory category: ${formatValue(category)}`)
     }
-    const bytes = assertNonNegativeSafeInteger(record.bytes, `allocation "${record.id}" bytes`)
+    const bytes = assertNonNegativeSafeInteger(rawBytes, `allocation "${id}" bytes`)
     return {
-        id: record.id,
-        category: record.category,
+        id,
+        category,
         bytes,
-        owner: record.owner ?? null,
-        handle: record.handle ?? null,
-        label: typeof record.label === 'string' ? record.label : '',
+        owner: owner ?? null,
+        handle: handle ?? null,
+        label: typeof label === 'string' ? label : '',
     }
 }
 
 export class GpuMemoryBudget {
     constructor(options = {}) {
         const opts = options && typeof options === 'object' ? options : {}
-        this._limitBytes = assertLimitValue(opts.limitBytes === undefined ? Infinity : opts.limitBytes)
+        const rawLimitBytes = ownProp(opts, 'limitBytes')
+        this._limitBytes = assertLimitValue(rawLimitBytes === undefined ? Infinity : rawLimitBytes)
         this._allocations = new Map()
         this._staged = new Map()
         this._pendingIds = new Set()

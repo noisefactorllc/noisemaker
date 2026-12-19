@@ -28,8 +28,11 @@ export class EditHistory {
 
     constructor(renderer, options = {}) {
         if (!renderer || typeof renderer !== 'object') throw new TypeError('Expected a renderer object')
-        const { maxEntries = 100, maxBytes = 8 * 1024 * 1024 } =
-            options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const rawMaxEntries = Object.hasOwn(opts, 'maxEntries') ? opts.maxEntries : undefined
+        const rawMaxBytes = Object.hasOwn(opts, 'maxBytes') ? opts.maxBytes : undefined
+        const maxEntries = rawMaxEntries === undefined ? 100 : rawMaxEntries
+        const maxBytes = rawMaxBytes === undefined ? 8 * 1024 * 1024 : rawMaxBytes
         program(renderer.currentDsl)
         if (typeof renderer.compile !== 'function') throw new TypeError('Expected a renderer with compile()')
         if (![maxEntries, maxBytes].every(n => Number.isSafeInteger(n) && n > 0)) {
@@ -139,11 +142,16 @@ export class EditHistory {
     /** Validate the entire chain first. A compile failure keeps the accepted prefix. */
     async replay(entries) {
         if (!Array.isArray(entries)) throw new TypeError('Expected an array of edit history entries')
-        const chain = entries.map(entry => {
+        const chain = []
+        for (let i = 0; i < entries.length; i++) {
+            const entry = Object.hasOwn(entries, i) ? entries[i] : undefined
             if (!entry || typeof entry !== 'object') throw new Error('Invalid edit history chain')
-            const { revision, route, before, after } = entry
-            return { revision, route, before, after }
-        })
+            const revision = Object.hasOwn(entry, 'revision') ? entry.revision : undefined
+            const route = Object.hasOwn(entry, 'route') ? entry.route : undefined
+            const before = Object.hasOwn(entry, 'before') ? entry.before : undefined
+            const after = Object.hasOwn(entry, 'after') ? entry.after : undefined
+            chain.push({ revision, route, before, after })
+        }
         return this.#run(async () => {
             if (this.#revision) throw new Error('Replay requires a fresh session')
             let source = this.#renderer.currentDsl
