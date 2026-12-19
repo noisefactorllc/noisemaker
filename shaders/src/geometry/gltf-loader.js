@@ -160,9 +160,14 @@ export function parseGLB(data) {
   return parseGLTFInternal(jsonChunk, binChunk ? [binChunk] : [])
 }
 
-/**
- * Internal shared implementation for both parseGLB and parseGLTF.
- */
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+  return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function formatGltfValue(value) {
   if (typeof value === 'symbol') return value.toString()
   try {
@@ -177,12 +182,15 @@ function formatGltfValue(value) {
 }
 
 function getArrayElement(list, index) {
-  if (!Array.isArray(list) || !Number.isSafeInteger(index) || index < 0 || index >= list.length) {
+  if (!Array.isArray(list) || !Number.isSafeInteger(index) || index < 0 || index >= list.length || !Object.hasOwn(list, index)) {
     return undefined
   }
   return list[index]
 }
 
+/**
+ * Internal shared implementation for both parseGLB and parseGLTF.
+ */
 function parseGLTFInternal(jsonChunk, bufferChunks) {
   const prototype = jsonChunk && Object.getPrototypeOf(jsonChunk)
   if (!jsonChunk || typeof jsonChunk !== 'object' || Array.isArray(jsonChunk) ||
@@ -190,80 +198,86 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     throw new TypeError('glTF JSON must be a non-null plain object')
   }
   const normalizedBuffers = bufferChunks.map((chunk, i) => normalizeBuffer(chunk, i))
+  const accessors = ownProp(jsonChunk, 'accessors')
+  const bufferViews = ownProp(jsonChunk, 'bufferViews')
 
   // Helper: read an accessor's data as a typed array
   function readAccessor(accessorIndex) {
-    const accessor = getArrayElement(jsonChunk.accessors, accessorIndex)
-    if (!accessor || typeof accessor !== 'object' || Array.isArray(accessor)) {
+    const accessor = getArrayElement(accessors, accessorIndex)
+    if (!isRecord(accessor)) {
       throw new Error(`glTF accessor ${formatGltfValue(accessorIndex)} not found`)
     }
-    const TypedArrayCtor = typeof accessor.componentType === 'number' && Object.hasOwn(COMPONENT_TYPES, accessor.componentType)
-      ? COMPONENT_TYPES[accessor.componentType]
+    const componentType = ownProp(accessor, 'componentType')
+    const TypedArrayCtor = typeof componentType === 'number' && Object.hasOwn(COMPONENT_TYPES, componentType)
+      ? COMPONENT_TYPES[componentType]
       : undefined
     if (!TypedArrayCtor) {
-      throw new Error(`Unknown component type: ${formatGltfValue(accessor.componentType)}`)
+      throw new Error(`Unknown component type: ${formatGltfValue(componentType)}`)
     }
-    const numComponents = typeof accessor.type === 'string' && Object.hasOwn(TYPE_SIZES, accessor.type)
-      ? TYPE_SIZES[accessor.type]
+    const accessorType = ownProp(accessor, 'type')
+    const numComponents = typeof accessorType === 'string' && Object.hasOwn(TYPE_SIZES, accessorType)
+      ? TYPE_SIZES[accessorType]
       : undefined
     if (!numComponents) {
-      throw new Error(`Unknown accessor type: ${formatGltfValue(accessor.type)}`)
+      throw new Error(`Unknown accessor type: ${formatGltfValue(accessorType)}`)
     }
-    if (!Number.isSafeInteger(accessor.count) || accessor.count < 0 || accessor.count > Math.floor(Number.MAX_SAFE_INTEGER / numComponents)) {
-      throw new Error(`glTF accessor ${formatGltfValue(accessorIndex)} has invalid count: ${formatGltfValue(accessor.count)}`)
+    const accessorCount = ownProp(accessor, 'count')
+    if (!Number.isSafeInteger(accessorCount) || accessorCount < 0 || accessorCount > Math.floor(Number.MAX_SAFE_INTEGER / numComponents)) {
+      throw new Error(`glTF accessor ${formatGltfValue(accessorIndex)} has invalid count: ${formatGltfValue(accessorCount)}`)
     }
 
     // "When bufferView is undefined, the accessor MUST be initialized with
     // zeros" (glTF 2.0 5.1.1). Sparse accessors then substitute into that
     // base; we do not read sparse, so the zeros stand.
-    if (accessor.bufferView === undefined) {
-      return new TypedArrayCtor(accessor.count * numComponents)
+    const bufferViewIdx = ownProp(accessor, 'bufferView')
+    if (bufferViewIdx === undefined) {
+      return new TypedArrayCtor(accessorCount * numComponents)
     }
 
-    const bufferView = getArrayElement(jsonChunk.bufferViews, accessor.bufferView)
-    if (!bufferView || typeof bufferView !== 'object' || Array.isArray(bufferView)) {
-      throw new Error(`glTF bufferView ${formatGltfValue(accessor.bufferView)} not found`)
+    const bufferView = getArrayElement(bufferViews, bufferViewIdx)
+    if (!isRecord(bufferView)) {
+      throw new Error(`glTF bufferView ${formatGltfValue(bufferViewIdx)} not found`)
     }
-    const bufferIndex = bufferView.buffer ?? 0
+    const bufferIndex = ownProp(bufferView, 'buffer') ?? 0
     const binChunk = getArrayElement(normalizedBuffers, bufferIndex)
     if (!binChunk) {
       throw new Error(`glTF buffer ${formatGltfValue(bufferIndex)} is missing`)
     }
 
-    const viewOffset = bufferView.byteOffset ?? 0
-    const viewLength = bufferView.byteLength
+    const viewOffset = ownProp(bufferView, 'byteOffset') ?? 0
+    const viewLength = ownProp(bufferView, 'byteLength')
     if (!Number.isSafeInteger(viewOffset) || viewOffset < 0) {
-      throw new Error(`glTF bufferView ${formatGltfValue(accessor.bufferView)} has invalid byteOffset: ${formatGltfValue(viewOffset)}`)
+      throw new Error(`glTF bufferView ${formatGltfValue(bufferViewIdx)} has invalid byteOffset: ${formatGltfValue(viewOffset)}`)
     }
     if (!Number.isSafeInteger(viewLength) || viewLength < 0) {
-      throw new Error(`glTF bufferView ${formatGltfValue(accessor.bufferView)} has invalid byteLength: ${formatGltfValue(viewLength)}`)
+      throw new Error(`glTF bufferView ${formatGltfValue(bufferViewIdx)} has invalid byteLength: ${formatGltfValue(viewLength)}`)
     }
     if (viewOffset > binChunk.byteLength || viewLength > binChunk.byteLength - viewOffset) {
       throw new Error(
-        `glTF bufferView ${formatGltfValue(accessor.bufferView)} exceeds buffer ${formatGltfValue(bufferIndex)} bounds ` +
+        `glTF bufferView ${formatGltfValue(bufferViewIdx)} exceeds buffer ${formatGltfValue(bufferIndex)} bounds ` +
         `(${viewOffset + viewLength} > ${binChunk.byteLength})`
       )
     }
 
-    const accOffset = accessor.byteOffset ?? 0
+    const accOffset = ownProp(accessor, 'byteOffset') ?? 0
     if (!Number.isSafeInteger(accOffset) || accOffset < 0) {
       throw new Error(`glTF accessor ${formatGltfValue(accessorIndex)} has invalid byteOffset: ${formatGltfValue(accOffset)}`)
     }
 
-    const count = accessor.count * numComponents
-    const byteStride = bufferView.byteStride ?? 0
+    const count = accessorCount * numComponents
+    const byteStride = ownProp(bufferView, 'byteStride') ?? 0
     const elementSize = TypedArrayCtor.BYTES_PER_ELEMENT * numComponents
     if (byteStride !== 0 && (!Number.isSafeInteger(byteStride) || byteStride < elementSize)) {
-      throw new Error(`glTF bufferView ${formatGltfValue(accessor.bufferView)} has invalid byteStride: ${formatGltfValue(byteStride)}`)
+      throw new Error(`glTF bufferView ${formatGltfValue(bufferViewIdx)} has invalid byteStride: ${formatGltfValue(byteStride)}`)
     }
 
     const isStrided = byteStride !== 0 && byteStride !== elementSize
-    const requiredBytes = accessor.count === 0
+    const requiredBytes = accessorCount === 0
       ? 0
-      : (isStrided ? (accessor.count - 1) * byteStride + elementSize : accessor.count * elementSize)
+      : (isStrided ? (accessorCount - 1) * byteStride + elementSize : accessorCount * elementSize)
     if (accOffset + requiredBytes > viewLength) {
       throw new Error(
-        `glTF accessor ${formatGltfValue(accessorIndex)} exceeds bufferView ${formatGltfValue(accessor.bufferView)} bounds ` +
+        `glTF accessor ${formatGltfValue(accessorIndex)} exceeds bufferView ${formatGltfValue(bufferViewIdx)} bounds ` +
         `(${accOffset + requiredBytes} > ${viewLength})`
       )
     }
@@ -280,7 +294,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     if (isStrided) {
       // Strided access: copy element by element
       const result = new TypedArrayCtor(count)
-      for (let i = 0; i < accessor.count; i++) {
+      for (let i = 0; i < accessorCount; i++) {
         const srcOffset = baseByteOffset + i * byteStride
         const src = readSlice(srcOffset, numComponents)
         result.set(src, i * numComponents)
@@ -303,15 +317,16 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
    */
   function readAttributeAsFloat(accessorIndex) {
     const raw = readAccessor(accessorIndex)
-    const accessor = jsonChunk.accessors[accessorIndex]
-    const divisor = accessor.normalized && Object.hasOwn(NORMALIZE_DIVISOR, accessor.componentType)
-      ? NORMALIZE_DIVISOR[accessor.componentType]
+    const accessor = getArrayElement(accessors, accessorIndex)
+    const componentType = ownProp(accessor, 'componentType')
+    const divisor = ownProp(accessor, 'normalized') && Object.hasOwn(NORMALIZE_DIVISOR, componentType)
+      ? NORMALIZE_DIVISOR[componentType]
       : 0
     if (!divisor) return new Float32Array(raw)
 
     const out = new Float32Array(raw.length)
-    const signed = Object.hasOwn(NORMALIZE_SIGNED, accessor.componentType) &&
-      NORMALIZE_SIGNED[accessor.componentType] === true
+    const signed = Object.hasOwn(NORMALIZE_SIGNED, componentType) &&
+      NORMALIZE_SIGNED[componentType] === true
     for (let i = 0; i < raw.length; i++) {
       const value = raw[i] / divisor
       out[i] = signed && value < -1 ? -1 : value
@@ -321,12 +336,18 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
 
   // Extract meshes from all primitives
   const meshes = []
+  const rawMeshes = ownProp(jsonChunk, 'meshes')
 
-  if (Array.isArray(jsonChunk.meshes)) {
-    for (const mesh of jsonChunk.meshes) {
-      if (!mesh || typeof mesh !== 'object' || !Array.isArray(mesh.primitives)) continue
-      for (const primitive of mesh.primitives) {
-        if (!primitive || typeof primitive !== 'object' || Array.isArray(primitive)) continue
+  if (Array.isArray(rawMeshes)) {
+    for (let m = 0; m < rawMeshes.length; m++) {
+      if (!Object.hasOwn(rawMeshes, m)) continue
+      const mesh = rawMeshes[m]
+      const primitives = ownProp(mesh, 'primitives')
+      if (!Array.isArray(primitives)) continue
+      for (let p = 0; p < primitives.length; p++) {
+        if (!Object.hasOwn(primitives, p)) continue
+        const primitive = primitives[p]
+        if (!isRecord(primitive)) continue
         const entry = {
           positions: null,
           normals: null,
@@ -334,26 +355,31 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
           indices: null,
         }
 
-        const attributes = primitive.attributes && typeof primitive.attributes === 'object' ? primitive.attributes : {}
+        const rawAttrs = ownProp(primitive, 'attributes')
+        const attributes = isRecord(rawAttrs) ? rawAttrs : {}
 
         // Positions (required)
-        if (attributes.POSITION !== undefined) {
-          entry.positions = readAttributeAsFloat(attributes.POSITION)
+        const positionIdx = ownProp(attributes, 'POSITION')
+        if (positionIdx !== undefined) {
+          entry.positions = readAttributeAsFloat(positionIdx)
         }
 
         // Normals (optional)
-        if (attributes.NORMAL !== undefined) {
-          entry.normals = readAttributeAsFloat(attributes.NORMAL)
+        const normalIdx = ownProp(attributes, 'NORMAL')
+        if (normalIdx !== undefined) {
+          entry.normals = readAttributeAsFloat(normalIdx)
         }
 
         // UVs (optional)
-        if (attributes.TEXCOORD_0 !== undefined) {
-          entry.uvs = readAttributeAsFloat(attributes.TEXCOORD_0)
+        const uvIdx = ownProp(attributes, 'TEXCOORD_0')
+        if (uvIdx !== undefined) {
+          entry.uvs = readAttributeAsFloat(uvIdx)
         }
 
         // Indices (optional but common)
-        if (primitive.indices !== undefined) {
-          const rawIndices = readAccessor(primitive.indices)
+        const indicesIdx = ownProp(primitive, 'indices')
+        if (indicesIdx !== undefined) {
+          const rawIndices = readAccessor(indicesIdx)
           // Normalize to Uint16Array or Uint32Array
           if (rawIndices instanceof Uint16Array || rawIndices instanceof Uint32Array) {
             entry.indices = rawIndices
@@ -483,18 +509,30 @@ function generateUVs(positions) {
   for (let i = 0; i < vertexCount; i++) {
     const x = positions[i * 3]
     const y = positions[i * 3 + 1]
-    if (x < minX) minX = x
-    if (x > maxX) maxX = x
-    if (y < minY) minY = y
-    if (y > maxY) maxY = y
+    if (Number.isFinite(x)) {
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+    }
+    if (Number.isFinite(y)) {
+      if (y < minY) minY = y
+      if (y > maxY) maxY = y
+    }
   }
 
-  const rangeX = maxX - minX || 1
-  const rangeY = maxY - minY || 1
+  const originX = Number.isFinite(minX) ? minX : 0
+  const originY = Number.isFinite(minY) ? minY : 0
+  const rawRangeX = Number.isFinite(maxX) && Number.isFinite(minX) ? maxX - minX : 1
+  const rawRangeY = Number.isFinite(maxY) && Number.isFinite(minY) ? maxY - minY : 1
+  const rangeX = Number.isFinite(rawRangeX) && rawRangeX > 0 ? rawRangeX : 1
+  const rangeY = Number.isFinite(rawRangeY) && rawRangeY > 0 ? rawRangeY : 1
 
   for (let i = 0; i < vertexCount; i++) {
-    uvs[i * 2] = (positions[i * 3] - minX) / rangeX
-    uvs[i * 2 + 1] = (positions[i * 3 + 1] - minY) / rangeY
+    const x = positions[i * 3]
+    const y = positions[i * 3 + 1]
+    const u = Number.isFinite(x) ? (x - originX) / rangeX : 0
+    const v = Number.isFinite(y) ? (y - originY) / rangeY : 0
+    uvs[i * 2] = Number.isFinite(u) ? u : 0
+    uvs[i * 2 + 1] = Number.isFinite(v) ? v : 0
   }
 
   return uvs

@@ -64,6 +64,14 @@ function padFloat32Attribute(input, expectedLength, label) {
   return padded
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+  return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export class Geometry {
   /**
    * @param {object} attrs
@@ -75,7 +83,10 @@ export class Geometry {
    * @param {ArrayLike<number>} attrs.indices
    */
   constructor(attrs = {}) {
-    const { positions, normals, uvs, indices } = attrs && typeof attrs === 'object' ? attrs : {}
+    const positions = ownProp(attrs, 'positions')
+    const normals = ownProp(attrs, 'normals')
+    const uvs = ownProp(attrs, 'uvs')
+    const indices = ownProp(attrs, 'indices')
     this.positions = toFloat32Attribute(positions, 'positions')
     const vertexCount = Math.floor(this.positions.length / 3)
     this.normals = padFloat32Attribute(normals, vertexCount * 3, 'normals')

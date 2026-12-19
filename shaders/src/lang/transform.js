@@ -115,6 +115,14 @@ function isBuiltinOp(op) {
     return typeof op === 'string' && op.startsWith('_')
 }
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Whether a compiled program targets a legacy 1.x shader edition (`shaders 1*`),
  * where starter effects are restricted to starter positions.
@@ -122,7 +130,7 @@ function isBuiltinOp(op) {
  * @returns {boolean} True if the program carries a legacy 1.x shaders pragma
  */
 function isLegacy1xProgram(compiled) {
-    const shaders = compiled?.shaders
+    const shaders = ownProp(compiled, 'shaders')
     if (shaders === 1) return true
     return typeof shaders === 'string' && /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(shaders)
 }
@@ -263,10 +271,19 @@ function runtimeRegistryPopulated() {
 const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
 
 function isFiniteNumberArray(value, minLength, maxLength = minLength) {
-    return Array.isArray(value)
-        && value.length >= minLength
-        && value.length <= maxLength
-        && value.every(v => typeof v === 'number' && Number.isFinite(v))
+    if (!Array.isArray(value) || value.length < minLength || value.length > maxLength) return false
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i) || typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
+    }
+    return true
+}
+
+function isDenseNumberArray(value) {
+    if (!Array.isArray(value)) return false
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i) || typeof value[i] !== 'number') return false
+    }
+    return true
 }
 
 function typeMatches(value, type) {
@@ -422,7 +439,7 @@ function predictPassesAndOutputs(instance) {
  * @returns {object} Prediction with `issues` (hard problems) and informative fields
  */
 export function predictReplacement(resolvedName, spec, newArgs, oldInstance, options = {}) {
-    const safeOptions = (options && typeof options === 'object') ? options : {}
+    const manifest = ownProp(options, 'manifest')
     const effectLabel = formatValue(resolvedName)
     const instance = getEffectInstance(resolvedName)
     const prediction = {
@@ -539,7 +556,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
             }
         }
     }
-    prediction.backendSupport = predictBackendSupport(instance, resolvedName, safeOptions.manifest)
+    prediction.backendSupport = predictBackendSupport(instance, resolvedName, manifest)
 
     return prediction
 }
@@ -1006,13 +1023,13 @@ function valueToAstNode(value, def) {
         return { type: 'String', value }
     }
     if (Array.isArray(value)) {
-        if (def?.type === 'color' && (value.length === 3 || value.length === 4) && value.every(v => typeof v === 'number')) {
+        if (def?.type === 'color' && (value.length === 3 || value.length === 4) && isDenseNumberArray(value)) {
             return { type: 'Color', value: value.slice() }
         }
-        if ((def?.type === 'vec2' || def?.type === 'vec3' || def?.type === 'vec4') && value.every(v => typeof v === 'number')) {
+        if ((def?.type === 'vec2' || def?.type === 'vec3' || def?.type === 'vec4') && isDenseNumberArray(value)) {
             return value.slice()
         }
-        if (value.every(v => typeof v === 'number') && value.length >= 2 && value.length <= 4) {
+        if (isDenseNumberArray(value) && value.length >= 2 && value.length <= 4) {
             return value.slice()
         }
         return { type: 'ArrayLiteral', elements: value.map(el => valueToAstNode(el, null)) }
@@ -1212,8 +1229,10 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         return { success: false, error: 'Invalid replacement effect name: expected a non-empty string' }
     }
 
-    const safeOptions = (options && typeof options === 'object') ? options : {}
-    const searchOrder = normalizeSearchOrder(safeOptions.searchOrder, compiled.searchNamespaces)
+    const optSearchOrder = ownProp(options, 'searchOrder')
+    const optPreflight = ownProp(options, 'preflight')
+    const optManifest = ownProp(options, 'manifest')
+    const searchOrder = normalizeSearchOrder(optSearchOrder, compiled.searchNamespaces)
 
     // Find the step to replace
     const location = findStepByIndex(compiled, stepIndex)
@@ -1296,9 +1315,9 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         newSpec,
         newArgs,
         getEffectInstance(oldEffectName),
-        safeOptions
+        optManifest === undefined ? {} : { manifest: optManifest }
     )
-    if (safeOptions.preflight === true && prediction.issues.length > 0) {
+    if (optPreflight === true && prediction.issues.length > 0) {
         const messages = prediction.issues.map(issue => issue.message)
         return {
             success: false,
@@ -1913,8 +1932,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 export function listSteps(compiled, options = {}) {
     if (!Array.isArray(compiled?.plans)) return []
 
-    const safeOptions = (options && typeof options === 'object') ? options : {}
-    const searchOrder = normalizeSearchOrder(safeOptions.searchOrder, compiled.searchNamespaces)
+    const searchOrder = normalizeSearchOrder(ownProp(options, 'searchOrder'), compiled.searchNamespaces)
     const allowInlineStarters = !isLegacy1xProgram(compiled)
     const steps = []
 
@@ -1975,8 +1993,10 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
 
-    const safeOptions = (options && typeof options === 'object') ? options : {}
-    const searchOrder = normalizeSearchOrder(safeOptions.searchOrder, compiled.searchNamespaces)
+    const optSearchOrder = ownProp(options, 'searchOrder')
+    const optPreflight = ownProp(options, 'preflight')
+    const optManifest = ownProp(options, 'manifest')
+    const searchOrder = normalizeSearchOrder(optSearchOrder, compiled.searchNamespaces)
 
     const location = findStepByIndex(compiled, stepIndex)
     if (!location) {
@@ -2003,6 +2023,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
     const nonStarters = []
     const predictions = {}
 
+    const predictOptions = optManifest === undefined ? {} : { manifest: optManifest }
     for (const opName of Object.keys(ops)) {
         const isStarter = checkIsStarter(opName, searchOrder)
         predictions[opName] = predictReplacement(
@@ -2010,7 +2031,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
             ops[opName],
             {},
             oldInstance,
-            safeOptions
+            predictOptions
         )
         if (isStarter) {
             starters.push(opName)
@@ -2019,7 +2040,7 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
         }
     }
 
-    if (safeOptions.preflight === true) {
+    if (optPreflight === true) {
         // Opt-in: move candidates whose prediction found hard issues out of
         // the compatible list, with the reason attached.
         const blocked = []

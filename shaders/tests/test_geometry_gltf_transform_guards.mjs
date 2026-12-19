@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { Geometry } from '../src/geometry/geometry.js'
+import { parseGLTF } from '../src/geometry/gltf-loader.js'
+import { withOpsMap } from '../src/lang/ops.js'
+import { withStarterOps } from '../src/lang/validator.js'
+import {
+    getCompatibleReplacements,
+    listSteps,
+    predictReplacement,
+    replaceEffect,
+} from '../src/lang/transform.js'
+
+test('Geometry constructor requires own attribute properties', () => {
+    const inheritedAttrs = Object.create({
+        positions: [0, 0, 0, 1, 0, 0, 0, 1, 0],
+        normals: [0, 0, 1, 0, 0, 1, 0, 0, 1],
+        uvs: [0, 0, 1, 0, 0, 1],
+        indices: [0, 1, 2],
+    })
+    const g = new Geometry(inheritedAttrs)
+    assert.equal(g.vertexCount, 0)
+    assert.equal(g.triangleCount, 0)
+    assert.equal(g.positions.length, 0)
+    assert.equal(g.indices.length, 0)
+})
+
+test('parseGLTF requires own JSON properties and produces finite fallback UVs when positions contain Infinity', () => {
+    const inheritedAccessor = Object.create({
+        componentType: 5126,
+        type: 'VEC3',
+        count: 3,
+    })
+    assert.throws(
+        () => parseGLTF({
+            accessors: [inheritedAccessor],
+            meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        }, []),
+        /Unknown component type/
+    )
+
+    const inheritedAttrsMesh = parseGLTF({
+        accessors: [{ componentType: 5126, type: 'VEC3', count: 3 }],
+        meshes: [{ primitives: [{ attributes: Object.create({ POSITION: 0 }) }] }],
+    }, [])
+    assert.equal(inheritedAttrsMesh.meshes.length, 1)
+    assert.equal(inheritedAttrsMesh.meshes[0].positions, null)
+
+    const posData = new Float32Array([
+        0, 0, 0,
+        1, 0, 0,
+        Number.POSITIVE_INFINITY, 1, 0,
+    ])
+    const parsedInf = parseGLTF({
+        bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: posData.byteLength }],
+        accessors: [{ bufferView: 0, componentType: 5126, type: 'VEC3', count: 3 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }, [posData.buffer])
+    const [geo] = parsedInf.toGeometries()
+    assert.equal(geo.uvs.length, 6)
+    for (let i = 0; i < geo.uvs.length; i++) {
+        assert.equal(Number.isFinite(geo.uvs[i]), true, `uv[${i}] must be finite, got ${geo.uvs[i]}`)
+    }
+})
+
+test('transform rejects sparse numeric arrays and ignores inherited option and shaders metadata', () => {
+    const pred = predictReplacement(
+        'synth.noise',
+        { args: [{ name: 'color', type: 'vec3' }] },
+        { color: new Array(3) },
+        null,
+        {}
+    )
+    assert.equal(pred.types.length, 1)
+    assert.equal(pred.types[0].arg, 'color')
+
+    const opsMap = {
+        'synth.noise': { name: 'noise', args: [{ name: 'scale', type: 'float', default: 1 }] },
+        'synth.voronoi': { name: 'voronoi', args: [{ name: 'scale', type: 'float', default: 1 }] },
+        'filter.blur': { name: 'blur', args: [{ name: 'radius', type: 'float', default: 1 }] },
+    }
+    const starterSet = new Set(['synth.noise', 'synth.voronoi'])
+
+    withOpsMap(opsMap, () => {
+        withStarterOps(starterSet, () => {
+            const compiledWithInheritedShaders = Object.assign(
+                Object.create({ shaders: '1' }),
+                {
+                    searchNamespaces: ['synth', 'filter'],
+                    plans: [{
+                        chain: [
+                            { op: 'synth.noise', temp: 0, from: null, args: {} },
+                            { op: 'filter.blur', temp: 1, from: 0, args: {} },
+                        ],
+                    }],
+                }
+            )
+            const steps = listSteps(compiledWithInheritedShaders)
+            assert.equal(steps.length, 2)
+            assert.equal(steps[1].canReplaceWithStarter, true)
+
+            const replaced = replaceEffect(
+                compiledWithInheritedShaders,
+                0,
+                'synth.voronoi',
+                { bogusArg: 1 },
+                Object.create({ preflight: true })
+            )
+            assert.equal(replaced.success, true)
+
+            const compat = getCompatibleReplacements(
+                compiledWithInheritedShaders,
+                0,
+                Object.create({ preflight: true })
+            )
+            assert.equal(compat.success, true)
+            assert.equal('blocked' in compat, false)
+        })
+    })
+})
