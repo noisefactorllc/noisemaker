@@ -100,8 +100,11 @@ function isAutomationControlled(value, seen = new Set()) {
             seen.delete(value)
         }
     }
-    if (value._varRef) return true
-    const type = value.type || value._ast?.type
+    if (Object.hasOwn(value, '_varRef') && value._varRef) return true
+    const ownType = Object.hasOwn(value, 'type') ? value.type : undefined
+    const ownAst = Object.hasOwn(value, '_ast') && value._ast && typeof value._ast === 'object' ? value._ast : null
+    const ownAstType = ownAst && Object.hasOwn(ownAst, 'type') ? ownAst.type : undefined
+    const type = ownType || ownAstType
     return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
 }
 

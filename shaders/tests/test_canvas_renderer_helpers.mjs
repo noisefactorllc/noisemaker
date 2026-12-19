@@ -771,3 +771,44 @@ test('registerEffectsFromBundle catches rejected enum merge promises instead of 
     assert.equal(unhandled.length, 0)
     assert.ok(warnings.some(msg => msg.includes('[registerEffectsFromBundle]') && msg.includes('enum merge getter boom')))
 })
+
+test('applyParameterValues does not skip prototype-inherited _varRef, type, or _ast (GAP-756)', () => {
+    const makeHarness = () => {
+        const pass = { uniforms: {} }
+        const renderer = Object.create(CanvasRenderer.prototype)
+        renderer._pipeline = { graph: { passes: [pass] }, markEdit: () => {} }
+        renderer._uniformBindings = new Map([['gain', [{ passIndex: 0, uniformName: 'gain' }]]])
+        renderer._isEffectPass = () => true
+        renderer._sceneVolumeSizeRefused = () => false
+        renderer.convertParameterForUniform = (v) => v
+        return { renderer, pass }
+    }
+    const effect = { instance: { globals: { gain: { type: 'float', default: 1 } } } }
+
+    for (const val of [
+        Object.create({ _varRef: 'x' }),
+        Object.create({ type: 'Oscillator' }),
+        Object.create({ type: 'Midi' }),
+        Object.create({ type: 'Audio' }),
+        Object.create({ _ast: { type: 'Oscillator' } }),
+        [Object.create({ _varRef: 'x' })],
+        [Object.create({ type: 'Oscillator' })],
+    ]) {
+        const { renderer, pass } = makeHarness()
+        renderer.applyParameterValues(effect, { gain: val })
+        assert.equal(Object.hasOwn(pass.uniforms, 'gain'), true, 'inherited automation props must not skip update')
+    }
+
+    for (const val of [
+        { _varRef: 'x' },
+        { type: 'Oscillator' },
+        { type: 'Midi' },
+        { type: 'Audio' },
+        { _ast: { type: 'Oscillator' } },
+        [{ _varRef: 'x' }],
+    ]) {
+        const { renderer, pass } = makeHarness()
+        renderer.applyParameterValues(effect, { gain: val })
+        assert.equal(Object.hasOwn(pass.uniforms, 'gain'), false, 'own automation props must still skip update')
+    }
+})
