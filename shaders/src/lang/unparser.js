@@ -2069,7 +2069,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
                 name: callName,
                 step,
                 effectDef,
-                kwargs: {},
+                kwargs: Object.create(null),
                 args: []
             }
             // Carry the validator's source-form sidecar through so the

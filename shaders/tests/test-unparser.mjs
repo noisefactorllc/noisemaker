@@ -1331,6 +1331,27 @@ test('unparse handles null and undefined scale in replicate scene calls without 
     }
 });
 
+test('unparse preserves own __proto__ step arguments and overrides (GAP-734)', () => {
+    const args = Object.defineProperty({ x: 3 }, '__proto__', { value: 2, writable: true, enumerable: true, configurable: true });
+    const prog = {
+        plans: [{ chain: [{ op: 'filter.gap734Test', args, from: null, temp: 0 }], write: { kind: 'output', name: 'o0' } }],
+        render: 'o0',
+        searchNamespaces: ['filter'],
+    };
+    const out = unparse(prog);
+    assertIncludes(out, '__proto__: 2', 'own __proto__ step arg must be emitted');
+    assertIncludes(out, 'x: 3', 'sibling step arg must be emitted');
+
+    const overrides = { 0: Object.defineProperty({}, '__proto__', { value: 7, writable: true, enumerable: true, configurable: true }) };
+    const progOverride = {
+        plans: [{ chain: [{ op: 'filter.gap734Test', args: { x: 1 }, from: null, temp: 0 }], write: { kind: 'output', name: 'o0' } }],
+        render: 'o0',
+        searchNamespaces: ['filter'],
+    };
+    const outOverride = unparse(progOverride, overrides);
+    assertIncludes(outOverride, '__proto__: 7', 'own __proto__ override must be emitted');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
