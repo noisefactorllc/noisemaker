@@ -261,3 +261,48 @@ test('demo/shaders/index.html guards null canvasContainer, null pausePlayBtn, th
   pointerHandlers.get('pointermove')({ clientY: 500 })
   assert.deepEqual(setProps, [['--mobile-canvas-fraction', 0.5]])
 })
+
+test('export-kit webgl2 and webgpu templates guard missing DOM nodes and throwing diagnostic array elements', () => {
+  for (const kit of ['webgl2', 'webgpu']) {
+    const html = fs.readFileSync(path.join(repoRoot, `export-kit/${kit}/kit/index.template.html`), 'utf8')
+    const safeMatch = html.match(/function safeString\(v\) \{[\s\S]*?\n {2}\}/)
+    const errMatch = html.match(/function errorText\(e\) \{[\s\S]*?\n {2}\}/)
+    const statusMatch = html.match(/function setStatus\(text, state\) \{[\s\S]*?\n {2}\}/)
+    const showErrMatch = html.match(/function showError\(e\) \{[\s\S]*?\n {2}\}/)
+    const measureMatch = html.match(/function measure\(\) \{[\s\S]*?\n {2}\}/)
+    assert.ok(safeMatch && errMatch && statusMatch && showErrMatch && measureMatch, `${kit}: missing helper functions`)
+
+    const logged = []
+    const ctx = {
+      canvas: null,
+      statusEl: null,
+      errEl: null,
+      window: { devicePixelRatio: 1 },
+      document: { createElement: () => ({}), createTextNode: () => ({}) },
+      console: { error(...args) { logged.push(args) } },
+    }
+    vm.runInNewContext(
+      `${safeMatch[0]}\n${errMatch[0]}\n${statusMatch[0]}\n${showErrMatch[0]}\n${measureMatch[0]}`,
+      ctx
+    )
+
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.measure())), { width: 64, height: 64 })
+    assert.doesNotThrow(() => ctx.setStatus('loading', 'is-warn'))
+    assert.doesNotThrow(() => ctx.showError(new Error('boot failed')))
+    assert.equal(logged.length, 1)
+
+    const throwingArr = []
+    Object.defineProperty(throwingArr, 0, {
+      enumerable: true,
+      get() { throw new Error('elem boom') },
+    })
+    throwingArr[1] = { message: 'second diagnostic' }
+    assert.equal(ctx.errorText({ diagnostics: throwingArr }), '[unformattable error]; second diagnostic')
+
+    assert.match(html, /if \(nameEl\) nameEl\.textContent = PROGRAM_NAME;/)
+    assert.match(html, /if \(!canvas\) \{/)
+    if (kit === 'webgpu') {
+      assert.match(html, /if \(backendEl\) backendEl\.textContent =/)
+    }
+  }
+})

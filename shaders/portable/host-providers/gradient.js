@@ -82,7 +82,7 @@ export const gradientProvider = Object.freeze({
                 }
                 const canvas = createCanvas(width, height)
                 const ctx = canvas && typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null
-                if (!ctx) {
+                if (!ctx || typeof ctx.fillRect !== 'function') {
                     throw new Error('gradientProvider could not acquire a 2D canvas context')
                 }
                 const paramMap = params && typeof params === 'object' ? params : null
@@ -91,13 +91,13 @@ export const gradientProvider = Object.freeze({
                 const from = normalizeColor(rawTop, [0, 0, 0])
                 const to = normalizeColor(rawBottom, [1, 1, 1])
                 for (let row = 0; row < height; row++) {
-                    if (context.isCancelled?.()) return
+                    if (typeof context.isCancelled === 'function' && context.isCancelled()) return
                     const t = height > 1 ? row / (height - 1) : 0
                     const [r, g, b] = from.map((value, index) => channel(value + (to[index] - value) * t))
                     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`
                     ctx.fillRect(0, row, width, 1)
                 }
-                if (context.isCancelled?.()) return
+                if (typeof context.isCancelled === 'function' && context.isCancelled()) return
                 context.updateTexture(target, canvas)
             },
         }

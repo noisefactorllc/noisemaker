@@ -140,9 +140,10 @@
   const errEl = document.getElementById('err');
   const nameEl = document.getElementById('program-name');
 
-  nameEl.textContent = PROGRAM_NAME;
+  if (nameEl) nameEl.textContent = PROGRAM_NAME;
 
   function setStatus(text, state) {
+    if (!statusEl) return;
     statusEl.className = state || '';
     if (text !== null) statusEl.textContent = text;
   }
@@ -184,16 +185,34 @@
         // Fall through on throwing errors getter.
       }
     }
-    const messages = items.map((item) => {
+    const messages = [];
+    let len = 0;
+    try {
+      len = items.length >>> 0;
+    } catch {
+      len = 0;
+    }
+    for (let i = 0; i < len; i++) {
+      let item;
+      try {
+        if (!(i in items)) continue;
+        item = items[i];
+      } catch {
+        messages.push('[unformattable error]');
+        continue;
+      }
       if (item && typeof item === 'object') {
         try {
-          if (typeof item.message === 'string' && item.message) return item.message;
+          if (typeof item.message === 'string' && item.message) {
+            messages.push(item.message);
+            continue;
+          }
         } catch {
           // Fall through on throwing item.message getter.
         }
       }
-      return safeString(item);
-    });
+      messages.push(safeString(item));
+    }
     if (messages.length > 0) return messages.join('; ');
     for (const key of ['detail', 'message', 'code']) {
       try {
@@ -207,17 +226,19 @@
 
   function showError(e) {
     setStatus('failed', 'is-failed');
-    errEl.hidden = false;
-    errEl.textContent = '';
-    const title = document.createElement('strong');
-    title.textContent = 'This program could not start.';
-    errEl.appendChild(title);
-    errEl.appendChild(document.createTextNode(errorText(e)));
+    if (errEl) {
+      errEl.hidden = false;
+      errEl.textContent = '';
+      const title = document.createElement('strong');
+      title.textContent = 'This program could not start.';
+      errEl.appendChild(title);
+      errEl.appendChild(document.createTextNode(errorText(e)));
+    }
     console.error('Noisedeck export failed:', e);
   }
 
   function measure() {
-    const rect = canvas.getBoundingClientRect();
+    const rect = canvas && typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
     const rawDpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
     const dpr = Math.min(rawDpr, 2);
     const w = Number.isFinite(rect?.width) && rect.width > 0 ? rect.width * dpr : 64;
@@ -229,6 +250,9 @@
   }
 
   async function boot() {
+    if (!canvas) {
+      throw new Error('Missing #nm-canvas element');
+    }
     const size = measure();
     canvas.width = size.width;
     canvas.height = size.height;

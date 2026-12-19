@@ -112,3 +112,58 @@ test('gradientProvider validates bindings, canvas/2D context, updateTexture, own
     assert.deepEqual(fills, ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'])
     assert.equal(uploadCalls, 0)
 })
+
+test('gradientProvider guards non-function isCancelled hooks, preserves this-binding on isCancelled, and rejects stub 2D contexts missing fillRect', async () => {
+    const fills = []
+    let uploads = 0
+    const provider = gradientProvider.create({
+        bindings: { parameters: { top: 'topColor', bottom: 'bottomColor' }, textures: { target: 'gradTex' } },
+        host: {
+            createCanvas: (w, h) => ({
+                width: w,
+                height: h,
+                getContext: () => ({
+                    set fillStyle(v) { fills.push(v) },
+                    fillRect() {},
+                }),
+            }),
+        },
+    })
+
+    // Truthy non-function isCancelled does not throw TypeError
+    await provider.asyncInit({
+        width: 2,
+        height: 2,
+        params: {},
+        isCancelled: true,
+        updateTexture: () => { uploads++ },
+    })
+    assert.deepEqual(fills, ['rgb(0, 0, 0)', 'rgb(255, 255, 255)'])
+    assert.equal(uploads, 1)
+
+    // Method isCancelled receives context as `this`
+    fills.length = 0
+    uploads = 0
+    await provider.asyncInit({
+        width: 2,
+        height: 2,
+        params: {},
+        cancelled: true,
+        isCancelled() { return this.cancelled },
+        updateTexture: () => { uploads++ },
+    })
+    assert.deepEqual(fills, [])
+    assert.equal(uploads, 0)
+
+    // Stub 2D context missing fillRect throws descriptive Error
+    const stubProvider = gradientProvider.create({
+        bindings: { parameters: { top: 'topColor', bottom: 'bottomColor' }, textures: { target: 'gradTex' } },
+        host: {
+            createCanvas: () => ({ getContext: () => ({ fillStyle: '' }) }),
+        },
+    })
+    await assert.rejects(
+        () => stubProvider.asyncInit({ width: 2, height: 2, params: {}, updateTexture: () => {} }),
+        /2D canvas context/
+    )
+})
