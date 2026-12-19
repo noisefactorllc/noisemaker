@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/labyrinthGas",
-  "sourceHash": "c284a3eaec42803bc472011e20ba0a7af814d2a1a0c03db7b33e3dac662971e2",
+  "sourceHash": "84fbd45500dd02dba1cdfab206986615b3536e6dfb5e22ecace7452c04214c88",
   "caseHash": "33c8566b3236c581e853c0d25a71a8a0cfec9ad65b777ff5a59c1a10d1e2807c",
   "resolution": [
     64,
