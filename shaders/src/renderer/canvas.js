@@ -4014,7 +4014,7 @@ export class CanvasRenderer {
             throw new Error(`Invalid effect ID: ${effectId}`)
         }
 
-        const rawProgress = options && typeof options === 'object' ? options.onProgress : null
+        const rawProgress = options && typeof options === 'object' && Object.hasOwn(options, 'onProgress') ? options.onProgress : null
         const onProgress = typeof rawProgress === 'function' ? rawProgress : null
 
         const loadPromise = (async () => {

@@ -916,3 +916,28 @@ test('GAP-799: CanvasRenderer constructor and _compileSource require own option 
     await assert.rejects(() => compileRenderer._compileSource('', Object.create(compileProto)))
     assert.equal(shaderOverridesGetterCalled, false)
 })
+
+test('GAP-809: CanvasRenderer.loadEffect requires own onProgress option property', async () => {
+    const mk = () => {
+        const r = Object.create(CanvasRenderer.prototype)
+        r._loadedEffects = new Map()
+        r._effectLoadingPromises = new Map()
+        r._useBundles = true
+        r.loadEffectFromBundle = async () => ({ id: 'ns/fx' })
+        return r
+    }
+
+    let inheritedCalled = 0
+    const inh = Object.create({ onProgress() { inheritedCalled++ } })
+    await mk().loadEffect('ns/fx', inh)
+    assert.equal(inheritedCalled, 0)
+
+    let ownCalled = 0
+    await mk().loadEffect('ns/fx', { onProgress() { ownCalled++ } })
+    assert.equal(ownCalled, 2)
+
+    let shadowedCalled = 0
+    const shadowed = Object.assign(Object.create({ onProgress() { shadowedCalled++ } }), { onProgress: undefined })
+    await mk().loadEffect('ns/fx', shadowed)
+    assert.equal(shadowedCalled, 0)
+})
