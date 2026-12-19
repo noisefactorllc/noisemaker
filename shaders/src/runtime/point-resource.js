@@ -3685,7 +3685,11 @@ export class PointResource {
                 },
                 commit: () => {
                     for (const oldTexId of oldTexIds) {
-                        this._backend.destroyTexture(oldTexId)
+                        try {
+                            this._backend.destroyTexture(oldTexId)
+                        } catch {
+                            // Best-effort cleanup of retired textures.
+                        }
                     }
                     this._ownedAllocationIds.clear()
                     for (const item of stagedPlan) {
@@ -3852,7 +3856,11 @@ export class PointResource {
                         uploadRawRgbaTexture(this._backend, upload.textureId, upload.tex, upload.data)
                     }
                     for (const oldTexId of oldTexIds) {
-                        this._backend.destroyTexture(oldTexId)
+                        try {
+                            this._backend.destroyTexture(oldTexId)
+                        } catch {
+                            // Best-effort cleanup of retired textures.
+                        }
                     }
 
                     const stagedByName = new Map(stagedPlan.map(item => [item.attr.name, item]))

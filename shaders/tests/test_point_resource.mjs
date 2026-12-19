@@ -2095,3 +2095,58 @@ test('PointResource mutation methods enforce operator topologyChange and apply v
         assert.equal(points.budget.liveBytes, 0)
     }
 })
+
+test('stageReplaceOwnedAttributes and replaceFromPortablePackage complete commit when retiring old textures throws', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const budget = new GpuMemoryBudget()
+    const points = PointResource.createStandalone({ backend, budget, width: 1, height: 1 })
+    const initialGen = points._generation
+    const initialRev = points.revision
+    const origDestroy = backend.destroyTexture.bind(backend)
+    const oldOwned = points.getOwnedTextureIds()
+    assert.ok(oldOwned.length >= 2)
+    const attemptedStage = []
+    backend.destroyTexture = (id) => {
+        attemptedStage.push(id)
+        if (id === oldOwned[1]) throw new Error('retired texture destroy failed')
+        origDestroy(id)
+    }
+    const stageResult = await points.stageReplaceOwnedAttributes()
+    assert.deepEqual(attemptedStage, oldOwned)
+    assert.equal(stageResult.generation, initialGen + 1)
+    assert.equal(points._generation, initialGen + 1)
+    assert.equal(stageResult.revision, initialRev + 1)
+    assert.equal(points.revision, initialRev + 1)
+    for (const newId of points.getOwnedTextureIds()) {
+        assert.equal(backend.textures.has(newId), true)
+    }
+    backend.destroyTexture = origDestroy
+    points.dispose()
+    assert.equal(budget.liveBytes, 0)
+
+    const { files } = buildLayoutV1RoundtripFixture({ centerColor: [31, 64, 94, 127] })
+    const pkgBackend = createMemoryTrackedWebGpuDouble()
+    const pkgBudget = new GpuMemoryBudget()
+    const pkgPoints = await PointResource.fromPortablePackage(files, { backend: pkgBackend, budget: pkgBudget })
+    const pkgInitialGen = pkgPoints._generation
+    const pkgInitialRev = pkgPoints.revision
+    const pkgOrigDestroy = pkgBackend.destroyTexture.bind(pkgBackend)
+    const pkgOldOwned = pkgPoints.getOwnedTextureIds()
+    assert.ok(pkgOldOwned.length >= 2)
+    const attemptedPkg = []
+    pkgBackend.destroyTexture = (id) => {
+        attemptedPkg.push(id)
+        if (id === pkgOldOwned[1]) throw new Error('retired package texture destroy failed')
+        pkgOrigDestroy(id)
+    }
+    await pkgPoints.replaceFromPortablePackage(files)
+    assert.deepEqual(attemptedPkg, pkgOldOwned)
+    assert.equal(pkgPoints._generation, pkgInitialGen + 1)
+    assert.equal(pkgPoints.revision, pkgInitialRev + 1)
+    for (const newId of pkgPoints.getOwnedTextureIds()) {
+        assert.equal(pkgBackend.textures.has(newId), true)
+    }
+    pkgBackend.destroyTexture = pkgOrigDestroy
+    pkgPoints.dispose()
+    assert.equal(pkgBudget.liveBytes, 0)
+})
