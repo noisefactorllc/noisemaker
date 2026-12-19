@@ -1,13 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createReplicationPlan } from '../src/scene/replicate.js'
+import { compile } from '../src/lang/index.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
+import { SceneTree } from '../src/scene/tree.js'
+import { REPLICATE_MODES, createReplicationPlan } from '../src/scene/replicate.js'
 import { SceneInstancingError } from '../src/rendering/mesh-instancing.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const REPLICATE_URL = pathToFileURL(path.join(REPO_ROOT, 'shaders/src/scene/replicate.js')).href
+const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
 function validReplicateIR(overrides = {}, meshOverrides = {}) {
     return {
@@ -19,7 +24,7 @@ function validReplicateIR(overrides = {}, meshOverrides = {}) {
                 type: 'replicate',
                 parent: null,
                 copies: 3,
-                mode: 'range',
+                mode: 'lerp',
                 curve: 'linear',
                 origin: [0, 0, 0],
                 translation: [1, 0, 0],
@@ -78,7 +83,7 @@ test('createReplicationPlan rejects parent cycles and out-of-bounds parent indic
         settings: {},
         materials: {},
         nodes: [
-          { id: 'r', type: 'replicate', parent: 1, copies: 2, mode: 'range', curve: 'linear',
+          { id: 'r', type: 'replicate', parent: 1, copies: 2, mode: 'lerp', curve: 'linear',
             origin: [0,0,0], translation: [1,0,0], rotation: [0,0,0], orientation: [0,0,0], scale: [1,1,1] },
           { id: 'm', type: 'mesh', parent: 0, meshType: 'box', meshParams: {},
             transform: { position: [0,0,0], rotation: [0,0,0], scale: [1,1,1] } },
@@ -115,4 +120,18 @@ test('createReplicationPlan rejects prototype-polluted curves, invalid mode/copi
         () => createReplicationPlan(validReplicateIR({ scale: [0, 1, 1] }, { id: Symbol('symMesh') })),
         (err) => err instanceof SceneInstancingError && err.message.includes('Symbol(symMesh)')
     )
+})
+
+test('createReplicationPlan shares REPLICATE_MODES (lerp/step) and compiles repository replicate fixtures', () => {
+    assert.deepEqual(REPLICATE_MODES, ['lerp', 'step'])
+    for (const fixture of ['replicate-line.dsl', 'replicate-ring.dsl', 'replicate-nested.dsl']) {
+        const source = fs.readFileSync(path.join(FIXTURES_DIR, fixture), 'utf8')
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics, [], `${fixture} must parse cleanly`)
+        const ir = compileScene(compiled)
+        const tree = SceneTree.fromIR(ir)
+        assert.equal(tree.hasReplicateNodes, true, `${fixture} must produce a replication plan`)
+        const expanded = tree.expandReplicatedInstances()
+        assert.ok(expanded.size > 0, `${fixture} must expand at least one mesh`)
+    }
 })

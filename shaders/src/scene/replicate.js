@@ -6,6 +6,7 @@ import {
 } from '../rendering/mesh-instancing.js'
 
 export const REPLICATE_VECTORS = Object.freeze(['origin', 'translation', 'rotation', 'orientation', 'scale'])
+export const REPLICATE_MODES = Object.freeze(['lerp', 'step'])
 
 const expIn = t => (2 ** (10 * t) - 1) / 1023
 export const REPLICATE_CURVES = Object.freeze({
@@ -21,8 +22,6 @@ export const REPLICATE_CURVES = Object.freeze({
 
 const ZERO = [0, 0, 0]
 const ONE = [1, 1, 1]
-
-const VALID_REPLICATE_MODES = new Set(['range', 'step'])
 
 function formatNodeId(nodeId) {
   if (nodeId === undefined || nodeId === null) return 'unnamed'
@@ -81,8 +80,8 @@ function collectLeaves(ir, nodes) {
         if (!Number.isSafeInteger(repeat.copies) || repeat.copies < 1) {
           throw new RangeError(`replicate() copies must be a positive safe integer, got ${String(repeat.copies)}`)
         }
-        if (!VALID_REPLICATE_MODES.has(repeat.mode)) {
-          throw new RangeError(`replicate() mode must be 'range' or 'step', got ${String(repeat.mode)}`)
+        if (!REPLICATE_MODES.includes(repeat.mode)) {
+          throw new RangeError(`replicate() mode must be "lerp" or "step", got ${String(repeat.mode)}`)
         }
         if (typeof repeat.curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, repeat.curve)) {
           throw new RangeError(`replicate() unknown curve '${String(repeat.curve)}'`)
@@ -146,8 +145,8 @@ function checkVector(context, field, values, compiling) {
 function composeCopy(out, repeat, k, scratch, context) {
   const { copies, curve, mode, origin, translation, rotation, orientation, scale } = repeat
   const { q, local, offset, factors } = scratch
-  if (!VALID_REPLICATE_MODES.has(mode)) {
-    invalid(context, 'mode', `must be 'range' or 'step'`)
+  if (!REPLICATE_MODES.includes(mode)) {
+    invalid(context, 'mode', 'must be "lerp" or "step"')
   }
   if (!Number.isSafeInteger(copies) || copies < 1) {
     invalid(context, 'copies', 'must be a positive safe integer')

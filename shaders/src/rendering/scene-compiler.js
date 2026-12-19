@@ -18,7 +18,7 @@ import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
 import { sceneCameras } from '../scene/hierarchy.js'
-import { REPLICATE_CURVES, REPLICATE_VECTORS, createReplicationPlan } from '../scene/replicate.js'
+import { REPLICATE_CURVES, REPLICATE_MODES, REPLICATE_VECTORS, createReplicationPlan } from '../scene/replicate.js'
 import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
 import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
 
@@ -1118,7 +1118,7 @@ function buildReplicate(call) {
     if (typeof curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, curve)) {
         throw sceneError(`Unknown replicate() curve${expected(Object.keys(REPLICATE_CURVES))}`, call)
     }
-    if (mode !== 'step' && mode !== 'lerp') throw sceneError('replicate() mode must be "lerp" or "step"', call)
+    if (!REPLICATE_MODES.includes(mode)) throw sceneError('replicate() mode must be "lerp" or "step"', call)
     if (!call.args?.length) throw sceneError('replicate() requires a mesh, group or replicate child', call)
     const result = { copies, curve, mode }
     for (const key of REPLICATE_VECTORS) {
