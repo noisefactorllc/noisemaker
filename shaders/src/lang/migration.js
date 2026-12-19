@@ -209,16 +209,18 @@ export function migrate(source, options = {}) {
     const entries = rawEntries.filter(e => e !== null && typeof e === 'object')
     const current = revisionOf(entries.filter(e => typeof e.revision === 'number' && Number.isSafeInteger(e.revision) && e.revision >= 0))
     const header = readHeader(source)
-    const from = header.migration?.value ?? 0
+    const from = header.migration ? header.migration.value : 0
     const unchanged = (report) => ({ source, report, revision: { from, to: from }, changed: false })
 
     if (header.pragma?.legacy) {
         return unchanged([{ kind: 'pragma', version: header.pragma.version, note: 'The program declares the 1.x shader pragma, so it is not migrated.' }])
     }
-    if (from >= current) {
-        return unchanged(from > current
-            ? [{ kind: 'newer', revision: from, note: `The program is at migration revision ${from}, after this engine's ${current}.` }]
-            : [])
+    if (from === null || from >= current) {
+        if (from === null || from > current) {
+            const revision = from === null ? header.migration.raw : from
+            return unchanged([{ kind: 'newer', revision, note: `The program is at migration revision ${revision}, after this engine's ${current}.` }])
+        }
+        return unchanged([])
     }
 
     let text = source
@@ -297,7 +299,10 @@ function readHeader(source) {
             header.last = i + 1
             i += 2
         } else if (t.lexeme === 'migration' && next?.type === 'NUMBER' && /^[0-9]+$/.test(next.lexeme)) {
-            header.migration = { index: i, valueIndex: i + 1, value: Number(next.lexeme) }
+            const parsed = Number(next.lexeme)
+            header.migration = Number.isSafeInteger(parsed)
+                ? { index: i, valueIndex: i + 1, value: parsed, raw: next.lexeme }
+                : { index: i, valueIndex: i + 1, value: null, raw: next.lexeme }
             header.last = i + 1
             i += 2
         } else if (t.lexeme === 'shaders' && next?.type === 'NUMBER') {

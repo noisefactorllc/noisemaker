@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CanvasRenderer, compile, registerStarterOps, unparse } from '../src/index.js'
+import { MIGRATION_REVISION, migrate } from '../src/lang/migration.js'
 import { mergeIntoEnums } from '../src/lang/enums.js'
 import noise from '../effects/synth/noise/definition.js'
 import bloom from '../effects/filter/bloom/definition.js'
@@ -100,4 +101,40 @@ test('the unparser writes the directive after search and before gamut, with seed
         assert.equal(compile(once).migration, 1)
     }
     assert.doesNotMatch(unparse(compile(EXAMPLE.replace('migration 1\n', ''))), /migration/)
+})
+
+test('migrate leaves programs with unsafe or overflowing migration revisions unchanged and preserves pragma precedence (GAP-701)', () => {
+    const unsafeSrc = 'search synth\nmigration 9007199254740993\nnoise().out(o0)'
+    const unsafeResult = migrate(unsafeSrc)
+    assert.equal(unsafeResult.changed, false)
+    assert.equal(unsafeResult.source, unsafeSrc)
+    assert.deepEqual(unsafeResult.revision, { from: null, to: null })
+    assert.equal(unsafeResult.report.length, 1)
+    assert.equal(unsafeResult.report[0].kind, 'newer')
+    assert.equal(unsafeResult.report[0].revision, '9007199254740993')
+    assert.equal(
+        unsafeResult.report[0].note,
+        `The program is at migration revision 9007199254740993, after this engine's ${MIGRATION_REVISION}.`
+    )
+
+    const huge = '9'.repeat(400)
+    const hugeSrc = `search synth\nmigration ${huge}\nnoise().out(o0)`
+    const hugeResult = migrate(hugeSrc)
+    assert.equal(hugeResult.changed, false)
+    assert.equal(hugeResult.source, hugeSrc)
+    assert.deepEqual(hugeResult.revision, { from: null, to: null })
+    assert.equal(hugeResult.report.length, 1)
+    assert.equal(hugeResult.report[0].kind, 'newer')
+    assert.equal(hugeResult.report[0].revision, huge)
+    assert.equal(
+        hugeResult.report[0].note,
+        `The program is at migration revision ${huge}, after this engine's ${MIGRATION_REVISION}.`
+    )
+
+    const pragmaSrc = 'search synth\nshaders 1\nmigration 9007199254740993\nnoise().out(o0)'
+    const pragmaResult = migrate(pragmaSrc)
+    assert.equal(pragmaResult.changed, false)
+    assert.equal(pragmaResult.source, pragmaSrc)
+    assert.equal(pragmaResult.report.length, 1)
+    assert.equal(pragmaResult.report[0].kind, 'pragma')
 })
