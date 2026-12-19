@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimCatherineWheel",
-  "sourceHash": "23bd589fcc5b13ee23a7a92d12e5d71e32f893cdcb628254c29dfd0753581149",
+  "sourceHash": "68ab2cda6502eb3152d27179e4a348ef9012923854a49364dab6b81df502c881",
   "caseHash": "bd83961abaa740dc8a30edab0b74e54fa0643aab5173366fec5a7b42ce0e1731",
   "resolution": [
     64,
