@@ -47,17 +47,12 @@ const OFFSET = 0.055
 const SCALE = 1.055
 const GAMMA = 2.4
 
-function formatDiagnosticValue(value) {
-    if (typeof value === 'string') return value
+function formatValue(value) {
     if (typeof value === 'symbol') return value.toString()
     try {
         return String(value)
     } catch {
-        try {
-            return Object.prototype.toString.call(value)
-        } catch {
-            return '[unformattable]'
-        }
+        return Object.prototype.toString.call(value)
     }
 }
 
@@ -511,7 +506,7 @@ export function rgba8UploadBytes(pixels, width, height, flipY) {
     }
     if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
         throw new RangeError(
-            `rgba8UploadBytes requires positive integer dimensions (got ${formatDiagnosticValue(width)}x${formatDiagnosticValue(height)})`
+            `rgba8UploadBytes requires positive integer dimensions (got ${formatValue(width)}x${formatValue(height)})`
         )
     }
     const rowBytes = width * 4
