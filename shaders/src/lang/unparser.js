@@ -36,7 +36,7 @@ function indexedName(names, index, fallback) {
 
 function ownProp(obj, key) {
     return (typeof key === 'string' || typeof key === 'number') &&
-        obj && typeof obj === 'object' && Object.hasOwn(obj, key)
+        obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key)
         ? obj[key]
         : undefined
 }
@@ -65,7 +65,7 @@ function formatOscillator(osc) {
     if (ownOscType && typeof ownOscType === 'object' && Object.hasOwn(ownOscType, 'type') && ownOscType.type) {
         return formatLetExpr(osc)
     }
-    const ownAst = Object.hasOwn(osc, '_ast') && osc._ast && typeof osc._ast === 'object' ? osc._ast : null
+    const ownAst = Object.hasOwn(osc, '_ast') && osc._ast && typeof osc._ast === 'object' && !Array.isArray(osc._ast) ? osc._ast : null
     if (ownAst && Object.hasOwn(ownAst, 'type') && ownAst.type === 'Oscillator') {
         return formatLetExpr(ownAst)
     }
@@ -1747,9 +1747,9 @@ function unparseControlFlow(plan, searchNamespaces, options) {
  * @returns {string} Complete DSL source
  */
 export function unparse(compiled, overrides = {}, options = {}) {
-    if (!compiled || typeof compiled !== 'object') return ''
-    const safeOverrides = (overrides && typeof overrides === 'object') ? overrides : {}
-    const rawOptions = (options && typeof options === 'object') ? options : {}
+    if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return ''
+    const safeOverrides = (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) ? overrides : {}
+    const rawOptions = (options && typeof options === 'object' && !Array.isArray(options)) ? options : {}
     overrides = safeOverrides
     // Ensure enum definitions are available for formatting
     const visibleLets = new Set(ownProp(rawOptions, 'visibleLets'))

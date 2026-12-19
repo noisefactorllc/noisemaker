@@ -310,7 +310,7 @@ function validateBudgetLimit(value, name) {
  * @returns {{ profile: string, count: number, headerBytes: number, payloadBytes: number, propertyOrder: string[], points: Array<object> }}
  */
 export function decodeGaussianPly(input, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const profile = ownProp(opts, 'profile') === undefined ? GAUSSIAN_PLY_PROFILE : ownProp(opts, 'profile')
     assertValidProfile(profile)
 
@@ -458,7 +458,7 @@ export function encodeGaussianPly(rawVertices, options = {}) {
     if (!Array.isArray(rawVertices) || rawVertices.length === 0) {
         throw new GaussianPlyError('invalid-vertex-count', 'encodeGaussianPly requires a non-empty array of vertices')
     }
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     let order
     if (ownProp(opts, 'propertyOrder') !== undefined) {
         if (
@@ -468,12 +468,25 @@ export function encodeGaussianPly(rawVertices, options = {}) {
         ) {
             throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
         }
+        const rawOrder = ownProp(opts, 'propertyOrder')
         order = []
-        for (const name of ownProp(opts, 'propertyOrder')) {
-            if (order.length >= GAUSSIAN_PLY_PROPERTIES.length) {
+        if (Array.isArray(rawOrder)) {
+            if (rawOrder.length !== GAUSSIAN_PLY_PROPERTIES.length) {
                 throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
             }
-            order.push(name)
+            for (let i = 0; i < rawOrder.length; i++) {
+                if (!Object.hasOwn(rawOrder, i)) {
+                    throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
+                }
+                order.push(rawOrder[i])
+            }
+        } else {
+            for (const name of rawOrder) {
+                if (order.length >= GAUSSIAN_PLY_PROPERTIES.length) {
+                    throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
+                }
+                order.push(name)
+            }
         }
     } else {
         order = [...GAUSSIAN_PLY_PROPERTIES]
@@ -547,7 +560,7 @@ function createMulberry32(seed) {
  * @returns {{ seed: number, profile: string, operatorParams: object, count: number, rawVertices: Array<object>, points: Array<object> }}
  */
 export function generateProceduralGaussians(options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const seed = ownProp(opts, 'seed') ?? 1
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) {
         throw new RangeError(`generateProceduralGaussians seed must be an unsigned 32-bit integer, got ${describeValue(seed)}`)
@@ -618,7 +631,7 @@ export function computeGaussianStorageDimensions(count, options = {}) {
     if (!Number.isSafeInteger(count) || count < 1) {
         throw new RangeError(`computeGaussianStorageDimensions requires a positive safe integer count, got ${describeValue(count)}`)
     }
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     if (ownProp(opts, 'width') !== undefined || ownProp(opts, 'height') !== undefined) {
         const width = ownProp(opts, 'width')
         const height = ownProp(opts, 'height')
@@ -808,7 +821,7 @@ export async function replacePointResourceFromGaussianPly(resource, bytes, optio
     if (resource.kind !== 'gaussians') {
         throw new GaussianPlyError('invalid-resource-kind', `cannot replace '${describeValue(resource.kind)}' PointResource with Gaussian PLY data`)
     }
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const budget = resource.budget
     const objectId = ownProp(opts, 'objectId') ?? resource.objectId
     const decoded = decodeGaussianPly(bytes, {

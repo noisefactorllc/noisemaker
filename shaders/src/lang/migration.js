@@ -189,6 +189,14 @@ function formatDiagnosticValue(value) {
 
 // ------------------------------------------------------------------ migrate
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Migrate a program to the current revision.
  *
@@ -203,11 +211,19 @@ function formatDiagnosticValue(value) {
  */
 export function migrate(source, options = {}) {
     if (typeof source !== 'string') throw new TypeError('migrate() takes the program text')
-    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const opts = isRecord(options) ? options : {}
     const rawEntries = Object.hasOwn(opts, 'entries') ? (opts.entries ?? MIGRATION_ENTRIES) : MIGRATION_ENTRIES
     if (!Array.isArray(rawEntries)) throw new TypeError('migrate() options.entries must be an array')
-    const entries = rawEntries.filter(e => e !== null && typeof e === 'object')
-    const current = revisionOf(entries.filter(e => typeof e.revision === 'number' && Number.isSafeInteger(e.revision) && e.revision >= 0))
+    const entries = []
+    for (let i = 0; i < rawEntries.length; i++) {
+        if (!Object.hasOwn(rawEntries, i)) continue
+        const entry = rawEntries[i]
+        if (isRecord(entry)) entries.push(entry)
+    }
+    const current = revisionOf(entries.filter(e => {
+        const rev = ownProp(e, 'revision')
+        return typeof rev === 'number' && Number.isSafeInteger(rev) && rev >= 0
+    }))
     const header = readHeader(source)
     const from = header.migration ? header.migration.value : 0
     const unchanged = (report) => ({ source, report, revision: { from, to: from }, changed: false })
@@ -225,22 +241,35 @@ export function migrate(source, options = {}) {
 
     let text = source
     const report = []
-    const applicable = entries.filter(e => e.kind === 'rule' && typeof e.revision === 'number' && Number.isSafeInteger(e.revision) && e.revision > from)
+    const applicable = entries.filter(e => {
+        const rev = ownProp(e, 'revision')
+        return ownProp(e, 'kind') === 'rule' && typeof rev === 'number' && Number.isSafeInteger(rev) && rev > from
+    })
     const rules = [
-        ...applicable.filter(e => e.pragmaFirst === true).sort((a, b) => a.revision - b.revision),
-        ...applicable.filter(e => e.pragmaFirst !== true).sort((a, b) => a.revision - b.revision)
+        ...applicable.filter(e => ownProp(e, 'pragmaFirst') === true).sort((a, b) => ownProp(a, 'revision') - ownProp(b, 'revision')),
+        ...applicable.filter(e => ownProp(e, 'pragmaFirst') !== true).sort((a, b) => ownProp(a, 'revision') - ownProp(b, 'revision'))
     ]
     for (const rule of rules) {
+        const ruleName = ownProp(rule, 'name')
+        const ruleRevision = ownProp(rule, 'revision')
         if (rule.apply != null && typeof rule.apply !== 'function') {
-            throw new TypeError(`migration rule '${formatDiagnosticValue(rule.name)}' apply must be a function`)
+            throw new TypeError(`migration rule '${formatDiagnosticValue(ruleName)}' apply must be a function`)
         }
-        const apply = rule.apply ?? (typeof rule.name === 'string' && Object.hasOwn(RULES, rule.name) ? RULES[rule.name] : undefined)
-        if (!apply) throw new Error(`no migration rule named '${formatDiagnosticValue(rule.name)}'`)
-        const result = apply(text, { entries, revision: rule.revision, from })
-        if (!result || typeof result !== 'object' || typeof result.source !== 'string' || (result.report !== undefined && !Array.isArray(result.report))) {
-            throw new TypeError(`migration rule '${formatDiagnosticValue(rule.name)}' apply must return an object with string source and optional array report`)
+        const builtinApply = typeof ruleName === 'string' && Object.hasOwn(RULES, ruleName) ? RULES[ruleName] : undefined
+        if (typeof rule.apply !== 'function' && !builtinApply) {
+            throw new Error(`no migration rule named '${formatDiagnosticValue(ruleName)}'`)
         }
-        if (Array.isArray(result.report)) report.push(...result.report)
+        const result = typeof rule.apply === 'function'
+            ? rule.apply(text, { entries, revision: ruleRevision, from })
+            : builtinApply(text, { entries, revision: ruleRevision, from })
+        if (!isRecord(result) || typeof result.source !== 'string' || (result.report !== undefined && !Array.isArray(result.report))) {
+            throw new TypeError(`migration rule '${formatDiagnosticValue(ruleName)}' apply must return an object with string source and optional array report`)
+        }
+        if (Array.isArray(result.report)) {
+            for (let i = 0; i < result.report.length; i++) {
+                if (Object.hasOwn(result.report, i)) report.push(result.report[i])
+            }
+        }
         text = result.source
         if (result.pragma) {
             return { source: text, report, revision: { from, to: from }, changed: text !== source }
