@@ -219,7 +219,7 @@ export async function createNoisemakerPipeline(canvas, source, options = {}) {
         canvas,
         width,
         height,
-        preferWebGPU: opts.preferWebGPU ?? true
+        preferWebGPU: Object.hasOwn(opts, 'preferWebGPU') ? (opts.preferWebGPU ?? true) : true
     })
 }
 
