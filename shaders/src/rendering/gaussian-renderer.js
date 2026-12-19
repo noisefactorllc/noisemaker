@@ -183,7 +183,10 @@ export class GaussianRenderer {
         if (!options || typeof options !== 'object' || Array.isArray(options)) {
             throw new TypeError('GaussianRenderer.render requires a viewport options object')
         }
-        const { width, height, projection = 'perspective' } = options
+        const width = Object.hasOwn(options, 'width') ? options.width : undefined
+        const height = Object.hasOwn(options, 'height') ? options.height : undefined
+        const rawProjection = Object.hasOwn(options, 'projection') ? options.projection : undefined
+        const projection = rawProjection === undefined ? 'perspective' : rawProjection
         validateProgramCamera(camera)
         const { camera: block, backend } = this
         viewMatrix(this.view, camera)

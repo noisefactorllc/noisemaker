@@ -351,7 +351,11 @@ export class ViewContext {
      * @returns {number[]|Float32Array} out
      */
     viewToClip(out, point, options = {}) {
-        const { backend = 'webgl2', projection = 'perspective' } = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const rawBackend = Object.hasOwn(opts, 'backend') ? opts.backend : undefined
+        const backend = rawBackend === undefined ? 'webgl2' : rawBackend
+        const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
+        const projection = rawProjection === undefined ? 'perspective' : rawProjection
         const m = this.matrices(backend, projection).projection
         const x = point[0]
         const y = point[1]
@@ -378,7 +382,11 @@ export class ViewContext {
      * @returns {number[]|Float32Array} out
      */
     pixelToWorld(out, x, y, depth, options = {}) {
-        const { backend = 'webgl2', projection = 'perspective' } = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const rawBackend = Object.hasOwn(opts, 'backend') ? opts.backend : undefined
+        const backend = rawBackend === undefined ? 'webgl2' : rawBackend
+        const rawProjection = Object.hasOwn(opts, 'projection') ? opts.projection : undefined
+        const projection = rawProjection === undefined ? 'perspective' : rawProjection
         const m = this.matrices(backend, projection).inverseViewProjection
         const tile = this.tile
         const left = tile ? tile.x : 0

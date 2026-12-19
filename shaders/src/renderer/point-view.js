@@ -164,7 +164,10 @@ export function createPointView(pipeline, resource, options = {}) {
         if (!isPlainOptionsObject(options)) {
             throw new TypeError('PointView.render options must be an object')
         }
-        const { width = pipeline.width, height = pipeline.height } = options
+        const rawWidth = Object.hasOwn(options, 'width') ? options.width : undefined
+        const width = rawWidth === undefined ? pipeline.width : rawWidth
+        const rawHeight = Object.hasOwn(options, 'height') ? options.height : undefined
+        const height = rawHeight === undefined ? pipeline.height : rawHeight
         if (disposed || pipeline.graph !== frame.graph || resource.disposed) throw new Error('Point view is no longer active')
         if (pipeline._frameOpen || pipeline.isCompiling) throw new Error('Cannot render a point view during a frame or compilation')
         validateProgramCamera(camera)
@@ -204,7 +207,8 @@ export function createPointView(pipeline, resource, options = {}) {
         if (!isPlainOptionsObject(options)) {
             throw new TypeError('PointView.dispose options must be an object')
         }
-        const { backendLost = false } = options
+        const rawBackendLost = Object.hasOwn(options, 'backendLost') ? options.backendLost : undefined
+        const backendLost = rawBackendLost === undefined ? false : rawBackendLost
         if (disposed) return
         disposed = true
         if (!backendLost) destroy(current)

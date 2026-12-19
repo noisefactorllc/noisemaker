@@ -218,3 +218,32 @@ test('GAP-782: measurePipelineBytes ignores inherited prototype options', () => 
     assert.equal(own.totalBytes, 4096)
     assert.deepEqual(own.byCategory, { object: 1024, order: 1024, view: 1024, target: 1024 })
 })
+
+test('GAP-794: GaussianRenderer.render requires own width, height, and projection option properties', () => {
+    const validCam = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+    const renderer = Object.create(GaussianRenderer.prototype)
+    renderer.disposed = false
+    renderer.view = new Float32Array(16)
+    renderer.camera = { projection: new Float32Array(16) }
+    renderer.backend = mockBackend()
+    let drawn = null
+    renderer._draw = (cam, width, height) => { drawn = { width, height }; return 'ok' }
+
+    // Inherited width/height must NOT satisfy projectionMatrix dimensions
+    assert.throws(
+        () => renderer.render(validCam, Object.create({ width: 4, height: 4, projection: 'orthographic' }))
+    )
+    // Own width/height with inherited orthographic must use perspective (different projection[15])
+    renderer.render(validCam, Object.assign(Object.create({ projection: 'orthographic' }), { width: 4, height: 4 }))
+    const inheritedProj15 = renderer.camera.projection[15]
+    assert.equal(inheritedProj15, 0)
+    assert.deepEqual(drawn, { width: 4, height: 4 })
+
+    // Explicit own orthographic sets projection[15] === 1
+    renderer.render(validCam, { width: 4, height: 4, projection: 'orthographic' })
+    assert.equal(renderer.camera.projection[15], 1)
+
+    // Explicit own undefined projection falls back to perspective
+    renderer.render(validCam, { width: 4, height: 4, projection: undefined })
+    assert.equal(renderer.camera.projection[15], 0)
+})

@@ -838,4 +838,30 @@ check('ViewContext.copyFrom validates before mutating receiver and latch normali
     }
 })
 
+check('GAP-794: ViewContext.viewToClip and pixelToWorld require own backend and projection options', () => {
+    const seen = []
+    const vc = new ViewContext()
+    vc.matrices = (backend, projection) => {
+        seen.push([backend, projection])
+        return { projection: new Float32Array(16), inverseViewProjection: new Float32Array(16) }
+    }
+    vc.width = 4
+    vc.height = 4
+    vc.tile = null
+    vc.viewToClip(new Float32Array(4), [0, 0, -1], Object.create({ backend: 'webgpu', projection: 'orthographic' }))
+    vc.pixelToWorld(new Float32Array(3), 0, 0, 0, Object.create({ backend: 'webgpu', projection: 'orthographic' }))
+    vc.viewToClip(new Float32Array(4), [0, 0, -1], { backend: undefined, projection: undefined })
+    vc.pixelToWorld(new Float32Array(3), 0, 0, 0, { backend: undefined, projection: undefined })
+    vc.viewToClip(new Float32Array(4), [0, 0, -1], { backend: 'webgpu', projection: 'orthographic' })
+    vc.pixelToWorld(new Float32Array(3), 0, 0, 0, { backend: 'webgpu', projection: 'orthographic' })
+    assert.deepEqual(seen, [
+        ['webgl2', 'perspective'],
+        ['webgl2', 'perspective'],
+        ['webgl2', 'perspective'],
+        ['webgl2', 'perspective'],
+        ['webgpu', 'orthographic'],
+        ['webgpu', 'orthographic'],
+    ])
+})
+
 console.log(`view context: ${checks} checks passed`)

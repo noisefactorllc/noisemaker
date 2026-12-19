@@ -153,3 +153,42 @@ test('PointView.render and PointView.dispose reject null, primitive, or array op
     objView.dispose()
     assert.equal(resource._views.size, 0)
 })
+
+test('GAP-794: PointView.render and PointView.dispose require own option properties', () => {
+    const { pipeline, resource } = mockPipelineAndResource()
+    const validCam = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+    // Inherited invalid width/height must be ignored (falling back to pipeline.width/height)
+    const view1 = createPointView(pipeline, resource, { step: 0 })
+    assert.throws(
+        () => view1.render(validCam, { width: -1, height: -1 }),
+        RangeError
+    )
+    try {
+        view1.render(validCam, Object.create({ width: -1, height: -1 }))
+    } catch (err) {
+        assert.equal(err instanceof RangeError, false, `inherited width/height must not trigger RangeError: ${err}`)
+    }
+    // Dispose with inherited backendLost: true must still destroy current textures if any
+    const destroyed = []
+    pipeline.backend.destroyTexture = (id) => { destroyed.push(id) }
+    view1.dispose(Object.create({ backendLost: true }))
+    assert.equal(resource._views.size, 0)
+
+    const view2 = createPointView(pipeline, resource, { step: 0 })
+    const rendered = view2.render(validCam, { width: undefined, height: undefined })
+    assert.ok(rendered)
+    // Inherited backendLost: true must still destroy allocated textures on dispose
+    const destroyed2 = []
+    pipeline.backend.destroyTexture = (id) => { destroyed2.push(id) }
+    view2.dispose(Object.create({ backendLost: true }))
+    assert.equal(destroyed2.length > 0, true)
+    assert.equal(resource._views.size, 0)
+
+    const view3 = createPointView(pipeline, resource, { step: 0 })
+    view3.render(validCam, { width: undefined, height: undefined })
+    const destroyed3 = []
+    pipeline.backend.destroyTexture = (id) => { destroyed3.push(id) }
+    view3.dispose({ backendLost: true })
+    assert.equal(destroyed3.length, 0)
+    assert.equal(resource._views.size, 0)
+})
