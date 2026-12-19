@@ -1352,6 +1352,59 @@ test('unparse preserves own __proto__ step arguments and overrides (GAP-734)', (
     assertIncludes(outOverride, '__proto__: 7', 'own __proto__ override must be emitted');
 });
 
+test('buildSourceCallEdits preserves promoted __proto__ positional parameters (GAP-747)', () => {
+    const sourceCall = {
+        type: 'Call',
+        name: 'gap747Test',
+        args: [{ type: 'Number', value: 1 }, { type: 'Number', value: 2 }],
+        kwargs: {},
+    };
+    const argsSingle = Object.create(null);
+    argsSingle.__proto__ = 1;
+    argsSingle.x = 2;
+    const prog = {
+        searchNamespaces: ['filter'],
+        plans: [{
+            source: { type: 'MaybeStmt', probability: { type: 'Number', value: 0.5 }, body: [{ chain: [sourceCall] }] },
+            chain: [{
+                op: 'filter.gap747Test',
+                args: argsSingle,
+                sourcePositionalParams: new Map([[0, ['__proto__']], [1, ['x']]]),
+                sourceCall,
+            }],
+        }],
+    };
+    const out = unparse(prog, { 0: { x: 9 } });
+    assertIncludes(out, '__proto__: 1', 'single promoted positional __proto__ must be emitted');
+    assertIncludes(out, 'x: 9', 'edited sibling kwarg must be emitted');
+
+    const sourceCallMulti = {
+        type: 'Call',
+        name: 'gap747Multi',
+        args: [{ type: 'Color', value: [1, 0, 0, 1] }, { type: 'Number', value: 2 }],
+        kwargs: {},
+    };
+    const argsMulti = Object.create(null);
+    argsMulti.__proto__ = 1;
+    argsMulti.g = 0;
+    argsMulti.x = 2;
+    const progMulti = {
+        searchNamespaces: ['filter'],
+        plans: [{
+            source: { type: 'MaybeStmt', probability: { type: 'Number', value: 0.5 }, body: [{ chain: [sourceCallMulti] }] },
+            chain: [{
+                op: 'filter.gap747Multi',
+                args: argsMulti,
+                sourcePositionalParams: new Map([[0, ['__proto__', 'g']], [1, ['x']]]),
+                sourceCall: sourceCallMulti,
+            }],
+        }],
+    };
+    const outMulti = unparse(progMulti, { 0: { x: 9 } });
+    assertIncludes(outMulti, '__proto__: 1', 'multi-binding promoted positional __proto__ must be emitted');
+    assertIncludes(outMulti, 'x: 9', 'edited sibling kwarg must be emitted');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

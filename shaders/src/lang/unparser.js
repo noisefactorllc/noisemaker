@@ -1540,7 +1540,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
         if (changed.size === 0) continue
 
         let nextArgs = (sourceCall.args || []).slice()
-        const nextKwargs = { ...(sourceCall.kwargs || {}) }
+        const nextKwargs = Object.assign(Object.create(null), sourceCall.kwargs)
 
         // If an edited key was bound by a positional argument, promote existing
         // positional arguments to named kwargs so we never emit duplicate bindings.
