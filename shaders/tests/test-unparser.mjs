@@ -1290,6 +1290,30 @@ test('unparse round-trips let object literals with Random, Binary, Unary, Func, 
     }
 });
 
+test('unparse formats null-prototype and throwing fallback values safely via safeSceneToken (GAP-702)', () => {
+    const nullProto = Object.create(null);
+    const throwing = { toString() { throw new Error('boom'); } };
+    const cases = [
+        { type: 'Oscillator', oscType: 0, min: nullProto },
+        { type: 'Oscillator', oscType: 0, min: throwing },
+        { type: 'Midi', mode: 0, max: nullProto },
+        { type: 'Audio', band: 0, min: throwing },
+        nullProto,
+        throwing,
+    ];
+    for (const val of cases) {
+        const prog = {
+            searchNamespaces: ['synth'],
+            plans: [{ chain: [{ op: 'synth.noise', args: { scaleX: val } }], write: { kind: 'output', name: 'o0' }, write3d: null, final: null, states: [] }],
+            render: 'o0',
+            vars: {},
+        };
+        const out = unparse(prog);
+        assertEqual(typeof out, 'string', 'unparse must return a string');
+        assertIncludes(out, '[object Object]', 'unformattable object uses safe fallback');
+    }
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

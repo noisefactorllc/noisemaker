@@ -483,7 +483,7 @@ function formatLosslessNumber(value) {
  * Numbers use the lossless form; other values keep their String() text.
  */
 function formatNumberText(value) {
-    return typeof value === 'number' ? formatLosslessNumber(value) : String(value)
+    return typeof value === 'number' ? formatLosslessNumber(value) : safeSceneToken(value)
 }
 
 /**
@@ -893,7 +893,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
     }
 
-    return String(value)
+    return safeSceneToken(value)
 }
 
 /**
@@ -1171,7 +1171,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
         case 'Oscillator': {
             // Raw AST Oscillator: sub-fields are AST nodes
             const typeStr = expr.oscType?.type === 'Number'
-                ? indexedName(oscKindNames, expr.oscType.value, String(expr.oscType.value))
+                ? indexedName(oscKindNames, expr.oscType.value, safeSceneToken(expr.oscType.value))
                 : expr.oscType ? formatLetExpr(expr.oscType, options, { enum: 'oscKind' }) : 'sine'
             const parts = [`type: ${typeStr}`]
             const pushIfNonDefault = (name, node, def) => {
@@ -1593,7 +1593,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
             }
             if (key === '_id') {
                 if (val === null || val === undefined) delete nextKwargs._id
-                else nextKwargs._id = { type: '_RawDsl', text: formatStringLiteral(String(val)) }
+                else nextKwargs._id = { type: '_RawDsl', text: formatStringLiteral(safeSceneToken(val)) }
                 continue
             }
 
