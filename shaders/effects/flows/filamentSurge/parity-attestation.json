@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/filamentSurge",
-  "sourceHash": "0dfab92277cfc9b9bbfb3701e64198f0f8e5f7387ac396032b8ffcd64b9f8a68",
+  "sourceHash": "57361e20c62d5c5d8062d57fedfcc336619bc44e97f6a6496f66e5ef6a3469e8",
   "caseHash": "270b5174ac598c987c7129c06253bf191f32ecdf450a79ca45580150fed629af",
   "resolution": [
     64,

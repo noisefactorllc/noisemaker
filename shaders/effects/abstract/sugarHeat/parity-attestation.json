@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/sugarHeat",
-  "sourceHash": "4ea30c5b708ff59a452d0356d66462d0dc937aa63e64c5a0ecaf3b7436b19ae0",
+  "sourceHash": "d3118cc415ad41c4f12115fa622ebb1f0fbba502eb820870b776585a5090b080",
   "caseHash": "6ab30c23d6cd59da44722113f6af2bc3a4dd9f726ed776e925300c9c603281eb",
   "resolution": [
     64,
