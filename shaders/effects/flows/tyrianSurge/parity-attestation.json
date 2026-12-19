@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/tyrianSurge",
-  "sourceHash": "717def0cb8b2991da322e6c50ffd28571fe3500fbd645c9b7e648488fd68483b",
+  "sourceHash": "cb1d987673db78405b6d16115b187481912550cb69edb9eb8afeaa622fc4bc13",
   "caseHash": "079fa09ff01eab9c507954e7fd6bc4a5fc692db3f6ac288c7b659b7dc08f3ef4",
   "resolution": [
     64,
