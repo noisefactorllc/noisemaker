@@ -298,13 +298,17 @@ function field(type, value, min, max) {
 }
 
 function isOwnVec3(value) {
-    if (value === null || typeof value !== 'object') return false
-    if (value instanceof DataView || value instanceof BigInt64Array || value instanceof BigUint64Array) {
-        return false
+    if (Array.isArray(value)) {
+        return value.length === 3 &&
+            Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
     }
-    if (ArrayBuffer.isView(value)) return value.length === 3
-    return Object.hasOwn(value, 'length') && value.length === 3 &&
-        Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
+    if (ArrayBuffer.isView(value)) {
+        return !(value instanceof DataView) &&
+            !(value instanceof BigInt64Array) &&
+            !(value instanceof BigUint64Array) &&
+            value.length === 3
+    }
+    return false
 }
 
 /** A fresh copy of the default program camera. */
@@ -442,12 +446,11 @@ function applyCameraFields(camera, fields) {
 }
 
 function isNumericMatrix16(value) {
-    return value !== null &&
-        typeof value === 'object' &&
+    if (Array.isArray(value)) return value.length >= 16
+    return ArrayBuffer.isView(value) &&
         !(value instanceof DataView) &&
         !(value instanceof BigInt64Array) &&
         !(value instanceof BigUint64Array) &&
-        typeof value.length === 'number' &&
         value.length >= 16
 }
 
@@ -475,7 +478,7 @@ export function commitProgramCamera(camera, fields) {
  * @returns {Set<string>}
  */
 export function programCameraWrites(camera) {
-    if (!camera || typeof camera !== 'object' || !Object.hasOwn(camera, '_written') || !(camera._written instanceof Set)) {
+    if (!camera || typeof camera !== 'object' || Array.isArray(camera) || !Object.hasOwn(camera, '_written') || !(camera._written instanceof Set)) {
         throw new TypeError('programCameraWrites requires a ProgramCamera instance')
     }
     return camera._written
@@ -486,7 +489,7 @@ export function programCameraWrites(camera) {
  * @param {ProgramCamera} camera
  */
 export function clearProgramCameraWrites(camera) {
-    if (!camera || typeof camera !== 'object' || !Object.hasOwn(camera, '_written') || !(camera._written instanceof Set)) {
+    if (!camera || typeof camera !== 'object' || Array.isArray(camera) || !Object.hasOwn(camera, '_written') || !(camera._written instanceof Set)) {
         throw new TypeError('clearProgramCameraWrites requires a ProgramCamera instance')
     }
     camera._written.clear()

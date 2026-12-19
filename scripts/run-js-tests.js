@@ -344,6 +344,7 @@ const testEntries = [
   { file: 'shaders/tests/test_scene_renderer_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_fog_node_diagnostics_guards.mjs', parity: false },
   { file: 'shaders/tests/test_lang_error_seeding_randomize_draws_tags_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_tiling_color_validator_midi_camera_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

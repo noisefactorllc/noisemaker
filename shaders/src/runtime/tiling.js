@@ -218,18 +218,31 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
     seen.add(spec)
     try {
         if (Object.hasOwn(spec, 'max') && Array.isArray(spec.max)) {
-            return spec.max.reduce((acc, item) => Math.max(acc, evaluateSamplingRadiusInner(item, paramValues, renderScale, globals, depth + 1, seen)), 0)
+            let maxVal = 0
+            for (let i = 0; i < spec.max.length; i++) {
+                if (!Object.hasOwn(spec.max, i)) continue
+                maxVal = Math.max(maxVal, evaluateSamplingRadiusInner(spec.max[i], paramValues, renderScale, globals, depth + 1, seen))
+            }
+            return maxVal
         }
         if (Object.hasOwn(spec, 'sum') && Array.isArray(spec.sum)) {
-            return spec.sum.reduce((acc, item) => acc + evaluateSamplingRadiusInner(item, paramValues, renderScale, globals, depth + 1, seen), 0)
+            let sumVal = 0
+            for (let i = 0; i < spec.sum.length; i++) {
+                if (!Object.hasOwn(spec.sum, i)) continue
+                sumVal += evaluateSamplingRadiusInner(spec.sum[i], paramValues, renderScale, globals, depth + 1, seen)
+            }
+            return sumVal
         }
         if (Object.hasOwn(spec, 'prod') && Array.isArray(spec.prod)) {
             if (spec.prod.length === 0) return 0
             let product = 1
+            let sawOwnItem = false
             let sawZero = false
             let sawNonFinite = false
-            for (const item of spec.prod) {
-                const value = evaluateSamplingRadiusInner(item, paramValues, renderScale, globals, depth + 1, seen)
+            for (let i = 0; i < spec.prod.length; i++) {
+                if (!Object.hasOwn(spec.prod, i)) continue
+                sawOwnItem = true
+                const value = evaluateSamplingRadiusInner(spec.prod[i], paramValues, renderScale, globals, depth + 1, seen)
                 if (!Number.isFinite(value)) {
                     sawNonFinite = true
                 } else if (value === 0) {
@@ -238,6 +251,7 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
                     product *= value
                 }
             }
+            if (!sawOwnItem) return 0
             if (sawNonFinite) return Number.POSITIVE_INFINITY
             if (sawZero) return 0
             return product
@@ -394,6 +408,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     let activeSceneCount = 0
 
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+        if (!Object.hasOwn(plans, planIndex)) continue
         const plan = plans[planIndex]
         if (!plan || !Array.isArray(plan.chain)) continue
         const tempRadius = new Map()
@@ -454,7 +469,9 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         let prevTemp = null
         let chainFinalTemp = null
 
-        for (const step of plan.chain) {
+        for (let stepIdx = 0; stepIdx < plan.chain.length; stepIdx++) {
+            if (!Object.hasOwn(plan.chain, stepIdx)) continue
+            const step = plan.chain[stepIdx]
             if (!step) continue
             const temp = step.temp
             const srcTemp = step.from !== undefined ? step.from : prevTemp

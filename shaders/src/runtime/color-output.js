@@ -88,8 +88,12 @@ export const P3_CANVAS_FORMAT = 'rgba16float'
 const COPY_SRC = 0x01
 const RENDER_ATTACHMENT = 0x10
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 /**
@@ -109,7 +113,7 @@ function ownProp(obj, key) {
  * @returns {{colorOutput: 'srgb'|'display-p3', configuration: GPUCanvasConfiguration}}
  */
 export function configureWebGPUCanvas(context, configuration, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = isRecord(options) ? options : {}
     const rawRequested = ownProp(opts, 'requested')
     const requested = rawRequested === undefined ? SRGB : rawRequested
     const rawEnv = ownProp(opts, 'env')
@@ -119,7 +123,7 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
         return { colorOutput: SRGB, configuration }
     }
     if (requested === DISPLAY_P3 && displaySupportsP3(env)) {
-        const config = configuration && typeof configuration === 'object' ? configuration : null
+        const config = isRecord(configuration) ? configuration : null
         if (!config) {
             context.configure(configuration)
             return { colorOutput: SRGB, configuration }
@@ -248,7 +252,7 @@ function setDrawingBufferFormat(gl, format) {
  * @returns {'srgb'|'display-p3'}
  */
 export function configureWebGL2Canvas(gl, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = isRecord(options) ? options : {}
     const rawRequested = ownProp(opts, 'requested')
     const requested = rawRequested === undefined ? SRGB : rawRequested
     const rawEnv = ownProp(opts, 'env')
@@ -304,7 +308,7 @@ export function restoreWebGL2Canvas(gl) {
  * @returns {'srgb'|'display-p3'}
  */
 export function resolveColorOutput(options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = isRecord(options) ? options : {}
     const rawRequested = ownProp(opts, 'requested')
     const requested = rawRequested === undefined ? SRGB : rawRequested
     const backend = ownProp(opts, 'backend')

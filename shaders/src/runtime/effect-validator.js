@@ -229,8 +229,9 @@ function validateUniformLayout(layout, errors, label) {
     if (Array.isArray(layout)) {
         const entries = []
         for (let i = 0; i < layout.length; i++) {
-            if (isObj(layout[i])) entries.push(layout[i])
-            validateLayoutEntry(layout[i], errors, `${label}[${i}]`)
+            const entry = Object.hasOwn(layout, i) ? layout[i] : undefined
+            if (isObj(entry)) entries.push(entry)
+            validateLayoutEntry(entry, errors, `${label}[${i}]`)
         }
         checkLayoutConflicts(entries, errors, label)
         return
@@ -251,7 +252,7 @@ function validateUniformLayout(layout, errors, label) {
         }
         const byteEntries = []
         for (let i = 0; i < layout.layout.length; i++) {
-            const entry = layout.layout[i]
+            const entry = Object.hasOwn(layout.layout, i) ? layout.layout[i] : undefined
             const entryLabel = `${label}.layout[${i}]`
             if (!isObj(entry)) {
                 errors.push(`${entryLabel}: entry must be an object`)
@@ -412,7 +413,8 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
                     if (!Array.isArray(cond[branch])) {
                         errors.push(`${label}: "enabledBy.${branch}" must be an array`)
                     } else {
-                        for (const sub of cond[branch]) {
+                        for (let i = 0; i < cond[branch].length; i++) {
+                            const sub = Object.hasOwn(cond[branch], i) ? cond[branch][i] : undefined
                             validateEnabledBy(sub, errors, label, context, visited)
                         }
                     }
@@ -644,7 +646,8 @@ function validateDisplayOrder(spec, errors, label) {
         return
     }
     let hasInvalidItem = false
-    for (const entry of order) {
+    for (let i = 0; i < order.length; i++) {
+        const entry = Object.hasOwn(order, i) ? order[i] : undefined
         if (typeof entry !== 'string' || entry.length === 0) {
             hasInvalidItem = true
             break
@@ -991,9 +994,13 @@ function validatePass(source, pass, index, errors, context) {
         }
     }
     if (pass.blend !== undefined) {
-        if (typeof pass.blend !== 'boolean' &&
-            (!Array.isArray(pass.blend) || pass.blend.length !== 2 ||
-                !pass.blend.every(v => typeof v === 'string' && v))) {
+        const validBlendArray = Array.isArray(pass.blend) &&
+            pass.blend.length === 2 &&
+            Object.hasOwn(pass.blend, 0) &&
+            Object.hasOwn(pass.blend, 1) &&
+            typeof pass.blend[0] === 'string' && Boolean(pass.blend[0]) &&
+            typeof pass.blend[1] === 'string' && Boolean(pass.blend[1])
+        if (typeof pass.blend !== 'boolean' && !validBlendArray) {
             errors.push(`${label}: "blend" must be a boolean or [src, dst] factor strings`)
         }
     }
@@ -1012,8 +1019,21 @@ function validatePass(source, pass, index, errors, context) {
         }
     }
     if (pass.workgroups !== undefined) {
-        if (!Array.isArray(pass.workgroups) || pass.workgroups.length < 1 || pass.workgroups.length > 3 ||
-            !pass.workgroups.every(v => (Number.isSafeInteger(v) && v >= 1) || (typeof v === 'string' && v))) {
+        let validWorkgroups = Array.isArray(pass.workgroups) && pass.workgroups.length >= 1 && pass.workgroups.length <= 3
+        if (validWorkgroups) {
+            for (let i = 0; i < pass.workgroups.length; i++) {
+                if (!Object.hasOwn(pass.workgroups, i)) {
+                    validWorkgroups = false
+                    break
+                }
+                const v = pass.workgroups[i]
+                if (!((Number.isSafeInteger(v) && v >= 1) || (typeof v === 'string' && v))) {
+                    validWorkgroups = false
+                    break
+                }
+            }
+        }
+        if (!validWorkgroups) {
             // A dispatch of zero, negative or fractional workgroups runs nothing.
             errors.push(`${label}: "workgroups" must be an array of 1-3 positive integers or uniform names`)
         }
@@ -1065,7 +1085,8 @@ function validatePass(source, pass, index, errors, context) {
                     errors.push(`${label}.conditions.${listKey} must be an array`)
                     continue
                 }
-                for (const condition of list) {
+                for (let i = 0; i < list.length; i++) {
+                    const condition = Object.hasOwn(list, i) ? list[i] : undefined
                     if (!isObj(condition)) {
                         errors.push(`${label}.conditions.${listKey}: condition must be an object`)
                         continue
@@ -1256,7 +1277,8 @@ function validateEffectDefinitionBody(def, errors) {
         if (!Array.isArray(source.tags)) {
             errors.push('"tags" must be an array of tag strings')
         } else {
-            for (const tag of source.tags) {
+            for (let i = 0; i < source.tags.length; i++) {
+                const tag = Object.hasOwn(source.tags, i) ? source.tags[i] : undefined
                 if (typeof tag !== 'string' || !tag) {
                     errors.push('"tags" must contain non-empty strings')
                 } else if (!VALID_TAGS.includes(tag)) {
@@ -1266,7 +1288,16 @@ function validateEffectDefinitionBody(def, errors) {
         }
     }
     if (source.openCategories !== undefined) {
-        if (!Array.isArray(source.openCategories) || !source.openCategories.every(c => typeof c === 'string')) {
+        let validOpenCategories = Array.isArray(source.openCategories)
+        if (validOpenCategories) {
+            for (let i = 0; i < source.openCategories.length; i++) {
+                if (!Object.hasOwn(source.openCategories, i) || typeof source.openCategories[i] !== 'string') {
+                    validOpenCategories = false
+                    break
+                }
+            }
+        }
+        if (!validOpenCategories) {
             errors.push('"openCategories" must be an array of strings')
         }
     }
@@ -1321,7 +1352,8 @@ function validateEffectDefinitionBody(def, errors) {
         errors.push('Missing or empty "passes" array')
     } else {
         for (let index = 0; index < source.passes.length; index++) {
-            validatePass(source, source.passes[index], index, errors, context)
+            const pass = Object.hasOwn(source.passes, index) ? source.passes[index] : undefined
+            validatePass(source, pass, index, errors, context)
         }
     }
 
@@ -1336,7 +1368,7 @@ function validateEffectDefinitionBody(def, errors) {
         } else {
             const seenGroups = new Set()
             for (let i = 0; i < source.cooperatingGroups.length; i++) {
-                const entry = source.cooperatingGroups[i]
+                const entry = Object.hasOwn(source.cooperatingGroups, i) ? source.cooperatingGroups[i] : undefined
                 const label = `cooperatingGroups[${i}]`
                 if (!isObj(entry)) {
                     errors.push(`${label}: must be an object`)

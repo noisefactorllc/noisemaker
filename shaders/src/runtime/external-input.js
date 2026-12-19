@@ -319,7 +319,7 @@ export class MidiState {
      * @returns {MidiState|null}
      */
     getPortState(selector = {}) {
-        const sel = selector && typeof selector === 'object' ? selector : {}
+        const sel = selector && typeof selector === 'object' && !Array.isArray(selector) ? selector : {}
         const selName = Object.hasOwn(sel, 'name') ? sel.name : undefined
         const selId = Object.hasOwn(sel, 'id') ? sel.id : undefined
         if (!selName && !selId) return this
@@ -341,16 +341,22 @@ export class MidiState {
             return
         }
         const names = new Map()
-        if (typeof ports[Symbol.iterator] === 'function') {
-            for (const port of ports) {
-                if (!port || typeof port !== 'object') continue
-                const connected = Object.hasOwn(port, 'connected') ? port.connected : undefined
-                const id = Object.hasOwn(port, 'id') ? port.id : undefined
-                const name = Object.hasOwn(port, 'name') ? port.name : undefined
-                if (connected === false || typeof id !== 'string' || !id || typeof name !== 'string' || !name) continue
-                const previous = names.get(name)
-                names.set(name, previous === undefined || previous === id ? id : null)
+        const recordPort = (port) => {
+            if (!port || typeof port !== 'object' || Array.isArray(port)) return
+            const connected = Object.hasOwn(port, 'connected') ? port.connected : undefined
+            const id = Object.hasOwn(port, 'id') ? port.id : undefined
+            const name = Object.hasOwn(port, 'name') ? port.name : undefined
+            if (connected === false || typeof id !== 'string' || !id || typeof name !== 'string' || !name) return
+            const previous = names.get(name)
+            names.set(name, previous === undefined || previous === id ? id : null)
+        }
+        if (Array.isArray(ports)) {
+            for (let i = 0; i < ports.length; i++) {
+                if (!Object.hasOwn(ports, i)) continue
+                recordPort(ports[i])
             }
+        } else if (typeof ports !== 'string' && typeof ports[Symbol.iterator] === 'function') {
+            for (const port of ports) recordPort(port)
         }
         this._portInventory = names
     }
@@ -395,7 +401,7 @@ export class MidiState {
 
     /** Newest physically held note; each port resolves its own zone first. */
     getZoneVoice(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const zone = Object.hasOwn(opts, 'zone') ? opts.zone : undefined
         const members = Object.hasOwn(opts, 'members') ? opts.members : undefined
         if ((zone !== 0 && zone !== 1) || (members !== undefined &&
@@ -495,9 +501,13 @@ export class MidiState {
      * @param {{id: string, name: string}} [port] - Originating Web MIDI port
      */
     handleMessage(data, port) {
-        if (!data || typeof data !== 'object' ||
-            data instanceof BigInt64Array || data instanceof BigUint64Array ||
-            typeof data.length !== 'number' || data.length < 1) return
+        const isNumericView = ArrayBuffer.isView(data) &&
+            !(data instanceof DataView) &&
+            !(data instanceof BigInt64Array) &&
+            !(data instanceof BigUint64Array)
+        const isArrayData = Array.isArray(data)
+        if ((!isNumericView && !isArrayData) || data.length < 1) return
+        if (isArrayData && !Object.hasOwn(data, 0)) return
         const status = data[0]
         if (typeof status !== 'number' || !Number.isInteger(status) || status < 0 || status > 255) return
         const sourceState = this._ports
@@ -506,8 +516,8 @@ export class MidiState {
         if (port && this._ports && !sourceState) return
         const parameterChange = sourceState?.handleMessage(data)
         if (status === 0xf8) { this.clockCount++; return }
-        const key = data[1]
-        const velocity = data[2]
+        const key = isArrayData ? (Object.hasOwn(data, 1) ? data[1] : undefined) : data[1]
+        const velocity = isArrayData ? (Object.hasOwn(data, 2) ? data[2] : undefined) : data[2]
         const channel = (status & 0x0f) + 1
         const messageType = status & 0xf0
         if (!Number.isInteger(key) || key < 0 || key > 127) return
@@ -681,16 +691,22 @@ export class AudioState {
             return
         }
         const names = new Map()
-        if (typeof devices[Symbol.iterator] === 'function') {
-            for (const device of devices) {
-                if (!device || typeof device !== 'object') continue
-                const connected = Object.hasOwn(device, 'connected') ? device.connected : undefined
-                const id = Object.hasOwn(device, 'id') ? device.id : undefined
-                const name = Object.hasOwn(device, 'name') ? device.name : undefined
-                if (connected === false || typeof id !== 'string' || !id || typeof name !== 'string' || !name) continue
-                const previous = names.get(name)
-                names.set(name, previous === undefined || previous === id ? id : null)
+        const recordDevice = (device) => {
+            if (!device || typeof device !== 'object' || Array.isArray(device)) return
+            const connected = Object.hasOwn(device, 'connected') ? device.connected : undefined
+            const id = Object.hasOwn(device, 'id') ? device.id : undefined
+            const name = Object.hasOwn(device, 'name') ? device.name : undefined
+            if (connected === false || typeof id !== 'string' || !id || typeof name !== 'string' || !name) return
+            const previous = names.get(name)
+            names.set(name, previous === undefined || previous === id ? id : null)
+        }
+        if (Array.isArray(devices)) {
+            for (let i = 0; i < devices.length; i++) {
+                if (!Object.hasOwn(devices, i)) continue
+                recordDevice(devices[i])
             }
+        } else if (typeof devices !== 'string' && typeof devices[Symbol.iterator] === 'function') {
+            for (const device of devices) recordDevice(device)
         }
         this._deviceInventory = names
     }
