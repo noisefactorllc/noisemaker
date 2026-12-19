@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/cottonConvolution",
-  "sourceHash": "478ad486b66e2d5d38766b403d5fcd63dd8d14745ad979110846be9453ca085f",
+  "sourceHash": "5ee6cfd2e12df2fc017f6853640b6879159dc8f5cda153967f70cf9b531f7953",
   "caseHash": "e12986be1ecb50323d89d627c9898cca4428e4b91e5e48d346995ebf6a3a5703",
   "resolution": [
     64,

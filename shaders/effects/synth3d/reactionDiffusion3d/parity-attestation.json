@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth3d/reactionDiffusion3d",
-  "sourceHash": "f9ef7a3c6e4bae32117675bf61e5df1b0a7572b9ad24d150f0eba386ac9baf70",
+  "sourceHash": "14b689defcdc0af7b9bcc11e740d965465707d414c38cba49ef56d095607933a",
   "caseHash": "f6c9034408c301039c2ac5b7106abbf54aa5cca1fa7433dd69958235289c70e1",
   "resolution": [
     64,
