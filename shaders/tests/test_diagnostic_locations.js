@@ -1123,3 +1123,16 @@ test('rememberSourceLocation and copySourceLocation ignore non-object inputs saf
     copySourceLocation(loc, target)
     assert.deepEqual(diagnosticLocation(target), { line: 3, col: 4 })
 })
+
+test('formatDslError and isDslSyntaxError reject unsafe and overflowing location integers (GAP-698)', () => {
+    const overflowErr = new SyntaxError(`boom at line ${'9'.repeat(400)} col 1`)
+    assert.equal(isDslSyntaxError(overflowErr), false)
+    assert.doesNotMatch(formatDslError('abc', overflowErr), /Infinity/)
+
+    const unsafeErr = new SyntaxError('boom at line 9007199254740993 col 9007199254740993')
+    assert.equal(isDslSyntaxError(unsafeErr), false)
+    assert.doesNotMatch(formatDslError('abc', unsafeErr), /9007199254740992/)
+
+    // Zero line header formatting remains supported.
+    assert.equal(formatDslError('line1\nline2', new SyntaxError('bad at line 0 col 1')), 'SyntaxError: bad\n  --> line 0, column 1')
+})

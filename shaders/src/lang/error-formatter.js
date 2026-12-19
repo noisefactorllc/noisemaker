@@ -12,9 +12,10 @@
 function parseLocation(message) {
     const match = message.match(/at line (\d+) col(?:umn)? (\d+)/)
     if (match) {
-        return {
-            line: parseInt(match[1], 10),
-            col: parseInt(match[2], 10)
+        const line = Number(match[1])
+        const col = Number(match[2])
+        if (Number.isSafeInteger(line) && Number.isSafeInteger(col)) {
+            return { line, col }
         }
     }
     return null
