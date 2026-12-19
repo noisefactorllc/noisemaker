@@ -209,7 +209,9 @@ export class MidiChannelState {
  */
 export class MidiState {
     constructor(options = {}) {
-        const { portRegistry = true } = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const rawPortRegistry = Object.hasOwn(opts, 'portRegistry') ? opts.portRegistry : undefined
+        const portRegistry = rawPortRegistry === undefined ? true : rawPortRegistry
         /** @type {Object.<number, MidiChannelState>} Per-channel state (1-16) */
         this.channels = {}
         for (let i = 1; i <= 16; i++) {
@@ -632,7 +634,9 @@ function _avgBins(buf, from, to) {
  */
 export class AudioState {
     constructor(options = {}) {
-        const { deviceRegistry = true } = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const rawDeviceRegistry = Object.hasOwn(opts, 'deviceRegistry') ? opts.deviceRegistry : undefined
+        const deviceRegistry = rawDeviceRegistry === undefined ? true : rawDeviceRegistry
         /** @type {number} Low frequency band level (0-1) */
         this.low = 0
         /** @type {number} Mid frequency band level (0-1) */

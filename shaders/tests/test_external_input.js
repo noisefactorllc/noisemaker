@@ -2567,6 +2567,38 @@ test('GAP-769: MidiState.setPortInventory and AudioState.setDeviceInventory requ
     assertEqual(as.getDeviceChannelState({ name: 'mic', channel: 1 }), null)
 })
 
+test('GAP-790: MidiState and AudioState constructors require own registry options', () => {
+    const inheritedMidi = new MidiState(Object.create({ portRegistry: false }))
+    assertEqual(inheritedMidi._ports instanceof Map, true)
+    assertEqual(inheritedMidi._portsByName instanceof Map, true)
+    assertEqual(inheritedMidi._unscopedState instanceof MidiState, true)
+
+    const undefinedMidi = new MidiState({ portRegistry: undefined })
+    assertEqual(undefinedMidi._ports instanceof Map, true)
+    assertEqual(undefinedMidi._portsByName instanceof Map, true)
+    assertEqual(undefinedMidi._unscopedState instanceof MidiState, true)
+
+    const disabledMidi = new MidiState({ portRegistry: false })
+    assertEqual(disabledMidi._ports, null)
+    assertEqual(disabledMidi._portsByName, null)
+    assertEqual(disabledMidi._unscopedState, null)
+
+    const inheritedAudio = new AudioState(Object.create({ deviceRegistry: false }))
+    assertEqual(inheritedAudio._devices instanceof Map, true)
+    assertEqual(inheritedAudio._devicesByName instanceof Map, true)
+    assertEqual(inheritedAudio._defaultChannels instanceof Map, true)
+
+    const undefinedAudio = new AudioState({ deviceRegistry: undefined })
+    assertEqual(undefinedAudio._devices instanceof Map, true)
+    assertEqual(undefinedAudio._devicesByName instanceof Map, true)
+    assertEqual(undefinedAudio._defaultChannels instanceof Map, true)
+
+    const disabledAudio = new AudioState({ deviceRegistry: false })
+    assertEqual(disabledAudio._devices, null)
+    assertEqual(disabledAudio._devicesByName, null)
+    assertEqual(disabledAudio._defaultChannels, null)
+})
+
 // ============================================================================
 // Summary
 // ============================================================================
