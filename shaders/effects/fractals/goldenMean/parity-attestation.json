@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/goldenMean",
-  "sourceHash": "385a878fe8d01f3ffcb0751e79c46de89cfc270de14a4410a233c0c4f0b03672",
+  "sourceHash": "da68b846759d7d2b6c653115c4fd2176f8b03828201dae5b1efe056158a15015",
   "caseHash": "a8e9318d8fb0392b69465833aac1f261e7dc6abd51e378d1c1da3d431b5b81fa",
   "resolution": [
     64,
