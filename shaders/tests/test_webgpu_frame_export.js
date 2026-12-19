@@ -644,3 +644,59 @@ test('backend factory returns FrameExportQueue with three slots and preserves th
     assert.throws(() => backend.createFrameExportQueue({ slots: 1, gpuConstants: GPU }), RangeError)
     assert.throws(() => backend.createFrameExportQueue({ slots: 9, gpuConstants: GPU }), RangeError)
 })
+
+for (const [gpuFormat, width, stride, first, second, expected, formatKey = 'gpuFormat'] of [
+    ['r8unorm', 2, 256, new Uint8Array([10, 200]), new Uint8Array([50, 125]),
+        [10, 10, 10, 255, 200, 200, 200, 255, 50, 50, 50, 255, 125, 125, 125, 255]],
+    ['r8unorm', 257, 512, new Uint8Array([10]), new Uint8Array([200]),
+        [10, 10, 10, 255, 200, 200, 200, 255]],
+    ['rg8unorm', 129, 512, new Uint8Array([12, 34]), new Uint8Array([240, 128]),
+        [12, 34, 0, 255, 240, 128, 0, 255]],
+    ['rg16float', 65, 512, new Uint16Array([0x3c00, 0x3800]), new Uint16Array([0, 0x4000]),
+        [255, 128, 0, 255, 0, 255, 0, 255]],
+    ['rg32float', 64, 512, new Float32Array([0.5, 1]), new Float32Array([-0.25, 2]),
+        [128, 255, 0, 255, 0, 255, 0, 255]],
+    ['bgra8unorm', 65, 512, new Uint8Array([10, 20, 30, 40]), new Uint8Array([90, 80, 70, 255]),
+        [30, 20, 10, 40, 70, 80, 90, 255]],
+    ['r16float', 129, 512, new Uint16Array([0x3800]), new Uint16Array([0x3c00]),
+        [128, 128, 128, 255, 255, 255, 255, 255]],
+    ['r32float', 65, 512, new Float32Array([0.5]), new Float32Array([-1]),
+        [128, 128, 128, 255, 0, 0, 0, 255]],
+    ['rgba8unorm', 65, 512, new Uint8Array([10, 20, 30, 40]), new Uint8Array([90, 80, 70, 255]),
+        [10, 20, 30, 40, 90, 80, 70, 255]],
+    ['rgba16float', 33, 512, new Uint16Array([0x3800, 0, 0x3c00, 0]), new Uint16Array([0, 0x3c00, 0, 0x3800]),
+        [128, 0, 255, 0, 0, 255, 0, 128]],
+    ['rgba32float', 17, 512, new Float32Array([0.5, 0, 1, 0]), new Float32Array([0, 1, 0, 0.5]),
+        [128, 0, 255, 0, 0, 255, 0, 128], 'format']
+]) {
+    test(`WebGPUBackend.readPixels decodes padded ${gpuFormat} rows in texture order at width ${width}`, async () => {
+        const previousUsage = globalThis.GPUBufferUsage
+        const previousMode = globalThis.GPUMapMode
+        globalThis.GPUBufferUsage = GPU.GPUBufferUsage
+        globalThis.GPUMapMode = GPU.GPUMapMode
+        try {
+            const device = new FakeDevice()
+            const backend = Object.create(WebGPUBackend.prototype)
+            backend.device = device
+            backend.queue = device.queue
+            backend.textures = new Map([['target', { handle: {}, width, height: 2, [formatKey]: gpuFormat }]])
+            const pending = backend.readPixels('target')
+            const buffer = device.created.buffers[0]
+            const destination = callsNamed(device, 'copyTextureToBuffer')[0][3]
+            assert.equal(destination.bytesPerRow, stride, gpuFormat)
+            assert.equal(buffer.bytes.length, 2 * stride, gpuFormat)
+            buffer.bytes.set(new Uint8Array(first.buffer))
+            buffer.bytes.set(new Uint8Array(second.buffer), stride)
+            buffer.mapRequests[0].resolve()
+            const { data } = await pending
+            const length = expected.length / 2
+            assert.equal(data.length, width * 2 * 4, gpuFormat)
+            assert.deepEqual([...data.slice(0, length), ...data.slice(width * 4, width * 4 + length)], expected, gpuFormat)
+        } finally {
+            if (previousUsage === undefined) delete globalThis.GPUBufferUsage
+            else globalThis.GPUBufferUsage = previousUsage
+            if (previousMode === undefined) delete globalThis.GPUMapMode
+            else globalThis.GPUMapMode = previousMode
+        }
+    })
+}
