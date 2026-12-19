@@ -120,6 +120,67 @@ const validDefinition = () => ({
 
 const validate = (def) => validateEffectDefinition(def)
 
+test('enabledBy detects cycles without rejecting shared conditions', () => {
+    const negation = {}
+    negation.not = negation
+    const group = {}
+    group.and = [{ or: [group] }]
+    for (const condition of [negation, group]) {
+        const def = validDefinition()
+        def.globals.amount.ui.enabledBy = condition
+        assert.ok(validate(def).some(error => /enabledBy.*cycle/.test(error)))
+    }
+
+    const shared = { param: 'mode', eq: 1 }
+    const def = validDefinition()
+    def.globals.amount.ui.enabledBy = { or: [shared, shared] }
+    assert.deepEqual(validate(def), [])
+})
+
+test('invalid feature values produce string diagnostics even when JSON encoding fails', () => {
+    const cycle = {}
+    cycle.self = cycle
+    for (const feature of [cycle, 2n, Symbol('bad'), Object.create(null)]) {
+        const errors = validate({ ...validDefinition(), feature })
+        assert.equal(errors.length, 1)
+        assert.match(errors[0], /"feature"/)
+    }
+})
+
+test('invalid enum values and layout names can be reported without string coercion errors', () => {
+    for (const value of [Symbol('bad'), Object.create(null)]) {
+        const def = validDefinition()
+        def.globals.amount.ui.control = value
+        def.globals.mode.type = value
+        def.textures.scratch.format = value
+        def.textures3d = { volume: { width: 8, height: 8, depth: 8, filter: value } }
+        def.passes[0].type = value
+        def.passes[0].drawMode = value
+        def.uniformLayout = [
+            { name: value, slot: 0, components: 'xy' },
+            { name: 'time', slot: 0, components: 'y' }
+        ]
+        const errors = validate(def)
+        for (const message of ['unknown control', 'Unknown type', 'unknown format', 'unknown filter',
+            'unknown pass type', 'unknown drawMode', 'layout conflict']) {
+            assert.ok(errors.some(error => error.includes(message)), message)
+        }
+    }
+})
+
+test('invalid texture containers do not declare numbered input or output names', () => {
+    for (const invalid of ['abc', [{}, {}]]) {
+        for (const key of ['textures', 'textures3d']) {
+            const def = validDefinition()
+            def[key] = invalid
+            def.passes = [{ program: 'probe', inputs: { tex: '0' }, outputs: { color: '1' } }]
+            const errors = validate(def)
+            assert.ok(errors.some(error => error.includes("unsupported texture '0'")))
+            assert.ok(errors.some(error => error.includes("unsupported output '1'")))
+        }
+    }
+})
+
 test('null, undefined, array, and primitive containers produce errors without throwing', () => {
     assert.deepEqual(validate(null), ['Effect definition is null or undefined'])
     assert.deepEqual(validate(undefined), ['Effect definition is null or undefined'])
