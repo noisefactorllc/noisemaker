@@ -6,11 +6,15 @@ function* walkSceneCameras(scene, seen) {
     seen.add(scene)
     const args = Object.hasOwn(scene, 'args') ? scene.args : null
     if (!Array.isArray(args)) return
-    for (const child of args) {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i)) continue
+        const child = args[i]
         if (!child || typeof child !== 'object' || Array.isArray(child)) continue
         const childType = Object.hasOwn(child, 'type') ? child.type : null
         const childChain = Object.hasOwn(child, 'chain') ? child.chain : null
-        const head = childType === 'Chain' && Array.isArray(childChain) ? childChain[0] : child
+        const head = childType === 'Chain' && Array.isArray(childChain)
+            ? (Object.hasOwn(childChain, 0) ? childChain[0] : null)
+            : child
         if (!head || typeof head !== 'object' || Array.isArray(head)) continue
         const headType = Object.hasOwn(head, 'type') ? head.type : null
         if (headType !== 'Call') continue
@@ -35,13 +39,15 @@ function assertTransformArgs(out, m, v, fnName) {
     if (!isVectorLike(v) || v.length < 3) {
         throw new TypeError(`${fnName} requires a 3-element vector`)
     }
+    const isArrayM = Array.isArray(m)
     for (let i = 0; i < 16; i++) {
-        if (typeof m[i] !== 'number' || !Number.isFinite(m[i])) {
+        if ((isArrayM && !Object.hasOwn(m, i)) || typeof m[i] !== 'number' || !Number.isFinite(m[i])) {
             throw new RangeError(`${fnName} requires a finite 16-element matrix`)
         }
     }
+    const isArrayV = Array.isArray(v)
     for (let i = 0; i < 3; i++) {
-        if (typeof v[i] !== 'number' || !Number.isFinite(v[i])) {
+        if ((isArrayV && !Object.hasOwn(v, i)) || typeof v[i] !== 'number' || !Number.isFinite(v[i])) {
             throw new RangeError(`${fnName} requires a finite 3-element vector`)
         }
     }

@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
+import { composeTransform, decomposeTransform, eulerToQuat, quatToEuler } from '../src/scene/math.js'
+import { mat4 } from '../src/scene/linalg.js'
+import { evaluateSamplingRadius } from '../src/runtime/tiling.js'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+function withArrayPrototypePollution(index, value, fn) {
+    Object.defineProperty(Array.prototype, index, {
+        value,
+        configurable: true,
+        writable: true,
+    })
+    try {
+        return fn()
+    } finally {
+        delete Array.prototype[index]
+    }
+}
+
+test('scene/hierarchy.js rejects sparse matrix/vector/AST arrays under prototype pollution', () => {
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    const out = [9, 9, 9]
+
+    withArrayPrototypePollution('1', 0, () => {
+        const sparseMat = [1, , 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        assert.throws(() => worldPoint(out, sparseMat, [1, 2, 3]), RangeError)
+        assert.deepEqual(out, [9, 9, 9])
+        assert.throws(() => worldDirection(out, sparseMat, [0, 1, 0]), RangeError)
+        assert.deepEqual(out, [9, 9, 9])
+    })
+
+    withArrayPrototypePollution('1', 2, () => {
+        const sparseVec = [1, , 3]
+        assert.throws(() => worldPoint(out, identity, sparseVec), RangeError)
+        assert.deepEqual(out, [9, 9, 9])
+        assert.throws(() => worldDirection(out, identity, sparseVec), RangeError)
+        assert.deepEqual(out, [9, 9, 9])
+    })
+
+    const fakeCam = { type: 'Call', name: 'camera' }
+    withArrayPrototypePollution('0', fakeCam, () => {
+        const sparseArgs = new Array(1)
+        assert.deepEqual([...sceneCameras({ args: sparseArgs })], [])
+        const sparseChain = new Array(1)
+        assert.deepEqual([...sceneCameras({ args: [{ type: 'Chain', chain: sparseChain }] })], [])
+    })
+
+    assert.deepEqual(worldPoint([], identity, [1, 2, 3]), [1, 2, 3])
+})
+
+test('scene/math.js assertVec rejects sparse array holes across vector, quaternion, and matrix helpers', () => {
+    withArrayPrototypePollution('1', 0, () => {
+        const sparseVec3 = [1, , 3]
+        const sparseQuat = [0, , 0, 1]
+        const sparseMat = [1, , 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+
+        assert.throws(() => eulerToQuat(sparseVec3), TypeError)
+        assert.throws(() => quatToEuler(sparseQuat), TypeError)
+        assert.throws(() => composeTransform(sparseVec3, [0, 0, 0], [1, 1, 1]), TypeError)
+        assert.throws(() => decomposeTransform(sparseMat), TypeError)
+    })
+
+    const q = eulerToQuat([0, 0, 0])
+    assert.equal(q[3], 1)
+})
+
+test('scene/linalg.js mat4.invert returns null on sparse array matrices under prototype pollution', () => {
+    const out = mat4.create()
+    withArrayPrototypePollution('1', 0, () => {
+        const sparseMat = [1, , 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+        assert.equal(mat4.invert(out, sparseMat), null)
+    })
+
+    const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    assert.ok(mat4.invert(out, identity) === out)
+})
+
+test('scene-renderer.js keeps aimCameraAtCubeFace JSDoc attached and rejects array fog records', () => {
+    const source = fs.readFileSync(
+        path.join(REPO_ROOT, 'shaders/src/rendering/scene-renderer.js'),
+        'utf8'
+    )
+    assert.match(
+        source,
+        /\* @param \{number\} upSign - \+1 for a cube-texture capture, -1 for a readback\n \*\/\nfunction aimCameraAtCubeFace\(/
+    )
+    assert.match(
+        source,
+        /if \(fog && typeof fog === 'object' && !Array\.isArray\(fog\) && probeCapture <= 0\.5\)/
+    )
+})
+
+test('runtime/tiling.js evaluateSamplingRadius ignores array paramValues records', () => {
+    const arrayParams = Object.assign([], { radius: 99 })
+    const globals = { radius: { default: 4, type: 'float', min: 0, max: 100 } }
+    assert.equal(evaluateSamplingRadius({ param: 'radius' }, arrayParams, { renderScale: 1, globals }), 4)
+    assert.equal(evaluateSamplingRadius({ param: 'radius' }, { radius: 99 }, { renderScale: 1, globals }), 99)
+})

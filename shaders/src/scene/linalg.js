@@ -95,8 +95,9 @@ export const mat4 = {
   },
   invert(out, a) {
     if (!isNumericBuffer(a, 16) || !isNumericBuffer(out, 16)) return null
+    const isArrayA = Array.isArray(a)
     for (let i = 0; i < 16; i++) {
-      if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) return null
+      if ((isArrayA && !Object.hasOwn(a, i)) || typeof a[i] !== 'number' || !Number.isFinite(a[i])) return null
     }
     const m = inverseScratch
     for (let row = 0; row < 4; row++) for (let col = 0; col < 8; col++) m[row * 8 + col] = col < 4 ? a[col * 4 + row] : Number(col - 4 === row)

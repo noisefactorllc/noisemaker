@@ -68,10 +68,11 @@ function resolveEnum(path) {
     const parts = path.split('.')
     let cur = stdEnums
     for (const part of parts) {
-        if (!cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, part)) return null
+        if (!isRecord(cur) || !Object.hasOwn(cur, part)) return null
         cur = cur[part]
     }
-    return isRecord(cur) && isFiniteNumber(cur.value) ? cur.value : (isFiniteNumber(cur) ? cur : null)
+    const rawValue = ownProp(cur, 'value')
+    return isFiniteNumber(rawValue) ? rawValue : (isFiniteNumber(cur) ? cur : null)
 }
 
 const MAX_AUTOMATION_BOUND_DEPTH = 16
@@ -120,7 +121,7 @@ function resolveAutomationNormalizedBounds(desc, depth = 0, seen = new Set()) {
 function resolveParamBounds(paramName, paramValues, globals) {
     if (typeof paramName !== 'string') return [0, 0]
     const spec = isRecord(globals) && Object.hasOwn(globals, paramName) ? globals[paramName] : null
-    const raw = paramValues && typeof paramValues === 'object' && Object.hasOwn(paramValues, paramName)
+    const raw = isRecord(paramValues) && Object.hasOwn(paramValues, paramName)
         ? paramValues[paramName]
         : spec?.default
 

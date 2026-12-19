@@ -185,6 +185,7 @@ const testEntries = [
   // Scene graph engine tests
   { file: 'shaders/tests/test_scene_linalg.js', parity: false },
   { file: 'shaders/tests/test_scene_math.js', parity: false },
+  { file: 'shaders/tests/test_scene_math_hierarchy_tiling_guards.mjs', parity: false },
   { file: 'shaders/tests/test_corrective_baselines.js', parity: false },
   { file: 'shaders/tests/test_pin_baselines.js', parity: false },
   { file: 'shaders/tests/test_geometry_primitives.js', parity: false },

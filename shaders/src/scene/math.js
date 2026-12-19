@@ -15,6 +15,13 @@ function assertVec(v, minLen, label) {
   if (!isNumericArrayLike(v) || v.length < minLen) {
     throw new TypeError(`${label} requires a ${minLen}-element vector`)
   }
+  if (Array.isArray(v)) {
+    for (let i = 0; i < minLen; i++) {
+      if (!Object.hasOwn(v, i)) {
+        throw new TypeError(`${label} requires a ${minLen}-element vector`)
+      }
+    }
+  }
 }
 
 function assertOutBuffer(out, minLen, label) {

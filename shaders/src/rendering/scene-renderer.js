@@ -185,6 +185,20 @@ class MainView extends CameraNode {
   }
 }
 
+function formatDiagnosticValue(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
+}
+
 /**
  * Aim a camera out of `position` along one cube face.
  *
@@ -206,20 +220,6 @@ class MainView extends CameraNode {
  * @param {number} face - CUBE_FACES index
  * @param {number} upSign - +1 for a cube-texture capture, -1 for a readback
  */
-function formatDiagnosticValue(value) {
-  if (typeof value === 'string') return value
-  if (typeof value === 'symbol') return value.toString()
-  try {
-    return String(value)
-  } catch {
-    try {
-      return Object.prototype.toString.call(value)
-    } catch {
-      return '[unformattable]'
-    }
-  }
-}
-
 function aimCameraAtCubeFace(camera, position, face, upSign) {
   if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
     throw new RangeError(`Invalid cubemap face index ${formatDiagnosticValue(face)}: expected an integer in 0..${CUBE_FACES.length - 1}`)
@@ -1602,7 +1602,7 @@ export class SceneRenderer {
     uniforms.u_envIntensity = envIntensity
     uniforms.u_probeEnabled = probeEnabled
     uniforms.u_probeCapture = probeCapture
-    if (fog && typeof fog === 'object' && probeCapture <= 0.5) {
+    if (fog && typeof fog === 'object' && !Array.isArray(fog) && probeCapture <= 0.5) {
       const modeCode = typeof fog.mode === 'string' && Object.hasOwn(FOG_MODE_CODE, fog.mode)
         ? FOG_MODE_CODE[fog.mode]
         : FOG_MODE_CODE.linear
