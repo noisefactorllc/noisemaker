@@ -218,11 +218,13 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     if (!isRecord(context)) {
         throw new TypeError('drawWormOverlay requires a context object')
     }
-    const updateTexture = context.updateTexture
+    const updateTexture = typeof context.updateTexture === 'function'
+        ? (tex, src) => context.updateTexture(tex, src)
+        : null
     const width = ownProp(context, 'width')
     const height = ownProp(context, 'height')
     const params = ownProp(context, 'params')
-    const isCancelled = context.isCancelled
+    const hasIsCancelled = typeof context.isCancelled === 'function'
     if (typeof updateTexture !== 'function') {
         throw new TypeError('drawWormOverlay requires context.updateTexture to be a function')
     }
@@ -277,9 +279,9 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         ? rawDensity
         : ownProp(recipe, 'densityDefault')
     const createCanvas = host && typeof host === 'object' && !Array.isArray(host) && typeof host.createCanvas === 'function'
-        ? host.createCanvas
+        ? (w, h) => host.createCanvas(w, h)
         : defaultCreateCanvas
-    const cancelCheck = typeof isCancelled === 'function' ? isCancelled : () => false
+    const cancelCheck = hasIsCancelled ? () => context.isCancelled() : () => false
 
     // The upload is the tile's window of the trace. The texture y axis runs
     // from the bottom (uploadOrientation 'flipY'), as the tile offset does.

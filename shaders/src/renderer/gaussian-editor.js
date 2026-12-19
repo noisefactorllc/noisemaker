@@ -126,13 +126,24 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
         if (prefix !== next.prefix || suffix !== next.suffix) {
             throw new Error('A Gaussian center edit may only change the selected group position')
         }
-        const targetGroup = Array.isArray(graph.sceneIR?.nodes)
-            ? graph.sceneIR.nodes.find(n => n?.type === 'group' && n.id === nodeId)
-            : null
-        if (!targetGroup?.transform || !Array.isArray(targetGroup.transform.position)) {
+        const graphSceneIR = ownProp(graph, 'sceneIR')
+        const irNodes = ownProp(graphSceneIR, 'nodes')
+        let targetGroup = null
+        if (Array.isArray(irNodes)) {
+            for (let i = 0; i < irNodes.length; i++) {
+                if (!Object.hasOwn(irNodes, i)) continue
+                const n = irNodes[i]
+                if (isPlainObject(n) && ownProp(n, 'type') === 'group' && ownProp(n, 'id') === nodeId) {
+                    targetGroup = n
+                    break
+                }
+            }
+        }
+        const targetTransform = ownProp(targetGroup, 'transform')
+        const position = ownProp(targetTransform, 'position')
+        if (!targetTransform || !Array.isArray(position)) {
             throw new Error('A Gaussian center edit requires a compiled target group transform')
         }
-        const position = targetGroup.transform.position
         const release = reservePipeline(pipeline, resource, resource.id)
         try {
             await resource.moveCenterByIdentity(identity, position)
@@ -172,8 +183,8 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
             if (!isPlainObject(edited)) {
                 throw new TypeError('applyNode requires an edited scene node object')
             }
-            if (edited.id !== nodeId) throw new RangeError('Wrong scene node for this center')
-            return moveCenter(edited.position, 'nodes')
+            if (ownProp(edited, 'id') !== nodeId) throw new RangeError('Wrong scene node for this center')
+            return moveCenter(ownProp(edited, 'position'), 'nodes')
         },
         async createView() {
             return createGaussianView(renderer, resource, checkLive)

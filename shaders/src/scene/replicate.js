@@ -262,19 +262,23 @@ function checkVector(context, field, values, compiling, env = null, length = 3, 
       if (!env) continue
       loc = v.loc
       const resolved = resolveLeafSignal(v, env, context, field, compiling, phase, signalCache)
-      if (result === values) result = [...values]
+      if (result === values) {
+        result = Array.from({ length: values.length }, (_, idx) => (isArray && !Object.hasOwn(values, idx) ? undefined : values[idx]))
+      }
       if (resolved.bound) {
         result[i] = field === 'scale' ? 1 : 0
         continue
       }
       v = resolved.value
       result[i] = v
-    } else if (compiling && v && typeof v === 'object') {
+    } else if (compiling && isPlainRecord(v)) {
       // Rotations and translations cannot change winding. Use the neutral
       // component only to classify static cull keys, never for rendering.
       context.bound = true
       if (field === 'scale') context.boundScale = true
-      if (result === values) result = [...values]
+      if (result === values) {
+        result = Array.from({ length: values.length }, (_, idx) => (isArray && !Object.hasOwn(values, idx) ? undefined : values[idx]))
+      }
       result[i] = field === 'scale' ? 1 : 0
       continue
     }
@@ -295,7 +299,7 @@ function resolveMaterialScalar(raw, fallback, env, context, field, min, max, com
     const resolved = resolveLeafSignal(v, env, context, field, compiling, phase, signalCache)
     if (resolved.bound) return fallback
     v = resolved.value
-  } else if (compiling && v && typeof v === 'object') {
+  } else if (compiling && isPlainRecord(v)) {
     return fallback
   }
   if (typeof v !== 'number' || !Number.isFinite(v)) {

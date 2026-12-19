@@ -358,6 +358,7 @@ const testEntries = [
   { file: 'shaders/tests/test_budget_enumpaths_bindingspecs_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gltf_camera_volume_gaussian_pragma_guards.mjs', parity: false },
   { file: 'shaders/tests/test_instancing_post_seeding_aliases_gaussianpasses_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_worm_tiling_randomize_replicate_gaussianeditor_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

@@ -410,7 +410,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
         if (!Object.hasOwn(plans, planIndex)) continue
         const plan = plans[planIndex]
-        if (!plan || !Array.isArray(plan.chain)) continue
+        const chain = ownProp(plan, 'chain')
+        if (!isRecord(plan) || !Array.isArray(chain)) continue
         const tempRadius = new Map()
         const tempBlockers = new Map()
 
@@ -469,10 +470,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         let prevTemp = null
         let chainFinalTemp = null
 
-        for (let stepIdx = 0; stepIdx < plan.chain.length; stepIdx++) {
-            if (!Object.hasOwn(plan.chain, stepIdx)) continue
-            const step = plan.chain[stepIdx]
-            if (!step) continue
+        for (let stepIdx = 0; stepIdx < chain.length; stepIdx++) {
+            if (!Object.hasOwn(chain, stepIdx)) continue
+            const step = chain[stepIdx]
+            if (!isRecord(step)) continue
             const temp = step.temp
             const srcTemp = step.from !== undefined ? step.from : prevTemp
 

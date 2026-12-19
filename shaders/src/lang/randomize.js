@@ -111,7 +111,7 @@ export function containsRandom(node, active = new Set()) {
                 )
             default:
                 if (typeof node.type === 'string' && Object.hasOwn(AUTOMATION_ARGUMENTS, node.type)) {
-                    return Object.keys(AUTOMATION_ARGUMENTS[node.type]).some(field => containsRandom(node[field], active))
+                    return Object.keys(AUTOMATION_ARGUMENTS[node.type]).some(field => containsRandom(ownProp(node, field), active))
                 }
                 return false
         }
@@ -186,7 +186,7 @@ function bindArguments(node, names) {
 function drawFor(node, ctx, path) {
     const own = isPlainRecord(node.kwargs) && Object.hasOwn(node.kwargs, 'seed') ? node.kwargs.seed : undefined
     if (own !== undefined) {
-        if (!own || typeof own !== 'object' || own.type !== 'Number' || !Number.isInteger(own.value) || own.value < 0 || own.value > 4294967295) {
+        if (!isPlainRecord(own) || own.type !== 'Number' || !Number.isInteger(own.value) || own.value < 0 || own.value > 4294967295) {
             throw new RandomCallError(own, `${formatDiagnosticValue(node.fn)}(seed:) must be a whole number from 0 to 4294967295`, own?.type === 'Random' ? 'S013' : 'S012')
         }
         return drawU32(own.value, PIN_KEY)
@@ -215,7 +215,8 @@ function resolveChoices(node, ctx) {
         throw new RandomCallError(node, 'choices() is not available here')
     }
     const args = Array.isArray(node.args) ? node.args : []
-    const [effect, param] = args
+    const effect = Object.hasOwn(args, 0) ? args[0] : undefined
+    const param = Object.hasOwn(args, 1) ? args[1] : undefined
     if (!effect || !param || args.length !== 2 || node.kwargs) {
         throw new RandomCallError(node, 'choices(effect, parameter) requires an effect and a parameter')
     }
@@ -331,8 +332,9 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
                 if (!fields) return node
                 const resolved = { ...node }
                 for (const [field, name] of Object.entries(fields)) {
-                    if (node[field] !== undefined) {
-                        resolved[field] = resolveRandom(node[field], safeCtx, [...safePath, pathSegment.named(name)], active)
+                    const fieldValue = ownProp(node, field)
+                    if (fieldValue !== undefined) {
+                        resolved[field] = resolveRandom(fieldValue, safeCtx, [...safePath, pathSegment.named(name)], active)
                     }
                 }
                 return resolved
