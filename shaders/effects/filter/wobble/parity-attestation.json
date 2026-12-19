@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/wobble",
-  "sourceHash": "ed6ba20061958efcd58f34bc8db3f816f5071af54c9042506e9cac2e558fb062",
+  "sourceHash": "674eb6726ac95ded649f9ad37ef91ce11998a861d693226f047ee1e30a9833bc",
   "caseHash": "8fb64201b4b1787e5a02a9c4ee33acac2f6ea9738ec8c6c88d7caf3b4e8ab686",
   "resolution": [
     64,
