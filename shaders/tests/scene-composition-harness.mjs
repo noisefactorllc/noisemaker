@@ -72,32 +72,38 @@ export function parseRunnerArgs(argv) {
         }
         seen.add(flag)
     }
+    const requireValue = (flag, raw) => {
+        if (raw === undefined || raw.trim() === '' || /^-[A-Za-z-]/.test(raw)) {
+            throw new Error(`${flag} requires a value`)
+        }
+        return raw
+    }
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
-        if (arg === '--backend' && argv[i + 1]) {
+        if (arg === '--backend') {
             claim('--backend')
-            out.backend = argv[++i]
+            out.backend = requireValue('--backend', argv[++i])
         } else if (arg.startsWith('--backend=')) {
             claim('--backend')
-            out.backend = arg.slice('--backend='.length)
-        } else if (arg === '--workers' && argv[i + 1]) {
+            out.backend = requireValue('--backend', arg.slice('--backend='.length))
+        } else if (arg === '--workers') {
             claim('--workers')
-            out.workers = parseIntOption(argv[++i], '--workers', 1)
+            out.workers = parseIntOption(requireValue('--workers', argv[++i]), '--workers', 1)
         } else if (arg.startsWith('--workers=')) {
             claim('--workers')
-            out.workers = parseIntOption(arg.slice('--workers='.length), '--workers', 1)
-        } else if (arg === '--retries' && argv[i + 1]) {
+            out.workers = parseIntOption(requireValue('--workers', arg.slice('--workers='.length)), '--workers', 1)
+        } else if (arg === '--retries') {
             claim('--retries')
-            out.retries = parseIntOption(argv[++i], '--retries', 0)
+            out.retries = parseIntOption(requireValue('--retries', argv[++i]), '--retries', 0)
         } else if (arg.startsWith('--retries=')) {
             claim('--retries')
-            out.retries = parseIntOption(arg.slice('--retries='.length), '--retries', 0)
-        } else if (arg === '--cycles' && argv[i + 1]) {
+            out.retries = parseIntOption(requireValue('--retries', arg.slice('--retries='.length)), '--retries', 0)
+        } else if (arg === '--cycles') {
             claim('--cycles')
-            out.cycles = parseIntOption(argv[++i], '--cycles', 1)
+            out.cycles = parseIntOption(requireValue('--cycles', argv[++i]), '--cycles', 1)
         } else if (arg.startsWith('--cycles=')) {
             claim('--cycles')
-            out.cycles = parseIntOption(arg.slice('--cycles='.length), '--cycles', 1)
+            out.cycles = parseIntOption(requireValue('--cycles', arg.slice('--cycles='.length)), '--cycles', 1)
         } else {
             throw new Error(`Unknown argument: ${arg}`)
         }
@@ -154,6 +160,9 @@ export function startStaticServer() {
 }
 
 export async function withSceneBrowser(fn) {
+    if (typeof fn !== 'function') {
+        throw new TypeError('withSceneBrowser requires a callback function')
+    }
     const { server, port } = await startStaticServer()
     const browser = await launchShaderTestBrowser({ timeout: 30000 })
     const cleanup = async () => {
@@ -173,6 +182,12 @@ export async function withSceneBrowser(fn) {
 }
 
 export async function openCleanPage(browser, port) {
+    if (!browser || typeof browser !== 'object' || typeof browser.newContext !== 'function') {
+        throw new TypeError('openCleanPage requires a Playwright browser instance')
+    }
+    if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+        throw new RangeError(`openCleanPage requires a valid TCP port (got ${String(port)})`)
+    }
     const context = await browser.newContext({ viewport: { width: 320, height: 240 } })
     const page = await context.newPage()
     const errors = []

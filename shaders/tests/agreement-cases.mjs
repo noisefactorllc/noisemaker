@@ -2,6 +2,18 @@ import { UIController } from '../../demo/shaders/lib/demo-ui.js'
 import { lex, parse, unparseCall } from '../src/lang/index.js'
 
 export function agreementProgram(effect, params = {}) {
+    if (!effect || typeof effect !== 'object' || Array.isArray(effect)) {
+        throw new TypeError('agreementProgram requires an effect object')
+    }
+    if (typeof effect.namespace !== 'string' || !effect.namespace.trim()) {
+        throw new TypeError('agreementProgram requires effect.namespace to be a non-empty string')
+    }
+    if (!effect.instance || typeof effect.instance !== 'object' || Array.isArray(effect.instance) || typeof effect.instance.func !== 'string' || !effect.instance.func.trim()) {
+        throw new TypeError('agreementProgram requires effect.instance with a non-empty func string')
+    }
+    if (!params || typeof params !== 'object' || Array.isArray(params)) {
+        throw new TypeError('agreementProgram requires a plain params object')
+    }
     const ui = Object.create(UIController.prototype)
     ui._parameterValues = {}
     const source = ui.buildDslSource(effect)
@@ -27,6 +39,9 @@ export function agreementProgram(effect, params = {}) {
 }
 
 export function parameterCases(definition) {
+    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
+        throw new TypeError('parameterCases requires a definition object')
+    }
     const cases = [{ name: 'default', params: {} }]
     for (const [name, spec] of Object.entries(definition.globals || {})) {
         const add = (label, value) => cases.push({ name: `${name}:${label}`, params: { [name]: value } })
@@ -67,6 +82,15 @@ export function parameterCases(definition) {
 }
 
 export function effectCases(effect) {
+    if (!effect || typeof effect !== 'object' || Array.isArray(effect)) {
+        throw new TypeError('effectCases requires an effect object')
+    }
+    if (typeof effect.namespace !== 'string' || !effect.namespace.trim()) {
+        throw new TypeError('effectCases requires effect.namespace to be a non-empty string')
+    }
+    if (!effect.instance || typeof effect.instance !== 'object' || Array.isArray(effect.instance) || typeof effect.instance.func !== 'string' || !effect.instance.func.trim()) {
+        throw new TypeError('effectCases requires effect.instance with a non-empty func string')
+    }
     const cases = parameterCases(effect.instance).map(c => ({ ...c, dsl: agreementProgram(effect, c.params) }))
     // Empty default polygons cannot exercise routed input. Keep the default
     // sweep and also run the effect's authored populated fixture.

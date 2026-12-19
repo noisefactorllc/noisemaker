@@ -298,6 +298,7 @@ const testEntries = [
   { file: 'shaders/tests/test_define_runners_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_delivery_cases_presented_frames_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_camera_projection_nan_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_agreement_harness_strict_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {
