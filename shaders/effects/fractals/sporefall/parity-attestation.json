@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/sporefall",
-  "sourceHash": "d58e4c49b8109bcb7a39ed330cd788227ed46384f7bb81e9578fb38f07d444e5",
+  "sourceHash": "bcf4ca2f2a3284349a29bad021d67e45d921b0c6012bb18c0f351fab86422cb1",
   "caseHash": "0c3ff84f2212362e852ba6784d30a575fca35ab9ea973dccbaa32b6fd22b8728",
   "resolution": [
     64,

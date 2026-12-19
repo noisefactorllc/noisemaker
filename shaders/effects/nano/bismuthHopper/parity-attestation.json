@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/bismuthHopper",
-  "sourceHash": "d6a104f5f03764e158446f65a84b4885c4acc0ec8dc0c78da5abd3a79ca04600",
+  "sourceHash": "ecc1b0ba373e44716e10bc2352e8a36fad2c754840478cdf00a7a0dca9572e74",
   "caseHash": "f314a2f93c7c4164d44cbdb7c5b28f5eda1eaec0026413cff2e69c4a35c945de",
   "resolution": [
     64,
