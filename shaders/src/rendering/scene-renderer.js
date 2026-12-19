@@ -759,12 +759,12 @@ export class SceneRenderer {
   }
 
   resize(width, height) {
-    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
-      throw new RangeError(`SceneRenderer resize dimensions must be positive integers, got ${formatDiagnosticValue(width)}x${formatDiagnosticValue(height)}`)
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+      throw new RangeError(`SceneRenderer resize dimensions must be positive safe integers, got ${formatDiagnosticValue(width)}x${formatDiagnosticValue(height)}`)
     }
+    if (this.gbufferConfig) this.gbufferConfig.resize(width, height)
     this._width = width
     this._height = height
-    if (this.gbufferConfig) this.gbufferConfig.resize(width, height)
 
     if (!this.backend || !this._initialized) return
 
