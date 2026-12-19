@@ -11,7 +11,7 @@ import {
     registerEffect, registerOp, registerStarterOps, mergeIntoEnums, stdEnums, loadPortablePackage
 } from '../src/index.js'
 import { compileGraph, recompile } from '../src/runtime/compiler.js'
-import { elementStateKey } from '../src/runtime/expander.js'
+import { elementIdentity, elementStateKey } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
@@ -377,4 +377,17 @@ test('a refused swap preserves the accepted program rename window', () => {
     assert.equal(pipeline.graph, accepted)
     assert.equal(pipeline.previousStepStateKeys, previousKeys)
     assert.equal(renderer.moveState(from, to), true)
+})
+
+test('elementIdentity and elementStateKey validate object and string inputs', () => {
+    for (const bad of [null, undefined, {}, { args: null }, { args: { _id: 42 } }, { args: { _id: Symbol('x') } }]) {
+        assert.throws(() => elementIdentity(bad), TypeError)
+    }
+    assert.equal(elementIdentity({ args: { _id: 'a' } }), 'a')
+    assert.equal(elementIdentity({ idScope: 'u', args: { _id: 'a' } }), 'u/a')
+
+    for (const bad of [null, undefined, 42, Symbol('s'), Object.create(null)]) {
+        assert.throws(() => elementStateKey(bad, 'synth.noise'), TypeError)
+        assert.throws(() => elementStateKey('a', bad), TypeError)
+    }
 })

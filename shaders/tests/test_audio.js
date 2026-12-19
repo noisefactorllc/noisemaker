@@ -4,7 +4,7 @@
  * Tests the evaluateAudio() function and Audio integration with resolveUniformValue().
  */
 
-import { Pipeline } from '../src/runtime/pipeline.js'
+import { Pipeline, evaluateAudio } from '../src/runtime/pipeline.js'
 import { AudioState } from '../src/runtime/external-input.js'
 import { registerEffect } from '../src/runtime/registry.js'
 import { compileGraph } from '../src/runtime/compiler.js'
@@ -756,6 +756,10 @@ render(o1)`)
         assertEqual(req.needsLegacyRaw, expectRaw, `${label} legacy raw flag mismatch`)
         assertEqual(req.selected.length, 0, `${label} should not add selected device entries`)
     }
+})
+
+test('evaluateAudio guards non-function getDeviceChannelState', () => {
+    assertEqual(evaluateAudio({ band: 0, channel: 1, min: 4, max: 10 }, { getDeviceChannelState: 123 }), 4, 'non-function getDeviceChannelState returns min')
 })
 
 // ============================================================================

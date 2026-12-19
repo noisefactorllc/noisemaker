@@ -353,6 +353,9 @@ function collectChainCooperatingGroups(chain, chainScopeId) {
  * @returns {string}
  */
 export function elementStateKey(id, op) {
+    if (typeof id !== 'string' || typeof op !== 'string') {
+        throw new TypeError('elementStateKey requires string id and op')
+    }
     return `id_${id}@${op}`
 }
 
@@ -383,7 +386,10 @@ export const ELEMENT_IDENTITY = "[A-Za-z][A-Za-z0-9_]*'*(?:/[A-Za-z][A-Za-z0-9_]
  * @returns {string}
  */
 export function elementIdentity(step) {
-    return step.idScope ? `${step.idScope}/${step.args._id}` : step.args._id
+    if (!step || typeof step !== 'object' || !step.args || typeof step.args !== 'object' || typeof step.args._id !== 'string') {
+        throw new TypeError('elementIdentity requires a step object with a string args._id')
+    }
+    return typeof step.idScope === 'string' && step.idScope ? `${step.idScope}/${step.args._id}` : step.args._id
 }
 
 export function expand(compilationResult, options = {}) {

@@ -4,7 +4,7 @@
  * Tests the evaluateMidi() function and MIDI integration with resolveUniformValue().
  */
 
-import { Pipeline } from '../src/runtime/pipeline.js'
+import { Pipeline, evaluateMidi } from '../src/runtime/pipeline.js'
 import { MidiState } from '../src/runtime/external-input.js'
 
 let passCount = 0
@@ -722,6 +722,19 @@ test('keyless noteOff clears held voices in the public channel API', () => {
     state.getChannel(2).noteOff()
     assertEqual(state.getZoneVoice({ zone: 0 }), null, 'keyless release clears held voices')
     assertEqual(state.getChannel(2).key, 64, 'last note reference retained')
+})
+
+test('evaluateMidi guards Symbol mode/values and non-function state accessors', () => {
+    const validState = { getChannel: () => ({ key: 0, velocity: 100, gate: 1 }) }
+    assertEqual(evaluateMidi({ mode: Symbol('m'), channel: 1, min: 2, max: 5 }, validState, 0), 2 + (100 / 127) * 3, 'Symbol mode falls back to default velocity mode without throwing')
+    assertEqual(evaluateMidi({ mode: 0, channel: 1, min: 3, max: 9 }, { getChannel: 123 }, 0), 3, 'non-function getChannel returns min')
+    assertEqual(evaluateMidi({ mode: 0, zone: 0, min: 3, max: 9 }, { getZoneVoice: 123 }, 0), 3, 'non-function getZoneVoice returns min')
+    assertEqual(evaluateMidi({ mode: 7, channel: 1, nrpn: 0, min: 2, max: 6 }, { getChannel: () => ({ nrpn: {} }) }, 0), 2, 'non-function nrpn.get falls back to 0')
+    assertEqual(evaluateMidi({ mode: 5, channel: 1, cc: 0, min: 2, max: 6 }, { getChannel: () => ({ cc: [Symbol('c')] }) }, 0), 2, 'Symbol cc falls back to 0')
+    assertEqual(evaluateMidi({ mode: 6, channel: 1, cc: 0, min: 2, max: 6 }, { getChannel: () => ({ cc14: [Symbol('c')] }) }, 0), 2, 'Symbol cc14 falls back to 0')
+    assertEqual(evaluateMidi({ mode: 8, channel: 1, min: 0, max: 16383 }, { getChannel: () => ({ pitchBend: Symbol('p') }) }, 0), 8192, 'Symbol pitchBend falls back to center 8192')
+    assertEqual(evaluateMidi({ mode: 9, channel: 1, min: 2, max: 6 }, { getChannel: () => ({ pressure: Symbol('p') }) }, 0), 2, 'Symbol pressure falls back to 0')
+    assertEqual(evaluateMidi({ mode: 10, channel: 1, min: 2, max: 6 }, { getChannel: () => ({ key: 0, polyPressure: [Symbol('p')] }) }, 0), 2, 'Symbol polyPressure falls back to 0')
 })
 
 // ============================================================================

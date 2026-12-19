@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile, lex, parse, validate } from '../src/lang/index.js'
 import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
+import { copySourceLocation, diagnosticLocation, rememberSourceLocation } from '../src/lang/diagnostics.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 
@@ -1107,4 +1108,18 @@ test('GAP-633: formatDslError and isDslSyntaxError tolerate throwing message and
     const formatted = formatDslError('noise()', new SyntaxError('bad at line 1 col 1'), throwingOpts)
     assert.match(formatted, /SyntaxError: bad/)
     assert.match(formatted, /line 1, column 1/)
+})
+
+test('rememberSourceLocation and copySourceLocation ignore non-object inputs safely', () => {
+    const loc = { line: 1, col: 2 }
+    assert.doesNotThrow(() => rememberSourceLocation(null, null))
+    assert.doesNotThrow(() => rememberSourceLocation(loc, null))
+    assert.doesNotThrow(() => rememberSourceLocation('bad', { line: 1, column: 2 }))
+    rememberSourceLocation(loc, { line: 3, column: 4 })
+    assert.deepEqual(diagnosticLocation(loc), { line: 3, col: 4 })
+    assert.doesNotThrow(() => copySourceLocation(loc, null))
+    assert.doesNotThrow(() => copySourceLocation(null, loc))
+    const target = { line: 1, col: 2 }
+    copySourceLocation(loc, target)
+    assert.deepEqual(diagnosticLocation(target), { line: 3, col: 4 })
 })

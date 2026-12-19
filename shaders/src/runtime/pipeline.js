@@ -568,22 +568,30 @@ function triggerDecay(currentTime, noteTime, sensitivity) {
  * @param {number} currentTime - Current time (Date.now())
  * @returns {number} The evaluated value in min..max range
  */
+function finiteOr(value, fallback) {
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
 export function evaluateMidi(config, midiState, currentTime, min = config?.min, max = config?.max,
     sensitivity = config?.sensitivity) {
     const safeMin = Number.isFinite(min) ? min : 0
     const safeMax = Number.isFinite(max) ? max : 1
-    if (!config || typeof config !== 'object' || config._invalid || !midiState) return safeMin
+    if (!config || typeof config !== 'object' || config._invalid || !midiState || typeof midiState !== 'object') return safeMin
 
     const { mode } = config
     const hasZone = config.zone !== undefined
     if (hasZone && (config.channel !== undefined || (config.zone !== 0 && config.zone !== 1))) return safeMin
     if (config.members !== undefined && (!hasZone || !Number.isInteger(config.members) ||
         config.members < 1 || config.members > 15)) return safeMin
-    if (!hasZone && mode >= 5 &&
+    if (!hasZone && typeof mode === 'number' && mode >= 5 &&
         (!Number.isInteger(config.channel) || config.channel < 1 || config.channel > 16)) return safeMin
-    const voice = hasZone ? midiState.getZoneVoice?.(config) : null
+    const voice = hasZone
+        ? (typeof midiState.getZoneVoice === 'function' ? midiState.getZoneVoice(config) : null)
+        : null
     if (hasZone && !voice) return safeMin
-    const channel = hasZone ? voice.channel : midiState.getChannel?.(config.channel)
+    const channel = hasZone
+        ? voice.channel
+        : (typeof midiState.getChannel === 'function' ? midiState.getChannel(config.channel) : null)
     const note = voice ? { ...voice, gate: 1 } : channel
     if (!note || typeof note !== 'object') return safeMin
 
@@ -620,24 +628,26 @@ export function evaluateMidi(config, midiState, currentTime, min = config?.min, 
             const cc = config.cc ?? 1
             if (!Number.isInteger(cc) || cc < 0 || cc > (mode === 6 ? 31 : 127)) return safeMin
             const normalized = mode === 6
-                ? (channel.cc14?.[cc] ?? 0) / 16383
-                : (channel.cc?.[cc] ?? 0) / 127
+                ? finiteOr(channel.cc14?.[cc], 0) / 16383
+                : finiteOr(channel.cc?.[cc], 0) / 127
             return lerpRange(safeMin, safeMax, normalized)
         }
 
-        case 7:
+        case 7: {
             if (!channel || typeof channel !== 'object') return safeMin
             if (!Number.isInteger(config.nrpn) || config.nrpn < 0 || config.nrpn > 16382) return safeMin
-            return lerpRange(safeMin, safeMax, (channel.nrpn?.get(config.nrpn) ?? 0) / 16383)
+            const nrpnVal = typeof channel.nrpn?.get === 'function' ? channel.nrpn.get(config.nrpn) : 0
+            return lerpRange(safeMin, safeMax, finiteOr(nrpnVal, 0) / 16383)
+        }
         case 8:
             if (!channel || typeof channel !== 'object') return safeMin
-            return lerpRange(safeMin, safeMax, (channel.pitchBend ?? 8192) / 16383)
+            return lerpRange(safeMin, safeMax, finiteOr(channel.pitchBend, 8192) / 16383)
         case 9:
             if (!channel || typeof channel !== 'object') return safeMin
-            return lerpRange(safeMin, safeMax, (channel.pressure ?? 0) / 127)
+            return lerpRange(safeMin, safeMax, finiteOr(channel.pressure, 0) / 127)
         case 10:
             if (!channel || typeof channel !== 'object') return safeMin
-            return lerpRange(safeMin, safeMax, (channel.polyPressure?.[note.key] ?? 0) / 127)
+            return lerpRange(safeMin, safeMax, finiteOr(channel.polyPressure?.[note.key], 0) / 127)
 
         case 4: // velocity (default) - velocity with falloff
         default:
@@ -699,7 +709,7 @@ export function evaluateAudio(config, audioState, min = config?.min, max = confi
     const hasSelector = hasAudioSelectorIntent(config)
     if (hasSelector && !isValidAudioSelector(config)) return safeMin
     const selectedState = hasSelector
-        ? audioState.getDeviceChannelState?.(config)
+        ? (typeof audioState.getDeviceChannelState === 'function' ? audioState.getDeviceChannelState(config) : null)
         : audioState
     if (!selectedState) return safeMin
 
