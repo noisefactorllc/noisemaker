@@ -1,16 +1,22 @@
 // shaders/src/scene/light.js
-import { SceneNode, formatNodeId, isVectorLike } from './node.js'
+import { SceneNode, formatNodeId, hasOwnVec3Elements, ownOption } from './node.js'
 import { worldDirection, worldPoint } from './hierarchy.js'
 
 export class LightNode extends SceneNode {
   constructor(options = {}) {
-    const { type = 'point', position, direction, color, intensity = 1, falloff, angle, penumbra } =
-      options && typeof options === 'object' ? options : {}
+    const type = ownOption(options, 'type', 'point')
+    const position = ownOption(options, 'position')
+    const direction = ownOption(options, 'direction')
+    const color = ownOption(options, 'color')
+    const intensity = ownOption(options, 'intensity', 1)
+    const falloff = ownOption(options, 'falloff')
+    const angle = ownOption(options, 'angle')
+    const penumbra = ownOption(options, 'penumbra')
     super({ id: `light_${formatNodeId(type)}`, position })
     this.lightType = type
-    this.color = isVectorLike(color) && color.length >= 3 ? [color[0], color[1], color[2]] : [1, 1, 1]
+    this.color = hasOwnVec3Elements(color) ? [color[0], color[1], color[2]] : [1, 1, 1]
     this.intensity = intensity
-    this.direction = isVectorLike(direction) && direction.length >= 3 ? [direction[0], direction[1], direction[2]] : [0, -1, 0]
+    this.direction = hasOwnVec3Elements(direction) ? [direction[0], direction[1], direction[2]] : [0, -1, 0]
     this.group = null
     this._worldPosition = [0, 0, 0]
     this._worldDirection = [0, -1, 0]

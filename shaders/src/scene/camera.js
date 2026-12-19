@@ -1,5 +1,5 @@
 // shaders/src/scene/camera.js
-import { SceneNode, formatNodeId, hasId, isVectorLike } from './node.js'
+import { SceneNode, formatNodeId, hasId, hasOwnVec3Elements, ownOption } from './node.js'
 import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix, orthographicMatrix, tileOrthographicMatrix } from './math.js'
 
 /**
@@ -11,16 +11,21 @@ import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix, orthographicM
  */
 export class CameraNode extends SceneNode {
   constructor(options = {}) {
-    const { id, fov = 60, near = 0.1, far = 1000, position, target, up } =
-      options && typeof options === 'object' ? options : {}
+    const id = ownOption(options, 'id')
+    const fov = ownOption(options, 'fov', 60)
+    const near = ownOption(options, 'near', 0.1)
+    const far = ownOption(options, 'far', 1000)
+    const position = ownOption(options, 'position')
+    const target = ownOption(options, 'target')
+    const up = ownOption(options, 'up')
     super({ id: hasId(id) ? id : 'camera', position })
     this.fov = fov
     this.projection = 'perspective'
     this.orthoHeight = 2
     this.near = near
     this.far = far
-    this.target = isVectorLike(target) && target.length >= 3 ? [target[0], target[1], target[2]] : [0, 0, 0]
-    this.up = isVectorLike(up) && up.length >= 3 ? [up[0], up[1], up[2]] : [0, 1, 0]
+    this.target = hasOwnVec3Elements(target) ? [target[0], target[1], target[2]] : [0, 0, 0]
+    this.up = hasOwnVec3Elements(up) ? [up[0], up[1], up[2]] : [0, 1, 0]
     this._warnedParenting = false
     /**
      * Tile rectangle for tiled hi-res export, or null for a full frame.

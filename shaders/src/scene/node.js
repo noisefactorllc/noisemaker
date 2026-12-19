@@ -1,6 +1,14 @@
 // shaders/src/scene/node.js
 import { composeTransform, mat4 } from './math.js'
 
+export function ownOption(options, key, fallback = undefined) {
+  if (!options || typeof options !== 'object' || Array.isArray(options) || !Object.hasOwn(options, key)) {
+    return fallback
+  }
+  const value = options[key]
+  return value === undefined ? fallback : value
+}
+
 /**
  * Whether a node was given an id. An id is a string, a number or a boolean,
  * so 0 and false are ids. An absent or empty id is missing, and so is NaN,
@@ -32,8 +40,13 @@ export function isVectorLike(v) {
   )
 }
 
+export function hasOwnVec3Elements(v) {
+  if (!isVectorLike(v) || v.length < 3) return false
+  return ArrayBuffer.isView(v) || (Object.hasOwn(v, 0) && Object.hasOwn(v, 1) && Object.hasOwn(v, 2))
+}
+
 function assertVec3(v, label) {
-  if (!isVectorLike(v) || v.length < 3) {
+  if (!hasOwnVec3Elements(v)) {
     throw new TypeError(`${label} requires a 3-element vector`)
   }
   return [v[0], v[1], v[2]]
@@ -41,14 +54,17 @@ function assertVec3(v, label) {
 
 export class SceneNode {
   constructor(options = {}) {
-    const { id, position, rotation, scale } = options && typeof options === 'object' ? options : {}
+    const id = ownOption(options, 'id')
+    const position = ownOption(options, 'position')
+    const rotation = ownOption(options, 'rotation')
+    const scale = ownOption(options, 'scale')
     this.id = hasId(id) ? id : null
     this.parent = null
     this.children = []
 
-    this._position = isVectorLike(position) && position.length >= 3 ? [position[0], position[1], position[2]] : [0, 0, 0]
-    this._rotation = isVectorLike(rotation) && rotation.length >= 3 ? [rotation[0], rotation[1], rotation[2]] : [0, 0, 0]
-    this._scale = isVectorLike(scale) && scale.length >= 3 ? [scale[0], scale[1], scale[2]] : [1, 1, 1]
+    this._position = hasOwnVec3Elements(position) ? [position[0], position[1], position[2]] : [0, 0, 0]
+    this._rotation = hasOwnVec3Elements(rotation) ? [rotation[0], rotation[1], rotation[2]] : [0, 0, 0]
+    this._scale = hasOwnVec3Elements(scale) ? [scale[0], scale[1], scale[2]] : [1, 1, 1]
 
     this._dirty = true
     this._localMatrix = mat4.create()

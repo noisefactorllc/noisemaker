@@ -1,5 +1,5 @@
 // shaders/src/scene/mesh-node.js
-import { SceneNode, hasId } from './node.js'
+import { SceneNode, hasId, ownOption } from './node.js'
 
 function formatIdSuffix(value) {
   if (typeof value === 'string') return value
@@ -13,17 +13,15 @@ function formatIdSuffix(value) {
 
 export class MeshNode extends SceneNode {
   constructor(options = {}) {
-    const {
-      meshType,
-      meshParams = {},
-      material = null,
-      planarReflection = false,
-      instances = null,
-      position,
-      rotation,
-      scale,
-      id
-    } = options && typeof options === 'object' ? options : {}
+    const meshType = ownOption(options, 'meshType')
+    const meshParams = ownOption(options, 'meshParams', {})
+    const material = ownOption(options, 'material', null)
+    const planarReflection = ownOption(options, 'planarReflection', false)
+    const instances = ownOption(options, 'instances', null)
+    const position = ownOption(options, 'position')
+    const rotation = ownOption(options, 'rotation')
+    const scale = ownOption(options, 'scale')
+    const id = ownOption(options, 'id')
     super({ id: hasId(id) ? id : `mesh_${formatIdSuffix(meshType)}`, position, rotation, scale })
     this.meshType = meshType
     this.meshParams = meshParams

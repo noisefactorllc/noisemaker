@@ -1,5 +1,5 @@
 // shaders/src/scene/volume-node.js
-import { SceneNode, hasId } from './node.js'
+import { SceneNode, hasId, ownOption } from './node.js'
 
 function formatIdSuffix(value) {
   if (typeof value === 'string') return value
@@ -24,16 +24,14 @@ function formatIdSuffix(value) {
  */
 export class VolumeNode extends SceneNode {
   constructor(options = {}) {
-    const {
-      surface,
-      threshold = 0.5,
-      mode = 'smooth',
-      material = null,
-      position,
-      rotation,
-      scale,
-      id
-    } = options && typeof options === 'object' ? options : {}
+    const surface = ownOption(options, 'surface')
+    const threshold = ownOption(options, 'threshold', 0.5)
+    const mode = ownOption(options, 'mode', 'smooth')
+    const material = ownOption(options, 'material', null)
+    const position = ownOption(options, 'position')
+    const rotation = ownOption(options, 'rotation')
+    const scale = ownOption(options, 'scale')
+    const id = ownOption(options, 'id')
     super({ id: hasId(id) ? id : `volume_${formatIdSuffix(surface)}`, position, rotation, scale })
     this.surface = surface
     this.threshold = threshold

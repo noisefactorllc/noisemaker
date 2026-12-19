@@ -1,0 +1,208 @@
+// shaders/tests/test_scene_camera_nodes_own_property_guards.mjs
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { SceneNode } from '../src/scene/node.js'
+import { CameraNode } from '../src/scene/camera.js'
+import { LightNode } from '../src/scene/light.js'
+import { MeshNode } from '../src/scene/mesh-node.js'
+import { VolumeNode } from '../src/scene/volume-node.js'
+import {
+    ProgramCamera,
+    clearProgramCameraWrites,
+    commitProgramCamera,
+    defaultProgramCamera,
+    programCameraState,
+    programCameraWrites,
+    projectionMatrix,
+    validateProgramCamera,
+} from '../src/scene/camera-contract.js'
+
+test('SceneNode constructor and setters require own options and dense vector elements', () => {
+    const protoOpts = Object.create({
+        id: 'inherited-node',
+        position: [1, 2, 3],
+        rotation: [10, 20, 30],
+        scale: [2, 3, 4],
+    })
+    const fromInherited = new SceneNode(protoOpts)
+    assert.equal(fromInherited.id, null)
+    assert.deepEqual(fromInherited.position, [0, 0, 0])
+    assert.deepEqual(fromInherited.rotation, [0, 0, 0])
+    assert.deepEqual(fromInherited.scale, [1, 1, 1])
+
+    const arrayOpts = Object.assign([], { id: 'array-node', position: [4, 5, 6] })
+    const fromArray = new SceneNode(arrayOpts)
+    assert.equal(fromArray.id, null)
+    assert.deepEqual(fromArray.position, [0, 0, 0])
+
+    const sparse = []
+    sparse.length = 3
+    sparse[0] = 1
+    sparse[2] = 3
+    const prevProto1 = Object.getOwnPropertyDescriptor(Array.prototype, 1)
+    Object.defineProperty(Array.prototype, 1, { value: 99, configurable: true, writable: true })
+    try {
+        const fromSparse = new SceneNode({ position: sparse, rotation: sparse, scale: sparse })
+        assert.deepEqual(fromSparse.position, [0, 0, 0])
+        assert.deepEqual(fromSparse.rotation, [0, 0, 0])
+        assert.deepEqual(fromSparse.scale, [1, 1, 1])
+
+        assert.throws(() => { fromSparse.position = sparse }, TypeError)
+        assert.throws(() => { fromSparse.rotation = sparse }, TypeError)
+        assert.throws(() => { fromSparse.scale = sparse }, TypeError)
+        assert.throws(() => fromSparse.lookAt(sparse), TypeError)
+    } finally {
+        if (prevProto1) {
+            Object.defineProperty(Array.prototype, 1, prevProto1)
+        } else {
+            delete Array.prototype[1]
+        }
+    }
+
+    const fromOwn = new SceneNode({
+        id: 'own-node',
+        position: new Float32Array([1, 2, 3]),
+        rotation: [10, 20, 30],
+        scale: [2, 2, 2],
+    })
+    assert.equal(fromOwn.id, 'own-node')
+    assert.deepEqual(fromOwn.position, [1, 2, 3])
+    assert.deepEqual(fromOwn.rotation, [10, 20, 30])
+    assert.deepEqual(fromOwn.scale, [2, 2, 2])
+})
+
+test('CameraNode, LightNode, MeshNode, and VolumeNode constructors require own options and dense vectors', () => {
+    const camInherited = new CameraNode(Object.create({
+        id: 'leaked-cam',
+        fov: 90,
+        near: 1,
+        far: 50,
+        position: [1, 2, 3],
+        target: [4, 5, 6],
+        up: [0, 0, 1],
+    }))
+    assert.equal(camInherited.id, 'camera')
+    assert.equal(camInherited.fov, 60)
+    assert.equal(camInherited.near, 0.1)
+    assert.equal(camInherited.far, 1000)
+    assert.deepEqual(camInherited.position, [0, 0, 0])
+    assert.deepEqual(camInherited.target, [0, 0, 0])
+    assert.deepEqual(camInherited.up, [0, 1, 0])
+
+    const lightInherited = new LightNode(Object.create({
+        type: 'spot',
+        position: [1, 2, 3],
+        direction: [0, 1, 0],
+        color: [0.2, 0.3, 0.4],
+        intensity: 5,
+        falloff: 2,
+        angle: 15,
+        penumbra: 0.5,
+    }))
+    assert.equal(lightInherited.id, 'light_point')
+    assert.equal(lightInherited.lightType, 'point')
+    assert.deepEqual(lightInherited.position, [0, 0, 0])
+    assert.deepEqual(lightInherited.direction, [0, -1, 0])
+    assert.deepEqual(lightInherited.color, [1, 1, 1])
+    assert.equal(lightInherited.intensity, 1)
+    assert.equal(lightInherited.falloff, 1)
+    assert.equal(lightInherited.angle, 45)
+    assert.equal(lightInherited.penumbra, 0.1)
+
+    const meshInherited = new MeshNode(Object.create({
+        id: 'leaked-mesh',
+        meshType: 'sphere',
+        meshParams: { radius: 2 },
+        material: 'mat0',
+        planarReflection: true,
+        instances: { count: 4 },
+        position: [1, 2, 3],
+    }))
+    assert.equal(meshInherited.id, 'mesh_undefined')
+    assert.equal(meshInherited.meshType, undefined)
+    assert.deepEqual(meshInherited.meshParams, {})
+    assert.equal(meshInherited.materialId, null)
+    assert.equal(meshInherited.planarReflection, false)
+    assert.equal('instances' in meshInherited, false)
+    assert.deepEqual(meshInherited.position, [0, 0, 0])
+
+    const volInherited = new VolumeNode(Object.create({
+        id: 'leaked-vol',
+        surface: 'vol1',
+        threshold: 0.9,
+        mode: 'voxel',
+        material: 'mat1',
+        position: [1, 2, 3],
+    }))
+    assert.equal(volInherited.id, 'volume_undefined')
+    assert.equal(volInherited.surface, undefined)
+    assert.equal(volInherited.threshold, 0.5)
+    assert.equal(volInherited.mode, 'smooth')
+    assert.equal(volInherited.materialId, null)
+    assert.deepEqual(volInherited.position, [0, 0, 0])
+
+    const sparse = []
+    sparse.length = 3
+    sparse[0] = 0.5
+    sparse[2] = 0.5
+    const camSparse = new CameraNode({ target: sparse, up: sparse })
+    assert.deepEqual(camSparse.target, [0, 0, 0])
+    assert.deepEqual(camSparse.up, [0, 1, 0])
+    const lightSparse = new LightNode({ color: sparse, direction: sparse })
+    assert.deepEqual(lightSparse.color, [1, 1, 1])
+    assert.deepEqual(lightSparse.direction, [0, -1, 0])
+})
+
+test('camera-contract enforces own options, output dimensions, vector elements, and backing fields', () => {
+    const base = defaultProgramCamera()
+    const out = new Float32Array(16)
+
+    // Inherited output dimensions must be rejected.
+    assert.throws(
+        () => projectionMatrix(out, base, Object.create({ width: 100, height: 100 })),
+        RangeError
+    )
+    const arrayOutput = Object.assign([], { width: 100, height: 100 })
+    assert.throws(() => projectionMatrix(out, base, arrayOutput), RangeError)
+
+    // Inherited projection/backend options must be ignored (defaults apply instead of throwing).
+    const defaultProj = projectionMatrix(new Float32Array(16), base, { width: 100, height: 100 })
+    const inheritedProj = projectionMatrix(
+        new Float32Array(16),
+        base,
+        { width: 100, height: 100 },
+        Object.create({ projection: 'fisheye', backend: 'metal' })
+    )
+    assert.deepEqual(inheritedProj, defaultProj)
+
+    // Inherited _state / _written on a spoofed ProgramCamera wrapper must be rejected.
+    const realCam = new ProgramCamera()
+    const spoofCam = Object.create(realCam)
+    assert.throws(() => commitProgramCamera(spoofCam, { fov: 50 }), TypeError)
+    assert.throws(() => programCameraState(spoofCam), TypeError)
+    assert.throws(() => programCameraWrites(spoofCam), TypeError)
+    assert.throws(() => clearProgramCameraWrites(spoofCam), TypeError)
+
+    // Sparse arrays and inherited array-like vectors must be rejected by validateProgramCamera and ProgramCamera.set.
+    const inheritedVec = Object.create({ length: 3, 0: 1, 1: 2, 2: 3 })
+    assert.throws(() => validateProgramCamera({ ...base, pos: inheritedVec }), TypeError)
+    assert.throws(() => realCam.set({ pos: inheritedVec }), TypeError)
+
+    const sparse = []
+    sparse.length = 3
+    sparse[0] = 1
+    sparse[2] = 3
+    const prevProto1 = Object.getOwnPropertyDescriptor(Array.prototype, 1)
+    Object.defineProperty(Array.prototype, 1, { value: 2, configurable: true, writable: true })
+    try {
+        assert.throws(() => validateProgramCamera({ ...base, pos: sparse }), TypeError)
+        assert.throws(() => realCam.set({ pos: sparse }), TypeError)
+    } finally {
+        if (prevProto1) {
+            Object.defineProperty(Array.prototype, 1, prevProto1)
+        } else {
+            delete Array.prototype[1]
+        }
+    }
+})

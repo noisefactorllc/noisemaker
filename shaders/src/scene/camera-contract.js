@@ -1,5 +1,6 @@
 // shaders/src/scene/camera-contract.js
 import { lookAtMatrix, orthographicMatrix, perspectiveMatrix } from './math.js'
+import { ownOption } from './node.js'
 
 /**
  * The camera contract: the conventions every renderer and effect shares, the
@@ -296,6 +297,16 @@ function field(type, value, min, max) {
     })
 }
 
+function isOwnVec3(value) {
+    if (value === null || typeof value !== 'object') return false
+    if (value instanceof DataView || value instanceof BigInt64Array || value instanceof BigUint64Array) {
+        return false
+    }
+    if (ArrayBuffer.isView(value)) return value.length === 3
+    return Object.hasOwn(value, 'length') && value.length === 3 &&
+        Object.hasOwn(value, 0) && Object.hasOwn(value, 1) && Object.hasOwn(value, 2)
+}
+
 /** A fresh copy of the default program camera. */
 export function defaultProgramCamera() {
     const camera = {}
@@ -330,7 +341,7 @@ export function validateProgramCamera(camera) {
     for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
         const value = Object.hasOwn(camera, name) ? camera[name] : undefined
         if (spec.type === 'vec3') {
-            const valid = value != null && typeof value === 'object' && value.length === 3 &&
+            const valid = isOwnVec3(value) &&
                 [0, 1, 2].every(i => typeof value[i] === 'number' && Number.isFinite(value[i]))
             if (!valid) throw new TypeError(`camera.${name} must be three finite numbers`)
         } else if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -423,7 +434,7 @@ function applyCameraFields(camera, fields) {
     const next = { ...camera._state }
     for (const [name, value] of Object.entries(fields)) {
         if (!Object.hasOwn(CAMERA_FIELDS, name)) throw new TypeError(`camera has no field '${name}'`)
-        next[name] = CAMERA_FIELDS[name].type === 'vec3' && value != null && typeof value === 'object' && value.length === 3
+        next[name] = CAMERA_FIELDS[name].type === 'vec3' && isOwnVec3(value)
             ? [value[0], value[1], value[2]]
             : value
     }
@@ -449,6 +460,7 @@ function isNumericMatrix16(value) {
  */
 export function commitProgramCamera(camera, fields) {
     if (!camera || typeof camera !== 'object' || Array.isArray(camera) ||
+        !Object.hasOwn(camera, '_state') ||
         !camera._state || typeof camera._state !== 'object' || Array.isArray(camera._state)) {
         throw new TypeError('commitProgramCamera requires a ProgramCamera instance')
     }
@@ -463,7 +475,7 @@ export function commitProgramCamera(camera, fields) {
  * @returns {Set<string>}
  */
 export function programCameraWrites(camera) {
-    if (!camera || typeof camera !== 'object' || !(camera._written instanceof Set)) {
+    if (!camera || typeof camera !== 'object' || !Object.hasOwn(camera, '_written') || !(camera._written instanceof Set)) {
         throw new TypeError('programCameraWrites requires a ProgramCamera instance')
     }
     return camera._written
@@ -474,7 +486,7 @@ export function programCameraWrites(camera) {
  * @param {ProgramCamera} camera
  */
 export function clearProgramCameraWrites(camera) {
-    if (!camera || typeof camera !== 'object' || !(camera._written instanceof Set)) {
+    if (!camera || typeof camera !== 'object' || !Object.hasOwn(camera, '_written') || !(camera._written instanceof Set)) {
         throw new TypeError('clearProgramCameraWrites requires a ProgramCamera instance')
     }
     camera._written.clear()
@@ -504,6 +516,7 @@ for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
  */
 export function programCameraState(camera) {
     if (!camera || typeof camera !== 'object' || Array.isArray(camera) ||
+        !Object.hasOwn(camera, '_state') ||
         !camera._state || typeof camera._state !== 'object' || Array.isArray(camera._state)) {
         throw new TypeError('programCameraState requires a ProgramCamera instance')
     }
@@ -551,9 +564,11 @@ export function projectionMatrix(out, camera, output, options = {}) {
     if (!camera || typeof camera !== 'object' || Array.isArray(camera)) {
         throw new TypeError('projectionMatrix requires a camera object')
     }
-    const { projection = 'perspective', backend = 'webgl2' } =
-        options && typeof options === 'object' ? options : {}
-    if (!(Number.isFinite(output?.width) && Number.isFinite(output?.height) && output.width > 0 && output.height > 0)) {
+    const projection = ownOption(options, 'projection', 'perspective')
+    const backend = ownOption(options, 'backend', 'webgl2')
+    const width = ownOption(output, 'width')
+    const height = ownOption(output, 'height')
+    if (!(typeof width === 'number' && Number.isFinite(width) && typeof height === 'number' && Number.isFinite(height) && width > 0 && height > 0)) {
         throw new RangeError('the output must have a positive width and height')
     }
     if (projection !== 'perspective' && projection !== 'orthographic') {
@@ -562,7 +577,7 @@ export function projectionMatrix(out, camera, output, options = {}) {
     if (backend !== 'webgl2' && backend !== 'webgpu') {
         throw new RangeError(`unknown backend '${formatDiagnosticValue(backend)}'`)
     }
-    const aspect = output.width / output.height
+    const aspect = width / height
     if (projection === 'perspective') {
         perspectiveMatrix(out, camera.fov, aspect, camera.near, camera.far)
     } else {
