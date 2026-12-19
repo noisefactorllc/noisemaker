@@ -261,6 +261,27 @@ test('readPixels destroys stagingBuffer on mapAsync rejection, getMappedRange fa
         assertEqual(doubleDestroys.length, 0, 'no double destroy on success')
         backend.destroy()
     }
+
+    // 4. Missing texture error formats Symbol, null-prototype, and throwing IDs safely
+    {
+        const { device } = createTrackingDevice()
+        const backend = new WebGPUBackend(device, null)
+        for (const [bad, pattern] of [
+            [Symbol('sym'), /^Texture Symbol\(sym\) not found$/],
+            [Object.create(null), /^Texture \[object Object\] not found$/],
+            [{ toString() { throw new Error('boom') } }, /^Texture \[object Object\] not found$/]
+        ]) {
+            let caught = null
+            try {
+                await backend.readPixels(bad)
+            } catch (err) {
+                caught = err
+            }
+            assert(caught instanceof Error, 'missing texture must throw Error')
+            assert(pattern.test(caught.message), `unexpected missing texture message: ${caught.message}`)
+        }
+        backend.destroy()
+    }
 })
 
 test('uploadMeshData and uploadDataTexture destroy staged textures and preserve existing entries on error', () => {

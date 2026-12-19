@@ -5793,7 +5793,7 @@ export class WebGPUBackend extends Backend {
         }
         const tex = this.textures.get(textureId)
         if (!tex) {
-            throw new Error(`Texture ${textureId} not found`)
+            throw new Error(`Texture ${safeErrorString(textureId)} not found`)
         }
 
         const { handle, width, height, gpuFormat, format } = tex
