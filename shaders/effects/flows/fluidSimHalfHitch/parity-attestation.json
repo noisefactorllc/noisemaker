@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimHalfHitch",
-  "sourceHash": "0b9e60fdec847d0d529266227bd6574c93f6f9eb273951d5b599ec34061cfb6e",
+  "sourceHash": "1f1f1d509bab739671328ab932b729f30808fca946fcd63f756c48b41df49490",
   "caseHash": "583636c765264fedafc23b17d5e85657659d30f9ff40dc0706776afd184f0eda",
   "resolution": [
     64,

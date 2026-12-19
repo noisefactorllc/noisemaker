@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/fpSaltMine",
-  "sourceHash": "4635b274a2a6497827b46b032f313c78a9247b1fc42d1b623adc02971be642ba",
+  "sourceHash": "da684b70ec85deb3e802548fd1651bf80271bc76c75074f6260c9db369311bf0",
   "caseHash": "419a53ab0a83d51ed79d63c980dba25e62ea36b0412cb485433b7c9d41904c22",
   "resolution": [
     64,

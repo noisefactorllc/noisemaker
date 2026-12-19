@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/fpVoluteTower",
-  "sourceHash": "24ae7b21f12216c5754f4a4cc8e46e91adb6145beea8e64f661f93b25ae3e677",
+  "sourceHash": "cb7d4b03ac6b2a4c5d5e805894b42a4375ac6ffcc85ffe52ab9179974c4e9736",
   "caseHash": "595ae8984f4bf3e06aaed35aea1cfc316ecb71cc38f08736a80b83ce7c9e6498",
   "resolution": [
     64,
