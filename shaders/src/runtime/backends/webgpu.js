@@ -1185,13 +1185,15 @@ export class WebGPUBackend extends Backend {
             return { width: 0, height: 0 }
         }
 
-        const flipY = options.flipY !== false
+        const opts = options && typeof options === 'object' ? options : null
+        const flipY = !(opts && Object.hasOwn(opts, 'flipY') && opts.flipY === false)
+        const optContext2d = opts && Object.hasOwn(opts, 'context2d') ? opts.context2d : undefined
 
         // A program that declares `gamut p3` decodes its media in Display P3
         // (gamutOf, which the pipeline sets). Camera frames and a 2D
         // canvas whose context is srgb keep the default upload.
-        if (this.gamutOf?.() === 'p3' && decodesInDisplayP3(source, options.context2d)) {
-            const p3Context2d = options.context2d?.canvas === source ? options.context2d : null
+        if (this.gamutOf?.() === 'p3' && decodesInDisplayP3(source, optContext2d)) {
+            const p3Context2d = optContext2d?.canvas === source ? optContext2d : null
             const uploaded = this._uploadDisplayP3(id, source, width, height, flipY, p3Context2d)
             if (uploaded) return uploaded
         }
@@ -1239,7 +1241,7 @@ export class WebGPUBackend extends Backend {
             // here created a 2D context on a canvas that had none yet, and a
             // canvas keeps the first context type it gets, so the renderer that
             // owned it could no longer take a WebGPU or WebGL2 context.
-            const context2d = options.context2d?.canvas === source ? options.context2d : null
+            const context2d = optContext2d?.canvas === source ? optContext2d : null
             if (context2d?.getContextAttributes?.().willReadFrequently) {
                 const pixels = context2d.getImageData(0, 0, width, height).data
                 const rowBytes = width * 4

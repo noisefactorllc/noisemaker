@@ -1360,6 +1360,65 @@ test('packUniforms sizes aligned float+mat3 and float+vec3 pairs without overflo
     assertEqual(vecView.getFloat32(19 * 32 + 24, true), 49, 'last vec3.z must pack at offset 632')
 })
 
+test('GAP-815: updateTextureFromSource requires own flipY and context2d option properties', () => {
+    const prevCanvas = globalThis.HTMLCanvasElement
+    const prevVideo = globalThis.HTMLVideoElement
+    const prevImage = globalThis.HTMLImageElement
+    const prevBitmap = globalThis.ImageBitmap
+    const prevUsage = globalThis.GPUTextureUsage
+    globalThis.HTMLCanvasElement = class {}
+    globalThis.HTMLVideoElement = class {}
+    globalThis.HTMLImageElement = class {}
+    globalThis.ImageBitmap = class {}
+    globalThis.GPUTextureUsage = { TEXTURE_BINDING: 1, COPY_DST: 2, RENDER_ATTACHMENT: 4 }
+    try {
+        const make = () => {
+            const calls = []
+            const b = Object.create(WebGPUBackend.prototype)
+            b.textures = new Map()
+            b.gamutOf = () => 'srgb'
+            b.device = {
+                createTexture: () => ({ createView: () => ({}), destroy: () => {} }),
+                queue: {
+                    copyExternalImageToTexture: (src) => calls.push({ fn: 'copy', flipY: src.flipY }),
+                    writeTexture: () => calls.push({ fn: 'write' }),
+                },
+            }
+            return { b, calls }
+        }
+        const canvas = Object.assign(new globalThis.HTMLCanvasElement(), { width: 2, height: 2 })
+
+        const inh = make()
+        inh.b.updateTextureFromSource('t1', canvas, Object.create({ flipY: false }))
+        assertEqual(inh.calls[0]?.flipY, true, 'inherited flipY: false must be ignored')
+
+        const own = make()
+        own.b.updateTextureFromSource('t1', canvas, { flipY: false })
+        assertEqual(own.calls[0]?.flipY, false, 'own flipY: false must apply')
+
+        const shadowed = make()
+        shadowed.b.updateTextureFromSource('t1', canvas, Object.assign(Object.create({ flipY: false }), { flipY: undefined }))
+        assertEqual(shadowed.calls[0]?.flipY, true, 'own undefined flipY must fall back to default true')
+
+        const nil = make()
+        nil.b.updateTextureFromSource('t1', canvas, null)
+        assertEqual(nil.calls[0]?.flipY, true, 'null options must fall back to default true')
+
+        let ctxGetterCalls = 0
+        const ctxProto = {}
+        Object.defineProperty(ctxProto, 'context2d', { get() { ctxGetterCalls++; return { canvas, getContextAttributes: () => ({ willReadFrequently: true }) } } })
+        const ctxTest = make()
+        ctxTest.b.updateTextureFromSource('t1', canvas, Object.create(ctxProto))
+        assertEqual(ctxGetterCalls, 0, 'inherited context2d getter must not be invoked')
+    } finally {
+        globalThis.HTMLCanvasElement = prevCanvas
+        globalThis.HTMLVideoElement = prevVideo
+        globalThis.HTMLImageElement = prevImage
+        globalThis.ImageBitmap = prevBitmap
+        globalThis.GPUTextureUsage = prevUsage
+    }
+})
+
 async function runTests() {
     console.log('\n=== Running WebGPU Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {
