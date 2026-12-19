@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimDoubleHelix",
-  "sourceHash": "b66f508a879023ba3b95b63fbcdccce0978328bd7a648da38b9d9bc2c1e140dc",
+  "sourceHash": "6bf60c3428f0c0fd83db81b1b0a08082f3eb885a1d61b2ecafee3d7753b2b95a",
   "caseHash": "420595bc2740ec529657576dd0061e09365f0b7e5aeb8bb820dfe20e939e233d",
   "resolution": [
     64,

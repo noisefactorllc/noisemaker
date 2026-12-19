@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/abAfterglowRefraction",
-  "sourceHash": "4f5cd785f7f8cdc79cf120717826c571538fd33536b4968171d3469319639e99",
+  "sourceHash": "8b71ec75a2b386d9286fe9cf5ca356acd67c414296751fb9775ea832b0d04bc2",
   "caseHash": "deb33d28400f962a730e0f69380d29c2a3cdb2113552a1cab55203939439ce25",
   "resolution": [
     64,
