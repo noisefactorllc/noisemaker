@@ -614,6 +614,19 @@ function assertSameFloats(actual, expected, label) {
   assert.deepStrictEqual(Array.from(valid.positions), [1, 2, 3, 4, 5, 6, 7, 8, 9])
 }
 
+// parseOBJ rejects trailing garbage in v, vt, and vn float tokens (GAP-717)
+{
+  const malformed = parseOBJ('v 1.5foo 2bar 3baz\nvn 0bad 1junk 0\nvt 0.5x 0.25y\nf 1/1/1 1/1/1 1/1/1\n')
+  assert.deepStrictEqual(Array.from(malformed.positions), [0, 0, 0, 0, 0, 0, 0, 0, 0])
+  assert.deepStrictEqual(Array.from(malformed.normals), [0, 0, 1, 0, 0, 1, 0, 0, 1])
+  assert.deepStrictEqual(Array.from(malformed.uvs), [0, 0, 0, 0, 0, 0])
+
+  const validSci = parseOBJ('v +1.5e1 -.5 2.\nvn 0 3.0e0 4\nvt .25 0.75\nf 1/1/1 1/1/1 1/1/1\n')
+  assert.deepStrictEqual(Array.from(validSci.positions), [15, -0.5, 2, 15, -0.5, 2, 15, -0.5, 2])
+  assert.ok(Math.abs(validSci.normals[1] - 0.6) < 1e-6 && Math.abs(validSci.normals[2] - 0.8) < 1e-6)
+  assert.deepStrictEqual(Array.from(validSci.uvs), [0.25, 0.75, 0.25, 0.75, 0.25, 0.75])
+}
+
 /** Encode an ArrayBuffer as the base64 data: URI a JSON glTF embeds. */
 function dataURI(buffer) {
   const bytes = new Uint8Array(buffer)

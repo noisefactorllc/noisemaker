@@ -12,9 +12,16 @@
  */
 import { Geometry } from '../geometry/geometry.js'
 
+const OBJ_FLOAT_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/
+
+function parseStrictFiniteFloat(token) {
+    if (typeof token !== 'string' || !OBJ_FLOAT_PATTERN.test(token)) return null
+    const value = Number(token)
+    return Number.isFinite(value) ? value || 0 : null
+}
+
 function parseFiniteFloat(token) {
-    const value = parseFloat(token)
-    return Number.isFinite(value) ? value || 0 : 0
+    return parseStrictFiniteFloat(token) ?? 0
 }
 
 /**
@@ -63,11 +70,11 @@ export function parseOBJ(objText) {
             }
 
             case 'vn': {
-                // Vertex normal: vn x y z (normalize to unit length; null if zero or non-finite)
-                const x = parseFloat(parts[1])
-                const y = parseFloat(parts[2])
-                const z = parseFloat(parts[3])
-                if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+                // Vertex normal: vn x y z (normalize to unit length; null if invalid, zero, or non-finite)
+                const x = parseStrictFiniteFloat(parts[1])
+                const y = parseStrictFiniteFloat(parts[2])
+                const z = parseStrictFiniteFloat(parts[3])
+                if (x !== null && y !== null && z !== null) {
                     const maxComp = Math.max(Math.abs(x), Math.abs(y), Math.abs(z))
                     if (maxComp > 0) {
                         const sx = x / maxComp
