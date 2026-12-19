@@ -109,7 +109,7 @@ test('packageEntries rejects invalid dir and catalog shared/ path traversal or N
     }
 })
 
-test('zipEntries validates array input, clamps MS-DOS years past 2107, and rejects filenames over 65535 bytes', () => {
+test('zipEntries validates array input, clamps MS-DOS years past 2107, and rejects filenames over 65535 bytes', t => {
     assert.throws(() => zipEntries(null), TypeError)
     assert.throws(() => zipEntries('not-an-array'), TypeError)
 
@@ -117,8 +117,11 @@ test('zipEntries validates array input, clamps MS-DOS years past 2107, and rejec
     try {
         const sample = path.join(tmp, 'sample.txt')
         fs.writeFileSync(sample, 'hello')
-        const future = new Date(2150, 5, 15, 12, 0, 0)
-        fs.utimesSync(sample, future, future)
+        // Supply a fixed midyear instant without relying on the filesystem's timestamp range.
+        const future = new Date('2150-06-15T12:00:00Z')
+        const stat = fs.statSync
+        t.mock.method(fs, 'statSync', (file, ...args) =>
+            file === sample ? { mtime: future } : stat(file, ...args))
 
         const buf = zipEntries([['sample.txt', sample]])
         const dosDate = buf.readUInt16LE(12)
