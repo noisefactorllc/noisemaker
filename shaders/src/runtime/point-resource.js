@@ -1616,9 +1616,13 @@ function isPointsEmitOp(op) {
     return typeof op === 'string' && (op === 'pointsEmit' || op.endsWith('.pointsEmit') || op.endsWith('/pointsEmit'))
 }
 
-function parseCanonicalStepKey(key) {
-    if (typeof key !== 'string' || !/^(?:0|[1-9]\d*)$/.test(key)) return null
-    const step = Number(key)
+export function parseCanonicalStepKey(value) {
+    if (typeof value === 'number') {
+        if (!Number.isSafeInteger(value) || value < 0) return null
+        return value === 0 ? 0 : value
+    }
+    if (typeof value !== 'string' || !/^(?:0|[1-9]\d*)$/.test(value)) return null
+    const step = Number(value)
     return Number.isSafeInteger(step) ? step : null
 }
 

@@ -20,7 +20,7 @@ import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { capabilityUseOf } from '../portable/capabilities.js'
 import { coerceDiscreteInt } from '../lang/discrete-int.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
-import { PointResource } from './point-resource.js'
+import { PointResource, parseCanonicalStepKey } from './point-resource.js'
 import { computeTextureBytes } from './gpu-memory-budget.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
@@ -3815,10 +3815,8 @@ export class Pipeline {
         if (typeof idOrStep === 'string' && this._pointResources.has(idOrStep)) {
             return this._pointResources.get(idOrStep)
         }
-        const step = typeof idOrStep === 'number'
-            ? idOrStep
-            : (typeof idOrStep === 'string' && /^\d+$/.test(idOrStep) ? Number(idOrStep) : NaN)
-        if (Number.isSafeInteger(step) && step >= 0) {
+        const step = parseCanonicalStepKey(idOrStep)
+        if (step !== null) {
             for (const resource of this._pointResources.values()) {
                 if (resource.ownerStep === step) return resource
             }
@@ -3849,7 +3847,9 @@ export class Pipeline {
         const time = opts.time !== undefined ? opts.time : this.lastTime
         const targetOwnerSteps = new Set()
         if (opts.emitterStep !== undefined && opts.emitterStep !== null) {
-            targetOwnerSteps.add(Number(opts.emitterStep))
+            const ownerStep = parseCanonicalStepKey(opts.emitterStep)
+            if (ownerStep === null) return 0
+            targetOwnerSteps.add(ownerStep)
         }
 
         const stepStateKeys = this.graph?.stepStateKeys || {}
@@ -3867,7 +3867,8 @@ export class Pipeline {
             if (targetOwnerSteps.size > 0 && !particleEntries.some(entry => targetOwnerSteps.has(entry.ownerStep))) {
                 continue
             }
-            const stepNum = Number(stepKey)
+            const stepNum = parseCanonicalStepKey(stepKey)
+            if (stepNum === null) continue
             readOnlyConsumerSteps.add(stepNum)
             const ownTrails = new Set()
             for (const virtualId of Object.values(rec.state || {})) {

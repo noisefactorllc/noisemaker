@@ -2549,10 +2549,106 @@ test('getPointResource rejects non-step coercion and unsafe integers without thr
     if (p.getPointResource('0') !== r0) throw new Error('expected digit string 0 to match')
     if (p.getPointResource('r0') !== r0) throw new Error('expected id string r0 to match')
     if (p.getPointResource(undefined) !== r0) throw new Error('expected undefined to return first resource')
-    for (const bad of [Symbol('s'), Object.create(null), '', '   ', false, true, [], 1n, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    for (const bad of [Symbol('s'), Object.create(null), '', '   ', '00', '02', false, true, [], 1n, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
         if (p.getPointResource(bad) !== null) {
             throw new Error(`expected null for non-step input ${typeof bad}`)
         }
+    }
+})
+
+test('renderFrozenPointConsumers reuses parseCanonicalStepKey for emitterStep and stepStateKeys (GAP-699)', () => {
+    const p = Object.create(Pipeline.prototype)
+    p._disposed = false
+    p.isCompiling = false
+    p.lastTime = 0
+    p.graph = {
+        stepStateKeys: {
+            '0': {
+                state: { trail: 'global_trail0' },
+                shared: { x: { group: 'particles', ownerStep: 0, role: 'reader', resourceRole: 'read' } },
+            },
+            badStep: {
+                state: { trail: 'global_trail0' },
+                shared: { x: { group: 'particles', ownerStep: 0, role: 'reader', resourceRole: 'read' } },
+            },
+            '00': {
+                state: { trail: 'global_trail0' },
+                shared: { x: { group: 'particles', ownerStep: 0, role: 'reader', resourceRole: 'read' } },
+            },
+        },
+        passes: [{ stepIndex: 0, outputs: { out: 'global_trail0' }, storageTextures: {} }],
+        textures: new Map(),
+    }
+    p.surfaces = new Map([['trail0', { read: 't0', write: 't1' }]])
+    p.parseGlobalName = (id) => id === 'global_trail0' ? 'trail0' : null
+    p.keepsFinalBindings = () => false
+    p.simulationTextureKey = () => null
+    p._simulation = { stateKeys: new Set() }
+    p.writeViewGlobals = () => {}
+    p.updateGlobalUniforms = () => {}
+    p.getFrameState = () => ({})
+    p.executeGraphPass = () => 1
+    p.frameReadTextures = new Map()
+    p.frameWriteTextures = new Map()
+    p._mipTargets = []
+    p._pointResources = new Map()
+    p.backend = {
+        textures: new Map(),
+        beginFrame() {},
+        endFrame() {},
+        createTexture() {},
+        copyTexture() {},
+        destroyTexture() {},
+    }
+
+    for (const bad of [
+        Symbol('s'),
+        Object.create(null),
+        { valueOf() { throw new Error('boom') } },
+        '',
+        '   ',
+        '00',
+        '02',
+        false,
+        true,
+        [],
+        1n,
+        -1,
+        1.5,
+        'foo',
+        Number.MAX_SAFE_INTEGER + 1,
+    ]) {
+        const count = p.renderFrozenPointConsumers({ emitterStep: bad })
+        if (count !== 0) {
+            throw new Error(`expected 0 for invalid emitterStep (${typeof bad}), got ${count}`)
+        }
+    }
+    if (p.renderFrozenPointConsumers({ emitterStep: 0 }) !== 1) {
+        throw new Error('expected 1 for valid emitterStep 0')
+    }
+    if (p.renderFrozenPointConsumers({ emitterStep: -0 }) !== 1) {
+        throw new Error('expected 1 for valid emitterStep -0')
+    }
+    if (p.renderFrozenPointConsumers({ emitterStep: '0' }) !== 1) {
+        throw new Error('expected 1 for valid emitterStep "0"')
+    }
+    if (p.renderFrozenPointConsumers({ emitterStep: 1 }) !== 0) {
+        throw new Error('expected 0 for unmatched emitterStep 1')
+    }
+
+    // Non-canonical and non-numeric step keys alone must be skipped (never added as NaN or 0).
+    p.graph.stepStateKeys = {
+        badStep: {
+            state: { trail: 'global_trail0' },
+            shared: { x: { group: 'particles', ownerStep: 0, role: 'reader', resourceRole: 'read' } },
+        },
+        '00': {
+            state: { trail: 'global_trail0' },
+            shared: { x: { group: 'particles', ownerStep: 0, role: 'reader', resourceRole: 'read' } },
+        },
+    }
+    if (p.renderFrozenPointConsumers({ emitterStep: 0 }) !== 0) {
+        throw new Error('expected 0 when only non-canonical or non-numeric step keys exist')
     }
 })
 
