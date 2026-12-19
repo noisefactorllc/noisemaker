@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/stoneSeed",
-  "sourceHash": "340a27d2cfb94ef8b96443ceb063acdb50d0c41a60ddf0416a55079b72cdb088",
+  "sourceHash": "23aef0e569d704cbcb4ec554ba00aea40f2ccbd571d77ac7dfd683423278b991",
   "caseHash": "2d7e8c2339190ab80dd483c1f46b928b1fe32967463c074db35b099befa16d22",
   "resolution": [
     64,
