@@ -154,7 +154,7 @@ export class PointOperatorContractError extends Error {
     }
 }
 
-function formatValue(value) {
+export function formatValue(value) {
     if (typeof value === 'symbol') return value.toString()
     try {
         return String(value)

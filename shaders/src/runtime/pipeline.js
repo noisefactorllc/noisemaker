@@ -20,7 +20,7 @@ import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { capabilityUseOf } from '../portable/capabilities.js'
 import { coerceDiscreteInt } from '../lang/discrete-int.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
-import { PointResource, parseCanonicalStepKey } from './point-resource.js'
+import { PointResource, formatValue, parseCanonicalStepKey } from './point-resource.js'
 import { computeTextureBytes } from './gpu-memory-budget.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
@@ -2161,7 +2161,7 @@ export class Pipeline {
                 const raw = value.fn(this.globalUniforms)
                 const coerced = coerceDiscreteInt(raw, { min: spec.min, max: spec.max }, true)
                 if (!coerced.ok) {
-                    throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${raw})`)
+                    throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${formatValue(raw)})`)
                 }
                 pass.uniforms[name] = coerced.value
                 pass.uniforms[scopedName] = coerced.value
@@ -4984,7 +4984,7 @@ export class Pipeline {
             }
             const coerced = coerceDiscreteInt(resolved, { min: paramSpec.min, max: paramSpec.max }, isFrameFunction)
             if (!coerced.ok) {
-                throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${resolved})`)
+                throw new RangeError(`Automation value for integer parameter must be finite and within |round(value)| < 2^24 (got ${formatValue(resolved)})`)
             }
             return coerced.value
         }

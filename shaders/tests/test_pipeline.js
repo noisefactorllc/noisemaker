@@ -2652,4 +2652,36 @@ test('renderFrozenPointConsumers reuses parseCanonicalStepKey for emitterStep an
     }
 })
 
+test('resolveGraphTextureSizeFunctions and resolveUniformValue format toxic rejected values safely in RangeError', () => {
+    const toxic = [
+        [Symbol('s'), /^Automation value for integer parameter must be finite and within \|round\(value\)\| < 2\^24 \(got Symbol\(s\)\)$/],
+        [Object.create(null), /^Automation value for integer parameter must be finite and within \|round\(value\)\| < 2\^24 \(got \[object Object\]\)$/],
+        [{ toString() { throw new Error('boom') } }, /^Automation value for integer parameter must be finite and within \|round\(value\)\| < 2\^24 \(got \[object Object\]\)$/],
+    ]
+    for (const [bad, pattern] of toxic) {
+        const p = Object.create(Pipeline.prototype)
+        p.globalUniforms = {}
+        p.externalState = {}
+        p.graph = {
+            edition: '2.0',
+            passes: [{
+                uniforms: { stateSize: { type: 'function', fn: () => bad } },
+                scopedParams: { stateSize: 'global_stateSize' },
+                uniformSpecs: { stateSize: { type: 'int', min: 1, max: 16 } },
+            }],
+        }
+        let err1 = null
+        try { p.resolveGraphTextureSizeFunctions() } catch (e) { err1 = e }
+        if (!(err1 instanceof RangeError) || !pattern.test(err1.message)) {
+            throw new Error(`resolveGraphTextureSizeFunctions threw unexpected error: ${err1}`)
+        }
+
+        let err2 = null
+        try { p.resolveUniformValue({ type: 'function', fn: () => bad }, 0, { type: 'int', min: 1, max: 16 }) } catch (e) { err2 = e }
+        if (!(err2 instanceof RangeError) || !pattern.test(err2.message)) {
+            throw new Error(`resolveUniformValue threw unexpected error: ${err2}`)
+        }
+    }
+})
+
 runTests()
