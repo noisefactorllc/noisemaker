@@ -3096,4 +3096,36 @@ test('GAP-796: Pipeline constructor, resolveDimension, and renderFrozenPointCons
     if (aborted !== 0) throw new Error(`own invalid emitterStep should return 0, got ${aborted}`)
 })
 
+test('GAP-831: renderPaced tolerates null options and requires own drainAfterDraw', async () => {
+    const run = async (options) => {
+        let waits = 0
+        const p = Object.create(Pipeline.prototype)
+        p._disposed = false
+        p.isCompiling = false
+        Object.defineProperty(p, 'hasSimulation', { value: true })
+        p.graph = {}
+        p.backend = {
+            isContextLost: false,
+            waitForSubmittedWork: async () => { waits++ },
+            trackPendingFrameWork: () => {},
+        }
+        p.cancelSceneSplit = () => {}
+        p.advancePaced = () => Promise.resolve()
+        p.draw = () => {}
+        await p.renderPaced(0, 0, options)
+        return waits
+    }
+    if (await run(null) !== 1) throw new Error('null options must default drainAfterDraw to true')
+    if (await run(undefined) !== 1) throw new Error('undefined options must default drainAfterDraw to true')
+    if (await run(Object.create({ drainAfterDraw: false })) !== 1) throw new Error('inherited drainAfterDraw must be ignored')
+    Object.prototype.drainAfterDraw = false
+    try {
+        if (await run({}) !== 1) throw new Error('Object.prototype.drainAfterDraw must be ignored')
+        if (await run({ drainAfterDraw: undefined }) !== 1) throw new Error('own undefined drainAfterDraw must default to true')
+        if (await run({ drainAfterDraw: false }) !== 0) throw new Error('own drainAfterDraw: false must be honored')
+    } finally {
+        delete Object.prototype.drainAfterDraw
+    }
+})
+
 runTests()

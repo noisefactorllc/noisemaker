@@ -4760,7 +4760,9 @@ export class Pipeline {
      * @param {boolean} [options.drainAfterDraw=true] - Await final queue completion after draw()
      * @returns {Promise<void>|null}
      */
-    renderPaced(time = 0, presentationTimestamp, { drainAfterDraw = true } = {}) {
+    renderPaced(time = 0, presentationTimestamp, options) {
+        const opts = options && typeof options === 'object' ? options : {}
+        const drainAfterDraw = Object.hasOwn(opts, 'drainAfterDraw') && opts.drainAfterDraw !== undefined ? opts.drainAfterDraw : true
         if (this._disposed || this.isCompiling) return null
         this.cancelSceneSplit()
         if (!this.hasSimulation) {
