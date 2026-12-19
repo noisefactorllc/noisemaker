@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { GBufferConfig } from '../src/rendering/gbuffer.js'
+
+test('GBufferConfig rejects unsafe integer dimensions in constructor and resize', () => {
+    for (const badDim of [Number.MAX_SAFE_INTEGER + 1, 1e25, 1e30]) {
+        assert.throws(() => new GBufferConfig(badDim, 64), RangeError)
+        assert.throws(() => new GBufferConfig(64, badDim), RangeError)
+    }
+
+    const config = new GBufferConfig(128, 128)
+    for (const badDim of [Number.MAX_SAFE_INTEGER + 1, 1e25]) {
+        assert.throws(() => config.resize(badDim, 64), RangeError)
+        assert.throws(() => config.resize(64, badDim), RangeError)
+    }
+    assert.equal(config.width, 128)
+    assert.equal(config.height, 128)
+})
+
+test('GBufferConfig.getDeferredLightingShader rejects numLights above 32-bit signed integer range', () => {
+    const config = new GBufferConfig(64, 64)
+    for (const backend of ['glsl', 'wgsl']) {
+        for (const badLights of [0x80000000, 0x100000000, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER + 1, 1e25]) {
+            assert.throws(
+                () => config.getDeferredLightingShader(backend, badLights),
+                RangeError
+            )
+        }
+        const ok = config.getDeferredLightingShader(backend, 4)
+        assert.match(ok, /NUM_LIGHTS/)
+        const maxOk = config.getDeferredLightingShader(backend, 0x7fffffff)
+        assert.match(maxOk, /2147483647/)
+    }
+})

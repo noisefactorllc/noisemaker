@@ -28,14 +28,14 @@ function formatDiagnosticArg(value) {
 }
 
 function assertPositiveDimension(value, name) {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new RangeError(`GBufferConfig ${name} must be a positive integer, got ${formatDiagnosticArg(value)}`)
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw new RangeError(`GBufferConfig ${name} must be a positive safe integer, got ${formatDiagnosticArg(value)}`)
   }
 }
 
 function assertPositiveLightCount(numLights) {
-  if (typeof numLights !== 'number' || !Number.isInteger(numLights) || numLights < 1) {
-    throw new RangeError(`GBufferConfig numLights must be a positive integer, got ${formatDiagnosticArg(numLights)}`)
+  if (typeof numLights !== 'number' || !Number.isSafeInteger(numLights) || numLights < 1 || numLights > 0x7fffffff) {
+    throw new RangeError(`GBufferConfig numLights must be a positive 32-bit signed integer, got ${formatDiagnosticArg(numLights)}`)
   }
 }
 
