@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/plasmaGyre",
-  "sourceHash": "a81b019b47958377d8a9689731f94d203a0e1d8a1c5f4f1ca0e50ca49117f9c0",
+  "sourceHash": "6600f3e2a5ebbebf481f4f50d43689c91c61509ecc68ae7fd8092134789df9ff",
   "caseHash": "f4492afb10e6dcb5160325469a31093df549aa92e397da3cd490ea55c63a9e0a",
   "resolution": [
     64,

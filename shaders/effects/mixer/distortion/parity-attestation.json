@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "mixer/distortion",
-  "sourceHash": "c0c3c5a2cdff6d4af9499c2674b063fa272af07dd8f3e60da96b868bbdeb0bff",
+  "sourceHash": "8024bc65286bfc33b004a0636821a06112ba38799c3150ad2db93eb252ecb4fb",
   "caseHash": "039bd5efb49c8da38c8477d6c4f18f35318ec405f40e6659913b9dfad906f271",
   "resolution": [
     64,
