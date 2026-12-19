@@ -11,7 +11,7 @@
     // basePath must point to the directory containing effects/ folder
     // bundlePath must point to the effects/ folder itself
     function getBasePath() {
-        const pathname = window.location.pathname;
+        const pathname = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
         
         // Find the _static directory relative to current page
         // Handle both local builds and ReadTheDocs versioned paths
@@ -71,7 +71,25 @@
     }
 
     function escapeHtml(str) {
-        return String(str ?? '')
+        let text;
+        if (str == null) {
+            text = '';
+        } else if (typeof str === 'string') {
+            text = str;
+        } else if (typeof str === 'symbol') {
+            text = str.toString();
+        } else {
+            try {
+                text = String(str);
+            } catch {
+                try {
+                    text = Object.prototype.toString.call(str);
+                } catch {
+                    text = '[unformattable]';
+                }
+            }
+        }
+        return text
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
@@ -202,7 +220,7 @@
         if (!container) return { values: Object.create(null), uniformMap: Object.create(null) };
         container.innerHTML = '';
 
-        if (!effect || !effect.globals) {
+        if (!effect || !effect.globals || typeof effect.globals !== 'object') {
             const msg = document.createElement('div');
             msg.className = 'no-params-message';
             msg.textContent = 'No adjustable parameters';
@@ -548,7 +566,7 @@
 
                 // Update DSL overlay - wrap each line in a span for per-line background
                 if (dslOverlay) {
-                    const lines = dsl.split('\n').filter(l => l.trim());
+                    const lines = typeof dsl === 'string' ? dsl.split('\n').filter(l => l.trim()) : [];
                     dslOverlay.innerHTML = lines.map(line => `<span>${escapeHtml(line)}</span>`).join('<br>');
                 }
 

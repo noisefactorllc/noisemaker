@@ -10,7 +10,7 @@
     // Resolve base paths relative to the current page, matching shader-viewer.js.
     // Handle both root-hosted dirhtml builds (/_static) and ReadTheDocs versioned paths.
     function getBasePath() {
-        const pathname = window.location.pathname;
+        const pathname = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
         const rtdMatch = pathname.match(/^(\/[a-z]{2}\/[^\/]+\/)/);
         if (rtdMatch) {
             return rtdMatch[1] + '_static';
@@ -258,40 +258,77 @@
     function formatError(err) {
         if (!err) return 'Unknown error';
         if (typeof err === 'object') {
+            let diagnostics = null;
             try {
-                if (Array.isArray(err.diagnostics)) {
-                    return err.diagnostics
-                        .map((d) => {
-                            if (!d || typeof d !== 'object') return safeString(d);
-                            try {
-                                const where = d.location && typeof d.location === 'object'
-                                    ? ` (line ${d.location.line}, col ${d.location.column})`
-                                    : '';
-                                const prefix = [d.severity || 'error', d.code].filter(Boolean).join(' ');
-                                return `${prefix}: ${safeString(d.message)}${where}`;
-                            } catch {
-                                return safeString(d);
-                            }
-                        })
-                        .join('\n');
+                if (Array.isArray(err.diagnostics) && err.diagnostics.length > 0) {
+                    diagnostics = err.diagnostics;
                 }
             } catch {
                 // Fall through on throwing diagnostics getter.
             }
+            if (diagnostics) {
+                const lines = [];
+                let len = 0;
+                try { len = diagnostics.length >>> 0; } catch { len = 0; }
+                for (let i = 0; i < len; i++) {
+                    let d;
+                    try {
+                        if (!(i in diagnostics)) {
+                            lines.push(safeString(undefined));
+                            continue;
+                        }
+                        d = diagnostics[i];
+                    } catch {
+                        lines.push('[unformattable error]');
+                        continue;
+                    }
+                    if (!d || typeof d !== 'object') {
+                        lines.push(safeString(d));
+                        continue;
+                    }
+                    try {
+                        const where = d.location && typeof d.location === 'object'
+                            ? ` (line ${d.location.line}, col ${d.location.column})`
+                            : '';
+                        const prefix = [d.severity || 'error', d.code].filter(Boolean).join(' ');
+                        lines.push(`${prefix}: ${safeString(d.message)}${where}`);
+                    } catch {
+                        lines.push(safeString(d));
+                    }
+                }
+                if (lines.length > 0) return lines.join('\n');
+            }
+            let errors = null;
             try {
-                if (Array.isArray(err.errors)) {
-                    return err.errors
-                        .map((e) => {
-                            try {
-                                return (e && typeof e === 'object' && typeof e.message === 'string' && e.message) ? e.message : safeString(e);
-                            } catch {
-                                return safeString(e);
-                            }
-                        })
-                        .join('\n');
+                if (Array.isArray(err.errors) && err.errors.length > 0) {
+                    errors = err.errors;
                 }
             } catch {
                 // Fall through on throwing errors getter.
+            }
+            if (errors) {
+                const lines = [];
+                let len = 0;
+                try { len = errors.length >>> 0; } catch { len = 0; }
+                for (let i = 0; i < len; i++) {
+                    let e;
+                    try {
+                        if (!(i in errors)) {
+                            lines.push(safeString(undefined));
+                            continue;
+                        }
+                        e = errors[i];
+                    } catch {
+                        lines.push('[unformattable error]');
+                        continue;
+                    }
+                    try {
+                        lines.push((e && typeof e === 'object' && typeof e.message === 'string' && e.message) ? e.message : safeString(e));
+                    } catch {
+                        lines.push(safeString(e));
+                    }
+                }
+                if (lines.length > 0) return lines.join('\n');
             }
             try {
                 if (typeof err.message === 'string' && err.message) return err.message;
@@ -439,6 +476,7 @@
         // Pause WebGL scene rendering when the viewer is scrolled offscreen.
         if (document.documentElement?.style && 'contentVisibility' in document.documentElement.style) {
             container.addEventListener('contentvisibilityautostatechange', (event) => {
+                if (!event) return;
                 if (event.skipped) {
                     pauseRendering();
                 } else {
@@ -447,7 +485,9 @@
             });
         } else if (typeof IntersectionObserver !== 'undefined') {
             const observer = new IntersectionObserver((entries) => {
+                if (!Array.isArray(entries)) return;
                 for (const entry of entries) {
+                    if (!entry) continue;
                     if (entry.isIntersecting) {
                         resumeRendering();
                     } else {
@@ -565,8 +605,9 @@
         }
 
         codeInput.addEventListener('keydown', (event) => {
+            if (!event) return;
             if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                event.preventDefault();
+                event.preventDefault?.();
                 runProgram(codeInput.value, null);
             }
         });

@@ -10,7 +10,7 @@
 
     // Resolve base paths relative to the current page
     function getBasePath() {
-        const pathname = window.location.pathname;
+        const pathname = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
         
         // Try to detect ReadTheDocs versioned path pattern (e.g., /en/latest/)
         const rtdMatch = pathname.match(/^(\/[a-z]{2}\/[^\/]+\/)/);
@@ -67,7 +67,25 @@
     }
 
     function escapeHtml(str) {
-        return String(str ?? '')
+        let text;
+        if (str == null) {
+            text = '';
+        } else if (typeof str === 'string') {
+            text = str;
+        } else if (typeof str === 'symbol') {
+            text = str.toString();
+        } else {
+            try {
+                text = String(str);
+            } catch {
+                try {
+                    text = Object.prototype.toString.call(str);
+                } catch {
+                    text = '[unformattable]';
+                }
+            }
+        }
+        return text
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;')
@@ -209,7 +227,7 @@
         if (!container) return { values: Object.create(null), uniformMap: Object.create(null) };
         container.innerHTML = '';
 
-        if (!effect || !effect.globals) {
+        if (!effect || !effect.globals || typeof effect.globals !== 'object') {
             const msg = document.createElement('div');
             msg.className = 'no-params-message';
             msg.textContent = 'No adjustable parameters';
@@ -269,7 +287,7 @@
      * Render markdown help content to HTML
      */
     function renderHelp(markdown) {
-        if (!markdown) return '<p><em>No documentation available for this effect.</em></p>';
+        if (typeof markdown !== 'string' || !markdown) return '<p><em>No documentation available for this effect.</em></p>';
         
         // Use marked.js if available
         if (window.marked && window.marked.parse) {

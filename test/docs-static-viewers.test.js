@@ -688,3 +688,85 @@ test('effect-reference and shader-viewer initialize range slider labels from the
     assert.equal(display.textContent, '0.99')
   }
 })
+
+test('GAP-646: docs/_static viewers guard null-prototype versions, bad content_root, empty/throwing diagnostics, missing pathnames, and non-string help/globals', async () => {
+  // 1. version-switcher.js: null-prototype/throwing VERSION + malformed data-content_root
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/version-switcher.js'), 'utf8')
+    const throwingOpts = {}
+    Object.defineProperty(throwingOpts, 'VERSION', { get() { throw new Error('ver boom') } })
+    for (const opts of [{ VERSION: Object.create(null) }, throwingOpts]) {
+      let navigated = null
+      let selectEl = null
+      const ctx = {
+        DOCUMENTATION_OPTIONS: opts,
+        document: {
+          readyState: 'complete',
+          documentElement: { dataset: { content_root: 'http://[' } },
+          querySelector: () => ({ insertAdjacentElement() {} }),
+          createElement: (tag) => {
+            const el = new MockElement(tag)
+            el.append = (...nodes) => nodes.forEach((n) => el.children.push(n))
+            el.add = (opt) => el.children.push(opt)
+            if (tag === 'select') selectEl = el
+            return el
+          },
+        },
+        window: {
+          location: {
+            get href() { return navigated || 'https://docs.noisemaker.graphics/1.x/index.html' },
+            set href(v) { navigated = v },
+            pathname: undefined,
+            hash: '',
+          },
+        },
+        Option: class { constructor(label, value) { this.label = label; this.value = value } },
+        URL,
+        fetch: async () => ({ ok: true }),
+      }
+      assert.doesNotThrow(() => vm.runInNewContext(src, ctx))
+      selectEl.value = '2.x'
+      assert.doesNotThrow(() => selectEl.dispatch('change'))
+      await flushMicrotasks()
+      await flushMicrotasks()
+      assert.equal(navigated, '/2.x/')
+    }
+  }
+
+  // 2. scene-viewer.js: missing pathname, empty diagnostics/errors fallback, throwing diagnostic element, null keydown event
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/scene-viewer.js'), 'utf8')
+    const baseMatch = src.match(/function getBasePath\(\) \{[\s\S]*?\n {4}\}/)
+    const fmtMatch = src.match(/function safeString\(value\) \{[\s\S]*?function formatError\(err\) \{[\s\S]*?\n {4}\}/)
+    const ctx = { window: { location: {} } }
+    vm.runInNewContext(`${baseMatch[0]}\n${fmtMatch[0]}`, ctx)
+    assert.equal(ctx.getBasePath(), '/_static')
+    assert.equal(ctx.formatError({ diagnostics: [], message: 'compile failed' }), 'compile failed')
+    assert.equal(ctx.formatError({ errors: [], message: 'err failed' }), 'err failed')
+
+    const badArr = []
+    Object.defineProperty(badArr, 0, { enumerable: true, get() { throw new Error('elem boom') } })
+    badArr[1] = { message: 'valid diag' }
+    assert.equal(ctx.formatError({ diagnostics: badArr, message: 'fallback' }), '[unformattable error]\nerror: valid diag')
+  }
+
+  // 3. shader-viewer.js and effect-reference.js: escapeHtml(nullProto/Symbol), missing pathname, non-object globals, non-string help
+  for (const file of ['docs/_static/shader-viewer.js', 'docs/_static/effect-reference.js']) {
+    const src = fs.readFileSync(path.join(repoRoot, file), 'utf8')
+    const baseMatch = src.match(/function getBasePath\(\) \{[\s\S]*?\n {4}\}/)
+    const escMatch = src.match(/function escapeHtml\(str\) \{[\s\S]*?\n {4}\}/)
+    const ctx = { window: { location: {} } }
+    vm.runInNewContext(`${baseMatch[0]}\n${escMatch[0]}`, ctx)
+    assert.equal(ctx.getBasePath(), '/_static')
+    assert.equal(ctx.escapeHtml(Object.create(null)), '[object Object]')
+    assert.equal(ctx.escapeHtml(Symbol('<tag>')), 'Symbol(&lt;tag&gt;)')
+    assert.match(src, /typeof effect\.globals !== 'object'/)
+  }
+
+  const refSrc = fs.readFileSync(path.join(repoRoot, 'docs/_static/effect-reference.js'), 'utf8')
+  const escRef = refSrc.match(/function escapeHtml\(str\) \{[\s\S]*?\n {4}\}/)
+  const helpRef = refSrc.match(/function renderHelp\(markdown\) \{[\s\S]*?\n {4}\}/)
+  const helpCtx = { window: { marked: { parse() { throw new Error('should not be called on non-string') } } } }
+  vm.runInNewContext(`${escRef[0]}\n${helpRef[0]}`, helpCtx)
+  assert.match(helpCtx.renderHelp({ bad: true }), /No documentation available/)
+})

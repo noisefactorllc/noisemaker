@@ -19,16 +19,31 @@
     // is a global binding but not a property of window.
     function currentVersion() {
         const options = typeof DOCUMENTATION_OPTIONS === 'object' && DOCUMENTATION_OPTIONS !== null ? DOCUMENTATION_OPTIONS : {};
-        const major = String(options.VERSION || '').split('.')[0];
+        let rawVersion = '';
+        try {
+            if (typeof options.VERSION === 'string' || typeof options.VERSION === 'number') {
+                rawVersion = String(options.VERSION);
+            }
+        } catch {
+            rawVersion = '';
+        }
+        const major = rawVersion.split('.')[0];
         return VERSIONS.find((version) => version.major === major) || VERSIONS[0];
     }
 
     // The page path below the root of the version that serves this page.
     // Sphinx writes that root, relative to the page, into data-content_root.
     function pagePath() {
-        const contentRoot = document.documentElement?.dataset?.content_root || './';
-        const root = new URL(contentRoot, window.location.href).pathname;
-        const path = window.location.pathname;
+        const contentRoot = typeof document.documentElement?.dataset?.content_root === 'string' && document.documentElement.dataset.content_root
+            ? document.documentElement.dataset.content_root
+            : './';
+        let root;
+        try {
+            root = new URL(contentRoot, window.location?.href).pathname;
+        } catch {
+            return '';
+        }
+        const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
         return path.startsWith(root) ? path.slice(root.length) : '';
     }
 
@@ -36,7 +51,7 @@
         const target = version.root + pagePath();
         try {
             const response = await fetch(target, { method: 'HEAD' });
-            window.location.href = response.ok ? target + window.location.hash : version.root;
+            window.location.href = response?.ok ? target + (window.location?.hash || '') : version.root;
         } catch (error) {
             window.location.href = version.root;
         }
