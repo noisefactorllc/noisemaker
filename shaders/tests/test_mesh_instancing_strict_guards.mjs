@@ -152,3 +152,22 @@ test('normalizeCullMode and formatNodeId safely format null-prototype and throwi
         )
     }
 })
+
+test('GAP-803: planInstancedBatches requires own option properties', () => {
+    const inhBad = Object.create({
+        viewCount: -1,
+        maxSubmittedVertices: -1,
+        cullMode: 'invalid',
+        currentCapacity: 64,
+        forceUpload: true,
+        previousCount: 99,
+    })
+    const resInh = planInstancedBatches([], inhBad)
+    assert.equal(resInh.draws.length, 0)
+    assert.throws(
+        () => planInstancedBatches([], { viewCount: -1 }),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_BUDGET'
+    )
+    const ownUndef = planInstancedBatches([], Object.assign(Object.create({ viewCount: -1 }), { viewCount: undefined }))
+    assert.equal(ownUndef.draws.length, 0)
+})

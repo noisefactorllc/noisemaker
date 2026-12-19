@@ -610,6 +610,10 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
  * @param {Array<{ node: object, handle: object, material: object, instances: object[] }>} entries
  * @param {object} [options]
  */
+function ownProp(obj, key) {
+  return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function planInstancedBatches(entries, options = {}) {
   if (!Array.isArray(entries)) {
     throw new SceneInstancingError(
@@ -625,12 +629,12 @@ export function planInstancedBatches(entries, options = {}) {
       { field: 'options' }
     )
   }
-  const baseCullMode = normalizeCullMode(options.cullMode, 'back')
-  const clipEnabled = options.clipEnabled ? 1 : 0
-  const viewCount = assertBudgetInteger(options.viewCount ?? 1, 'viewCount', 1)
-  const maxSubmittedVertices = assertBudgetInteger(options.maxSubmittedVertices ?? DEFAULT_MAX_SUBMITTED_VERTICES, 'maxSubmittedVertices', 0)
-  const currentCapacity = options.currentCapacity ?? 0
-  const reusableBuffer = options.reusableBuffer ?? null
+  const baseCullMode = normalizeCullMode(ownProp(options, 'cullMode'), 'back')
+  const clipEnabled = ownProp(options, 'clipEnabled') ? 1 : 0
+  const viewCount = assertBudgetInteger(ownProp(options, 'viewCount') ?? 1, 'viewCount', 1)
+  const maxSubmittedVertices = assertBudgetInteger(ownProp(options, 'maxSubmittedVertices') ?? DEFAULT_MAX_SUBMITTED_VERTICES, 'maxSubmittedVertices', 0)
+  const currentCapacity = ownProp(options, 'currentCapacity') ?? 0
+  const reusableBuffer = ownProp(options, 'reusableBuffer') ?? null
 
   const groups = new Map()
   const activeBatchKeys = new Set()
@@ -839,7 +843,7 @@ export function planInstancedBatches(entries, options = {}) {
   const layout = computeInstanceTextureLayout(totalInstances, currentCapacity)
   const reused = reusableBuffer instanceof Float32Array && reusableBuffer.length === layout.floatCount
   const packedData = reused ? reusableBuffer : new Float32Array(layout.floatCount)
-  let dirty = !reused || options.forceUpload === true || options.previousCount !== totalInstances
+  let dirty = !reused || ownProp(options, 'forceUpload') === true || ownProp(options, 'previousCount') !== totalInstances
 
   const draws = []
   let slotCursor = 0
