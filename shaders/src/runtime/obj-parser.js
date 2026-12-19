@@ -125,9 +125,9 @@ export function parseOBJ(objText) {
     }
 
     function resolveObjIndex(token, count) {
-        if (!token) return -1
-        const raw = parseInt(token, 10)
-        if (!Number.isFinite(raw) || raw === 0) return -1
+        if (!token || !/^-?\d+$/.test(token)) return -1
+        const raw = Number(token)
+        if (!Number.isSafeInteger(raw) || raw === 0) return -1
         return raw > 0 ? raw - 1 : count + raw
     }
 

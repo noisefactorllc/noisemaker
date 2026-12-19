@@ -592,6 +592,28 @@ function assertSameFloats(actual, expected, label) {
   assert.strictEqual(typedGeo.triangleCount, 1)
 }
 
+// parseOBJ rejects malformed and unsafe-integer face index tokens (GAP-697)
+{
+  for (const face of [
+    'f 1abc 2xyz 3foo',
+    'f 1.5 2.9 3.1',
+    'f 1e5 2e5 3e5',
+    'f +1 +2 +3',
+    'f 0x1 0x2 0x3',
+    'f 9007199254740993 -9007199254740993 0'
+  ]) {
+    const geo = parseOBJ(`v 1 2 3\nv 4 5 6\nv 7 8 9\n${face}\n`)
+    assert.deepStrictEqual(
+      Array.from(geo.positions),
+      [0, 0, 0, 0, 0, 0, 0, 0, 0],
+      `parseOBJ must reject malformed face token line "${face}"`
+    )
+  }
+
+  const valid = parseOBJ('v 1 2 3\nv 4 5 6\nv 7 8 9\nf 1 -1 2\n')
+  assert.deepStrictEqual(Array.from(valid.positions), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+}
+
 /** Encode an ArrayBuffer as the base64 data: URI a JSON glTF embeds. */
 function dataURI(buffer) {
   const bytes = new Uint8Array(buffer)
