@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimCloudLoom",
-  "sourceHash": "5640454bbf3f68e3a407e83a55131b93816ded176dd5d1a2e232b09ac4824405",
+  "sourceHash": "052d095d4ce333b6a21b1dc991312894e8393b73300bbda201ead2036ba70b68",
   "caseHash": "e1f5848a4da32651fd07844cc44d28764d9889d6f00dca2e7eb8012c071e183c",
   "resolution": [
     64,
