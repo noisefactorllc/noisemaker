@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluorescentGyre",
-  "sourceHash": "e6f72b324aca2a28ad60998a163f9a4b6a4b1c7bd11ac0845251387df826fb7d",
+  "sourceHash": "e89fb444fbaad3548a09f942f2cf0b954d6a8dd36a54b87939cc9637ef1751c5",
   "caseHash": "97d4abdcf41baf6ee175e508dc579264e2ba95566cf828c3b25ce458426d9f64",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/opalFoam",
-  "sourceHash": "408e0a27314276fff4af31ef6570e97eadc641ddf89f8050bc3ba12e10fa07f2",
+  "sourceHash": "cc15b13999c46151f6fe48daa5e8670a141c315d509514546a232a0c08e05778",
   "caseHash": "d50d3b21c71df4075de2e2c21fccc861648679ad4fed197075eab916f1439d31",
   "resolution": [
     64,
