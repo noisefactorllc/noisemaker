@@ -107,8 +107,6 @@ export function resolveShadersPragmaSource(version, options = {}) {
         const rawBaseUrl = ownProp(supplied, 'baseUrl')
         const rawManifestUrl = ownProp(supplied, 'manifestUrl')
         const rawManifest = ownProp(supplied, 'manifest')
-        const rawLoadEffect = ownProp(supplied, 'loadEffect')
-        const rawEffectBundleUrl = ownProp(supplied, 'effectBundleUrl')
         const baseUrl = typeof rawBaseUrl === 'string' ? rawBaseUrl.replace(/\/+$/, '') : null
         const manifestUrl = typeof rawManifestUrl === 'string' && rawManifestUrl.trim()
             ? rawManifestUrl
@@ -119,9 +117,9 @@ export function resolveShadersPragmaSource(version, options = {}) {
             baseUrl,
             manifest: rawManifest ?? null,
             manifestUrl,
-            loadEffect: typeof rawLoadEffect === 'function' ? rawLoadEffect : null,
-            effectBundleUrl: typeof rawEffectBundleUrl === 'function'
-                ? rawEffectBundleUrl
+            loadEffect: typeof supplied.loadEffect === 'function' ? supplied.loadEffect : null,
+            effectBundleUrl: typeof supplied.effectBundleUrl === 'function'
+                ? supplied.effectBundleUrl
                 : (baseUrl ? ((namespace, name) => `${baseUrl}/effects/${namespace}/${name}.js`) : null),
         }
     }

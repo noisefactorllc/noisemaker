@@ -122,8 +122,19 @@ test('capabilities registry/setCapabilityUse require own fields and instantiate 
         }), { descriptor })),
         (err) => Array.isArray(err?.diagnostics) &&
             err.diagnostics.some(d => d.code === 'invalid-descriptor') &&
-            err.diagnostics.some(d => d.code === 'invalid-provider')
+            !err.diagnostics.some(d => d.code === 'invalid-provider')
     )
+    class ClassCapabilityProvider {
+        create() {
+            return { methods: {} }
+        }
+    }
+    const classProvider = Object.assign(new ClassCapabilityProvider(), {
+        id: 'example/class-provider',
+        version: 1,
+        descriptor: { ...descriptor, id: 'example/class-provider' },
+    })
+    assert.equal(registry.register(classProvider).id, 'example/class-provider')
 
     assert.throws(
         () => setCapabilityUse({}, Object.create({ dependencies: ['seed'] })),

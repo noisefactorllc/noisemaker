@@ -79,7 +79,7 @@ export function createCapabilityRegistry() {
             const id = Object.hasOwn(rec, 'id') ? rec.id : undefined
             const version = Object.hasOwn(rec, 'version') ? rec.version : undefined
             const descriptor = Object.hasOwn(rec, 'descriptor') ? rec.descriptor : undefined
-            const create = Object.hasOwn(rec, 'create') ? rec.create : undefined
+            const create = rec.create
             const read = normalizeCapabilityDescriptor(descriptor)
             if (!read.descriptor) throw refuse(read.diagnostics.map(entry => ({ ...entry, path: entry.path ? `descriptor.${entry.path}` : 'descriptor' })))
             const diagnostics = []

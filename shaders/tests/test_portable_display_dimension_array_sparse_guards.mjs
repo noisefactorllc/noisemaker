@@ -114,43 +114,55 @@ test('worm-overlay.js requires own context, host, and cache fields in drawWormOv
             }),
         }
     }
-    const baseCtx = {
-        updateTexture() {},
+    class ContextWithProtoMethods {
+        updateTexture(tex, source) {
+            drawnSources.push(source)
+        }
+        isCancelled() {
+            return false
+        }
+    }
+    class HostWithProtoCreateCanvas {
+        createCanvas() {
+            return makeCanvas()
+        }
+    }
+
+    const protoCtx = Object.assign(new ContextWithProtoMethods(), {
         width: 8,
         height: 8,
         params: {},
-    }
-
-    await assert.rejects(
-        () => drawWormOverlay(recipe, { seed: 'seed' }, 'tex', Object.create(baseCtx), { createCanvas: makeCanvas }),
-        /context\.updateTexture/
-    )
-    assert.equal(created, 0)
-
-    const protoHost = Object.create({
-        createCanvas() {
-            throw new Error('inherited host.createCanvas must not be called')
-        },
+        fullResolution: [16, 16],
+        tileOffset: [0, 0],
     })
+    const protoHost = new HostWithProtoCreateCanvas()
+    const protoCache = Object.create({ key: '16x16|1|0.5', canvas: { leaked: true } })
+    await drawWormOverlay(recipe, { seed: 'seed' }, 'tex', protoCtx, protoHost, protoCache)
+    assert.ok(created > 0, 'class-instance host.createCanvas must be called')
+    assert.ok(drawnSources.length > 0, 'class-instance context.updateTexture must be called')
+    assert.ok(drawnSources.every(s => !s?.leaked), 'inherited cache entry must not be reused')
+    assert.equal(Object.hasOwn(protoCache, 'canvas'), true)
+
+    // Inherited data fields on context are still refused.
+    const baseDataCtx = { width: 8, height: 8, params: {} }
+    await assert.rejects(
+        () => drawWormOverlay(recipe, { seed: 'seed' }, 'tex', Object.assign(Object.create(baseDataCtx), { updateTexture() {} }), protoHost),
+        /width/
+    )
+
+    // Array host is still rejected and falls back to defaultCreateCanvas.
     const prevDoc = globalThis.document
-    globalThis.document = { createElement: () => makeCanvas() }
+    let defaultCreated = 0
+    globalThis.document = {
+        createElement: () => {
+            defaultCreated++
+            return makeCanvas()
+        },
+    }
     try {
-        const protoCache = Object.create({ key: '16x16|1|0.5', canvas: { leaked: true } })
-        await drawWormOverlay(
-            recipe,
-            { seed: 'seed' },
-            'tex',
-            {
-                ...baseCtx,
-                fullResolution: [16, 16],
-                tileOffset: [0, 0],
-            },
-            protoHost,
-            protoCache
-        )
-        assert.ok(drawnSources.length > 0)
-        assert.ok(drawnSources.every(s => !s?.leaked), 'inherited cache entry must not be reused')
-        assert.equal(Object.hasOwn(protoCache, 'canvas'), true)
+        const arrayHost = Object.assign([], { createCanvas() { throw new Error('array host.createCanvas must not be called') } })
+        await drawWormOverlay(recipe, { seed: 'seed' }, 'tex', Object.assign(new ContextWithProtoMethods(), { width: 8, height: 8, params: {} }), arrayHost)
+        assert.ok(defaultCreated > 0)
     } finally {
         if (prevDoc === undefined) delete globalThis.document
         else globalThis.document = prevDoc

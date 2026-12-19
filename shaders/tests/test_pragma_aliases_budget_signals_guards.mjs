@@ -35,19 +35,30 @@ test('shaders-pragma.js rejects array options/providers/effects and inherited pr
     })
     assert.equal(fromArrayProvider.kind, 'cdn')
 
-    const inheritedProviderObj = Object.assign(
-        Object.create({
-            loadEffect: () => 'leaked-loader',
-            effectBundleUrl: () => 'https://evil.example/leaked.js',
-        }),
-        { baseUrl: 'https://host.example/1.0' }
-    )
+    class ProtoProvider {
+        loadEffect() {
+            return 'proto-loader'
+        }
+        effectBundleUrl() {
+            return 'https://host.example/proto.js'
+        }
+    }
+    Object.assign(ProtoProvider.prototype, {
+        baseUrl: 'https://inherited.example/1.0',
+        manifestUrl: 'https://inherited.example/1.0/manifest.json',
+        manifest: { 'synth/noise': { starter: true } },
+    })
+    const protoProvider = Object.assign(new ProtoProvider(), { baseUrl: 'https://host.example/1.0' })
     const resolvedHost = resolveShadersPragmaSource('1.0', {
-        legacyShadersProvider: { '1.0': inheritedProviderObj },
+        legacyShadersProvider: { '1.0': protoProvider },
     })
     assert.equal(resolvedHost.kind, 'host-provider')
-    assert.equal(resolvedHost.loadEffect, null)
-    assert.equal(resolvedHost.effectBundleUrl('synth', 'noise'), 'https://host.example/1.0/effects/synth/noise.js')
+    assert.equal(resolvedHost.baseUrl, 'https://host.example/1.0')
+    assert.equal(resolvedHost.manifestUrl, 'https://host.example/1.0/effects/manifest.json')
+    assert.equal(resolvedHost.manifest, null)
+    assert.equal(typeof resolvedHost.loadEffect, 'function')
+    assert.equal(resolvedHost.loadEffect(), 'proto-loader')
+    assert.equal(resolvedHost.effectBundleUrl('synth', 'noise'), 'https://host.example/proto.js')
 
     const edition = createLegacyEdition('1.0', resolvedHost)
     const userEffects = new Map([['user/custom', { name: 'custom', instance: { func: 'custom', globals: {} } }]])
