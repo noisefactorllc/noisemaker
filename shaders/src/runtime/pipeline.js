@@ -3815,8 +3815,10 @@ export class Pipeline {
         if (typeof idOrStep === 'string' && this._pointResources.has(idOrStep)) {
             return this._pointResources.get(idOrStep)
         }
-        const step = Number(idOrStep)
-        if (Number.isInteger(step)) {
+        const step = typeof idOrStep === 'number'
+            ? idOrStep
+            : (typeof idOrStep === 'string' && /^\d+$/.test(idOrStep) ? Number(idOrStep) : NaN)
+        if (Number.isSafeInteger(step) && step >= 0) {
             for (const resource of this._pointResources.values()) {
                 if (resource.ownerStep === step) return resource
             }

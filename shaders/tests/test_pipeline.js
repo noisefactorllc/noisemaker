@@ -2541,4 +2541,19 @@ test('Pipeline recreates textures when 3D/2D kind, 3D filter, mipmaps, or persis
     }
 })
 
+test('getPointResource rejects non-step coercion and unsafe integers without throwing', () => {
+    const p = Object.create(Pipeline.prototype)
+    const r0 = { id: 'r0', ownerStep: 0 }
+    p._pointResources = new Map([['r0', r0]])
+    if (p.getPointResource(0) !== r0) throw new Error('expected numeric step 0 to match')
+    if (p.getPointResource('0') !== r0) throw new Error('expected digit string 0 to match')
+    if (p.getPointResource('r0') !== r0) throw new Error('expected id string r0 to match')
+    if (p.getPointResource(undefined) !== r0) throw new Error('expected undefined to return first resource')
+    for (const bad of [Symbol('s'), Object.create(null), '', '   ', false, true, [], 1n, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+        if (p.getPointResource(bad) !== null) {
+            throw new Error(`expected null for non-step input ${typeof bad}`)
+        }
+    }
+})
+
 runTests()
