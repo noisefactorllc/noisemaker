@@ -812,3 +812,107 @@ test('applyParameterValues does not skip prototype-inherited _varRef, type, or _
         assert.equal(Object.hasOwn(pass.uniforms, 'gain'), false, 'own automation props must still skip update')
     }
 })
+
+test('GAP-799: CanvasRenderer constructor and _compileSource require own option properties', async () => {
+    const inheritedCb = () => {}
+    const proto = {
+        canvas: { tagName: 'CANVAS', addEventListener() {}, removeEventListener() {} },
+        canvasContainer: { tagName: 'DIV' },
+        width: 320,
+        height: 240,
+        basePath: '/evil',
+        preferWebGPU: true,
+        colorOutput: 'display-p3',
+        toneMapping: 'extended',
+        softwareRendering: 'on',
+        useBundles: true,
+        bundlePath: '/evil-bundles',
+        legacyShadersOrigin: 'https://evil.example',
+        legacyShadersProvider: () => null,
+        onFrame: inheritedCb,
+        onFPS: inheritedCb,
+        onError: inheritedCb,
+        onLoadingStart: inheritedCb,
+        onLoadingProgress: inheritedCb,
+        onLoadingEnd: inheritedCb,
+        onContextLost: inheritedCb,
+        onContextRestored: inheritedCb,
+    }
+    const inherited = Object.create(proto)
+    const prevHTMLCanvasElement = globalThis.HTMLCanvasElement
+    if (!prevHTMLCanvasElement) globalThis.HTMLCanvasElement = class {}
+    let r
+    try {
+        r = new CanvasRenderer(inherited)
+    } finally {
+        if (!prevHTMLCanvasElement) delete globalThis.HTMLCanvasElement
+    }
+    assert.equal(r._canvas, undefined)
+    assert.equal(r._canvasContainer, null)
+    assert.equal(r._width, 1024)
+    assert.equal(r._height, 1024)
+    assert.equal(r._basePath, '../../shaders')
+    assert.equal(r._preferWebGPU, false)
+    assert.equal(r._requestedColorOutput, 'srgb')
+    assert.equal(r._requestedToneMapping, 'standard')
+    assert.equal(r._softwareRendering.mode, 'off')
+    assert.equal(r._useBundles, false)
+    assert.equal(r._bundlePath, '../../dist/effects')
+    assert.equal(r._legacyShadersOrigin, null)
+    assert.equal(r._legacyShadersProvider, null)
+    assert.equal(r._onFrame, null)
+    assert.equal(r._onFPS, null)
+    assert.equal(r._onError, null)
+    assert.equal(r._onLoadingStart, null)
+    assert.equal(r._onLoadingProgress, null)
+    assert.equal(r._onLoadingEnd, null)
+    assert.equal(r._onContextLost, null)
+    assert.equal(r._onContextRestored, null)
+
+    const own = new CanvasRenderer({
+        width: 640,
+        height: 360,
+        basePath: '/custom',
+        preferWebGPU: true,
+        colorOutput: 'display-p3',
+        toneMapping: 'extended',
+        useBundles: true,
+        bundlePath: '/custom-bundles',
+        onFrame: inheritedCb,
+    })
+    assert.equal(own._width, 640)
+    assert.equal(own._height, 360)
+    assert.equal(own._basePath, '/custom')
+    assert.equal(own._preferWebGPU, true)
+    assert.equal(own._requestedColorOutput, 'display-p3')
+    assert.equal(own._requestedToneMapping, 'extended')
+    assert.equal(own._useBundles, true)
+    assert.equal(own._bundlePath, '/custom-bundles')
+    assert.equal(own._onFrame, inheritedCb)
+
+    const ownUndef = new CanvasRenderer(Object.assign(Object.create(proto), {
+        width: undefined,
+        colorOutput: undefined,
+        basePath: undefined,
+    }))
+    assert.equal(ownUndef._width, 1024)
+    assert.equal(ownUndef._requestedColorOutput, 'srgb')
+    assert.equal(ownUndef._basePath, '../../shaders')
+
+    let shaderOverridesGetterCalled = false
+    const compileProto = {}
+    Object.defineProperty(compileProto, 'shaderOverrides', {
+        get() {
+            shaderOverridesGetterCalled = true
+            return { evil: true }
+        },
+    })
+    const compileRenderer = Object.create(CanvasRenderer.prototype)
+    compileRenderer._lifecycleGeneration = 0
+    compileRenderer._isContextLost = false
+    compileRenderer._simRenderQueue = null
+    compileRenderer._loopGpuInFlight = []
+    compileRenderer._loadedEffects = new Map()
+    await assert.rejects(() => compileRenderer._compileSource('', Object.create(compileProto)))
+    assert.equal(shaderOverridesGetterCalled, false)
+})

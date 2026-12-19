@@ -108,6 +108,10 @@ function isAutomationControlled(value, seen = new Set()) {
     return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
 }
 
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function formatRecoveryError(err) {
     if (err && typeof err === 'object') {
         if (err.detail) return String(err.detail)
@@ -430,40 +434,40 @@ export class CanvasRenderer {
      */
     constructor(options = {}) {
         const opts = options && typeof options === 'object' ? options : {}
-        this._canvas = opts.canvas
-        this._canvasContainer = opts.canvasContainer || null
-        this._width = opts.width || 1024
-        this._height = opts.height || 1024
-        this._basePath = opts.basePath || '../../shaders'
-        this._preferWebGPU = opts.preferWebGPU || false
-        this._requestedColorOutput = opts.colorOutput ?? 'srgb'
-        this._requestedToneMapping = opts.toneMapping === 'extended' ? 'extended' : 'standard'
+        this._canvas = ownProp(opts, 'canvas')
+        this._canvasContainer = ownProp(opts, 'canvasContainer') || null
+        this._width = ownProp(opts, 'width') || 1024
+        this._height = ownProp(opts, 'height') || 1024
+        this._basePath = ownProp(opts, 'basePath') || '../../shaders'
+        this._preferWebGPU = ownProp(opts, 'preferWebGPU') || false
+        this._requestedColorOutput = ownProp(opts, 'colorOutput') ?? 'srgb'
+        this._requestedToneMapping = ownProp(opts, 'toneMapping') === 'extended' ? 'extended' : 'standard'
 
         // Software rendering mode: single frames on a software rasterizer, WebGL2 only
-        this._softwareRendering = resolveSoftwareRendering(opts.softwareRendering)
+        this._softwareRendering = resolveSoftwareRendering(ownProp(opts, 'softwareRendering'))
         if (this._softwareRendering.active && this._preferWebGPU) {
             console.warn('[CanvasRenderer] Software rendering is active, so WebGPU is unavailable; using WebGL2.')
             this._preferWebGPU = false
         }
 
         // Bundle loading mode
-        this._useBundles = opts.useBundles || false
-        this._bundlePath = opts.bundlePath || '../../dist/effects'
+        this._useBundles = ownProp(opts, 'useBundles') || false
+        this._bundlePath = ownProp(opts, 'bundlePath') || '../../dist/effects'
 
         // Isolated 1.x edition support for `shaders 1` / `1.0` / `1.0.353` pragmas.
-        this._legacyShadersOrigin = opts.legacyShadersOrigin || null
-        this._legacyShadersProvider = opts.legacyShadersProvider || null
+        this._legacyShadersOrigin = ownProp(opts, 'legacyShadersOrigin') || null
+        this._legacyShadersProvider = ownProp(opts, 'legacyShadersProvider') || null
         this._legacyEditions = new Map()
 
         // Callbacks
-        this._onFrame = opts.onFrame || null
-        this._onFPS = opts.onFPS || null
-        this._onError = opts.onError || null
-        this._onLoadingStart = opts.onLoadingStart || null
-        this._onLoadingProgress = opts.onLoadingProgress || null
-        this._onLoadingEnd = opts.onLoadingEnd || null
-        this._onContextLost = opts.onContextLost || null
-        this._onContextRestored = opts.onContextRestored || null
+        this._onFrame = ownProp(opts, 'onFrame') || null
+        this._onFPS = ownProp(opts, 'onFPS') || null
+        this._onError = ownProp(opts, 'onError') || null
+        this._onLoadingStart = ownProp(opts, 'onLoadingStart') || null
+        this._onLoadingProgress = ownProp(opts, 'onLoadingProgress') || null
+        this._onLoadingEnd = ownProp(opts, 'onLoadingEnd') || null
+        this._onContextLost = ownProp(opts, 'onContextLost') || null
+        this._onContextRestored = ownProp(opts, 'onContextRestored') || null
 
         // Pipeline state
         this._pipeline = null
@@ -2585,7 +2589,7 @@ export class CanvasRenderer {
     /** @private Build the pipeline for `dsl`, or recompile the active one. */
     async _compileSource(dsl, options = {}) {
         const opts = (options && typeof options === 'object') ? options : {}
-        const shaderOverrides = opts.shaderOverrides
+        const shaderOverrides = ownProp(opts, 'shaderOverrides')
         const lifecycleGeneration = this._lifecycleGeneration ?? 0
 
         // A lost context that the browser has not restored cannot compile;
