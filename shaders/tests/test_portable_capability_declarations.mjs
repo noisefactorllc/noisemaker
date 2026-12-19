@@ -18,6 +18,8 @@ import test from 'node:test'
 import { CanvasRenderer, getEffect } from '../src/index.js'
 import { normalizePortableDefinition } from '../src/portable/definition.js'
 import { checkCapabilityDeclarations, normalizeCapabilityDescriptor, normalizeCapabilityDescriptors, sameDescriptor } from '../src/portable/descriptor.js'
+import { createCapabilityRegistry } from '../src/portable/capabilities.js'
+import { composeCatalogCapabilities, instantiatePortableEffect } from '../src/portable/instantiate.js'
 import { loadPortablePackage } from '../src/portable/package.js'
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
@@ -470,4 +472,52 @@ test('GAP-636: normalizeCapabilityDescriptors and checkCapabilityDeclarations fo
         assert.equal(typeCheck.complete, false)
         assert.ok(typeCheck.diagnostics.some(d => d.code === 'invalid-binding'))
     }
+})
+
+test('composeCatalogCapabilities and composed asyncInit/attach guard malformed inputs (GAP-660)', async () => {
+    for (const badDef of [null, undefined, [], 'bad', 42]) {
+        assert.throws(() => composeCatalogCapabilities(badDef), error => {
+            assert.deepEqual(error.diagnostics?.map(d => d.code), ['not-an-object'])
+            return true
+        })
+    }
+
+    const composed = composeCatalogCapabilities({
+        func: 'emptyCapProbe',
+        namespace: 'synth',
+        passes: [{ name: 'main', program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+    })
+    assert.throws(() => composed.attach(null), TypeError)
+    assert.throws(() => composed.attach(42), TypeError)
+
+    const ran = []
+    const registry = createCapabilityRegistry()
+    const makeProvider = (id) => ({
+        id,
+        version: 1,
+        descriptor: { id, version: 1, description: id, dependencies: { parameters: [], resources: [] }, methods: [] },
+        create() {
+            return {
+                async asyncInit() {
+                    ran.push(id)
+                },
+            }
+        },
+    })
+    registry.register(makeProvider('example/first'))
+    registry.register(makeProvider('example/second'))
+    const multi = instantiatePortableEffect({
+        definition: {
+            func: 'multiAsyncProbe',
+            namespace: 'user',
+            passes: [{ name: 'main', program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+            capabilities: [
+                { id: 'example/first', version: 1 },
+                { id: 'example/second', version: 1 },
+            ],
+        },
+        shaders: { main: { glsl: FRAGMENT } },
+    }, { capabilities: registry })
+    await multi.asyncInit({})
+    assert.deepEqual(ran, ['example/first', 'example/second'])
 })

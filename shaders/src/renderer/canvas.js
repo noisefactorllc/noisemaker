@@ -1211,9 +1211,11 @@ export class CanvasRenderer {
      *   such element or the element no such state
      */
     keyOf(elementId, name) {
+        if (typeof elementId !== 'string' || typeof name !== 'string') return null
         const keys = this._pipeline?.graph?.elementKeys
-        if (!keys || !Object.hasOwn(keys, elementId)) return null
-        const state = keys[elementId].state
+        if (!keys || typeof keys !== 'object' || !Object.hasOwn(keys, elementId)) return null
+        const state = keys[elementId]?.state
+        if (!state || typeof state !== 'object') return null
         return Object.hasOwn(state, name) ? state[name] : null
     }
 
@@ -1230,9 +1232,11 @@ export class CanvasRenderer {
      *   is skipped
      */
     stateKeysOf(stepIndex) {
+        if (typeof stepIndex !== 'number' && typeof stepIndex !== 'string') return null
         const keys = this._pipeline?.graph?.stepStateKeys
-        if (!keys || !Object.hasOwn(keys, stepIndex)) return null
-        return { ...keys[stepIndex].state }
+        if (!keys || typeof keys !== 'object' || !Object.hasOwn(keys, stepIndex)) return null
+        const state = keys[stepIndex]?.state
+        return state && typeof state === 'object' ? { ...state } : null
     }
 
     /**
@@ -1521,7 +1525,9 @@ export class CanvasRenderer {
      */
     resize(width, height) {
         if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
-            throw new RangeError(`CanvasRenderer resize dimensions must be positive integers, got ${width}x${height}`)
+            throw new RangeError(
+                `CanvasRenderer resize dimensions must be positive integers, got ${formatValueSafely(width)}x${formatValueSafely(height)}`
+            )
         }
         const prevWidth = this._width
         const prevHeight = this._height
@@ -3075,7 +3081,7 @@ export class CanvasRenderer {
         try {
             manifestRes = await fetch(manifestUrl)
         } catch (err) {
-            const detail = err instanceof Error ? err.message : String(err)
+            const detail = formatThrownValue(err)
             throw new Error(`Could not load shader manifest ${manifestUrl}: ${detail}`, { cause: err })
         }
         if (!manifestRes.ok) {
@@ -3085,7 +3091,7 @@ export class CanvasRenderer {
         try {
             parsed = await manifestRes.json()
         } catch (err) {
-            const detail = err instanceof Error ? err.message : String(err)
+            const detail = formatThrownValue(err)
             throw new Error(`Could not read shader manifest ${manifestUrl}: ${detail}`, { cause: err })
         }
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -3134,7 +3140,7 @@ export class CanvasRenderer {
      */
     getEffectsFromManifest(namespace, options) {
         const { includeHidden = false } = (options && typeof options === 'object') ? options : {}
-        if (!this._manifest || typeof this._manifest !== 'object') return []
+        if (typeof namespace !== 'string' || !this._manifest || typeof this._manifest !== 'object') return []
         const prefix = `${namespace}/`
         return Object.keys(this._manifest)
             .filter(key => key.startsWith(prefix) && (includeHidden || !this._manifest[key]?.hidden))
@@ -3148,6 +3154,7 @@ export class CanvasRenderer {
      * @returns {string|null} Description or null if not found
      */
     getEffectDescription(effectId) {
+        if (typeof effectId !== 'string') return null
         const entry = (this._manifest && typeof this._manifest === 'object' && Object.hasOwn(this._manifest, effectId))
             ? this._manifest[effectId]
             : undefined
@@ -3195,7 +3202,7 @@ export class CanvasRenderer {
      * @returns {string|null}
      */
     localize(id, fallback = null) {
-        if (this._locale && this._strings && typeof this._strings === 'object') {
+        if (typeof id === 'string' && this._locale && this._strings && typeof this._strings === 'object') {
             // Treat null/missing/empty as "no translation" so a blank locale
             // value falls back to English rather than rendering an empty label.
             const localeMap = Object.hasOwn(this._strings, this._locale) ? this._strings[this._locale] : null
@@ -3965,6 +3972,10 @@ export class CanvasRenderer {
      * @returns {Promise<object>} Loaded effect
      */
     async loadEffect(effectId, options = {}) {
+        if (typeof effectId !== 'string') {
+            throw new Error(`Invalid effect ID: ${formatValueSafely(effectId)}`)
+        }
+
         // Check cache first
         if (this._loadedEffects.has(effectId)) {
             return this._loadedEffects.get(effectId)
@@ -3980,7 +3991,8 @@ export class CanvasRenderer {
             throw new Error(`Invalid effect ID: ${effectId}`)
         }
 
-        const onProgress = options.onProgress || null
+        const rawProgress = options && typeof options === 'object' ? options.onProgress : null
+        const onProgress = typeof rawProgress === 'function' ? rawProgress : null
 
         const loadPromise = (async () => {
             try {
@@ -4105,7 +4117,9 @@ export class CanvasRenderer {
      * @returns {number} Number of effects registered
      */
     registerEffectsFromBundle(bundle) {
-        if (!bundle || !bundle.effects || !bundle.namespace) {
+        if (!bundle || typeof bundle !== 'object' ||
+            !bundle.effects || typeof bundle.effects !== 'object' || Array.isArray(bundle.effects) ||
+            typeof bundle.namespace !== 'string' || !bundle.namespace) {
             console.warn('[registerEffectsFromBundle] Invalid bundle format')
             return 0
         }
@@ -4654,8 +4668,10 @@ export class CanvasRenderer {
 
         if ((spec.enum || spec.enumPath || spec.type === 'member') && typeof value === 'string') {
             let enumValue = this.resolveEnumValue(value)
-            if ((enumValue === null || enumValue === undefined) && (spec.enum || spec.enumPath)) {
-                const base = spec.enum || spec.enumPath
+            const base = typeof spec.enum === 'string' && spec.enum
+                ? spec.enum
+                : (typeof spec.enumPath === 'string' && spec.enumPath ? spec.enumPath : null)
+            if ((enumValue === null || enumValue === undefined) && base) {
                 enumValue = this.resolveEnumValue(`${base}.${value}`)
             }
             if (enumValue !== null && enumValue !== undefined) {
@@ -4778,9 +4794,9 @@ export class CanvasRenderer {
         // Pass definitions map { shaderVarName: paramName } when the shader variable
         // differs from the DSL param name (e.g. GLSL builtins like mix, smooth, layout)
         const bridges = new Map()
-        if (effect.instance.passes) {
+        if (Array.isArray(effect.instance.passes)) {
             for (const passDef of effect.instance.passes) {
-                if (!passDef.uniforms) continue
+                if (!passDef || typeof passDef !== 'object' || !passDef.uniforms || typeof passDef.uniforms !== 'object') continue
                 for (const [shaderName, paramRef] of Object.entries(passDef.uniforms)) {
                     if (shaderName === paramRef) continue
                     if (!bridges.has(paramRef)) bridges.set(paramRef, new Set())
@@ -4793,9 +4809,9 @@ export class CanvasRenderer {
             if (!this._isEffectPass(pass, effect)) return
 
             for (const [paramName, spec] of Object.entries(effect.instance.globals)) {
-                if (spec.type === 'surface') continue
-                if (!pass.uniforms) continue
-                const uniformName = spec.uniform || paramName
+                if (!spec || typeof spec !== 'object' || spec.type === 'surface') continue
+                if (!pass.uniforms || typeof pass.uniforms !== 'object') continue
+                const uniformName = typeof spec.uniform === 'string' && spec.uniform ? spec.uniform : paramName
 
                 // Direct match: uniform name exists as key in pass.uniforms
                 if (Object.hasOwn(pass.uniforms, uniformName)) {
@@ -4857,7 +4873,8 @@ export class CanvasRenderer {
      * @param {object} parameterValues - Parameter values to apply
      */
     applyParameterValues(effect, parameterValues) {
-        if (!this._pipeline || !effect || !effect.instance || !parameterValues || typeof parameterValues !== 'object') {
+        if (!this._pipeline || !this._pipeline.graph || !Array.isArray(this._pipeline.graph.passes) ||
+            !effect || !effect.instance || !parameterValues || typeof parameterValues !== 'object') {
             return
         }
         // An edit: a paused render after it steps a simulation once.
@@ -4867,7 +4884,7 @@ export class CanvasRenderer {
             this.buildUniformBindings(effect)
         }
 
-        const globals = effect.instance.globals || {}
+        const globals = effect.instance.globals && typeof effect.instance.globals === 'object' ? effect.instance.globals : {}
 
         // Track whether any chain-scoped param changed so dependent texture
         // dimensions (e.g. screenDivide:'zoom_chain_N') get re-resolved.
@@ -4880,7 +4897,7 @@ export class CanvasRenderer {
         let scopedParamChanged = false
 
         for (const [paramName, spec] of Object.entries(globals)) {
-            if (spec.type === 'surface') {
+            if (!spec || typeof spec !== 'object' || spec.type === 'surface') {
                 continue
             }
             const bindings = this._uniformBindings.get(paramName)
@@ -4900,13 +4917,14 @@ export class CanvasRenderer {
                 isRuntimeIntegerFunction(currentValue, spec, this._pipeline.graph)) continue
 
             const converted = this.convertParameterForUniform(currentValue, spec)
+            const uniformAliasTarget = typeof spec.uniform === 'string' && spec.uniform ? spec.uniform : paramName
 
             // A pass that carries the param under its own name gets a direct
             // binding and no bridge, so its renamed shader uniform is written
             // here, on this effect's passes only.
             for (const pass of this._pipeline.graph.passes) {
                 if (!this._isEffectPass(pass, effect)) continue
-                writeUniformAliases(pass, paramName, spec.uniform || paramName, converted)
+                writeUniformAliases(pass, paramName, uniformAliasTarget, converted)
             }
 
             for (const binding of bindings) {
@@ -4981,7 +4999,7 @@ export class CanvasRenderer {
             // These should not be overwritten by UI parameter values
             const colorModeControlledUniforms = new Set()
             for (const globalSpec of Object.values(effectDef.globals)) {
-                if (globalSpec.colorModeUniform) {
+                if (globalSpec && typeof globalSpec === 'object' && globalSpec.colorModeUniform) {
                     colorModeControlledUniforms.add(globalSpec.colorModeUniform)
                 }
             }
@@ -4997,10 +5015,10 @@ export class CanvasRenderer {
                 if (isAutomationControlled(value)) continue
 
                 const spec = Object.hasOwn(effectDef.globals, paramName) ? effectDef.globals[paramName] : null
-                if (!spec || spec.type === 'surface') continue
+                if (!spec || typeof spec !== 'object' || spec.type === 'surface') continue
                 if (isRuntimeIntegerFunction(value, spec, this._pipeline.graph)) continue
 
-                const uniformName = spec.uniform || paramName
+                const uniformName = typeof spec.uniform === 'string' && spec.uniform ? spec.uniform : paramName
 
                 // Skip uniforms controlled by colorModeUniform (they're set by expander based on surface)
                 if (colorModeControlledUniforms.has(uniformName)) continue

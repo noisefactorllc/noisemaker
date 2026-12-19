@@ -642,3 +642,77 @@ test('catalog loads bound concurrency and keep results, failures and callbacks i
         ids.filter(id => failures.has(id)).map(id => [id, id]))
     assert.deepEqual(progress, [ids.filter(id => id !== cached), 'end'])
 })
+
+test('CanvasRenderer guards Symbol/null-prototype inputs, malformed options/bundles, and uniform specs (GAP-660)', async () => {
+    const renderer = new CanvasRenderer({ width: 64, height: 64 })
+    const nullProto = Object.create(null)
+
+    assert.throws(() => renderer.resize(Symbol('w'), 64), RangeError)
+    assert.throws(() => renderer.resize(nullProto, 64), RangeError)
+    assert.throws(() => renderer.resize(64, Symbol('h')), RangeError)
+
+    renderer._pipeline = {
+        graph: {
+            elementKeys: { a: null, b: { state: { s: 'k_s' } } },
+            stepStateKeys: { 0: null, 1: { state: { t: 'k_t' } } },
+            passes: [{ stepIndex: 0, effectFunc: 'f', effectKey: 'synth/f', uniforms: { u: 1 } }],
+        },
+        markEdit() {},
+    }
+    assert.equal(renderer.keyOf(nullProto, 's'), null)
+    assert.equal(renderer.keyOf(Symbol('id'), 's'), null)
+    assert.equal(renderer.keyOf('a', 's'), null)
+    assert.equal(renderer.keyOf('b', nullProto), null)
+    assert.equal(renderer.keyOf('b', 's'), 'k_s')
+    assert.equal(renderer.stateKeysOf(nullProto), null)
+    assert.equal(renderer.stateKeysOf(Symbol('idx')), null)
+    assert.equal(renderer.stateKeysOf(0), null)
+    assert.deepEqual(renderer.stateKeysOf(1), { t: 'k_t' })
+
+    renderer._manifest = { 'synth/noise': { description: 'Noise' } }
+    renderer._locale = 'en'
+    renderer._strings = { en: { 'synth/noise#desc': 'Localized noise' } }
+    assert.deepEqual(renderer.getEffectsFromManifest(Symbol('ns')), [])
+    assert.deepEqual(renderer.getEffectsFromManifest(nullProto), [])
+    assert.equal(renderer.getEffectDescription(Symbol('id')), null)
+    assert.equal(renderer.getEffectDescription(nullProto), null)
+    assert.equal(renderer.localize(Symbol('id'), 'fb'), 'fb')
+    assert.equal(renderer.localize(nullProto, 'fb'), 'fb')
+
+    await assert.rejects(() => renderer.loadEffect(null), /Invalid effect ID: null/)
+    await assert.rejects(() => renderer.loadEffect(Symbol('x')), /Invalid effect ID: Symbol\(x\)/)
+    await assert.rejects(() => renderer.loadEffect(nullProto), /Invalid effect ID:/)
+    renderer.loadEffectDefinition = async (ns, name) => ({ namespace: ns, name, instance: { func: name, passes: [], globals: {} } })
+    renderer.loadEffectShaders = async () => {}
+    const loaded = await renderer.loadEffect('synth/nullOptsProbe', null)
+    assert.equal(loaded.name, 'nullOptsProbe')
+    const loadedBadProg = await renderer.loadEffect('synth/badProgressProbe', { onProgress: true })
+    assert.equal(loadedBadProg.name, 'badProgressProbe')
+
+    const prevFetch = globalThis.fetch
+    try {
+        globalThis.fetch = async () => { throw Symbol('net') }
+        await assert.rejects(() => renderer.loadManifest(), /Could not load shader manifest.*Symbol\(net\)/)
+        const badErr = new Error('hidden')
+        Object.defineProperty(badErr, 'message', { get() { throw new Error('getter boom') } })
+        globalThis.fetch = async () => ({ ok: true, async json() { throw badErr } })
+        await assert.rejects(() => renderer.loadManifest(), /Could not read shader manifest/)
+    } finally {
+        globalThis.fetch = prevFetch
+    }
+
+    assert.equal(renderer.registerEffectsFromBundle({ namespace: Symbol('ns'), effects: { a: {} } }), 0)
+    assert.equal(renderer.registerEffectsFromBundle({ namespace: nullProto, effects: { a: {} } }), 0)
+    assert.equal(renderer.registerEffectsFromBundle({ namespace: 'synth', effects: 'not-object' }), 0)
+    assert.equal(renderer.registerEffectsFromBundle({ namespace: 'synth', effects: [] }), 0)
+
+    assert.equal(renderer.convertParameterForUniform('x', { enum: Symbol('e') }), 'x')
+    assert.equal(renderer.convertParameterForUniform('x', { enumPath: nullProto }), 'x')
+
+    renderer.buildUniformBindings({ instance: { func: 'f', passes: 123, globals: { a: null, u: { type: 'float', uniform: nullProto } } } })
+    renderer._uniformBindings = new Map([['a', [{ passIndex: 0, uniformName: 'u' }]]])
+    renderer.applyParameterValues({ instance: { func: 'f', globals: { a: null } } }, { a: 2 })
+    renderer._pipeline.graph.effectRegistry = new Map([['synth/f', { globals: { bad: null, u: { type: 'float', uniform: nullProto } } }]])
+    renderer.applyStepParameterValues({ step_0: { bad: 1, u: 3.5 } })
+    assert.equal(renderer._pipeline.graph.passes[0].uniforms.u, 3.5)
+})

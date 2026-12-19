@@ -158,6 +158,9 @@ export function instantiatePortableEffect(packageData, options = {}) {
  * @param {object} definition - A catalog definition in the runtime form
  */
 export function composeCatalogCapabilities(definition) {
+    if (definition === null || typeof definition !== 'object' || Array.isArray(definition)) {
+        throw refuse([{ code: 'not-an-object', path: '', message: 'a package definition is an object' }])
+    }
     const { fields, hooks, methods, attach } = composeCapabilities(definition, { capabilities: defaultCapabilityRegistry, host: {}, recordEmptyUse: false })
     return { fields, hooks, methods, attach }
 }
@@ -236,7 +239,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
             for (const [index, lifecycle] of lifecycles.entries()) {
                 // Between providers only: the first checks for itself, as an inline
                 // implementation does, so a single provider makes its own checks alone.
-                if (index > 0 && context.isCancelled()) return
+                if (index > 0 && typeof context?.isCancelled === 'function' && context.isCancelled()) return
                 if (lifecycle.asyncInit) await lifecycle.asyncInit.call(this, providerContext(context, resolved[index].provider.descriptor))
             }
         }
@@ -288,6 +291,9 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         methods,
         controllers,
         attach(effect) {
+            if (effect === null || (typeof effect !== 'object' && typeof effect !== 'function')) {
+                throw new TypeError('attach requires an effect object')
+            }
             for (const [name, method] of Object.entries(methods)) {
                 if (!(name in effect)) effect[name] = method
             }
