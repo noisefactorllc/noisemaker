@@ -23,6 +23,7 @@ import test from 'node:test'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import {
+    DIAGNOSTIC_CODES,
     DiagnosticCollector,
     ShaderDiagnostic,
     parseDiagnosticText,
@@ -727,6 +728,52 @@ test('WebGPUBackend.injectDefines places injected consts after leading WGSL glob
         { MODE: 1 }
     )
     assert.ok(noDirectives.startsWith('const MODE: i32 = 1;\n@diagnostic('))
+})
+
+test('injectDefines rejects invalid keys, non-finite numbers, out-of-range i32, newlines, and non-primitive values with ShaderDiagnostic', () => {
+    const gl2 = Object.create(WebGL2Backend.prototype)
+    const gpu = Object.create(WebGPUBackend.prototype)
+
+    const assertRejectsDiagnostic = (fn, backend) => {
+        assert.throws(fn, (err) => {
+            assert.ok(err instanceof ShaderDiagnostic)
+            assert.equal(err.code, DIAGNOSTIC_CODES.COMPILE)
+            assert.equal(err.backend, backend)
+            assert.equal(err.stage, 'compile')
+            return true
+        })
+    }
+
+    assert.equal(
+        gpu.injectDefines('fn main() {}', { FLAG: true, COUNT: -2147483648, MAX_I: 2147483647, SCALE: 1.5, EXPR: 'vec2f(1.0)' }),
+        'const FLAG: bool = true;\nconst COUNT: i32 = -2147483648;\nconst MAX_I: i32 = 2147483647;\nconst SCALE: f32 = 1.5;\nconst EXPR = vec2f(1.0);\nfn main() {}'
+    )
+    assert.equal(
+        gl2.injectDefines('void main() {}', { FLAG: false, COUNT: 3, SCALE: 0.5, EXPR: 'vec2(1.0)' }),
+        '#version 300 es\nprecision highp float;\nprecision highp int;\n#define FLAG false\n#define COUNT 3\n#define SCALE 0.5\n#define EXPR vec2(1.0)\nvoid main() {}'
+    )
+
+    for (const [label, defines] of [
+        ['space in key', { 'BAD KEY': 1 }],
+        ['newline in key', { 'BAD\nKEY': 1 }],
+        ['leading digit key', { '1BAD': 1 }],
+        ['NaN', { X: NaN }],
+        ['Infinity', { X: Infinity }],
+        ['-Infinity', { X: -Infinity }],
+        ['newline in value', { X: '1\n#define EVIL 2' }],
+        ['CR in value', { X: '1\r// evil' }],
+        ['symbol', { X: Symbol('s') }],
+        ['null-proto object', { X: Object.create(null) }],
+        ['null', { X: null }],
+        ['undefined', { X: undefined }]
+    ]) {
+        assertRejectsDiagnostic(() => gl2.injectDefines('void main() {}', defines), 'webgl2')
+        assertRejectsDiagnostic(() => gpu.injectDefines('fn main() {}', defines), 'webgpu')
+        assert.ok(label.length > 0)
+    }
+
+    assertRejectsDiagnostic(() => gpu.injectDefines('fn main() {}', { X: 2147483648 }), 'webgpu')
+    assertRejectsDiagnostic(() => gpu.injectDefines('fn main() {}', { X: -2147483649 }), 'webgpu')
 })
 
 test('parseGLSLInfoLog parses CRLF and CR line endings without trailing carriage returns', () => {

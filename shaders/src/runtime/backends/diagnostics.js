@@ -213,6 +213,10 @@ export function parseDiagnosticText(text) {
  * @param {{ backend: string, stage: string, program?: string }} context
  * @returns {ShaderDiagnostic}
  */
+const DEFINE_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+const WGSL_I32_MIN = -2147483648
+const WGSL_I32_MAX = 2147483647
+
 function safeToString(value) {
     try {
         return String(value)
@@ -223,6 +227,61 @@ function safeToString(value) {
             return '[Unformattable error]'
         }
     }
+}
+
+/**
+ * Validate a shader define key/value pair before injecting it into GLSL or WGSL source.
+ * @param {string} key
+ * @param {unknown} value
+ * @param {'webgl2'|'webgpu'} backend
+ * @param {{ checkInt32?: boolean }} [options]
+ */
+export function validateDefineEntry(key, value, backend, { checkInt32 = false } = {}) {
+    if (!DEFINE_NAME_RE.test(key)) {
+        throw new ShaderDiagnostic({
+            code: DIAGNOSTIC_CODES.COMPILE,
+            backend,
+            stage: 'compile',
+            detail: `Invalid shader define name '${safeToString(key)}'.`
+        })
+    }
+    if (typeof value === 'boolean') return
+    if (typeof value === 'number') {
+        if (!Number.isFinite(value)) {
+            throw new ShaderDiagnostic({
+                code: DIAGNOSTIC_CODES.COMPILE,
+                backend,
+                stage: 'compile',
+                detail: `Invalid shader define '${key}': numeric value must be finite (got ${safeToString(value)}).`
+            })
+        }
+        if (checkInt32 && Number.isInteger(value) && (value < WGSL_I32_MIN || value > WGSL_I32_MAX)) {
+            throw new ShaderDiagnostic({
+                code: DIAGNOSTIC_CODES.COMPILE,
+                backend,
+                stage: 'compile',
+                detail: `Invalid shader define '${key}': integer value ${value} is outside signed 32-bit i32 range.`
+            })
+        }
+        return
+    }
+    if (typeof value === 'string') {
+        if (/[\r\n]/.test(value)) {
+            throw new ShaderDiagnostic({
+                code: DIAGNOSTIC_CODES.COMPILE,
+                backend,
+                stage: 'compile',
+                detail: `Invalid shader define '${key}': string value must not contain line breaks.`
+            })
+        }
+        return
+    }
+    throw new ShaderDiagnostic({
+        code: DIAGNOSTIC_CODES.COMPILE,
+        backend,
+        stage: 'compile',
+        detail: `Invalid shader define '${key}': value must be a boolean, finite number, or single-line string (got ${safeToString(value)}).`
+    })
 }
 
 export function toDiagnostic(err, context) {

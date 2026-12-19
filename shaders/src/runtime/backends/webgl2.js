@@ -15,7 +15,7 @@ import { DISPLAY_P3, SRGB, configureWebGL2Canvas, gamutQuery, refuseScreenOutput
 import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
 import { isLegacy1xEdition } from '../shaders-pragma.js'
 
-import { DIAGNOSTIC_CODES, DiagnosticCollector, ShaderDiagnostic, parseGLSLInfoLog } from './diagnostics.js'
+import { DIAGNOSTIC_CODES, DiagnosticCollector, ShaderDiagnostic, parseGLSLInfoLog, validateDefineEntry } from './diagnostics.js'
 
 // How many frames after a program compile or render-target (re)allocation
 // keep per-pass gl.getError() checks enabled. gl.getError() forces a
@@ -2428,6 +2428,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         let injected = '#version 300 es\nprecision highp float;\nprecision highp int;\n'
 
         for (const [key, value] of Object.entries(defines || {})) {
+            validateDefineEntry(key, value, 'webgl2')
             injected += `#define ${key} ${value}\n`
         }
 

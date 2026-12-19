@@ -25,7 +25,8 @@ import {
     DiagnosticCollector,
     ShaderDiagnostic,
     parseWebGPUCompilationMessages,
-    toDiagnostic
+    toDiagnostic,
+    validateDefineEntry
 } from './diagnostics.js'
 
 /**
@@ -3137,6 +3138,7 @@ export class WebGPUBackend extends Backend {
         let injected = ''
 
         for (const [key, value] of Object.entries(defines)) {
+            validateDefineEntry(key, value, 'webgpu', { checkInt32: true })
             // WGSL uses const declarations instead of #define
             if (typeof value === 'boolean') {
                 injected += `const ${key}: bool = ${value};\n`
