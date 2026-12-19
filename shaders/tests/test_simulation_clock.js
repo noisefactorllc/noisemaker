@@ -351,6 +351,20 @@ test('advance() normalizes null/non-object options, rejects unsafe >MAX_SAFE_INT
     assert.equal(stepsPerLoop(-5), 1)
 })
 
+test('GAP-785: advance() ignores prototype-inherited stopped option', () => {
+    const clock = new SimulationClock(10)
+    clock.advance(0.1)
+    clock.markEdit()
+    const inherited = clock.advance(0.1, Object.create({ stopped: false }))
+    assert.equal(inherited.edit, true)
+    assert.deepEqual(inherited.steps, [61])
+
+    clock.markEdit()
+    const own = clock.advance(0.1, { stopped: false })
+    assert.equal(own.edit, false)
+    assert.deepEqual(own.steps, [])
+})
+
 for (const { name, fn } of tests) {
     try {
         await fn()
