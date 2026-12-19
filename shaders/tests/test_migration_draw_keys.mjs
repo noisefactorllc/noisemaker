@@ -835,3 +835,20 @@ test('disabled classic split steps compile as skipped, keep downstream steps act
         )
     }
 })
+
+test('GAP-823: validate requires own migrationEntries option property', () => {
+    const customEntries = [{
+        revision: 9999,
+        kind: 'renameEffect',
+        from: 'synth.gap823Old',
+        to: 'synth.noise',
+    }]
+    const src = 'search synth\nseed 42\nnoise().write(o0)'
+    const base = drawsOf(src)
+    const inh = drawsOf(src, Object.create({ migrationEntries: customEntries }))
+    const shadowed = drawsOf(src, Object.assign(Object.create({ migrationEntries: customEntries }), { migrationEntries: undefined }))
+    const own = drawsOf(src, { migrationEntries: customEntries })
+    assert.notDeepEqual(own.map, base.map, 'own custom migrationEntries should rename draw keys')
+    assert.deepEqual(inh.map, base.map, 'inherited migrationEntries must be ignored')
+    assert.deepEqual(shadowed.map, base.map, 'own undefined migrationEntries must shadow prototype')
+})

@@ -227,7 +227,7 @@ export function validate(ast, options = {}) {
     // An element whose op a migration entry renamed or merged draws under the
     // op's first name, and an input under its own first name, so a migrated
     // program draws the values it drew before (migration-entries.js).
-    const migrationEntries = opts.migrationEntries ?? MIGRATION_ENTRIES
+    const migrationEntries = Object.hasOwn(opts, 'migrationEntries') ? (opts.migrationEntries ?? MIGRATION_ENTRIES) : MIGRATION_ENTRIES
     const drawOp = op => drawKeyEffectName(op, migrationEntries)
     const drawParam = (op, param) => drawKeyParamName(op, param, migrationEntries)
     function validDrawOrigin(call, op) {
