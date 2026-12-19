@@ -8,11 +8,15 @@ function isPlainOptionsObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isPlainOptionsObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 // Only the read-only billboard consumer may run against committed particles.
 // The step is required when the emitter has more than one such consumer.
 function billboardStep(pipeline, resource, step) {
-    if (!pipeline || typeof pipeline !== 'object' || typeof pipeline.getPointResource !== 'function' ||
-        !resource || typeof resource !== 'object' || resource.disposed ||
+    if (!isPlainOptionsObject(pipeline) || typeof pipeline.getPointResource !== 'function' ||
+        !isPlainOptionsObject(resource) || resource.disposed ||
         !Array.isArray(resource.consumers) ||
         pipeline.getPointResource(resource.id) !== resource) {
         throw new TypeError('Expected an attached point resource from this renderer')
@@ -20,21 +24,28 @@ function billboardStep(pipeline, resource, step) {
     if (step !== undefined && (typeof step !== 'number' || !Number.isSafeInteger(step) || step < 0)) {
         throw new RangeError('Point view step must be a non-negative integer')
     }
-    const matches = resource.consumers.filter(consumer =>
-        consumer && consumer.op === 'render.pointsBillboardRender' && (step === undefined || step === consumer.step))
+    const matches = []
+    for (let i = 0; i < resource.consumers.length; i++) {
+        if (!Object.hasOwn(resource.consumers, i)) continue
+        const consumer = resource.consumers[i]
+        if (ownProp(consumer, 'op') === 'render.pointsBillboardRender' &&
+            (step === undefined || ownProp(consumer, 'step') === step)) {
+            matches.push(consumer)
+        }
+    }
     if (matches.length !== 1) throw new RangeError('Select one pointsBillboardRender consumer step')
-    const index = matches[0].step
+    const index = ownProp(matches[0], 'step')
     const stepStateKeys = pipeline.graph?.stepStateKeys
-    const binding = stepStateKeys && typeof stepStateKeys === 'object' && Object.hasOwn(stepStateKeys, index)
+    const binding = isPlainOptionsObject(stepStateKeys) && Object.hasOwn(stepStateKeys, index)
         ? stepStateKeys[index]
         : null
-    const shared = binding?.shared
-    if (!shared || typeof shared !== 'object') {
+    const shared = ownProp(binding, 'shared')
+    if (!isPlainOptionsObject(shared)) {
         throw new Error('Point views require a read-only billboard consumer')
     }
-    const particles = Object.values(shared).filter(entry => entry && entry.group === 'particles')
-    if (!particles.length || particles.some(entry => entry.ownerStep !== resource.ownerStep ||
-        entry.role !== 'reader' || entry.resourceRole !== 'read')) {
+    const particles = Object.values(shared).filter(entry => ownProp(entry, 'group') === 'particles')
+    if (!particles.length || particles.some(entry => ownProp(entry, 'ownerStep') !== resource.ownerStep ||
+        ownProp(entry, 'role') !== 'reader' || ownProp(entry, 'resourceRole') !== 'read')) {
         throw new Error('Point views require a read-only billboard consumer')
     }
     return index

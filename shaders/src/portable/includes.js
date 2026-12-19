@@ -125,7 +125,7 @@ export function validateDeclaredIncludes(includes, diagnostics) {
     const foldedSeen = new Map()
     const valid = []
     for (let i = 0; i < includes.length; i++) {
-        const entry = includes[i]
+        const entry = Object.hasOwn(includes, i) ? includes[i] : undefined
         const itemPath = `includes.${i}`
         if (typeof entry !== 'string' || entry.length === 0) {
             diag.push(diagnostic('invalid-value', itemPath, `${itemPath} must be a non-empty shared/ shader path`))

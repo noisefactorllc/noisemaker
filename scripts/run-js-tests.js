@@ -196,6 +196,7 @@ const testEntries = [
   { file: 'shaders/tests/test_mesh_obj_generator.js', parity: false },
   { file: 'shaders/tests/test_generated_marcher_shaders.js', parity: false },
   { file: 'shaders/tests/test_stability_registry.js', parity: false },
+  { file: 'shaders/tests/test_edit_point_tiling_includes_guards.mjs', parity: false },
   { file: 'shaders/tests/test_mesh_packing.js', parity: false },
   { file: 'shaders/tests/test_scene_tree.js', parity: false },
   { file: 'shaders/tests/test_gaussian_tree_replicate_own_property_guards.mjs', parity: false },

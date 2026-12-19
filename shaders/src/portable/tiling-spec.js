@@ -109,7 +109,8 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
                 message: `${basePath}.px must be a non-negative finite number`
             })
         }
-        if (spec.renderScale !== undefined && typeof spec.renderScale !== 'boolean') {
+        const rawRenderScale = ownProp(spec, 'renderScale')
+        if (rawRenderScale !== undefined && typeof rawRenderScale !== 'boolean') {
             diagnostics.push({
                 code: 'invalid-value',
                 path: `${basePath}.renderScale`,
@@ -143,7 +144,8 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
             })
         }
         for (const numKey of ['scale', 'add', 'min', 'max']) {
-            if (spec[numKey] !== undefined && !isFiniteNumber(spec[numKey])) {
+            const val = ownProp(spec, numKey)
+            if (val !== undefined && !isFiniteNumber(val)) {
                 diagnostics.push({
                     code: 'invalid-value',
                     path: `${basePath}.${numKey}`,
@@ -151,29 +153,32 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
                 })
             }
         }
-        if (isFiniteNumber(spec.min) && spec.min < 0) {
+        const rawMin = ownProp(spec, 'min')
+        const rawMax = ownProp(spec, 'max')
+        if (isFiniteNumber(rawMin) && rawMin < 0) {
             diagnostics.push({
                 code: 'invalid-value',
                 path: `${basePath}.min`,
                 message: `${basePath}.min must be non-negative`
             })
         }
-        if (isFiniteNumber(spec.max) && spec.max < 0) {
+        if (isFiniteNumber(rawMax) && rawMax < 0) {
             diagnostics.push({
                 code: 'invalid-value',
                 path: `${basePath}.max`,
                 message: `${basePath}.max must be non-negative`
             })
         }
-        if (isFiniteNumber(spec.min) && isFiniteNumber(spec.max) && spec.min > spec.max) {
+        if (isFiniteNumber(rawMin) && isFiniteNumber(rawMax) && rawMin > rawMax) {
             diagnostics.push({
                 code: 'invalid-value',
                 path: `${basePath}.min`,
-                message: `${basePath}.min (${spec.min}) must not exceed max (${spec.max})`
+                message: `${basePath}.min (${rawMin}) must not exceed max (${rawMax})`
             })
         }
         for (const boolKey of ['abs', 'renderScale']) {
-            if (spec[boolKey] !== undefined && typeof spec[boolKey] !== 'boolean') {
+            const val = ownProp(spec, boolKey)
+            if (val !== undefined && typeof val !== 'boolean') {
                 diagnostics.push({
                     code: 'invalid-value',
                     path: `${basePath}.${boolKey}`,
@@ -203,7 +208,8 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
         return diagnostics
     }
     for (let i = 0; i < items.length; i++) {
-        diagnostics.push(...validateSamplingRadius(items[i], globals, `${basePath}.${combineKey}.${i}`, depth + 1))
+        const item = Object.hasOwn(items, i) ? items[i] : undefined
+        diagnostics.push(...validateSamplingRadius(item, globals, `${basePath}.${combineKey}.${i}`, depth + 1))
     }
     return diagnostics
 }

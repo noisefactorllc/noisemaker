@@ -27,8 +27,8 @@ export class EditHistory {
     #pending = Promise.resolve()
 
     constructor(renderer, options = {}) {
-        if (!renderer || typeof renderer !== 'object') throw new TypeError('Expected a renderer object')
-        const opts = options && typeof options === 'object' ? options : {}
+        if (!renderer || typeof renderer !== 'object' || Array.isArray(renderer)) throw new TypeError('Expected a renderer object')
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawMaxEntries = Object.hasOwn(opts, 'maxEntries') ? opts.maxEntries : undefined
         const rawMaxBytes = Object.hasOwn(opts, 'maxBytes') ? opts.maxBytes : undefined
         const maxEntries = rawMaxEntries === undefined ? 100 : rawMaxEntries
@@ -145,7 +145,7 @@ export class EditHistory {
         const chain = []
         for (let i = 0; i < entries.length; i++) {
             const entry = Object.hasOwn(entries, i) ? entries[i] : undefined
-            if (!entry || typeof entry !== 'object') throw new Error('Invalid edit history chain')
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('Invalid edit history chain')
             const revision = Object.hasOwn(entry, 'revision') ? entry.revision : undefined
             const route = Object.hasOwn(entry, 'route') ? entry.route : undefined
             const before = Object.hasOwn(entry, 'before') ? entry.before : undefined
