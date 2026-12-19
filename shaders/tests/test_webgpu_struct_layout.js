@@ -494,5 +494,55 @@ test('_encodeCanvasCopy and createStorageBuffer reject non-positive and unsafe b
     }
 })
 
+test('GAP-774: WebGPUBackend._resolveComputeTargetTexture requires own properties', () => {
+    const b = new WebGPUBackend({})
+    const sentinel = { id: 'sentinel-o9' }
+    const ownTex = { id: 'own-o0' }
+    b.textures.set('global_o9', sentinel)
+    b.textures.set('phys_o0', ownTex)
+
+    assert.strictEqual(
+        b._resolveComputeTargetTexture({ outputs: Object.create({ color: 'global_o9' }), storageTextures: {} }, {}),
+        null
+    )
+    assert.strictEqual(
+        b._resolveComputeTargetTexture(Object.create({ outputs: { color: 'global_o9' } }), {}),
+        null
+    )
+    assert.strictEqual(
+        b._resolveComputeTargetTexture({ outputs: { color: 'o0' } }, { writeSurfaces: Object.create({ o0: 'global_o9' }) }),
+        null
+    )
+    assert.strictEqual(
+        b._resolveComputeTargetTexture({ outputs: { color: 'outputTex' } }, {
+            graph: Object.create({ renderSurface: 'o0' }),
+            writeSurfaces: { o0: 'phys_o0' }
+        }),
+        null
+    )
+    assert.strictEqual(
+        b._resolveComputeTargetTexture({ outputs: { color: 'outputTex' } }, {
+            graph: { renderSurface: 'o0' },
+            writeSurfaces: Object.create({ o0: 'phys_o0' })
+        }),
+        null
+    )
+    assert.strictEqual(
+        b._resolveComputeTargetTexture({ outputs: { color: 'o0' } }, { writeSurfaces: { o0: 'phys_o0' } }),
+        ownTex
+    )
+    assert.strictEqual(
+        b._resolveComputeTargetTexture({ outputs: { color: 'outputTex' } }, {
+            graph: { renderSurface: 'o0' },
+            writeSurfaces: { o0: 'phys_o0' }
+        }),
+        ownTex
+    )
+    assert.strictEqual(
+        b._resolveComputeTargetTexture({ outputs: { color: 'global_o9' } }, {}),
+        sentinel
+    )
+})
+
 console.log(`\nWebGPU struct layout: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

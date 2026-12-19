@@ -3879,26 +3879,39 @@ export class WebGPUBackend extends Backend {
     }
 
     _resolveComputeTargetTexture(pass, state) {
+        if (!pass || typeof pass !== 'object') return null
         const candidateIds = []
-        if (pass.outputs?.color) candidateIds.push(pass.outputs.color)
-        for (const id of Object.values(pass.outputs || {})) {
+        const outputs = Object.hasOwn(pass, 'outputs') && pass.outputs && typeof pass.outputs === 'object' ? pass.outputs : null
+        const storageTextures = Object.hasOwn(pass, 'storageTextures') && pass.storageTextures && typeof pass.storageTextures === 'object' ? pass.storageTextures : null
+        if (outputs && Object.hasOwn(outputs, 'color') && outputs.color) candidateIds.push(outputs.color)
+        for (const id of Object.values(outputs || {})) {
             if (id && !candidateIds.includes(id)) candidateIds.push(id)
         }
-        for (const id of Object.values(pass.storageTextures || {})) {
+        for (const id of Object.values(storageTextures || {})) {
             if (id && !candidateIds.includes(id)) candidateIds.push(id)
         }
+        const graph = state && typeof state === 'object' && Object.hasOwn(state, 'graph') && state.graph && typeof state.graph === 'object'
+            ? state.graph
+            : null
+        const writeSurfaces = state && typeof state === 'object' && Object.hasOwn(state, 'writeSurfaces') && state.writeSurfaces && typeof state.writeSurfaces === 'object'
+            ? state.writeSurfaces
+            : null
 
         for (const textureId of candidateIds) {
             if (textureId === 'outputTex') {
-                const renderSurfaceName = state?.graph?.renderSurface
-                const writeTexId = renderSurfaceName ? state?.writeSurfaces?.[renderSurfaceName] : null
+                const renderSurfaceName = graph && Object.hasOwn(graph, 'renderSurface') ? graph.renderSurface : undefined
+                const writeTexId = renderSurfaceName && writeSurfaces && Object.hasOwn(writeSurfaces, renderSurfaceName)
+                    ? writeSurfaces[renderSurfaceName]
+                    : null
                 if (writeTexId) {
                     const texture = this.textures.get(writeTexId)
                     if (texture) return texture
                 }
             }
 
-            const directWriteTexId = state?.writeSurfaces?.[textureId]
+            const directWriteTexId = writeSurfaces && Object.hasOwn(writeSurfaces, textureId)
+                ? writeSurfaces[textureId]
+                : undefined
             if (directWriteTexId) {
                 const texture = this.textures.get(directWriteTexId)
                 if (texture) return texture
@@ -3906,7 +3919,9 @@ export class WebGPUBackend extends Backend {
 
             const surfaceName = this.parseGlobalName(textureId)
             if (surfaceName) {
-                const writeTexId = state?.writeSurfaces?.[surfaceName]
+                const writeTexId = writeSurfaces && Object.hasOwn(writeSurfaces, surfaceName)
+                    ? writeSurfaces[surfaceName]
+                    : undefined
                 if (writeTexId) {
                     const texture = this.textures.get(writeTexId)
                     if (texture) return texture
