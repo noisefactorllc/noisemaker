@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/spiralBasin",
-  "sourceHash": "d0f314565aa0d40894bbdcd51b14c6cdef0df159fe62d7deb92fb80dcdae48bf",
+  "sourceHash": "1d999995b4971419a00caeb90b7872bff3fad77f82b3db2ed10eb3512688b345",
   "caseHash": "bb0874cafeca3f37e93789bdcd2116f6fa55f271bec4e3823790534696f2fb66",
   "resolution": [
     64,
