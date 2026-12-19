@@ -2547,6 +2547,26 @@ test('GAP-767: MidiState.getPortState, AudioState.setChannelValues, and AudioSta
     assertEqual(as.getDeviceChannelState({ name: 'mic', channel: 1 }), ch1)
 })
 
+test('GAP-769: MidiState.setPortInventory and AudioState.setDeviceInventory require own properties', () => {
+    const ms = new MidiState()
+    ms.registerPort({ id: 'p1', name: 'keys' })
+    ms.setPortInventory([Object.create({ id: 'p1', name: 'keys', connected: true })])
+    assertEqual(ms.getPortState({ name: 'keys' }), null)
+    ms.setPortInventory([Object.assign(Object.create({ connected: false }), { id: 'p1', name: 'keys' })])
+    assertEqual(ms.getPortState({ name: 'keys' }) !== null, true)
+    ms.setPortInventory([{ id: 'p1', name: 'keys', connected: false }])
+    assertEqual(ms.getPortState({ name: 'keys' }), null)
+
+    const as = new AudioState()
+    as.registerDevice({ id: 'd1', name: 'mic', channelCount: 1 })
+    as.setDeviceInventory([Object.create({ id: 'd1', name: 'mic', connected: true })])
+    assertEqual(as.getDeviceChannelState({ name: 'mic', channel: 1 }), null)
+    as.setDeviceInventory([Object.assign(Object.create({ connected: false }), { id: 'd1', name: 'mic' })])
+    assertEqual(as.getDeviceChannelState({ name: 'mic', channel: 1 }) !== null, true)
+    as.setDeviceInventory([{ id: 'd1', name: 'mic', connected: false }])
+    assertEqual(as.getDeviceChannelState({ name: 'mic', channel: 1 }), null)
+})
+
 // ============================================================================
 // Summary
 // ============================================================================

@@ -341,11 +341,13 @@ export class MidiState {
         const names = new Map()
         if (typeof ports[Symbol.iterator] === 'function') {
             for (const port of ports) {
-                if (!port || typeof port !== 'object' || port.connected === false ||
-                    typeof port.id !== 'string' || !port.id ||
-                    typeof port.name !== 'string' || !port.name) continue
-                const previous = names.get(port.name)
-                names.set(port.name, previous === undefined || previous === port.id ? port.id : null)
+                if (!port || typeof port !== 'object') continue
+                const connected = Object.hasOwn(port, 'connected') ? port.connected : undefined
+                const id = Object.hasOwn(port, 'id') ? port.id : undefined
+                const name = Object.hasOwn(port, 'name') ? port.name : undefined
+                if (connected === false || typeof id !== 'string' || !id || typeof name !== 'string' || !name) continue
+                const previous = names.get(name)
+                names.set(name, previous === undefined || previous === id ? id : null)
             }
         }
         this._portInventory = names
@@ -677,11 +679,13 @@ export class AudioState {
         const names = new Map()
         if (typeof devices[Symbol.iterator] === 'function') {
             for (const device of devices) {
-                if (!device || typeof device !== 'object' || device.connected === false ||
-                    typeof device.id !== 'string' || !device.id ||
-                    typeof device.name !== 'string' || !device.name) continue
-                const previous = names.get(device.name)
-                names.set(device.name, previous === undefined || previous === device.id ? device.id : null)
+                if (!device || typeof device !== 'object') continue
+                const connected = Object.hasOwn(device, 'connected') ? device.connected : undefined
+                const id = Object.hasOwn(device, 'id') ? device.id : undefined
+                const name = Object.hasOwn(device, 'name') ? device.name : undefined
+                if (connected === false || typeof id !== 'string' || !id || typeof name !== 'string' || !name) continue
+                const previous = names.get(name)
+                names.set(name, previous === undefined || previous === id ? id : null)
             }
         }
         this._deviceInventory = names
