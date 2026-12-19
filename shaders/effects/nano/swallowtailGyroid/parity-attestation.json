@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/swallowtailGyroid",
-  "sourceHash": "e13399c9af29290a7db5511265675ec9120041a74570a7a8b288ce11fab99dc5",
+  "sourceHash": "cd2809eb94cf6a280137b446e831360cba311b6bfe52e9329a0a3ebdd33b8083",
   "caseHash": "29976a4fa0ada5b8d0be55d698403901fd46ca569faf6e96babad1b8156dbd18",
   "resolution": [
     64,
