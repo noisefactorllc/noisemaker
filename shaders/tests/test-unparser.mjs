@@ -1314,6 +1314,23 @@ test('unparse formats null-prototype and throwing fallback values safely via saf
     }
 });
 
+test('unparse handles null and undefined scale in replicate scene calls without throwing (GAP-728)', () => {
+    for (const val of [null, undefined]) {
+        const prog = {
+            plans: [{
+                chain: [{
+                    builtin: false,
+                    op: '_scene.scene',
+                    scene: true,
+                    args: { _ast: { type: 'Call', name: 'replicate', args: [], kwargs: { scale: val } } },
+                }],
+            }],
+        };
+        const out = unparse(prog);
+        assertIncludes(out, 'scale: null', 'null/undefined replicate scale unparses to scale: null');
+    }
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

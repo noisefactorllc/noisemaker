@@ -243,7 +243,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                     const inner = `${indent}  `
                     const entries = keywords.map(([key, value]) => {
                         const text = argText(value, inner)
-                        const scalar = node.name === 'replicate' && key === 'scale' && value.type === 'Number'
+                        const scalar = node.name === 'replicate' && key === 'scale' && value?.type === 'Number'
                         return { node: value, text: `${key}: ${scalar ? `[${text}, ${text}, ${text}]` : text}` }
                     })
                     for (const arg of positionals) {
