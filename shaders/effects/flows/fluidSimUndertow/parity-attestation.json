@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimUndertow",
-  "sourceHash": "93819384164de77589c68ed1269a5be9a362ac6b435e6820c0d76588e1ef3021",
+  "sourceHash": "3e0972b93887499c8d661a79c4fd5b72683eff55eacba90f3e91159afb7d1989",
   "caseHash": "beb21c6f5fa9ad6e8b538d3b614bec1d468d0e709e03a013f553959a5e48e385",
   "resolution": [
     64,

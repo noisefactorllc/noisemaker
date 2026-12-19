@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/abChiffonInterference",
-  "sourceHash": "6330462f1cd342eb23333e775b64833c5e38ea31b404ff6c6109c8b82ec2573d",
+  "sourceHash": "182aa801d9f4e218690ffa747f9001a2ef9d971f18e1ee6bf8e568b4593e28a9",
   "caseHash": "82f055094c9c6bde7fcecef7ebf302e0f207686f27babcabe2da84a9ee34ac3c",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "abstract/abChiffonRefraction",
-  "sourceHash": "b6aa96cd02b097b9f90539c4ee6167d807a9a5ec8534c6a5aa5e8e890a837b45",
+  "sourceHash": "fb1984a69990f47f8f13957065bc75f1429319c33ec4ce575585b9853a1da138",
   "caseHash": "c806b0d812a027bbf027affb14f024ded7abe205df411144420558a14db4b2d1",
   "resolution": [
     64,

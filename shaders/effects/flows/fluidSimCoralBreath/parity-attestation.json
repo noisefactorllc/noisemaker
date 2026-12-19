@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimCoralBreath",
-  "sourceHash": "3c71b31e1807053c6e8bed83f29dc8aa5a0101831cf9d32bbd22c788eb4f3287",
+  "sourceHash": "034504e7f49323c3b2eeb256473e94d84fa31252e2cc94d084d646768ba3c160",
   "caseHash": "7cae9fc67a4bb49b244f33af88a25a32e225939b2728a6c4f34f388957572f16",
   "resolution": [
     64,
