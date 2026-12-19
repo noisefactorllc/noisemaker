@@ -22,22 +22,79 @@ export const REPLICATE_CURVES = Object.freeze({
 const ZERO = [0, 0, 0]
 const ONE = [1, 1, 1]
 
+const VALID_REPLICATE_MODES = new Set(['range', 'step'])
+
+function formatNodeId(nodeId) {
+  if (nodeId === undefined || nodeId === null) return 'unnamed'
+  return typeof nodeId === 'string' ? nodeId : String(nodeId)
+}
+
+function isVector3Like(values) {
+  return values != null && typeof values === 'object' && (Array.isArray(values) || ArrayBuffer.isView(values)) && values.length >= 3
+}
+
 function collectLeaves(ir, nodes) {
+  if (!ir || typeof ir !== 'object' || Array.isArray(ir)) {
+    throw new TypeError('createReplicationPlan requires an IR object')
+  }
+  if (!Array.isArray(ir.nodes)) {
+    throw new TypeError('createReplicationPlan requires an ir.nodes array')
+  }
+  if (nodes !== null && !Array.isArray(nodes)) {
+    throw new TypeError('createReplicationPlan nodes must be an array or null')
+  }
   const leaves = []
   const empty = new Set()
   ir.nodes.forEach((desc, index) => {
+    if (!desc || typeof desc !== 'object') {
+      throw new TypeError(`createReplicationPlan ir.nodes[${index}] must be an object`)
+    }
     if (desc.type === 'replicate') empty.add(index)
     if (desc.type !== 'mesh') return
     const chain = []
     const multipliers = []
+    const seen = new Set()
     for (let i = index; i != null; i = ir.nodes[i].parent) {
+      if (!Number.isInteger(i) || i < 0 || i >= ir.nodes.length) {
+        throw new RangeError(`createReplicationPlan parent index ${String(i)} out of bounds for ${ir.nodes.length} nodes`)
+      }
+      if (seen.has(i)) {
+        throw new RangeError(`createReplicationPlan detected a parent cycle at node index ${i}`)
+      }
+      seen.add(i)
       const part = ir.nodes[i]
+      if (!part || typeof part !== 'object') {
+        throw new TypeError(`createReplicationPlan ir.nodes[${i}] must be an object`)
+      }
       if (part.type === 'replicate') {
         empty.delete(i)
-        multipliers.unshift(part.copies)
-        chain.unshift({ repeat: nodes ? nodes[i].replication : { ...part } })
+        let repeat
+        if (nodes) {
+          const liveNode = nodes[i]
+          if (!liveNode || typeof liveNode !== 'object' || !liveNode.replication || typeof liveNode.replication !== 'object') {
+            throw new TypeError(`createReplicationPlan nodes[${i}].replication must be an object`)
+          }
+          repeat = liveNode.replication
+        } else {
+          repeat = { ...part }
+        }
+        if (!Number.isSafeInteger(repeat.copies) || repeat.copies < 1) {
+          throw new RangeError(`replicate() copies must be a positive safe integer, got ${String(repeat.copies)}`)
+        }
+        if (!VALID_REPLICATE_MODES.has(repeat.mode)) {
+          throw new RangeError(`replicate() mode must be 'range' or 'step', got ${String(repeat.mode)}`)
+        }
+        if (typeof repeat.curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, repeat.curve)) {
+          throw new RangeError(`replicate() unknown curve '${String(repeat.curve)}'`)
+        }
+        multipliers.unshift(repeat.copies)
+        chain.unshift({ repeat })
       } else {
-        chain.unshift({ transform: nodes ? nodes[i] : part.transform })
+        const transform = nodes ? nodes[i] : part.transform
+        if (!transform || typeof transform !== 'object') {
+          throw new TypeError(`createReplicationPlan transform at node index ${i} must be an object`)
+        }
+        chain.unshift({ transform })
       }
     }
     if (!multipliers.length) return
@@ -58,11 +115,14 @@ function collectLeaves(ir, nodes) {
 function invalid(context, field, reason) {
   const { nodeId, indexPath } = context
   throw new SceneInstancingError('ERR_SCENE_INSTANCE_TRANSFORM',
-    `replicate() '${nodeId ?? 'unnamed'}'[${indexPath.join(',')}] ${field} ${reason}`,
+    `replicate() '${formatNodeId(nodeId)}'[${indexPath.join(',')}] ${field} ${reason}`,
     { nodeId, field, indexPath: [...indexPath] })
 }
 
 function checkVector(context, field, values, compiling) {
+  if (!isVector3Like(values)) {
+    invalid(context, field, 'must be a 3-component vector')
+  }
   let result = values
   for (let i = 0; i < 3; i++) {
     const v = values[i]
@@ -86,7 +146,16 @@ function checkVector(context, field, values, compiling) {
 function composeCopy(out, repeat, k, scratch, context) {
   const { copies, curve, mode, origin, translation, rotation, orientation, scale } = repeat
   const { q, local, offset, factors } = scratch
+  if (!VALID_REPLICATE_MODES.has(mode)) {
+    invalid(context, 'mode', `must be 'range' or 'step'`)
+  }
+  if (!Number.isSafeInteger(copies) || copies < 1) {
+    invalid(context, 'copies', 'must be a positive safe integer')
+  }
   const step = mode === 'step'
+  if (!step && (typeof curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, curve))) {
+    invalid(context, 'curve', `is unknown ('${String(curve)}')`)
+  }
   const u = step ? k : k === 0 ? 0 : k === copies - 1 ? 1 : REPLICATE_CURVES[curve](k / (copies - 1))
   for (let i = 0; i < 3; i++) {
     const s = scale[i]
