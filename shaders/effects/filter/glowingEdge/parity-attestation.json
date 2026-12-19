@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/glowingEdge",
-  "sourceHash": "0db16e12889ca1e2b4a3465a85a5852298a152e296b22eae9c90b4b385e9ed44",
+  "sourceHash": "8d6e3c5b7f233662b7fe51cabc03143b0584e18bc64935b3dd5b851189df9642",
   "caseHash": "1f9c5b0253ed46ed773e009545602239d1c7de09c5b31d540cbc54adae3fedf8",
   "resolution": [
     64,

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth3d/noise3d",
-  "sourceHash": "57769999d1a0a0c1691ab223477f156a7e21569d9778e406be6c4dfbbfd8dbdb",
+  "sourceHash": "e556f64a4ea8ac1cf6842135673318818b1639aa87a3bf569409cb6fa754a561",
   "caseHash": "f0b5b5a1ec4df6c18011e997fd32668972d76dc1c7dae0885f1740c0862d5613",
   "resolution": [
     64,

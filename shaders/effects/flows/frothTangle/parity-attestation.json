@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothTangle",
-  "sourceHash": "7a31b22c639b32a2cf833fed0b64d263a38066c4675b4e91423bba258183d0e0",
+  "sourceHash": "ca8b9d5735522a222bda843035c553fbf9dc5f7248dc2afbd2079a0ee81275b9",
   "caseHash": "215f1384f83c91423ab164a9665fd40ce0b976a238c77323c22d652f748ba0b1",
   "resolution": [
     64,
