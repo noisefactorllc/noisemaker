@@ -961,7 +961,10 @@ function keepSurfaceNone(step, key, spec, formatted, effectDef) {
  * @returns {string} DSL source for the call
  */
 function unparseCall(call, options = {}) {
-    const name = call.name
+    const name = ownProp(call, 'name')
+    const callLeadingArgs = ownProp(call, 'leadingArgs')
+    const callKwargs = ownProp(call, 'kwargs')
+    const callArgs = ownProp(call, 'args')
     const parts = []
     const specs = options.specs || {}
     const slots = enumArguments(call, options.searchNamespaces)
@@ -973,14 +976,16 @@ function unparseCall(call, options = {}) {
     // Let declarations retain parser nodes. The host's value formatter works
     // on compiled parameters, so write the binding's expressions as DSL here.
     const formatArgument = (value, spec, sourceForm) => {
+        const valueType = ownProp(value, 'type')
+        const valueData = ownProp(value, 'value')
         // A hex colour written as a positional argument in a let's call.
-        if (value?.type === 'Color' && Array.isArray(value.value)) return formatColorLiteral(value.value)
-        if (value?.type === 'Member') {
+        if (valueType === 'Color' && Array.isArray(valueData)) return formatColorLiteral(valueData)
+        if (valueType === 'Member') {
             const bare = bareMemberName(value, spec ?? slots.get(value))
             if (bare !== undefined) return bare
         }
-        if (options.letArguments && value?.type) {
-            if (value.type === 'Color') return formatColorLiteral(value.value)
+        if (options.letArguments && valueType) {
+            if (valueType === 'Color') return formatColorLiteral(valueData)
             return formatLetExpr(value, options, spec ?? slots.get(value))
         }
         return formatValue(value, spec, options, sourceForm)
@@ -988,19 +993,19 @@ function unparseCall(call, options = {}) {
 
     // Source-preserved positional arguments that must precede keywords.
     // Ordinary compiled calls retain the established kwargs-first path.
-    if (call.leadingArgs) {
-        for (const arg of call.leadingArgs) parts.push(formatArgument(arg, null))
+    if (Array.isArray(callLeadingArgs)) {
+        for (const arg of callLeadingArgs) parts.push(formatArgument(arg, null))
     }
 
     // The element id goes first among the keywords
-    const elementId = elementIdValue(call.kwargs?._id)
+    const elementId = elementIdValue(ownProp(callKwargs, '_id'))
     if (elementId !== undefined) {
         parts.push(`_id: ${formatStringLiteral(elementId)}`)
     }
 
     // Handle kwargs (named arguments)
-    if (call.kwargs && Object.keys(call.kwargs).length > 0) {
-        for (const [key, value] of Object.entries(call.kwargs)) {
+    if (callKwargs && typeof callKwargs === 'object' && Object.keys(callKwargs).length > 0) {
+        for (const [key, value] of Object.entries(callKwargs)) {
             // An override of null or undefined removes the id
             if (key === '_id' && (elementId !== undefined || value === null || value === undefined)) continue
             // Migrated draw-key origin for merged effects stays quoted like _id
@@ -1052,15 +1057,15 @@ function unparseCall(call, options = {}) {
     }
 
     // Handle positional args
-    if (call.args && call.args.length > 0) {
-        for (const arg of call.args) {
+    if (Array.isArray(callArgs) && callArgs.length > 0) {
+        for (const arg of callArgs) {
             parts.push(formatArgument(arg, null))
         }
     }
 
     // Use multiline formatting only if more than 2 kwargs; 1-2 params stay inline
     const callName = safeSceneToken(name)
-    const hasKwargs = call.kwargs && Object.keys(call.kwargs).length > 0 && parts.length > 0
+    const hasKwargs = callKwargs && typeof callKwargs === 'object' && Object.keys(callKwargs).length > 0 && parts.length > 0
     if (multilineKwargs && hasKwargs && parts.length > 2) {
         // Multiline format: args indented 1 level (2 spaces) below parent's indent level
         // Parent indent is 0 for first call in chain, 2 for subsequent chained calls.
@@ -1077,9 +1082,11 @@ function unparseCall(call, options = {}) {
  * @returns {string} DSL source for the chain
  */
 function unparseChain(chain, options = {}) {
+    if (!Array.isArray(chain)) return ''
     const parts = chain.map((call, idx) => {
         const rendered = unparseCall(call, { ...options, indent: idx === 0 ? 0 : 2 })
-        const ns = call?.namespace?.fromOverride ? (call.namespace.resolved || call.namespace.name) : null
+        const nsObj = ownProp(call, 'namespace')
+        const ns = ownProp(nsObj, 'fromOverride') ? (ownProp(nsObj, 'resolved') || ownProp(nsObj, 'name')) : null
         return ns ? `from(${ns}, ${rendered})` : rendered
     })
     // Join with line break after closing paren, 2-space indent on next line
@@ -1130,48 +1137,63 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
 
     switch (exprType) {
         case 'Random': {
-            const parts = (expr.args || []).map(a => formatLetExpr(a, options, expr.fn === 'pick' ? spec : undefined))
-            for (const [k, v] of Object.entries(expr.kwargs || {})) {
+            const fn = ownProp(expr, 'fn')
+            const args = ownProp(expr, 'args')
+            const kwargs = ownProp(expr, 'kwargs')
+            const parts = (Array.isArray(args) ? args : []).map(a => formatLetExpr(a, options, fn === 'pick' ? spec : undefined))
+            for (const [k, v] of Object.entries(kwargs || {})) {
                 parts.push(`${k}: ${formatLetExpr(v, options)}`)
             }
-            return `${expr.fn}(${parts.join(', ')})`
+            return `${fn}(${parts.join(', ')})`
         }
         case 'Binary': {
             const precedence = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2 }
+            const outerOp = ownProp(expr, 'op')
             const side = (node, right) => {
                 const text = formatChild(node)
-                if (node?.type !== 'Binary' || node._varRef) return text
-                const inner = precedence[node.op]
-                const outer = precedence[expr.op]
+                if (ownProp(node, 'type') !== 'Binary' || ownProp(node, '_varRef')) return text
+                const inner = precedence[ownProp(node, 'op')]
+                const outer = precedence[outerOp]
                 // Parenthesize a lower-precedence operand, and a right operand
                 // of equal precedence, which the parser would otherwise
                 // regroup to the left.
                 return inner < outer || (right && inner === outer) ? `(${text})` : text
             }
-            return `${side(expr.left, false)} ${expr.op} ${side(expr.right, true)}`
+            return `${side(ownProp(expr, 'left'), false)} ${outerOp} ${side(ownProp(expr, 'right'), true)}`
         }
         case 'Unary': {
-            const text = formatChild(expr.arg)
-            return expr.arg?.type === 'Binary' && !expr.arg._varRef ? `-(${text})` : `-${text}`
+            const arg = ownProp(expr, 'arg')
+            const text = formatChild(arg)
+            return ownProp(arg, 'type') === 'Binary' && !ownProp(arg, '_varRef') ? `-(${text})` : `-${text}`
         }
-        case 'Color':
-            return Array.isArray(expr.value) ? formatColorLiteral(expr.value) : formatValue(expr, null, options)
-        case 'Number':
-            return formatLosslessNumber(expr.value)
-        case 'String':
-            return formatStringLiteral(expr.value)
+        case 'Color': {
+            const value = ownProp(expr, 'value')
+            return Array.isArray(value) ? formatColorLiteral(value) : formatValue(expr, null, options)
+        }
+        case 'Number': {
+            const value = ownProp(expr, 'value')
+            return typeof value === 'number' ? formatLosslessNumber(value) : undefined
+        }
+        case 'String': {
+            const value = ownProp(expr, 'value')
+            return typeof value === 'string' ? formatStringLiteral(value) : undefined
+        }
         case 'Boolean':
-            return expr.value ? 'true' : 'false'
+            return ownProp(expr, 'value') ? 'true' : 'false'
         case 'Ident':
-            return expr.name
-        case 'Member':
-            return bareMemberName(expr, spec) ?? expr.path.join('.')
-        case 'ArrayLiteral':
+            return ownProp(expr, 'name')
+        case 'Member': {
+            const path = ownProp(expr, 'path')
+            return bareMemberName(expr, spec) ?? (Array.isArray(path) ? path.join('.') : undefined)
+        }
+        case 'ArrayLiteral': {
             // Without a case here an array binding fell to formatValue and
             // stringified as `let p = [object Object]`. Format each element
             // with formatLetExpr so Random, Binary, Unary, and nested values
             // round-trip without failing in the scene-only AST emitter.
-            return `[${(expr.elements || []).map(el => formatLetExpr(el, options)).join(', ')}]`
+            const elements = ownProp(expr, 'elements')
+            return `[${(Array.isArray(elements) ? elements : []).map(el => formatLetExpr(el, options)).join(', ')}]`
+        }
         case 'Object': {
             // Object literals were added to serve scene(), but they are a
             // general expression form and can appear in a let binding, where
@@ -1276,7 +1298,10 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             return `audio(${parts.join(', ')})`
         }
         case 'Call': {
-            if (expr.name === 'scene') {
+            const name = ownProp(expr, 'name')
+            const args = ownProp(expr, 'args')
+            const kwargs = ownProp(expr, 'kwargs')
+            if (name === 'scene') {
                 return formatSceneAst(expr, null, options.searchNamespaces)
             }
             // A vector constructor with a bound component is a value, not an
@@ -1284,22 +1309,23 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // nodes, which unparseCall would format as compiled values
             // (`min: [object Object]`). Numeric constructors keep the path
             // they had.
-            if ((expr.name === 'vec2' || expr.name === 'vec3' || expr.name === 'vec4') && !expr.kwargs &&
-                (expr.args || []).some(arg => {
-                    const argType = arg && typeof arg === 'object' && Object.hasOwn(arg, 'type') ? arg.type : undefined
+            if ((name === 'vec2' || name === 'vec3' || name === 'vec4') && !kwargs &&
+                (Array.isArray(args) ? args : []).some(arg => {
+                    const argType = ownProp(arg, 'type')
                     return argType === 'Oscillator' || argType === 'Midi' || argType === 'Audio'
                 })) {
-                return `${expr.name}(${(expr.args || []).map(arg => formatLetExpr(arg, options)).join(', ')})`
+                return `${name}(${(Array.isArray(args) ? args : []).map(arg => formatLetExpr(arg, options)).join(', ')})`
             }
             const rendered = unparseCall(expr, callHasLetAstExpression(expr) ? { ...options, letArguments: true } : options)
-            const ns = expr?.namespace?.fromOverride ? (expr.namespace.resolved || expr.namespace.name) : null
+            const nsObj = ownProp(expr, 'namespace')
+            const ns = ownProp(nsObj, 'fromOverride') ? (ownProp(nsObj, 'resolved') || ownProp(nsObj, 'name')) : null
             return ns ? `from(${ns}, ${rendered})` : rendered
         }
         case 'Chain':
-            return unparseChain(expr.chain, options)
+            return unparseChain(ownProp(expr, 'chain'), options)
         case 'Func':
             // The parser keeps the arrow-function body as source text.
-            return `() => ${expr.src}`
+            return `() => ${ownProp(expr, 'src')}`
         default:
             return formatValue(expr, null, options)
     }

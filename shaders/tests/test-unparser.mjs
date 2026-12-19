@@ -1634,6 +1634,45 @@ test('GAP-771: formatLetExpr requires own properties for Object, Ref, Oscillator
     );
 });
 
+test('GAP-781: formatLetExpr requires own properties in remaining AST node cases', () => {
+    const run = (ast) => unparseCall({ type: 'Call', name: 'noise', args: [ast] }, { letArguments: true });
+    const proto = (fields, type) => Object.assign(Object.create(fields), { type });
+
+    // Inherited properties must be ignored (no inherited values emitted)
+    assertEqual(run(proto({ fn: 'pick', args: [{ type: 'Number', value: 1 }], kwargs: { seed: { type: 'Number', value: 2 } } }, 'Random')), 'noise(undefined())');
+    assertEqual(run(proto({ op: '+', left: { type: 'Number', value: 1 }, right: { type: 'Number', value: 2 } }, 'Binary')), 'noise(null undefined null)');
+    assertEqual(run(proto({ arg: { type: 'Number', value: 5 } }, 'Unary')), 'noise(-null)');
+    assertEqual(run({ type: 'Unary', arg: Object.assign(Object.create({ type: 'Binary' }), { op: '+', left: { type: 'Number', value: 1 }, right: { type: 'Number', value: 2 } }) }), 'noise(-[object Object])');
+    assertEqual(run({ type: 'Unary', arg: Object.assign(Object.create({ _varRef: 'ref' }), { type: 'Binary', op: '+', left: { type: 'Number', value: 1 }, right: { type: 'Number', value: 2 } }) }), 'noise(-(1 + 2))');
+    assertEqual(run({ type: 'Binary', op: '*', left: Object.assign(Object.create({ _varRef: 'ref' }), { type: 'Binary', op: '+', left: { type: 'Number', value: 1 }, right: { type: 'Number', value: 2 } }), right: { type: 'Number', value: 3 } }), 'noise((1 + 2) * 3)');
+    assertEqual(run(proto({ value: [1, 0, 0] }, 'Color')), 'noise(#000000)');
+    assertEqual(run(proto({ value: 42 }, 'Number')), 'noise()');
+    assertEqual(run(proto({ value: 'hi' }, 'String')), 'noise()');
+    assertEqual(run(proto({ value: true }, 'Boolean')), 'noise(false)');
+    assertEqual(run(proto({ name: 'foo' }, 'Ident')), 'noise()');
+    assertEqual(run(proto({ path: ['a', 'b'] }, 'Member')), 'noise()');
+    assertEqual(run(proto({ elements: [{ type: 'Number', value: 1 }] }, 'ArrayLiteral')), 'noise([])');
+    assertEqual(run(proto({ name: 'foo', args: [{ type: 'Number', value: 1 }], kwargs: {}, namespace: { fromOverride: true, resolved: 'synth' } }, 'Call')), 'noise(undefined())');
+    assertEqual(run({ type: 'Call', name: 'foo', args: [], namespace: Object.create({ fromOverride: true, resolved: 'synth' }) }), 'noise(foo())');
+    assertEqual(run(proto({ chain: [{ type: 'Call', name: 'noise', args: [] }] }, 'Chain')), 'noise()');
+    assertEqual(run(proto({ src: '1 + 2' }, 'Func')), 'noise(() => undefined)');
+
+    // Own properties continue to format unchanged
+    assertEqual(run({ type: 'Random', fn: 'pick', args: [{ type: 'Number', value: 1 }], kwargs: { seed: { type: 'Number', value: 2 } } }), 'noise(pick(1, seed: 2))');
+    assertEqual(run({ type: 'Binary', op: '+', left: { type: 'Number', value: 1 }, right: { type: 'Number', value: 2 } }), 'noise(1 + 2)');
+    assertEqual(run({ type: 'Unary', arg: { type: 'Number', value: 5 } }), 'noise(-5)');
+    assertEqual(run({ type: 'Color', value: [1, 0, 0] }), 'noise(#ff0000)');
+    assertEqual(run({ type: 'Number', value: 42 }), 'noise(42)');
+    assertEqual(run({ type: 'String', value: 'hi' }), 'noise("hi")');
+    assertEqual(run({ type: 'Boolean', value: true }), 'noise(true)');
+    assertEqual(run({ type: 'Ident', name: 'foo' }), 'noise(foo)');
+    assertEqual(run({ type: 'Member', path: ['a', 'b'] }), 'noise(a.b)');
+    assertEqual(run({ type: 'ArrayLiteral', elements: [{ type: 'Number', value: 1 }] }), 'noise([1])');
+    assertEqual(run({ type: 'Call', name: 'foo', args: [{ type: 'Number', value: 1 }], namespace: { fromOverride: true, resolved: 'synth' } }), 'noise(from(synth, foo(1)))');
+    assertEqual(run({ type: 'Chain', chain: [{ type: 'Call', name: 'noise', args: [] }] }), 'noise(noise())');
+    assertEqual(run({ type: 'Func', src: '1 + 2' }), 'noise(() => 1 + 2)');
+});
+
 // Summary
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
