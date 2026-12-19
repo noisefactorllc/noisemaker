@@ -200,10 +200,10 @@ function isValidAssetPath(value) {
  */
 export function expectedPointAttributePayloadBytes(width, height, format) {
     if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
-        throw new RangeError(`Point attribute dimensions must be positive safe integers, got ${width}x${height}`)
+        throw new RangeError(`Point attribute dimensions must be positive safe integers, got ${formatValue(width)}x${formatValue(height)}`)
     }
     if (!VALID_FORMATS.has(format)) {
-        throw new TypeError(`Point attribute format must be 'rgba32f' or 'rgba8', got ${String(format)}`)
+        throw new TypeError(`Point attribute format must be 'rgba32f' or 'rgba8', got ${formatValue(format)}`)
     }
     const bpp = format === 'rgba32f' ? 16 : 4
     if (width > Math.floor(Number.MAX_SAFE_INTEGER / height)) {

@@ -30,6 +30,7 @@ import {
     checkPointAttributeLayoutCompatibility,
     decodePointAttributePayload,
     encodePointAttributePayload,
+    expectedPointAttributePayloadBytes,
     fileMapFromZip,
     loadPortablePackage,
     normalizePointAttributeLayout,
@@ -734,5 +735,23 @@ test('PointAttributeLayoutError formats null-prototype and throwing entry.code v
         assert.equal(err instanceof PointAttributeLayoutError, true)
         assert.equal(typeof err.code, 'string')
         assert.ok(err.code.length > 0)
+    }
+})
+
+test('expectedPointAttributePayloadBytes formats Symbol, null-prototype, and throwing inputs safely', () => {
+    const toxic = [Symbol('x'), Object.create(null), { toString() { throw new Error('boom') } }]
+    for (const bad of toxic) {
+        assert.throws(
+            () => expectedPointAttributePayloadBytes(bad, 1, 'rgba8'),
+            (e) => e instanceof RangeError && /^Point attribute dimensions must be positive safe integers, got /.test(e.message)
+        )
+        assert.throws(
+            () => expectedPointAttributePayloadBytes(1, bad, 'rgba8'),
+            (e) => e instanceof RangeError && /^Point attribute dimensions must be positive safe integers, got /.test(e.message)
+        )
+        assert.throws(
+            () => expectedPointAttributePayloadBytes(1, 1, bad),
+            (e) => e instanceof TypeError && /^Point attribute format must be 'rgba32f' or 'rgba8', got /.test(e.message)
+        )
     }
 })
