@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/fallowCities",
-  "sourceHash": "1718d5f7fe6cb95732a00fd56e7ab29886af9c49cbea51760e8517f82332cc6d",
+  "sourceHash": "d29137d2b4897df440820df17a912ad45faf88593eef69b492e95c28ee782368",
   "caseHash": "850df264c3d467c7b31152cdbe60a627d492ee902eb91f4b334097dac96b972e",
   "resolution": [
     64,

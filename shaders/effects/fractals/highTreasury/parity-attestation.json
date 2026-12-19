@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/highTreasury",
-  "sourceHash": "d12f4343a22438928f095b77c73584a02367454ff51d7463a104875058cd1249",
+  "sourceHash": "624fdaef41ad3fb1f23fa03be71372482a56bd7b05ccf37ea271bf832b01bffe",
   "caseHash": "7c3c643882922dadc9fa9a16672b540005aec7b95990377cbef6d9274c4645d9",
   "resolution": [
     64,

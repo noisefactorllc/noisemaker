@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/paddyTerraces",
-  "sourceHash": "522b3dfb9aeb7b382a0713ecdecbdfabf683838ed6b4285d434dfc476bd4e7b6",
+  "sourceHash": "d35b4f71fc3191c94b233eb7cd0ccc88de90241ef851fbc47b952d5d7cb3070f",
   "caseHash": "7d414f0aed93947daa19e52f7cfea4748fb8edea6b2eb53738d9afeec98c5e8a",
   "resolution": [
     64,
