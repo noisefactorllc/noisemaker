@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/vaporBloom",
-  "sourceHash": "0bda225f691d994be46c03171f641f8e6c7d6656b763d436cd546dfbebdc21f4",
+  "sourceHash": "1f0c4cb69e1073649408d07fd876330641dd4a6c50d8966fca6e88572832f938",
   "caseHash": "8865e7b5b634818c421717f32ae7a7e54974a18b6b8b8051c7a7180e7e31b6b6",
   "resolution": [
     64,
