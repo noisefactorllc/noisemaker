@@ -40,8 +40,103 @@ export const REFERENCE_METHOD = Object.freeze({
     isolation: 'One browser per ordered batch, one fresh page/context per observation; every production request served from the exact archived reference commit. Only measurement helpers and frozen input fixtures are supplied by the collector checkout.',
 })
 
+function assertPathString(value, label) {
+    if (typeof value !== 'string') {
+        throw new TypeError(`${label} must be a string`)
+    }
+    if (!value.trim()) {
+        throw new Error(`${label} must be a non-empty path`)
+    }
+    if (value.includes('\0')) {
+        throw new Error(`${label} must not contain NUL bytes`)
+    }
+    return value
+}
+
+function assertEffectsArray(effects) {
+    if (effects === undefined) return undefined
+    if (!Array.isArray(effects)) {
+        throw new TypeError('effects must be an array of effect IDs')
+    }
+    for (const id of effects) {
+        if (typeof id !== 'string') {
+            throw new TypeError('effect IDs must be strings')
+        }
+        if (!id.trim()) {
+            throw new Error('effect IDs must be non-empty strings')
+        }
+        if (id.includes('\0')) {
+            throw new Error('effect IDs must not contain NUL bytes')
+        }
+    }
+    return effects
+}
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
+    }
+}
+
+export function parseReferenceCliArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseReferenceCliArgs requires an argument array')
+    }
+    for (const arg of argv) {
+        if (typeof arg !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
+    const { values, tokens } = parseArgs({
+        args: argv,
+        options: {
+            out: { type: 'string' },
+            bundles: { type: 'string' },
+            effects: { type: 'string' },
+        },
+        strict: true,
+        allowPositionals: false,
+        tokens: true,
+    })
+    const seen = new Set()
+    for (const token of tokens) {
+        if (token.kind !== 'option') continue
+        if (seen.has(token.name)) {
+            throw new Error(`Duplicate flag: --${token.name}`)
+        }
+        seen.add(token.name)
+    }
+    const output = assertPathString(values.out ?? '', '--out')
+    const bundles = assertPathString(values.bundles ?? '', '--bundles')
+    let effects
+    if (values.effects !== undefined) {
+        if (!values.effects.trim()) {
+            throw new Error('--effects must be a non-empty comma-separated list of effect IDs')
+        }
+        if (values.effects.includes('\0')) {
+            throw new Error('--effects must not contain NUL bytes')
+        }
+        effects = values.effects.split(',')
+        if (effects.some((id) => !id.trim())) {
+            throw new Error('--effects must not contain empty entries')
+        }
+    }
+    return { output, bundles, effects }
+}
+
 /** Record only the historical reference, in bounded batches selected by --effects. */
-export async function recordPerformanceReference(repo, { output, bundles, effects }) {
+export async function recordPerformanceReference(repo, options) {
+    assertPathString(repo, 'repo')
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+        throw new TypeError('recordPerformanceReference requires a plain options object')
+    }
+    const { output, bundles, effects } = options
+    assertPathString(output, 'output (--out)')
+    assertPathString(bundles, 'bundles (--bundles)')
+    assertEffectsArray(effects)
     assert.ok(output && bundles, '--out and --bundles are required')
     const catalog = JSON.parse(fs.readFileSync(path.join(repo, 'shaders/tests/fixtures/portable/catalog-baseline.json')))
     const cases = JSON.parse(fs.readFileSync(path.join(repo, 'shaders/tests/fixtures/portable/render-cases.json'))).cases
@@ -161,9 +256,7 @@ export async function recordPerformanceReference(repo, { output, bundles, effect
     }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-    const { values } = parseArgs({ options: { out: { type: 'string' }, bundles: { type: 'string' }, effects: { type: 'string' } } })
-    await recordPerformanceReference(fileURLToPath(new URL('../', import.meta.url)), {
-        output: values.out, bundles: values.bundles, effects: values.effects?.split(','),
-    })
+if (isDirectEntry()) {
+    const parsed = parseReferenceCliArgs()
+    await recordPerformanceReference(fileURLToPath(new URL('../', import.meta.url)), parsed)
 }
