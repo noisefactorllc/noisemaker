@@ -9,8 +9,10 @@
  *   node shaders/tests/run_scene_composition_exports.mjs --backend webgpu --workers=1 --retries=0
  */
 import assert from 'node:assert/strict'
+import { realpathSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
     REPO_ROOT,
@@ -21,11 +23,118 @@ import {
 } from './scene-composition-harness.mjs'
 
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
-const args = parseRunnerArgs(process.argv.slice(2))
+
+function isRgbaBuffer(value) {
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
+}
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
+    }
+}
+
+export function computeTiledDeltas(direct, stitched, width, height, tileW, tileH) {
+    if (!isRgbaBuffer(direct) || !isRgbaBuffer(stitched)) {
+        throw new TypeError('computeTiledDeltas requires array or typed-array RGBA buffers')
+    }
+    if (
+        !Number.isSafeInteger(width) || width <= 0 ||
+        !Number.isSafeInteger(height) || height <= 0 ||
+        !Number.isSafeInteger(tileW) || tileW <= 0 ||
+        !Number.isSafeInteger(tileH) || tileH <= 0
+    ) {
+        throw new RangeError('computeTiledDeltas requires positive safe-integer dimensions')
+    }
+    const expectedLen = width * height * 4
+    if (direct.length !== expectedLen || stitched.length !== expectedLen) {
+        throw new RangeError(`computeTiledDeltas buffer length mismatch: got ${direct.length} and ${stitched.length}, expected ${expectedLen}`)
+    }
+    let fullMaxDelta = 0
+    let seamMaxDelta = 0
+    let interiorMaxDelta = 0
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const idx = (y * width + x) * 4
+            let d = 0
+            for (let k = 0; k < 4; k++) {
+                const a = direct[idx + k]
+                const b = stitched[idx + k]
+                if (typeof a !== 'number' || !Number.isFinite(a) || typeof b !== 'number' || !Number.isFinite(b)) {
+                    throw new RangeError(`Non-finite RGBA sample at index ${idx + k}`)
+                }
+                const delta = Math.abs(a - b)
+                if (delta > d) d = delta
+            }
+            if (d > fullMaxDelta) fullMaxDelta = d
+            const nearSeam = Math.abs(x - tileW) <= 18 || Math.abs(y - tileH) <= 18
+            if (nearSeam) {
+                if (d > seamMaxDelta) seamMaxDelta = d
+            } else if (d > interiorMaxDelta) {
+                interiorMaxDelta = d
+            }
+        }
+    }
+    return { fullMaxDelta, seamMaxDelta, interiorMaxDelta }
+}
+
+export function checkCubemapEdges(markers, faces, cubeFaces, faceRightFn, size = 64) {
+    if (!Array.isArray(markers) || !Array.isArray(faces) || !Array.isArray(cubeFaces) || typeof faceRightFn !== 'function') {
+        throw new TypeError('checkCubemapEdges requires markers, faces, cubeFaces arrays and faceRight function')
+    }
+    if (!Number.isSafeInteger(size) || size <= 0) {
+        throw new RangeError('checkCubemapEdges requires a positive safe-integer face size')
+    }
+    if (faces.length !== cubeFaces.length) {
+        throw new RangeError(`checkCubemapEdges expected ${cubeFaces.length} faces, got ${faces.length}`)
+    }
+    const expectedLen = size * size * 4
+    for (let fi = 0; fi < faces.length; fi++) {
+        if (!isRgbaBuffer(faces[fi])) {
+            throw new TypeError(`checkCubemapEdges face ${fi} must be an RGBA buffer`)
+        }
+        if (faces[fi].length < expectedLen) {
+            throw new RangeError(`checkCubemapEdges face ${fi} buffer length ${faces[fi].length} < ${expectedLen}`)
+        }
+    }
+    const dot = (v, w) => v.reduce((s, x, i) => s + x * w[i], 0)
+    const pixel = c => Math.max(0, Math.min(size - 1, Math.floor((1 + c / 2) * (size / 2))))
+    let samples = 0
+    for (const { delta, color } of markers) {
+        for (let fi = 0; fi < cubeFaces.length; fi++) {
+            const { forward, up } = cubeFaces[fi]
+            if (dot(delta, forward) !== 2) continue
+            const x = pixel(dot(delta, faceRightFn(fi)))
+            const y = pixel(dot(delta, up))
+            const offset = (y * size + x) * 4
+            for (let k = 0; k < 3; k++) {
+                const expected = Math.round(255 * Math.pow(color[k] / (1 + color[k]), 1 / 2.2))
+                const actual = faces[fi][offset + k]
+                if (typeof actual !== 'number' || !Number.isFinite(actual) || !Number.isFinite(expected)) {
+                    throw new RangeError(`Non-finite cubemap edge sample at face ${fi} (${x},${y}) channel ${k}`)
+                }
+                if (Math.abs(actual - expected) > 2) {
+                    throw new Error(`Face ${fi} edge (${x},${y}) channel ${k} got ${actual}, expected ${expected}`)
+                }
+            }
+            samples++
+        }
+    }
+    if (samples !== 24) throw new Error('Missing cubemap edge samples')
+    return samples
+}
 
 // A small, offset emissive box crosses each pair of adjacent cube faces.
 // Distinct colours identify swapped sides even when two faces have similar coverage.
-function edgeFixture() {
+export function edgeFixture() {
     const markers = []
     const meshes = []
     for (let axis = 0; axis < 3; axis++) {
@@ -53,7 +162,9 @@ render(o0)`
     }
 }
 
-await withSceneBrowser(async ({ browser, port }) => {
+async function main() {
+    const args = parseRunnerArgs(process.argv.slice(2))
+    await withSceneBrowser(async ({ browser, port }) => {
     const { context, page, errors } = await openCleanPage(browser, port)
     try {
         const fixtureNames = (await fs.readdir(FIXTURES_DIR))
@@ -96,6 +207,14 @@ await withSceneBrowser(async ({ browser, port }) => {
             const checkEdges = (markers, faces) => {
                 const dot = (v, w) => v.reduce((s, x, i) => s + x * w[i], 0)
                 const pixel = c => Math.max(0, Math.min(63, Math.floor((1 + c / 2) * 32)))
+                if (!Array.isArray(faces) || faces.length !== CUBE_FACES.length) {
+                    throw new RangeError('Expected 6 cubemap faces')
+                }
+                for (let fi = 0; fi < CUBE_FACES.length; fi++) {
+                    if (!faces[fi] || faces[fi].length < 64 * 64 * 4) {
+                        throw new RangeError(`Cubemap face ${fi} buffer length mismatch`)
+                    }
+                }
                 let samples = 0
                 for (const { delta, color } of markers) {
                     for (let fi = 0; fi < CUBE_FACES.length; fi++) {
@@ -108,6 +227,9 @@ await withSceneBrowser(async ({ browser, port }) => {
                         for (let k = 0; k < 3; k++) {
                             const expected = Math.round(255 * Math.pow(color[k] / (1 + color[k]), 1 / 2.2))
                             const actual = faces[fi][offset + k]
+                            if (typeof actual !== 'number' || !Number.isFinite(actual)) {
+                                throw new RangeError(`Face ${fi} edge (${x},${y}) channel ${k} non-finite`)
+                            }
                             if (Math.abs(actual - expected) > 2) {
                                 throw new Error(`Face ${fi} edge (${x},${y}) channel ${k} got ${actual}, expected ${expected}`)
                             }
@@ -164,7 +286,10 @@ await withSceneBrowser(async ({ browser, port }) => {
                 const maxDelta = (a, b) => {
                     if (a.length !== b.length || a.length !== size * size * 4) throw new Error('Face size mismatch')
                     let delta = 0
-                    for (let i = 0; i < a.length; i++) delta = Math.max(delta, Math.abs(a[i] - b[i]))
+                    for (let i = 0; i < a.length; i++) {
+                        if (!Number.isFinite(a[i]) || !Number.isFinite(b[i])) throw new RangeError(`Non-finite cubemap sample at index ${i}`)
+                        delta = Math.max(delta, Math.abs(a[i] - b[i]))
+                    }
                     return delta
                 }
                 renderer.resize(size, size)
@@ -224,18 +349,25 @@ await withSceneBrowser(async ({ browser, port }) => {
                 renderer.clearTileRegion()
                 renderer.resize(W, H)
 
+                if (direct.length !== W * H * 4 || stitched.length !== W * H * 4) {
+                    throw new RangeError(`Tiled RGBA buffer length mismatch: ${direct.length} vs ${stitched.length}`)
+                }
                 let fullMaxDelta = 0
                 let seamMaxDelta = 0
                 let interiorMaxDelta = 0
                 for (let y = 0; y < H; y++) {
                     for (let x = 0; x < W; x++) {
                         const idx = (y * W + x) * 4
-                        const d = Math.max(
-                            Math.abs(direct[idx] - stitched[idx]),
-                            Math.abs(direct[idx + 1] - stitched[idx + 1]),
-                            Math.abs(direct[idx + 2] - stitched[idx + 2]),
-                            Math.abs(direct[idx + 3] - stitched[idx + 3])
-                        )
+                        let d = 0
+                        for (let k = 0; k < 4; k++) {
+                            const a = direct[idx + k]
+                            const b = stitched[idx + k]
+                            if (!Number.isFinite(a) || !Number.isFinite(b)) {
+                                throw new RangeError(`Non-finite tiled RGBA sample at index ${idx + k}`)
+                            }
+                            const delta = Math.abs(a - b)
+                            if (delta > d) d = delta
+                        }
                         if (d > fullMaxDelta) fullMaxDelta = d
                         const nearSeam = Math.abs(x - tileW) <= 18 || Math.abs(y - tileH) <= 18
                         if (nearSeam) {
@@ -289,8 +421,14 @@ await withSceneBrowser(async ({ browser, port }) => {
                 await renderer.render(0.75)
                 await renderer.render(0.25)
                 const seekBack = new Uint8Array((await renderer.sceneRenderer.backend.readPixels('scene_color')).data)
+                if (seekBack.length !== tiled.direct.length || tiled.direct.length !== W * H * 4) {
+                    throw new RangeError('Seek readback buffer length mismatch')
+                }
                 let seekMaxDelta = 0
                 for (let i = 0; i < tiled.direct.length; i++) {
+                    if (!Number.isFinite(tiled.direct[i]) || !Number.isFinite(seekBack[i])) {
+                        throw new RangeError(`Non-finite seek sample at index ${i}`)
+                    }
                     seekMaxDelta = Math.max(seekMaxDelta, Math.abs(tiled.direct[i] - seekBack[i]))
                 }
 
@@ -301,7 +439,13 @@ await withSceneBrowser(async ({ browser, port }) => {
                     .map(f => new Uint8Array(f.data))
                 let cubemapRepeatDelta = 0
                 for (let fi = 0; fi < 6; fi++) {
+                    if (faces1[fi].length !== faces2[fi].length || faces1[fi].length !== 64 * 64 * 4) {
+                        throw new RangeError(`Cubemap repeat face ${fi} buffer length mismatch`)
+                    }
                     for (let i = 0; i < faces1[fi].length; i++) {
+                        if (!Number.isFinite(faces1[fi][i]) || !Number.isFinite(faces2[fi][i])) {
+                            throw new RangeError(`Non-finite cubemap repeat sample at face ${fi} index ${i}`)
+                        }
                         cubemapRepeatDelta = Math.max(cubemapRepeatDelta, Math.abs(faces1[fi][i] - faces2[fi][i]))
                     }
                 }
@@ -389,7 +533,13 @@ await withSceneBrowser(async ({ browser, port }) => {
                     for (const fi of [3, 4, 5, 0, 1, 2]) {
                         await sr.renderCubemapFace(renderer.sceneTree, renderer.clock, fi, 'scene_color')
                         const rotImg = await sr.backend.readPixels('scene_color')
+                        if (rotImg.data.length !== cubeFaces[fi].length || rotImg.data.length !== 64 * 64 * 4) {
+                            throw new RangeError(`Rotated cubemap face ${fi} buffer length mismatch`)
+                        }
                         for (let i = 0; i < rotImg.data.length; i++) {
+                            if (!Number.isFinite(cubeFaces[fi][i]) || !Number.isFinite(rotImg.data[i])) {
+                                throw new RangeError(`Non-finite rotated cubemap sample at face ${fi} index ${i}`)
+                            }
                             rotatedOrderMaxDelta = Math.max(rotatedOrderMaxDelta, Math.abs(cubeFaces[fi][i] - rotImg.data[i]))
                         }
                     }
@@ -410,8 +560,14 @@ await withSceneBrowser(async ({ browser, port }) => {
                     renderer.resize(64, 64)
                     await renderer.render(time)
                     const refImg = await renderer.sceneRenderer.backend.readPixels('scene_color')
+                    if (refImg.data.length !== cubeFaces[fi].length || refImg.data.length !== 64 * 64 * 4) {
+                        throw new RangeError(`Perspective reference face ${fi} buffer length mismatch`)
+                    }
                     let d = 0
                     for (let i = 0; i < refImg.data.length; i++) {
+                        if (!Number.isFinite(cubeFaces[fi][i]) || !Number.isFinite(refImg.data[i])) {
+                            throw new RangeError(`Non-finite perspective reference sample at face ${fi} index ${i}`)
+                        }
                         d = Math.max(d, Math.abs(cubeFaces[fi][i] - refImg.data[i]))
                     }
                     perFaceMaxDelta.push({ face: f.name, maxDelta: d })
@@ -502,4 +658,12 @@ await withSceneBrowser(async ({ browser, port }) => {
     } finally {
         await context.close()
     }
-})
+    })
+}
+
+if (isDirectEntry()) {
+    main().catch((err) => {
+        console.error(err?.stack || err?.message || String(err))
+        process.exit(1)
+    })
+}

@@ -7,8 +7,10 @@
  *   node shaders/tests/run_scene_composition_resources.mjs --backend webgpu --cycles=100
  */
 import assert from 'node:assert/strict'
+import { realpathSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
     REPO_ROOT,
@@ -18,9 +20,59 @@ import {
 } from './scene-composition-harness.mjs'
 
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
-const args = parseRunnerArgs(process.argv.slice(2))
 
-await withSceneBrowser(async ({ browser, port }) => {
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
+    }
+}
+
+export function formatBytesPerPixel(fmt) {
+    if (fmt === 'rgba32f' || fmt === 'rgba32float') return 16
+    if (fmt === 'rgba16f' || fmt === 'rgba16float') return 8
+    if (fmt === 'rg16f' || fmt === 'r32f' || fmt === 'r32float') return 4
+    return 4
+}
+
+export function computeResourceSnapshot(backend) {
+    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+        throw new TypeError('computeResourceSnapshot requires a backend object')
+    }
+    let textureBytes = 0
+    if (backend.textures) {
+        for (const tex of backend.textures.values()) {
+            const w = tex?.width ?? tex?.size ?? 0
+            const h = tex?.height ?? tex?.size ?? 0
+            if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || typeof h !== 'number' || !Number.isFinite(h) || h < 0) {
+                throw new RangeError(`Invalid texture dimensions: width=${String(w)}, height=${String(h)}`)
+            }
+            const faces = tex?.cube || tex?.isCube ? 6 : 1
+            textureBytes += w * h * faces * formatBytesPerPixel(tex?.format)
+            if (!Number.isFinite(textureBytes)) {
+                throw new RangeError('Non-finite textureBytes total')
+            }
+        }
+    }
+    return {
+        textures: backend.textures?.size ?? 0,
+        textureBytes,
+        programs: backend.programs?.size ?? 0,
+        uniformBuffers: backend.uniformBuffers?.size ?? 0,
+        fbos: backend.fbos?.size ?? 0,
+        mrtAttachments: backend.mrtAttachments?.size ?? 0,
+        depthBuffers: backend.depthBuffers?.size ?? 0,
+        pipelines: backend.pipelines?.size ?? 0,
+        bindGroups: backend.bindGroups?.size ?? 0,
+        storageBuffers: backend.storageBuffers?.size ?? 0
+    }
+}
+
+async function main() {
+    const args = parseRunnerArgs(process.argv.slice(2))
+    await withSceneBrowser(async ({ browser, port }) => {
     const { context, page, errors } = await openCleanPage(browser, port)
     try {
         const fixtureNames = (await fs.readdir(FIXTURES_DIR))
@@ -89,10 +141,16 @@ await withSceneBrowser(async ({ browser, port }) => {
                 let textureBytes = 0
                 if (b?.textures) {
                     for (const tex of b.textures.values()) {
-                        const w = Number(tex?.width ?? tex?.size ?? 0)
-                        const h = Number(tex?.height ?? tex?.size ?? 0)
+                        const w = tex?.width ?? tex?.size ?? 0
+                        const h = tex?.height ?? tex?.size ?? 0
+                        if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || typeof h !== 'number' || !Number.isFinite(h) || h < 0) {
+                            throw new RangeError(`Invalid texture dimensions: width=${String(w)}, height=${String(h)}`)
+                        }
                         const faces = tex?.cube || tex?.isCube ? 6 : 1
                         textureBytes += w * h * faces * formatBytesPerPixel(tex?.format)
+                        if (!Number.isFinite(textureBytes)) {
+                            throw new RangeError('Non-finite textureBytes total')
+                        }
                     }
                 }
                 return {
@@ -195,4 +253,12 @@ await withSceneBrowser(async ({ browser, port }) => {
     } finally {
         await context.close()
     }
-})
+    })
+}
+
+if (isDirectEntry()) {
+    main().catch((err) => {
+        console.error(err?.stack || err?.message || String(err))
+        process.exit(1)
+    })
+}
