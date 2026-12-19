@@ -24,6 +24,14 @@ const SOFTWARE_RASTERIZERS = [
 // Strings a browser reports in place of the real renderer name.
 const MASKED_RENDERERS = /^(webkit webgl|mozilla)$/i
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Decide whether WebGL2 runs on a software rasterizer.
  * @param {object} probe
@@ -33,8 +41,12 @@ const MASKED_RENDERERS = /^(webkit webgl|mozilla)$/i
  * @returns {{software: boolean, webgl2: boolean, renderer: string|null, caveatProbe: string|null, reasons: string[]}}
  */
 export function classifySoftwareRendering(probe = {}) {
-    const { webgl2 = false, caveatPassed = false, renderer = null } =
-        probe && typeof probe === 'object' ? probe : {}
+    const rawWebgl2 = ownProp(probe, 'webgl2')
+    const webgl2 = rawWebgl2 === undefined ? false : rawWebgl2
+    const rawCaveatPassed = ownProp(probe, 'caveatPassed')
+    const caveatPassed = rawCaveatPassed === undefined ? false : rawCaveatPassed
+    const rawRenderer = ownProp(probe, 'renderer')
+    const renderer = rawRenderer === undefined ? null : rawRenderer
     const rendererStr = typeof renderer === 'string' ? renderer : null
     const name = rendererStr ? rendererStr.trim() : ''
     const caveatProbe = webgl2 ? (caveatPassed ? 'passed' : 'failed') : null
@@ -130,8 +142,8 @@ export function resolveSoftwareRendering(mode = 'off', detect = detectSoftwareRe
     }
     if (mode === 'auto') {
         const rawReport = typeof detect === 'function' ? detect() : null
-        const report = rawReport && typeof rawReport === 'object' ? rawReport : null
-        return { mode, active: Boolean(report?.software), report }
+        const report = isRecord(rawReport) ? rawReport : null
+        return { mode, active: Boolean(ownProp(report, 'software')), report }
     }
     if (mode !== 'off') {
         console.warn(`[CanvasRenderer] Unknown softwareRendering value ${formatMode(mode)}; using 'off'. Use 'off', 'auto' or 'on'.`)
@@ -147,9 +159,7 @@ export function resolveSoftwareRendering(mode = 'off', detect = detectSoftwareRe
  * @returns {ReturnType<typeof classifySoftwareRendering>}
  */
 export function detectSoftwareRendering(options = {}) {
-    const rawCreateCanvas = options && typeof options === 'object' && Object.hasOwn(options, 'createCanvas')
-        ? options.createCanvas
-        : undefined
+    const rawCreateCanvas = ownProp(options, 'createCanvas')
     const createCanvas = typeof rawCreateCanvas === 'function'
         ? rawCreateCanvas
         : defaultCreateCanvas

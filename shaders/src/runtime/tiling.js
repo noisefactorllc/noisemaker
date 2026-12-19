@@ -37,6 +37,10 @@ function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value)
 }
@@ -175,14 +179,6 @@ function resolveParamBounds(paramName, paramValues, globals) {
     return [0, 0]
 }
 
-/**
- * Evaluate a `samplingRadius` expression in output pixels.
- *
- * @param {number|object} spec
- * @param {Record<string, unknown>} [paramValues={}]
- * @param {{ renderScale?: number, globals?: Record<string, object> }} [options={}]
- * @returns {number}
- */
 function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, depth, seen) {
     if (typeof spec === 'number') {
         return Number.isFinite(spec) && spec > 0 ? spec : 0
@@ -191,24 +187,30 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
 
     if (Object.hasOwn(spec, 'px')) {
         const base = isFiniteNumber(spec.px) && spec.px > 0 ? spec.px : 0
-        return spec.renderScale ? base * renderScale : base
+        return ownProp(spec, 'renderScale') ? base * renderScale : base
     }
 
     if (Object.hasOwn(spec, 'param')) {
         const [lo, hi] = resolveParamBounds(spec.param, paramValues, globals)
-        const scale = isFiniteNumber(spec.scale) ? spec.scale : 1
-        const add = isFiniteNumber(spec.add) ? spec.add : 0
+        const rawScale = ownProp(spec, 'scale')
+        const rawAdd = ownProp(spec, 'add')
+        const rawAbs = ownProp(spec, 'abs')
+        const rawUseRenderScale = ownProp(spec, 'renderScale')
+        const rawMin = ownProp(spec, 'min')
+        const rawMax = ownProp(spec, 'max')
+        const scale = isFiniteNumber(rawScale) ? rawScale : 1
+        const add = isFiniteNumber(rawAdd) ? rawAdd : 0
         const evalOne = (val) => {
-            const v = spec.abs ? Math.abs(val) : val
+            const v = rawAbs ? Math.abs(val) : val
             let r = v * scale + add
-            if (spec.renderScale) r *= renderScale
-            if (isFiniteNumber(spec.min)) r = Math.max(spec.min, r)
-            if (isFiniteNumber(spec.max)) r = Math.min(spec.max, r)
+            if (rawUseRenderScale) r *= renderScale
+            if (isFiniteNumber(rawMin)) r = Math.max(rawMin, r)
+            if (isFiniteNumber(rawMax)) r = Math.min(rawMax, r)
             if (Number.isNaN(r)) return Number.POSITIVE_INFINITY
             return Math.max(0, r)
         }
         const candidates = [evalOne(lo), evalOne(hi)]
-        if (spec.abs && lo < 0 && hi > 0) candidates.push(evalOne(0))
+        if (rawAbs && lo < 0 && hi > 0) candidates.push(evalOne(0))
         return Math.max(...candidates)
     }
 
@@ -245,10 +247,14 @@ function evaluateSamplingRadiusInner(spec, paramValues, renderScale, globals, de
     }
 }
 
-function ownProp(obj, key) {
-    return Object.hasOwn(obj, key) ? obj[key] : undefined
-}
-
+/**
+ * Evaluate a `samplingRadius` expression in output pixels.
+ *
+ * @param {number|object} spec
+ * @param {Record<string, unknown>} [paramValues={}]
+ * @param {{ renderScale?: number, globals?: Record<string, object> }} [options={}]
+ * @returns {number}
+ */
 export function evaluateSamplingRadius(spec, paramValues = {}, options = {}) {
     const opts = isRecord(options) ? options : {}
     const rawRenderScale = ownProp(opts, 'renderScale')
@@ -313,9 +319,10 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     }
 
     const compiled = typeof compiledOrSource === 'string' ? compile(compiledOrSource) : compiledOrSource
-    const compiledPragma = typeof compiled?.shaders === 'string'
-        ? compiled.shaders
-        : (isRecord(compiled?.shaders) && typeof compiled.shaders.value === 'string' ? compiled.shaders.value : null)
+    const rawShaders = ownProp(compiled, 'shaders')
+    const compiledPragma = typeof rawShaders === 'string'
+        ? rawShaders
+        : (isRecord(rawShaders) && typeof ownProp(rawShaders, 'value') === 'string' ? rawShaders.value : null)
     if (isLegacy1xEdition(compiledPragma)) {
         return {
             canTile: false,
@@ -329,19 +336,29 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         }
     }
 
-    const diagnostics = Array.isArray(compiled?.diagnostics) ? compiled.diagnostics : []
-    const errorDiagnostics = diagnostics.filter(d => (
-        (typeof d === 'string' && d.length > 0) ||
-        (isRecord(d) && d.severity !== 'warning' && d.severity !== 'info')
-    ))
+    const rawDiagnostics = ownProp(compiled, 'diagnostics')
+    const diagnostics = Array.isArray(rawDiagnostics) ? rawDiagnostics : []
+    const errorDiagnostics = []
+    for (let i = 0; i < diagnostics.length; i++) {
+        if (!Object.hasOwn(diagnostics, i)) continue
+        const d = diagnostics[i]
+        if (typeof d === 'string' && d.length > 0) {
+            errorDiagnostics.push(d)
+        } else if (isRecord(d)) {
+            const severity = ownProp(d, 'severity')
+            if (severity !== 'warning' && severity !== 'info') errorDiagnostics.push(d)
+        }
+    }
     if (errorDiagnostics.length > 0) {
         const diagBlockers = []
         for (const diag of errorDiagnostics) {
+            const diagMessage = typeof diag === 'string' ? diag : ownProp(diag, 'message')
+            const diagCode = typeof diag === 'string' ? undefined : ownProp(diag, 'code')
             const reason = typeof diag === 'string'
                 ? diag
-                : ((typeof diag.message === 'string' && diag.message.length > 0)
-                    ? diag.message
-                    : (typeof diag.code === 'string' && diag.code.length > 0 ? diag.code : 'program compilation failed'))
+                : ((typeof diagMessage === 'string' && diagMessage.length > 0)
+                    ? diagMessage
+                    : (typeof diagCode === 'string' && diagCode.length > 0 ? diagCode : 'program compilation failed'))
             addBlocker(diagBlockers, {
                 step: null,
                 op: 'compile',
@@ -364,7 +381,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         ? rawRenderScale
         : 1
 
-    const plans = Array.isArray(compiled?.plans) ? compiled.plans : []
+    const rawPlans = ownProp(compiled, 'plans')
+    const plans = Array.isArray(rawPlans) ? rawPlans : []
     const blockers = []
     const stepRadii = {}
 
@@ -709,7 +727,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
         }
     }
 
-    const renderKey = surfaceKeyForRef(compiled?.render)
+    const renderKey = surfaceKeyForRef(ownProp(compiled, 'render'))
     let maxOverlap = 0
     if (renderKey && surfaceRadius.has(renderKey)) {
         maxOverlap = surfaceRadius.get(renderKey)

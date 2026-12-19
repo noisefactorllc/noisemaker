@@ -91,15 +91,20 @@ export function encodeSrgb(value) {
  * @returns {number[][]}
  */
 export function invert3(m) {
-    if (!Array.isArray(m) || m.length !== 3 || !m.every(row => Array.isArray(row) && row.length === 3)) {
+    if (!Array.isArray(m) || m.length !== 3) {
         throw new RangeError('invert3 requires a 3x3 matrix of finite numbers')
     }
-    const [[a, b, c], [d, e, f], [g, h, i]] = m
-    for (const v of [a, b, c, d, e, f, g, h, i]) {
-        if (typeof v !== 'number' || !Number.isFinite(v)) {
-            throw new RangeError('invert3 requires finite numeric entries')
+    for (let r = 0; r < 3; r++) {
+        if (!Object.hasOwn(m, r) || !Array.isArray(m[r]) || m[r].length !== 3) {
+            throw new RangeError('invert3 requires a 3x3 matrix of finite numbers')
+        }
+        for (let c = 0; c < 3; c++) {
+            if (!Object.hasOwn(m[r], c) || typeof m[r][c] !== 'number' || !Number.isFinite(m[r][c])) {
+                throw new RangeError('invert3 requires finite numeric entries')
+            }
         }
     }
+    const [[a, b, c], [d, e, f], [g, h, i]] = m
     const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
     if (!Number.isFinite(det) || det === 0) {
         throw new RangeError('invert3 matrix is singular or non-finite')
@@ -132,8 +137,9 @@ function assertColorVec(vec, minLen, fnName) {
     if (!isNumericList || !(vec.length >= minLen)) {
         throw new TypeError(`${fnName} requires a ${minLen}-element color array`)
     }
+    const isArr = Array.isArray(vec)
     for (let i = 0; i < minLen; i++) {
-        if (typeof vec[i] !== 'number') {
+        if ((isArr && !Object.hasOwn(vec, i)) || typeof vec[i] !== 'number') {
             throw new TypeError(`${fnName} requires numeric color channels`)
         }
     }
@@ -498,11 +504,16 @@ export function decodePhotoRgba8(source, width, height, colorSpace) {
     const canvas = source.ownerDocument.createElement('canvas')
     canvas.width = width
     canvas.height = height
-    const context = canvas.getContext('2d', { colorSpace, willReadFrequently: true })
-    if (!context || (colorSpace === 'display-p3' && context.getContextAttributes?.()?.colorSpace !== colorSpace)) return null
-    context.drawImage(source, 0, 0, width, height)
-    const image = context.getImageData(0, 0, width, height, { colorSpace })
-    return image.colorSpace === colorSpace ? image.data : null
+    try {
+        const context = canvas.getContext('2d', { colorSpace, willReadFrequently: true })
+        if (!context || (colorSpace === 'display-p3' && context.getContextAttributes?.()?.colorSpace !== colorSpace)) return null
+        context.drawImage(source, 0, 0, width, height)
+        const image = context.getImageData(0, 0, width, height, { colorSpace })
+        return image.colorSpace === colorSpace ? image.data : null
+    } finally {
+        canvas.width = 0
+        canvas.height = 0
+    }
 }
 
 /** Order straight RGBA8 rows for a typed upload without browser pixel transforms. */

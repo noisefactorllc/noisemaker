@@ -323,6 +323,7 @@ const testEntries = [
   { file: 'shaders/tests/test_point_resource_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gbuffer_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_display_p3_conversion_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_runtime_display_validator_tiling_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_hierarchy_tree_replicate_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_procedural_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_binding_specs_channel_strict_guards.mjs', parity: false },

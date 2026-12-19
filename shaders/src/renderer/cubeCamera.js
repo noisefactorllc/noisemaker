@@ -82,6 +82,12 @@ export function directionToFaceUV(dir) {
   if (!dir || typeof dir !== 'object' || typeof dir.length !== 'number' || dir.length < 3) {
     throw new RangeError('directionToFaceUV requires a 3-element numeric vector')
   }
+  const hasOwnIndices = ArrayBuffer.isView(dir) || (
+    Object.hasOwn(dir, 0) && Object.hasOwn(dir, 1) && Object.hasOwn(dir, 2)
+  )
+  if (!hasOwnIndices) {
+    throw new RangeError('directionToFaceUV requires a 3-element numeric vector')
+  }
   const dx = dir[0], dy = dir[1], dz = dir[2]
   if (
     typeof dx !== 'number' || !Number.isFinite(dx) ||

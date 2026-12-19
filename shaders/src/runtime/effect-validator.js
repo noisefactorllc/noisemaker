@@ -63,6 +63,15 @@ function isFiniteNumber(value) {
     return typeof value === 'number' && Number.isFinite(value)
 }
 
+function isDenseFiniteArray(value, expectedLength = null) {
+    if (!Array.isArray(value)) return false
+    if (expectedLength !== null && value.length !== expectedLength) return false
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i) || !isFiniteNumber(value[i])) return false
+    }
+    return true
+}
+
 function formatDiagnosticValue(value) {
     if (typeof value === 'string') return value
     if (typeof value === 'symbol') return value.toString()
@@ -498,14 +507,14 @@ function validateDefault(spec, errors, label) {
         case 'vec4':
         case 'mat3': {
             const dims = type === 'vec2' ? 2 : type === 'vec3' ? 3 : type === 'vec4' ? 4 : 9
-            if (!Array.isArray(value) || value.length !== dims || !value.every(isFiniteNumber)) {
+            if (!isDenseFiniteArray(value, dims)) {
                 errors.push(`${label}: "default" must be an array of ${dims} finite numbers`)
             }
             break
         }
         case 'color':
             if (Array.isArray(value)) {
-                if (value.length !== 3 || !value.every(isFiniteNumber)) {
+                if (!isDenseFiniteArray(value, 3)) {
                     errors.push(`${label}: "default" must be a 3-component color array`)
                 }
             } else if (typeof value !== 'string' || !HEX_COLOR.test(value)) {
@@ -569,7 +578,7 @@ function validateRangeBounds(spec, errors, label) {
                 errors.push(`${label}: "${field}" must be a finite integer with |value| < ${DISCRETE_INT_LIMIT} for type 'int'`)
             }
             boundValues[field] = [value]
-        } else if (dims > 1 && Array.isArray(value) && value.length === dims && value.every(isFiniteNumber)) {
+        } else if (dims > 1 && isDenseFiniteArray(value, dims)) {
             boundValues[field] = value
         } else if (dims === 1 && Array.isArray(value)) {
             errors.push(`${label}: "${field}" must be a finite number for scalar type '${type ?? 'unknown'}'`)
@@ -601,7 +610,7 @@ function validateRangeBounds(spec, errors, label) {
     const dflt = spec.default
     const hasMin = boundValues.min !== undefined
     const hasMax = boundValues.max !== undefined
-    if (Array.isArray(dflt) && dflt.every(isFiniteNumber) && (hasMin || hasMax)) {
+    if (isDenseFiniteArray(dflt) && (hasMin || hasMax)) {
         for (let i = 0; i < dflt.length; i++) {
             const min = hasMin ? (boundValues.min.length === 1 ? boundValues.min[0] : boundValues.min[i]) : undefined
             const max = hasMax ? (boundValues.max.length === 1 ? boundValues.max[0] : boundValues.max[i]) : undefined
@@ -761,7 +770,7 @@ function validateGlobals(globals, errors, context) {
             errors.push(`${label}: "inheritsSeed" must be true when present`)
         }
         if (spec.randChoices !== undefined) {
-            if (!Array.isArray(spec.randChoices) || !spec.randChoices.every(isFiniteNumber)) {
+            if (!isDenseFiniteArray(spec.randChoices)) {
                 errors.push(`${label}: "randChoices" must be an array of finite numbers`)
             }
         }
