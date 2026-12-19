@@ -190,4 +190,19 @@ test('gaussian point resource and package helpers validate point records, custom
         ),
         'invalid-source-spec'
     )
+    await expectPlyReject(
+        () => exportGaussianSourcePackage(
+            fakeGaussianResource,
+            fakeBaseLoaded,
+            { kind: 'procedural', profile: GAUSSIAN_PLY_PROFILE, seed: 1, operatorParams: { toJSON() { throw null } } }
+        ),
+        'invalid-source-spec'
+    )
+    await expectPlyReject(
+        () => importGaussianSourcePackage(
+            {},
+            { files: new Map(), diagnostics: [], definition: {}, pointAttributeLayout: { kind: 'gaussians' }, assets: {} }
+        ),
+        'missing-source-metadata'
+    )
 })

@@ -85,7 +85,8 @@ function clonePlainJsonObject(value, label) {
     try {
         serialized = JSON.stringify(value)
     } catch (error) {
-        throw new GaussianPlyError('invalid-source-spec', `${label} must be JSON-serializable: ${error.message}`)
+        const detail = typeof error?.message === 'string' ? error.message : describeValue(error)
+        throw new GaussianPlyError('invalid-source-spec', `${label} must be JSON-serializable: ${detail}`)
     }
     if (typeof serialized !== 'string') {
         throw new GaussianPlyError('invalid-source-spec', `${label} must serialize to a JSON object`)
@@ -832,7 +833,7 @@ function validateGaussianSourceMetadata(loaded, options = {}) {
     if (!loaded.pointAttributeLayout || loaded.pointAttributeLayout.kind !== 'gaussians') {
         throw new GaussianPlyError('invalid-layout-kind', 'package pointAttributeLayout must declare kind "gaussians"')
     }
-    const metaBytes = loaded.assets?.get(GAUSSIAN_SOURCE_METADATA_ASSET)
+    const metaBytes = typeof loaded.assets?.get === 'function' ? loaded.assets.get(GAUSSIAN_SOURCE_METADATA_ASSET) : undefined
     if (!(metaBytes instanceof Uint8Array)) {
         throw new GaussianPlyError('missing-source-metadata', `package is missing '${GAUSSIAN_SOURCE_METADATA_ASSET}'`)
     }
@@ -840,7 +841,8 @@ function validateGaussianSourceMetadata(loaded, options = {}) {
     try {
         metadata = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(metaBytes))
     } catch (error) {
-        throw new GaussianPlyError('invalid-source-metadata', `failed to parse '${GAUSSIAN_SOURCE_METADATA_ASSET}': ${error.message}`)
+        const detail = typeof error?.message === 'string' ? error.message : describeValue(error)
+        throw new GaussianPlyError('invalid-source-metadata', `failed to parse '${GAUSSIAN_SOURCE_METADATA_ASSET}': ${detail}`)
     }
     if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || metadata.version !== GAUSSIAN_SOURCE_METADATA_VERSION) {
         throw new GaussianPlyError('invalid-source-metadata', 'unsupported gaussian-source metadata version')
@@ -871,7 +873,7 @@ function validateGaussianSourceMetadata(loaded, options = {}) {
         if (!isSafePlyAssetPath(assetPath)) {
             throw new GaussianPlyError('invalid-source-asset', `PLY sourceAsset must be a normalized assets/*.ply path, got '${describeValue(assetPath)}'`)
         }
-        const raw = loaded.assets.get(assetPath)
+        const raw = typeof loaded.assets?.get === 'function' ? loaded.assets.get(assetPath) : undefined
         if (!(raw instanceof Uint8Array)) {
             throw new GaussianPlyError('missing-source-ply', `package is missing PLY source asset '${assetPath}'`)
         }
