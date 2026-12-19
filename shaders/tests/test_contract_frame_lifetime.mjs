@@ -72,7 +72,7 @@ describe('AI development contract tracks the frame-lifetime behaviors', () => {
         // source's own 2D context. Asking the canvas for one here would give
         // a context-less canvas a 2D context for good and lock out the
         // renderer's WebGPU or WebGL2 context.
-        assert.match(webgpu, /const context2d = options\.context2d\?\.canvas === source \? options\.context2d : null/,
+        assert.match(webgpu, /const optContext2d = opts && Object\.hasOwn\(opts, 'context2d'\) \? opts\.context2d : undefined[\s\S]*?const context2d = optContext2d\?\.canvas === source \? optContext2d : null/,
             'webgpu.js no longer takes the getImageData path only from a caller-passed context')
         // The pipeline passes the effect overlay's context, so willReadFrequently
         // overlays keep their byte-exact WebGPU parity.
