@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimCapillaryFan",
-  "sourceHash": "72771391a62bcd6212c32f8e26f8c553507f86a371c01cff1bb7b5282ebd2b91",
+  "sourceHash": "685ea4944116ca6bc42e81e38f8eee86fbe9f1ba659628327bd9860bf0e90632",
   "caseHash": "35a2168c9cb232af6303092bff49a8e1f3a98a11e713a3f09c49ef665dd6a16e",
   "resolution": [
     64,
