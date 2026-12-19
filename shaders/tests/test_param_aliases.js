@@ -288,3 +288,27 @@ test('GAP-633: param alias helpers reject array aliases/kwargs and non-object re
         assert.deepEqual(arrKwargs, ['old'])
     })
 })
+
+test('param alias helpers reject array aliases/kwargs and non-object/array registry entries (GAP-649)', () => {
+    const paramReg = Object.create(null)
+    withParamAliasRegistry(paramReg, () => {
+        registerParamAliases('ns.arrAlias', ['foo', 'bar'])
+        assert.deepEqual(getParamAliases('ns.arrAlias'), {})
+        assert.equal(Object.hasOwn(paramReg, 'ns.arrAlias'), false)
+
+        paramReg['ns.strSlot'] = 'abc'
+        paramReg['ns.arrSlot'] = ['x']
+        assert.deepEqual(getParamAliases('ns.strSlot'), {})
+        assert.deepEqual(getParamAliases('ns.arrSlot'), {})
+        assert.deepEqual(resolveParamAliases('ns.strSlot', { 0: 1 }), [])
+        assert.deepEqual(resolveParamAliases('ns.arrSlot', { 0: 1 }), [])
+
+        registerParamAliases('ns.strSlot', { oldA: 'newA' })
+        assert.deepEqual(getParamAliases('ns.strSlot'), { oldA: 'newA' })
+
+        const arrKwargs = Object.assign([], { oldA: 42 })
+        assert.deepEqual(resolveParamAliases('ns.strSlot', arrKwargs), [])
+        assert.equal(arrKwargs.oldA, 42)
+        assert.equal(arrKwargs.newA, undefined)
+    })
+})

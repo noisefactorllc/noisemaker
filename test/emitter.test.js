@@ -119,3 +119,21 @@ test('emit isolates throwing handlers for Symbol, null-prototype, and unformatta
         console.error = origError
     }
 })
+
+test('on and once reject non-function callbacks with TypeError without mutating listeners', () => {
+    const emitter = new Emitter()
+    for (const bad of [null, undefined, 123, 'fn', {}, []]) {
+        assert.throws(() => emitter.on('evt', bad), TypeError)
+        assert.throws(() => emitter.once('evt', bad), TypeError)
+    }
+
+    const origError = console.error
+    const logged = []
+    console.error = (...args) => logged.push(args)
+    try {
+        emitter.emit('evt', 'payload')
+        assert.deepEqual(logged, [])
+    } finally {
+        console.error = origError
+    }
+})

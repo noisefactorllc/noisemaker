@@ -783,6 +783,15 @@ console.log('Testing extractEffectsFromDsl...')
     const effects = extractEffectsFromDsl('')
     assert.ok(!effects || effects.length === 0, 'Empty DSL should return null or empty')
 
+    for (const nonString of [null, undefined, 123, {}, []]) {
+        assert.deepStrictEqual(extractEffectsFromDsl(nonString), [], 'Non-string DSL should return empty array')
+    }
+
+    const autoEffects = extractEffectsFromDsl('search synth\n\nnoise(scale: osc()).write(o0)\n\nrender(o0)')
+    const autoNoise = autoEffects.find(e => e.effectKey === 'synth.noise' || e.name === 'noise')
+    assert.ok(autoNoise && autoNoise.args?.scale && typeof autoNoise.args.scale === 'object', 'Should preserve automation binding in args')
+    assert.strictEqual(Object.getPrototypeOf(autoNoise.args), Object.prototype, 'args prototype must remain Object.prototype')
+
     console.log('  ✓ empty DSL returns null or empty')
 }
 

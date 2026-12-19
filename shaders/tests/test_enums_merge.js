@@ -3,6 +3,7 @@ import {
   mergeIntoEnums,
   createIsolatedEnumStore,
   mergeIntoIsolatedEnumStore,
+  withEnumsStore,
 } from '../src/lang/enums.js'
 import { normalizeMemberPath, stripEnumPrefix, enumArguments } from '../src/lang/enumPaths.js'
 import { resolveStdEnumPath, resolveDescriptorEnum } from '../src/lang/descriptorEnums.js'
@@ -158,5 +159,22 @@ assert.equal(mergeIntoIsolatedEnumStore(isoGap633, ['x', 'y']), isoGap633.frozen
 assert.equal(Object.hasOwn(isoGap633.frozen, '0'), false, 'isolated array source must not add numeric keys')
 assert.equal(mergeIntoIsolatedEnumStore({ mutable: [1], frozen: {} }, { a: 1 }), null, 'array mutable store returns null')
 assert.equal(mergeIntoIsolatedEnumStore({ mutable: Object.freeze({}), frozen: {} }, { a: 1 }), null, 'frozen mutable store returns null')
+
+// GAP-649: array enum sources/stores and non-function mergeEnumsFn are rejected/ignored cleanly
+{
+  const arrStore = createIsolatedEnumStore({})
+  const arrMerged = mergeIntoIsolatedEnumStore(arrStore, ['a', 'b'])
+  assert.deepEqual(arrMerged, {}, 'mergeIntoIsolatedEnumStore must ignore array sources')
+  assert.equal(mergeIntoIsolatedEnumStore([], { a: 1 }), null, 'mergeIntoIsolatedEnumStore rejects array store')
+  assert.equal(mergeIntoIsolatedEnumStore({ mutable: [], frozen: {} }, { a: 1 }), null, 'mergeIntoIsolatedEnumStore rejects array store.mutable')
+
+  for (const badStore of [[], { mutable: [], frozen: {} }, { mutable: {}, frozen: [] }]) {
+    assert.throws(() => withEnumsStore(badStore, () => {}), TypeError, 'withEnumsStore must reject array store/mutable/frozen')
+  }
+
+  const globalBefore = await mergeIntoEnums(['ignored'])
+  assert.equal(Object.hasOwn(globalBefore, '0'), false, 'mergeIntoEnums must ignore array sources')
+  await assert.rejects(() => mergeIntoEnums({ safeCheck: { v: 1 } }, 'not-a-fn'), TypeError, 'mergeIntoEnums must reject non-function mergeEnumsFn')
+}
 
 console.log('PASS: enum merge ignores prototype-polluting keys, caller aliasing, and cycles')

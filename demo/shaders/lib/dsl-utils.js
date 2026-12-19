@@ -46,12 +46,13 @@ export function extractEffectsFromDsl(dsl) {
     try {
         // Compile to get resolved args with rawKwargs preserved on each step
         const result = compile(dsl)
-        if (!result || !result.plans) return effects
+        if (!result || !Array.isArray(result.plans)) return effects
 
         let globalStepIndex = 0
         for (const plan of result.plans) {
-            if (!plan.chain) continue
+            if (!plan || !Array.isArray(plan.chain)) continue
             for (const step of plan.chain) {
+                if (!step || typeof step.op !== 'string') continue
                 const fullOpName = step.op
                 const namespace = step.namespace?.namespace || step.namespace?.resolved || null
 
@@ -61,8 +62,12 @@ export function extractEffectsFromDsl(dsl) {
                 }
 
                 // Use rawKwargs directly from the compiled step (set by validator)
-                const rawArgs = step.rawKwargs || {}
-                const args = step.args ? { ...step.args } : {}
+                const rawArgs = step.rawKwargs && typeof step.rawKwargs === 'object' && !Array.isArray(step.rawKwargs)
+                    ? step.rawKwargs
+                    : {}
+                const args = step.args && typeof step.args === 'object' && !Array.isArray(step.args)
+                    ? { ...step.args }
+                    : {}
 
                 // Preserve automation bindings even if validation normalized them to scalars
                 for (const [paramName, rawVal] of Object.entries(rawArgs)) {
@@ -70,13 +75,18 @@ export function extractEffectsFromDsl(dsl) {
                         rawVal.type === 'Oscillator' || rawVal.type === 'Midi' || rawVal.type === 'Audio' ||
                         rawVal._ast?.type === 'Oscillator' || rawVal._ast?.type === 'Midi' || rawVal._ast?.type === 'Audio'
                     )
-                    const currentVal = args[paramName]
+                    const currentVal = Object.hasOwn(args, paramName) ? args[paramName] : undefined
                     const isArgAutomation = currentVal && typeof currentVal === 'object' && (
                         currentVal.type === 'Oscillator' || currentVal.type === 'Midi' || currentVal.type === 'Audio' ||
                         currentVal._ast?.type === 'Oscillator' || currentVal._ast?.type === 'Midi' || currentVal._ast?.type === 'Audio'
                     )
                     if (isRawAutomation && !isArgAutomation) {
-                        args[paramName] = rawVal
+                        Object.defineProperty(args, paramName, {
+                            value: rawVal,
+                            writable: true,
+                            enumerable: true,
+                            configurable: true,
+                        })
                     }
                 }
 

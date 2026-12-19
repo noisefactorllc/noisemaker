@@ -31,6 +31,9 @@ export class Emitter {
      * @param {function} callback - Handler function
      */
     on(event, callback) {
+        if (typeof callback !== 'function') {
+            throw new TypeError('Emitter.on requires a function callback')
+        }
         if (!this.#listeners.has(event)) {
             this.#listeners.set(event, new Set())
         }
@@ -62,6 +65,9 @@ export class Emitter {
      * @param {function} callback - Handler function
      */
     once(event, callback) {
+        if (typeof callback !== 'function') {
+            throw new TypeError('Emitter.once requires a function callback')
+        }
         const wrapper = (data) => {
             this.off(event, wrapper)
             callback(data)
