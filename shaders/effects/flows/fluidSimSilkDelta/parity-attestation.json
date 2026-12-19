@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/fluidSimSilkDelta",
-  "sourceHash": "4d446d5ec106dc918199ac6b3a613a115cfb80fb92801f0dc641a9deb58d1988",
+  "sourceHash": "3008fc30de5f30f929052c7a36f08cd29ec2a162b8d3e281666cb2c9a13905ca",
   "caseHash": "b39fc57bb8dc769d3e1f2ba6acc15e04c53adf5f139c62fa0ab7d76a451131a3",
   "resolution": [
     64,
