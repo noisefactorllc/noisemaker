@@ -168,3 +168,67 @@ test('HandfishControlFactory prevents stale rAF choice overwrite and guards vect
         assert.doesNotThrow(() => hcf.createButton(null))
     })
 })
+
+test('GAP-638: ControlFactory and HandfishControlFactory support TypedArray colors/vectors and guard throwing getters, Symbol attributes, and missing dataset', () => {
+    withMockDom(() => {
+        const cf = new ControlFactory()
+        const hcf = new HandfishControlFactory()
+
+        // TypedArray colors and vectors preserve values instead of collapsing to black/zero
+        const cfColor = cf.createColorPicker({ value: new Float32Array([1, 0, 0, 0.5]), hasAlpha: true })
+        assert.equal(cfColor.element.value, '#ff0000')
+        assert.deepEqual(cfColor.getValue(), [1, 0, 0, 0.5])
+        cfColor.setValue(new Float64Array([0, 1, 0, 0.25]))
+        assert.equal(cfColor.element.value, '#00ff00')
+        assert.deepEqual(cfColor.getValue(), [0, 1, 0, 0.25])
+
+        const cfV2 = cf.createVector2dPicker({ value: new Float32Array([0.5, -0.5]) })
+        assert.deepEqual(cfV2.getValue(), [0.5, -0.5])
+        cfV2.setValue(new Float32Array([-0.25, 0.75]))
+        assert.deepEqual(cfV2.getValue(), [-0.25, 0.75])
+
+        const cfV3 = cf.createVector3dPicker({ value: new Float32Array([0.1, 0.2, 0.3]) })
+        assert.deepEqual(cfV3.getValue().map(v => Math.round(v * 10)), [1, 2, 3])
+        cfV3.setValue(new Float64Array([0.4, 0.5, 0.6]))
+        assert.deepEqual(cfV3.getValue(), [0.4, 0.5, 0.6])
+
+        const hcfColor = hcf.createColorPicker({ value: new Float32Array([1, 0, 0, 0.5]), hasAlpha: true })
+        assert.equal(hcfColor.element.value, '#ff0000')
+        assert.deepEqual(hcfColor.getValue(), [1, 0, 0, 0.5])
+
+        const hcfV2 = hcf.createVector2dPicker({ value: new Float32Array([0.5, -0.5]) })
+        assert.deepEqual(hcfV2.getValue(), [0.5, -0.5])
+        hcfV2.element.value = new Float32Array([0.25, -0.75])
+        assert.deepEqual(hcfV2.getValue(), [0.25, -0.75])
+
+        const hcfV3 = hcf.createVector3dPicker({ value: new Float64Array([0.1, 0.2, 0.3]) })
+        assert.deepEqual(hcfV3.getValue(), [0.1, 0.2, 0.3])
+
+        // _valuesEqual returns false instead of throwing on throwing getters or Proxies
+        const throwing = {}
+        Object.defineProperty(throwing, 'a', { enumerable: true, get() { throw new Error('boom') } })
+        assert.equal(cf._valuesEqual(throwing, { a: 1 }), false)
+        const throwingProxy = new Proxy({}, { ownKeys() { throw new Error('boom') } })
+        assert.equal(cf._valuesEqual(throwingProxy, { a: 1 }), false)
+
+        // Symbol and null-prototype attributes are omitted instead of crashing setAttribute
+        const prevCreate = globalThis.document.createElement
+        globalThis.document.createElement = (tag) => {
+            const el = prevCreate(tag)
+            delete el.dataset
+            el.setAttribute = (k, v) => {
+                if (typeof v === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string')
+                el[k] = String(v)
+            }
+            return el
+        }
+        try {
+            assert.doesNotThrow(() => hcf.createSlider({ min: Symbol('m'), max: Object.create(null), step: NaN, value: Symbol('v') }))
+            assert.doesNotThrow(() => hcf.createVector2dPicker({ min: Symbol('m'), max: Infinity, value: [0, 0] }))
+            assert.doesNotThrow(() => hcf.createVector3dPicker({ min: Symbol('m'), value: [0, 0, 0] }))
+            assert.doesNotThrow(() => hcf.createColorPicker({ value: [1, 0, 0], hasAlpha: true }))
+        } finally {
+            globalThis.document.createElement = prevCreate
+        }
+    })
+})

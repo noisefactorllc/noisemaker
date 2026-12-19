@@ -236,3 +236,48 @@ test('ToggleSwitch tolerates null click/keydown events and minimal DOM stubs wit
         env.restore()
     }
 })
+
+test('GAP-638: EffectSelect imports cleanly without global HTMLElement and guards null DOM events and Symbol _selectOption', async () => {
+    const prevHtmlElement = globalThis.HTMLElement
+    delete globalThis.HTMLElement
+    try {
+        const mod = await import(`../../demo/shaders/lib/effect-select.js?headless=${Date.now()}`)
+        assert.equal(typeof mod.EffectSelect, 'function')
+    } finally {
+        if (prevHtmlElement !== undefined) globalThis.HTMLElement = prevHtmlElement
+    }
+
+    const env = installComponentEnv()
+    try {
+        const { EffectSelect } = await import(`../../demo/shaders/lib/effect-select.js?env=${Date.now()}`)
+        const sel = new EffectSelect()
+        sel.ownerDocument = globalThis.document
+        sel.connectedCallback()
+
+        assert.doesNotThrow(() => sel._handleOutsideClick(null))
+        const trigger = sel.querySelector('.es-trigger')
+        const dropdown = sel.querySelector('.es-dropdown')
+        for (const fn of trigger.listeners.get('click') || []) {
+            assert.doesNotThrow(() => fn(null))
+        }
+        for (const fn of trigger.listeners.get('keydown') || []) {
+            assert.doesNotThrow(() => fn(null))
+        }
+        for (const fn of dropdown.listeners.get('keydown') || []) {
+            assert.doesNotThrow(() => fn(null))
+        }
+
+        const origSetAttr = sel.setAttribute.bind(sel)
+        sel.setAttribute = (k, v) => {
+            if (typeof v === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string')
+            origSetAttr(k, v)
+        }
+        assert.doesNotThrow(() => sel._selectOption(Symbol('opt')))
+        assert.equal(sel.value, 'Symbol(opt)')
+        assert.doesNotThrow(() => sel._selectOption(null))
+        assert.equal(sel.value, '')
+        assert.equal(sel.getAttribute('value'), null)
+    } finally {
+        env.restore()
+    }
+})

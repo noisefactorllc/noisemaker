@@ -39,6 +39,20 @@ function finiteOr(value, fallback = 0) {
     return Number.isFinite(value) ? value : fallback
 }
 
+function isNumericSequence(value) {
+    return Array.isArray(value) ||
+        (ArrayBuffer.isView(value) && !(value instanceof DataView) &&
+         !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+}
+
+function setScalarAttribute(el, name, value) {
+    if (typeof value === 'number') {
+        if (Number.isFinite(value)) el.setAttribute(name, value)
+    } else if (typeof value === 'string') {
+        el.setAttribute(name, value)
+    }
+}
+
 function readVectorValue(raw, dims) {
     let parsed = raw
     if (typeof parsed === 'string') {
@@ -48,7 +62,7 @@ function readVectorValue(raw, dims) {
             parsed = null
         }
     }
-    if (Array.isArray(parsed)) {
+    if (isNumericSequence(parsed)) {
         return Array.from({ length: dims }, (_, i) => finiteOr(parsed[i], 0))
     }
     if (parsed && typeof parsed === 'object') {
@@ -62,10 +76,10 @@ export class HandfishControlFactory extends ControlFactory {
     createSlider(options) {
         const opts = options && typeof options === 'object' ? options : {}
         const slider = document.createElement('slider-value')
-        if (opts.min !== undefined) slider.setAttribute('min', opts.min)
-        if (opts.max !== undefined) slider.setAttribute('max', opts.max)
-        if (opts.step !== undefined) slider.setAttribute('step', opts.step)
-        if (opts.value !== undefined) slider.setAttribute('value', opts.value)
+        setScalarAttribute(slider, 'min', opts.min)
+        setScalarAttribute(slider, 'max', opts.max)
+        setScalarAttribute(slider, 'step', opts.step)
+        setScalarAttribute(slider, 'value', opts.value)
         // Detect int type from step value
         if (opts.step !== undefined && Number.isInteger(opts.step) && opts.step >= 1) {
             slider.setAttribute('type', 'int')
@@ -161,7 +175,7 @@ export class HandfishControlFactory extends ControlFactory {
     createColorPicker(options) {
         const opts = options && typeof options === 'object' ? options : {}
         const picker = document.createElement('color-picker')
-        picker.dataset.alphaSupported = String(Boolean(opts.hasAlpha))
+        if (picker.dataset) picker.dataset.alphaSupported = String(Boolean(opts.hasAlpha))
 
         // Convert 0-1 RGB array to hex
         const toHexChannel = (value) => {
@@ -169,13 +183,13 @@ export class HandfishControlFactory extends ControlFactory {
             return Math.round(clamped * 255).toString(16).padStart(2, '0')
         }
         const toHex = (arr) => {
-            if (!Array.isArray(arr)) return '#000000'
+            if (!isNumericSequence(arr)) return '#000000'
             return `#${toHexChannel(arr[0])}${toHexChannel(arr[1])}${toHexChannel(arr[2])}`
         }
 
         picker.setAttribute('value', toHex(opts.value))
 
-        let currentAlpha = Array.isArray(opts.value) && opts.value.length >= 4
+        let currentAlpha = isNumericSequence(opts.value) && opts.value.length >= 4
             ? clampUnit(opts.value[3], 1)
             : 1
 
@@ -187,7 +201,7 @@ export class HandfishControlFactory extends ControlFactory {
             },
             setValue: (v) => {
                 picker.value = toHex(v)
-                if (opts.hasAlpha && Array.isArray(v) && v.length >= 4) {
+                if (opts.hasAlpha && isNumericSequence(v) && v.length >= 4) {
                     currentAlpha = clampUnit(v[3], 1)
                 }
             }
@@ -197,20 +211,20 @@ export class HandfishControlFactory extends ControlFactory {
     createVector2dPicker(options) {
         const opts = options && typeof options === 'object' ? options : {}
         const picker = document.createElement('vector2d-picker')
-        const val = Array.isArray(opts.value)
+        const val = isNumericSequence(opts.value)
             ? [finiteOr(opts.value[0], 0), finiteOr(opts.value[1], 0)]
             : [0, 0]
 
-        if (opts.min !== undefined) picker.setAttribute('min', opts.min)
-        if (opts.max !== undefined) picker.setAttribute('max', opts.max)
-        if (opts.step !== undefined) picker.setAttribute('step', opts.step)
+        setScalarAttribute(picker, 'min', opts.min)
+        setScalarAttribute(picker, 'max', opts.max)
+        setScalarAttribute(picker, 'step', opts.step)
         picker.setAttribute('value', JSON.stringify(val))
 
         return {
             element: picker,
             getValue: () => readVectorValue(picker.value, 2),
             setValue: (v) => {
-                if (Array.isArray(v)) {
+                if (isNumericSequence(v)) {
                     picker.value = { x: finiteOr(v[0], 0), y: finiteOr(v[1], 0) }
                 }
             }
@@ -220,20 +234,20 @@ export class HandfishControlFactory extends ControlFactory {
     createVector3dPicker(options) {
         const opts = options && typeof options === 'object' ? options : {}
         const picker = document.createElement('vector3d-picker')
-        const val = Array.isArray(opts.value)
+        const val = isNumericSequence(opts.value)
             ? [finiteOr(opts.value[0], 0), finiteOr(opts.value[1], 0), finiteOr(opts.value[2], 0)]
             : [0, 0, 0]
 
-        if (opts.min !== undefined) picker.setAttribute('min', opts.min)
-        if (opts.max !== undefined) picker.setAttribute('max', opts.max)
-        if (opts.step !== undefined) picker.setAttribute('step', opts.step)
+        setScalarAttribute(picker, 'min', opts.min)
+        setScalarAttribute(picker, 'max', opts.max)
+        setScalarAttribute(picker, 'step', opts.step)
         picker.setAttribute('value', JSON.stringify(val))
 
         return {
             element: picker,
             getValue: () => readVectorValue(picker.value, 3),
             setValue: (v) => {
-                if (Array.isArray(v)) {
+                if (isNumericSequence(v)) {
                     picker.value = { x: finiteOr(v[0], 0), y: finiteOr(v[1], 0), z: finiteOr(v[2], 0) }
                 }
             }

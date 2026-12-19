@@ -136,6 +136,12 @@ function finiteOr(value, fallback = 0) {
     return Number.isFinite(value) ? value : fallback
 }
 
+function isNumericSequence(value) {
+    return Array.isArray(value) ||
+        (ArrayBuffer.isView(value) && !(value instanceof DataView) &&
+         !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+}
+
 export class ControlFactory {
     /**
      * Create a select/dropdown control
@@ -286,14 +292,14 @@ export class ControlFactory {
             return Math.round(clamped * 255).toString(16).padStart(2, '0')
         }
         const toHex = (arr) => {
-            if (!Array.isArray(arr)) return '#000000'
+            if (!isNumericSequence(arr)) return '#000000'
             return `#${toHexChannel(arr[0])}${toHexChannel(arr[1])}${toHexChannel(arr[2])}`
         }
 
         colorInput.value = toHex(opts.value)
 
         // Store alpha separately since HTML color input doesn't support it
-        let currentAlpha = Array.isArray(opts.value) && opts.value.length >= 4
+        let currentAlpha = isNumericSequence(opts.value) && opts.value.length >= 4
             ? clampUnit(opts.value[3], 1)
             : 1
 
@@ -305,7 +311,7 @@ export class ControlFactory {
             },
             setValue: (v) => {
                 colorInput.value = toHex(v)
-                if (opts.hasAlpha && Array.isArray(v) && v.length >= 4) {
+                if (opts.hasAlpha && isNumericSequence(v) && v.length >= 4) {
                     currentAlpha = clampUnit(v[3], 1)
                 }
             }
@@ -330,7 +336,7 @@ export class ControlFactory {
         const min = opts.min ?? -1
         const max = opts.max ?? 1
         const step = opts.step ?? 0.01
-        const val = Array.isArray(opts.value) ? opts.value : [0, 0]
+        const val = isNumericSequence(opts.value) ? opts.value : [0, 0]
 
         const sliders = ['x', 'y'].map((axis, i) => {
             const row = document.createElement('div')
@@ -352,7 +358,7 @@ export class ControlFactory {
             element: container,
             getValue: () => sliders.map(s => finiteOr(parseFloat(s.value), 0)),
             setValue: (v) => {
-                if (Array.isArray(v)) {
+                if (isNumericSequence(v)) {
                     sliders.forEach((s, i) => { s.value = finiteOr(v[i], 0) })
                 }
             }
@@ -377,7 +383,7 @@ export class ControlFactory {
         const min = opts.min ?? -1
         const max = opts.max ?? 1
         const step = opts.step ?? 0.01
-        const val = Array.isArray(opts.value) ? opts.value : [0, 0, 0]
+        const val = isNumericSequence(opts.value) ? opts.value : [0, 0, 0]
 
         const sliders = ['x', 'y', 'z'].map((axis, i) => {
             const row = document.createElement('div')
@@ -399,7 +405,7 @@ export class ControlFactory {
             element: container,
             getValue: () => sliders.map(s => finiteOr(parseFloat(s.value), 0)),
             setValue: (v) => {
-                if (Array.isArray(v)) {
+                if (isNumericSequence(v)) {
                     sliders.forEach((s, i) => { s.value = finiteOr(v[i], 0) })
                 }
             }
@@ -491,21 +497,25 @@ export class ControlFactory {
             pairs.set(a, matched)
         }
         matched.add(b)
-        if (Array.isArray(a)) {
-            if (a.length !== b.length) return false
-            for (let i = 0; i < a.length; i++) {
-                if (!this._valuesEqual(a[i], b[i], pairs)) return false
+        try {
+            if (Array.isArray(a)) {
+                if (a.length !== b.length) return false
+                for (let i = 0; i < a.length; i++) {
+                    if (!this._valuesEqual(a[i], b[i], pairs)) return false
+                }
+                return true
+            }
+            const keysA = Object.keys(a)
+            const keysB = Object.keys(b)
+            if (keysA.length !== keysB.length) return false
+            for (const key of keysA) {
+                if (!Object.hasOwn(b, key)) return false
+                if (!this._valuesEqual(a[key], b[key], pairs)) return false
             }
             return true
+        } catch {
+            return false
         }
-        const keysA = Object.keys(a)
-        const keysB = Object.keys(b)
-        if (keysA.length !== keysB.length) return false
-        for (const key of keysA) {
-            if (!Object.hasOwn(b, key)) return false
-            if (!this._valuesEqual(a[key], b[key], pairs)) return false
-        }
-        return true
     }
 }
 

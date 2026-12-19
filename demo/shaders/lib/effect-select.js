@@ -221,7 +221,9 @@ function injectStyles() {
     document.head.appendChild(style)
 }
 
-class EffectSelect extends HTMLElement {
+const BaseElement = typeof HTMLElement === 'function' ? HTMLElement : class {}
+
+class EffectSelect extends BaseElement {
     constructor() {
         super()
         this._effects = []
@@ -232,6 +234,7 @@ class EffectSelect extends HTMLElement {
         this._flatOptions = [] // Flat list for keyboard navigation
         this._outsideClickDocument = null
         this._handleOutsideClick = (event) => {
+            if (!event) return
             if (!this.contains(event.target)) this._closeDropdown()
         }
 
@@ -459,7 +462,8 @@ class EffectSelect extends HTMLElement {
 
         // Toggle dropdown on trigger click
         trigger.addEventListener('click', (e) => {
-            e.stopPropagation()
+            if (!e) return
+            e.stopPropagation?.()
             this._toggleDropdown()
         })
 
@@ -473,6 +477,7 @@ class EffectSelect extends HTMLElement {
 
         // Keyboard navigation
         trigger.addEventListener('keydown', (e) => {
+            if (!e) return
             switch (e.key) {
                 case 'Enter':
                     e.preventDefault()
@@ -546,6 +551,7 @@ class EffectSelect extends HTMLElement {
         })
 
         dropdown.addEventListener('keydown', (e) => {
+            if (!e) return
             switch (e.key) {
                 case 'ArrowDown':
                     e.preventDefault()
@@ -647,15 +653,20 @@ class EffectSelect extends HTMLElement {
     }
 
     _selectOption(value) {
-        this._value = value
-        this.setAttribute('value', value)
+        const nextValue = value == null ? '' : safeString(value)
+        this._value = nextValue
+        if (nextValue === '') {
+            this.removeAttribute?.('value')
+        } else {
+            this.setAttribute('value', nextValue)
+        }
         this._updateDisplay()
         this._closeDropdown()
 
         // Dispatch change event
         this.dispatchEvent(new CustomEvent('change', {
             bubbles: true,
-            detail: { value }
+            detail: { value: nextValue }
         }))
     }
 
