@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/filamentBreaker",
-  "sourceHash": "ac49361c4cf00d48a288cc1b220d0d23c7793c09a264c3cd5d18c5761f6005ca",
+  "sourceHash": "ee4bee857cf8cf1a78a642db0299b604016b694f34aea6593a5c5923dc8ec3f9",
   "caseHash": "2554fbb76c4d38dc19e8282b4db314955f4414f42417d4d8feece19507559a65",
   "resolution": [
     64,

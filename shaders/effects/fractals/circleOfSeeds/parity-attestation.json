@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/circleOfSeeds",
-  "sourceHash": "378fb21d566953ca667fd011062ce85daae11c70ed1a44374310e6ff08280607",
+  "sourceHash": "40ac08d7ce37c924af2060713756256fc965e82ad544d2413626c60e0708579f",
   "caseHash": "8b647e05f349a3eeca67be6fbccd629a6ac10778576c2f57bfa174bde452d853",
   "resolution": [
     64,
