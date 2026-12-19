@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "materials/thermalRun",
-  "sourceHash": "43c580709a43d9454ed0f1fbc4643fd550cf5b93e16c0e6ea863954eab95b0a3",
+  "sourceHash": "3b54647b648af4838b3484bd1bce16b567a7c87a23b8bc492a145fa52a695f3c",
   "caseHash": "ecbe130bf1f9d4a857dbe4b7d099f7dea3a99e89b9ed32655984e04c7f2af87f",
   "resolution": [
     64,
