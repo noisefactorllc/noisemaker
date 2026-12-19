@@ -201,7 +201,7 @@ export class GaussianRenderer {
     // Use exactly the latched mesh matrices, including the tile sub-frustum.
     renderScene(camera, width, height) {
         if (this.disposed) throw new Error('Cannot render a disposed Gaussian view')
-        if (!camera || typeof camera !== 'object' ||
+        if (!camera || typeof camera !== 'object' || Array.isArray(camera) ||
             typeof camera.getViewMatrix !== 'function' ||
             typeof camera.getProjectionMatrix !== 'function') {
             throw new TypeError('GaussianRenderer.renderScene requires a camera with getViewMatrix() and getProjectionMatrix()')
@@ -250,7 +250,7 @@ export class GaussianRenderer {
         const { textures } = backend
         const inputs = resources.map(resource => {
             const attributes = resource.attributes
-            if (!attributes || typeof attributes !== 'object') {
+            if (!attributes || typeof attributes !== 'object' || Array.isArray(attributes)) {
                 throw new Error(`Missing Gaussian attributes on ${backend.getName()}`)
             }
             const attribute = key => {

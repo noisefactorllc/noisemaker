@@ -197,7 +197,10 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
       (prototype !== null && Object.getPrototypeOf(prototype) !== null)) {
     throw new TypeError('glTF JSON must be a non-null plain object')
   }
-  const normalizedBuffers = bufferChunks.map((chunk, i) => normalizeBuffer(chunk, i))
+  const normalizedBuffers = []
+  for (let i = 0; i < bufferChunks.length; i++) {
+    normalizedBuffers.push(Object.hasOwn(bufferChunks, i) ? normalizeBuffer(bufferChunks[i], i) : null)
+  }
   const accessors = ownProp(jsonChunk, 'accessors')
   const bufferViews = ownProp(jsonChunk, 'bufferViews')
 

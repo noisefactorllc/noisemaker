@@ -66,9 +66,11 @@ export class CameraNode extends SceneNode {
       const parentWorld = this.parent.getWorldMatrix()
       let identity = true
       if (parentWorld && typeof parentWorld === 'object' && parentWorld.length >= 16) {
+        const isArr = Array.isArray(parentWorld)
         for (let i = 0; i < 16; i++) {
           const expected = (i % 5 === 0) ? 1 : 0
-          if (parentWorld[i] !== expected) { identity = false; break }
+          const val = isArr && !Object.hasOwn(parentWorld, i) ? undefined : parentWorld[i]
+          if (val !== expected) { identity = false; break }
         }
       }
       if (!identity) {

@@ -241,14 +241,14 @@ const USER_PIPELINE_INPUTS = new Set([
 ])
 
 function assertValidEdition(edition, caller) {
-    if (!edition || typeof edition !== 'object'
+    if (!edition || typeof edition !== 'object' || Array.isArray(edition)
         || !(edition.effects instanceof Map)
-        || !edition.ops || typeof edition.ops !== 'object'
-        || !edition.paramAliases || typeof edition.paramAliases !== 'object'
-        || !edition.effectAliases || typeof edition.effectAliases !== 'object'
+        || !edition.ops || typeof edition.ops !== 'object' || Array.isArray(edition.ops)
+        || !edition.paramAliases || typeof edition.paramAliases !== 'object' || Array.isArray(edition.paramAliases)
+        || !edition.effectAliases || typeof edition.effectAliases !== 'object' || Array.isArray(edition.effectAliases)
         || !(edition.starterOps instanceof Set)
-        || !edition.enumStore || typeof edition.enumStore !== 'object'
-        || !edition.enumStore.mutable || typeof edition.enumStore.mutable !== 'object') {
+        || !edition.enumStore || typeof edition.enumStore !== 'object' || Array.isArray(edition.enumStore)
+        || !edition.enumStore.mutable || typeof edition.enumStore.mutable !== 'object' || Array.isArray(edition.enumStore.mutable)) {
         throw new TypeError(`${caller}: edition must be a valid legacy edition object`)
     }
 }
@@ -300,7 +300,7 @@ export function withLegacyEdition(edition, fn, options = {}) {
                     }
                 }
                 const opKey = `user.${func}`
-                if (!(opKey in edition.ops)) {
+                if (!Object.hasOwn(edition.ops, opKey)) {
                     const userArgs = []
                     const userGlobals = inst.globals && typeof inst.globals === 'object'
                         ? Object.entries(inst.globals)
@@ -330,13 +330,29 @@ export function withLegacyEdition(edition, fn, options = {}) {
                     }
                     addedUserOps.push(opKey)
                 }
+                let hasUserPipelineInput = false
+                if (Array.isArray(inst.passes)) {
+                    for (let i = 0; i < inst.passes.length && !hasUserPipelineInput; i++) {
+                        if (!Object.hasOwn(inst.passes, i)) continue
+                        const pass = inst.passes[i]
+                        const inputs = ownProp(pass, 'inputs')
+                        if (inputs && typeof inputs === 'object' && !Array.isArray(inputs)) {
+                            for (const val of Object.values(inputs)) {
+                                if (USER_PIPELINE_INPUTS.has(val)) {
+                                    hasUserPipelineInput = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
                 const isUserStarter = inst.starter === false
                     ? false
                     : (inst.starter === true
                         || isStarterOp(opKey)
                         || !Array.isArray(inst.passes)
                         || inst.passes.length === 0
-                        || !inst.passes.some((p) => p?.inputs && Object.values(p.inputs).some((v) => USER_PIPELINE_INPUTS.has(v))))
+                        || !hasUserPipelineInput)
                 if (isUserStarter) {
                     if (!edition.starterOps.has(opKey)) {
                         edition.starterOps.add(opKey)

@@ -298,7 +298,7 @@ export class VolumeRenderer {
 
     const handle = this.meshRenderer.getGeometry('box', BOX_PARAMS)
     if (!handle) return passes
-    if (typeof handle !== 'object' ||
+    if (typeof handle !== 'object' || Array.isArray(handle) ||
         typeof handle.meshId !== 'string' || handle.meshId.length === 0 ||
         typeof handle.vertexCount !== 'number' || !Number.isSafeInteger(handle.vertexCount) || handle.vertexCount < 1 ||
         typeof handle.texWidth !== 'number' || !Number.isSafeInteger(handle.texWidth) || handle.texWidth < 1) {
@@ -321,23 +321,25 @@ export class VolumeRenderer {
     const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
 
     for (let i = 0; i < volumeNodes.length; i++) {
+      if (!Object.hasOwn(volumeNodes, i)) continue
       const node = volumeNodes[i]
-      if (!node || typeof node !== 'object' || typeof node.getWorldMatrix !== 'function') continue
+      if (!node || typeof node !== 'object' || Array.isArray(node) || typeof node.getWorldMatrix !== 'function') continue
       const modelMatrix = node.getWorldMatrix()
       if (!isMatrix16(modelMatrix)) continue
 
       const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
         (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
-      const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
+      const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && !Array.isArray(materials) && Object.hasOwn(materials, node.materialId))
         ? materials[node.materialId]
         : undefined
-      const materialRecord = rawMaterial && typeof rawMaterial === 'object' ? rawMaterial : undefined
+      const materialRecord = rawMaterial && typeof rawMaterial === 'object' && !Array.isArray(rawMaterial) ? rawMaterial : undefined
       const mat = materialRecord || EMPTY_MATERIAL
-      const pbr = mat.pbr && typeof mat.pbr === 'object' ? mat.pbr : EMPTY_PBR
-      const baseColor = finiteVector(mat.baseColor, 3, DEFAULT_COLOR)
-      const metallic = boundedNumber(pbr.metallic, 0, 0, 1)
-      const roughness = boundedNumber(pbr.roughness, 1, 0.045, 1)
-      const emission = boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY)
+      const rawPbr = ownProp(mat, 'pbr')
+      const pbr = rawPbr && typeof rawPbr === 'object' && !Array.isArray(rawPbr) ? rawPbr : EMPTY_PBR
+      const baseColor = finiteVector(ownProp(mat, 'baseColor'), 3, DEFAULT_COLOR)
+      const metallic = boundedNumber(ownProp(pbr, 'metallic'), 0, 0, 1)
+      const roughness = boundedNumber(ownProp(pbr, 'roughness'), 1, 0.045, 1)
+      const emission = boundedNumber(ownProp(mat, 'emission'), 0, 0, Number.POSITIVE_INFINITY)
 
       const state = this._passState(passId, node, handle)
       const { pass, uniforms, inputs, invModelMatrix, normalMatrix, baseColorRgba } = state
