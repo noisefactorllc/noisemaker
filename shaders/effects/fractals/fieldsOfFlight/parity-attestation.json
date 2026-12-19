@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/fieldsOfFlight",
-  "sourceHash": "56309d524f40f801861cbb9f5ea06559fdc0d654f3bc009b0baf16230d4bd61e",
+  "sourceHash": "d42dc5f6b9ddcab3e3da68c72cfd8dd04719fd8cde283f533ffc3eba8ed74a7e",
   "caseHash": "d100820ee754c232413d801c134eb26de2cff2ad7a9f33a6bf82f8cd94e2927d",
   "resolution": [
     64,
