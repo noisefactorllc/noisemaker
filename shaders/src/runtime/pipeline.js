@@ -4161,9 +4161,11 @@ export class Pipeline {
         let passCount
         try {
             passCount = this._runFramePasses(0, sceneStart, time)
-        } finally {
-            this.backend.endFrame()
+        } catch (error) {
+            this.backend.abortFrame?.()
+            throw error
         }
+        this.backend.endFrame()
         // Publish this frame's writes so far, and keep the frame-start
         // bindings so the frame ends as an unsplit render does.
         const frameStart = new Map()
@@ -4210,7 +4212,7 @@ export class Pipeline {
         try {
             passCount = open.passCount + this._runFramePasses(open.sceneStart, open.passes.length, open.time)
         } catch (err) {
-            this.backend.endFrame()
+            this.backend.abortFrame?.()
             throw err
         }
         this._closeFrame(presentationTimestamp, passCount)

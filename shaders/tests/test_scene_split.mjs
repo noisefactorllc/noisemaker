@@ -25,6 +25,8 @@ class RecordingBackend extends Backend {
         super(null)
         this.log = []
         this.open = 0
+        this.ends = 0
+        this.aborts = 0
         this.failPass = null
     }
     async init() {}
@@ -44,7 +46,8 @@ class RecordingBackend extends Backend {
         this.log.push({ kind: 'pass', id: pass.id, time: state.globalUniforms.time, inputs })
     }
     beginFrame() { this.open++; this.log.push({ kind: 'begin' }) }
-    endFrame() { this.open--; this.log.push({ kind: 'end' }) }
+    endFrame() { this.open--; this.ends++; this.log.push({ kind: 'end' }) }
+    abortFrame() { this.open--; this.aborts++; this.log.push({ kind: 'abort' }) }
     resize() {}
     clearTexture() {}
     async readPixels() { return { width: 1, height: 1, data: new Uint8Array(4) } }
@@ -150,6 +153,8 @@ test('a pass that throws before the scene leaves no frame open, no split and no 
         console.error = quiet
     }
     assert.equal(backend.open, 0, 'the backend frame is closed')
+    assert.equal(backend.aborts, 1, 'a throwing pre-scene pass aborts the backend frame')
+    assert.equal(backend.ends, 0, 'a throwing pre-scene pass does not call endFrame')
     assert.equal(pipeline._sceneSplit, null)
     assert.deepEqual(bindings(pipeline), start)
 })
@@ -158,6 +163,7 @@ test('a pass that throws after the scene closes the frame', async () => {
     const { pipeline, backend } = await pipelineFor()
     const start = bindings(pipeline)
     const token = pipeline.renderBeforeScene(0.1)
+    const endsBefore = backend.ends
     backend.failPass = 'post_o3'
     const quiet = console.error
     console.error = () => {}
@@ -167,6 +173,8 @@ test('a pass that throws after the scene closes the frame', async () => {
         console.error = quiet
     }
     assert.equal(backend.open, 0)
+    assert.equal(backend.aborts, 1, 'a throwing post-scene pass aborts the backend frame')
+    assert.equal(backend.ends, endsBefore, 'a throwing post-scene pass does not call endFrame')
     assert.equal(pipeline._sceneSplit, null)
     assert.deepEqual(bindings(pipeline), start, 'the unfinished frame keeps the frame-start bindings')
 })
