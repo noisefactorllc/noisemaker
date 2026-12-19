@@ -251,8 +251,23 @@ export const MIGRATION_ENTRIES = Object.freeze([
 /** The current migration revision: the highest revision among the entries. */
 export const MIGRATION_REVISION = revisionOf(MIGRATION_ENTRIES)
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function entryList(entries) {
-    return Array.isArray(entries) ? entries : []
+    if (!Array.isArray(entries)) return []
+    const out = []
+    for (let i = 0; i < entries.length; i++) {
+        if (!Object.hasOwn(entries, i)) continue
+        const entry = entries[i]
+        if (isRecord(entry)) out.push(entry)
+    }
+    return out
 }
 
 /**
@@ -261,19 +276,21 @@ function entryList(entries) {
  * @returns {number}
  */
 export function revisionOf(entries) {
-    return entryList(entries).reduce((max, e) => (
-        e && typeof e === 'object' && typeof e.revision === 'number' && Number.isFinite(e.revision)
-            ? Math.max(max, e.revision)
-            : max
-    ), 0)
+    return entryList(entries).reduce((max, e) => {
+        const rev = ownProp(e, 'revision')
+        return typeof rev === 'number' && Number.isFinite(rev) ? Math.max(max, rev) : max
+    }, 0)
 }
 
-const renamesEffect = e => Boolean(e && typeof e === 'object' && (e.kind === 'renameEffect' || e.kind === 'mergeEffect'))
+const renamesEffect = e => {
+    const kind = ownProp(e, 'kind')
+    return kind === 'renameEffect' || kind === 'mergeEffect'
+}
 
 // The one entry that leads to `name`, or null. Where two entries lead to one
 // name, as two effects merged into one, the name is its own first name.
 function only(entries, test) {
-    const found = entryList(entries).filter(e => e && typeof e === 'object' && test(e))
+    const found = entryList(entries).filter(e => test(e))
     return found.length === 1 ? found[0] : null
 }
 
@@ -301,12 +318,12 @@ export function drawKeyParamName(op, param, entries = MIGRATION_ENTRIES) {
     let name = param
     const seen = new Set([name])
     for (;;) {
-        const entry = only(entries, e => e.kind === 'renameParam' && ops.has(e.op) && e.to === name)
+        const entry = only(entries, e => ownProp(e, 'kind') === 'renameParam' && ops.has(ownProp(e, 'op')) && ownProp(e, 'to') === name)
         // A unit conversion cannot be a parameter alias. It still draws
         // under the saved input's name when its rule is present.
-        let from = entry?.from
+        let from = ownProp(entry, 'from')
         if (!from && Object.hasOwn(TILE_TURN_INPUTS, name) && TILE_TURN_OPS.some(op => ops.has(op)) &&
-            only(entries, e => e.kind === 'rule' && e.revision === 12 && e.name === 'collectionInputs')) {
+            only(entries, e => ownProp(e, 'kind') === 'rule' && ownProp(e, 'revision') === 12 && ownProp(e, 'name') === 'collectionInputs')) {
             from = TILE_TURN_INPUTS[name]
         }
         if (!from || seen.has(from)) return name
@@ -320,9 +337,10 @@ function opChain(op, entries) {
     const chain = [op]
     for (;;) {
         const name = chain.at(-1)
-        const entry = only(entries, e => renamesEffect(e) && e.to === name)
-        if (!entry || chain.includes(entry.from)) return chain
-        chain.push(entry.from)
+        const entry = only(entries, e => renamesEffect(e) && ownProp(e, 'to') === name)
+        const from = ownProp(entry, 'from')
+        if (!entry || from === undefined || chain.includes(from)) return chain
+        chain.push(from)
     }
 }
 
@@ -341,22 +359,28 @@ export function isMergeOrRenameOrigin(originOp, op, entries = MIGRATION_ENTRIES)
     while (queue.length > 0) {
         const current = queue.shift()
         for (const entry of list) {
-            if (!renamesEffect(entry) || entry.from !== current) continue
-            if (entry.to === op) return true
-            if (!visited.has(entry.to)) {
-                visited.add(entry.to)
-                queue.push(entry.to)
+            if (!renamesEffect(entry) || ownProp(entry, 'from') !== current) continue
+            const to = ownProp(entry, 'to')
+            if (to === op) return true
+            if (to !== undefined && !visited.has(to)) {
+                visited.add(to)
+                queue.push(to)
             }
         }
     }
     return false
 }
 
-const matchesSplitTarget = (entry, originOp, op, entries) =>
-    Boolean(entry && typeof entry === 'object' &&
-        (entry.kind === 'splitParam' || entry.kind === 'splitEffect') &&
-        (entry.fromOp === originOp || isMergeOrRenameOrigin(originOp, entry.fromOp, entries)) &&
-        (entry.toOp === op || isMergeOrRenameOrigin(entry.toOp, op, entries)))
+const matchesSplitTarget = (entry, originOp, op, entries) => {
+    const kind = ownProp(entry, 'kind')
+    const fromOp = ownProp(entry, 'fromOp')
+    const toOp = ownProp(entry, 'toOp')
+    return Boolean(
+        (kind === 'splitParam' || kind === 'splitEffect') &&
+        (fromOp === originOp || isMergeOrRenameOrigin(originOp, fromOp, entries)) &&
+        (toOp === op || isMergeOrRenameOrigin(toOp, op, entries))
+    )
+}
 
 /**
  * Whether `op` is a recorded split-step target generated from `originOp`.
@@ -394,6 +418,7 @@ export function isValidDrawOrigin(originOp, op, entries = MIGRATION_ENTRIES) {
  */
 export function drawKeySplitParamName(originOp, op, param, entries = MIGRATION_ENTRIES) {
     const list = entryList(entries)
-    const entry = list.find(e => e && typeof e === 'object' && e.kind === 'splitParam' && matchesSplitTarget(e, originOp, op, list) && e.toParam === param)
-    return entry ? drawKeyParamName(originOp, entry.fromParam, list) : drawKeyParamName(originOp, param, list)
+    const entry = list.find(e => ownProp(e, 'kind') === 'splitParam' && matchesSplitTarget(e, originOp, op, list) && ownProp(e, 'toParam') === param)
+    const fromParam = ownProp(entry, 'fromParam')
+    return entry && fromParam !== undefined ? drawKeyParamName(originOp, fromParam, list) : drawKeyParamName(originOp, param, list)
 }

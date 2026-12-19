@@ -433,7 +433,7 @@ export class MeshRenderer {
 
   _geometryKey(meshType, meshParams) {
     if (typeof meshType !== 'string') return null
-    const params = meshParams && typeof meshParams === 'object' ? meshParams : EMPTY_MESH_PARAMS
+    const params = meshParams && typeof meshParams === 'object' && !Array.isArray(meshParams) ? meshParams : EMPTY_MESH_PARAMS
     if (meshType === 'loaded') {
       if (typeof params.toPackedTextures !== 'function' ||
           typeof params.meshId !== 'string' || params.meshId.length === 0 ||

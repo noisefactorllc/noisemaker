@@ -59,9 +59,31 @@ function compute(op, args, loc) {
     }
 }
 
+function hasOwnFiniteNumbers(arr) {
+    for (let i = 0; i < arr.length; i++) {
+        if (!Object.hasOwn(arr, i) || !Number.isFinite(arr[i])) return false
+    }
+    return true
+}
+
+function someOwnElement(arr, predicate) {
+    for (let i = 0; i < arr.length; i++) {
+        if (Object.hasOwn(arr, i) && predicate(arr[i])) return true
+    }
+    return false
+}
+
+function mapOwnElements(arr, fn) {
+    const out = new Array(arr.length)
+    for (let i = 0; i < arr.length; i++) {
+        out[i] = Object.hasOwn(arr, i) ? fn(arr[i]) : undefined
+    }
+    return out
+}
+
 function checked(op, args, loc) {
     const value = compute(op, args, loc)
-    if (!(Array.isArray(value) ? value.every(Number.isFinite) : Number.isFinite(value))) {
+    if (!(Array.isArray(value) ? hasOwnFiniteNumbers(value) : Number.isFinite(value))) {
         throw diagnostic(RangeError, `Scene signal '${op}' produced a non-finite result`, loc)
     }
     return value
@@ -70,7 +92,7 @@ function checked(op, args, loc) {
 // Fold closed subtrees with the same operations used by the live evaluator.
 // Keep data only in the scene IR so a saved tree never carries executable code.
 function expression(op, args, loc) {
-    if (op !== 'time' && op !== 'binder' && !args.some(v => Array.isArray(v) ? v.some(isSceneSignal) : isSceneSignal(v))) {
+    if (op !== 'time' && op !== 'binder' && !someOwnElement(args, v => Array.isArray(v) ? someOwnElement(v, isSceneSignal) : isSceneSignal(v))) {
         return checked(op, args, loc)
     }
     const signal = { type: 'SceneSignal', op, args: Object.freeze(args) }
@@ -83,17 +105,17 @@ export function binderSignal(name, prop, loc) {
 }
 
 export function hasBinderSignal(value) {
-    if (Array.isArray(value)) return value.some(hasBinderSignal)
+    if (Array.isArray(value)) return someOwnElement(value, hasBinderSignal)
     if (!isSceneSignal(value)) return false
     if (value.op === 'binder') return true
-    return value.args.some(hasBinderSignal)
+    return someOwnElement(value.args, hasBinderSignal)
 }
 
 export function hasTimeSignal(value) {
-    if (Array.isArray(value)) return value.some(hasTimeSignal)
+    if (Array.isArray(value)) return someOwnElement(value, hasTimeSignal)
     if (!isSceneSignal(value)) return false
     if (value.op === 'time') return true
-    return value.args.some(hasTimeSignal)
+    return someOwnElement(value.args, hasTimeSignal)
 }
 
 function readBinder(signal, binders) {
@@ -117,7 +139,7 @@ export function bindSignal(signal, binders, cache = new Map()) {
         value = readBinder(signal, binders)
     } else {
         const resolve = v => isSceneSignal(v) ? bindSignal(v, binders, cache) : v
-        const args = signal.args.map(v => Array.isArray(v) ? v.map(resolve) : resolve(v))
+        const args = mapOwnElements(signal.args, v => Array.isArray(v) ? mapOwnElements(v, resolve) : resolve(v))
         value = expression(signal.op, args, signal.loc)
     }
     cache.set(signal, value)
@@ -133,7 +155,7 @@ export function evaluateSignal(signal, phase, cache = new Map(), binders = null)
         value = readBinder(signal, binders)
     } else {
         const resolve = v => isSceneSignal(v) ? evaluateSignal(v, phase, cache, binders) : v
-        const args = signal.args.map(v => Array.isArray(v) ? v.map(resolve) : resolve(v))
+        const args = mapOwnElements(signal.args, v => Array.isArray(v) ? mapOwnElements(v, resolve) : resolve(v))
         value = checked(signal.op, args, signal.loc)
     }
     cache.set(signal, value)

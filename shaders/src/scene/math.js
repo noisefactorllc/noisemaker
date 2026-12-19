@@ -311,15 +311,6 @@ function assertProjectionEntries(out, nonZeroEntries, finiteEntries, label) {
   }
 }
 
-/**
- * Symmetric perspective projection, written into `out`.
- * @param {Float32Array} out - Destination matrix
- * @param {number} fovDeg - Vertical field of view in degrees
- * @param {number} aspect - Width / height of the target
- * @param {number} near - Near plane distance
- * @param {number} far - Far plane distance
- * @returns {Float32Array} out
- */
 function sumScaled(a, b, inv) {
   const raw = (a + b) * inv
   return Number.isFinite(raw) ? raw : a * inv + b * inv
@@ -330,6 +321,15 @@ function negSumDiv(a, b, span) {
   return Number.isFinite(raw) ? raw : -(a / span + b / span)
 }
 
+/**
+ * Symmetric perspective projection, written into `out`.
+ * @param {Float32Array} out - Destination matrix
+ * @param {number} fovDeg - Vertical field of view in degrees
+ * @param {number} aspect - Width / height of the target
+ * @param {number} near - Near plane distance
+ * @param {number} far - Far plane distance
+ * @returns {Float32Array} out
+ */
 export function perspectiveMatrix(out, fovDeg, aspect, near, far) {
   assertOutBuffer(out, 16, 'perspectiveMatrix out')
   assertPerspectiveFov(fovDeg)

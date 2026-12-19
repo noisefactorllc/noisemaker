@@ -819,12 +819,15 @@ function joinFragments(fragments, keys) {
   if (!Array.isArray(keys)) {
     throw new TypeError('Marcher fragment keys must be an array of strings')
   }
-  return keys.map((key) => {
+  const parts = []
+  for (let i = 0; i < keys.length; i++) {
+    const key = Object.hasOwn(keys, i) ? keys[i] : undefined
     if (typeof key !== 'string' || !Object.hasOwn(fragments, key)) {
       throw new Error(`Unknown marcher fragment: ${formatFragmentKey(key)}`)
     }
-    return fragments[key]
-  }).join('\n\n')
+    parts.push(fragments[key])
+  }
+  return parts.join('\n\n')
 }
 
 /**
