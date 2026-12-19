@@ -1,5 +1,5 @@
 import assert from 'assert'
-import { parseGLB } from '../src/geometry/gltf-loader.js'
+import { parseGLB, parseGLTF } from '../src/geometry/gltf-loader.js'
 import { Geometry } from '../src/geometry/geometry.js'
 import { CanvasRenderer } from '../src/index.js'
 
@@ -235,6 +235,37 @@ function packGLB(gltf, binData) {
     'mesh2')
   assert.strictEqual(external.success, false, 'external buffer without a base URL fails')
   assert.match(external.error, /external/, 'error names the unresolvable reference')
+}
+
+{
+  for (const json of [null, undefined, 42, 'gltf', [], new Date(0)]) {
+    assert.throws(() => parseGLTF(json), { name: 'TypeError', message: /glTF JSON/ })
+  }
+  assert.deepStrictEqual(parseGLTF(Object.create(null)).meshes, [])
+  assert.deepStrictEqual(parseGLTF({ meshes: 'invalid' }).meshes, [])
+  const primitive = { attributes: { POSITION: 0 } }
+  const meshes = [null, 42, {}, { primitives: {} }, { primitives: [null, 'bad', [], primitive] }]
+  for (const accessors of [undefined, [], [null]]) {
+    assert.throws(() => parseGLTF({ meshes, accessors }),
+      { name: 'Error', message: 'glTF accessor 0 not found' })
+  }
+
+  const missing = parseGLTF({ meshes: [{ primitives: [{ attributes: null }] }] })
+  assert.throws(() => missing.toGeometries(), /missing required POSITION/)
+
+  for (const scale of [1e20, 1e-30, 1, 0]) {
+    const positions = new Float32Array([0, 0, 0, scale, 0, 0, 0, scale, 0])
+    const scene = parseGLTF({
+      accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+      bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: positions.byteLength }],
+      meshes
+    }, positions.buffer)
+    assert.strictEqual(scene.meshes.length, 1)
+    const { normals } = scene.toGeometries()[0]
+    const normal = scale === 0 ? [0, 1, 0] : [0, 0, 1]
+    assert.ok(normals instanceof Float32Array)
+    assert.deepStrictEqual(Array.from(normals), [...normal, ...normal, ...normal], `scale=${scale}`)
+  }
 }
 
 console.log('glTF loader tests passed')

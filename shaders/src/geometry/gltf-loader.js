@@ -127,9 +127,18 @@ export function parseGLB(data) {
  * Internal shared implementation for both parseGLB and parseGLTF.
  */
 function parseGLTFInternal(jsonChunk, bufferChunks) {
+  const prototype = jsonChunk && Object.getPrototypeOf(jsonChunk)
+  if (!jsonChunk || typeof jsonChunk !== 'object' || Array.isArray(jsonChunk) ||
+      (prototype !== null && Object.getPrototypeOf(prototype) !== null)) {
+    throw new TypeError('glTF JSON must be a non-null plain object')
+  }
+
   // Helper: read an accessor's data as a typed array
   function readAccessor(accessorIndex) {
-    const accessor = jsonChunk.accessors[accessorIndex]
+    const accessor = jsonChunk.accessors?.[accessorIndex]
+    if (!accessor || typeof accessor !== 'object') {
+      throw new Error(`glTF accessor ${accessorIndex} not found`)
+    }
     const TypedArrayCtor = COMPONENT_TYPES[accessor.componentType]
     if (!TypedArrayCtor) {
       throw new Error(`Unknown component type: ${accessor.componentType}`)
@@ -183,8 +192,8 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
    * attribute rather than only for uvs.
    */
   function readAttributeAsFloat(accessorIndex) {
-    const accessor = jsonChunk.accessors[accessorIndex]
     const raw = readAccessor(accessorIndex)
+    const accessor = jsonChunk.accessors[accessorIndex]
     const divisor = accessor.normalized ? NORMALIZE_DIVISOR[accessor.componentType] : 0
     if (!divisor) return new Float32Array(raw)
 
@@ -200,9 +209,11 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
   // Extract meshes from all primitives
   const meshes = []
 
-  if (jsonChunk.meshes) {
+  if (Array.isArray(jsonChunk.meshes)) {
     for (const mesh of jsonChunk.meshes) {
+      if (!Array.isArray(mesh?.primitives)) continue
       for (const primitive of mesh.primitives) {
+        if (!primitive || typeof primitive !== 'object' || Array.isArray(primitive)) continue
         const entry = {
           positions: null,
           normals: null,
@@ -211,17 +222,17 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         }
 
         // Positions (required)
-        if (primitive.attributes.POSITION !== undefined) {
+        if (primitive.attributes?.POSITION !== undefined) {
           entry.positions = readAttributeAsFloat(primitive.attributes.POSITION)
         }
 
         // Normals (optional)
-        if (primitive.attributes.NORMAL !== undefined) {
+        if (primitive.attributes?.NORMAL !== undefined) {
           entry.normals = readAttributeAsFloat(primitive.attributes.NORMAL)
         }
 
         // UVs (optional)
-        if (primitive.attributes.TEXCOORD_0 !== undefined) {
+        if (primitive.attributes?.TEXCOORD_0 !== undefined) {
           entry.uvs = readAttributeAsFloat(primitive.attributes.TEXCOORD_0)
         }
 
@@ -244,8 +255,11 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
   return {
     meshes,
     toGeometries() {
-      return meshes.map(mesh => {
+      return meshes.map((mesh, index) => {
         const positions = mesh.positions
+        if (!positions) {
+          throw new Error(`glTF mesh primitive ${index} is missing required POSITION attribute`)
+        }
         const indices = mesh.indices || generateIndices(positions.length / 3)
         const normals = mesh.normals || generateNormals(positions, indices)
         const uvs = mesh.uvs || generateUVs(positions)
@@ -278,6 +292,8 @@ function generateIndices(vertexCount) {
 function generateNormals(positions, indices) {
   const vertexCount = positions.length / 3
   const normals = new Float32Array(vertexCount * 3)
+  // Area-weighted products can exceed the Float32 range before normalization.
+  const accum = new Float64Array(normals.length)
 
   for (let i = 0; i < indices.length; i += 3) {
     const i0 = indices[i]
@@ -299,19 +315,19 @@ function generateNormals(positions, indices) {
     const nz = e1x * e2y - e1y * e2x
 
     // Accumulate into each vertex of this face
-    normals[i0 * 3] += nx; normals[i0 * 3 + 1] += ny; normals[i0 * 3 + 2] += nz
-    normals[i1 * 3] += nx; normals[i1 * 3 + 1] += ny; normals[i1 * 3 + 2] += nz
-    normals[i2 * 3] += nx; normals[i2 * 3 + 1] += ny; normals[i2 * 3 + 2] += nz
+    accum[i0 * 3] += nx; accum[i0 * 3 + 1] += ny; accum[i0 * 3 + 2] += nz
+    accum[i1 * 3] += nx; accum[i1 * 3 + 1] += ny; accum[i1 * 3 + 2] += nz
+    accum[i2 * 3] += nx; accum[i2 * 3 + 1] += ny; accum[i2 * 3 + 2] += nz
   }
 
   // Normalize
   for (let i = 0; i < normals.length; i += 3) {
-    const x = normals[i], y = normals[i + 1], z = normals[i + 2]
-    const len = Math.sqrt(x * x + y * y + z * z)
-    if (len > 0) {
-      normals[i] /= len
-      normals[i + 1] /= len
-      normals[i + 2] /= len
+    const x = accum[i], y = accum[i + 1], z = accum[i + 2]
+    const len = Math.hypot(x, y, z)
+    if (Number.isFinite(len) && len > 0) {
+      normals[i] = x / len
+      normals[i + 1] = y / len
+      normals[i + 2] = z / len
     } else {
       // Degenerate -- default to +Y
       normals[i] = 0
