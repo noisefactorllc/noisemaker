@@ -58,15 +58,19 @@ export function rememberSourceLocation(loc, position) {
 }
 
 export function copySourceLocation(from, to) {
-  if (!from || typeof from !== 'object' || !to || typeof to !== 'object') return
+  if (!from || typeof from !== 'object' || Array.isArray(from) || !to || typeof to !== 'object' || Array.isArray(to)) return
   const saved = sourceLocations.get(from)
   if (saved) sourceLocations.set(to, saved)
 }
 
 export function diagnosticLocation(loc) {
+  if (!loc || typeof loc !== 'object' || Array.isArray(loc)) return loc
   const saved = sourceLocations.get(loc)
   // An editor can change the existing location object in place.
-  if (!saved || loc.column != null || saved.line !== loc.line || saved.col !== loc.col) return loc
+  const ownColumn = Object.hasOwn(loc, 'column') ? loc.column : undefined
+  const ownLine = Object.hasOwn(loc, 'line') ? loc.line : undefined
+  const ownCol = Object.hasOwn(loc, 'col') ? loc.col : undefined
+  if (!saved || ownColumn != null || saved.line !== ownLine || saved.col !== ownCol) return loc
   return saved.source
 }
 

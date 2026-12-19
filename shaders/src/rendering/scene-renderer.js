@@ -246,6 +246,8 @@ function parallelView(camera, out) {
 
 const LIGHT_TYPE_CODE = Object.freeze(Object.assign(Object.create(null), { point: 0, directional: 1, spot: 2 }))
 
+const LIGHT_UNIFORM_KEYS = []
+
 /**
  * Uniform names for one light slot, interned per index.
  *
@@ -256,9 +258,8 @@ const LIGHT_TYPE_CODE = Object.freeze(Object.assign(Object.create(null), { point
  * @param {number} index - Light slot
  * @returns {object} The eight uniform names for that slot
  */
-const LIGHT_UNIFORM_KEYS = []
 function lightUniformKeys(index) {
-  let keys = LIGHT_UNIFORM_KEYS[index]
+  let keys = Object.hasOwn(LIGHT_UNIFORM_KEYS, index) ? LIGHT_UNIFORM_KEYS[index] : undefined
   if (!keys) {
     const prefix = `u_lights[${index}]`
     keys = {
@@ -295,6 +296,12 @@ const DEFAULT_LIGHT_DIRECTION = Object.freeze([0, -1, 0])
 
 function safeLightDirection(dir) {
   if (!dir || typeof dir !== 'object' || !(dir.length >= 3)) return DEFAULT_LIGHT_DIRECTION
+  if (dir instanceof DataView || dir instanceof BigInt64Array || dir instanceof BigUint64Array) {
+    return DEFAULT_LIGHT_DIRECTION
+  }
+  if (!ArrayBuffer.isView(dir) && (!Object.hasOwn(dir, 0) || !Object.hasOwn(dir, 1) || !Object.hasOwn(dir, 2))) {
+    return DEFAULT_LIGHT_DIRECTION
+  }
   let x, y, z
   try {
     if (typeof dir[0] === 'symbol' || typeof dir[1] === 'symbol' || typeof dir[2] === 'symbol') {
@@ -790,7 +797,7 @@ export class SceneRenderer {
    */
   async render(sceneTree, clock, target = 'screen', tileRegion = null, cameraOverride = null) {
     if (!this._initialized || !this.backend) return
-    if (!sceneTree || typeof sceneTree !== 'object' ||
+    if (!sceneTree || typeof sceneTree !== 'object' || Array.isArray(sceneTree) ||
         typeof sceneTree.getMeshNodes !== 'function' ||
         typeof sceneTree.getVolumeNodes !== 'function') {
       throw new TypeError('SceneRenderer.render requires a SceneTree')
@@ -835,7 +842,14 @@ export class SceneRenderer {
     // encoder mid-flight on WebGPU.
     const epoch = this._lifecycleEpoch
     await this._ensureLightingShader(lights.length)
-    if (meshNodes.some(HAS_INSTANCES)) {
+    let hasInstancedMesh = false
+    for (let i = 0; i < meshNodes.length; i++) {
+      if (Object.hasOwn(meshNodes, i) && HAS_INSTANCES(meshNodes[i])) {
+        hasInstancedMesh = true
+        break
+      }
+    }
+    if (hasInstancedMesh) {
       await this._ensureInstancedMeshShader()
     }
     if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
@@ -1444,7 +1458,7 @@ export class SceneRenderer {
     if (!Number.isInteger(face) || face < 0 || face >= CUBE_FACES.length) {
       throw new RangeError(`Invalid cubemap face index ${formatDiagnosticValue(face)}: expected an integer in 0..${CUBE_FACES.length - 1}`)
     }
-    if (!sceneTree || typeof sceneTree !== 'object') {
+    if (!sceneTree || typeof sceneTree !== 'object' || Array.isArray(sceneTree)) {
       throw new TypeError('SceneRenderer.renderCubemapFace requires a SceneTree')
     }
     // The camera as it is now, latched into the frame view: the export takes
@@ -1611,9 +1625,12 @@ export class SceneRenderer {
         : FOG_DISTANCE_CODE.radial
       const fogColor = this._fogColor
       const srcColor = Array.isArray(fog.color) ? fog.color : FOG_DEFAULTS.color
-      fogColor[0] = Number.isFinite(srcColor[0]) ? Math.max(0, srcColor[0]) : 0
-      fogColor[1] = Number.isFinite(srcColor[1]) ? Math.max(0, srcColor[1]) : 0
-      fogColor[2] = Number.isFinite(srcColor[2]) ? Math.max(0, srcColor[2]) : 0
+      const fc0 = Object.hasOwn(srcColor, 0) ? srcColor[0] : undefined
+      const fc1 = Object.hasOwn(srcColor, 1) ? srcColor[1] : undefined
+      const fc2 = Object.hasOwn(srcColor, 2) ? srcColor[2] : undefined
+      fogColor[0] = Number.isFinite(fc0) ? Math.max(0, fc0) : 0
+      fogColor[1] = Number.isFinite(fc1) ? Math.max(0, fc1) : 0
+      fogColor[2] = Number.isFinite(fc2) ? Math.max(0, fc2) : 0
       uniforms.u_fogMode = modeCode
       uniforms.u_fogDistanceMode = distCode
       uniforms.u_fogColor = fogColor
@@ -1651,9 +1668,9 @@ export class SceneRenderer {
       uniforms[keys.falloff] = 0
     } else {
       for (let i = 0; i < lightList.length; i++) {
-        const light = lightList[i]
+        const light = Object.hasOwn(lightList, i) ? lightList[i] : undefined
         const keys = lightUniformKeys(i)
-        if (!light || typeof light !== 'object') {
+        if (!light || typeof light !== 'object' || Array.isArray(light)) {
           uniforms[keys.position] = DEFAULT_LIGHT_POSITION
           uniforms[keys.color] = ZERO_LIGHT_COLOR
           uniforms[keys.intensity] = 0
