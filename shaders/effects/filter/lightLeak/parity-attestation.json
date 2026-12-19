@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/lightLeak",
-  "sourceHash": "f136b359ecc67056597d5c0984d8246d10ca93a52dd7ecf2d94775dbe7ea0f79",
+  "sourceHash": "f96462f0fd367614a6999d6da82c64e96117823846cc7d7dfe97d09692cd9143",
   "caseHash": "d5a74da4af187d4deb4e9e3a330e22e66aee5c4422ac4a08cab6beeb42c0695c",
   "resolution": [
     64,
