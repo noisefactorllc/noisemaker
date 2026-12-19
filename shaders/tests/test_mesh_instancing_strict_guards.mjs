@@ -1,0 +1,138 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+    SceneInstancingError,
+    checkedAdd,
+    checkedMultiply,
+    computeInstanceTextureLayout,
+    validateSceneInstancingBudget,
+    validateInstanceTransform,
+    planInstancedBatches,
+} from '../src/rendering/mesh-instancing.js'
+
+const ID_MAT = new Float32Array([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+])
+
+function makeEntry(overrides = {}) {
+    return {
+        node: { id: 'mesh0', getWorldMatrix: () => ID_MAT },
+        handle: { meshId: 'box', vertexCount: 36 },
+        material: {
+            baseColor: [1, 1, 1],
+            uvScale: [1, 1],
+            uvOffset: [0, 0],
+            metallic: 0,
+            roughness: 0.5,
+            emission: 0,
+            albedoSurface: null,
+        },
+        instances: [{ worldMatrix: ID_MAT }],
+        ...overrides,
+    }
+}
+
+test('SceneInstancingError, checked arithmetic, and layout handle null details and Symbol values safely', () => {
+    const err = new SceneInstancingError('ERR_TEST', 'msg', null)
+    assert.equal(err.code, 'ERR_TEST')
+    assert.equal(err.message, 'msg')
+
+    assert.throws(
+        () => checkedAdd(Symbol('a'), 1, Symbol('lbl')),
+        (e) => e instanceof SceneInstancingError && e.message.includes('Symbol(a)')
+    )
+    assert.throws(
+        () => checkedMultiply(1, Symbol('b'), Symbol('lbl')),
+        (e) => e instanceof SceneInstancingError && e.message.includes('Symbol(b)')
+    )
+    assert.throws(
+        () => computeInstanceTextureLayout(Symbol('n')),
+        (e) => e instanceof SceneInstancingError && e.message.includes('Symbol(n)')
+    )
+})
+
+test('validateSceneInstancingBudget rejects NaN/invalid budget caps instead of silently bypassing limits', () => {
+    const leaf = { copies: 4, vertexCount: 36, batchKey: 'k0', nestingDepth: 1 }
+
+    for (const [field, value] of [
+        ['maxInstances', Number.NaN],
+        ['maxInstances', -1],
+        ['maxInstances', 1.5],
+        ['maxNestingDepth', Number.NaN],
+        ['maxNestingDepth', -1],
+        ['maxBatchKeys', Number.NaN],
+        ['maxBatchKeys', 0],
+        ['maxSubmittedVertices', Number.NaN],
+        ['maxSubmittedVertices', -1],
+        ['maxInstanceBytes', Number.NaN],
+        ['maxInstanceBytes', -1],
+    ]) {
+        assert.throws(
+            () => validateSceneInstancingBudget({ leaves: [leaf], [field]: value }),
+            (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_BUDGET',
+            `${field}=${String(value)} must not silently disable budget cap`
+        )
+    }
+
+    assert.throws(
+        () => validateSceneInstancingBudget({ leaves: [leaf], viewCount: Symbol('v') }),
+        (e) => e instanceof SceneInstancingError && e.message.includes('Symbol(v)')
+    )
+    assert.throws(
+        () => validateSceneInstancingBudget({ leaves: [{ ...leaf, copies: Symbol('c') }] }),
+        (e) => e instanceof SceneInstancingError && e.message.includes('Symbol(c)')
+    )
+})
+
+test('validateInstanceTransform and planInstancedBatches reject null/malformed context, buffers, entries, and NaN/zero options', () => {
+    const out = new Float32Array(16)
+    assert.doesNotThrow(() => validateInstanceTransform(ID_MAT, out, null))
+    assert.throws(
+        () => validateInstanceTransform(ID_MAT, null),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_TRANSFORM'
+    )
+    assert.throws(
+        () => validateInstanceTransform(ID_MAT, new Float32Array(4)),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_TRANSFORM'
+    )
+
+    assert.throws(
+        () => planInstancedBatches(null),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
+    )
+    assert.throws(
+        () => planInstancedBatches([makeEntry()], null),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
+    )
+    assert.throws(
+        () => planInstancedBatches([makeEntry()], []),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
+    )
+    assert.throws(
+        () => planInstancedBatches([makeEntry()], { viewCount: 0 }),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_BUDGET'
+    )
+    assert.throws(
+        () => planInstancedBatches([makeEntry()], { maxSubmittedVertices: Number.NaN }),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_BUDGET'
+    )
+    assert.throws(
+        () => planInstancedBatches([null]),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
+    )
+    assert.throws(
+        () => planInstancedBatches([makeEntry({ node: null })]),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
+    )
+    assert.throws(
+        () => planInstancedBatches([makeEntry({ handle: null })]),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
+    )
+    assert.throws(
+        () => planInstancedBatches([makeEntry({ material: null })]),
+        (e) => e instanceof SceneInstancingError && e.code === 'ERR_SCENE_INSTANCE_RECORD'
+    )
+})

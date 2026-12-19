@@ -51,32 +51,54 @@ function formatNodeId(nodeId) {
   return String(nodeId)
 }
 
+function formatValue(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return Object.prototype.toString.call(value)
+  }
+}
+
+function assertBudgetInteger(value, field, minValue) {
+  if (!Number.isSafeInteger(value) || value < minValue) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `${field} must be a safe integer >= ${minValue}, got ${formatValue(value)}`,
+      { field, actual: value }
+    )
+  }
+  return value
+}
+
 export class SceneInstancingError extends Error {
   constructor(code, message, details = {}) {
     super(message)
     this.name = 'SceneInstancingError'
     this.code = code
-    if (details.field !== undefined) this.field = details.field
-    if (details.nodeId !== undefined) this.nodeId = details.nodeId
-    if (details.indexPath !== undefined) this.indexPath = details.indexPath
-    if (details.limit !== undefined) this.limit = details.limit
-    if (details.actual !== undefined) this.actual = details.actual
-    if (details.location !== undefined) this.location = details.location
+    const info = details && typeof details === 'object' ? details : {}
+    if (info.field !== undefined) this.field = info.field
+    if (info.nodeId !== undefined) this.nodeId = info.nodeId
+    if (info.indexPath !== undefined) this.indexPath = info.indexPath
+    if (info.limit !== undefined) this.limit = info.limit
+    if (info.actual !== undefined) this.actual = info.actual
+    if (info.location !== undefined) this.location = info.location
   }
 }
 
 export function checkedAdd(a, b, label = 'count') {
+  const safeLabel = formatValue(label)
   if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < 0) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
-      `Invalid non-negative integer operand for ${label}: ${a} + ${b}`,
+      `Invalid non-negative integer operand for ${safeLabel}: ${formatValue(a)} + ${formatValue(b)}`,
       { field: label }
     )
   }
   if (a > Number.MAX_SAFE_INTEGER - b) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
-      `Integer overflow while summing ${label}`,
+      `Integer overflow while summing ${safeLabel}`,
       { field: label }
     )
   }
@@ -84,10 +106,11 @@ export function checkedAdd(a, b, label = 'count') {
 }
 
 export function checkedMultiply(a, b, label = 'count') {
+  const safeLabel = formatValue(label)
   if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 0 || b < 0) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
-      `Invalid non-negative integer operand for ${label}: ${a} * ${b}`,
+      `Invalid non-negative integer operand for ${safeLabel}: ${formatValue(a)} * ${formatValue(b)}`,
       { field: label }
     )
   }
@@ -95,7 +118,7 @@ export function checkedMultiply(a, b, label = 'count') {
   if (a > Math.floor(Number.MAX_SAFE_INTEGER / b)) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
-      `Integer overflow while multiplying ${label}`,
+      `Integer overflow while multiplying ${safeLabel}`,
       { field: label }
     )
   }
@@ -173,7 +196,7 @@ export function computeInstanceTextureLayout(requiredInstances, currentCapacity 
   if (!Number.isInteger(requiredInstances) || requiredInstances < 1) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
-      `Instance texture requires a positive integer instance count, got ${requiredInstances}`,
+      `Instance texture requires a positive integer instance count, got ${formatValue(requiredInstances)}`,
       { field: 'instanceCount', actual: requiredInstances }
     )
   }
@@ -234,16 +257,19 @@ export function validateSceneInstancingBudget(spec) {
     )
   }
 
-  const maxInstances = spec.maxInstances ?? MAX_INSTANCES_PER_SCENE
-  const maxNestingDepth = spec.maxNestingDepth ?? MAX_INSTANCE_NESTING_DEPTH
-  const maxBatchKeys = spec.maxBatchKeys ?? MAX_INSTANCED_BATCH_KEYS
-  const maxSubmittedVertices = spec.maxSubmittedVertices ?? DEFAULT_MAX_SUBMITTED_VERTICES
+  const maxInstances = assertBudgetInteger(spec.maxInstances ?? MAX_INSTANCES_PER_SCENE, 'maxInstances', 0)
+  const maxNestingDepth = assertBudgetInteger(spec.maxNestingDepth ?? MAX_INSTANCE_NESTING_DEPTH, 'maxNestingDepth', 0)
+  const maxBatchKeys = assertBudgetInteger(spec.maxBatchKeys ?? MAX_INSTANCED_BATCH_KEYS, 'maxBatchKeys', 1)
+  const maxSubmittedVertices = assertBudgetInteger(spec.maxSubmittedVertices ?? DEFAULT_MAX_SUBMITTED_VERTICES, 'maxSubmittedVertices', 0)
+  if (spec.maxInstanceBytes !== undefined) {
+    assertBudgetInteger(spec.maxInstanceBytes, 'maxInstanceBytes', 0)
+  }
   const viewCount = spec.viewCount ?? 1
 
   if (!Number.isInteger(viewCount) || viewCount < 1) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_BUDGET',
-      `viewCount must be a positive integer, got ${viewCount}`,
+      `viewCount must be a positive integer, got ${formatValue(viewCount)}`,
       { field: 'viewCount', actual: viewCount }
     )
   }
@@ -267,7 +293,7 @@ export function validateSceneInstancingBudget(spec) {
     if (!Number.isInteger(nestingDepth) || nestingDepth < 0) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_DEPTH',
-        `Invalid instance nesting depth ${nestingDepth} on node '${formatNodeId(leaf.nodeId)}'`,
+        `Invalid instance nesting depth ${formatValue(nestingDepth)} on node '${formatNodeId(leaf.nodeId)}'`,
         { field: 'nestingDepth', nodeId: leaf.nodeId, actual: nestingDepth, limit: maxNestingDepth }
       )
     }
@@ -286,7 +312,7 @@ export function validateSceneInstancingBudget(spec) {
         if (!Number.isInteger(count) || count < 0) {
           throw new SceneInstancingError(
             'ERR_SCENE_INSTANCE_BUDGET',
-            `Invalid copy count ${count} at nesting depth ${d + 1} on node '${formatNodeId(leaf.nodeId)}'`,
+            `Invalid copy count ${formatValue(count)} at nesting depth ${d + 1} on node '${formatNodeId(leaf.nodeId)}'`,
             { field: 'copies', nodeId: leaf.nodeId, actual: count }
           )
         }
@@ -304,7 +330,7 @@ export function validateSceneInstancingBudget(spec) {
       if (!Number.isInteger(copies) || copies < 0) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_BUDGET',
-          `Invalid copy count ${copies} on node '${formatNodeId(leaf.nodeId)}'`,
+          `Invalid copy count ${formatValue(copies)} on node '${formatNodeId(leaf.nodeId)}'`,
           { field: 'copies', nodeId: leaf.nodeId, actual: copies }
         )
       }
@@ -321,7 +347,7 @@ export function validateSceneInstancingBudget(spec) {
     }
 
     if (leafCopies > 0 && leaf.batchKey !== undefined) {
-      batchKeys.add(String(leaf.batchKey))
+      batchKeys.add(formatValue(leaf.batchKey))
       if (batchKeys.size > maxBatchKeys) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_BATCH_KEYS',
@@ -335,7 +361,7 @@ export function validateSceneInstancingBudget(spec) {
     if (!Number.isInteger(vertexCount) || vertexCount < 0) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_BUDGET',
-        `Invalid de-indexed vertex count ${vertexCount} on node '${formatNodeId(leaf.nodeId)}'`,
+        `Invalid de-indexed vertex count ${formatValue(vertexCount)} on node '${formatNodeId(leaf.nodeId)}'`,
         { field: 'vertexCount', nodeId: leaf.nodeId, actual: vertexCount }
       )
     }
@@ -513,7 +539,15 @@ function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
  * @returns {{ det3: number, negativeDeterminant: boolean }}
  */
 export function validateInstanceTransform(worldMatrix, normalMatrixOut, context = {}) {
-  const { nodeId, indexPath } = context
+  const ctx = context && typeof context === 'object' ? context : {}
+  const { nodeId, indexPath } = ctx
+  if (!normalMatrixOut || typeof normalMatrixOut !== 'object' || normalMatrixOut.length < 16) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_TRANSFORM',
+      `Instance '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} normalMatrixOut must have at least 16 elements`,
+      { field: 'normalMatrix', nodeId, indexPath }
+    )
+  }
   if (!worldMatrix || worldMatrix.length !== 16) {
     throw new SceneInstancingError(
       'ERR_SCENE_INSTANCE_TRANSFORM',
@@ -577,10 +611,24 @@ export function validateInstanceTransform(worldMatrix, normalMatrixOut, context 
  * @param {object} [options]
  */
 export function planInstancedBatches(entries, options = {}) {
+  if (!Array.isArray(entries)) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      'planInstancedBatches requires an entries array',
+      { field: 'entries' }
+    )
+  }
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      'planInstancedBatches options must be a plain object',
+      { field: 'options' }
+    )
+  }
   const baseCullMode = normalizeCullMode(options.cullMode, 'back')
   const clipEnabled = options.clipEnabled ? 1 : 0
-  const viewCount = options.viewCount ?? 1
-  const maxSubmittedVertices = options.maxSubmittedVertices ?? DEFAULT_MAX_SUBMITTED_VERTICES
+  const viewCount = assertBudgetInteger(options.viewCount ?? 1, 'viewCount', 1)
+  const maxSubmittedVertices = assertBudgetInteger(options.maxSubmittedVertices ?? DEFAULT_MAX_SUBMITTED_VERTICES, 'maxSubmittedVertices', 0)
   const currentCapacity = options.currentCapacity ?? 0
   const reusableBuffer = options.reusableBuffer ?? null
 
@@ -593,8 +641,36 @@ export function planInstancedBatches(entries, options = {}) {
 
   for (let e = 0; e < entries.length; e++) {
     const entry = entries[e]
+    if (!entry || typeof entry !== 'object') {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instanced batch entry at index ${e} must be an object`,
+        { field: 'entries', indexPath: [e] }
+      )
+    }
     const { node, handle, material, instances } = entry
     if (!Array.isArray(instances) || instances.length === 0) continue
+    if (!node || typeof node !== 'object' || typeof node.getWorldMatrix !== 'function') {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instanced batch entry at index ${e} requires a node with getWorldMatrix()`,
+        { field: 'node', indexPath: [e] }
+      )
+    }
+    if (!handle || typeof handle !== 'object') {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instanced batch entry at index ${e} requires a mesh handle object`,
+        { field: 'handle', nodeId: node.id, indexPath: [e] }
+      )
+    }
+    if (!material || typeof material !== 'object') {
+      throw new SceneInstancingError(
+        'ERR_SCENE_INSTANCE_RECORD',
+        `Instanced batch entry at index ${e} requires a material object`,
+        { field: 'material', nodeId: node.id, indexPath: [e] }
+      )
+    }
 
     const nodeWorldMatrix = node.getWorldMatrix()
     const nodeBaseColor = material.baseColor
@@ -612,7 +688,7 @@ export function planInstancedBatches(entries, options = {}) {
       if (!Number.isInteger(nodeNestingDepth) || nodeNestingDepth < 0 || nodeNestingDepth > MAX_INSTANCE_NESTING_DEPTH) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_DEPTH',
-          `Instancing nesting depth ${nodeNestingDepth} on node '${formatNodeId(node.id)}' exceeds the maximum of ${MAX_INSTANCE_NESTING_DEPTH}`,
+          `Instancing nesting depth ${formatValue(nodeNestingDepth)} on node '${formatNodeId(node.id)}' exceeds the maximum of ${MAX_INSTANCE_NESTING_DEPTH}`,
           { field: 'nestingDepth', nodeId: node.id, limit: MAX_INSTANCE_NESTING_DEPTH, actual: nodeNestingDepth }
         )
       }
@@ -653,7 +729,7 @@ export function planInstancedBatches(entries, options = {}) {
       if (!Number.isInteger(depth) || depth < 0 || depth > MAX_INSTANCE_NESTING_DEPTH) {
         throw new SceneInstancingError(
           'ERR_SCENE_INSTANCE_DEPTH',
-          `Instance '${formatNodeId(node.id)}'${formatIndexPath(indexPath)} nesting depth ${depth} exceeds the maximum of ${MAX_INSTANCE_NESTING_DEPTH}`,
+          `Instance '${formatNodeId(node.id)}'${formatIndexPath(indexPath)} nesting depth ${formatValue(depth)} exceeds the maximum of ${MAX_INSTANCE_NESTING_DEPTH}`,
           { field: 'nestingDepth', nodeId: node.id, indexPath, limit: MAX_INSTANCE_NESTING_DEPTH, actual: depth }
         )
       }
