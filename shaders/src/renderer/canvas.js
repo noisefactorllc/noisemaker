@@ -2453,7 +2453,11 @@ export class CanvasRenderer {
      * @param {boolean} [options.resetCanvas=false] - Reset canvas element
      */
     async dispose(options = {}) {
-        const { loseContext = false, resetCanvas = false } = (options && typeof options === 'object') ? options : {}
+        const opts = (options && typeof options === 'object') ? options : {}
+        const rawLoseContext = ownProp(opts, 'loseContext')
+        const loseContext = rawLoseContext === undefined ? false : rawLoseContext
+        const rawResetCanvas = ownProp(opts, 'resetCanvas')
+        const resetCanvas = rawResetCanvas === undefined ? false : rawResetCanvas
         this._isDisposed = true
         this._renderLoopGeneration++
         this._loopSimPending = null

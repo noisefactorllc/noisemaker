@@ -941,3 +941,31 @@ test('GAP-809: CanvasRenderer.loadEffect requires own onProgress option property
     await mk().loadEffect('ns/fx', shadowed)
     assert.equal(shadowedCalled, 0)
 })
+
+test('GAP-827: CanvasRenderer.dispose requires own loseContext and resetCanvas option properties', async () => {
+    const run = async (options) => {
+        const r = new CanvasRenderer({ basePath: '/x' })
+        let disposeArg = null
+        let resetCalls = 0
+        r._pipeline = { backend: {}, dispose(arg) { disposeArg = arg } }
+        r.resetCanvas = () => { resetCalls++ }
+        await r.dispose(options)
+        return { disposeArg, resetCalls }
+    }
+
+    const inherited = Object.create({ loseContext: true, resetCanvas: true })
+    assert.deepEqual(await run(inherited), { disposeArg: { loseContext: false }, resetCalls: 0 })
+
+    Object.prototype.loseContext = true
+    Object.prototype.resetCanvas = true
+    try {
+        assert.deepEqual(await run({}), { disposeArg: { loseContext: false }, resetCalls: 0 })
+        assert.deepEqual(await run(null), { disposeArg: { loseContext: false }, resetCalls: 0 })
+        assert.deepEqual(await run({ loseContext: undefined, resetCanvas: undefined }), { disposeArg: { loseContext: false }, resetCalls: 0 })
+        assert.deepEqual(await run({ loseContext: true, resetCanvas: true }), { disposeArg: { loseContext: true }, resetCalls: 1 })
+        assert.deepEqual(await run({ loseContext: false, resetCanvas: false }), { disposeArg: { loseContext: false }, resetCalls: 0 })
+    } finally {
+        delete Object.prototype.loseContext
+        delete Object.prototype.resetCanvas
+    }
+})
