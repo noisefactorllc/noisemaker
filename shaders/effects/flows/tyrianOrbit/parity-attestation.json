@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/tyrianOrbit",
-  "sourceHash": "01aff4e17c23d51ce13aa4b34b3620b5c32d3cf8688c1b5c4b17f94ceaa136a0",
+  "sourceHash": "275b8232fa2cd710449768697e36c59e1d0f7d7a5e981de540a00d22efeade0f",
   "caseHash": "8d0f24e0b85f873cc75554eb045459684ef603137ea1b51dce1fbe889e34df1c",
   "resolution": [
     64,
