@@ -2743,4 +2743,38 @@ test('Pipeline - analyzeSimulation and viewportCoversOutputs inspect both output
     }
 })
 
+test('Pipeline - uniform copies preserve own __proto__ properties via Object.create(null) (GAP-736)', () => {
+    const leaked = { polluted: true }
+    const passUniforms = Object.defineProperty({ rotation: 180, scale: 2 }, '__proto__', {
+        value: leaked,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+    })
+    const pass = { id: 'p0', outputs: { color: 'global_o0' }, uniforms: passUniforms }
+    const p = new Pipeline({ passes: [pass], textures: new Map() }, new MockBackend())
+
+    const rotated = p._withRotationRadians(pass)
+    if (Object.getPrototypeOf(rotated.uniforms) !== null) {
+        throw new Error('Expected _withRotationRadians uniforms copy to have null prototype')
+    }
+    if (!Object.hasOwn(rotated.uniforms, '__proto__') || rotated.uniforms.__proto__ !== leaked) {
+        throw new Error('Expected _withRotationRadians to preserve own __proto__ data property')
+    }
+    if (rotated.uniforms.polluted) {
+        throw new Error('Expected no prototype leakage in _withRotationRadians')
+    }
+
+    const defaults = p.collectDefaultUniforms()
+    if (Object.getPrototypeOf(defaults) !== null) {
+        throw new Error('Expected collectDefaultUniforms result to have null prototype')
+    }
+    if (!Object.hasOwn(defaults, '__proto__') || defaults.__proto__ !== leaked) {
+        throw new Error('Expected collectDefaultUniforms to preserve own __proto__ data property')
+    }
+    if (defaults.polluted) {
+        throw new Error('Expected no prototype leakage in collectDefaultUniforms')
+    }
+})
+
 runTests()

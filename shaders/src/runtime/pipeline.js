@@ -1455,7 +1455,7 @@ export class Pipeline {
         ) {
             rotation = Array.from(degrees, (d) => d * Math.PI / 180)
         } else return pass
-        return Object.assign({}, pass, { uniforms: Object.assign({}, pass.uniforms, { rotation }) })
+        return Object.assign({}, pass, { uniforms: Object.assign(Object.create(null), pass.uniforms, { rotation }) })
     }
 
     /**
@@ -1778,7 +1778,7 @@ export class Pipeline {
      * passes are merged here.
      */
     collectDefaultUniforms() {
-        const uniforms = {}
+        const uniforms = Object.create(null)
         if (this.graph && this.graph.passes) {
             for (const pass of this.graph.passes) {
                 if (pass.uniforms) {
@@ -2609,7 +2609,7 @@ export class Pipeline {
         const replacesState = pureSources && stateWriters.length === 2 &&
             emit.effectKey === 'render.pointsEmit' && grid.effectKey === 'points.heightGrid' &&
             emit.outputs.outXYZ === grid.outputs.outXYZ && emit.outputs.outVel === grid.outputs.outVel
-        return { first, decay, gridEmitter: replacesState ? emit : null, pinnedDecay: { ...decay, uniforms: {} } }
+        return { first, decay, gridEmitter: replacesState ? emit : null, pinnedDecay: { ...decay, uniforms: Object.create(null) } }
     }
 
     /**
