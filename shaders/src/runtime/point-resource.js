@@ -3963,7 +3963,7 @@ export class PointResource {
         const replaced = []
         for (const spec of requiredSpecs) {
             const existing = this._attributes.get(spec.name)
-            if (existing && existing.format === spec.format && spec.data === undefined) {
+            if (existing && existing.format === spec.format && spec.data == null) {
                 reused.push({ spec, existing })
             } else {
                 toAllocate.push(spec)

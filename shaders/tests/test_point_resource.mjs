@@ -2150,3 +2150,19 @@ test('stageReplaceOwnedAttributes and replaceFromPortablePackage complete commit
     pkgPoints.dispose()
     assert.equal(pkgBudget.liveBytes, 0)
 })
+
+test('convertToGaussians reuses existing linearColor when linearColorData is null (GAP-746)', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const budget = new GpuMemoryBudget()
+    const points = PointResource.createStandalone({ backend, budget, width: 1, height: 1 })
+    const color = new Float32Array([0.25, 0.5, 0.75, 1])
+    await points.writeLinearColor(color)
+    const oldColorId = points.getAttributeTextureId('linearColor')
+
+    await points.convertToGaussians({ scaleData: null, rotationData: null, linearColorData: null })
+    assert.equal(points.kind, 'gaussians')
+    assert.equal(points.getAttributeTextureId('linearColor'), oldColorId)
+    assert.deepEqual((await points.readAttribute('linearColor')).data, color)
+    points.dispose()
+    assert.equal(budget.liveBytes, 0)
+})
