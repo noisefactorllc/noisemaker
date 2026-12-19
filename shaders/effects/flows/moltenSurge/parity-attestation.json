@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/moltenSurge",
-  "sourceHash": "f0d0cb42f96ea0dd98af20bc98965b8248d515d2b6b6baf604f26850e97e3917",
+  "sourceHash": "63443c45ffdaf6a21a36998f30a5c74db38f04dcd39ff4249e6c5579edf063c3",
   "caseHash": "9f2b50875e33d48dc91f0aec0ac522a99d86c33eb578833a3fdab57601854112",
   "resolution": [
     64,
