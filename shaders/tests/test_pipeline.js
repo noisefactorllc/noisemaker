@@ -3002,4 +3002,48 @@ test('Pipeline - automation dispatch ignores prototype-inherited _ast.type (GAP-
     }
 })
 
+test('GAP-791: Pipeline.dispose requires own loseContext and backendLost option properties', () => {
+    const run = (opts) => {
+        const calls = []
+        const backend = {
+            destroy(o) { calls.push(['destroy', o]) },
+            releaseColorOutput() { calls.push(['releaseColorOutput']) }
+        }
+        const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
+        pipeline.sinkManager = { close(o) { calls.push(['close', o]) } }
+        pipeline.dispose(opts)
+        return calls
+    }
+    const assertJson = (actual, expected, label) => {
+        const a = JSON.stringify(actual)
+        const e = JSON.stringify(expected)
+        if (a !== e) throw new Error(`${label}: expected ${e}, got ${a}`)
+    }
+    assertJson(
+        run(Object.create({ backendLost: true })),
+        [['close', null], ['destroy', { skipTextures: true, loseContext: false }]],
+        'inherited backendLost'
+    )
+    assertJson(
+        run(Object.create({ loseContext: true })),
+        [['close', null], ['destroy', { skipTextures: true, loseContext: false }]],
+        'inherited loseContext'
+    )
+    assertJson(
+        run({ backendLost: undefined, loseContext: undefined }),
+        [['close', null], ['destroy', { skipTextures: true, loseContext: false }]],
+        'explicit undefined'
+    )
+    assertJson(
+        run({ backendLost: true }),
+        [['close', { backendLost: true }], ['releaseColorOutput']],
+        'explicit backendLost'
+    )
+    assertJson(
+        run({ loseContext: true }),
+        [['close', null], ['destroy', { skipTextures: true, loseContext: true }]],
+        'explicit loseContext'
+    )
+})
+
 runTests()

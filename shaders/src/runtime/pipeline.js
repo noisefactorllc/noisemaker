@@ -5455,7 +5455,10 @@ export class Pipeline {
         if (this._disposed) return
         this._disposed = true
 
-        const { loseContext = false, backendLost = false } = opts
+        const rawLoseContext = Object.hasOwn(opts, 'loseContext') ? opts.loseContext : undefined
+        const loseContext = rawLoseContext === undefined ? false : rawLoseContext
+        const rawBackendLost = Object.hasOwn(opts, 'backendLost') ? opts.backendLost : undefined
+        const backendLost = rawBackendLost === undefined ? false : rawBackendLost
         let firstError
 
         const captureError = (error) => {
