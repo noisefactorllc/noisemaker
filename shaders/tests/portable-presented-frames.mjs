@@ -160,7 +160,16 @@ export function validatePresentedFrame(frame, resolution, options = {}) {
     }
 }
 
-export function buildParticleDepositControl({ dsl, control, rawCaptures, controlPixels }) {
+function assertPlainObject(value, label) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        throw new TypeError(`${label} must be a plain object`)
+    }
+}
+
+export function buildParticleDepositControl(input) {
+    assertPlainObject(input, 'buildParticleDepositControl input')
+    const { dsl, control, rawCaptures, controlPixels } = input
+    assertPlainObject(control, 'buildParticleDepositControl control')
     assert.ok(Array.isArray(rawCaptures) && Array.isArray(controlPixels), 'raw pixel buffers are required to build a particle deposit control')
     assert.equal(rawCaptures.length, control.captures.length, 'raw capture count differs from control captures')
     assert.equal(controlPixels.length, control.captures.length, 'control pixel count differs from control captures')
@@ -182,6 +191,7 @@ export function buildParticleDepositControl({ dsl, control, rawCaptures, control
 
 /** Reject particle observations whose frames match or collapse onto their zero-density control. */
 export function validateParticleDepositControl(observation) {
+    assertPlainObject(observation, 'validateParticleDepositControl observation')
     const { effectId, frames, captures } = observation
     const control = observation.particleDepositControl
     assert.ok(control && typeof control === 'object', `${effectId}: zero-density particle deposit control is missing`)
@@ -228,6 +238,8 @@ export function validateParticleDepositControl(observation) {
 
 /** Validate real presented-frame evidence independently of the loading matrix. */
 export function validatePresentedObservation(observation, options = {}) {
+    assertPlainObject(observation, 'validatePresentedObservation observation')
+    assertPlainObject(options, 'validatePresentedObservation options')
     const { requireParticleDepositControl = false } = options
     const { effectId, frames } = observation
     assert.ok(Array.isArray(frames) && frames.length >= 2 && frames[0] === 0 &&
@@ -261,6 +273,7 @@ export function validatePresentedObservation(observation, options = {}) {
 
 /** Every loading/backend group must prove the complete identity set itself. */
 export function validatePresentedCoverage(report, expectedIds) {
+    assertPlainObject(report, 'validatePresentedCoverage report')
     assert.ok(Array.isArray(expectedIds) && expectedIds.length > 0, 'expected IDs must be non-empty')
     const ids = [...expectedIds].sort()
     assert.equal(new Set(ids).size, ids.length, 'expected IDs contain duplicates')
@@ -292,6 +305,9 @@ export function validatePresentedCoverage(report, expectedIds) {
 
 /** Each supported core/effect pairing must independently cover the whole catalog. */
 export function validateDeliveryCoverage(report, expectedIds, requiredRefusals = {}, options = {}) {
+    assertPlainObject(report, 'validateDeliveryCoverage report')
+    assertPlainObject(requiredRefusals, 'validateDeliveryCoverage requiredRefusals')
+    assertPlainObject(options, 'validateDeliveryCoverage options')
     assert.ok(Array.isArray(expectedIds) && expectedIds.length > 0, 'expected IDs must be non-empty')
     const ids = [...expectedIds].sort()
     for (const id of Object.keys(requiredRefusals)) assert.ok(ids.includes(id), `${id}: refusal policy names an unknown ID`)
@@ -381,6 +397,8 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
 
 /** An expected incompatibility must execute and refuse before any GPU pass. */
 export function validateExecutionRefusal(observation, required) {
+    assertPlainObject(observation, 'validateExecutionRefusal observation')
+    assertPlainObject(required, 'validateExecutionRefusal required')
     assert.equal(observation.status, 'refused', 'the required capability was not refused')
     assert.equal(observation.refusal?.code, 'ERR_PORTABLE_EXECUTION_CAPABILITY', 'not an execution capability refusal')
     assert.equal(observation.refusal.capability, required.capability, 'wrong refused capability')

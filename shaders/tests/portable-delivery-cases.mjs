@@ -5,20 +5,30 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { treeEffectIds } from '../../scripts/audit-portable-migration.mjs'
 
+const EFFECT_ID_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
+
+function assertEffectIdList(list, label) {
+    if (!Array.isArray(list)) {
+        throw new TypeError(`pairMovedIds requires an array of ${label}`)
+    }
+    for (const id of list) {
+        if (typeof id !== 'string') {
+            throw new TypeError(`pairMovedIds ${label} entries must be strings`)
+        }
+        if (!EFFECT_ID_RE.test(id)) {
+            throw new RangeError(`pairMovedIds ${label} entry must match namespace/name (got ${id})`)
+        }
+    }
+}
+
 /**
  * Pair each catalog ID that the 1.x delivery lacks with the 1.x ID of the same
  * effect function. Every ID that only one line has must be part of a pair.
  */
 export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
-    if (!Array.isArray(catalogIds)) {
-        throw new TypeError('pairMovedIds requires an array of catalogIds')
-    }
-    if (!Array.isArray(referenceIds)) {
-        throw new TypeError('pairMovedIds requires an array of referenceIds')
-    }
-    if (!Array.isArray(retiredIds)) {
-        throw new TypeError('pairMovedIds requires an array of retiredIds')
-    }
+    assertEffectIdList(catalogIds, 'catalogIds')
+    assertEffectIdList(referenceIds, 'referenceIds')
+    assertEffectIdList(retiredIds, 'retiredIds')
     const catalog = new Set(catalogIds)
     const reference = new Set(referenceIds)
     assert.equal(new Set(retiredIds).size, retiredIds.length, 'duplicate retired 1.x ID')
@@ -62,6 +72,12 @@ export function collectionAdditions(root, commit, differences) {
 
 /** Historical programs are read from their immutable source, never reverse-migrated. */
 export function prepareDeliveryCases(root, cases) {
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('prepareDeliveryCases requires a non-empty root path without NUL bytes')
+    }
+    if (!cases || typeof cases !== 'object' || Array.isArray(cases)) {
+        throw new TypeError('prepareDeliveryCases requires a plain cases object')
+    }
     const policy = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-migrations.json'), 'utf8'))
     assert.equal(policy.schemaVersion, 1)
     assert.match(policy.historicalSource.commit, /^[0-9a-f]{40}$/)
