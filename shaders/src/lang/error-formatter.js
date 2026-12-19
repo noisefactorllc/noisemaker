@@ -31,7 +31,7 @@ function readErrorMessage(error) {
 }
 
 function readContextLines(options) {
-    if (!options || typeof options !== 'object') return undefined
+    if (!options || typeof options !== 'object' || Array.isArray(options)) return undefined
     try {
         return Object.hasOwn(options, 'contextLines') ? options.contextLines : undefined
     } catch {
@@ -64,14 +64,6 @@ function extractMessage(message) {
     return message.replace(/\s+at line \d+ col(?:umn)? \d+(?=$|\. Valid:)/, '').trim()
 }
 
-/**
- * Format a DSL syntax error with source context.
- * @param {string} source - The DSL source code
- * @param {Error} error - The SyntaxError
- * @param {object} [options] - Formatting options
- * @param {number} [options.contextLines=2] - Number of context lines before/after error
- * @returns {string} Formatted error string
- */
 function safeErrorString(value) {
     if (typeof value === 'string') return value
     if (typeof value === 'symbol') return value.toString()
@@ -86,6 +78,14 @@ function safeErrorString(value) {
     }
 }
 
+/**
+ * Format a DSL syntax error with source context.
+ * @param {string} source - The DSL source code
+ * @param {Error} error - The SyntaxError
+ * @param {object} [options] - Formatting options
+ * @param {number} [options.contextLines=2] - Number of context lines before/after error
+ * @returns {string} Formatted error string
+ */
 export function formatDslError(source, error, options = {}) {
     const rawContextLines = readContextLines(options)
     const contextLines = typeof rawContextLines === 'number' && Number.isFinite(rawContextLines)

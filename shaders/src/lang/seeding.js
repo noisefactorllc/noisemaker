@@ -31,7 +31,7 @@ function defineOwnDataProp(obj, key, value) {
 }
 
 function ownProp(obj, key) {
-    if (obj == null || (typeof key !== 'string' && typeof key !== 'symbol')) return undefined
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj) || (typeof key !== 'string' && typeof key !== 'symbol')) return undefined
     return Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
@@ -40,9 +40,12 @@ export function stepAt(compiled, stepIndex) {
     let index = 0
     const plans = Array.isArray(compiled?.plans) ? compiled.plans : []
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+        if (!Object.hasOwn(plans, planIndex)) continue
         const plan = plans[planIndex]
         if (!plan || typeof plan !== 'object' || !Array.isArray(plan.chain)) continue
-        for (const step of plan.chain) {
+        for (let stepPos = 0; stepPos < plan.chain.length; stepPos++) {
+            if (!Object.hasOwn(plan.chain, stepPos)) continue
+            const step = plan.chain[stepPos]
             if (!step || typeof step !== 'object') continue
             if (index === stepIndex) return { step, planIndex }
             index++
@@ -58,7 +61,7 @@ export function setProgramSeed(compiled, seed) {
             throw new RangeError(`A seed is a whole number from 0 to 4294967295, got ${formatValue(seed)}`)
         }
     }
-    if (!compiled || typeof compiled !== 'object') return
+    if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return
     if (seed === null || seed === undefined) {
         delete compiled.seed
         return
@@ -257,7 +260,12 @@ export function owningPart(compiled, target) {
  */
 export function partInstanceCount(compiled, partName) {
     const rawParts = Array.isArray(compiled?.parts) ? compiled.parts : []
-    const parts = rawParts.filter(p => p && typeof p === 'object' && typeof p.name === 'string')
+    const parts = []
+    for (let i = 0; i < rawParts.length; i++) {
+        if (!Object.hasOwn(rawParts, i)) continue
+        const p = rawParts[i]
+        if (p && typeof p === 'object' && typeof p.name === 'string') parts.push(p)
+    }
     if (!parts.length) return 0
     const partNames = new Set(parts.map(p => p.name))
     if (!partNames.has(partName)) return 0
@@ -266,7 +274,12 @@ export function partInstanceCount(compiled, partName) {
     const planList = Array.isArray(compiled.planOrder)
         ? compiled.planOrder
         : (Array.isArray(compiled.plans) ? compiled.plans : [])
-    const sources = planList.map(p => p?.source).filter(Boolean)
+    const sources = []
+    for (let i = 0; i < planList.length; i++) {
+        if (!Object.hasOwn(planList, i)) continue
+        const src = planList[i]?.source
+        if (src) sources.push(src)
+    }
     collectUseCounts(sources, partNames, topCounts)
 
     const partCounts = new Map()
@@ -385,13 +398,18 @@ export function pinParameter(compiled, stepIndex, param) {
 export function unpinParameter(compiled, stepIndex, param, keep = []) {
     const { pairs } = callsOf(compiled, stepIndex, param)
     const kept = new Set()
-    const keepItems = (keep != null && typeof keep !== 'string' && typeof keep[Symbol.iterator] === 'function')
-        ? keep
-        : []
-    for (const entry of keepItems) {
-        if (!Array.isArray(entry) || entry.length < 2) continue
+    const recordKeepEntry = (entry) => {
+        if (!Array.isArray(entry) || entry.length < 2) return
         const [index, name] = entry
         for (const { origin } of callsOf(compiled, index, name).pairs) kept.add(origin)
+    }
+    if (Array.isArray(keep)) {
+        for (let i = 0; i < keep.length; i++) {
+            if (!Object.hasOwn(keep, i)) continue
+            recordKeepEntry(keep[i])
+        }
+    } else if (keep != null && typeof keep !== 'string' && typeof keep[Symbol.iterator] === 'function') {
+        for (const entry of keep) recordKeepEntry(entry)
     }
     let changed = false
     for (const { written, origin } of pairs) {
@@ -458,7 +476,9 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
     active.add(steps)
     const out = []
     try {
-        for (const step of steps) {
+        for (let stepIdx = 0; stepIdx < steps.length; stepIdx++) {
+            if (!Object.hasOwn(steps, stepIdx)) continue
+            const step = steps[stepIdx]
             if (!step || typeof step !== 'object' || active.has(step)) continue
             active.add(step)
             try {
@@ -523,15 +543,22 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
     active.add(plans)
     const out = []
     try {
-        for (const plan of plans) {
+        for (let planIdx = 0; planIdx < plans.length; planIdx++) {
+            if (!Object.hasOwn(plans, planIdx)) continue
+            const plan = plans[planIdx]
             if (!plan || typeof plan !== 'object' || active.has(plan)) continue
             active.add(plan)
             try {
                 if (plan.type === 'Branch') {
                     const reachable = []
-                    const elifArms = Array.isArray(plan.elif)
-                        ? plan.elif.filter(branch => branch && typeof branch === 'object').map(branch => [branch.cond, branch.then])
-                        : []
+                    const elifArms = []
+                    if (Array.isArray(plan.elif)) {
+                        for (let i = 0; i < plan.elif.length; i++) {
+                            if (!Object.hasOwn(plan.elif, i)) continue
+                            const branch = plan.elif[i]
+                            if (branch && typeof branch === 'object') elifArms.push([branch.cond, branch.then])
+                        }
+                    }
                     const arms = [
                         [plan.cond, plan.then],
                         ...elifArms,
@@ -562,12 +589,6 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
     }
 }
 
-/**
- * Canonical signature of compile-time structure, control-flow/part decisions,
- * compile-time define values, and automation bindings on a compiled program.
- * Changes between two compiled programs indicate that a pipeline recompile is
- * required even when top-level effect names and scalar uniforms stay the same.
- */
 const MAX_TO_JSON_DEPTH = 32
 
 function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
@@ -587,7 +608,11 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
         }
         if (target !== value) return sanitizeForKey(target, active, toJsonDepth + 1)
         if (Array.isArray(target)) {
-            return target.map(item => sanitizeForKey(item, active, toJsonDepth))
+            const arr = []
+            for (let i = 0; i < target.length; i++) {
+                arr.push(Object.hasOwn(target, i) ? sanitizeForKey(target[i], active, toJsonDepth) : null)
+            }
+            return arr
         }
         const out = {}
         for (const key of Object.keys(target)) {
@@ -606,9 +631,15 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
     }
 }
 
+/**
+ * Canonical signature of compile-time structure, control-flow/part decisions,
+ * compile-time define values, and automation bindings on a compiled program.
+ * Changes between two compiled programs indicate that a pipeline recompile is
+ * required even when top-level effect names and scalar uniforms stay the same.
+ */
 export function compiledRecompileKey(compiled, options = {}) {
-    if (!compiled || typeof compiled !== 'object') return null
-    const getEffect = (options && typeof options === 'object') ? ownProp(options, 'getEffect') : undefined
+    if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return null
+    const getEffect = ownProp(options, 'getEffect')
     return JSON.stringify(sanitizeForKey({
         decisions: compiled.compileDecisions ?? [],
         render: compiled.render ?? null,

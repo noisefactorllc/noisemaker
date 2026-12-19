@@ -51,6 +51,10 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isVectorCall(node) {
     return node.type === 'Call' && /^vec[234]$/.test(node.name)
 }
@@ -82,7 +86,13 @@ export function containsRandom(node, active = new Set()) {
     if (active.has(node)) return false
     active.add(node)
     try {
-        if (Array.isArray(node)) return node.some(item => containsRandom(item, active))
+        if (Array.isArray(node)) {
+            for (let i = 0; i < node.length; i++) {
+                if (!Object.hasOwn(node, i)) continue
+                if (containsRandom(node[i], active)) return true
+            }
+            return false
+        }
         switch (node.type) {
             case 'Random':
                 return true
@@ -151,7 +161,10 @@ function bindArguments(node, names) {
     if (args.length > names.length) {
         throw new RandomCallError(node, `${node.fn}() takes at most ${names.length} argument${names.length === 1 ? '' : 's'}`)
     }
-    args.forEach((arg, i) => { bound[names[i]] = arg })
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i)) continue
+        bound[names[i]] = args[i]
+    }
     const kwargs = isPlainRecord(node.kwargs) ? node.kwargs : {}
     for (const [key, value] of Object.entries(kwargs)) {
         if (key === 'seed') continue
@@ -210,11 +223,14 @@ function resolveChoices(node, ctx) {
     if (!Array.isArray(names)) {
         throw new RandomCallError(node, 'choices() did not return a list of choices')
     }
-    return names.map(name => {
-        const ident = withLoc({ type: 'Ident', name }, node)
+    const out = []
+    for (let i = 0; i < names.length; i++) {
+        if (!Object.hasOwn(names, i)) continue
+        const ident = withLoc({ type: 'Ident', name: names[i] }, node)
         Object.defineProperty(ident, '_choiceLiteral', { value: true, configurable: true, writable: true })
-        return ident
-    })
+        out.push(ident)
+    }
+    return out
 }
 
 /**
@@ -233,7 +249,14 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
     if (active.has(node)) {
         throw new RandomCallError(node, 'cyclic expression cannot be resolved')
     }
-    const safeCtx = ctx && typeof ctx === 'object' ? ctx : {}
+    const safeCtx = isPlainRecord(ctx)
+        ? {
+            seed: ownProp(ctx, 'seed'),
+            key: ownProp(ctx, 'key'),
+            isShadowed: ownProp(ctx, 'isShadowed'),
+            choicesFor: ownProp(ctx, 'choicesFor'),
+        }
+        : {}
     const safePath = Array.isArray(path) ? path : []
     active.add(node)
     try {
@@ -272,16 +295,26 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
                 return withLoc({ type: 'Number', value: -numberOf(resolveRandom(node.arg, safeCtx, [...safePath, pathSegment.operand(0)], active), "'-'") }, node)
             case 'ArrayLiteral': {
                 const elements = Array.isArray(node.elements) ? node.elements : []
-                const resolved = { ...node, elements: elements.map((e, i) => resolveRandom(e, safeCtx, [...safePath, pathSegment.component(i)], active)) }
+                const resolvedElements = []
+                for (let i = 0; i < elements.length; i++) {
+                    if (!Object.hasOwn(elements, i)) continue
+                    resolvedElements.push(resolveRandom(elements[i], safeCtx, [...safePath, pathSegment.component(i)], active))
+                }
+                const resolved = { ...node, elements: resolvedElements }
                 if (node.position) Object.defineProperty(resolved, 'position', { value: node.position, enumerable: false })
                 return resolved
             }
             case 'Call': {
                 if (!isVectorCall(node)) return node
                 const callArgs = Array.isArray(node.args) ? node.args : []
+                const resolvedArgs = []
+                for (let i = 0; i < callArgs.length; i++) {
+                    if (!Object.hasOwn(callArgs, i)) continue
+                    resolvedArgs.push(resolveRandom(callArgs[i], safeCtx, [...safePath, pathSegment.component(i)], active))
+                }
                 const resolved = {
                     ...node,
-                    args: callArgs.map((a, i) => resolveRandom(a, safeCtx, [...safePath, pathSegment.component(i)], active))
+                    args: resolvedArgs
                 }
                 if (isPlainRecord(node.kwargs)) {
                     resolved.kwargs = Object.fromEntries(
@@ -376,7 +409,9 @@ function resolvePick(node, ctx, path, active) {
     }
     const items = []
     const pickArgs = Array.isArray(node.args) ? node.args : []
-    pickArgs.forEach((arg, i) => {
+    for (let i = 0; i < pickArgs.length; i++) {
+        if (!Object.hasOwn(pickArgs, i)) continue
+        const arg = pickArgs[i]
         if (arg && arg.type === 'Random' && arg.fn === 'choices') {
             if (typeof ctx.isShadowed === 'function' && ctx.isShadowed('choices')) {
                 throw new RandomCallError(arg, "'choices' is a variable here and cannot be called")
@@ -385,7 +420,7 @@ function resolvePick(node, ctx, path, active) {
         } else {
             items.push(resolveRandom(arg, ctx, [...path, pathSegment.arg(i)], active))
         }
-    })
+    }
     if (items.length === 0) {
         throw new RandomCallError(node, 'pick() needs at least one value')
     }
