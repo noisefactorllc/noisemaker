@@ -123,3 +123,51 @@ test('FogNode requires own type for descriptors and fog code maps use null proto
     assert.equal(fromOwn.far, ownOsc)
     assert.equal(fromOwn.density, ownOsc)
 })
+
+test('GAP-800: FogNode constructor requires own option properties', () => {
+    const proto = {
+        mode: 'exp2',
+        distance: 'plane',
+        color: [0.2, 0.4, 0.6],
+        near: 99,
+        far: 199,
+        density: 0.75,
+    }
+    const inherited = new FogNode(Object.create(proto))
+    assert.equal(inherited.mode, 'linear')
+    assert.equal(inherited.distance, 'radial')
+    assert.deepEqual(inherited.color, [0, 0, 0])
+    assert.equal(inherited.near, 0)
+    assert.equal(inherited.far, 100)
+    assert.equal(inherited.density, 0.01)
+
+    const own = new FogNode({
+        mode: 'exp',
+        distance: 'plane',
+        color: [0.1, 0.3, 0.5],
+        near: 12,
+        far: 80,
+        density: 0.25,
+    })
+    assert.equal(own.mode, 'exp')
+    assert.equal(own.distance, 'plane')
+    assert.deepEqual(own.color, [0.1, 0.3, 0.5])
+    assert.equal(own.near, 12)
+    assert.equal(own.far, 80)
+    assert.equal(own.density, 0.25)
+
+    const ownUndef = new FogNode(Object.assign(Object.create(proto), {
+        mode: undefined,
+        distance: undefined,
+        color: undefined,
+        near: undefined,
+        far: undefined,
+        density: undefined,
+    }))
+    assert.equal(ownUndef.mode, 'linear')
+    assert.equal(ownUndef.distance, 'radial')
+    assert.deepEqual(ownUndef.color, [0, 0, 0])
+    assert.equal(ownUndef.near, 0)
+    assert.equal(ownUndef.far, 100)
+    assert.equal(ownUndef.density, 0.01)
+})

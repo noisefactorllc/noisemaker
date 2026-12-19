@@ -84,26 +84,33 @@ function toFiniteComponent(value) {
     return NaN
 }
 
+function ownProp(obj, key) {
+    return Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export class FogNode {
     constructor(options = {}) {
         const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-        this.mode = typeof opts.mode === 'string' && FOG_MODES.includes(opts.mode)
-            ? opts.mode
+        const mode = ownProp(opts, 'mode')
+        this.mode = typeof mode === 'string' && FOG_MODES.includes(mode)
+            ? mode
             : FOG_DEFAULTS.mode
-        this.distance = typeof opts.distance === 'string' && FOG_DISTANCE_MODES.includes(opts.distance)
-            ? opts.distance
+        const distance = ownProp(opts, 'distance')
+        this.distance = typeof distance === 'string' && FOG_DISTANCE_MODES.includes(distance)
+            ? distance
             : FOG_DEFAULTS.distance
-        const rawColor = isNumericVectorLike(opts.color) && opts.color.length >= 3
-            ? opts.color
+        const color = ownProp(opts, 'color')
+        const rawColor = isNumericVectorLike(color) && color.length >= 3
+            ? color
             : FOG_DEFAULTS.color
         this.color = [
             cloneColorComponent(rawColor[0], FOG_DEFAULTS.color[0]),
             cloneColorComponent(rawColor[1], FOG_DEFAULTS.color[1]),
             cloneColorComponent(rawColor[2], FOG_DEFAULTS.color[2])
         ]
-        this.near = cloneScalarOrDescriptor(opts.near, FOG_DEFAULTS.near)
-        this.far = cloneScalarOrDescriptor(opts.far, FOG_DEFAULTS.far)
-        this.density = cloneScalarOrDescriptor(opts.density, FOG_DEFAULTS.density)
+        this.near = cloneScalarOrDescriptor(ownProp(opts, 'near'), FOG_DEFAULTS.near)
+        this.far = cloneScalarOrDescriptor(ownProp(opts, 'far'), FOG_DEFAULTS.far)
+        this.density = cloneScalarOrDescriptor(ownProp(opts, 'density'), FOG_DEFAULTS.density)
     }
 }
 
