@@ -868,3 +868,27 @@ test('GAP-780: FrameExportQueue ignores inherited prototype slots and onError op
     assert.equal(ownQueue.enqueue('fail-own', 2, () => {}), false)
     assert.equal(ownErrorCalls, 1)
 })
+
+test('GAP-795: FrameExportQueue.close requires own backendLost option property', () => {
+    const run = (closeOpts) => {
+        let destroyed = 0
+        const adapter = {
+            createSlot(i) { return { id: i } },
+            destroySlot() { destroyed++ },
+            begin() {},
+            poll() { return null },
+            read() {},
+        }
+        const q = new FrameExportQueue(adapter)
+        q.configure({ width: 4, height: 4, format: 'rgba8unorm', colorSpace: 'srgb', alphaMode: 'opaque' })
+        q.close(closeOpts)
+        return { backendLost: q._backendLost, destroyed }
+    }
+    const inherited = run(Object.create({ backendLost: true }))
+    assert.equal(inherited.backendLost, false)
+    assert.equal(inherited.destroyed, 3)
+
+    const own = run({ backendLost: true })
+    assert.equal(own.backendLost, true)
+    assert.equal(own.destroyed, 0)
+})

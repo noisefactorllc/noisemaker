@@ -182,7 +182,7 @@ export class FrameExportQueue {
         const opts = options && typeof options === 'object' ? options : {}
         this._closed = true
         this._generation++
-        this._backendLost = opts.backendLost === true
+        this._backendLost = Object.hasOwn(opts, 'backendLost') && opts.backendLost === true
         this._configured = false
         const adapter = this.adapter
         this.adapter = null
