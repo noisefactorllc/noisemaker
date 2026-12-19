@@ -3,7 +3,16 @@ import { snoise } from './signal-noise.js'
 import { SIGNAL_PARAMETERS, MATH_ARITY } from './signal-specs.js'
 
 export function isSceneSignal(value) {
-    return value?.type === 'SceneSignal' && typeof value.op === 'string' && Array.isArray(value.args)
+    return Boolean(
+        value &&
+        typeof value === 'object' &&
+        Object.hasOwn(value, 'type') &&
+        value.type === 'SceneSignal' &&
+        Object.hasOwn(value, 'op') &&
+        typeof value.op === 'string' &&
+        Object.hasOwn(value, 'args') &&
+        Array.isArray(value.args)
+    )
 }
 
 function diagnostic(ErrorType, message, loc) {

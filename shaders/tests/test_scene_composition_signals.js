@@ -19,12 +19,12 @@ import { SimulationClock } from '../src/runtime/simulation-clock.js'
 import { compile } from '../src/lang/index.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
-import { compileProgramCamera, compileScene } from '../src/rendering/scene-compiler.js'
+import { compileProgramCamera, compileScene, isAnimationDescriptor } from '../src/rendering/scene-compiler.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
-import { evaluateSignal } from '../src/scene/signals.js'
+import { evaluateSignal, isSceneSignal } from '../src/scene/signals.js'
 import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { MidiState, AudioState } from '../src/runtime/external-input.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
@@ -1185,5 +1185,20 @@ render(o0)`))
         assert.equal(computeFogWeight(NaN, extreme), 0)
         assert.equal(computeFogWeight(-Infinity, extreme), 0)
         assert.equal(computeFogWeight(Infinity, extreme), 0)
+    })
+
+    test('isSceneSignal and isAnimationDescriptor require own type, op, and args (GAP-759)', () => {
+        for (const inherited of [
+            Object.create({ type: 'SceneSignal', op: 'sin', args: [] }),
+            Object.assign(Object.create({ op: 'sin', args: [] }), { type: 'SceneSignal' }),
+            Object.assign(Object.create({ args: [] }), { type: 'SceneSignal', op: 'sin' }),
+            Object.assign(Object.create({ op: 'sin' }), { type: 'SceneSignal', args: [] }),
+        ]) {
+            assert.equal(isSceneSignal(inherited), false)
+            assert.equal(isAnimationDescriptor(inherited), false)
+        }
+        const own = { type: 'SceneSignal', op: 'sin', args: [] }
+        assert.equal(isSceneSignal(own), true)
+        assert.equal(isAnimationDescriptor(own), true)
     })
 })
