@@ -577,9 +577,14 @@ function checkOptionObject(value, properties, path, diagnostics, active = new Se
 }
 
 function checkBindings(declaration, descriptor, globals, path, diagnostics) {
+    const declBindings = Object.hasOwn(declaration, 'bindings') && isRecord(declaration.bindings)
+        ? declaration.bindings
+        : null
     for (const kind of BINDING_KINDS) {
         const slots = descriptor.bindings?.[kind] ?? {}
-        const bound = isRecord(declaration.bindings?.[kind]) ? declaration.bindings[kind] : {}
+        const bound = declBindings && Object.hasOwn(declBindings, kind) && isRecord(declBindings[kind])
+            ? declBindings[kind]
+            : {}
         for (const [role, name] of Object.entries(bound)) {
             const rolePath = `${path}.bindings.${kind}.${role}`
             if (!Object.hasOwn(slots, role)) {
@@ -588,7 +593,7 @@ function checkBindings(declaration, descriptor, globals, path, diagnostics) {
             }
             const types = slots[role].types
             const globalEntry = isRecord(globals) && typeof name === 'string' && Object.hasOwn(globals, name) ? globals[name] : undefined
-            const type = globalEntry?.type
+            const type = isRecord(globalEntry) && Object.hasOwn(globalEntry, 'type') ? globalEntry.type : undefined
             if (kind === 'parameters' && types && !types.includes(type)) {
                 diagnostics.push(diagnostic('invalid-binding', rolePath, `${rolePath}: the role takes a ${types.join(' or ')} global, and ${formatValue(name)} is ${formatValue(type)}`))
             }
@@ -617,26 +622,37 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
     const read = normalizeCapabilityDescriptors(descriptors, pathOf)
     const diagnostics = [...read.diagnostics]
     const unresolved = []
-    const declarations = Array.isArray(definition?.capabilities) ? definition.capabilities : []
+    const rawCapabilities = isRecord(definition) && Object.hasOwn(definition, 'capabilities')
+        ? definition.capabilities
+        : null
+    const declarations = Array.isArray(rawCapabilities) ? rawCapabilities : []
+    const ownGlobals = isRecord(definition) && Object.hasOwn(definition, 'globals')
+        ? definition.globals
+        : undefined
     declarations.forEach((declaration, index) => {
         const path = `capabilities.${index}`
         if (!isRecord(declaration)) {
             diagnostics.push(diagnostic('invalid-value', path, `${path} must be a capability declaration object`))
             return
         }
-        const sameId = read.descriptors.filter(entry => entry.id === declaration.id)
-        const match = sameId.find(entry => entry.version === declaration.version)
+        const declId = Object.hasOwn(declaration, 'id') ? declaration.id : undefined
+        const declVersion = Object.hasOwn(declaration, 'version') ? declaration.version : undefined
+        const sameId = read.descriptors.filter(entry => entry.id === declId)
+        const match = sameId.find(entry => entry.version === declVersion)
         if (!match) {
             if (sameId.length > 0) {
                 diagnostics.push(diagnostic('unsupported-capability-version', `${path}.version`,
-                    `${path}.version: ${formatValue(declaration.id)} is described for version ${sameId.map(entry => entry.version).join(', ')}, not ${formatValue(declaration.version)}`))
+                    `${path}.version: ${formatValue(declId)} is described for version ${sameId.map(entry => entry.version).join(', ')}, not ${formatValue(declVersion)}`))
             } else {
-                unresolved.push({ id: declaration.id, version: declaration.version })
+                unresolved.push({ id: declId, version: declVersion })
             }
             return
         }
-        checkOptionObject(isRecord(declaration.options) ? declaration.options : {}, match.options ?? {}, `${path}.options`, diagnostics)
-        checkBindings(declaration, match, definition.globals, path, diagnostics)
+        const declOptions = Object.hasOwn(declaration, 'options') && isRecord(declaration.options)
+            ? declaration.options
+            : {}
+        checkOptionObject(declOptions, match.options ?? {}, `${path}.options`, diagnostics)
+        checkBindings(declaration, match, ownGlobals, path, diagnostics)
     })
     return { diagnostics, complete: diagnostics.length === 0 && unresolved.length === 0, unresolved, descriptors: read.descriptors }
 }

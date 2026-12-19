@@ -39,6 +39,10 @@ export const CATALOG_CONTEXT = Object.freeze({ catalog: true })
 
 const LIFECYCLE = ['onInit', 'onUpdate', 'asyncInit', 'onDestroy']
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function formatValue(value) {
     if (typeof value === 'string') return value
     if (typeof value === 'symbol') return value.toString()
@@ -99,8 +103,9 @@ function checkLifecycle(lifecycle, provider, index) {
         diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave methods that is not an object` })
     }
     const given = methodsObj ? Object.keys(methodsObj) : []
+    const givenSet = new Set(given)
     for (const method of declared) {
-        if (typeof methodsObj?.[method] !== 'function') {
+        if (!givenSet.has(method) || typeof methodsObj[method] !== 'function') {
             diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} does not give the method ${method} that its descriptor names` })
         }
     }
@@ -177,11 +182,31 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         resolved.forEach(({ declaration, provider }, index) => {
             const controller = new AbortController()
             controllers.push(controller)
-            const uniforms = Object.fromEntries(Object.entries(declaration.bindings?.parameters ?? {})
-                .map(([role, name]) => [role, definition.globals?.[name]?.uniform ?? name]))
+            const ownBindings = Object.hasOwn(declaration, 'bindings') && isRecord(declaration.bindings)
+                ? declaration.bindings
+                : {}
+            const paramBindings = Object.hasOwn(ownBindings, 'parameters') && isRecord(ownBindings.parameters)
+                ? ownBindings.parameters
+                : {}
+            const ownGlobals = Object.hasOwn(definition, 'globals') && isRecord(definition.globals)
+                ? definition.globals
+                : null
+            const uniforms = Object.fromEntries(Object.entries(paramBindings)
+                .map(([role, name]) => {
+                    const globalSpec = ownGlobals && typeof name === 'string' && Object.hasOwn(ownGlobals, name) && isRecord(ownGlobals[name])
+                        ? ownGlobals[name]
+                        : null
+                    const uniformName = globalSpec && Object.hasOwn(globalSpec, 'uniform') && globalSpec.uniform !== undefined
+                        ? globalSpec.uniform
+                        : name
+                    return [role, uniformName]
+                }))
+            const ownOptions = Object.hasOwn(declaration, 'options') && declaration.options !== undefined
+                ? declaration.options
+                : {}
             const lifecycle = provider.create({
-                options: structuredClone(declaration.options ?? {}),
-                bindings: structuredClone(declaration.bindings ?? {}),
+                options: structuredClone(ownOptions),
+                bindings: structuredClone(ownBindings),
                 uniforms,
                 host,
                 signal: controller.signal,

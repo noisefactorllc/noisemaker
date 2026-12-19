@@ -134,25 +134,30 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
     if (typeof activeRegistry !== 'object' || typeof activeRegistry.get !== 'function') {
         throw new TypeError('resolvePortableCapabilities requires a capability registry')
     }
-    const declarations = Array.isArray(definition?.capabilities) ? definition.capabilities : []
+    const rawCapabilities = definition && typeof definition === 'object' && Object.hasOwn(definition, 'capabilities')
+        ? definition.capabilities
+        : null
+    const declarations = Array.isArray(rawCapabilities) ? rawCapabilities : []
     const resolved = []
     const diagnostics = []
     declarations.forEach((declaration, index) => {
-        if (!declaration || typeof declaration !== 'object') {
+        if (!declaration || typeof declaration !== 'object' || Array.isArray(declaration)) {
             diagnostics.push(diagnostic('invalid-capability', `capabilities.${index}`, 'capability declaration must be an object'))
             return
         }
-        const provider = activeRegistry.get(declaration.id, declaration.version)
+        const declId = Object.hasOwn(declaration, 'id') ? declaration.id : undefined
+        const declVersion = Object.hasOwn(declaration, 'version') ? declaration.version : undefined
+        const provider = activeRegistry.get(declId, declVersion)
         if (provider) {
             resolved.push({ declaration, provider })
             return
         }
-        const versions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declaration.id) : []
+        const versions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declId) : []
         diagnostics.push(versions.length > 0
             ? diagnostic('incompatible-provider', `capabilities.${index}.version`,
-                `${formatValue(declaration.id)} is provided for version ${versions.join(', ')}, not ${formatValue(declaration.version)}`)
+                `${formatValue(declId)} is provided for version ${versions.join(', ')}, not ${formatValue(declVersion)}`)
             : diagnostic('missing-provider', `capabilities.${index}`,
-                `no provider is registered for capability ${formatValue(declaration.id)} version ${formatValue(declaration.version)}`))
+                `no provider is registered for capability ${formatValue(declId)} version ${formatValue(declVersion)}`))
     })
     if (diagnostics.length === 0) {
         diagnostics.push(...checkCapabilityDeclarations(definition, resolved.map(entry => entry.provider.descriptor)).diagnostics)
@@ -220,6 +225,12 @@ export function providerContext(context, descriptor) {
     }
 }
 
+function ownRecordProp(obj, key) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !Object.hasOwn(obj, key)) return null
+    const value = obj[key]
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
 /**
  * The parameter globals a declaration's dependencies name, through its bindings.
  * @param {object} declaration
@@ -227,10 +238,10 @@ export function providerContext(context, descriptor) {
  * @returns {string[]}
  */
 export function dependencyGlobals(declaration, descriptor) {
-    const roles = Array.isArray(descriptor?.dependencies?.parameters) ? descriptor.dependencies.parameters : []
-    const bound = declaration?.bindings?.parameters && typeof declaration.bindings.parameters === 'object'
-        ? declaration.bindings.parameters
-        : {}
+    const deps = ownRecordProp(descriptor, 'dependencies')
+    const roles = deps && Object.hasOwn(deps, 'parameters') && Array.isArray(deps.parameters) ? deps.parameters : []
+    const bindings = ownRecordProp(declaration, 'bindings')
+    const bound = ownRecordProp(bindings, 'parameters') ?? {}
     return roles.filter(role => Object.hasOwn(bound, role)).map(role => bound[role])
 }
 
@@ -241,9 +252,9 @@ export function dependencyGlobals(declaration, descriptor) {
  * @returns {string[]}
  */
 export function dependencyTextures(declaration, descriptor) {
-    const roles = Array.isArray(descriptor?.dependencies?.resources) ? descriptor.dependencies.resources : []
-    const bound = declaration?.bindings?.textures && typeof declaration.bindings.textures === 'object'
-        ? declaration.bindings.textures
-        : {}
+    const deps = ownRecordProp(descriptor, 'dependencies')
+    const roles = deps && Object.hasOwn(deps, 'resources') && Array.isArray(deps.resources) ? deps.resources : []
+    const bindings = ownRecordProp(declaration, 'bindings')
+    const bound = ownRecordProp(bindings, 'textures') ?? {}
     return roles.filter(role => Object.hasOwn(bound, role)).map(role => bound[role])
 }

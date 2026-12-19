@@ -1816,3 +1816,163 @@ test('portable capability registry, descriptor, and option schema reject unsafe 
     assert.equal(reg.get('nf/test', big), null)
     assert.equal(reg.get('nf/test', big + 1), null)
 })
+
+test('portable capability instantiation, resolution, and binding checks require own enumerable methods and own declaration properties', async () => {
+    const { checkCapabilityDeclarations } = await import('../src/portable/descriptor.js')
+    const { dependencyGlobals, dependencyTextures } = await import('../src/portable/capabilities.js')
+    const { normalizePortableDefinition } = await import('../src/portable/definition.js')
+
+    const descriptor = {
+        id: 'example/owncheck',
+        version: 1,
+        options: { count: { type: 'integer', minimum: 1, required: true } },
+        bindings: {
+            parameters: { seed: { types: ['int'], required: true } },
+            textures: { target: { required: true } },
+        },
+        dependencies: { parameters: ['seed'], resources: ['target'] },
+        uploadOrientation: 'none',
+        methods: ['ownAction'],
+    }
+
+    // 1. Prototype-inherited or non-enumerable provider methods must be refused
+    // rather than passing checkLifecycle() and being silently omitted by Object.keys().
+    for (const [label, badMethods] of [
+        ['prototype-inherited', Object.create({ ownAction() { return 1 } })],
+        ['non-enumerable', Object.defineProperty({}, 'ownAction', { value: () => 1, enumerable: false })],
+    ]) {
+        const reg = createCapabilityRegistry()
+        reg.register({
+            id: descriptor.id,
+            version: descriptor.version,
+            descriptor,
+            create: () => ({ methods: badMethods }),
+        })
+        const normalized = normalizePortableDefinition(pkg('ownMethodTest', [{
+            id: descriptor.id,
+            version: descriptor.version,
+            options: { count: 2 },
+            bindings: { parameters: { seed: 'seed' }, textures: { target: 'overlayTex' } },
+        }]), { loadedShaders: true })
+        assert.deepEqual(normalized.diagnostics, [], label)
+        assert.throws(
+            () => instantiatePortableEffect({ definition: normalized.definition, shaders: { main: { glsl: FRAGMENT } } }, { capabilities: reg }),
+            err => {
+                assert.ok(Array.isArray(err.diagnostics), label)
+                assert.equal(err.diagnostics[0].code, 'invalid-provider', label)
+                assert.match(err.diagnostics[0].message, /does not give the method ownAction/, label)
+                return true
+            },
+            label,
+        )
+    }
+
+    // 2. composeCapabilities() must ignore prototype-inherited global specs and uniform names
+    // when building the uniforms map passed to provider.create().
+    const seenUniforms = []
+    const okReg = createCapabilityRegistry()
+    okReg.register({
+        id: descriptor.id,
+        version: descriptor.version,
+        descriptor,
+        create({ uniforms }) {
+            seenUniforms.push(uniforms)
+            return { methods: { ownAction() { return 42 } } }
+        },
+    })
+    const inheritedUniformSpec = Object.assign(Object.create({ uniform: 'u_leaked' }), { type: 'int', default: 1 })
+    const effectWithInheritedUniform = instantiatePortableEffect({
+        definition: {
+            name: 'ownUniformTest',
+            func: 'ownUniformTest',
+            namespace: 'user',
+            globals: { seed: inheritedUniformSpec },
+            textures: { overlayTex: { width: 'screen', height: 'screen', format: 'rgba8' } },
+            passes: [{ name: 'main', program: 'main', inputs: {}, outputs: { fragColor: 'outputTex' } }],
+            capabilities: [{
+                id: descriptor.id,
+                version: descriptor.version,
+                options: { count: 2 },
+                bindings: { parameters: { seed: 'seed' }, textures: { target: 'overlayTex' } },
+            }],
+        },
+        shaders: { main: { glsl: FRAGMENT } },
+    }, { capabilities: okReg })
+    assert.equal(effectWithInheritedUniform.ownAction(), 42)
+    assert.deepEqual(seenUniforms[0], { seed: 'seed' })
+
+    // 3. checkCapabilityDeclarations() must ignore prototype-inherited globals, global.type,
+    // declaration id/version/options/bindings, and definition.capabilities.
+    const inheritedGlobalType = checkCapabilityDeclarations({
+        globals: { seed: Object.create({ type: 'int' }) },
+        capabilities: [{
+            id: descriptor.id,
+            version: descriptor.version,
+            options: { count: 2 },
+            bindings: { parameters: { seed: 'seed' }, textures: { target: 'overlayTex' } },
+        }],
+    }, [descriptor])
+    assert.equal(inheritedGlobalType.complete, false)
+    assert.ok(inheritedGlobalType.diagnostics.some(d => d.code === 'invalid-binding' && d.path === 'capabilities.0.bindings.parameters.seed'))
+
+    const inheritedDeclFields = Object.create({
+        id: descriptor.id,
+        version: descriptor.version,
+        options: { count: 2 },
+        bindings: { parameters: { seed: 'seed' }, textures: { target: 'overlayTex' } },
+    })
+    const declCheck = checkCapabilityDeclarations({
+        globals: { seed: { type: 'int' } },
+        capabilities: [inheritedDeclFields],
+    }, [descriptor])
+    assert.equal(declCheck.complete, false)
+    assert.deepEqual(declCheck.unresolved, [{ id: undefined, version: undefined }])
+
+    const inheritedBindingsDecl = Object.assign(Object.create({
+        options: { count: 2 },
+        bindings: { parameters: { seed: 'seed' }, textures: { target: 'overlayTex' } },
+    }), { id: descriptor.id, version: descriptor.version })
+    const inheritedBindingsCheck = checkCapabilityDeclarations({
+        globals: { seed: { type: 'int' } },
+        capabilities: [inheritedBindingsDecl],
+    }, [descriptor])
+    assert.equal(inheritedBindingsCheck.complete, false)
+    assert.ok(inheritedBindingsCheck.diagnostics.some(d => d.code === 'missing-option' && d.path === 'capabilities.0.options.count'))
+    assert.ok(inheritedBindingsCheck.diagnostics.some(d => d.code === 'missing-binding' && d.path === 'capabilities.0.bindings.parameters.seed'))
+    assert.ok(inheritedBindingsCheck.diagnostics.some(d => d.code === 'missing-binding' && d.path === 'capabilities.0.bindings.textures.target'))
+
+    const inheritedCapsDef = Object.create({
+        capabilities: [{ id: descriptor.id, version: descriptor.version }],
+    })
+    assert.deepEqual(checkCapabilityDeclarations(inheritedCapsDef, [descriptor]).unresolved, [])
+    assert.deepEqual(resolvePortableCapabilities(inheritedCapsDef, okReg).resolved, [])
+    assert.deepEqual(resolvePortableCapabilities(inheritedCapsDef, okReg).diagnostics, [])
+
+    const inheritedDeclResolve = resolvePortableCapabilities({
+        globals: { seed: { type: 'int' } },
+        capabilities: [inheritedDeclFields],
+    }, okReg)
+    assert.deepEqual(inheritedDeclResolve.resolved, [])
+    assert.equal(inheritedDeclResolve.diagnostics[0].code, 'missing-provider')
+
+    // 4. dependencyGlobals() and dependencyTextures() must ignore prototype-inherited
+    // bindings/dependencies containers while keeping own bindings unchanged.
+    assert.deepEqual(dependencyGlobals(inheritedBindingsDecl, descriptor), [])
+    assert.deepEqual(dependencyTextures(inheritedBindingsDecl, descriptor), [])
+    assert.deepEqual(
+        dependencyGlobals({ bindings: { parameters: { seed: 'seed' } } }, Object.create({ dependencies: { parameters: ['seed'] } })),
+        [],
+    )
+    assert.deepEqual(
+        dependencyTextures({ bindings: { textures: { target: 'overlayTex' } } }, Object.create({ dependencies: { resources: ['target'] } })),
+        [],
+    )
+    assert.deepEqual(
+        dependencyGlobals({ bindings: { parameters: { seed: 'seed' } } }, descriptor),
+        ['seed'],
+    )
+    assert.deepEqual(
+        dependencyTextures({ bindings: { textures: { target: 'overlayTex' } } }, descriptor),
+        ['overlayTex'],
+    )
+})
