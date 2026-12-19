@@ -1390,7 +1390,7 @@ test('instantiatePortableEffect guards onUpdate __proto__, aborts controllers on
                 return {
                     get methods() {
                         methodReads++
-                        if (methodReads <= 5) return {}
+                        if (methodReads <= 1) return {}
                         throw new Error('late methods boom')
                     },
                 }
