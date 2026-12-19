@@ -307,3 +307,53 @@ test('createPipeline sets the WebGL2 drawing buffer for display-p3, and the pipe
         Pipeline.prototype.init = saved.init
     }
 })
+
+test('GAP-792: WebGL2Backend constructor and present require own option properties', () => {
+    const gl = context('supports')
+    const inherited = new WebGL2Backend(gl, null, Object.create({
+        colorOutput: DISPLAY_P3,
+        colorRequest: { requested: DISPLAY_P3, env: display(true) },
+    }))
+    assert.equal(inherited.colorOutput, SRGB)
+    assert.equal(inherited._colorRequest, null)
+    assert.equal(inherited._gamutQuery, null)
+
+    const ownUndef = new WebGL2Backend(gl, null, { colorOutput: undefined, colorRequest: undefined })
+    assert.equal(ownUndef.colorOutput, SRGB)
+    assert.equal(ownUndef._colorRequest, null)
+
+    const ownReq = { requested: DISPLAY_P3, env: display(true) }
+    const ownSet = new WebGL2Backend(gl, null, { colorOutput: DISPLAY_P3, colorRequest: ownReq })
+    assert.equal(ownSet.colorOutput, DISPLAY_P3)
+    assert.equal(ownSet._colorRequest, ownReq)
+
+    // present(textureId, options): inherited gamut must resolve to clamped (not unclamped p3)
+    const seen = []
+    const stubGl = {
+        FRAMEBUFFER: 1,
+        bindFramebuffer() {},
+        viewport() {},
+        drawingBufferWidth: 1,
+        drawingBufferHeight: 1,
+    }
+    const presentBackend = Object.create(WebGL2Backend.prototype)
+    presentBackend.gl = stubGl
+    presentBackend.colorOutput = DISPLAY_P3
+    presentBackend.textures = new Map([['out', {}]])
+    presentBackend.presentProgram = {}
+    presentBackend.fullscreenVAO = {}
+    presentBackend._displayP3PresentPrograms = {}
+    presentBackend.createDisplayP3PresentProgram = (opts) => { seen.push(opts); return null }
+    const savedError = console.error
+    console.error = () => {}
+    try {
+        presentBackend.present('out', Object.create({ gamut: 'p3' }))
+        presentBackend._displayP3PresentPrograms = {}
+        presentBackend.present('out', { gamut: undefined })
+        presentBackend._displayP3PresentPrograms = {}
+        presentBackend.present('out', { gamut: 'p3' })
+    } finally {
+        console.error = savedError
+    }
+    assert.deepEqual(seen, [{ unclamped: false }, { unclamped: false }, { unclamped: true }])
+})

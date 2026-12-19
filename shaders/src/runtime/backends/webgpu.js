@@ -525,7 +525,13 @@ export class WebGPUBackend extends Backend {
         if (!device || typeof device !== 'object') {
             throw new TypeError('WebGPUBackend requires a GPUDevice object')
         }
-        const { canvasConfiguration = null, colorOutput = SRGB, colorRequest = null } = (options && typeof options === 'object') ? options : {}
+        const opts = (options && typeof options === 'object') ? options : {}
+        const rawCanvasConfiguration = Object.hasOwn(opts, 'canvasConfiguration') ? opts.canvasConfiguration : undefined
+        const canvasConfiguration = rawCanvasConfiguration === undefined ? null : rawCanvasConfiguration
+        const rawColorOutput = Object.hasOwn(opts, 'colorOutput') ? opts.colorOutput : undefined
+        const colorOutput = rawColorOutput === undefined ? SRGB : rawColorOutput
+        const rawColorRequest = Object.hasOwn(opts, 'colorRequest') ? opts.colorRequest : undefined
+        const colorRequest = rawColorRequest === undefined ? null : rawColorRequest
         super(device)
         this.device = device
         this.context = context
@@ -617,7 +623,10 @@ export class WebGPUBackend extends Backend {
 
     createFrameExportQueue(options = {}) {
         const opts = options && typeof options === 'object' ? options : {}
-        const { gpuConstants = globalThis, ...queueOptions } = opts
+        const rawGpuConstants = Object.hasOwn(opts, 'gpuConstants') ? opts.gpuConstants : undefined
+        const gpuConstants = rawGpuConstants === undefined ? globalThis : rawGpuConstants
+        const queueOptions = { ...opts }
+        delete queueOptions.gpuConstants
         return new FrameExportQueue(
             new WebGPUFrameExportAdapter(this, gpuConstants),
             queueOptions
@@ -5259,7 +5268,9 @@ export class WebGPUBackend extends Backend {
      * @param {string|null} [options.gamut] - The program's gamut directive: 'p3' skips the sRGB clamp on a Display P3 canvas
      */
     present(textureId, options = {}) {
-        const { gamut = null } = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const rawGamut = Object.hasOwn(opts, 'gamut') ? opts.gamut : undefined
+        const gamut = rawGamut === undefined ? null : rawGamut
         if (!this.context) return
 
         const tex = this.textures.get(textureId)

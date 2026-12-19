@@ -1052,3 +1052,39 @@ test('destroySlot preserves and rethrows falsy thrown values without skipping la
         }
     }
 })
+
+test('GAP-792: WebGPUBackend.createFrameExportQueue requires own gpuConstants option property', () => {
+    const device = new FakeDevice()
+    const backend = Object.create(WebGPUBackend.prototype)
+    backend.device = device
+    backend.queue = device.queue
+    backend.textures = new Map()
+
+    const sentinel = { GPUTextureUsage: { COPY_SRC: 1 }, GPUBufferUsage: { MAP_READ: 1 }, GPUMapMode: { READ: 1 } }
+    const saved = {
+        tex: globalThis.GPUTextureUsage,
+        buf: globalThis.GPUBufferUsage,
+        map: globalThis.GPUMapMode,
+    }
+    globalThis.GPUTextureUsage = GPU.GPUTextureUsage
+    globalThis.GPUBufferUsage = GPU.GPUBufferUsage
+    globalThis.GPUMapMode = GPU.GPUMapMode
+    try {
+        const inheritedOpts = Object.assign(Object.create({ gpuConstants: sentinel }), { slots: 2 })
+        const qInherited = backend.createFrameExportQueue(inheritedOpts)
+        assert.equal(qInherited.adapter.gpuConstants, globalThis)
+        assert.equal(qInherited._slots.length, 2)
+
+        const qUndef = backend.createFrameExportQueue({ gpuConstants: undefined, slots: 2 })
+        assert.equal(qUndef.adapter.gpuConstants, globalThis)
+        assert.equal(qUndef._slots.length, 2)
+
+        const qOwn = backend.createFrameExportQueue({ gpuConstants: sentinel, slots: 2 })
+        assert.equal(qOwn.adapter.gpuConstants, sentinel)
+        assert.equal(qOwn._slots.length, 2)
+    } finally {
+        if (saved.tex === undefined) delete globalThis.GPUTextureUsage; else globalThis.GPUTextureUsage = saved.tex
+        if (saved.buf === undefined) delete globalThis.GPUBufferUsage; else globalThis.GPUBufferUsage = saved.buf
+        if (saved.map === undefined) delete globalThis.GPUMapMode; else globalThis.GPUMapMode = saved.map
+    }
+})

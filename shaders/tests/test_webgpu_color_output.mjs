@@ -349,3 +349,46 @@ test('the srgb path has no canvas copy', async () => {
     backend.present('out')
     assert.equal(gpu.submissions[0].some(command => command.copy), false)
 })
+
+test('GAP-792: WebGPUBackend constructor and present require own option properties', () => {
+    const inherited = new WebGPUBackend({ queue: null }, null, Object.create({
+        canvasConfiguration: { format: P3_CANVAS_FORMAT },
+        colorOutput: DISPLAY_P3,
+        colorRequest: { requested: DISPLAY_P3, configuration: { format: 'bgra8unorm' }, env: display(true) },
+    }))
+    assert.equal(inherited.colorOutput, SRGB)
+    assert.equal(inherited._colorRequest, null)
+    assert.equal(inherited.canvasFormat, null)
+
+    const ownUndef = new WebGPUBackend({ queue: null }, null, {
+        canvasConfiguration: undefined,
+        colorOutput: undefined,
+        colorRequest: undefined,
+    })
+    assert.equal(ownUndef.colorOutput, SRGB)
+    assert.equal(ownUndef._colorRequest, null)
+    assert.equal(ownUndef.canvasFormat, null)
+
+    const ownReq = { requested: DISPLAY_P3, configuration: { format: 'bgra8unorm' }, env: display(true) }
+    const ownSet = new WebGPUBackend({ queue: null }, null, {
+        canvasConfiguration: { format: P3_CANVAS_FORMAT },
+        colorOutput: DISPLAY_P3,
+        colorRequest: ownReq,
+    })
+    assert.equal(ownSet.colorOutput, DISPLAY_P3)
+    assert.equal(ownSet._colorRequest, ownReq)
+    assert.equal(ownSet.canvasFormat, P3_CANVAS_FORMAT)
+
+    // present(textureId, options): inherited gamut must resolve to clamped (not unclamped p3)
+    const { backend } = backendFor('supports')
+    const origGetBlit = backend.getBlitPipeline.bind(backend)
+    const call = (opts) => {
+        const seen = []
+        backend.getBlitPipeline = (blitOpts) => { seen.push(blitOpts.unclamped); return origGetBlit(blitOpts) }
+        backend.present('out', opts)
+        return seen
+    }
+    assert.deepEqual(call(Object.create({ gamut: 'p3' })), call({ gamut: undefined }))
+    assert.equal(call(Object.create({ gamut: 'p3' })).every(v => v === false), true)
+    assert.equal(call({ gamut: 'p3' }).every(v => v === true), true)
+})

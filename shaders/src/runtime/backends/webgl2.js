@@ -212,7 +212,11 @@ export class WebGL2Backend extends Backend {
         if (!context || typeof context !== 'object') {
             throw new TypeError('WebGL2Backend requires a WebGL2 rendering context')
         }
-        const { colorOutput = SRGB, colorRequest = null } = (options && typeof options === 'object') ? options : {}
+        const opts = (options && typeof options === 'object') ? options : {}
+        const rawColorOutput = Object.hasOwn(opts, 'colorOutput') ? opts.colorOutput : undefined
+        const colorOutput = rawColorOutput === undefined ? SRGB : rawColorOutput
+        const rawColorRequest = Object.hasOwn(opts, 'colorRequest') ? opts.colorRequest : undefined
+        const colorRequest = rawColorRequest === undefined ? null : rawColorRequest
         super(context)
         this.gl = context
         this.canvas = canvas || context.canvas || null
@@ -3541,7 +3545,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
      * @param {string|null} [options.gamut] - The program's gamut directive: 'p3' skips the sRGB clamp on a Display P3 canvas
      */
     present(textureId, options = {}) {
-        const { gamut = null } = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' ? options : {}
+        const rawGamut = Object.hasOwn(opts, 'gamut') ? opts.gamut : undefined
+        const gamut = rawGamut === undefined ? null : rawGamut
         const gl = this.gl
         const tex = this.textures.get(textureId)
         if (!tex || !this.presentProgram || !this.fullscreenVAO) {
