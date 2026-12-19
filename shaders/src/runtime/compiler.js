@@ -9,6 +9,10 @@ import { allocateResources } from './resources.js'
 import { createPipeline } from './pipeline.js'
 import { compileScene, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function normalizeOptions(options) {
     return options && typeof options === 'object' && !Array.isArray(options) ? options : {}
 }
@@ -53,7 +57,7 @@ export function compileGraph(source, options = {}) {
     // Stage 2: Expand logical graph into render passes
     const { passes, errors: expandErrors, programs, textureSpecs, renderSurface, mediaSteps, elementKeys, stepStateKeys } = expand(
         compilationResult,
-        { shaderOverrides: opts.shaderOverrides }
+        { shaderOverrides: ownProp(opts, 'shaderOverrides') }
     )
 
     if (expandErrors?.length > 0) {
@@ -119,7 +123,7 @@ export async function createRuntime(source, options = {}) {
     // Callers that have already compiled the source — CanvasRenderer.compile()
     // builds a graph to detect scene programs — pass it in rather than paying
     // for a second parse, validate, expand and allocation pass on every edit.
-    const graph = opts.graph ?? compileGraph(source, opts)
+    const graph = ownProp(opts, 'graph') ?? compileGraph(source, opts)
     const pipeline = await createPipeline(graph, opts)
     return pipeline
 }
@@ -286,36 +290,39 @@ function extractTextureSpecs(passes, options, textureSpecs = {}) {
     for (const [texId, effectSpec] of Object.entries(textureSpecs)) {
         const spec = {
             // Preserve original dimension specs - use 'screen' as default for dynamic resizing
-            width: effectSpec.width || 'screen',
-            height: effectSpec.height || 'screen',
-            format: effectSpec.format || 'rgba16f',
+            width: ownProp(effectSpec, 'width') || 'screen',
+            height: ownProp(effectSpec, 'height') || 'screen',
+            format: ownProp(effectSpec, 'format') || 'rgba16f',
             // copyDst is required so the chain-handoff path can target this texture
             // via copyTextureToTexture, and so updateTextureFromSource /
             // copyExternalImageToTexture can write into it without Dawn rejecting
             // with "Destination texture needs to have CopyDst usage".
-            usage: effectSpec.usage || ['render', 'sample', 'copySrc', 'copyDst']
+            usage: ownProp(effectSpec, 'usage') || ['render', 'sample', 'copySrc', 'copyDst']
         }
         // Handle 3D textures
-        if (effectSpec.is3D) {
-            spec.depth = effectSpec.depth || effectSpec.width || 64
+        if (ownProp(effectSpec, 'is3D')) {
+            spec.depth = ownProp(effectSpec, 'depth') || ownProp(effectSpec, 'width') || 64
             spec.is3D = true
             spec.usage = ['storage', 'sample', 'copySrc', 'copyDst']
             // Definition-level filtering policy for 3D textures ('nearest' or
             // 'linear'). The backends read this when creating the 3D texture
             // and when selecting the sampling mode.
-            if (effectSpec.filter) {
-                spec.filter = effectSpec.filter
+            const filter = ownProp(effectSpec, 'filter')
+            if (filter) {
+                spec.filter = filter
             }
         } else {
             // 2D-only allocation policies. `mipmaps` allocates a full mip chain
             // that the pipeline regenerates after each frame that renders to the
             // texture. `persistent` preserves contents when the texture is
             // recreated at a new size (resize / parameter-driven recreation).
-            if (effectSpec.mipmaps !== undefined) {
-                spec.mipmaps = effectSpec.mipmaps
+            const mipmaps = ownProp(effectSpec, 'mipmaps')
+            if (mipmaps !== undefined) {
+                spec.mipmaps = mipmaps
             }
-            if (effectSpec.persistent !== undefined) {
-                spec.persistent = effectSpec.persistent
+            const persistent = ownProp(effectSpec, 'persistent')
+            if (persistent !== undefined) {
+                spec.persistent = persistent
             }
         }
         textures.set(texId, spec)
@@ -492,10 +499,10 @@ export function compileGraphFor(pipeline, newSource, options = {}) {
         // Same handoff as createRuntime: CanvasRenderer.compile() has already
         // compiled this source to detect a scene program, and a live edit is
         // one keystroke, so re-parsing it here doubles the cost of every one.
-        return opts.graph ?? compileGraph(newSource, {
+        return ownProp(opts, 'graph') ?? compileGraph(newSource, {
             width: pipeline?.width,
             height: pipeline?.height,
-            shaderOverrides: opts.shaderOverrides
+            shaderOverrides: ownProp(opts, 'shaderOverrides')
         })
     } catch (error) {
         console.error('Recompilation failed:', formatError(error))

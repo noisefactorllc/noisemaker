@@ -33,7 +33,8 @@ import {
     mergeIntoEnums, stdEnums
 } from '../src/index.js'
 import { ops } from '../src/lang/ops.js'
-import { compileGraph, recompile, swapGraph } from '../src/runtime/compiler.js'
+import { compileGraph, compileGraphFor, recompile, swapGraph } from '../src/runtime/compiler.js'
+import SolidEffect from '../effects/synth/solid/definition.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 
@@ -604,6 +605,63 @@ render(o0)`)
             unregisterEffect(k)
             delete ops[k]
         }
+    }
+})
+
+check('GAP-783: compileGraph, compileGraphFor, and extractTextureSpecs require own properties', () => {
+    const solidInst = typeof SolidEffect === 'function' ? new SolidEffect() : SolidEffect
+    const solidWithProtoTex = Object.create(solidInst)
+    solidWithProtoTex.func = solidInst.func
+    solidWithProtoTex.globals = solidInst.globals
+    solidWithProtoTex.passes = solidInst.passes
+    solidWithProtoTex.textures = {
+        tex_proto_783: Object.assign(Object.create({
+            width: 32,
+            height: 16,
+            format: 'r32f',
+            mipmaps: true,
+            persistent: true
+        }), {})
+    }
+    registerEffect('user.solid783', solidWithProtoTex)
+    registerOp('user.solid783', { name: 'solid783', args: [] })
+    registerStarterOps(['user.solid783'])
+    try {
+        const inheritedGraph = compileGraph(
+            'search user\nsolid783().write(o0)',
+            Object.create({ shaderOverrides: { 0: { wgsl: '// inherited' } } })
+        )
+        assert.strictEqual(Object.hasOwn(inheritedGraph.programs, 'node_0_wgsl'), false)
+        const protoTexSpec = inheritedGraph.textures.get('tex_proto_783')
+        if (protoTexSpec) {
+            assert.strictEqual(protoTexSpec.width, 'screen')
+            assert.strictEqual(protoTexSpec.height, 'screen')
+            assert.strictEqual(protoTexSpec.format, 'rgba16f')
+            assert.strictEqual(protoTexSpec.mipmaps, undefined)
+            assert.strictEqual(protoTexSpec.persistent, undefined)
+        }
+
+        const ownOverrideGraph = compileGraph(
+            'search user\nsolid783().write(o0)',
+            { shaderOverrides: { 0: { wgsl: '// own' } } }
+        )
+        assert.strictEqual(Object.hasOwn(ownOverrideGraph.programs, 'node_0_wgsl'), true)
+
+        const sentinel = { id: 'sentinel' }
+        const forInherited = compileGraphFor(
+            { width: 64, height: 64 },
+            'search user\nsolid783().write(o0)',
+            Object.create({ graph: sentinel, shaderOverrides: { 0: { wgsl: '// inherited-for' } } })
+        )
+        assert.ok(forInherited && forInherited !== sentinel)
+        assert.strictEqual(Object.hasOwn(forInherited.programs, 'node_0_wgsl'), false)
+        assert.strictEqual(
+            compileGraphFor({ width: 64, height: 64 }, 'search user\nsolid783().write(o0)', { graph: sentinel }),
+            sentinel
+        )
+    } finally {
+        unregisterEffect('user.solid783')
+        delete ops['user.solid783']
     }
 })
 
