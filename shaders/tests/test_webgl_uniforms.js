@@ -86,4 +86,38 @@ assert.deepStrictEqual(
 assert.deepStrictEqual(bound(plain, EFFECT_STATE), components)
 assert.deepStrictEqual(bound(plain, SCENE_STATE), components)
 
+// GAP-773: packed-uniform layout helpers must require own properties.
+{
+  const gl = new WebGL2Backend({})
+  assert.deepStrictEqual(
+    gl.normalizePackedUniformLayout({ x: Object.create({ slot: 3, components: 'xy' }) }),
+    [{ name: 'x', slot: undefined, components: undefined }]
+  )
+  assert.strictEqual(gl.getPackedUniformLayoutSize([Object.create({ slot: 3, components: 'xy' })]), 16)
+  assert.strictEqual(gl.getPackedUniformLayoutSize([{ slot: 3, components: 'xy' }]), 64)
+  assert.strictEqual(
+    gl.getPackedUniformLayoutSize(Object.assign(Object.create({ structSize: 64 }), { type: 'byte', layout: [] })),
+    16
+  )
+  assert.strictEqual(
+    gl.getPackedUniformLayoutSize({ type: 'byte', layout: [], structSize: 64 }),
+    64
+  )
+  assert.strictEqual(
+    gl.packUniformsWithLayout({ x: [1, 2] }, [Object.create({ name: 'x', slot: 1, components: 'xy' })]).byteLength,
+    16
+  )
+  assert.strictEqual(
+    gl.packUniformsWithLayout({ x: [1, 2] }, { x: Object.create({ slot: 1, components: 'xy' }) }).byteLength,
+    16
+  )
+  const inhByte = gl.packUniformsWithLayout({ x: 1.5 }, Object.assign(Object.create({ layout: [{ name: 'x', offset: 0, size: 4, type: 'f32' }] }), { type: 'byte' }))
+  assert.strictEqual(new DataView(inhByte.buffer, inhByte.byteOffset, inhByte.byteLength).getFloat32(0, true), 0)
+  const ownArr = gl.packUniformsWithLayout({ x: [1, 2] }, [{ name: 'x', slot: 1, components: 'xy' }])
+  assert.strictEqual(ownArr.byteLength, 32)
+  const ownView = new DataView(ownArr.buffer, ownArr.byteOffset, ownArr.byteLength)
+  assert.strictEqual(ownView.getFloat32(16, true), 1)
+  assert.strictEqual(ownView.getFloat32(20, true), 2)
+}
+
 console.log('All WebGL uniform tests passed')

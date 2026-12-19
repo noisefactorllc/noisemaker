@@ -544,5 +544,29 @@ test('GAP-774: WebGPUBackend._resolveComputeTargetTexture requires own propertie
     )
 })
 
+test('GAP-773: WebGPUBackend.packUniformsWithLayout requires own properties', () => {
+    const b = new WebGPUBackend({})
+    assert.strictEqual(
+        b.packUniformsWithLayout({ x: [1, 2] }, [Object.create({ name: 'x', slot: 1, components: 'xy' })]).byteLength,
+        16
+    )
+    assert.strictEqual(
+        b.packUniformsWithLayout({ x: [1, 2] }, { x: Object.create({ slot: 1, components: 'xy' }) }).byteLength,
+        16
+    )
+    const inhByte = b.packUniformsWithLayout({ x: 1.5 }, Object.assign(Object.create({ layout: [{ name: 'x', offset: 0, size: 4, type: 'f32' }] }), { type: 'byte' }))
+    assert.strictEqual(new DataView(inhByte.buffer, inhByte.byteOffset, inhByte.byteLength).getFloat32(0, true), 0)
+    const ownArr = b.packUniformsWithLayout({ x: [1, 2] }, [{ name: 'x', slot: 1, components: 'xy' }])
+    assert.strictEqual(ownArr.byteLength, 32)
+    const ownView = new DataView(ownArr.buffer, ownArr.byteOffset, ownArr.byteLength)
+    assert.strictEqual(ownView.getFloat32(16, true), 1)
+    assert.strictEqual(ownView.getFloat32(20, true), 2)
+    const ownObj = b.packUniformsWithLayout({ x: [3, 4] }, { x: { slot: 1, components: 'xy' } })
+    assert.strictEqual(ownObj.byteLength, 32)
+    const ownObjView = new DataView(ownObj.buffer, ownObj.byteOffset, ownObj.byteLength)
+    assert.strictEqual(ownObjView.getFloat32(16, true), 3)
+    assert.strictEqual(ownObjView.getFloat32(20, true), 4)
+})
+
 console.log(`\nWebGPU struct layout: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

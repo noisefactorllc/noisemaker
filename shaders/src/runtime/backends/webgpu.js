@@ -5021,7 +5021,8 @@ export class WebGPUBackend extends Backend {
         }
         // Check for byte-based layout format
         if (this._isByteLayout(layout)) {
-            return this.packUniformsWithByteLayout(uniforms, layout.layout)
+            const entries = Object.hasOwn(layout, 'layout') ? layout.layout : undefined
+            return this.packUniformsWithByteLayout(uniforms, entries)
         }
 
         // Normalize layout to array format without allocating on the already-array hot path
@@ -5031,7 +5032,11 @@ export class WebGPUBackend extends Backend {
             layoutArray = []
             for (const [name, spec] of Object.entries(layout)) {
                 if (!spec || typeof spec !== 'object') continue
-                layoutArray.push({ name, slot: spec.slot, components: spec.components })
+                layoutArray.push({
+                    name,
+                    slot: Object.hasOwn(spec, 'slot') ? spec.slot : undefined,
+                    components: Object.hasOwn(spec, 'components') ? spec.components : undefined
+                })
             }
         }
 
@@ -5039,8 +5044,9 @@ export class WebGPUBackend extends Backend {
         let maxSlot = 0
         for (const entry of layoutArray) {
             if (!entry || typeof entry !== 'object') continue
-            if (this._isValidPackedSlot(entry.slot)) {
-                maxSlot = Math.max(maxSlot, entry.slot)
+            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
+            if (this._isValidPackedSlot(slot)) {
+                maxSlot = Math.max(maxSlot, slot)
             }
         }
 
@@ -5051,16 +5057,19 @@ export class WebGPUBackend extends Backend {
 
         for (const entry of layoutArray) {
             if (!entry || typeof entry !== 'object') continue
-            if (!this._isValidPackedSlot(entry.slot)) continue
-            const compOff = this._packedComponentOffset(entry.components)
+            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
+            if (!this._isValidPackedSlot(slot)) continue
+            const components = Object.hasOwn(entry, 'components') ? entry.components : undefined
+            const compOff = this._packedComponentOffset(components)
             if (compOff < 0) continue
-            const value = this._resolveUniformAlias(entry.name, uniforms)
+            const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
+            const value = this._resolveUniformAlias(name, uniforms)
             if (value === undefined || value === null) {
                 continue
             }
 
-            const offset = entry.slot * 16 + compOff
-            const count = entry.components.length
+            const offset = slot * 16 + compOff
+            const count = components.length
 
             if (count === 1) {
                 if (typeof value === 'boolean') {

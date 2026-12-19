@@ -2562,12 +2562,17 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     getPackedUniformLayoutSize(layout) {
-        if (this._isByteLayout(layout)) return this._byteLayoutSize(layout.layout, layout.structSize)
+        if (this._isByteLayout(layout)) {
+            const entries = Object.hasOwn(layout, 'layout') ? layout.layout : undefined
+            const structSize = Object.hasOwn(layout, 'structSize') ? layout.structSize : undefined
+            return this._byteLayoutSize(entries, structSize)
+        }
         const layoutArray = this.normalizePackedUniformLayout(layout)
         let maxSlot = 0
         for (const entry of layoutArray) {
-            if (Number.isFinite(entry.slot) && entry.slot >= 0) {
-                maxSlot = Math.max(maxSlot, entry.slot)
+            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
+            if (Number.isFinite(slot) && slot >= 0) {
+                maxSlot = Math.max(maxSlot, slot)
             }
         }
         return (maxSlot + 1) * 16
@@ -2588,7 +2593,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const layoutArray = []
         for (const [name, spec] of Object.entries(layout)) {
             if (!spec || typeof spec !== 'object') continue
-            layoutArray.push({ name, slot: spec.slot, components: spec.components })
+            layoutArray.push({
+                name,
+                slot: Object.hasOwn(spec, 'slot') ? spec.slot : undefined,
+                components: Object.hasOwn(spec, 'components') ? spec.components : undefined
+            })
         }
         return layoutArray
     }
@@ -3238,14 +3247,16 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
     packUniformsWithLayout(uniforms, layout, minSize = 0) {
         if (this._isByteLayout(layout)) {
-            return this.packUniformsWithByteLayout(uniforms, layout.layout, minSize)
+            const entries = Object.hasOwn(layout, 'layout') ? layout.layout : undefined
+            return this.packUniformsWithByteLayout(uniforms, entries, minSize)
         }
 
         const layoutArray = this.normalizePackedUniformLayout(layout)
         let maxSlot = 0
         for (const entry of layoutArray) {
-            if (this._isValidPackedSlot(entry.slot)) {
-                maxSlot = Math.max(maxSlot, entry.slot)
+            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
+            if (this._isValidPackedSlot(slot)) {
+                maxSlot = Math.max(maxSlot, slot)
             }
         }
 
@@ -3261,14 +3272,17 @@ ${MEDIA_DISPLAY_P3_GLSL}
         bytes.fill(0, 0, bufferSize)
 
         for (const entry of layoutArray) {
-            if (!this._isValidPackedSlot(entry.slot)) continue
-            const compOff = this._packedComponentOffset(entry.components)
+            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
+            if (!this._isValidPackedSlot(slot)) continue
+            const components = Object.hasOwn(entry, 'components') ? entry.components : undefined
+            const compOff = this._packedComponentOffset(components)
             if (compOff < 0) continue
-            const value = this._resolveUniformAlias(entry.name, uniforms)
+            const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
+            const value = this._resolveUniformAlias(name, uniforms)
             if (value === undefined || value === null) continue
 
-            const offset = entry.slot * 16 + compOff
-            const count = entry.components.length
+            const offset = slot * 16 + compOff
+            const count = components.length
             if (count === 1) {
                 if (typeof value === 'boolean') {
                     view.setFloat32(offset, value ? 1.0 : 0.0, true)
