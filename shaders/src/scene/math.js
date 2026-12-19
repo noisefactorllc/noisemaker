@@ -497,7 +497,7 @@ export function tileOrthographicMatrix(out, height, near, far, tile) {
 }
 
 export function reflectPointAcrossPlane(out, point, planePoint, planeNormal) {
-  assertVec(out, 3, 'reflectPointAcrossPlane out')
+  assertOutBuffer(out, 3, 'reflectPointAcrossPlane out')
   assertVec(point, 3, 'reflectPointAcrossPlane point')
   assertVec(planePoint, 3, 'reflectPointAcrossPlane planePoint')
   assertVec(planeNormal, 3, 'reflectPointAcrossPlane planeNormal')
@@ -512,7 +512,7 @@ export function reflectPointAcrossPlane(out, point, planePoint, planeNormal) {
 }
 
 export function reflectDirectionAcrossPlane(out, direction, planeNormal) {
-  assertVec(out, 3, 'reflectDirectionAcrossPlane out')
+  assertOutBuffer(out, 3, 'reflectDirectionAcrossPlane out')
   assertVec(direction, 3, 'reflectDirectionAcrossPlane direction')
   assertVec(planeNormal, 3, 'reflectDirectionAcrossPlane planeNormal')
   const projection =
@@ -526,8 +526,8 @@ export function reflectDirectionAcrossPlane(out, direction, planeNormal) {
 }
 
 export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
-  assertVec(pointOut, 3, 'planeFromWorldMatrix pointOut')
-  assertVec(normalOut, 3, 'planeFromWorldMatrix normalOut')
+  assertOutBuffer(pointOut, 3, 'planeFromWorldMatrix pointOut')
+  assertOutBuffer(normalOut, 3, 'planeFromWorldMatrix normalOut')
   assertVec(worldMatrix, 16, 'planeFromWorldMatrix worldMatrix')
   pointOut[0] = worldMatrix[12]
   pointOut[1] = worldMatrix[13]

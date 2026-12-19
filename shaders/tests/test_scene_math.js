@@ -669,18 +669,19 @@ console.log('Scene math tests passed')
   const m16 = new Float32Array(16)
   m16[0] = m16[5] = m16[10] = m16[15] = 1
 
+  for (const badOut of [null, undefined, 42, new Float32Array(2)]) {
+    assert.throws(() => reflectPointAcrossPlane(badOut, v3, v3, v3), TypeError)
+    assert.throws(() => reflectDirectionAcrossPlane(badOut, v3, v3), TypeError)
+    assert.throws(() => planeFromWorldMatrix(badOut, out3, m16), TypeError)
+    assert.throws(() => planeFromWorldMatrix(out3, badOut, m16), TypeError)
+  }
   for (const bad of [null, undefined, 42, [1, 2]]) {
-    assert.throws(() => reflectPointAcrossPlane(bad, v3, v3, v3), TypeError)
     assert.throws(() => reflectPointAcrossPlane(out3, bad, v3, v3), TypeError)
     assert.throws(() => reflectPointAcrossPlane(out3, v3, bad, v3), TypeError)
     assert.throws(() => reflectPointAcrossPlane(out3, v3, v3, bad), TypeError)
 
-    assert.throws(() => reflectDirectionAcrossPlane(bad, v3, v3), TypeError)
     assert.throws(() => reflectDirectionAcrossPlane(out3, bad, v3), TypeError)
     assert.throws(() => reflectDirectionAcrossPlane(out3, v3, bad), TypeError)
-
-    assert.throws(() => planeFromWorldMatrix(bad, out3, m16), TypeError)
-    assert.throws(() => planeFromWorldMatrix(out3, bad, m16), TypeError)
   }
   for (const badMat of [null, undefined, 42, new Float32Array(15)]) {
     assert.throws(() => planeFromWorldMatrix(out3, [0, 0, 0], badMat), TypeError)
