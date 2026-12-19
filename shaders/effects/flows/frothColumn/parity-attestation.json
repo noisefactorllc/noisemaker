@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothColumn",
-  "sourceHash": "d5fad82b68f220c186442e419d9ad5c24c915cf1c4f292c9a25dcb1c3deb6417",
+  "sourceHash": "cdfae9750121b876a271e6e7182612b347fd2a3b3416093580d5751ef7c26f7c",
   "caseHash": "9c0e3d7f03a2661e917f5f39dfbd79f17abe3f3fa6556c30a856f43d4b451ffd",
   "resolution": [
     64,
