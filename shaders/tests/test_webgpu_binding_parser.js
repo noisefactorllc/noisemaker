@@ -665,6 +665,21 @@ test('WebGPUBackend.resolveWorkgroups infers dimensions from pass.storageTexture
             throw new Error(`expected [8,6,12] for 3D storage target, got ${JSON.stringify(volWg)}`)
         }
 
+        backend.textures.set('render_write', { width: 17, height: 9 })
+        const state = { graph: { renderSurface: 'o1' }, writeSurfaces: { o1: 'render_write' } }
+        for (const [overrides, expected] of [
+            [{ storageTextures: { outTex: 'outputTex' } }, [3, 2, 1]],
+            [{ outputs: { other: 'node_0_vol', color: 'render_write' } }, [3, 2, 1]],
+            [{ outputs: { color: 'missing' } }, [32, 32, 1]],
+            [{ size: { width: 5, height: 7 } }, [5, 7, 1]],
+            [{ workgroups: [7, 3, 4] }, [7, 3, 4]]
+        ]) {
+            const actual = backend.resolveWorkgroups({ ...pass, ...overrides }, state)
+            if (JSON.stringify(actual) !== JSON.stringify(expected)) {
+                throw new Error(`dispatch for ${JSON.stringify(overrides)}: expected ${expected}, got ${actual}`)
+            }
+        }
+
         // Missing target falls back to screen dimensions and throws when neither is available.
         const fallbackWg = backend.resolveWorkgroups({ id: 'missing_target', storageTextures: { outTex: 'missing' } }, { screenWidth: 80, screenHeight: 40 })
         if (JSON.stringify(fallbackWg) !== '[10,5,1]') {
