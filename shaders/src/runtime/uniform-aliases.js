@@ -24,14 +24,15 @@ const UNSAFE_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
  * @returns {boolean} True if any aliased uniform was written
  */
 export function writeUniformAliases(pass, paramName, uniformName, value, options = {}) {
-    const aliases = pass?.uniformAliases
-    const uniforms = pass?.uniforms
+    if (!pass || typeof pass !== 'object') return false
+    const aliases = Object.hasOwn(pass, 'uniformAliases') ? pass.uniformAliases : undefined
+    const uniforms = Object.hasOwn(pass, 'uniforms') ? pass.uniforms : undefined
     if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return false
     if (!uniforms || typeof uniforms !== 'object') return false
     const hasParam = typeof paramName === 'string' && paramName.length > 0
     const hasUniform = typeof uniformName === 'string' && uniformName.length > 0
     if (!hasParam && !hasUniform) return false
-    const shouldSkip = options && typeof options === 'object' && typeof options.shouldSkip === 'function'
+    const shouldSkip = options && typeof options === 'object' && Object.hasOwn(options, 'shouldSkip') && typeof options.shouldSkip === 'function'
         ? options.shouldSkip
         : null
     let wrote = false

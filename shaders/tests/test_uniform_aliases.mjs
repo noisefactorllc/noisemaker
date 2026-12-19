@@ -456,3 +456,28 @@ describe('uniform layout packing', () => {
         })
     }
 })
+
+test('GAP-776: writeUniformAliases requires own uniformAliases, uniforms, and shouldSkip', () => {
+    const u1 = {}
+    const inhPass = Object.create({ uniformAliases: { a: 'p' }, uniforms: u1 })
+    assert.equal(writeUniformAliases(inhPass, 'p', 'u', 42), false)
+    assert.deepEqual(u1, {})
+
+    const u2 = {}
+    const inhAliases = Object.assign(Object.create({ uniformAliases: { a: 'p' } }), { uniforms: u2 })
+    assert.equal(writeUniformAliases(inhAliases, 'p', 'u', 42), false)
+    assert.deepEqual(u2, {})
+
+    const u3 = {}
+    const inhUniforms = Object.assign(Object.create({ uniforms: u3 }), { uniformAliases: { a: 'p' } })
+    assert.equal(writeUniformAliases(inhUniforms, 'p', 'u', 42), false)
+    assert.deepEqual(u3, {})
+
+    const u4 = { a: 1 }
+    const ownPass = { uniformAliases: { a: 'p' }, uniforms: u4 }
+    assert.equal(writeUniformAliases(ownPass, 'p', 'u', 99, Object.create({ shouldSkip: () => true })), true)
+    assert.equal(u4.a, 99)
+
+    assert.equal(writeUniformAliases(ownPass, 'p', 'u', 123, { shouldSkip: () => true }), false)
+    assert.equal(u4.a, 99)
+})
