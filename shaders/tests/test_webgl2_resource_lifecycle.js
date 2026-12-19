@@ -2689,6 +2689,48 @@ test('GAP-814: updateTextureFromSource requires own flipY and context2d option p
     }
 })
 
+test('GAP-824: WebGL2Backend.destroy requires own skipTextures and loseContext option properties', () => {
+    const make = () => {
+        const { gl: rawGl } = createTrackingGL()
+        let lostCount = 0
+        const gl = new Proxy(rawGl, {
+            get(target, prop, receiver) {
+                if (prop === 'getExtension') {
+                    return (name) => name === 'WEBGL_lose_context' ? { loseContext: () => { lostCount++ } } : target.getExtension(name)
+                }
+                const value = Reflect.get(target, prop, receiver)
+                return typeof value === 'function' ? value.bind(target) : value
+            }
+        })
+        const b = new WebGL2Backend(gl)
+        b.init()
+        let destroyed = 0
+        b.textures.set('t1', { handle: {} })
+        b.destroyTexture = (id) => { destroyed++; b.textures.delete(id) }
+        return { b, getLost: () => lostCount, getDestroyed: () => destroyed }
+    }
+
+    const inhSkip = make()
+    inhSkip.b.destroy(Object.create({ skipTextures: true, loseContext: true }))
+    assertEqual(inhSkip.getDestroyed(), 1, 'inherited skipTextures must be ignored')
+    assertEqual(inhSkip.getLost(), 0, 'inherited loseContext must be ignored')
+
+    const shadowed = make()
+    shadowed.b.destroy(Object.assign(Object.create({ skipTextures: true, loseContext: true }), { skipTextures: undefined, loseContext: undefined }))
+    assertEqual(shadowed.getDestroyed(), 1, 'own undefined skipTextures must shadow prototype')
+    assertEqual(shadowed.getLost(), 0, 'own undefined loseContext must shadow prototype')
+
+    const own = make()
+    own.b.destroy({ skipTextures: true, loseContext: true })
+    assertEqual(own.getDestroyed(), 0, 'own skipTextures: true must skip texture destruction')
+    assertEqual(own.getLost(), 1, 'own loseContext: true must trigger loseContext')
+
+    const nil = make()
+    nil.b.destroy(null)
+    assertEqual(nil.getDestroyed(), 1, 'null options must destroy textures')
+    assertEqual(nil.getLost(), 0, 'null options must not lose context')
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

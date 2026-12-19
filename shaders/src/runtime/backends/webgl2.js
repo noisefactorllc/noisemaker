@@ -3622,7 +3622,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
             return
         }
 
-        if (!options?.skipTextures) {
+        const opts = options && typeof options === 'object' ? options : null
+        const skipTextures = opts && Object.hasOwn(opts, 'skipTextures') ? opts.skipTextures : false
+        if (!skipTextures) {
             // Delete textures and associated framebuffers
             for (const id of Array.from(this.textures.keys())) {
                 this.destroyTexture(id)
@@ -3721,7 +3723,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         this._inFrame = false
         this._offFrameUploadBytes = 0
 
-        if (options?.loseContext) {
+        const loseContext = opts && Object.hasOwn(opts, 'loseContext') ? opts.loseContext : false
+        if (loseContext) {
             const loseCtx = gl.getExtension('WEBGL_lose_context')
             if (loseCtx) {
                 loseCtx.loseContext()
