@@ -2524,6 +2524,46 @@ test('GAP-661: WebGL2Backend validates constructor context, normalizes null opti
     backend.destroy()
 })
 
+test('readPixels throws when createFramebuffer returns null', () => {
+    let boundFbo = 'unset'
+    const gl = {
+        FRAMEBUFFER: 0x8d40,
+        COLOR_ATTACHMENT0: 0x8ce0,
+        TEXTURE_2D: 0x0de1,
+        FRAMEBUFFER_COMPLETE: 0x8cd5,
+        RGBA: 0x1908,
+        UNSIGNED_BYTE: 0x1401,
+        createFramebuffer: () => null,
+        bindFramebuffer: (_target, fbo) => { boundFbo = fbo },
+        framebufferTexture2D: () => {},
+        checkFramebufferStatus: () => 0x8cd5,
+        readPixels: () => {},
+        deleteFramebuffer: () => {}
+    }
+    const backend = Object.create(WebGL2Backend.prototype)
+    backend.gl = gl
+    backend.textures = new Map([['t', { handle: {}, width: 1, height: 1, glFormat: { format: 0x1908, type: 0x1401 } }]])
+
+    let threw = false
+    try {
+        backend.readPixels('t')
+    } catch (err) {
+        threw = err instanceof Error && /Failed to create framebuffer for readPixels\(t\)/.test(err.message)
+    }
+    assert(threw, 'readPixels must throw when gl.createFramebuffer() returns null')
+    assertEqual(boundFbo, 'unset', 'readPixels must not bind null default framebuffer on allocation failure')
+
+    backend.textures.set(Symbol('symTex'), { handle: {}, width: 1, height: 1, glFormat: { format: 0x1908, type: 0x1401 } })
+    const symId = [...backend.textures.keys()].find(k => typeof k === 'symbol')
+    let threwSym = false
+    try {
+        backend.readPixels(symId)
+    } catch (err) {
+        threwSym = err instanceof Error && /Failed to create framebuffer for readPixels\(Symbol\(symTex\)\)/.test(err.message)
+    }
+    assert(threwSym, 'readPixels null framebuffer error must format Symbol id safely')
+})
+
 async function runTests() {
     console.log('\n=== Running WebGL2 Resource Lifecycle Tests ===\n')
     for (const { name, fn } of tests) {

@@ -1723,6 +1723,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
         const { handle, width, height, glFormat } = tex
 
         const fbo = gl.createFramebuffer()
+        if (fbo === null) {
+            throw new Error(`Failed to create framebuffer for readPixels(${safeFormatString(textureId)})`)
+        }
         const out = new Uint8Array(width * height * 4)
         try {
             gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
