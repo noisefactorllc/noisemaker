@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/mirrorDisk",
-  "sourceHash": "5dabccb5631f48485a7b049aeb98119c1558054ca368289dbecf49fc59fdeb70",
+  "sourceHash": "385ecdeb72c3f0979f28b8ab021d30b96b2ad2ec40c2ed387dc701673b04f4c8",
   "caseHash": "39b267dcd9db2d759d607493b2a7917e6394f3f49f9473c1bcf3fb61c2a1e1bb",
   "resolution": [
     64,

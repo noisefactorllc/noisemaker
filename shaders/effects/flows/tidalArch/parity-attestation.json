@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/tidalArch",
-  "sourceHash": "d71b2fd8c4dba572e3c1d3b08fca1b8042ac048aa4c42d723197285fe43c0e8c",
+  "sourceHash": "108faa39bcf0cb4a5dc6e4e2b86a8fe6466e244212afff952e41e83f6d69d86b",
   "caseHash": "1c71114d631c084702fa9a832cd872a342e1ad2775087e2346a4ed8713e97f70",
   "resolution": [
     64,
