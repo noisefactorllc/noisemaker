@@ -127,7 +127,7 @@ function ownProp(obj, key) {
  * @returns {number}
  */
 export function computeTextureBytes(spec) {
-    if (!spec || typeof spec !== 'object') {
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
         throw new TypeError('computeTextureBytes requires a texture spec object')
     }
     const width = assertPositiveSafeInteger(ownProp(spec, 'width'), 'width')
@@ -170,7 +170,7 @@ export function computeTextureBytes(spec) {
  * @returns {number}
  */
 export function computeStagingBufferBytes(spec) {
-    if (!spec || typeof spec !== 'object') {
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
         throw new TypeError('computeStagingBufferBytes requires a spec object')
     }
     const rawBackend = ownProp(spec, 'backend')
@@ -195,7 +195,7 @@ export function computeBufferBytes(byteLength, alignment = 4) {
 export class GpuMemoryBudgetError extends RangeError {
     constructor(message, details = {}) {
         super(message)
-        const safeDetails = details && typeof details === 'object' ? details : {}
+        const safeDetails = details && typeof details === 'object' && !Array.isArray(details) ? details : {}
         this.name = 'GpuMemoryBudgetError'
         this.code = 'GPU_MEMORY_BUDGET_EXCEEDED'
         this.requiredBytes = ownProp(safeDetails, 'requiredBytes') ?? 0
@@ -207,7 +207,7 @@ export class GpuMemoryBudgetError extends RangeError {
 }
 
 function normalizeAllocationRecord(record) {
-    if (!record || typeof record !== 'object') {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
         throw new TypeError('Budget allocation record must be an object')
     }
     const id = ownProp(record, 'id')
@@ -235,7 +235,7 @@ function normalizeAllocationRecord(record) {
 
 export class GpuMemoryBudget {
     constructor(options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const rawLimitBytes = ownProp(opts, 'limitBytes')
         this._limitBytes = assertLimitValue(rawLimitBytes === undefined ? Infinity : rawLimitBytes)
         this._allocations = new Map()
@@ -461,24 +461,28 @@ export class GpuMemoryBudget {
     }
 
     transaction(plannedRecords, callbacks) {
-        if (!callbacks || typeof callbacks.allocate !== 'function') {
+        const cb = callbacks && typeof callbacks === 'object' && !Array.isArray(callbacks) ? callbacks : null
+        const allocate = cb ? ownProp(cb, 'allocate') : undefined
+        if (typeof allocate !== 'function') {
             throw new TypeError('GpuMemoryBudget.transaction requires callbacks.allocate')
         }
-        const releaseSet = toIdSet(callbacks.releaseIds)
-        const context = callbacks.context || 'staged-replacement'
+        const commit = ownProp(cb, 'commit')
+        const rollback = ownProp(cb, 'rollback')
+        const releaseSet = toIdSet(ownProp(cb, 'releaseIds'))
+        const context = ownProp(cb, 'context') || 'staged-replacement'
         const stagedKeys = this._stageTransaction(plannedRecords, releaseSet, context)
 
         let allocated
         try {
-            allocated = callbacks.allocate()
+            allocated = allocate.call(cb)
             if (allocated && typeof allocated.then === 'function') {
                 throw new TypeError('GpuMemoryBudget.transaction expects synchronous allocate(); use transactionAsync() for async callbacks')
             }
         } catch (error) {
             this._rollbackStaged(stagedKeys)
-            if (typeof callbacks.rollback === 'function') {
+            if (typeof rollback === 'function') {
                 try {
-                    callbacks.rollback(error)
+                    rollback.call(cb, error)
                 } catch {
                     // Preserve original allocation failure.
                 }
@@ -488,15 +492,15 @@ export class GpuMemoryBudget {
 
         let commitResult
         try {
-            commitResult = typeof callbacks.commit === 'function' ? callbacks.commit(allocated) : allocated
+            commitResult = typeof commit === 'function' ? commit.call(cb, allocated) : allocated
             if (commitResult && typeof commitResult.then === 'function') {
                 throw new TypeError('GpuMemoryBudget.transaction expects synchronous commit(); use transactionAsync() for async callbacks')
             }
         } catch (error) {
             this._rollbackStaged(stagedKeys)
-            if (typeof callbacks.rollback === 'function') {
+            if (typeof rollback === 'function') {
                 try {
-                    callbacks.rollback(error)
+                    rollback.call(cb, error)
                 } catch {
                     // Preserve original commit failure.
                 }
@@ -509,21 +513,25 @@ export class GpuMemoryBudget {
     }
 
     async transactionAsync(plannedRecords, callbacks) {
-        if (!callbacks || typeof callbacks.allocate !== 'function') {
+        const cb = callbacks && typeof callbacks === 'object' && !Array.isArray(callbacks) ? callbacks : null
+        const allocate = cb ? ownProp(cb, 'allocate') : undefined
+        if (typeof allocate !== 'function') {
             throw new TypeError('GpuMemoryBudget.transactionAsync requires callbacks.allocate')
         }
-        const releaseSet = toIdSet(callbacks.releaseIds)
-        const context = callbacks.context || 'staged-replacement'
+        const commit = ownProp(cb, 'commit')
+        const rollback = ownProp(cb, 'rollback')
+        const releaseSet = toIdSet(ownProp(cb, 'releaseIds'))
+        const context = ownProp(cb, 'context') || 'staged-replacement'
         const stagedKeys = this._stageTransaction(plannedRecords, releaseSet, context)
 
         let allocated
         try {
-            allocated = await callbacks.allocate()
+            allocated = await allocate.call(cb)
         } catch (error) {
             this._rollbackStaged(stagedKeys)
-            if (typeof callbacks.rollback === 'function') {
+            if (typeof rollback === 'function') {
                 try {
-                    await callbacks.rollback(error)
+                    await rollback.call(cb, error)
                 } catch {
                     // Preserve original allocation failure.
                 }
@@ -533,12 +541,12 @@ export class GpuMemoryBudget {
 
         let commitResult
         try {
-            commitResult = typeof callbacks.commit === 'function' ? await callbacks.commit(allocated) : allocated
+            commitResult = typeof commit === 'function' ? await commit.call(cb, allocated) : allocated
         } catch (error) {
             this._rollbackStaged(stagedKeys)
-            if (typeof callbacks.rollback === 'function') {
+            if (typeof rollback === 'function') {
                 try {
-                    await callbacks.rollback(error)
+                    await rollback.call(cb, error)
                 } catch {
                     // Preserve original commit failure.
                 }
@@ -597,7 +605,7 @@ const OBJECT_TEXTURE_RE = /(?:^global_(?:xyz|vel|rgba|ids)(?:_|$)|^point_resourc
  * }} [options]
  */
 export function measurePipelineBytes(pipeline, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const backend = pipeline?.backend
     const texturesMap = backend?.textures
     const byCategory = { object: 0, order: 0, view: 0, target: 0 }

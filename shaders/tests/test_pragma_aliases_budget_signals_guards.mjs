@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import {
+    createLegacyEdition,
+    isLegacy1xEdition,
+    registerLegacyEffectInEdition,
+    resolveShadersPragmaSource,
+    withLegacyEdition,
+} from '../src/runtime/shaders-pragma.js'
+import { writeUniformAliases } from '../src/runtime/uniform-aliases.js'
+import {
+    GpuMemoryBudget,
+    GpuMemoryBudgetError,
+    computeStagingBufferBytes,
+    computeTextureBytes,
+    measurePipelineBytes,
+} from '../src/runtime/gpu-memory-budget.js'
+import {
+    binderSignal,
+    compileSignal,
+    evaluateSignal,
+    isSceneSignal,
+} from '../src/scene/signals.js'
+
+test('shaders-pragma.js rejects array options/providers/effects and inherited provider hooks', () => {
+    assert.equal(isLegacy1xEdition(Object.assign([], { shaders: '1.0' })), false)
+
+    const fromArrayOpts = resolveShadersPragmaSource('1.0', Object.assign([], { legacyShadersOrigin: 'https://evil.example' }))
+    assert.equal(fromArrayOpts.kind, 'cdn')
+    assert.equal(fromArrayOpts.baseUrl, 'https://shaders.noisedeck.app/1.0')
+
+    const fromArrayProvider = resolveShadersPragmaSource('1.0', {
+        legacyShadersProvider: Object.assign([], { '1.0': 'https://evil.example' }),
+    })
+    assert.equal(fromArrayProvider.kind, 'cdn')
+
+    const inheritedProviderObj = Object.assign(
+        Object.create({
+            loadEffect: () => 'leaked-loader',
+            effectBundleUrl: () => 'https://evil.example/leaked.js',
+        }),
+        { baseUrl: 'https://host.example/1.0' }
+    )
+    const resolvedHost = resolveShadersPragmaSource('1.0', {
+        legacyShadersProvider: { '1.0': inheritedProviderObj },
+    })
+    assert.equal(resolvedHost.kind, 'host-provider')
+    assert.equal(resolvedHost.loadEffect, null)
+    assert.equal(resolvedHost.effectBundleUrl('synth', 'noise'), 'https://host.example/1.0/effects/synth/noise.js')
+
+    const edition = createLegacyEdition('1.0', resolvedHost)
+    const userEffects = new Map([['user/custom', { name: 'custom', instance: { func: 'custom', globals: {} } }]])
+    const sawUserFromArrayOpts = withLegacyEdition(
+        edition,
+        () => edition.effects.has('user.custom'),
+        Object.assign([], { userEffects })
+    )
+    assert.equal(sawUserFromArrayOpts, false)
+
+    assert.throws(
+        () => registerLegacyEffectInEdition(edition, Object.assign([], { namespace: 'synth', name: 'x', instance: {} })),
+        TypeError
+    )
+    assert.throws(
+        () => registerLegacyEffectInEdition(edition, { namespace: 'synth', name: 'x', instance: [] }),
+        TypeError
+    )
+})
+
+test('uniform-aliases.js rejects array pass, uniforms, and options', () => {
+    const arrayPass = Object.assign([], { uniformAliases: { a: 'p' }, uniforms: {} })
+    assert.equal(writeUniformAliases(arrayPass, 'p', 'p', 1), false)
+
+    const arrayUniforms = []
+    assert.equal(writeUniformAliases({ uniformAliases: { a: 'p' }, uniforms: arrayUniforms }, 'p', 'p', 1), false)
+    assert.equal(Object.hasOwn(arrayUniforms, 'a'), false)
+
+    const uniforms = {}
+    const arrayOpts = Object.assign([], { shouldSkip: () => true })
+    assert.equal(writeUniformAliases({ uniformAliases: { a: 'p' }, uniforms }, 'p', 'p', 42, arrayOpts), true)
+    assert.equal(uniforms.a, 42)
+})
+
+test('gpu-memory-budget.js rejects array specs/options/records and inherited transaction callbacks', async () => {
+    assert.throws(() => computeTextureBytes(Object.assign([], { width: 4, height: 4, format: 'rgba8' })), TypeError)
+    assert.throws(() => computeStagingBufferBytes(Object.assign([], { width: 4, height: 4, format: 'rgba8' })), TypeError)
+
+    const err = new GpuMemoryBudgetError('boom', Object.assign([], { requiredBytes: 99, limitBytes: 10 }))
+    assert.equal(err.requiredBytes, 0)
+    assert.equal(err.limitBytes, 0)
+
+    const budget = new GpuMemoryBudget(Object.assign([], { limitBytes: 10 }))
+    assert.equal(budget.limitBytes, Infinity)
+
+    assert.throws(
+        () => budget.reserve([Object.assign([], { id: 'a', category: 'object', bytes: 8 })]),
+        TypeError
+    )
+
+    assert.throws(
+        () => budget.transaction([{ id: 'a', category: 'object', bytes: 8 }], Object.create({ allocate: () => 'ok' })),
+        TypeError
+    )
+    assert.throws(
+        () => budget.transaction([{ id: 'a', category: 'object', bytes: 8 }], Object.assign([], { allocate: () => 'ok' })),
+        TypeError
+    )
+    await assert.rejects(
+        () => budget.transactionAsync([{ id: 'a', category: 'object', bytes: 8 }], Object.create({ allocate: async () => 'ok' })),
+        TypeError
+    )
+
+    const pipeline = {
+        backend: {
+            textures: new Map([['t0', { width: 3, height: 2, format: 'rgba8' }]]),
+        },
+    }
+    const measured = measurePipelineBytes(pipeline, Object.assign([], { rowAlignment: 256 }))
+    assert.equal(measured.totalBytes, 3 * 2 * 4)
+})
+
+test('scene/signals.js rejects array signals, inherited/array binders, and Object.prototype call names', () => {
+    assert.equal(isSceneSignal(Object.assign([], { type: 'SceneSignal', op: 'time', args: [] })), false)
+
+    const sig = binderSignal('item', 'index', { line: 1, col: 1 })
+    assert.throws(
+        () => evaluateSignal(sig, 0, new Map(), Object.create({ item: { index: 7 } })),
+        (err) => err instanceof ReferenceError && err.code === 'ERR_SCENE_SIGNAL_TYPE'
+    )
+    assert.throws(
+        () => evaluateSignal(sig, 0, new Map(), { item: Object.assign([], { index: 7 }) }),
+        (err) => err instanceof ReferenceError && err.code === 'ERR_SCENE_SIGNAL_TYPE'
+    )
+
+    assert.throws(
+        () => compileSignal(
+            { type: 'Call', name: 'toString', args: [], kwargs: {}, loc: { line: 2, col: 3 } },
+            () => 0,
+            { loc: { line: 1, col: 1 } }
+        ),
+        (err) => err instanceof TypeError && err.code === 'ERR_SCENE_SIGNAL_TYPE'
+    )
+})

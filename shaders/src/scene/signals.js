@@ -6,6 +6,7 @@ export function isSceneSignal(value) {
     return Boolean(
         value &&
         typeof value === 'object' &&
+        !Array.isArray(value) &&
         Object.hasOwn(value, 'type') &&
         value.type === 'SceneSignal' &&
         Object.hasOwn(value, 'op') &&
@@ -97,8 +98,10 @@ export function hasTimeSignal(value) {
 
 function readBinder(signal, binders) {
     const [name, prop] = signal.args
-    const entry = binders?.[name]
-    if (!entry || !Object.hasOwn(entry, prop)) {
+    const entry = binders && typeof binders === 'object' && !Array.isArray(binders) && Object.hasOwn(binders, name)
+        ? binders[name]
+        : null
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !Object.hasOwn(entry, prop)) {
         throw diagnostic(ReferenceError, `Iterate binder '${name}.${prop}' is not bound`, signal.loc)
     }
     return entry[prop]
@@ -164,6 +167,7 @@ export function compileSignal(node, read, anchor) {
         if (args.length !== count || Object.keys(kwargs).length) fail(`${name}() expects ${count} positional arguments`)
         return expression(name, args.map(number), loc)
     }
+    if (!Object.hasOwn(SIGNAL_PARAMETERS, name)) fail(`Unknown scene signal '${name}'`)
     const keys = SIGNAL_PARAMETERS[name]
     if (args.length > keys.length) fail(`Too many arguments to ${name}()`)
     for (const key of Object.keys(kwargs)) {

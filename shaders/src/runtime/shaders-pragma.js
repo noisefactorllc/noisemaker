@@ -24,7 +24,7 @@ export const SHADERS_PRAGMA_PATTERN = /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/
 export const DEFAULT_SHADERS_CDN_ORIGIN = 'https://shaders.noisedeck.app'
 
 function ownProp(obj, key) {
-    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 /**
@@ -78,7 +78,7 @@ export function parseShadersPragma(version) {
  * Otherwise resolves to `${origin}/${version}` on the CDN (`https://shaders.noisedeck.app`).
  */
 export function resolveShadersPragmaSource(version, options = {}) {
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const legacyShadersOrigin = ownProp(opts, 'legacyShadersOrigin')
     const legacyShadersProvider = ownProp(opts, 'legacyShadersProvider')
     const parsed = parseShadersPragma(version)
@@ -87,7 +87,7 @@ export function resolveShadersPragmaSource(version, options = {}) {
         supplied = legacyShadersProvider(version, parsed)
     } else if (legacyShadersProvider instanceof Map) {
         supplied = legacyShadersProvider.get(version) ?? legacyShadersProvider.get('*') ?? null
-    } else if (legacyShadersProvider && typeof legacyShadersProvider === 'object') {
+    } else if (legacyShadersProvider && typeof legacyShadersProvider === 'object' && !Array.isArray(legacyShadersProvider)) {
         supplied = Object.hasOwn(legacyShadersProvider, version)
             ? legacyShadersProvider[version]
             : (Object.hasOwn(legacyShadersProvider, '*') ? legacyShadersProvider['*'] : null)
@@ -107,6 +107,8 @@ export function resolveShadersPragmaSource(version, options = {}) {
         const rawBaseUrl = ownProp(supplied, 'baseUrl')
         const rawManifestUrl = ownProp(supplied, 'manifestUrl')
         const rawManifest = ownProp(supplied, 'manifest')
+        const rawLoadEffect = ownProp(supplied, 'loadEffect')
+        const rawEffectBundleUrl = ownProp(supplied, 'effectBundleUrl')
         const baseUrl = typeof rawBaseUrl === 'string' ? rawBaseUrl.replace(/\/+$/, '') : null
         const manifestUrl = typeof rawManifestUrl === 'string' && rawManifestUrl.trim()
             ? rawManifestUrl
@@ -117,9 +119,9 @@ export function resolveShadersPragmaSource(version, options = {}) {
             baseUrl,
             manifest: rawManifest ?? null,
             manifestUrl,
-            loadEffect: typeof supplied.loadEffect === 'function' ? supplied.loadEffect : null,
-            effectBundleUrl: typeof supplied.effectBundleUrl === 'function'
-                ? supplied.effectBundleUrl
+            loadEffect: typeof rawLoadEffect === 'function' ? rawLoadEffect : null,
+            effectBundleUrl: typeof rawEffectBundleUrl === 'function'
+                ? rawEffectBundleUrl
                 : (baseUrl ? ((namespace, name) => `${baseUrl}/effects/${namespace}/${name}.js`) : null),
         }
     }
@@ -263,7 +265,7 @@ export function withLegacyEdition(edition, fn, options = {}) {
     if (typeof fn !== 'function') {
         throw new TypeError('withLegacyEdition: fn must be a function')
     }
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const rawUserEffects = Object.hasOwn(opts, 'userEffects') ? opts.userEffects : undefined
     const userEffects = rawUserEffects === undefined ? null : rawUserEffects
     const addedUserKeys = []
@@ -380,13 +382,13 @@ function sanitizeLegacyEnumName(name) {
  */
 export function registerLegacyEffectInEdition(edition, effect) {
     assertValidEdition(edition, 'registerLegacyEffectInEdition')
-    if (!effect || typeof effect !== 'object') {
+    if (!effect || typeof effect !== 'object' || Array.isArray(effect)) {
         throw new TypeError('registerLegacyEffectInEdition: effect must be an object')
     }
     const namespace = ownProp(effect, 'namespace')
     const effectName = ownProp(effect, 'name')
     const instance = ownProp(effect, 'instance')
-    if (!instance || typeof instance !== 'object') {
+    if (!instance || typeof instance !== 'object' || Array.isArray(instance)) {
         throw new TypeError('registerLegacyEffectInEdition: effect.instance must be an object')
     }
     if (typeof namespace !== 'string' || !namespace) {
