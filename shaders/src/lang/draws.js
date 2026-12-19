@@ -219,7 +219,7 @@ function toHexByte(c) {
  */
 export function randColorFrom(u, options = {}) {
     assertUint32(u, 'draw')
-    const opts = options && typeof options === 'object' ? options : {}
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     let { h, s, v } = opts
     if (h === undefined) h = randFrom(colorComponentDraw(u, 'h'))
     if (s === undefined) s = randFrom(colorComponentDraw(u, 's'))
@@ -247,13 +247,13 @@ export function randColorFrom(u, options = {}) {
  */
 export const pathSegment = Object.freeze({
     /** an argument of a call with a known signature, by parameter name */
-    named: (name) => `k:${name}`,
+    named: (name) => `k:${formatValue(name)}`,
     /** an argument of pick or choices, from 0 */
-    arg: (index) => `a${index}`,
+    arg: (index) => `a${formatValue(index)}`,
     /** a vector, array or vec*() component, from 0 */
-    component: (index) => `c${index}`,
+    component: (index) => `c${formatValue(index)}`,
     /** an operand of an operator: 0 or 1 */
-    operand: (index) => `o${index}`
+    operand: (index) => `o${formatValue(index)}`
 })
 
 /**
@@ -262,5 +262,8 @@ export const pathSegment = Object.freeze({
  * @returns {string}
  */
 export function joinKey(...segments) {
-    return segments.filter(segment => segment !== undefined && segment !== null && segment !== '').join('/')
+    return segments
+        .filter(segment => segment !== undefined && segment !== null && segment !== '')
+        .map(formatValue)
+        .join('/')
 }

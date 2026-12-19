@@ -1215,3 +1215,40 @@ test('GAP-637: argValueKey handles throwing toJSON, getters, array accessors, an
     const throwingProxy = new Proxy({}, { ownKeys() { throw new Error('boom') } })
     assert.equal(typeof argValueKey(throwingProxy), 'string')
 })
+
+test('resolveRandom guards null seed kwargs, non-array args/elements, and non-function hooks', () => {
+    assert.throws(
+        () => resolveRandom({ type: 'Random', fn: 'rand', kwargs: { seed: null } }, { seed: 1, key: 'k' }),
+        err => err instanceof RandomCallError && err.code === 'S012'
+    )
+
+    const nonArrayArgs = resolveRandom({ type: 'Random', fn: 'rand', args: 123 }, { seed: 1, key: 'k' })
+    assert.equal(nonArrayArgs.type, 'Number')
+    assert.ok(Number.isFinite(nonArrayArgs.value))
+
+    const nonFnShadowed = resolveRandom({ type: 'Random', fn: 'rand' }, { seed: 1, key: 'k', isShadowed: true })
+    assert.equal(nonFnShadowed.type, 'Number')
+
+    const nonArrayElements = resolveRandom({ type: 'ArrayLiteral', elements: 123 }, { seed: 1, key: 'k' })
+    assert.deepEqual(nonArrayElements.elements, [])
+
+    const nonArrayVecArgs = resolveRandom({ type: 'Call', name: 'vec2', args: 'bad', kwargs: ['bad'] }, { seed: 1, key: 'k' })
+    assert.deepEqual(nonArrayVecArgs.args, [])
+
+    assert.throws(
+        () => resolveRandom(
+            { type: 'Random', fn: 'pick', args: [{ type: 'Random', fn: 'choices', args: ['a', 'b'] }] },
+            { seed: 1, key: 'k', choicesFor: 123 }
+        ),
+        RandomCallError
+    )
+    assert.throws(
+        () => resolveRandom(
+            { type: 'Random', fn: 'pick', args: [{ type: 'Random', fn: 'choices', args: ['a', 'b'] }] },
+            { seed: 1, key: 'k', choicesFor: () => null }
+        ),
+        RandomCallError
+    )
+
+    assert.equal(containsRandom({ type: 'Call', name: 'vec2', args: [], kwargs: ['bad'] }), false)
+})

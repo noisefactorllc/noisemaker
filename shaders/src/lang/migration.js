@@ -202,7 +202,8 @@ function formatDiagnosticValue(value) {
  */
 export function migrate(source, options = {}) {
     if (typeof source !== 'string') throw new TypeError('migrate() takes the program text')
-    const rawEntries = (options ?? {}).entries ?? MIGRATION_ENTRIES
+    const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const rawEntries = opts.entries ?? MIGRATION_ENTRIES
     if (!Array.isArray(rawEntries)) throw new TypeError('migrate() options.entries must be an array')
     const entries = rawEntries.filter(e => e !== null && typeof e === 'object')
     const current = revisionOf(entries.filter(e => typeof e.revision === 'number' && Number.isSafeInteger(e.revision) && e.revision >= 0))
@@ -233,10 +234,10 @@ export function migrate(source, options = {}) {
         const apply = rule.apply ?? (typeof rule.name === 'string' && Object.hasOwn(RULES, rule.name) ? RULES[rule.name] : undefined)
         if (!apply) throw new Error(`no migration rule named '${formatDiagnosticValue(rule.name)}'`)
         const result = apply(text, { entries, revision: rule.revision, from })
-        if (!result || typeof result !== 'object' || typeof result.source !== 'string' || !Array.isArray(result.report)) {
-            throw new TypeError(`migration rule '${formatDiagnosticValue(rule.name)}' apply must return an object with string source and array report`)
+        if (!result || typeof result !== 'object' || typeof result.source !== 'string' || (result.report !== undefined && !Array.isArray(result.report))) {
+            throw new TypeError(`migration rule '${formatDiagnosticValue(rule.name)}' apply must return an object with string source and optional array report`)
         }
-        report.push(...result.report)
+        if (Array.isArray(result.report)) report.push(...result.report)
         text = result.source
         if (result.pragma) {
             return { source: text, report, revision: { from, to: from }, changed: text !== source }

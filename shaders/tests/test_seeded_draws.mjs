@@ -9,6 +9,7 @@ import {
     fnv1a32,
     joinKey,
     mix32,
+    pathSegment,
     pickIndex,
     pinSeed,
     randColorFrom,
@@ -305,4 +306,18 @@ test('GAP-633: fnv1a32 requires a string and chanceFrom formats Symbol/null-prot
             (err) => err instanceof RangeError && pattern.test(err.message)
         )
     }
+})
+
+test('draws helpers handle Symbol and null-prototype inputs and reject array randColorFrom options', () => {
+    assert.throws(() => fnv1a32(Symbol('key')), TypeError)
+    assert.throws(() => fnv1a32(Object.create(null)), TypeError)
+
+    assert.equal(joinKey('a', Symbol('b'), Object.create(null)), 'a/Symbol(b)/[object Object]')
+    assert.equal(pathSegment.named(Symbol('x')), 'k:Symbol(x)')
+    assert.equal(pathSegment.arg(Object.create(null)), 'a[object Object]')
+    assert.equal(pathSegment.component(Symbol('c')), 'cSymbol(c)')
+    assert.equal(pathSegment.operand(Symbol('o')), 'oSymbol(o)')
+
+    const arrOpts = Object.assign([], { h: 0.1, s: 0.2, v: 0.3 })
+    assert.equal(randColorFrom(42, arrOpts), randColorFrom(42, {}))
 })

@@ -2014,3 +2014,19 @@ test('migrate rejects malformed custom rule apply() results with a descriptive T
         )
     }
 })
+
+test('migrate handles custom rules omitting report and rejects non-object rule results', () => {
+    const src = 'search synth\nnoise().write(o0)\nrender(o0)'
+    const ok = migrate(src, {
+        entries: [{ kind: 'rule', revision: 1, name: 'customNoReport', apply: () => ({ source: src }) }],
+    })
+    assert.equal(ok.revision.to, 1)
+    assert.deepEqual(ok.report, [])
+
+    assert.throws(
+        () => migrate(src, {
+            entries: [{ kind: 'rule', revision: 1, name: 'customNull', apply: () => null }],
+        }),
+        TypeError
+    )
+})

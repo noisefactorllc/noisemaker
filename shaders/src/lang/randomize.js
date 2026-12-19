@@ -47,6 +47,10 @@ export class RandomCallError extends Error {
     }
 }
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function isVectorCall(node) {
     return node.type === 'Call' && /^vec[234]$/.test(node.name)
 }
@@ -93,7 +97,7 @@ export function containsRandom(node, active = new Set()) {
             case 'Call':
                 return isVectorCall(node) && (
                     containsRandom(node.args, active) ||
-                    containsRandom(Object.values(node.kwargs || {}), active)
+                    containsRandom(isPlainRecord(node.kwargs) ? Object.values(node.kwargs) : [], active)
                 )
             default:
                 if (typeof node.type === 'string' && Object.hasOwn(AUTOMATION_ARGUMENTS, node.type)) {
@@ -148,7 +152,7 @@ function bindArguments(node, names) {
         throw new RandomCallError(node, `${node.fn}() takes at most ${names.length} argument${names.length === 1 ? '' : 's'}`)
     }
     args.forEach((arg, i) => { bound[names[i]] = arg })
-    const kwargs = node.kwargs && typeof node.kwargs === 'object' ? node.kwargs : {}
+    const kwargs = isPlainRecord(node.kwargs) ? node.kwargs : {}
     for (const [key, value] of Object.entries(kwargs)) {
         if (key === 'seed') continue
         if (!names.includes(key)) {
@@ -167,10 +171,10 @@ function bindArguments(node, names) {
  * or from the scope's seed under the call's key.
  */
 function drawFor(node, ctx, path) {
-    const own = node.kwargs && typeof node.kwargs === 'object' && Object.hasOwn(node.kwargs, 'seed') ? node.kwargs.seed : undefined
+    const own = isPlainRecord(node.kwargs) && Object.hasOwn(node.kwargs, 'seed') ? node.kwargs.seed : undefined
     if (own !== undefined) {
         if (!own || typeof own !== 'object' || own.type !== 'Number' || !Number.isInteger(own.value) || own.value < 0 || own.value > 4294967295) {
-            throw new RandomCallError(own, `${node.fn}(seed:) must be a whole number from 0 to 4294967295`, own?.type === 'Random' ? 'S013' : 'S012')
+            throw new RandomCallError(own, `${formatDiagnosticValue(node.fn)}(seed:) must be a whole number from 0 to 4294967295`, own?.type === 'Random' ? 'S013' : 'S012')
         }
         return drawU32(own.value, PIN_KEY)
     }
@@ -273,12 +277,12 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
             }
             case 'Call': {
                 if (!isVectorCall(node)) return node
-                const args = Array.isArray(node.args) ? node.args : []
+                const callArgs = Array.isArray(node.args) ? node.args : []
                 const resolved = {
                     ...node,
-                    args: args.map((a, i) => resolveRandom(a, safeCtx, [...safePath, pathSegment.component(i)], active))
+                    args: callArgs.map((a, i) => resolveRandom(a, safeCtx, [...safePath, pathSegment.component(i)], active))
                 }
-                if (node.kwargs && typeof node.kwargs === 'object') {
+                if (isPlainRecord(node.kwargs)) {
                     resolved.kwargs = Object.fromEntries(
                         Object.entries(node.kwargs).map(([key, value]) => [
                             key,
@@ -364,14 +368,14 @@ function resolveCall(node, ctx, path, active) {
 }
 
 function resolvePick(node, ctx, path, active) {
-    const kwargs = node.kwargs && typeof node.kwargs === 'object' ? node.kwargs : {}
+    const kwargs = isPlainRecord(node.kwargs) ? node.kwargs : {}
     const kwargNames = Object.keys(kwargs).filter(k => k !== 'seed')
     if (kwargNames.length) {
         throw new RandomCallError(node, `pick() has no argument '${kwargNames[0]}'`)
     }
     const items = []
-    const args = Array.isArray(node.args) ? node.args : []
-    args.forEach((arg, i) => {
+    const pickArgs = Array.isArray(node.args) ? node.args : []
+    pickArgs.forEach((arg, i) => {
         if (arg && arg.type === 'Random' && arg.fn === 'choices') {
             if (typeof ctx.isShadowed === 'function' && ctx.isShadowed('choices')) {
                 throw new RandomCallError(arg, "'choices' is a variable here and cannot be called")
