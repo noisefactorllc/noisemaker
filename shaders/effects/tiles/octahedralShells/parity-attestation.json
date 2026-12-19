@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "tiles/octahedralShells",
-  "sourceHash": "671560ecbf66cfc95887529b2e2461b0a7c9fee873ec581816861193f8a6db02",
+  "sourceHash": "dff5acdbe0c18688317c9a2d24325b918f94f3739deab4103f787a1bd8713c75",
   "caseHash": "f6f362d028a56c83f3258a3b4987f5c6859ae5acf8ac0554bb49ed5bb26c4bae",
   "resolution": [
     64,
