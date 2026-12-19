@@ -1,9 +1,9 @@
 // shaders/src/scene/light.js
-import { SceneNode } from './node.js'
+import { SceneNode, formatNodeId } from './node.js'
 
 export class LightNode extends SceneNode {
   constructor({ type = 'point', position, direction, color, intensity = 1, falloff, angle, penumbra } = {}) {
-    super({ id: `light_${type}`, position })
+    super({ id: `light_${formatNodeId(type)}`, position })
     this.lightType = type
     this.color = color || [1, 1, 1]
     this.intensity = intensity

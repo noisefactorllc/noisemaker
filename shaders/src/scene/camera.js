@@ -1,5 +1,5 @@
 // shaders/src/scene/camera.js
-import { SceneNode, hasId } from './node.js'
+import { SceneNode, formatNodeId, hasId } from './node.js'
 import { mat4, lookAtMatrix, perspectiveMatrix, tileFrustumMatrix } from './math.js'
 
 /**
@@ -67,7 +67,7 @@ export class CameraNode extends SceneNode {
       if (!identity) {
         this._warnedParenting = true
         console.warn(
-          `CameraNode '${this.id}' has a transformed parent, but cameras ignore ` +
+          `CameraNode '${formatNodeId(this.id)}' has a transformed parent, but cameras ignore ` +
           'scene-graph parenting: the view matrix is built from position/target ' +
           'directly. Animate the camera itself instead.'
         )

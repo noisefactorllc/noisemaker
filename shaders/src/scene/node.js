@@ -10,6 +10,18 @@ export function hasId(id) {
   return id !== undefined && id !== null && id !== '' && !Number.isNaN(id)
 }
 
+export function formatNodeId(value) {
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unprintable object]'
+    }
+  }
+}
+
 export class SceneNode {
   constructor({ id, position, rotation, scale } = {}) {
     this.id = hasId(id) ? id : null
