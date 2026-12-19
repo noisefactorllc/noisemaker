@@ -181,6 +181,7 @@ const testEntries = [
   { file: 'test/emitter.test.js', parity: false },
   { file: 'test/program-state.test.js', parity: false },
   { file: 'test/demo-ui.test.js', parity: false },
+  { file: 'test/demo-shaders-lib-guards.test.js', parity: false },
   { file: 'test/generators.test.js', parity: false },
   { file: 'test/parser.test.js', parity: false },
   { file: 'test/evaluator.test.js', parity: false },

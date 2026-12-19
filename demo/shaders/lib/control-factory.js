@@ -83,6 +83,40 @@
  * Default control factory using native HTML elements.
  * Override methods to substitute custom web components.
  */
+function isRecord(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function safeText(value) {
+    if (value === null || value === undefined) return ''
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable value]'
+        }
+    }
+}
+
+function filterChoiceRecords(raw) {
+    const out = []
+    if (!Array.isArray(raw)) return out
+    for (let i = 0; i < raw.length; i++) {
+        if (!Object.hasOwn(raw, i)) continue
+        const entry = raw[i]
+        if (isRecord(entry)) out.push(entry)
+    }
+    return out
+}
+
 function clampUnit(value, fallback = 0) {
     return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback
 }
@@ -152,25 +186,29 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createSelect(options) {
-        const opts = options && typeof options === 'object' ? options : {}
-        const choices = Array.isArray(opts.choices) ? opts.choices.filter(c => c && typeof c === 'object') : []
+        const opts = isRecord(options) ? options : {}
+        const choices = filterChoiceRecords(ownProp(opts, 'choices'))
         const select = document.createElement('select')
-        if (opts.className) select.className = opts.className
-        select.name = opts.name || 'select'
+        const className = ownProp(opts, 'className')
+        if (typeof className === 'string' && className) select.className = className
+        const name = ownProp(opts, 'name')
+        select.name = typeof name === 'string' && name ? name : 'select'
+        const initialValue = ownProp(opts, 'value')
 
         let selectedIndex = 0
         choices.forEach((choice, i) => {
             const option = document.createElement('option')
             option.value = i
-            option.textContent = choice.label ?? ''
+            option.textContent = safeText(ownProp(choice, 'label'))
             // Store custom data attributes
-            if (choice.data && typeof choice.data === 'object') {
-                for (const [key, val] of Object.entries(choice.data)) {
+            const choiceData = ownProp(choice, 'data')
+            if (isRecord(choiceData)) {
+                for (const [key, val] of Object.entries(choiceData)) {
                     option.dataset[key] = serializeDatasetValue(val)
                 }
             }
             // Match by value
-            if (this._valuesEqual(choice.value, opts.value)) {
+            if (this._valuesEqual(ownProp(choice, 'value'), initialValue)) {
                 selectedIndex = i
             }
             select.appendChild(option)
@@ -184,11 +222,11 @@ export class ControlFactory {
             element: select,
             getValue: () => {
                 // Return the original choice value, not the index
-                return currentChoices[select.selectedIndex]?.value
+                return ownProp(currentChoices[select.selectedIndex], 'value')
             },
             setValue: (v) => {
                 for (let i = 0; i < currentChoices.length; i++) {
-                    if (this._valuesEqual(currentChoices[i]?.value, v)) {
+                    if (this._valuesEqual(ownProp(currentChoices[i], 'value'), v)) {
                         select.selectedIndex = i
                         return
                     }
@@ -205,16 +243,17 @@ export class ControlFactory {
             setChoices: (newChoices) => {
                 // Clear existing options
                 select.innerHTML = ''
-                const safeChoices = Array.isArray(newChoices) ? newChoices.filter(c => c && typeof c === 'object') : []
+                const safeChoices = filterChoiceRecords(newChoices)
                 currentChoices = safeChoices
 
                 // Add new options
                 safeChoices.forEach((choice, i) => {
                     const option = document.createElement('option')
                     option.value = i
-                    option.textContent = choice.label ?? ''
-                    if (choice.data && typeof choice.data === 'object') {
-                        for (const [key, val] of Object.entries(choice.data)) {
+                    option.textContent = safeText(ownProp(choice, 'label'))
+                    const choiceData = ownProp(choice, 'data')
+                    if (isRecord(choiceData)) {
+                        for (const [key, val] of Object.entries(choiceData)) {
                             option.dataset[key] = serializeDatasetValue(val)
                         }
                     }
@@ -237,14 +276,16 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createSlider(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isRecord(options) ? options : {}
         const slider = document.createElement('input')
         slider.type = 'range'
-        if (opts.className) slider.className = opts.className
-        slider.min = opts.min
-        slider.max = opts.max
-        if (opts.step !== undefined) slider.step = opts.step
-        slider.value = opts.value
+        const className = ownProp(opts, 'className')
+        if (typeof className === 'string' && className) slider.className = className
+        slider.min = ownProp(opts, 'min')
+        slider.max = ownProp(opts, 'max')
+        const step = ownProp(opts, 'step')
+        if (step !== undefined) slider.step = step
+        slider.value = ownProp(opts, 'value')
 
         return {
             element: slider,
@@ -261,9 +302,9 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createToggle(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isRecord(options) ? options : {}
         const toggle = document.createElement('toggle-switch')
-        toggle.checked = !!opts.value
+        toggle.checked = !!ownProp(opts, 'value')
 
         return {
             element: toggle,
@@ -281,10 +322,13 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createColorPicker(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isRecord(options) ? options : {}
         const colorInput = document.createElement('input')
         colorInput.type = 'color'
-        if (opts.className) colorInput.className = opts.className
+        const className = ownProp(opts, 'className')
+        if (typeof className === 'string' && className) colorInput.className = className
+        const hasAlpha = Boolean(ownProp(opts, 'hasAlpha'))
+        const initialValue = ownProp(opts, 'value')
 
         // Convert array to hex
         const toHexChannel = (value) => {
@@ -293,25 +337,29 @@ export class ControlFactory {
         }
         const toHex = (arr) => {
             if (!isNumericSequence(arr)) return '#000000'
-            return `#${toHexChannel(arr[0])}${toHexChannel(arr[1])}${toHexChannel(arr[2])}`
+            const r = !Array.isArray(arr) || Object.hasOwn(arr, 0) ? arr[0] : 0
+            const g = !Array.isArray(arr) || Object.hasOwn(arr, 1) ? arr[1] : 0
+            const b = !Array.isArray(arr) || Object.hasOwn(arr, 2) ? arr[2] : 0
+            return `#${toHexChannel(r)}${toHexChannel(g)}${toHexChannel(b)}`
         }
 
-        colorInput.value = toHex(opts.value)
+        colorInput.value = toHex(initialValue)
 
         // Store alpha separately since HTML color input doesn't support it
-        let currentAlpha = isNumericSequence(opts.value) && opts.value.length >= 4
-            ? clampUnit(opts.value[3], 1)
+        let currentAlpha = isNumericSequence(initialValue) && initialValue.length >= 4 &&
+            (!Array.isArray(initialValue) || Object.hasOwn(initialValue, 3))
+            ? clampUnit(initialValue[3], 1)
             : 1
 
         return {
             element: colorInput,
             getValue: () => {
                 const [r, g, b] = parseHexColorRgb(colorInput.value)
-                return opts.hasAlpha ? [r, g, b, currentAlpha] : [r, g, b]
+                return hasAlpha ? [r, g, b, currentAlpha] : [r, g, b]
             },
             setValue: (v) => {
                 colorInput.value = toHex(v)
-                if (opts.hasAlpha && isNumericSequence(v) && v.length >= 4) {
+                if (hasAlpha && isNumericSequence(v) && v.length >= 4 && (!Array.isArray(v) || Object.hasOwn(v, 3))) {
                     currentAlpha = clampUnit(v[3], 1)
                 }
             }
@@ -328,15 +376,16 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createVector2dPicker(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isRecord(options) ? options : {}
         // Default: two sliders as fallback
         const container = document.createElement('div')
         container.className = 'vector-picker-fallback'
 
-        const min = opts.min ?? -1
-        const max = opts.max ?? 1
-        const step = opts.step ?? 0.01
-        const val = isNumericSequence(opts.value) ? opts.value : [0, 0]
+        const min = ownProp(opts, 'min') ?? -1
+        const max = ownProp(opts, 'max') ?? 1
+        const step = ownProp(opts, 'step') ?? 0.01
+        const rawVal = ownProp(opts, 'value')
+        const val = isNumericSequence(rawVal) ? rawVal : [0, 0]
 
         const sliders = ['x', 'y'].map((axis, i) => {
             const row = document.createElement('div')
@@ -347,7 +396,7 @@ export class ControlFactory {
             slider.min = min
             slider.max = max
             slider.step = step
-            slider.value = finiteOr(val[i], 0)
+            slider.value = finiteOr(!Array.isArray(val) || Object.hasOwn(val, i) ? val[i] : 0, 0)
             row.appendChild(label)
             row.appendChild(slider)
             container.appendChild(row)
@@ -359,7 +408,7 @@ export class ControlFactory {
             getValue: () => sliders.map(s => finiteOr(parseFloat(s.value), 0)),
             setValue: (v) => {
                 if (isNumericSequence(v)) {
-                    sliders.forEach((s, i) => { s.value = finiteOr(v[i], 0) })
+                    sliders.forEach((s, i) => { s.value = finiteOr(!Array.isArray(v) || Object.hasOwn(v, i) ? v[i] : 0, 0) })
                 }
             }
         }
@@ -375,15 +424,16 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createVector3dPicker(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isRecord(options) ? options : {}
         // Default: three sliders as fallback
         const container = document.createElement('div')
         container.className = 'vector-picker-fallback'
 
-        const min = opts.min ?? -1
-        const max = opts.max ?? 1
-        const step = opts.step ?? 0.01
-        const val = isNumericSequence(opts.value) ? opts.value : [0, 0, 0]
+        const min = ownProp(opts, 'min') ?? -1
+        const max = ownProp(opts, 'max') ?? 1
+        const step = ownProp(opts, 'step') ?? 0.01
+        const rawVal = ownProp(opts, 'value')
+        const val = isNumericSequence(rawVal) ? rawVal : [0, 0, 0]
 
         const sliders = ['x', 'y', 'z'].map((axis, i) => {
             const row = document.createElement('div')
@@ -394,7 +444,7 @@ export class ControlFactory {
             slider.min = min
             slider.max = max
             slider.step = step
-            slider.value = finiteOr(val[i], 0)
+            slider.value = finiteOr(!Array.isArray(val) || Object.hasOwn(val, i) ? val[i] : 0, 0)
             row.appendChild(label)
             row.appendChild(slider)
             container.appendChild(row)
@@ -406,7 +456,7 @@ export class ControlFactory {
             getValue: () => sliders.map(s => finiteOr(parseFloat(s.value), 0)),
             setValue: (v) => {
                 if (isNumericSequence(v)) {
-                    sliders.forEach((s, i) => { s.value = finiteOr(v[i], 0) })
+                    sliders.forEach((s, i) => { s.value = finiteOr(!Array.isArray(v) || Object.hasOwn(v, i) ? v[i] : 0, 0) })
                 }
             }
         }
@@ -421,13 +471,15 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createButton(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isRecord(options) ? options : {}
         const button = document.createElement('button')
-        button.textContent = opts.label ?? ''
-        if (opts.className) button.className = opts.className
-        if (opts.tooltip) {
+        button.textContent = safeText(ownProp(opts, 'label'))
+        const className = ownProp(opts, 'className')
+        if (typeof className === 'string' && className) button.className = className
+        const tooltip = ownProp(opts, 'tooltip')
+        if (tooltip) {
             button.classList.add('tooltip')
-            button.dataset.title = opts.tooltip
+            button.dataset.title = safeText(tooltip)
         }
 
         // Buttons don't have get/set values in the traditional sense
@@ -447,15 +499,16 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createTextDisplay(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isRecord(options) ? options : {}
         const span = document.createElement('span')
-        span.textContent = opts.text ?? ''
-        if (opts.className) span.className = opts.className
+        span.textContent = safeText(ownProp(opts, 'text'))
+        const className = ownProp(opts, 'className')
+        if (typeof className === 'string' && className) span.className = className
 
         return {
             element: span,
             getValue: () => span.textContent,
-            setValue: (v) => { span.textContent = v ?? '' }
+            setValue: (v) => { span.textContent = safeText(v) }
         }
     }
 
@@ -467,15 +520,16 @@ export class ControlFactory {
      * @returns {ControlHandle}
      */
     createValueDisplay(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isRecord(options) ? options : {}
         const span = document.createElement('span')
-        if (opts.className) span.className = opts.className
-        span.textContent = opts.value ?? ''
+        const className = ownProp(opts, 'className')
+        if (typeof className === 'string' && className) span.className = className
+        span.textContent = safeText(ownProp(opts, 'value'))
 
         return {
             element: span,
             getValue: () => span.textContent,
-            setValue: (v) => { span.textContent = v ?? '' }
+            setValue: (v) => { span.textContent = safeText(v) }
         }
     }
 
@@ -501,7 +555,10 @@ export class ControlFactory {
             if (Array.isArray(a)) {
                 if (a.length !== b.length) return false
                 for (let i = 0; i < a.length; i++) {
-                    if (!this._valuesEqual(a[i], b[i], pairs)) return false
+                    const hasA = Object.hasOwn(a, i)
+                    const hasB = Object.hasOwn(b, i)
+                    if (hasA !== hasB) return false
+                    if (hasA && !this._valuesEqual(a[i], b[i], pairs)) return false
                 }
                 return true
             }

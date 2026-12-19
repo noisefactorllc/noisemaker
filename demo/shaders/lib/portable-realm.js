@@ -28,22 +28,32 @@ const SOURCE = 'portable-viewer'
 /** The language a backend name of the demo selects in a package. */
 const PACKAGE_BACKEND = { glsl: 'webgl2', wgsl: 'webgpu' }
 
+function isRecord(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * The program that shows a package: its defaultProgram, or, for a starter
  * without one, the effect alone (through render3d for a volume). It is a new
  * program on the 2.x line, so it carries the migration directive.
  */
 export function packageProgram(definition, isStarter) {
-    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
+    if (!isRecord(definition)) {
         throw new TypeError('packageProgram requires a definition object')
     }
-    if (typeof definition.defaultProgram === 'string' && definition.defaultProgram.trim()) return writeMigrationDirective(definition.defaultProgram)
+    const defaultProgram = ownProp(definition, 'defaultProgram')
+    if (typeof defaultProgram === 'string' && defaultProgram.trim()) return writeMigrationDirective(defaultProgram)
     if (!isStarter) throw new Error('A portable filter or volume renderer needs a defaultProgram with its input chain.')
-    if (typeof definition.func !== 'string' || !definition.func.trim()) {
+    const func = ownProp(definition, 'func')
+    if (typeof func !== 'string' || !func.trim()) {
         throw new TypeError('packageProgram requires a non-empty string definition.func for a starter without defaultProgram')
     }
-    const renderVolume = definition.outputTex3d ? '.render3d()' : ''
-    return writeMigrationDirective(`search user, render\n${definition.func}()${renderVolume}.write(o0)\nrender(o0)`)
+    const renderVolume = ownProp(definition, 'outputTex3d') ? '.render3d()' : ''
+    return writeMigrationDirective(`search user, render\n${func}()${renderVolume}.write(o0)\nrender(o0)`)
 }
 
 function safeString(value) {
@@ -99,7 +109,7 @@ export function errorText(error) {
             for (let i = 0; i < len; i++) {
                 let item
                 try {
-                    if (!(i in diagnostics)) {
+                    if (!Object.hasOwn(diagnostics, i)) {
                         parts.push(formatDiagnostic(undefined))
                         continue
                     }
@@ -127,14 +137,18 @@ export function errorText(error) {
  *   step: { renderer, ui, compileDsl(dsl), setPaused(paused), setPausedTime(t) }
  */
 export function startPackageRealm(demo) {
-    if (!demo || typeof demo !== 'object') {
+    if (!isRecord(demo)) {
         throw new TypeError('startPackageRealm requires a demo configuration object')
     }
-    const { renderer, ui, compileDsl, setPaused, setPausedTime } = demo
+    const renderer = ownProp(demo, 'renderer')
+    const ui = ownProp(demo, 'ui')
+    const compileDsl = typeof demo.compileDsl === 'function' ? (...args) => demo.compileDsl(...args) : null
+    const setPaused = typeof demo.setPaused === 'function' ? (...args) => demo.setPaused(...args) : null
+    const setPausedTime = typeof demo.setPausedTime === 'function' ? (...args) => demo.setPausedTime(...args) : undefined
     if (!renderer || typeof renderer !== 'object' || !ui || typeof ui !== 'object' ||
         !ui.programState || typeof ui.programState.on !== 'function' ||
         typeof ui.programState.getStructure !== 'function' ||
-        typeof compileDsl !== 'function' || typeof setPaused !== 'function') {
+        !compileDsl || !setPaused) {
         throw new TypeError('startPackageRealm requires renderer, ui (with programState), compileDsl, and setPaused')
     }
     if (typeof window === 'undefined' || !window || typeof location === 'undefined' || !location) {
@@ -157,16 +171,22 @@ export function startPackageRealm(demo) {
     // Apply the edits of earlier revisions on this package's steps, as a
     // control change applies them, and show them in the controls.
     function applyEdits(edits) {
-        if (disposed || !func || !edits || typeof edits !== 'object' || Array.isArray(edits)) return
+        if (disposed || !func || !isRecord(edits)) return
         const structure = ui.programState.getStructure()
         if (!Array.isArray(structure)) return
-        const steps = structure.filter(entry => entry?.effectKey === `user.${func}`)
+        const steps = []
+        for (let i = 0; i < structure.length; i++) {
+            if (!Object.hasOwn(structure, i)) continue
+            const entry = structure[i]
+            if (isRecord(entry) && ownProp(entry, 'effectKey') === `user.${func}`) steps.push(entry)
+        }
         const known = Object.entries(edits).filter(([name]) => Object.hasOwn(globals, name))
         if (!steps.length || !known.length) return
         if (typeof ui.programState.setValue !== 'function') return
         const apply = () => {
             for (const step of steps) {
-                for (const [name, value] of known) ui.programState.setValue(`step_${step.stepIndex}`, name, value)
+                const stepIndex = ownProp(step, 'stepIndex')
+                for (const [name, value] of known) ui.programState.setValue(`step_${stepIndex}`, name, value)
             }
         }
         if (typeof ui.programState.batch === 'function') {
@@ -180,12 +200,23 @@ export function startPackageRealm(demo) {
     // Report an edit of the package's own step, so that the viewer can replay
     // it in the next revision's realm. Built-in effects keep their own values.
     const onStateChange = change => {
-        if (disposed || !func || !change?.stepKey || change.paramName === undefined) return
+        if (disposed || !func || !isRecord(change)) return
+        const stepKey = ownProp(change, 'stepKey')
+        const paramName = ownProp(change, 'paramName')
+        if (!stepKey || paramName === undefined) return
         const structure = ui.programState.getStructure()
         if (!Array.isArray(structure)) return
-        const step = structure.find(entry => `step_${entry?.stepIndex}` === change.stepKey)
-        if (step?.effectKey !== `user.${func}`) return
-        post({ type: 'edit', revision, name: change.paramName, value: change.value })
+        let step = null
+        for (let i = 0; i < structure.length; i++) {
+            if (!Object.hasOwn(structure, i)) continue
+            const entry = structure[i]
+            if (isRecord(entry) && `step_${ownProp(entry, 'stepIndex')}` === stepKey) {
+                step = entry
+                break
+            }
+        }
+        if (ownProp(step, 'effectKey') !== `user.${func}`) return
+        post({ type: 'edit', revision, name: paramName, value: ownProp(change, 'value') })
     }
     ui.programState.on('change', onStateChange)
 
@@ -197,8 +228,12 @@ export function startPackageRealm(demo) {
                 throw new TypeError('load message requires a files array of [path, buffer] entries')
             }
             const bytes = new Map()
-            for (const entry of files) {
-                if (!Array.isArray(entry) || entry.length < 2 || typeof entry[0] !== 'string') {
+            for (let i = 0; i < files.length; i++) {
+                if (!Object.hasOwn(files, i)) {
+                    throw new TypeError('load message files entries must be [path, buffer] tuples')
+                }
+                const entry = files[i]
+                if (!Array.isArray(entry) || entry.length < 2 || !Object.hasOwn(entry, 0) || !Object.hasOwn(entry, 1) || typeof entry[0] !== 'string') {
                     throw new TypeError('load message files entries must be [path, buffer] tuples')
                 }
                 const [filePath, buffer] = entry
@@ -241,16 +276,22 @@ export function startPackageRealm(demo) {
     }
 
     const onMessage = event => {
-        if (disposed) return
+        if (disposed || !event) return
         if (event.source !== parent || event.origin !== location.origin) return
         const message = event.data
-        if (message?.source !== SOURCE) return
-        if (message.type === 'load' && !loading) {
-            loading = load(message)
-        } else if (message.type === 'edits' && loading) {
+        if (!isRecord(message) || ownProp(message, 'source') !== SOURCE) return
+        const msgType = ownProp(message, 'type')
+        if (msgType === 'load' && !loading) {
+            loading = load({
+                revision: ownProp(message, 'revision'),
+                files: ownProp(message, 'files'),
+                edits: ownProp(message, 'edits') ?? {},
+            })
+        } else if (msgType === 'edits' && loading) {
             // Edits made in the previous realm while this one compiled.
+            const nextEdits = ownProp(message, 'edits')
             loading.then(() => {
-                if (!disposed) applyEdits(message.edits)
+                if (!disposed) applyEdits(nextEdits)
             }).catch(() => {})
         }
     }

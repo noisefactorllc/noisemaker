@@ -26,6 +26,14 @@ const REALM_URL = new URL('../index.html?package=1', import.meta.url)
 const STARTER_URL = new URL('../../../shaders/portable/examples/gradient-sweep/', import.meta.url)
 const POLL_MS = 1000
 
+function isRecord(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isZip(url) {
     return url.pathname.toLowerCase().endsWith('.zip')
 }
@@ -141,29 +149,41 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
     } catch (error) {
         throw new Error(`definition.json is not JSON: ${errorText(error)}`)
     }
-    const declaredObj = declared && typeof declared === 'object' && !Array.isArray(declared) ? declared : null
-    const rawPasses = declaredObj?.passes
-    const passes = Array.isArray(rawPasses)
-        ? rawPasses
-        : (rawPasses && typeof rawPasses === 'object' ? Object.values(rawPasses) : [])
+    const declaredObj = isRecord(declared) ? declared : null
+    const rawPasses = ownProp(declaredObj, 'passes')
+    const passes = []
+    if (Array.isArray(rawPasses)) {
+        for (let i = 0; i < rawPasses.length; i++) {
+            if (Object.hasOwn(rawPasses, i)) passes.push(rawPasses[i])
+        }
+    } else if (isRecord(rawPasses)) {
+        for (const value of Object.values(rawPasses)) passes.push(value)
+    }
     const isSafeSegment = (value) => typeof value === 'string' && value.length > 0 && !value.includes('/') && !value.includes('\\') && !value.includes('\0') && value !== '.' && value !== '..'
     const isSafeCapabilityId = (value) => {
         if (typeof value !== 'string') return false
         const parts = value.split('/')
         return parts.length === 2 && parts.every(isSafeSegment)
     }
-    const programs = [...new Set(passes.map(pass => pass?.program).filter(isSafeSegment))]
+    const programs = [...new Set(passes.map(pass => ownProp(pass, 'program')).filter(isSafeSegment))]
     const wanted = new Set(['help.md'])
     for (const program of programs) {
         wanted.add(`glsl/${program}.glsl`)
         wanted.add(`wgsl/${program}.wgsl`)
     }
-    for (const declaration of Array.isArray(declaredObj?.capabilities) ? declaredObj.capabilities : []) {
-        if (isSafeCapabilityId(declaration?.id) && Number.isSafeInteger(declaration.version) && declaration.version >= 0) {
-            wanted.add(`capabilities/${declaration.id}/v${declaration.version}.json`)
+    const rawCapabilities = ownProp(declaredObj, 'capabilities')
+    if (Array.isArray(rawCapabilities)) {
+        for (let i = 0; i < rawCapabilities.length; i++) {
+            if (!Object.hasOwn(rawCapabilities, i)) continue
+            const declaration = rawCapabilities[i]
+            const capId = ownProp(declaration, 'id')
+            const capVersion = ownProp(declaration, 'version')
+            if (isSafeCapabilityId(capId) && Number.isSafeInteger(capVersion) && capVersion >= 0) {
+                wanted.add(`capabilities/${capId}/v${capVersion}.json`)
+            }
         }
     }
-    for (const includePath of validateDeclaredIncludes(declaredObj?.includes, [])) {
+    for (const includePath of validateDeclaredIncludes(ownProp(declaredObj, 'includes'), [])) {
         wanted.add(includePath)
     }
     await Promise.all([...wanted].map(path => {
@@ -250,7 +270,7 @@ export function errorText(error) {
             for (let i = 0; i < len; i++) {
                 let item
                 try {
-                    if (!(i in diagnostics)) {
+                    if (!Object.hasOwn(diagnostics, i)) {
                         parts.push(formatDiagnostic(undefined))
                         continue
                     }
@@ -542,8 +562,9 @@ window.__portableSetPaused = paused => realm()?.setPaused(paused)
 window.__portableSetPausedTime = time => realm()?.setPausedTime(time)
 // Select an effect by its id and the URL its directory is served at.
 window.__portableSelectEffect = (id, options = {}) => runLoad(() => {
-    const opts = options && typeof options === 'object' ? options : {}
-    const explicitUrl = typeof opts.url === 'string' && opts.url ? opts.url : ''
+    const opts = isRecord(options) ? options : {}
+    const rawUrl = ownProp(opts, 'url')
+    const explicitUrl = typeof rawUrl === 'string' && rawUrl ? rawUrl : ''
     if (!explicitUrl && (typeof id !== 'string' || !id)) {
         throw new TypeError('__portableSelectEffect requires a non-empty string id or options.url')
     }

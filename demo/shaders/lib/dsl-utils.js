@@ -9,6 +9,22 @@
 
 import { compile, formatDslError, isDslSyntaxError } from '../../../shaders/src/lang/index.js'
 
+function isRecord(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function isAutomationBinding(value) {
+    if (!isRecord(value)) return false
+    const ownType = ownProp(value, 'type')
+    if (ownType === 'Oscillator' || ownType === 'Midi' || ownType === 'Audio') return true
+    const astType = ownProp(ownProp(value, '_ast'), 'type')
+    return astType === 'Oscillator' || astType === 'Midi' || astType === 'Audio'
+}
+
 /**
  * @typedef {object} EffectInfo
  * @property {string} effectKey - Full effect identifier (e.g., "synth.noise")
@@ -46,15 +62,22 @@ export function extractEffectsFromDsl(dsl) {
     try {
         // Compile to get resolved args with rawKwargs preserved on each step
         const result = compile(dsl)
-        if (!result || !Array.isArray(result.plans)) return effects
+        const plans = ownProp(result, 'plans')
+        if (!Array.isArray(plans)) return effects
 
         let globalStepIndex = 0
-        for (const plan of result.plans) {
-            if (!plan || !Array.isArray(plan.chain)) continue
-            for (const step of plan.chain) {
-                if (!step || typeof step.op !== 'string') continue
-                const fullOpName = step.op
-                const namespace = step.namespace?.namespace || step.namespace?.resolved || null
+        for (let p = 0; p < plans.length; p++) {
+            if (!Object.hasOwn(plans, p)) continue
+            const plan = plans[p]
+            const chain = ownProp(plan, 'chain')
+            if (!Array.isArray(chain)) continue
+            for (let s = 0; s < chain.length; s++) {
+                if (!Object.hasOwn(chain, s)) continue
+                const step = chain[s]
+                const fullOpName = ownProp(step, 'op')
+                if (typeof fullOpName !== 'string') continue
+                const nsObj = ownProp(step, 'namespace')
+                const namespace = ownProp(nsObj, 'namespace') || ownProp(nsObj, 'resolved') || null
 
                 let shortName = fullOpName
                 if (fullOpName.includes('.')) {
@@ -62,24 +85,26 @@ export function extractEffectsFromDsl(dsl) {
                 }
 
                 // Use rawKwargs directly from the compiled step (set by validator)
-                const rawArgs = step.rawKwargs && typeof step.rawKwargs === 'object' && !Array.isArray(step.rawKwargs)
-                    ? step.rawKwargs
-                    : {}
-                const args = step.args && typeof step.args === 'object' && !Array.isArray(step.args)
-                    ? { ...step.args }
-                    : {}
+                const rawKwargsVal = ownProp(step, 'rawKwargs')
+                const rawArgs = isRecord(rawKwargsVal) ? rawKwargsVal : {}
+                const stepArgsVal = ownProp(step, 'args')
+                const args = {}
+                if (isRecord(stepArgsVal)) {
+                    for (const [key, val] of Object.entries(stepArgsVal)) {
+                        Object.defineProperty(args, key, {
+                            value: val,
+                            writable: true,
+                            enumerable: true,
+                            configurable: true,
+                        })
+                    }
+                }
 
                 // Preserve automation bindings even if validation normalized them to scalars
                 for (const [paramName, rawVal] of Object.entries(rawArgs)) {
-                    const isRawAutomation = rawVal && typeof rawVal === 'object' && (
-                        rawVal.type === 'Oscillator' || rawVal.type === 'Midi' || rawVal.type === 'Audio' ||
-                        rawVal._ast?.type === 'Oscillator' || rawVal._ast?.type === 'Midi' || rawVal._ast?.type === 'Audio'
-                    )
+                    const isRawAutomation = isAutomationBinding(rawVal)
                     const currentVal = Object.hasOwn(args, paramName) ? args[paramName] : undefined
-                    const isArgAutomation = currentVal && typeof currentVal === 'object' && (
-                        currentVal.type === 'Oscillator' || currentVal.type === 'Midi' || currentVal.type === 'Audio' ||
-                        currentVal._ast?.type === 'Oscillator' || currentVal._ast?.type === 'Midi' || currentVal._ast?.type === 'Audio'
-                    )
+                    const isArgAutomation = isAutomationBinding(currentVal)
                     if (isRawAutomation && !isArgAutomation) {
                         Object.defineProperty(args, paramName, {
                             value: rawVal,
@@ -98,7 +123,7 @@ export function extractEffectsFromDsl(dsl) {
                     args,
                     rawKwargs: rawArgs,
                     stepIndex: globalStepIndex,
-                    temp: step.temp
+                    temp: ownProp(step, 'temp')
                 })
                 globalStepIndex++
             }

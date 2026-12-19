@@ -1,0 +1,298 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { packageProgram, errorText as realmErrorText, startPackageRealm } from '../demo/shaders/lib/portable-realm.js'
+import { readPackage, errorText as hostErrorText, startPortableHost } from '../demo/shaders/lib/portable-host.js'
+import { ControlFactory } from '../demo/shaders/lib/control-factory.js'
+import { HandfishControlFactory } from '../demo/shaders/lib/handfish-control-factory.js'
+import { extractEffectsFromDsl } from '../demo/shaders/lib/dsl-utils.js'
+import { registerOp, registerStarterOps } from '../shaders/src/index.js'
+
+function withPrototypePollution(proto, entries, fn) {
+    const previous = new Map()
+    for (const [key, value] of Object.entries(entries)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(proto, key))
+        Object.defineProperty(proto, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+    try {
+        return fn()
+    } finally {
+        for (const [key, desc] of previous) {
+            if (desc === undefined) delete proto[key]
+            else Object.defineProperty(proto, key, desc)
+        }
+    }
+}
+
+async function withPrototypePollutionAsync(proto, entries, fn) {
+    const previous = new Map()
+    for (const [key, value] of Object.entries(entries)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(proto, key))
+        Object.defineProperty(proto, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+    try {
+        return await fn()
+    } finally {
+        for (const [key, desc] of previous) {
+            if (desc === undefined) delete proto[key]
+            else Object.defineProperty(proto, key, desc)
+        }
+    }
+}
+
+function makeFakeDocument() {
+    const makeEl = (tag) => {
+        const el = {
+            tagName: tag.toUpperCase(),
+            attributes: new Map(),
+            dataset: {},
+            style: {},
+            children: [],
+            options: [],
+            selectedIndex: -1,
+            value: '',
+            checked: false,
+            textContent: '',
+            className: '',
+            classList: {
+                items: new Set(),
+                add(c) { this.items.add(c) },
+            },
+            setAttribute(k, v) {
+                if (typeof v === 'symbol') throw new TypeError('Cannot convert a Symbol value to a string')
+                this.attributes.set(k, String(v))
+            },
+            appendChild(child) {
+                this.children.push(child)
+                if (tag === 'select') this.options.push(child)
+                return child
+            },
+            setOptions(items) {
+                this._options = items
+            },
+        }
+        return el
+    }
+    return {
+        createElement: makeEl,
+    }
+}
+
+test('portable-realm ignores inherited definition fields, guards sparse diagnostics under Array.prototype pollution, and rejects array demo configs', () => {
+    withPrototypePollution(Object.prototype, {
+        defaultProgram: 'noise().write(o0)',
+        func: 'forgedFunc',
+        outputTex3d: true,
+    }, () => {
+        assert.throws(() => packageProgram({}, false), /defaultProgram/)
+        assert.throws(() => packageProgram({}, true), TypeError)
+        const dsl = packageProgram({ func: 'cleanStarter' }, true)
+        assert.equal(dsl.includes('.render3d()'), false)
+        assert.match(dsl, /cleanStarter\(\)\.write\(o0\)/)
+    })
+
+    withPrototypePollution(Array.prototype, {
+        0: { message: 'leaked-array-proto-diag' },
+    }, () => {
+        const sparse = new Array(2)
+        sparse[1] = { message: 'real-diag' }
+        const text = realmErrorText({ diagnostics: sparse })
+        assert.equal(text.includes('leaked-array-proto-diag'), false)
+        assert.match(text, /real-diag/)
+    })
+
+    assert.throws(() => startPackageRealm([]), TypeError)
+})
+
+test('portable-host ignores inherited definition passes/capabilities/url and guards sparse diagnostics under Array.prototype pollution', async () => {
+    await withPrototypePollutionAsync(Object.prototype, {
+        passes: [{ program: 'forgedPass' }],
+        program: 'inheritedProg',
+        capabilities: [{ id: 'forged/cap', version: 1 }],
+        url: 'http://evil.invalid/pkg/',
+    }, async () => {
+        const fetched = []
+        const defBytes = new TextEncoder().encode(JSON.stringify({}))
+        await readPackage(new URL('http://localhost/pkg/'), async (url) => {
+            const href = String(url)
+            fetched.push(href)
+            if (href.endsWith('/definition.json')) {
+                return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => defBytes.buffer }
+            }
+            return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) }
+        })
+        assert.equal(fetched.some(u => u.includes('forgedPass') || u.includes('inheritedProg') || u.includes('forged/cap')), false, fetched.join('\n'))
+
+        // __portableSelectEffect must ignore inherited Object.prototype.url
+        const prevWin = globalThis.window
+        const prevDoc = globalThis.document
+        const prevLoc = globalThis.location
+        const prevFetch = globalThis.fetch
+        const prevSetInterval = globalThis.setInterval
+        const hostFetched = []
+        const fakeWin = { addEventListener() {}, removeEventListener() {} }
+        globalThis.window = fakeWin
+        globalThis.document = { getElementById: () => null, createElement: () => ({ classList: { add() {} }, remove() {} }) }
+        globalThis.location = { href: 'http://localhost/demo/shaders/package.html?package=/pkg/', origin: 'http://localhost', search: '?package=/pkg/' }
+        globalThis.setInterval = () => 1
+        globalThis.fetch = async (url) => {
+            hostFetched.push(String(url))
+            return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) }
+        }
+        try {
+            startPortableHost()
+            await fakeWin.__portableSelectEffect('cleanfx', {})
+            assert.equal(hostFetched.some(u => u.includes('evil.invalid')), false, hostFetched.join('\n'))
+        } finally {
+            if (prevWin !== undefined) globalThis.window = prevWin
+            else delete globalThis.window
+            if (prevDoc !== undefined) globalThis.document = prevDoc
+            else delete globalThis.document
+            if (prevLoc !== undefined) globalThis.location = prevLoc
+            else delete globalThis.location
+            if (prevFetch !== undefined) globalThis.fetch = prevFetch
+            else delete globalThis.fetch
+            globalThis.setInterval = prevSetInterval
+        }
+    })
+
+    withPrototypePollution(Array.prototype, {
+        0: { message: 'leaked-host-diag' },
+    }, () => {
+        const sparse = new Array(2)
+        sparse[1] = { message: 'real-host-diag' }
+        const text = hostErrorText({ diagnostics: sparse })
+        assert.equal(text.includes('leaked-host-diag'), false)
+        assert.match(text, /real-host-diag/)
+    })
+})
+
+test('ControlFactory guards inherited options, sparse choices holes, Symbol labels/tooltips, and sparse array equality', () => {
+    const prevDoc = globalThis.document
+    globalThis.document = makeFakeDocument()
+    try {
+        const factory = new ControlFactory()
+        withPrototypePollution(Object.prototype, {
+            label: 'inherited-label',
+            tooltip: 'inherited-tooltip',
+            className: 'inherited-class',
+            value: 99,
+            hasAlpha: true,
+        }, () => {
+            const btn = factory.createButton({})
+            assert.equal(btn.element.textContent, '')
+            assert.equal(btn.element.className, '')
+            assert.equal(btn.element.dataset.title, undefined)
+
+            const symBtn = factory.createButton({ label: Symbol('go'), tooltip: Symbol('tip') })
+            assert.equal(symBtn.element.textContent, 'Symbol(go)')
+            assert.equal(symBtn.element.dataset.title, 'Symbol(tip)')
+
+            const picker = factory.createColorPicker({})
+            assert.equal(picker.getValue().length, 3)
+
+            // Array options must be rejected as non-record
+            const toggleFromArr = factory.createToggle(['truthy'])
+            assert.equal(toggleFromArr.getValue(), false)
+        })
+
+        withPrototypePollution(Array.prototype, {
+            0: { value: 'ghost', label: 'Ghost' },
+        }, () => {
+            const sparseChoices = new Array(2)
+            sparseChoices[1] = { value: 'real', label: 'Real' }
+            const sel = factory.createSelect({ choices: sparseChoices, value: 'real' })
+            assert.equal(sel.element.options.length, 1)
+            assert.equal(sel.getValue(), 'real')
+
+            const sparseA = new Array(1)
+            const denseB = [undefined]
+            assert.equal(factory._valuesEqual(sparseA, denseB), false)
+        })
+    } finally {
+        if (prevDoc !== undefined) globalThis.document = prevDoc
+        else delete globalThis.document
+    }
+})
+
+test('HandfishControlFactory guards inherited options, sparse choices/vector holes, and Symbol labels/tooltips', () => {
+    const prevDoc = globalThis.document
+    const prevRaf = globalThis.requestAnimationFrame
+    globalThis.document = makeFakeDocument()
+    globalThis.requestAnimationFrame = (fn) => fn()
+    try {
+        const factory = new HandfishControlFactory()
+        withPrototypePollution(Object.prototype, {
+            label: 'inherited-hf-label',
+            tooltip: 'inherited-hf-tip',
+            min: -999,
+            hasAlpha: true,
+            x: 42,
+        }, () => {
+            const btn = factory.createButton({})
+            assert.equal(btn.element.textContent, '')
+            assert.equal(btn.element.dataset.title, undefined)
+
+            const symBtn = factory.createButton({ label: Symbol('run'), tooltip: Symbol('hint') })
+            assert.equal(symBtn.element.textContent, 'Symbol(run)')
+            assert.equal(symBtn.element.dataset.title, 'Symbol(hint)')
+
+            const slider = factory.createSlider({})
+            assert.equal(slider.element.attributes.has('min'), false)
+
+            const color = factory.createColorPicker({})
+            assert.equal(color.getValue().length, 3)
+
+            const vec2 = factory.createVector2dPicker({})
+            vec2.element.value = '{}'
+            assert.deepEqual(vec2.getValue(), [0, 0])
+        })
+
+        withPrototypePollution(Array.prototype, {
+            0: { value: 'ghost', label: 'Ghost' },
+        }, () => {
+            const sparseChoices = new Array(2)
+            sparseChoices[1] = { value: 'ok', label: 'OK' }
+            const sel = factory.createSelect({ choices: sparseChoices, value: 'ok' })
+            assert.equal(sel.element._options.length, 1)
+            assert.equal(sel.getValue(), 'ok')
+        })
+    } finally {
+        if (prevDoc !== undefined) globalThis.document = prevDoc
+        else delete globalThis.document
+        if (prevRaf !== undefined) globalThis.requestAnimationFrame = prevRaf
+        else delete globalThis.requestAnimationFrame
+    }
+})
+
+test('dsl-utils extractEffectsFromDsl ignores inherited Object.prototype _ast/namespace and handles Symbol/null inputs', () => {
+    assert.deepEqual(extractEffectsFromDsl(null), [])
+    assert.deepEqual(extractEffectsFromDsl(Symbol('bad')), [])
+
+    registerOp('synth.guardNoise', {
+        name: 'guardNoise',
+        namespace: 'synth',
+        args: [{ name: 'scale', type: 'float', default: 1 }],
+    })
+    registerStarterOps(['synth.guardNoise'])
+
+    withPrototypePollution(Object.prototype, {
+        _ast: { type: 'Oscillator' },
+    }, () => {
+        const effects = extractEffectsFromDsl('search synth\nguardNoise(scale: 2).write(o0)\nrender(o0)')
+        assert.ok(effects.length >= 1)
+        const noiseStep = effects.find(e => e.name === 'guardNoise')
+        assert.ok(noiseStep, 'expected guardNoise step')
+        assert.equal(typeof noiseStep.args.scale, 'number')
+        assert.equal(noiseStep.args.scale, 2)
+    })
+})
