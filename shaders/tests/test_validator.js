@@ -1655,4 +1655,7 @@ test('validate guards malformed AST containers, null statements/entries, and Sym
         plans: [{ type: 'MaybeStmt', prob: { type: 'Number', value: 1 }, body: 123 }]
     })
     assert.equal(badMaybe.plans.length, 1)
+
+    const falseSeed = compile('search synth\nnoise(_seed: false).write(o0)\nrender(o0)')
+    assert.ok(falseSeed.diagnostics.some(d => d.code === 'S012' && d.message.includes("'[Boolean]'") && d.identifier === '[Boolean]'))
 })

@@ -362,8 +362,8 @@ export function validate(ast, options = {}) {
         if (node.type === 'Call') return node.name !== undefined && node.name !== null ? formatIdentValue(node.name) : null
         if (node.type === 'Func' && typeof node.src === 'string' && node.src) return `{${node.src.slice(0, 30)}${node.src.length > 30 ? '...' : ''}}`
         // Fallback: try to extract any name-like property
-        if (node.name !== undefined && node.name !== null && node.name !== '') return formatIdentValue(node.name)
-        if (node.value !== undefined && node.value !== null && node.value !== '') return formatIdentValue(node.value)
+        if (node.name) return formatIdentValue(node.name)
+        if (node.value) return formatIdentValue(node.value)
         // Debug: show what we got
         const type = typeof node.type === 'string' ? node.type : 'unknown'
         return `[${type || 'unknown'}]`
