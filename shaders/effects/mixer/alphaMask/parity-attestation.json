@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "mixer/alphaMask",
-  "sourceHash": "985fd63a97666a2080a2ee79dafba8cf17436ddcb61a40b91804f1c644368f03",
+  "sourceHash": "27dad0ceb0dd3b570b92a1094d07f24235db78757b664469c18e2b027019ae01",
   "caseHash": "8ea459ef85a28a4075e3829161175a269738cb10ae68a2b269f28ebf13917076",
   "resolution": [
     64,
