@@ -969,3 +969,41 @@ test('GAP-827: CanvasRenderer.dispose requires own loseContext and resetCanvas o
         delete Object.prototype.resetCanvas
     }
 })
+
+test('GAP-828: CanvasRenderer.getEffectsFromManifest and registerPortableEffect require own option properties', async () => {
+    const manifestRenderer = Object.create(CanvasRenderer.prototype)
+    manifestRenderer._manifest = { 'synth/visible': {}, 'synth/secret': { hidden: true } }
+
+    const inhManifest = Object.create({ includeHidden: true })
+    assert.deepEqual(manifestRenderer.getEffectsFromManifest('synth', inhManifest), ['visible'])
+
+    Object.prototype.includeHidden = true
+    try {
+        assert.deepEqual(manifestRenderer.getEffectsFromManifest('synth', {}), ['visible'])
+        assert.deepEqual(manifestRenderer.getEffectsFromManifest('synth', null), ['visible'])
+        assert.deepEqual(manifestRenderer.getEffectsFromManifest('synth', { includeHidden: undefined }), ['visible'])
+        assert.deepEqual(manifestRenderer.getEffectsFromManifest('synth', { includeHidden: true }), ['secret', 'visible'])
+    } finally {
+        delete Object.prototype.includeHidden
+    }
+
+    const r = new CanvasRenderer({ basePath: '/x' })
+    const hits = []
+    for (const key of ['capabilities', 'host', 'files']) {
+        Object.defineProperty(Object.prototype, key, {
+            configurable: true,
+            get() {
+                hits.push(key)
+                return undefined
+            },
+        })
+    }
+    try {
+        await assert.rejects(() => r.registerPortableEffect(null, {}))
+    } finally {
+        for (const key of ['capabilities', 'host', 'files']) {
+            delete Object.prototype[key]
+        }
+    }
+    assert.deepEqual(hits, [])
+})

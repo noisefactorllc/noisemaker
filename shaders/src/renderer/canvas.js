@@ -3166,7 +3166,9 @@ export class CanvasRenderer {
      * @returns {string[]} Effect names
      */
     getEffectsFromManifest(namespace, options) {
-        const { includeHidden = false } = (options && typeof options === 'object') ? options : {}
+        const opts = (options && typeof options === 'object') ? options : {}
+        const rawIncludeHidden = ownProp(opts, 'includeHidden')
+        const includeHidden = rawIncludeHidden === undefined ? false : rawIncludeHidden
         if (typeof namespace !== 'string' || !this._manifest || typeof this._manifest !== 'object') return []
         const prefix = `${namespace}/`
         return Object.keys(this._manifest)
@@ -3470,7 +3472,10 @@ export class CanvasRenderer {
      * @returns {Promise<object>} Cached user effect with an Effect instance
      */
     async registerPortableEffect(definition, options) {
-        const { capabilities, host, files } = (options && typeof options === 'object') ? options : {}
+        const opts = (options && typeof options === 'object') ? options : {}
+        const capabilities = ownProp(opts, 'capabilities')
+        const host = ownProp(opts, 'host')
+        const files = ownProp(opts, 'files')
         const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
         const fail = message => { throw new Error(`Portable effect: ${message}`) }
         if (!isRecord(definition)) fail('expected a definition object')
