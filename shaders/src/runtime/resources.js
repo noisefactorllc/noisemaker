@@ -53,8 +53,9 @@ function passOutputTextures(pass) {
 function collectWrittenTextures(passes) {
     const written = new Set()
     if (!Array.isArray(passes)) return written
-    for (const pass of passes) {
-        for (const texId of passOutputTextures(pass)) {
+    for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        for (const texId of passOutputTextures(passes[i])) {
             written.add(texId)
         }
     }
@@ -73,6 +74,7 @@ function findUpstreamChainTexture(passes, index, nodeId) {
     if (typeof nodeId !== 'string' || !nodeId) return null
     const ownOutput = `${nodeId}_out`
     for (let i = index - 1; i >= 0; i--) {
+        if (!Object.hasOwn(passes, i)) continue
         for (const texId of passOutputTextures(passes[i])) {
             if (texId === ownOutput) continue
             if (NODE_OUTPUT_PATTERN.test(texId)) return texId
@@ -104,6 +106,7 @@ function buildInputAliases(passes) {
     const written = collectWrittenTextures(passes)
 
     for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
         const pass = passes[i]
         if (!isRecord(pass)) continue
         const inputs = ownProp(pass, 'inputs')
@@ -150,8 +153,10 @@ export function analyzeLiveness(passes) {
         }
     }
 
-    passes.forEach((pass, index) => {
-        if (!isRecord(pass)) return
+    for (let index = 0; index < passes.length; index++) {
+        if (!Object.hasOwn(passes, index)) continue
+        const pass = passes[index]
+        if (!isRecord(pass)) continue
         // Inputs are read at this index, through the texture they actually name
         const inputs = ownProp(pass, 'inputs')
         if (isRecord(inputs)) {
@@ -161,7 +166,7 @@ export function analyzeLiveness(passes) {
         for (const tex of passOutputTextures(pass)) {
             touch(tex, index)
         }
-    })
+    }
 
     return lifetime
 }
@@ -183,6 +188,7 @@ export function allocateResources(passes) {
 
     // We iterate through passes to simulate the timeline
     for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
         const pass = passes[i]
         if (!isRecord(pass)) continue
 

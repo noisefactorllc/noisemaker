@@ -74,6 +74,23 @@ function formatDiagnosticValue(value) {
     }
 }
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function isNumericVectorLike(value) {
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
+}
+
 function assertFiniteScalar(value, scope, field) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
         throw new RangeError(`Scene binding ${formatDiagnosticValue(scope)}.${formatDiagnosticValue(field)} evaluated to a non-finite value (${formatDiagnosticValue(value)})`)
@@ -86,7 +103,7 @@ function assertNonZeroDirection(dir, scope) {
         throw new RangeError(`Scene binding ${scopeText}.dir must contain 3 finite components`)
     }
     for (let i = 0; i < 3; i++) {
-        assertFiniteScalar(dir[i], scopeText, `dir[${i}]`)
+        assertFiniteScalar(Object.hasOwn(dir, i) ? dir[i] : undefined, scopeText, `dir[${i}]`)
     }
     const fx = Math.fround(dir[0])
     const fy = Math.fround(dir[1])
@@ -116,11 +133,13 @@ function assertNonSingularParent(node, scope) {
     if (typeof node.getWorldMatrix !== 'function') return
     const scopeText = formatDiagnosticValue(scope)
     const world = node.getWorldMatrix()
-    if (!world || typeof world !== 'object' || typeof world.length !== 'number' || world.length < 16) {
+    if (!isNumericVectorLike(world) || world.length < 16) {
         throw new RangeError(`Scene binding ${scopeText}.scale produced a non-finite parent transform`)
     }
+    const isArr = Array.isArray(world)
     for (let i = 0; i < 16; i++) {
-        if (typeof world[i] !== 'number' || !Number.isFinite(world[i])) {
+        const component = isArr && !Object.hasOwn(world, i) ? undefined : world[i]
+        if (typeof component !== 'number' || !Number.isFinite(component)) {
             throw new RangeError(`Scene binding ${scopeText}.scale produced a non-finite parent transform`)
         }
     }
@@ -147,63 +166,75 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
     let checkedFog = false
 
     for (let i = 0; i < list.length; i++) {
+        if (!Object.hasOwn(list, i)) continue
         const b = list[i]
-        if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object') continue
-        if (typeof b.channel !== 'string' || !b.channel || UNSAFE_CHANNEL_KEYS.has(b.channel)) continue
-        const scope = formatDiagnosticValue(b.scope || b.target.id || 'scene')
+        if (!isRecord(b)) continue
+        const target = ownProp(b, 'target')
+        if (!isRecord(target)) continue
+        const channel = ownProp(b, 'channel')
+        if (typeof channel !== 'string' || !channel || UNSAFE_CHANNEL_KEYS.has(channel)) continue
+        const kind = ownProp(b, 'kind')
+        const index = ownProp(b, 'index')
+        const field = ownProp(b, 'field')
+        const scope = formatDiagnosticValue(ownProp(b, 'scope') || target.id || 'scene')
 
-        if (b.kind === 'transform' || (b.kind === undefined && (b.channel === 'position' || b.channel === 'rotation' || b.channel === 'scale'))) {
-            const arrKey = `_${b.channel}`
-            const arr = Object.hasOwn(b.target, arrKey) ? b.target[arrKey] : null
-            if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
-            assertFiniteScalar(arr[b.index], scope, `${formatDiagnosticValue(b.channel)}[${b.index}]`)
-            if (b.channel === 'scale' && Array.isArray(b.target.children) && b.target.children.length > 0 && !checkedParents.has(b.target)) {
-                checkedParents.add(b.target)
-                assertNonSingularParent(b.target, scope)
+        if (kind === 'transform' || (kind === undefined && (channel === 'position' || channel === 'rotation' || channel === 'scale'))) {
+            const arrKey = `_${channel}`
+            const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
+            if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) continue
+            const elem = Object.hasOwn(arr, index) ? arr[index] : undefined
+            assertFiniteScalar(elem, scope, `${formatDiagnosticValue(channel)}[${index}]`)
+            if (channel === 'scale' && Array.isArray(target.children) && target.children.length > 0 && !checkedParents.has(target)) {
+                checkedParents.add(target)
+                assertNonSingularParent(target, scope)
             }
             continue
         }
 
-        if (b.kind === 'light-vector') {
-            const arrKey = b.channel === 'position' ? '_position' : b.channel
-            const arr = Object.hasOwn(b.target, arrKey) ? b.target[arrKey] : null
-            if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
-            const fieldLabel = formatDiagnosticValue(b.field || b.channel)
-            assertFiniteScalar(arr[b.index], scope, `${fieldLabel}[${b.index}]`)
-            if (b.channel === 'color' && arr[b.index] < 0) {
-                throw new RangeError(`Scene binding ${scope}.color[${b.index}] evaluated to a negative value (${arr[b.index]})`)
+        if (kind === 'light-vector') {
+            const arrKey = channel === 'position' ? '_position' : channel
+            const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
+            if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) continue
+            const fieldLabel = formatDiagnosticValue(field || channel)
+            const elem = Object.hasOwn(arr, index) ? arr[index] : undefined
+            assertFiniteScalar(elem, scope, `${fieldLabel}[${index}]`)
+            if (channel === 'color' && elem < 0) {
+                throw new RangeError(`Scene binding ${scope}.color[${index}] evaluated to a negative value (${elem})`)
             }
-            if (b.channel === 'direction' && !checkedLights.has(b.target)) {
-                checkedLights.add(b.target)
-                assertNonZeroDirection(Object.hasOwn(b.target, 'direction') ? b.target.direction : null, scope)
-            }
-            continue
-        }
-
-        if (b.kind === 'vector') {
-            const arr = Object.hasOwn(b.target, b.channel) ? b.target[b.channel] : null
-            if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) continue
-            const fieldLabel = formatDiagnosticValue(b.field || b.channel)
-            assertFiniteScalar(arr[b.index], scope, `${fieldLabel}[${b.index}]`)
-            if (b.nonNegative && arr[b.index] < 0) {
-                throw new RangeError(`Scene binding ${scope}.${fieldLabel}[${b.index}] evaluated to a negative value (${arr[b.index]})`)
+            if (channel === 'direction' && !checkedLights.has(target)) {
+                checkedLights.add(target)
+                assertNonZeroDirection(Object.hasOwn(target, 'direction') ? target.direction : null, scope)
             }
             continue
         }
 
-        if (typeof b.channel !== 'string' || !Object.hasOwn(b.target, b.channel)) continue
-        const val = b.target[b.channel]
-        const fieldLabel = formatDiagnosticValue(b.field || b.channel)
+        if (kind === 'vector') {
+            const arr = Object.hasOwn(target, channel) ? target[channel] : null
+            if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) continue
+            const fieldLabel = formatDiagnosticValue(field || channel)
+            const elem = Object.hasOwn(arr, index) ? arr[index] : undefined
+            assertFiniteScalar(elem, scope, `${fieldLabel}[${index}]`)
+            if (ownProp(b, 'nonNegative') && elem < 0) {
+                throw new RangeError(`Scene binding ${scope}.${fieldLabel}[${index}] evaluated to a negative value (${elem})`)
+            }
+            continue
+        }
+
+        if (!Object.hasOwn(target, channel)) continue
+        const val = target[channel]
+        const fieldLabel = formatDiagnosticValue(field || channel)
         assertFiniteScalar(val, scope, fieldLabel)
-        if (typeof b.min === 'number' && val < b.min) {
-            throw new RangeError(`Scene binding ${scope}.${fieldLabel} evaluated below minimum ${b.min} (got ${val})`)
+        const min = ownProp(b, 'min')
+        const max = ownProp(b, 'max')
+        if (typeof min === 'number' && val < min) {
+            throw new RangeError(`Scene binding ${scope}.${fieldLabel} evaluated below minimum ${min} (got ${val})`)
         }
-        if (typeof b.max === 'number' && val > b.max) {
-            throw new RangeError(`Scene binding ${scope}.${fieldLabel} evaluated above maximum ${b.max} (got ${val})`)
+        if (typeof max === 'number' && val > max) {
+            throw new RangeError(`Scene binding ${scope}.${fieldLabel} evaluated above maximum ${max} (got ${val})`)
         }
-        if ((b.channel === 'near' || b.channel === 'far') && b.kind === 'fog' && !checkedFog) {
+        if ((channel === 'near' || channel === 'far') && kind === 'fog' && !checkedFog) {
             checkedFog = true
-            const fog = b.target
+            const fog = target
             if (fog.mode === 'linear') {
                 assertFiniteScalar(fog.near, 'fog', 'near')
                 assertFiniteScalar(fog.far, 'fog', 'far')

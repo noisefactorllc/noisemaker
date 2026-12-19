@@ -46,6 +46,7 @@ function isAnimationDescriptor(value) {
     return Boolean(
         value &&
         typeof value === 'object' &&
+        !Array.isArray(value) &&
         Object.hasOwn(value, 'type') &&
         (value.type === 'Oscillator' || value.type === 'Midi' || value.type === 'Audio' || value.type === 'SceneSignal')
     )
@@ -119,7 +120,7 @@ export class FogNode {
 }
 
 function readRgbComponent(color, index, fallback) {
-    if (!color || typeof color !== 'object' || typeof color.length !== 'number' || color.length <= index) {
+    if (!isNumericVectorLike(color) || color.length <= index) {
         return fallback
     }
     if (!ArrayBuffer.isView(color) && !Object.hasOwn(color, index)) {
@@ -138,7 +139,7 @@ function readRgbComponent(color, index, fallback) {
  * @returns {number}
  */
 export function computeFogDistance(viewPos, distanceMode = 'radial') {
-    if (!viewPos || typeof viewPos !== 'object' || typeof viewPos.length !== 'number' || viewPos.length < 3) return 0
+    if (!isNumericVectorLike(viewPos) || viewPos.length < 3) return 0
     if (!ArrayBuffer.isView(viewPos) && (!Object.hasOwn(viewPos, 0) || !Object.hasOwn(viewPos, 1) || !Object.hasOwn(viewPos, 2))) {
         return 0
     }

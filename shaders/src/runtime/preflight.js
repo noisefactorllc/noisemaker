@@ -148,6 +148,10 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isPositiveFinite(value) {
     return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
@@ -166,11 +170,18 @@ function formatIdentifier(value) {
 }
 
 function definitionPasses(definition) {
-    if (!definition || typeof definition !== 'object') return []
-    if (Array.isArray(definition.passes)) return definition.passes
-    if (isPlainRecord(definition.passes)) {
-        return Object.entries(definition.passes).map(([name, pass]) => (
-            isPlainRecord(pass) && !pass.name ? { name, ...pass } : pass
+    if (!isPlainRecord(definition)) return []
+    const rawPasses = ownProp(definition, 'passes')
+    if (Array.isArray(rawPasses)) {
+        const out = []
+        for (let i = 0; i < rawPasses.length; i++) {
+            if (Object.hasOwn(rawPasses, i)) out.push(rawPasses[i])
+        }
+        return out
+    }
+    if (isPlainRecord(rawPasses)) {
+        return Object.entries(rawPasses).map(([name, pass]) => (
+            isPlainRecord(pass) && !ownProp(pass, 'name') ? { name, ...pass } : pass
         ))
     }
     return []
@@ -183,9 +194,9 @@ function toTextureMap(value) {
 }
 
 function definitionTextures(definition) {
-    if (!definition || typeof definition !== 'object') return null
-    const textures2d = toTextureMap(definition.textures)
-    const textures3d = toTextureMap(definition.textures3d)
+    if (!isPlainRecord(definition)) return null
+    const textures2d = toTextureMap(ownProp(definition, 'textures'))
+    const textures3d = toTextureMap(ownProp(definition, 'textures3d'))
     if (!textures2d && !textures3d) return null
     const combined = new Map()
     if (textures2d) {
@@ -214,7 +225,7 @@ function definitionTextures(definition) {
  */
 export function preflightEffect(definition, capabilities, shaders) {
     const caps = isPlainRecord(capabilities) ? capabilities : {}
-    const shadersArg = shaders || (definition && definition.shaders)
+    const shadersArg = shaders || ownProp(definition, 'shaders')
     const hasShaderInfo = isPlainRecord(shadersArg) && Object.keys(shadersArg).length > 0
     const buckets = hasShaderInfo ? shadersArg : {}
     const passes = definitionPasses(definition)
@@ -224,19 +235,25 @@ export function preflightEffect(definition, capabilities, shaders) {
     const webgpuReasons = []
     const formatChanges = []
     const clamps = []
-    const budget = isPositiveFinite(caps.maxColorBytesPerSample) ? caps.maxColorBytesPerSample : null
-    const maxDrawBuffers = isPositiveFinite(caps.maxDrawBuffers) ? caps.maxDrawBuffers : null
-    const maxTextureSize = isPositiveFinite(caps.maxTextureSize) ? caps.maxTextureSize : null
+    const rawBudget = ownProp(caps, 'maxColorBytesPerSample')
+    const rawMaxDrawBuffers = ownProp(caps, 'maxDrawBuffers')
+    const rawMaxTextureSize = ownProp(caps, 'maxTextureSize')
+    const budget = isPositiveFinite(rawBudget) ? rawBudget : null
+    const maxDrawBuffers = isPositiveFinite(rawMaxDrawBuffers) ? rawMaxDrawBuffers : null
+    const maxTextureSize = isPositiveFinite(rawMaxTextureSize) ? rawMaxTextureSize : null
     const effectiveFormats = new Map()
     const formatOf = (texId, spec) => (
-        effectiveFormats.has(texId) ? effectiveFormats.get(texId) : (isPlainRecord(spec) ? spec.format : undefined)
+        effectiveFormats.has(texId) ? effectiveFormats.get(texId) : ownProp(spec, 'format')
     )
 
     for (const pass of passes) {
-        const program = pass && pass.program
+        if (!isPlainRecord(pass)) continue
+        const program = ownProp(pass, 'program')
         if (!program) continue
+        const passName = ownProp(pass, 'name')
+        const passId = ownProp(pass, 'id')
         const programLabel = formatIdentifier(program)
-        const passLabel = formatIdentifier(pass.name || program)
+        const passLabel = formatIdentifier(passName || program)
         const bucket = typeof program === 'string' && Object.hasOwn(buckets, program) ? buckets[program] : undefined
 
         // Source availability per backend (only when shader info is provided).
@@ -250,7 +267,8 @@ export function preflightEffect(definition, capabilities, shaders) {
         }
 
         // MRT draw-buffer limit.
-        const outputs = isPlainRecord(pass.outputs) ? pass.outputs : null
+        const rawOutputs = ownProp(pass, 'outputs')
+        const outputs = isPlainRecord(rawOutputs) ? rawOutputs : null
         const outputCount = outputs ? Object.keys(outputs).length : 0
         if (maxDrawBuffers !== null && outputCount > maxDrawBuffers) {
             const reason = `pass '${passLabel}' writes ${outputCount} color attachments, device allows ${maxDrawBuffers}`
@@ -275,7 +293,7 @@ export function preflightEffect(definition, capabilities, shaders) {
                     if (currentFormat === 'rgba32f' || currentFormat === 'rgba32float') {
                         formatChanges.push({
                             texture: entries[i].texId,
-                            pass: pass.name || pass.id || program,
+                            pass: passName || passId || program,
                             from: currentFormat,
                             to: 'rgba16f',
                             budget
@@ -293,7 +311,7 @@ export function preflightEffect(definition, capabilities, shaders) {
         for (const [texId, spec] of textures) {
             if (!isPlainRecord(spec)) continue
             for (const field of ['width', 'height', 'depth']) {
-                const value = spec[field]
+                const value = ownProp(spec, field)
                 if (typeof value === 'number' && Number.isFinite(value) && value > maxTextureSize) {
                     clamps.push({ texture: texId, field, requested: value, limit: maxTextureSize })
                 }

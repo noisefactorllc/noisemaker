@@ -160,6 +160,7 @@ const testEntries = [
   { file: 'shaders/tests/test_pass_fields.js', parity: false },
   { file: 'shaders/tests/test_lifecycle_hooks.js', parity: false },
   { file: 'shaders/tests/test_resource_pooling.js', parity: false },
+  { file: 'shaders/tests/test_preflight_resources_bindings_fog_guards.mjs', parity: false },
   { file: 'shaders/tests/test_backend_diagnostics.js', parity: false },
   { file: 'shaders/tests/test_blend_factors.js', parity: false },
   { file: 'shaders/tests/test_frame_metrics.js', parity: false },

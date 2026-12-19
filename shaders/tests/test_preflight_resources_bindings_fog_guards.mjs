@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { preflightEffect } from '../src/runtime/preflight.js'
+import { allocateResources, analyzeLiveness } from '../src/runtime/resources.js'
+import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
+import { FogNode, applyFogLinear, computeFogDistance } from '../src/scene/fog.js'
+import { mat4 } from '../src/scene/linalg.js'
+
+function withArrayPrototypePollution(index, value, fn) {
+    Object.defineProperty(Array.prototype, index, {
+        value,
+        configurable: true,
+        writable: true,
+    })
+    try {
+        return fn()
+    } finally {
+        delete Array.prototype[index]
+    }
+}
+
+test('preflight.js requires own definition, capabilities, pass, and texture spec fields', () => {
+    const def = {
+        passes: [{ program: 'p', outputs: { a: 't0', b: 't1' } }],
+        textures: {
+            t0: { width: 512, height: 512, format: 'rgba32f' },
+            t1: { width: 512, height: 512, format: 'rgba32f' },
+        },
+    }
+    const inheritedCaps = Object.create({
+        maxDrawBuffers: 1,
+        maxTextureSize: 64,
+        maxColorBytesPerSample: 8,
+    })
+    const fromInheritedCaps = preflightEffect(def, inheritedCaps)
+    assert.equal(fromInheritedCaps.backends.webgl2.authorable, true)
+    assert.equal(fromInheritedCaps.backends.webgpu.authorable, true)
+    assert.deepEqual(fromInheritedCaps.formatChanges, [])
+    assert.deepEqual(fromInheritedCaps.clamps, [])
+
+    const fromInheritedDef = preflightEffect(Object.create(def), { maxDrawBuffers: 1, maxTextureSize: 64 })
+    assert.equal(fromInheritedDef.backends.webgl2.authorable, true)
+    assert.deepEqual(fromInheritedDef.clamps, [])
+
+    const fromInheritedPass = preflightEffect(
+        { passes: [Object.create({ program: 'p', outputs: { a: 't0', b: 't1' } })] },
+        { maxDrawBuffers: 1 }
+    )
+    assert.equal(fromInheritedPass.backends.webgl2.authorable, true)
+
+    const fromInheritedTexSpec = preflightEffect(
+        { passes: [], textures: { t0: Object.create({ width: 512, height: 512 }) } },
+        { maxTextureSize: 64 }
+    )
+    assert.deepEqual(fromInheritedTexSpec.clamps, [])
+})
+
+test('resources.js skips sparse pass array holes under Array.prototype pollution', () => {
+    withArrayPrototypePollution('0', { outputs: { a: 'leaked_out' } }, () => {
+        const sparsePasses = []
+        sparsePasses.length = 1
+        assert.equal(analyzeLiveness(sparsePasses).size, 0)
+        assert.equal(allocateResources(sparsePasses).size, 0)
+    })
+})
+
+test('scene/binding-specs.js rejects sparse vectors, sparse parent world matrices, and inherited binding records', () => {
+    withArrayPrototypePollution('1', 0, () => {
+        const sparseDir = [1, , 0]
+        assert.throws(
+            () => validateEvaluatedSceneBindings(null, [{
+                target: { direction: sparseDir },
+                kind: 'light-vector',
+                channel: 'direction',
+                index: 0,
+                scope: 'light_0',
+                field: 'dir',
+            }]),
+            RangeError
+        )
+    })
+
+    withArrayPrototypePollution('0', 1, () => {
+        const sparsePos = [, 0, 0]
+        assert.throws(
+            () => validateEvaluatedSceneBindings(null, [{
+                target: { _position: sparsePos },
+                kind: 'transform',
+                channel: 'position',
+                index: 0,
+                scope: 'node_0',
+                field: 'position',
+            }]),
+            RangeError
+        )
+
+        const sparseWorld = Array.from(mat4.create())
+        delete sparseWorld[0]
+        assert.throws(
+            () => validateEvaluatedSceneBindings(null, [{
+                target: {
+                    _scale: [1, 1, 1],
+                    children: [{}],
+                    getWorldMatrix: () => sparseWorld,
+                },
+                kind: 'transform',
+                channel: 'scale',
+                index: 0,
+                scope: 'node_0',
+                field: 'scale',
+            }]),
+            RangeError
+        )
+    })
+
+    const inheritedBinding = Object.create({
+        target: { _position: [Number.NaN, 0, 0] },
+        kind: 'transform',
+        channel: 'position',
+        index: 0,
+        scope: 'node_0',
+    })
+    assert.doesNotThrow(() => validateEvaluatedSceneBindings(null, [inheritedBinding]))
+})
+
+test('scene/fog.js rejects array animation descriptors and non-vector plain array-likes', () => {
+    const arrayDescriptor = Object.assign([], { type: 'Oscillator' })
+    const fog = new FogNode({ near: arrayDescriptor, color: [arrayDescriptor, 0.2, 0.3] })
+    assert.equal(fog.near, 0)
+    assert.deepEqual(fog.color, [0, 0.2, 0.3])
+
+    assert.equal(computeFogDistance({ 0: 3, 1: 4, 2: 0, length: 3 }), 0)
+    assert.deepEqual(applyFogLinear({ 0: 1, 1: 0, 2: 0, length: 3 }, [0, 0, 1], 0.5), [0, 0, 0.5])
+    assert.equal(computeFogDistance(new Float32Array([3, 4, 0])), 5)
+    assert.deepEqual(applyFogLinear(new Float32Array([1, 0, 0]), [0, 0, 1], 0.5), [0.5, 0, 0.5])
+})
