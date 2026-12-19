@@ -1157,4 +1157,17 @@ render(o0)`))
         )
         assert.equal(singTree.getById('st').instances, good)
     })
+
+    test('computeFogWeight linear mode handles extreme finite spans without NaN (GAP-725)', () => {
+        const extreme = { mode: 'linear', near: -1e308, far: 1e308 }
+        assert.equal(computeFogWeight(1e308, extreme), 1)
+        assert.equal(computeFogWeight(-1e308, extreme), 0)
+        assert.equal(computeFogWeight(0, extreme), 0.5)
+        assert.equal(computeFogWeight(-1.5e308, extreme), 0)
+        assert.equal(computeFogWeight(1.5e308, extreme), 1)
+        assert.equal(computeFogWeight(5, { mode: 'linear', near: 1e308, far: -1e308 }), 0)
+        assert.equal(computeFogWeight(NaN, extreme), 0)
+        assert.equal(computeFogWeight(-Infinity, extreme), 0)
+        assert.equal(computeFogWeight(Infinity, extreme), 0)
+    })
 })

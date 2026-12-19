@@ -144,24 +144,31 @@ export function computeFogDistance(viewPos, distanceMode = 'radial') {
  * @param {number} [params.density=0.01]
  * @returns {number}
  */
+function linearFogWeight(d, params) {
+    if (!Number.isFinite(d)) return 0
+    const near = Number.isFinite(params?.near) ? params.near : FOG_DEFAULTS.near
+    const far = Number.isFinite(params?.far) ? params.far : FOG_DEFAULTS.far
+    if (!(far > near)) return 0
+    if (d <= near) return 0
+    if (d >= far) return 1
+    const denom = far - near
+    if (Number.isFinite(denom)) {
+        return Math.max(0, Math.min(1, (d - near) / denom))
+    }
+    const halfSpan = far * 0.5 - near * 0.5
+    return Math.max(0, Math.min(1, (d * 0.5 - near * 0.5) / halfSpan))
+}
+
 export function computeFogWeight(d, params = {}) {
     if (!Number.isFinite(d) || d <= 0) {
         if (params?.mode === 'linear') {
-            const near = Number.isFinite(params.near) ? params.near : FOG_DEFAULTS.near
-            const far = Number.isFinite(params.far) ? params.far : FOG_DEFAULTS.far
-            const denom = far - near
-            if (!(denom > 0) || !Number.isFinite(d)) return 0
-            return Math.max(0, Math.min(1, (d - near) / denom))
+            return linearFogWeight(d, params)
         }
         return 0
     }
     const mode = params?.mode ?? FOG_DEFAULTS.mode
     if (mode === 'linear') {
-        const near = Number.isFinite(params?.near) ? params.near : FOG_DEFAULTS.near
-        const far = Number.isFinite(params?.far) ? params.far : FOG_DEFAULTS.far
-        const denom = far - near
-        if (!(denom > 0)) return 0
-        return Math.max(0, Math.min(1, (d - near) / denom))
+        return linearFogWeight(d, params)
     }
     const density = Number.isFinite(params?.density) && params.density > 0 ? params.density : 0
     if (mode === 'exp') {
