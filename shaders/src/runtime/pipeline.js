@@ -22,6 +22,7 @@ import { coerceDiscreteInt } from '../lang/discrete-int.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
 import { PointResource, formatValue, parseCanonicalStepKey } from './point-resource.js'
 import { computeTextureBytes } from './gpu-memory-budget.js'
+import { parseDimensionPercent } from './effect-validator.js'
 
 // A uniform scoped to one element by its `_id:` (expander elementStateKey()).
 const ELEMENT_SCOPED = new RegExp(`_id_${ELEMENT_IDENTITY}@[^@]+$`)
@@ -3663,9 +3664,11 @@ export class Pipeline {
         }
 
         if (typeof spec === 'string' && spec.endsWith('%')) {
-            const percent = parseFloat(spec)
-            const computed = screenSize * percent / 100
-            return Number.isFinite(computed) ? Math.max(min, Math.floor(computed)) : fallback
+            const percent = parseDimensionPercent(spec, { allowZero: min === 0 })
+            if (percent !== null) {
+                const computed = screenSize * percent / 100
+                return Number.isFinite(computed) ? Math.max(min, Math.floor(computed)) : fallback
+            }
         }
 
         if (typeof spec === 'object' && spec !== null) {

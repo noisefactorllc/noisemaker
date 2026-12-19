@@ -2684,4 +2684,29 @@ test('resolveGraphTextureSizeFunctions and resolveUniformValue format toxic reje
     }
 })
 
+test('Pipeline - resolveDimension rejects malformed, zero, negative, and non-finite percentage strings with ERR_DIMENSION_FALLBACK', () => {
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, new MockBackend())
+    if (pipeline.resolveDimension('50%', 1000) !== 500) {
+        throw new Error('Expected 50% of 1000 to resolve to 500')
+    }
+    if (pipeline.resolveDimension('.5%', 1000) !== 5) {
+        throw new Error('Expected .5% of 1000 to resolve to 5')
+    }
+    if (pipeline.resolveDimension('0%', 64, {}, { min: 0 }) !== 0) {
+        throw new Error('Expected 0% with min: 0 (viewport origin) to resolve to 0')
+    }
+    const invalidSpecs = ['50foo%', '0%', '-50%', 'NaN%', 'Infinity%', '1e2%', ' 50%', '50 %']
+    for (const spec of invalidSpecs) {
+        const before = pipeline.diagnostics.records.length
+        const actual = pipeline.resolveDimension(spec, 1000)
+        if (actual !== 1000) {
+            throw new Error(`Expected ${JSON.stringify(spec)} to fall back to 1000, got ${actual}`)
+        }
+        const added = pipeline.diagnostics.records.slice(before)
+        if (added.length !== 1 || added[0].code !== 'ERR_DIMENSION_FALLBACK') {
+            throw new Error(`Expected ERR_DIMENSION_FALLBACK for ${JSON.stringify(spec)}, got ${JSON.stringify(added)}`)
+        }
+    }
+})
+
 runTests()
