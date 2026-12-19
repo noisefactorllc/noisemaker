@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/carbonCleavage",
-  "sourceHash": "0cfc4e343487d96cc1ae853b677328befd1565d1e65656ae66022e1cdf6a5f72",
+  "sourceHash": "6bdf51fbdccca285c3cd00e488b79798de9d0cd4a4fa34b9ff5d881cf168e415",
   "caseHash": "e26d42c7c8ca8ba5e36597f93301b724825237483f895a571ecac7a5252ec173",
   "resolution": [
     64,

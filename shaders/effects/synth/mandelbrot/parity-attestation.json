@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "synth/mandelbrot",
-  "sourceHash": "5e6348d3dc7bd4579ce13e4aed1c4bf626bccf46e784329effb791522704671d",
+  "sourceHash": "d1a1b28958a6b489113c1bf97c81dee966d2238a6dc2c551e5b573b1900075a3",
   "caseHash": "b163ff7ee4d844459f60863211d759a8112b313498ea9f98a1bffccef052f38c",
   "resolution": [
     64,
