@@ -126,6 +126,15 @@ function changedFiles(explicitFiles = null) {
     return [...new Set([...tracked, ...untracked])]
 }
 
+export function isRegularFile(targetPath) {
+    if (typeof targetPath !== 'string' || !targetPath || targetPath.includes('\0')) return false
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 export async function main(argv = process.argv.slice(2)) {
     let parsed
     try {
@@ -160,7 +169,7 @@ export async function main(argv = process.argv.slice(2)) {
 
         const casePath = path.join(dir, 'parity-case.json')
         const attestationPath = path.join(dir, 'parity-attestation.json')
-        const missing = [casePath, attestationPath].filter((file) => !fs.existsSync(file) || !fs.statSync(file).isFile())
+        const missing = [casePath, attestationPath].filter((file) => !isRegularFile(file))
         if (missing.length > 0) {
             failed = true
             console.error(`${effectId}: missing ${missing.map((file) => path.basename(file)).join(' and ')}`)
@@ -210,8 +219,8 @@ export async function main(argv = process.argv.slice(2)) {
     return 0
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {

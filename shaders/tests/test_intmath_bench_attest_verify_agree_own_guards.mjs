@@ -174,3 +174,28 @@ test('verify-shader-parity-attestations guards trailing --files Array.prototype 
         },
     )
 })
+
+test('verify-shader-parity-attestations guards isDirectEntry argv1 and checks regular files safely', () => {
+    assert.equal(typeof parityVerifier.isDirectEntry, 'function')
+    assert.equal(parityVerifier.isDirectEntry(''), false)
+    assert.equal(parityVerifier.isDirectEntry(null), false)
+    assert.equal(parityVerifier.isDirectEntry(123), false)
+    assert.equal(parityVerifier.isDirectEntry('/tmp/verify\0.mjs'), false)
+    assert.equal(parityVerifier.isDirectEntry(path.resolve('scripts/verify-shader-parity-attestations.mjs')), true)
+    assert.equal(parityVerifier.isDirectEntry(path.resolve('scripts/bundle.js')), false)
+
+    assert.equal(typeof parityVerifier.isRegularFile, 'function')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-verify-regfile-'))
+    try {
+        const f = path.join(tmp, 'file.json')
+        const d = path.join(tmp, 'dir')
+        fs.writeFileSync(f, '{}\n')
+        fs.mkdirSync(d)
+        assert.equal(parityVerifier.isRegularFile(f), true)
+        assert.equal(parityVerifier.isRegularFile(d), false)
+        assert.equal(parityVerifier.isRegularFile(path.join(tmp, 'missing.json')), false)
+        assert.equal(parityVerifier.isRegularFile('/tmp/bad\0.json'), false)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
