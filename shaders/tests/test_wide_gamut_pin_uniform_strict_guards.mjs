@@ -8,8 +8,13 @@ import {
     frameRecord,
     p3RoundTrip,
     parseCliArgs,
+    programCase,
+    provesOf,
     referenceFailures,
+    renderSurface,
     roundTripExcesses,
+    slug,
+    testCommand,
 } from '../scripts/wide-gamut-corpus.mjs'
 import {
     parsePinCliArgs,
@@ -128,4 +133,51 @@ test('generate_uniform_layouts.js rejects NUL-byte effectId args and malformed l
     assert.throws(() => parseGenerateUniformLayoutsArgs(['synth/noise\0bad']), /without NUL bytes|NUL/i)
     assert.throws(() => formatLayouts({ programs: { p: null }, isSingleProgram: true, areLayoutsIdentical: true }), TypeError)
     assert.throws(() => formatLayouts({ programs: { p: { a: null } }, isSingleProgram: true, areLayoutsIdentical: true }), TypeError)
+})
+
+test('wide-gamut-corpus.mjs guards out-of-bounds CLI lookahead, own flags[--backend], throwing toStringTag, slug/renderSurface/programCase, and testCommand/provesOf', () => {
+    // 1. Trailing value flag must not read Array.prototype[rest.length] out of bounds
+    Object.defineProperty(Array.prototype, 1, { value: '/polluted/programs', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseCliArgs(['cases', '--programs']), /--programs requires a value/)
+    } finally {
+        delete Array.prototype[1]
+    }
+
+    // 2. Omitted --backend must not read Object.prototype['--backend']
+    Object.defineProperty(Object.prototype, '--backend', { value: 'vulkan', configurable: true, writable: true })
+    try {
+        const parsed = parseCliArgs(['cases', '--programs', '/tmp/p'])
+        assert.equal(parsed.backend, null)
+    } finally {
+        delete Object.prototype['--backend']
+    }
+
+    // 3. Throwing Symbol.toStringTag and null-prototype inputs in formatValue / slug / renderSurface / programCase
+    const nullProto = Object.create(null)
+    const throwingTag = Object.create(null)
+    Object.defineProperty(throwingTag, Symbol.toStringTag, {
+        get() {
+            throw new Error('tag boom')
+        },
+    })
+    assert.throws(() => roundTripExcesses({ backend: throwingTag }), /Unknown backend: \[object\]/)
+    assert.equal(slug(nullProto), 'object-object')
+    assert.equal(slug(throwingTag), 'object')
+    assert.equal(renderSurface(nullProto), 'o0')
+    assert.throws(
+        () => programCase(Symbol('src'), throwingTag, {}, {}),
+        err => err instanceof TypeError && err.message.includes('Symbol(src)/[object]'),
+    )
+
+    // 4. testCommand requires plain objects and own script entries; provesOf tolerates non-array comparison and Symbol subject
+    assert.throws(() => testCommand(null, { file: 'a.js', script: 's' }), TypeError)
+    assert.throws(() => testCommand({}, null), TypeError)
+    Object.defineProperty(Object.prototype, 'test:polluted', { value: 'node a.js', configurable: true, writable: true })
+    try {
+        assert.throws(() => testCommand({}, { file: 'shaders/tests/a.js', script: 'test:polluted' }), /does not run/)
+    } finally {
+        delete Object.prototype['test:polluted']
+    }
+    assert.equal(provesOf(Symbol('fx'), null), 'Symbol(fx) keeps ')
 })

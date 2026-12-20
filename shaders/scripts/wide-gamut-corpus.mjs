@@ -83,7 +83,11 @@ const formatValue = value => {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[object]'
+        }
     }
 }
 const assertDenseArrayBuffer = (buffer, label) => {
@@ -111,12 +115,12 @@ const writeJson = (file, value) => {
 
 /** A file-system-safe, stable name for a program. */
 export function slug(name) {
-    return String(name).normalize('NFKD').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'program'
+    return formatValue(name).normalize('NFKD').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'program'
 }
 
 /** The surface a program renders: the target of its last render(), or o0. */
 export function renderSurface(dsl) {
-    const targets = [...String(dsl).matchAll(/\brender\s*\(\s*(o[0-9]+)\s*\)/g)].map(match => match[1])
+    const targets = [...formatValue(dsl).matchAll(/\brender\s*\(\s*(o[0-9]+)\s*\)/g)].map(match => match[1])
     return targets.at(-1) ?? 'o0'
 }
 
@@ -142,7 +146,7 @@ export function listPrograms(source, json) {
 export function programCase(source, key, program, manifest) {
     const dsl = ownProp(program, 'dsl')
     if (typeof dsl !== 'string') {
-        throw new TypeError(`programCase requires a program object with a string dsl for ${source}/${key}`)
+        throw new TypeError(`programCase requires a program object with a string dsl for ${formatValue(source)}/${formatValue(key)}`)
     }
     const dslFile = ownProp(program, 'dslFile')
     const pinCase = {
@@ -1178,9 +1182,19 @@ export const CORPUS_TESTS = [
 
 /** The command a package script runs for one test file. */
 export function testCommand(scripts, test) {
-    const commands = (test.scripts ?? [test.script]).flatMap(script => {
-        const parts = String(scripts[script] ?? '').split('&&').map(part => part.trim()).filter(part => part.includes(test.file.split('/').at(-1)))
-        if (!parts.length) throw new Error(`${script} does not run ${test.file}`)
+    if (!isPlainObject(scripts)) throw new TypeError('testCommand requires a scripts object')
+    if (!isPlainObject(test)) throw new TypeError('testCommand requires a test descriptor object')
+    const testFile = ownProp(test, 'file')
+    if (typeof testFile !== 'string' || !testFile) throw new TypeError('testCommand requires test.file string')
+    const rawScripts = ownProp(test, 'scripts')
+    const scriptList = Array.isArray(rawScripts)
+        ? rawScripts.filter((_, idx) => Object.hasOwn(rawScripts, idx))
+        : [ownProp(test, 'script')]
+    const basename = testFile.split('/').at(-1)
+    const commands = scriptList.flatMap(script => {
+        const rawCmd = typeof script === 'string' ? ownProp(scripts, script) : undefined
+        const parts = (typeof rawCmd === 'string' ? rawCmd : '').split('&&').map(part => part.trim()).filter(part => part.includes(basename))
+        if (!parts.length) throw new Error(`${formatValue(script)} does not run ${testFile}`)
         return parts
     })
     return [...new Set(commands)].join(' && ')
@@ -1194,10 +1208,13 @@ const liveInputs = dsl => [['audio', /\baudio\s*\(/], ['midi', /\bmidi\s*\(/]].f
 
 /** What a case's comparisons prove about its subject. */
 export function provesOf(subject, comparison) {
+    const list = Array.isArray(comparison)
+        ? comparison.filter((_, idx) => Object.hasOwn(comparison, idx))
+        : []
     const parts = []
-    if (comparison.includes('surface-pin')) parts.push('its surface output on each backend')
-    if (comparison.includes('canvas-bytes')) parts.push('its presented canvas bytes')
-    return `${subject} keeps ${parts.join(' and ')}`
+    if (list.includes('surface-pin')) parts.push('its surface output on each backend')
+    if (list.includes('canvas-bytes')) parts.push('its presented canvas bytes')
+    return `${formatValue(subject)} keeps ${parts.join(' and ')}`
 }
 
 export const sha256File = file => sha256(fs.readFileSync(path.join(repoRoot, file)))
@@ -1352,7 +1369,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
             if (Object.hasOwn(flags, arg)) {
                 throw new Error(`Duplicate flag for ${command}: ${arg}`)
             }
-            const next = rest[i + 1]
+            const next = i + 1 < rest.length && Object.hasOwn(rest, i + 1) ? rest[i + 1] : undefined
             if (typeof next !== 'string' || !next.trim() || next.startsWith('-')) {
                 throw new Error(`${arg} requires a value`)
             }
@@ -1370,7 +1387,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
             throw new Error(`${command} requires ${req}`)
         }
     }
-    const backend = flags['--backend'] ?? (command === 'banding' || command === 'p3check' ? 'webgpu' : null)
+    const backend = Object.hasOwn(flags, '--backend') ? flags['--backend'] : (command === 'banding' || command === 'p3check' ? 'webgpu' : null)
     if (backend !== null && backend !== 'webgpu' && backend !== 'webgl2') {
         throw new Error(`${command} takes --backend webgpu or webgl2`)
     }
