@@ -144,7 +144,12 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
         const specUi = ownProp(spec, 'ui')
         const enabledBy = ownProp(specUi, 'enabledBy')
         const enabledByParam = ownProp(enabledBy, 'param')
-        if (enabledByParam && (typeof enabledByParam !== 'string' || !Object.hasOwn(globals, enabledByParam))) {
+        if (
+            isRecord(enabledBy)
+            && Object.hasOwn(enabledBy, 'param')
+            && enabledByParam !== undefined
+            && (typeof enabledByParam !== 'string' || !Object.hasOwn(globals, enabledByParam))
+        ) {
             problems.push(`${safeEffectId}.${param}: ui.enabledBy.param references missing global '${formatName(enabledByParam)}'`)
         }
 
@@ -170,7 +175,7 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
         if (!UNSET_SET.has(specUnset)) {
             problems.push(`${label}: unset must be one of ${UNSET_BEHAVIORS.join(', ')} (got ${formatValue(specUnset)})`)
         } else if (specUnset === 'named') {
-            if (typeof specDefault !== 'string' || !specDefault || specDefault === 'none' || specDefault === 'inputTex') {
+            if (typeof specDefault !== 'string' || !specDefault.trim() || specDefault === 'none' || specDefault === 'inputTex') {
                 problems.push(`${label}: unset "named" requires a named default resource`)
             }
         } else if (specUnset === 'black' || specUnset === 'own') {
@@ -179,7 +184,9 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
             }
         } else if (specUnset === 'chain') {
             const direct = specDefault === 'inputTex'
-            const flagged = (specDefault === undefined || specDefault === 'none') && Boolean(colorModeUniform)
+            const flagged = (specDefault === undefined || specDefault === 'none')
+                && typeof colorModeUniform === 'string'
+                && colorModeUniform.trim().length > 0
             if (!direct && !flagged) {
                 problems.push(`${label}: unset "chain" requires default "inputTex" or default "none" with colorModeUniform`)
             }
@@ -303,6 +310,9 @@ export function parseInputTextureArgs(argv = []) {
     if (out.fixture !== null && out.writeExpected) {
         throw new Error('--fixture and --write-expected cannot be combined')
     }
+    if (out.fixture !== null && out.skipGitCheck) {
+        throw new Error('--fixture and --skip-git-check cannot be combined')
+    }
     return out
 }
 
@@ -318,6 +328,10 @@ async function main() {
 
     if (fixture !== null) {
         const resolvedPath = path.resolve(REPO_ROOT, fixture)
+        if (fs.existsSync(resolvedPath) && !fs.statSync(resolvedPath).isFile()) {
+            console.error(`FAIL: ${resolvedPath} must be a regular file`)
+            process.exit(1)
+        }
         const def = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'))
         if (!def || typeof def !== 'object' || Array.isArray(def)) {
             console.error(`FAIL: ${resolvedPath} must contain a JSON object`)
@@ -347,12 +361,13 @@ async function main() {
     if (writeExpected) {
         const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const waveFile = readW25Waves(REPO_ROOT)
-        if (!waveFile) {
-            console.error(`Missing wave file: ${W25_WAVES_RELATIVE}`)
+        if (!isRecord(waveFile)) {
+            console.error(`Missing or invalid wave file: ${W25_WAVES_RELATIVE}`)
             process.exit(1)
         }
+        const existingExpected = ownProp(waveFile, 'expectedFailures')
         waveFile.expectedFailures = {
-            ...(waveFile.expectedFailures || {}),
+            ...(isRecord(existingExpected) ? existingExpected : {}),
             inputTextures: report.failingEffects,
         }
         fs.writeFileSync(wavePath, `${JSON.stringify(waveFile, null, 2)}\n`)

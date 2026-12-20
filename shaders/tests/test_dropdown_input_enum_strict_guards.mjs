@@ -1,5 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const INPUT_TEXTURES_SCRIPT = path.join(REPO_ROOT, 'scripts/check-w25-input-textures.mjs')
 
 import {
     checkCatalogDropdowns,
@@ -167,6 +175,96 @@ test('check-w25-input-textures requires own properties, guards sparse arrays, an
         assert.throws(() => parseInputTextureArgs(sparseArgv), TypeError)
     } finally {
         delete Array.prototype[0]
+    }
+})
+
+test('check-w25-input-textures rejects falsy enabledBy.param, blank named default, non-string/blank colorModeUniform, and conflicting --fixture --skip-git-check', () => {
+    for (const badParam of ['', null, 0, false]) {
+        const res = checkDefinitionInputTextures(
+            'synth/test',
+            {
+                globals: {
+                    gain: { type: 'float', ui: { enabledBy: { param: badParam } } },
+                },
+            },
+            { migrationEntries: [] },
+        )
+        assert.ok(
+            res.problems.some((p) => p.includes('synth/test.gain: ui.enabledBy.param references missing global')),
+            `expected missing-global problem for enabledBy.param=${String(badParam)}`,
+        )
+    }
+
+    const resNamedBlank = checkDefinitionInputTextures(
+        'synth/test',
+        {
+            globals: {
+                maskTex: {
+                    type: 'surface',
+                    unset: 'named',
+                    default: '   ',
+                    ui: { category: 'input', control: 'surface' },
+                },
+            },
+        },
+        { migrationEntries: [] },
+    )
+    assert.ok(resNamedBlank.problems.some((p) => p.includes('unset "named" requires a named default resource')))
+
+    for (const badUniform of ['   ', 1, true, {}]) {
+        const resBadUniform = checkDefinitionInputTextures(
+            'synth/test',
+            {
+                globals: {
+                    maskTex: {
+                        type: 'surface',
+                        unset: 'chain',
+                        default: 'none',
+                        colorModeUniform: badUniform,
+                        ui: { category: 'input', control: 'surface' },
+                    },
+                },
+            },
+            { migrationEntries: [] },
+        )
+        assert.ok(
+            resBadUniform.problems.some((p) => p.includes('unset "chain" requires default "inputTex" or default "none" with colorModeUniform')),
+            `expected chain colorModeUniform problem for ${String(badUniform)}`,
+        )
+    }
+
+    const resValidChain = checkDefinitionInputTextures(
+        'synth/test',
+        {
+            globals: {
+                maskTex: {
+                    type: 'surface',
+                    unset: 'chain',
+                    default: 'none',
+                    colorModeUniform: 'diffuseActive',
+                    ui: { category: 'input', control: 'surface' },
+                },
+            },
+        },
+        { migrationEntries: [] },
+    )
+    assert.deepEqual(resValidChain.problems, [])
+
+    assert.throws(
+        () => parseInputTextureArgs(['--fixture', 'demo.json', '--skip-git-check']),
+        /--fixture and --skip-git-check cannot be combined/,
+    )
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-input-tex-dir-'))
+    try {
+        const cliDir = spawnSync(process.execPath, [INPUT_TEXTURES_SCRIPT, '--fixture', tmpDir], {
+            encoding: 'utf8',
+            timeout: 15000,
+        })
+        assert.equal(cliDir.status, 1)
+        assert.match(cliDir.stderr, /must be a regular file/)
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
     }
 })
 
