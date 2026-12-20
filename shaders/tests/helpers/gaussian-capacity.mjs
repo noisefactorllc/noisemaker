@@ -84,6 +84,9 @@ export function templates(spec) {
     if (!Number.isSafeInteger(grid) || grid < 1) {
         throw new RangeError(`templates grid must be a positive safe integer (got ${formatLabel(grid)})`)
     }
+    if (!Number.isSafeInteger(grid * grid * 5)) {
+        throw new RangeError(`templates grid overflows safe template count (got ${formatLabel(grid)})`)
+    }
     if (typeof sigma !== 'number' || !Number.isFinite(sigma) || sigma <= 0) {
         throw new RangeError(`templates sigma must be a positive finite number (got ${formatLabel(sigma)})`)
     }
@@ -99,15 +102,35 @@ export function templates(spec) {
 }
 
 export function reference(spec, backend, view, dx, size = raster) {
+    assertOccupancy(spec, 'reference')
     const count = ownProp(spec, 'count')
+    if (!Number.isSafeInteger(count) || count < 1) {
+        throw new RangeError(`reference count must be a positive safe integer (got ${formatLabel(count)})`)
+    }
+    if (typeof dx !== 'number' || !Number.isFinite(dx)) {
+        throw new RangeError(`reference dx must be a finite number (got ${formatLabel(dx)})`)
+    }
+    if (!isRecord(size)) {
+        throw new TypeError('reference requires a plain size object')
+    }
+    const sizeWidth = ownProp(size, 'width')
+    const sizeHeight = ownProp(size, 'height')
+    if (!Number.isSafeInteger(sizeWidth) || sizeWidth < 1 || !Number.isSafeInteger(sizeHeight) || sizeHeight < 1) {
+        throw new RangeError(`reference size dimensions must be positive safe integers (got ${formatLabel(sizeWidth)}x${formatLabel(sizeHeight)})`)
+    }
+    const pixelCount = sizeWidth * sizeHeight * 4
+    if (!Number.isSafeInteger(pixelCount)) {
+        throw new RangeError('reference size overflows safe pixel buffer length')
+    }
+    const projection = ownProp(size, 'projection')
     const shapes = templates(spec).map(({ center: [x, y, z], ...rest }) => {
-        const point = project({ ...rest, center: [x + dx, y, z] }, { backend, view, size, projection: size.projection })
+        const point = project({ ...rest, center: [x + dx, y, z] }, { backend, view, size, projection })
         check(point, 'unexpected cull')
         const coverage = []
-        for (let row = 0; row < size.height; row++) {
-            for (let column = 0; column < size.width; column++) {
+        for (let row = 0; row < sizeHeight; row++) {
+            for (let column = 0; column < sizeWidth; column++) {
                 const rgba = sample([point], column, row, size)
-                if (rgba[3]) coverage.push({ index: 4 * ((size.height - row - 1) * size.width + column), rgba })
+                if (rgba[3]) coverage.push({ index: 4 * ((sizeHeight - row - 1) * sizeWidth + column), rgba })
             }
         }
         return { distance: point.distance, coverage }
@@ -124,7 +147,7 @@ export function reference(spec, backend, view, dx, size = raster) {
     }
     // The input assigns increasing object and birth IDs in physical slot order.
     slots.sort((a, b) => distance[b] - distance[a] || a - b)
-    const pixels = new Float64Array(size.width * size.height * 4)
+    const pixels = new Float64Array(pixelCount)
     for (let i = 0; i < live; i++) {
         for (const { index, rgba } of shapes[slots[i] % shapes.length].coverage) {
             for (let c = 0; c < 4; c++) pixels[index + c] = rgba[c] + (1 - rgba[3]) * pixels[index + c]
@@ -168,10 +191,35 @@ export function permutation(spec, expected, order, ids) {
     if (!isNumericBuffer(order) || !isNumericBuffer(ids)) {
         throw new TypeError('permutation order and ids must be arrays or typed arrays')
     }
+    const expectedBufLen = count * 4
+    if (!Number.isSafeInteger(expectedBufLen)) {
+        throw new RangeError(`permutation count overflows safe buffer length (got ${count})`)
+    }
+    if (slots.length < count || distance.length < count) {
+        throw new RangeError('permutation expected slots and distance must cover count entries')
+    }
     const perObject = count / objects
-    check(order.length === count * 4 && ids.length === order.length, 'truncated order or IDs')
+    check(order.length === expectedBufLen && ids.length === order.length, 'truncated order or IDs')
+    const slotsIsArray = Array.isArray(slots)
+    const distanceIsArray = Array.isArray(distance)
+    const orderIsArray = Array.isArray(order)
+    const idsIsArray = Array.isArray(ids)
     for (let rank = 0; rank < count; rank++) {
-        const slot = slots[rank], i = rank * 4, j = slot * 4
+        if (slotsIsArray && !Object.prototype.hasOwnProperty.call(slots, rank)) {
+            throw new RangeError(`permutation slots contains sparse hole at rank ${rank}`)
+        }
+        const slot = slots[rank]
+        if (!Number.isSafeInteger(slot) || slot < 0 || slot >= count) {
+            throw new RangeError(`permutation slot out of range at rank ${rank}: ${formatLabel(slot)}`)
+        }
+        if (distanceIsArray && !Object.prototype.hasOwnProperty.call(distance, slot)) {
+            throw new RangeError(`permutation distance contains sparse hole at slot ${slot}`)
+        }
+        const i = rank * 4, j = slot * 4
+        if ((orderIsArray && (!Object.prototype.hasOwnProperty.call(order, i) || !Object.prototype.hasOwnProperty.call(order, i + 1) || !Object.prototype.hasOwnProperty.call(order, i + 2) || !Object.prototype.hasOwnProperty.call(order, i + 3))) ||
+            (idsIsArray && (!Object.prototype.hasOwnProperty.call(ids, j) || !Object.prototype.hasOwnProperty.call(ids, j + 1) || !Object.prototype.hasOwnProperty.call(ids, j + 2) || !Object.prototype.hasOwnProperty.call(ids, j + 3)))) {
+            throw new RangeError(`permutation order or ids contains sparse hole at rank ${rank}`)
+        }
         if (order[i] !== slot % width || order[i + 1] !== Math.floor(slot / width) ||
             order[i + 2] !== distance[slot] || order[i + 3] !== count ||
             ids[j] !== 0 || ids[j + 1] !== Math.floor(slot / perObject) + 1 ||
@@ -199,7 +247,11 @@ export function pixelError(actual, expected) {
             typeof expected[i] !== 'number' || !Number.isFinite(expected[i])) {
             throw new RangeError(`pixel error: non-finite pixel value at index ${i}`)
         }
-        worst = Math.max(worst, Math.abs(actual[i] - expected[i]))
+        const delta = Math.abs(actual[i] - expected[i])
+        if (!Number.isFinite(delta)) {
+            throw new RangeError(`pixel error: non-finite pixel delta at index ${i}`)
+        }
+        worst = Math.max(worst, delta)
     }
     check(worst <= 1e-5, 'pixel error ' + worst)
     return worst

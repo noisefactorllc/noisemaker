@@ -7,6 +7,7 @@ import {
     lastVerified,
     permutation,
     pixelError,
+    reference,
     templates,
 } from '../shaders/tests/helpers/gaussian-capacity.mjs'
 import { project, rotationRows } from '../shaders/tests/helpers/gaussian-oracle.mjs'
@@ -201,5 +202,55 @@ test('point-attribute-layout-fixtures ignores inherited options, rejects sparse 
             assert.throws(() => buildExtraLayoutNegativeVariants(null, 4, 4), TypeError)
             assert.throws(() => buildExtraLayoutNegativeVariants(fixture.files, 0, 4), RangeError)
         },
+    )
+})
+
+test('gaussian-capacity guards templates overflow, reference inputs, permutation slot/sparse bounds, and pixelError delta overflow', () => {
+    assert.throws(
+        () => templates({ grid: 2 ** 30, sigma: 0.1 }),
+        { name: 'RangeError', message: /overflows safe template count/ },
+    )
+
+    assert.throws(
+        () => reference({ occupancy: 'full', count: 0, grid: 1, sigma: 0.1 }, 'webgl2', undefined, 0),
+        { name: 'RangeError', message: /reference count must be a positive safe integer/ },
+    )
+    assert.throws(
+        () => reference({ occupancy: 'full', count: 1, grid: 1, sigma: 0.1 }, 'webgl2', undefined, Number.NaN),
+        { name: 'RangeError', message: /reference dx must be a finite number/ },
+    )
+    assert.throws(
+        () => reference({ occupancy: 'full', count: 1, grid: 1, sigma: 0.1 }, 'webgl2', undefined, 0, null),
+        { name: 'TypeError', message: /reference requires a plain size object/ },
+    )
+    assert.throws(
+        () => reference({ occupancy: 'full', count: 1, grid: 1, sigma: 0.1 }, 'webgl2', undefined, 0, { width: 2 ** 30, height: 2 ** 30 }),
+        { name: 'RangeError', message: /overflows safe pixel buffer length/ },
+    )
+
+    assert.throws(
+        () => permutation({ count: 1, objects: 1 }, { slots: [], distance: [1] }, [0, 0, 1, 1], [0, 1, 0, 0]),
+        { name: 'RangeError', message: /must cover count entries/ },
+    )
+    assert.throws(
+        () => permutation({ count: 1, objects: 1 }, { slots: [5], distance: [1] }, [0, 0, 1, 1], [0, 1, 0, 0]),
+        { name: 'RangeError', message: /slot out of range/ },
+    )
+    const sparseSlots = new Array(1)
+    assert.throws(
+        () => permutation({ count: 1, objects: 1 }, { slots: sparseSlots, distance: [1] }, [0, 0, 1, 1], [0, 1, 0, 0]),
+        { name: 'RangeError', message: /sparse hole/ },
+    )
+    const sparseOrder = [0, 0, 1, 1]
+    delete sparseOrder[2]
+    assert.throws(
+        () => permutation({ count: 1, objects: 1 }, { slots: [0], distance: [1] }, sparseOrder, [0, 1, 0, 0]),
+        { name: 'RangeError', message: /sparse hole/ },
+    )
+    assert.doesNotThrow(() => permutation({ count: 1, objects: 1 }, { slots: [0], distance: [1] }, [0, 0, 1, 1], [0, 1, 0, 0]))
+
+    assert.throws(
+        () => pixelError([1e308], [-1e308]),
+        { name: 'RangeError', message: /non-finite pixel delta at index 0/ },
     )
 })
