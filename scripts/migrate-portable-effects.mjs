@@ -31,12 +31,16 @@ import { toPortablePackage } from '../shaders/src/portable/definition.js'
 import { definitionSchema } from '../shaders/tests/definition-schema.js'
 
 function jsonEffects(effectsRoot) {
+    if (fs.existsSync(effectsRoot) && !fs.statSync(effectsRoot).isDirectory()) {
+        throw new Error(`effectsRoot is not a directory: ${effectsRoot}`)
+    }
     const found = []
     for (const namespace of fs.readdirSync(effectsRoot, { withFileTypes: true })) {
         if (!namespace.isDirectory()) continue
         for (const effect of fs.readdirSync(path.join(effectsRoot, namespace.name), { withFileTypes: true })) {
             const directory = path.join(effectsRoot, namespace.name, effect.name)
-            if (effect.isDirectory() && fs.existsSync(path.join(directory, 'definition.json'))) {
+            const defJsonPath = path.join(directory, 'definition.json')
+            if (effect.isDirectory() && fs.existsSync(defJsonPath) && fs.statSync(defJsonPath).isFile()) {
                 found.push({ effectId: `${namespace.name}/${effect.name}`, directory })
             }
         }
@@ -64,7 +68,11 @@ function formatValue(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
     }
 }
 
@@ -118,6 +126,9 @@ export function wrapperDrift(options = {}) {
     for (const { effectId, directory } of jsonEffects(effectsRoot)) {
         const expected = wrapperFor(effectId, directory, shapes)
         const file = path.join(directory, 'definition.js')
+        if (fs.existsSync(file) && !fs.statSync(file).isFile()) {
+            throw new Error(`${effectId}: definition.js must be a regular file`)
+        }
         const actual = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : null
         if (actual !== expected) drift.push({ effectId, file, expected })
     }
@@ -256,7 +267,11 @@ export async function convertEffects(ids, options = {}) {
             throw new Error(`${formatValue(undefined)}: invalid effect ID (expected <namespace>/<effect>)`)
         }
         const effectId = ids[i]
-        resolvedDirs.set(effectId, resolveEffectDirectory(effectsRoot, effectId))
+        const directory = resolveEffectDirectory(effectsRoot, effectId)
+        if (resolvedDirs.has(effectId)) {
+            throw new Error(`Duplicate effect ID: ${effectId}`)
+        }
+        resolvedDirs.set(effectId, directory)
     }
     const converted = []
     for (const effectId of ids) {

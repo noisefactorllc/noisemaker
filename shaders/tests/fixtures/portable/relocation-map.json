@@ -445,6 +445,9 @@
         "shaders/tests/test_mesh_wireframe_agreement_render.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_migrate_portable_guards.mjs": {
+            "role": "fixture"
+        },
         "shaders/tests/test_migration.mjs": {
             "role": "generated-module"
         },
