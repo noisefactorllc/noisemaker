@@ -48,6 +48,22 @@ function compareIds(a, b) {
     return a < b ? -1 : a > b ? 1 : 0
 }
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 /**
  * Check whether an input-texture parameter name follows the `<role>Tex` /
  * `<role>Vol` / `<role>Geo` naming scheme.
@@ -57,8 +73,8 @@ function compareIds(a, b) {
  * @returns {string|null} Violation description, or null if valid
  */
 export function checkInputTextureName(name, type) {
-    if (typeof name !== 'string' || name.length === 0) {
-        return `input texture parameter name must be a non-empty string`
+    if (typeof name !== 'string' || name.length === 0 || name.includes('\0')) {
+        return `input texture parameter name must be a non-empty string without NUL bytes`
     }
     if (DISALLOWED_NAMES.has(name)) {
         return `disallowed role-less parameter name '${name}'`
@@ -229,6 +245,9 @@ export async function checkCatalogInputTextures(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkCatalogInputTextures requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const effectsRoot = path.join(repoRoot, 'shaders/effects')
     const catalog = await readPortableCatalog({ effectsRoot })
     let checkedParams = 0
@@ -295,7 +314,9 @@ export function parseInputTextureArgs(argv = []) {
             if (out.fixture !== null) {
                 throw new Error('--fixture may only be passed once')
             }
-            const value = arg === '--fixture' ? argv[++i] : arg.slice('--fixture='.length)
+            const value = arg === '--fixture'
+                ? (i + 1 < argv.length ? argv[++i] : undefined)
+                : arg.slice('--fixture='.length)
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path to a definition JSON file')
             }
@@ -328,7 +349,7 @@ async function main() {
 
     if (fixture !== null) {
         const resolvedPath = path.resolve(REPO_ROOT, fixture)
-        if (fs.existsSync(resolvedPath) && !fs.statSync(resolvedPath).isFile()) {
+        if (!isRegularFile(resolvedPath)) {
             console.error(`FAIL: ${resolvedPath} must be a regular file`)
             process.exit(1)
         }

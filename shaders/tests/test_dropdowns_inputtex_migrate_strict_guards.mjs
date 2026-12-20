@@ -14,7 +14,12 @@ import {
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const DROPDOWNS_SCRIPT = path.join(REPO_ROOT, 'scripts/check-w25-dropdowns.mjs')
-import { parseInputTextureArgs } from '../../scripts/check-w25-input-textures.mjs'
+const INPUT_TEXTURES_SCRIPT = path.join(REPO_ROOT, 'scripts/check-w25-input-textures.mjs')
+import {
+    checkCatalogInputTextures,
+    checkInputTextureName,
+    parseInputTextureArgs,
+} from '../../scripts/check-w25-input-textures.mjs'
 import {
     convertEffects,
     parseMigratePortableArgs,
@@ -56,11 +61,38 @@ test('check-w25-dropdowns.mjs rejects duplicate boolean flags and NUL-byte --fix
     }
 })
 
-test('check-w25-input-textures.mjs rejects duplicate boolean flags and NUL-byte --fixture paths', () => {
+test('check-w25-input-textures.mjs rejects duplicate boolean flags and NUL-byte --fixture paths', async () => {
     assert.throws(() => parseInputTextureArgs(['--write-expected', '--write-expected']), /once|duplicate/i)
     assert.throws(() => parseInputTextureArgs(['--skip-git-check', '--skip-git-check']), /once|duplicate/i)
     assert.throws(() => parseInputTextureArgs(['--fixture', '/tmp/def\0.json']), /without NUL bytes|NUL/i)
     assert.throws(() => parseInputTextureArgs(['--fixture=/tmp/def\0.json']), /without NUL bytes|NUL/i)
+
+    Object.defineProperty(Array.prototype, 1, { value: 'polluted-fixture.json', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseInputTextureArgs(['--fixture']), /--fixture requires a path/)
+    } finally {
+        delete Array.prototype[1]
+    }
+
+    assert.match(checkInputTextureName('mask\0Tex', 'surface') ?? '', /without NUL bytes/)
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-input-tex-guards-'))
+    const fileRoot = path.join(tmpDir, 'not-a-dir')
+    const missingRoot = path.join(tmpDir, 'missing-dir')
+    try {
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        await assert.rejects(() => checkCatalogInputTextures(fileRoot), /requires an existing repoRoot directory/)
+        await assert.rejects(() => checkCatalogInputTextures(missingRoot), /requires an existing repoRoot directory/)
+
+        const cliMissing = spawnSync(process.execPath, [INPUT_TEXTURES_SCRIPT, '--fixture', path.join(tmpDir, 'missing.json')], {
+            encoding: 'utf8',
+            timeout: 15000,
+        })
+        assert.equal(cliMissing.status, 1)
+        assert.match(cliMissing.stderr, /must be a regular file/)
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
 })
 
 test('migrate-portable-effects.mjs rejects NUL-byte paths/IDs and duplicate --check flags', async () => {
