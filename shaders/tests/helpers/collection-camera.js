@@ -1,3 +1,6 @@
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
 function isNumericBuffer(value) {
     return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
 }
@@ -9,8 +12,9 @@ function assertFiniteFrame(frame, label, expectedLength = null) {
     if (expectedLength !== null && frame.length !== expectedLength) {
         throw new RangeError(`${label} length (${frame.length}) does not match reference length (${expectedLength})`)
     }
+    const isArray = Array.isArray(frame)
     for (let i = 0; i < frame.length; i++) {
-        if (typeof frame[i] !== 'number' || !Number.isFinite(frame[i])) {
+        if ((isArray && !Object.prototype.hasOwnProperty.call(frame, i)) || typeof frame[i] !== 'number' || !Number.isFinite(frame[i])) {
             throw new RangeError(`${label} contains non-finite pixel value at index ${i}`)
         }
     }
@@ -21,15 +25,24 @@ export async function checkCollectionCamera(renderer, data, reference, draw) {
     if (!renderer || typeof renderer !== 'object' || !renderer.camera || typeof renderer.camera.toJSON !== 'function') {
         throw new TypeError('checkCollectionCamera requires a renderer with camera.toJSON()')
     }
-    if (!data || typeof data !== 'object' || !data.definition || typeof data.definition !== 'object' ||
-        !data.shaders || typeof data.shaders !== 'object') {
+    const definition = ownProp(data, 'definition')
+    const shaders = ownProp(data, 'shaders')
+    if (!isRecord(definition) || !isRecord(shaders)) {
         throw new TypeError('checkCollectionCamera requires data with definition and shaders objects')
     }
     if (typeof draw !== 'function') {
         throw new TypeError('checkCollectionCamera requires a draw function')
     }
-    const declared = data.definition.capabilities?.some(c => c.id === 'noisemaker/program-camera' && c.version === 1)
-    const spatial = Object.values(data.shaders).some(stage => stage?.glsl?.includes('viewMatrix'))
+    const capabilities = ownProp(definition, 'capabilities')
+    const declared = Array.isArray(capabilities) && capabilities.some(
+        (c, i) => Object.prototype.hasOwnProperty.call(capabilities, i) &&
+            ownProp(c, 'id') === 'noisemaker/program-camera' &&
+            ownProp(c, 'version') === 1
+    )
+    const spatial = Object.values(shaders).some(stage => {
+        const glsl = ownProp(stage, 'glsl')
+        return typeof glsl === 'string' && glsl.includes('viewMatrix')
+    })
     if (Boolean(declared) !== spatial) throw new Error('Program camera declaration and shader disagree')
     if (!spatial) return
     assertFiniteFrame(reference, 'reference')

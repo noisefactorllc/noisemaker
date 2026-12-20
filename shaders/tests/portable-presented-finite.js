@@ -1,3 +1,7 @@
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+
 /** Inspect the exact texture submitted for presentation before conversion to bytes. */
 export async function checkPresentedTextureFinite(backend, textureId) {
     if (!backend || typeof backend !== 'object' || typeof backend.textures?.get !== 'function') {
@@ -7,15 +11,19 @@ export async function checkPresentedTextureFinite(backend, textureId) {
         throw new TypeError('checkPresentedTextureFinite requires a non-empty string textureId')
     }
     const texture = backend.textures.get(textureId)
-    if (!texture?.handle) throw new Error(`Missing presented texture: ${textureId}`)
-    const { width, height } = texture
+    const handle = ownProp(texture, 'handle')
+    if (!handle) throw new Error(`Missing presented texture: ${textureId}`)
+    const width = ownProp(texture, 'width')
+    const height = ownProp(texture, 'height')
     if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new Error(`Invalid presented texture dimensions: ${textureId}`)
     }
     const fail = () => { throw new Error(`Non-finite sample in presented texture: ${textureId}`) }
     if (backend.getName().toLowerCase() === 'webgl2') {
         const gl = backend.gl
-        const { format, type } = texture.glFormat ?? {}
+        const glFormat = ownProp(texture, 'glFormat')
+        const format = ownProp(glFormat, 'format')
+        const type = ownProp(glFormat, 'type')
         const channels = format === gl.RGBA ? 4 : format === gl.RED ? 1 : 0
         if (!channels) throw new Error(`Unsupported presented texture format: ${textureId}`)
         const samples = width * height * channels
@@ -29,7 +37,7 @@ export async function checkPresentedTextureFinite(backend, textureId) {
         const framebuffer = gl.createFramebuffer()
         try {
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer)
-            gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0)
+            gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
             if (gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
                 throw new Error(`Incomplete presented texture framebuffer: ${textureId}`)
             }
@@ -48,13 +56,15 @@ export async function checkPresentedTextureFinite(backend, textureId) {
         }
     }
     if (backend.getName().toLowerCase() !== 'webgpu') throw new Error('Unsupported presentation backend')
-    const { gpuFormat } = texture
-    if (['rgba8unorm', 'bgra8unorm', 'rgba8unorm-srgb', 'bgra8unorm-srgb'].includes(gpuFormat)) {
+    const gpuFormat = ownProp(texture, 'gpuFormat')
+    if (typeof gpuFormat === 'string' && ['rgba8unorm', 'bgra8unorm', 'rgba8unorm-srgb', 'bgra8unorm-srgb'].includes(gpuFormat)) {
         return { samples: width * height * 4 }
     }
     const formats = { rgba16float: [4, 2], rgba32float: [4, 4], r16float: [1, 2], r32float: [1, 4] }
-    const layout = formats[gpuFormat]
-    if (!layout) throw new Error(`Unsupported presented texture format: ${gpuFormat}`)
+    const layout = typeof gpuFormat === 'string' && Object.prototype.hasOwnProperty.call(formats, gpuFormat)
+        ? formats[gpuFormat]
+        : undefined
+    if (!layout) throw new Error(`Unsupported presented texture format: ${formatLabel(gpuFormat)}`)
     const [channels, sampleBytes] = layout
     const bytesPerRow = Math.ceil(width * channels * sampleBytes / 256) * 256
     const device = backend.device
@@ -62,7 +72,7 @@ export async function checkPresentedTextureFinite(backend, textureId) {
     try {
         // Submit the copy before yielding, so subsequent renders cannot overwrite it.
         const encoder = device.createCommandEncoder()
-        encoder.copyTextureToBuffer({ texture: texture.handle }, { buffer, bytesPerRow }, [width, height])
+        encoder.copyTextureToBuffer({ texture: handle }, { buffer, bytesPerRow }, [width, height])
         device.queue.submit([encoder.finish()])
         await buffer.mapAsync(GPUMapMode.READ)
         const data = new DataView(buffer.getMappedRange())

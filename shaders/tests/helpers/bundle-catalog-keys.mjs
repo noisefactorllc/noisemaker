@@ -6,6 +6,13 @@ function assertPlainObject(value, name) {
     }
 }
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 /** The keys of a string catalog, for the compared effects. */
 export function catalogKeys(catalog, compared) {
     assertPlainObject(catalog, 'catalog')
@@ -20,7 +27,10 @@ export function assertCatalogKeys(candidate, reference, options) {
     assertPlainObject(candidate, 'candidate')
     assertPlainObject(reference, 'reference')
     assertPlainObject(options, 'options')
-    const { compared, migrations, explainedDifferences, label } = options
+    const compared = ownProp(options, 'compared')
+    const migrations = ownProp(options, 'migrations')
+    const explainedDifferences = ownProp(options, 'explainedDifferences')
+    const label = ownProp(options, 'label')
     if (!(compared instanceof Set)) {
         throw new TypeError('compared must be a Set')
     }
@@ -35,16 +45,21 @@ export function assertCatalogKeys(candidate, reference, options) {
     const actualSet = new Set(actual)
     const effects = new Set()
     assert.ok(Array.isArray(migrations), 'key migrations must be an explicit list')
-    for (const migration of migrations) {
+    for (let i = 0; i < migrations.length; i++) {
+        const migration = Object.prototype.hasOwnProperty.call(migrations, i) ? migrations[i] : undefined
         assertPlainObject(migration, 'migration')
-        const { effectId, commit, reason, removed, added } = migration
+        const effectId = ownProp(migration, 'effectId')
+        const commit = ownProp(migration, 'commit')
+        const reason = ownProp(migration, 'reason')
+        const removed = ownProp(migration, 'removed')
+        const added = ownProp(migration, 'added')
         const context = `${label}: ${effectId}`
         assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)
         assert.ok(!effects.has(effectId), `${context}: duplicate effect migration`)
         effects.add(effectId)
-        assert.match(commit, /^[a-f0-9]{40}$/, `${context}: migration must name a full commit`)
+        assert.match(typeof commit === 'string' ? commit : '', /^[a-f0-9]{40}$/, `${context}: migration must name a full commit`)
         assert.ok(typeof reason === 'string' && reason.trim(), `${context}: migration needs a reason`)
-        assert.ok(explainedDifferences.some(entry => entry.effectId === effectId && entry.change === 'changed' && entry.commit === commit),
+        assert.ok(explainedDifferences.some(entry => ownProp(entry, 'effectId') === effectId && ownProp(entry, 'change') === 'changed' && ownProp(entry, 'commit') === commit),
             `${context}: migration commit must explain this effect's change in the catalog baseline`)
         assert.ok(Array.isArray(removed) && Array.isArray(added) && removed.length + added.length > 0,
             `${context}: migration needs explicit removed and added key lists`)
@@ -108,7 +123,10 @@ export function assertManifestCompatibility(candidate, reference, options) {
     assertPlainObject(candidate, 'candidate')
     assertPlainObject(reference, 'reference')
     assertPlainObject(options, 'options')
-    const { compared, migrations, explainedDifferences, label = 'effects/manifest.json' } = options
+    const compared = ownProp(options, 'compared')
+    const migrations = ownProp(options, 'migrations')
+    const explainedDifferences = ownProp(options, 'explainedDifferences')
+    const label = ownOrDefault(options, 'label', 'effects/manifest.json')
     if (!(compared instanceof Set)) {
         throw new TypeError('compared must be a Set')
     }
@@ -123,31 +141,37 @@ export function assertManifestCompatibility(candidate, reference, options) {
     const actual = pickCompared(candidate)
     const effects = new Set()
     assert.ok(Array.isArray(migrations), 'manifest migrations must be an explicit list')
-    for (const migration of migrations) {
+    for (let i = 0; i < migrations.length; i++) {
+        const migration = Object.prototype.hasOwnProperty.call(migrations, i) ? migrations[i] : undefined
         assertPlainObject(migration, 'migration')
-        const { effectId, commit, reason, removed, added, fields = {} } = migration
+        const effectId = ownProp(migration, 'effectId')
+        const commit = ownProp(migration, 'commit')
+        const reason = ownProp(migration, 'reason')
+        const removed = ownProp(migration, 'removed')
+        const added = ownProp(migration, 'added')
+        const fields = ownOrDefault(migration, 'fields', {})
         const context = `${label}: ${effectId}`
         assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)
         assert.ok(!effects.has(effectId), `${context}: duplicate effect migration`)
         effects.add(effectId)
-        assert.match(commit, /^[a-f0-9]{40}$/, `${context}: migration must name a full commit`)
+        assert.match(typeof commit === 'string' ? commit : '', /^[a-f0-9]{40}$/, `${context}: migration must name a full commit`)
         assert.ok(typeof reason === 'string' && reason.trim(), `${context}: migration needs a reason`)
-        assert.ok(explainedDifferences.some(entry => entry.effectId === effectId && entry.change === 'changed' && entry.commit === commit),
+        assert.ok(explainedDifferences.some(entry => ownProp(entry, 'effectId') === effectId && ownProp(entry, 'change') === 'changed' && ownProp(entry, 'commit') === commit),
             `${context}: migration commit must explain this effect's change in the catalog baseline`)
         validateBackendMap(removed, context, 'removed')
         validateBackendMap(added, context, 'added')
         validateFieldsMap(fields, context)
         let changeCount = 0
         for (const backend of MANIFEST_SHADER_BACKENDS) {
-            const removedEntries = removed[backend] ?? {}
-            const addedEntries = added[backend] ?? {}
+            const removedEntries = ownProp(removed, backend) ?? {}
+            const addedEntries = ownProp(added, backend) ?? {}
             const removedKeys = Object.keys(removedEntries)
             const addedKeys = Object.keys(addedEntries)
             changeCount += removedKeys.length + addedKeys.length
             const overlap = removedKeys.filter(key => Object.prototype.hasOwnProperty.call(addedEntries, key))
             assert.deepEqual(overlap, [], `${context}: overlapping ${backend} migration keys`)
-            const expectedBackend = expected[effectId]?.[backend]
-            const actualBackend = actual[effectId]?.[backend]
+            const expectedBackend = ownProp(ownProp(expected, effectId), backend)
+            const actualBackend = ownProp(ownProp(actual, effectId), backend)
             assert.ok(expectedBackend && typeof expectedBackend === 'object', `${context}: reference lacks ${backend} entries`)
             assert.ok(actualBackend && typeof actualBackend === 'object', `${context}: candidate lacks ${backend} entries`)
             for (const [program, value] of Object.entries(removedEntries)) {

@@ -84,6 +84,7 @@ const testEntries = [
   { file: 'shaders/tests/test_w25_coords_p3_noise_strict_guards.mjs', parity: false },
   { file: 'test/scripts-w25-checks-guards.test.js', parity: false },
   { file: 'test/scripts-catalog-corpus-guards.test.js', parity: false },
+  { file: 'test/portable-harness-artifacts-guards.test.js', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },

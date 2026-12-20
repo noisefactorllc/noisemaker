@@ -41,6 +41,9 @@ export function triangleGLB() {
     return glb
 }
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
 export async function loadSceneTriangles(renderer) {
     if (!renderer || typeof renderer !== 'object' || typeof renderer.loadOBJFromString !== 'function' || typeof renderer.loadGLTFFromString !== 'function') {
         throw new TypeError('loadSceneTriangles requires a renderer with loadOBJFromString and loadGLTFFromString')
@@ -48,8 +51,8 @@ export async function loadSceneTriangles(renderer) {
     const obj = await renderer.loadOBJFromString(triangleOBJ, 'mesh0')
     const gltf = await renderer.loadGLTFFromString(triangleGLB(), 'mesh7')
     for (const result of [obj, gltf]) {
-        if (!result || typeof result !== 'object' || !result.success || result.vertexCount !== 3) {
-            throw new Error(result?.error ?? 'expected a complete triangle')
+        if (!ownProp(result, 'success') || ownProp(result, 'vertexCount') !== 3) {
+            throw new Error(ownProp(result, 'error') ?? 'expected a complete triangle')
         }
     }
 }
@@ -64,7 +67,7 @@ export function instanceGeometry(renderer, includePlane = false) {
     }
     const shapes = ['cone', 'capsule', 'icosphere', 'grid', 'loaded']
     if (includePlane) shapes.push('plane')
-    const meshes = renderer.sceneTree.getMeshNodes().filter(node => shapes.includes(node.meshType))
+    const meshes = renderer.sceneTree.getMeshNodes().filter(node => shapes.includes(ownProp(node, 'meshType')))
     for (const [index, node] of meshes.entries()) {
         node.instances = [{ worldMatrix: new Float32Array(node.getWorldMatrix()), indexPath: [index] }]
     }
@@ -83,7 +86,13 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
     if (!Array.isArray(original) || original.length !== 6) {
         throw new TypeError('replaceDuringExport requires original to be a 6-face array')
     }
+    for (let i = 0; i < 6; i++) {
+        if (!Object.prototype.hasOwnProperty.call(original, i) || !original[i] || typeof original[i].length !== 'number') {
+            throw new TypeError(`replaceDuringExport requires original[${i}] to be a face buffer`)
+        }
+    }
     const sr = renderer.sceneRenderer
+    const hadOwnDrawFace = Object.prototype.hasOwnProperty.call(sr, 'renderCubemapFace')
     const drawFace = sr.renderCubemapFace
     let draws = 0
     const read = async () => {
@@ -96,7 +105,7 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
             if (++draws === 2) {
                 const changed = triangleOBJ.replace('-0.25 1 0', '-0.25 -0.25 0')
                 const result = await renderer.loadOBJFromString(changed, 'mesh0')
-                if (!result.success) throw new Error(result.error)
+                if (!ownProp(result, 'success')) throw new Error(ownProp(result, 'error') ?? 'mesh replacement failed')
             }
             return drawFace.apply(this, args)
         }
@@ -105,7 +114,8 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
             throw new Error('loaded mesh changed within a cubemap')
         }
     } finally {
-        sr.renderCubemapFace = drawFace
+        if (hadOwnDrawFace) sr.renderCubemapFace = drawFace
+        else delete sr.renderCubemapFace
     }
     const frozen = new Uint8Array(await read())
     await prepare(fixture)
@@ -114,7 +124,7 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
         throw new Error('recompile failed to show the replacement')
     }
     const result = await renderer.loadOBJFromString(triangleOBJ, 'mesh0')
-    if (!result.success) throw new Error(result.error)
+    if (!ownProp(result, 'success')) throw new Error(ownProp(result, 'error') ?? 'mesh restore failed')
     await prepare(fixture)
     if (!same(frozen, await read())) throw new Error('recompiled original lost its pixels')
 }
