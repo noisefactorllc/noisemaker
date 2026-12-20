@@ -744,6 +744,9 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
         throw new TypeError('validateW25Ratchet options must be a plain object')
     }
     const waveRelativePath = ownOr(options, 'waveRelativePath', W25_WAVES_RELATIVE)
+    if (typeof waveRelativePath !== 'string' || !waveRelativePath.trim() || waveRelativePath.includes('\0')) {
+        throw new TypeError('waveRelativePath must be a non-empty string without NUL bytes')
+    }
     const baselineRelativePath = ownOr(options, 'baselineRelativePath', BASELINE_RELATIVE)
     if (typeof baselineRelativePath !== 'string' || !baselineRelativePath.trim() || baselineRelativePath.includes('\0')) {
         throw new TypeError('baselineRelativePath must be a non-empty string without NUL bytes')
@@ -1077,6 +1080,9 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
         throw new TypeError('verifyAwaitingReplacement options must be a plain object')
     }
     const waveRelativePath = ownOr(options, 'waveRelativePath', W25_WAVES_RELATIVE)
+    if (typeof waveRelativePath !== 'string' || !waveRelativePath.trim() || waveRelativePath.includes('\0')) {
+        throw new TypeError('waveRelativePath must be a non-empty string without NUL bytes')
+    }
     const waveFileOverride = ownOr(options, 'waveFile', null)
     const checkFailures = ownOr(options, 'checkFailures', {})
     const allowFinishedWave = ownOr(options, 'allowFinishedWave', false)
@@ -1414,9 +1420,15 @@ export async function verifyDependentAwaitingReplacement(repoRoot, effectId, ren
         throw new TypeError('verifyDependentAwaitingReplacement options must be a plain object')
     }
     const waveRelativePath = ownOr(options, 'waveRelativePath', W25_WAVES_RELATIVE)
+    if (typeof waveRelativePath !== 'string' || !waveRelativePath.trim() || waveRelativePath.includes('\0')) {
+        throw new TypeError('waveRelativePath must be a non-empty string without NUL bytes')
+    }
     const waveFileOverride = ownOr(options, 'waveFile', null)
     const checkFailures = ownOr(options, 'checkFailures', {})
     const baselineRelativePath = ownOr(options, 'baselineRelativePath', BASELINE_RELATIVE)
+    if (typeof baselineRelativePath !== 'string' || !baselineRelativePath.trim() || baselineRelativePath.includes('\0')) {
+        throw new TypeError('baselineRelativePath must be a non-empty string without NUL bytes')
+    }
     const cache = ownOr(options, 'cache', null)
     const errors = []
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)

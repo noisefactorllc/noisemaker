@@ -18,6 +18,7 @@ import {
     findLastBoundaryCommit,
     validateNoiseRangeTolerances,
     validateW25Ratchet,
+    verifyAwaitingReplacement,
     verifyDependentAwaitingReplacement,
 } from '../../scripts/lib/w25-waves.mjs'
 import {
@@ -129,4 +130,40 @@ test('w25-waves effectSharedShaderFiles skips non-directory glsl/wgsl entries an
     )
     assert.equal(res.ok, false)
     assert.deepEqual(res.awaitingDeps, [])
+})
+
+test('w25-waves validates waveRelativePath and baselineRelativePath upfront across ratchet and replacement helpers', async () => {
+    const stubWave = { through: null, awaiting: [], expectedFailures: {} }
+    for (const badPath of ['', '   ', 'waves\0.json', 123]) {
+        await assert.rejects(
+            () => validateW25Ratchet('.', {
+                skipScopeCheck: true,
+                skipGitCheck: true,
+                waveFile: stubWave,
+                waveRelativePath: badPath,
+            }),
+            (err) => err instanceof TypeError && /waveRelativePath/.test(err.message),
+        )
+        await assert.rejects(
+            () => verifyAwaitingReplacement('.', 'synth/noise', {
+                waveFile: stubWave,
+                waveRelativePath: badPath,
+            }),
+            (err) => err instanceof TypeError && /waveRelativePath/.test(err.message),
+        )
+        await assert.rejects(
+            () => verifyDependentAwaitingReplacement('.', 'synth/noise', { effects: [] }, {
+                waveFile: stubWave,
+                waveRelativePath: badPath,
+            }),
+            (err) => err instanceof TypeError && /waveRelativePath/.test(err.message),
+        )
+        await assert.rejects(
+            () => verifyDependentAwaitingReplacement('.', 'synth/noise', { effects: [] }, {
+                waveFile: stubWave,
+                baselineRelativePath: badPath,
+            }),
+            (err) => err instanceof TypeError && /baselineRelativePath/.test(err.message),
+        )
+    }
 })
