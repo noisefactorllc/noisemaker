@@ -127,30 +127,46 @@ export function parseReferenceCliArgs(argv = process.argv.slice(2)) {
     return { output, bundles, effects }
 }
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /** Record only the historical reference, in bounded batches selected by --effects. */
 export async function recordPerformanceReference(repo, options) {
     assertPathString(repo, 'repo')
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainRecord(options)) {
         throw new TypeError('recordPerformanceReference requires a plain options object')
     }
-    const { output, bundles, effects } = options
+    const output = ownProp(options, 'output')
+    const bundles = ownProp(options, 'bundles')
+    const effects = ownProp(options, 'effects')
     assertPathString(output, 'output (--out)')
     assertPathString(bundles, 'bundles (--bundles)')
     assertEffectsArray(effects)
     assert.ok(output && bundles, '--out and --bundles are required')
     const catalog = JSON.parse(fs.readFileSync(path.join(repo, 'shaders/tests/fixtures/portable/catalog-baseline.json')))
-    const cases = JSON.parse(fs.readFileSync(path.join(repo, 'shaders/tests/fixtures/portable/render-cases.json'))).cases
-    const ids = effects ?? catalog.effectIds
-    assert.ok(ids.length && new Set(ids).size === ids.length && ids.every(id => catalog.effectIds.includes(id) && cases[id]), 'Unknown, duplicate or empty reference effect selection')
-    const source = catalog.sourceSha
+    assert.ok(isPlainRecord(catalog), 'catalog-baseline.json must be a JSON object')
+    const catalogEffectIds = ownProp(catalog, 'effectIds')
+    assert.ok(Array.isArray(catalogEffectIds), 'catalog-baseline.json effectIds must be an array')
+    const rawCasesFile = JSON.parse(fs.readFileSync(path.join(repo, 'shaders/tests/fixtures/portable/render-cases.json')))
+    const cases = isPlainRecord(rawCasesFile) ? ownProp(rawCasesFile, 'cases') : null
+    assert.ok(isPlainRecord(cases), 'render-cases.json cases must be a JSON object')
+    const ids = effects ?? catalogEffectIds
+    assert.ok(ids.length && new Set(ids).size === ids.length && ids.every(id => catalogEffectIds.includes(id) && Object.hasOwn(cases, id) && cases[id]), 'Unknown, duplicate or empty reference effect selection')
+    const source = ownProp(catalog, 'sourceSha')
+    assert.ok(typeof source === 'string')
     assert.match(source, /^[0-9a-f]{40}$/)
-    const artifacts = verifyPerformanceArtifacts(bundles, source, catalog.effectIds)
+    const artifacts = verifyPerformanceArtifacts(bundles, source, catalogEffectIds)
     const fingerprints = () => Object.fromEntries(dependencies.map(file => [file, digest(fs.readFileSync(path.join(repo, file)))]))
     const instrumentation = fingerprints()
     const unchanged = () => assert.deepEqual(fingerprints(), instrumentation, 'Measurement code or frozen cases changed during collection')
     const report = { schemaVersion: 1, source, kind: 'historical-performance-reference', started: new Date().toISOString(),
         caseOrder: ids, policy: PERFORMANCE_POLICY, method: REFERENCE_METHOD, instrumentation,
-        artifacts, observations: [], cases: {}, failures: [], complete: false }
+        artifacts, observations: [], cases: Object.create(null), failures: [], complete: false }
     const productionFiles = new Map()
     const save = () => {
         report.productionFiles = [...productionFiles.values()].sort((a, b) => a.path.localeCompare(b.path))

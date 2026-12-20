@@ -22,11 +22,33 @@ export const STEP_TOLERANCE = 1e-9
 /** Settle renders: the render at time 0 before a program's inputs are bound. */
 export const SETTLE_RENDERS = 1
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatOptionValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
 /** The time of frame `k`: (k mod frames) / frames, and 1 for the frame at phase 1. */
 export function seamFrameTime(k, frames, warmupLoops) {
-    if (!Number.isSafeInteger(k) || k < 0) throw new Error(`Invalid frame index: ${k}`)
-    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
-    if (!Number.isSafeInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${warmupLoops}`)
+    if (!Number.isSafeInteger(k) || k < 0) throw new Error(`Invalid frame index: ${formatOptionValue(k)}`)
+    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${formatOptionValue(frames)}`)
+    if (!Number.isSafeInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${formatOptionValue(warmupLoops)}`)
     if (warmupLoops + 1 > Math.floor(Number.MAX_SAFE_INTEGER / frames)) {
         throw new Error(`Frame count overflows safe integer range: (${warmupLoops} + 1) * ${frames}`)
     }
@@ -35,8 +57,8 @@ export function seamFrameTime(k, frames, warmupLoops) {
 
 /** The frame indexes at phase 0 and at phase 1. */
 export function seamFrames(frames, warmupLoops) {
-    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
-    if (!Number.isSafeInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${warmupLoops}`)
+    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${formatOptionValue(frames)}`)
+    if (!Number.isSafeInteger(warmupLoops) || warmupLoops < 0) throw new Error(`Invalid warmup loops: ${formatOptionValue(warmupLoops)}`)
     if (warmupLoops + 1 > Math.floor(Number.MAX_SAFE_INTEGER / frames)) {
         throw new Error(`Frame count exceeds safe integer range: (${warmupLoops} + 1) * ${frames}`)
     }
@@ -59,10 +81,16 @@ export function seamFrames(frames, warmupLoops) {
  * @returns {Promise<number[]>}
  */
 export async function renderSeamFrames(options) {
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainRecord(options)) {
         throw new TypeError('renderSeamFrames requires an options object')
     }
-    const { pipeline, render, frames, warmupLoops, from, to, settle = async () => {} } = options
+    const pipeline = ownProp(options, 'pipeline')
+    const render = options.render
+    const frames = ownProp(options, 'frames')
+    const warmupLoops = ownProp(options, 'warmupLoops')
+    const from = ownProp(options, 'from')
+    const to = ownProp(options, 'to')
+    const settle = options.settle === undefined ? async () => {} : options.settle
     if (!pipeline || typeof pipeline !== 'object' || Array.isArray(pipeline)) {
         throw new TypeError('renderSeamFrames requires a pipeline object')
     }
@@ -70,10 +98,10 @@ export async function renderSeamFrames(options) {
         throw new TypeError('renderSeamFrames requires a render function')
     }
     if (!Number.isSafeInteger(from) || from < 0) {
-        throw new Error(`Invalid start frame index: ${from}`)
+        throw new Error(`Invalid start frame index: ${formatOptionValue(from)}`)
     }
     if (!Number.isSafeInteger(to) || to < from) {
-        throw new Error(`Invalid end frame index: ${to} (from ${from})`)
+        throw new Error(`Invalid end frame index: ${formatOptionValue(to)} (from ${formatOptionValue(from)})`)
     }
     if (typeof settle !== 'function') {
         throw new TypeError('renderSeamFrames settle must be a function')
@@ -105,8 +133,19 @@ export async function renderSeamFrames(options) {
 /** The frames whose step differs from one frame of the loop, 1 / frames, by more than STEP_TOLERANCE. */
 export function irregularSteps(steps, frames) {
     if (!Array.isArray(steps)) throw new Error('steps must be an array')
-    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${frames}`)
-    return steps.map((step, frame) => ({ frame, step })).filter(({ step }) => !(Math.abs(step - 1 / frames) <= STEP_TOLERANCE))
+    if (!Number.isSafeInteger(frames) || frames < 1) throw new Error(`Invalid frame count: ${formatOptionValue(frames)}`)
+    const bad = []
+    for (let frame = 0; frame < steps.length; frame++) {
+        if (!Object.hasOwn(steps, frame)) {
+            bad.push({ frame, step: undefined })
+            continue
+        }
+        const step = steps[frame]
+        if (!(Math.abs(step - 1 / frames) <= STEP_TOLERANCE)) {
+            bad.push({ frame, step })
+        }
+    }
+    return bad
 }
 
 /**
@@ -139,16 +178,22 @@ export function compareSeamFrames(a, b) {
     }
     const pixelCount = a.width * a.height
     if (a.data.length !== pixelCount * 4 || b.data.length !== pixelCount * 4) throw new Error('Invalid frame data length')
+    const aIsArray = Array.isArray(a.data)
+    const bIsArray = Array.isArray(b.data)
     let pixelsAbove2 = 0
     let maxDifference = 0
     let total = 0
     for (let i = 0; i < a.data.length; i += 4) {
         let difference = 0
         for (let c = 0; c < 4; c++) {
-            const av = a.data[i + c]
-            const bv = b.data[i + c]
+            const idx = i + c
+            if ((aIsArray && !Object.hasOwn(a.data, idx)) || (bIsArray && !Object.hasOwn(b.data, idx))) {
+                throw new Error(`Non-finite pixel channel at index ${idx}`)
+            }
+            const av = a.data[idx]
+            const bv = b.data[idx]
             if (!Number.isFinite(av) || !Number.isFinite(bv)) {
-                throw new Error(`Non-finite pixel channel at index ${i + c}`)
+                throw new Error(`Non-finite pixel channel at index ${idx}`)
             }
             const channel = Math.abs(av - bv)
             total += channel
@@ -164,11 +209,6 @@ export function compareSeamFrames(a, b) {
 const BACKENDS = ['webgl2', 'webgpu']
 /** The longest that one step in the page may take: the setup, or the frames of one phase. */
 const EVALUATE_DEADLINE_MS = 10 * 60_000
-
-function formatOptionValue(value) {
-    if (typeof value === 'symbol') return value.toString()
-    return String(value)
-}
 
 function checkOptions({ backend, width, height, frames, warmupLoops }) {
     const requested = backend === 'both' ? BACKENDS : [backend]
@@ -204,12 +244,18 @@ export async function measureLoopSeam(dsl, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('measureLoopSeam options must be a plain object')
     }
-    const {
-        backend = 'both', width = DEFAULT_SIZE.width, height = DEFAULT_SIZE.height,
-        frames = DEFAULT_FRAMES, warmupLoops = 0, out,
-        effects = null, meshInputs = [], shared = null, seekFrames = [],
-        inspectMotion = null,
-    } = (options && typeof options === 'object' ? options : {})
+    const opts = isPlainRecord(options) ? options : {}
+    const backend = ownOr(opts, 'backend', 'both')
+    const width = ownOr(opts, 'width', DEFAULT_SIZE.width)
+    const height = ownOr(opts, 'height', DEFAULT_SIZE.height)
+    const frames = ownOr(opts, 'frames', DEFAULT_FRAMES)
+    const warmupLoops = ownOr(opts, 'warmupLoops', 0)
+    const out = ownProp(opts, 'out')
+    const effects = ownOr(opts, 'effects', null)
+    const meshInputs = ownOr(opts, 'meshInputs', [])
+    const shared = ownOr(opts, 'shared', null)
+    const seekFrames = ownOr(opts, 'seekFrames', [])
+    const inspectMotion = opts.inspectMotion === undefined ? null : opts.inspectMotion
     if (inspectMotion !== null && inspectMotion !== undefined && typeof inspectMotion !== 'function') {
         throw new TypeError('measureLoopSeam inspectMotion must be a function')
     }
@@ -217,22 +263,35 @@ export async function measureLoopSeam(dsl, options = {}) {
         throw new TypeError('measureLoopSeam out must be a non-empty directory path string without NUL bytes')
     }
     if (effects !== null && effects !== undefined) {
-        if (!Array.isArray(effects) || effects.some(id => typeof id !== 'string' || !id.trim())) {
+        if (!Array.isArray(effects)) {
             throw new TypeError('measureLoopSeam effects must be an array of non-empty strings')
+        }
+        for (let i = 0; i < effects.length; i++) {
+            if (!Object.hasOwn(effects, i) || typeof effects[i] !== 'string' || !effects[i].trim()) {
+                throw new TypeError('measureLoopSeam effects must be an array of non-empty strings')
+            }
         }
     }
     if (meshInputs !== null && meshInputs !== undefined) {
         if (!Array.isArray(meshInputs)) {
             throw new TypeError('measureLoopSeam meshInputs must be an array')
         }
-        for (const item of meshInputs) {
-            if (!item || typeof item !== 'object' || Array.isArray(item) || typeof item.path !== 'string' || !item.path.trim() || typeof item.mesh !== 'string' || !item.mesh.trim()) {
+        for (let i = 0; i < meshInputs.length; i++) {
+            if (!Object.hasOwn(meshInputs, i)) {
+                throw new TypeError('measureLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings')
+            }
+            const item = meshInputs[i]
+            const itemPath = ownProp(item, 'path')
+            const itemMesh = ownProp(item, 'mesh')
+            if (!isPlainRecord(item) || typeof itemPath !== 'string' || !itemPath.trim() || typeof itemMesh !== 'string' || !itemMesh.trim()) {
                 throw new TypeError('measureLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings')
             }
         }
     }
     if (shared !== null && shared !== undefined) {
-        if (typeof shared !== 'object' || Array.isArray(shared) || typeof shared.baseUrl !== 'string' || !shared.baseUrl.trim() || !shared.browser || typeof shared.browser !== 'object') {
+        const sharedBaseUrl = ownProp(shared, 'baseUrl')
+        const sharedBrowser = ownProp(shared, 'browser')
+        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || !sharedBrowser || typeof sharedBrowser !== 'object') {
             throw new TypeError('measureLoopSeam shared must be a plain object with baseUrl and browser')
         }
     }
@@ -240,8 +299,12 @@ export async function measureLoopSeam(dsl, options = {}) {
     if (!Array.isArray(seekFrames)) {
         throw new TypeError('seekFrames must be an array of frame indices')
     }
-    for (const frame of seekFrames) {
-        if (!Number.isInteger(frame) || frame < 0 || frame > frames) throw new Error(`Invalid seek frame: ${frame}`)
+    for (let i = 0; i < seekFrames.length; i++) {
+        if (!Object.hasOwn(seekFrames, i)) {
+            throw new Error(`Invalid seek frame: ${formatOptionValue(undefined)}`)
+        }
+        const frame = seekFrames[i]
+        if (!Number.isInteger(frame) || frame < 0 || frame > frames) throw new Error(`Invalid seek frame: ${formatOptionValue(frame)}`)
     }
     const [{ PNG }, fs, path, { execFileSync }, { fileURLToPath }, { launchShaderTestBrowser }, { isReadbackPerformanceWarning }, { withPageDeadline }] = await Promise.all([
         import('pngjs'), import('node:fs/promises'), import('node:path'), import('node:child_process'),

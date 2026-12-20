@@ -21,6 +21,28 @@ const EVALUATE_DEADLINE_MS = 10 * 60_000
 const NOISE_OR_HASH_CALL = /\b(?:fbm|noise2D|noise3D|simplex|perlin|valueNoise|snoise|cnoise|prng|hash\w*|rand\w*)\s*\(/g
 const PERIODIC_WRAPPER = /\b(?:sin|cos|TAU|6\.283|fract|mod|periodicFunction)\b/
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatOptionValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
 function stripShaderComments(source) {
     return String(source)
         .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -176,18 +198,19 @@ export function validateTimeEvenReview(effectId, review, shaders) {
     if (Array.isArray(review)) {
         throw new TypeError(`${effectId}: time-even review must be a plain object`)
     }
-    if (typeof review?.reviewer !== 'string' || !review.reviewer.trim()) {
+    const reviewer = ownProp(review, 'reviewer')
+    if (typeof reviewer !== 'string' || !reviewer.trim()) {
         throw new Error(`${effectId}: missing time-even reviewer`)
     }
-    const shaderValues = shaders && typeof shaders === 'object' && !Array.isArray(shaders)
+    const shaderValues = isPlainRecord(shaders)
         ? Object.values(shaders)
         : []
     for (const language of ['glsl', 'wgsl']) {
-        const expression = review[language]
+        const expression = ownProp(review, language)
         const stages = language === 'glsl' ? ['glsl', 'vertex', 'fragment'] : ['wgsl']
         if (typeof expression !== 'string' || !expression.trim() || !shaderValues.some(program =>
-            program && typeof program === 'object' && stages.some(stage =>
-                typeof program[stage] === 'string' && stripShaderComments(program[stage]).includes(expression)))) {
+            isPlainRecord(program) && stages.some(stage =>
+                Object.hasOwn(program, stage) && typeof program[stage] === 'string' && stripShaderComments(program[stage]).includes(expression)))) {
             throw new Error(`${effectId}: missing or stale time-even ${language} expression`)
         }
     }
@@ -200,12 +223,12 @@ export async function measureLoopMotion(first, sample, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('measureLoopMotion options must be a plain object')
     }
-    const opts = options ?? {}
-    const {
-        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2, zeroSpeed = false, review = null,
-    } = opts
+    const opts = isPlainRecord(options) ? options : {}
+    const maxPixelsAbove2 = ownOr(opts, 'maxPixelsAbove2', LOOP_SEAM_MAX_PIXELS_ABOVE_2)
+    const zeroSpeed = ownOr(opts, 'zeroSpeed', false)
+    const review = ownOr(opts, 'review', null)
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
-        throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
+        throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
     }
     const pairs = []
     // Dyadic phases keep both timestamps exact in the shader. Avoid the
@@ -283,15 +306,19 @@ export async function measurePlaybackWrap(frames, sample, maxPixelsAbove2 = LOOP
         throw new TypeError('measurePlaybackWrap sample must be a function')
     }
     if (!Number.isInteger(frames) || frames < 3) {
-        throw new Error(`Invalid playback wrap frame count: ${frames}`)
+        throw new Error(`Invalid playback wrap frame count: ${formatOptionValue(frames)}`)
     }
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
-        throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
+        throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
     }
     const boundaries = new Set()
-    for (const rate of Array.isArray(rates) ? rates : []) {
-        if (!Number.isInteger(rate) || rate < 2 || rate >= frames) continue
-        for (let k = 1; k < rate; k++) boundaries.add(Math.ceil(k * frames / rate) - 1)
+    if (Array.isArray(rates)) {
+        for (let i = 0; i < rates.length; i++) {
+            if (!Object.hasOwn(rates, i)) continue
+            const rate = rates[i]
+            if (!Number.isInteger(rate) || rate < 2 || rate >= frames) continue
+            for (let k = 1; k < rate; k++) boundaries.add(Math.ceil(k * frames / rate) - 1)
+        }
     }
     const interiorSteps = []
     for (const frame of boundaries.size ? boundaries : [Math.floor(frames / 6)]) {
@@ -357,27 +384,26 @@ export async function measureExactLoopSeam(dsl, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('measureExactLoopSeam options must be a plain object')
     }
-    const {
-        effectId = null,
-        rates = [],
-        review = null,
-        warmupSteps = 2,
-        backend = 'both',
-        width = DEFAULT_SIZE.width,
-        height = DEFAULT_SIZE.height,
-        frames = DEFAULT_FRAMES,
-        warmupLoops = 0,
-        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
-        out,
-        effects = null,
-        meshInputs = [],
-        shared = null,
-    } = options ?? {}
+    const opts = isPlainRecord(options) ? options : {}
+    const effectId = ownOr(opts, 'effectId', null)
+    const rates = ownOr(opts, 'rates', [])
+    const review = ownOr(opts, 'review', null)
+    const warmupSteps = ownOr(opts, 'warmupSteps', 2)
+    const backend = ownOr(opts, 'backend', 'both')
+    const width = ownOr(opts, 'width', DEFAULT_SIZE.width)
+    const height = ownOr(opts, 'height', DEFAULT_SIZE.height)
+    const frames = ownOr(opts, 'frames', DEFAULT_FRAMES)
+    const warmupLoops = ownOr(opts, 'warmupLoops', 0)
+    const maxPixelsAbove2 = ownOr(opts, 'maxPixelsAbove2', LOOP_SEAM_MAX_PIXELS_ABOVE_2)
+    const out = ownProp(opts, 'out')
+    const effects = ownOr(opts, 'effects', null)
+    const meshInputs = ownOr(opts, 'meshInputs', [])
+    const shared = ownOr(opts, 'shared', null)
     if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
-        throw new Error(`Invalid warmupSteps: ${warmupSteps}`)
+        throw new Error(`Invalid warmupSteps: ${formatOptionValue(warmupSteps)}`)
     }
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
-        throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
+        throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
     }
     const result = await measureLoopSeam(dsl, {
         backend,
@@ -426,34 +452,66 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('measureNoiseLoopSeam options must be a plain object')
     }
-    const {
-        effectId = null,
-        rates = [],
-        review = null,
-        backend = 'both',
-        width = DEFAULT_SIZE.width,
-        height = DEFAULT_SIZE.height,
-        warmupSteps = 2,
-        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
-        effects = null,
-        meshInputs = [],
-        shared = null,
-    } = options ?? {}
+    const opts = isPlainRecord(options) ? options : {}
+    const effectId = ownOr(opts, 'effectId', null)
+    const rates = ownOr(opts, 'rates', [])
+    const review = ownOr(opts, 'review', null)
+    const backend = ownOr(opts, 'backend', 'both')
+    const width = ownOr(opts, 'width', DEFAULT_SIZE.width)
+    const height = ownOr(opts, 'height', DEFAULT_SIZE.height)
+    const warmupSteps = ownOr(opts, 'warmupSteps', 2)
+    const maxPixelsAbove2 = ownOr(opts, 'maxPixelsAbove2', LOOP_SEAM_MAX_PIXELS_ABOVE_2)
+    const effects = ownOr(opts, 'effects', null)
+    const meshInputs = ownOr(opts, 'meshInputs', [])
+    const shared = ownOr(opts, 'shared', null)
     if (!Number.isSafeInteger(width) || width < 1) {
-        throw new Error(`Invalid width: ${width}`)
+        throw new Error(`Invalid width: ${formatOptionValue(width)}`)
     }
     if (!Number.isSafeInteger(height) || height < 1) {
-        throw new Error(`Invalid height: ${height}`)
+        throw new Error(`Invalid height: ${formatOptionValue(height)}`)
     }
     if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
-        throw new Error(`Invalid warmupSteps: ${warmupSteps}`)
+        throw new Error(`Invalid warmupSteps: ${formatOptionValue(warmupSteps)}`)
     }
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
-        throw new Error(`Invalid maxPixelsAbove2: ${maxPixelsAbove2}`)
+        throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
+    }
+    if (effects !== null && effects !== undefined) {
+        if (!Array.isArray(effects)) {
+            throw new TypeError('measureNoiseLoopSeam effects must be an array of non-empty strings')
+        }
+        for (let i = 0; i < effects.length; i++) {
+            if (!Object.hasOwn(effects, i) || typeof effects[i] !== 'string' || !effects[i].trim()) {
+                throw new TypeError('measureNoiseLoopSeam effects must be an array of non-empty strings')
+            }
+        }
+    }
+    if (meshInputs !== null && meshInputs !== undefined) {
+        if (!Array.isArray(meshInputs)) {
+            throw new TypeError('measureNoiseLoopSeam meshInputs must be an array')
+        }
+        for (let i = 0; i < meshInputs.length; i++) {
+            if (!Object.hasOwn(meshInputs, i)) {
+                throw new TypeError('measureNoiseLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings')
+            }
+            const item = meshInputs[i]
+            const itemPath = ownProp(item, 'path')
+            const itemMesh = ownProp(item, 'mesh')
+            if (!isPlainRecord(item) || typeof itemPath !== 'string' || !itemPath.trim() || typeof itemMesh !== 'string' || !itemMesh.trim()) {
+                throw new TypeError('measureNoiseLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings')
+            }
+        }
+    }
+    if (shared !== null && shared !== undefined) {
+        const sharedBaseUrl = ownProp(shared, 'baseUrl')
+        const sharedBrowser = ownProp(shared, 'browser')
+        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || !sharedBrowser || typeof sharedBrowser !== 'object') {
+            throw new TypeError('measureNoiseLoopSeam shared must be a plain object with baseUrl and browser')
+        }
     }
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((name) => BACKENDS.includes(name))) {
-        throw new Error(`backend must be webgl2, webgpu or both, not ${backend}`)
+        throw new Error(`backend must be webgl2, webgpu or both, not ${formatOptionValue(backend)}`)
     }
     const [
         { PNG },
@@ -766,34 +824,36 @@ export async function checkEffectLoop(repoRoot, effectId, opts = {}) {
     if (opts !== undefined && opts !== null && (typeof opts !== 'object' || Array.isArray(opts))) {
         throw new TypeError('checkEffectLoop options must be a plain object')
     }
-    const {
-        dsl,
-        levelOverride = null,
-        backend = 'both',
-        width = DEFAULT_SIZE.width,
-        height = DEFAULT_SIZE.height,
-        frames = DEFAULT_FRAMES,
-        warmupLoops = 0,
-        warmupSteps = 2,
-        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
-        shared = null,
-    } = opts ?? {}
+    const o = isPlainRecord(opts) ? opts : {}
+    const dsl = ownProp(o, 'dsl')
+    const levelOverride = ownOr(o, 'levelOverride', null)
+    const backend = ownOr(o, 'backend', 'both')
+    const width = ownOr(o, 'width', DEFAULT_SIZE.width)
+    const height = ownOr(o, 'height', DEFAULT_SIZE.height)
+    const frames = ownOr(o, 'frames', DEFAULT_FRAMES)
+    const warmupLoops = ownOr(o, 'warmupLoops', 0)
+    const warmupSteps = ownOr(o, 'warmupSteps', 2)
+    const maxPixelsAbove2 = ownOr(o, 'maxPixelsAbove2', LOOP_SEAM_MAX_PIXELS_ABOVE_2)
+    const shared = ownOr(o, 'shared', null)
     if (levelOverride !== null && levelOverride !== undefined && levelOverride !== 'exact' && levelOverride !== 'noise') {
-        throw new Error(`Invalid levelOverride: ${String(levelOverride)}`)
+        throw new Error(`Invalid levelOverride: ${formatOptionValue(levelOverride)}`)
     }
     if (dsl !== undefined && (typeof dsl !== 'string' || !dsl.trim())) {
         throw new TypeError('checkEffectLoop dsl must be a non-empty string')
     }
     const defPath = path.join(effectDir, 'definition.json')
-    const def = fs.existsSync(defPath) ? JSON.parse(fs.readFileSync(defPath, 'utf8')) : {}
+    const rawDef = fs.existsSync(defPath) ? JSON.parse(fs.readFileSync(defPath, 'utf8')) : {}
+    const def = isPlainRecord(rawDef) ? rawDef : {}
     const level = levelOverride ?? effectiveLoopLevel(def)
     const casesPath = path.join(repoRoot, 'shaders/tests/fixtures/portable/render-cases.json')
-    const cases = fs.existsSync(casesPath) ? JSON.parse(fs.readFileSync(casesPath, 'utf8')).cases || {} : {}
-    const renderCase = cases[effectId] || null
-    const resolvedDsl = dsl ?? renderCase?.dsl ?? def.defaultProgram
+    const rawCasesFile = fs.existsSync(casesPath) ? JSON.parse(fs.readFileSync(casesPath, 'utf8')) : null
+    const cases = isPlainRecord(rawCasesFile) && isPlainRecord(ownProp(rawCasesFile, 'cases')) ? rawCasesFile.cases : {}
+    const renderCase = Object.hasOwn(cases, effectId) && isPlainRecord(cases[effectId]) ? cases[effectId] : null
+    const resolvedDsl = dsl ?? ownProp(renderCase, 'dsl') ?? ownProp(def, 'defaultProgram')
     if (!resolvedDsl) throw new Error(`No DSL program available for ${effectId}`)
-    const judgments = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/w25/time-even.json'), 'utf8'))
-    const review = dsl === undefined ? judgments[effectId] ?? null : null
+    const rawJudgments = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/w25/time-even.json'), 'utf8'))
+    const judgments = isPlainRecord(rawJudgments) ? rawJudgments : {}
+    const review = dsl === undefined && Object.hasOwn(judgments, effectId) ? (judgments[effectId] ?? null) : null
     const shaders = readShaderFiles(path.dirname(defPath))
     const rates = quantizedLoopRates(shaders)
     if (review) validateTimeEvenReview(effectId, review, shaders)
@@ -806,12 +866,13 @@ export async function checkEffectLoop(repoRoot, effectId, opts = {}) {
     const measure = level === 'exact' ? measureExactLoopSeam : measureNoiseLoopSeam
     const options = {
         effectId, rates, backend, width, height, frames, warmupLoops, warmupSteps, maxPixelsAbove2, shared,
-        effects: dsl ? null : (renderCase?.effects ?? null),
-        meshInputs: dsl ? [] : (renderCase?.meshInputs ?? []),
+        effects: dsl ? null : (ownProp(renderCase, 'effects') ?? null),
+        meshInputs: dsl ? [] : (ownProp(renderCase, 'meshInputs') ?? []),
     }
     const result = await measure(resolvedDsl, { ...options, review })
     const controls = []
-    for (const [name, program] of Object.entries(dsl ? {} : PLAYBACK_CONTROLS[effectId] ?? {})) {
+    const effectControls = !dsl && Object.hasOwn(PLAYBACK_CONTROLS, effectId) ? PLAYBACK_CONTROLS[effectId] : {}
+    for (const [name, program] of Object.entries(effectControls)) {
         const measured = await measure(program, options)
         for (const entry of measured.backends) controls.push({ name, ...entry })
     }
@@ -829,26 +890,30 @@ export async function checkEffectLoop(repoRoot, effectId, opts = {}) {
  * reusing one browser and static server across both `noise` and `exact` checks.
  */
 export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('checkCatalogLoops options must be a plain object')
     }
-    const {
-        ids = null,
-        backend = 'both',
-        width = DEFAULT_SIZE.width,
-        height = DEFAULT_SIZE.height,
-        frames = DEFAULT_FRAMES,
-        warmupLoops = 0,
-        warmupSteps = 2,
-        maxPixelsAbove2 = LOOP_SEAM_MAX_PIXELS_ABOVE_2,
-        log = () => {},
-    } = options ?? {}
+    const opts = isPlainRecord(options) ? options : {}
+    const ids = ownOr(opts, 'ids', null)
+    const backend = ownOr(opts, 'backend', 'both')
+    const width = ownOr(opts, 'width', DEFAULT_SIZE.width)
+    const height = ownOr(opts, 'height', DEFAULT_SIZE.height)
+    const frames = ownOr(opts, 'frames', DEFAULT_FRAMES)
+    const warmupLoops = ownOr(opts, 'warmupLoops', 0)
+    const warmupSteps = ownOr(opts, 'warmupSteps', 2)
+    const maxPixelsAbove2 = ownOr(opts, 'maxPixelsAbove2', LOOP_SEAM_MAX_PIXELS_ABOVE_2)
+    const log = opts.log === undefined ? () => {} : opts.log
     if (ids !== null && ids !== undefined) {
-        if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string' || !id.trim())) {
+        if (!Array.isArray(ids)) {
             throw new TypeError('checkCatalogLoops ids must be an array of non-empty strings')
+        }
+        for (let i = 0; i < ids.length; i++) {
+            if (!Object.hasOwn(ids, i) || typeof ids[i] !== 'string' || !ids[i].trim()) {
+                throw new TypeError('checkCatalogLoops ids must be an array of non-empty strings')
+            }
         }
     }
     if (typeof log !== 'function') {

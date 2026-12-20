@@ -46,9 +46,31 @@ function jsonEffects(effectsRoot) {
 
 const EFFECT_ID_PATTERN = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
 function resolveEffectDirectory(effectsRoot, effectId) {
     if (typeof effectId !== 'string' || !EFFECT_ID_PATTERN.test(effectId)) {
-        throw new Error(`${String(effectId)}: invalid effect ID (expected <namespace>/<effect>)`)
+        throw new Error(`${formatValue(effectId)}: invalid effect ID (expected <namespace>/<effect>)`)
     }
     const root = path.resolve(effectsRoot)
     const directory = path.resolve(root, ...effectId.split('/'))
@@ -71,7 +93,7 @@ export function wrapperFor(effectId, directory, shapes) {
         throw new Error(`${effectId}: shapes map is required`)
     }
     const shape = shapes.get(effectId)
-    if (!shape) throw new Error(`${effectId}: no export kind is recorded for it`)
+    if (!isPlainRecord(shape)) throw new Error(`${effectId}: no export kind is recorded for it`)
     const read = readDefinitionJson(directory, { catalog: true })
     if (read.diagnostics.length) throw Object.assign(new Error(`${effectId}: definition.json does not load`), { diagnostics: read.diagnostics })
     return generateWrapper({ definition: read.definition, ...shape })
@@ -85,7 +107,10 @@ export function wrapperDrift(options = {}) {
     if (options != null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('wrapperDrift options must be an object')
     }
-    const { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = options ?? {}
+    const opts = isPlainRecord(options) ? options : {}
+    const effectsRoot = ownOr(opts, 'effectsRoot', EFFECTS_ROOT)
+    const rawShapes = ownProp(opts, 'shapes')
+    const shapes = rawShapes === undefined ? baselineExportShapes().shapes : rawShapes
     if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
         throw new TypeError('effectsRoot must be a non-empty string without NUL bytes')
     }
@@ -187,17 +212,17 @@ export function unheldMembers(module, exported, instance) {
 function stripInertDimKeys(declaration) {
     const copy = JSON.parse(JSON.stringify(declaration))
     const scrub = (spec, dimensions) => {
-        if (!spec || typeof spec !== 'object') return
+        if (!isPlainRecord(spec)) return
         for (const dimension of dimensions) {
-            const dim = spec[dimension]
-            if (!dim || typeof dim !== 'object') continue
+            const dim = ownProp(spec, dimension)
+            if (!isPlainRecord(dim)) continue
             for (const key of INERT_DIM_SPEC_KEYS) delete dim[key]
         }
     }
     for (const tex of Object.values(copy.textures ?? {})) scrub(tex, ['width', 'height', 'depth'])
     for (const tex of Object.values(copy.textures3d ?? {})) scrub(tex, ['width', 'height', 'depth'])
     if (Array.isArray(copy.passes)) {
-        for (const pass of copy.passes) scrub(pass?.viewport, ['width', 'height'])
+        for (const pass of copy.passes) scrub(ownProp(pass, 'viewport'), ['width', 'height'])
     }
     return copy
 }
@@ -207,13 +232,20 @@ export async function convertEffects(ids, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('convertEffects options must be a plain object')
     }
-    const { effectsRoot = EFFECTS_ROOT, shapes = baselineExportShapes().shapes } = options ?? {}
+    const opts = isPlainRecord(options) ? options : {}
+    const effectsRoot = ownOr(opts, 'effectsRoot', EFFECTS_ROOT)
+    const rawShapes = ownProp(opts, 'shapes')
+    const shapes = rawShapes === undefined ? baselineExportShapes().shapes : rawShapes
     if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
         throw new TypeError('effectsRoot must be a non-empty string without NUL bytes')
     }
     if (!shapes || typeof shapes.get !== 'function') throw new Error('shapes map is required')
     const resolvedDirs = new Map()
-    for (const effectId of ids) {
+    for (let i = 0; i < ids.length; i++) {
+        if (!Object.hasOwn(ids, i)) {
+            throw new Error(`${formatValue(undefined)}: invalid effect ID (expected <namespace>/<effect>)`)
+        }
+        const effectId = ids[i]
         resolvedDirs.set(effectId, resolveEffectDirectory(effectsRoot, effectId))
     }
     const converted = []
