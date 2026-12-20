@@ -240,11 +240,17 @@ export function metadataSnapshot(options) {
     }
     const [directoryNamespace] = id.split('/')
     const passes = Array.isArray(instance.passes) ? instance.passes : []
+    const passOrder = []
+    for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const pass = passes[i]
+        passOrder.push([ownProp(pass, 'name') ?? null, ownProp(pass, 'program') ?? null, ownProp(pass, 'type') ?? null])
+    }
     return {
         id,
         namespace: { directory: directoryNamespace, declared: instance.namespace ?? null },
         func: instance.func ?? null,
-        starter: { manifest: manifestEntry?.starter === true, loader: engine.isStarterEffect(effect) },
+        starter: { manifest: ownProp(manifestEntry, 'starter') === true, loader: engine.isStarterEffect(effect) },
         derived: {
             hasTexSurfaceParam: engine.hasTexSurfaceParam(effect),
             hasExplicitTexParam: engine.hasExplicitTexParam(effect),
@@ -255,9 +261,12 @@ export function metadataSnapshot(options) {
         },
         classes: classChain(instance, engine.Effect),
         customMethods: customMethods(instance, engine.Effect),
-        passOrder: passes.map(pass => [pass.name ?? null, pass.program ?? null, pass.type ?? null]),
+        passOrder,
         // The values of `state` and `uniforms` are ephemeral; their keys at load are not.
-        ephemeral: { state: Object.keys(instance.state || {}), uniforms: Object.keys(instance.uniforms || {}) },
+        ephemeral: {
+            state: isPlainObject(instance.state) ? Object.keys(instance.state) : [],
+            uniforms: isPlainObject(instance.uniforms) ? Object.keys(instance.uniforms) : [],
+        },
         manifest: manifestEntry ?? null,
         attachments: files,
         definition: engine.definitionSchema(instance),
@@ -489,7 +498,7 @@ export function extractTarArchive(archive, destDir) {
             continue
         }
         if (typeFlag === 'x') {
-            entryPax = { ...(entryPax ?? {}), ...parsePaxRecords(payload) }
+            entryPax = Object.assign(Object.create(null), entryPax, parsePaxRecords(payload))
             continue
         }
         if (typeFlag === 'L') {
@@ -795,7 +804,12 @@ export function compareCatalog(baseline, observed, context) {
     problems.push(...kindProblems)
 
     const rawAwaiting = ownProp(context, 'awaiting')
-    const awaiting = new Set(rawAwaiting || [])
+    if (rawAwaiting !== undefined && rawAwaiting !== null && !(rawAwaiting instanceof Set) && !isDenseArray(rawAwaiting)) {
+        throw new TypeError('compareCatalog context.awaiting must be a Set or dense array')
+    }
+    const awaiting = rawAwaiting instanceof Set
+        ? rawAwaiting
+        : new Set(Array.isArray(rawAwaiting) ? rawAwaiting : [])
     const rawAwaitingChecks = ownProp(context, 'awaitingChecks')
     const awaitingChecks = isPlainObject(rawAwaitingChecks) ? rawAwaitingChecks : {}
     const obsMetadata = ownProp(observed, 'metadata')
@@ -1237,17 +1251,23 @@ export function readPackageDir(dir) {
     if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
         throw new TypeError('readPackageDir requires a non-empty directory path without NUL bytes')
     }
-    const definition = readJson(path.join(dir, 'definition.json'))
+    const definitionPath = path.join(dir, 'definition.json')
+    const definition = readJson(definitionPath)
+    if (!isPlainObject(definition)) {
+        throw new Error(`definition.json must be a JSON object: ${definitionPath}`)
+    }
     if (ownProp(definition, 'shaders')) return definition
     const shaders = {}
     for (const language of ['glsl', 'wgsl']) {
         const folder = path.join(dir, language)
-        if (!fs.existsSync(folder)) continue
+        if (!isDirectory(folder)) continue
         for (const name of fs.readdirSync(folder).sort(compareIds)) {
             const match = name.match(new RegExp(`^(.+)\\.${language}$`))
             if (!match) continue
-            if (!Object.hasOwn(shaders, match[1])) shaders[match[1]] = {}
-            shaders[match[1]][language] = fs.readFileSync(path.join(folder, name), 'utf8')
+            const shaderPath = path.join(folder, name)
+            if (!isRegularFile(shaderPath)) continue
+            if (!Object.hasOwn(shaders, match[1])) defineOwnProp(shaders, match[1], {})
+            shaders[match[1]][language] = fs.readFileSync(shaderPath, 'utf8')
         }
     }
     return { ...definition, shaders }
@@ -1460,9 +1480,21 @@ function runPinToolBatch(repo, caseFile, ids, pinsDir) {
  * listed ID with no render case.
  */
 export function pinTargets(options) {
+    if (!isPlainObject(options)) {
+        throw new TypeError('pinTargets requires a plain options object')
+    }
     const baselineIds = ownProp(options, 'baselineIds')
     const cases = ownProp(options, 'cases')
     const listed = ownProp(options, 'listed')
+    if (!isPlainObject(cases)) {
+        throw new TypeError('pinTargets requires a plain cases object')
+    }
+    if (listed !== undefined && listed !== null && !isDenseArray(listed)) {
+        throw new TypeError('pinTargets listed must be a dense array when provided')
+    }
+    if ((listed === undefined || listed === null) && !isDenseArray(baselineIds)) {
+        throw new TypeError('pinTargets requires a dense baselineIds array when listed is omitted')
+    }
     const hasCase = id => Boolean(ownProp(cases, id))
     const problems = []
     if (!listed) problems.push(...baselineIds.filter(id => !hasCase(id)).map(id => `${id} has no render case`))
@@ -1557,22 +1589,25 @@ export function caseVariants(id, renderCase) {
     if (withoutTarget === undefined) return { problem: 'it declares no withoutTarget (its program without the target, or null)' }
     const variants = {}
     const textureInputs = ownProp(renderCase, 'textureInputs')
+    const ownTextures = Array.isArray(textureInputs) ? ownElements(textureInputs) : []
     if (withoutTarget !== null) {
-        variants.withoutTarget = { ...renderCase, dsl: withoutTarget, textureInputs: (Array.isArray(textureInputs) ? textureInputs : []).filter(texture => ownProp(texture, 'effect') !== id) }
+        variants.withoutTarget = { ...renderCase, dsl: withoutTarget, textureInputs: ownTextures.filter(texture => ownProp(texture, 'effect') !== id) }
     }
     const midiMessages = ownProp(renderCase, 'midiMessages')
+    const ownMidiMessages = Array.isArray(midiMessages) ? ownElements(midiMessages) : []
     const midiInputs = ownProp(renderCase, 'midiInputs')
+    const ownMidiInputs = Array.isArray(midiInputs) ? ownElements(midiInputs) : []
     const audio = ownProp(renderCase, 'audio')
-    if ((Array.isArray(midiMessages) && midiMessages.length) || (Array.isArray(midiInputs) && midiInputs.length) || audio) {
+    if (ownMidiMessages.length || ownMidiInputs.length || audio) {
         const { midiMessages: _mm, midiInputs: _mi, audio: _a, ...rest } = renderCase
         variants.withoutInputs = rest
     }
     const timeline = ownProp(renderCase, 'timeline')
     if (timeline) {
         const frames = ownProp(timeline, 'frames')
-        if (!Array.isArray(frames) || frames.length < 3) return { problem: 'a timed render case needs at least three frames, so that its first two can differ from it' }
+        if (!isDenseArray(frames) || frames.length < 3) return { problem: 'a timed render case needs at least three frames, so that its first two can differ from it' }
         const kept = frames.slice(0, 2)
-        const late = [...(Array.isArray(textureInputs) ? textureInputs : []), ...(Array.isArray(midiMessages) ? midiMessages : [])].filter(input => !kept.includes(ownProp(input, 'afterFrame') ?? frames[0]))
+        const late = [...ownTextures, ...ownMidiMessages].filter(input => !kept.includes(ownProp(input, 'afterFrame') ?? frames[0]))
         if (late.length) return { problem: 'an input of this timed case arrives after its second frame, so its first two frames cannot be compared with it' }
         variants.firstFrames = { ...renderCase, timeline: { ...timeline, frames: kept } }
     }
@@ -1911,10 +1946,11 @@ export function perfBudget(roundMediansMs, policy = PERF_POLICY) {
     if (typeof budgetFloorMs !== 'number' || !Number.isFinite(budgetFloorMs) || budgetFloorMs < 0) {
         throw new RangeError('perfBudget policy.budgetFloorMs must be a non-negative finite number')
     }
-    for (const ms of roundMediansMs) {
-        if (typeof ms !== 'number') {
+    for (let i = 0; i < roundMediansMs.length; i++) {
+        if (!Object.hasOwn(roundMediansMs, i) || typeof roundMediansMs[i] !== 'number') {
             throw new TypeError('perfBudget round medians must be finite non-negative numbers')
         }
+        const ms = roundMediansMs[i]
         if (!Number.isFinite(ms) || ms < 0) {
             throw new RangeError('perfBudget round medians must be finite non-negative numbers')
         }
@@ -2153,9 +2189,12 @@ export function parseArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseArgs requires an argument array')
     }
-    for (const item of argv) {
-        if (typeof item !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
+        }
+        if (argv[i].includes('\0')) {
+            throw new TypeError('CLI arguments must not contain NUL bytes')
         }
     }
     if (argv.includes('--help') || argv.includes('-h')) {

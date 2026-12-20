@@ -1,12 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
     caseVariants,
+    compareCatalog,
+    extractTarArchive,
     isolatedGitEnv,
+    metadataSnapshot,
     parseArgs,
     perfBudget,
     pinPath,
+    pinTargets,
     providerPinPath,
     readPackageDir,
 } from '../../scripts/audit-portable-migration.mjs'
@@ -35,4 +42,264 @@ test('audit-portable-migration.mjs validates perfBudget, pinPath, providerPinPat
     assert.throws(() => parseArgs(['--record', '--consumers', '--consumers']), /duplicate|once/i)
     assert.throws(() => parseArgs(['--record', '--reference', '1.5.0', '--replace-baseline', '--replace-baseline']), /duplicate|once/i)
     assert.throws(() => parseArgs(['--perf', '--record', '--replace-budgets', '--replace-budgets']), /duplicate|once/i)
+})
+
+function withPrototypeProps(proto, entries, fn) {
+    const previous = new Map()
+    for (const [key, value] of Object.entries(entries)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(proto, key))
+        Object.defineProperty(proto, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+    try {
+        return fn()
+    } finally {
+        for (const [key, desc] of previous) {
+            if (desc === undefined) delete proto[key]
+            else Object.defineProperty(proto, key, desc)
+        }
+    }
+}
+
+function buildTarRecord(name, payload, typeFlag = '0') {
+    const data = Buffer.isBuffer(payload) ? payload : Buffer.from(payload, 'utf8')
+    const header = Buffer.alloc(512, 0)
+    header.write(name, 0, Math.min(Buffer.byteLength(name), 100), 'utf8')
+    header.write('0000644\0', 100, 8, 'ascii')
+    header.write('0000000\0', 108, 8, 'ascii')
+    header.write('0000000\0', 116, 8, 'ascii')
+    header.write(`${data.length.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii')
+    header.write('00000000000\0', 136, 12, 'ascii')
+    header.fill(0x20, 148, 156)
+    header.write(typeFlag, 156, 1, 'ascii')
+    header.write('ustar\0', 257, 6, 'ascii')
+    header.write('00', 263, 2, 'ascii')
+    let sum = 0
+    for (let i = 0; i < 512; i++) sum += header[i]
+    header.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii')
+    const pad = (512 - (data.length % 512)) % 512
+    return Buffer.concat([header, data, Buffer.alloc(pad, 0)])
+}
+
+function makePaxLine(key, value) {
+    const body = ` ${key}=${value}\n`
+    let total = Buffer.byteLength(body) + 1
+    while (String(total).length + Buffer.byteLength(body) !== total) {
+        total = String(total).length + Buffer.byteLength(body)
+    }
+    return `${total}${body}`
+}
+
+test('audit-portable-migration.mjs guards metadataSnapshot own fields, sparse passes, and non-object state/uniforms', () => {
+    const fakeEngine = {
+        Effect: class FakeEffect {},
+        isStarterEffect: () => true,
+        hasTexSurfaceParam: () => false,
+        hasExplicitTexParam: () => false,
+        needsInputTex3d: () => false,
+        is3dGenerator: () => false,
+        is3dProcessor: () => false,
+        getVolGeoParams: () => ({ volParam: null, geoParam: null }),
+        definitionSchema: () => ({}),
+    }
+
+    withPrototypeProps(Object.prototype, {
+        starter: true,
+        name: 'forgedName',
+        program: 'forgedProgram',
+        type: 'forgedType',
+    }, () => {
+        const snap = metadataSnapshot({
+            id: 'synth/demo',
+            effect: {
+                instance: {
+                    namespace: 'synth',
+                    func: 'demo',
+                    passes: [null, { program: 'main' }, { name: 'p2' }],
+                    state: 'abc',
+                    uniforms: 'xyz',
+                },
+            },
+            manifestEntry: {},
+            files: [],
+            engine: fakeEngine,
+        })
+        assert.equal(snap.starter.manifest, false)
+        assert.deepEqual(snap.passOrder, [
+            [null, null, null],
+            [null, 'main', null],
+            ['p2', null, null],
+        ])
+        assert.deepEqual(snap.ephemeral, { state: [], uniforms: [] })
+    })
+
+    withPrototypeProps(Array.prototype, {
+        0: { name: 'hole', program: 'hole', type: 'hole' },
+    }, () => {
+        const sparsePasses = new Array(2)
+        sparsePasses[1] = { name: 'render', program: 'main', type: 'render' }
+        const snap = metadataSnapshot({
+            id: 'synth/demo',
+            effect: {
+                instance: {
+                    namespace: 'synth',
+                    func: 'demo',
+                    passes: sparsePasses,
+                    state: { ok: 1 },
+                    uniforms: { u: 2 },
+                },
+            },
+            manifestEntry: { starter: true },
+            files: [],
+            engine: fakeEngine,
+        })
+        assert.equal(snap.starter.manifest, true)
+        assert.deepEqual(snap.passOrder, [['render', 'main', 'render']])
+        assert.deepEqual(snap.ephemeral, { state: ['ok'], uniforms: ['u'] })
+    })
+})
+
+test('audit-portable-migration.mjs keeps PAX entry headers null-prototype in extractTarArchive', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-audit-pax-proto-'))
+    try {
+        const tar = Buffer.concat([
+            buildTarRecord('PaxHeader', makePaxLine('mtime', '1700000000'), 'x'),
+            buildTarRecord('real.txt', 'hello'),
+            Buffer.alloc(1024, 0),
+        ])
+        withPrototypeProps(Object.prototype, { path: 'forged.txt', size: 'junk' }, () => {
+            const outDir = path.join(tmp, 'out')
+            extractTarArchive(tar, outDir)
+            assert.equal(fs.readFileSync(path.join(outDir, 'real.txt'), 'utf8'), 'hello')
+            assert.equal(fs.existsSync(path.join(outDir, 'forged.txt')), false)
+        })
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('audit-portable-migration.mjs validates compareCatalog awaiting, readPackageDir shapes/fs entries, pinTargets, caseVariants, perfBudget, and parseArgs', () => {
+    const minimalBaseline = {
+        sourceSha: 'a'.repeat(40),
+        effectIds: ['synth/noise'],
+        referenceEffectIds: ['synth/noise'],
+        exportKinds: [['synth/noise', 'instance']],
+        metadata: { 'synth/noise': { id: 'synth/noise', v: 1 } },
+    }
+    const minimalObserved = {
+        treeIds: ['synth/noise'],
+        manifestIds: ['synth/noise'],
+        exportKinds: [['synth/noise', 'instance']],
+        metadata: { 'synth/noise': { id: 'synth/noise', v: 2 } },
+    }
+    const baseCtx = {
+        mergeBaseIds: ['synth/noise'],
+        commitOn: () => ({ main: true, published: true, line: true }),
+    }
+    assert.throws(
+        () => compareCatalog(minimalBaseline, minimalObserved, { ...baseCtx, awaiting: 'synth/noise' }),
+        TypeError,
+    )
+    withPrototypeProps(Array.prototype, { 0: 'synth/noise' }, () => {
+        const sparseAwaiting = new Array(1)
+        assert.throws(
+            () => compareCatalog(minimalBaseline, minimalObserved, { ...baseCtx, awaiting: sparseAwaiting }),
+            TypeError,
+        )
+    })
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-audit-pkg-dir-'))
+    const defJsonName = ['definition', 'json'].join('.')
+    try {
+        const nullDefDir = path.join(tmp, 'null-def')
+        fs.mkdirSync(nullDefDir, { recursive: true })
+        fs.writeFileSync(path.join(nullDefDir, defJsonName), 'null\n')
+        assert.throws(() => readPackageDir(nullDefDir), /must be a JSON object/)
+
+        const arrDefDir = path.join(tmp, 'arr-def')
+        fs.mkdirSync(arrDefDir, { recursive: true })
+        fs.writeFileSync(path.join(arrDefDir, defJsonName), '[]\n')
+        assert.throws(() => readPackageDir(arrDefDir), /must be a JSON object/)
+
+        const fileLangDir = path.join(tmp, 'file-lang')
+        fs.mkdirSync(path.join(fileLangDir, 'wgsl', 'dirEntry.wgsl'), { recursive: true })
+        fs.writeFileSync(path.join(fileLangDir, defJsonName), JSON.stringify({ name: 'Demo', func: 'demo' }))
+        fs.writeFileSync(path.join(fileLangDir, 'glsl'), 'not a directory')
+        fs.writeFileSync(path.join(fileLangDir, 'wgsl', '__proto__.wgsl'), '@fragment fn main() {}')
+        const pkg = readPackageDir(fileLangDir)
+        assert.equal(Object.hasOwn(pkg.shaders, 'dirEntry'), false)
+        assert.equal(Object.hasOwn(pkg.shaders, '__proto__'), true)
+        assert.equal(Object.getPrototypeOf(pkg.shaders), Object.prototype)
+        assert.equal(pkg.shaders.__proto__.wgsl, '@fragment fn main() {}')
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    const arrOpts = []
+    arrOpts.baselineIds = []
+    arrOpts.cases = {}
+    assert.throws(() => pinTargets(null), /plain options object/)
+    assert.throws(() => pinTargets(arrOpts), /plain options object/)
+    assert.throws(() => pinTargets({ baselineIds: [], cases: [] }), /plain cases object/)
+    assert.throws(() => pinTargets({ baselineIds: [], cases: {}, listed: 'synth/noise' }), /listed must be a dense array/)
+    withPrototypeProps(Array.prototype, { 0: 'synth/noise' }, () => {
+        assert.throws(() => pinTargets({ baselineIds: [], cases: {}, listed: new Array(1) }), /listed must be a dense array/)
+        assert.throws(() => pinTargets({ baselineIds: new Array(1), cases: {} }), /dense baselineIds array/)
+    })
+
+    const sparseFrames = new Array(3)
+    sparseFrames[0] = 0
+    sparseFrames[2] = 2
+    const sparseFramesRes = caseVariants('synth/demo', {
+        withoutTarget: null,
+        timeline: { frames: sparseFrames },
+    })
+    assert.match(sparseFramesRes.problem, /at least three frames/)
+
+    withPrototypeProps(Array.prototype, { 0: { afterFrame: 99 } }, () => {
+        const sparseTextures = new Array(1)
+        const sparseMidi = new Array(1)
+        const sparseMidiInputs = new Array(1)
+        const texRes = caseVariants('synth/demo', {
+            withoutTarget: null,
+            timeline: { frames: [0, 1, 2] },
+            textureInputs: sparseTextures,
+        })
+        assert.equal(texRes.problem, undefined)
+        assert.ok(texRes.variants.firstFrames)
+
+        const midiRes = caseVariants('synth/demo', {
+            withoutTarget: null,
+            timeline: { frames: [0, 1, 2] },
+            midiMessages: sparseMidi,
+        })
+        assert.equal(midiRes.problem, undefined)
+        assert.equal(midiRes.variants.withoutInputs, undefined)
+        assert.ok(midiRes.variants.firstFrames)
+
+        const midiInRes = caseVariants('synth/demo', {
+            withoutTarget: null,
+            midiInputs: sparseMidiInputs,
+        })
+        assert.equal(midiInRes.problem, undefined)
+        assert.equal(midiInRes.variants.withoutInputs, undefined)
+    })
+
+    withPrototypeProps(Array.prototype, { 0: 1 }, () => {
+        const sparseMedians = new Array(2)
+        sparseMedians[1] = 2
+        assert.throws(() => perfBudget(sparseMedians), TypeError)
+    })
+
+    withPrototypeProps(Array.prototype, { 0: '--check' }, () => {
+        const sparseArgv = new Array(1)
+        assert.throws(() => parseArgs(sparseArgv), TypeError)
+    })
+    assert.throws(() => parseArgs(['--record', '--reference', '1.5.0\0bad']), /NUL/)
+    assert.throws(() => parseArgs(['--record', '--effects', 'synth/noise\0bad', '--commit', 'a'.repeat(40)]), /NUL/)
+    assert.throws(() => parseArgs(['--realms', '--versions', '1.5.0\0bad']), /NUL/)
 })
