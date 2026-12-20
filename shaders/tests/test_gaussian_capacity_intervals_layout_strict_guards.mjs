@@ -51,3 +51,32 @@ test('point-attribute-layout-fixtures strict guards reject malformed options and
     assert.throws(() => buildLayoutMismatchVariants(null), /Map/i)
     assert.throws(() => buildLayoutMismatchVariants(new Map()), /missing/i)
 })
+
+test('gaussian-capacity guards null-proto formatLabel, BigInt/detached buffers, permutation expected buffers, and sparse lastVerified rows', () => {
+    const nullProto = Object.create(null)
+
+    assert.throws(() => activeCount({ occupancy: nullProto, count: 1 }), { name: 'TypeError', message: /\[unprintable\]/ })
+    assert.throws(() => activeCount({ occupancy: 'full', count: nullProto }), { name: 'RangeError', message: /\[unprintable\]/ })
+
+    assert.throws(() => pixelError(new BigInt64Array([1n]), new Float64Array([1])), TypeError)
+    assert.throws(() => pixelError(new Float64Array([1]), new BigUint64Array([1n])), TypeError)
+
+    const ab = new ArrayBuffer(8)
+    const detached = new Float64Array(ab)
+    structuredClone(ab, { transfer: [ab] })
+    assert.throws(() => pixelError(detached, new Float64Array([1])), TypeError)
+    assert.throws(() => pixelError(new Float64Array([1]), detached), TypeError)
+
+    assert.throws(
+        () => permutation({ count: 1, objects: 1 }, { slots: {}, distance: [0] }, [0, 0, 0, 1], [0, 1, 0, 0]),
+        TypeError
+    )
+    assert.throws(
+        () => permutation({ count: 1, objects: 1 }, { slots: [0], distance: {} }, [0, 0, 0, 1], [0, 1, 0, 0]),
+        TypeError
+    )
+
+    const sparseRows = new Array(1)
+    Object.setPrototypeOf(sparseRows, Object.assign(Object.create(Array.prototype), { 0: { value: 42 } }))
+    assert.throws(() => lastVerified(sparseRows, () => true), TypeError)
+})

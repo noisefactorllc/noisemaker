@@ -9,7 +9,14 @@ export const liveLimit = 65536
 const VALID_OCCUPANCIES = new Set(['full', 'dead17', 'live16'])
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
-const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+function formatLabel(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
 
 function assertOccupancy(spec, fnName) {
     if (!isRecord(spec)) {
@@ -128,7 +135,13 @@ export function reference(spec, backend, view, dx, size = raster) {
 }
 
 function isNumericBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array) &&
+        !value.buffer?.detached
+    )
 }
 
 export function permutation(spec, expected, order, ids) {
@@ -149,7 +162,7 @@ export function permutation(spec, expected, order, ids) {
     }
     const slots = ownProp(expected, 'slots')
     const distance = ownProp(expected, 'distance')
-    if (!slots || !distance) {
+    if (!isNumericBuffer(slots) || !isNumericBuffer(distance)) {
         throw new TypeError('permutation requires expected with slots and distance')
     }
     if (!isNumericBuffer(order) || !isNumericBuffer(ids)) {
@@ -199,6 +212,13 @@ export function lastVerified(rows, accept) {
     }
     if (typeof accept !== 'function') {
         throw new TypeError('lastVerified requires an accept function')
+    }
+    if (Array.isArray(rows)) {
+        for (let i = 0; i < rows.length; i++) {
+            if (!Object.prototype.hasOwnProperty.call(rows, i)) {
+                throw new TypeError('lastVerified rows array must not contain sparse holes')
+            }
+        }
     }
     let end = null
     for (const row of rows) {
