@@ -232,8 +232,8 @@ export function createStaticServer(rootDir = root) {
   })
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-  if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1) return false
   try {
     return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
   } catch {

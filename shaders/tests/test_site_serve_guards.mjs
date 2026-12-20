@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { stripBundledManifest, copyShaderManifest } from '../../scripts/bundle-site.js'
-import { createStaticServer, getContentType, safeJoin } from '../scripts/serve.js'
+import * as serveModule from '../scripts/serve.js'
+
+const { createStaticServer, getContentType, safeJoin } = serveModule
 
 test('bundle-site strips build-time includes when copying manifest and does not execute main on import', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-site-'))
@@ -94,4 +97,16 @@ test('serve.js guards mimeTypes, null bytes, dot-dot-prefixed filenames, missing
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('serve.js exports isDirectEntry and rejects non-string argv1 inputs', () => {
+    const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/serve.js')
+    assert.equal(typeof serveModule.isDirectEntry, 'function')
+    assert.equal(serveModule.isDirectEntry(scriptPath), true)
+    assert.equal(serveModule.isDirectEntry(''), false)
+    assert.equal(serveModule.isDirectEntry(null), false)
+    assert.equal(serveModule.isDirectEntry(123), false)
+    assert.equal(serveModule.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(serveModule.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(serveModule.isDirectEntry(path.join(path.dirname(scriptPath), 'missing-serve.js')), false)
 })
