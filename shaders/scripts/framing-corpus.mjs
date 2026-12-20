@@ -590,7 +590,9 @@ export function resolveAwaitingSubstitutions(options) {
     const effectiveCameraEffects = cameraEffects ?? ownProp(scopeSets, 'camera') ?? null
     const matches = typeof interfacesMatch === 'function'
         ? interfacesMatch
-        : id => Boolean(interfacesMatch && interfacesMatch.has(id))
+        : typeof interfacesMatch?.has === 'function'
+            ? id => Boolean(interfacesMatch.has(id))
+            : () => false
     const substituted = new Set()
     for (const effectId of ownArrayOrIterable(caseEffects)) {
         if (!eligible.has(effectId)) continue
@@ -2278,7 +2280,7 @@ export function checkFixture(fixture, readCase, listCaseDir) {
         }
         listed.add(path.basename(entryFile))
         const text = readCase(entryFile)
-        if (text === null) { problems.push(`${entryFile} is missing`); continue }
+        if (typeof text !== 'string') { problems.push(`${entryFile} is missing`); continue }
         const entrySha = ownProp(entry, 'sha256')
         if (sha256(text) !== entrySha) problems.push(`${entryFile} does not hash to ${formatValue(entrySha)}`)
         const entryRenderers = ownProp(entry, 'renderers')
@@ -2395,10 +2397,10 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     return { help: false, command, flags }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     const selfPath = fileURLToPath(import.meta.url)
-    const entryPath = path.resolve(process.argv[1])
+    const entryPath = path.resolve(argv1)
     if (entryPath === selfPath) return true
     try {
         return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)

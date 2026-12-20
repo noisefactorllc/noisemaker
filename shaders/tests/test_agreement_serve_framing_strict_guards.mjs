@@ -3,11 +3,15 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { agreementFingerprint } from '../../scripts/lib/agreement-source.mjs'
 import { createStaticServer, safeJoin } from '../../shaders/scripts/serve.js'
-import {
+import * as framingCorpusMod from '../../shaders/scripts/framing-corpus.mjs'
+
+const {
     applySubstitutedParamAliases,
+    checkFixture,
     effectInterfacesMatch,
     isCameraOrRendererEffect,
     parseCliArgs,
@@ -15,7 +19,7 @@ import {
     resolveAwaitingSubstitutions,
     stripDerivedCaseFields,
     w25SubstitutionCandidates,
-} from '../../shaders/scripts/framing-corpus.mjs'
+} = framingCorpusMod
 
 test('agreement-source.mjs explicitly rejects NUL bytes in root path', async () => {
     await assert.rejects(() => agreementFingerprint('/tmp/repo\0bad'), /without NUL bytes/i)
@@ -157,4 +161,43 @@ test('framing-corpus.mjs guards formatValue, cyclic/sparse interface normalizati
     } finally {
         for (const k of Object.keys(protoProps)) delete Object.prototype[k]
     }
+})
+
+test('framing-corpus.mjs guards non-Set interfacesMatch, non-string readCase results, and non-string isDirectEntry argv1', () => {
+    for (const badMatcher of [{}, [], { has: 123 }, 42]) {
+        assert.deepEqual(
+            resolveAwaitingSubstitutions({
+                caseEffects: ['filter/blur'],
+                awaiting: ['filter/blur'],
+                interfacesMatch: badMatcher,
+            }),
+            [],
+        )
+    }
+
+    const probs = checkFixture(
+        {
+            inventory: { ids: { 'src/a': '0'.repeat(64) } },
+            cases: [{
+                file: 'shaders/tests/fixtures/camera/framing-corpus/a.dsl',
+                sha256: '0'.repeat(64),
+                renderers: ['pointsRender'],
+                ids: [{ id: 'src/a' }],
+            }],
+        },
+        () => undefined,
+        () => ['a.dsl'],
+    )
+    assert.ok(probs.some((p) => p.includes('a.dsl is missing')), probs.join('\n'))
+
+    assert.equal(typeof framingCorpusMod.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../../shaders/scripts/framing-corpus.mjs', import.meta.url))
+    assert.equal(framingCorpusMod.isDirectEntry(scriptPath), true)
+    assert.equal(framingCorpusMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(framingCorpusMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(framingCorpusMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(framingCorpusMod.isDirectEntry(''), false)
+    assert.equal(framingCorpusMod.isDirectEntry(null), false)
+    assert.equal(framingCorpusMod.isDirectEntry(123), false)
+    assert.equal(framingCorpusMod.isDirectEntry({}), false)
 })
