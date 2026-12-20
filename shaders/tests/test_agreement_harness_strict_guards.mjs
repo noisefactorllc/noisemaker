@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 
 import { agreementProgram, parameterCases, effectCases } from './agreement-cases.mjs'
-import { parseRunnerArgs, resolveStaticFilePath, withSceneBrowser, openCleanPage } from './scene-composition-harness.mjs'
+import { isRenderableFixture, parseRunnerArgs, resolveStaticFilePath, withSceneBrowser, openCleanPage } from './scene-composition-harness.mjs'
 
 test('agreement-cases validates effect, definition, and params objects', () => {
     assert.throws(() => agreementProgram(null), TypeError)
@@ -83,4 +83,67 @@ test('scene-composition-harness strips fragments, handles root prefix, closes co
     onPageError(null)
     onPageError(Symbol('err'))
     assert.deepEqual(errors, ['pageerror: null', 'pageerror: Symbol(err)'])
+})
+
+test('scene-composition-harness guards unprintable ports/errors, invalid fixture names, malformed context/page returns, and console messages', async () => {
+    assert.equal(isRenderableFixture('ok.dsl'), true)
+    assert.equal(isRenderableFixture('.dsl'), false)
+    assert.equal(isRenderableFixture('ok\0.dsl'), false)
+    assert.equal(isRenderableFixture('sub/ok.dsl'), false)
+    assert.equal(isRenderableFixture('sub\\ok.dsl'), false)
+
+    const validBrowser = { newContext: async () => ({}) }
+    await assert.rejects(
+        () => openCleanPage(validBrowser, Object.create(null)),
+        { name: 'RangeError', message: /valid TCP port \(got \[unprintable\]\)/ },
+    )
+
+    for (const badContext of [null, [], {}]) {
+        await assert.rejects(
+            () => openCleanPage({ newContext: async () => badContext }, 8000),
+            { name: 'TypeError', message: /Playwright context with newPage\(\)/ },
+        )
+    }
+
+    for (const badPage of [null, [], {}, { on() {} }]) {
+        let closed = false
+        await assert.rejects(
+            () => openCleanPage({
+                newContext: async () => ({
+                    newPage: async () => badPage,
+                    close: async () => { closed = true },
+                }),
+            }, 8000),
+            { name: 'TypeError', message: /return a Playwright page/ },
+        )
+        assert.equal(closed, true)
+    }
+
+    const listeners = new Map()
+    const okBrowser = {
+        newContext: async () => ({
+            newPage: async () => ({
+                on: (event, cb) => listeners.set(event, cb),
+                goto: async () => {},
+            }),
+            close: async () => {},
+        }),
+    }
+    const { errors } = await openCleanPage(okBrowser, 8000)
+    const onPageError = listeners.get('pageerror')
+    const onConsole = listeners.get('console')
+    onPageError(Object.create(null))
+    onPageError({ message: Symbol('m') })
+    onPageError({ message: Object.create(null) })
+    onConsole(null)
+    onConsole({})
+    onConsole({ type: () => 'error', text: () => Symbol('c') })
+    onConsole({ type: () => 'error', text: () => Object.create(null) })
+    assert.deepEqual(errors, [
+        'pageerror: [unprintable]',
+        'pageerror: Symbol(m)',
+        'pageerror: [unprintable]',
+        'console.error: Symbol(c)',
+        'console.error: [unprintable]',
+    ])
 })

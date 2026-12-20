@@ -12,12 +12,25 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url))
 export const REPO_ROOT = resolve(__dirname, '../..')
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
 }
 
 // Rejections are exercised by the language tests and surface check.
 export function isRenderableFixture(name) {
-    return typeof name === 'string' && name.endsWith('.dsl') && !name.includes('-invalid') && !name.includes('-errors') && name !== 'replicate-volume-error.dsl'
+    return typeof name === 'string' &&
+        name.length > 4 &&
+        name.endsWith('.dsl') &&
+        !name.includes('\0') &&
+        !name.includes('/') &&
+        !name.includes('\\') &&
+        !name.includes('-invalid') &&
+        !name.includes('-errors') &&
+        name !== 'replicate-volume-error.dsl'
 }
 
 // The two polished faces catch a directional highlight at equal angles.
@@ -203,12 +216,21 @@ export async function openCleanPage(browser, port) {
         throw new RangeError(`openCleanPage requires a valid TCP port (got ${formatVal(port)})`)
     }
     const context = await browser.newContext({ viewport: { width: 320, height: 240 } })
+    if (!context || typeof context !== 'object' || Array.isArray(context) || typeof context.newPage !== 'function') {
+        throw new TypeError('openCleanPage expected browser.newContext() to return a Playwright context with newPage()')
+    }
     try {
         const page = await context.newPage()
+        if (!page || typeof page !== 'object' || Array.isArray(page) || typeof page.on !== 'function' || typeof page.goto !== 'function') {
+            throw new TypeError('openCleanPage expected context.newPage() to return a Playwright page')
+        }
         const errors = []
-        page.on('pageerror', err => errors.push(`pageerror: ${err?.message || formatVal(err)}`))
+        page.on('pageerror', err => {
+            const detail = err?.message !== undefined && err?.message !== '' ? err.message : err
+            errors.push(`pageerror: ${formatVal(detail)}`)
+        })
         page.on('console', msg => {
-            if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`)
+            if (msg?.type?.() === 'error') errors.push(`console.error: ${formatVal(msg.text?.())}`)
         })
         await page.goto(`http://127.0.0.1:${port}/shaders/tests/blank.html`, {
             waitUntil: 'domcontentloaded',
