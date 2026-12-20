@@ -14,7 +14,7 @@
  * deliberately with:
  *   node shaders/scripts/pin-effect-pixels.mjs --case <case> --out <baseline>
  */
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { readdirSync, realpathSync, statSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,6 +29,14 @@ const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[ke
 const ownOrDefault = (obj, key, fallback) => {
     const value = ownProp(obj, key)
     return value === undefined ? fallback : value
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
 }
 
 export function parseRunPinChecksArgs(args = []) {
@@ -54,7 +62,7 @@ export function collectPinCases(casesRoot = caseDir, baselinesRoot = baselineDir
         throw new TypeError('baselinesRoot must be a non-empty string without NUL bytes')
     }
     return readdirSync(casesRoot, { withFileTypes: true })
-        .filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.json') && entry.name.length > 5)
         .map((entry) => entry.name)
         .sort()
         .map((file) => {
@@ -83,10 +91,13 @@ export function runPinChecks(options = {}) {
     }
     let failed = 0
     for (const entry of cases) {
-        if (!existsSync(entry.baselinePath)) {
+        if (!isRegularFile(entry.baselinePath)) {
             console.error(`PIN CHECK FAILED: ${entry.name} (missing baseline ${entry.baselinePath})`)
             failed++
             continue
+        }
+        if (!isRegularFile(toolPath)) {
+            throw new Error(`Pin check tool is not a regular file: ${toolPath}`)
         }
         const result = spawnSync(
             process.execPath,
@@ -94,7 +105,12 @@ export function runPinChecks(options = {}) {
             { stdio: 'inherit' }
         )
         if (result.error || result.status !== 0) {
-            console.error(`PIN CHECK FAILED: ${entry.name}`)
+            const detail = result.error
+                ? ` (${result.error.message})`
+                : result.signal
+                    ? ` (signal ${result.signal})`
+                    : ''
+            console.error(`PIN CHECK FAILED: ${entry.name}${detail}`)
             failed++
         }
     }

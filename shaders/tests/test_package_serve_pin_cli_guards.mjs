@@ -145,3 +145,48 @@ test('run-pin-checks validates non-array args, empty paths, null options, and ig
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('run-pin-checks ignores empty-stem .json files, rejects directory baselines without spawning tool, and rejects non-file toolPath', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-checks-hardening-'))
+    try {
+        const casesDir = path.join(tmp, 'cases')
+        const baseDir = path.join(tmp, 'baselines')
+        const markerPath = path.join(tmp, 'spawned.txt')
+        const fakeTool = path.join(tmp, 'fake-tool.mjs')
+        const toolDir = path.join(tmp, 'tool-dir')
+        fs.mkdirSync(casesDir, { recursive: true })
+        fs.mkdirSync(baseDir, { recursive: true })
+        fs.mkdirSync(toolDir, { recursive: true })
+
+        fs.writeFileSync(path.join(casesDir, '.json'), '{}')
+        fs.writeFileSync(path.join(casesDir, 'dirbase.json'), '{}')
+        fs.mkdirSync(path.join(baseDir, 'dirbase.pin.json'), { recursive: true })
+        fs.writeFileSync(
+            fakeTool,
+            `import fs from 'node:fs'\nfs.writeFileSync(${JSON.stringify(markerPath)}, 'spawned')\n`,
+        )
+
+        // Empty-stem '.json' file must be skipped by collectPinCases.
+        const cases = collectPinCases(casesDir, baseDir)
+        assert.deepEqual(cases.map((c) => c.name), ['dirbase'])
+
+        // Directory baseline must count as missing baseline and must not spawn toolPath.
+        const summary = runPinChecks({ casesRoot: casesDir, baselinesRoot: baseDir, toolPath: fakeTool })
+        assert.deepEqual(summary, { total: 1, failed: 1 })
+        assert.equal(fs.existsSync(markerPath), false)
+
+        // When a regular baseline exists, a directory or missing toolPath must fail fast.
+        fs.writeFileSync(path.join(casesDir, 'realcase.json'), '{}')
+        fs.writeFileSync(path.join(baseDir, 'realcase.pin.json'), '{}')
+        assert.throws(
+            () => runPinChecks({ casesRoot: casesDir, baselinesRoot: baseDir, toolPath: toolDir }),
+            /not a regular file/,
+        )
+        assert.throws(
+            () => runPinChecks({ casesRoot: casesDir, baselinesRoot: baseDir, toolPath: path.join(tmp, 'missing-tool.mjs') }),
+            /not a regular file/,
+        )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
