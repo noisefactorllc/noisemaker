@@ -547,6 +547,21 @@ function assertValidFeatures(feat, fnName) {
     return { channels, edge }
 }
 
+function assertFeaturePlaneLengths(feat, width, height, label) {
+    const expectedLen = width * height
+    if (!Number.isSafeInteger(expectedLen)) {
+        throw new RangeError(`${label} feature dimensions overflow safe integer length: ${width}x${height}`)
+    }
+    for (let i = 0; i < feat.channels.length; i++) {
+        if (feat.channels[i].length !== expectedLen) {
+            throw new Error(`${label} channel ${i} length ${feat.channels[i].length} does not match ${width}x${height}`)
+        }
+    }
+    if (feat.edge.length !== expectedLen) {
+        throw new Error(`${label} edge length ${feat.edge.length} does not match ${width}x${height}`)
+    }
+}
+
 /**
  * Maximum |NCC| similarity between two same-sized feature sets.
  */
@@ -591,6 +606,8 @@ export function orientationScores(observed, reference) {
     if (obsW !== refW || obsH !== refH) {
         throw new Error(`Image size mismatch: observed ${obsW}x${obsH} vs reference ${refW}x${refH}`)
     }
+    assertFeaturePlaneLengths(obsFeat, obsW, obsH, 'observed')
+    assertFeaturePlaneLengths(refFeat, refW, refH, 'reference')
     const transforms = obsW === obsH ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
     const scores = {}
     for (const name of transforms) {
@@ -883,12 +900,25 @@ export function remapOrientationScores(observed, cpuReference, remapFn) {
     const obsFeat = ownProp(observed, 'channels') !== undefined
         ? (assertValidFeatures(observed, 'remapOrientationScores'), observed)
         : imageFeatures(observed)
+    const obsW = ownProp(obsFeat, 'width')
+    const obsH = ownProp(obsFeat, 'height')
+    if (!Number.isSafeInteger(obsW) || obsW < 1 || !Number.isSafeInteger(obsH) || obsH < 1) {
+        throw new TypeError('remapOrientationScores requires positive integer feature dimensions')
+    }
+    if (obsW !== cpuReference.width || obsH !== cpuReference.height) {
+        throw new Error(`Image size mismatch: observed ${obsW}x${obsH} vs reference ${cpuReference.width}x${cpuReference.height}`)
+    }
+    assertFeaturePlaneLengths(obsFeat, obsW, obsH, 'observed')
     const transforms = cpuReference.width === cpuReference.height ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
     const scores = {}
     for (const name of transforms) {
         const inputVariant = name === 'authored' ? cpuReference : transformImage(cpuReference, name)
         const expected = remapFn(inputVariant)
-        scores[name] = featureSimilarity(obsFeat, imageFeatures(expected))
+        const expectedFeat = imageFeatures(expected)
+        if (expectedFeat.width !== obsW || expectedFeat.height !== obsH) {
+            throw new Error(`Remap output size mismatch for ${name}: expected ${obsW}x${obsH}, got ${expectedFeat.width}x${expectedFeat.height}`)
+        }
+        scores[name] = featureSimilarity(obsFeat, expectedFeat)
     }
     return scores
 }
@@ -960,9 +990,22 @@ function joinKwargs(...parts) {
 }
 
 function defaultReadsInputTex(definition) {
-    const rawPasses = definition?.passes
-    const passes = Array.isArray(rawPasses) ? rawPasses : Object.values(rawPasses || {})
-    return passes.some(p => Object.values(p?.inputs || {}).includes('inputTex'))
+    const rawPasses = ownProp(definition, 'passes')
+    let passes
+    if (Array.isArray(rawPasses)) {
+        passes = []
+        for (let i = 0; i < rawPasses.length; i++) {
+            if (Object.hasOwn(rawPasses, i)) passes.push(rawPasses[i])
+        }
+    } else if (isPlainRecord(rawPasses)) {
+        passes = Object.values(rawPasses)
+    } else {
+        return false
+    }
+    return passes.some(p => {
+        const inputs = ownProp(p, 'inputs')
+        return isPlainRecord(inputs) && Object.values(inputs).includes('inputTex')
+    })
 }
 
 /**
@@ -1000,11 +1043,12 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
     const exemptIds = validateCoordinateExemptions(manifest)
     const exemptSet = new Set(exemptIds)
     const statefulSet = new Set(readStatefulEffectIds(repoRoot))
-    const catalog = await readPortableCatalog({ root: repoRoot })
+    const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     const byId = new Map(catalog.map(entry => [entry.effectId, entry.definition]))
     for (const [id, spec] of Object.entries(COORDINATE_PARAM_EXEMPTIONS)) {
         const def = byId.get(id)
-        if (!def?.globals || !Object.prototype.hasOwnProperty.call(def.globals, spec.param)) {
+        const defGlobals = ownProp(def, 'globals')
+        if (!isPlainRecord(defGlobals) || !Object.hasOwn(defGlobals, spec.param)) {
             throw new Error(`Parameter coordinate exemption ${id}.${spec.param} is missing from its definition`)
         }
     }
@@ -1060,14 +1104,15 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
         const def = byId.get(id)
         if (!def) throw new Error(`Catalog entry missing definition for ${id}`)
         const ns = id.split('/')[0]
-        const func = def.func
+        const func = ownProp(def, 'func')
         const wrapChoice = wrapOverrideForDefinition(def)
         if (wrapChoice) wrapOverrides[id] = wrapChoice
         const wrapKw = wrapChoice ? `wrap: ${wrapChoice}` : ''
-        const globals = def.globals || {}
+        const rawGlobals = ownProp(def, 'globals')
+        const globals = isPlainRecord(rawGlobals) ? rawGlobals : {}
         const surfaces = Object.entries(globals)
-            .filter(([, s]) => s?.type === 'surface')
-            .map(([name, s]) => ({ name, default: s.default }))
+            .filter(([, s]) => ownProp(s, 'type') === 'surface')
+            .map(([name, s]) => ({ name, default: ownProp(s, 'default') }))
         const readsInputTex = defaultReadsInputTex(def)
         const agreeDsl = agreementProgram({ namespace: ns, instance: def })
 
@@ -1290,7 +1335,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
                     kind: 'cells',
                     image: 'cube',
                     cells: [[0, 0, half, half], [half, 0, size, half], [0, half, half, size], [half, half, size, size]],
-                    dsl: `search synth\n${SRC}.write(o1)\nsubdivide(colorTex: read(o1), ${ACTIVATE[id]}, ${wrapKw}).write(o0)\nrender(o0)`,
+                    dsl: `search synth\n${SRC}.write(o1)\nsubdivide(colorTex: read(o1), ${ownProp(ACTIVATE, id)}, ${wrapKw}).write(o0)\nrender(o0)`,
                     effects: [id, 'synth/media'],
                 })
                 continue
@@ -1303,7 +1348,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
                     kind: 'cells',
                     image: 'cube',
                     cells: [[pad, pad, size - pad, size - pad]],
-                    dsl: `search classicNoisedeck, synth\n${SRC}.write(o1)\nshapes3d(tex: read(o1), ${ACTIVATE[id]}).write(o0)\nrender(o0)`,
+                    dsl: `search classicNoisedeck, synth\n${SRC}.write(o1)\nshapes3d(tex: read(o1), ${ownProp(ACTIVATE, id)}).write(o0)\nrender(o0)`,
                     effects: [id, 'synth/media'],
                 })
                 continue
@@ -1352,7 +1397,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
                 })
                 continue
             }
-            const mildParams = {
+            const mildParams = ownProp({
                 'filter/bulge': 'strength: 10',
                 'filter/chrome': 'distortion: 0',
                 'filter/degauss': 'displacement: 0.01',
@@ -1365,7 +1410,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
                 'filter/warp': 'strength: 15',
                 'filter/waves': 'strength: 10',
                 'filter/wormhole': 'stride: 0',
-            }[id]
+            }, id)
             const kw = joinKwargs(mildParams, wrapKw)
             addCase({
                 id,
@@ -1383,7 +1428,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
             const others = surfaces.filter(s => s.default !== 'inputTex')
             const kw = joinKwargs(
                 ...others.map(s => `${s.name}: read(o1)`),
-                ACTIVATE[id],
+                ownProp(ACTIVATE, id),
                 wrapKw,
             )
             addCase({
@@ -1396,12 +1441,12 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
             })
             // For control-map mixers/filters, also verify the control map is oriented top-left upright.
             if (['mixer/distortion', 'mixer/focusBlur', 'mixer/shadow', 'filter/parallax'].includes(id)) {
-                const mapParam = {
+                const mapParam = ownProp({
                     'filter/parallax': 'heightTex',
                     'mixer/distortion': 'displacementTex',
                     'mixer/focusBlur': 'depthTex',
                     'mixer/shadow': 'blendTex',
-                }[id]
+                }, id)
                 const extra = id === 'mixer/focusBlur'
                     ? 'focalDistance: 1, aperture: 10'
                     : id === 'mixer/distortion'
@@ -1422,7 +1467,10 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
 
         if (surfaces.length > 0) {
             if (id === 'synth/remap') {
-                const program = def.defaultProgram
+                const program = ownProp(def, 'defaultProgram')
+                if (typeof program !== 'string') {
+                    throw new Error('synth/remap definition is missing defaultProgram')
+                }
                 const dsl = program
                     .replace('noise(ridges: true).write(o1)', `${SRC}.write(o1)`)
                     .replace('perlin(scale: 50).write(o2)', `${SRC}.write(o2)`)
@@ -1440,7 +1488,7 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
             const kw = joinKwargs(
                 `${primary.name}: read(o1)`,
                 ...surfaces.slice(1).map(o => `${o.name}: read(o2)`),
-                ACTIVATE[id],
+                ownProp(ACTIVATE, id),
                 wrapKw,
             )
             addCase({
