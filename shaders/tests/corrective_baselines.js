@@ -27,10 +27,17 @@ export function hostGpuInventory() {
 }
 
 function formatIdentity(identity) {
+    if (typeof identity === 'symbol') return identity.toString()
     try {
-        return JSON.stringify(identity, (_, value) => (typeof value === 'bigint' ? `${value}n` : value))
+        const serialized = JSON.stringify(identity, (_, value) => (typeof value === 'bigint' ? `${value}n` : value))
+        if (serialized !== undefined) return serialized
     } catch {
+        // Fall through for circular objects or throwing getters
+    }
+    try {
         return Object.prototype.toString.call(identity)
+    } catch {
+        return '[unformattable]'
     }
 }
 

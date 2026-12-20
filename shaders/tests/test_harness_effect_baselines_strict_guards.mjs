@@ -80,3 +80,25 @@ test('harness_effect.js guards unprintable dt, __proto__ uniform mutation, array
     assert.throws(() => overflowHarness.update(Number.MAX_VALUE), RangeError)
     assert.equal(overflowHarness.context.time, Number.MAX_VALUE)
 })
+
+test('corrective_baselines.js formats Symbol, function, and circular throwing-toStringTag identities safely', () => {
+    assert.throws(
+        () => correctiveBaselines(Symbol('gpu')),
+        (err) => err instanceof TypeError && /Unsupported GPU.*Symbol\(gpu\)/.test(err.message),
+    )
+    assert.throws(
+        () => correctiveBaselines(() => {}),
+        (err) => err instanceof TypeError && /Unsupported GPU.*\[object Function\]/.test(err.message),
+    )
+    const circularBadTag = { vendor: 'other' }
+    circularBadTag.self = circularBadTag
+    Object.defineProperty(circularBadTag, Symbol.toStringTag, {
+        get() {
+            throw new Error('boom tag')
+        },
+    })
+    assert.throws(
+        () => correctiveBaselines(circularBadTag),
+        (err) => err instanceof Error && /Unsupported GPU.*\[unformattable\]/.test(err.message),
+    )
+})
