@@ -99,8 +99,22 @@ function formatVal(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
     }
+}
+
+function formatEntry(entry) {
+    try {
+        const serialized = JSON.stringify(entry)
+        if (serialized !== undefined) return serialized
+    } catch {
+        // Fall through to formatVal for BigInt, cyclic, or throwing values.
+    }
+    return formatVal(entry)
 }
 
 /**
@@ -122,7 +136,7 @@ export function parseLegacyStateSizeRefEntries(rawEntries = []) {
         }
         const entry = rawEntries[i]
         if (!isPlainRecord(entry)) {
-            throw new Error(`legacyStateSizeRefIds entry must be an object with id and reason (got ${JSON.stringify(entry)})`)
+            throw new Error(`legacyStateSizeRefIds entry must be an object with id and reason (got ${formatEntry(entry)})`)
         }
         const id = ownProp(entry, 'id')
         const reason = ownProp(entry, 'reason')
@@ -165,7 +179,7 @@ export function parseUniformAllowedEntries(rawEntries = []) {
         }
         const entry = rawEntries[i]
         if (!isPlainRecord(entry)) {
-            throw new Error(`uniformAllowedIds entry must be an object with id and reason (got ${JSON.stringify(entry)})`)
+            throw new Error(`uniformAllowedIds entry must be an object with id and reason (got ${formatEntry(entry)})`)
         }
         const id = ownProp(entry, 'id')
         const reason = ownProp(entry, 'reason')
@@ -386,7 +400,7 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     for (let i = 0; i < rawPushSubsetIds.length; i++) {
         const id = Object.hasOwn(rawPushSubsetIds, i) ? rawPushSubsetIds[i] : undefined
         if (typeof id !== 'string' || !corpusIds.has(id)) {
-            throw new Error(`Unknown pushSubsetIds entry "${id}" in ${manifestRel}`)
+            throw new Error(`Unknown pushSubsetIds entry "${formatVal(id)}" in ${manifestRel}`)
         }
         if (pushSubsetSet.has(id)) {
             throw new Error(`Duplicate pushSubsetIds entry "${id}" in ${manifestRel}`)
@@ -427,7 +441,8 @@ export async function resolveLineRelease(
     }
     const opts = isPlainRecord(options) ? options : {}
     const origin = ownOr(opts, 'origin', DEFAULT_SHADERS_CDN_ORIGIN)
-    const fetchImpl = opts.fetchImpl === undefined ? globalThis.fetch : opts.fetchImpl
+    const rawFetchImpl = ownProp(opts, 'fetchImpl')
+    const fetchImpl = rawFetchImpl === undefined ? globalThis.fetch : rawFetchImpl
     if (typeof origin !== 'string' || !origin.trim() || origin.includes('\0')) {
         throw new TypeError('resolveLineRelease requires a non-empty string origin without NUL bytes')
     }
@@ -439,7 +454,7 @@ export async function resolveLineRelease(
     const metaUrl = `${cleanOrigin}/${version}/deployment-meta.json`
     const res = await fetchImpl(metaUrl)
     if (!res?.ok) {
-        throw new Error(`Failed to resolve 1.x release metadata from ${metaUrl}: HTTP ${res?.status}`)
+        throw new Error(`Failed to resolve 1.x release metadata from ${metaUrl}: HTTP ${formatVal(res?.status)}`)
     }
     const meta = await res.json()
     const resolvedVersion = ownProp(meta, 'version')
@@ -464,7 +479,12 @@ export async function resolveLineRelease(
  * distinct RGBA value) unless `allowUniform: true` is explicitly set.
  */
 function isByteBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
 }
 
 export function compareExactRgbaFrames(
@@ -484,7 +504,7 @@ export function compareExactRgbaFrames(
     if (!isByteBuffer(refBytes) || !isByteBuffer(candBytes)) {
         throw new TypeError('compareExactRgbaFrames requires array or typed-array refBytes and candBytes')
     }
-    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1 || !Number.isSafeInteger(width * height * 4)) {
         throw new Error(`Invalid frame dimensions: ${formatVal(width)}x${formatVal(height)}`)
     }
     if (refBytes.length !== candBytes.length) {
