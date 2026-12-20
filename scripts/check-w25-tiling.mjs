@@ -49,8 +49,38 @@ function setOwnProperty(obj, key, value) {
     })
 }
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function resolveContainedPath(baseDir, relPath) {
+    if (typeof relPath !== 'string' || !relPath.trim() || relPath.includes('\0')) {
+        return null
+    }
+    const root = path.resolve(baseDir)
+    const resolved = path.resolve(root, relPath)
+    const rel = path.relative(root, resolved)
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        return null
+    }
+    return resolved
+}
+
 function formatDiagnostic(value) {
-    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+    if (typeof value === 'bigint') return `${value}n`
     try {
         return String(value)
     } catch {
@@ -89,15 +119,15 @@ function is3dConsumerDef(def) {
  * Build a deterministic test DSL for checking an `exact` or `overlap` effect.
  */
 export function buildTilingCheckDsl(effectId, instance) {
-    if (typeof effectId !== 'string' || !effectId.trim()) {
-        throw new TypeError('effectId must be a non-empty string')
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('effectId must be a non-empty string without NUL bytes')
     }
     if (!isPlainObject(instance)) {
         throw new TypeError(`effect definition for '${effectId}' must be an object`)
     }
     const func = ownProp(instance, 'func')
-    if (typeof func !== 'string' || !func.trim()) {
-        throw new TypeError(`effect definition for '${effectId}' must declare a non-empty func`)
+    if (typeof func !== 'string' || !func.trim() || func.includes('\0')) {
+        throw new TypeError(`effect definition for '${effectId}' must declare a non-empty func without NUL bytes`)
     }
     const [ns] = effectId.split('/')
 
@@ -155,7 +185,7 @@ async function registerCatalogForTilingCheck(repoRoot) {
 
     for (const entry of catalog) {
         const modPath = path.join(repoRoot, 'shaders/effects', entry.effectId, 'definition.js')
-        if (!fs.existsSync(modPath) || !fs.statSync(modPath).isFile()) continue
+        if (!isRegularFile(modPath)) continue
         const { default: exported } = await import(pathToFileURL(modPath).href)
         const instance = typeof exported === 'function' ? new exported() : exported
         const [namespace] = entry.effectId.split('/')
@@ -178,6 +208,9 @@ async function registerCatalogForTilingCheck(repoRoot) {
 export async function checkCatalogTilingDeclarations(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('checkCatalogTilingDeclarations requires a non-empty repoRoot path without NUL bytes')
+    }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkCatalogTilingDeclarations requires an existing repoRoot directory: ${repoRoot}`)
     }
     const { catalog, byId } = await registerCatalogForTilingCheck(repoRoot)
     const checkedEffects = []
@@ -249,6 +282,9 @@ export function comparePixels(a, b) {
     if (!isPixelBuffer(a) || !isPixelBuffer(b)) {
         throw new TypeError('comparePixels requires array or typed-array pixel buffers')
     }
+    if ((ArrayBuffer.isView(a) && a.buffer?.detached) || (ArrayBuffer.isView(b) && b.buffer?.detached)) {
+        throw new TypeError('comparePixels requires attached pixel buffers')
+    }
     if (a.length !== b.length) return { count: Math.max(a.length, b.length), max: 255 }
     let count = 0
     let max = 0
@@ -297,6 +333,9 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
             validatedEffects.push(id)
         }
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkCatalogTilingRender requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const staticReport = await checkCatalogTilingDeclarations(repoRoot)
     if (staticReport.failingDeclarations.length > 0) {
         return {
@@ -312,11 +351,13 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
         .filter(id => !subset || subset.has(id))
         .sort(compareIds)
 
+    const harnessPath = path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')
+    if (!isRegularFile(harnessPath)) {
+        throw new Error(`checkCatalogTilingRender requires a regular shade-mcp harness file: ${harnessPath}`)
+    }
     process.env.SHADE_PROJECT_ROOT = repoRoot
     process.env.SHADE_EFFECTS_DIR = path.join(repoRoot, 'shaders/effects')
-    const { acquireServer, releaseServer } = await import(
-        pathToFileURL(path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')).href
-    )
+    const { acquireServer, releaseServer } = await import(pathToFileURL(harnessPath).href)
     const baseUrl = await acquireServer(undefined, repoRoot, process.env.SHADE_EFFECTS_DIR)
     let browser
 
@@ -466,15 +507,22 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                         }
                     } catch (err) {
                         if (!hasOwn(failuresByEffect, id)) failuresByEffect[id] = []
-                        failuresByEffect[id].push(`${backend}: ${err?.message ?? JSON.stringify(err)}`)
+                        const message = typeof err?.message === 'string' && err.message ? err.message : formatDiagnostic(err)
+                        failuresByEffect[id].push(`${backend}: ${message}`)
                     }
                 }
 
                 // Required mutation fixture: ignoring tileOffset on WGSL must fail WebGPU.
                 if (backend === 'webgpu') {
                     const noiseDefPath = path.join(repoRoot, 'shaders/effects/synth/noise/definition.json')
+                    if (!isRegularFile(noiseDefPath)) {
+                        throw new Error(`WGSL tileOffset mutation requires a regular definition file: ${noiseDefPath}`)
+                    }
                     const noiseDef = JSON.parse(fs.readFileSync(noiseDefPath, 'utf8'))
                     const wgslPath = path.join(repoRoot, 'shaders/effects/synth/noise/wgsl/noise.wgsl')
+                    if (!isRegularFile(wgslPath)) {
+                        throw new Error(`WGSL tileOffset mutation requires a regular WGSL file: ${wgslPath}`)
+                    }
                     let wgslSrc = fs.readFileSync(wgslPath, 'utf8')
                     const rawIncludes = ownProp(noiseDef, 'includes')
                     const declaredIncludes = []
@@ -488,9 +536,14 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                         }
                     }
                     if (declaredIncludes.length > 0) {
+                        const shadersRoot = path.join(repoRoot, 'shaders')
                         const fileMap = new Map()
                         for (const incPath of declaredIncludes) {
-                            fileMap.set(incPath, fs.readFileSync(path.join(repoRoot, 'shaders', incPath)))
+                            const resolvedIncPath = resolveContainedPath(shadersRoot, incPath)
+                            if (!resolvedIncPath || !isRegularFile(resolvedIncPath)) {
+                                throw new Error(`WGSL tileOffset mutation requires a regular include file inside shaders/: ${incPath}`)
+                            }
+                            fileMap.set(incPath, fs.readFileSync(resolvedIncPath))
                         }
                         const resolved = resolvePackageIncludes({
                             stageEntries: [{ stagePath: 'wgsl/noise.wgsl', language: 'wgsl', source: wgslSrc }],

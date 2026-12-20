@@ -7,8 +7,10 @@ import path from 'node:path'
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
 import { checkCatalogParticles, parseParticleArgs } from '../../scripts/check-w25-particles.mjs'
 import {
+    buildTilingCheckDsl,
     checkCatalogTilingDeclarations,
     checkCatalogTilingRender,
+    comparePixels,
     parseTilingArgs,
 } from '../../scripts/check-w25-tiling.mjs'
 
@@ -84,6 +86,78 @@ test('check-w25-tiling.mjs wires repoRoot effectsRoot and releases acquired serv
     } finally {
         if (prevGpu === undefined) delete process.env.NOISEMAKER_TEST_GPU
         else process.env.NOISEMAKER_TEST_GPU = prevGpu
+        if (prevProjectRoot === undefined) delete process.env.SHADE_PROJECT_ROOT
+        else process.env.SHADE_PROJECT_ROOT = prevProjectRoot
+        if (prevEffectsDir === undefined) delete process.env.SHADE_EFFECTS_DIR
+        else process.env.SHADE_EFFECTS_DIR = prevEffectsDir
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+})
+
+test('check-w25-tiling.mjs rejects detached pixel buffers and NUL-byte DSL identifiers', () => {
+    const a = new Uint8Array([10, 20, 30, 255])
+    const b = new Uint8Array([10, 25, 30, 255])
+    assert.deepEqual(comparePixels(a, a), { count: 0, max: 0 })
+    assert.deepEqual(comparePixels(a, b), { count: 1, max: 5 })
+
+    const detachedA = new Uint8Array(4)
+    const detachedB = new Uint8Array(4)
+    structuredClone(detachedA, { transfer: [detachedA.buffer] })
+    structuredClone(detachedB, { transfer: [detachedB.buffer] })
+
+    assert.throws(() => comparePixels(detachedA, detachedB), TypeError)
+    assert.throws(() => comparePixels(detachedA, b), TypeError)
+    assert.throws(() => comparePixels(a, detachedB), TypeError)
+
+    assert.throws(() => buildTilingCheckDsl('filter/blur\0bad', { func: 'blur' }), TypeError)
+    assert.throws(() => buildTilingCheckDsl('filter/blur', { func: 'blur\0bad' }), TypeError)
+})
+
+test('check-w25-tiling.mjs requires existing repoRoot directories and a regular shade-mcp harness file', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-tiling-dir-guards-'))
+    const fileRoot = path.join(tmpRoot, 'not-a-dir')
+    const missingRoot = path.join(tmpRoot, 'missing-root')
+    const repoRoot = path.join(tmpRoot, 'repo')
+    const effectsDir = path.join(repoRoot, 'shaders', 'effects')
+    const harnessIndexDir = path.join(repoRoot, 'vendor', 'shade-mcp', 'harness', 'index.js')
+    const prevProjectRoot = process.env.SHADE_PROJECT_ROOT
+    const prevEffectsDir = process.env.SHADE_EFFECTS_DIR
+
+    try {
+        fs.writeFileSync(fileRoot, 'not a directory\n')
+        await assert.rejects(
+            () => checkCatalogTilingDeclarations(fileRoot),
+            /requires an existing repoRoot directory/,
+        )
+        await assert.rejects(
+            () => checkCatalogTilingDeclarations(missingRoot),
+            /requires an existing repoRoot directory/,
+        )
+        await assert.rejects(
+            () => checkCatalogTilingRender(fileRoot),
+            /requires an existing repoRoot directory/,
+        )
+        await assert.rejects(
+            () => checkCatalogTilingRender(missingRoot),
+            /requires an existing repoRoot directory/,
+        )
+
+        fs.mkdirSync(effectsDir, { recursive: true })
+        await assert.rejects(
+            () => checkCatalogTilingRender(repoRoot),
+            /requires a regular shade-mcp harness file/,
+        )
+        assert.equal(process.env.SHADE_PROJECT_ROOT, prevProjectRoot)
+        assert.equal(process.env.SHADE_EFFECTS_DIR, prevEffectsDir)
+
+        fs.mkdirSync(harnessIndexDir, { recursive: true })
+        await assert.rejects(
+            () => checkCatalogTilingRender(repoRoot),
+            /requires a regular shade-mcp harness file/,
+        )
+        assert.equal(process.env.SHADE_PROJECT_ROOT, prevProjectRoot)
+        assert.equal(process.env.SHADE_EFFECTS_DIR, prevEffectsDir)
+    } finally {
         if (prevProjectRoot === undefined) delete process.env.SHADE_PROJECT_ROOT
         else process.env.SHADE_PROJECT_ROOT = prevProjectRoot
         if (prevEffectsDir === undefined) delete process.env.SHADE_EFFECTS_DIR
