@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
     checkCatalogParticles,
+    checkPointsEmitDefinition,
     parseParticleArgs,
 } from '../../scripts/check-w25-particles.mjs'
 import {
@@ -44,4 +45,44 @@ test('check-w25-loops rejects single-dash/blank --effect/--dsl values and unsafe
     assert.throws(() => parseLoopCheckArgs(['--frames', '99999999999999999999']), /Invalid --frames/)
     assert.throws(() => parseLoopCheckArgs(['--warmup-steps', '99999999999999999999']), /Invalid --warmup-steps/)
     assert.throws(() => parseLoopCheckArgs(['--warmup-steps', '-1']), /Invalid --warmup-steps/)
+})
+
+test('check-w25-particles rejects sparse CLI arrays and ignores Array.prototype entries in passes', () => {
+    const restore = []
+    const pollute = (key, value) => {
+        restore.push([key, Object.getOwnPropertyDescriptor(Array.prototype, key)])
+        Object.defineProperty(Array.prototype, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+
+    try {
+        pollute(0, '--fixture=/tmp/polluted.json')
+        pollute(1, '/tmp/polluted.json')
+        const sparseCli = new Array(1)
+        assert.throws(() => parseParticleArgs(sparseCli), TypeError)
+
+        const sparseFixtureVal = new Array(2)
+        sparseFixtureVal[0] = '--fixture'
+        assert.throws(() => parseParticleArgs(sparseFixtureVal), /--fixture requires a path/)
+
+        pollute(0, { program: 'init', inputs: { diffuseTex: 'diffuseTex' } })
+        const sparsePasses = new Array(1)
+        const problems = checkPointsEmitDefinition({
+            globals: {
+                heightTex: { type: 'surface', unset: 'chain', colorModeUniform: 'fieldActive', ui: { category: 'input', control: 'surface' } },
+                diffuseTex: { type: 'surface', unset: 'chain', colorModeUniform: 'diffuseActive', ui: { category: 'input', control: 'surface' } },
+            },
+            passes: sparsePasses,
+        })
+        assert.equal(problems.some((p) => p.includes('missing init pass')), true)
+    } finally {
+        for (const [key, desc] of restore.reverse()) {
+            if (desc) Object.defineProperty(Array.prototype, key, desc)
+            else delete Array.prototype[key]
+        }
+    }
 })

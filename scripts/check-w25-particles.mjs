@@ -112,7 +112,15 @@ export function checkPointsEmitDefinition(def) {
         : isPlainObject(rawPasses)
             ? Object.values(rawPasses)
             : []
-    const initPass = passes.find((p) => isPlainObject(p) && ownProp(p, 'program') === 'init')
+    let initPass = null
+    for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const p = passes[i]
+        if (isPlainObject(p) && ownProp(p, 'program') === 'init') {
+            initPass = p
+            break
+        }
+    }
     if (!initPass) {
         problems.push('render/pointsEmit: missing init pass')
     } else {
@@ -414,15 +422,17 @@ export function parseParticleArgs(args = []) {
     }
     let fixture = null
     for (let i = 0; i < args.length; i++) {
-        const arg = args[i]
-        if (typeof arg !== 'string') {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseParticleArgs requires string arguments')
         }
+        const arg = args[i]
         if (arg === '--fixture' || arg.startsWith('--fixture=')) {
             if (fixture !== null) {
                 throw new Error('--fixture may only be passed once')
             }
-            const value = arg === '--fixture' ? args[++i] : arg.slice('--fixture='.length)
+            const value = arg === '--fixture'
+                ? (Object.hasOwn(args, ++i) ? args[i] : undefined)
+                : arg.slice('--fixture='.length)
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path')
             }
