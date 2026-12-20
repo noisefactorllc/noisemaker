@@ -3,6 +3,11 @@ import { spawnSync } from 'child_process'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { dirname, resolve } from 'path'
 import fs from 'fs'
+import { isDeepStrictEqual } from 'node:util'
+
+function formatVal(value) {
+  return typeof value === 'symbol' ? value.toString() : String(value)
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(__dirname, '..')
@@ -90,7 +95,7 @@ export function compare(pyEnums, jsEnums) {
       if (!Object.hasOwn(jsEnum, member) || jsEnum[member] !== value) {
         const jsVal = Object.hasOwn(jsEnum, member) ? jsEnum[member] : undefined
         mismatches.push(
-          `Enum ${name} differs for ${member}: python=${value} js=${jsVal}`
+          `Enum ${name} differs for ${member}: python=${formatVal(value)} js=${formatVal(jsVal)}`
         )
       }
     }
@@ -118,8 +123,8 @@ export function compareMasks(pyMasks, jsMasks) {
       mismatches.push(`Missing mask ${name} in Python`)
       continue
     }
-    if (JSON.stringify(pyShape) !== JSON.stringify(jsShape)) {
-      mismatches.push(`Mask ${name} shape differs: python=${pyShape} js=${jsShape}`)
+    if (!isDeepStrictEqual(pyShape, jsShape)) {
+      mismatches.push(`Mask ${name} shape differs: python=${formatVal(pyShape)} js=${formatVal(jsShape)}`)
     }
   }
   for (const name of Object.keys(py)) {
@@ -173,10 +178,11 @@ export function parseCheckEnumsArgs(argv = []) {
     throw new TypeError('parseCheckEnumsArgs requires an argument array')
   }
   let update = false
-  for (const arg of argv) {
-    if (typeof arg !== 'string') {
+  for (let i = 0; i < argv.length; i++) {
+    if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
       throw new TypeError('CLI arguments must be strings')
     }
+    const arg = argv[i]
     if (arg === '--update') {
       if (update) {
         throw new Error('Duplicate flag: --update')

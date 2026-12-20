@@ -33,11 +33,11 @@ export function parseBundleArgs(args = []) {
   if (!Array.isArray(args)) {
     throw new TypeError('parseBundleArgs requires an argument array')
   }
-  for (const arg of args) {
-    if (typeof arg !== 'string') {
+  for (let i = 0; i < args.length; i++) {
+    if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
       throw new TypeError('parseBundleArgs entries must be strings')
     }
-    throw new Error(`Unknown argument: ${arg}`)
+    throw new Error(`Unknown argument: ${args[i]}`)
   }
   return {}
 }

@@ -24,6 +24,14 @@ import {
 
 const VALID_BACKENDS = new Set(['webgl2', 'webgpu', 'both'])
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function parseNoiseRangeArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseNoiseRangeArgs requires an argument array')
@@ -36,6 +44,9 @@ export function parseNoiseRangeArgs(argv = []) {
         skipGitCheck: false,
     }
     const readValue = (flag, index) => {
+        if (!Object.hasOwn(argv, index + 1)) {
+            throw new Error(`${flag} requires a value`)
+        }
         const value = argv[index + 1]
         if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
             throw new Error(`${flag} requires a value`)
@@ -53,10 +64,10 @@ export function parseNoiseRangeArgs(argv = []) {
         seen.add(flag)
     }
     for (let i = 0; i < argv.length; i++) {
-        const arg = argv[i]
-        if (typeof arg !== 'string') {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseNoiseRangeArgs requires string arguments')
         }
+        const arg = argv[i]
         if (arg === '--all') {
             claimFlag(arg)
             out.all = true
@@ -91,20 +102,15 @@ async function main() {
     const casesDoc = readNoiseRangeCases(REPO_ROOT)
     const waveFile = readW25Waves(REPO_ROOT)
 
+    const recordedTolerances = ownProp(waveFile, 'noiseRangeTolerances')
     const hasRecordedTable = Boolean(
-        waveFile?.noiseRangeTolerances &&
-        typeof waveFile.noiseRangeTolerances === 'object' &&
-        Object.keys(waveFile.noiseRangeTolerances).length > 0,
+        isPlainRecord(recordedTolerances) &&
+        Object.keys(recordedTolerances).length > 0,
     )
     const requireRecordedTolerance = !recordTolerances && hasRecordedTable
 
     if (single) {
-        const recordedTable = waveFile?.noiseRangeTolerances && typeof waveFile.noiseRangeTolerances === 'object'
-            ? waveFile.noiseRangeTolerances
-            : null
-        const recordedForSingle = recordedTable && Object.hasOwn(recordedTable, single)
-            ? recordedTable[single]
-            : undefined
+        const recordedForSingle = ownProp(recordedTolerances, single)
         const res = await measureEffectNoiseRange(single, {
             repoRoot: REPO_ROOT,
             backend,
@@ -117,28 +123,30 @@ async function main() {
         return
     }
 
-    const targets = waveFile.scopeSets.noiseRange
+    const scopeSets = ownProp(waveFile, 'scopeSets')
+    const targets = ownProp(scopeSets, 'noiseRange')
     const run = await measureCatalogNoiseRange({
         repoRoot: REPO_ROOT,
         ids: targets,
         backend,
         casesDoc,
-        recordedTolerancesMap: recordTolerances ? null : waveFile.noiseRangeTolerances,
+        recordedTolerancesMap: recordTolerances ? null : recordedTolerances,
         requireRecordedTolerance,
         log: (line) => console.log(line),
     })
 
     if (recordTolerances) {
-        const tolerances = { ...(waveFile.noiseRangeTolerances || {}) }
+        const tolerances = { ...(isPlainRecord(recordedTolerances) ? recordedTolerances : {}) }
         for (const res of run.results) {
             tolerances[res.effectId] = Object.fromEntries(
                 res.backends.map((b) => [b.backend, b.measuredTolerances]),
             )
         }
+        const existingExpected = ownProp(waveFile, 'expectedFailures')
         const updated = {
             ...waveFile,
             expectedFailures: {
-                ...(waveFile.expectedFailures || {}),
+                ...(isPlainRecord(existingExpected) ? existingExpected : {}),
                 noiseRange: run.failingIds,
             },
             noiseRangeTolerances: tolerances,

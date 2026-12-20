@@ -74,6 +74,7 @@ const testEntries = [
   { file: 'shaders/tests/test_dropdown_input_enum_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_agreement_manifest_pin_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_build_scripts_strict_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_checkenums_noiserange_build_toggle_guards.mjs', parity: false },
   { file: 'shaders/tests/test_bundle_scripts_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_regress_effects_strings_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_schema_stability_discrete_strict_guards.mjs', parity: false },

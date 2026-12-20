@@ -27,10 +27,14 @@ export const CANVAS_SCREENSHOT_STYLE = '#status, .hf-toast-container { visibilit
 
 /** A PNG of the realm's canvas, as the page shows it, without its overlays. */
 export function captureCanvas(frame) {
-    if (!frame || typeof frame !== 'object' || typeof frame.locator !== 'function') {
+    if (!frame || typeof frame !== 'object' || Array.isArray(frame) || typeof frame.locator !== 'function') {
         throw new TypeError('captureCanvas requires a Playwright frame with a locator() method')
     }
-    return frame.locator('#canvas').screenshot({ style: CANVAS_SCREENSHOT_STYLE, scale: 'css' })
+    const locator = frame.locator('#canvas')
+    if (!locator || typeof locator !== 'object' || typeof locator.screenshot !== 'function') {
+        throw new TypeError('captureCanvas requires frame.locator("#canvas") to provide a screenshot() method')
+    }
+    return locator.screenshot({ style: CANVAS_SCREENSHOT_STYLE, scale: 'css' })
 }
 
 /** Portable's URL prefixes, and the directories of this checkout they name. */
@@ -40,7 +44,7 @@ export const PORTABLE_ALIASES = Object.freeze({
     '/examples/volumeColor3d/': 'shaders/portable/examples/volume-color-3d/',
 })
 
-const MIME = {
+const MIME = Object.freeze(Object.assign(Object.create(null), {
     '.html': 'text/html',
     '.js': 'application/javascript',
     '.mjs': 'application/javascript',
@@ -56,7 +60,7 @@ const MIME = {
     '.jpg': 'image/jpeg',
     '.obj': 'text/plain',
     '.zip': 'application/zip',
-}
+}))
 
 /** The checkout file a request path names, or null. */
 export function fileFor(pathname) {

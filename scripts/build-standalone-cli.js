@@ -5,7 +5,7 @@
  */
 
 import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -13,14 +13,29 @@ import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+  return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function resolvePostjectCliPath() {
   const pkgPath = require.resolve('postject/package.json')
+  const pkgDir = dirname(pkgPath)
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
-  const binRel = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.postject
-  if (typeof binRel !== 'string' || !binRel) {
+  const bin = ownProp(pkg, 'bin')
+  const binRel = typeof bin === 'string' ? bin : ownProp(bin, 'postject')
+  if (typeof binRel !== 'string' || !binRel.trim() || binRel.includes('\0')) {
     throw new Error('postject package.json does not declare a CLI entry')
   }
-  return resolve(dirname(pkgPath), binRel)
+  const resolved = resolve(pkgDir, binRel)
+  const rel = relative(pkgDir, resolved)
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`)) {
+    throw new Error('postject CLI entry escapes package directory')
+  }
+  return resolved
 }
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
@@ -45,11 +60,11 @@ export function parseBuildStandaloneCliArgs(args = []) {
   if (!Array.isArray(args)) {
     throw new TypeError('parseBuildStandaloneCliArgs requires an argument array')
   }
-  for (const arg of args) {
-    if (typeof arg !== 'string') {
+  for (let i = 0; i < args.length; i++) {
+    if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
       throw new TypeError('parseBuildStandaloneCliArgs entries must be strings')
     }
-    throw new Error(`Unknown argument: ${arg}`)
+    throw new Error(`Unknown argument: ${args[i]}`)
   }
   return {}
 }

@@ -24,7 +24,6 @@ function injectStyles() {
         stylesInjected = true
         return
     }
-    stylesInjected = true
 
     const style = document.createElement('style')
     style.id = 'toggle-switch-styles'
@@ -100,6 +99,7 @@ function injectStyles() {
         }
     `
     document.head.appendChild(style)
+    stylesInjected = true
 }
 
 /**
@@ -130,8 +130,8 @@ class ToggleSwitch extends BaseElement {
         this._handleHostClick = (e) => {
             if (!e || this._disabled) return
             // Prevent double-toggle if event came from track
-            if (e.target === this._track || this._track?.contains?.(e.target)) return
-            e.preventDefault?.()
+            if (e.target === this._track || (typeof this._track?.contains === 'function' && this._track.contains(e.target))) return
+            if (typeof e.preventDefault === 'function') e.preventDefault()
             this._toggle()
         }
     }
@@ -230,15 +230,15 @@ class ToggleSwitch extends BaseElement {
         if (typeof this._track.addEventListener === 'function') {
             this._track.addEventListener('click', (e) => {
                 if (!e || this._disabled) return
-                e.preventDefault?.()
-                e.stopPropagation?.()
+                if (typeof e.preventDefault === 'function') e.preventDefault()
+                if (typeof e.stopPropagation === 'function') e.stopPropagation()
                 this._toggle()
             })
 
             this._track.addEventListener('keydown', (e) => {
                 if (!e || this._disabled) return
                 if (e.key === ' ' || e.key === 'Enter') {
-                    e.preventDefault?.()
+                    if (typeof e.preventDefault === 'function') e.preventDefault()
                     this._toggle()
                 }
             })
@@ -268,8 +268,12 @@ class ToggleSwitch extends BaseElement {
      */
     _updateVisualState() {
         if (!this._track) return
-        this._track.classList?.toggle?.('ts-checked', this._checked)
-        this._track.setAttribute?.('aria-checked', String(this._checked))
+        if (typeof this._track.classList?.toggle === 'function') {
+            this._track.classList.toggle('ts-checked', this._checked)
+        }
+        if (typeof this._track.setAttribute === 'function') {
+            this._track.setAttribute('aria-checked', String(this._checked))
+        }
     }
 }
 
