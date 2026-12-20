@@ -230,10 +230,21 @@ test('workspace pack/unpack/export/replace detach Buffer and SharedArrayBuffer b
 
     const sabExact = new SharedArrayBuffer(packed.length)
     new Uint8Array(sabExact).set(packed)
-    const fromSabDirect = unpackWorkspace(sabExact)
-    new Uint8Array(sabExact).fill(0)
-    assert.ok(fromSabDirect.assets['bin.dat'].data.buffer instanceof ArrayBuffer)
-    assert.deepEqual(Array.from(fromSabDirect.assets['bin.dat'].data), [1, 2, 3, 4])
+    assert.throws(() => unpackWorkspace(sabExact), /packed workspace must be binary data/)
+
+    // Non-canonical workspace key order must preserve manifest key order when packing
+    const reorderedWs = {
+        composition: ws.composition,
+        assets: ws.assets,
+        effects: ws.effects.map((e) => ({ files: e.files, id: e.id })),
+        revision: ws.revision,
+        id: ws.id,
+        version: ws.version,
+        format: ws.format,
+    }
+    const packedReordered = packWorkspace(reorderedWs)
+    const reorderedText = new TextDecoder('utf-8').decode(packedReordered)
+    assert.ok(reorderedText.indexOf('"composition"') < reorderedText.indexOf('"format"'))
 
     // 3. Detached ArrayBuffer and detached view reject cleanly with TypeError
     const abDetach1 = packed.buffer.slice(0)

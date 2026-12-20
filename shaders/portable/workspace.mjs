@@ -66,6 +66,19 @@ function stripFileMapData(fileMapValue) {
     return stripped;
 }
 
+function pickInOrder(source, mapped) {
+    const out = {};
+    for (const key of Object.keys(source)) {
+        Object.defineProperty(out, key, {
+            value: mapped[key],
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        });
+    }
+    return out;
+}
+
 function cloneFileMap(fileMapValue) {
     const cloned = {};
     for (const [path, file] of Object.entries(fileMapValue)) {
@@ -192,21 +205,21 @@ function utf8(text) {
 
 export function packWorkspace(workspace) {
     validate(workspace);
-    const manifest = {
+    const manifest = pickInOrder(workspace, {
         format: workspace.format,
         version: workspace.version,
         id: workspace.id,
         revision: workspace.revision,
-        effects: workspace.effects.map(effect => ({
+        effects: workspace.effects.map(effect => pickInOrder(effect, {
             id: effect.id,
             files: stripFileMapData(effect.files),
         })),
         assets: stripFileMapData(workspace.assets),
-        composition: {
+        composition: pickInOrder(workspace.composition, {
             dsl: workspace.composition.dsl,
             effectIds: [...workspace.composition.effectIds],
-        },
-    };
+        }),
+    });
     const entries = [[MANIFEST, utf8(JSON.stringify(manifest, null, 2) + '\n')]];
     for (const [entry, file] of files(workspace)) {
         const raw = file.encoding === 'utf8'
@@ -270,8 +283,6 @@ export function unpackWorkspace(packed) {
     if (packed instanceof ArrayBuffer) {
         require(!packed.detached, 'packed workspace buffer is detached');
         bytes = new Uint8Array(packed);
-    } else if (isSharedBuffer(packed)) {
-        bytes = copyBytes(new Uint8Array(packed));
     } else if (ArrayBuffer.isView(packed)) {
         require(!packed.buffer?.detached, 'packed workspace buffer is detached');
         bytes = new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength);
