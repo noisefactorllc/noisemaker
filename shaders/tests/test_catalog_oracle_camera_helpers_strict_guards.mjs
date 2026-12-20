@@ -46,6 +46,31 @@ test('gaussian-oracle strict guards reject zero quaternions, wrong-length tuples
     assert.throws(() => project(basePoint, { projection: 'perspective', backend: 'metal' }), /backend/i)
     assert.throws(() => drawOrder('not-array', { projection: 'perspective', backend: 'webgl2' }), /points|array/i)
     assert.throws(() => sample([], Number.NaN, 0), /column|finite/i)
+
+    assert.throws(
+        () => project(basePoint, { projection: 'perspective', backend: Object.create(null) }),
+        { name: 'TypeError', message: /\[unprintable\]/ },
+    )
+    assert.throws(() => rotationRows(new BigInt64Array([0n, 0n, 0n, 1n])), TypeError)
+    assert.throws(() => project({ ...basePoint, center: new BigInt64Array([0n, 0n, -3n]) }, { projection: 'perspective', backend: 'webgl2' }), TypeError)
+
+    const ab = new ArrayBuffer(16)
+    const detachedQuat = new Float32Array(ab)
+    structuredClone(ab, { transfer: [ab] })
+    assert.throws(() => rotationRows(detachedQuat), { name: 'TypeError', message: /detached/i })
+    assert.throws(
+        () => project({ ...basePoint, rotation: detachedQuat }, { projection: 'perspective', backend: 'webgl2' }),
+        { name: 'TypeError', message: /detached/i },
+    )
+
+    const sparsePoints = new Array(1)
+    assert.throws(() => drawOrder(sparsePoints, { projection: 'perspective', backend: 'webgl2' }), TypeError)
+    const sparseOrder = new Array(1)
+    assert.throws(() => sample(sparseOrder, 0, 0), TypeError)
+    assert.throws(() => sample([null], 0, 0), TypeError)
+    assert.throws(() => sample([{ x: 0, y: 0, color: [1, 0, 0, 1] }], 0, 0), TypeError)
+    assert.throws(() => sample([{ x: Number.NaN, y: 0, color: [1, 0, 0, 1], radiusSquared: () => 0 }], 0, 0), RangeError)
+    assert.throws(() => sample([{ x: 0, y: 0, color: [1, 0, 0], radiusSquared: () => 0 }], 0, 0), TypeError)
 })
 
 test('collection-camera strict guards reject malformed inputs and empty, truncated, or NaN frames', async () => {

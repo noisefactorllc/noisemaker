@@ -18,13 +18,33 @@ const ownOrDefault = (obj, key, fallback) => {
     const value = ownProp(obj, key)
     return value === undefined ? fallback : value
 }
-const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+function formatLabel(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
+function assertNotDetached(value, label) {
+    if (ArrayBuffer.isView(value) && value.buffer?.detached) {
+        throw new TypeError(`${label} must not use a detached ArrayBuffer`)
+    }
+}
 
 function isNumericList(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array) &&
+        !value.buffer?.detached
+    )
 }
 
 function readDenseFiniteList(value, expectedLength, label, errorCtor = RangeError) {
+    assertNotDetached(value, label)
     if (!isNumericList(value) || value.length !== expectedLength) {
         throw new TypeError(label)
     }
@@ -59,6 +79,7 @@ function assertSize(size) {
 }
 
 export function rotationRows(rotation) {
+    assertNotDetached(rotation, 'rotation')
     if (!isNumericList(rotation) || rotation.length !== 4) {
         throw new TypeError('rotation must be a 4-element quaternion')
     }
@@ -95,6 +116,7 @@ export function project(point, options) {
         throw new TypeError('view must be a plain object')
     }
     if (localTransform !== undefined && localTransform !== null) {
+        assertNotDetached(localTransform, 'localTransform')
         if (!isNumericList(localTransform) || localTransform.length !== 16 || !hasDenseIndices(localTransform) || !Array.from(localTransform).every(Number.isFinite)) {
             throw new TypeError('localTransform must be a 16-element finite numeric array')
         }
@@ -104,6 +126,10 @@ export function project(point, options) {
     const rotation = ownProp(point, 'rotation')
     const color = ownProp(point, 'color')
     const id = ownProp(point, 'id')
+    assertNotDetached(center, 'point.center')
+    assertNotDetached(scale, 'point.scale')
+    assertNotDetached(rotation, 'point.rotation')
+    assertNotDetached(color, 'point.color')
     if (!isNumericList(center) || center.length !== 3 || !hasDenseIndices(center)) {
         throw new TypeError('point.center must be a 3-element numeric list')
     }
@@ -164,8 +190,8 @@ export function project(point, options) {
 }
 
 export function drawOrder(points, options) {
-    if (!Array.isArray(points)) {
-        throw new TypeError('drawOrder requires a points array')
+    if (!Array.isArray(points) || !hasDenseIndices(points)) {
+        throw new TypeError('drawOrder requires a dense points array')
     }
     return points.map(point => project(point, options)).filter(Boolean).sort((a, b) =>
         b.distance - a.distance || a.id[0] - b.id[0] || a.id[1] - b.id[1] ||
@@ -174,8 +200,8 @@ export function drawOrder(points, options) {
 
 // Top-row-first readback of a linear, transparent target.
 export function sample(order, column, row, size = raster) {
-    if (!Array.isArray(order)) {
-        throw new TypeError('sample requires an order array')
+    if (!Array.isArray(order) || !hasDenseIndices(order)) {
+        throw new TypeError('sample requires a dense order array')
     }
     if (typeof column !== 'number' || !Number.isFinite(column)) {
         throw new RangeError('sample column must be finite')
@@ -185,12 +211,26 @@ export function sample(order, column, row, size = raster) {
     }
     assertSize(size)
     const result = [0, 0, 0, 0]
-    for (const point of order) {
-        const r2 = point.radiusSquared(column + 0.5 - point.x, size.height - 0.5 - row - point.y)
+    for (let idx = 0; idx < order.length; idx++) {
+        const point = order[idx]
+        if (!isRecord(point)) {
+            throw new TypeError('sample order entries must be plain objects')
+        }
+        const radiusSquared = ownProp(point, 'radiusSquared')
+        if (typeof radiusSquared !== 'function') {
+            throw new TypeError('sample order entry requires a radiusSquared function')
+        }
+        const x = ownProp(point, 'x')
+        const y = ownProp(point, 'y')
+        if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y)) {
+            throw new RangeError('sample order entry requires finite x and y coordinates')
+        }
+        const color = readDenseFiniteList(ownProp(point, 'color'), 4, 'sample order entry requires a 4-element finite color list', RangeError)
+        const r2 = radiusSquared(column + 0.5 - x, size.height - 0.5 - row - y)
         if (r2 > 9) continue
-        const alpha = point.color[3] * Math.exp(-r2 / 2)
+        const alpha = color[3] * Math.exp(-r2 / 2)
         for (let i = 0; i < 4; i++) {
-            const src = i === 3 ? 1 : point.color[i]
+            const src = i === 3 ? 1 : color[i]
             result[i] = src * alpha + result[i] * (1 - alpha)
         }
     }
