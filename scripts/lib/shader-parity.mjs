@@ -75,8 +75,11 @@ export function computeParitySourceHash(repoRoot, parityCase) {
         const { cases, ...policy } = JSON.parse(fs.readFileSync(casesFile, 'utf8'))
         hashEntry(hash, 'render-policy', Buffer.from(JSON.stringify(policy)))
         for (const effectId of [...new Set(parityCase.effects)].sort()) {
-            if (!cases?.[effectId]) throw new Error(`${effectId}: render case is missing`)
-            hashEntry(hash, `render-case:${effectId}`, Buffer.from(JSON.stringify(cases[effectId])))
+            const renderCase = cases && typeof cases === 'object' && !Array.isArray(cases) && Object.hasOwn(cases, effectId)
+                ? cases[effectId]
+                : undefined
+            if (!renderCase) throw new Error(`${effectId}: render case is missing`)
+            hashEntry(hash, `render-case:${effectId}`, Buffer.from(JSON.stringify(renderCase)))
         }
     }
     return hash.digest('hex')

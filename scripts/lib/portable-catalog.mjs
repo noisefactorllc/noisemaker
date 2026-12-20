@@ -20,6 +20,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
+import { RESERVED_KEYS } from '../../shaders/src/portable/grammar.js'
+import { validateDeclaredIncludes } from '../../shaders/src/portable/includes.js'
 import { composeCatalogCapabilities } from '../../shaders/src/portable/instantiate.js'
 // The engine's capability providers, which the catalog's effects compose.
 import { mediaDimensionsProvider, wormOverlayProvider, programCameraProvider } from '../../shaders/src/portable/providers/index.js'
@@ -100,16 +102,21 @@ export function readShaderFiles(dir) {
         if (!fs.existsSync(folder)) continue
         for (const name of fs.readdirSync(folder).sort(compareNames)) {
             const extension = path.extname(name)
-            const stage = extensions[extension]
+            const stage = Object.hasOwn(extensions, extension) ? extensions[extension] : undefined
             if (!stage) continue
             const program = name.slice(0, -extension.length)
-            ;(shaders[program] ??= {})[stage] = fs.readFileSync(path.join(folder, name), 'utf8')
+            if (RESERVED_KEYS.includes(program)) {
+                throw new Error(`${program} is a reserved name and cannot name a program`)
+            }
+            if (!Object.hasOwn(shaders, program)) shaders[program] = {}
+            shaders[program][stage] = fs.readFileSync(path.join(folder, name), 'utf8')
         }
     }
     return shaders
 }
 
 const isAliasMap = value => value !== null && typeof value === 'object' && !Array.isArray(value) &&
+    !Object.hasOwn(value, '__proto__') &&
     Object.entries(value).every(([from, to]) => typeof from === 'string' && typeof to === 'string' && to.length > 0)
 
 /**
@@ -135,17 +142,29 @@ export function readDefinitionJson(dir, { catalog = false } = {}) {
         }
         if (raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.includes) && raw.includes.length > 0) {
             const shadersRoot = path.join(REPO_ROOT, 'shaders')
+            const sharedRoot = canonicalPath(path.join(shadersRoot, 'shared'))
             for (const inc of raw.includes) {
                 if (typeof inc !== 'string' || !inc.startsWith('shared/')) continue
+                const incDiagnostics = []
+                validateDeclaredIncludes([inc], incDiagnostics)
+                if (incDiagnostics.length > 0) continue
                 const catalogShared = path.join(shadersRoot, inc)
-                if (!fs.existsSync(catalogShared) || !fs.statSync(catalogShared).isFile()) {
+                const resolvedShared = canonicalPath(catalogShared)
+                if (!resolvedShared.startsWith(`${sharedRoot}${path.sep}`)) {
+                    return {
+                        definition: null,
+                        shaders: null,
+                        diagnostics: [{ code: 'invalid-include-path', path: inc, message: `${inc} escapes catalog shaders/shared/` }],
+                    }
+                }
+                if (!fs.existsSync(resolvedShared) || !fs.statSync(resolvedShared).isFile()) {
                     return {
                         definition: null,
                         shaders: null,
                         diagnostics: [{ code: 'missing-include', path: inc, message: `missing catalog shared shader shaders/${inc}` }],
                     }
                 }
-                const catalogBytes = new Uint8Array(fs.readFileSync(catalogShared))
+                const catalogBytes = new Uint8Array(fs.readFileSync(resolvedShared))
                 if (files.has(inc)) {
                     const existingBytes = files.get(inc)
                     if (existingBytes.length !== catalogBytes.length || existingBytes.some((b, i) => b !== catalogBytes[i])) {
@@ -1152,7 +1171,10 @@ export function baselineExportShapes(baselinePath = BASELINE) {
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
     const shapes = new Map()
     for (const [id, kind] of baseline.exportKinds) {
-        const classes = baseline.metadata?.[id]?.classes ?? []
+        const meta = baseline.metadata && typeof baseline.metadata === 'object' && !Array.isArray(baseline.metadata) && Object.hasOwn(baseline.metadata, id)
+            ? baseline.metadata[id]
+            : undefined
+        const classes = meta?.classes ?? []
         // The class the module defines: the class exported, or the named
         // subclass of Effect that an instance export is made from.
         const className = classes[0] && classes[0] !== 'Effect' ? classes[0] : undefined

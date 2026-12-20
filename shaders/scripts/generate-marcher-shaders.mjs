@@ -651,7 +651,15 @@ const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPat
 if (isMain) {
   const checkOnly = process.argv.includes('--check')
   const outDirIndex = process.argv.indexOf('--out-dir')
-  const outDir = outDirIndex === -1 ? repoRoot : path.resolve(process.argv[outDirIndex + 1])
+  let outDir = repoRoot
+  if (outDirIndex !== -1) {
+    const outDirArg = process.argv[outDirIndex + 1]
+    if (!outDirArg || outDirArg.startsWith('-')) {
+      console.error('--out-dir requires a directory path')
+      process.exit(2)
+    }
+    outDir = path.resolve(outDirArg)
+  }
   let drift = 0
 
   for (const file of generatedMarcherShaders()) {
