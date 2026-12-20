@@ -77,22 +77,32 @@ export function parseDefineVariantsArgs(argv = process.argv.slice(2)) {
 }
 
 export function formatVariantError(err) {
-    if (err && typeof err === 'object' && typeof err.message === 'string') {
-        return err.message.split('\n')[0]
+    if (err && typeof err === 'object') {
+        try {
+            if (typeof err.message === 'string') {
+                return err.message.split('\n')[0]
+            }
+        } catch {
+            // Fall through to safe stringification.
+        }
     }
     if (typeof err === 'symbol') return err.toString()
     try {
         return String(err).split('\n')[0]
     } catch {
-        return Object.prototype.toString.call(err)
+        try {
+            return Object.prototype.toString.call(err)
+        } catch {
+            return '[unprintable]'
+        }
     }
 }
 
 export function buildVariantViewerUrl(viewerBase, effect) {
-    if (typeof viewerBase !== 'string' || !viewerBase.trim() || viewerBase.includes('\0')) {
+    if (typeof viewerBase !== 'string' || !viewerBase.trim() || viewerBase !== viewerBase.trim() || viewerBase.includes('\0')) {
         throw new TypeError('buildVariantViewerUrl requires a non-empty viewerBase URL string')
     }
-    if (typeof effect !== 'string' || !effect.trim() || effect.includes('\0')) {
+    if (typeof effect !== 'string' || !effect.trim() || effect !== effect.trim() || effect.includes('\0')) {
         throw new TypeError('buildVariantViewerUrl requires a non-empty effect string without NUL bytes')
     }
     let parsed
@@ -104,7 +114,10 @@ export function buildVariantViewerUrl(viewerBase, effect) {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         throw new RangeError(`buildVariantViewerUrl requires an http or https viewerBase URL (got ${parsed.protocol})`)
     }
-    if (parsed.search || parsed.hash) {
+    if (parsed.username || parsed.password) {
+        throw new RangeError('buildVariantViewerUrl requires a viewerBase URL without embedded credentials')
+    }
+    if (parsed.search || parsed.hash || viewerBase.includes('?') || viewerBase.includes('#')) {
         throw new RangeError('buildVariantViewerUrl requires a viewerBase URL without query or hash')
     }
     return `${viewerBase}?backend=glsl&effect=${encodeURIComponent(effect)}`

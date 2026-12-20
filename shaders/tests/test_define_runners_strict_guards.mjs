@@ -76,3 +76,42 @@ test('test-define-variants.mjs guards direct entry and validates CLI args and va
     assert.equal(formatVariantError(Object.create(null)), '[object Object]')
     assert.equal(formatVariantError(null), 'null')
 })
+
+test('define runners guard bare query/hash suffixes, whitespace/credentials in viewerBase, and throwing error/tag getters', async () => {
+    const { buildViewerUrl } = await import(RECOMPILE_URL)
+    const { buildVariantViewerUrl, formatVariantError } = await import(VARIANTS_URL)
+
+    const poisonTag = Object.create(null)
+    Object.defineProperty(poisonTag, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') },
+    })
+    assert.throws(
+        () => buildViewerUrl('http://127.0.0.1:8001/demo/shaders/', poisonTag),
+        { name: 'RangeError', message: /\[unprintable\]/ },
+    )
+    assert.throws(() => buildViewerUrl(' http://127.0.0.1:8001/demo/shaders/ ', 'glsl'), TypeError)
+    assert.throws(() => buildViewerUrl('http://user:pass@127.0.0.1:8001/demo/shaders/', 'glsl'), RangeError)
+    assert.throws(() => buildViewerUrl('http://127.0.0.1:8001/demo/shaders/?', 'glsl'), RangeError)
+    assert.throws(() => buildViewerUrl('http://127.0.0.1:8001/demo/shaders/#', 'glsl'), RangeError)
+
+    assert.throws(() => buildVariantViewerUrl(' http://127.0.0.1:8001/demo/shaders/ ', 'synth.noise'), TypeError)
+    assert.throws(() => buildVariantViewerUrl('http://127.0.0.1:8001/demo/shaders/', ' synth.noise '), TypeError)
+    assert.throws(() => buildVariantViewerUrl('http://user:pass@127.0.0.1:8001/demo/shaders/', 'synth.noise'), RangeError)
+    assert.throws(() => buildVariantViewerUrl('http://127.0.0.1:8001/demo/shaders/?', 'synth.noise'), RangeError)
+    assert.throws(() => buildVariantViewerUrl('http://127.0.0.1:8001/demo/shaders/#', 'synth.noise'), RangeError)
+
+    const throwingMessage = Object.create(null)
+    Object.defineProperty(throwingMessage, 'message', {
+        get() { throw new Error('message boom') },
+    })
+    Object.defineProperty(throwingMessage, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') },
+    })
+    assert.equal(formatVariantError(throwingMessage), '[unprintable]')
+
+    const throwingMessageWithToString = {
+        get message() { throw new Error('message boom') },
+        toString() { return 'fallback line\nsecond' },
+    }
+    assert.equal(formatVariantError(throwingMessageWithToString), 'fallback line')
+})

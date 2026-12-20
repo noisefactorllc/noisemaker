@@ -36,7 +36,11 @@ function formatVal(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
     }
 }
 
@@ -81,7 +85,7 @@ export function parseDefineRecompileArgs(argv = process.argv.slice(2)) {
 }
 
 export function buildViewerUrl(viewerBase, backend) {
-    if (typeof viewerBase !== 'string' || !viewerBase.trim() || viewerBase.includes('\0')) {
+    if (typeof viewerBase !== 'string' || !viewerBase.trim() || viewerBase !== viewerBase.trim() || viewerBase.includes('\0')) {
         throw new TypeError('buildViewerUrl requires a non-empty viewerBase URL string')
     }
     if (typeof backend !== 'string' || !SUPPORTED_BACKENDS.has(backend)) {
@@ -96,7 +100,10 @@ export function buildViewerUrl(viewerBase, backend) {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
         throw new RangeError(`buildViewerUrl requires an http or https viewerBase URL (got ${parsed.protocol})`)
     }
-    if (parsed.search || parsed.hash) {
+    if (parsed.username || parsed.password) {
+        throw new RangeError('buildViewerUrl requires a viewerBase URL without embedded credentials')
+    }
+    if (parsed.search || parsed.hash || viewerBase.includes('?') || viewerBase.includes('#')) {
         throw new RangeError('buildViewerUrl requires a viewerBase URL without query or hash')
     }
     return `${viewerBase}?backend=${backend}&effect=${encodeURIComponent('synth.noise')}`
