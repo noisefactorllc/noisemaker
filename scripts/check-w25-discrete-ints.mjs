@@ -297,6 +297,9 @@ export function parseDiscreteIntArgs(argv = []) {
         if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseDiscreteIntArgs entries must be strings')
         }
+        if (argv[i].includes('\0')) {
+            throw new Error('CLI arguments must not contain NUL bytes')
+        }
     }
     const args = { fixture: null }
     for (let i = 0; i < argv.length; i++) {
@@ -365,7 +368,7 @@ async function main() {
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (typeof argv1 !== 'string' || !argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(argv1))
     } catch {

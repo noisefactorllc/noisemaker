@@ -110,6 +110,7 @@ test('generate-stability-docs.mjs rejects non-string CLI entries, duplicate --ch
 test('check-w25-discrete-ints.mjs rejects non-string CLI entries, invalid requiredIntParams, and malformed approvedParams', async () => {
     assert.throws(() => parseDiscreteIntArgs([123]), TypeError)
     assert.throws(() => parseDiscreteIntArgs([null]), TypeError)
+    assert.throws(() => parseDiscreteIntArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
 
     assert.throws(() => auditEffectDiscreteInts('filter/blur', {}, { requiredIntParams: 'radiusX' }), TypeError)
     assert.throws(() => auditEffectDiscreteInts('filter/blur', {}, { requiredIntParams: [123] }), TypeError)
