@@ -21,7 +21,7 @@
  *   @ns/<namespace>                     -> namespace label
  */
 
-import { readdirSync, existsSync, readFileSync, realpathSync, writeFileSync, statSync } from 'fs'
+import { readdirSync, readFileSync, realpathSync, writeFileSync, statSync } from 'fs'
 import { resolve, dirname, join } from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 
@@ -60,7 +60,7 @@ function safeString(value) {
 
 function isRegularFile(targetPath) {
     try {
-        return existsSync(targetPath) && statSync(targetPath).isFile()
+        return statSync(targetPath).isFile()
     } catch {
         return false
     }
@@ -68,7 +68,7 @@ function isRegularFile(targetPath) {
 
 function isDirectory(targetPath) {
     try {
-        return existsSync(targetPath) && statSync(targetPath).isDirectory()
+        return statSync(targetPath).isDirectory()
     } catch {
         return false
     }
@@ -150,6 +150,9 @@ function addParamStrings(catalog, effectId, globals) {
 export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
     if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
         throw new TypeError('effectsRoot must be a non-empty string without NUL bytes')
+    }
+    if (!isDirectory(effectsRoot)) {
+        throw new Error(`effectsRoot must be an existing directory: ${effectsRoot}`)
     }
     const catalog = {}
 

@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -42,4 +45,15 @@ test('generate-effect-strings.mjs rejects NUL-byte effectsRoot and non-string CL
     await assert.rejects(() => buildCatalog('/tmp/effects\0bad'), TypeError)
     assert.throws(() => parseGenerateEffectStringsArgs([123]), TypeError)
     assert.throws(() => parseGenerateEffectStringsArgs([null]), TypeError)
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'effect-strings-root-guards-'))
+    const fileRoot = path.join(tmpRoot, 'not-a-dir')
+    const missingRoot = path.join(tmpRoot, 'missing-dir')
+    try {
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        await assert.rejects(() => buildCatalog(fileRoot), /effectsRoot must be an existing directory/)
+        await assert.rejects(() => buildCatalog(missingRoot), /effectsRoot must be an existing directory/)
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })
