@@ -13,6 +13,7 @@ import {
     measurePlaybackWrap,
     quantizedLoopRates,
     scanCatalogLoopTerms,
+    scanEffectLoopTerms,
     validateTimeEvenReview,
 } from '../../scripts/lib/w25-loop-check.mjs'
 import { auditCameraRenderer } from '../../scripts/lib/w25-camera.mjs'
@@ -193,6 +194,44 @@ test('w25-loop-check validates repoRoot directories, upfront render options, ids
             () => checkEffectLoop(repo, 'synth/probe', { shared: stubShared }),
             (err) => err instanceof TypeError && /synth\/probe: time-even review must be a plain object/.test(err.message),
         )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('w25-loop-check rejects array/NUL shared options, non-object scopeSets, NUL looping IDs, and whitespace-only effectId segments', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-loop-extra-guards-'))
+    const wavesDir = path.join(tmp, 'shaders', 'tests', 'fixtures', 'w25')
+    const wavesPath = path.join(wavesDir, 'waves.json')
+    try {
+        fs.mkdirSync(wavesDir, { recursive: true })
+        fs.mkdirSync(path.join(tmp, 'shaders', 'effects'), { recursive: true })
+
+        await assert.rejects(
+            () => checkEffectLoop(tmp, 'synth/probe', { shared: { baseUrl: 'http://127.0.0.1:1\0', browser: {} } }),
+            (err) => err instanceof TypeError && /checkEffectLoop shared must be a plain object/.test(err.message),
+        )
+        await assert.rejects(
+            () => checkEffectLoop(tmp, 'synth/probe', { shared: { baseUrl: 'http://127.0.0.1:1', browser: [] } }),
+            (err) => err instanceof TypeError && /checkEffectLoop shared must be a plain object/.test(err.message),
+        )
+
+        for (const badScopeSets of [null, [], 'bad', 123]) {
+            fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: badScopeSets }))
+            await assert.rejects(
+                () => scanCatalogLoopTerms(tmp),
+                (err) => err instanceof TypeError && /waves\.scopeSets must be a plain object/.test(err.message),
+            )
+        }
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { looping: ['synth/noise\0bad'] } }))
+        await assert.rejects(
+            () => scanCatalogLoopTerms(tmp),
+            (err) => err instanceof TypeError && /without NUL bytes/.test(err.message),
+        )
+
+        assert.throws(() => scanEffectLoopTerms(tmp, '   /noise'), /Invalid effectId/)
+        assert.throws(() => scanEffectLoopTerms(tmp, 'synth/   '), /Invalid effectId/)
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }

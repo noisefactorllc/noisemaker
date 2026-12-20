@@ -100,7 +100,7 @@ function validateSeamOptions(caller, {
     if (shared !== null && shared !== undefined) {
         const sharedBaseUrl = ownProp(shared, 'baseUrl')
         const sharedBrowser = ownProp(shared, 'browser')
-        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || !sharedBrowser || typeof sharedBrowser !== 'object') {
+        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || sharedBaseUrl.includes('\0') || !sharedBrowser || typeof sharedBrowser !== 'object' || Array.isArray(sharedBrowser)) {
             throw new TypeError(`${caller} shared must be a plain object with baseUrl and browser`)
         }
     }
@@ -112,15 +112,19 @@ function validateSeamOptions(caller, {
 }
 
 function readLoopingScopeIds(waves) {
-    const rawLooping = ownProp(ownProp(waves, 'scopeSets'), 'looping')
+    const scopeSets = ownProp(waves, 'scopeSets')
+    if (scopeSets !== undefined && !isPlainRecord(scopeSets)) {
+        throw new TypeError('waves.scopeSets must be a plain object')
+    }
+    const rawLooping = ownProp(scopeSets, 'looping')
     if (rawLooping === undefined) return null
     if (!Array.isArray(rawLooping)) {
         throw new TypeError('waves.scopeSets.looping must be an array')
     }
     const ids = []
     for (let i = 0; i < rawLooping.length; i++) {
-        if (!Object.hasOwn(rawLooping, i) || typeof rawLooping[i] !== 'string' || !rawLooping[i].trim()) {
-            throw new TypeError('waves.scopeSets.looping entries must be non-empty strings')
+        if (!Object.hasOwn(rawLooping, i) || typeof rawLooping[i] !== 'string' || !rawLooping[i].trim() || rawLooping[i].includes('\0')) {
+            throw new TypeError('waves.scopeSets.looping entries must be non-empty strings without NUL bytes')
         }
         ids.push(rawLooping[i])
     }
@@ -219,7 +223,7 @@ function resolveSafeEffectDir(repoRoot, effectId) {
         throw new Error(`Invalid effectId: ${formatOptionValue(effectId)}`)
     }
     const parts = effectId.split('/')
-    if (parts.length !== 2 || parts.some(part => !part || part === '.' || part === '..')) {
+    if (parts.length !== 2 || parts.some(part => !part.trim() || part === '.' || part === '..')) {
         throw new Error(`Invalid effectId: ${effectId}`)
     }
     const effectsRoot = path.resolve(repoRoot, 'shaders/effects')
