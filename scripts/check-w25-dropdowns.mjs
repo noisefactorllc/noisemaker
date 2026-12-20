@@ -48,9 +48,48 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function formatChoiceName(value) {
+    if (value === null || value === undefined) return ''
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
+    }
+}
+
+function formatLabelPart(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
+    }
+}
+
+function ownElements(arr) {
+    const out = new Array(arr.length)
+    for (let i = 0; i < arr.length; i += 1) {
+        out[i] = Object.hasOwn(arr, i) ? arr[i] : undefined
+    }
+    return out
+}
+
 export function compareChoiceName(a, b) {
-    const sa = typeof a === 'symbol' ? a.toString() : String(a ?? '')
-    const sb = typeof b === 'symbol' ? b.toString() : String(b ?? '')
+    const sa = formatChoiceName(a)
+    const sb = formatChoiceName(b)
     const la = sa.toLowerCase()
     const lb = sb.toLowerCase()
     if (la < lb) return -1
@@ -60,18 +99,20 @@ export function compareChoiceName(a, b) {
 
 export function sortChoiceNames(selectableKeys) {
     if (!Array.isArray(selectableKeys) || selectableKeys.length === 0) return []
-    const hasLeading = LEADING_SENTINELS.has(selectableKeys[0])
-    const head = hasLeading ? [selectableKeys[0]] : []
-    const tail = hasLeading ? selectableKeys.slice(1) : [...selectableKeys]
+    const items = ownElements(selectableKeys)
+    const hasLeading = LEADING_SENTINELS.has(items[0])
+    const head = hasLeading ? [items[0]] : []
+    const tail = hasLeading ? items.slice(1) : items
     tail.sort(compareChoiceName)
     return [...head, ...tail]
 }
 
 export function isAlphabeticalOrder(selectableKeys) {
     if (!Array.isArray(selectableKeys) || selectableKeys.length <= 1) return true
-    const start = LEADING_SENTINELS.has(selectableKeys[0]) ? 1 : 0
-    for (let i = start + 1; i < selectableKeys.length; i += 1) {
-        if (compareChoiceName(selectableKeys[i - 1], selectableKeys[i]) > 0) {
+    const items = ownElements(selectableKeys)
+    const start = LEADING_SENTINELS.has(items[0]) ? 1 : 0
+    for (let i = start + 1; i < items.length; i += 1) {
+        if (compareChoiceName(items[i - 1], items[i]) > 0) {
             return false
         }
     }
@@ -80,10 +121,11 @@ export function isAlphabeticalOrder(selectableKeys) {
 
 export function firstOutOfOrderPair(selectableKeys) {
     if (!Array.isArray(selectableKeys) || selectableKeys.length <= 1) return null
-    const start = LEADING_SENTINELS.has(selectableKeys[0]) ? 1 : 0
-    for (let i = start + 1; i < selectableKeys.length; i += 1) {
-        if (compareChoiceName(selectableKeys[i - 1], selectableKeys[i]) > 0) {
-            return [selectableKeys[i - 1], selectableKeys[i]]
+    const items = ownElements(selectableKeys)
+    const start = LEADING_SENTINELS.has(items[0]) ? 1 : 0
+    for (let i = start + 1; i < items.length; i += 1) {
+        if (compareChoiceName(items[i - 1], items[i]) > 0) {
+            return [items[i - 1], items[i]]
         }
     }
     return null
@@ -99,7 +141,7 @@ function resolveStdEnumTable(enumPath) {
             return null
         }
     }
-    if (node && typeof node === 'object' && node.value === undefined) {
+    if (isRecord(node) && !Object.hasOwn(node, 'value')) {
         return node
     }
     return null
@@ -135,7 +177,7 @@ export function resolveDropdownChoices(spec) {
         const selectableKeys = Object.keys(table)
         const valueMap = {}
         for (const key of selectableKeys) {
-            Object.defineProperty(valueMap, key, { value: table[key]?.value, enumerable: true, configurable: true, writable: true })
+            Object.defineProperty(valueMap, key, { value: ownProp(table[key], 'value'), enumerable: true, configurable: true, writable: true })
         }
         return {
             source: 'enum',
@@ -163,7 +205,7 @@ export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
         return { checked: false, problems: [] }
     }
 
-    const label = `${effectId}.${paramName}`
+    const label = `${formatLabelPart(effectId)}.${formatLabelPart(paramName)}`
     const problems = []
 
     if (baselineSpec) {
@@ -326,8 +368,10 @@ export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, options = {}) 
 
     for (const entry of catalog) {
         const id = entry.effectId
-        const metadata = baselineDoc?.metadata && typeof baselineDoc.metadata === 'object' ? baselineDoc.metadata : null
-        const baselineDef = metadata && Object.hasOwn(metadata, id) ? metadata[id]?.definition ?? null : null
+        const rawMeta = ownProp(baselineDoc, 'metadata')
+        const metadata = isRecord(rawMeta) ? rawMeta : null
+        const baselineEntry = metadata && Object.hasOwn(metadata, id) ? metadata[id] : null
+        const baselineDef = ownProp(baselineEntry, 'definition') ?? null
         const result = checkDefinitionDropdowns(id, entry.definition, { baselineDefinition: baselineDef })
         if (result.checkedParams > 0) {
             checkedParams += result.checkedParams
@@ -335,7 +379,12 @@ export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, options = {}) 
         }
         if (result.problems.length > 0) {
             failingEffects.push(id)
-            failuresByEffect[id] = result.problems
+            Object.defineProperty(failuresByEffect, id, {
+                value: result.problems,
+                enumerable: true,
+                configurable: true,
+                writable: true,
+            })
         }
     }
 
@@ -411,7 +460,11 @@ async function main() {
             console.error(`FAIL: ${resolvedPath} must contain a JSON object`)
             process.exit(1)
         }
-        const id = def.namespace && (def.func || def.name) ? `${def.namespace}/${def.func || def.name}` : path.basename(resolvedPath)
+        const defNs = ownProp(def, 'namespace')
+        const defFn = ownProp(def, 'func') || ownProp(def, 'name')
+        const id = typeof defNs === 'string' && defNs && typeof defFn === 'string' && defFn
+            ? `${defNs}/${defFn}`
+            : path.basename(resolvedPath)
         const result = checkDefinitionDropdowns(id, def)
         if (result.problems.length > 0) {
             for (const problem of result.problems) console.error(`FAIL: ${problem}`)
@@ -448,7 +501,7 @@ async function main() {
         for (const problem of ratchetProblems) {
             console.error(`FAIL: ${problem}`)
             const idMatch = /^dropdowns: (\S+) failed/.exec(problem)
-            if (idMatch && report.failuresByEffect[idMatch[1]]) {
+            if (idMatch && Object.hasOwn(report.failuresByEffect, idMatch[1])) {
                 for (const detail of report.failuresByEffect[idMatch[1]]) {
                     console.error(`  - ${detail}`)
                 }
