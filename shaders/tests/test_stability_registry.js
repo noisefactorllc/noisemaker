@@ -51,7 +51,7 @@ const STATUS_WORDING = [CALLOUT, GRAMMAR_MARKER, '(Preview)', '(preview)', 'Prev
  * known to be stable.
  */
 const STABLE_HOST_MEMBERS = new Set([
-    'addSink', 'applyParameterValues', 'applyStepParameterValues', 'attachPointResource', 'audioState', 'backend', 'buildUniformBindings',
+    'addSink', 'applyCompositionMedia', 'applyParameterValues', 'applyStepParameterValues', 'attachPointResource', 'audioState', 'backend', 'buildUniformBindings',
     'bundlePath', 'canvas', 'capabilities', 'clearTileRegion', 'colorOutput', 'compile', 'convertParameterForUniform',
     'createFrameExportQueue', 'createPointView', 'currentDsl', 'currentEffect', 'currentFPS', 'deferredFrameCount', 'dispose', 'enums',
     'frameCount', 'getEffectDescription', 'getEffectsFromManifest', 'getFrameTimeStats', 'getLoadedEffectIds',
@@ -59,11 +59,11 @@ const STABLE_HOST_MEMBERS = new Set([
     'isRunning', 'keyOf', 'lastPassCount', 'lastRenderTime', 'lastTime', 'loadEffect', 'loadEffectDefinition',
     'loadEffectFromBundle', 'loadEffectShaders', 'loadEffects', 'loadManifest', 'loadOBJFromString', 'loadOBJFromURL',
     'loadedEffects', 'localize', 'loopDuration', 'manifest', 'midiState', 'moveState', 'pipeline', 'preferredBackend',
-    'registerEffectWithRuntime', 'registerEffectsFromBundle', 'registerEffectsFromBundles', 'registerPortableEffect',
+    'registerComposition', 'registerEffectWithRuntime', 'registerEffectsFromBundle', 'registerEffectsFromBundles', 'registerPortableEffect',
     'registerStarterOpForEffect', 'render', 'renderCubemap', 'renderFrozenPointConsumers', 'resetCanvas', 'resetFrameTimeStats', 'resize',
     'resolveEnumValue', 'setAudioState', 'setLocale', 'setLoopDuration', 'setMidiState', 'setSeed', 'setTileRegion', 'setUniform',
     'softwareRendering', 'start', 'stateKeysOf', 'stepFrame', 'stop', 'switchBackend', 'syncTime', 'toneMapping', 'updateTextureFromSource',
-    'useBundles'
+    'useBundles', 'validateComposition'
 ])
 
 // ---------------------------------------------------------------------------
