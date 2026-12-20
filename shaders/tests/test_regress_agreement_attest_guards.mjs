@@ -277,3 +277,35 @@ test('scripts/regress.js rejects detached typed arrays, detached stdout/stderr b
         /Python simplex output must be a JSON string/,
     )
 })
+
+test('scripts/cross-backend-agreement.mjs rejects NUL flagName/CLI tokens, guards isDirectEntry, and safely formats throwing errors', async () => {
+    const mod = await import('../../scripts/cross-backend-agreement.mjs')
+
+    assert.throws(() => mod.parseCommaList('synth/noise', '--effects\0bad'), TypeError)
+    assert.throws(() => mod.parseCliArgs(['--list\0']), /NUL/i)
+    assert.throws(() => mod.parseCliArgs(['--help\0']), /NUL/i)
+
+    assert.equal(typeof mod.isDirectEntry, 'function')
+    assert.equal(mod.isDirectEntry(null), false)
+    assert.equal(mod.isDirectEntry(123), false)
+    assert.equal(mod.isDirectEntry(''), false)
+    assert.equal(mod.isDirectEntry('/tmp/bad\0script.mjs'), false)
+    assert.equal(mod.isDirectEntry(path.join(repoRoot, 'scripts/cross-backend-agreement.mjs')), true)
+
+    assert.equal(typeof mod.formatErrorMessage, 'function')
+    assert.equal(mod.formatErrorMessage(new Error('boom')), 'boom')
+    assert.equal(mod.formatErrorMessage(Symbol('sym')), 'Symbol(sym)')
+    assert.equal(mod.formatErrorMessage(Object.create(null)), '[object Object]')
+    const throwingGetterErr = {
+        get message() {
+            throw new Error('getter threw')
+        },
+        toString() {
+            throw new Error('toString threw')
+        },
+        get [Symbol.toStringTag]() {
+            throw new Error('toStringTag threw')
+        },
+    }
+    assert.equal(mod.formatErrorMessage(throwingGetterErr), '[unprintable error]')
+})

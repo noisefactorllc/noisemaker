@@ -21,9 +21,31 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+export function formatErrorMessage(error) {
+    if (error !== null && (typeof error === 'object' || typeof error === 'function')) {
+        try {
+            if (typeof error.message === 'string' && error.message.length > 0) {
+                return error.message
+            }
+        } catch {
+            // Fall through when message getter throws.
+        }
+    }
+    if (typeof error === 'symbol') return error.toString()
+    try {
+        return String(error)
+    } catch {
+        try {
+            return Object.prototype.toString.call(error)
+        } catch {
+            return '[unprintable error]'
+        }
+    }
+}
+
 export function parseCommaList(raw, flagName) {
-    if (typeof flagName !== 'string' || !flagName.trim()) {
-        throw new TypeError('flagName must be a non-empty string')
+    if (typeof flagName !== 'string' || !flagName.trim() || flagName.includes('\0')) {
+        throw new TypeError('flagName must be a non-empty string without NUL bytes')
     }
     if (typeof raw !== 'string') {
         throw new Error(`${flagName} must be a non-empty comma-separated list`)
@@ -48,6 +70,9 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     for (let i = 0; i < argv.length; i++) {
         if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
+        }
+        if (argv[i].includes('\0')) {
+            throw new Error('CLI arguments must not contain NUL bytes')
         }
     }
     const { values } = parseArgs({
@@ -79,7 +104,7 @@ export async function main(argv = process.argv.slice(2)) {
     try {
         options = parseCliArgs(argv)
     } catch (error) {
-        console.error(error.message)
+        console.error(formatErrorMessage(error))
         console.error(USAGE)
         process.exitCode = 2
         return
@@ -107,8 +132,12 @@ export async function main(argv = process.argv.slice(2)) {
         let definition = (await import(pathToFileURL(path.join(root, `shaders/effects/${id}/definition.js`)))).default
         if (typeof definition === 'function') definition = new definition()
         const planned = effectCases({ namespace: id.split('/')[0], instance: definition })
-        const sampled = new Set(planned.flatMap(c => Object.keys(c.params)))
-        const globals = isPlainRecord(definition?.globals) ? definition.globals : {}
+        const sampled = new Set(planned.flatMap(c => {
+            const params = ownProp(c, 'params')
+            return isPlainRecord(params) ? Object.keys(params) : []
+        }))
+        const rawGlobals = ownProp(definition, 'globals')
+        const globals = isPlainRecord(rawGlobals) ? rawGlobals : {}
         for (const [name, spec] of Object.entries(globals)) {
             const specType = ownProp(spec, 'type')
             if (typeof specType === 'string' && (['int', 'float'].includes(specType) || /^vec[234]$/.test(specType)) && !sampled.has(name)) unbounded.push(`${id}/${name}`)
@@ -157,7 +186,7 @@ export async function main(argv = process.argv.slice(2)) {
                     emit({ type: 'case', ...c, browser: browserBuild, gpu: { webgl2: a.gpu, webgpu: b.gpu }, ...metrics })
                 } catch (error) {
                     errors++
-                    emit({ type: 'case', ...c, browser: browserBuild, pass: false, error: error.message })
+                    emit({ type: 'case', ...c, browser: browserBuild, pass: false, error: formatErrorMessage(error) })
                 }
                 completed++
                 if (reference.page.isClosed() || candidate.page.isClosed()) break
@@ -175,10 +204,10 @@ export async function main(argv = process.argv.slice(2)) {
     }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     const selfPath = fileURLToPath(import.meta.url)
-    const entryPath = path.resolve(process.argv[1])
+    const entryPath = path.resolve(argv1)
     if (entryPath === selfPath) return true
     try {
         return fsSync.realpathSync(entryPath) === fsSync.realpathSync(selfPath)
