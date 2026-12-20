@@ -36,6 +36,15 @@ export function parseNoiseRangeArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseNoiseRangeArgs requires an argument array')
     }
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i)) continue
+        if (typeof argv[i] !== 'string') {
+            throw new TypeError('parseNoiseRangeArgs requires string arguments')
+        }
+        if (argv[i].includes('\0')) {
+            throw new Error('CLI arguments must not contain NUL bytes')
+        }
+    }
     const out = {
         backend: 'both',
         single: null,

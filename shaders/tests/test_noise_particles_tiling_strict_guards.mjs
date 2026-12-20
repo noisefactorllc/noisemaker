@@ -24,6 +24,9 @@ test('check-w25-noise-range.mjs rejects duplicate flags and conflicting --all + 
     assert.throws(() => parseNoiseRangeArgs(['--effect', 'synth/noise', '--effect', 'synth/solid']), /Duplicate|--effect/i)
     assert.throws(() => parseNoiseRangeArgs(['--backend', 'webgl2', '--backend', 'webgpu']), /Duplicate|--backend/i)
     assert.throws(() => parseNoiseRangeArgs(['--all', '--effect', 'synth/noise']), /cannot be combined|--all|--effect/i)
+    assert.throws(() => parseNoiseRangeArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseNoiseRangeArgs(['--all', '--all', 123]), TypeError)
+    assert.throws(() => parseNoiseRangeArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
 })
 
 test('check-w25-particles.mjs rejects NUL bytes in --fixture and repoRoot', async () => {
