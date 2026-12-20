@@ -37,6 +37,9 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
     }
     const existingObj = isRecord(existing) ? existing : null
     const rawAwaiting = ownProp(existingObj, 'awaiting')
+    if (rawAwaiting !== undefined && !Array.isArray(rawAwaiting)) {
+        throw new TypeError('existing wave document awaiting must be an array')
+    }
     let awaiting = []
     if (Array.isArray(rawAwaiting)) {
         awaiting = []
@@ -48,7 +51,13 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
         }
     }
     const rawExpectedFailures = ownProp(existingObj, 'expectedFailures')
+    if (rawExpectedFailures !== undefined && !isRecord(rawExpectedFailures)) {
+        throw new TypeError('existing wave document expectedFailures must be a plain object')
+    }
     const rawNoiseRangeTolerances = ownProp(existingObj, 'noiseRangeTolerances')
+    if (rawNoiseRangeTolerances !== undefined && !isRecord(rawNoiseRangeTolerances)) {
+        throw new TypeError('existing wave document noiseRangeTolerances must be a plain object')
+    }
     if (!isDirectory(repoRoot)) {
         throw new Error(`buildW25WaveDocument requires an existing repoRoot directory: ${repoRoot}`)
     }

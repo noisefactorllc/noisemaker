@@ -78,3 +78,24 @@ test('generate-effect-strings validates array CLI args, non-empty effectsRoot, a
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('generate-w25-waves rejects malformed existing awaiting, expectedFailures, and noiseRangeTolerances fields', async () => {
+    for (const badAwaiting of ['not-an-array', null, {}, 123]) {
+        await assert.rejects(
+            () => buildW25WaveDocument('/example/root', { awaiting: badAwaiting }),
+            (err) => err instanceof TypeError && /awaiting must be an array/.test(err.message),
+        )
+    }
+    for (const badExpected of [[], null, 'bad', 123]) {
+        await assert.rejects(
+            () => buildW25WaveDocument('/example/root', { expectedFailures: badExpected }),
+            (err) => err instanceof TypeError && /expectedFailures must be a plain object/.test(err.message),
+        )
+    }
+    for (const badTolerances of [[], null, 'bad', 123]) {
+        await assert.rejects(
+            () => buildW25WaveDocument('/example/root', { noiseRangeTolerances: badTolerances }),
+            (err) => err instanceof TypeError && /noiseRangeTolerances must be a plain object/.test(err.message),
+        )
+    }
+})
