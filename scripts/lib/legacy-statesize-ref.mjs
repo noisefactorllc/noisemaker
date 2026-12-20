@@ -85,10 +85,12 @@ function isSkippedCall(call) {
 function walkPlanCalls(node, out = []) {
     if (!node || typeof node !== 'object') return out
     if (Array.isArray(node)) {
-        for (const item of node) walkPlanCalls(item, out)
+        for (let i = 0; i < node.length; i++) {
+            if (Object.hasOwn(node, i)) walkPlanCalls(node[i], out)
+        }
         return out
     }
-    if (node.type === 'Call') {
+    if (ownProp(node, 'type') === 'Call') {
         out.push(node)
         return out
     }
@@ -109,12 +111,13 @@ function lineColToOffset(text, line, col) {
 }
 
 function parseStateSizeArg(arg) {
-    if (arg?.type === 'Func') {
+    const type = ownProp(arg, 'type')
+    if (type === 'Func') {
         return { token: null, value: null, isFunctionSource: true }
     }
     let token = null
-    if (arg?.type === 'Ident') token = arg.name
-    else if (arg?.type === 'Number') token = String(arg.value)
+    if (type === 'Ident') token = ownProp(arg, 'name')
+    else if (type === 'Number') token = String(ownProp(arg, 'value'))
     if (token !== null && Object.hasOwn(STATE_SIZE_VALUE_BY_TOKEN, token)) {
         return { token, value: STATE_SIZE_VALUE_BY_TOKEN[token], isFunctionSource: false }
     }
@@ -131,6 +134,7 @@ export function findParticleEmitterSegments(ast) {
     }
     const segments = []
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+        if (!Object.hasOwn(plans, planIndex)) continue
         const calls = walkPlanCalls(plans[planIndex])
         let current = null
         for (const call of calls) {
@@ -455,7 +459,7 @@ function lookupActiveEffectDef(activeDefs, effectKey, effectFunc) {
     const keys = activeDefs instanceof Map ? [...activeDefs.keys()] : Object.keys(activeDefs)
     for (const key of keys) {
         const def = get(key)
-        if (def && (def.func === effectFunc || key.endsWith(`/${effectFunc}`) || key.endsWith(`.${effectFunc}`))) {
+        if (def && (ownProp(def, 'func') === effectFunc || key.endsWith(`/${effectFunc}`) || key.endsWith(`.${effectFunc}`))) {
             return def
         }
     }
@@ -484,7 +488,8 @@ function resolveGpuTexture(texId, backendTextures, surfaces, frameReadTextures) 
     const readTex = readEntry(frameReadTextures, surfName)
     if (readTex && getTex(readTex)) return { resolvedId: readTex, gpuTex: getTex(readTex) }
     const surf = readEntry(surfaces, surfName)
-    if (surf?.read && getTex(surf.read)) return { resolvedId: surf.read, gpuTex: getTex(surf.read) }
+    const surfRead = ownProp(surf, 'read')
+    if (surfRead && getTex(surfRead)) return { resolvedId: surfRead, gpuTex: getTex(surfRead) }
     return { resolvedId: texId, gpuTex: null }
 }
 
@@ -527,17 +532,27 @@ export function auditInheritedParticleStateSize(options = {}) {
     // 1. Partition passes into emitter segments by effect identity (never inheritsStateSize).
     const segments = []
     let current = null
-    for (const pass of passes) {
-        if (!pass || typeof pass !== 'object') {
+    for (let passIdx = 0; passIdx < passes.length; passIdx++) {
+        if (!Object.hasOwn(passes, passIdx)) {
             problems.push('graph pass entry must be an object')
             continue
         }
-        const func = baseEffectName(pass.effectFunc || pass.effectKey || '')
+        const pass = passes[passIdx]
+        if (!isPlainObject(pass)) {
+            problems.push('graph pass entry must be an object')
+            continue
+        }
+        const passNodeId = ownProp(pass, 'nodeId')
+        const passStateId = ownProp(pass, 'stateId') || passNodeId
+        const passEffectKey = ownProp(pass, 'effectKey')
+        const passEffectFunc = ownProp(pass, 'effectFunc')
+        const passId = ownProp(pass, 'id')
+        const func = baseEffectName(passEffectFunc || passEffectKey || '')
         if (func === 'pointsEmit') {
-            if (!current || current.emitterNodeId !== pass.nodeId) {
+            if (!current || current.emitterNodeId !== passNodeId) {
                 current = {
-                    emitterNodeId: pass.nodeId,
-                    emitterStateId: pass.stateId || pass.nodeId,
+                    emitterNodeId: passNodeId,
+                    emitterStateId: passStateId,
                     emitterPasses: [],
                     downstreamPasses: [],
                     stepsByNode: new Map(),
@@ -545,32 +560,32 @@ export function auditInheritedParticleStateSize(options = {}) {
                 segments.push(current)
             }
             current.emitterPasses.push(pass)
-            if (!current.stepsByNode.has(pass.nodeId)) {
-                current.stepsByNode.set(pass.nodeId, {
-                    nodeId: pass.nodeId,
-                    stateId: pass.stateId || pass.nodeId,
-                    effectKey: pass.effectKey,
+            if (!current.stepsByNode.has(passNodeId)) {
+                current.stepsByNode.set(passNodeId, {
+                    nodeId: passNodeId,
+                    stateId: passStateId,
+                    effectKey: passEffectKey,
                     effectFunc: 'pointsEmit',
                     passes: [],
                 })
             }
-            current.stepsByNode.get(pass.nodeId).passes.push(pass)
+            current.stepsByNode.get(passNodeId).passes.push(pass)
         } else if (PARTICLE_DOWNSTREAM_EFFECTS.has(func)) {
             if (!current) {
-                problems.push(`downstream particle pass ${pass.id} (${func}) appears before any pointsEmit`)
+                problems.push(`downstream particle pass ${passId} (${func}) appears before any pointsEmit`)
                 continue
             }
             current.downstreamPasses.push(pass)
-            if (!current.stepsByNode.has(pass.nodeId)) {
-                current.stepsByNode.set(pass.nodeId, {
-                    nodeId: pass.nodeId,
-                    stateId: pass.stateId || pass.nodeId,
-                    effectKey: pass.effectKey,
+            if (!current.stepsByNode.has(passNodeId)) {
+                current.stepsByNode.set(passNodeId, {
+                    nodeId: passNodeId,
+                    stateId: passStateId,
+                    effectKey: passEffectKey,
                     effectFunc: func,
                     passes: [],
                 })
             }
-            current.stepsByNode.get(pass.nodeId).passes.push(pass)
+            current.stepsByNode.get(passNodeId).passes.push(pass)
         }
     }
 
@@ -586,11 +601,11 @@ export function auditInheritedParticleStateSize(options = {}) {
 
     for (let i = 0; i < segments.length; i++) {
         const seg = segments[i]
-        const expectedEmitter = expectedEmitters[i]
-        if (!expectedEmitter || typeof expectedEmitter !== 'object') {
+        if (!Object.hasOwn(expectedEmitters, i) || !isPlainObject(expectedEmitters[i])) {
             problems.push(`expectedEmitters[${i}] must be an object`)
             continue
         }
+        const expectedEmitter = expectedEmitters[i]
         const expectedSize = ownProp(expectedEmitter, 'stateSize')
         const expectedUniform = ownProp(expectedEmitter, 'isFunctionSource') === true ? '__function__' : expectedSize
         const scopedParam = `stateSize_${seg.emitterNodeId}`
@@ -658,11 +673,17 @@ export function auditInheritedParticleStateSize(options = {}) {
                     // Collect all texture IDs bound by this step's passes whose prefix matches texName
                     const bound = new Set()
                     for (const p of step.passes) {
-                        for (const v of Object.values(p.inputs || {})) {
-                            if (typeof v === 'string' && (v === texName || v.startsWith(`${texName}_`))) bound.add(v)
+                        const pInputs = ownProp(p, 'inputs')
+                        if (isPlainObject(pInputs)) {
+                            for (const v of Object.values(pInputs)) {
+                                if (typeof v === 'string' && (v === texName || v.startsWith(`${texName}_`))) bound.add(v)
+                            }
                         }
-                        for (const v of Object.values(p.outputs || {})) {
-                            if (typeof v === 'string' && (v === texName || v.startsWith(`${texName}_`))) bound.add(v)
+                        const pOutputs = ownProp(p, 'outputs')
+                        if (isPlainObject(pOutputs)) {
+                            for (const v of Object.values(pOutputs)) {
+                                if (typeof v === 'string' && (v === texName || v.startsWith(`${texName}_`))) bound.add(v)
+                            }
                         }
                     }
                     const boundInGraph = [...bound].filter((k) => resolveTextureEntry(textures, k) !== undefined)
