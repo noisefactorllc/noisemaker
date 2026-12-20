@@ -371,7 +371,15 @@ export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('readNoiseRangeCases requires a non-empty repoRoot path without NUL bytes')
     }
-    return JSON.parse(fs.readFileSync(path.join(repoRoot, NOISE_RANGE_CASES_RELATIVE), 'utf8'))
+    const casesPath = path.join(repoRoot, NOISE_RANGE_CASES_RELATIVE)
+    if (fs.existsSync(casesPath) && !fs.statSync(casesPath).isFile()) {
+        throw new Error(`${NOISE_RANGE_CASES_RELATIVE} must be a regular file`)
+    }
+    const parsed = JSON.parse(fs.readFileSync(casesPath, 'utf8'))
+    if (!isPlainObject(parsed)) {
+        throw new Error(`${NOISE_RANGE_CASES_RELATIVE} must contain a JSON object`)
+    }
+    return parsed
 }
 
 /**
@@ -393,9 +401,10 @@ export function resolveActiveTolerances(effectId, backendName, options = {}) {
     const recordedTolerances = ownOrDefault(opts, 'recordedTolerances', null)
     const measuredTolerances = ownOrDefault(opts, 'measuredTolerances', null)
     const requireRecordedTolerance = ownOrDefault(opts, 'requireRecordedTolerance', false)
-    const recorded = isPlainObject(recordedTolerances) && Object.hasOwn(recordedTolerances, backendName)
-        ? recordedTolerances[backendName] ?? null
+    const rawRecorded = isPlainObject(recordedTolerances) && Object.hasOwn(recordedTolerances, backendName)
+        ? recordedTolerances[backendName]
         : null
+    const recorded = isPlainObject(rawRecorded) ? rawRecorded : null
     if (recorded) {
         return { ok: true, tolerances: recorded, violation: null }
     }
@@ -433,12 +442,15 @@ export function parseStepPlaceholderBindings(dslTemplate) {
     for (let i = 0; i < withoutWrite.length; i++) {
         const ch = withoutWrite[i]
         if (ch === '(') depth++
-        else if (ch === ')') depth--
-        else if (ch === '.' && depth === 0) {
+        else if (ch === ')') {
+            depth--
+            if (depth < 0) return null
+        } else if (ch === '.' && depth === 0) {
             calls.push(withoutWrite.slice(start, i))
             start = i + 1
         }
     }
+    if (depth !== 0) return null
     calls.push(withoutWrite.slice(start))
 
     const bindings = []
@@ -557,6 +569,12 @@ async function openNoiseRangeBackendPage({
  * grid on WebGL2 and/or WebGPU using private raw-float texture readback.
  */
 export async function measureEffectNoiseRange(effectId, options = {}) {
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('measureEffectNoiseRange requires a non-empty string effectId without NUL bytes')
+    }
+    if (options !== undefined && options !== null && !isPlainObject(options)) {
+        throw new TypeError('measureEffectNoiseRange options must be a plain object')
+    }
     const opts = options ?? {}
     const repoRoot = ownOrDefault(opts, 'repoRoot', REPO_ROOT)
     const backend = ownOrDefault(opts, 'backend', 'both')
@@ -575,7 +593,7 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
     }
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((b) => BACKENDS.includes(b))) {
-        throw new Error(`backend must be webgl2, webgpu or both, not ${backend}`)
+        throw new Error(`backend must be webgl2, webgpu or both, not ${formatValue(backend)}`)
     }
     const [width, height] = ownProp(doc, 'resolution')
     const time = ownProp(doc, 'time')
@@ -624,8 +642,8 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
     try {
         if (ownsSession) {
             const harness = await import('../../vendor/shade-mcp/harness/index.js')
-            releaseServer = harness.releaseServer
             baseUrl = await harness.acquireServer(0, repoRoot, process.env.SHADE_EFFECTS_DIR)
+            releaseServer = harness.releaseServer
             browser = await launchShaderTestBrowser()
         }
         const effectIdsToLoad = collectRequiredCatalogEffects([effectId], doc)
@@ -753,6 +771,9 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
  * one page per backend.
  */
 export async function measureCatalogNoiseRange(options = {}) {
+    if (options !== undefined && options !== null && !isPlainObject(options)) {
+        throw new TypeError('measureCatalogNoiseRange options must be a plain object')
+    }
     const opts = options ?? {}
     const repoRoot = ownOrDefault(opts, 'repoRoot', REPO_ROOT)
     const ids = ownProp(opts, 'ids')
@@ -766,7 +787,7 @@ export async function measureCatalogNoiseRange(options = {}) {
     const targets = ids ?? Object.keys(isPlainObject(docCases) ? docCases : {}).sort()
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((b) => BACKENDS.includes(b))) {
-        throw new Error(`backend must be webgl2, webgpu or both, not ${backend}`)
+        throw new Error(`backend must be webgl2, webgpu or both, not ${formatValue(backend)}`)
     }
     const [width, height] = ownProp(doc, 'resolution')
     const [

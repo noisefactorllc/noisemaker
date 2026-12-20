@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
     collectRequiredCatalogEffects,
@@ -7,8 +10,12 @@ import {
     decodeRawTextureValues,
     encodeFloat16,
     evaluateNoiseRangeGrid,
+    measureCatalogNoiseRange,
     measureChannelPercentiles,
+    measureEffectNoiseRange,
+    parseStepPlaceholderBindings,
     percentile,
+    readNoiseRangeCases,
     renderNoiseCaseDsl,
     resolveActiveTolerances,
 } from '../../scripts/lib/w25-noise-range.mjs'
@@ -197,5 +204,75 @@ test('collectRequiredCatalogEffects skips sparse array holes under Array.prototy
         )
     } finally {
         delete Array.prototype[0]
+    }
+})
+
+test('w25-noise-range validates readNoiseRangeCases files/objects, non-plain recorded tolerances, unbalanced templates, and measure* options/Symbol backends', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-noise-range-cases-'))
+    try {
+        const casesDir = path.join(tmp, 'shaders', 'tests', 'fixtures', 'w25')
+        fs.mkdirSync(casesDir, { recursive: true })
+        const casesPath = path.join(casesDir, 'noise-range-cases.json')
+
+        fs.mkdirSync(casesPath)
+        assert.throws(() => readNoiseRangeCases(tmp), /regular file/)
+        fs.rmSync(casesPath, { recursive: true, force: true })
+
+        fs.writeFileSync(casesPath, '[]\n')
+        assert.throws(() => readNoiseRangeCases(tmp), /JSON object/)
+
+        fs.writeFileSync(casesPath, 'null\n')
+        assert.throws(() => readNoiseRangeCases(tmp), /JSON object/)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    for (const badRecorded of [[], 'bad', 123, true]) {
+        const resolved = resolveActiveTolerances('synth/noise', 'webgl2', {
+            recordedTolerances: { webgl2: badRecorded },
+            requireRecordedTolerance: true,
+        })
+        assert.equal(resolved.ok, false)
+        assert.equal(resolved.tolerances, null)
+        assert.equal(resolved.violation.kind, 'missing-tolerance')
+    }
+
+    assert.equal(
+        parseStepPlaceholderBindings('search synth\nnoise(seed: {seed}.write(o0)\nrender(o0)'),
+        null,
+    )
+    assert.equal(
+        parseStepPlaceholderBindings('search synth\nnoise(seed: {seed})).write(o0)\nrender(o0)'),
+        null,
+    )
+
+    const sym = Symbol('gpu')
+    const badTag = makeThrowingTagObject()
+    await assert.rejects(() => measureEffectNoiseRange('', {}), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise\0bad', {}), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', []), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', 'bad'), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange([]), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange('bad'), TypeError)
+
+    const fakeDoc = {
+        resolution: [8, 8],
+        time: 0,
+        seeds: [1],
+        channels: ['r'],
+        percentiles: { low: 0.005, high: 0.995 },
+        cases: {
+            'synth/noise': { dslTemplate: 'search synth\nnoise(seed: {seed}).write(o0)\nrender(o0)' },
+        },
+    }
+    for (const badBackend of [sym, badTag]) {
+        await assert.rejects(
+            () => measureEffectNoiseRange('synth/noise', { casesDoc: fakeDoc, backend: badBackend }),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /backend must be webgl2, webgpu or both/.test(err.message),
+        )
+        await assert.rejects(
+            () => measureCatalogNoiseRange({ casesDoc: fakeDoc, ids: ['synth/noise'], backend: badBackend }),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /backend must be webgl2, webgpu or both/.test(err.message),
+        )
     }
 })
