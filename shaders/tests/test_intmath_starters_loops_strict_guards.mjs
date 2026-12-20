@@ -19,6 +19,22 @@ test('check-w25-integer-math.mjs rejects non-string CLI entries, duplicate flags
 
     await assert.rejects(() => scanCatalogFloatHashes('/tmp/root\0bad'), /without NUL bytes/i)
     await assert.rejects(() => discreteIntProblems('/tmp/root\0bad'), /without NUL bytes/i)
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-intmath-dir-guards-'))
+    const fileRoot = path.join(tmpRoot, 'not-a-dir')
+    const missingRoot = path.join(tmpRoot, 'missing-root')
+    try {
+        fs.writeFileSync(fileRoot, 'not a directory\n')
+        await assert.rejects(() => scanCatalogFloatHashes(fileRoot), /requires an existing repoRoot directory/)
+        await assert.rejects(() => scanCatalogFloatHashes(missingRoot), /requires an existing repoRoot directory/)
+        await assert.rejects(() => discreteIntProblems(fileRoot), /requires an existing repoRoot directory/)
+        await assert.rejects(() => discreteIntProblems(missingRoot), /requires an existing repoRoot directory/)
+
+        // Explicit non-object options must still fail with TypeError before directory checks
+        await assert.rejects(() => discreteIntProblems(missingRoot, []), TypeError)
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })
 
 test('check-w25-starters.mjs rejects non-string CLI entries, duplicate flags, and NUL-byte roots', async () => {

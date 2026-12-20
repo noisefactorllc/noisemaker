@@ -30,6 +30,65 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function resolveContainedPath(baseDir, relPath) {
+    if (typeof relPath !== 'string' || !relPath.trim() || relPath.includes('\0')) {
+        return null
+    }
+    const root = path.resolve(baseDir)
+    const resolved = path.resolve(root, relPath)
+    const rel = path.relative(root, resolved)
+    if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+        return null
+    }
+    return resolved
+}
+
+function formatDiagnostic(value) {
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function extractErrorText(error) {
+    if (error && (typeof error === 'object' || typeof error === 'function')) {
+        try {
+            if (typeof error.stack === 'string' && error.stack) return error.stack
+        } catch {
+            // Fall through to message/diagnostic formatting.
+        }
+        try {
+            if (typeof error.message === 'string' && error.message) return error.message
+        } catch {
+            // Fall through to safe diagnostic formatting.
+        }
+    }
+    return formatDiagnostic(error)
+}
+
 function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
@@ -57,6 +116,9 @@ export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('scanCatalogFloatHashes requires a non-empty repoRoot path without NUL bytes')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`scanCatalogFloatHashes requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const effectsRoot = path.join(repoRoot, 'shaders/effects')
     const catalog = effectDirectories(effectsRoot)
     const failingIds = []
@@ -65,8 +127,8 @@ export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
         const dir = entry.directory
         const files = collectShaderEntries(readShaderFiles(dir))
         for (const sharedRel of effectSharedShaderFiles(repoRoot, entry.effectId)) {
-            const absShared = path.join(repoRoot, sharedRel)
-            if (fs.existsSync(absShared) && fs.statSync(absShared).isFile()) {
+            const absShared = resolveContainedPath(repoRoot, sharedRel)
+            if (absShared && isRegularFile(absShared)) {
                 files.push({ file: sharedRel, source: fs.readFileSync(absShared, 'utf8') })
             }
         }
@@ -93,6 +155,9 @@ export async function discreteIntProblems(repoRoot = REPO_ROOT, options = {}) {
     }
     const opts = isPlainRecord(options) ? options : {}
     const approvedParams = ownOr(opts, 'approvedParams', APPROVED_DISCRETE_INT_PARAMS)
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`discreteIntProblems requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const result = await checkW25DiscreteInts(repoRoot, { approvedParams })
     return result.violations.map((v) => `discrete int ${v.effectId}.${v.param}: ${v.reason}`)
 }
@@ -126,8 +191,12 @@ async function main() {
     if (writeExpected) {
         const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const doc = readW25Waves(REPO_ROOT)
+        if (!isPlainRecord(doc)) {
+            throw new Error(`Missing or invalid wave file at ${wavePath}`)
+        }
+        const existingExpected = ownProp(doc, 'expectedFailures')
         doc.expectedFailures = {
-            ...(doc.expectedFailures || {}),
+            ...(isPlainRecord(existingExpected) ? existingExpected : {}),
             integerMath: scan.failingIds,
         }
         fs.writeFileSync(wavePath, `${JSON.stringify(doc, null, 2)}\n`)
@@ -136,6 +205,9 @@ async function main() {
     }
 
     const waveFile = readW25Waves(REPO_ROOT)
+    if (!isPlainRecord(waveFile)) {
+        throw new Error(`Missing or invalid wave file at ${path.join(REPO_ROOT, W25_WAVES_RELATIVE)}`)
+    }
     const checkProblems = evaluateCheckResults(waveFile, { integerMath: scan.failingIds })
     const ratchetProblems = await validateW25Ratchet(REPO_ROOT, {
         checkFailures: { integerMath: scan.failingIds },
@@ -161,7 +233,7 @@ function isDirectEntry() {
 
 if (isDirectEntry()) {
     main().catch((error) => {
-        console.error(error?.stack || error?.message || String(error))
+        console.error(extractErrorText(error))
         process.exit(1)
     })
 }
