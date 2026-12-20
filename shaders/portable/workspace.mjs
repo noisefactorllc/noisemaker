@@ -37,11 +37,68 @@ function fileMap(files, label) {
         require(file.encoding === 'utf8' || file.encoding === 'binary', `${label}/${path} encoding must be utf8 or binary`);
         require(file.encoding === 'utf8' ? typeof file.data === 'string' : file.data instanceof Uint8Array,
             `${label}/${path} data must be ${file.encoding === 'utf8' ? 'a string' : 'a Uint8Array'}`);
+        if (file.encoding === 'binary') {
+            require(!file.data.buffer?.detached, `${label}/${path} data buffer is detached`);
+        }
     }
 }
 
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined);
+const isSharedBuffer = buffer => typeof SharedArrayBuffer === 'function' && buffer instanceof SharedArrayBuffer;
+
+function copyBytes(bytes) {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return copy;
+}
+
+function stripFileMapData(fileMapValue) {
+    const stripped = {};
+    for (const [path, file] of Object.entries(fileMapValue)) {
+        Object.defineProperty(stripped, path, {
+            value: { encoding: file.encoding },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        });
+    }
+    return stripped;
+}
+
+function cloneFileMap(fileMapValue) {
+    const cloned = {};
+    for (const [path, file] of Object.entries(fileMapValue)) {
+        Object.defineProperty(cloned, path, {
+            value: {
+                encoding: file.encoding,
+                data: file.encoding === 'binary' ? copyBytes(file.data) : file.data,
+            },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        });
+    }
+    return cloned;
+}
+
+function cloneWorkspace(workspace) {
+    return {
+        format: workspace.format,
+        version: workspace.version,
+        id: workspace.id,
+        revision: workspace.revision,
+        effects: workspace.effects.map(effect => ({
+            id: effect.id,
+            files: cloneFileMap(effect.files),
+        })),
+        assets: cloneFileMap(workspace.assets),
+        composition: {
+            dsl: workspace.composition.dsl,
+            effectIds: [...workspace.composition.effectIds],
+        },
+    };
+}
 
 function functionName(files) {
     const file = Object.hasOwn(files, 'definition.json') ? files['definition.json'] : undefined;
@@ -135,14 +192,27 @@ function utf8(text) {
 
 export function packWorkspace(workspace) {
     validate(workspace);
-    const manifest = structuredClone(workspace);
-    for (const effect of manifest.effects) {
-        for (const file of Object.values(effect.files)) delete file.data;
-    }
-    for (const file of Object.values(manifest.assets)) delete file.data;
+    const manifest = {
+        format: workspace.format,
+        version: workspace.version,
+        id: workspace.id,
+        revision: workspace.revision,
+        effects: workspace.effects.map(effect => ({
+            id: effect.id,
+            files: stripFileMapData(effect.files),
+        })),
+        assets: stripFileMapData(workspace.assets),
+        composition: {
+            dsl: workspace.composition.dsl,
+            effectIds: [...workspace.composition.effectIds],
+        },
+    };
     const entries = [[MANIFEST, utf8(JSON.stringify(manifest, null, 2) + '\n')]];
     for (const [entry, file] of files(workspace)) {
-        entries.push([entry, file.encoding === 'utf8' ? utf8(file.data) : file.data]);
+        const raw = file.encoding === 'utf8'
+            ? utf8(file.data)
+            : (isSharedBuffer(file.data.buffer) ? copyBytes(file.data) : file.data);
+        entries.push([entry, raw]);
     }
 
     const locals = [];
@@ -197,14 +267,19 @@ export function packWorkspace(workspace) {
 
 export function unpackWorkspace(packed) {
     let bytes;
-    if (packed instanceof Uint8Array) {
-        bytes = packed;
-    } else if (packed instanceof ArrayBuffer) {
+    if (packed instanceof ArrayBuffer) {
+        require(!packed.detached, 'packed workspace buffer is detached');
         bytes = new Uint8Array(packed);
+    } else if (isSharedBuffer(packed)) {
+        bytes = copyBytes(new Uint8Array(packed));
     } else if (ArrayBuffer.isView(packed)) {
+        require(!packed.buffer?.detached, 'packed workspace buffer is detached');
         bytes = new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength);
     } else {
         throw new TypeError('packed workspace must be binary data');
+    }
+    if (isSharedBuffer(bytes.buffer)) {
+        bytes = copyBytes(bytes);
     }
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const endAt = bytes.length - 22;
@@ -335,7 +410,7 @@ function findEffect(workspace, id) {
 
 export function exportEffect(workspace, effectId) {
     validate(workspace);
-    return structuredClone(findEffect(workspace, effectId).files);
+    return cloneFileMap(findEffect(workspace, effectId).files);
 }
 
 // Produces a detached candidate. Consumers compile/render it before committing
@@ -347,8 +422,8 @@ export function replaceEffect(workspace, effectId, files, options = {}) {
     const effect = findEffect(workspace, effectId);
     fileMap(files, `effect ${effectId}`);
     require(functionName(effect.files) === functionName(files), 'replacement changes function identity');
-    const candidate = structuredClone(workspace);
-    findEffect(candidate, effectId).files = structuredClone(files);
+    const candidate = cloneWorkspace(workspace);
+    findEffect(candidate, effectId).files = cloneFileMap(files);
     candidate.revision += 1;
     return validate(candidate);
 }

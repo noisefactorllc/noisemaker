@@ -205,6 +205,123 @@ test('unpackWorkspace rejects multi-disk ZIPs, encrypted/data-descriptor flags, 
     assert.throws(() => unpackWorkspace(badLocalSize), /mismatched header sizes/)
 })
 
+test('workspace pack/unpack/export/replace detach Buffer and SharedArrayBuffer binary data and reject detached buffers as TypeError', () => {
+    const ws = makeSampleWorkspace()
+    ws.assets['bin.dat'] = { encoding: 'binary', data: new Uint8Array([1, 2, 3, 4]) }
+    ws.effects[0].files['tex.bin'] = { encoding: 'binary', data: new Uint8Array([10, 20, 30, 40]) }
+    const packed = packWorkspace(ws)
+
+    // 1. Node Buffer input must not alias caller memory via Buffer.prototype.slice
+    const buf = Buffer.from(packed)
+    const fromBuf = unpackWorkspace(buf)
+    buf.fill(0xff)
+    assert.equal(Buffer.isBuffer(fromBuf.assets['bin.dat'].data), false)
+    assert.deepEqual(Array.from(fromBuf.assets['bin.dat'].data), [1, 2, 3, 4])
+    assert.deepEqual(Array.from(fromBuf.effects[0].files['tex.bin'].data), [10, 20, 30, 40])
+
+    // 2. SharedArrayBuffer and SAB-backed views unpack cleanly to non-shared detached Uint8Arrays
+    const sabPacked = new SharedArrayBuffer(packed.length + 8)
+    new Uint8Array(sabPacked, 4, packed.length).set(packed)
+    const sabView = new Uint8Array(sabPacked, 4, packed.length)
+    const fromSabView = unpackWorkspace(sabView)
+    sabView.fill(0)
+    assert.ok(fromSabView.assets['bin.dat'].data.buffer instanceof ArrayBuffer)
+    assert.deepEqual(Array.from(fromSabView.assets['bin.dat'].data), [1, 2, 3, 4])
+
+    const sabExact = new SharedArrayBuffer(packed.length)
+    new Uint8Array(sabExact).set(packed)
+    const fromSabDirect = unpackWorkspace(sabExact)
+    new Uint8Array(sabExact).fill(0)
+    assert.ok(fromSabDirect.assets['bin.dat'].data.buffer instanceof ArrayBuffer)
+    assert.deepEqual(Array.from(fromSabDirect.assets['bin.dat'].data), [1, 2, 3, 4])
+
+    // 3. Detached ArrayBuffer and detached view reject cleanly with TypeError
+    const abDetach1 = packed.buffer.slice(0)
+    const detachedView = new Uint8Array(abDetach1)
+    structuredClone(abDetach1, { transfer: [abDetach1] })
+    assert.throws(
+        () => unpackWorkspace(detachedView),
+        (err) => err instanceof TypeError && /buffer is detached/.test(err.message),
+    )
+    assert.throws(
+        () => unpackWorkspace(abDetach1),
+        (err) => err instanceof TypeError && /buffer is detached/.test(err.message),
+    )
+
+    // 4. Detached binary file.data throws TypeError (not DataCloneError) in pack/export/replace
+    const abDetach2 = new ArrayBuffer(4)
+    const detachedBinary = new Uint8Array(abDetach2)
+    structuredClone(abDetach2, { transfer: [abDetach2] })
+    const wsDetached = makeSampleWorkspace()
+    wsDetached.assets['bin.dat'] = { encoding: 'binary', data: detachedBinary }
+    assert.throws(
+        () => packWorkspace(wsDetached),
+        (err) => err instanceof TypeError && /data buffer is detached/.test(err.message),
+    )
+    assert.throws(
+        () => exportEffect(wsDetached, 'fx-one'),
+        (err) => err instanceof TypeError && /data buffer is detached/.test(err.message),
+    )
+    const filesDetached = {
+        ...ws.effects[0].files,
+        'tex.bin': { encoding: 'binary', data: detachedBinary },
+    }
+    assert.throws(
+        () => replaceEffect(ws, 'fx-one', filesDetached, { expectedRevision: 0 }),
+        (err) => err instanceof TypeError && /data buffer is detached/.test(err.message),
+    )
+
+    // 5. exportEffect, replaceEffect, and packWorkspace detach SharedArrayBuffer-backed binary files
+    const sabAsset = new SharedArrayBuffer(8)
+    const assetView = new Uint8Array(sabAsset, 2, 4)
+    assetView.set([5, 6, 7, 8])
+    const sabEffect = new SharedArrayBuffer(8)
+    const effectView = new Uint8Array(sabEffect, 1, 4)
+    effectView.set([11, 12, 13, 14])
+    const sabRepl = new SharedArrayBuffer(4)
+    const replView = new Uint8Array(sabRepl)
+    replView.set([21, 22, 23, 24])
+
+    const wsSab = makeSampleWorkspace()
+    wsSab.assets['bin.dat'] = { encoding: 'binary', data: assetView }
+    wsSab.effects[0].files['tex.bin'] = { encoding: 'binary', data: effectView }
+
+    const exported = exportEffect(wsSab, 'fx-one')
+    const replFiles = {
+        ...wsSab.effects[0].files,
+        'tex.bin': { encoding: 'binary', data: replView },
+    }
+    const candidate = replaceEffect(wsSab, 'fx-one', replFiles, { expectedRevision: 0 })
+
+    // packWorkspace must not require structuredClone of SharedArrayBuffer binary buffers
+    const origStructuredClone = globalThis.structuredClone
+    globalThis.structuredClone = () => {
+        throw new Error('structuredClone should not be called by packWorkspace')
+    }
+    let packedSab
+    try {
+        packedSab = packWorkspace(wsSab)
+    } finally {
+        globalThis.structuredClone = origStructuredClone
+    }
+
+    // Mutating all original shared buffers must not mutate exported, candidate, or packedSab
+    assetView.fill(99)
+    effectView.fill(99)
+    replView.fill(99)
+
+    assert.ok(exported['tex.bin'].data.buffer instanceof ArrayBuffer)
+    assert.deepEqual(Array.from(exported['tex.bin'].data), [11, 12, 13, 14])
+    assert.ok(candidate.assets['bin.dat'].data.buffer instanceof ArrayBuffer)
+    assert.deepEqual(Array.from(candidate.assets['bin.dat'].data), [5, 6, 7, 8])
+    assert.ok(candidate.effects[0].files['tex.bin'].data.buffer instanceof ArrayBuffer)
+    assert.deepEqual(Array.from(candidate.effects[0].files['tex.bin'].data), [21, 22, 23, 24])
+
+    const unpackedSab = unpackWorkspace(packedSab)
+    assert.deepEqual(Array.from(unpackedSab.assets['bin.dat'].data), [5, 6, 7, 8])
+    assert.deepEqual(Array.from(unpackedSab.effects[0].files['tex.bin'].data), [11, 12, 13, 14])
+})
+
 test('buildManifest preserves prototype-named vert/frag stems, normalizes null options, and uses own-property global lookups', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-manifest-guards-'))
     try {
