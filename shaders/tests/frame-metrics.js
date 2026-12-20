@@ -58,10 +58,21 @@ export function computeTemporalDiff(samplesA, samplesB) {
         if (typeof a !== 'number' || !Number.isFinite(a) || typeof b !== 'number' || !Number.isFinite(b)) {
             throw new Error(`computeTemporalDiff: sample values must be finite numbers (index ${i})`)
         }
-        diffSum += Math.abs(a - b)
+        const delta = Math.abs(a - b)
+        if (!Number.isFinite(delta)) {
+            throw new RangeError(`computeTemporalDiff: sample delta overflowed finite range (index ${i})`)
+        }
+        diffSum += delta
+        if (!Number.isFinite(diffSum)) {
+            throw new RangeError(`computeTemporalDiff: accumulated sample diff overflowed finite range (index ${i})`)
+        }
     }
     const samples = samplesA.length / 3
-    return diffSum / (samples * 3 * 255)
+    const meanDiff = diffSum / (samples * 3 * 255)
+    if (!Number.isFinite(meanDiff)) {
+        throw new RangeError('computeTemporalDiff: mean diff overflowed finite range')
+    }
+    return meanDiff
 }
 
 /**

@@ -132,3 +132,16 @@ test('agreement-cases.mjs rejects detached frame buffers, dimension overflow, in
         (err) => err instanceof TypeError && /NUL/i.test(err.message),
     )
 })
+
+test('frame-metrics.js computeTemporalDiff rejects sample delta and accumulator overflow', () => {
+    assert.throws(
+        () => computeTemporalDiff([1e308, 0, 0], [-1e308, 0, 0]),
+        { name: 'RangeError', message: /sample delta overflowed finite range/ },
+    )
+    assert.throws(
+        () => computeTemporalDiff([1e308, 1e308, 0], [0, 0, 0]),
+        { name: 'RangeError', message: /accumulated sample diff overflowed finite range/ },
+    )
+    assert.equal(computeTemporalDiff([10, 20, 30], [10, 20, 30]), 0)
+    assert.equal(computeTemporalDiff([0, 0, 0], [255, 255, 255]), 1)
+})
