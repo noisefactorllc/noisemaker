@@ -311,12 +311,12 @@ Capture is **amortized**: all six faces render on the first activated frame, the
 one face per frame round-robin thereafter. A full refresh therefore takes six
 frames, and the probe keeps updating for the lifetime of the scene.
 
-Sampling takes 24 golden-angle taps around the reflection vector, with the disc
-radius growing as ``roughness²``. Each tap filters the cube linearly, and a face
-holds the same rows on both backends, so both sample the same texels. Background
-pixels are captured with zero alpha, and that alpha blends the probe against its
-fallback. The fallback is environment specular if an ``environment()`` exists.
-If not, the fallback is ``background``.
+The probe lookup uses GGX importance sampling around the reflection vector.
+Each sample selects a mip level from its solid angle and the cubemap's texel
+angle. The renderer generates and box-filters a mip chain for the probe.
+The renderer captures background pixels with zero alpha. Their alpha blends
+the probe against its fallback. Environment specular is the fallback when an
+``environment()`` exists. Otherwise, the fallback is ``background``.
 
 The probe is direction-only: there is no parallax correction, so it is accurate
 at its capture point and approximate elsewhere. It contributes through ambient
@@ -331,10 +331,12 @@ program is straight up and the bottom row straight down, on both backends.
 So a ``gradient()`` whose first colour renders at the top of the frame puts that
 colour in the sky.
 
-Two filtered lookups are built at runtime rather than prefiltered: diffuse takes
-five weighted taps, specular takes 24 golden-angle disc taps with radius growing
-as ``roughness²``. Both are crude by design. There is no mip chain and no
-cosine-convolved irradiance map.
+The renderer samples the environment surface at runtime. The diffuse lookup uses
+weighted directional samples, not a cosine-convolved irradiance map. The
+specular lookup uses GGX importance sampling. Each sample selects a mip level
+from its solid angle and the equirectangular texture's texel angle. The renderer
+copies the environment surface to a scene-owned texture and generates a
+box-filtered mip chain for that copy.
 
 ``intensity`` scales both the diffuse ambient, which replaces the hemisphere, and
 the specular ambient.
