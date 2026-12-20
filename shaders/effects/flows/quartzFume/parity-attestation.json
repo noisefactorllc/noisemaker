@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/quartzFume",
-  "sourceHash": "fae9ee420cd0c85dc3aefd1b555073438c52dec19d8f72a98f24e5f3bce07a42",
+  "sourceHash": "83ce4d50c75765f20a0f544ef6e964efc56bab023ac7af08820a0825485b7f44",
   "caseHash": "ec9d9e4b346703fc9a1175edecbbe535f9dc9b29545f147e81b1dadf52a7935a",
   "resolution": [
     64,

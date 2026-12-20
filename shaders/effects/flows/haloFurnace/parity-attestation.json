@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/haloFurnace",
-  "sourceHash": "b361b7f59489d5ef8c2b518970b96daf85b3bdb4fc4613a5a777aeefac3dfe66",
+  "sourceHash": "9a649b84eab3f94525ee311319a1de0e305367b45af07d9f9da51c31ed9d93e5",
   "caseHash": "f635cba9947742d8b3f00b9121a7ebc2592c239629a05e1a3f385b8d3a1fef8a",
   "resolution": [
     64,
