@@ -5,7 +5,7 @@
  * definition.json as from its legacy definition.js.
  */
 
-import { readdirSync, readFileSync, realpathSync, existsSync, writeFileSync, statSync } from 'fs';
+import { readdirSync, readFileSync, realpathSync, writeFileSync, statSync } from 'fs';
 import { resolve, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { assertNativeCatalogIfRetired, baselineExportShapes, readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs';
@@ -70,14 +70,30 @@ export function isStarterEffect(definition) {
 
 const text = value => (typeof value === 'string' && value ? value : null);
 
+function isDirectory(targetPath) {
+    try {
+        return statSync(targetPath).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return statSync(targetPath).isFile();
+    } catch {
+        return false;
+    }
+}
+
 function scanEffect(effectDir) {
     const result = { glsl: {}, wgsl: {} };
 
     const glslDir = join(effectDir, 'glsl');
-    if (existsSync(glslDir) && statSync(glslDir).isDirectory()) {
-        for (const name of readdirSync(glslDir)) {
+    if (isDirectory(glslDir)) {
+        for (const name of readdirSync(glslDir).sort()) {
             const fullPath = join(glslDir, name);
-            if (!statSync(fullPath).isFile()) continue;
+            if (!isRegularFile(fullPath)) continue;
             if (name.endsWith('.glsl')) {
                 const stem = name.slice(0, -5);
                 if (!stem) continue;
@@ -97,10 +113,10 @@ function scanEffect(effectDir) {
     }
 
     const wgslDir = join(effectDir, 'wgsl');
-    if (existsSync(wgslDir) && statSync(wgslDir).isDirectory()) {
-        for (const name of readdirSync(wgslDir)) {
+    if (isDirectory(wgslDir)) {
+        for (const name of readdirSync(wgslDir).sort()) {
             const fullPath = join(wgslDir, name);
-            if (!statSync(fullPath).isFile()) continue;
+            if (!isRegularFile(fullPath)) continue;
             if (name.endsWith('.wgsl')) {
                 const stem = name.slice(0, -5);
                 if (!stem) continue;
@@ -157,6 +173,9 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
     if (optAllowLegacyCatalog !== undefined && typeof optAllowLegacyCatalog !== 'boolean') {
         throw new TypeError('buildManifest allowLegacyCatalog must be a boolean');
     }
+    if (!isDirectory(effectsRoot)) {
+        throw new Error(`buildManifest requires an existing effectsRoot directory: ${effectsRoot}`);
+    }
     const exportShapes = optExportShapes ?? baselineExportShapes().shapes;
     const allowLegacyCatalog = optAllowLegacyCatalog ?? false;
     assertNativeCatalogIfRetired(effectsRoot, { allowLegacyCatalog });
@@ -170,16 +189,16 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
 
     for (const namespace of namespaces) {
         const nsDir = join(effectsRoot, namespace);
-        if (!existsSync(nsDir) || !statSync(nsDir).isDirectory()) continue;
+        if (!isDirectory(nsDir)) continue;
 
         const entries = readdirSync(nsDir).sort();
         for (const entry of entries) {
             const effectDir = join(nsDir, entry);
-            if (!statSync(effectDir).isDirectory()) continue;
+            if (!isDirectory(effectDir)) continue;
             const defJsPath = join(effectDir, 'definition.js');
             const defJsonPath = join(effectDir, 'definition.json');
-            const hasDefJs = existsSync(defJsPath) && statSync(defJsPath).isFile();
-            const hasDefJson = existsSync(defJsonPath) && statSync(defJsonPath).isFile();
+            const hasDefJs = isRegularFile(defJsPath);
+            const hasDefJson = isRegularFile(defJsonPath);
             if (!hasDefJs && !hasDefJson) continue;
 
             const effectId = `${namespace}/${entry}`;

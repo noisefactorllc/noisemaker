@@ -7,6 +7,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import {
+    buildManifest,
     isStarterEffect,
     parseGenerateShaderManifestArgs,
 } from '../scripts/generate-shader-manifest.mjs'
@@ -185,4 +186,27 @@ test('serve.js handles throwing toStringTag ports, filesystem-root confinement, 
 
     assert.equal(safeJoin('/tmp/root', '\\..\\secret.txt'), null)
     assert.equal(safeJoin('/tmp/root', 'sub\\file.txt'), null)
+})
+
+test('generate-shader-manifest buildManifest rejects missing or file-backed effectsRoot upfront', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-manifest-root-guard-'))
+    try {
+        const missingDir = path.join(tmp, 'does-not-exist')
+        const regularFile = path.join(tmp, 'not-a-dir.txt')
+        const emptyDir = path.join(tmp, 'empty-effects')
+        fs.writeFileSync(regularFile, 'not a dir\n')
+        fs.mkdirSync(emptyDir, { recursive: true })
+
+        await assert.rejects(
+            () => buildManifest(missingDir),
+            /requires an existing effectsRoot directory/,
+        )
+        await assert.rejects(
+            () => buildManifest(regularFile),
+            /requires an existing effectsRoot directory/,
+        )
+        assert.deepEqual(await buildManifest(emptyDir), {})
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })
