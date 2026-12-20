@@ -60,7 +60,7 @@ export async function findReferencedPrograms(definitionPath) {
     for (let i = 0; i < passes.length; i++) {
         if (!Object.hasOwn(passes, i)) continue
         const program = ownProp(passes[i], 'program')
-        if (typeof program === 'string') programs.add(program)
+        if (typeof program === 'string' && program.trim()) programs.add(program)
     }
     return programs
 }
@@ -139,12 +139,12 @@ export function parseFindUnusedShadersArgs(args = []) {
     return {}
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename)
+        return fs.realpathSync(argv1) === fs.realpathSync(__filename)
     } catch {
-        return path.resolve(process.argv[1]) === __filename
+        return path.resolve(argv1) === __filename
     }
 }
 

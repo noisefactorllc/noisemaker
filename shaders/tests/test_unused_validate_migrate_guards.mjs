@@ -88,3 +88,29 @@ test('validate-portable rejects non-function onNotice options and whitespace-onl
         else delete Object.prototype.onNotice
     }
 })
+
+test('find-unused-shaders skips blank/whitespace program names and guards isDirectEntry argv1', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'unused-shaders-blank-'))
+    try {
+        const effectDir = path.join(tmp, 'filter', 'blankProg')
+        fs.mkdirSync(effectDir, { recursive: true })
+        const defName = ['definition', 'js'].join('.')
+        const defPath = path.join(effectDir, defName)
+        fs.writeFileSync(
+            defPath,
+            "export default { name: 'BlankProg', namespace: 'filter', func: 'blankProg', globals: {}, passes: [{ program: '' }, { program: '   ' }, { program: 'validPass' }] }\n",
+        )
+        const progs = await unusedMod.findReferencedPrograms(defPath)
+        assert.deepEqual([...progs], ['validPass'])
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(typeof unusedMod.isDirectEntry, 'function')
+    assert.equal(unusedMod.isDirectEntry(path.resolve('scripts/find-unused-shaders.js')), true)
+    assert.equal(unusedMod.isDirectEntry(path.resolve('scripts/bundle.js')), false)
+    assert.equal(unusedMod.isDirectEntry(''), false)
+    assert.equal(unusedMod.isDirectEntry(null), false)
+    assert.equal(unusedMod.isDirectEntry(123), false)
+    assert.equal(unusedMod.isDirectEntry('/tmp/unused\0.js'), false)
+})
