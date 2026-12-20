@@ -4,10 +4,31 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { effectDirectory, validateParityAttestation, validateParityCase } from './shader-parity.mjs'
 
+const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const byte = value => Number.isInteger(value) && value >= 0 && value <= 255
 const channelKey = item => `${item.x},${item.y},${item.channel}`
-const exactKeys = (value, keys) => value && typeof value === 'object' && !Array.isArray(value) &&
+const exactKeys = (value, keys) => isPlainObject(value) &&
     Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
+
+function validResolution(resolution) {
+    if (!Array.isArray(resolution) || resolution.length !== 2 ||
+        !Object.hasOwn(resolution, 0) || !Object.hasOwn(resolution, 1)) return null
+    const [width, height] = resolution
+    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) return null
+    const length = width * height * 4
+    if (!Number.isSafeInteger(length) || length <= 0) return null
+    return { width, height, length }
+}
+
+function isValidPolicyChannel(item, width, height) {
+    return exactKeys(item, ['x', 'y', 'channel', 'maxDiff', 'webgl2', 'webgpu']) &&
+        Number.isInteger(item.x) && item.x >= 0 && item.x < width &&
+        Number.isInteger(item.y) && item.y >= 0 && item.y < height &&
+        Number.isInteger(item.channel) && item.channel >= 0 && item.channel <= 3 &&
+        byte(item.webgl2) && byte(item.webgpu) &&
+        Number.isInteger(item.maxDiff) && item.maxDiff > 0 &&
+        item.maxDiff === Math.abs(item.webgl2 - item.webgpu)
+}
 
 function validatePolicy(policy, effectId) {
     if (!exactKeys(policy, ['schemaVersion', 'effect', 'decision', 'cause', 'cases', 'review']) ||
@@ -15,20 +36,21 @@ function validatePolicy(policy, effectId) {
         !['decision', 'cause', 'review'].every(key => typeof policy[key] === 'string' && policy[key].trim()) ||
         !Array.isArray(policy.cases) || !policy.cases.length) throw new Error('Invalid near policy record')
     const cases = []
-    for (const entry of policy.cases) {
+    for (let i = 0; i < policy.cases.length; i++) {
+        if (!Object.hasOwn(policy.cases, i)) throw new Error('Invalid or duplicate near policy case')
+        const entry = policy.cases[i]
         if (!exactKeys(entry, ['case', 'channels']) || validateParityCase(entry.case, effectId).length ||
             !Array.isArray(entry.channels) || !entry.channels.length ||
             cases.some(item => isDeepStrictEqual(item, entry.case))) throw new Error('Invalid or duplicate near policy case')
+        const dims = validResolution(entry.case.resolution)
+        if (!dims) throw new Error('Invalid or duplicate near policy case')
         cases.push(entry.case)
-        const [width, height] = entry.case.resolution
+        const { width, height } = dims
         const seen = new Set()
-        for (const item of entry.channels) {
-            if (!exactKeys(item, ['x', 'y', 'channel', 'maxDiff', 'webgl2', 'webgpu']) ||
-                !Number.isInteger(item.x) || item.x < 0 || item.x >= width ||
-                !Number.isInteger(item.y) || item.y < 0 || item.y >= height ||
-                !Number.isInteger(item.channel) || item.channel < 0 || item.channel > 3 ||
-                !byte(item.webgl2) || !byte(item.webgpu) || item.maxDiff <= 0 ||
-                item.maxDiff !== Math.abs(item.webgl2 - item.webgpu) || seen.has(channelKey(item))) {
+        for (let j = 0; j < entry.channels.length; j++) {
+            if (!Object.hasOwn(entry.channels, j)) throw new Error('Invalid or duplicate near policy channel')
+            const item = entry.channels[j]
+            if (!isValidPolicyChannel(item, width, height) || seen.has(channelKey(item))) {
                 throw new Error('Invalid or duplicate near policy channel')
             }
             seen.add(channelKey(item))
@@ -37,6 +59,7 @@ function validatePolicy(policy, effectId) {
 }
 
 export function readNearParityPolicy(repoRoot, effectId, parityCase) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim()) throw new Error('Invalid repository root')
     const file = path.join(effectDirectory(repoRoot, effectId), 'parity-near.json')
     if (!fs.existsSync(file)) return null
     const bytes = fs.readFileSync(file)
@@ -47,21 +70,44 @@ export function readNearParityPolicy(repoRoot, effectId, parityCase) {
 }
 
 function nearErrors(near, parity, policy) {
-    if (!policy || typeof policy !== 'object' || !policy.entry || !Array.isArray(policy.entry.channels) ||
-        !policy.entry.case || !Array.isArray(policy.entry.case.resolution)) {
+    if (!isPlainObject(policy) ||
+        !Object.hasOwn(policy, 'entry') || !isPlainObject(policy.entry) ||
+        !Object.hasOwn(policy.entry, 'channels') || !Array.isArray(policy.entry.channels) ||
+        !policy.entry.channels.length ||
+        !Object.hasOwn(policy.entry, 'case') || !isPlainObject(policy.entry.case) ||
+        !Object.hasOwn(policy.entry.case, 'resolution') ||
+        !Object.hasOwn(policy, 'sha256') || typeof policy.sha256 !== 'string' || !policy.sha256.trim()) {
         return ['no reviewed near policy matches this exact case']
     }
+    const dims = validResolution(policy.entry.case.resolution)
+    if (!dims) return ['no reviewed near policy matches this exact case']
+    const allowed = new Map()
+    for (let i = 0; i < policy.entry.channels.length; i++) {
+        if (!Object.hasOwn(policy.entry.channels, i)) return ['no reviewed near policy matches this exact case']
+        const item = policy.entry.channels[i]
+        if (!isValidPolicyChannel(item, dims.width, dims.height)) {
+            return ['no reviewed near policy matches this exact case']
+        }
+        const key = channelKey(item)
+        if (allowed.has(key)) return ['no reviewed near policy matches this exact case']
+        allowed.set(key, item)
+    }
     if (!exactKeys(near, ['status', 'policyHash', 'differences']) || near.status !== 'near' ||
-        near.policyHash !== policy.sha256 || !Array.isArray(near.differences) || !near.differences.length) {
+        typeof near.policyHash !== 'string' || near.policyHash !== policy.sha256 ||
+        !Array.isArray(near.differences) || !near.differences.length) {
         return ['near evidence is missing, malformed or stale']
     }
-    const allowed = new Map(policy.entry.channels.map(item => [channelKey(item), item]))
     const seen = new Set()
     let total = 0, maximum = 0
-    for (const item of near.differences) {
+    for (let i = 0; i < near.differences.length; i++) {
+        if (!Object.hasOwn(near.differences, i)) return ['invalid near channel evidence']
+        const item = near.differences[i]
         if (!exactKeys(item, ['x', 'y', 'channel', 'webgl2', 'webgpu', 'difference']) ||
-            !Number.isInteger(item.x) || !Number.isInteger(item.y) || !Number.isInteger(item.channel) ||
-            !byte(item.webgl2) || !byte(item.webgpu) || item.difference <= 0 ||
+            !Number.isInteger(item.x) || item.x < 0 || item.x >= dims.width ||
+            !Number.isInteger(item.y) || item.y < 0 || item.y >= dims.height ||
+            !Number.isInteger(item.channel) || item.channel < 0 || item.channel > 3 ||
+            !byte(item.webgl2) || !byte(item.webgpu) ||
+            !Number.isInteger(item.difference) || item.difference <= 0 ||
             item.difference !== Math.abs(item.webgl2 - item.webgpu)) return ['invalid near channel evidence']
         const key = channelKey(item), limit = allowed.get(key)
         if (!limit || seen.has(key) || item.difference > limit.maxDiff ||
@@ -72,33 +118,52 @@ function nearErrors(near, parity, policy) {
         total += item.difference
         maximum = Math.max(maximum, item.difference)
     }
-    const length = policy.entry.case.resolution[0] * policy.entry.case.resolution[1] * 4
-    if (parity?.epsilon !== 0 || parity.maxDiff !== maximum || parity.meanDiff !== total / length ||
-        parity.mismatchCount !== seen.size || parity.mismatchPercent !== seen.size / length * 100) {
+    if (!isPlainObject(parity) ||
+        !['epsilon', 'maxDiff', 'meanDiff', 'mismatchCount', 'mismatchPercent'].every(key => Object.hasOwn(parity, key)) ||
+        parity.epsilon !== 0 || parity.maxDiff !== maximum || parity.meanDiff !== total / dims.length ||
+        parity.mismatchCount !== seen.size || parity.mismatchPercent !== seen.size / dims.length * 100) {
         return ['near channel evidence does not reproduce the actual mismatch metrics']
     }
     return []
 }
 
+const isByteBuffer = data => data instanceof Uint8Array || data instanceof Uint8ClampedArray || Array.isArray(data)
+
 export function recordNearParityEvidence(webgl, webgpu, parity, policy) {
-    if (!policy || typeof policy !== 'object' || !policy.entry || !policy.entry.case ||
-        !Array.isArray(policy.entry.case.resolution) || policy.entry.case.resolution.length !== 2) {
+    const dims = isPlainObject(policy) &&
+        Object.hasOwn(policy, 'entry') && isPlainObject(policy.entry) &&
+        Object.hasOwn(policy.entry, 'case') && isPlainObject(policy.entry.case) &&
+        Object.hasOwn(policy.entry.case, 'resolution')
+        ? validResolution(policy.entry.case.resolution)
+        : null
+    if (!dims) {
         throw new Error('PIXEL PARITY FAILED: no reviewed near policy matches this exact case')
     }
-    const [width, height] = policy.entry.case.resolution
-    if (!webgl || typeof webgl !== 'object' || !webgpu || typeof webgpu !== 'object' ||
-        !webgl.data || !webgpu.data ||
-        webgl.width !== width || webgpu.width !== width || webgl.height !== height || webgpu.height !== height ||
-        webgl.data.length !== width * height * 4 || webgpu.data.length !== width * height * 4) {
+    const { width, height, length } = dims
+    const validCapture = capture => isPlainObject(capture) &&
+        Object.hasOwn(capture, 'width') && Object.hasOwn(capture, 'height') && Object.hasOwn(capture, 'data') &&
+        capture.width === width && capture.height === height &&
+        isByteBuffer(capture.data) && capture.data.length === length
+    if (!validCapture(webgl) || !validCapture(webgpu)) {
         throw new Error('Near capture dimensions differ from the reviewed case')
     }
+    const glIsArray = Array.isArray(webgl.data)
+    const gpuIsArray = Array.isArray(webgpu.data)
     const differences = []
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) for (let channel = 0; channel < 4; channel++) {
-        const webgl2 = webgl.data[(y * width + x) * 4 + channel]
-        const gpu = webgpu.data[(y * width + x) * 4 + channel]
+        const index = (y * width + x) * 4 + channel
+        if ((glIsArray && !Object.hasOwn(webgl.data, index)) || (gpuIsArray && !Object.hasOwn(webgpu.data, index))) {
+            throw new Error('Near capture pixel data must contain dense byte values')
+        }
+        const webgl2 = webgl.data[index]
+        const gpu = webgpu.data[index]
+        if ((glIsArray && !byte(webgl2)) || (gpuIsArray && !byte(gpu))) {
+            throw new Error('Near capture pixel data must contain dense byte values')
+        }
         if (webgl2 !== gpu) differences.push({ x, y, channel, webgl2, webgpu: gpu, difference: Math.abs(webgl2 - gpu) })
     }
-    const near = { status: 'near', policyHash: policy.sha256, differences }
+    const policyHash = Object.hasOwn(policy, 'sha256') ? policy.sha256 : undefined
+    const near = { status: 'near', policyHash, differences }
     const errors = nearErrors(near, parity, policy)
     if (errors.length) throw new Error(`PIXEL PARITY FAILED: ${errors.join('; ')}`)
     return near
@@ -116,17 +181,23 @@ const zeroRequirements = new Set([
 ])
 
 export function validateRecordedParityAttestation(attestation, expected, policy = null) {
-    if (!expected || typeof expected !== 'object' || Array.isArray(expected) || !Object.hasOwn(expected, 'effectId')) {
+    if (!isPlainObject(expected) || !Object.hasOwn(expected, 'effectId') ||
+        typeof expected.effectId !== 'string' || !expected.effectId.trim()) {
         return ['near evidence belongs to a different or unapproved case']
     }
     const errors = validateParityAttestation(attestation, expected)
-    if (!attestation || typeof attestation !== 'object' || Array.isArray(attestation) ||
+    if (!isPlainObject(attestation) ||
         !Object.hasOwn(attestation, 'near') || attestation.near === undefined) return errors
-    if (!policy || typeof policy !== 'object' || Array.isArray(policy) ||
-        policy.effectId !== expected.effectId || !isDeepStrictEqual(policy.entry?.case, expected.parityCase)) {
+    if (!Object.hasOwn(expected, 'parityCase') || !isPlainObject(expected.parityCase) ||
+        !isPlainObject(policy) ||
+        !Object.hasOwn(policy, 'effectId') || policy.effectId !== expected.effectId ||
+        !Object.hasOwn(policy, 'entry') || !isPlainObject(policy.entry) ||
+        !Object.hasOwn(policy.entry, 'case') || !isPlainObject(policy.entry.case) ||
+        !isDeepStrictEqual(policy.entry.case, expected.parityCase)) {
         return [...errors, 'near evidence belongs to a different or unapproved case']
     }
-    const failures = nearErrors(attestation.near, attestation.parity, policy)
+    const parity = Object.hasOwn(attestation, 'parity') ? attestation.parity : undefined
+    const failures = nearErrors(attestation.near, parity, policy)
     if (failures.length) return [...errors, ...failures]
     return errors.filter(error => !zeroRequirements.has(error))
 }
