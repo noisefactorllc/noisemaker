@@ -1,9 +1,15 @@
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
 
 import {
     parseInteger,
     parseLoopSeamArgs,
+    parseSize,
 } from '../../scripts/loop-seam.mjs'
 import {
     irregularSteps,
@@ -57,4 +63,26 @@ test('shaders/scripts/serve.js validates parseServerPort fallback and rejects bl
     assert.equal(isPathInsideRoot('/tmp', '   '), false)
     assert.equal(isPathInsideRoot('/tmp\0bad', '/tmp/a'), false)
     assert.equal(isPathInsideRoot('/tmp', '/tmp/a\0b'), false)
+})
+
+test('scripts/loop-seam rejects RGBA size overflow, warmup/frame product overflow, and directory program paths', () => {
+    assert.throws(() => parseSize('1000000000x1000000000'), /exceed safe RGBA byte size/)
+    assert.throws(() => parseSize(`1x${Number.MAX_SAFE_INTEGER}`), /exceed safe RGBA byte size/)
+    assert.throws(
+        () => parseLoopSeamArgs(['prog.dsl', '--frames', '1000000000', '--warmup-loops', '10000000']),
+        /exceed safe integer range/,
+    )
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-seam-cli-dir-'))
+    const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/loop-seam.mjs')
+    try {
+        const res = spawnSync(process.execPath, [scriptPath, tmpDir], {
+            encoding: 'utf8',
+            timeout: 15000,
+        })
+        assert.equal(res.status, 1)
+        assert.match(res.stderr, /program path must be a regular file/)
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
 })

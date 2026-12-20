@@ -20,6 +20,31 @@ import { DEFAULT_FRAMES, DEFAULT_SIZE, measureLoopSeam } from './lib/loop-seam.m
 const USAGE = 'Usage: node scripts/loop-seam.mjs <program.dsl> [--backend webgl2|webgpu|both] [--size <width>x<height>] [--frames <N>] [--warmup-loops <n>] [--out <directory>]'
 const VALID_BACKENDS = new Set(['webgl2', 'webgpu', 'both'])
 
+function formatDiagnostic(value) {
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function extractErrorMessage(error) {
+    if (error && (typeof error === 'object' || typeof error === 'function')) {
+        try {
+            if (typeof error.message === 'string' && error.message) return error.message
+        } catch {
+            // Fall through to safe diagnostic formatting.
+        }
+    }
+    return formatDiagnostic(error)
+}
+
 export function parseSize(text) {
     if (typeof text !== 'string') throw new TypeError('--size must be a string')
     const match = /^(\d+)x(\d+)$/.exec(text)
@@ -28,6 +53,9 @@ export function parseSize(text) {
     const height = Number(match[2])
     if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
         throw new Error(`--size dimensions must be positive integers, not ${text}`)
+    }
+    if (width > Math.floor(Number.MAX_SAFE_INTEGER / 4) || height > Math.floor(Number.MAX_SAFE_INTEGER / 4 / width)) {
+        throw new Error(`--size dimensions exceed safe RGBA byte size, not ${text}`)
     }
     return { width, height }
 }
@@ -87,12 +115,18 @@ export function parseLoopSeamArgs(args = []) {
     if (out !== undefined && out.includes('\0')) {
         throw new Error('--out path must not contain NUL bytes')
     }
+    const parsedSize = parseSize(size)
+    const parsedFrames = parseInteger('frames', frames, 1)
+    const parsedWarmupLoops = parseInteger('warmup-loops', warmupLoops, 0)
+    if (parsedWarmupLoops + 1 > Math.floor(Number.MAX_SAFE_INTEGER / parsedFrames)) {
+        throw new Error(`--frames and --warmup-loops exceed safe integer range: (${parsedWarmupLoops} + 1) * ${parsedFrames}`)
+    }
     return {
         programPath: positionals[0],
         backend,
-        ...parseSize(size),
-        frames: parseInteger('frames', frames, 1),
-        warmupLoops: parseInteger('warmup-loops', warmupLoops, 0),
+        ...parsedSize,
+        frames: parsedFrames,
+        warmupLoops: parsedWarmupLoops,
         out,
     }
 }
@@ -100,6 +134,15 @@ export function parseLoopSeamArgs(args = []) {
 async function main() {
     try {
         const parsed = parseLoopSeamArgs(process.argv.slice(2))
+        let programStat
+        try {
+            programStat = await fs.stat(parsed.programPath)
+        } catch {
+            programStat = null
+        }
+        if (!programStat || !programStat.isFile()) {
+            throw new Error(`program path must be a regular file: ${parsed.programPath}`)
+        }
         const dsl = await fs.readFile(parsed.programPath, 'utf8')
         const { run, backends } = await measureLoopSeam(dsl, {
             backend: parsed.backend,
@@ -111,7 +154,7 @@ async function main() {
         })
         for (const line of [run, ...backends]) process.stdout.write(`${JSON.stringify(line)}\n`)
     } catch (error) {
-        process.stderr.write(`loop-seam: ${error?.message || String(error)}\n`)
+        process.stderr.write(`loop-seam: ${extractErrorMessage(error)}\n`)
         process.exitCode = 1
     }
 }
