@@ -69,5 +69,5 @@ export function correctiveBaselines(identity) {
         ownProp(firstHost, 'vendor') !== 'sppci_vendor_Apple') {
         throw new Error(`Unsupported GPU for exact corrective pixel baselines: ${formatIdentity(identity)}`)
     }
-    return BASELINES.get(renderer)
+    return { ...BASELINES.get(renderer) }
 }

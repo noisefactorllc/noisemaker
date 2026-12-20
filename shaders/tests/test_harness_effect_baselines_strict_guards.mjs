@@ -102,3 +102,20 @@ test('corrective_baselines.js formats Symbol, function, and circular throwing-to
         (err) => err instanceof Error && /Unsupported GPU.*\[unformattable\]/.test(err.message),
     )
 })
+
+test('corrective_baselines.js returns a non-aliasing defensive copy of the baseline map entry', () => {
+    const validM4 = {
+        renderer: 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)',
+        vendor: 'apple',
+        architecture: 'metal-3',
+        device: '0x0000',
+        description: 'Apple M4',
+        hostGpus: [{ model: 'Apple M4', vendor: 'sppci_vendor_Apple' }],
+    }
+    const first = correctiveBaselines(validM4)
+    const originalMosaic = first.mosaic
+    first.mosaic = 'corrupted'
+    const second = correctiveBaselines(validM4)
+    assert.notEqual(first, second)
+    assert.equal(second.mosaic, originalMosaic)
+})
