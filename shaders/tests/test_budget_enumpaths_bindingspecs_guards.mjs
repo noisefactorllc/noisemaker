@@ -4,7 +4,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { GpuMemoryBudget } from '../src/runtime/gpu-memory-budget.js'
+import { GpuMemoryBudget, measurePipelineBytes } from '../src/runtime/gpu-memory-budget.js'
 import { bareMemberName, enumArguments } from '../src/lang/enumPaths.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { binderSignal } from '../src/scene/signals.js'
@@ -60,7 +60,78 @@ test('gpu-memory-budget reattaches transaction JSDoc and ignores Array.prototype
             () => budget.transaction(sparsePlanned, { allocate: () => 'ok' }),
             TypeError
         )
+        assert.throws(
+            () => budget.reserve(sparsePlanned),
+            TypeError
+        )
     })
+    assert.equal(budget.has('leaked'), false)
+})
+
+test('measurePipelineBytes ignores inherited Object.prototype fields on pipeline, backend, and texture records', () => {
+    const sharedHandle = { id: 'polluted-handle' }
+    const restore = []
+    const pollute = (key, value) => {
+        restore.push([key, Object.getOwnPropertyDescriptor(Object.prototype, key)])
+        Object.defineProperty(Object.prototype, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+
+    try {
+        pollute('handle', sharedHandle)
+        pollute('format', 'rgba32f')
+        pollute('gpuFormat', 'rgba32f')
+        pollute('mipmaps', true)
+        pollute('depth', 8)
+        pollute('width', 64)
+        pollute('height', 64)
+
+        const pipeline = {
+            backend: {
+                textures: new Map([
+                    ['tex_1', { width: 4, height: 4 }],
+                    ['tex_2', { width: 4, height: 4 }],
+                    ['tex_bad_arr', []],
+                    ['tex_bad_prim', 42],
+                ]),
+            },
+        }
+        const measured = measurePipelineBytes(pipeline)
+        assert.equal(measured.liveHandles, 2)
+        assert.equal(measured.totalBytes, 128)
+        assert.deepEqual(measured.textures.map(t => ({
+            id: t.id, format: t.format, depth: t.depth, mipmaps: t.mipmaps, bytes: t.bytes,
+        })), [
+            { id: 'tex_1', format: 'rgba8', depth: 1, mipmaps: false, bytes: 64 },
+            { id: 'tex_2', format: 'rgba8', depth: 1, mipmaps: false, bytes: 64 },
+        ])
+        assert.equal(measured.handleMap.get('tex_1'), null)
+        assert.equal(measured.handleMap.get('tex_2'), null)
+
+        // Inherited Object.prototype.backend / textures / entries must be ignored on plain objects
+        pollute('backend', pipeline.backend)
+        pollute('textures', pipeline.backend.textures)
+        pollute('entries', () => pipeline.backend.textures.entries())
+        assert.equal(measurePipelineBytes({}).totalBytes, 0)
+        assert.equal(measurePipelineBytes({ backend: {} }).totalBytes, 0)
+        assert.equal(measurePipelineBytes({ backend: { textures: {} } }).totalBytes, 0)
+
+        // Class prototype getters (e.g. CanvasRenderer.backend) still work under Object.prototype pollution
+        class RendererWrapper {
+            constructor(b) { this._backend = b }
+            get backend() { return this._backend }
+        }
+        assert.equal(measurePipelineBytes(new RendererWrapper(pipeline.backend)).totalBytes, 128)
+    } finally {
+        for (const [key, desc] of restore.reverse()) {
+            if (desc) Object.defineProperty(Object.prototype, key, desc)
+            else delete Object.prototype[key]
+        }
+    }
 })
 
 test('enumPaths bareMemberName and enumArguments ignore Array.prototype entries on sparse arrays', () => {

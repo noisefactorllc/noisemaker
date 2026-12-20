@@ -128,6 +128,18 @@ function ownProp(obj, key) {
     return Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function readInstanceProp(obj, key) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined
+    let cur = obj
+    while (cur && cur !== Object.prototype) {
+        if (Object.hasOwn(cur, key)) {
+            return Reflect.get(cur, key, obj)
+        }
+        cur = Object.getPrototypeOf(cur)
+    }
+    return undefined
+}
+
 /**
  * Compute exact padded bytes for a 2D or 3D GPU texture allocation.
  * @param {{ width: number, height: number, format: string, depth?: number, mipmaps?: boolean, rowAlignment?: number }} spec
@@ -327,7 +339,8 @@ export class GpuMemoryBudget {
         const seenIds = new Set()
         let additionalBytes = 0
 
-        for (const raw of list) {
+        for (let i = 0; i < list.length; i++) {
+            const raw = Object.hasOwn(list, i) ? list[i] : undefined
             const entry = normalizeAllocationRecord(raw)
             if (seenIds.has(entry.id) || this._allocations.has(entry.id) || this._pendingIds.has(entry.id)) {
                 throw new Error(`Duplicate GPU memory allocation id: ${entry.id}`)
@@ -614,12 +627,13 @@ const OBJECT_TEXTURE_RE = /(?:^global_(?:xyz|vel|rgba|ids)(?:_|$)|^point_resourc
  */
 export function measurePipelineBytes(pipeline, options = {}) {
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-    const backend = pipeline?.backend
-    const texturesMap = backend?.textures
+    const backend = readInstanceProp(pipeline, 'backend')
+    const texturesMap = readInstanceProp(backend, 'textures')
     const byCategory = { object: 0, order: 0, view: 0, target: 0 }
     const textures = []
     const handleMap = new Map()
-    if (!texturesMap || typeof texturesMap.entries !== 'function') {
+    const entriesFn = readInstanceProp(texturesMap, 'entries')
+    if (typeof entriesFn !== 'function') {
         return { totalBytes: 0, liveHandles: 0, byCategory, textures, handleMap }
     }
 
@@ -633,18 +647,23 @@ export function measurePipelineBytes(pipeline, options = {}) {
     const seenHandles = new Set()
     let totalBytes = 0
 
-    for (const [id, record] of texturesMap.entries()) {
-        if (!record) continue
-        if (record.handle && seenHandles.has(record.handle)) continue
-        if (record.handle) seenHandles.add(record.handle)
+    for (const [id, record] of entriesFn.call(texturesMap)) {
+        if (!record || typeof record !== 'object' || Array.isArray(record)) continue
+        const handle = ownProp(record, 'handle')
+        if (handle && seenHandles.has(handle)) continue
+        if (handle) seenHandles.add(handle)
 
-        const format = record.format || record.gpuFormat || 'rgba8'
+        const format = ownProp(record, 'format') || ownProp(record, 'gpuFormat') || 'rgba8'
+        const width = ownProp(record, 'width')
+        const height = ownProp(record, 'height')
+        const depth = ownProp(record, 'depth') || 1
+        const mipmaps = ownProp(record, 'mipmaps') === true
         const bytes = computeTextureBytes({
-            width: record.width || 1,
-            height: record.height || 1,
-            depth: record.depth || 1,
+            width: width || 1,
+            height: height || 1,
+            depth,
             format,
-            mipmaps: record.mipmaps === true,
+            mipmaps,
             rowAlignment,
         })
 
@@ -663,13 +682,13 @@ export function measurePipelineBytes(pipeline, options = {}) {
             id,
             category,
             format,
-            width: record.width,
-            height: record.height,
-            depth: record.depth || 1,
-            mipmaps: record.mipmaps === true,
+            width,
+            height,
+            depth,
+            mipmaps,
             bytes,
         })
-        handleMap.set(id, record.handle ?? null)
+        handleMap.set(id, handle ?? null)
     }
 
     return {
