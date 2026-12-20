@@ -150,16 +150,18 @@ function serializeDatasetValue(val) {
     if (typeof val === 'symbol') return val.toString()
     if (typeof val === 'object') {
         try {
-            return JSON.stringify(val)
+            const json = JSON.stringify(val)
+            if (typeof json === 'string') return json
+        } catch {
+            // Fall through to String(val) / toString fallback.
+        }
+        try {
+            return String(val)
         } catch {
             try {
-                return String(val)
+                return Object.prototype.toString.call(val)
             } catch {
-                try {
-                    return Object.prototype.toString.call(val)
-                } catch {
-                    return '[unformattable value]'
-                }
+                return '[unformattable value]'
             }
         }
     }
@@ -222,7 +224,10 @@ export class ControlFactory {
             element: select,
             getValue: () => {
                 // Return the original choice value, not the index
-                return ownProp(currentChoices[select.selectedIndex], 'value')
+                const idx = select.selectedIndex
+                return Number.isInteger(idx) && idx >= 0 && idx < currentChoices.length
+                    ? ownProp(currentChoices[idx], 'value')
+                    : undefined
             },
             setValue: (v) => {
                 for (let i = 0; i < currentChoices.length; i++) {
@@ -233,7 +238,8 @@ export class ControlFactory {
                 }
             },
             getSelectedData: () => {
-                const opt = select.options?.[select.selectedIndex]
+                const idx = select.selectedIndex
+                const opt = Number.isInteger(idx) && idx >= 0 ? select.options?.[idx] : undefined
                 return opt?.dataset || {}
             },
             /**
@@ -552,6 +558,42 @@ export class ControlFactory {
         }
         matched.add(b)
         try {
+            if (a instanceof Date || b instanceof Date) {
+                if (!(a instanceof Date) || !(b instanceof Date)) return false
+                return Object.is(a.getTime(), b.getTime())
+            }
+            if (a instanceof RegExp || b instanceof RegExp) {
+                if (!(a instanceof RegExp) || !(b instanceof RegExp)) return false
+                return a.source === b.source && a.flags === b.flags
+            }
+            if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
+                if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b)) return false
+                if (a.constructor !== b.constructor) return false
+                if (a.buffer?.detached || b.buffer?.detached) return false
+                if (a.byteLength !== b.byteLength) return false
+                const bytesA = new Uint8Array(a.buffer, a.byteOffset, a.byteLength)
+                const bytesB = new Uint8Array(b.buffer, b.byteOffset, b.byteLength)
+                for (let i = 0; i < bytesA.length; i++) {
+                    if (bytesA[i] !== bytesB[i]) return false
+                }
+                return true
+            }
+            if (a instanceof Map || b instanceof Map) {
+                if (!(a instanceof Map) || !(b instanceof Map)) return false
+                if (a.size !== b.size) return false
+                for (const [k, v] of a) {
+                    if (!b.has(k) || !this._valuesEqual(v, b.get(k), pairs)) return false
+                }
+                return true
+            }
+            if (a instanceof Set || b instanceof Set) {
+                if (!(a instanceof Set) || !(b instanceof Set)) return false
+                if (a.size !== b.size) return false
+                for (const v of a) {
+                    if (!b.has(v)) return false
+                }
+                return true
+            }
             if (Array.isArray(a)) {
                 if (a.length !== b.length) return false
                 for (let i = 0; i < a.length; i++) {

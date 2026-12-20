@@ -232,3 +232,52 @@ test('GAP-638: ControlFactory and HandfishControlFactory support TypedArray colo
         }
     })
 })
+
+test('ControlFactory distinguishes built-in objects in _valuesEqual, stringifies toJSON()->undefined dataset values, and bounds-checks select.selectedIndex', () => {
+    withMockDom(() => {
+        const cf = new ControlFactory()
+
+        // 1. _valuesEqual distinguishes Date, RegExp, Map, Set, and TypedArray/DataView
+        assert.equal(cf._valuesEqual(new Date(0), new Date(1000)), false)
+        assert.equal(cf._valuesEqual(new Date(1000), new Date(1000)), true)
+        assert.equal(cf._valuesEqual(new Date(0), {}), false)
+
+        assert.equal(cf._valuesEqual(/foo/i, /bar/g), false)
+        assert.equal(cf._valuesEqual(/foo/i, /foo/i), true)
+        assert.equal(cf._valuesEqual(/foo/, {}), false)
+
+        assert.equal(cf._valuesEqual(new Map([['a', 1]]), new Map([['b', 2]])), false)
+        assert.equal(cf._valuesEqual(new Map([['a', [1, 2]]]), new Map([['a', [1, 2]]])), true)
+        assert.equal(cf._valuesEqual(new Set([1]), new Set([2])), false)
+        assert.equal(cf._valuesEqual(new Set([1, 2]), new Set([1, 2])), true)
+
+        assert.equal(cf._valuesEqual(new Float32Array([1, 2]), { 0: 1, 1: 2 }), false)
+        assert.equal(cf._valuesEqual(new Uint8Array([1, 2]), new Int16Array([1, 2])), false)
+        assert.equal(cf._valuesEqual(new Float32Array([1, 2]), new Float32Array([1, 2])), true)
+        assert.equal(cf._valuesEqual(new Float32Array([1, 2]), new Float32Array([1, 3])), false)
+
+        // 2. serializeDatasetValue falls back to String() when toJSON() returns undefined
+        const selToJson = cf.createSelect({
+            choices: [{ label: 'T', value: 't', data: { undefJson: { toJSON: () => undefined, toString: () => 'custom-text' } } }],
+            value: 't',
+        })
+        assert.equal(selToJson.getSelectedData().undefJson, 'custom-text')
+
+        // 3. Empty select (selectedIndex === -1) does not leak Array.prototype[-1]
+        const prevNeg1 = Object.getOwnPropertyDescriptor(Array.prototype, '-1')
+        Object.defineProperty(Array.prototype, '-1', {
+            value: { value: 'polluted', dataset: { leaked: 'yes' } },
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+        try {
+            const emptySel = cf.createSelect({ choices: [] })
+            assert.equal(emptySel.getValue(), undefined)
+            assert.deepEqual(emptySel.getSelectedData(), {})
+        } finally {
+            if (prevNeg1) Object.defineProperty(Array.prototype, '-1', prevNeg1)
+            else delete Array.prototype['-1']
+        }
+    })
+})
