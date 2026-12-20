@@ -33,3 +33,90 @@ test('scripts/run-js-tests.js guards direct entry, slices process.argv, and reje
     assert.throws(() => shardSpec({ NM_SHARD_COUNT: '2', NM_SHARD_INDEX: '2' }), RangeError)
     assert.throws(() => shardSpec({ NM_SHARD_COUNT: '2', NM_SHARD_INDEX: '-1' }), RangeError)
 })
+
+test('parseRunnerFlags rejects sparse arrays under Array.prototype pollution and NUL-byte arguments', async () => {
+    const { parseRunnerFlags } = await import(RUNNER_URL)
+    const sparse = []
+    sparse.length = 1
+    Object.defineProperty(Array.prototype, 0, {
+        value: '--skip-parity',
+        configurable: true,
+        writable: true,
+    })
+    try {
+        assert.throws(() => parseRunnerFlags(sparse), TypeError)
+    } finally {
+        delete Array.prototype[0]
+    }
+    assert.throws(() => parseRunnerFlags(['--test-name-pattern=foo\0bar']), TypeError)
+    assert.throws(() => parseRunnerFlags(['--skip-parity\0']), TypeError)
+})
+
+test('parseChangedPaths requires string or undefined and rejects Symbol, null-prototype, array, and NUL-byte inputs', async () => {
+    const { parseChangedPaths } = await import(RUNNER_URL)
+    assert.equal(parseChangedPaths(undefined), null)
+    assert.deepEqual(parseChangedPaths('  scripts/run-js-tests.js \n\n test/cli.test.js '), [
+        'scripts/run-js-tests.js',
+        'test/cli.test.js',
+    ])
+    assert.deepEqual(parseChangedPaths('   \n  '), [])
+    assert.throws(() => parseChangedPaths(null), TypeError)
+    assert.throws(() => parseChangedPaths(123), TypeError)
+    assert.throws(() => parseChangedPaths(['a.js']), TypeError)
+    assert.throws(() => parseChangedPaths(Symbol('paths')), {
+        name: 'TypeError',
+        message: /parseChangedPaths requires a string or undefined/,
+    })
+    assert.throws(() => parseChangedPaths(Object.create(null)), {
+        name: 'TypeError',
+        message: /parseChangedPaths requires a string or undefined/,
+    })
+    assert.throws(() => parseChangedPaths('scripts/run-js-tests.js\0bad'), TypeError)
+})
+
+test('shardSpec rejects array env, ignores inherited Object.prototype keys, and formats non-string values safely', async () => {
+    const { shardSpec } = await import(RUNNER_URL)
+    assert.throws(() => shardSpec([]), TypeError)
+
+    const nullProtoEnv = Object.create(null)
+    nullProtoEnv.NM_SHARD_COUNT = '3'
+    nullProtoEnv.NM_SHARD_INDEX = '1'
+    assert.deepEqual(shardSpec(nullProtoEnv), { count: 3, index: 1 })
+
+    Object.defineProperty(Object.prototype, 'NM_SHARD_COUNT', {
+        value: '4',
+        configurable: true,
+        writable: true,
+    })
+    Object.defineProperty(Object.prototype, 'NM_SHARD_INDEX', {
+        value: '1',
+        configurable: true,
+        writable: true,
+    })
+    try {
+        assert.equal(shardSpec({}), null)
+        assert.throws(() => shardSpec({ NM_SHARD_COUNT: '2' }), RangeError)
+        assert.throws(() => shardSpec({ NM_SHARD_INDEX: '0' }), RangeError)
+    } finally {
+        delete Object.prototype.NM_SHARD_COUNT
+        delete Object.prototype.NM_SHARD_INDEX
+    }
+
+    assert.throws(() => shardSpec({ NM_SHARD_COUNT: Symbol('2'), NM_SHARD_INDEX: '0' }), RangeError)
+    assert.throws(() => shardSpec({ NM_SHARD_COUNT: '2', NM_SHARD_INDEX: Object.create(null) }), RangeError)
+    assert.throws(() => shardSpec({ NM_SHARD_COUNT: { toString: () => '2' }, NM_SHARD_INDEX: '0' }), RangeError)
+    assert.throws(() => shardSpec({ NM_SHARD_COUNT: '2\0', NM_SHARD_INDEX: '0' }), RangeError)
+})
+
+test('isDirectEntry returns false for non-string and NUL-byte argv1 values and true for the runner script', async () => {
+    const { isDirectEntry } = await import(RUNNER_URL)
+    assert.equal(isDirectEntry(path.join(REPO_ROOT, 'scripts/run-js-tests.js')), true)
+    assert.equal(isDirectEntry(''), false)
+    assert.equal(isDirectEntry(null), false)
+    assert.equal(isDirectEntry(undefined), false)
+    assert.equal(isDirectEntry(123), false)
+    assert.equal(isDirectEntry({}), false)
+    assert.equal(isDirectEntry(Symbol('argv1')), false)
+    assert.equal(isDirectEntry(Object.create(null)), false)
+    assert.equal(isDirectEntry(`${path.join(REPO_ROOT, 'scripts/run-js-tests.js')}\0`), false)
+})

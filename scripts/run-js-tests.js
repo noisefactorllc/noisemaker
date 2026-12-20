@@ -400,18 +400,39 @@ const testEntries = [
   { file: 'test/portable-package-own-guards.test.js', parity: false },
 ]
 
+function formatShardValue(value) {
+  if (typeof value === 'string') return value
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return Object.prototype.toString.call(value)
+  }
+}
+
 export function parseRunnerFlags(argv = process.argv.slice(2)) {
   if (!Array.isArray(argv)) {
     throw new TypeError('parseRunnerFlags requires an argument array')
   }
-  for (const arg of argv) {
-    if (typeof arg !== 'string') {
+  let skipParity = false
+  let skipDocs = false
+  const forwardedArgs = []
+  for (let i = 0; i < argv.length; i++) {
+    if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
       throw new TypeError('CLI arguments must be strings')
     }
+    const arg = argv[i]
+    if (arg.includes('\0')) {
+      throw new TypeError('CLI arguments must not contain NUL bytes')
+    }
+    if (arg === '--skip-parity') {
+      skipParity = true
+    } else if (arg === '--skip-docs') {
+      skipDocs = true
+    } else {
+      forwardedArgs.push(arg)
+    }
   }
-  const skipParity = argv.includes('--skip-parity')
-  const skipDocs = argv.includes('--skip-docs')
-  const forwardedArgs = argv.filter((arg) => arg !== '--skip-parity' && arg !== '--skip-docs')
   return { skipParity, skipDocs, forwardedArgs }
 }
 
@@ -432,19 +453,25 @@ export function parseChangedPaths(value) {
   if (value === undefined) {
     return null
   }
+  if (typeof value !== 'string') {
+    throw new TypeError('parseChangedPaths requires a string or undefined')
+  }
+  if (value.includes('\0')) {
+    throw new TypeError('parseChangedPaths paths must not contain NUL bytes')
+  }
 
-  return String(value)
+  return value
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
 }
 
 export function shardSpec(env = process.env) {
-  if (!env || typeof env !== 'object') {
+  if (!env || typeof env !== 'object' || Array.isArray(env)) {
     throw new TypeError('shardSpec requires an environment object')
   }
-  const rawCount = env.NM_SHARD_COUNT
-  const rawIndex = env.NM_SHARD_INDEX
+  const rawCount = Object.hasOwn(env, 'NM_SHARD_COUNT') ? env.NM_SHARD_COUNT : undefined
+  const rawIndex = Object.hasOwn(env, 'NM_SHARD_INDEX') ? env.NM_SHARD_INDEX : undefined
   const hasCount = rawCount !== undefined && rawCount !== ''
   const hasIndex = rawIndex !== undefined && rawIndex !== ''
   if (!hasCount && !hasIndex) {
@@ -453,22 +480,39 @@ export function shardSpec(env = process.env) {
   if (!hasCount || !hasIndex) {
     throw new RangeError('NM_SHARD_COUNT and NM_SHARD_INDEX must both be set when sharding')
   }
-  const countStr = String(rawCount).trim()
-  const indexStr = String(rawIndex).trim()
-  if (!/^\d+$/.test(countStr) || !/^\d+$/.test(indexStr)) {
-    throw new RangeError(`Invalid shard specification: NM_SHARD_COUNT=${rawCount}, NM_SHARD_INDEX=${rawIndex}`)
+  if (
+    (typeof rawCount !== 'string' && typeof rawCount !== 'number') ||
+    (typeof rawIndex !== 'string' && typeof rawIndex !== 'number')
+  ) {
+    throw new RangeError(
+      `Invalid shard specification: NM_SHARD_COUNT=${formatShardValue(rawCount)}, NM_SHARD_INDEX=${formatShardValue(rawIndex)}`
+    )
+  }
+  const countStr = typeof rawCount === 'string' ? rawCount.trim() : String(rawCount)
+  const indexStr = typeof rawIndex === 'string' ? rawIndex.trim() : String(rawIndex)
+  if (
+    (typeof rawCount === 'string' && rawCount.includes('\0')) ||
+    (typeof rawIndex === 'string' && rawIndex.includes('\0')) ||
+    !/^\d+$/.test(countStr) ||
+    !/^\d+$/.test(indexStr)
+  ) {
+    throw new RangeError(
+      `Invalid shard specification: NM_SHARD_COUNT=${formatShardValue(rawCount)}, NM_SHARD_INDEX=${formatShardValue(rawIndex)}`
+    )
   }
   const count = Number(countStr)
   const index = Number(indexStr)
   if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(index) || index < 0 || index >= count) {
-    throw new RangeError(`Out-of-range shard specification: NM_SHARD_COUNT=${rawCount}, NM_SHARD_INDEX=${rawIndex}`)
+    throw new RangeError(
+      `Out-of-range shard specification: NM_SHARD_COUNT=${formatShardValue(rawCount)}, NM_SHARD_INDEX=${formatShardValue(rawIndex)}`
+    )
   }
 
   return { count, index }
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-  if (!argv1) return false
+  if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
   try {
     return fs.realpathSync(argv1) === fs.realpathSync(__filename)
   } catch {
