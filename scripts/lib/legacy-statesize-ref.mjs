@@ -65,6 +65,7 @@ export const PARTICLE_DOWNSTREAM_EFFECTS = Object.freeze(new Set([
 ]))
 
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const isMapOrPlainObject = (value) => value instanceof Map || isPlainObject(value)
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 const ownOrDefault = (obj, key, fallback) => {
     const value = ownProp(obj, key)
@@ -596,6 +597,17 @@ export function auditInheritedParticleStateSize(options = {}) {
     if (typeof requireInheritsFlag !== 'boolean') {
         return { ok: false, problems: ['requireInheritsFlag must be a boolean'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
     }
+    for (const [label, mapValue] of [
+        ['textures', textures],
+        ['backendTextures', backendTextures],
+        ['surfaces', surfaces],
+        ['frameReadTextures', frameReadTextures],
+        ['activeDefs', activeDefs],
+    ]) {
+        if (mapValue !== undefined && mapValue !== null && !isMapOrPlainObject(mapValue)) {
+            return { ok: false, problems: [`${label} must be a Map or plain object`], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
+        }
+    }
     const problems = []
     if (!Array.isArray(passes) || passes.length === 0) {
         return { ok: false, problems: ['graph has no passes'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
@@ -685,6 +697,12 @@ export function auditInheritedParticleStateSize(options = {}) {
         const expectedUniform = ownProp(expectedEmitter, 'isFunctionSource') === true ? '__function__' : expectedSize
         const emitterNodeLabel = formatDiagnosticValue(seg.emitterNodeId)
         const scopedParam = `stateSize_${emitterNodeLabel}`
+        if (!Number.isSafeInteger(expectedSize) || expectedSize < 1) {
+            problems.push(`expectedEmitters[${i}].stateSize=${formatDiagnosticValue(expectedSize)} must be a positive safe integer`)
+        }
+        if (typeof seg.emitterNodeId !== 'string' || !seg.emitterNodeId.trim()) {
+            problems.push(`emitter segment ${i}: nodeId=${emitterNodeLabel} must be a non-empty string`)
+        }
 
         // Verify emitter owns its authored stateSize
         for (const ep of seg.emitterPasses) {

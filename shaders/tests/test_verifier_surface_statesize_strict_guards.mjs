@@ -83,3 +83,66 @@ test('check-scene-composition-surface.mjs guards out-of-bounds Array.prototype f
     assert.equal(custom.report.kitsScope, 'custom-kit')
     assert.deepEqual(custom.report.universalKits, ['custom-kit'])
 })
+
+test('legacy-statesize-ref.mjs rejects non-Map/non-object audit containers, invalid expectedEmitters.stateSize, and blank/non-string emitter nodeId', () => {
+    const baseOpts = () => ({
+        passes: [
+            { id: 'p0', nodeId: 'n0', effectKey: 'render/pointsEmit', effectFunc: 'pointsEmit', uniforms: { stateSize: 64, stateSize_n0: 64 } },
+            { id: 'p1', nodeId: 'n1', effectKey: 'points/flow', effectFunc: 'flow', inheritsStateSize: true, uniforms: { stateSize: 64, stateSize_n0: 64 } },
+        ],
+        textures: {},
+        backendTextures: {},
+        surfaces: {},
+        frameReadTextures: {},
+        expectedEmitters: [{ stateSize: 64 }],
+        activeDefs: { 'render/pointsEmit': { textures: {} }, 'points/flow': { textures: {} } },
+    })
+
+    for (const field of ['textures', 'backendTextures', 'surfaces', 'frameReadTextures', 'activeDefs']) {
+        for (const bad of [[], 'bad', 42]) {
+            const res = auditInheritedParticleStateSize({ ...baseOpts(), [field]: bad })
+            assert.deepEqual(res, {
+                ok: false,
+                problems: [`${field} must be a Map or plain object`],
+                auditedEmitters: 0,
+                auditedPasses: 0,
+                auditedTextures: 0,
+            })
+        }
+    }
+
+    for (const badSize of [undefined, 0, -64, 64.5]) {
+        const res = auditInheritedParticleStateSize({
+            passes: [
+                { id: 'p0', nodeId: 'n0', effectKey: 'render/pointsEmit', effectFunc: 'pointsEmit', uniforms: { stateSize: badSize, stateSize_n0: badSize } },
+                { id: 'p1', nodeId: 'n1', effectKey: 'points/flow', effectFunc: 'flow', inheritsStateSize: true, uniforms: { stateSize: badSize, stateSize_n0: badSize } },
+            ],
+            textures: {},
+            expectedEmitters: [{ stateSize: badSize }],
+            activeDefs: { 'render/pointsEmit': { textures: {} }, 'points/flow': { textures: {} } },
+        })
+        assert.equal(res.ok, false)
+        assert.ok(
+            res.problems.some((p) => p.includes('expectedEmitters[0].stateSize=') && p.includes('positive safe integer')),
+            res.problems.join('; '),
+        )
+    }
+
+    for (const badNodeId of [undefined, '', '   ']) {
+        const scopedKey = `stateSize_${String(badNodeId)}`
+        const res = auditInheritedParticleStateSize({
+            passes: [
+                { id: 'p0', nodeId: badNodeId, effectKey: 'render/pointsEmit', effectFunc: 'pointsEmit', uniforms: { stateSize: 64, [scopedKey]: 64 } },
+                { id: 'p1', nodeId: 'n1', effectKey: 'points/flow', effectFunc: 'flow', inheritsStateSize: true, uniforms: { stateSize: 64, [scopedKey]: 64 } },
+            ],
+            textures: {},
+            expectedEmitters: [{ stateSize: 64 }],
+            activeDefs: { 'render/pointsEmit': { textures: {} }, 'points/flow': { textures: {} } },
+        })
+        assert.equal(res.ok, false)
+        assert.ok(
+            res.problems.some((p) => p.includes('emitter segment 0: nodeId=') && p.includes('non-empty string')),
+            res.problems.join('; '),
+        )
+    }
+})
