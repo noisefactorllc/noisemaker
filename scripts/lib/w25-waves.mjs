@@ -95,6 +95,22 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
 function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
@@ -246,7 +262,14 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
-    const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, MANIFEST_RELATIVE), 'utf8'))
+    const manifestPath = path.join(repoRoot, MANIFEST_RELATIVE)
+    if (!isRegularFile(manifestPath)) {
+        throw new Error(`Missing or invalid manifest file: ${MANIFEST_RELATIVE}`)
+    }
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    if (!isPlainRecord(manifest)) {
+        throw new Error(`${MANIFEST_RELATIVE} must be a JSON object`)
+    }
     const catalog = await readPortableCatalog({ root: repoRoot })
     const allIds = catalog.map((entry) => entry.effectId).sort(compareNames)
     const idSet = new Set(allIds)
@@ -428,7 +451,7 @@ export function readW25Waves(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELA
         throw new TypeError('relativePath must be a non-empty string without NUL bytes')
     }
     const full = path.join(repoRoot, relativePath)
-    if (!fs.existsSync(full)) return null
+    if (!isRegularFile(full)) return null
     return JSON.parse(fs.readFileSync(full, 'utf8'))
 }
 
@@ -452,11 +475,14 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0') || typeof effectId !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(effectId)) {
         return []
     }
-    const resolvedRepo = fs.existsSync(repoRoot) ? fs.realpathSync(repoRoot) : path.resolve(repoRoot)
+    if (!isDirectory(repoRoot)) {
+        return []
+    }
+    const resolvedRepo = fs.realpathSync(repoRoot)
     const effectsBase = path.resolve(resolvedRepo, 'shaders/effects')
     const dir = path.resolve(effectsBase, effectId)
     const relDir = path.relative(effectsBase, dir)
-    if (relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir) || !fs.existsSync(dir)) {
+    if (relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir) || !isDirectory(dir)) {
         return []
     }
     const isWithin = (base, target) => {
@@ -469,7 +495,7 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
 
     for (const sub of ['glsl', 'wgsl']) {
         const folder = path.join(dir, sub)
-        if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) continue
+        if (!isDirectory(folder)) continue
         for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
             if (entry.isFile()) queue.push(path.join(folder, entry.name))
         }
@@ -477,16 +503,17 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
 
     const effectPrefix = `shaders/effects/${effectId}/`
     const sharedBase = path.resolve(resolvedRepo, 'shaders/shared')
-    const resolvedSharedBase = fs.existsSync(sharedBase) ? fs.realpathSync(sharedBase) : sharedBase
+    const hasSharedBase = isDirectory(sharedBase)
+    const resolvedSharedBase = hasSharedBase ? fs.realpathSync(sharedBase) : sharedBase
     const defJsonPath = path.join(dir, 'definition.json')
-    if (fs.existsSync(defJsonPath)) {
+    if (hasSharedBase && isRegularFile(defJsonPath)) {
         try {
             const rawDef = JSON.parse(fs.readFileSync(defJsonPath, 'utf8'))
             for (const inc of ownArrayElements(ownProp(rawDef, 'includes'))) {
                 if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) continue
                 const candidate = path.resolve(resolvedSharedBase, inc.slice('shared/'.length))
                 if (!isWithin(resolvedSharedBase, candidate)) continue
-                if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+                if (isRegularFile(candidate)) {
                     const realCandidate = fs.realpathSync(candidate)
                     if (!isWithin(resolvedSharedBase, realCandidate)) continue
                     const rel = path.relative(resolvedRepo, realCandidate).split(path.sep).join('/')
@@ -500,7 +527,7 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
     }
     while (queue.length > 0) {
         const current = queue.pop()
-        if (visited.has(current) || !fs.existsSync(current)) continue
+        if (visited.has(current) || !isRegularFile(current)) continue
         visited.add(current)
         const text = stripShaderComments(fs.readFileSync(current, 'utf8'))
         const includeRe = /#include\s+["<]([^">]+)[">]/g
@@ -718,6 +745,9 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
     }
     const waveRelativePath = ownOr(options, 'waveRelativePath', W25_WAVES_RELATIVE)
     const baselineRelativePath = ownOr(options, 'baselineRelativePath', BASELINE_RELATIVE)
+    if (typeof baselineRelativePath !== 'string' || !baselineRelativePath.trim() || baselineRelativePath.includes('\0')) {
+        throw new TypeError('baselineRelativePath must be a non-empty string without NUL bytes')
+    }
     const waveFileOverride = ownOr(options, 'waveFile', null)
     const checkFailures = ownOr(options, 'checkFailures', {})
     const skipScopeCheck = ownOr(options, 'skipScopeCheck', false)
@@ -830,7 +860,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
             if (isPlainRecord(ownProp(boundaryDoc, 'expectedFailures'))) {
                 const boundaryExpected = ownProp(boundaryDoc, 'expectedFailures')
                 const baselinePath = path.join(repoRoot, baselineRelativePath)
-                const baseline = fs.existsSync(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, 'utf8')) : null
+                const baseline = isRegularFile(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, 'utf8')) : null
                 const explainedAdditions = new Map()
                 for (const entry of ownArrayElements(ownProp(baseline, 'explainedDifferences'))) {
                     if (ownProp(entry, 'change') === 'added' && typeof ownProp(entry, 'effectId') === 'string') {
@@ -997,6 +1027,10 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                     problems.push('awaiting is non-empty but no boundary commit ("through") exists in git history')
                 } else {
                     for (const id of awaiting) {
+                        if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(id)) {
+                            problems.push(`awaiting contains invalid effect ID ${formatVal(id)}`)
+                            continue
+                        }
                         const trackedPaths = [`shaders/effects/${id}/`, ...effectSharedShaderFiles(repoRoot, id)]
                         const committedDiff = runGit(
                             repoRoot,
@@ -1051,10 +1085,10 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
     const casePath = path.join(dir, 'parity-case.json')
     const attestationPath = path.join(dir, 'parity-attestation.json')
 
-    if (!fs.existsSync(casePath)) {
+    if (!isRegularFile(casePath)) {
         errors.push(`missing parity-case.json for awaiting effect ${effectId}`)
     }
-    if (!fs.existsSync(attestationPath)) {
+    if (!isRegularFile(attestationPath)) {
         errors.push(`missing parity-attestation.json for awaiting effect ${effectId}`)
     }
 
@@ -1081,7 +1115,7 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
                 }, nearPolicy)
                 errors.push(...attestationErrors)
                 const definitionPath = path.join(dir, 'definition.js')
-                if (fs.existsSync(definitionPath)) {
+                if (isRegularFile(definitionPath)) {
                     const definitionUrl = pathToFileURL(definitionPath)
                     definitionUrl.searchParams.set('awaitingSource', sourceHash)
                     const definition = (await import(definitionUrl.href)).default
@@ -1089,7 +1123,15 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
                 }
             }
         } catch (error) {
-            errors.push(error?.message || String(error))
+            let msg
+            if (error && typeof error === 'object') {
+                try {
+                    if (typeof error.message === 'string' && error.message) msg = error.message
+                } catch {
+                    // Fall through to safe formatting on throwing message getter.
+                }
+            }
+            errors.push(msg ?? formatVal(error))
         }
     }
 
@@ -1104,11 +1146,16 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
                 errors.push(`${effectId} belongs to a finished wave (through=${formatVal(waveThrough)}) and cannot use awaiting replacement`)
             }
         }
-        const filteredFailures = {}
+        const filteredFailures = Object.create(null)
         if (isPlainRecord(checkFailures)) {
             for (const [checkName, failingIds] of Object.entries(checkFailures)) {
                 if (Array.isArray(failingIds) && ownArrayElements(failingIds).includes(effectId)) {
-                    filteredFailures[checkName] = [effectId]
+                    Object.defineProperty(filteredFailures, checkName, {
+                        value: [effectId],
+                        enumerable: true,
+                        writable: true,
+                        configurable: true,
+                    })
                 }
             }
         }
@@ -1204,7 +1251,7 @@ function loadExportShapesCached(repoRoot, baselineRelativePath, cache) {
     }
     const baselinePath = path.join(repoRoot, baselineRelativePath)
     let shapes = null
-    if (fs.existsSync(baselinePath)) {
+    if (isRegularFile(baselinePath)) {
         const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
         if (Array.isArray(ownProp(baseline, 'exportKinds'))) {
             shapes = baselineExportShapes(baselinePath).shapes
@@ -1281,7 +1328,7 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
         const fullPath = path.join(repoRoot, relPath)
         if (sub === 'definition.json') {
             const oldDef = readJsonAtCommit(repoRoot, boundarySha, relPath)
-            if (!oldDef || !fs.existsSync(fullPath)) {
+            if (!oldDef || !isRegularFile(fullPath)) {
                 errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
                 continue
             }
@@ -1301,7 +1348,7 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
             const shapes = loadExportShapesCached(repoRoot, baselineRelativePath, cache)
             const shape = shapes?.get(effectId)
             const dir = effectDirectory(repoRoot, effectId)
-            if (!shape || !fs.existsSync(path.join(dir, 'definition.json')) || !fs.existsSync(fullPath)) {
+            if (!shape || !isRegularFile(path.join(dir, 'definition.json')) || !isRegularFile(fullPath)) {
                 errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
                 continue
             }
@@ -1319,7 +1366,7 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
             }
         } else if (sub === 'parity-case.json') {
             const oldCase = readJsonAtCommit(repoRoot, boundarySha, relPath)
-            if (!oldCase || !fs.existsSync(fullPath)) {
+            if (!oldCase || !isRegularFile(fullPath)) {
                 errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
                 continue
             }
