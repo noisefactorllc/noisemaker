@@ -40,7 +40,11 @@ function formatVal(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
     }
 }
 
@@ -56,10 +60,13 @@ export function expectedTonemappedByte(linear, exposure = 1) {
     if (typeof linear !== 'number' || !Number.isFinite(linear)) {
         throw new RangeError(`expectedTonemappedByte linear must be finite (got ${formatVal(linear)})`)
     }
-    if (typeof exposure !== 'number' || !Number.isFinite(exposure)) {
-        throw new RangeError(`expectedTonemappedByte exposure must be finite (got ${formatVal(exposure)})`)
+    if (typeof exposure !== 'number' || !Number.isFinite(exposure) || exposure < 0) {
+        throw new RangeError(`expectedTonemappedByte exposure must be a non-negative finite number (got ${formatVal(exposure)})`)
     }
     const hdr = Math.max(0, linear) * exposure
+    if (!Number.isFinite(hdr)) {
+        throw new RangeError('expectedTonemappedByte linear * exposure overflowed finite bounds')
+    }
     const mapped = hdr / (hdr + 1)
     const srgb = Math.pow(mapped, 1 / 2.2)
     return Math.round(Math.max(0, Math.min(1, srgb)) * 255)
@@ -75,8 +82,8 @@ export function expectedFoggedRgb8(lit, fogColor, weight) {
     if (!isPixelBuffer(fogColor) || fogColor.length !== 3) {
         throw new RangeError('expectedFoggedRgb8 requires a 3-component fogColor array')
     }
-    if (typeof weight !== 'number' || !Number.isFinite(weight)) {
-        throw new RangeError(`expectedFoggedRgb8 weight must be finite (got ${formatVal(weight)})`)
+    if (typeof weight !== 'number' || !Number.isFinite(weight) || weight < 0 || weight > 1) {
+        throw new RangeError(`expectedFoggedRgb8 weight must be a finite number in [0, 1] (got ${formatVal(weight)})`)
     }
     const litIsArr = Array.isArray(lit)
     const fogIsArr = Array.isArray(fogColor)
@@ -129,6 +136,9 @@ export function diffRgba(a, b) {
                 throw new RangeError(`diffRgba requires finite pixel samples (index ${i + c})`)
             }
             const channelDelta = Math.abs(av - bv)
+            if (!Number.isFinite(channelDelta)) {
+                throw new RangeError(`diffRgba channel delta overflowed finite bounds (index ${i + c})`)
+            }
             if (channelDelta > d) d = channelDelta
         }
         if (d > 0) diffPixels++

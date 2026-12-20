@@ -28,3 +28,38 @@ test('run_scene_composition_playwright.mjs guards direct entry and rejects NaN, 
     assert.throws(() => expectedFoggedRgb8([1, 2], [0, 0, 0], 0.5), /lit|3/i)
     assert.throws(() => expectedFoggedRgb8([1, 2, 3], [0, 0, 0], Number.NaN), /weight|finite/i)
 })
+
+test('run_scene_composition_playwright.mjs guards throwing toStringTag, negative/overflowing tonemap exposure, out-of-range fog weight, and channel-delta overflow', async () => {
+    const { diffRgba, expectedTonemappedByte, expectedFoggedRgb8 } = await import(RUNNER_URL)
+
+    const throwingTag = Object.create(null)
+    Object.defineProperty(throwingTag, Symbol.toStringTag, {
+        get() {
+            throw new Error('tag boom')
+        },
+    })
+    assert.throws(
+        () => expectedTonemappedByte(throwingTag),
+        { name: 'RangeError', message: /expectedTonemappedByte linear must be finite \(got \[unprintable\]\)/ },
+    )
+    assert.throws(
+        () => expectedTonemappedByte(1, -1),
+        { name: 'RangeError', message: /exposure must be a non-negative finite number/ },
+    )
+    assert.throws(
+        () => expectedTonemappedByte(1e308, 10),
+        { name: 'RangeError', message: /overflowed finite bounds/ },
+    )
+    assert.throws(
+        () => expectedFoggedRgb8([0.8, 0.2, 0.1], [0.2, 0.5, 0.9], -0.1),
+        { name: 'RangeError', message: /weight must be a finite number in \[0, 1\]/ },
+    )
+    assert.throws(
+        () => expectedFoggedRgb8([0.8, 0.2, 0.1], [0.2, 0.5, 0.9], 1.1),
+        { name: 'RangeError', message: /weight must be a finite number in \[0, 1\]/ },
+    )
+    assert.throws(
+        () => diffRgba([1e308, 0, 0, 255], [-1e308, 0, 0, 255]),
+        { name: 'RangeError', message: /channel delta overflowed finite bounds/ },
+    )
+})
