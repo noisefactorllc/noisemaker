@@ -148,6 +148,41 @@ test('run_scene_composition_exports guards isDirectEntry, safe-int overflow, spa
     )
 })
 
+test('run_scene_composition_exports rejects detached ArrayBuffer views explicitly', async () => {
+    const mod = await import(EXPORTS_URL)
+    const detach = (arr) => {
+        structuredClone(arr.buffer, { transfer: [arr.buffer] })
+        return arr
+    }
+
+    assert.throws(
+        () => mod.computeTiledDeltas(detach(new Uint8Array(16)), new Uint8Array(16), 2, 2, 1, 1),
+        { name: 'TypeError', message: /computeTiledDeltas buffers must not use a detached ArrayBuffer/ },
+    )
+    assert.throws(
+        () => mod.computeTiledDeltas(new Uint8Array(16), detach(new Uint8Array(16)), 2, 2, 1, 1),
+        { name: 'TypeError', message: /computeTiledDeltas buffers must not use a detached ArrayBuffer/ },
+    )
+
+    const markers = mod.edgeFixture().markers
+    const validFaces = makeMatchingCubemapFaces(markers, 64)
+    const detachedFaces = [detach(new Uint8Array(64 * 64 * 4)), ...validFaces.slice(1)]
+    assert.throws(
+        () => mod.checkCubemapEdges(markers, detachedFaces, CUBE_FACES, faceRight, 64),
+        { name: 'TypeError', message: /checkCubemapEdges face 0 must not use a detached ArrayBuffer/ },
+    )
+    const detachedCubeFaces = [{ forward: detach(new Float32Array([1, 0, 0])), up: [0, 1, 0] }, ...CUBE_FACES.slice(1)]
+    assert.throws(
+        () => mod.checkCubemapEdges(markers, validFaces, detachedCubeFaces, faceRight, 64),
+        { name: 'TypeError', message: /checkCubemapEdges cubeFaces\[0\]\.forward must not use a detached ArrayBuffer/ },
+    )
+    const detachedMarkers = [{ delta: detach(new Float32Array([2, 2, 0.375])), color: [0.2, 0.8, 0.8] }, ...markers.slice(1)]
+    assert.throws(
+        () => mod.checkCubemapEdges(detachedMarkers, validFaces, CUBE_FACES, faceRight, 64),
+        { name: 'TypeError', message: /checkCubemapEdges markers\[0\]\.delta must not use a detached ArrayBuffer/ },
+    )
+})
+
 test('run_scene_composition_playwright guards isDirectEntry, Symbol/null-proto formatting, and sparse arrays', async () => {
     const mod = await import(PLAYWRIGHT_URL)
 
@@ -190,6 +225,31 @@ test('run_scene_composition_playwright guards isDirectEntry, Symbol/null-proto f
         0,
     ])
     assert.deepEqual(mod.diffRgba([10, 20, 30, 255], [10, 25, 30, 255]), { maxDelta: 5, diffPixels: 1 })
+})
+
+test('run_scene_composition_playwright rejects detached ArrayBuffer views explicitly', async () => {
+    const mod = await import(PLAYWRIGHT_URL)
+    const detach = (arr) => {
+        structuredClone(arr.buffer, { transfer: [arr.buffer] })
+        return arr
+    }
+
+    assert.throws(
+        () => mod.expectedFoggedRgb8(detach(new Float32Array([1, 0, 0])), [0, 1, 0], 0.5),
+        { name: 'TypeError', message: /expectedFoggedRgb8 color buffers must not use a detached ArrayBuffer/ },
+    )
+    assert.throws(
+        () => mod.expectedFoggedRgb8([1, 0, 0], detach(new Float32Array([0, 1, 0])), 0.5),
+        { name: 'TypeError', message: /expectedFoggedRgb8 color buffers must not use a detached ArrayBuffer/ },
+    )
+    assert.throws(
+        () => mod.diffRgba(detach(new Uint8Array([10, 20, 30, 255])), new Uint8Array([10, 20, 30, 255])),
+        { name: 'TypeError', message: /diffRgba buffers must not use a detached ArrayBuffer/ },
+    )
+    assert.throws(
+        () => mod.diffRgba(new Uint8Array([10, 20, 30, 255]), detach(new Uint8Array([10, 20, 30, 255]))),
+        { name: 'TypeError', message: /diffRgba buffers must not use a detached ArrayBuffer/ },
+    )
 })
 
 test('run_scene_composition_resources guards isDirectEntry, own backend/texture props, collection types, and Symbol/null-proto formatting', async () => {

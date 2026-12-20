@@ -33,6 +33,10 @@ function ownProp(obj, key) {
     return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function isDetachedView(value) {
+    return Boolean(ArrayBuffer.isView(value) && value.buffer?.detached)
+}
+
 function isRgbaBuffer(value) {
     return Array.isArray(value) || (
         ArrayBuffer.isView(value) &&
@@ -43,6 +47,9 @@ function isRgbaBuffer(value) {
 }
 
 function assertVec3(vec, label) {
+    if (isDetachedView(vec)) {
+        throw new TypeError(`${label} must not use a detached ArrayBuffer`)
+    }
     if (!isRgbaBuffer(vec)) {
         throw new TypeError(`${label} must be a 3-element numeric vector`)
     }
@@ -67,6 +74,9 @@ export function isDirectEntry(argv1 = process.argv[1]) {
 }
 
 export function computeTiledDeltas(direct, stitched, width, height, tileW, tileH) {
+    if (isDetachedView(direct) || isDetachedView(stitched)) {
+        throw new TypeError('computeTiledDeltas buffers must not use a detached ArrayBuffer')
+    }
     if (!isRgbaBuffer(direct) || !isRgbaBuffer(stitched)) {
         throw new TypeError('computeTiledDeltas requires array or typed-array RGBA buffers')
     }
@@ -133,7 +143,13 @@ export function checkCubemapEdges(markers, faces, cubeFaces, faceRightFn, size =
         throw new RangeError('checkCubemapEdges face size overflows safe integer buffer length')
     }
     for (let fi = 0; fi < faces.length; fi++) {
-        if (!Object.hasOwn(faces, fi) || !isRgbaBuffer(faces[fi])) {
+        if (!Object.hasOwn(faces, fi)) {
+            throw new TypeError(`checkCubemapEdges face ${fi} must be an RGBA buffer`)
+        }
+        if (isDetachedView(faces[fi])) {
+            throw new TypeError(`checkCubemapEdges face ${fi} must not use a detached ArrayBuffer`)
+        }
+        if (!isRgbaBuffer(faces[fi])) {
             throw new TypeError(`checkCubemapEdges face ${fi} must be an RGBA buffer`)
         }
         if (faces[fi].length < expectedLen) {

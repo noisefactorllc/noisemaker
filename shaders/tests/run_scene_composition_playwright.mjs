@@ -44,6 +44,10 @@ function formatVal(value) {
     }
 }
 
+function isDetachedView(value) {
+    return Boolean(ArrayBuffer.isView(value) && value.buffer?.detached)
+}
+
 function isPixelBuffer(value) {
     return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView) && !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
 }
@@ -62,6 +66,9 @@ export function expectedTonemappedByte(linear, exposure = 1) {
 }
 
 export function expectedFoggedRgb8(lit, fogColor, weight) {
+    if (isDetachedView(lit) || isDetachedView(fogColor)) {
+        throw new TypeError('expectedFoggedRgb8 color buffers must not use a detached ArrayBuffer')
+    }
     if (!isPixelBuffer(lit) || lit.length !== 3) {
         throw new RangeError('expectedFoggedRgb8 requires a 3-component lit color array')
     }
@@ -91,6 +98,9 @@ function writePng(filePath, width, height, rgba) {
 }
 
 export function diffRgba(a, b) {
+    if (isDetachedView(a) || isDetachedView(b)) {
+        throw new TypeError('diffRgba buffers must not use a detached ArrayBuffer')
+    }
     if (!isPixelBuffer(a) || !isPixelBuffer(b)) {
         throw new TypeError('diffRgba requires array or typed-array RGBA buffers')
     }
