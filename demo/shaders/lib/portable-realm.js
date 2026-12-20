@@ -48,11 +48,16 @@ export function packageProgram(definition, isStarter) {
         throw new TypeError('packageProgram requires a definition object')
     }
     const defaultProgram = ownProp(definition, 'defaultProgram')
-    if (typeof defaultProgram === 'string' && defaultProgram.trim()) return writeMigrationDirective(defaultProgram)
+    if (typeof defaultProgram === 'string') {
+        if (defaultProgram.includes('\0')) {
+            throw new TypeError('packageProgram defaultProgram must not contain NUL bytes')
+        }
+        if (defaultProgram.trim()) return writeMigrationDirective(defaultProgram)
+    }
     if (!isStarter) throw new Error('A portable filter or volume renderer needs a defaultProgram with its input chain.')
     const func = ownProp(definition, 'func')
-    if (typeof func !== 'string' || !func.trim()) {
-        throw new TypeError('packageProgram requires a non-empty string definition.func for a starter without defaultProgram')
+    if (typeof func !== 'string' || !func.trim() || func.includes('\0')) {
+        throw new TypeError('packageProgram requires a non-empty string definition.func without NUL bytes for a starter without defaultProgram')
     }
     const renderVolume = ownProp(definition, 'outputTex3d') ? '.render3d()' : ''
     return writeMigrationDirective(`search user, render\n${func}()${renderVolume}.write(o0)\nrender(o0)`)
@@ -61,6 +66,7 @@ export function packageProgram(definition, isStarter) {
 function safeString(value) {
     if (typeof value === 'string') return value
     if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
     try {
         return String(value)
     } catch {
@@ -242,6 +248,9 @@ export function startPackageRealm(demo) {
                     throw new TypeError('load message files entries must be [path, buffer] tuples')
                 }
                 const [filePath, buffer] = entry
+                if (!filePath.trim() || filePath.includes('\0')) {
+                    throw new TypeError('load message file path must be a non-empty string without NUL bytes')
+                }
                 if (buffer instanceof ArrayBuffer) {
                     if (buffer.detached) {
                         throw new TypeError(`load message file "${filePath}" buffer is detached`)

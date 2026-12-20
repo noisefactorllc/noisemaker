@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { startPackageRealm } from '../../demo/shaders/lib/portable-realm.js'
+import { errorText, packageProgram, startPackageRealm } from '../../demo/shaders/lib/portable-realm.js'
 import { baselineForGpu, pinCaseErrors, withGpuBaseline } from '../scripts/pin-baselines.mjs'
 import {
     evaluateParticleHeightmapComparison,
@@ -80,6 +80,58 @@ test('portable-realm.js validates startPackageRealm args, guards prototype backe
 
     await globalThis.window.__portableRealm.dispose()
     assert.equal(listeners.get('message')?.size, 0, 'dispose must remove global message listener')
+})
+
+test('portable-realm.js rejects NUL bytes in packageProgram, rejects blank/NUL load file paths, and preserves BigInt suffix in errorText', async (t) => {
+    assert.throws(() => packageProgram({ defaultProgram: 'search synth\0bad' }, false), /without NUL bytes|NUL/i)
+    assert.throws(() => packageProgram({ func: 'bad\0fx' }, true), /without NUL bytes|NUL/i)
+    assert.equal(errorText(42n), '42n')
+    assert.equal(errorText({ diagnostics: [42n] }), '42n')
+
+    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+    const prevLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+    t.after(() => {
+        if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow)
+        else delete globalThis.window
+        if (prevLocation) Object.defineProperty(globalThis, 'location', prevLocation)
+        else delete globalThis.location
+    })
+
+    for (const badPath of ['   ', 'definition\0.json']) {
+        const listeners = new Map()
+        const posted = []
+        const parent = { postMessage: (msg, origin) => posted.push({ msg, origin }) }
+        globalThis.location = { origin: 'https://example.test' }
+        globalThis.window = {
+            parent,
+            dispatchEvent() {},
+            addEventListener(type, fn) {
+                if (!listeners.has(type)) listeners.set(type, new Set())
+                listeners.get(type).add(fn)
+            },
+            removeEventListener(type, fn) {
+                listeners.get(type)?.delete(fn)
+            },
+        }
+        startPackageRealm({
+            renderer: { backend: 'glsl', stop() {}, async dispose() {}, async render() {} },
+            ui: { programState: { on() {}, getStructure: () => [], batch: (fn) => fn(), setValue() {} }, setDsl() {}, _syncControlValuesFromState() {} },
+            compileDsl: async () => {},
+            setPaused: () => {},
+            setPausedTime: () => {},
+        })
+        const [handler] = [...listeners.get('message')]
+        handler({
+            source: parent,
+            origin: 'https://example.test',
+            data: { source: 'portable-viewer', type: 'load', revision: 2, files: [[badPath, new Uint8Array([1])]], edits: {} },
+        })
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        const failed = posted.find((entry) => entry.msg.type === 'failed')
+        assert.ok(failed, `expected failed message for invalid file path ${JSON.stringify(badPath)}`)
+        assert.match(failed.msg.error, /without NUL bytes/)
+        await globalThis.window.__portableRealm.dispose()
+    }
 })
 
 test('pin-baselines.mjs rejects non-object pinCase, non-array otherFields, and array baselines', () => {
