@@ -57,3 +57,44 @@ test('generate-effect-strings.mjs rejects NUL-byte effectsRoot and non-string CL
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
 })
+
+test('generate-effect-strings.mjs falls back on whitespace name/label and omits blank description, param keys, and choice keys', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'effect-strings-blank-guards-'))
+    const defJsonName = ['definition', 'json'].join('.')
+    try {
+        const effectDir = path.join(tmpRoot, 'synth', 'blankFields')
+        fs.mkdirSync(effectDir, { recursive: true })
+        fs.writeFileSync(
+            path.join(effectDir, defJsonName),
+            JSON.stringify({
+                name: '   ',
+                description: '  \t  ',
+                globals: {
+                    '   ': {
+                        type: 'float',
+                        ui: { control: 'slider' },
+                    },
+                    mixAmount: {
+                        type: 'float',
+                        ui: { label: '   ', control: 'slider' },
+                    },
+                    mode: {
+                        type: 'int',
+                        ui: { label: 'mode', control: 'dropdown' },
+                        choices: { '   ': 0, alphaBeta: 1 },
+                    },
+                },
+            }),
+        )
+        const catalog = await buildCatalog(tmpRoot)
+        assert.equal(catalog['synth/blankFields'], 'blank fields')
+        assert.equal(Object.hasOwn(catalog, 'synth/blankFields#desc'), false)
+        assert.equal(Object.hasOwn(catalog, 'synth/blankFields.   '), false)
+        assert.equal(catalog['synth/blankFields.mixAmount'], 'mix amount')
+        assert.equal(catalog['synth/blankFields.mode'], 'mode')
+        assert.equal(Object.hasOwn(catalog, 'synth/blankFields.mode.   '), false)
+        assert.equal(catalog['synth/blankFields.mode.alphaBeta'], 'alpha beta')
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+})

@@ -129,18 +129,18 @@ async function loadEffect(effectDir) {
 function addParamStrings(catalog, effectId, globals) {
     if (!isRecord(globals)) return
     for (const [paramId, spec] of Object.entries(globals)) {
-        if (!isRecord(spec)) continue
+        if (!paramId.trim() || !isRecord(spec)) continue
         const ui = ownProp(spec, 'ui')
         // Only params with a visible control carry a user-facing label.
         if (!isRecord(ui) || ownProp(ui, 'control') === false || ownProp(ui, 'hidden')) continue
         const label = ownProp(ui, 'label')
-        defineOwn(catalog, `${effectId}.${paramId}`, (typeof label === 'string' && label) ? label : camelToSpaceCase(paramId))
+        defineOwn(catalog, `${effectId}.${paramId}`, (typeof label === 'string' && label.trim()) ? label : camelToSpaceCase(paramId))
 
         // Enum options (skip null-valued section headers — cosmetic grouping).
         const choices = ownProp(spec, 'choices')
         if (isRecord(choices)) {
             for (const [choiceKey, value] of Object.entries(choices)) {
-                if (value === null) continue
+                if (value === null || !choiceKey.trim()) continue
                 defineOwn(catalog, `${effectId}.${paramId}.${choiceKey}`, camelToSpaceCase(choiceKey))
             }
         }
@@ -181,8 +181,8 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
             const name = ownProp(eff, 'name')
             const description = ownProp(eff, 'description')
             const globals = ownProp(eff, 'globals')
-            defineOwn(catalog, effectId, (typeof name === 'string' && name) ? name : camelToSpaceCase(entry))
-            if (typeof description === 'string' && description) defineOwn(catalog, `${effectId}#desc`, description)
+            defineOwn(catalog, effectId, (typeof name === 'string' && name.trim()) ? name : camelToSpaceCase(entry))
+            if (typeof description === 'string' && description.trim()) defineOwn(catalog, `${effectId}#desc`, description)
             addParamStrings(catalog, effectId, globals)
         }
     }
