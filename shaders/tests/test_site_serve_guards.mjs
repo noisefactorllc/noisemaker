@@ -34,6 +34,20 @@ test('bundle-site strips build-time includes when copying manifest and does not 
         assert.equal('includes' in written['synth/noise'], false)
         assert.deepEqual(written['synth/noise'].programs, ['noise'])
         assert.equal(written['filter/blur'].name, 'blur')
+
+        // Directory passed as manifestSrc or manifestDest must fail closed with TypeError
+        const srcDir = path.join(tmp, 'manifest-dir')
+        fs.mkdirSync(srcDir)
+        assert.throws(
+            () => copyShaderManifest({ manifestSrc: srcDir, manifestDest: dest }),
+            err => err instanceof TypeError && /manifestSrc must be a regular file/.test(err.message)
+        )
+        const destDir = path.join(tmp, 'dest-dir')
+        fs.mkdirSync(destDir)
+        assert.throws(
+            () => copyShaderManifest({ manifestSrc: src, manifestDest: destDir }),
+            err => err instanceof TypeError && /manifestDest must not be a directory/.test(err.message)
+        )
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }

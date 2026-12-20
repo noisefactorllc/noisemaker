@@ -428,7 +428,25 @@ export function copyShaderManifest(options) {
     if (typeof manifestDest !== 'string' || !manifestDest.trim() || manifestDest.includes('\0')) {
         throw new TypeError('copyShaderManifest requires a non-empty manifestDest path without NUL bytes')
     }
-    if (fs.existsSync(manifestSrc)) {
+    let srcStat = null
+    try {
+        srcStat = fs.statSync(manifestSrc)
+    } catch (err) {
+        if (err?.code !== 'ENOENT') throw err
+    }
+    if (srcStat) {
+        if (!srcStat.isFile()) {
+            throw new TypeError('copyShaderManifest manifestSrc must be a regular file')
+        }
+        let destStat = null
+        try {
+            destStat = fs.statSync(manifestDest)
+        } catch (err) {
+            if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') throw err
+        }
+        if (destStat && destStat.isDirectory()) {
+            throw new TypeError('copyShaderManifest manifestDest must not be a directory')
+        }
         const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
         if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
             throw new Error('manifest.json root must be a JSON object')
