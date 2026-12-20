@@ -62,6 +62,37 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isDetachedView(value) {
+    return ArrayBuffer.isView(value) && Boolean(value.buffer?.detached)
+}
+
+function isSafeRgbaDimensions(width, height) {
+    return (
+        Number.isSafeInteger(width) &&
+        width >= 1 &&
+        Number.isSafeInteger(height) &&
+        height >= 1 &&
+        width <= Math.floor(Number.MAX_SAFE_INTEGER / 4) &&
+        height <= Math.floor(Number.MAX_SAFE_INTEGER / (width * 4))
+    )
+}
+
 function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
@@ -178,7 +209,7 @@ export function wrapOverrideForDefinition(definition) {
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
 function assertPositiveIntDimensions(width, height, fnName) {
-    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+    if (!isSafeRgbaDimensions(width, height)) {
         throw new RangeError(`${fnName} requires positive integer dimensions, got ${formatVal(width)}x${formatVal(height)}`)
     }
 }
@@ -343,13 +374,16 @@ function assertValidRgbaImage(image, label = 'image') {
     if (!isPlainRecord(image) || !isPixelBuffer(data)) {
         throw new TypeError(`${label} must provide width, height, and RGBA data`)
     }
+    if (isDetachedView(data)) {
+        throw new TypeError(`${label} data buffer must not be detached`)
+    }
     const width = ownProp(image, 'width')
     const height = ownProp(image, 'height')
-    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+    if (!isSafeRgbaDimensions(width, height)) {
         throw new Error(`${label} has invalid dimensions: ${formatVal(width)}x${formatVal(height)}`)
     }
     const expectedLen = width * height * 4
-    if (!Number.isSafeInteger(expectedLen) || data.length !== expectedLen) {
+    if (data.length !== expectedLen) {
         throw new Error(`${label} data length ${data.length} does not match ${width}x${height}x4`)
     }
     if (Array.isArray(data)) {
@@ -421,7 +455,7 @@ export function cropImage(image, x0, y0, x1, y1) {
  */
 export function resizeImage(image, dstWidth, dstHeight) {
     assertValidRgbaImage(image)
-    if (!Number.isSafeInteger(dstWidth) || dstWidth < 1 || !Number.isSafeInteger(dstHeight) || dstHeight < 1) {
+    if (!isSafeRgbaDimensions(dstWidth, dstHeight)) {
         throw new Error(`Invalid resize dimensions: ${formatVal(dstWidth)}x${formatVal(dstHeight)}`)
     }
     const data = new Uint8Array(dstWidth * dstHeight * 4)
@@ -539,9 +573,15 @@ function assertValidFeatures(feat, fnName) {
     if (!Array.isArray(channels) || channels.length === 0 || !isPixelBuffer(edge)) {
         throw new TypeError(`${fnName} requires precomputed image feature objects`)
     }
+    if (isDetachedView(edge)) {
+        throw new TypeError(`${fnName} feature buffers must not be detached`)
+    }
     for (let i = 0; i < channels.length; i++) {
         if (!Object.hasOwn(channels, i) || !isPixelBuffer(channels[i])) {
             throw new TypeError(`${fnName} requires precomputed image feature objects`)
+        }
+        if (isDetachedView(channels[i])) {
+            throw new TypeError(`${fnName} feature buffers must not be detached`)
         }
     }
     return { channels, edge }
@@ -989,7 +1029,13 @@ export function readStatefulEffectIds(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('readStatefulEffectIds requires a non-empty repoRoot path without NUL bytes')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`readStatefulEffectIds repoRoot must be an existing directory: ${repoRoot}`)
+    }
     const reproPath = path.join(repoRoot, 'shaders/tests/test_simulation_reproducibility_render.mjs')
+    if (!isRegularFile(reproPath)) {
+        throw new Error(`Missing or invalid reproducibility test file: ${reproPath}`)
+    }
     const text = fs.readFileSync(reproPath, 'utf8')
     const match = text.match(/const STATEFUL = Object\.freeze\(\[([\s\S]*?)\]\)/)
     if (!match) throw new Error('Could not parse STATEFUL list from test_simulation_reproducibility_render.mjs')
@@ -1050,7 +1096,14 @@ export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options =
     }
     const size = ownOr(options, 'size', CATALOG_REFERENCE_SIZE)
     assertPositiveIntDimensions(size, size, 'buildCatalogCoordinatePlan')
-    const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, MANIFEST_RELATIVE), 'utf8'))
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`buildCatalogCoordinatePlan repoRoot must be an existing directory: ${repoRoot}`)
+    }
+    const manifestPath = path.join(repoRoot, MANIFEST_RELATIVE)
+    if (!isRegularFile(manifestPath)) {
+        throw new Error(`Missing or invalid manifest file: ${manifestPath}`)
+    }
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
     const exemptIds = validateCoordinateExemptions(manifest)
     const exemptSet = new Set(exemptIds)
     const statefulSet = new Set(readStatefulEffectIds(repoRoot))

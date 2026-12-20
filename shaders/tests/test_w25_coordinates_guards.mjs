@@ -10,7 +10,10 @@ import {
     cropImage,
     featureSimilarity,
     generateAsymmetricReference,
+    generateBlackReference,
+    generateUvReference,
     orientationScores,
+    readStatefulEffectIds,
     remapOrientationScores,
     resizeImage,
     transformImage,
@@ -183,4 +186,49 @@ test('remapOrientationScores validates observed dimensions, plane lengths, and r
         () => remapOrientationScores(img4x2, img4x2, () => img2x4),
         /Remap output size mismatch for authored: expected 4x2, got 2x4/,
     )
+})
+
+test('w25-coordinates rejects detached buffers, overflowing RGBA dimensions, and directory-named or file-backed repo paths', async () => {
+    const valid = { width: 2, height: 2, data: new Uint8Array(16) }
+
+    // Detached RGBA data buffer rejected with TypeError
+    const detachedImgBuf = new ArrayBuffer(16)
+    const detachedImgView = new Uint8Array(detachedImgBuf)
+    structuredClone(detachedImgBuf, { transfer: [detachedImgBuf] })
+    assert.throws(() => transformImage({ width: 2, height: 2, data: detachedImgView }, 'authored'), TypeError)
+
+    // Detached feature channel / edge buffers rejected with TypeError
+    const detachedFeatBuf = new ArrayBuffer(16)
+    const detachedFeatView = new Float32Array(detachedFeatBuf)
+    structuredClone(detachedFeatBuf, { transfer: [detachedFeatBuf] })
+    const okFeat = { width: 2, height: 2, channels: [new Float32Array(4)], edge: new Float32Array(4) }
+    assert.throws(
+        () => featureSimilarity({ width: 2, height: 2, channels: [detachedFeatView], edge: new Float32Array(4) }, okFeat),
+        TypeError,
+    )
+    assert.throws(
+        () => featureSimilarity({ width: 2, height: 2, channels: [new Float32Array(4)], edge: detachedFeatView }, okFeat),
+        TypeError,
+    )
+
+    // Overflowing RGBA dimensions rejected upfront before TypedArray allocation
+    assert.throws(() => generateUvReference(1e9, 1e9), RangeError)
+    assert.throws(() => generateBlackReference(1e9, 1e9), RangeError)
+    assert.throws(() => resizeImage(valid, 1e9, 1e9), /Invalid resize dimensions/)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-coords-types-'))
+    try {
+        const fileRoot = path.join(tmp, 'file-root')
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        assert.throws(() => readStatefulEffectIds(fileRoot), /existing directory/)
+        await assert.rejects(() => buildCatalogCoordinatePlan(fileRoot), /existing directory/)
+
+        const repoDir = path.join(tmp, 'repo')
+        fs.mkdirSync(path.join(repoDir, 'shaders', 'tests', 'test_simulation_reproducibility_render.mjs'), { recursive: true })
+        fs.mkdirSync(path.join(repoDir, 'shaders', 'effects', 'manifest.json'), { recursive: true })
+        assert.throws(() => readStatefulEffectIds(repoDir), /Missing or invalid reproducibility test file/)
+        await assert.rejects(() => buildCatalogCoordinatePlan(repoDir), /Missing or invalid manifest file/)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })
