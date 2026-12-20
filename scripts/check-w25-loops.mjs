@@ -27,6 +27,14 @@ import {
 const VALID_BACKENDS = new Set(['webgl2', 'webgpu', 'both'])
 const VALID_LEVELS = new Set(['noise', 'exact'])
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function parseLoopCheckArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseLoopCheckArgs requires an argument array')
@@ -42,10 +50,15 @@ export function parseLoopCheckArgs(argv = []) {
         dsl: null,
     }
     const readValue = (flag, index, { allowNegative = false } = {}) => {
-        const value = Object.hasOwn(argv, index + 1) ? argv[index + 1] : undefined
+        if (!Object.hasOwn(argv, index + 1)) {
+            throw new Error(`${flag} requires a value`)
+        }
+        const value = argv[index + 1]
+        if (typeof value !== 'string') {
+            throw new TypeError('parseLoopCheckArgs entries must be strings')
+        }
         if (
-            typeof value !== 'string'
-            || !value.trim()
+            !value.trim()
             || (allowNegative ? value.startsWith('--') : value.startsWith('-'))
         ) {
             throw new Error(`${flag} requires a value`)
@@ -113,6 +126,21 @@ export function parseLoopCheckArgs(argv = []) {
             throw new Error(`Unknown argument: ${arg}`)
         }
     }
+    if (out.scanOnly && out.writeExpected) {
+        throw new Error('--scan cannot be combined with --write-expected')
+    }
+    if (out.scanOnly && out.effectId !== null) {
+        throw new Error('--scan cannot be combined with --effect')
+    }
+    if (out.writeExpected && out.effectId !== null) {
+        throw new Error('--write-expected cannot be combined with --effect')
+    }
+    if (out.effectId === null && out.levelOverride !== null) {
+        throw new Error('--level requires --effect')
+    }
+    if (out.effectId === null && out.dsl !== null) {
+        throw new Error('--dsl requires --effect')
+    }
     return out
 }
 
@@ -171,8 +199,12 @@ async function main() {
         }
         const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const doc = readW25Waves(REPO_ROOT)
+        if (!isPlainRecord(doc)) {
+            throw new Error(`${W25_WAVES_RELATIVE} must exist and contain a JSON object`)
+        }
+        const existingExpected = ownProp(doc, 'expectedFailures')
         doc.expectedFailures = {
-            ...(doc.expectedFailures || {}),
+            ...(isPlainRecord(existingExpected) ? existingExpected : {}),
             looping: run.failingIds,
         }
         fs.writeFileSync(wavePath, `${JSON.stringify(doc, null, 2)}\n`)

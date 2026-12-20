@@ -45,6 +45,18 @@ test('parseLoopCheckArgs validates flags, backend, level, frames, and warmup-ste
     assert.throws(() => parseLoopCheckArgs(['--frames', 'abc']), /Invalid --frames/)
     assert.throws(() => parseLoopCheckArgs(['--warmup-steps', '-1']), /Invalid --warmup-steps/)
     assert.throws(() => parseLoopCheckArgs(['--bogus']), /Unknown argument/)
+
+    // Non-string flag values must reject with TypeError consistently with non-string flags.
+    assert.throws(() => parseLoopCheckArgs(['--effect', 123]), TypeError)
+    assert.throws(() => parseLoopCheckArgs(['--backend', null]), TypeError)
+    assert.throws(() => parseLoopCheckArgs(['--frames', 60]), TypeError)
+
+    // Mutually exclusive mode flags and effect-only options must fail closed instead of being silently ignored.
+    assert.throws(() => parseLoopCheckArgs(['--scan', '--write-expected']), /cannot be combined/)
+    assert.throws(() => parseLoopCheckArgs(['--scan', '--effect', 'synth/noise']), /cannot be combined/)
+    assert.throws(() => parseLoopCheckArgs(['--write-expected', '--effect', 'synth/noise']), /cannot be combined/)
+    assert.throws(() => parseLoopCheckArgs(['--level', 'exact']), /--level requires --effect/)
+    assert.throws(() => parseLoopCheckArgs(['--dsl', 'search synth\nsolid().write(o0)\nrender(o0)']), /--dsl requires --effect/)
 })
 
 test('parseNoiseRangeArgs and parseIntegerMathArgs validate CLI flags strictly', () => {
