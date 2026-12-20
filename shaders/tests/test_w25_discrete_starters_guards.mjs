@@ -5,11 +5,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import {
+import * as discreteIntsMod from '../../scripts/check-w25-discrete-ints.mjs'
+const {
     auditEffectDiscreteInts,
     checkW25DiscreteInts,
     parseDiscreteIntArgs,
-} from '../../scripts/check-w25-discrete-ints.mjs'
+} = discreteIntsMod
 import {
     isStatefulStarter,
     parseStarterArgs,
@@ -131,4 +132,51 @@ test('check-w25-discrete-ints rejects NUL-byte identifiers, non-directory repoRo
     } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+})
+
+test('check-w25-discrete-ints flags inverted/out-of-range int bounds, non-string --fixture values, and non-string isDirectEntry', () => {
+    const inverted = auditEffectDiscreteInts('synth/test', {
+        globals: {
+            span: { type: 'int', min: 10, max: 2 },
+        },
+    })
+    assert.equal(inverted.violations.length, 1)
+    assert.match(inverted.violations[0].reason, /min 10 exceeds max 2/)
+
+    const belowMin = auditEffectDiscreteInts('synth/test', {
+        globals: {
+            span: { type: 'int', min: 2, max: 10, default: 1 },
+        },
+    })
+    assert.equal(belowMin.violations.length, 1)
+    assert.match(belowMin.violations[0].reason, /default 1 is below min 2/)
+
+    const aboveMax = auditEffectDiscreteInts('synth/test', {
+        globals: {
+            span: { type: 'int', min: 2, max: 10, default: 11 },
+        },
+    })
+    assert.equal(aboveMax.violations.length, 1)
+    assert.match(aboveMax.violations[0].reason, /default 11 exceeds max 10/)
+
+    const atBounds = auditEffectDiscreteInts('synth/test', {
+        globals: {
+            lo: { type: 'int', min: 2, max: 10, default: 2, step: 1 },
+            hi: { type: 'int', min: 2, max: 10, default: 10, step: 1 },
+        },
+    })
+    assert.deepEqual(atBounds.violations, [])
+
+    assert.throws(() => parseDiscreteIntArgs(['--fixture', 123]), TypeError)
+    assert.throws(() => parseDiscreteIntArgs(['--fixture', null]), TypeError)
+
+    assert.equal(typeof discreteIntsMod.isDirectEntry, 'function')
+    assert.equal(discreteIntsMod.isDirectEntry(123), false)
+    assert.equal(discreteIntsMod.isDirectEntry({}), false)
+    assert.equal(discreteIntsMod.isDirectEntry(Symbol('entry')), false)
+    assert.equal(discreteIntsMod.isDirectEntry(''), false)
+    assert.equal(discreteIntsMod.isDirectEntry(null), false)
+    const scriptPath = path.join(REPO_ROOT, 'scripts/check-w25-discrete-ints.mjs')
+    assert.equal(discreteIntsMod.isDirectEntry(scriptPath), true)
+    assert.equal(discreteIntsMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
 })

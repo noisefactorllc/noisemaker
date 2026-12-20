@@ -154,22 +154,52 @@ export function auditEffectDiscreteInts(effectId, definition, options = {}) {
         if (!isRecord(spec) || ownProp(spec, 'type') !== 'int') continue
         intParams.push(param)
         const specDefault = ownProp(spec, 'default')
-        if (specDefault !== undefined && !isValidDiscreteIntBound(specDefault)) {
+        const hasValidDefault = specDefault !== undefined && isValidDiscreteIntBound(specDefault)
+        if (specDefault !== undefined && !hasValidDefault) {
             violations.push({
                 effectId,
                 param,
                 reason: `int parameter '${param}' default ${formatValue(specDefault)} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
             })
         }
-        for (const bound of ['min', 'max']) {
-            const boundValue = ownProp(spec, bound)
-            if (boundValue !== undefined && !isValidDiscreteIntBound(boundValue)) {
-                violations.push({
-                    effectId,
-                    param,
-                    reason: `int parameter '${param}' ${bound} ${formatValue(boundValue)} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
-                })
-            }
+        const specMin = ownProp(spec, 'min')
+        const specMax = ownProp(spec, 'max')
+        const hasValidMin = specMin !== undefined && isValidDiscreteIntBound(specMin)
+        const hasValidMax = specMax !== undefined && isValidDiscreteIntBound(specMax)
+        if (specMin !== undefined && !hasValidMin) {
+            violations.push({
+                effectId,
+                param,
+                reason: `int parameter '${param}' min ${formatValue(specMin)} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
+            })
+        }
+        if (specMax !== undefined && !hasValidMax) {
+            violations.push({
+                effectId,
+                param,
+                reason: `int parameter '${param}' max ${formatValue(specMax)} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
+            })
+        }
+        if (hasValidMin && hasValidMax && specMin > specMax) {
+            violations.push({
+                effectId,
+                param,
+                reason: `int parameter '${param}' min ${specMin} exceeds max ${specMax}`,
+            })
+        }
+        if (hasValidDefault && hasValidMin && specDefault < specMin) {
+            violations.push({
+                effectId,
+                param,
+                reason: `int parameter '${param}' default ${specDefault} is below min ${specMin}`,
+            })
+        }
+        if (hasValidDefault && hasValidMax && specDefault > specMax) {
+            violations.push({
+                effectId,
+                param,
+                reason: `int parameter '${param}' default ${specDefault} exceeds max ${specMax}`,
+            })
         }
         const specStep = ownProp(spec, 'step')
         if (specStep !== undefined && (!isValidDiscreteIntBound(specStep) || specStep <= 0)) {
@@ -272,8 +302,12 @@ export function parseDiscreteIntArgs(argv = []) {
             if (args.fixture !== null) {
                 throw new Error('--fixture may only be passed once')
             }
-            const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
-            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
+            const hasValue = Object.hasOwn(argv, i + 1)
+            if (hasValue && typeof argv[i + 1] !== 'string') {
+                throw new TypeError('parseDiscreteIntArgs entries must be strings')
+            }
+            const value = hasValue ? argv[i + 1] : undefined
+            if (value === undefined || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path')
             }
             if (value.includes('\0')) {
@@ -332,12 +366,12 @@ async function main() {
     )
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
-        return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1]))
+        return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(argv1))
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 
