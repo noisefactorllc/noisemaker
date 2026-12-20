@@ -99,4 +99,23 @@ test('run_scene_composition_resources imports cleanly and rejects non-finite or 
     assert.equal(snap.textures, 2)
     assert.equal(snap.textureBytes, 4 * 4 * 1 * 8 + 8 * 8 * 6 * 16)
     assert.equal(snap.programs, 1)
+
+    assert.equal(resourcesRunner.formatBytesPerPixel(undefined), 4)
+    assert.equal(resourcesRunner.formatBytesPerPixel(null), 4)
+    assert.throws(() => resourcesRunner.formatBytesPerPixel(123), TypeError)
+    assert.throws(() => resourcesRunner.formatBytesPerPixel(Symbol('rgba8')), TypeError)
+    assert.throws(() => resourcesRunner.formatBytesPerPixel('rgba8\0'), TypeError)
+
+    assert.throws(() => resourcesRunner.computeResourceSnapshot({
+        textures: new Map([['frac', { width: 1.5, height: 4, format: 'rgba8' }]]),
+    }), RangeError)
+    assert.throws(() => resourcesRunner.computeResourceSnapshot({
+        textures: new Map([['unsafeDim', { width: Number.MAX_SAFE_INTEGER + 1, height: 1, format: 'rgba8' }]]),
+    }), RangeError)
+    assert.throws(() => resourcesRunner.computeResourceSnapshot({
+        textures: new Map([['overflowBytes', { width: 100_000_000, height: 100_000_000, format: 'rgba32f' }]]),
+    }), RangeError)
+    assert.throws(() => resourcesRunner.computeResourceSnapshot({
+        textures: { values: () => 42, size: 0 },
+    }), TypeError)
 })

@@ -63,6 +63,10 @@ export function isDirectEntry(argv1 = process.argv[1]) {
 }
 
 export function formatBytesPerPixel(fmt) {
+    if (fmt === undefined || fmt === null) return 4
+    if (typeof fmt !== 'string' || fmt.includes('\0')) {
+        throw new TypeError(`formatBytesPerPixel format must be a string without NUL bytes (got ${formatVal(fmt)})`)
+    }
     if (fmt === 'rgba32f' || fmt === 'rgba32float') return 16
     if (fmt === 'rgba16f' || fmt === 'rgba16float') return 8
     if (fmt === 'rg16f' || fmt === 'r32f' || fmt === 'r32float') return 4
@@ -79,19 +83,27 @@ export function computeResourceSnapshot(backend) {
         if (typeof textures !== 'object' || Array.isArray(textures) || typeof textures.values !== 'function') {
             throw new TypeError('computeResourceSnapshot backend.textures must be a collection with values()')
         }
-        for (const tex of textures.values()) {
+        const valuesIter = textures.values()
+        if (!valuesIter || typeof valuesIter[Symbol.iterator] !== 'function') {
+            throw new TypeError('computeResourceSnapshot backend.textures.values() must return an iterable')
+        }
+        for (const tex of valuesIter) {
             if (!isPlainObject(tex)) {
                 throw new TypeError('computeResourceSnapshot texture entry must be an object')
             }
             const w = ownProp(tex, 'width') ?? ownProp(tex, 'size') ?? 0
             const h = ownProp(tex, 'height') ?? ownProp(tex, 'size') ?? 0
-            if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || typeof h !== 'number' || !Number.isFinite(h) || h < 0) {
+            if (typeof w !== 'number' || !Number.isSafeInteger(w) || w < 0 || typeof h !== 'number' || !Number.isSafeInteger(h) || h < 0) {
                 throw new RangeError(`Invalid texture dimensions: width=${formatVal(w)}, height=${formatVal(h)}`)
             }
             const faces = ownProp(tex, 'cube') || ownProp(tex, 'isCube') ? 6 : 1
-            textureBytes += w * h * faces * formatBytesPerPixel(ownProp(tex, 'format'))
-            if (!Number.isFinite(textureBytes)) {
-                throw new RangeError('Non-finite textureBytes total')
+            const bytes = w * h * faces * formatBytesPerPixel(ownProp(tex, 'format'))
+            if (!Number.isSafeInteger(bytes)) {
+                throw new RangeError('textureBytes entry exceeds MAX_SAFE_INTEGER')
+            }
+            textureBytes += bytes
+            if (!Number.isSafeInteger(textureBytes)) {
+                throw new RangeError('textureBytes total exceeds MAX_SAFE_INTEGER')
             }
         }
     }
@@ -117,6 +129,9 @@ async function main() {
         const fixtureNames = (await fs.readdir(FIXTURES_DIR))
             .filter(isRenderableFixture)
             .sort()
+        if (fixtureNames.length === 0) {
+            throw new Error(`No renderable scene-composition fixtures found in ${FIXTURES_DIR}`)
+        }
         const dsls = []
         for (const name of fixtureNames) {
             dsls.push(await fs.readFile(path.join(FIXTURES_DIR, name), 'utf8'))
@@ -310,7 +325,7 @@ async function main() {
 
 if (isDirectEntry()) {
     main().catch((err) => {
-        console.error(err?.stack || err?.message || String(err))
+        console.error(formatVal(err?.stack || err?.message || err))
         process.exit(1)
     })
 }
