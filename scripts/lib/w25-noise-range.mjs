@@ -8,6 +8,12 @@ export const NOISE_RANGE_CASES_RELATIVE = 'shaders/tests/fixtures/w25/noise-rang
 const CHANNEL_INDEX = Object.freeze({ r: 0, g: 1, b: 2, a: 3 })
 const BACKENDS = ['webgl2', 'webgpu']
 const EVALUATE_DEADLINE_MS = 10 * 60_000
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
 
 /**
  * Decode an IEEE-754 binary16 (half-float) 16-bit unsigned integer to a JS number.
@@ -137,11 +143,10 @@ export function measureChannelPercentiles(rgbaValues, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('measureChannelPercentiles options must be a plain object')
     }
-    const {
-        channels = ['r', 'g', 'b'],
-        low = 0.005,
-        high = 0.995,
-    } = options ?? {}
+    const opts = options ?? {}
+    const channels = ownOrDefault(opts, 'channels', ['r', 'g', 'b'])
+    const low = ownOrDefault(opts, 'low', 0.005)
+    const high = ownOrDefault(opts, 'high', 0.995)
     if (!Array.isArray(channels)) {
         throw new TypeError('measureChannelPercentiles channels must be an array')
     }
@@ -197,16 +202,18 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
         let max995 = -Infinity
         let sum995 = 0
         for (const m of seedMeasurements) {
-            const c = m && typeof m === 'object' && Object.hasOwn(m, channel) ? m[channel] : null
-            if (!c || !Number.isFinite(c.p005) || !Number.isFinite(c.p995)) {
+            const c = ownProp(m, channel)
+            const p005 = ownProp(c, 'p005')
+            const p995 = ownProp(c, 'p995')
+            if (typeof p005 !== 'number' || !Number.isFinite(p005) || typeof p995 !== 'number' || !Number.isFinite(p995)) {
                 throw new Error(`Missing or non-finite channel ${channel} in reference measurement`)
             }
-            if (c.p005 < min005) min005 = c.p005
-            if (c.p005 > max005) max005 = c.p005
-            sum005 += c.p005
-            if (c.p995 < min995) min995 = c.p995
-            if (c.p995 > max995) max995 = c.p995
-            sum995 += c.p995
+            if (p005 < min005) min005 = p005
+            if (p005 > max005) max005 = p005
+            sum005 += p005
+            if (p995 < min995) min995 = p995
+            if (p995 > max995) max995 = p995
+            sum995 += p995
         }
         const n = seedMeasurements.length
         reference[channel] = { p005: sum005 / n, p995: sum995 / n }
@@ -226,12 +233,11 @@ export function evaluateNoiseRangeGrid(options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('evaluateNoiseRangeGrid options must be a plain object')
     }
-    const {
-        reference,
-        tolerances,
-        gridMeasurements,
-        channels = ['r', 'g', 'b'],
-    } = options ?? {}
+    const opts = options ?? {}
+    const reference = ownProp(opts, 'reference')
+    const tolerances = ownProp(opts, 'tolerances')
+    const gridMeasurements = ownProp(opts, 'gridMeasurements')
+    const channels = ownOrDefault(opts, 'channels', ['r', 'g', 'b'])
     if (!Array.isArray(channels)) {
         throw new TypeError('evaluateNoiseRangeGrid requires a channels array')
     }
@@ -247,41 +253,49 @@ export function evaluateNoiseRangeGrid(options = {}) {
     if (!Array.isArray(gridMeasurements)) throw new Error('gridMeasurements must be an array')
     const violations = []
     for (const entry of gridMeasurements) {
+        const entryPercentiles = ownProp(entry, 'percentiles')
+        const setting = ownProp(entry, 'setting')
         for (const channel of channels) {
-            const ref = Object.hasOwn(reference, channel) ? reference[channel] : null
-            const tol = Object.hasOwn(tolerances, channel) ? tolerances[channel] : null
-            const obs = entry?.percentiles && Object.hasOwn(entry.percentiles, channel) ? entry.percentiles[channel] : null
-            if (!ref || !tol || !obs) {
+            const ref = ownProp(reference, channel)
+            const tol = ownProp(tolerances, channel)
+            const obs = ownProp(entryPercentiles, channel)
+            if (!isPlainObject(ref) || !isPlainObject(tol) || !isPlainObject(obs)) {
                 throw new Error(`Missing reference, tolerance, or observation for channel ${channel}`)
             }
+            const p005Spread = ownProp(tol, 'p005Spread')
+            const p995Spread = ownProp(tol, 'p995Spread')
             if (
-                typeof tol.p005Spread !== 'number' || !Number.isFinite(tol.p005Spread) || tol.p005Spread < 0
-                || typeof tol.p995Spread !== 'number' || !Number.isFinite(tol.p995Spread) || tol.p995Spread < 0
+                typeof p005Spread !== 'number' || !Number.isFinite(p005Spread) || p005Spread < 0
+                || typeof p995Spread !== 'number' || !Number.isFinite(p995Spread) || p995Spread < 0
             ) {
                 throw new RangeError(`evaluateNoiseRangeGrid tolerances for channel ${channel} must be non-negative finite numbers`)
             }
-            const diff005 = Math.abs(obs.p005 - ref.p005)
-            const diff995 = Math.abs(obs.p995 - ref.p995)
-            if (!(diff005 <= tol.p005Spread + 1e-12)) {
+            const obsP005 = ownProp(obs, 'p005')
+            const obsP995 = ownProp(obs, 'p995')
+            const refP005 = ownProp(ref, 'p005')
+            const refP995 = ownProp(ref, 'p995')
+            const diff005 = Math.abs(obsP005 - refP005)
+            const diff995 = Math.abs(obsP995 - refP995)
+            if (!(diff005 <= p005Spread + 1e-12)) {
                 violations.push({
-                    setting: entry.setting,
+                    setting,
                     channel,
                     metric: 'p005',
-                    observed: obs.p005,
-                    reference: ref.p005,
+                    observed: obsP005,
+                    reference: refP005,
                     diff: diff005,
-                    tolerance: tol.p005Spread,
+                    tolerance: p005Spread,
                 })
             }
-            if (!(diff995 <= tol.p995Spread + 1e-12)) {
+            if (!(diff995 <= p995Spread + 1e-12)) {
                 violations.push({
-                    setting: entry.setting,
+                    setting,
                     channel,
                     metric: 'p995',
-                    observed: obs.p995,
-                    reference: ref.p995,
+                    observed: obsP995,
+                    reference: refP995,
                     diff: diff995,
-                    tolerance: tol.p995Spread,
+                    tolerance: p995Spread,
                 })
             }
         }
@@ -293,19 +307,22 @@ export function evaluateNoiseRangeGrid(options = {}) {
  * Render a case DSL template with concrete seed, octave, and ridge values.
  */
 export function renderNoiseCaseDsl(caseSpec, params) {
-    if (!caseSpec || typeof caseSpec !== 'object' || Array.isArray(caseSpec) || typeof caseSpec.dslTemplate !== 'string') {
+    const dslTemplate = ownProp(caseSpec, 'dslTemplate')
+    if (typeof dslTemplate !== 'string') {
         throw new TypeError('renderNoiseCaseDsl requires a caseSpec object with a string dslTemplate')
     }
     if (!params || typeof params !== 'object' || Array.isArray(params)) {
         throw new TypeError('renderNoiseCaseDsl requires a plain params object')
     }
-    const { seed, octaves, ridges } = params
+    const seed = ownProp(params, 'seed')
+    const octaves = ownProp(params, 'octaves')
+    const ridges = ownProp(params, 'ridges')
     for (const [name, value] of [['seed', seed], ['octaves', octaves], ['ridges', ridges]]) {
         if (typeof value === 'number' && !Number.isFinite(value)) {
             throw new RangeError(`renderNoiseCaseDsl ${name} must be finite (got ${value})`)
         }
     }
-    return caseSpec.dslTemplate
+    return dslTemplate
         .replace(/\{seed\}/g, String(seed))
         .replace(/\{octaves\}/g, String(octaves))
         .replace(/\{ridges\}/g, String(ridges))
@@ -333,12 +350,11 @@ export function resolveActiveTolerances(effectId, backendName, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('resolveActiveTolerances options must be a plain object')
     }
-    const {
-        recordedTolerances = null,
-        measuredTolerances = null,
-        requireRecordedTolerance = false,
-    } = options ?? {}
-    const recorded = recordedTolerances && typeof recordedTolerances === 'object' && Object.hasOwn(recordedTolerances, backendName)
+    const opts = options ?? {}
+    const recordedTolerances = ownOrDefault(opts, 'recordedTolerances', null)
+    const measuredTolerances = ownOrDefault(opts, 'measuredTolerances', null)
+    const requireRecordedTolerance = ownOrDefault(opts, 'requireRecordedTolerance', false)
+    const recorded = isPlainObject(recordedTolerances) && Object.hasOwn(recordedTolerances, backendName)
         ? recordedTolerances[backendName] ?? null
         : null
     if (recorded) {
@@ -413,18 +429,20 @@ export function collectRequiredCatalogEffects(effectIds, doc) {
     if (!effectIds || typeof effectIds[Symbol.iterator] !== 'function' || typeof effectIds === 'string') {
         throw new TypeError('collectRequiredCatalogEffects requires an iterable list of effect IDs')
     }
-    const cases = doc?.cases && typeof doc.cases === 'object' ? doc.cases : null
+    const rawCases = ownProp(doc, 'cases')
+    const cases = isPlainObject(rawCases) ? rawCases : null
     const needed = new Set()
     for (const id of effectIds) {
         if (typeof id !== 'string' || !id) continue
         if (!id.startsWith('user/')) needed.add(id)
-        const spec = cases && Object.hasOwn(cases, id) ? cases[id] : null
-        if (!spec || typeof spec !== 'object' || typeof spec.dslTemplate !== 'string') continue
-        const searchMatch = /^search\s+([^\n]+)/m.exec(spec.dslTemplate)
+        const spec = cases ? ownProp(cases, id) : undefined
+        const dslTemplate = ownProp(spec, 'dslTemplate')
+        if (typeof dslTemplate !== 'string') continue
+        const searchMatch = /^search\s+([^\n]+)/m.exec(dslTemplate)
         const namespaces = searchMatch
             ? searchMatch[1].split(',').map((s) => s.trim()).filter(Boolean)
             : []
-        const chainLine = spec.dslTemplate.split('\n').map((l) => l.trim()).find((l) => l.includes('.write('))
+        const chainLine = dslTemplate.split('\n').map((l) => l.trim()).find((l) => l.includes('.write('))
         if (!chainLine) continue
         const callNames = [...chainLine.matchAll(/(?:^|\.)([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)]
             .map((m) => m[1])
@@ -491,19 +509,20 @@ async function openNoiseRangeBackendPage({
  * Measure an effect's noise dynamic range across its fixed seed and (ridge, octave)
  * grid on WebGL2 and/or WebGPU using private raw-float texture readback.
  */
-export async function measureEffectNoiseRange(effectId, {
-    repoRoot = REPO_ROOT,
-    backend = 'both',
-    casesDoc = null,
-    recordedTolerances = null,
-    requireRecordedTolerance = false,
-    dslBuilder = null,
-    measureTargetOverride = null,
-    packageOverrides = null,
-    shared = null,
-} = {}) {
+export async function measureEffectNoiseRange(effectId, options = {}) {
+    const opts = options ?? {}
+    const repoRoot = ownOrDefault(opts, 'repoRoot', REPO_ROOT)
+    const backend = ownOrDefault(opts, 'backend', 'both')
+    const casesDoc = ownOrDefault(opts, 'casesDoc', null)
+    const recordedTolerances = ownOrDefault(opts, 'recordedTolerances', null)
+    const requireRecordedTolerance = ownOrDefault(opts, 'requireRecordedTolerance', false)
+    const dslBuilder = ownOrDefault(opts, 'dslBuilder', null)
+    const measureTargetOverride = ownOrDefault(opts, 'measureTargetOverride', null)
+    const packageOverrides = ownOrDefault(opts, 'packageOverrides', null)
+    const shared = ownOrDefault(opts, 'shared', null)
     const doc = casesDoc ?? readNoiseRangeCases(repoRoot)
-    const caseSpec = doc.cases[effectId]
+    const docCases = ownProp(doc, 'cases')
+    const caseSpec = ownProp(docCases, effectId)
     if (!caseSpec && !dslBuilder) {
         throw new Error(`No noise-range case defined for ${effectId}`)
     }
@@ -515,11 +534,11 @@ export async function measureEffectNoiseRange(effectId, {
     const time = doc.time
     const seeds = doc.seeds
     const channels = doc.channels
-    const octavesList = caseSpec?.octaves ?? [1, 2, 4]
-    const ridgesList = caseSpec?.ridges ?? [false]
-    const measureTarget = measureTargetOverride ?? caseSpec?.measureTarget ?? 'o0'
+    const octavesList = ownProp(caseSpec, 'octaves') ?? [1, 2, 4]
+    const ridgesList = ownProp(caseSpec, 'ridges') ?? [false]
+    const measureTarget = measureTargetOverride ?? ownProp(caseSpec, 'measureTarget') ?? 'o0'
 
-    const template = caseSpec?.dslTemplate
+    const template = ownProp(caseSpec, 'dslTemplate')
         ?? (dslBuilder ? dslBuilder({ seed: '{seed}', octaves: '{octaves}', ridges: '{ridges}' }) : null)
     const placeholderBindings = parseStepPlaceholderBindings(template)
 
@@ -685,15 +704,15 @@ export async function measureEffectNoiseRange(effectId, {
  * noise-range scope effects) reusing a single browser, static server, and
  * one page per backend.
  */
-export async function measureCatalogNoiseRange({
-    repoRoot = REPO_ROOT,
-    ids,
-    backend = 'both',
-    casesDoc = null,
-    recordedTolerancesMap = null,
-    requireRecordedTolerance = false,
-    log = () => {},
-} = {}) {
+export async function measureCatalogNoiseRange(options = {}) {
+    const opts = options ?? {}
+    const repoRoot = ownOrDefault(opts, 'repoRoot', REPO_ROOT)
+    const ids = ownProp(opts, 'ids')
+    const backend = ownOrDefault(opts, 'backend', 'both')
+    const casesDoc = ownOrDefault(opts, 'casesDoc', null)
+    const recordedTolerancesMap = ownOrDefault(opts, 'recordedTolerancesMap', null)
+    const requireRecordedTolerance = ownOrDefault(opts, 'requireRecordedTolerance', false)
+    const log = ownOrDefault(opts, 'log', () => {})
     const doc = casesDoc ?? readNoiseRangeCases(repoRoot)
     const targets = ids ?? Object.keys(doc.cases).sort()
     const requested = backend === 'both' ? BACKENDS : [backend]
@@ -742,7 +761,7 @@ export async function measureCatalogNoiseRange({
                 repoRoot,
                 backend,
                 casesDoc: doc,
-                recordedTolerances: recordedTolerancesMap?.[id] ?? null,
+                recordedTolerances: ownProp(recordedTolerancesMap, id) ?? null,
                 requireRecordedTolerance,
                 shared,
             })

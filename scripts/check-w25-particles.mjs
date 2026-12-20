@@ -68,31 +68,36 @@ export const PARTICLE_RENDERERS = Object.freeze([
 
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
+const ownProp = (obj, key) => (isPlainObject(obj) && hasOwn(obj, key) ? obj[key] : undefined)
 
 export function checkPointsEmitDefinition(def) {
     if (!isPlainObject(def)) {
         return ['render/pointsEmit: definition must be a plain object']
     }
     const problems = []
-    const globals = isPlainObject(def.globals) ? def.globals : {}
+    const rawGlobals = ownProp(def, 'globals')
+    const globals = isPlainObject(rawGlobals) ? rawGlobals : {}
     const keys = Object.keys(globals)
 
     for (const [param, activeUniform] of [['heightTex', 'fieldActive'], ['diffuseTex', 'diffuseActive']]) {
-        const spec = hasOwn(globals, param) ? globals[param] : null
-        if (!isPlainObject(spec) || spec.type !== 'surface') {
+        const spec = ownProp(globals, param)
+        if (!isPlainObject(spec) || ownProp(spec, 'type') !== 'surface') {
             problems.push(`render/pointsEmit: missing surface global '${param}'`)
             continue
         }
-        if (spec.unset !== 'chain') {
-            problems.push(`render/pointsEmit.${param}: unset must be 'chain' (got ${JSON.stringify(spec.unset)})`)
+        const unset = ownProp(spec, 'unset')
+        if (unset !== 'chain') {
+            problems.push(`render/pointsEmit.${param}: unset must be 'chain' (got ${JSON.stringify(unset)})`)
         }
-        if (spec.colorModeUniform !== activeUniform) {
-            problems.push(`render/pointsEmit.${param}: colorModeUniform must be '${activeUniform}' (got ${JSON.stringify(spec.colorModeUniform)})`)
+        const colorModeUniform = ownProp(spec, 'colorModeUniform')
+        if (colorModeUniform !== activeUniform) {
+            problems.push(`render/pointsEmit.${param}: colorModeUniform must be '${activeUniform}' (got ${JSON.stringify(colorModeUniform)})`)
         }
-        if (spec.ui?.category !== 'input') {
+        const ui = ownProp(spec, 'ui')
+        if (!isPlainObject(ui) || ownProp(ui, 'category') !== 'input') {
             problems.push(`render/pointsEmit.${param}: ui.category must be 'input'`)
         }
-        if (spec.ui?.control !== 'surface') {
+        if (!isPlainObject(ui) || ownProp(ui, 'control') !== 'surface') {
             problems.push(`render/pointsEmit.${param}: ui.control must be 'surface'`)
         }
     }
@@ -101,17 +106,19 @@ export function checkPointsEmitDefinition(def) {
         problems.push('render/pointsEmit: heightTex must be declared before diffuseTex')
     }
 
-    const passes = Array.isArray(def.passes)
-        ? def.passes
-        : isPlainObject(def.passes)
-            ? Object.values(def.passes)
+    const rawPasses = ownProp(def, 'passes')
+    const passes = Array.isArray(rawPasses)
+        ? rawPasses
+        : isPlainObject(rawPasses)
+            ? Object.values(rawPasses)
             : []
-    const initPass = passes.find((p) => isPlainObject(p) && p.program === 'init')
+    const initPass = passes.find((p) => isPlainObject(p) && ownProp(p, 'program') === 'init')
     if (!initPass) {
         problems.push('render/pointsEmit: missing init pass')
     } else {
-        const boundDiffuse = isPlainObject(initPass.inputs) && hasOwn(initPass.inputs, 'diffuseTex')
-            ? initPass.inputs.diffuseTex
+        const initInputs = ownProp(initPass, 'inputs')
+        const boundDiffuse = isPlainObject(initInputs)
+            ? ownProp(initInputs, 'diffuseTex')
             : undefined
         if (boundDiffuse !== 'diffuseTex') {
             problems.push(`render/pointsEmit: init pass must bind diffuseTex (got ${JSON.stringify(boundDiffuse)})`)
@@ -126,38 +133,46 @@ export function checkDownstreamParticleStateSize(id, def) {
         return [`${id}: definition must be a plain object`]
     }
     const problems = []
-    const globals = isPlainObject(def.globals) ? def.globals : {}
-    const spec = hasOwn(globals, 'stateSize') ? globals.stateSize : null
+    const rawGlobals = ownProp(def, 'globals')
+    const globals = isPlainObject(rawGlobals) ? rawGlobals : {}
+    const spec = ownProp(globals, 'stateSize')
     if (!isPlainObject(spec)) {
         problems.push(`${id}: missing hidden global 'stateSize'`)
     } else {
-        if (spec.type !== 'int') {
-            problems.push(`${id}.stateSize: type must be 'int' (got ${JSON.stringify(spec.type)})`)
+        const specType = ownProp(spec, 'type')
+        if (specType !== 'int') {
+            problems.push(`${id}.stateSize: type must be 'int' (got ${JSON.stringify(specType)})`)
         }
-        if (spec.default !== 256) {
-            problems.push(`${id}.stateSize: default must be 256 (got ${JSON.stringify(spec.default)})`)
+        const specDefault = ownProp(spec, 'default')
+        if (specDefault !== 256) {
+            problems.push(`${id}.stateSize: default must be 256 (got ${JSON.stringify(specDefault)})`)
         }
-        if (spec.uniform !== 'stateSize') {
-            problems.push(`${id}.stateSize: uniform must be 'stateSize' (got ${JSON.stringify(spec.uniform)})`)
+        const specUniform = ownProp(spec, 'uniform')
+        if (specUniform !== 'stateSize') {
+            problems.push(`${id}.stateSize: uniform must be 'stateSize' (got ${JSON.stringify(specUniform)})`)
         }
-        if (spec.ui?.control !== false) {
-            problems.push(`${id}.stateSize: ui.control must be false (hidden; got ${JSON.stringify(spec.ui?.control)})`)
+        const ui = ownProp(spec, 'ui')
+        const uiControl = isPlainObject(ui) ? ownProp(ui, 'control') : undefined
+        if (uiControl !== false) {
+            problems.push(`${id}.stateSize: ui.control must be false (hidden; got ${JSON.stringify(uiControl)})`)
         }
     }
 
-    const textures = isPlainObject(def.textures) ? def.textures : {}
+    const rawTextures = ownProp(def, 'textures')
+    const textures = isPlainObject(rawTextures) ? rawTextures : {}
     for (const [texName, texSpec] of Object.entries(textures)) {
         if (!isPlainObject(texSpec)) continue
         for (const axis of ['width', 'height']) {
-            const dim = texSpec[axis]
-            if (isPlainObject(dim) && dim.param === 'stateSize') {
-                if (dim.inherit !== undefined) {
+            const dim = ownProp(texSpec, axis)
+            if (isPlainObject(dim) && ownProp(dim, 'param') === 'stateSize') {
+                if (ownProp(dim, 'inherit') !== undefined) {
                     problems.push(`${id}.textures.${texName}.${axis}: stateSize dimension must not set inherit (always inherited)`)
                 }
-                if (dim.default !== 256) {
-                    problems.push(`${id}.textures.${texName}.${axis}: stateSize dimension default must be 256 (got ${JSON.stringify(dim.default)})`)
+                const dimDefault = ownProp(dim, 'default')
+                if (dimDefault !== 256) {
+                    problems.push(`${id}.textures.${texName}.${axis}: stateSize dimension default must be 256 (got ${JSON.stringify(dimDefault)})`)
                 }
-                if (dim.paramDefault !== undefined) {
+                if (ownProp(dim, 'paramDefault') !== undefined) {
                     problems.push(`${id}.textures.${texName}.${axis}: must use default: 256, not paramDefault`)
                 }
             }
@@ -175,26 +190,31 @@ async function registerCatalogEffect(repoRoot, id, starter = false) {
     for (const key of [effect.func, `${namespace}.${effect.func}`, `${namespace}/${name}`]) {
         registerEffect(key, effect)
     }
-    const choices = {}
-    const args = Object.entries(effect.globals || {}).map(([key, spec]) => {
-        const enumPath = spec.choices ? `${namespace}.${effect.func}.${key}` : spec.enum || spec.enumPath
-        if (spec.choices) {
+    const choices = Object.create(null)
+    const effectGlobals = isPlainObject(effect.globals) ? effect.globals : {}
+    const args = Object.entries(effectGlobals).map(([key, spec]) => {
+        const specChoices = ownProp(spec, 'choices')
+        const enumPath = isPlainObject(specChoices)
+            ? `${namespace}.${effect.func}.${key}`
+            : ownProp(spec, 'enum') || ownProp(spec, 'enumPath')
+        if (isPlainObject(specChoices)) {
             choices[key] = Object.fromEntries(
-                Object.entries(spec.choices)
+                Object.entries(specChoices)
                     .filter(([choice]) => !choice.endsWith(':'))
                     .map(([choice, value]) => [choice, { type: 'Number', value }])
             )
         }
+        const specType = ownProp(spec, 'type')
         return {
             name: key,
-            type: spec.type === 'vec4' ? 'color' : spec.type,
-            default: spec.default,
+            type: specType === 'vec4' ? 'color' : specType,
+            default: ownProp(spec, 'default'),
             enum: enumPath,
             enumPath,
-            min: spec.min,
-            max: spec.max,
-            uniform: spec.uniform,
-            choices: spec.choices,
+            min: ownProp(spec, 'min'),
+            max: ownProp(spec, 'max'),
+            uniform: ownProp(spec, 'uniform'),
+            choices: specChoices,
         }
     })
     registerOp(`${namespace}.${effect.func}`, { name: effect.func, args })

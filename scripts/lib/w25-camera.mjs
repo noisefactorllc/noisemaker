@@ -85,6 +85,13 @@ function collectBackendSources(shaders) {
     return { glsl: glsl.join('\n'), wgsl: wgsl.join('\n') }
 }
 
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 /**
  * Audit a single camera renderer definition and its GLSL/WGSL shaders against
  * the program camera contract.
@@ -100,13 +107,15 @@ export function auditCameraRenderer(effectId, input = {}) {
     const defaultSpec = Object.hasOwn(CAMERA_RENDERER_SPECS, effectId)
         ? CAMERA_RENDERER_SPECS[effectId]
         : undefined
-    const opts = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
-    const { definition, shaders, spec = defaultSpec } = opts
+    const opts = isPlainObject(input) ? input : {}
+    const definition = ownProp(opts, 'definition')
+    const shaders = ownProp(opts, 'shaders')
+    const spec = ownOrDefault(opts, 'spec', defaultSpec)
     const problems = []
-    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
+    if (!isPlainObject(definition)) {
         return { ok: false, problems: [`${effectId}: missing definition`] }
     }
-    if (spec !== undefined && spec !== null && (typeof spec !== 'object' || Array.isArray(spec))) {
+    if (spec !== undefined && spec !== null && !isPlainObject(spec)) {
         return { ok: false, problems: [`${effectId}: invalid camera spec`] }
     }
     const rules = spec ?? {
@@ -117,7 +126,7 @@ export function auditCameraRenderer(effectId, input = {}) {
         requiredViewGlobals: ['viewMatrix'],
     }
     const listRule = (name) => {
-        const value = rules[name]
+        const value = ownProp(rules, name)
         if (value === undefined || value === null) return []
         if (!Array.isArray(value)) {
             problems.push(`${effectId}: spec.${name} must be an array`)
@@ -126,15 +135,15 @@ export function auditCameraRenderer(effectId, input = {}) {
         return value
     }
 
-    const caps = Array.isArray(definition.capabilities) ? definition.capabilities : []
-    const hasCameraCap = caps.some(c => c?.id === PROGRAM_CAMERA_CAPABILITY.id && c?.version === PROGRAM_CAMERA_CAPABILITY.version)
+    const rawCaps = ownProp(definition, 'capabilities')
+    const caps = Array.isArray(rawCaps) ? rawCaps : []
+    const hasCameraCap = caps.some(c => isPlainObject(c) && ownProp(c, 'id') === PROGRAM_CAMERA_CAPABILITY.id && ownProp(c, 'version') === PROGRAM_CAMERA_CAPABILITY.version)
     if (!hasCameraCap) {
         problems.push(`${effectId}: missing capability ${PROGRAM_CAMERA_CAPABILITY.id}@${PROGRAM_CAMERA_CAPABILITY.version}`)
     }
 
-    const globals = definition.globals && typeof definition.globals === 'object' && !Array.isArray(definition.globals)
-        ? definition.globals
-        : {}
+    const rawGlobals = ownProp(definition, 'globals')
+    const globals = isPlainObject(rawGlobals) ? rawGlobals : {}
     for (const key of listRule('forbiddenLegacy')) {
         if (Object.hasOwn(globals, key)) {
             problems.push(`${effectId}: legacy camera control '${key}' must be removed`)
@@ -142,44 +151,52 @@ export function auditCameraRenderer(effectId, input = {}) {
     }
 
     for (const key of listRule('requiredVec3')) {
-        const g = Object.hasOwn(globals, key) ? globals[key] : null
-        if (!g || g.type !== 'vec3') {
+        const g = ownProp(globals, key)
+        if (!isPlainObject(g) || ownProp(g, 'type') !== 'vec3') {
             problems.push(`${effectId}: missing vec3 parameter '${key}'`)
             continue
         }
-        if (g.ui?.control !== 'vector3') {
-            problems.push(`${effectId}: vec3 parameter '${key}' must use ui.control "vector3" (got ${JSON.stringify(g.ui?.control)})`)
+        const ui = ownProp(g, 'ui')
+        const control = isPlainObject(ui) ? ownProp(ui, 'control') : undefined
+        if (control !== 'vector3') {
+            problems.push(`${effectId}: vec3 parameter '${key}' must use ui.control "vector3" (got ${JSON.stringify(control)})`)
         }
     }
 
     for (const key of listRule('requiredFloats')) {
-        const g = Object.hasOwn(globals, key) ? globals[key] : null
-        if (!g || g.type !== 'float') {
+        const g = ownProp(globals, key)
+        if (!isPlainObject(g) || ownProp(g, 'type') !== 'float') {
             problems.push(`${effectId}: missing float parameter '${key}'`)
         }
     }
 
     for (const key of listRule('requiredInts')) {
-        const g = Object.hasOwn(globals, key) ? globals[key] : null
-        if (!g || g.type !== 'int') {
+        const g = ownProp(globals, key)
+        if (!isPlainObject(g) || ownProp(g, 'type') !== 'int') {
             problems.push(`${effectId}: missing int parameter '${key}'`)
         }
     }
 
-    if (rules.rotationRange !== undefined && rules.rotationRange !== null) {
-        const validRange = Array.isArray(rules.rotationRange) &&
-            rules.rotationRange.length === 2 &&
-            typeof rules.rotationRange[0] === 'number' &&
-            typeof rules.rotationRange[1] === 'number' &&
-            Number.isFinite(rules.rotationRange[0]) &&
-            Number.isFinite(rules.rotationRange[1]) &&
-            rules.rotationRange[0] < rules.rotationRange[1]
+    const rotationRange = ownProp(rules, 'rotationRange')
+    if (rotationRange !== undefined && rotationRange !== null) {
+        const validRange = Array.isArray(rotationRange) &&
+            rotationRange.length === 2 &&
+            typeof rotationRange[0] === 'number' &&
+            typeof rotationRange[1] === 'number' &&
+            Number.isFinite(rotationRange[0]) &&
+            Number.isFinite(rotationRange[1]) &&
+            rotationRange[0] < rotationRange[1]
         if (!validRange) {
             problems.push(`${effectId}: spec.rotationRange must be a [min, max] pair of finite numbers with min < max`)
-        } else if (Object.hasOwn(globals, 'rotation') && globals.rotation) {
-            const [min, max] = rules.rotationRange
-            if (globals.rotation.min !== min || globals.rotation.max !== max) {
-                problems.push(`${effectId}: rotation range must be [${min}, ${max}] (got [${globals.rotation.min}, ${globals.rotation.max}])`)
+        } else {
+            const rotGlobal = ownProp(globals, 'rotation')
+            if (isPlainObject(rotGlobal)) {
+                const [min, max] = rotationRange
+                const rotMin = ownProp(rotGlobal, 'min')
+                const rotMax = ownProp(rotGlobal, 'max')
+                if (rotMin !== min || rotMax !== max) {
+                    problems.push(`${effectId}: rotation range must be [${min}, ${max}] (got [${rotMin}, ${rotMax}])`)
+                }
             }
         }
     }
@@ -250,11 +267,15 @@ export function evaluateCameraFailures(failingIds, repoRoot = REPO_ROOT, waveFil
     }
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, W25_WAVES_RELATIVE)
     const sorted = [...new Set(collected)].sort()
-    const expectedList = Array.isArray(waveFile?.expectedFailures?.camera) ? waveFile.expectedFailures.camera : []
+    const expectedFailures = ownProp(waveFile, 'expectedFailures')
+    const rawExpectedCamera = ownProp(expectedFailures, 'camera')
+    const expectedList = Array.isArray(rawExpectedCamera) ? rawExpectedCamera : []
     const expectedSet = new Set(expectedList)
     const unexpected = sorted.filter(id => !expectedSet.has(id))
     const expected = sorted.filter(id => expectedSet.has(id))
-    const problems = waveFile ? evaluateCheckResults(waveFile, { camera: sorted }) : unexpected.map(id => `camera: ${id} failed`)
+    const problems = waveFile
+        ? evaluateCheckResults({ expectedFailures: { camera: expectedList } }, { camera: sorted })
+        : unexpected.map(id => `camera: ${id} failed`)
     return { ok: problems.length === 0, unexpected, expected, problems }
 }
 

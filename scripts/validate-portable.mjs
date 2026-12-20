@@ -42,6 +42,9 @@ export function readPackageDirectory(dir) {
     return files
 }
 
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
 /**
  * The problems of the package at `location`, as { code, path, message }.
  * An empty list means that the engine loads and registers it.
@@ -50,7 +53,7 @@ export async function validatePortable(location, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('validatePortable options must be a plain object')
     }
-    const { backend } = options ?? {}
+    const backend = options != null ? ownProp(options, 'backend') : undefined
     if (backend !== undefined && !VALID_BACKENDS.has(backend)) {
         throw new Error(`--backend must be webgl2 or webgpu, not ${String(backend)}`)
     }
@@ -81,7 +84,7 @@ export async function validatePortable(location, options = {}) {
     // empty or null one (CanvasRenderer.registerPortableEffect). A version 2
     // package already has the loader's diagnostic for it.
     const definition = loaded.definition ?? readDeclared(files)
-    if (definition && Object.hasOwn(definition, 'paramAliases') && !problems.some(problem => problem.path === 'paramAliases')) {
+    if (isPlainObject(definition) && Object.hasOwn(definition, 'paramAliases') && !problems.some(problem => problem.path === 'paramAliases')) {
         problems.push({ code: 'unsupported-field', path: 'paramAliases', message: 'paramAliases is retired: use the canonical parameter names in the program' })
     }
     return problems

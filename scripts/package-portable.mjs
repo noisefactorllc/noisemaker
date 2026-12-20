@@ -53,6 +53,9 @@ const collections = new Map([
     ['vj', { prefix: 'vj', pass: 'render' }],
 ])
 
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
 /**
  * Export a collection member with its original user identity. Keep the
  * catalog as the sole source of its controls, program and shader passes.
@@ -65,7 +68,8 @@ export function collectionPackage(dir, output) {
         throw new TypeError('collectionPackage requires a non-empty output string without NUL bytes')
     }
     const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
-    const { namespace, func } = def && typeof def === 'object' ? def : {}
+    const namespace = ownProp(def, 'namespace')
+    const func = ownProp(def, 'func')
     const collection = collections.get(namespace)
     if (!collection) throw new Error('Expected a collection catalog definition')
     if (typeof func !== 'string' || !/^[A-Za-z0-9_-]+$/.test(func)) {
@@ -74,10 +78,13 @@ export function collectionPackage(dir, output) {
     const { prefix, pass } = collection
     const portableFunc = prefix ? prefix + func[0].toUpperCase() + func.slice(1) : func
     const program = prefix ? portableFunc : namespace === 'flows' ? 'advect' : 'synth' + func[0].toUpperCase() + func.slice(1)
-    if (!def.passes || typeof def.passes !== 'object' || !Object.hasOwn(def.passes, pass) || def.passes[pass]?.program !== program) {
+    const passes = ownProp(def, 'passes')
+    const passSpec = isPlainObject(passes) ? ownProp(passes, pass) : undefined
+    if (!isPlainObject(passSpec) || ownProp(passSpec, 'program') !== program) {
         throw new Error('Unexpected ' + pass + ' program for ' + namespace + '/' + func)
     }
-    if (typeof def.defaultProgram !== 'string') {
+    const defaultProgram = ownProp(def, 'defaultProgram')
+    if (typeof defaultProgram !== 'string') {
         throw new Error('Catalog definition is missing a valid defaultProgram')
     }
     const slug = func.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
@@ -86,10 +93,10 @@ export function collectionPackage(dir, output) {
     if (!folder.startsWith(`${outputRoot}${path.sep}`)) {
         throw new Error('Catalog definition is missing a valid func name')
     }
-    def.defaultProgram = def.defaultProgram
+    def.defaultProgram = defaultProgram
         .replace(/^search [^\n]+/, line => line.replace(new RegExp('\\b' + namespace + '\\b'), 'user'))
         .replace(func + '(', portableFunc + '(')
-    if (def.feature === 'effects.spatialCamera') delete def.feature
+    if (ownProp(def, 'feature') === 'effects.spatialCamera') delete def.feature
     delete def.paramAliases
     def.namespace = 'user'
     def.func = portableFunc
@@ -128,11 +135,12 @@ export function packageEntries(dir) {
     const defPath = path.join(dir, 'definition.json')
     if (isCatalogEffect && fs.existsSync(defPath)) {
         const raw = JSON.parse(fs.readFileSync(defPath, 'utf8'))
-        if (Array.isArray(raw?.includes) && raw.includes.length > 0) {
+        const rawIncludes = ownProp(raw, 'includes')
+        if (Array.isArray(rawIncludes) && rawIncludes.length > 0) {
             const entryMap = new Map(entries)
             const sharedRoot = path.join(REPO_ROOT, 'shaders', 'shared')
             const resolvedSharedRoot = fs.existsSync(sharedRoot) ? fs.realpathSync(sharedRoot) : path.resolve(sharedRoot)
-            for (const inc of raw.includes) {
+            for (const inc of rawIncludes) {
                 if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) {
                     throw new Error(`Invalid catalog include path: ${inc}`)
                 }
@@ -211,7 +219,7 @@ export function zipEntries(entries) {
         if (name === 'definition.json') {
             try {
                 const parsed = JSON.parse(data.toString('utf8'))
-                if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'paramAliases')) {
+                if (isPlainObject(parsed) && Object.hasOwn(parsed, 'paramAliases')) {
                     const { paramAliases: _aliases, ...portable } = parsed
                     data = Buffer.from(`${JSON.stringify(portable, null, 4)}\n`, 'utf8')
                 }

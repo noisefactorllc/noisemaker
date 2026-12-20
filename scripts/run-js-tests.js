@@ -88,6 +88,7 @@ const testEntries = [
   { file: 'test/gaussian-layout-helpers-guards.test.js', parity: false },
   { file: 'test/gaussian-dla-signal-helpers-guards.test.js', parity: false },
   { file: 'test/portable-workspace-gradient-guards.test.js', parity: false },
+  { file: 'test/scripts-portable-w25-lib-guards.test.js', parity: false },
   { file: 'test/constants-parity.test.js', parity: true },
   { file: 'test/simplex.test.js', parity: false },
   { file: 'test/simplex-guards.test.js', parity: false },
