@@ -140,7 +140,11 @@ export function packageEntries(dir) {
             const entryMap = new Map(entries)
             const sharedRoot = path.join(REPO_ROOT, 'shaders', 'shared')
             const resolvedSharedRoot = fs.existsSync(sharedRoot) ? fs.realpathSync(sharedRoot) : path.resolve(sharedRoot)
-            for (const inc of rawIncludes) {
+            for (let i = 0; i < rawIncludes.length; i++) {
+                if (!Object.hasOwn(rawIncludes, i)) {
+                    throw new Error('Invalid catalog include path: sparse array entry')
+                }
+                const inc = rawIncludes[i]
                 if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) {
                     throw new Error(`Invalid catalog include path: ${inc}`)
                 }
@@ -198,15 +202,22 @@ export function zipEntries(entries) {
     let offset = 0
     if (entries.length > 0xffff) throw new Error('too many files for a ZIP archive without ZIP64')
     const seenNames = new Set()
-    for (const entry of entries) {
-        if (!Array.isArray(entry) || entry.length < 2) {
+    for (let i = 0; i < entries.length; i++) {
+        if (!Object.hasOwn(entries, i)) {
+            throw new TypeError('zipEntries requires [name, path] entry pairs')
+        }
+        const entry = entries[i]
+        if (!Array.isArray(entry) || entry.length < 2 || !Object.hasOwn(entry, 0) || !Object.hasOwn(entry, 1)) {
             throw new TypeError('zipEntries requires [name, path] entry pairs')
         }
         const [name, file] = entry
         if (typeof name !== 'string' || !name.trim() || typeof file !== 'string' || !file.trim()) {
             throw new Error('Invalid ZIP entry: name and file path must be non-empty strings')
         }
-        if (name.includes('\0') || name.includes('\\') || name.startsWith('/') || name.split('/').some(seg => seg === '..')) {
+        if (file.includes('\0')) {
+            throw new Error('Unsafe ZIP entry file path: must not contain NUL bytes')
+        }
+        if (name.includes('\0') || name.includes('\\') || name.startsWith('/') || name.split('/').some(seg => seg === '..' || seg === '.' || seg === '')) {
             throw new Error(`Unsafe ZIP entry name: ${name}`)
         }
         if (seenNames.has(name)) {
@@ -291,11 +302,11 @@ function formatSize(bytes) {
  * opens removes the output, so no partial archive is left.
  */
 export function packagePortable(effectDir, outputPath) {
-    if (typeof effectDir !== 'string' || !effectDir.trim()) {
-        throw new TypeError('packagePortable requires a non-empty effectDir string')
+    if (typeof effectDir !== 'string' || !effectDir.trim() || effectDir.includes('\0')) {
+        throw new TypeError('packagePortable requires a non-empty effectDir string without NUL bytes')
     }
-    if (typeof outputPath !== 'string' || !outputPath.trim()) {
-        throw new TypeError('packagePortable requires a non-empty outputPath string')
+    if (typeof outputPath !== 'string' || !outputPath.trim() || outputPath.includes('\0')) {
+        throw new TypeError('packagePortable requires a non-empty outputPath string without NUL bytes')
     }
     if (!fs.existsSync(effectDir) || !fs.statSync(effectDir).isDirectory()) {
         throw new Error(`Effect directory not found: ${effectDir}`)
@@ -333,15 +344,19 @@ export function parsePackagePortableArgs(argv = []) {
         throw new TypeError('parsePackagePortableArgs requires an argument array')
     }
     const positional = []
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
+        const arg = argv[i]
         if (arg.startsWith('-')) {
             throw new Error(`Unknown option: ${arg}`)
         }
         if (!arg.trim()) {
             throw new Error('Package and output paths must be non-empty')
+        }
+        if (arg.includes('\0')) {
+            throw new Error('Package and output paths must not contain NUL bytes')
         }
         positional.push(arg)
     }

@@ -45,6 +45,15 @@ export function readPackageDirectory(dir) {
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 
+function formatOptionValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
 /**
  * The problems of the package at `location`, as { code, path, message }.
  * An empty list means that the engine loads and registers it.
@@ -55,9 +64,9 @@ export async function validatePortable(location, options = {}) {
     }
     const backend = options != null ? ownProp(options, 'backend') : undefined
     if (backend !== undefined && !VALID_BACKENDS.has(backend)) {
-        throw new Error(`--backend must be webgl2 or webgpu, not ${String(backend)}`)
+        throw new Error(`--backend must be webgl2 or webgpu, not ${formatOptionValue(backend)}`)
     }
-    if (typeof location !== 'string' || !location.trim()) {
+    if (typeof location !== 'string' || !location.trim() || location.includes('\0')) {
         return [{ code: 'missing-package', path: '', message: 'invalid package location' }]
     }
     let stat
@@ -104,13 +113,15 @@ export function parseValidatePortableArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseValidatePortableArgs requires an argument array')
     }
+    for (let index = 0; index < argv.length; index++) {
+        if (!Object.hasOwn(argv, index) || typeof argv[index] !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
     let location = null
     let backend
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index]
-        if (typeof arg !== 'string') {
-            throw new TypeError('CLI arguments must be strings')
-        }
         if (arg === '--backend' || arg.startsWith('--backend=')) {
             if (backend !== undefined) {
                 throw new Error('--backend may only be passed once')
