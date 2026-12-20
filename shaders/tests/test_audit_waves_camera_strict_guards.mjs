@@ -112,3 +112,32 @@ test('w25-camera.mjs formats throwing Symbol.toStringTag values safely and guard
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('w25-camera.mjs formats function ui.control values without undefined and rejects NUL effectIds in audit and failure evaluation', () => {
+    const res = auditCameraRenderer('render/custom', {
+        definition: {
+            capabilities: [{ id: 'noisemaker/program-camera', version: 1 }],
+            globals: {
+                rotation: { type: 'vec3', min: 0, max: 360, ui: { control: () => {} } },
+                translation: { type: 'vec3', ui: { control: 'vector3' } },
+                zoom: { type: 'float' },
+            },
+        },
+        shaders: { main: { glsl: 'viewMatrix', wgsl: 'viewMatrix' } },
+    })
+    assert.equal(res.ok, false)
+    assert.ok(res.problems.some(p => p.includes('got () => {}')), res.problems.join('\n'))
+
+    assert.throws(
+        () => auditCameraRenderer('render/custom\0bad', {}),
+        (err) => err instanceof TypeError && /without NUL bytes/i.test(err.message),
+    )
+    assert.throws(
+        () => evaluateCameraFailures(['render/meshRender\0bad'], undefined, { expectedFailures: { camera: [] } }),
+        (err) => err instanceof TypeError && /without NUL bytes/i.test(err.message),
+    )
+    assert.throws(
+        () => evaluateCameraFailures(new Set(['render/meshRender\0bad']), undefined, { expectedFailures: { camera: [] } }),
+        (err) => err instanceof TypeError && /without NUL bytes/i.test(err.message),
+    )
+})

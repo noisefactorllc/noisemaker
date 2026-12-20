@@ -130,10 +130,12 @@ const formatControl = (value) => {
     if (typeof value === 'symbol') return value.toString()
     if (typeof value === 'bigint') return `${value}n`
     try {
-        return JSON.stringify(value)
+        const serialized = JSON.stringify(value)
+        if (serialized !== undefined) return serialized
     } catch {
-        return formatValue(value)
+        // Fall through for circular objects or throwing toJSON getters
     }
+    return formatValue(value)
 }
 
 /**
@@ -145,8 +147,8 @@ const formatControl = (value) => {
  * @returns {{ ok: boolean, problems: string[] }}
  */
 export function auditCameraRenderer(effectId, input = {}) {
-    if (typeof effectId !== 'string' || !effectId.trim()) {
-        throw new TypeError('effectId must be a non-empty string')
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('effectId must be a non-empty string without NUL bytes')
     }
     const defaultSpec = Object.hasOwn(CAMERA_RENDERER_SPECS, effectId)
         ? CAMERA_RENDERER_SPECS[effectId]
@@ -329,15 +331,15 @@ export function evaluateCameraFailures(failingIds, repoRoot = REPO_ROOT, waveFil
     const collected = []
     if (Array.isArray(failingIds)) {
         for (let i = 0; i < failingIds.length; i++) {
-            if (!Object.hasOwn(failingIds, i) || typeof failingIds[i] !== 'string' || !failingIds[i].trim()) {
-                throw new TypeError('failingIds entries must be non-empty strings')
+            if (!Object.hasOwn(failingIds, i) || typeof failingIds[i] !== 'string' || !failingIds[i].trim() || failingIds[i].includes('\0')) {
+                throw new TypeError('failingIds entries must be non-empty strings without NUL bytes')
             }
             collected.push(failingIds[i])
         }
     } else {
         for (const id of failingIds ?? []) {
-            if (typeof id !== 'string' || !id.trim()) {
-                throw new TypeError('failingIds entries must be non-empty strings')
+            if (typeof id !== 'string' || !id.trim() || id.includes('\0')) {
+                throw new TypeError('failingIds entries must be non-empty strings without NUL bytes')
             }
             collected.push(id)
         }
