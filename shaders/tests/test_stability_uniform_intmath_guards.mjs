@@ -7,10 +7,13 @@ import test from 'node:test'
 import {
     documentationFiles,
     experimentalPage,
+    featureEntry,
+    fillRegions,
     generateFrom,
     parseGenerateStabilityDocsArgs,
     readDocumentation,
     readProse,
+    regionBody,
 } from '../scripts/generate-stability-docs.mjs'
 import {
     findAllEffects,
@@ -54,6 +57,54 @@ test('generate-stability-docs validates CLI flags, root paths, prose JSON shape,
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('generate-stability-docs validates file, id/key, and optional limits/guideLimits types', () => {
+    const validProse = {
+        feat: {
+            title: 'Feature',
+            does: 'Does something.',
+            page: { label: 'feat-label', url: 'https://example.invalid/feat' },
+        },
+    }
+    const nullProto = Object.create(null)
+
+    for (const badFile of [null, undefined, '', '   ', 123, Symbol('f'), nullProto]) {
+        assert.throws(() => featureEntry(badFile, 'feat', validProse), { name: 'TypeError', message: /file/i })
+        assert.throws(() => regionBody(badFile, 'experimental-features', validProse, {}), { name: 'TypeError', message: /file/i })
+        assert.throws(() => fillRegions(badFile, 'plain text', validProse, {}), { name: 'TypeError', message: /file/i })
+    }
+
+    for (const badId of [null, undefined, '', '   ', 123, Symbol('id'), nullProto]) {
+        assert.throws(() => featureEntry('docs/shaders/experimental.rst', badId, validProse), { name: 'TypeError', message: /id/i })
+        assert.throws(() => regionBody('README.md', badId, validProse, {}), { name: 'TypeError', message: /key/i })
+    }
+
+    // Non-string limits on .rst and non-string guideLimits/limits on .md must throw TypeError
+    assert.throws(
+        () => featureEntry('docs/shaders/experimental.rst', 'feat', {
+            feat: { ...validProse.feat, limits: 42 },
+        }),
+        { name: 'TypeError', message: /limits/i },
+    )
+    assert.throws(
+        () => featureEntry('README.md', 'feat', {
+            feat: { ...validProse.feat, limits: nullProto },
+        }),
+        { name: 'TypeError', message: /limits/i },
+    )
+    assert.throws(
+        () => featureEntry('README.md', 'feat', {
+            feat: { ...validProse.feat, guideLimits: Symbol('lim') },
+        }),
+        { name: 'TypeError', message: /guideLimits/i },
+    )
+    assert.throws(
+        () => featureEntry('README.md', 'feat', {
+            feat: { ...validProse.feat, guideLimits: 123 },
+        }),
+        { name: 'TypeError', message: /guideLimits/i },
+    )
 })
 
 test('generate_uniform_layouts validates CLI args, roots, formatLayouts inputs, and own __proto__ properties', () => {

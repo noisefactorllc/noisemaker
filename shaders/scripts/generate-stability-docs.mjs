@@ -98,6 +98,12 @@ const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[ke
 
 /** One feature's entry on the Experimental features page, or in a guide's section. */
 export function featureEntry(file, id, prose) {
+    if (typeof file !== 'string' || !file.trim()) {
+        throw new TypeError('featureEntry requires a non-empty file string')
+    }
+    if (typeof id !== 'string' || !id.trim()) {
+        throw new TypeError(`${file}: featureEntry requires a non-empty id string`)
+    }
     if (!isRecord(prose)) {
         throw new TypeError(`${file}: experimental prose must be a plain object`)
     }
@@ -118,6 +124,9 @@ export function featureEntry(file, id, prose) {
         throw new TypeError(`${file}: experimental prose entry for '${id}' requires a page object`)
     }
     const limits = ownProp(entry, 'limits')
+    if (limits !== undefined && typeof limits !== 'string') {
+        throw new TypeError(`${file}: experimental prose entry for '${id}' limits must be a string`)
+    }
     if (isRst(file)) {
         const pageLabel = ownProp(page, 'label')
         if (typeof pageLabel !== 'string' || !pageLabel.trim()) {
@@ -132,11 +141,15 @@ export function featureEntry(file, id, prose) {
     if (typeof pageUrl !== 'string' || !pageUrl.trim()) {
         throw new TypeError(`${file}: experimental prose entry for '${id}' requires a non-empty string page.url`)
     }
+    const guideLimits = ownProp(entry, 'guideLimits')
+    if (guideLimits !== undefined && typeof guideLimits !== 'string') {
+        throw new TypeError(`${file}: experimental prose entry for '${id}' guideLimits must be a string`)
+    }
     const parts = [`- **${title}** (\`${id}\`): ${does}`]
     // The agent guides summarize the limits an agent must plan around, so a
     // feature may state one guide-specific sentence; the site page keeps the
     // page prose.
-    const effectiveLimits = ownProp(entry, 'guideLimits') ?? limits
+    const effectiveLimits = guideLimits ?? limits
     if (effectiveLimits) parts.push(`Current limits: ${effectiveLimits}`)
     parts.push(`[Documentation](${pageUrl})`)
     return [parts.join(' ')]
@@ -144,6 +157,12 @@ export function featureEntry(file, id, prose) {
 
 /** The text between the markers of one region. */
 export function regionBody(file, key, prose, features = FEATURES) {
+    if (typeof file !== 'string' || !file.trim()) {
+        throw new TypeError('regionBody requires a non-empty file string')
+    }
+    if (typeof key !== 'string' || !key.trim()) {
+        throw new TypeError(`${file}: regionBody requires a non-empty key string`)
+    }
     if (!features || typeof features !== 'object' || Array.isArray(features)) {
         throw new TypeError(`${file}: stability features map must be a plain object`)
     }
@@ -165,6 +184,9 @@ export function regionBody(file, key, prose, features = FEATURES) {
 
 /** A file's text with every region filled from the registry. */
 export function fillRegions(file, text, prose, features = FEATURES) {
+    if (typeof file !== 'string' || !file.trim()) {
+        throw new TypeError('fillRegions requires a non-empty file string')
+    }
     if (typeof text !== 'string') throw new TypeError(`${file}: fillRegions requires string text`)
     const lines = text.split(/\r?\n/)
     const out = []
