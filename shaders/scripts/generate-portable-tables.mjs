@@ -109,7 +109,7 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
         throw new TypeError('Schema seen must be a Set')
     }
     const ref = ownProp(node, '$ref')
-    if (ref) {
+    if (hasOwn(node, '$ref') && ref !== undefined) {
         const refName = typeof ref === 'string' ? ref.split('/').pop() : ''
         if (!refName || !hasOwn(defs, refName)) {
             throw new Error(`Unknown schema $ref: ${safeString(ref)}`)
@@ -164,7 +164,12 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
         if (maxItems !== undefined && (!Number.isSafeInteger(maxItems) || maxItems < 0)) {
             throw new TypeError('Schema node.maxItems must be a non-negative safe integer')
         }
-        const bounds = minItems === maxItems ? `${minItems}` : `${minItems ?? 0} to ${maxItems ?? 'any number of'}`
+        if (minItems !== undefined && maxItems !== undefined && minItems > maxItems) {
+            throw new RangeError('Schema node.minItems must not exceed node.maxItems')
+        }
+        const bounds = minItems !== undefined && minItems === maxItems
+            ? `${minItems}`
+            : `${minItems ?? 0} to ${maxItems ?? 'any number of'}`
         const rawItems = ownProp(node, 'items')
         const items = rawItems !== undefined ? rawItems : {}
         if (!isRecord(items)) {

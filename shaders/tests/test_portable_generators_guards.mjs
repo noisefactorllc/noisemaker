@@ -76,6 +76,36 @@ test('generate-portable-tables rejects unknown CLI flags and guards describeSche
     assert.ok(renderPortableTables().includes('Pass properties'))
 })
 
+test('generate-portable-tables handles unbounded arrays, inverted array bounds, and falsy $ref values', () => {
+    assert.equal(
+        describeSchemaNode({ type: 'array', items: { type: 'string' } }),
+        'array of 0 to any number of items, each: string'
+    )
+    assert.equal(
+        describeSchemaNode({ type: 'array' }),
+        'array of 0 to any number of items, each: any value'
+    )
+    assert.equal(
+        describeSchemaNode({ type: 'array', minItems: 2, maxItems: 2, items: { type: 'number' } }),
+        'array of 2 items, each: number'
+    )
+    assert.equal(
+        describeSchemaNode({ type: 'array', minItems: 1, items: { type: 'integer' } }),
+        'array of 1 to any number of items, each: integer'
+    )
+    assert.equal(
+        describeSchemaNode({ type: 'array', maxItems: 4, items: { type: 'boolean' } }),
+        'array of 0 to 4 items, each: boolean'
+    )
+    assert.throws(
+        () => describeSchemaNode({ type: 'array', minItems: 3, maxItems: 1 }),
+        RangeError
+    )
+    for (const badRef of ['', null, 0, false]) {
+        assert.throws(() => describeSchemaNode({ $ref: badRef }, {}), /Unknown schema \$ref/)
+    }
+})
+
 test('generate-effect-strings rejects unknown CLI flags and reads JSON-only effect packages cleanly', async () => {
     assert.deepEqual(parseGenerateEffectStringsArgs([]), {})
     assert.throws(() => parseGenerateEffectStringsArgs(['--check']), /Unknown argument/)
