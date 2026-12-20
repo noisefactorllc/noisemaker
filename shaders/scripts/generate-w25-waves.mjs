@@ -13,6 +13,7 @@ import { isDeepStrictEqual } from 'node:util'
 
 import {
     REPO_ROOT,
+    THROUGH_VALUES,
     W25_WAVES_RELATIVE,
     computeW25ScopeAndWaves,
 } from '../../scripts/lib/w25-waves.mjs'
@@ -36,6 +37,10 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
         throw new TypeError('existing wave document must be a plain object')
     }
     const existingObj = isRecord(existing) ? existing : null
+    const rawThrough = ownProp(existingObj, 'through')
+    if (rawThrough !== undefined && !THROUGH_VALUES.includes(rawThrough)) {
+        throw new TypeError('existing wave document through must be null or one of F, A, B, C, D, E')
+    }
     const rawAwaiting = ownProp(existingObj, 'awaiting')
     if (rawAwaiting !== undefined && !Array.isArray(rawAwaiting)) {
         throw new TypeError('existing wave document awaiting must be an array')
@@ -64,7 +69,7 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
     const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
     const doc = {
         schemaVersion: 1,
-        through: existingObj && Object.hasOwn(existingObj, 'through') ? existingObj.through : null,
+        through: rawThrough === undefined ? null : rawThrough,
         scopeSets,
         classicNoisedeckCourses,
         waves,
@@ -81,12 +86,14 @@ export function parseGenerateW25WavesArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseGenerateW25WavesArgs requires an argument array')
     }
-    let write = false
-    let check = false
     for (let i = 0; i < args.length; i++) {
         if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
+    }
+    let write = false
+    let check = false
+    for (let i = 0; i < args.length; i++) {
         const arg = args[i]
         if (arg === '--write') {
             if (write) throw new Error('--write may only be passed once')
@@ -181,8 +188,8 @@ async function main() {
     }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
