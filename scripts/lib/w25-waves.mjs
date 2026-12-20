@@ -753,8 +753,17 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
     }
     const waveFileOverride = ownOr(options, 'waveFile', null)
     const checkFailures = ownOr(options, 'checkFailures', {})
+    if (!isPlainRecord(checkFailures)) {
+        throw new TypeError('validateW25Ratchet checkFailures must be a plain object')
+    }
     const skipScopeCheck = ownOr(options, 'skipScopeCheck', false)
+    if (typeof skipScopeCheck !== 'boolean') {
+        throw new TypeError('validateW25Ratchet skipScopeCheck must be a boolean')
+    }
     const skipGitCheck = ownOr(options, 'skipGitCheck', false)
+    if (typeof skipGitCheck !== 'boolean') {
+        throw new TypeError('validateW25Ratchet skipGitCheck must be a boolean')
+    }
     const mainRef = ownOr(options, 'mainRef', 'origin/main')
     if (!skipGitCheck) {
         if (typeof mainRef !== 'string' || !mainRef.trim() || mainRef.includes('\0')) {
@@ -1085,7 +1094,13 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
     }
     const waveFileOverride = ownOr(options, 'waveFile', null)
     const checkFailures = ownOr(options, 'checkFailures', {})
+    if (!isPlainRecord(checkFailures)) {
+        throw new TypeError('verifyAwaitingReplacement checkFailures must be a plain object')
+    }
     const allowFinishedWave = ownOr(options, 'allowFinishedWave', false)
+    if (typeof allowFinishedWave !== 'boolean') {
+        throw new TypeError('verifyAwaitingReplacement allowFinishedWave must be a boolean')
+    }
     const errors = []
     const dir = effectDirectory(repoRoot, effectId)
     const casePath = path.join(dir, 'parity-case.json')
@@ -1425,11 +1440,17 @@ export async function verifyDependentAwaitingReplacement(repoRoot, effectId, ren
     }
     const waveFileOverride = ownOr(options, 'waveFile', null)
     const checkFailures = ownOr(options, 'checkFailures', {})
+    if (!isPlainRecord(checkFailures)) {
+        throw new TypeError('verifyDependentAwaitingReplacement checkFailures must be a plain object')
+    }
     const baselineRelativePath = ownOr(options, 'baselineRelativePath', BASELINE_RELATIVE)
     if (typeof baselineRelativePath !== 'string' || !baselineRelativePath.trim() || baselineRelativePath.includes('\0')) {
         throw new TypeError('baselineRelativePath must be a non-empty string without NUL bytes')
     }
     const cache = ownOr(options, 'cache', null)
+    if (cache !== null && !isPlainRecord(cache)) {
+        throw new TypeError('verifyDependentAwaitingReplacement cache must be a plain object or null')
+    }
     const errors = []
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)
     const awaiting = new Set(ownArrayElements(ownProp(waveFile, 'awaiting')))

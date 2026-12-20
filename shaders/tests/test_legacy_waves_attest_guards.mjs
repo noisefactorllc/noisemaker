@@ -167,3 +167,68 @@ test('w25-waves validates waveRelativePath and baselineRelativePath upfront acro
         )
     }
 })
+
+test('w25-waves rejects non-plain checkFailures/cache and non-boolean skip/allow flags across ratchet and awaiting helpers', async () => {
+    const stubWave = { through: null, awaiting: [], expectedFailures: {} }
+    for (const badFailures of [[], null, 'bad', 123]) {
+        await assert.rejects(
+            () => validateW25Ratchet('.', {
+                skipScopeCheck: true,
+                skipGitCheck: true,
+                waveFile: stubWave,
+                checkFailures: badFailures,
+            }),
+            (err) => err instanceof TypeError && /checkFailures must be a plain object/.test(err.message),
+        )
+        await assert.rejects(
+            () => verifyAwaitingReplacement('.', 'synth/noise', {
+                waveFile: stubWave,
+                checkFailures: badFailures,
+            }),
+            (err) => err instanceof TypeError && /checkFailures must be a plain object/.test(err.message),
+        )
+        await assert.rejects(
+            () => verifyDependentAwaitingReplacement('.', 'synth/noise', { effects: [] }, {
+                waveFile: stubWave,
+                checkFailures: badFailures,
+            }),
+            (err) => err instanceof TypeError && /checkFailures must be a plain object/.test(err.message),
+        )
+    }
+
+    for (const badBool of ['false', 1, 0, null, {}]) {
+        await assert.rejects(
+            () => validateW25Ratchet('.', {
+                skipScopeCheck: badBool,
+                skipGitCheck: true,
+                waveFile: stubWave,
+            }),
+            (err) => err instanceof TypeError && /skipScopeCheck must be a boolean/.test(err.message),
+        )
+        await assert.rejects(
+            () => validateW25Ratchet('.', {
+                skipScopeCheck: true,
+                skipGitCheck: badBool,
+                waveFile: stubWave,
+            }),
+            (err) => err instanceof TypeError && /skipGitCheck must be a boolean/.test(err.message),
+        )
+        await assert.rejects(
+            () => verifyAwaitingReplacement('.', 'synth/noise', {
+                waveFile: stubWave,
+                allowFinishedWave: badBool,
+            }),
+            (err) => err instanceof TypeError && /allowFinishedWave must be a boolean/.test(err.message),
+        )
+    }
+
+    for (const badCache of [[], 'bad', 123, true]) {
+        await assert.rejects(
+            () => verifyDependentAwaitingReplacement('.', 'synth/noise', { effects: [] }, {
+                waveFile: stubWave,
+                cache: badCache,
+            }),
+            (err) => err instanceof TypeError && /cache must be a plain object or null/.test(err.message),
+        )
+    }
+})
