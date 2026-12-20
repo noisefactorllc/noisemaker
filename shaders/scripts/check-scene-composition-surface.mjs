@@ -194,12 +194,15 @@ const FEATURE_SPECS = Object.freeze({
 
 const SURFACE_USAGE = `Usage: node shaders/scripts/check-scene-composition-surface.mjs --feature <${Object.keys(FEATURE_SPECS).join('|')}|all> [--ports <scope>] [--kits <scope>] [--help]`
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+
 export function parseSurfaceCheckArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseSurfaceCheckArgs requires an argument array')
     }
-    for (const item of argv) {
-        if (typeof item !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }
@@ -239,24 +242,30 @@ export function parseSurfaceCheckArgs(argv = []) {
 }
 
 export function runSceneCompositionSurfaceCheck(args) {
-    if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.feature !== 'string' || !args.feature.trim() || args.feature.includes('\0')) {
+    if (!isRecord(args)) {
         throw new TypeError('runSceneCompositionSurfaceCheck requires an options object with a non-empty string feature without NUL bytes')
     }
-    if (args.ports !== undefined && (typeof args.ports !== 'string' || !args.ports.trim() || args.ports.includes('\0'))) {
+    const feature = ownProp(args, 'feature')
+    if (typeof feature !== 'string' || !feature.trim() || feature.includes('\0')) {
+        throw new TypeError('runSceneCompositionSurfaceCheck requires an options object with a non-empty string feature without NUL bytes')
+    }
+    const ports = ownProp(args, 'ports')
+    if (ports !== undefined && (typeof ports !== 'string' || !ports.trim() || ports.includes('\0'))) {
         throw new TypeError('runSceneCompositionSurfaceCheck ports must be a non-empty string without NUL bytes')
     }
-    if (args.kits !== undefined && (typeof args.kits !== 'string' || !args.kits.trim() || args.kits.includes('\0'))) {
+    const kits = ownProp(args, 'kits')
+    if (kits !== undefined && (typeof kits !== 'string' || !kits.trim() || kits.includes('\0'))) {
         throw new TypeError('runSceneCompositionSurfaceCheck kits must be a non-empty string without NUL bytes')
     }
-    const selected = args.feature === 'all' ? Object.keys(FEATURE_SPECS) : [args.feature]
+    const selected = feature === 'all' ? Object.keys(FEATURE_SPECS) : [feature]
 
     const errors = []
     const report = {
-        feature: args.feature,
-        portsScope: args.ports,
-        kitsScope: args.kits,
-        maintainedPorts: args.ports === 'maintained' ? MAINTAINED_PORTS : [args.ports],
-        universalKits: args.kits === 'universal' ? UNIVERSAL_KITS : [args.kits],
+        feature,
+        portsScope: ports,
+        kitsScope: kits,
+        maintainedPorts: ports === 'maintained' ? MAINTAINED_PORTS : [ports],
+        universalKits: kits === 'universal' ? UNIVERSAL_KITS : [kits],
         features: {}
     }
 

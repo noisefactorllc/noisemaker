@@ -7,9 +7,18 @@ import { fileURLToPath } from 'url'
 const host = process.env.HOST || '127.0.0.1'
 const root = process.cwd()
 
+function formatPortValue(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    return Object.prototype.toString.call(value)
+  }
+}
+
 export function parseServerPort(raw, fallback = 4173) {
   if (typeof fallback !== 'number' || !Number.isInteger(fallback) || fallback < 0 || fallback > 65535) {
-    throw new RangeError(`Invalid fallback PORT (0-65535): ${fallback}`)
+    throw new RangeError(`Invalid fallback PORT (0-65535): ${formatPortValue(fallback)}`)
   }
   if (raw === undefined || raw === null || raw === '') return fallback
   if (typeof raw !== 'string' && typeof raw !== 'number') {
@@ -17,11 +26,11 @@ export function parseServerPort(raw, fallback = 4173) {
   }
   const text = String(raw).trim()
   if (!/^\d+$/.test(text)) {
-    throw new RangeError(`Invalid PORT: ${raw}`)
+    throw new RangeError(`Invalid PORT: ${formatPortValue(raw)}`)
   }
   const parsed = Number(text)
   if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
-    throw new RangeError(`PORT out of range (0-65535): ${raw}`)
+    throw new RangeError(`PORT out of range (0-65535): ${formatPortValue(raw)}`)
   }
   return parsed
 }

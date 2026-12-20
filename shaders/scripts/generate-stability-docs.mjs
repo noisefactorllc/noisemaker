@@ -93,43 +93,52 @@ export function findRegions(text) {
     return regions
 }
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+
 /** One feature's entry on the Experimental features page, or in a guide's section. */
 export function featureEntry(file, id, prose) {
-    if (!prose || typeof prose !== 'object' || Array.isArray(prose)) {
+    if (!isRecord(prose)) {
         throw new TypeError(`${file}: experimental prose must be a plain object`)
     }
     if (!Object.hasOwn(prose, id)) {
         throw new Error(`${file}: missing experimental prose entry for '${id}'`)
     }
     const entry = prose[id]
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    if (!isRecord(entry)) {
         throw new TypeError(`${file}: experimental prose entry for '${id}' must be a plain object`)
     }
-    if (typeof entry.title !== 'string' || !entry.title.trim() || typeof entry.does !== 'string' || !entry.does.trim()) {
+    const title = ownProp(entry, 'title')
+    const does = ownProp(entry, 'does')
+    if (typeof title !== 'string' || !title.trim() || typeof does !== 'string' || !does.trim()) {
         throw new TypeError(`${file}: experimental prose entry for '${id}' requires non-empty string title and does`)
     }
-    if (!entry.page || typeof entry.page !== 'object' || Array.isArray(entry.page)) {
+    const page = ownProp(entry, 'page')
+    if (!isRecord(page)) {
         throw new TypeError(`${file}: experimental prose entry for '${id}' requires a page object`)
     }
+    const limits = ownProp(entry, 'limits')
     if (isRst(file)) {
-        if (typeof entry.page.label !== 'string' || !entry.page.label.trim()) {
+        const pageLabel = ownProp(page, 'label')
+        if (typeof pageLabel !== 'string' || !pageLabel.trim()) {
             throw new TypeError(`${file}: experimental prose entry for '${id}' requires a non-empty string page.label`)
         }
-        const lines = [entry.title, '-'.repeat(entry.title.length), '', `\`\`${id}\`\``, '', rstInline(entry.does)]
-        if (entry.limits) lines.push('', `Current limits: ${rstInline(entry.limits)}`)
-        lines.push('', `See :ref:\`${entry.title} <${entry.page.label}>\`.`)
+        const lines = [title, '-'.repeat(title.length), '', `\`\`${id}\`\``, '', rstInline(does)]
+        if (limits) lines.push('', `Current limits: ${rstInline(limits)}`)
+        lines.push('', `See :ref:\`${title} <${pageLabel}>\`.`)
         return lines
     }
-    if (typeof entry.page.url !== 'string' || !entry.page.url.trim()) {
+    const pageUrl = ownProp(page, 'url')
+    if (typeof pageUrl !== 'string' || !pageUrl.trim()) {
         throw new TypeError(`${file}: experimental prose entry for '${id}' requires a non-empty string page.url`)
     }
-    const parts = [`- **${entry.title}** (\`${id}\`): ${entry.does}`]
+    const parts = [`- **${title}** (\`${id}\`): ${does}`]
     // The agent guides summarize the limits an agent must plan around, so a
     // feature may state one guide-specific sentence; the site page keeps the
     // page prose.
-    const limits = entry.guideLimits ?? entry.limits
-    if (limits) parts.push(`Current limits: ${limits}`)
-    parts.push(`[Documentation](${entry.page.url})`)
+    const effectiveLimits = ownProp(entry, 'guideLimits') ?? limits
+    if (effectiveLimits) parts.push(`Current limits: ${effectiveLimits}`)
+    parts.push(`[Documentation](${pageUrl})`)
     return [parts.join(' ')]
 }
 
@@ -192,7 +201,8 @@ export function markGrammar(text, features = FEATURES) {
         const production = grammarProduction(line)
         if (!production || !Object.hasOwn(SURFACE.grammar, production)) return line
         seen.add(production)
-        return features[SURFACE.grammar[production]] === 'experimental' ? `${unmarked(line)}  ${GRAMMAR_MARKER}` : unmarked(line)
+        const featureId = SURFACE.grammar[production]
+        return Object.hasOwn(features, featureId) && features[featureId] === 'experimental' ? `${unmarked(line)}  ${GRAMMAR_MARKER}` : unmarked(line)
     })
     const missing = Object.keys(SURFACE.grammar).filter((production) => !seen.has(production))
     if (missing.length) throw new Error(`${GRAMMAR_FILE}: the grammar has no production named ${missing.join(', ')}`)
@@ -233,7 +243,7 @@ export function generateFrom(texts, prose, features = FEATURES) {
     }
     const files = new Map()
     for (const item of texts) {
-        if (!Array.isArray(item) || item.length < 2 || typeof item[0] !== 'string' || typeof item[1] !== 'string') {
+        if (!Array.isArray(item) || item.length < 2 || !Object.hasOwn(item, 0) || !Object.hasOwn(item, 1) || typeof item[0] !== 'string' || typeof item[1] !== 'string') {
             throw new TypeError('generateFrom requires [file, text] string tuples')
         }
         const [file, text] = item
@@ -275,7 +285,7 @@ export function readProse(root = repoRoot) {
             if (!PROSE_KEYS.includes(key)) throw new Error(`${PROSE_FILE}: '${id}' holds '${key}', which is not one of ${PROSE_KEYS.join(', ')}`)
         }
         for (const key of PROSE_KEYS.filter((name) => name !== 'page')) {
-            if (entry[key] !== undefined && typeof entry[key] !== 'string') throw new Error(`${PROSE_FILE}: '${id}.${key}' must be a string`)
+            if (Object.hasOwn(entry, key) && entry[key] !== undefined && typeof entry[key] !== 'string') throw new Error(`${PROSE_FILE}: '${id}.${key}' must be a string`)
         }
     }
     return prose
@@ -286,10 +296,11 @@ export function parseGenerateStabilityDocsArgs(args = []) {
         throw new TypeError('parseGenerateStabilityDocsArgs requires an argument array')
     }
     let check = false
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseGenerateStabilityDocsArgs entries must be strings')
         }
+        const arg = args[i]
         if (arg === '--check') {
             if (check) {
                 throw new Error('Duplicate argument: --check')

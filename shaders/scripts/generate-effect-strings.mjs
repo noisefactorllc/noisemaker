@@ -35,12 +35,40 @@ const NAMESPACES = [
     'mixer', 'nano', 'points', 'render', 'retro', 'synth', 'synth3d', 'tiles', 'vj',
 ]
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function safeString(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (value === null || value === undefined) return ''
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
+function defineOwn(target, key, value) {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
 // Derive a readable English default from an identifier when an effect provides
 // no explicit label. This is the canonical English base — intentionally a touch
 // nicer than any single consumer's ad-hoc rendering (e.g. it spaces "3d"), so
 // the base is the source of truth rather than a mirror of one consumer.
 function camelToSpaceCase(str) {
-    const text = typeof str === 'string' ? str : (typeof str === 'symbol' ? str.toString() : String(str ?? ''))
+    const text = safeString(str)
     return text
         .replace(/([a-z])([A-Z])/g, '$1 $2')
         .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
@@ -79,19 +107,21 @@ async function loadEffect(effectDir) {
 }
 
 function addParamStrings(catalog, effectId, globals) {
-    if (!globals || typeof globals !== 'object' || Array.isArray(globals)) return
+    if (!isRecord(globals)) return
     for (const [paramId, spec] of Object.entries(globals)) {
-        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) continue
-        const ui = spec.ui
+        if (!isRecord(spec)) continue
+        const ui = ownProp(spec, 'ui')
         // Only params with a visible control carry a user-facing label.
-        if (!ui || typeof ui !== 'object' || ui.control === false || ui.hidden) continue
-        catalog[`${effectId}.${paramId}`] = (typeof ui.label === 'string' && ui.label) ? ui.label : camelToSpaceCase(paramId)
+        if (!isRecord(ui) || ownProp(ui, 'control') === false || ownProp(ui, 'hidden')) continue
+        const label = ownProp(ui, 'label')
+        defineOwn(catalog, `${effectId}.${paramId}`, (typeof label === 'string' && label) ? label : camelToSpaceCase(paramId))
 
         // Enum options (skip null-valued section headers — cosmetic grouping).
-        if (spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)) {
-            for (const [choiceKey, value] of Object.entries(spec.choices)) {
+        const choices = ownProp(spec, 'choices')
+        if (isRecord(choices)) {
+            for (const [choiceKey, value] of Object.entries(choices)) {
                 if (value === null) continue
-                catalog[`${effectId}.${paramId}.${choiceKey}`] = camelToSpaceCase(choiceKey)
+                defineOwn(catalog, `${effectId}.${paramId}.${choiceKey}`, camelToSpaceCase(choiceKey))
             }
         }
     }
@@ -106,7 +136,7 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
     for (const namespace of NAMESPACES) {
         const nsDir = join(effectsRoot, namespace)
         if (!existsSync(nsDir)) continue
-        catalog[`@ns/${namespace}`] = camelToSpaceCase(namespace)
+        defineOwn(catalog, `@ns/${namespace}`, camelToSpaceCase(namespace))
 
         for (const entry of readdirSync(nsDir).sort()) {
             const effectDir = join(nsDir, entry)
@@ -118,14 +148,15 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
             try {
                 eff = await loadEffect(effectDir)
             } catch (err) {
-                const msg = String(err?.message ?? err).split('\n')[0]
+                const rawMsg = err instanceof Error ? err.message : ownProp(err, 'message')
+                const msg = safeString(rawMsg ?? err).split('\n')[0]
                 console.error(`[strings] skipped ${effectId}: ${msg}`)
                 continue
             }
             if (!eff || typeof eff !== 'object') continue
 
-            catalog[effectId] = (typeof eff.name === 'string' && eff.name) ? eff.name : camelToSpaceCase(entry)
-            if (typeof eff.description === 'string' && eff.description) catalog[`${effectId}#desc`] = eff.description
+            defineOwn(catalog, effectId, (typeof eff.name === 'string' && eff.name) ? eff.name : camelToSpaceCase(entry))
+            if (typeof eff.description === 'string' && eff.description) defineOwn(catalog, `${effectId}#desc`, eff.description)
             addParamStrings(catalog, effectId, eff.globals)
         }
     }
@@ -137,11 +168,11 @@ export function parseGenerateEffectStringsArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseGenerateEffectStringsArgs requires an argument array')
     }
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseGenerateEffectStringsArgs entries must be strings')
         }
-        throw new Error(`Unknown argument: ${arg}`)
+        throw new Error(`Unknown argument: ${args[i]}`)
     }
     return {}
 }

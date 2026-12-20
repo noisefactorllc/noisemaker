@@ -28,6 +28,7 @@ const AGENT_STATE_SURFACES = new Set([
 ]);
 
 const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined);
 
 function defineOwn(target, key, value) {
     Object.defineProperty(target, key, {
@@ -41,19 +42,25 @@ function defineOwn(target, key, value) {
 // Whether an effect starts a chain: explicitly, or because no pass reads a
 // pipeline input or an agent state surface that it does not define.
 export function isStarterEffect(definition) {
-    if (!definition || typeof definition !== 'object' || Array.isArray(definition)) return true;
-    if (typeof definition.starter === 'boolean') return definition.starter;
-    const passes = Array.isArray(definition.passes)
-        ? definition.passes
-        : isPlainObject(definition.passes)
-            ? Object.values(definition.passes)
+    if (!isPlainObject(definition)) return true;
+    const explicitStarter = ownProp(definition, 'starter');
+    if (typeof explicitStarter === 'boolean') return explicitStarter;
+    const rawPasses = ownProp(definition, 'passes');
+    const passes = Array.isArray(rawPasses)
+        ? rawPasses
+        : isPlainObject(rawPasses)
+            ? Object.values(rawPasses)
             : null;
     if (!passes) return true;
-    const textures = isPlainObject(definition.textures) ? Object.keys(definition.textures) : [];
+    const rawTextures = ownProp(definition, 'textures');
+    const textures = isPlainObject(rawTextures) ? Object.keys(rawTextures) : [];
     const definesAgentSurfaces = textures.some(name => AGENT_STATE_SURFACES.has(name));
-    for (const pass of passes) {
-        if (!pass || typeof pass !== 'object' || !isPlainObject(pass.inputs)) continue;
-        for (const input of Object.values(pass.inputs)) {
+    for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue;
+        const pass = passes[i];
+        const passInputs = ownProp(pass, 'inputs');
+        if (!isPlainObject(passInputs)) continue;
+        for (const input of Object.values(passInputs)) {
             if (PIPELINE_INPUTS.has(input)) return false;
             if (!definesAgentSurfaces && AGENT_STATE_SURFACES.has(input)) return false;
         }
@@ -127,15 +134,17 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('buildManifest options must be a plain object');
     }
-    const opts = options && typeof options === 'object' ? options : {};
-    if (opts.exportShapes !== undefined && (!opts.exportShapes || typeof opts.exportShapes.get !== 'function')) {
+    const opts = isPlainObject(options) ? options : {};
+    const optExportShapes = ownProp(opts, 'exportShapes');
+    const optAllowLegacyCatalog = ownProp(opts, 'allowLegacyCatalog');
+    if (optExportShapes !== undefined && (!optExportShapes || typeof optExportShapes.get !== 'function')) {
         throw new TypeError('buildManifest exportShapes must be a Map');
     }
-    if (opts.allowLegacyCatalog !== undefined && typeof opts.allowLegacyCatalog !== 'boolean') {
+    if (optAllowLegacyCatalog !== undefined && typeof optAllowLegacyCatalog !== 'boolean') {
         throw new TypeError('buildManifest allowLegacyCatalog must be a boolean');
     }
-    const exportShapes = opts.exportShapes ?? baselineExportShapes().shapes;
-    const allowLegacyCatalog = opts.allowLegacyCatalog ?? false;
+    const exportShapes = optExportShapes ?? baselineExportShapes().shapes;
+    const allowLegacyCatalog = optAllowLegacyCatalog ?? false;
     assertNativeCatalogIfRetired(effectsRoot, { allowLegacyCatalog });
     const manifest = {};
     const shapes = exportShapes;
@@ -161,34 +170,37 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
             // The effect's metadata, from its definition.json or its legacy
             // definition.js, through the catalog reader.
             const definition = await readCatalogMetadata(effectDir, { exportShapes: shapes, allowLegacyCatalog: allowLegacyCatalog ? true : undefined });
-            const safeDef = definition && typeof definition === 'object' ? definition : {};
+            const safeDef = isPlainObject(definition) ? definition : {};
 
-            const description = text(safeDef.description);
+            const description = text(ownProp(safeDef, 'description'));
             if (description) effectManifest.description = description;
 
             effectManifest.starter = isStarterEffect(safeDef);
 
-            const externalTexture = text(safeDef.externalTexture);
+            const externalTexture = text(ownProp(safeDef, 'externalTexture'));
             if (externalTexture) effectManifest.externalTexture = externalTexture;
 
-            const externalMesh = text(safeDef.externalMesh);
+            const externalMesh = text(ownProp(safeDef, 'externalMesh'));
             if (externalMesh) effectManifest.externalMesh = externalMesh;
 
-            const globals = safeDef.globals && typeof safeDef.globals === 'object' ? safeDef.globals : null;
-            const aliases = safeDef.paramAliases && typeof safeDef.paramAliases === 'object' ? safeDef.paramAliases : null;
+            const rawGlobals = ownProp(safeDef, 'globals');
+            const globals = isPlainObject(rawGlobals) ? rawGlobals : null;
+            const rawAliases = ownProp(safeDef, 'paramAliases');
+            const aliases = isPlainObject(rawAliases) ? rawAliases : null;
             const texAlias = aliases && Object.hasOwn(aliases, 'tex') && typeof aliases.tex === 'string'
                 ? aliases.tex
                 : null;
             const texGlobal = globals && Object.hasOwn(globals, 'tex')
                 ? globals.tex
                 : (globals && texAlias && Object.hasOwn(globals, texAlias) ? globals[texAlias] : undefined);
-            if (texGlobal?.type === 'surface') effectManifest.hasTex = true;
+            if (ownProp(texGlobal, 'type') === 'surface') effectManifest.hasTex = true;
 
-            if (Array.isArray(safeDef.tags) && safeDef.tags.length) effectManifest.tags = [...safeDef.tags];
+            const tags = ownProp(safeDef, 'tags');
+            if (Array.isArray(tags) && tags.length) effectManifest.tags = [...tags];
 
-            if (safeDef.hidden === true) {
+            if (ownProp(safeDef, 'hidden') === true) {
                 effectManifest.hidden = true;
-                const deprecatedBy = text(safeDef.deprecatedBy);
+                const deprecatedBy = text(ownProp(safeDef, 'deprecatedBy'));
                 if (deprecatedBy) effectManifest.deprecatedBy = deprecatedBy;
             }
 
@@ -196,15 +208,16 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
             if (existsSync(defJsonPath)) {
                 try {
                     const rawDef = JSON.parse(readFileSync(defJsonPath, 'utf8'));
-                    if (Array.isArray(rawDef?.includes) && rawDef.includes.length > 0) {
-                        effectManifest.includes = [...rawDef.includes];
+                    const rawIncludes = ownProp(rawDef, 'includes');
+                    if (Array.isArray(rawIncludes) && rawIncludes.length > 0) {
+                        effectManifest.includes = [...rawIncludes];
                     }
                 } catch {
                     // Invalid JSON is reported by readCatalogMetadata above.
                 }
             }
 
-            manifest[effectId] = effectManifest;
+            defineOwn(manifest, effectId, effectManifest);
         }
     }
 
@@ -215,8 +228,8 @@ export function parseGenerateShaderManifestArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseGenerateShaderManifestArgs requires an argument array');
     }
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings');
         }
     }
