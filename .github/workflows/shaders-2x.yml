@@ -335,8 +335,20 @@ jobs:
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
 
-    - name: Verify W25 merge proofs and long GPU checks on both GPU backends
-      run: npm run test:shaders:prerelease-w25
+    - name: Verify classic noise merge proof
+      run: node shaders/tests/test_w25_classic_noise_merge_proof.mjs
+
+    - name: Verify classic cellnoise merge proof
+      run: node shaders/tests/test_w25_classic_cellnoise_merge_proof.mjs
+
+    - name: Verify classic shapes merge proof
+      run: node shaders/tests/test_w25_classic_shapes_merge_proof.mjs
+
+    - name: Verify Gaussian capacity on both GPU backends
+      run: node --test shaders/tests/test_gaussian_capacity.mjs
+
+    - name: Verify W25 loop checks on both GPU backends
+      run: node shaders/tests/test_w25_loop_check_render.mjs
 
   gpu-linux:
     name: Linux GPU tests

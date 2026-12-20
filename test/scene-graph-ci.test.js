@@ -243,7 +243,16 @@ test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', 
   const prereleaseW25 = jobBlock(line, 'gpu-prerelease-w25')
   assert.match(prereleaseW25, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/)
   assert.match(prereleaseW25, /\n {4}timeout-minutes: 30\n/)
-  assert.match(prereleaseW25, /^ {6}run: npm run test:shaders:prerelease-w25$/m)
+  for (const command of [
+    'node shaders/tests/test_w25_classic_noise_merge_proof.mjs',
+    'node shaders/tests/test_w25_classic_cellnoise_merge_proof.mjs',
+    'node shaders/tests/test_w25_classic_shapes_merge_proof.mjs',
+    'node --test shaders/tests/test_gaussian_capacity.mjs',
+    'node shaders/tests/test_w25_loop_check_render.mjs',
+  ]) {
+    assert.ok(prereleaseW25.includes(`\n      run: ${command}\n`), `gpu-prerelease-w25 must run ${command} directly`)
+  }
+  assert.doesNotMatch(prereleaseW25, /npm run test:shaders:prerelease-w25/)
   assert.doesNotMatch(prereleaseW25.replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}(if|continue-on-error):/m)
 })
 
