@@ -376,6 +376,9 @@ export function validateLegacy1xReferenceStateSize(originalDsl, candidateRefDsl,
         throw new TypeError('validateLegacy1xReferenceStateSize options must be a plain object')
     }
     const requireChange = ownOrDefault(options, 'requireChange', true)
+    if (typeof requireChange !== 'boolean') {
+        throw new TypeError('validateLegacy1xReferenceStateSize requireChange must be a boolean')
+    }
     if (typeof originalDsl !== 'string' || !originalDsl.trim() || originalDsl.includes('\0')) {
         return ['originalDsl must be a non-empty string without NUL bytes']
     }
@@ -590,6 +593,9 @@ export function auditInheritedParticleStateSize(options = {}) {
     const expectedEmitters = ownProp(options, 'expectedEmitters')
     const activeDefs = ownProp(options, 'activeDefs')
     const requireInheritsFlag = ownOrDefault(options, 'requireInheritsFlag', true)
+    if (typeof requireInheritsFlag !== 'boolean') {
+        return { ok: false, problems: ['requireInheritsFlag must be a boolean'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
+    }
     const problems = []
     if (!Array.isArray(passes) || passes.length === 0) {
         return { ok: false, problems: ['graph has no passes'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }

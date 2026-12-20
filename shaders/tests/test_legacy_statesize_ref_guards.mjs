@@ -340,3 +340,26 @@ test('legacy-statesize-ref guards cyclic ASTs, NUL DSL inputs, non-string valida
     assert.equal(fnDiagResult.ok, false)
     assert.ok(fnDiagResult.problems.some(p => p.includes('width.param=() => {}')), fnDiagResult.problems.join('\n'))
 })
+
+test('legacy-statesize-ref rejects non-boolean requireChange and requireInheritsFlag options', () => {
+    const validDsl = 'search synth, points, render\npointsEmit(stateSize: x64).flow().write(o0)\n'
+    assert.throws(
+        () => validateLegacy1xReferenceStateSize(validDsl, validDsl, { requireChange: 'yes' }),
+        { name: 'TypeError', message: /requireChange must be a boolean/ },
+    )
+    const badAudit = auditInheritedParticleStateSize({
+        passes: [{ id: 'p0', nodeId: 'n0', effectKey: 'render/pointsEmit', effectFunc: 'pointsEmit', uniforms: { stateSize: 64 } }],
+        textures: {},
+        backendTextures: {},
+        expectedEmitters: [{ stateSize: 64 }],
+        activeDefs: {},
+        requireInheritsFlag: 'no',
+    })
+    assert.deepEqual(badAudit, {
+        ok: false,
+        problems: ['requireInheritsFlag must be a boolean'],
+        auditedEmitters: 0,
+        auditedPasses: 0,
+        auditedTextures: 0,
+    })
+})
