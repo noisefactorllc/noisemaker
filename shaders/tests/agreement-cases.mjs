@@ -14,13 +14,13 @@ export function agreementProgram(effect, params = {}) {
         throw new TypeError('agreementProgram requires an effect object')
     }
     const namespace = ownProp(effect, 'namespace')
-    if (typeof namespace !== 'string' || !namespace.trim()) {
-        throw new TypeError('agreementProgram requires effect.namespace to be a non-empty string')
+    if (typeof namespace !== 'string' || !namespace.trim() || namespace.includes('\0')) {
+        throw new TypeError('agreementProgram requires effect.namespace to be a non-empty string without NUL bytes')
     }
     const instance = ownProp(effect, 'instance')
     const func = ownProp(instance, 'func')
-    if (!isPlainRecord(instance) || typeof func !== 'string' || !func.trim()) {
-        throw new TypeError('agreementProgram requires effect.instance with a non-empty func string')
+    if (!isPlainRecord(instance) || typeof func !== 'string' || !func.trim() || func.includes('\0')) {
+        throw new TypeError('agreementProgram requires effect.instance with a non-empty func string without NUL bytes')
     }
     if (!isPlainRecord(params)) {
         throw new TypeError('agreementProgram requires a plain params object')
@@ -83,6 +83,14 @@ export function parameterCases(definition) {
             }
         } else if (/^vec[234]$/.test(specType) && Array.isArray(ownProp(spec, 'default'))) {
             const specDefault = ownProp(spec, 'default')
+            let denseDefault = true
+            for (let j = 0; j < specDefault.length; j++) {
+                if (!Object.hasOwn(specDefault, j)) {
+                    denseDefault = false
+                    break
+                }
+            }
+            if (!denseDefault) continue
             const specMin = ownProp(spec, 'min')
             const specMax = ownProp(spec, 'max')
             for (let i = 0; i < specDefault.length; i++) {
@@ -106,13 +114,13 @@ export function effectCases(effect) {
         throw new TypeError('effectCases requires an effect object')
     }
     const namespace = ownProp(effect, 'namespace')
-    if (typeof namespace !== 'string' || !namespace.trim()) {
-        throw new TypeError('effectCases requires effect.namespace to be a non-empty string')
+    if (typeof namespace !== 'string' || !namespace.trim() || namespace.includes('\0')) {
+        throw new TypeError('effectCases requires effect.namespace to be a non-empty string without NUL bytes')
     }
     const instance = ownProp(effect, 'instance')
     const func = ownProp(instance, 'func')
-    if (!isPlainRecord(instance) || typeof func !== 'string' || !func.trim()) {
-        throw new TypeError('effectCases requires effect.instance with a non-empty func string')
+    if (!isPlainRecord(instance) || typeof func !== 'string' || !func.trim() || func.includes('\0')) {
+        throw new TypeError('effectCases requires effect.instance with a non-empty func string without NUL bytes')
     }
     const cases = parameterCases(instance).map(c => ({ ...c, dsl: agreementProgram(effect, c.params) }))
     // Empty default polygons cannot exercise routed input. Keep the default
@@ -127,35 +135,52 @@ function isFrameDataBuffer(data) {
     return Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView) && !(data instanceof BigInt64Array) && !(data instanceof BigUint64Array))
 }
 
+function isDetachedFrameBuffer(data) {
+    return ArrayBuffer.isView(data) && Boolean(data.buffer?.detached)
+}
+
 export function compareFrames(a, b) {
     if (!a || typeof a !== 'object' || Array.isArray(a) || !b || typeof b !== 'object' || Array.isArray(b)) {
         throw new TypeError('compareFrames requires two frame objects with width, height, and data')
     }
-    if (!isFrameDataBuffer(a.data) || !isFrameDataBuffer(b.data)) {
+    const dataA = ownProp(a, 'data')
+    const dataB = ownProp(b, 'data')
+    if (!isFrameDataBuffer(dataA) || !isFrameDataBuffer(dataB)) {
         throw new TypeError('Frame data must be a typed array or array')
     }
+    if (isDetachedFrameBuffer(dataA) || isDetachedFrameBuffer(dataB)) {
+        throw new TypeError('Frame data buffer is detached')
+    }
+    const widthA = ownProp(a, 'width')
+    const heightA = ownProp(a, 'height')
+    const widthB = ownProp(b, 'width')
+    const heightB = ownProp(b, 'height')
     if (
-        !Number.isSafeInteger(a.width) || !Number.isSafeInteger(a.height)
-        || !Number.isSafeInteger(b.width) || !Number.isSafeInteger(b.height)
-        || a.width !== b.width || a.height !== b.height || !(a.width > 0 && a.height > 0)
+        !Number.isSafeInteger(widthA) || !Number.isSafeInteger(heightA)
+        || !Number.isSafeInteger(widthB) || !Number.isSafeInteger(heightB)
+        || widthA !== widthB || heightA !== heightB || !(widthA > 0 && heightA > 0)
     ) {
         throw new Error('Frame dimensions differ or are empty')
     }
-    const pixelCount = a.width * a.height
-    if (a.data.length !== pixelCount * 4 || b.data.length !== pixelCount * 4) throw new Error('Invalid frame data length')
-    const isArrA = Array.isArray(a.data)
-    const isArrB = Array.isArray(b.data)
+    const pixelCount = widthA * heightA
+    const expectedLength = pixelCount * 4
+    if (!Number.isSafeInteger(expectedLength)) {
+        throw new RangeError('Frame dimensions overflow safe RGBA byte length')
+    }
+    if (dataA.length !== expectedLength || dataB.length !== expectedLength) throw new Error('Invalid frame data length')
+    const isArrA = Array.isArray(dataA)
+    const isArrB = Array.isArray(dataB)
     let differingPixels = 0
     let maxDifference = 0
-    for (let i = 0; i < a.data.length; i += 4) {
+    for (let i = 0; i < dataA.length; i += 4) {
         let difference = 0
         for (let c = 0; c < 4; c++) {
             const idx = i + c
-            if ((isArrA && !Object.hasOwn(a.data, idx)) || (isArrB && !Object.hasOwn(b.data, idx))) {
+            if ((isArrA && !Object.hasOwn(dataA, idx)) || (isArrB && !Object.hasOwn(dataB, idx))) {
                 throw new RangeError(`Sparse frame channel slot at index ${idx}`)
             }
-            const av = a.data[idx]
-            const bv = b.data[idx]
+            const av = dataA[idx]
+            const bv = dataB[idx]
             if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
                 throw new RangeError(`Non-finite frame channel value at index ${idx}`)
             }
