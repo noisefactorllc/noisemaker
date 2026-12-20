@@ -78,6 +78,26 @@ export const PROGRAM_RESOLUTION = [64, 64]
 const rel = file => path.relative(repoRoot, file).split(path.sep).join('/')
 const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOr = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+const isDirectory = targetPath => {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+const assertRgba8Channels = (bytes, label) => {
+    if (bytes instanceof Uint8Array || bytes instanceof Uint8ClampedArray) return
+    for (let i = 0; i < bytes.length; i++) {
+        const value = bytes[i]
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+            throw new RangeError(`${label}[${i}] must be an integer byte in 0..255`)
+        }
+    }
+}
 const formatValue = value => {
     if (typeof value === 'symbol') return value.toString()
     try {
@@ -158,6 +178,12 @@ export function programCase(source, key, program, manifest) {
     if (typeof dsl !== 'string') {
         throw new TypeError(`programCase requires a program object with a string dsl for ${formatValue(source)}/${formatValue(key)}`)
     }
+    if (typeof source !== 'string' || !source.trim() || source.includes('\0')) {
+        throw new TypeError('programCase requires a non-empty source string without NUL bytes')
+    }
+    if (typeof key !== 'string' || !key.trim() || key.includes('\0')) {
+        throw new TypeError('programCase requires a non-empty key string without NUL bytes')
+    }
     const dslFile = ownProp(program, 'dslFile')
     const pinCase = {
         schemaVersion: 1,
@@ -169,19 +195,22 @@ export function programCase(source, key, program, manifest) {
     }
     const effects = ownProp(program, 'effects')
     if (Array.isArray(effects) && effects.length) {
-        // Inline user effects: the pin tool loads only catalog effects, so the
-        // case is compared by canvas bytes, with its definitions registered.
-        pinCase.userEffects = effects
+        const denseEffects = []
         let glslOnly = false
         for (let i = 0; i < effects.length; i++) {
             if (!Object.hasOwn(effects, i)) continue
+            denseEffects.push(effects[i])
             const shaders = ownProp(effects[i], 'shaders')
             if (Object.values(isPlainObject(shaders) ? shaders : {}).some(shader => !ownProp(shader, 'wgsl'))) {
                 glslOnly = true
-                break
             }
         }
-        if (glslOnly) pinCase.backends = ['webgl2']
+        if (denseEffects.length) {
+            // Inline user effects: the pin tool loads only catalog effects, so the
+            // case is compared by canvas bytes, with its definitions registered.
+            pinCase.userEffects = denseEffects
+            if (glslOnly) pinCase.backends = ['webgl2']
+        }
     }
     return pinCase
 }
@@ -240,9 +269,20 @@ export function pinPath(caseFile) {
     if (typeof caseFile !== 'string' || !caseFile.trim() || caseFile.includes('\0')) {
         throw new TypeError('pinPath requires a non-empty caseFile string without NUL bytes')
     }
+    if (caseFile.includes('\\') || path.isAbsolute(caseFile)) {
+        throw new Error(`pinPath refused path outside pinsDir: ${caseFile}`)
+    }
     const match = caseFile.match(/^shaders\/effects\/([^/]+)\/([^/]+)\/parity-case\.json$/)
+    if (match && (match[1] === '.' || match[1] === '..' || match[2] === '.' || match[2] === '..')) {
+        throw new Error(`pinPath refused path outside pinsDir: ${caseFile}`)
+    }
     const name = match ? path.join('parity', `${match[1]}-${match[2]}`) : caseFile.replace(/^shaders\/tests\/fixtures\/wide-gamut\/cases\//, '').replace(/\.json$/, '')
-    return rel(path.join(pinsDir, `${name}.pin.json`))
+    const resolved = path.resolve(pinsDir, `${name}.pin.json`)
+    const relative = path.relative(pinsDir, resolved)
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new Error(`pinPath refused path outside pinsDir: ${caseFile}`)
+    }
+    return rel(resolved)
 }
 
 /** Run the pin tool on one case; resolve with its exit status and output. */
@@ -270,7 +310,17 @@ export function canvasCases() {
 }
 
 /** The backends a case runs on. */
-export const caseBackends = pinCase => ownProp(pinCase, 'backends') ?? ['webgl2', 'webgpu']
+export const caseBackends = pinCase => {
+    const raw = ownProp(pinCase, 'backends')
+    if (!Array.isArray(raw)) return ['webgl2', 'webgpu']
+    const dense = []
+    for (let i = 0; i < raw.length; i++) {
+        if (Object.hasOwn(raw, i) && (raw[i] === 'webgl2' || raw[i] === 'webgpu')) {
+            dense.push(raw[i])
+        }
+    }
+    return dense.length ? dense : ['webgl2', 'webgpu']
+}
 
 const EFFECT_RENAMES = new Map(
     MIGRATION_ENTRIES
@@ -508,6 +558,9 @@ function isNumericPixelBuffer(value) {
 }
 
 export function frameRecord(method, width, height, bytes) {
+    if (typeof method !== 'string' || !method.trim() || method.includes('\0')) {
+        throw new TypeError('frameRecord requires a non-empty method string without NUL bytes')
+    }
     const expectedLength = expectedPixelLength(width, height, 'frameRecord')
     assertAttachedBuffer(bytes, 'frameRecord bytes')
     if (!isNumericPixelBuffer(bytes)) {
@@ -517,6 +570,7 @@ export function frameRecord(method, width, height, bytes) {
         throw new RangeError(`frameRecord byte length ${bytes.length} does not match ${width}x${height}x4 (${expectedLength})`)
     }
     assertDenseArrayBuffer(bytes, 'frameRecord bytes')
+    assertRgba8Channels(bytes, 'frameRecord bytes')
     let nonzeroRgbPixels = 0
     const colors = new Set()
     for (let i = 0; i < bytes.length; i += 4) {
@@ -532,7 +586,54 @@ export function frameRecord(method, width, height, bytes) {
 // With `frames`, it reads frame export instead, and the frame carries
 // `frames`, the bytes of each alpha mode. `root` is the checkout the server
 // serves. `done` runs after the last backend of a case.
-export async function forEachCanvasFrame(cases, { only = null, visit, done = () => {}, colorOutput = 'srgb', headed = false, frames = false, root = repoRoot }) {
+export async function forEachCanvasFrame(cases, options = {}) {
+    if (!Array.isArray(cases)) {
+        throw new TypeError('forEachCanvasFrame requires a cases array')
+    }
+    for (let i = 0; i < cases.length; i++) {
+        if (!Object.hasOwn(cases, i)) {
+            throw new TypeError(`forEachCanvasFrame cases[${i}] must be a non-empty case path or plain object`)
+        }
+        const entry = cases[i]
+        const validString = typeof entry === 'string' && entry.trim().length > 0 && !entry.includes('\0')
+        if (!validString && !isPlainObject(entry)) {
+            throw new TypeError(`forEachCanvasFrame cases[${i}] must be a non-empty case path or plain object`)
+        }
+    }
+    if (!isPlainObject(options)) {
+        throw new TypeError('forEachCanvasFrame requires a plain options object')
+    }
+    const only = ownOr(options, 'only', null)
+    const visit = ownProp(options, 'visit')
+    const done = ownOr(options, 'done', () => {})
+    const colorOutput = ownOr(options, 'colorOutput', 'srgb')
+    const headed = ownOr(options, 'headed', false)
+    const frames = ownOr(options, 'frames', false)
+    const root = ownOr(options, 'root', repoRoot)
+    if (only !== null && only !== 'webgl2' && only !== 'webgpu') {
+        throw new RangeError(`forEachCanvasFrame only must be webgl2, webgpu, or null (got ${formatValue(only)})`)
+    }
+    if (typeof visit !== 'function') {
+        throw new TypeError('forEachCanvasFrame requires a visit function')
+    }
+    if (typeof done !== 'function') {
+        throw new TypeError('forEachCanvasFrame done must be a function')
+    }
+    if (colorOutput !== 'srgb' && colorOutput !== 'display-p3') {
+        throw new RangeError(`forEachCanvasFrame colorOutput must be srgb or display-p3 (got ${formatValue(colorOutput)})`)
+    }
+    if (typeof headed !== 'boolean') {
+        throw new TypeError('forEachCanvasFrame headed must be a boolean')
+    }
+    if (typeof frames !== 'boolean') {
+        throw new TypeError('forEachCanvasFrame frames must be a boolean')
+    }
+    if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
+        throw new TypeError('forEachCanvasFrame root must be a non-empty path without NUL bytes')
+    }
+    if (!isDirectory(root)) {
+        throw new Error(`forEachCanvasFrame root directory not found: ${root}`)
+    }
     const { chromium } = await import('playwright')
     const { PNG } = await import('pngjs')
     const effectsDir = path.join(root, 'shaders/effects')
@@ -666,6 +767,9 @@ const apply3 = (m, v) => m.map(row => row[0] * v[0] + row[1] * v[1] + row[2] * v
 const clamp01 = v => Math.min(1, Math.max(0, v))
 /** The nearest IEEE 754 half-precision value: round to nearest, ties to even. */
 export function toHalf(v) {
+    if (typeof v !== 'number') {
+        throw new TypeError(`toHalf requires a number (got ${formatValue(v)})`)
+    }
     if (!Number.isFinite(v) || v === 0) return v
     const a = Math.abs(v)
     if (a >= 65520) return Math.sign(v) * Infinity
@@ -1082,6 +1186,7 @@ export function frameBanding(bytes) {
         throw new RangeError(`frameBanding requires a non-empty RGBA buffer divisible by 4 (got ${bytes.length})`)
     }
     assertDenseArrayBuffer(bytes, 'frameBanding bytes')
+    assertRgba8Channels(bytes, 'frameBanding bytes')
     const colors = new Set()
     for (let i = 0; i < bytes.length; i += 4) if (bytes[i + 3] === 255) colors.add((bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2])
     const formats = {}
@@ -1282,7 +1387,36 @@ function caseRecord({ source, edition, W, pinCase, assets, proves }) {
  * @param {object} options.excluded - case path -> reason, for cases the pin tool cannot render
  * @param {object} options.scenePins - pin-baselines file -> { case, status }
  */
-export function buildList({ W, gpu, lists, excluded = {}, scenePins = {}, curatedSource }) {
+export function buildList(options) {
+    if (!isPlainObject(options)) {
+        throw new TypeError('buildList requires a plain options object')
+    }
+    const W = ownProp(options, 'W')
+    const gpu = ownProp(options, 'gpu')
+    const lists = ownProp(options, 'lists')
+    const rawExcluded = ownProp(options, 'excluded')
+    const rawScenePins = ownProp(options, 'scenePins')
+    const curatedSource = ownProp(options, 'curatedSource')
+    if (typeof W !== 'string' || !W.trim() || W.includes('\0')) {
+        throw new TypeError('buildList requires a non-empty W string without NUL bytes')
+    }
+    if (typeof gpu !== 'string' || !gpu.trim() || gpu.includes('\0')) {
+        throw new TypeError('buildList requires a non-empty gpu string without NUL bytes')
+    }
+    if (!isPlainObject(lists)) {
+        throw new TypeError('buildList requires a plain lists object')
+    }
+    if (rawExcluded !== undefined && !isPlainObject(rawExcluded)) {
+        throw new TypeError('buildList excluded must be a plain object')
+    }
+    if (rawScenePins !== undefined && !isPlainObject(rawScenePins)) {
+        throw new TypeError('buildList scenePins must be a plain object')
+    }
+    if (curatedSource !== undefined && curatedSource !== null && (typeof curatedSource !== 'string' || curatedSource.includes('\0'))) {
+        throw new TypeError('buildList curatedSource must be a string without NUL bytes or nullish')
+    }
+    const excluded = rawExcluded ?? {}
+    const scenePins = rawScenePins ?? {}
     const previous = fs.existsSync(listFile) ? readJson(listFile) : null
     const reference = previous?.W === W ? previous.references?.simulationClock : null
     const qualified = new Set(reference?.cases ?? [])
