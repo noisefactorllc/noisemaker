@@ -251,3 +251,254 @@ test('resolveLineRelease rejects responses without json() and compareExactRgbaFr
         TypeError,
     )
 })
+
+test('w25-p3 rejects NUL bytes in ref/uniform entry ids and reasons', () => {
+    assert.throws(
+        () => parseLegacyStateSizeRefEntries([{ id: 'parity/points/life\0bad', reason: 'ok' }]),
+        /non-empty string id without NUL bytes/,
+    )
+    assert.throws(
+        () => parseLegacyStateSizeRefEntries([{ id: 'parity/points/life', reason: 'bad\0reason' }]),
+        /non-empty reason without NUL bytes/,
+    )
+    assert.throws(
+        () => parseUniformAllowedEntries([{ id: 'classic/eyewiggle\0bad', reason: 'ok' }]),
+        /non-empty string id without NUL bytes/,
+    )
+    assert.throws(
+        () => parseUniformAllowedEntries([{ id: 'classic/eyewiggle', reason: 'bad\0reason' }]),
+        /non-empty reason without NUL bytes/,
+    )
+})
+
+test('w25-p3 loadP3Cases rejects backslash relative paths, invalid backends, and malformed/inherited feedbackCaptureFrames, and sanitizes time/settleMs', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-p3-strict-'))
+    try {
+        const repoDir = path.join(tmp, 'repo')
+        fs.mkdirSync(path.join(repoDir, 'sub'), { recursive: true })
+        const simpleDsl = 'search synth\nsolid().write(o0)\nrender(o0)'
+        fs.writeFileSync(path.join(repoDir, 'migrated.json'), JSON.stringify({ programs: [] }))
+        fs.writeFileSync(path.join(repoDir, 'sub', 'case.json'), JSON.stringify({ dsl: simpleDsl, effects: ['synth/solid'] }))
+        fs.writeFileSync(path.join(repoDir, 'case.json'), JSON.stringify({
+            dsl: simpleDsl,
+            effects: ['synth/solid'],
+            time: 0.25,
+        }))
+        fs.writeFileSync(path.join(repoDir, 'corpus-ok.json'), JSON.stringify({
+            cases: [{ id: 'parity/demo', case: 'case.json' }],
+        }))
+        fs.writeFileSync(path.join(repoDir, 'sub', 'p3.json'), JSON.stringify({
+            corpusPath: 'corpus-ok.json',
+            migratedOriginalsPath: 'migrated.json',
+            pushSubsetIds: ['parity/demo'],
+        }))
+
+        // Backslash relative paths rejected in manifestRel, corpusPath, and entryCase
+        assert.throws(() => loadP3Cases(repoDir, 'sub\\p3.json'), /without backslashes/)
+        fs.writeFileSync(path.join(repoDir, 'p3-bs-corpus.json'), JSON.stringify({
+            corpusPath: 'sub\\corpus.json',
+            migratedOriginalsPath: 'migrated.json',
+            pushSubsetIds: ['parity/demo'],
+        }))
+        assert.throws(() => loadP3Cases(repoDir, 'p3-bs-corpus.json'), /without backslashes/)
+        fs.writeFileSync(path.join(repoDir, 'corpus-bs-case.json'), JSON.stringify({
+            cases: [{ id: 'parity/demo', case: 'sub\\case.json' }],
+        }))
+        fs.writeFileSync(path.join(repoDir, 'p3-bs-case.json'), JSON.stringify({
+            corpusPath: 'corpus-bs-case.json',
+            migratedOriginalsPath: 'migrated.json',
+            pushSubsetIds: ['parity/demo'],
+        }))
+        assert.throws(() => loadP3Cases(repoDir, 'p3-bs-case.json'), /without backslashes/)
+
+        // Invalid backends rejected on corpus cases (non-array, empty, unknown) and pinnedCases
+        for (const [label, backends, pattern] of [
+            ['str', 'webgl2', /backends must be a non-empty array/],
+            ['empty', [], /backends must be a non-empty array/],
+            ['unknown', ['metal'], /invalid backend "metal"/],
+        ]) {
+            const corpusFile = `corpus-bad-b-${label}.json`
+            const p3File = `p3-bad-b-${label}.json`
+            fs.writeFileSync(path.join(repoDir, corpusFile), JSON.stringify({
+                cases: [{ id: 'parity/demo', case: 'case.json', backends }],
+            }))
+            fs.writeFileSync(path.join(repoDir, p3File), JSON.stringify({
+                corpusPath: corpusFile,
+                migratedOriginalsPath: 'migrated.json',
+                pushSubsetIds: ['parity/demo'],
+            }))
+            assert.throws(() => loadP3Cases(repoDir, p3File), pattern)
+        }
+        fs.writeFileSync(path.join(repoDir, 'p3-bad-pinned-b.json'), JSON.stringify({
+            corpusPath: 'corpus-ok.json',
+            migratedOriginalsPath: 'migrated.json',
+            pushSubsetIds: ['parity/demo'],
+            pinnedCases: [{ id: 'pinned/bad', dsl: simpleDsl, pragmaVersion: '1', backends: ['vulkan'] }],
+        }))
+        assert.throws(() => loadP3Cases(repoDir, 'p3-bad-pinned-b.json'), /invalid backend "vulkan"/)
+
+        // Duplicate backends deduplicated cleanly, and non-finite time / negative or non-finite settleMs sanitized
+        fs.writeFileSync(
+            path.join(repoDir, 'case-inf-time.json'),
+            '{"dsl":"search synth\\nsolid().write(o0)\\nrender(o0)","effects":["synth/solid"],"time":1e309}',
+        )
+        fs.writeFileSync(
+            path.join(repoDir, 'corpus-sanitize.json'),
+            '{"cases":[' +
+                '{"id":"parity/from-case","case":"case.json","backends":["webgl2","webgl2"],"record":{"renderSettings":{"time":1e309,"settleMs":-10}}},' +
+                '{"id":"parity/from-zero","case":"case-inf-time.json","record":{"renderSettings":{"settleMs":1e309}}}' +
+            ']}',
+        )
+        fs.writeFileSync(
+            path.join(repoDir, 'p3-sanitize.json'),
+            '{"corpusPath":"corpus-sanitize.json","migratedOriginalsPath":"migrated.json","pushSubsetIds":["parity/from-case","parity/from-zero"],' +
+            '"pinnedCases":[' +
+                '{"id":"pinned/s1","dsl":"search synth\\nsolid().write(o0)\\nrender(o0)","pragmaVersion":"1","time":1e309,"settleMs":-25,"backends":["webgl2","webgl2"]},' +
+                '{"id":"pinned/s2","dsl":"search synth\\nsolid().write(o0)\\nrender(o0)","pragmaVersion":"1","settleMs":1e309}' +
+            ']}',
+        )
+        const sanitized = loadP3Cases(repoDir, 'p3-sanitize.json')
+        const fromCase = sanitized.corpusCases.find((c) => c.id === 'parity/from-case')
+        const fromZero = sanitized.corpusCases.find((c) => c.id === 'parity/from-zero')
+        assert.equal(fromCase.time, 0.25)
+        assert.equal(fromCase.settleMs, 0)
+        assert.deepEqual(fromCase.backends, ['webgl2'])
+        assert.equal(fromCase.webgl2Only, true)
+        assert.equal(fromZero.time, 0)
+        assert.equal(fromZero.settleMs, 0)
+        assert.equal(sanitized.pinnedCases[0].time, 0)
+        assert.equal(sanitized.pinnedCases[0].settleMs, 0)
+        assert.deepEqual(sanitized.pinnedCases[0].backends, ['webgl2'])
+        assert.equal(sanitized.pinnedCases[0].webgl2Only, true)
+        assert.equal(sanitized.pinnedCases[1].settleMs, 0)
+
+        // feedbackCaptureFrames: non-object config, non-array frames, negative last frame, and inherited timeline fields
+        for (const [label, badFb] of [['false', false], ['array', []]]) {
+            const p3File = `p3-bad-fb-${label}.json`
+            fs.writeFileSync(path.join(repoDir, p3File), JSON.stringify({
+                corpusPath: 'corpus-ok.json',
+                migratedOriginalsPath: 'migrated.json',
+                pushSubsetIds: ['parity/demo'],
+                feedbackCaptureFrames: badFb,
+            }))
+            assert.throws(() => loadP3Cases(repoDir, p3File), /feedbackCaptureFrames must be an object/)
+        }
+
+        fs.writeFileSync(path.join(repoDir, 'case-obj-frames.json'), JSON.stringify({
+            dsl: simpleDsl,
+            effects: ['synth/solid'],
+            timeline: { frames: {}, loopSeconds: 10 },
+        }))
+        fs.writeFileSync(path.join(repoDir, 'corpus-obj-frames.json'), JSON.stringify({
+            cases: [{ id: 'parity/demo', case: 'case-obj-frames.json' }],
+        }))
+        fs.writeFileSync(path.join(repoDir, 'p3-obj-frames.json'), JSON.stringify({
+            corpusPath: 'corpus-obj-frames.json',
+            migratedOriginalsPath: 'migrated.json',
+            pushSubsetIds: ['parity/demo'],
+            feedbackCaptureFrames: { 'parity/demo': 5 },
+        }))
+        assert.throws(
+            () => loadP3Cases(repoDir, 'p3-obj-frames.json'),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Invalid feedback capture frame/.test(err.message),
+        )
+
+        fs.writeFileSync(path.join(repoDir, 'case-neg-last.json'), JSON.stringify({
+            dsl: simpleDsl,
+            effects: ['synth/solid'],
+            timeline: { frames: [-2], loopSeconds: 10 },
+        }))
+        fs.writeFileSync(path.join(repoDir, 'corpus-neg-last.json'), JSON.stringify({
+            cases: [{ id: 'parity/demo', case: 'case-neg-last.json' }],
+        }))
+        fs.writeFileSync(path.join(repoDir, 'p3-neg-last.json'), JSON.stringify({
+            corpusPath: 'corpus-neg-last.json',
+            migratedOriginalsPath: 'migrated.json',
+            pushSubsetIds: ['parity/demo'],
+            feedbackCaptureFrames: { 'parity/demo': 0 },
+        }))
+        assert.throws(() => loadP3Cases(repoDir, 'p3-neg-last.json'), /Invalid feedback capture frame/)
+
+        fs.writeFileSync(path.join(repoDir, 'case-empty-tl.json'), JSON.stringify({
+            dsl: simpleDsl,
+            effects: ['synth/solid'],
+            timeline: {},
+        }))
+        fs.writeFileSync(path.join(repoDir, 'corpus-empty-tl.json'), JSON.stringify({
+            cases: [{ id: 'parity/demo', case: 'case-empty-tl.json' }],
+        }))
+        fs.writeFileSync(path.join(repoDir, 'p3-empty-tl.json'), JSON.stringify({
+            corpusPath: 'corpus-empty-tl.json',
+            migratedOriginalsPath: 'migrated.json',
+            pushSubsetIds: ['parity/demo'],
+            feedbackCaptureFrames: { 'parity/demo': 5 },
+        }))
+        Object.defineProperty(Object.prototype, 'frames', { value: [0, 1], configurable: true, writable: true })
+        Object.defineProperty(Object.prototype, 'loopSeconds', { value: 10, configurable: true, writable: true })
+        try {
+            assert.throws(() => loadP3Cases(repoDir, 'p3-empty-tl.json'), /Invalid feedback capture frame/)
+        } finally {
+            delete Object.prototype.frames
+            delete Object.prototype.loopSeconds
+        }
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('w25-p3 resolveLineRelease validates http(s) origin URL and strict boolean ok; compareExactRgbaFrames validates option types', async () => {
+    let fetchCalls = 0
+    const trackingFetch = async () => {
+        fetchCalls++
+        return { ok: true, status: 200, json: async () => ({ version: '1.0.353' }) }
+    }
+    await assert.rejects(
+        () => resolveLineRelease('1', { origin: ' https://example.test', fetchImpl: trackingFetch }),
+        (err) => err instanceof TypeError && /whitespace/.test(err.message),
+    )
+    await assert.rejects(
+        () => resolveLineRelease('1', { origin: 'not-a-url', fetchImpl: trackingFetch }),
+        (err) => err instanceof TypeError && /valid http\(s\) URL/.test(err.message),
+    )
+    await assert.rejects(
+        () => resolveLineRelease('1', { origin: 'ftp://example.test', fetchImpl: trackingFetch }),
+        (err) => err instanceof TypeError && /http\(s\) base URL/.test(err.message),
+    )
+    await assert.rejects(
+        () => resolveLineRelease('1', { origin: 'https://example.test?x=1', fetchImpl: trackingFetch }),
+        (err) => err instanceof TypeError && /without query or fragment/.test(err.message),
+    )
+    await assert.rejects(
+        () => resolveLineRelease('1', { origin: 'https://example.test#frag', fetchImpl: trackingFetch }),
+        (err) => err instanceof TypeError && /without query or fragment/.test(err.message),
+    )
+    assert.equal(fetchCalls, 0)
+
+    const httpOk = await resolveLineRelease('1', { origin: 'http://127.0.0.1:8080/', fetchImpl: trackingFetch })
+    assert.equal(httpOk.pinnedBaseUrl, 'http://127.0.0.1:8080/1.0.353')
+    assert.equal(fetchCalls, 1)
+
+    await assert.rejects(
+        () => resolveLineRelease('1', {
+            origin: 'https://example.test',
+            fetchImpl: async () => ({ ok: 'yes', status: 200, json: async () => ({ version: '1.0.353' }) }),
+        }),
+        /Failed to resolve 1\.x release metadata/,
+    )
+
+    const px = new Uint8Array([0, 0, 0, 255])
+    assert.throws(
+        () => compareExactRgbaFrames(px, px, { width: 1, height: 1, allowUniform: 'false' }),
+        (err) => err instanceof TypeError && /allowUniform must be a boolean/.test(err.message),
+    )
+    assert.throws(
+        () => compareExactRgbaFrames(px, px, { width: 1, height: 1, acceptedDifferences: {} }),
+        (err) => err instanceof TypeError && /acceptedDifferences must be a Map or null/.test(err.message),
+    )
+    for (const badCaseId of ['', '   ', 'a/b\0c', 123]) {
+        assert.throws(
+            () => compareExactRgbaFrames(px, px, { width: 1, height: 1, caseId: badCaseId }),
+            (err) => err instanceof TypeError && /caseId must be a non-empty string/.test(err.message),
+        )
+    }
+})

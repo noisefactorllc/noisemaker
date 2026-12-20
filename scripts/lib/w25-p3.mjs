@@ -104,6 +104,9 @@ function readRepoJsonFile(resolvedRepoRoot, relativePath, label) {
     if (path.isAbsolute(relativePath)) {
         throw new Error(`${label} must stay within repository root: ${relativePath}`)
     }
+    if (relativePath.includes('\\')) {
+        throw new Error(`${label} must use forward slashes without backslashes: ${relativePath}`)
+    }
     const candidate = path.resolve(resolvedRepoRoot, relativePath)
     if (!isWithinDir(resolvedRepoRoot, candidate)) {
         throw new Error(`${label} escapes repository root: ${relativePath}`)
@@ -166,6 +169,27 @@ function formatEntry(entry) {
  * `stateSize` while keeping the authored emitter size and unmodified 2.x
  * `shaders 1` program intact.
  */
+function parseValidBackends(rawBackends, label) {
+    if (!Array.isArray(rawBackends)) {
+        throw new Error(`${label} backends must be a non-empty array of valid backends`)
+    }
+    const backends = []
+    const seen = new Set()
+    for (const backend of rawBackends) {
+        if (!VALID_BACKENDS.has(backend)) {
+            throw new Error(`${label} has invalid backend "${formatVal(backend)}" (expected "webgl2" or "webgpu")`)
+        }
+        if (!seen.has(backend)) {
+            seen.add(backend)
+            backends.push(backend)
+        }
+    }
+    if (backends.length === 0) {
+        throw new Error(`${label} backends must be a non-empty array of valid backends`)
+    }
+    return backends
+}
+
 export function parseLegacyStateSizeRefEntries(rawEntries = []) {
     if (!Array.isArray(rawEntries)) {
         throw new Error('legacyStateSizeRefIds must be an array')
@@ -187,11 +211,11 @@ export function parseLegacyStateSizeRefEntries(rawEntries = []) {
                 throw new Error(`Unknown key "${key}" in legacyStateSizeRefIds entry for ${formatVal(id ?? '<missing id>')}`)
             }
         }
-        if (typeof id !== 'string' || id.trim().length === 0) {
-            throw new Error('legacyStateSizeRefIds entry requires a non-empty string id')
+        if (typeof id !== 'string' || id.trim().length === 0 || id.includes('\0')) {
+            throw new Error('legacyStateSizeRefIds entry requires a non-empty string id without NUL bytes')
         }
-        if (typeof reason !== 'string' || reason.trim().length === 0) {
-            throw new Error(`legacyStateSizeRefIds entry for ${id} requires a non-empty reason`)
+        if (typeof reason !== 'string' || reason.trim().length === 0 || reason.includes('\0')) {
+            throw new Error(`legacyStateSizeRefIds entry for ${id} requires a non-empty reason without NUL bytes`)
         }
         if (lookup.has(id)) {
             throw new Error(`Duplicate legacyStateSizeRefIds entry for ${id}`)
@@ -231,11 +255,11 @@ export function parseUniformAllowedEntries(rawEntries = []) {
                 throw new Error(`Unknown key "${key}" in uniformAllowedIds entry for ${formatVal(id ?? '<missing id>')}`)
             }
         }
-        if (typeof id !== 'string' || id.trim().length === 0) {
-            throw new Error('uniformAllowedIds entry requires a non-empty string id')
+        if (typeof id !== 'string' || id.trim().length === 0 || id.includes('\0')) {
+            throw new Error('uniformAllowedIds entry requires a non-empty string id without NUL bytes')
         }
-        if (typeof reason !== 'string' || reason.trim().length === 0) {
-            throw new Error(`uniformAllowedIds entry for ${id} requires a non-empty reason`)
+        if (typeof reason !== 'string' || reason.trim().length === 0 || reason.includes('\0')) {
+            throw new Error(`uniformAllowedIds entry for ${id} requires a non-empty reason without NUL bytes`)
         }
         if (backend !== undefined && !VALID_BACKENDS.has(backend)) {
             throw new Error(`uniformAllowedIds entry for ${id} has invalid backend "${formatVal(backend)}" (expected "webgl2" or "webgpu")`)
@@ -353,7 +377,7 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         const rawBackends = webgl2OnlySet.has(entryId)
             ? ['webgl2']
             : (ownProp(entry, 'backends') ?? ownProp(renderSettings, 'backends') ?? ownProp(caseDoc, 'backends') ?? ['webgl2', 'webgpu'])
-        const backends = ownArrayElements(rawBackends)
+        const backends = parseValidBackends(rawBackends, `case ${entryId}`)
 
         let referenceDsl = originalDsl
         let legacyStateSizeRefEdits = []
@@ -391,21 +415,28 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
             meshInputs: ownProp(caseDoc, 'meshInputs') ?? [],
             resolution: ownProp(renderSettings, 'resolution') ?? ownProp(caseDoc, 'resolution') ?? [64, 64],
             surface: ownProp(renderSettings, 'surface') ?? ownProp(caseDoc, 'surface') ?? 'o0',
-            time: typeof renderTime === 'number' ? renderTime : (typeof caseTime === 'number' ? caseTime : 0),
+            time: Number.isFinite(renderTime) ? renderTime : (Number.isFinite(caseTime) ? caseTime : 0),
             timeline: ownProp(renderSettings, 'timeline') ?? ownProp(caseDoc, 'timeline') ?? null,
-            settleMs: typeof settleMs === 'number' ? settleMs : 0,
+            settleMs: Number.isFinite(settleMs) && settleMs >= 0 ? settleMs : 0,
             backends: [...backends],
             webgl2Only: backends.length === 1 && backends[0] === 'webgl2',
         })
     }
 
     const pinnedCases = ownArrayElements(ownProp(config, 'pinnedCases')).filter(isPlainRecord).map((entry) => {
+        const entryId = ownProp(entry, 'id')
         const entryDsl = ownProp(entry, 'dsl')
         const entryPragma = ownProp(entry, 'pragmaVersion')
+        const entryTime = ownProp(entry, 'time')
         const entrySettleMs = ownProp(entry, 'settleMs')
         const entryBackends = ownProp(entry, 'backends')
+        const validatedBackends = entryBackends !== undefined
+            ? parseValidBackends(entryBackends, `pinned case ${formatVal(entryId ?? '<unnamed>')}`)
+            : undefined
         return {
             ...entry,
+            ...(validatedBackends ? { backends: validatedBackends } : {}),
+            ...(entryTime !== undefined ? { time: Number.isFinite(entryTime) ? entryTime : 0 } : {}),
             group: 'pinned',
             originalDsl: entryDsl,
             pragmaDsl: injectShadersPragma(entryDsl, entryPragma),
@@ -413,8 +444,8 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
             textureInputs: ownProp(entry, 'textureInputs') ?? [],
             meshInputs: ownProp(entry, 'meshInputs') ?? [],
             timeline: ownProp(entry, 'timeline') ?? null,
-            settleMs: typeof entrySettleMs === 'number' ? entrySettleMs : 0,
-            webgl2Only: Array.isArray(entryBackends) && entryBackends.length === 1 && entryBackends[0] === 'webgl2',
+            settleMs: Number.isFinite(entrySettleMs) && entrySettleMs >= 0 ? entrySettleMs : 0,
+            webgl2Only: Boolean(validatedBackends && validatedBackends.length === 1 && validatedBackends[0] === 'webgl2'),
         }
     })
 
@@ -428,11 +459,16 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     // Keep the recorded checkpoint intact. Some feedback loops need more
     // simulation steps before any color reaches the display range.
     const rawFeedbackFrames = ownProp(config, 'feedbackCaptureFrames')
-    for (const [id, frame] of Object.entries(isPlainRecord(rawFeedbackFrames) ? rawFeedbackFrames : {})) {
+    if (rawFeedbackFrames !== undefined && !isPlainRecord(rawFeedbackFrames)) {
+        throw new Error(`feedbackCaptureFrames must be an object in ${manifestRel}`)
+    }
+    for (const [id, frame] of Object.entries(rawFeedbackFrames ?? {})) {
         const entry = corpusCases.find(c => c.id === id)
-        const last = entry?.timeline?.frames?.at(-1)
-        const loopSeconds = entry?.timeline?.loopSeconds
-        if (!Number.isInteger(last) || !Number.isInteger(frame) || frame <= last || frame >= stepsPerLoop(loopSeconds)) {
+        const timeline = ownProp(entry, 'timeline')
+        const frames = ownProp(timeline, 'frames')
+        const last = Array.isArray(frames) && frames.length > 0 ? frames[frames.length - 1] : undefined
+        const loopSeconds = ownProp(timeline, 'loopSeconds')
+        if (!Number.isInteger(last) || last < 0 || !Number.isInteger(frame) || frame <= last || frame >= stepsPerLoop(loopSeconds)) {
             throw new Error(`Invalid feedback capture frame for "${id}" in ${manifestRel}`)
         }
         entry.feedbackTimeline = {
@@ -495,6 +531,18 @@ export async function resolveLineRelease(
     if (typeof origin !== 'string' || !origin.trim() || origin.includes('\0')) {
         throw new TypeError('resolveLineRelease requires a non-empty string origin without NUL bytes')
     }
+    if (/\s/.test(origin)) {
+        throw new TypeError(`resolveLineRelease origin must not contain whitespace: ${origin}`)
+    }
+    let parsedOrigin
+    try {
+        parsedOrigin = new URL(origin)
+    } catch {
+        throw new TypeError(`resolveLineRelease origin must be a valid http(s) URL: ${origin}`)
+    }
+    if ((parsedOrigin.protocol !== 'http:' && parsedOrigin.protocol !== 'https:') || parsedOrigin.search || parsedOrigin.hash) {
+        throw new TypeError(`resolveLineRelease origin must be an http(s) base URL without query or fragment: ${origin}`)
+    }
     if (typeof fetchImpl !== 'function') {
         throw new TypeError('resolveLineRelease requires a fetch implementation function')
     }
@@ -502,7 +550,7 @@ export async function resolveLineRelease(
     const cleanOrigin = origin.replace(/\/+$/, '')
     const metaUrl = `${cleanOrigin}/${version}/deployment-meta.json`
     const res = await fetchImpl(metaUrl)
-    if (!res?.ok) {
+    if (!res || res.ok !== true) {
         throw new Error(`Failed to resolve 1.x release metadata from ${metaUrl}: HTTP ${formatVal(res?.status)}`)
     }
     if (typeof res.json !== 'function') {
@@ -561,6 +609,15 @@ export function compareExactRgbaFrames(
         (ArrayBuffer.isView(candBytes) && candBytes.buffer?.detached)
     ) {
         throw new TypeError('compareExactRgbaFrames buffers must not be detached')
+    }
+    if (typeof allowUniform !== 'boolean') {
+        throw new TypeError('compareExactRgbaFrames allowUniform must be a boolean')
+    }
+    if (acceptedDifferences !== null && !(acceptedDifferences instanceof Map)) {
+        throw new TypeError('compareExactRgbaFrames acceptedDifferences must be a Map or null')
+    }
+    if (caseId !== null && (typeof caseId !== 'string' || !caseId.trim() || caseId.includes('\0'))) {
+        throw new TypeError('compareExactRgbaFrames caseId must be a non-empty string without NUL bytes, or null')
     }
     if (
         !Number.isSafeInteger(width) ||
