@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -17,6 +19,8 @@ import {
 import {
     DEFAULT_PACKAGE,
     parseValidatePortableArgs,
+    readPackageDirectory,
+    validatePortable,
 } from '../../scripts/validate-portable.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -111,4 +115,71 @@ test('validate-portable CLI parser rejects extra positionals, single-dash flags,
     })
     assert.equal(cliInvalidBackend.status, 1)
     assert.match(cliInvalidBackend.stderr, /--backend must be webgl2 or webgpu/)
+})
+
+test('validate-portable guards trailing --backend lookahead, throwing toStringTag, non-regular files, and readPackageDirectory file paths', async () => {
+    // 1. Trailing --backend must not read inherited Array.prototype[1]
+    const prevIdx1 = Object.getOwnPropertyDescriptor(Array.prototype, 1)
+    try {
+        Object.defineProperty(Array.prototype, 1, { value: 'webgl2', configurable: true, writable: true })
+        assert.throws(() => parseValidatePortableArgs(['--backend']), /--backend requires a value/)
+    } finally {
+        if (prevIdx1) Object.defineProperty(Array.prototype, 1, prevIdx1)
+        else delete Array.prototype[1]
+    }
+
+    // 2. Throwing Symbol.toStringTag on null-prototype backend option must not crash formatting
+    const badBackend = Object.create(null)
+    Object.defineProperty(badBackend, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') },
+    })
+    await assert.rejects(
+        () => validatePortable(DEFAULT_PACKAGE, { backend: badBackend }),
+        /--backend must be webgl2 or webgpu, not \[unformattable\]/,
+    )
+
+    // 3. readPackageDirectory rejects a regular file path with TypeError
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-valport-'))
+    const regularFile = path.join(tmpDir, 'not-a-dir.txt')
+    fs.writeFileSync(regularFile, 'hello')
+    try {
+        assert.throws(() => readPackageDirectory(regularFile), /not a directory/i)
+
+        // 4. validatePortable rejects non-directory, non-regular-file stat targets without calling readFileSync
+        const origStatSync = fs.statSync
+        const origReadFileSync = fs.readFileSync
+        let readCalled = false
+        fs.statSync = () => ({ isDirectory: () => false, isFile: () => false })
+        fs.readFileSync = () => {
+            readCalled = true
+            throw new Error('should not read non-regular file')
+        }
+        try {
+            const problems = await validatePortable(regularFile)
+            assert.equal(readCalled, false)
+            assert.equal(problems.length, 1)
+            assert.equal(problems[0].code, 'unreadable-package')
+            assert.match(problems[0].message, /not a regular file or directory/)
+        } finally {
+            fs.statSync = origStatSync
+            fs.readFileSync = origReadFileSync
+        }
+
+        // 5. validatePortable tolerates a throwing error.message getter when reading fails
+        const throwingErr = {}
+        Object.defineProperty(throwingErr, 'message', {
+            get() { throw new Error('message getter boom') },
+        })
+        fs.readFileSync = () => { throw throwingErr }
+        try {
+            const problems = await validatePortable(regularFile)
+            assert.equal(problems.length, 1)
+            assert.equal(problems[0].code, 'unreadable-package')
+            assert.match(problems[0].message, /could not read package/)
+        } finally {
+            fs.readFileSync = origReadFileSync
+        }
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
 })

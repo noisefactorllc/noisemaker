@@ -29,6 +29,10 @@ export function readPackageDirectory(dir) {
     if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
         throw new TypeError('readPackageDirectory requires a non-empty directory path without NUL bytes')
     }
+    const dirStat = fs.statSync(dir)
+    if (typeof dirStat?.isDirectory === 'function' && !dirStat.isDirectory()) {
+        throw new TypeError(`readPackageDirectory path is not a directory: ${dir}`)
+    }
     const files = new Map()
     const walk = (folder, prefix) => {
         for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
@@ -50,8 +54,25 @@ function formatOptionValue(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
     }
+}
+
+function safeErrorMessage(error, fallback) {
+    if (error && typeof error === 'object') {
+        try {
+            if (typeof error.message === 'string' && error.message) {
+                return error.message
+            }
+        } catch {
+            // Fall through to fallback
+        }
+    }
+    return fallback
 }
 
 /**
@@ -79,13 +100,15 @@ export async function validatePortable(location, options = {}) {
     try {
         if (stat.isDirectory()) {
             files = readPackageDirectory(location)
+        } else if (typeof stat.isFile === 'function' && !stat.isFile()) {
+            return [{ code: 'unreadable-package', path: '', message: `package at ${location} is not a regular file or directory` }]
         } else {
             const read = await fileMapFromZip(new Uint8Array(fs.readFileSync(location)))
             if (!read.files) return read.diagnostics
             files = read.files
         }
     } catch (error) {
-        return [{ code: 'unreadable-package', path: '', message: error?.message || `could not read package at ${location}` }]
+        return [{ code: 'unreadable-package', path: '', message: safeErrorMessage(error, `could not read package at ${location}`) }]
     }
     const loaded = loadPortablePackage(files, backend === undefined ? {} : { backend })
     const problems = [...loaded.diagnostics]
@@ -126,7 +149,15 @@ export function parseValidatePortableArgs(argv = []) {
             if (backend !== undefined) {
                 throw new Error('--backend may only be passed once')
             }
-            const value = arg === '--backend' ? argv[++index] : arg.slice('--backend='.length)
+            let value
+            if (arg === '--backend') {
+                if (index + 1 >= argv.length || !Object.hasOwn(argv, index + 1)) {
+                    throw new Error('--backend requires a value')
+                }
+                value = argv[++index]
+            } else {
+                value = arg.slice('--backend='.length)
+            }
             if (typeof value !== 'string' || !value || value.startsWith('-')) {
                 throw new Error('--backend requires a value')
             }
