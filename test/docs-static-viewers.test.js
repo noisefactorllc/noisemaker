@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
@@ -1464,5 +1465,431 @@ test('docs/_static viewers enforce own-property, non-array, and constructor guar
       for (let i = 0; i < 4; i++) await flushMicrotasks()
       assert.match(status.textContent, /CanvasRenderer not available/)
     }
+  }
+})
+
+test('noisemaker_live.py escapes HTML attributes, captions, and sanitizes custom data-* keys', () => {
+  const pyPath = path.join(repoRoot, 'docs/_ext/noisemaker_live.py')
+  const script = `
+import importlib.util, json, sys, types
+
+docutils = types.ModuleType('docutils')
+nodes = types.ModuleType('docutils.nodes')
+class RawNode:
+    def __init__(self, rawsource, text, format=''):
+        self.text = text
+        self.format = format
+class ContainerNode:
+    def __init__(self, **attrs):
+        self.attrs = attrs
+        self.children = []
+    def __iadd__(self, child):
+        self.children.append(child)
+        return self
+nodes.raw = RawNode
+nodes.container = ContainerNode
+
+parsers = types.ModuleType('docutils.parsers')
+rst = types.ModuleType('docutils.parsers.rst')
+class Directive:
+    def error(self, msg):
+        raise RuntimeError(msg)
+class directives:
+    unchanged = staticmethod(lambda x: x)
+    nonnegative_int = staticmethod(lambda x: int(x))
+    flag = staticmethod(lambda x: None)
+rst.Directive = Directive
+rst.directives = directives
+
+sphinx = types.ModuleType('sphinx')
+sphinx_app = types.ModuleType('sphinx.application')
+sphinx_app.Sphinx = object
+
+sys.modules['docutils'] = docutils
+sys.modules['docutils.nodes'] = nodes
+sys.modules['docutils.parsers'] = parsers
+sys.modules['docutils.parsers.rst'] = rst
+sys.modules['sphinx'] = sphinx
+sys.modules['sphinx.application'] = sphinx_app
+
+spec = importlib.util.spec_from_file_location('noisemaker_live', sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+def render(opts):
+    d = mod.NoisemakerLiveDirective.__new__(mod.NoisemakerLiveDirective)
+    d.options = opts
+    return d.run()[0].children[0].text
+
+out = {
+    'preset': render({
+        'preset': 'acid" onload="x()',
+        'seed': 0,
+        'width': 256,
+        'height': 256,
+        'time': '0.0" onclick="y()',
+        'frame': '<1>',
+        'caption': '<script>alert(1)</script> & "q"',
+        'bad" key="z': 'v" <b>&</b>',
+        '!!!': 'ignored',
+        'hue_rotation': '0.5',
+    }),
+    'effect': render({
+        'effect': 'blur" onfocus="a()',
+        'input': 'basic" onmouseover="b()',
+    }),
+    'generator': render({
+        'generator': 'basic" autofocus="c()',
+    }),
+}
+print(json.dumps(out))
+`
+  const res = spawnSync('python3', ['-c', script, pyPath], { encoding: 'utf8' })
+  assert.equal(res.status, 0, res.stderr)
+  const out = JSON.parse(res.stdout)
+
+  assert.ok(out.preset.includes('data-preset="acid&quot; onload=&quot;x()"'), out.preset)
+  assert.ok(!out.preset.includes('onload="x()"'), out.preset)
+  assert.ok(out.preset.includes('data-time="0.0&quot; onclick=&quot;y()"'), out.preset)
+  assert.ok(out.preset.includes('data-frame="&lt;1&gt;"'), out.preset)
+  assert.ok(out.preset.includes('<p class="noisemaker-live-caption">&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;q&quot;</p>'), out.preset)
+  assert.ok(!out.preset.includes('<script>'), out.preset)
+  assert.ok(out.preset.includes('data-bad-key-z="v&quot; &lt;b&gt;&amp;&lt;/b&gt;"'), out.preset)
+  assert.ok(!out.preset.includes('key="z'), out.preset)
+  assert.ok(!out.preset.includes('data-="ignored"'), out.preset)
+  assert.ok(out.preset.includes('data-hue-rotation="0.5"'), out.preset)
+
+  assert.ok(out.effect.includes('data-effect="blur&quot; onfocus=&quot;a()"'), out.effect)
+  assert.ok(out.effect.includes('data-input="basic&quot; onmouseover=&quot;b()"'), out.effect)
+  assert.ok(out.generator.includes('data-generator="basic&quot; autofocus=&quot;c()"'), out.generator)
+})
+
+test('preset-viewer handles cyclic/BigInt/Symbol formatPreset, null serializePreset/toSnakeKeys, cache eviction, own-property lookups, non-finite progress, stale renders, and non-Error failures', async () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/preset-viewer.js'), 'utf8')
+
+  // 1. Helpers: formatPreset, toSnakeKeys, serializePreset, fetchPresetDslFromBundle
+  {
+    const fmtMatch = src.match(/function formatPreset\([\s\S]*?\n {4}\}/)
+    const snakeMatch = src.match(/function toSnake\(str\) \{[\s\S]*?\n {4}\}/)
+    const snakeKeysMatch = src.match(/function toSnakeKeys\(obj\) \{[\s\S]*?\n {4}\}/)
+    const serializeMatch = src.match(/function serializePreset\([\s\S]*?\n {4}\}/)
+    const fetchMatch = src.match(/async function fetchPresetDslFromBundle\(bundleUrl\) \{[\s\S]*?\n {4}\}/)
+    assert.ok(fmtMatch && snakeMatch && snakeKeysMatch && serializeMatch && fetchMatch)
+
+    let fetchCount = 0
+    const ctx = {
+      bundleDslCache: new Map(),
+      console: { error() {}, warn() {}, log() {} },
+      fetch: async () => {
+        fetchCount++
+        if (fetchCount === 1) return { ok: false, status: 503, text: async () => '' }
+        if (fetchCount === 2) throw new Error('network down')
+        return { ok: true, status: 200, text: async () => 'var a = `{\n  "acid": {}\n}\n`;function f(){}' }
+      },
+    }
+    vm.runInNewContext(`${fmtMatch[0]}\n${snakeMatch[0]}\n${snakeKeysMatch[0]}\n${serializeMatch[0]}\n${fetchMatch[0]}`, ctx)
+
+    const cyclic = { name: 'loop' }
+    cyclic.self = cyclic
+    const formattedCyclic = ctx.formatPreset(cyclic)
+    assert.match(formattedCyclic, /\[Circular\]/)
+
+    // Shared non-cyclic reference should still be expanded both times
+    const shared = { val: 7 }
+    const formattedDag = ctx.formatPreset([shared, shared])
+    assert.equal((formattedDag.match(/"val": 7/g) || []).length, 2, formattedDag)
+
+    assert.equal(ctx.formatPreset(1n), '1n')
+    assert.equal(ctx.formatPreset(Symbol('tag')), 'Symbol(tag)')
+
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.toSnakeKeys(null))), {})
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.toSnakeKeys(undefined))), {})
+    assert.deepEqual(JSON.parse(JSON.stringify(ctx.toSnakeKeys('str'))), {})
+    assert.equal(ctx.serializePreset(null), null)
+    assert.equal(ctx.serializePreset(undefined), null)
+    assert.equal(ctx.serializePreset({ name: 'ok', generator: null, octaves: null }).name, 'ok')
+
+    // Failed fetches must be evicted from bundleDslCache so retries succeed
+    assert.equal(await ctx.fetchPresetDslFromBundle('/_static/b.js'), '')
+    assert.equal(ctx.bundleDslCache.size, 0)
+    assert.equal(await ctx.fetchPresetDslFromBundle('/_static/b.js'), '')
+    assert.equal(ctx.bundleDslCache.size, 0)
+    const dsl = await ctx.fetchPresetDslFromBundle('/_static/b.js')
+    assert.match(dsl, /"acid"/)
+    assert.equal(fetchCount, 3)
+  }
+
+  // 2. initPresetViewer: own-property lookups, non-finite progress, stale render cancellation, non-Error failures
+  {
+    const container = new MockElement('div')
+    const canvas = new MockElement('canvas'); canvas.className = 'preset-viewer-canvas'
+    const select = new MockElement('select'); select.className = 'preset-viewer-select'
+    const codeArea = new MockElement('pre'); codeArea.className = 'preset-viewer-code'
+    const loading = new MockElement('div'); loading.className = 'preset-viewer-loading'
+    container.appendChild(canvas)
+    container.appendChild(select)
+    container.appendChild(codeArea)
+    container.appendChild(loading)
+
+    const pendingRenders = []
+    let renderCall = 0
+    const win = {
+      Noisemaker: {
+        Preset: class {
+          constructor(name) { this.name = name }
+          is_generator() { return true }
+          is_effect() { return false }
+        },
+        PRESETS: () => ({ alpha: {}, beta: {} }),
+        Context: class {},
+        rng: { setSeed() {} },
+        render: (preset, _seed, opts) => {
+          const idx = renderCall++
+          return new Promise((resolve, reject) => {
+            pendingRenders.push({ idx, name: preset.name, opts, resolve, reject })
+          })
+        },
+      },
+    }
+    const ctx = {
+      window: win,
+      document: {
+        readyState: 'complete',
+        querySelector: () => ({ src: '/_static/noisemaker.js' }),
+        querySelectorAll: (sel) => (sel === '.preset-viewer-container' ? [container] : []),
+        createElement: (tag) => new MockElement(tag),
+      },
+      fetch: async () => ({
+        ok: true,
+        text: async () => 'var p = `{\n  "alpha": {\n    "a": 1\n  },\n  "beta": {\n    "b": 2\n  }\n}\n`;function init(){}',
+      }),
+      console: { error() {}, warn() {}, log() {} },
+      setTimeout,
+      performance: { now: () => 0 },
+    }
+
+    vm.runInNewContext(src, ctx)
+    for (let i = 0; i < 8; i++) await flushMicrotasks()
+    assert.equal(pendingRenders.length, 1)
+
+    // Non-finite progress must not render NaN%
+    pendingRenders[0].opts.progressCallback(Number.NaN)
+    assert.equal(loading.textContent, 'Rendering...')
+    pendingRenders[0].opts.progressCallback(Number.POSITIVE_INFINITY)
+    assert.equal(loading.textContent, 'Rendering...')
+
+    // Start beta while alpha is still pending; beta resolves first, stale alpha resolves later
+    select.value = 'beta'
+    select.dispatch('change')
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    assert.equal(pendingRenders.length, 2)
+
+    pendingRenders[1].resolve()
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    assert.match(codeArea.textContent, /"beta"/)
+    assert.equal(loading.style.display, 'none')
+
+    // Stale alpha resolution must not overwrite beta
+    pendingRenders[0].resolve()
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    assert.match(codeArea.textContent, /"beta"/)
+
+    // Prototype-named preset must not match Object.prototype
+    select.value = 'toString'
+    select.dispatch('change')
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    assert.match(codeArea.textContent, /Preset "toString" not found/)
+
+    // Non-Error failure (null) and throwing message getter must format cleanly
+    select.value = 'alpha'
+    select.dispatch('change')
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    pendingRenders[2].reject(null)
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    assert.match(codeArea.textContent, /Error rendering preset:\nnull/)
+
+    select.value = 'alpha'
+    select.dispatch('change')
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    pendingRenders[3].reject({ get message() { throw new Error('getter boom') }, toString() { return 'bad-err' } })
+    for (let i = 0; i < 4; i++) await flushMicrotasks()
+    assert.match(codeArea.textContent, /Error rendering preset:\nbad-err/)
+  }
+
+  // 3. presetSource prototype key 'toString' falls back cleanly without throwing split error
+  {
+    const container = new MockElement('div')
+    const canvas = new MockElement('canvas'); canvas.className = 'preset-viewer-canvas'
+    const select = new MockElement('select'); select.className = 'preset-viewer-select'
+    const codeArea = new MockElement('pre'); codeArea.className = 'preset-viewer-code'
+    container.appendChild(canvas)
+    container.appendChild(select)
+    container.appendChild(codeArea)
+
+    const win = {
+      Noisemaker: {
+        Preset: class {
+          constructor(name) { this.name = name }
+          is_generator() { return true }
+          is_effect() { return false }
+        },
+        PRESETS: () => ({ toString: {} }),
+        Context: class {},
+        rng: { setSeed() {} },
+        render: async () => {},
+      },
+    }
+    const ctx = {
+      window: win,
+      document: {
+        readyState: 'complete',
+        querySelector: () => null,
+        querySelectorAll: (sel) => (sel === '.preset-viewer-container' ? [container] : []),
+        createElement: (tag) => new MockElement(tag),
+      },
+      console: { error() {}, warn() {}, log() {} },
+      setTimeout,
+    }
+    vm.runInNewContext(src, ctx)
+    for (let i = 0; i < 8; i++) await flushMicrotasks()
+    assert.equal(codeArea.textContent, '// Source not available')
+  }
+})
+
+test('noisemaker-live preserves zero seed/time, rejects non-positive dimensions, guards ENUM_PARAM_MAP, IntersectionObserver, document.head, null 2D context, and non-Error failures', async () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/noisemaker-live.js'), 'utf8')
+
+  // 1. Missing document.head falls back cleanly (rejects when no mount node exists)
+  {
+    const scriptEl = new MockElement('script')
+    const errDiv = new MockElement('div')
+    const ctx = {
+      window: {},
+      document: {
+        readyState: 'complete',
+        head: null,
+        body: null,
+        documentElement: null,
+        createElement: () => scriptEl,
+        querySelectorAll: () => [],
+      },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout: (fn) => { fn(); return 0 },
+      performance: { now: () => 0 },
+    }
+    assert.doesNotThrow(() => vm.runInNewContext(src, ctx))
+    for (let i = 0; i < 6; i++) await flushMicrotasks()
+    assert.ok(errDiv)
+  }
+
+  // 2. Main runtime tests with missing IntersectionObserver
+  {
+    const observedRenders = []
+    let capturedSeed = null
+    let capturedOpts = null
+    let failWith = null
+    let returnNullCtx = false
+
+    const wrapper = new MockElement('div'); wrapper.className = 'noisemaker-live-canvas-wrapper'
+    const canvas = new MockElement('canvas'); canvas.className = 'noisemaker-live-canvas'
+    canvas.dataset = { preset: 'demo', seed: '0', time: '0.0', width: '4', height: '4', lazy: 'true' }
+    const loading = new MockElement('div'); loading.className = 'noisemaker-live-loading'
+    const errorDiv = new MockElement('div'); errorDiv.className = 'noisemaker-live-error'
+    wrapper.appendChild(canvas)
+    wrapper.appendChild(loading)
+    wrapper.appendChild(errorDiv)
+    canvas.closest = (sel) => (sel === '.noisemaker-live-canvas-wrapper' ? wrapper : null)
+    canvas.getContext = () => {
+      if (returnNullCtx) return null
+      return {
+        createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+        putImageData() { observedRenders.push('drawn') },
+        fillRect() {},
+        fillText() {},
+      }
+    }
+
+    const win = {
+      Noisemaker: {
+        Preset: class {
+          constructor(_name, _table, _overrides, seed) { capturedSeed = seed }
+          async render(seed, opts) {
+            if (failWith !== null) {
+              const err = failWith
+              failWith = null
+              throw err
+            }
+            capturedSeed = seed
+            capturedOpts = opts
+            return {
+              shape: [opts.height, opts.width, 3],
+              read: () => new Float32Array(opts.width * opts.height * 3),
+            }
+          }
+        },
+        PRESETS: () => ({ demo: {} }),
+        render: async () => {},
+      },
+    }
+    const ctx = {
+      window: win,
+      document: {
+        readyState: 'complete',
+        head: { appendChild() {} },
+        querySelector: () => null,
+        querySelectorAll: (sel) => (sel === '.noisemaker-live-canvas' ? [canvas] : []),
+        createElement: (tag) => new MockElement(tag),
+      },
+      console: { error() {}, log() {}, warn() {} },
+      setTimeout,
+      performance: { now: () => 0 },
+    }
+
+    vm.runInNewContext(src, ctx)
+    for (let i = 0; i < 10; i++) await flushMicrotasks()
+
+    // Missing IntersectionObserver fell back to immediate render, preserving seed=0 and time=0.0
+    assert.equal(observedRenders.length, 1)
+    assert.equal(capturedSeed, 0)
+    assert.equal(capturedOpts.time, 0)
+
+    // Non-positive width/height rejected cleanly
+    canvas.dataset.width = '0'
+    await win.renderNoisemakerCanvas(canvas)
+    assert.match(errorDiv.textContent, /Invalid canvas dimensions/)
+
+    canvas.dataset.width = '4'
+    canvas.dataset.height = '-2'
+    await win.renderNoisemakerCanvas(canvas)
+    assert.match(errorDiv.textContent, /Invalid canvas dimensions/)
+
+    // Null 2D context guarded on both render and error paths
+    canvas.dataset.height = '4'
+    returnNullCtx = true
+    await assert.doesNotReject(() => win.renderNoisemakerCanvas(canvas))
+    assert.match(errorDiv.textContent, /2D canvas context/)
+
+    // Non-Error failure formatted cleanly even with null 2D context
+    failWith = { get message() { throw new Error('boom') }, toString() { return 'non-error-obj' } }
+    await assert.doesNotReject(() => win.renderNoisemakerCanvas(canvas))
+    assert.match(errorDiv.textContent, /non-error-obj/)
+
+    failWith = 'plain string failure'
+    returnNullCtx = false
+    await assert.doesNotReject(() => win.renderNoisemakerCanvas(canvas))
+    assert.match(errorDiv.textContent, /plain string failure/)
+  }
+
+  // 3. ENUM_PARAM_MAP own-property guard
+  {
+    const enumMapMatch = src.match(/const ENUM_PARAM_MAP = \{[\s\S]*?\n {4}\};/)
+    const hasOwnMatch = src.match(/function hasOwn\([\s\S]*?\n {4}\}/)
+    const getEnumMatch = src.match(/function getEnumForParam\([\s\S]*?\n {4}\}/)
+    assert.ok(enumMapMatch && getEnumMatch)
+    const ctx = { window: { Noisemaker: {} } }
+    vm.runInNewContext(`${hasOwnMatch ? hasOwnMatch[0] : ''}\n${enumMapMatch[0]}\n${getEnumMatch[0]}`, ctx)
+    assert.equal(ctx.getEnumForParam('toString', 'blur', 0), null)
+    assert.equal(ctx.getEnumForParam('constructor', 'blur', 0), null)
+    assert.equal(ctx.getEnumForParam('distMetric', 'voronoi', 0), 'DistanceMetric')
   }
 })

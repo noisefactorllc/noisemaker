@@ -22,6 +22,33 @@
     const BUNDLE_WAIT_DELAY_MS = 100;
     let bundleReadyPromise = null;
 
+    function hasOwn(obj, key) {
+        return obj != null && Object.prototype.hasOwnProperty.call(obj, key);
+    }
+
+    function safeErrorMessage(error) {
+        if (error && typeof error === 'object') {
+            try {
+                if (hasOwn(error, 'message') && typeof error.message === 'string' && error.message.length > 0) {
+                    return error.message;
+                }
+            } catch (_) {
+                // Fall through to string conversion
+            }
+            if (error instanceof Error && typeof error.message === 'string') {
+                return error.message;
+            }
+        }
+        if (typeof error === 'symbol') {
+            return error.toString();
+        }
+        try {
+            return String(error);
+        } catch (_) {
+            return 'Unknown error';
+        }
+    }
+
     function delay(ms) {
         return new Promise((resolve) => setTimeout(resolve, ms));
     }
@@ -41,12 +68,17 @@
 
     function loadBundleScript(script) {
         return new Promise((resolve, reject) => {
+            const parent = document.head || document.body || document.documentElement;
+            if (!parent || typeof parent.appendChild !== 'function') {
+                reject(new Error('Document has no target element to load Noisemaker bundle'));
+                return;
+            }
             script.addEventListener('load', () => resolve(script), { once: true });
             script.addEventListener('error', () => {
                 script.remove();
                 reject(new Error(`Failed to load Noisemaker bundle at ${script.src}`));
             }, { once: true });
-            document.head.appendChild(script);
+            parent.appendChild(script);
         });
     }
 
@@ -274,7 +306,7 @@
             return 'PALETTES';
         }
 
-        return ENUM_PARAM_MAP[paramName] ?? null;
+        return hasOwn(ENUM_PARAM_MAP, paramName) ? ENUM_PARAM_MAP[paramName] : null;
     }
 
     function buildEnumOptions(enumSource) {
@@ -463,25 +495,27 @@
         
         console.log(`Found ${canvases.length} Noisemaker live example(s)`);
         
-        // Set up lazy loading with IntersectionObserver
-        const observer = new IntersectionObserver((entries) => {
-            entries.forEach(entry => {
-                if (entry.isIntersecting && !entry.target.dataset.rendered) {
-                    entry.target.dataset.rendered = 'true';
-                    renderCanvas(entry.target);
-                    observer.unobserve(entry.target);
-                }
-            });
-        }, {
-            rootMargin: '200px',
-            threshold: 0.5
-        });
+        // Set up lazy loading with IntersectionObserver when available
+        const observer = typeof IntersectionObserver === 'function'
+            ? new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting && !entry.target.dataset.rendered) {
+                        entry.target.dataset.rendered = 'true';
+                        renderCanvas(entry.target);
+                        observer.unobserve(entry.target);
+                    }
+                });
+            }, {
+                rootMargin: '200px',
+                threshold: 0.5
+            })
+            : null;
         
         // Render each canvas (lazy or immediate based on data attribute)
         for (const canvas of canvases) {
             const isLazy = canvas.dataset.lazy === 'true';
             
-            if (isLazy) {
+            if (isLazy && observer) {
                 // Use IntersectionObserver for lazy loading
                 observer.observe(canvas);
             } else {
@@ -992,11 +1026,19 @@
             const generatorName = canvas.dataset.generator;
             const showPercent = !generatorName && !effectName;
             const inputName = canvas.dataset.input || 'basic';
-            const seed = parseInt(canvas.dataset.seed, 10) || 42;
-            const width = parseInt(canvas.dataset.width, 10) || 512;
-            const height = parseInt(canvas.dataset.height, 10) || 512;
-            const time = parseFloat(canvas.dataset.time) || 1.0;
-            const frame = parseFloat(canvas.dataset.frame) || 0.0;
+            const parsedSeed = parseInt(canvas.dataset.seed, 10);
+            const seed = Number.isFinite(parsedSeed) ? parsedSeed : 42;
+            const parsedWidth = parseInt(canvas.dataset.width, 10);
+            const width = Number.isFinite(parsedWidth) ? parsedWidth : 512;
+            const parsedHeight = parseInt(canvas.dataset.height, 10);
+            const height = Number.isFinite(parsedHeight) ? parsedHeight : 512;
+            if (width <= 0 || height <= 0) {
+                throw new Error(`Invalid canvas dimensions: ${width}x${height}`);
+            }
+            const parsedTime = parseFloat(canvas.dataset.time);
+            const time = Number.isFinite(parsedTime) ? parsedTime : 1.0;
+            const parsedFrame = parseFloat(canvas.dataset.frame);
+            const frame = Number.isFinite(parsedFrame) ? parsedFrame : 0.0;
             
             if (!presetName && !effectName && !generatorName) {
                 throw new Error('No preset, effect, or generator specified');
@@ -1210,7 +1252,10 @@
 
             
             // Convert tensor to ImageData and draw on canvas
-            const ctx = canvas.getContext('2d');
+            const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+            if (!ctx) {
+                throw new Error('Could not acquire 2D canvas context');
+            }
             const imageData = ctx.createImageData(width, height);
             const dataMaybe = tensor.read();
             const data = dataMaybe && typeof dataMaybe.then === 'function'
@@ -1244,10 +1289,11 @@
             
         } catch (error) {
             console.error(`Error rendering canvas:`, error);
+            const message = safeErrorMessage(error);
             
             // Show error message
             if (errorDiv) {
-                errorDiv.textContent = `Error: ${error.message}`;
+                errorDiv.textContent = `Error: ${message}`;
                 errorDiv.style.display = 'block';
             }
             if (loadingDiv) {
@@ -1255,15 +1301,17 @@
             }
             
             // Draw error on canvas
-            const ctx = canvas.getContext('2d');
-            ctx.fillStyle = '#ffe6e6';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-            ctx.fillStyle = '#cc0000';
-            ctx.font = '14px monospace';
-            ctx.textAlign = 'center';
-            ctx.fillText('Render Error', canvas.width / 2, canvas.height / 2 - 10);
-            ctx.font = '12px monospace';
-            ctx.fillText(error.message, canvas.width / 2, canvas.height / 2 + 10);
+            const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+            if (ctx) {
+                ctx.fillStyle = '#ffe6e6';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#cc0000';
+                ctx.font = '14px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText('Render Error', canvas.width / 2, canvas.height / 2 - 10);
+                ctx.font = '12px monospace';
+                ctx.fillText(message, canvas.width / 2, canvas.height / 2 + 10);
+            }
             
             canvas.style.opacity = '1';
             if (loadingDiv) loadingDiv.style.display = 'none';

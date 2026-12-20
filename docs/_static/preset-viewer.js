@@ -31,6 +31,33 @@
 
     let bundleLoadPromise = null;
 
+    function hasOwn(obj, key) {
+        return obj != null && Object.prototype.hasOwnProperty.call(obj, key);
+    }
+
+    function safeErrorMessage(error) {
+        if (error && typeof error === 'object') {
+            try {
+                if (hasOwn(error, 'message') && typeof error.message === 'string' && error.message.length > 0) {
+                    return error.message;
+                }
+            } catch (_) {
+                // Fall through to string conversion
+            }
+            if (error instanceof Error && typeof error.message === 'string') {
+                return error.message;
+            }
+        }
+        if (typeof error === 'symbol') {
+            return error.toString();
+        }
+        try {
+            return String(error);
+        } catch (_) {
+            return 'Unknown error';
+        }
+    }
+
     function delay(ms) {
         return new Promise((resolve) => setTimeout(resolve, ms));
     }
@@ -177,6 +204,9 @@
                 return '';
             } catch (error) {
                 console.error('Preset viewer: failed to read presets from bundle', error);
+                if (bundleDslCache.get(bundleUrl) === promise) {
+                    bundleDslCache.delete(bundleUrl);
+                }
                 return '';
             }
         })();
@@ -185,14 +215,20 @@
         return promise;
     }
 
-    function formatPreset(obj, indent = 0) {
+    function formatPreset(obj, indent = 0, seen = new WeakSet()) {
         const pad = '  '.repeat(indent);
+        if (typeof obj === 'bigint') {
+            return `${obj.toString()}n`;
+        }
+        if (typeof obj === 'symbol') {
+            return obj.toString();
+        }
         if (typeof obj === 'function') {
             if (obj.length === 0) {
                 try {
                     const result = obj();
                     if (result && typeof result === 'object') {
-                        return formatPreset(result, indent);
+                        return formatPreset(result, indent, seen);
                     }
                 } catch (e) {
                     // ignore invocation failures
@@ -201,10 +237,18 @@
             return obj.toString();
         }
         if (obj && typeof obj === 'object') {
-            if (Array.isArray(obj)) {
-                return '[\n' + obj.map((v) => pad + '  ' + formatPreset(v, indent + 1)).join(',\n') + '\n' + pad + ']';
+            if (seen.has(obj)) {
+                return '[Circular]';
             }
-            return '{\n' + Object.entries(obj).map(([k, v]) => pad + '  ' + JSON.stringify(k) + ': ' + formatPreset(v, indent + 1)).join(',\n') + '\n' + pad + '}';
+            seen.add(obj);
+            try {
+                if (Array.isArray(obj)) {
+                    return '[\n' + obj.map((v) => pad + '  ' + formatPreset(v, indent + 1, seen)).join(',\n') + '\n' + pad + ']';
+                }
+                return '{\n' + Object.entries(obj).map(([k, v]) => pad + '  ' + JSON.stringify(k) + ': ' + formatPreset(v, indent + 1, seen)).join(',\n') + '\n' + pad + '}';
+            } finally {
+                seen.delete(obj);
+            }
         }
         return JSON.stringify(obj);
     }
@@ -215,6 +259,9 @@
 
     function toSnakeKeys(obj) {
         const result = {};
+        if (!obj || typeof obj !== 'object') {
+            return result;
+        }
         for (const key in obj) {
             if (Object.prototype.hasOwnProperty.call(obj, key)) {
                 result[toSnake(key)] = obj[key];
@@ -224,17 +271,22 @@
     }
 
     function serializePreset(preset, seed) {
+        if (!preset || typeof preset !== 'object') {
+            return null;
+        }
         const toPlain = (effects) =>
-            effects.map((fn) => ({
-                effect: toSnake(fn.__effectName || fn.name || 'fn'),
-                ...toSnakeKeys(fn.__params || {}),
-            }));
+            Array.isArray(effects)
+                ? effects.filter((fn) => fn != null).map((fn) => ({
+                    effect: toSnake(fn.__effectName || fn.name || 'fn'),
+                    ...toSnakeKeys(fn.__params || {}),
+                }))
+                : [];
 
         return {
             name: preset.name || 'unknown',
             layers: preset.layers || [],
             settings: preset.settings || {},
-            generator: preset.generator ? {
+            generator: preset.generator && typeof preset.generator === 'object' ? {
                 name: preset.generator.name || 'basic',
                 ...toSnakeKeys(preset.generator.kwargs || {}),
             } : null,
@@ -361,7 +413,7 @@
                 }
             } catch (error) {
                 console.error('Failed to load noisemaker:', error);
-                codeArea.textContent = 'Error loading Noisemaker module\n' + error.message + '\n\nMake sure to run "npm run build" before building docs.';
+                codeArea.textContent = 'Error loading Noisemaker module\n' + safeErrorMessage(error) + '\n\nMake sure to run "npm run build" before building docs.';
                 return;
             }
         }
@@ -400,13 +452,17 @@
         
         select.value = initialPreset;
 
+        let renderGeneration = 0;
+
         async function renderPreset(presetName, seed = 42) {
+            const currentGeneration = ++renderGeneration;
+
             if (!presetName) {
                 codeArea.textContent = `Error: No preset name provided`;
                 return;
             }
             
-            if (!PRESETS[presetName]) {
+            if (!hasOwn(PRESETS, presetName) || !PRESETS[presetName]) {
                 codeArea.textContent = `Preset "${presetName}" not found\n\nAvailable presets: ${Object.keys(PRESETS).join(', ')}`;
                 return;
             }
@@ -420,9 +476,14 @@
 
             // Update progress callback - exactly like demo/js
             function updateRenderProgress(percent) {
-                const percentInt = Math.floor(Math.min(100, Math.max(0, percent)));
-                if (loadingIndicator) {
+                if (currentGeneration !== renderGeneration || !loadingIndicator) {
+                    return;
+                }
+                if (Number.isFinite(percent)) {
+                    const percentInt = Math.floor(Math.min(100, Math.max(0, percent)));
                     loadingIndicator.textContent = `Rendering (${percentInt}%)`;
+                } else {
+                    loadingIndicator.textContent = 'Rendering...';
                 }
             }
 
@@ -464,10 +525,13 @@
                     frameIndex: 0,
                     progressCallback: updateRenderProgress,
                 });
+                if (currentGeneration !== renderGeneration) {
+                    return;
+                }
                 updateRenderProgress(100);
 
                 // Show original source
-                let sourceText = presetSource[presetName] || '// Source not available';
+                let sourceText = (hasOwn(presetSource, presetName) && typeof presetSource[presetName] === 'string' && presetSource[presetName]) || '// Source not available';
                 
                 // Trim 2 leading spaces from all lines except the first
                 const lines = sourceText.split('\n');
@@ -481,10 +545,13 @@
 
                 canvas.style.opacity = '1';
             } catch (error) {
+                if (currentGeneration !== renderGeneration) {
+                    return;
+                }
                 console.error('Render error:', error);
-                codeArea.textContent = `Error rendering preset:\n${error.message}`;
+                codeArea.textContent = `Error rendering preset:\n${safeErrorMessage(error)}`;
             } finally {
-                if (loadingIndicator) {
+                if (currentGeneration === renderGeneration && loadingIndicator) {
                     loadingIndicator.style.display = 'none';
                 }
             }
