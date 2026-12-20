@@ -29,15 +29,15 @@ function collectEffectIds(effectIds) {
     const collected = []
     if (Array.isArray(effectIds)) {
         for (let i = 0; i < effectIds.length; i++) {
-            if (!Object.hasOwn(effectIds, i) || typeof effectIds[i] !== 'string' || !effectIds[i].trim()) {
-                throw new TypeError('comparePerformanceReference requires effectIds entries to be non-empty strings')
+            if (!Object.hasOwn(effectIds, i) || typeof effectIds[i] !== 'string' || !effectIds[i].trim() || effectIds[i].includes('\0')) {
+                throw new TypeError('comparePerformanceReference requires effectIds entries to be non-empty strings without NUL bytes')
             }
             collected.push(effectIds[i])
         }
     } else {
         for (const id of effectIds) {
-            if (typeof id !== 'string' || !id.trim()) {
-                throw new TypeError('comparePerformanceReference requires effectIds entries to be non-empty strings')
+            if (typeof id !== 'string' || !id.trim() || id.includes('\0')) {
+                throw new TypeError('comparePerformanceReference requires effectIds entries to be non-empty strings without NUL bytes')
             }
             collected.push(id)
         }
@@ -82,6 +82,9 @@ export function comparePerformanceReference(reference, candidate, options) {
     }
     const ids = collectEffectIds(ownProp(options, 'effectIds'))
     assert.equal(ownProp(reference, 'source'), '15c60822f6c234c994028f668e2b1e4e57909de9', 'Historical reference source changed')
+    const candidateSource = ownProp(candidate, 'source')
+    assert.ok(typeof candidateSource === 'string' && candidateSource.trim() && !candidateSource.includes('\0'),
+        'Candidate performance source is missing or invalid')
     assert.deepEqual(measurementFingerprints(candidate), measurementFingerprints(reference), 'Measurement fingerprints changed')
     assert.ok(ids.length && new Set(ids).size === ids.length, 'Expected a nonempty unique catalog')
     const recordingBatches = ownProp(reference, 'recordingBatches')
@@ -92,6 +95,11 @@ export function comparePerformanceReference(reference, candidate, options) {
     for (const recording of [reference, candidate]) {
         assert.equal(ownProp(recording, 'schemaVersion'), 1)
         assert.deepEqual(ownProp(recording, 'policy'), PERFORMANCE_POLICY, 'Performance policy changed')
+        const gpu = ownProp(recording, 'gpu')
+        assert.ok(typeof gpu === 'string' && gpu.trim() && !gpu.includes('\0'), 'Performance recording gpu is missing or invalid')
+        const browser = ownProp(recording, 'browser')
+        assert.ok(typeof browser === 'string' && browser.trim() && !browser.includes('\0'), 'Performance recording browser is missing or invalid')
+        assert.ok(isPlainRecord(ownProp(recording, 'method')), 'Performance recording method must be a plain object')
         hardwareAdapterInfo(ownProp(recording, 'webgpuAdapter'))
         const recordingCases = ownProp(recording, 'cases')
         assert.ok(isPlainRecord(recordingCases), 'Performance recording cases must be a plain object')
@@ -106,7 +114,9 @@ export function comparePerformanceReference(reference, candidate, options) {
     for (const effectId of ids) {
         const before = ownProp(refCases, effectId), after = ownProp(candCases, effectId)
         assert.ok(isPlainRecord(before) && isPlainRecord(after), 'Performance case record must be a plain object: ' + effectId)
-        assert.equal(ownProp(after, 'caseSha256'), ownProp(before, 'caseSha256'), 'Render case changed: ' + effectId)
+        const beforeSha = ownProp(before, 'caseSha256')
+        assert.ok(typeof beforeSha === 'string' && /^[0-9a-f]{64}$/.test(beforeSha), 'Render case hash is missing or invalid: ' + effectId)
+        assert.equal(ownProp(after, 'caseSha256'), beforeSha, 'Render case changed: ' + effectId)
         const result = {}
         for (const backend of ['webgl2', 'webgpu']) {
             const beforeBackend = ownProp(before, backend)
