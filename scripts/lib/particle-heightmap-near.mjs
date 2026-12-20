@@ -16,6 +16,13 @@ const exactKeys = (value, keys) =>
     Boolean(value) && typeof value === 'object' && !Array.isArray(value) &&
     Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
 
+const isPlainRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const ownOr = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 const nonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0
 const positiveInt = (value) => Number.isInteger(value) && value > 0
 
@@ -33,7 +40,11 @@ function validateHostSpec(host) {
     if (!Array.isArray(host.webgl2RendererPatterns) || host.webgl2RendererPatterns.length === 0) {
         throw new Error('Near policy host must specify webgl2RendererPatterns')
     }
-    for (const pattern of host.webgl2RendererPatterns) {
+    for (let i = 0; i < host.webgl2RendererPatterns.length; i++) {
+        if (!Object.hasOwn(host.webgl2RendererPatterns, i)) {
+            throw new Error('Invalid webgl2RendererPattern in near policy')
+        }
+        const pattern = host.webgl2RendererPatterns[i]
         if (!nonEmptyString(pattern)) throw new Error('Invalid webgl2RendererPattern in near policy')
         try {
             new RegExp(pattern, 'i')
@@ -53,7 +64,11 @@ export function validateParticleHeightmapNearPolicy(policy) {
     }
 
     const seenKeys = new Set()
-    for (const entry of policy.entries) {
+    for (let idx = 0; idx < policy.entries.length; idx++) {
+        if (!Object.hasOwn(policy.entries, idx)) {
+            throw new Error('Invalid particle heightmap near policy entry')
+        }
+        const entry = policy.entries[idx]
         if (!exactKeys(entry, ['case', 'mechanism', 'cause', 'review', 'host', 'measured', 'bounds'])) {
             throw new Error('Invalid particle heightmap near policy entry')
         }
@@ -67,6 +82,7 @@ export function validateParticleHeightmapNearPolicy(policy) {
 
         if (!exactKeys(entry.measured, ['resolution', 'changedChannels', 'changedPixels', 'maxChannelDelta']) ||
             !Array.isArray(entry.measured.resolution) || entry.measured.resolution.length !== 2 ||
+            !Object.hasOwn(entry.measured.resolution, 0) || !Object.hasOwn(entry.measured.resolution, 1) ||
             !positiveInt(entry.measured.resolution[0]) || !positiveInt(entry.measured.resolution[1]) ||
             !positiveInt(entry.measured.changedChannels) ||
             !positiveInt(entry.measured.changedPixels) ||
@@ -120,16 +136,24 @@ export function readParticleHeightmapNearPolicy(filePath = DEFAULT_PARTICLE_HEIG
 }
 
 export function matchesNearHost(hostSpec, hostIdentity) {
-    if (!hostSpec || typeof hostSpec !== 'object') return false
-    if (!hostIdentity || typeof hostIdentity !== 'object') return false
-    if (hostIdentity.platform !== hostSpec.platform) return false
-    if (!Array.isArray(hostSpec.webgl2RendererPatterns) || hostSpec.webgl2RendererPatterns.length === 0) return false
-    if (typeof hostSpec.webgpuVendor !== 'string' || !hostSpec.webgpuVendor.trim()) return false
+    if (!isPlainRecord(hostSpec)) return false
+    if (!isPlainRecord(hostIdentity)) return false
+    const specPlatform = ownProp(hostSpec, 'platform')
+    const idPlatform = ownProp(hostIdentity, 'platform')
+    if (typeof specPlatform !== 'string' || idPlatform !== specPlatform) return false
+    const patterns = ownProp(hostSpec, 'webgl2RendererPatterns')
+    if (!Array.isArray(patterns) || patterns.length === 0) return false
+    const specVendor = ownProp(hostSpec, 'webgpuVendor')
+    if (typeof specVendor !== 'string' || !specVendor.trim()) return false
 
-    const renderer = typeof hostIdentity.webgl2Renderer === 'string' ? hostIdentity.webgl2Renderer : ''
+    const rawRenderer = ownProp(hostIdentity, 'webgl2Renderer')
+    const renderer = typeof rawRenderer === 'string' ? rawRenderer : ''
     if (!renderer) return false
-    if (hostSpec.requireHardwareWebgpu && SOFTWARE_GPU_PATTERN.test(renderer)) return false
-    for (const pattern of hostSpec.webgl2RendererPatterns) {
+    const requireHardware = ownProp(hostSpec, 'requireHardwareWebgpu')
+    if (requireHardware && SOFTWARE_GPU_PATTERN.test(renderer)) return false
+    for (let i = 0; i < patterns.length; i++) {
+        if (!Object.hasOwn(patterns, i)) return false
+        const pattern = patterns[i]
         if (typeof pattern !== 'string' || !pattern) return false
         try {
             if (!new RegExp(pattern, 'i').test(renderer)) return false
@@ -138,24 +162,37 @@ export function matchesNearHost(hostSpec, hostIdentity) {
         }
     }
 
-    const gpu = hostIdentity.webgpu
-    if (!gpu || typeof gpu !== 'object') return false
-    const vendor = typeof gpu.vendor === 'string' ? gpu.vendor.trim().toLowerCase() : ''
-    if (vendor !== hostSpec.webgpuVendor.trim().toLowerCase()) return false
+    const gpu = ownProp(hostIdentity, 'webgpu')
+    if (!isPlainRecord(gpu)) return false
+    const gpuVendor = ownProp(gpu, 'vendor')
+    const vendor = typeof gpuVendor === 'string' ? gpuVendor.trim().toLowerCase() : ''
+    if (vendor !== specVendor.trim().toLowerCase()) return false
 
-    if (hostSpec.requireHardwareWebgpu) {
-        const summary = [gpu.vendor, gpu.architecture, gpu.device, gpu.description].filter(Boolean).join(' ')
-        if (gpu.fallback !== false || SOFTWARE_GPU_PATTERN.test(summary)) return false
+    if (requireHardware) {
+        const summary = [
+            gpuVendor,
+            ownProp(gpu, 'architecture'),
+            ownProp(gpu, 'device'),
+            ownProp(gpu, 'description'),
+        ].filter(Boolean).join(' ')
+        if (ownProp(gpu, 'fallback') !== false || SOFTWARE_GPU_PATTERN.test(summary)) return false
     }
     return true
 }
 
 export function selectParticleHeightmapNearPolicy(policyRecord, caseName, hostIdentity) {
-    const policy = policyRecord?.policy || policyRecord
-    const entries = Array.isArray(policy?.entries) ? policy.entries : []
-    const matches = entries.filter(
-        (entry) => entry && typeof entry === 'object' && entry.case === caseName && matchesNearHost(entry.host, hostIdentity),
-    )
+    const nested = ownProp(policyRecord, 'policy')
+    const policy = isPlainRecord(nested) ? nested : (isPlainRecord(policyRecord) ? policyRecord : null)
+    const rawEntries = ownProp(policy, 'entries')
+    const entries = Array.isArray(rawEntries) ? rawEntries : []
+    const matches = []
+    for (let i = 0; i < entries.length; i++) {
+        if (!Object.hasOwn(entries, i)) continue
+        const entry = entries[i]
+        if (isPlainRecord(entry) && ownProp(entry, 'case') === caseName && matchesNearHost(ownProp(entry, 'host'), hostIdentity)) {
+            matches.push(entry)
+        }
+    }
     if (matches.length > 1) {
         throw new Error(`Ambiguous near policy for ${caseName}: matched ${matches.length} entries`)
     }
@@ -174,13 +211,17 @@ export function measureParticleHeightmapFrameDiff(
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('measureParticleHeightmapFrameDiff options must be a plain object')
     }
-    const { rotatedSprite = false, faintDefocus = false } = options ?? {}
+    const opts = isPlainRecord(options) ? options : {}
+    const rotatedSprite = ownOr(opts, 'rotatedSprite', false)
+    const faintDefocus = ownOr(opts, 'faintDefocus', false)
     if (!isPixelBuffer(webgpuData) || !isPixelBuffer(webgl2Data)) {
         throw new TypeError('measureParticleHeightmapFrameDiff requires array or typed-array RGBA buffers')
     }
     if (webgpuData.length === 0 || webgpuData.length !== webgl2Data.length || webgpuData.length % 4 !== 0) {
         throw new Error(`Invalid RGBA frame lengths: ${webgpuData.length} vs ${webgl2Data.length}`)
     }
+    const wgIsArray = Array.isArray(webgpuData)
+    const glIsArray = Array.isArray(webgl2Data)
     let changedChannels = 0
     let changedPixels = 0
     let maxChannelDelta = 0
@@ -188,6 +229,9 @@ export function measureParticleHeightmapFrameDiff(
 
     for (let px = 0; px < webgpuData.length; px += 4) {
         const alphaIndex = px + 3
+        if ((wgIsArray && !Object.hasOwn(webgpuData, alphaIndex)) || (glIsArray && !Object.hasOwn(webgl2Data, alphaIndex))) {
+            throw new Error(`Non-finite alpha channel at index ${alphaIndex}`)
+        }
         const wgAlpha = webgpuData[alphaIndex]
         const glAlpha = webgl2Data[alphaIndex]
         if (!Number.isFinite(wgAlpha) || !Number.isFinite(glAlpha)) {
@@ -196,6 +240,9 @@ export function measureParticleHeightmapFrameDiff(
         let pixelChanged = false
         for (let c = 0; c < 4; c++) {
             const i = px + c
+            if ((wgIsArray && !Object.hasOwn(webgpuData, i)) || (glIsArray && !Object.hasOwn(webgl2Data, i))) {
+                throw new Error(`Non-finite RGBA channel at index ${i}`)
+            }
             const wgVal = webgpuData[i]
             const glVal = webgl2Data[i]
             if (!Number.isFinite(wgVal) || !Number.isFinite(glVal)) {
@@ -237,17 +284,18 @@ export function evaluateParticleHeightmapComparison(options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('evaluateParticleHeightmapComparison options must be a plain object')
     }
-    const {
-        name,
-        metrics,
-        strictMaxChannels,
-        strictMaxDelta,
-        nearEntry = null,
-    } = options ?? {}
-    if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) {
+    const opts = isPlainRecord(options) ? options : {}
+    const name = ownProp(opts, 'name')
+    const metrics = ownProp(opts, 'metrics')
+    const strictMaxChannels = ownProp(opts, 'strictMaxChannels')
+    const strictMaxDelta = ownProp(opts, 'strictMaxDelta')
+    const nearEntry = ownOr(opts, 'nearEntry', null)
+    if (!isPlainRecord(metrics)) {
         throw new TypeError('evaluateParticleHeightmapComparison requires a metrics object')
     }
-    const { changedChannels, changedPixels, maxChannelDelta } = metrics
+    const changedChannels = ownProp(metrics, 'changedChannels')
+    const changedPixels = ownProp(metrics, 'changedPixels')
+    const maxChannelDelta = ownProp(metrics, 'maxChannelDelta')
     if (!Number.isFinite(changedChannels) || !Number.isFinite(changedPixels) || !Number.isFinite(maxChannelDelta)) {
         throw new Error('evaluateParticleHeightmapComparison requires finite diff metrics')
     }
@@ -264,13 +312,14 @@ export function evaluateParticleHeightmapComparison(options = {}) {
         return { ok: true, mode: 'strict', entry: null, message: null }
     }
     if (nearEntry) {
-        if (
-            !nearEntry || typeof nearEntry !== 'object' || Array.isArray(nearEntry) ||
-            !nearEntry.bounds || typeof nearEntry.bounds !== 'object' || Array.isArray(nearEntry.bounds)
-        ) {
+        const bounds = ownProp(nearEntry, 'bounds')
+        if (!isPlainRecord(nearEntry) || !isPlainRecord(bounds)) {
             throw new TypeError('evaluateParticleHeightmapComparison requires nearEntry.bounds object')
         }
-        const { maxChangedChannels, maxChangedPixels, maxChannelDelta: maxAllowedDelta } = nearEntry.bounds
+        const maxChangedChannels = ownProp(bounds, 'maxChangedChannels')
+        const maxChangedPixels = ownProp(bounds, 'maxChangedPixels')
+        const maxAllowedDelta = ownProp(bounds, 'maxChannelDelta')
+        const mechanism = ownProp(nearEntry, 'mechanism')
         if (!Number.isFinite(maxChangedChannels) || maxChangedChannels < 0 ||
             !Number.isFinite(maxChangedPixels) || maxChangedPixels < 0 ||
             !Number.isFinite(maxAllowedDelta) || maxAllowedDelta < 0) {
@@ -283,14 +332,14 @@ export function evaluateParticleHeightmapComparison(options = {}) {
                 ok: true,
                 mode: 'near',
                 entry: nearEntry,
-                message: `${name}: NEAR (${nearEntry.mechanism}): ${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta} (policy <= ${maxChangedChannels} channels, <= ${maxChangedPixels} px, max <= ${maxAllowedDelta})`,
+                message: `${name}: NEAR (${mechanism}): ${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta} (policy <= ${maxChangedChannels} channels, <= ${maxChangedPixels} px, max <= ${maxAllowedDelta})`,
             }
         }
         return {
             ok: false,
             mode: 'near',
             entry: nearEntry,
-            message: `${name}: backend pixel mismatch exceeds NEAR (${nearEntry.mechanism}) bounds (${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta}; policy <= ${maxChangedChannels} channels, <= ${maxChangedPixels} px, max <= ${maxAllowedDelta})`,
+            message: `${name}: backend pixel mismatch exceeds NEAR (${mechanism}) bounds (${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta}; policy <= ${maxChangedChannels} channels, <= ${maxChangedPixels} px, max <= ${maxAllowedDelta})`,
         }
     }
     return {

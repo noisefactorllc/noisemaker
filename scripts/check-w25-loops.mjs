@@ -42,7 +42,7 @@ export function parseLoopCheckArgs(argv = []) {
         dsl: null,
     }
     const readValue = (flag, index, { allowNegative = false } = {}) => {
-        const value = argv[index + 1]
+        const value = Object.hasOwn(argv, index + 1) ? argv[index + 1] : undefined
         if (
             typeof value !== 'string'
             || !value.trim()
@@ -63,10 +63,10 @@ export function parseLoopCheckArgs(argv = []) {
         seen.add(flag)
     }
     for (let i = 0; i < argv.length; i++) {
-        const arg = argv[i]
-        if (typeof arg !== 'string') {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseLoopCheckArgs entries must be strings')
         }
+        const arg = argv[i]
         if (arg === '--write-expected') {
             claimFlag(arg)
             out.writeExpected = true

@@ -369,6 +369,7 @@ const testEntries = [
   { file: 'shaders/tests/test_p3_pinpixels_own_guards.mjs', parity: false },
   { file: 'shaders/tests/test_coords_waves_own_guards.mjs', parity: false },
   { file: 'shaders/tests/test_loop_migrate_perf_own_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_near_loopcli_own_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

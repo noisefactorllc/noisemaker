@@ -48,6 +48,11 @@ export function parseLoopSeamArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseLoopSeamArgs requires an argument array')
     }
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
+            throw new TypeError('parseLoopSeamArgs entries must be strings')
+        }
+    }
     const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
