@@ -75,24 +75,37 @@ test('point-attribute-layout-fixtures strict guards reject malformed options and
     assert.throws(() => buildLayoutMismatchVariants(new Map()), /missing/i)
 
     const valid = buildLayoutV1RoundtripFixture()
+    const badKeyMap = new Map(valid.files)
+    badKeyMap.set('bad\0key', new Uint8Array(4))
+    assert.throws(
+        () => buildLayoutMismatchVariants(badKeyMap),
+        { name: 'TypeError', message: /keys must be non-empty strings without NUL bytes/ }
+    )
+
     const badEntryMap = new Map(valid.files)
-    badEntryMap.set('definition.json', 'not-bytes')
-    assert.throws(() => buildLayoutMismatchVariants(badEntryMap), TypeError)
+    badEntryMap.set('assets/points-customFlags.bin', 'not-bytes')
+    assert.throws(
+        () => buildLayoutMismatchVariants(badEntryMap),
+        { name: 'TypeError', message: /must be a Uint8Array/ }
+    )
 
     const ab = new ArrayBuffer(16)
     const detached = new Uint8Array(ab)
     structuredClone(ab, { transfer: [ab] })
     const detachedMap = new Map(valid.files)
     detachedMap.set('assets/points-customFlags.bin', detached)
-    assert.throws(() => buildLayoutMismatchVariants(detachedMap), { name: 'TypeError', message: /detached/i })
+    assert.throws(
+        () => buildLayoutMismatchVariants(detachedMap),
+        { name: 'TypeError', message: /package file .* must not use a detached ArrayBuffer/ }
+    )
 
     const shortFlagsMap = new Map(valid.files)
     shortFlagsMap.set('assets/points-customFlags.bin', new Uint8Array(2))
     assert.throws(() => buildLayoutMismatchVariants(shortFlagsMap), RangeError)
 
     assert.throws(
-        () => buildExtraLayoutNegativeVariants(valid.files, 1_000_000_000, 1_000_000_000),
-        RangeError
+        () => buildExtraLayoutNegativeVariants(valid.files, 2 ** 51, 1),
+        { name: 'RangeError', message: /positive safe-integer width and height/ }
     )
 })
 
