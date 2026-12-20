@@ -167,7 +167,9 @@ export function readDefinitionJson(dir, options) {
         if (Array.isArray(rawIncludes) && rawIncludes.length > 0) {
             const shadersRoot = path.join(REPO_ROOT, 'shaders')
             const sharedRoot = canonicalPath(path.join(shadersRoot, 'shared'))
-            for (const inc of rawIncludes) {
+            for (let i = 0; i < rawIncludes.length; i++) {
+                if (!Object.hasOwn(rawIncludes, i)) continue
+                const inc = rawIncludes[i]
                 if (typeof inc !== 'string' || !inc.startsWith('shared/')) continue
                 const incDiagnostics = []
                 validateDeclaredIncludes([inc], incDiagnostics)
@@ -268,7 +270,12 @@ const isSafeAffineInt = value => typeof value === 'number' && Number.isSafeInteg
 function isJsonCompatible(value) {
     if (value === null || typeof value === 'boolean' || typeof value === 'string') return true
     if (typeof value === 'number') return Number.isFinite(value)
-    if (Array.isArray(value)) return value.every(isJsonCompatible)
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+            if (!Object.hasOwn(value, i) || !isJsonCompatible(value[i])) return false
+        }
+        return true
+    }
     if (!isPlainObject(value)) return false
     if (Object.hasOwn(value, '__proto__')) return false
     return Object.values(value).every(isJsonCompatible)
@@ -278,6 +285,7 @@ function exactEqual(a, b) {
     if (Array.isArray(a) || Array.isArray(b)) {
         if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
         for (let index = 0; index < a.length; index++) {
+            if (Object.hasOwn(a, index) !== Object.hasOwn(b, index)) return false
             if (!exactEqual(a[index], b[index])) return false
         }
         return true
@@ -1237,9 +1245,20 @@ export function baselineExportShapes(baselinePath = BASELINE) {
     if (metadata !== undefined && !isRecord(metadata)) {
         throw new TypeError(`${baselinePath}: baseline metadata must be an object`)
     }
+    const validatedEffectIds = []
+    for (let i = 0; i < effectIds.length; i++) {
+        if (!Object.hasOwn(effectIds, i) || typeof effectIds[i] !== 'string') {
+            throw new TypeError(`${baselinePath}: baseline effectIds entries must be strings`)
+        }
+        validatedEffectIds.push(effectIds[i])
+    }
     const shapes = new Map()
-    for (const entry of exportKinds) {
-        if (!Array.isArray(entry) || entry.length < 2 || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') {
+    for (let i = 0; i < exportKinds.length; i++) {
+        if (!Object.hasOwn(exportKinds, i)) {
+            throw new TypeError(`${baselinePath}: baseline exportKinds entries must be [id, kind] string pairs`)
+        }
+        const entry = exportKinds[i]
+        if (!Array.isArray(entry) || entry.length < 2 || !Object.hasOwn(entry, 0) || !Object.hasOwn(entry, 1) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') {
             throw new TypeError(`${baselinePath}: baseline exportKinds entries must be [id, kind] string pairs`)
         }
         const [id, kind] = entry
@@ -1254,11 +1273,11 @@ export function baselineExportShapes(baselinePath = BASELINE) {
         const classes = rawClasses ?? []
         // The class the module defines: the class exported, or the named
         // subclass of Effect that an instance export is made from.
-        const firstClass = classes.length > 0 ? classes[0] : undefined
+        const firstClass = classes.length > 0 && Object.hasOwn(classes, 0) ? classes[0] : undefined
         const className = firstClass && firstClass !== 'Effect' ? firstClass : undefined
         shapes.set(id, { exportKind: kind, className })
     }
-    return { shapes, effectIds: [...effectIds] }
+    return { shapes, effectIds: validatedEffectIds }
 }
 
 export function effectDirectories(effectsRoot) {

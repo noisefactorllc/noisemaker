@@ -214,3 +214,61 @@ test('generate-marcher-shaders rejects inherited recipe fields, sparse sections,
     )
     assert.equal(duplicateFlag.status, 2, `expected exit 2 for duplicate --check, got ${duplicateFlag.status}: ${duplicateFlag.stderr}`)
 })
+
+test('portable-catalog rejects sparse arrays in baselineExportShapes, generateWrapper, and readDefinitionJson', (t) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-cat-sparse-'))
+    try {
+        const baselinePath = path.join(tmp, 'baseline.json')
+        fs.writeFileSync(baselinePath, '{}')
+        const realParse = JSON.parse
+        const sparseKinds = new Array(1)
+        const sparsePair = new Array(2)
+        sparsePair[1] = 'instance'
+        const sparseClasses = new Array(1)
+        const sparseEffectIds = new Array(1)
+        const def = JSON.parse(fs.readFileSync(path.resolve('shaders/portable/examples/gradient-sweep/definition.json'), 'utf8'))
+        const sparseIncludes = new Array(1)
+        const cases = [
+            { effectIds: ['synth/noise'], exportKinds: sparseKinds, metadata: {} },
+            { effectIds: ['synth/noise'], exportKinds: [sparsePair], metadata: {} },
+            { effectIds: ['synth/noise'], exportKinds: [['synth/noise', 'instance']], metadata: { 'synth/noise': { classes: sparseClasses } } },
+            { effectIds: sparseEffectIds, exportKinds: [['synth/noise', 'instance']], metadata: {} },
+        ]
+        let idx = 0
+        t.mock.method(JSON, 'parse', (...args) => {
+            if (args[0] === '{}') return cases[idx++]
+            if (args[0] === '{"marker":"sparse-inc"}') return { ...def, includes: sparseIncludes }
+            return realParse(...args)
+        })
+        withProtoProps({ 0: ['synth/noise', 'instance'] }, () => {
+            assert.throws(() => baselineExportShapes(baselinePath), TypeError)
+            assert.throws(() => baselineExportShapes(baselinePath), TypeError)
+        })
+        withProtoProps({ 0: 'PollutedClass' }, () => {
+            const { shapes } = baselineExportShapes(baselinePath)
+            assert.equal(shapes.get('synth/noise')?.className, undefined)
+        })
+        withProtoProps({ 0: 'synth/polluted' }, () => {
+            assert.throws(() => baselineExportShapes(baselinePath), TypeError)
+        })
+        const sparseArr = new Array(600).fill('repeated-payload-entry')
+        delete sparseArr[0]
+        const wrapper = generateWrapper({
+            exportKind: 'instance',
+            definition: { func: 'testFx', globals: {}, arr: sparseArr },
+        })
+        assert.ok(!wrapper.includes('(() => {'), 'sparse arrays must not be compacted by generateWrapper')
+        const sparseIncludesPkg = path.join(tmp, 'pkg-sparse-inc')
+        fs.mkdirSync(path.join(sparseIncludesPkg, 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(sparseIncludesPkg, 'wgsl'), { recursive: true })
+        fs.writeFileSync(path.join(sparseIncludesPkg, 'definition.json'), '{"marker":"sparse-inc"}')
+        fs.cpSync(path.resolve('shaders/portable/examples/gradient-sweep/glsl'), path.join(sparseIncludesPkg, 'glsl'), { recursive: true })
+        fs.cpSync(path.resolve('shaders/portable/examples/gradient-sweep/wgsl'), path.join(sparseIncludesPkg, 'wgsl'), { recursive: true })
+        withProtoProps({ 0: 'shared/polluted-sparse.glsl' }, () => {
+            const loaded = readDefinitionJson(sparseIncludesPkg, { catalog: true })
+            assert.equal(loaded.diagnostics.some(d => d.path === 'shared/polluted-sparse.glsl'), false)
+        })
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
