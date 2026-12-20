@@ -2102,3 +2102,98 @@ test('GAP-663: UIController guards undefined slider defaults, media/camera/mesh/
     assert.equal(ui._valuesEqual(throwingArr, [1]), false)
   }
 })
+
+test('UIController guards isVectorSequence, _valuesEqual, _isAutomationValue, _isControlEnabled, and _evaluateCondition against BigInt/detached views, sparse holes, inherited props, and throwing getters', () => {
+  const ui = Object.create(UIController.prototype)
+
+  // 1. Detached TypedArrays and BigInt TypedArrays are not numeric vector sequences
+  const ab = new ArrayBuffer(12)
+  const detached = new Float32Array(ab)
+  ab.transfer()
+  assert.equal(ui._valuesEqual(detached, []), false)
+  assert.deepEqual(ui._hexToRgb(detached), [1, 1, 1])
+
+  const bi64 = new BigInt64Array([1n, 0n, 0n])
+  const bu64 = new BigUint64Array([1n, 0n, 0n])
+  assert.equal(ui._valuesEqual(bi64, new BigInt64Array([1n, 0n, 0n])), false)
+  assert.equal(ui._valuesEqual(bu64, new BigUint64Array([1n, 0n, 0n])), false)
+  assert.equal(ui._valuesEqual(bi64, bi64), true)
+  // Valid Float32Array still equals plain Array with matching values
+  assert.equal(ui._valuesEqual(new Float32Array([0.5, 0.25, 0]), [0.5, 0.25, 0]), true)
+
+  // 2. _valuesEqual, _isControlEnabled, _hexToRgb, and _evaluateCondition ignore Array.prototype index pollution across sparse holes
+  const prevIdx0 = Object.getOwnPropertyDescriptor(Array.prototype, 0)
+  const prevIdx1 = Object.getOwnPropertyDescriptor(Array.prototype, 1)
+  try {
+    Object.defineProperty(Array.prototype, 0, { value: 0.9, configurable: true, writable: true })
+    Object.defineProperty(Array.prototype, 1, { value: 99, configurable: true, writable: true })
+
+    // eslint-disable-next-line no-sparse-arrays
+    const sparse1 = [1, , 3]
+    // eslint-disable-next-line no-sparse-arrays
+    const sparse2 = [1, , 3]
+    assert.equal(ui._valuesEqual(sparse1, sparse2), true)
+    assert.equal(ui._valuesEqual(sparse1, [1, 99, 3]), false)
+    assert.equal(ui._valuesEqual(sparse1, [1, undefined, 3]), false)
+
+    // eslint-disable-next-line no-sparse-arrays
+    assert.equal(ui._isControlEnabled([, 0.5, 0.5]), false)
+    // eslint-disable-next-line no-sparse-arrays
+    assert.deepEqual(ui._hexToRgb([, 0.5, 0.25]), [1, 0.5, 0.25])
+
+    // eslint-disable-next-line no-sparse-arrays
+    const sparseOr = [, { param: 'a', eq: 2 }]
+    assert.equal(ui._evaluateCondition({ or: sparseOr }, { a: 1 }), false)
+    // eslint-disable-next-line no-sparse-arrays
+    const sparseAnd = [, { param: 'a', eq: 1 }]
+    Object.defineProperty(Array.prototype, 0, { value: { param: 'a', eq: 999 }, configurable: true, writable: true })
+    assert.equal(ui._evaluateCondition({ and: sparseAnd }, { a: 1 }), true)
+    Object.defineProperty(Array.prototype, 0, { value: 0.9, configurable: true, writable: true })
+    // eslint-disable-next-line no-sparse-arrays
+    const sparseIn = [, 2]
+    assert.equal(ui._evaluateCondition({ param: 'a', in: sparseIn }, { a: 0.9 }), false)
+    // eslint-disable-next-line no-sparse-arrays
+    const sparseNotIn = [, 2]
+    assert.equal(ui._evaluateCondition({ param: 'a', notIn: sparseNotIn }, { a: 0.9 }), true)
+  } finally {
+    if (prevIdx0) Object.defineProperty(Array.prototype, 0, prevIdx0)
+    else delete Array.prototype[0]
+    if (prevIdx1) Object.defineProperty(Array.prototype, 1, prevIdx1)
+    else delete Array.prototype[1]
+  }
+
+  // 3. _isAutomationValue requires own properties and catches throwing getters
+  const inheritedType = Object.create({ type: 'Oscillator' })
+  const inheritedVarRef = Object.create({ _varRef: 'x' })
+  const inheritedAst = { _ast: Object.create({ type: 'Midi' }) }
+  assert.equal(ui._isAutomationValue(inheritedType), false)
+  assert.equal(ui._isAutomationValue(inheritedVarRef), false)
+  assert.equal(ui._isAutomationValue(inheritedAst), false)
+  assert.equal(ui._isAutomationValue({ type: 'Oscillator' }), true)
+  assert.equal(ui._isAutomationValue({ _ast: { type: 'Audio' } }), true)
+  assert.equal(ui._isAutomationValue({ _varRef: 'foo' }), true)
+
+  const throwingAuto = {}
+  Object.defineProperty(throwingAuto, '_varRef', {
+    enumerable: true,
+    get() { throw new Error('getter boom') }
+  })
+  assert.equal(ui._isAutomationValue(throwingAuto), false)
+
+  // 4. Legacy string condition catches throwing param getters and throwing vector Proxies
+  const throwingParams = {}
+  Object.defineProperty(throwingParams, 'flag', {
+    enumerable: true,
+    get() { throw new Error('param boom') }
+  })
+  assert.equal(ui._evaluateCondition('flag', throwingParams), true)
+
+  const throwingVec = new Proxy([0.5, 0.5, 0.5], {
+    get(target, prop) {
+      if (prop === '0') throw new Error('vec boom')
+      return target[prop]
+    }
+  })
+  assert.equal(ui._isControlEnabled(throwingVec), false)
+  assert.equal(ui._evaluateCondition('vec', { vec: throwingVec }), false)
+})

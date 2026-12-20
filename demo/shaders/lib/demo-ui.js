@@ -145,7 +145,26 @@ function finiteChannel(raw, fallback) {
 }
 
 function isVectorSequence(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    if (Array.isArray(value)) return true
+    if (!ArrayBuffer.isView(value) || value instanceof DataView) return false
+    if (typeof BigInt64Array === 'function' && value instanceof BigInt64Array) return false
+    if (typeof BigUint64Array === 'function' && value instanceof BigUint64Array) return false
+    try {
+        return !(value.buffer && value.buffer.detached)
+    } catch {
+        return false
+    }
+}
+
+function vectorChannel(seq, index) {
+    try {
+        if (Array.isArray(seq)) {
+            return Object.hasOwn(seq, index) ? seq[index] : undefined
+        }
+        return seq[index]
+    } catch {
+        return undefined
+    }
 }
 
 function parseHexRgb(hex, requireHash = false) {
@@ -1517,9 +1536,9 @@ export class UIController {
         // If already an array or TypedArray, sanitize to 3 finite RGB channels
         if (isVectorSequence(hex)) {
             return [
-                finiteChannel(hex[0], 1),
-                finiteChannel(hex[1], 1),
-                finiteChannel(hex[2], 1)
+                finiteChannel(vectorChannel(hex, 0), 1),
+                finiteChannel(vectorChannel(hex, 1), 1),
+                finiteChannel(vectorChannel(hex, 2), 1)
             ]
         }
         return parseHexRgb(hex, false) || [1, 1, 1]
@@ -4459,8 +4478,8 @@ render(o1)`
         let colorArray
         if (isVectorSequence(value)) {
             colorArray = isVec4
-                ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0), finiteChannel(value[3], 1)]
-                : [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0)]
+                ? [finiteChannel(vectorChannel(value, 0), 0), finiteChannel(vectorChannel(value, 1), 0), finiteChannel(vectorChannel(value, 2), 0), finiteChannel(vectorChannel(value, 3), 1)]
+                : [finiteChannel(vectorChannel(value, 0), 0), finiteChannel(vectorChannel(value, 1), 0), finiteChannel(vectorChannel(value, 2), 0)]
         } else if (typeof value === 'string' && value.startsWith('#')) {
             colorArray = parseHexRgb(value, true) || [0, 0, 0]
         } else {
@@ -4481,10 +4500,11 @@ render(o1)`
             if (isVec4) {
                 // For vec4, preserve alpha or default to 1
                 const currentVal = this._programState.getValue(effectKey, key)
-                const a = (isVectorSequence(currentVal) && currentVal.length >= 4 && typeof currentVal[3] === 'number' && Number.isFinite(currentVal[3]))
-                    ? currentVal[3]
+                const curA = isVectorSequence(currentVal) && currentVal.length >= 4 ? vectorChannel(currentVal, 3) : undefined
+                const a = (typeof curA === 'number' && Number.isFinite(curA))
+                    ? curA
                     : 1
-                this._programState.setValue(effectKey, key, [colorVal[0], colorVal[1], colorVal[2], a])
+                this._programState.setValue(effectKey, key, [vectorChannel(colorVal, 0), vectorChannel(colorVal, 1), vectorChannel(colorVal, 2), a])
             } else {
                 this._programState.setValue(effectKey, key, colorVal)
             }
@@ -4501,7 +4521,7 @@ render(o1)`
      */
     _createVector2dControl(container, key, value, effectKey, spec) {
         const val = isVectorSequence(value)
-            ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0)]
+            ? [finiteChannel(vectorChannel(value, 0), 0), finiteChannel(vectorChannel(value, 1), 0)]
             : [0, 0]
 
         const handle = this._controlFactory.createVector2dPicker({
@@ -4526,7 +4546,7 @@ render(o1)`
      */
     _createVector3dControl(container, key, value, effectKey, spec) {
         const val = isVectorSequence(value)
-            ? [finiteChannel(value[0], 0), finiteChannel(value[1], 0), finiteChannel(value[2], 0)]
+            ? [finiteChannel(vectorChannel(value, 0), 0), finiteChannel(vectorChannel(value, 1), 0), finiteChannel(vectorChannel(value, 2), 0)]
             : [0, 0, 0]
 
         const handle = this._controlFactory.createVector3dPicker({
@@ -4778,7 +4798,7 @@ render(o1)`
         const toHexColor = (val, fallback = '#ffffff') => {
             if (isVectorSequence(val)) {
                 const toHex = (n) => Math.max(0, Math.min(255, Math.round(finiteChannel(n, 0) * 255))).toString(16).padStart(2, '0')
-                return `#${toHex(val[0])}${toHex(val[1])}${toHex(val[2])}`
+                return `#${toHex(vectorChannel(val, 0))}${toHex(vectorChannel(val, 1))}${toHex(vectorChannel(val, 2))}`
             }
             if (typeof val === 'string') {
                 const rgb = parseHexRgb(val, true)
@@ -4913,9 +4933,13 @@ render(o1)`
 
         // Legacy string format: just a param name
         if (typeof condition === 'string') {
-            const value = hasParams && Object.hasOwn(params, condition) ? params[condition] : undefined
-            if (this._isAutomationValue(value)) return null
-            return this._isControlEnabled(value)
+            try {
+                const value = hasParams && Object.hasOwn(params, condition) ? params[condition] : undefined
+                if (this._isAutomationValue(value)) return null
+                return this._isControlEnabled(value)
+            } catch {
+                return true
+            }
         }
 
         // Must be an object
@@ -4930,14 +4954,22 @@ render(o1)`
         try {
             // Handle OR conditions
             if (Object.hasOwn(condition, 'or') && Array.isArray(condition.or)) {
-                const results = condition.or.map(c => this._evaluateCondition(c, params, visited))
+                const results = []
+                for (let i = 0; i < condition.or.length; i++) {
+                    if (!Object.hasOwn(condition.or, i)) continue
+                    results.push(this._evaluateCondition(condition.or[i], params, visited))
+                }
                 if (results.includes(true)) return true
                 return results.includes(null) ? null : false
             }
 
             // Handle AND conditions (explicit)
             if (Object.hasOwn(condition, 'and') && Array.isArray(condition.and)) {
-                const results = condition.and.map(c => this._evaluateCondition(c, params, visited))
+                const results = []
+                for (let i = 0; i < condition.and.length; i++) {
+                    if (!Object.hasOwn(condition.and, i)) continue
+                    results.push(this._evaluateCondition(condition.and[i], params, visited))
+                }
                 if (results.includes(false)) return false
                 return results.includes(null) ? null : true
             }
@@ -4993,11 +5025,27 @@ render(o1)`
             }
 
             if (Object.hasOwn(condition, 'in') && condition.in !== undefined && Array.isArray(condition.in)) {
-                result = result && condition.in.some(v => this._valuesEqual(value, v))
+                let matched = false
+                for (let i = 0; i < condition.in.length; i++) {
+                    if (!Object.hasOwn(condition.in, i)) continue
+                    if (this._valuesEqual(value, condition.in[i])) {
+                        matched = true
+                        break
+                    }
+                }
+                result = result && matched
             }
 
             if (Object.hasOwn(condition, 'notIn') && condition.notIn !== undefined && Array.isArray(condition.notIn)) {
-                result = result && !condition.notIn.some(v => this._valuesEqual(value, v))
+                let matched = false
+                for (let i = 0; i < condition.notIn.length; i++) {
+                    if (!Object.hasOwn(condition.notIn, i)) continue
+                    if (this._valuesEqual(value, condition.notIn[i])) {
+                        matched = true
+                        break
+                    }
+                }
+                result = result && !matched
             }
 
             return result
@@ -5029,7 +5077,13 @@ render(o1)`
                     pairs.set(a, matched)
                 }
                 matched.add(b)
+                const aIsArray = Array.isArray(a)
+                const bIsArray = Array.isArray(b)
                 for (let i = 0; i < a.length; i++) {
+                    const aHas = !aIsArray || Object.hasOwn(a, i)
+                    const bHas = !bIsArray || Object.hasOwn(b, i)
+                    if (aHas !== bHas) return false
+                    if (!aHas) continue
                     if (!this._valuesEqual(a[i], b[i], pairs)) return false
                 }
                 return true
@@ -5052,12 +5106,15 @@ render(o1)`
      * @private
      */
     _isAutomationValue(value) {
-        return !!(value && typeof value === 'object' && (
-            value._varRef ||
-            value.type === 'Oscillator' || value._ast?.type === 'Oscillator' ||
-            value.type === 'Midi' || value._ast?.type === 'Midi' ||
-            value.type === 'Audio' || value._ast?.type === 'Audio'
-        ))
+        if (!isPlainRecord(value)) return false
+        try {
+            if (ownProp(value, '_varRef')) return true
+            const ast = ownProp(value, '_ast')
+            const type = ownProp(value, 'type') || ownProp(ast, 'type')
+            return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
+        } catch {
+            return false
+        }
     }
 
     /**
@@ -5077,10 +5134,16 @@ render(o1)`
         // Array or TypedArray (vec3/vec4): check if any component differs from neutral 0.5
         if (isVectorSequence(value)) {
             // For color wheels, neutral is [0.5, 0.5, 0.5] or [0.5, 0.5, 0.5, 1]
-            for (let i = 0; i < value.length; i++) {
-                if (i === 3) continue // Alpha doesn't count
-                const v = value[i]
-                if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v - 0.5) > 0.01) return true
+            try {
+                const isArr = Array.isArray(value)
+                for (let i = 0; i < value.length; i++) {
+                    if (i === 3) continue // Alpha doesn't count
+                    if (isArr && !Object.hasOwn(value, i)) continue
+                    const v = value[i]
+                    if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v - 0.5) > 0.01) return true
+                }
+            } catch {
+                return false
             }
             return false
         }
