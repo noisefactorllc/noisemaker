@@ -76,6 +76,7 @@ test('parseNoiseRangeArgs and parseIntegerMathArgs validate CLI flags strictly',
 
     assert.deepEqual(parseIntegerMathArgs(['--write-expected']), { writeExpected: true })
     assert.throws(() => parseIntegerMathArgs(['--unknown']), /Unknown argument/)
+    assert.throws(() => parseIntegerMathArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
 })
 
 test('check-w25-integer-math rejects missing or file-backed shaders/effects directories and guards isDirectEntry argv1', async () => {
@@ -106,6 +107,7 @@ test('check-w25-integer-math rejects missing or file-backed shaders/effects dire
     assert.equal(intMathMod.isDirectEntry(null), false)
     assert.equal(intMathMod.isDirectEntry({}), false)
     assert.equal(intMathMod.isDirectEntry(123), false)
+    assert.equal(intMathMod.isDirectEntry(`${path.join(REPO_ROOT, 'scripts', 'check-w25-integer-math.mjs')}\0`), false)
 })
 
 test('check-w25-noise-range validates waveFile/targets upfront and guards isDirectEntry argv1', () => {
