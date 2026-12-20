@@ -330,6 +330,9 @@
         "shaders/tests/test_audio.js": {
             "role": "generated-module"
         },
+        "shaders/tests/test_bundle_effects_guards.mjs": {
+            "role": "fixture"
+        },
         "shaders/tests/test_canvas_apply_step_params.js": {
             "role": "generated-module"
         },

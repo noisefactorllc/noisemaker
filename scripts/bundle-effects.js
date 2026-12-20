@@ -245,17 +245,55 @@ function discoverNamespaces() {
         .sort()
 }
 
+function isRegularFile(filePath) {
+    try {
+        return fs.statSync(filePath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isDirectory(dirPath) {
+    try {
+        return fs.statSync(dirPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function formatDiagValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function hasControlCharsOrLineTerminators(value) {
+    for (let i = 0; i < value.length; i++) {
+        const code = value.charCodeAt(i)
+        if (code <= 0x1f || code === 0x7f || code === 0x2028 || code === 0x2029) return true
+    }
+    return false
+}
+
 /**
  * Discover all effects within a namespace
  */
 function discoverEffects(namespace) {
     const nsDir = path.join(effectsDir, namespace)
-    if (!fs.existsSync(nsDir)) return []
+    if (!isDirectory(nsDir)) return []
 
     const entries = fs.readdirSync(nsDir, { withFileTypes: true })
     return entries
         .filter(e => e.isDirectory())
-        .filter(e => fs.existsSync(path.join(nsDir, e.name, 'definition.js')))
+        .filter(e => isRegularFile(path.join(nsDir, e.name, 'definition.js')))
         .map(e => e.name)
         .sort()
 }
@@ -264,7 +302,7 @@ function discoverEffects(namespace) {
  * Read shader source from file
  */
 function readShaderSource(filePath) {
-    if (!fs.existsSync(filePath)) return null
+    if (!isRegularFile(filePath)) return null
     return fs.readFileSync(filePath, 'utf8')
 }
 
@@ -273,7 +311,7 @@ function readShaderSource(filePath) {
  */
 function readHelpFile(namespace, effectName, effectsRoot = effectsDir) {
     const helpPath = path.join(effectsRoot, namespace, effectName, 'help.md')
-    if (!fs.existsSync(helpPath)) return null
+    if (!isRegularFile(helpPath)) return null
     return fs.readFileSync(helpPath, 'utf8')
 }
 
@@ -282,8 +320,9 @@ function readHelpFile(namespace, effectName, effectsRoot = effectsDir) {
  */
 function isSafeEffectSegment(value) {
     return typeof value === 'string'
-        && value.trim().length > 0
-        && !value.includes('\0')
+        && value.length > 0
+        && value === value.trim()
+        && !hasControlCharsOrLineTerminators(value)
         && !value.includes('/')
         && !value.includes('\\')
         && value !== '.'
@@ -313,11 +352,11 @@ export function loadEffectShaders(
         throw new TypeError('loadEffectShaders requires a non-empty sharedRoot path without NUL bytes')
     }
     const effectId = `${namespace}/${effectName}`
-    if (!manifest || typeof manifest !== 'object' || !Object.hasOwn(manifest, effectId)) return {}
+    if (!isRecord(manifest) || !Object.hasOwn(manifest, effectId)) return {}
     const effectManifest = manifest[effectId]
     const effectDir = path.join(effectsRoot, namespace, effectName)
 
-    if (!effectManifest || typeof effectManifest !== 'object') return {}
+    if (!isRecord(effectManifest)) return {}
 
     const shaders = {}
     const stageEntries = []
@@ -400,28 +439,32 @@ export function loadEffectShaders(
     // Resolve declared shared/#include dependencies before shader minification
     // and inlining so built bundles carry expanded source with no runtime fetch.
     const rawIncludes = ownProp(effectManifest, 'includes')
+    if (rawIncludes !== undefined && rawIncludes !== null && !Array.isArray(rawIncludes)) {
+        throw new TypeError(`${effectId}: manifest includes must be an array`)
+    }
     const declaredIncludes = Array.isArray(rawIncludes) ? rawIncludes : []
     if (declaredIncludes.length > 0) {
         const sharedFileMap = new Map()
         const sharedBase = path.join(sharedRoot, 'shared')
-        const resolvedSharedRoot = fs.existsSync(sharedBase)
+        const hasSharedDir = isDirectory(sharedBase)
+        const resolvedSharedRoot = hasSharedDir
             ? fs.realpathSync(sharedBase)
             : path.resolve(sharedBase)
         for (let i = 0; i < declaredIncludes.length; i++) {
             const inc = Object.hasOwn(declaredIncludes, i) ? declaredIncludes[i] : undefined
             if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) {
-                throw new Error(`${effectId}: invalid shared shader include path: ${inc}`)
+                throw new Error(`${effectId}: invalid shared shader include path: ${formatDiagValue(inc)}`)
             }
             const fullPath = path.resolve(resolvedSharedRoot, inc.slice('shared/'.length))
             if (!fullPath.startsWith(`${resolvedSharedRoot}${path.sep}`)) {
-                throw new Error(`${effectId}: invalid shared shader include path: ${inc}`)
+                throw new Error(`${effectId}: invalid shared shader include path: ${formatDiagValue(inc)}`)
             }
-            if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+            if (!hasSharedDir || !isRegularFile(fullPath)) {
                 throw new Error(`${effectId}: missing shared shader shaders/${inc}`)
             }
             const realFullPath = fs.realpathSync(fullPath)
             if (!realFullPath.startsWith(`${resolvedSharedRoot}${path.sep}`)) {
-                throw new Error(`${effectId}: invalid shared shader include path: ${inc}`)
+                throw new Error(`${effectId}: invalid shared shader include path: ${formatDiagValue(inc)}`)
             }
             sharedFileMap.set(inc, new Uint8Array(fs.readFileSync(realFullPath)))
         }
@@ -464,7 +507,7 @@ async function loadEffectDefinition(namespace, effectName, effectsRoot = effects
     const effectDir = path.join(effectsRoot, namespace, effectName)
     const definitionPath = path.join(effectDir, 'definition.js')
 
-    if (!fs.existsSync(definitionPath)) return null
+    if (!isRegularFile(definitionPath)) return null
 
     try {
         const module = await import(pathToFileURL(definitionPath).href)
@@ -702,12 +745,15 @@ async function main() {
     console.log(`  - inlined shader minification: ${minifyShaders ? 'on' : 'off'}`)
 
     // Read manifest
-    if (!fs.existsSync(manifestPath)) {
+    if (!isRegularFile(manifestPath)) {
         console.error(`Manifest not found: ${manifestPath}`)
         console.error('Run: node shaders/scripts/generate-manifest.js')
         process.exit(1)
     }
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    if (!isRecord(manifest)) {
+        throw new Error('manifest.json root must be a JSON object')
+    }
 
     // Ensure output directory exists
     fs.mkdirSync(distDir, { recursive: true })
@@ -740,9 +786,10 @@ async function main() {
         // Summary by namespace
         for (const ns of namespacesToBuild) {
             const outDir = path.join(distDir, ns)
-            if (!fs.existsSync(outDir)) continue
+            if (!isDirectory(outDir)) continue
 
-            const files = fs.readdirSync(outDir).filter(f => f.endsWith('.js'))
+            const files = fs.readdirSync(outDir)
+                .filter(f => f.endsWith('.js') && isRegularFile(path.join(outDir, f)))
             const totalSize = files.reduce((sum, f) => {
                 return sum + fs.statSync(path.join(outDir, f)).size
             }, 0)
