@@ -32,7 +32,14 @@ const ownOrDefault = (obj, key, fallback) => {
     const value = ownProp(obj, key)
     return value === undefined ? fallback : value
 }
-const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+function formatLabel(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
 
 function assertTuple4(value, name) {
     if (!Array.isArray(value) || value.length !== 4) {
@@ -72,8 +79,12 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
     const centerColor = ownOrDefault(options, 'centerColor', [255, 0, 0, 255])
     assertTuple4(centerColor, 'centerColor')
     const func = ownOrDefault(options, 'func', 'pointLayoutRoundtrip')
-    if (typeof func !== 'string' || !func.trim()) {
-        throw new TypeError('func must be a non-empty string')
+    if (typeof func !== 'string' || !func.trim() || func.includes('\0')) {
+        throw new TypeError('func must be a non-empty string without NUL bytes')
+    }
+    const space = ownOrDefault(options, 'space', 'agent')
+    if (typeof space !== 'string' || !space.trim() || space.includes('\0')) {
+        throw new TypeError('space must be a non-empty string without NUL bytes')
     }
     const customSignalDefault = ownOrDefault(options, 'customSignalDefault', [...CUSTOM_SIGNAL_DEFAULT])
     const customFlagsDefault = ownOrDefault(options, 'customFlagsDefault', [...CUSTOM_FLAGS_DEFAULT])
@@ -137,7 +148,7 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
         width,
         height,
         capacity,
-        space: ownOrDefault(options, 'space', 'agent'),
+        space,
         localTransform: [
             1, 0, 0, 0,
             0, 1, 0, 0,
@@ -199,7 +210,20 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
 }
 
 function clonePackageFiles(files) {
-    return new Map([...files].map(([key, bytes]) => [key, new Uint8Array(bytes)]))
+    const out = new Map()
+    for (const [key, bytes] of files) {
+        if (typeof key !== 'string' || !key || key.includes('\0')) {
+            throw new TypeError('package file keys must be non-empty strings without NUL bytes')
+        }
+        if (ArrayBuffer.isView(bytes) && bytes.buffer?.detached) {
+            throw new TypeError(`package file ${key} must not use a detached ArrayBuffer`)
+        }
+        if (!(bytes instanceof Uint8Array)) {
+            throw new TypeError(`package file ${key} must be a Uint8Array`)
+        }
+        out.set(key, new Uint8Array(bytes))
+    }
+    return out
 }
 
 function mutateDefinition(files, mutator) {
@@ -249,6 +273,9 @@ export function buildLayoutMismatchVariants(baseFiles) {
             files: (() => {
                 const next = clonePackageFiles(baseFiles)
                 const orig = next.get('assets/points-customFlags.bin')
+                if (orig.byteLength < 4) {
+                    throw new RangeError('assets/points-customFlags.bin must contain at least 4 bytes')
+                }
                 next.set('assets/points-customFlags.bin', orig.slice(0, orig.byteLength - 4))
                 return next
             })(),
@@ -288,7 +315,8 @@ export function buildExtraLayoutNegativeVariants(baseFiles, width, height) {
     if (!baseFiles.has('definition.json')) {
         throw new Error('buildExtraLayoutNegativeVariants missing required package file: definition.json')
     }
-    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1 ||
+        !Number.isSafeInteger(width * height) || !Number.isSafeInteger(width * height * 4)) {
         throw new RangeError('buildExtraLayoutNegativeVariants requires positive safe-integer width and height')
     }
     const unknownTopLevel = mutateDefinition(baseFiles, (def) => {
