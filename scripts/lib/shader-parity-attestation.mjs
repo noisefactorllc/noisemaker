@@ -21,6 +21,32 @@ const moduleParser = new Linter()
 const parsedModules = new Map()
 const trackedIndexes = new Map()
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function isDenseArray(value) {
+    if (!Array.isArray(value)) return false
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i)) return false
+    }
+    return true
+}
+
+function formatDiag(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
 function trackedSourceFiles(repoRoot) {
     const marker = path.join(repoRoot, '.git')
     if (!fs.existsSync(marker)) return null // Standalone package/contract fixtures have no Git index.
@@ -88,18 +114,25 @@ function moduleDependencies(file) {
 
 /** Static module/resource closure, plus the catalog's explicit runtime entry points. */
 export function paritySourceFiles(repoRoot, parityCase) {
-    if (!Array.isArray(parityCase?.effects) || parityCase.effects.length === 0) throw new Error('parity case must list at least one effect')
+    const effects = ownProp(parityCase, 'effects')
+    if (!isDenseArray(effects) || effects.length === 0) throw new Error('parity case must list at least one effect')
     const root = fs.realpathSync(repoRoot)
     const tracked = trackedSourceFiles(root)
-    const seeds = parityCase.effects.flatMap(id => effectSourceFiles(root, id))
+    const seeds = effects.flatMap(id => effectSourceFiles(root, id))
     for (const entry of sharedEntrypoints) {
         const file = path.join(root, entry)
         if (fs.existsSync(file)) seeds.push(file)
     }
-    if (MARCHER_RECIPES.some(recipe => parityCase.effects.includes(recipe.effect))) {
+    if (MARCHER_RECIPES.some(recipe => effects.includes(recipe.effect))) {
         seeds.push(path.join(root, marcherGenerator))
     }
-    for (const mesh of parityCase.meshInputs || []) seeds.push(path.join(root, mesh.path))
+    const meshInputs = ownProp(parityCase, 'meshInputs')
+    if (isDenseArray(meshInputs)) {
+        for (const mesh of meshInputs) {
+            const meshPath = ownProp(mesh, 'path')
+            if (typeof meshPath === 'string') seeds.push(path.join(root, meshPath))
+        }
+    }
     const files = new Set()
     function visit(file) {
         const resolved = fs.realpathSync(file)
@@ -188,9 +221,10 @@ export function computeParitySourceHash(repoRoot, parityCase) {
     if (fs.existsSync(casesFile)) {
         const { cases, ...policy } = JSON.parse(fs.readFileSync(casesFile, 'utf8'))
         hashEntry(hash, 'render-policy', Buffer.from(JSON.stringify(policy)))
-        for (const effectId of [...new Set(parityCase.effects)].sort()) {
-            if (!cases?.[effectId]) throw new Error(`${effectId}: render case is missing`)
-            hashEntry(hash, `render-case:${effectId}`, Buffer.from(JSON.stringify(cases[effectId])))
+        for (const effectId of [...new Set(ownProp(parityCase, 'effects'))].sort()) {
+            const renderCase = ownProp(cases, effectId)
+            if (!renderCase) throw new Error(`${effectId}: render case is missing`)
+            hashEntry(hash, `render-case:${effectId}`, Buffer.from(JSON.stringify(renderCase)))
         }
     }
     return hash.digest('hex')
@@ -261,7 +295,8 @@ export function affectedParityEffectIds(repoRoot, files) {
     const effectsRoot = path.join(repoRoot, 'shaders/effects')
     for (const casePath of filesRecursively(effectsRoot).filter((file) => path.basename(file) === 'parity-case.json')) {
         const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
-        const directlyChanged = parityCase.effects?.some(effectId => changed.includes(effectId))
+        const caseEffects = ownProp(parityCase, 'effects')
+        const directlyChanged = isDenseArray(caseEffects) && caseEffects.some(effectId => changed.includes(effectId))
         const sharedChanged = changedPaths.has(renderCasesPath) || sharedEntrypoints.some(file => changedPaths.has(file))
         if (!directlyChanged && !sharedChanged && !paritySourceFiles(repoRoot, parityCase)
             .some(file => changedPaths.has(path.relative(repoRoot, file).split(path.sep).join('/')))) continue
@@ -334,118 +369,143 @@ function unknownKeys(value, known, where) {
 
 export function validateParityCase(parityCase, effectId) {
     const errors = [...unknownKeys(parityCase, CASE_KEYS, 'parity case')]
-    for (const texture of Array.isArray(parityCase?.textureInputs) ? parityCase.textureInputs : []) {
+    const textureInputs = ownProp(parityCase, 'textureInputs')
+    const meshInputs = ownProp(parityCase, 'meshInputs')
+    const tiles = ownProp(parityCase, 'tiles')
+    const midiMessages = ownProp(parityCase, 'midiMessages')
+    const midiInputs = ownProp(parityCase, 'midiInputs')
+    const effects = ownProp(parityCase, 'effects')
+    const dsl = ownProp(parityCase, 'dsl')
+    const surface = ownProp(parityCase, 'surface')
+    const resolution = ownProp(parityCase, 'resolution')
+    const epsilon = ownProp(parityCase, 'epsilon')
+    const requireColorVariation = ownProp(parityCase, 'requireColorVariation')
+    const settleMs = ownProp(parityCase, 'settleMs')
+    const timeline = ownProp(parityCase, 'timeline')
+    const control = ownProp(parityCase, 'control')
+    for (const texture of Array.isArray(textureInputs) ? textureInputs : []) {
         errors.push(...unknownKeys(texture, TEXTURE_INPUT_KEYS, 'parity case texture input'))
     }
-    for (const mesh of Array.isArray(parityCase?.meshInputs) ? parityCase.meshInputs : []) {
+    for (const mesh of Array.isArray(meshInputs) ? meshInputs : []) {
         errors.push(...unknownKeys(mesh, MESH_INPUT_KEYS, 'parity case mesh input'))
     }
-    errors.push(...unknownKeys(parityCase?.tiles, TILES_KEYS, 'parity case tiles'))
-    for (const message of Array.isArray(parityCase?.midiMessages) ? parityCase.midiMessages : []) {
+    errors.push(...unknownKeys(tiles, TILES_KEYS, 'parity case tiles'))
+    for (const message of Array.isArray(midiMessages) ? midiMessages : []) {
         errors.push(...unknownKeys(message, MIDI_MESSAGE_KEYS, 'parity case MIDI message'))
     }
-    for (const midiInput of Array.isArray(parityCase?.midiInputs) ? parityCase.midiInputs : []) {
+    for (const midiInput of Array.isArray(midiInputs) ? midiInputs : []) {
         errors.push(...unknownKeys(midiInput, MIDI_INPUT_KEYS, 'parity case midi input'))
-        for (const note of Array.isArray(midiInput?.notes) ? midiInput.notes : []) {
+        const notes = ownProp(midiInput, 'notes')
+        for (const note of Array.isArray(notes) ? notes : []) {
             errors.push(...unknownKeys(note, MIDI_NOTE_KEYS, 'parity case midi note'))
         }
     }
-    if (parityCase?.schemaVersion !== 1) errors.push('parity case schemaVersion must equal 1')
-    if (!Array.isArray(parityCase?.effects) || parityCase.effects.length === 0) {
+    if (ownProp(parityCase, 'schemaVersion') !== 1) errors.push('parity case schemaVersion must equal 1')
+    const validEffects = isDenseArray(effects) && effects.length > 0
+    if (!validEffects) {
         errors.push('parity case effects must be a non-empty array')
     } else {
-        if (!parityCase.effects.includes(effectId)) {
-            errors.push(`parity case effects must include ${effectId}`)
+        if (!effects.includes(effectId)) {
+            errors.push(`parity case effects must include ${formatDiag(effectId)}`)
         }
-        if (parityCase.effects.some((id) => typeof id !== 'string' ||
+        if (effects.some((id) => typeof id !== 'string' ||
             !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(id))) {
             errors.push('parity case effects contain an invalid effect ID')
         }
     }
-    if (typeof parityCase?.dsl !== 'string' || parityCase.dsl.trim().length === 0) {
+    if (typeof dsl !== 'string' || dsl.trim().length === 0) {
         errors.push('parity case DSL must be non-empty')
     }
-    if (typeof parityCase?.surface !== 'string' || parityCase.surface.trim().length === 0) {
+    if (typeof surface !== 'string' || surface.trim().length === 0) {
         errors.push('parity case surface must be non-empty')
     }
-    if (!Array.isArray(parityCase?.resolution) || parityCase.resolution.length !== 2 ||
-        !parityCase.resolution.every((value) => integerInRange(value, 1, Number.MAX_SAFE_INTEGER))) {
+    if (!isDenseArray(resolution) || resolution.length !== 2 ||
+        !resolution.every((value) => integerInRange(value, 1, Number.MAX_SAFE_INTEGER))) {
         errors.push('parity case resolution must contain two positive integers')
     }
-    if (parityCase?.epsilon !== 0) errors.push('parity case epsilon must be zero')
-    if (parityCase?.requireColorVariation !== true) {
+    if (epsilon !== 0) errors.push('parity case epsilon must be zero')
+    if (requireColorVariation !== true) {
         errors.push('parity case must require color variation')
     }
-    if (parityCase?.settleMs !== undefined &&
-        (!Number.isInteger(parityCase.settleMs) || !integerInRange(parityCase.settleMs, 0, 60000))) {
+    if (settleMs !== undefined &&
+        (!Number.isInteger(settleMs) || !integerInRange(settleMs, 0, 60000))) {
         errors.push('parity case settleMs must be an integer between 0 and 60000')
     }
-    if (parityCase?.textureInputs !== undefined) {
-        if (!Array.isArray(parityCase.textureInputs)) {
+    if (textureInputs !== undefined) {
+        if (!isDenseArray(textureInputs)) {
             errors.push('parity case texture inputs must be an array')
         } else {
-            for (const texture of parityCase.textureInputs) {
-                if (!texture || !parityCase.effects?.includes(texture.effect) ||
-                    typeof texture.uniform !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(texture.uniform) ||
-                    !integerInRange(texture.width, 1, 64) || !integerInRange(texture.height, 1, 64) ||
-                    !Array.isArray(texture.data) || texture.data.length !== texture.width * texture.height * 4 ||
-                    !texture.data.every((value) => integerInRange(value, 0, 255))) {
+            for (const texture of textureInputs) {
+                const texEffect = ownProp(texture, 'effect')
+                const texUniform = ownProp(texture, 'uniform')
+                const texWidth = ownProp(texture, 'width')
+                const texHeight = ownProp(texture, 'height')
+                const texData = ownProp(texture, 'data')
+                if (!isRecord(texture) || !validEffects || !effects.includes(texEffect) ||
+                    typeof texUniform !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(texUniform) ||
+                    !integerInRange(texWidth, 1, 64) || !integerInRange(texHeight, 1, 64) ||
+                    !isDenseArray(texData) || texData.length !== texWidth * texHeight * 4 ||
+                    !texData.every((value) => integerInRange(value, 0, 255))) {
                     errors.push('parity case texture input must name a loaded effect and uniform, with valid dimensions and RGBA bytes')
                 }
             }
         }
     }
-    if (parityCase?.meshInputs !== undefined) {
-        if (!Array.isArray(parityCase.meshInputs)) {
+    if (meshInputs !== undefined) {
+        if (!isDenseArray(meshInputs)) {
             errors.push('parity case mesh inputs must be an array')
         } else {
-            for (const mesh of parityCase.meshInputs) {
-                if (!mesh || typeof mesh.mesh !== 'string' || !/^mesh[0-7]$/.test(mesh.mesh) ||
-                    typeof mesh.path !== 'string' || !/^share\/meshes\/[A-Za-z0-9_-]+\.obj$/.test(mesh.path)) {
+            for (const mesh of meshInputs) {
+                const meshName = ownProp(mesh, 'mesh')
+                const meshPath = ownProp(mesh, 'path')
+                if (!isRecord(mesh) || typeof meshName !== 'string' || !/^mesh[0-7]$/.test(meshName) ||
+                    typeof meshPath !== 'string' || !/^share\/meshes\/[A-Za-z0-9_-]+\.obj$/.test(meshPath)) {
                     errors.push('parity case mesh input must name mesh0-mesh7 and a share/meshes OBJ file')
                 }
             }
         }
     }
-    if (parityCase?.midiInputs !== undefined) {
-        if (!Array.isArray(parityCase.midiInputs)) {
+    if (midiInputs !== undefined) {
+        if (!isDenseArray(midiInputs)) {
             errors.push('parity case midi inputs must be an array')
         } else {
-            for (const midiInput of parityCase.midiInputs) {
-                if (!midiInput || !parityCase.effects?.includes(midiInput.effect) ||
-                    !Array.isArray(midiInput.notes) || midiInput.notes.length === 0) {
+            for (const midiInput of midiInputs) {
+                const inputEffect = ownProp(midiInput, 'effect')
+                const notes = ownProp(midiInput, 'notes')
+                if (!isRecord(midiInput) || !validEffects || !effects.includes(inputEffect) ||
+                    !isDenseArray(notes) || notes.length === 0) {
                     errors.push('parity case midi input must name a loaded effect and at least one note')
                     continue
                 }
-                for (const note of midiInput.notes) {
+                for (const note of notes) {
                     // MidiState keys its channels 1 to 16, as MIDI names them.
-                    if (!note || !integerInRange(note.channel, 1, 16) || !integerInRange(note.key, 0, 127) ||
-                        !integerInRange(note.velocity, 1, 127)) {
+                    if (!isRecord(note) || !integerInRange(ownProp(note, 'channel'), 1, 16) ||
+                        !integerInRange(ownProp(note, 'key'), 0, 127) ||
+                        !integerInRange(ownProp(note, 'velocity'), 1, 127)) {
                         errors.push('parity case midi note must give channel 1-16, key 0-127 and velocity 1-127')
                     }
                 }
             }
         }
     }
-    if (parityCase?.tiles !== undefined) {
-        const tiles = parityCase.tiles
-        const size = tiles?.size
-        const resolution = parityCase?.resolution
-        if (!tiles || typeof tiles !== 'object' || !Array.isArray(size) || size.length !== 2 ||
+    if (tiles !== undefined) {
+        const size = ownProp(tiles, 'size')
+        const renderScale = ownProp(tiles, 'renderScale')
+        if (!isRecord(tiles) || !isDenseArray(size) || size.length !== 2 ||
             !size.every((value) => integerInRange(value, 1, Number.MAX_SAFE_INTEGER)) ||
-            !Array.isArray(resolution) || resolution.length !== 2 ||
+            !isDenseArray(resolution) || resolution.length !== 2 ||
             resolution[0] % size[0] !== 0 || resolution[1] % size[1] !== 0 ||
             (resolution[0] / size[0]) * (resolution[1] / size[1]) < 2) {
             errors.push('parity case tiles must give a tile size that divides the resolution into at least two tiles')
         }
-        if (tiles?.renderScale !== undefined &&
-            (typeof tiles.renderScale !== 'number' || !Number.isFinite(tiles.renderScale) || tiles.renderScale <= 0)) {
+        if (renderScale !== undefined &&
+            (typeof renderScale !== 'number' || !Number.isFinite(renderScale) || renderScale <= 0)) {
             errors.push('parity case tiles renderScale must be a positive number')
         }
     }
-    if (parityCase?.timeline !== undefined) errors.push(...validateTimeline(parityCase.timeline))
+    if (timeline !== undefined) errors.push(...validateTimeline(timeline))
     errors.push(...validateScheduledInputs(parityCase))
-    if (parityCase?.control !== undefined || parityCase?.timeline !== undefined) {
+    if (control !== undefined || timeline !== undefined) {
         errors.push(...validateControl(parityCase))
     }
     return errors
@@ -455,37 +515,39 @@ export const TIMELINE_DEFAULT_LOOP_SECONDS = 10
 const TIMELINE_KEYS = new Set(['frames', 'loopSeconds'])
 
 function timelineLoopSeconds(timeline) {
-    return timeline.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS
+    return ownProp(timeline, 'loopSeconds') ?? TIMELINE_DEFAULT_LOOP_SECONDS
 }
 
 // A timed case renders its frames in order on the fixed-step clock: frame k of a
 // loop of N steps renders at the normalized time k / N, and runs every grid step
 // after the previous frame, so the frames need not be consecutive.
 export function timelineTimes(timeline) {
+    const frames = ownProp(timeline, 'frames')
+    if (!isDenseArray(frames)) throw new TypeError('timeline requires a dense frames array')
     const steps = stepsPerLoop(timelineLoopSeconds(timeline))
-    return timeline.frames.map((frame) => frame / steps)
+    return frames.map((frame) => frame / steps)
 }
 
 function validateTimeline(timeline) {
     const errors = []
-    if (!timeline || typeof timeline !== 'object' || Array.isArray(timeline)) {
+    if (!isRecord(timeline)) {
         return ['parity case timeline must be an object']
     }
     for (const key of Object.keys(timeline)) {
         if (!TIMELINE_KEYS.has(key)) errors.push(`parity case timeline has an unknown field ${key}`)
     }
-    const loopSeconds = timeline.loopSeconds
+    const loopSeconds = ownProp(timeline, 'loopSeconds')
     if (loopSeconds !== undefined && (typeof loopSeconds !== 'number' || !Number.isFinite(loopSeconds) ||
         loopSeconds <= 0 || loopSeconds > 600)) {
         errors.push('parity case timeline loopSeconds must be a number above 0 and at most 600')
         return errors
     }
-    const frames = timeline.frames
+    const frames = ownProp(timeline, 'frames')
     const steps = stepsPerLoop(timelineLoopSeconds(timeline))
     // A render due more steps than the clock's jump limit re-anchors the clock
     // instead of stepping it, so no gap between frames may exceed the limit.
     const limit = jumpLimit(steps)
-    if (!Array.isArray(frames) || frames.length < 2 || frames[0] !== 0 ||
+    if (!isDenseArray(frames) || frames.length < 2 || frames[0] !== 0 ||
         !frames.every((frame, index) => integerInRange(frame, 0, steps - 1) &&
             (index === 0 || (frame > frames[index - 1] && frame - frames[index - 1] <= limit)))) {
         errors.push(`parity case timeline frames must start at 0 and step strictly upward on the grid of ${steps} steps, at most ${limit} steps apart`)
@@ -497,24 +559,31 @@ function validateTimeline(timeline) {
 // frames. An untimed case uploads after its only render, as before.
 function validateScheduledInputs(parityCase) {
     const errors = []
-    const frames = Array.isArray(parityCase?.timeline?.frames) ? parityCase.timeline.frames : null
-    for (const texture of Array.isArray(parityCase?.textureInputs) ? parityCase.textureInputs : []) {
-        if (texture?.afterFrame === undefined) continue
-        if (!frames || !frames.includes(texture.afterFrame)) {
+    const timeline = ownProp(parityCase, 'timeline')
+    const rawFrames = ownProp(timeline, 'frames')
+    const frames = isDenseArray(rawFrames) ? rawFrames : null
+    const textureInputs = ownProp(parityCase, 'textureInputs')
+    for (const texture of isDenseArray(textureInputs) ? textureInputs : []) {
+        const afterFrame = ownProp(texture, 'afterFrame')
+        if (afterFrame === undefined) continue
+        if (!frames || !frames.includes(afterFrame)) {
             errors.push('parity case texture input afterFrame must be one of the timeline frames')
         }
     }
     // A timed case gives its notes as midiMessages, at the frames they reach.
-    if (parityCase?.midiInputs !== undefined && parityCase?.timeline !== undefined) {
+    if (ownProp(parityCase, 'midiInputs') !== undefined && timeline !== undefined) {
         errors.push('parity case midi inputs are the untimed form; a timed case gives its notes as midiMessages')
     }
-    if (parityCase?.midiMessages === undefined) return errors
+    const midiMessages = ownProp(parityCase, 'midiMessages')
+    if (midiMessages === undefined) return errors
     if (!frames) return [...errors, 'parity case MIDI messages need a timeline']
-    if (!Array.isArray(parityCase.midiMessages) || parityCase.midiMessages.length === 0) {
+    if (!isDenseArray(midiMessages) || midiMessages.length === 0) {
         return [...errors, 'parity case MIDI messages must be a non-empty array']
     }
-    for (const message of parityCase.midiMessages) {
-        if (!message || !frames.includes(message.afterFrame) || !isHandledMidiMessage(message.data)) {
+    for (const message of midiMessages) {
+        const afterFrame = ownProp(message, 'afterFrame')
+        const data = ownProp(message, 'data')
+        if (!isRecord(message) || !frames.includes(afterFrame) || !isHandledMidiMessage(data)) {
             errors.push('parity case MIDI message must give afterFrame, one of the timeline frames, and a message the engine handles: ' +
                 'a note off, note on, polyphonic pressure, control change or pitch bend of three bytes, a channel pressure of two, or a clock of one')
         }
@@ -527,7 +596,7 @@ function validateScheduledInputs(parityCase) {
 // reaches the note grid.
 const MIDI_THREE_BYTE_TYPES = new Set([0x80, 0x90, 0xa0, 0xb0, 0xe0])
 function isHandledMidiMessage(data) {
-    if (!Array.isArray(data) || data.length === 0 || !data.every((value) => integerInRange(value, 0, 255))) return false
+    if (!isDenseArray(data) || data.length === 0 || !data.every((value) => integerInRange(value, 0, 255))) return false
     const [status, ...rest] = data
     if (!rest.every((value) => value <= 127)) return false
     if (status === 0xf8) return data.length === 1
@@ -541,9 +610,11 @@ function isHandledMidiMessage(data) {
 // dependence for a timed case, or its output for a producer observed through a
 // consumer. The recorder fails unless the control renders a different frame.
 function validateControl(parityCase) {
-    const control = parityCase.control
+    const control = ownProp(parityCase, 'control')
+    const dsl = ownProp(parityCase, 'dsl')
+    const dslText = typeof dsl === 'string' ? dsl.trim() : ''
     if (typeof control !== 'string' || control.trim().length === 0 ||
-        control.trim() === String(parityCase.dsl ?? '').trim()) {
+        control.trim() === dslText) {
         return ['parity case control must be a DSL that differs from the case: the case with its target\'s contribution disabled (a timed case needs one)']
     }
     return []
@@ -605,15 +676,20 @@ export function validateWgslTextureBindings(repoRoot, effectId, effect) {
     const dir = effectDirectory(repoRoot, effectId)
     const errors = []
 
-    for (const pass of effect?.passes || []) {
-        if (typeof pass.program !== 'string') continue
-        const file = path.join(dir, 'wgsl', `${pass.program}.wgsl`)
+    const passes = ownProp(effect, 'passes')
+    if (!isDenseArray(passes)) return errors
+    for (const pass of passes) {
+        const program = ownProp(pass, 'program')
+        if (typeof program !== 'string') continue
+        const passName = ownProp(pass, 'name') || program
+        const file = path.join(dir, 'wgsl', `${program}.wgsl`)
         if (!fs.existsSync(file)) {
-            errors.push(`${pass.program}.wgsl is missing for pass ${pass.name || pass.program}`)
+            errors.push(`${program}.wgsl is missing for pass ${formatDiag(passName)}`)
             continue
         }
 
-        const inputNames = Object.keys(pass.inputs || {})
+        const inputs = ownProp(pass, 'inputs')
+        const inputNames = isRecord(inputs) ? Object.keys(inputs) : []
         for (const bindingName of sampledTextureBindings(fs.readFileSync(file, 'utf8'))) {
             let inputName = inputNames.includes(bindingName) ? bindingName : null
             if (!inputName && bindingName === 'inputColor' && inputNames.includes('inputTex')) {
@@ -626,7 +702,7 @@ export function validateWgslTextureBindings(repoRoot, effectId, effect) {
 
             if (!inputName) {
                 const expected = inputNames.length > 0 ? inputNames.join(', ') : '(none)'
-                errors.push(`${path.basename(file)} declares texture ${bindingName}, but pass ${pass.name || pass.program} inputs are ${expected}`)
+                errors.push(`${path.basename(file)} declares texture ${bindingName}, but pass ${formatDiag(passName)} inputs are ${expected}`)
             }
         }
     }
@@ -637,14 +713,14 @@ export function validateWgslTextureBindings(repoRoot, effectId, effect) {
 export function validateFrameEvidence(frames, requireColorVariation = false) {
     const errors = []
     for (const [backend, label] of [['webgl2', 'WebGL2'], ['webgpu', 'WebGPU']]) {
-        const frame = frames?.[backend]
-        if (!frame) {
+        const frame = ownProp(frames, backend)
+        if (!isRecord(frame)) {
             errors.push(`${label} frame evidence is missing`)
-        } else if (!(frame.nonzeroRgbPixels > 0)) {
+        } else if (!(ownProp(frame, 'nonzeroRgbPixels') > 0)) {
             errors.push(`${label} frame is empty (zero non-black RGB pixels)`)
-        } else if (!(frame.nonzeroAlphaPixels > 0)) {
+        } else if (!(ownProp(frame, 'nonzeroAlphaPixels') > 0)) {
             errors.push(`${label} frame is fully transparent`)
-        } else if (requireColorVariation && !(frame.uniqueColors > 1)) {
+        } else if (requireColorVariation && !(ownProp(frame, 'uniqueColors') > 1)) {
             errors.push(`${label} frame is flat (fewer than two RGB colors)`)
         }
     }
@@ -656,18 +732,18 @@ function integerInRange(value, minimum, maximum) {
 }
 
 function validateFrameSchema(frame, label, width, height) {
-    if (!frame) return [`${label} frame evidence is missing`]
+    if (!isRecord(frame)) return [`${label} frame evidence is missing`]
     const errors = []
     const pixelCount = width * height
-    if (frame.width !== width) errors.push(`${label} frame width must equal ${width}`)
-    if (frame.height !== height) errors.push(`${label} frame height must equal ${height}`)
-    if (!integerInRange(frame.nonzeroRgbPixels, 0, pixelCount)) {
+    if (ownProp(frame, 'width') !== width) errors.push(`${label} frame width must equal ${width}`)
+    if (ownProp(frame, 'height') !== height) errors.push(`${label} frame height must equal ${height}`)
+    if (!integerInRange(ownProp(frame, 'nonzeroRgbPixels'), 0, pixelCount)) {
         errors.push(`${label} nonzeroRgbPixels must be an integer from 0 to ${pixelCount}`)
     }
-    if (!integerInRange(frame.nonzeroAlphaPixels, 0, pixelCount)) {
+    if (!integerInRange(ownProp(frame, 'nonzeroAlphaPixels'), 0, pixelCount)) {
         errors.push(`${label} nonzeroAlphaPixels must be an integer from 0 to ${pixelCount}`)
     }
-    if (!integerInRange(frame.uniqueColors, 0, pixelCount)) {
+    if (!integerInRange(ownProp(frame, 'uniqueColors'), 0, pixelCount)) {
         errors.push(`${label} uniqueColors must be an integer from 0 to ${pixelCount}`)
     }
     return errors
@@ -675,53 +751,63 @@ function validateFrameSchema(frame, label, width, height) {
 
 export function validateParityAttestation(attestation, expected) {
     const errors = []
-    if (attestation?.schemaVersion !== PARITY_ATTESTATION_SCHEMA_VERSION) {
-        errors.push(`unsupported schema version ${attestation?.schemaVersion ?? 'missing'}`)
+    const schemaVersion = ownProp(attestation, 'schemaVersion')
+    const effect = ownProp(attestation, 'effect')
+    const sourceHash = ownProp(attestation, 'sourceHash')
+    const caseHash = ownProp(attestation, 'caseHash')
+    const expectedEffectId = ownProp(expected, 'effectId')
+    if (schemaVersion !== PARITY_ATTESTATION_SCHEMA_VERSION) {
+        errors.push(`unsupported schema version ${schemaVersion === undefined || schemaVersion === null ? 'missing' : formatDiag(schemaVersion)}`)
     }
-    if (attestation?.effect !== expected.effectId) {
-        errors.push(`effect is ${attestation?.effect ?? 'missing'}, expected ${expected.effectId}`)
+    if (effect !== expectedEffectId) {
+        errors.push(`effect is ${effect === undefined || effect === null ? 'missing' : formatDiag(effect)}, expected ${formatDiag(expectedEffectId)}`)
     }
-    if (attestation?.sourceHash !== expected.sourceHash) {
+    if (sourceHash !== ownProp(expected, 'sourceHash')) {
         errors.push('source hash is stale')
     }
-    if (attestation?.caseHash !== expected.caseHash) {
+    if (caseHash !== ownProp(expected, 'caseHash')) {
         errors.push('parity case hash is stale')
     }
     if (errors.length > 0) return errors
 
-    const [width, height] = expected.resolution || []
+    const expectedResolution = ownProp(expected, 'resolution')
+    const [width, height] = isDenseArray(expectedResolution) ? expectedResolution : []
     if (!integerInRange(width, 1, Number.MAX_SAFE_INTEGER) ||
         !integerInRange(height, 1, Number.MAX_SAFE_INTEGER)) {
         return ['expected parity resolution is invalid']
     }
-    if (expected.epsilon !== 0) {
+    if (ownProp(expected, 'epsilon') !== 0) {
         errors.push('parity case epsilon must be zero')
     }
-    if (!Array.isArray(attestation.resolution) || attestation.resolution.length !== 2 ||
-        attestation.resolution[0] !== width || attestation.resolution[1] !== height) {
+    const resolution = ownProp(attestation, 'resolution')
+    if (!isDenseArray(resolution) || resolution.length !== 2 ||
+        resolution[0] !== width || resolution[1] !== height) {
         errors.push(`attestation resolution must equal ${width}x${height}`)
     }
 
-    errors.push(...validateFrameSchema(attestation.frames?.webgl2, 'WebGL2', width, height))
-    errors.push(...validateFrameSchema(attestation.frames?.webgpu, 'WebGPU', width, height))
-    if (!integerInRange(attestation.execution?.webgl2TargetPasses, 1, Number.MAX_SAFE_INTEGER) ||
-        !integerInRange(attestation.execution?.webgpuTargetPasses, 1, Number.MAX_SAFE_INTEGER)) {
-        errors.push(`attestation must show ${expected.effectId} executed on WebGL2 and WebGPU`)
+    const frames = ownProp(attestation, 'frames')
+    const execution = ownProp(attestation, 'execution')
+    errors.push(...validateFrameSchema(ownProp(frames, 'webgl2'), 'WebGL2', width, height))
+    errors.push(...validateFrameSchema(ownProp(frames, 'webgpu'), 'WebGPU', width, height))
+    if (!integerInRange(ownProp(execution, 'webgl2TargetPasses'), 1, Number.MAX_SAFE_INTEGER) ||
+        !integerInRange(ownProp(execution, 'webgpuTargetPasses'), 1, Number.MAX_SAFE_INTEGER)) {
+        errors.push(`attestation must show ${formatDiag(expectedEffectId)} executed on WebGL2 and WebGPU`)
     }
     if (errors.length > 0) return errors
 
-    errors.push(...validateFrameEvidence(attestation.frames, expected.requireColorVariation))
+    errors.push(...validateFrameEvidence(frames, ownProp(expected, 'requireColorVariation')))
     if (errors.length > 0) return errors
 
-    const parity = attestation.parity
-    if (!parity) return ['pixel parity evidence is missing']
-    if (parity.epsilon !== 0) errors.push('attestation parity epsilon must be zero')
-    if (parity.maxDiff !== 0) errors.push('attestation maximum channel difference must be zero')
-    if (parity.meanDiff !== 0) errors.push('attestation mean channel difference must be zero')
-    if (parity.mismatchCount !== 0) errors.push('attestation mismatch count must be zero')
-    if (parity.mismatchPercent !== 0) errors.push('attestation mismatch percent must be zero')
-    errors.push(...validateTimelineEvidence(attestation.timeline, expected.timeline))
-    errors.push(...validateControlEvidence(attestation.control, expected.control, expected.timeline))
+    const parity = ownProp(attestation, 'parity')
+    if (!isRecord(parity)) return ['pixel parity evidence is missing']
+    if (ownProp(parity, 'epsilon') !== 0) errors.push('attestation parity epsilon must be zero')
+    if (ownProp(parity, 'maxDiff') !== 0) errors.push('attestation maximum channel difference must be zero')
+    if (ownProp(parity, 'meanDiff') !== 0) errors.push('attestation mean channel difference must be zero')
+    if (ownProp(parity, 'mismatchCount') !== 0) errors.push('attestation mismatch count must be zero')
+    if (ownProp(parity, 'mismatchPercent') !== 0) errors.push('attestation mismatch percent must be zero')
+    const expectedTimeline = ownProp(expected, 'timeline')
+    errors.push(...validateTimelineEvidence(ownProp(attestation, 'timeline'), expectedTimeline))
+    errors.push(...validateControlEvidence(ownProp(attestation, 'control'), ownProp(expected, 'control'), expectedTimeline))
     return errors
 }
 
@@ -731,13 +817,16 @@ function validateTimelineEvidence(evidence, timeline) {
     if (timeline === undefined) {
         return evidence === undefined ? [] : ['an untimed parity case carries no timeline evidence']
     }
-    if (!evidence || typeof evidence !== 'object') return ['a timed parity case needs timeline evidence']
+    if (!isRecord(evidence)) return ['a timed parity case needs timeline evidence']
     const errors = []
-    if (!Array.isArray(evidence.frames) || evidence.frames.length !== timeline.frames.length ||
-        evidence.frames.some((frame, index) => frame !== timeline.frames[index])) {
+    const evidenceFrames = ownProp(evidence, 'frames')
+    const timelineFrames = ownProp(timeline, 'frames')
+    if (!isDenseArray(evidenceFrames) || !isDenseArray(timelineFrames) ||
+        evidenceFrames.length !== timelineFrames.length ||
+        evidenceFrames.some((frame, index) => frame !== timelineFrames[index])) {
         errors.push('timeline evidence frames must equal the case timeline frames')
     }
-    if (evidence.loopSeconds !== timelineLoopSeconds(timeline)) {
+    if (ownProp(evidence, 'loopSeconds') !== timelineLoopSeconds(timeline)) {
         errors.push('timeline evidence loopSeconds must equal the case timeline')
     }
     return errors
@@ -753,13 +842,16 @@ function validateControlEvidence(evidence, control, timeline) {
         return evidence === undefined ? [] : ['a parity case without a control carries no control evidence']
     }
     const errors = []
-    if (evidence?.differs?.webgl2 !== true || evidence?.differs?.webgpu !== true) {
+    const differs = ownProp(evidence, 'differs')
+    if (ownProp(differs, 'webgl2') !== true || ownProp(differs, 'webgpu') !== true) {
         errors.push('control evidence must show the control renders a different frame from the case on WebGL2 and WebGPU')
     }
-    const passes = evidence?.targetPasses
-    if (!integerInRange(passes?.webgl2, 0, Number.MAX_SAFE_INTEGER) || !integerInRange(passes?.webgpu, 0, Number.MAX_SAFE_INTEGER)) {
+    const passes = ownProp(evidence, 'targetPasses')
+    const webgl2Passes = ownProp(passes, 'webgl2')
+    const webgpuPasses = ownProp(passes, 'webgpu')
+    if (!integerInRange(webgl2Passes, 0, Number.MAX_SAFE_INTEGER) || !integerInRange(webgpuPasses, 0, Number.MAX_SAFE_INTEGER)) {
         errors.push('control evidence must record the target passes the control ran on WebGL2 and WebGPU')
-    } else if (timeline !== undefined && (passes.webgl2 < 1 || passes.webgpu < 1)) {
+    } else if (timeline !== undefined && (webgl2Passes < 1 || webgpuPasses < 1)) {
         errors.push('a timed case control must run the target on WebGL2 and WebGPU, with its time-dependence disabled')
     }
     return errors
