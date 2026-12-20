@@ -141,3 +141,66 @@ test('w25-camera.mjs formats function ui.control values without undefined and re
         (err) => err instanceof TypeError && /without NUL bytes/i.test(err.message),
     )
 })
+
+test('w25-camera.mjs rejects blank/NUL spec rule entries and fails closed on missing repoRoot or non-object waves.json', () => {
+    const validDef = {
+        capabilities: [{ id: 'noisemaker/program-camera', version: 1 }],
+        globals: {
+            rotation: { type: 'vec3', min: 0, max: 360, ui: { control: 'vector3' } },
+            zoom: { type: 'float' },
+            orbitSpeed: { type: 'int' },
+        },
+    }
+    const validShaders = { main: { glsl: 'viewMatrix', wgsl: 'viewMatrix' } }
+    const rules = ['forbiddenLegacy', 'requiredVec3', 'requiredFloats', 'requiredInts', 'requiredViewGlobals']
+    for (const badEntry of ['   ', 'bad\0key']) {
+        for (const rule of rules) {
+            const spec = {
+                forbiddenLegacy: [],
+                requiredVec3: ['rotation'],
+                requiredFloats: ['zoom'],
+                requiredInts: ['orbitSpeed'],
+                requiredViewGlobals: ['viewMatrix'],
+                rotationRange: [0, 360],
+                [rule]: [badEntry],
+            }
+            const res = auditCameraRenderer('render/custom', {
+                definition: validDef,
+                shaders: validShaders,
+                spec,
+            })
+            assert.equal(res.ok, false, `expected failure for ${rule}=${JSON.stringify(badEntry)}`)
+            assert.ok(
+                res.problems.some((p) => p.includes(`spec.${rule} entries must be non-empty strings without NUL bytes`)),
+                `expected spec.${rule} validation problem, got: ${res.problems.join('; ')}`,
+            )
+        }
+    }
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-camera-eval-'))
+    try {
+        const fileRoot = path.join(tmp, 'file-root')
+        const missingRoot = path.join(tmp, 'missing-root')
+        const emptyDir = path.join(tmp, 'empty-dir')
+        const arrayWavesDir = path.join(tmp, 'array-waves-dir')
+        const validWavesDir = path.join(tmp, 'valid-waves-dir')
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        fs.mkdirSync(emptyDir)
+        fs.mkdirSync(path.join(arrayWavesDir, 'shaders', 'tests', 'fixtures', 'w25'), { recursive: true })
+        fs.writeFileSync(path.join(arrayWavesDir, 'shaders', 'tests', 'fixtures', 'w25', 'waves.json'), '[]\n')
+        fs.mkdirSync(path.join(validWavesDir, 'shaders', 'tests', 'fixtures', 'w25'), { recursive: true })
+        fs.writeFileSync(
+            path.join(validWavesDir, 'shaders', 'tests', 'fixtures', 'w25', 'waves.json'),
+            JSON.stringify({ expectedFailures: { camera: [] } }),
+        )
+
+        assert.throws(() => evaluateCameraFailures([], fileRoot), /existing repoRoot directory/)
+        assert.throws(() => evaluateCameraFailures([], missingRoot), /existing repoRoot directory/)
+        assert.throws(() => evaluateCameraFailures([], arrayWavesDir), /wave file must be a JSON object/)
+        assert.equal(evaluateCameraFailures([], emptyDir).ok, true)
+        assert.equal(evaluateCameraFailures([], validWavesDir).ok, true)
+        assert.equal(evaluateCameraFailures([], fileRoot, { expectedFailures: { camera: [] } }).ok, true)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})

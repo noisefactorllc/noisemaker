@@ -86,6 +86,7 @@ function collectBackendSources(shaders) {
 }
 
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const isValidSpecKey = (value) => typeof value === 'string' && value.trim().length > 0 && !value.includes('\0')
 const isRegularFile = (targetPath) => {
     try {
         return fs.statSync(targetPath).isFile()
@@ -191,8 +192,8 @@ export function auditCameraRenderer(effectId, input = {}) {
     const rawGlobals = ownProp(definition, 'globals')
     const globals = isPlainObject(rawGlobals) ? rawGlobals : {}
     for (const key of listRule('forbiddenLegacy')) {
-        if (typeof key !== 'string' || !key) {
-            problems.push(`${effectId}: spec.forbiddenLegacy entries must be non-empty strings`)
+        if (!isValidSpecKey(key)) {
+            problems.push(`${effectId}: spec.forbiddenLegacy entries must be non-empty strings without NUL bytes`)
             continue
         }
         if (Object.hasOwn(globals, key)) {
@@ -201,8 +202,8 @@ export function auditCameraRenderer(effectId, input = {}) {
     }
 
     for (const key of listRule('requiredVec3')) {
-        if (typeof key !== 'string' || !key) {
-            problems.push(`${effectId}: spec.requiredVec3 entries must be non-empty strings`)
+        if (!isValidSpecKey(key)) {
+            problems.push(`${effectId}: spec.requiredVec3 entries must be non-empty strings without NUL bytes`)
             continue
         }
         const g = ownProp(globals, key)
@@ -218,8 +219,8 @@ export function auditCameraRenderer(effectId, input = {}) {
     }
 
     for (const key of listRule('requiredFloats')) {
-        if (typeof key !== 'string' || !key) {
-            problems.push(`${effectId}: spec.requiredFloats entries must be non-empty strings`)
+        if (!isValidSpecKey(key)) {
+            problems.push(`${effectId}: spec.requiredFloats entries must be non-empty strings without NUL bytes`)
             continue
         }
         const g = ownProp(globals, key)
@@ -229,8 +230,8 @@ export function auditCameraRenderer(effectId, input = {}) {
     }
 
     for (const key of listRule('requiredInts')) {
-        if (typeof key !== 'string' || !key) {
-            problems.push(`${effectId}: spec.requiredInts entries must be non-empty strings`)
+        if (!isValidSpecKey(key)) {
+            problems.push(`${effectId}: spec.requiredInts entries must be non-empty strings without NUL bytes`)
             continue
         }
         const g = ownProp(globals, key)
@@ -270,8 +271,8 @@ export function auditCameraRenderer(effectId, input = {}) {
     if (!wgsl) problems.push(`${effectId}: missing WGSL shader sources`)
 
     for (const uniform of listRule('requiredViewGlobals')) {
-        if (typeof uniform !== 'string' || !uniform) {
-            problems.push(`${effectId}: spec.requiredViewGlobals entries must be non-empty strings`)
+        if (!isValidSpecKey(uniform)) {
+            problems.push(`${effectId}: spec.requiredViewGlobals entries must be non-empty strings without NUL bytes`)
             continue
         }
         const escaped = uniform.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -344,7 +345,13 @@ export function evaluateCameraFailures(failingIds, repoRoot = REPO_ROOT, waveFil
             collected.push(id)
         }
     }
+    if (waveFileOverride === null && !isDirectory(repoRoot)) {
+        throw new Error(`evaluateCameraFailures requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, W25_WAVES_RELATIVE)
+    if (waveFile !== null && !isPlainObject(waveFile)) {
+        throw new Error('evaluateCameraFailures wave file must be a JSON object')
+    }
     const sorted = [...new Set(collected)].sort()
     const expectedFailures = ownProp(waveFile, 'expectedFailures')
     const rawExpectedCamera = ownProp(expectedFailures, 'camera')
