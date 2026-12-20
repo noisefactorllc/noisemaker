@@ -4,7 +4,10 @@ import assert from 'node:assert/strict'
 import { EffectHarness } from './harness_effect.js'
 import { renderCatalogCase } from './portable-catalog-render.mjs'
 import { isRenderableFixture, openCleanPage, parseRunnerArgs } from './scene-composition-harness.mjs'
-import { parseGauntletArgs, urlForEffect } from './gauntlet.mjs'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { parseCompileLine, parseGauntletArgs, urlForEffect, writeCsv } from './gauntlet.mjs'
 import { buildReproUrl, parseReproArgs, summarizeCompileLines } from './repro-noise-hang.mjs'
 import { classifyValidationResult, isIosurfaceRetryable, summarizeReadbackData } from './validate-webgpu-all.mjs'
 
@@ -106,4 +109,35 @@ test('validate-webgpu-all guards Symbol dims, sparse pixel arrays, inherited fie
     sparseErrors[0] = { type: 'error', text: 'IOSurface error' }
     assert.equal(isIosurfaceRetryable({ failed: true, errors: sparseErrors }), false)
     assert.equal(isIosurfaceRetryable(Object.create({ failed: true, readback: { err: 'x' } })), false)
+})
+
+test('gauntlet rejects negative compile durations and malformed or unsafe writeCsv row fields', () => {
+    assert.throws(() => parseCompileLine('[compile-glsl node_0] total=-1.5ms'), RangeError)
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-gauntlet-guards-'))
+    try {
+        const csvPath = path.join(tmpDir, 'out.csv')
+        const baseRow = {
+            effectId: 'synth/noise',
+            status: 'ok',
+            pipelineMs: 10,
+            worstProgramMs: 5,
+            sumProgramMs: 5,
+            programCount: 1,
+            errorCount: 0,
+            compileLines: [],
+        }
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, effectId: 'synth/a,b' }], 'glsl'), TypeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, status: 'ok\ninjected' }], 'glsl'), TypeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, pipelineMs: -1 }], 'glsl'), RangeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, programCount: 1.5 }], 'glsl'), RangeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, errorCount: -1 }], 'glsl'), RangeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, compileLines: 'not-array' }], 'glsl'), TypeError)
+
+        writeCsv(csvPath, [baseRow], 'glsl')
+        const text = fs.readFileSync(csvPath, 'utf8')
+        assert.match(text, /glsl,synth\/noise,ok,10,5\.0,5\.0,1,0,""/)
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
 })

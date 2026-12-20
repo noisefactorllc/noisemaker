@@ -169,8 +169,8 @@ export function parseCompileLine(text) {
                 throw new RangeError(`Malformed millisecond field ${key}=${val}`)
             }
             const parsed = Number(numStr)
-            if (!Number.isFinite(parsed)) {
-                throw new RangeError(`Non-finite millisecond field ${key}=${val}`)
+            if (!Number.isFinite(parsed) || parsed < 0) {
+                throw new RangeError(`Invalid millisecond field ${key}=${val}`)
             }
             val = parsed
         } else if (val.endsWith('b')) {
@@ -388,30 +388,42 @@ export function writeCsv(filePath, results, backend) {
         }
         const effectId = Object.hasOwn(r, 'effectId') ? r.effectId : undefined
         const status = Object.hasOwn(r, 'status') ? r.status : undefined
-        if (typeof effectId !== 'string' || !effectId.trim()) {
-            throw new TypeError(`writeCsv requires an own non-empty string effectId (got ${formatVal(effectId)})`)
+        if (typeof effectId !== 'string' || !effectId.trim() || /[,\r\n"\0]/.test(effectId)) {
+            throw new TypeError(`writeCsv requires an own safe non-empty string effectId (got ${formatVal(effectId)})`)
         }
-        if (typeof status !== 'string' || !status.trim()) {
-            throw new TypeError(`writeCsv requires an own non-empty string status (got ${formatVal(status)})`)
+        if (typeof status !== 'string' || !status.trim() || /[,\r\n"\0]/.test(status)) {
+            throw new TypeError(`writeCsv requires an own safe non-empty string status (got ${formatVal(status)})`)
         }
-        for (const key of ['pipelineMs', 'worstProgramMs', 'sumProgramMs', 'programCount', 'errorCount']) {
+        const metrics = Object.create(null)
+        for (const key of ['pipelineMs', 'worstProgramMs', 'sumProgramMs']) {
             const val = Object.hasOwn(r, key) ? r[key] : undefined
-            if (typeof val !== 'number' || !Number.isFinite(val)) {
-                throw new RangeError(`writeCsv requires finite numeric ${key} (got ${formatVal(val)})`)
+            if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) {
+                throw new RangeError(`writeCsv requires non-negative finite numeric ${key} (got ${formatVal(val)})`)
             }
+            metrics[key] = val
+        }
+        for (const key of ['programCount', 'errorCount']) {
+            const val = Object.hasOwn(r, key) ? r[key] : undefined
+            if (typeof val !== 'number' || !Number.isSafeInteger(val) || val < 0) {
+                throw new RangeError(`writeCsv requires non-negative safe integer ${key} (got ${formatVal(val)})`)
+            }
+            metrics[key] = val
         }
         const rawCompileLines = Object.hasOwn(r, 'compileLines') ? r.compileLines : undefined
         const compileLines = []
-        if (Array.isArray(rawCompileLines)) {
+        if (rawCompileLines !== undefined) {
+            if (!Array.isArray(rawCompileLines)) {
+                throw new TypeError('writeCsv compileLines must be an array of strings when provided')
+            }
             for (let j = 0; j < rawCompileLines.length; j++) {
-                if (!Object.hasOwn(rawCompileLines, j) || typeof rawCompileLines[j] !== 'string') {
+                if (!Object.hasOwn(rawCompileLines, j) || typeof rawCompileLines[j] !== 'string' || rawCompileLines[j].includes('\0')) {
                     throw new TypeError('writeCsv compileLines entries must be dense strings')
                 }
                 compileLines.push(rawCompileLines[j])
             }
         }
         const compileLinesEscaped = compileLines.join(' || ').replace(/"/g, '""')
-        rows.push(`${backend},${effectId},${status},${r.pipelineMs},${r.worstProgramMs.toFixed(1)},${r.sumProgramMs.toFixed(1)},${r.programCount},${r.errorCount},"${compileLinesEscaped}"`)
+        rows.push(`${backend},${effectId},${status},${metrics.pipelineMs},${metrics.worstProgramMs.toFixed(1)},${metrics.sumProgramMs.toFixed(1)},${metrics.programCount},${metrics.errorCount},"${compileLinesEscaped}"`)
     }
     writeFileSync(filePath, rows.join('\n') + '\n', { flag: 'a' })
 }
