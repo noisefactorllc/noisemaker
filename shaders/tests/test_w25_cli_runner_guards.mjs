@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseIntegerMathArgs } from '../../scripts/check-w25-integer-math.mjs'
+import * as intMathMod from '../../scripts/check-w25-integer-math.mjs'
+
+const { parseIntegerMathArgs, scanCatalogFloatHashes } = intMathMod
 import { parseLoopCheckArgs } from '../../scripts/check-w25-loops.mjs'
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
 
@@ -70,4 +74,34 @@ test('parseNoiseRangeArgs and parseIntegerMathArgs validate CLI flags strictly',
 
     assert.deepEqual(parseIntegerMathArgs(['--write-expected']), { writeExpected: true })
     assert.throws(() => parseIntegerMathArgs(['--unknown']), /Unknown argument/)
+})
+
+test('check-w25-integer-math rejects missing or file-backed shaders/effects directories and guards isDirectEntry argv1', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-intmath-effects-dir-'))
+    try {
+        const emptyRepo = path.join(tmp, 'empty-repo')
+        fs.mkdirSync(emptyRepo, { recursive: true })
+        await assert.rejects(
+            () => scanCatalogFloatHashes(emptyRepo),
+            /requires an existing shaders\/effects directory/,
+        )
+
+        const fileEffectsRepo = path.join(tmp, 'file-effects-repo')
+        fs.mkdirSync(path.join(fileEffectsRepo, 'shaders'), { recursive: true })
+        fs.writeFileSync(path.join(fileEffectsRepo, 'shaders', 'effects'), 'not a dir\n')
+        await assert.rejects(
+            () => scanCatalogFloatHashes(fileEffectsRepo),
+            /requires an existing shaders\/effects directory/,
+        )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(typeof intMathMod.isDirectEntry, 'function')
+    assert.equal(intMathMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'check-w25-integer-math.mjs')), true)
+    assert.equal(intMathMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'check-w25-loops.mjs')), false)
+    assert.equal(intMathMod.isDirectEntry(''), false)
+    assert.equal(intMathMod.isDirectEntry(null), false)
+    assert.equal(intMathMod.isDirectEntry({}), false)
+    assert.equal(intMathMod.isDirectEntry(123), false)
 })

@@ -120,6 +120,9 @@ export async function scanCatalogFloatHashes(repoRoot = REPO_ROOT) {
         throw new Error(`scanCatalogFloatHashes requires an existing repoRoot directory: ${repoRoot}`)
     }
     const effectsRoot = path.join(repoRoot, 'shaders/effects')
+    if (!isDirectory(effectsRoot)) {
+        throw new Error(`scanCatalogFloatHashes requires an existing shaders/effects directory: ${effectsRoot}`)
+    }
     const catalog = effectDirectories(effectsRoot)
     const failingIds = []
     const hitsByEffect = new Map()
@@ -222,12 +225,12 @@ async function main() {
     }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 
