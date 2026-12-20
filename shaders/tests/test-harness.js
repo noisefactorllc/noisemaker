@@ -220,7 +220,7 @@ async function augmentFrameMetrics(session, result) {
         result.metrics.is_no_animation = isNoAnimation(temporalDiff)
         result.metrics.is_low_variety = isLowVariety(result.metrics.unique_sampled_colors)
     } catch (err) {
-        markProbeFailure(String(err?.message || err))
+        markProbeFailure(formatVal(err?.message ?? err))
     }
     return result
 }
@@ -300,6 +300,11 @@ function ownOptionalArray(obj, key, ownerName) {
     if (!Array.isArray(val)) {
         throw new TypeError(`${ownerName}.${key} must be an array`)
     }
+    for (let i = 0; i < val.length; i++) {
+        if (!Object.hasOwn(val, i)) {
+            throw new TypeError(`${ownerName}.${key} must not contain sparse holes`)
+        }
+    }
     return val
 }
 
@@ -327,13 +332,20 @@ export function parseArgs(args = process.argv.slice(2)) {
         verbose: false
     }
 
+    const setBackend = (nextBackend) => {
+        if (parsed.backend && parsed.backend !== nextBackend) {
+            throw new Error(`Conflicting backend flags: ${parsed.backend} vs ${nextBackend}`)
+        }
+        parsed.backend = nextBackend
+    }
+
     for (let i = 0; i < args.length; i++) {
         if (!Object.hasOwn(args, i)) {
-            throw new TypeError('CLI arguments must be strings')
+            throw new TypeError('CLI arguments must be strings without NUL bytes')
         }
         const arg = args[i]
-        if (typeof arg !== 'string') {
-            throw new TypeError('CLI arguments must be strings')
+        if (typeof arg !== 'string' || arg.includes('\0')) {
+            throw new TypeError('CLI arguments must be strings without NUL bytes')
         }
 
         if (arg === '--effects') {
@@ -359,11 +371,11 @@ export function parseArgs(args = process.argv.slice(2)) {
             if (raw !== 'webgl2' && raw !== 'webgpu') {
                 throw new Error(`Invalid --backend value "${raw}": expected webgl2 or webgpu`)
             }
-            parsed.backend = raw
+            setBackend(raw)
         } else if (arg === '--webgl2' || arg === '--glsl') {
-            parsed.backend = 'webgl2'
+            setBackend('webgl2')
         } else if (arg === '--webgpu' || arg === '--wgsl') {
-            parsed.backend = 'webgpu'
+            setBackend('webgpu')
         } else if (arg === '--all') {
             parsed.runAll = true
         } else if (arg === '--benchmark') {
@@ -398,8 +410,8 @@ export function parseArgs(args = process.argv.slice(2)) {
         } else if (arg.startsWith('-')) {
             throw new Error(`Unknown flag: ${arg}`)
         } else {
-            if (arg.includes('\0')) {
-                throw new Error('Effect pattern must be without NUL bytes')
+            if (!arg.trim()) {
+                throw new Error('Effect pattern must not be empty')
             }
             // Legacy support: positional argument is a pattern
             parsed.effects.push(arg)
@@ -1060,13 +1072,14 @@ async function testEffect(session, effectId, options) {
     // Only skip these in CI - locally we want to see everything
     const isKnownBenignCI = (msg) => {
         if (!process.env.CI) return false
-        if (msg.text.includes('GPU stall due to ReadPixels')) return true
-        if (msg.text.includes('GL Driver Message') && msg.text.includes('Performance')) return true
+        const text = typeof msg?.text === 'string' ? msg.text : ''
+        if (text.includes('GPU stall due to ReadPixels')) return true
+        if (text.includes('GL Driver Message') && text.includes('Performance')) return true
         return false
     }
 
     results.consoleErrors = allConsoleMessages.filter(m =>
-        (m.type === 'error' || m.type === 'warning' || m.type === 'pageerror') &&
+        (m?.type === 'error' || m?.type === 'warning' || m?.type === 'pageerror') &&
         !isKnownBenignCI(m)
     )
 
@@ -1074,7 +1087,8 @@ async function testEffect(session, effectId, options) {
         console.log(`  ❌ console errors: ${results.consoleErrors.length} error(s)/warning(s)`)
         // Always show console errors. Any spam is bad
         for (const msg of results.consoleErrors.slice(0, 10)) {
-            console.log(`    ${msg.type}: ${msg.text.slice(0, 300)}`)
+            const text = typeof msg?.text === 'string' ? msg.text : formatVal(msg?.text ?? '')
+            console.log(`    ${formatVal(msg?.type ?? 'unknown')}: ${text.slice(0, 300)}`)
         }
     }
 
@@ -1123,7 +1137,7 @@ async function runDescribeMode(args) {
             console.log(JSON.stringify(audit, null, 2))
         } catch (error) {
             loadFailures++
-            console.log(`❌ ${effectId}: schema unavailable: ${error.message}`)
+            console.log(`❌ ${effectId}: schema unavailable: ${formatVal(error?.message ?? error)}`)
         }
     }
     if (loadFailures > 0) {
@@ -1133,6 +1147,29 @@ async function runDescribeMode(args) {
 }
 
 const SOFTWARE_ADAPTER = /swiftshader|llvmpipe|lavapipe|softpipe|software|basic render|\bwarp\b/i
+
+export function evaluateWebGpuAdapter(adapter) {
+    if (adapter === null || adapter === undefined) {
+        return 'WebGPU adapter: none available'
+    }
+    if (!isPlainObject(adapter)) {
+        throw new TypeError('evaluateWebGpuAdapter requires an adapter object or null')
+    }
+    const readField = (key) => {
+        const value = ownProp(adapter, key)
+        return value === undefined || value === null ? '' : formatVal(value)
+    }
+    const vendor = readField('vendor')
+    const architecture = readField('architecture')
+    const device = readField('device')
+    const description = readField('description')
+    const fallback = ownProp(adapter, 'fallback') === true
+    if (fallback) return 'WebGPU adapter is a fallback adapter'
+    if (SOFTWARE_ADAPTER.test(`${vendor} ${architecture} ${device} ${description}`)) {
+        return 'WebGPU adapter is a software rasterizer'
+    }
+    return null
+}
 
 /**
  * Print the WebGPU adapter the session's browser gets, and return why its
@@ -1152,12 +1189,10 @@ async function checkWebGpuAdapter(session) {
             fallback: info.isFallbackAdapter === true || gpu.isFallbackAdapter === true,
         }
     })
-    if (!adapter) return 'WebGPU adapter: none available'
+    if (!adapter) return evaluateWebGpuAdapter(adapter)
     const { vendor, architecture, device, description, fallback } = adapter
     console.log(`WebGPU adapter: vendor=${vendor} architecture=${architecture} device=${device} description="${description}" fallback=${fallback}`)
-    if (fallback) return 'WebGPU adapter is a fallback adapter'
-    if (SOFTWARE_ADAPTER.test(`${vendor} ${architecture} ${device} ${description}`)) return 'WebGPU adapter is a software rasterizer'
-    return null
+    return evaluateWebGpuAdapter(adapter)
 }
 
 async function main() {
