@@ -141,3 +141,47 @@ test('installMatchedParticleWorkload and readMatchedParticleCount validate rende
         )
     }
 })
+
+test('matched-particle-workload rejects inherited graph collections, NUL scopes, and empty surface.read IDs', async () => {
+    const renderer = {
+        async _createRuntime() {
+            return { compilePrograms() {} }
+        },
+    }
+    installMatchedParticleWorkload(renderer, 1024)
+    const base = graph()
+
+    await assert.rejects(
+        () => renderer._createRuntime('', {
+            graph: Object.assign(Object.create({ textures: base.textures }), { passes: base.passes }),
+        }),
+        (err) => err instanceof TypeError && /textures/i.test(err.message),
+    )
+
+    await assert.rejects(
+        () => renderer._createRuntime('', {
+            graph: Object.assign(Object.create({ passes: base.passes }), { textures: base.textures }),
+        }),
+        (err) => err instanceof TypeError && /passes/i.test(err.message),
+    )
+
+    const nulScope = 'stateSize_\0node_2'
+    await assert.rejects(
+        () => renderer._createRuntime('', {
+            graph: {
+                textures: new Map([[surfaceId, { width: { param: nulScope }, height: { param: nulScope } }]]),
+                passes: [{ uniforms: { stateSize: 1024, [nulScope]: 1024 } }],
+            },
+        }),
+        /same scoped size/,
+    )
+
+    assert.throws(
+        () => readMatchedParticleCount({
+            graph: graph(),
+            surfaces: new Map([['xyz_node_2', { read: '' }]]),
+            backend: { textures: new Map([['', { width: 1024, height: 1024 }]]) },
+        }, 1024),
+        /Expected a 1024x1024 particle texture/,
+    )
+})

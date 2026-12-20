@@ -33,7 +33,8 @@ function particleTexture(graph) {
     if (!graph || typeof graph !== 'object' || Array.isArray(graph)) {
         throw new TypeError('matched particle workload requires a graph object')
     }
-    if (!graph.textures || typeof graph.textures === 'string' || typeof graph.textures[Symbol.iterator] !== 'function') {
+    const graphTextures = ownProp(graph, 'textures')
+    if (!graphTextures || typeof graphTextures === 'string' || typeof graphTextures[Symbol.iterator] !== 'function') {
         throw new TypeError('matched particle workload requires an iterable graph.textures collection')
     }
     const textures = []
@@ -44,12 +45,12 @@ function particleTexture(graph) {
             textures.push([id, texture])
         }
     }
-    if (Array.isArray(graph.textures)) {
-        for (let i = 0; i < graph.textures.length; i++) {
-            if (Object.hasOwn(graph.textures, i)) collect(graph.textures[i])
+    if (Array.isArray(graphTextures)) {
+        for (let i = 0; i < graphTextures.length; i++) {
+            if (Object.hasOwn(graphTextures, i)) collect(graphTextures[i])
         }
     } else {
-        for (const entry of graph.textures) collect(entry)
+        for (const entry of graphTextures) collect(entry)
     }
     if (textures.length !== 1) {
         throw new Error('A matched workload must have one scoped particle texture')
@@ -64,18 +65,19 @@ function matchParticleGraph(graph, stateSize) {
         throw new TypeError('The scoped particle texture metadata must be an object')
     }
     const scope = ownProp(ownProp(texture, 'width'), 'param')
-    if (typeof scope !== 'string' || !scope.startsWith('stateSize_') || ownProp(ownProp(texture, 'height'), 'param') !== scope) {
+    if (typeof scope !== 'string' || !scope.startsWith('stateSize_') || scope.includes('\0') || ownProp(ownProp(texture, 'height'), 'param') !== scope) {
         throw new Error('The particle texture must use the same scoped size on both axes')
     }
-    if (!Array.isArray(graph.passes)) {
+    const graphPasses = ownProp(graph, 'passes')
+    if (!Array.isArray(graphPasses)) {
         throw new TypeError('matched particle workload requires a graph.passes array')
     }
-    for (let i = 0; i < graph.passes.length; i++) {
-        if (!Object.hasOwn(graph.passes, i) || !isPlainRecord(graph.passes[i])) {
+    for (let i = 0; i < graphPasses.length; i++) {
+        if (!Object.hasOwn(graphPasses, i) || !isPlainRecord(graphPasses[i])) {
             throw new TypeError('matched particle workload graph.passes entries must be objects')
         }
     }
-    const passes = graph.passes.filter((pass) => {
+    const passes = graphPasses.filter((pass) => {
         const uniforms = ownProp(pass, 'uniforms')
         return isPlainRecord(uniforms) && Object.hasOwn(uniforms, scope)
     })
@@ -128,7 +130,7 @@ export function readMatchedParticleCount(pipeline, stateSize) {
     const [id] = particleTexture(pipeline.graph)
     const surface = pipeline.surfaces.get(id.slice('global_'.length))
     const readId = ownProp(surface, 'read')
-    const texture = typeof readId === 'string' ? pipeline.backend.textures.get(readId) : undefined
+    const texture = typeof readId === 'string' && readId.length > 0 ? pipeline.backend.textures.get(readId) : undefined
     const texWidth = ownProp(texture, 'width')
     const texHeight = ownProp(texture, 'height')
     if (!isPlainRecord(texture) || texWidth !== stateSize || texHeight !== stateSize) {
