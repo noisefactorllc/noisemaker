@@ -116,6 +116,78 @@ test('scene-viewer formatError and fallbackExtractEffectNamesFromDsl handle malf
   )
 })
 
+test('scene-viewer skips sparse dependency/observer holes and guards optional DOM methods', async () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/scene-viewer.js'), 'utf8')
+  const container = new MockElement('div')
+  const canvas = { width: 320, height: 240 } // headless canvas without style or setAttribute
+  const select = new MockElement('select')
+  const codeInput = { value: '', addEventListener() {} } // minimal input without setAttribute/removeAttribute
+  const statusEl = { textContent: '' } // minimal status without classList
+  const loadingEl = { textContent: '' } // minimal indicator without style
+  container.querySelector = (sel) => {
+    if (sel === '.scene-viewer-canvas') return canvas
+    if (sel === '.scene-viewer-select') return select
+    if (sel === '.scene-viewer-code') return codeInput
+    if (sel === '.scene-viewer-status') return statusEl
+    if (sel === '.scene-viewer-loading') return loadingEl
+    return null
+  }
+  const loadedDeps = []
+  let stopCalls = 0
+  let startCalls = 0
+  let observerCb = null
+
+  const sandbox = {
+    window: {
+      location: { pathname: '/shaders/scene/' },
+      NoisemakerShadersCore: {
+        extractEffectNamesFromDsl: () => vm.runInContext('[, { effectId: "synth/realDep" }]', vmCtx),
+        CanvasRenderer: class {
+          constructor() {
+            this.manifest = { 'synth/realDep': {}, 'synth/pollutedDep': {} }
+            this.loadedEffects = new Set()
+          }
+          async loadManifest() {}
+          async loadEffects(ids) { loadedDeps.push(...ids) }
+          async compile() {}
+          start() { startCalls++ }
+          stop() { stopCalls++ }
+          async render() {}
+        },
+      },
+    },
+    IntersectionObserver: class {
+      constructor(cb) { observerCb = cb }
+      observe() {}
+    },
+    document: {
+      readyState: 'complete',
+      documentElement: {},
+      querySelectorAll: (sel) => (sel === '.scene-viewer-container' ? [container] : []),
+      createElement: (tag) => new MockElement(tag),
+    },
+    console: { error() {}, log() {}, warn() {} },
+    setTimeout,
+  }
+  const vmCtx = vm.createContext(sandbox)
+  vm.runInContext('Object.defineProperty(Array.prototype, 0, { value: { effectId: "synth/pollutedDep", isIntersecting: false }, configurable: true, writable: true })', vmCtx)
+
+  vm.runInContext(src, vmCtx)
+  for (let i = 0; i < 8; i++) await flushMicrotasks()
+
+  // 1. Sparse effectsInDsl skipped polluted index 0 and only loaded realDep; headless DOM did not throw
+  assert.deepEqual(loadedDeps, ['synth/realDep'])
+  assert.equal(startCalls, 1)
+  assert.equal(container.dataset.ready, 'true')
+
+  // 2. Sparse IntersectionObserver entries must skip polluted index 0 (which has isIntersecting: false)
+  assert.equal(typeof observerCb, 'function')
+  const sparseEntries = vm.runInContext('[, { isIntersecting: true }]', vmCtx)
+  observerCb(sparseEntries)
+  assert.equal(stopCalls, 0)
+  assert.equal(startCalls, 2)
+})
+
 test('effect-reference escapes init errors, guards stale async selections, and preserves typed choices', async () => {
   const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/effect-reference.js'), 'utf8')
 

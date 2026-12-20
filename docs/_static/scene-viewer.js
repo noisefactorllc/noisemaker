@@ -424,20 +424,22 @@
             if (!loadingIndicator) return;
             if (text) {
                 loadingIndicator.textContent = text;
-                loadingIndicator.style.display = 'block';
+                if (loadingIndicator.style) loadingIndicator.style.display = 'block';
             } else {
-                loadingIndicator.style.display = 'none';
+                if (loadingIndicator.style) loadingIndicator.style.display = 'none';
             }
         }
 
         function setStatus(message, isError) {
             if (!statusEl) return;
             statusEl.textContent = message;
-            statusEl.classList.toggle('scene-viewer-status--error', !!isError);
+            if (typeof statusEl.classList?.toggle === 'function') {
+                statusEl.classList.toggle('scene-viewer-status--error', !!isError);
+            }
             if (isError) {
-                codeInput.setAttribute('aria-invalid', 'true');
+                if (typeof codeInput.setAttribute === 'function') codeInput.setAttribute('aria-invalid', 'true');
             } else {
-                codeInput.removeAttribute('aria-invalid');
+                if (typeof codeInput.removeAttribute === 'function') codeInput.removeAttribute('aria-invalid');
             }
         }
 
@@ -454,7 +456,9 @@
         const initialExample = SCENE_EXAMPLES.find((ex) => ex.id === requestedDefault) || SCENE_EXAMPLES[0];
         select.value = initialExample.id;
         codeInput.value = initialExample.dsl;
-        canvas.setAttribute('aria-label', `Live 3D scene: ${initialExample.label} — ${initialExample.description}`);
+        if (typeof canvas.setAttribute === 'function') {
+            canvas.setAttribute('aria-label', `Live 3D scene: ${initialExample.label} — ${initialExample.description}`);
+        }
 
         setLoading('Loading scene renderer...');
 
@@ -511,7 +515,9 @@
         } else if (typeof IntersectionObserver !== 'undefined') {
             const observer = new IntersectionObserver((entries) => {
                 if (!Array.isArray(entries)) return;
-                for (const entry of entries) {
+                for (let i = 0; i < entries.length; i++) {
+                    if (!Object.hasOwn(entries, i)) continue;
+                    const entry = entries[i];
                     if (!entry) continue;
                     if (entry.isIntersecting) {
                         resumeRendering();
@@ -523,11 +529,13 @@
             observer.observe(container);
         }
 
-        window.addEventListener('pagehide', () => {
-            if (renderer && typeof renderer.stop === 'function') {
-                renderer.stop();
-            }
-        });
+        if (typeof window.addEventListener === 'function') {
+            window.addEventListener('pagehide', () => {
+                if (renderer && typeof renderer.stop === 'function') {
+                    renderer.stop();
+                }
+            });
+        }
 
         try {
             renderer = new CanvasRenderer({
@@ -562,16 +570,22 @@
         async function runProgram(dsl, sceneLabel) {
             const currentRun = ++runSequence;
             setLoading('Compiling scene...');
-            canvas.style.opacity = '0.5';
+            if (canvas.style) canvas.style.opacity = '0.5';
 
             try {
-                const rawEffects = extractEffects(dsl, renderer.manifest || {});
+                const rawEffects = extractEffects.call(core, dsl, renderer.manifest || {});
                 const effectsInDsl = Array.isArray(rawEffects) ? rawEffects : [];
                 const loadedSet = renderer.loadedEffects;
                 const manifest = renderer.manifest && typeof renderer.manifest === 'object' && !Array.isArray(renderer.manifest) ? renderer.manifest : null;
-                const needed = effectsInDsl
-                    .map((e) => (e && typeof e === 'object' && !Array.isArray(e) && Object.hasOwn(e, 'effectId') ? e.effectId : null))
-                    .filter((id) => typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]);
+                const needed = [];
+                for (let i = 0; i < effectsInDsl.length; i++) {
+                    if (!Object.hasOwn(effectsInDsl, i)) continue;
+                    const e = effectsInDsl[i];
+                    const id = e && typeof e === 'object' && !Array.isArray(e) && Object.hasOwn(e, 'effectId') ? e.effectId : null;
+                    if (typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]) {
+                        needed.push(id);
+                    }
+                }
 
                 if (needed.length > 0 && typeof renderer.loadEffects === 'function') {
                     setLoading('Loading effects...');
@@ -593,7 +607,7 @@
                     if (currentRun !== runSequence) return;
                 }
 
-                canvas.style.opacity = '1';
+                if (canvas.style) canvas.style.opacity = '1';
                 setLoading(null);
                 setStatus(sceneLabel ? `${sceneLabel} — ${runHint}` : `Compiled — ${runHint}`, false);
                 if (container.dataset) {
@@ -602,7 +616,7 @@
             } catch (err) {
                 if (currentRun !== runSequence) return;
                 console.error('Scene compile failed:', err);
-                canvas.style.opacity = '1';
+                if (canvas.style) canvas.style.opacity = '1';
                 setLoading(null);
                 setStatus(`Compilation failed: ${formatError(err)}`, true);
             }
@@ -614,7 +628,9 @@
 
         function loadExample(example) {
             codeInput.value = example.dsl;
-            canvas.setAttribute('aria-label', `Live 3D scene: ${example.label} — ${example.description}`);
+            if (typeof canvas.setAttribute === 'function') {
+                canvas.setAttribute('aria-label', `Live 3D scene: ${example.label} — ${example.description}`);
+            }
             runProgram(example.dsl, example.label);
         }
 
