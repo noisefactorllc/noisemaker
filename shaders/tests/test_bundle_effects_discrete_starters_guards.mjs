@@ -86,3 +86,16 @@ test('check-w25-starters guards array definitions/textures/non-object outputs an
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
 })
+
+test('check-w25-discrete-ints validates all CLI entries upfront including trailing non-strings and sparse fixture holes', () => {
+    assert.throws(() => parseDiscreteIntArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseDiscreteIntArgs(['--fixture', 'a.json', '--fixture', 'b.json', 123]), TypeError)
+    const sparseFixture = ['--fixture', undefined]
+    delete sparseFixture[1]
+    Object.defineProperty(Array.prototype, 1, { value: 'inherited.json', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseDiscreteIntArgs(sparseFixture), TypeError)
+    } finally {
+        delete Array.prototype[1]
+    }
+})

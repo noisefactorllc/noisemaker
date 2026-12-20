@@ -293,20 +293,18 @@ export function parseDiscreteIntArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseDiscreteIntArgs requires an argument array')
     }
-    const args = { fixture: null }
     for (let i = 0; i < argv.length; i++) {
         if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseDiscreteIntArgs entries must be strings')
         }
+    }
+    const args = { fixture: null }
+    for (let i = 0; i < argv.length; i++) {
         if (argv[i] === '--fixture') {
             if (args.fixture !== null) {
                 throw new Error('--fixture may only be passed once')
             }
-            const hasValue = Object.hasOwn(argv, i + 1)
-            if (hasValue && typeof argv[i + 1] !== 'string') {
-                throw new TypeError('parseDiscreteIntArgs entries must be strings')
-            }
-            const value = hasValue ? argv[i + 1] : undefined
+            const value = i + 1 < argv.length ? argv[i + 1] : undefined
             if (value === undefined || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path')
             }
