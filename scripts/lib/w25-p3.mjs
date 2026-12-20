@@ -76,6 +76,48 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isWithinDir(baseDir, targetPath) {
+    const rel = path.relative(baseDir, targetPath)
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+}
+
+function readRepoJsonFile(resolvedRepoRoot, relativePath, label) {
+    if (typeof relativePath !== 'string' || !relativePath.trim() || relativePath.includes('\0')) {
+        throw new Error(`${label} must be a non-empty relative path without NUL bytes`)
+    }
+    if (path.isAbsolute(relativePath)) {
+        throw new Error(`${label} must stay within repository root: ${relativePath}`)
+    }
+    const candidate = path.resolve(resolvedRepoRoot, relativePath)
+    if (!isWithinDir(resolvedRepoRoot, candidate)) {
+        throw new Error(`${label} escapes repository root: ${relativePath}`)
+    }
+    if (!isRegularFile(candidate)) {
+        throw new Error(`${label} must be an existing regular file: ${relativePath}`)
+    }
+    const realTarget = fs.realpathSync(candidate)
+    if (!isWithinDir(resolvedRepoRoot, realTarget)) {
+        throw new Error(`${label} escapes repository root: ${relativePath}`)
+    }
+    return JSON.parse(fs.readFileSync(realTarget, 'utf8'))
+}
+
 function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
@@ -239,7 +281,11 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     if (typeof manifestRel !== 'string' || !manifestRel.trim() || manifestRel.includes('\0')) {
         throw new TypeError('loadP3Cases requires a non-empty manifestRel path without NUL bytes')
     }
-    const config = JSON.parse(fs.readFileSync(path.join(repoRoot, manifestRel), 'utf8'))
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`loadP3Cases repoRoot must be an existing directory: ${repoRoot}`)
+    }
+    const resolvedRepoRoot = fs.realpathSync(repoRoot)
+    const config = readRepoJsonFile(resolvedRepoRoot, manifestRel, 'manifestRel')
     if (!isPlainRecord(config)) {
         throw new Error(`${manifestRel} must be a JSON object`)
     }
@@ -251,11 +297,11 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     if (typeof migratedOriginalsPath !== 'string' || !migratedOriginalsPath) {
         throw new Error(`${manifestRel} must declare a string migratedOriginalsPath`)
     }
-    const corpus = JSON.parse(fs.readFileSync(path.join(repoRoot, corpusPath), 'utf8'))
+    const corpus = readRepoJsonFile(resolvedRepoRoot, corpusPath, 'corpusPath')
     if (!isPlainRecord(corpus)) {
         throw new Error(`${corpusPath} must be a JSON object`)
     }
-    const migratedDoc = JSON.parse(fs.readFileSync(path.join(repoRoot, migratedOriginalsPath), 'utf8'))
+    const migratedDoc = readRepoJsonFile(resolvedRepoRoot, migratedOriginalsPath, 'migratedOriginalsPath')
     if (!isPlainRecord(migratedDoc)) {
         throw new Error(`${migratedOriginalsPath} must be a JSON object`)
     }
@@ -278,7 +324,7 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     const {
         entries: legacyStateSizeRefEntries,
         lookup: legacyStateSizeRefLookup,
-    } = parseLegacyStateSizeRefEntries(ownProp(config, 'legacyStateSizeRefIds') || [])
+    } = parseLegacyStateSizeRefEntries(ownProp(config, 'legacyStateSizeRefIds') ?? [])
     const corpusCases = []
 
     const rawCorpusCases = ownProp(corpus, 'cases')
@@ -286,11 +332,14 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         if (!isPlainRecord(entry)) continue
         const entryId = ownProp(entry, 'id')
         const entryCase = ownProp(entry, 'case')
-        const group = String(entryId || '').split('/')[0]
+        if (typeof entryId !== 'string' || !entryId.trim()) continue
+        const group = entryId.split('/')[0]
         if (!allowedGroups.has(group)) continue
         if (typeof entryCase !== 'string' || !entryCase.endsWith('.json')) continue
-        const caseFile = path.join(repoRoot, entryCase)
-        const caseDoc = JSON.parse(fs.readFileSync(caseFile, 'utf8'))
+        const caseDoc = readRepoJsonFile(resolvedRepoRoot, entryCase, `case ${entryId}`)
+        if (!isPlainRecord(caseDoc)) {
+            throw new Error(`${entryCase} must be a JSON object`)
+        }
         const originalDsl = (Object.hasOwn(originalDslOverrides, entryCase) ? originalDslOverrides[entryCase] : null)
             ?? originalDslByFile.get(entryCase)
             ?? ownProp(caseDoc, 'dsl')
@@ -369,7 +418,7 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         }
     })
 
-    const { entries: uniformAllowedEntries, lookup: uniformAllowedLookup } = parseUniformAllowedEntries(ownProp(config, 'uniformAllowedIds') || [])
+    const { entries: uniformAllowedEntries, lookup: uniformAllowedLookup } = parseUniformAllowedEntries(ownProp(config, 'uniformAllowedIds') ?? [])
     const corpusIds = new Set(corpusCases.map((c) => c.id))
     for (const refEntry of legacyStateSizeRefEntries) {
         if (!corpusIds.has(refEntry.id)) {
@@ -456,6 +505,9 @@ export async function resolveLineRelease(
     if (!res?.ok) {
         throw new Error(`Failed to resolve 1.x release metadata from ${metaUrl}: HTTP ${formatVal(res?.status)}`)
     }
+    if (typeof res.json !== 'function') {
+        throw new Error(`Invalid deployment-meta.json response at ${metaUrl}: missing json()`)
+    }
     const meta = await res.json()
     const resolvedVersion = ownProp(meta, 'version')
     if (!isPlainRecord(meta) || typeof resolvedVersion !== 'string' || !resolvedVersion) {
@@ -504,7 +556,20 @@ export function compareExactRgbaFrames(
     if (!isByteBuffer(refBytes) || !isByteBuffer(candBytes)) {
         throw new TypeError('compareExactRgbaFrames requires array or typed-array refBytes and candBytes')
     }
-    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1 || !Number.isSafeInteger(width * height * 4)) {
+    if (
+        (ArrayBuffer.isView(refBytes) && refBytes.buffer?.detached) ||
+        (ArrayBuffer.isView(candBytes) && candBytes.buffer?.detached)
+    ) {
+        throw new TypeError('compareExactRgbaFrames buffers must not be detached')
+    }
+    if (
+        !Number.isSafeInteger(width) ||
+        width < 1 ||
+        !Number.isSafeInteger(height) ||
+        height < 1 ||
+        width > Math.floor(Number.MAX_SAFE_INTEGER / 4) ||
+        height > Math.floor(Number.MAX_SAFE_INTEGER / (width * 4))
+    ) {
         throw new Error(`Invalid frame dimensions: ${formatVal(width)}x${formatVal(height)}`)
     }
     if (refBytes.length !== candBytes.length) {
