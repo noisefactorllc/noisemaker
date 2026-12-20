@@ -89,6 +89,40 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function formatName(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
+    }
+}
+
+function formatValue(value) {
+    if (typeof value === 'string') return JSON.stringify(value)
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    if (value === undefined) return 'undefined'
+    if (value === null || typeof value === 'number' || typeof value === 'boolean') return String(value)
+    try {
+        const serialized = JSON.stringify(value)
+        if (serialized !== undefined) return serialized
+    } catch {
+        // Fall through for circular objects or throwing toJSON getters.
+    }
+    try {
+        return Object.prototype.toString.call(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
 export function checkDefinitionInputTextures(effectId, definition, options = {}) {
     if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('checkDefinitionInputTextures options must be a plain object')
@@ -99,6 +133,7 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
     }
     const rawGlobals = ownProp(definition, 'globals')
     const globals = isRecord(rawGlobals) ? rawGlobals : {}
+    const safeEffectId = formatName(effectId)
     const problems = []
     let checkedParams = 0
 
@@ -109,38 +144,38 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
         const specUi = ownProp(spec, 'ui')
         const enabledBy = ownProp(specUi, 'enabledBy')
         const enabledByParam = ownProp(enabledBy, 'param')
-        if (enabledByParam && !Object.hasOwn(globals, enabledByParam)) {
-            problems.push(`${effectId}.${param}: ui.enabledBy.param references missing global '${enabledByParam}'`)
+        if (enabledByParam && (typeof enabledByParam !== 'string' || !Object.hasOwn(globals, enabledByParam))) {
+            problems.push(`${safeEffectId}.${param}: ui.enabledBy.param references missing global '${formatName(enabledByParam)}'`)
         }
 
         const specType = ownProp(spec, 'type')
         if (!INPUT_TYPE_SET.has(specType)) continue
         checkedParams++
-        const label = `${effectId}.${param}`
+        const label = `${safeEffectId}.${param}`
 
         const nameProblem = checkInputTextureName(param, specType)
         if (nameProblem) problems.push(`${label}: ${nameProblem}`)
 
         const uiCategory = ownProp(specUi, 'category')
         if (uiCategory !== INPUT_CATEGORY_TOKEN) {
-            problems.push(`${label}: ui.category must be "${INPUT_CATEGORY_TOKEN}" (got ${JSON.stringify(uiCategory)})`)
+            problems.push(`${label}: ui.category must be "${INPUT_CATEGORY_TOKEN}" (got ${formatValue(uiCategory)})`)
         }
         const uiControl = ownProp(specUi, 'control')
         if (uiControl !== SURFACE_CONTROL_TOKEN) {
-            problems.push(`${label}: ui.control must be "${SURFACE_CONTROL_TOKEN}" (got ${JSON.stringify(uiControl)})`)
+            problems.push(`${label}: ui.control must be "${SURFACE_CONTROL_TOKEN}" (got ${formatValue(uiControl)})`)
         }
         const specUnset = ownProp(spec, 'unset')
         const specDefault = ownProp(spec, 'default')
         const colorModeUniform = ownProp(spec, 'colorModeUniform')
         if (!UNSET_SET.has(specUnset)) {
-            problems.push(`${label}: unset must be one of ${UNSET_BEHAVIORS.join(', ')} (got ${JSON.stringify(specUnset)})`)
+            problems.push(`${label}: unset must be one of ${UNSET_BEHAVIORS.join(', ')} (got ${formatValue(specUnset)})`)
         } else if (specUnset === 'named') {
             if (typeof specDefault !== 'string' || !specDefault || specDefault === 'none' || specDefault === 'inputTex') {
                 problems.push(`${label}: unset "named" requires a named default resource`)
             }
         } else if (specUnset === 'black' || specUnset === 'own') {
             if (specDefault !== undefined && specDefault !== 'none') {
-                problems.push(`${label}: unset "${specUnset}" requires default "none" (got ${JSON.stringify(specDefault)})`)
+                problems.push(`${label}: unset "${specUnset}" requires default "none" (got ${formatValue(specDefault)})`)
             }
         } else if (specUnset === 'chain') {
             const direct = specDefault === 'inputTex'
@@ -156,8 +191,8 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
     const rawAliases = ownProp(definition, 'paramAliases')
     const aliases = isRecord(rawAliases) ? rawAliases : {}
     for (const [oldName, newName] of Object.entries(aliases)) {
-        if (!Object.hasOwn(globals, newName)) {
-            problems.push(`${effectId}: paramAliases['${oldName}'] targets missing global '${newName}'`)
+        if (typeof newName !== 'string' || !Object.hasOwn(globals, newName)) {
+            problems.push(`${safeEffectId}: paramAliases['${oldName}'] targets missing global '${formatName(newName)}'`)
         }
     }
 
@@ -167,11 +202,11 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
         if (!isRecord(entry) || ownProp(entry, 'kind') !== 'renameParam' || ownProp(entry, 'op') !== opName) continue
         const entryFrom = ownProp(entry, 'from')
         const entryTo = ownProp(entry, 'to')
-        if (!Object.hasOwn(globals, entryTo)) {
-            problems.push(`${effectId}: migration renameParam '${entryFrom}' -> '${entryTo}' targets missing global`)
+        if (typeof entryTo !== 'string' || !Object.hasOwn(globals, entryTo)) {
+            problems.push(`${safeEffectId}: migration renameParam '${formatName(entryFrom)}' -> '${formatName(entryTo)}' targets missing global`)
         }
-        if (!Object.hasOwn(aliases, entryFrom) || aliases[entryFrom] !== entryTo) {
-            problems.push(`${effectId}: migration renameParam '${entryFrom}' -> '${entryTo}' is missing matching paramAliases entry`)
+        if (typeof entryFrom !== 'string' || !Object.hasOwn(aliases, entryFrom) || aliases[entryFrom] !== entryTo) {
+            problems.push(`${safeEffectId}: migration renameParam '${formatName(entryFrom)}' -> '${formatName(entryTo)}' is missing matching paramAliases entry`)
         }
     }
 
@@ -206,7 +241,12 @@ export async function checkCatalogInputTextures(repoRoot = REPO_ROOT) {
         checkedEffects.push(entry.effectId)
         if (result.problems.length > 0) {
             failingEffects.push(entry.effectId)
-            failuresByEffect[entry.effectId] = result.problems
+            Object.defineProperty(failuresByEffect, entry.effectId, {
+                value: result.problems,
+                enumerable: true,
+                configurable: true,
+                writable: true,
+            })
         }
     }
 
@@ -283,7 +323,11 @@ async function main() {
             console.error(`FAIL: ${resolvedPath} must contain a JSON object`)
             process.exit(1)
         }
-        const id = def.namespace && (def.func || def.name) ? `${def.namespace}/${def.func || def.name}` : path.basename(resolvedPath)
+        const defNs = ownProp(def, 'namespace')
+        const defFn = ownProp(def, 'func') || ownProp(def, 'name')
+        const id = typeof defNs === 'string' && defNs && typeof defFn === 'string' && defFn
+            ? `${defNs}/${defFn}`
+            : path.basename(resolvedPath)
         const result = checkDefinitionInputTextures(id, def)
         if (result.problems.length > 0) {
             for (const problem of result.problems) console.error(`FAIL: ${problem}`)
@@ -325,7 +369,7 @@ async function main() {
         for (const problem of ratchetProblems) {
             console.error(`FAIL: ${problem}`)
             const idMatch = /^inputTextures: (\S+) failed/.exec(problem)
-            if (idMatch && report.failuresByEffect[idMatch[1]]) {
+            if (idMatch && Object.hasOwn(report.failuresByEffect, idMatch[1])) {
                 for (const detail of report.failuresByEffect[idMatch[1]]) {
                     console.error(`  - ${detail}`)
                 }
