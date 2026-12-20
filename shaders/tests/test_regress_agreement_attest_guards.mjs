@@ -231,3 +231,49 @@ test('scripts/regress.js guards spawn result own properties, array results, Buff
         for (const k of Object.keys(protoKeys)) delete Object.prototype[k]
     }
 })
+
+test('scripts/regress.js rejects detached typed arrays, detached stdout/stderr buffers, and overflowing shape products', async () => {
+    const mod = await import('../../scripts/regress.js')
+
+    const valid = new Float32Array([0.1, 0.2])
+    const detachedA = new Float32Array(2)
+    const detachedB = new Float32Array(2)
+    structuredClone(detachedA, { transfer: [detachedA.buffer] })
+    structuredClone(detachedB, { transfer: [detachedB.buffer] })
+
+    assert.throws(
+        () => mod.compareSimplexValues(detachedA, detachedB),
+        (err) => err instanceof TypeError && /attached buffers/i.test(err.message),
+    )
+    assert.throws(
+        () => mod.compareSimplexValues(detachedA, valid),
+        (err) => err instanceof TypeError && /attached buffers/i.test(err.message),
+    )
+    assert.throws(
+        () => mod.compareSimplexValues(valid, detachedB),
+        (err) => err instanceof TypeError && /attached buffers/i.test(err.message),
+    )
+
+    let spawnCalled = false
+    assert.throws(
+        () => mod.runRegression({
+            shape: [1e9, 1e9],
+            spawn: () => {
+                spawnCalled = true
+                return { status: 0, stdout: '[]', stderr: '' }
+            },
+        }),
+        RangeError,
+    )
+    assert.equal(spawnCalled, false)
+
+    const detachedBuf = Buffer.from(new ArrayBuffer(8))
+    structuredClone(detachedBuf, { transfer: [detachedBuf.buffer] })
+    assert.throws(
+        () => mod.runRegression({
+            shape: [1, 1],
+            spawn: () => ({ status: 0, stdout: detachedBuf, stderr: '' }),
+        }),
+        /Python simplex output must be a JSON string/,
+    )
+})

@@ -7,7 +7,8 @@ import { spawnSync } from 'child_process'
 const USAGE = 'Usage: node scripts/regress.js [--help]'
 
 function formatValue(value) {
-  if (typeof value === 'symbol') return value.toString()
+  if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+  if (typeof value === 'bigint') return `${value}n`
   try {
     return String(value)
   } catch {
@@ -17,6 +18,18 @@ function formatValue(value) {
       return '[unformattable]'
     }
   }
+}
+
+function extractErrorMessage(error) {
+  if (error && (typeof error === 'object' || typeof error === 'function')) {
+    try {
+      const msg = error.message
+      if (typeof msg === 'string' && msg) return msg
+    } catch {
+      // Fall through to safe formatting.
+    }
+  }
+  return formatValue(error)
 }
 
 export function parseArgs(argv = process.argv.slice(2)) {
@@ -53,6 +66,9 @@ export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
   }
   if (!isNumericBuffer(pyVals)) {
     throw new TypeError('pyVals must be an array or typed array')
+  }
+  if ((ArrayBuffer.isView(jsVals) && jsVals.buffer?.detached) || (ArrayBuffer.isView(pyVals) && pyVals.buffer?.detached)) {
+    throw new TypeError('jsVals and pyVals must use attached buffers')
   }
   if (jsVals.length === 0) {
     throw new Error('jsVals must be a non-empty array-like')
@@ -96,7 +112,7 @@ const ownOrDefault = (obj, key, fallback) => {
 
 function decodeStream(value) {
   if (typeof value === 'string') return value
-  if (Buffer.isBuffer(value)) return value.toString('utf8')
+  if (Buffer.isBuffer(value)) return value.buffer?.detached ? null : value.toString('utf8')
   return null
 }
 
@@ -123,7 +139,11 @@ export function runRegression(options = {}) {
   }
   const shape0 = Object.hasOwn(shape, 0) ? shape[0] : undefined
   const shape1 = Object.hasOwn(shape, 1) ? shape[1] : undefined
-  if (!Number.isSafeInteger(shape0) || shape0 < 1 || !Number.isSafeInteger(shape1) || shape1 < 1) {
+  if (
+    !Number.isSafeInteger(shape0) || shape0 < 1 ||
+    !Number.isSafeInteger(shape1) || shape1 < 1 ||
+    shape0 > Math.floor(Number.MAX_SAFE_INTEGER / shape1)
+  ) {
     throw new RangeError(`runRegression shape dimensions must be positive safe integers: [${formatValue(shape0)}, ${formatValue(shape1)}]`)
   }
   for (const [name, value] of [['time', time], ['seed', seed], ['speed', speed]]) {
@@ -201,7 +221,7 @@ if (isDirectEntry()) {
   try {
     options = parseArgs(process.argv.slice(2))
   } catch (error) {
-    console.error(error.message)
+    console.error(extractErrorMessage(error))
     console.error(USAGE)
     process.exit(2)
   }
@@ -214,7 +234,7 @@ if (isDirectEntry()) {
     console.log('mean absolute diff', meanAbsDiff)
     console.log('Regression tests passed')
   } catch (error) {
-    console.error(error.message)
-    process.exit(typeof error.exitCode === 'number' && error.exitCode !== 0 ? error.exitCode : 1)
+    console.error(extractErrorMessage(error))
+    process.exit(typeof error?.exitCode === 'number' && error.exitCode !== 0 ? error.exitCode : 1)
   }
 }
