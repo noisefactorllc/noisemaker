@@ -36,6 +36,8 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+const isSharedBuffer = value => typeof SharedArrayBuffer === 'function' && value instanceof SharedArrayBuffer
+
 /**
  * The program that shows a package: its defaultProgram, or, for a starter
  * without one, the effect alone (through render3d for a volume). It is a new
@@ -186,6 +188,7 @@ export function startPackageRealm(demo) {
         const apply = () => {
             for (const step of steps) {
                 const stepIndex = ownProp(step, 'stepIndex')
+                if (typeof stepIndex !== 'number' && typeof stepIndex !== 'string') continue
                 for (const [name, value] of known) ui.programState.setValue(`step_${stepIndex}`, name, value)
             }
         }
@@ -210,7 +213,9 @@ export function startPackageRealm(demo) {
         for (let i = 0; i < structure.length; i++) {
             if (!Object.hasOwn(structure, i)) continue
             const entry = structure[i]
-            if (isRecord(entry) && `step_${ownProp(entry, 'stepIndex')}` === stepKey) {
+            if (!isRecord(entry)) continue
+            const stepIndex = ownProp(entry, 'stepIndex')
+            if ((typeof stepIndex === 'number' || typeof stepIndex === 'string') && `step_${stepIndex}` === stepKey) {
                 step = entry
                 break
             }
@@ -238,9 +243,22 @@ export function startPackageRealm(demo) {
                 }
                 const [filePath, buffer] = entry
                 if (buffer instanceof ArrayBuffer) {
+                    if (buffer.detached) {
+                        throw new TypeError(`load message file "${filePath}" buffer is detached`)
+                    }
                     bytes.set(filePath, new Uint8Array(buffer))
                 } else if (ArrayBuffer.isView(buffer)) {
-                    bytes.set(filePath, new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength))
+                    if (buffer.buffer?.detached) {
+                        throw new TypeError(`load message file "${filePath}" buffer is detached`)
+                    }
+                    const view = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+                    if (isSharedBuffer(view.buffer)) {
+                        const copy = new Uint8Array(view.byteLength)
+                        copy.set(view)
+                        bytes.set(filePath, copy)
+                    } else {
+                        bytes.set(filePath, view)
+                    }
                 } else {
                     throw new TypeError(`load message file "${filePath}" requires an ArrayBuffer or view`)
                 }
@@ -263,7 +281,8 @@ export function startPackageRealm(demo) {
             ui.setDsl?.(dsl)
             await compileDsl(dsl)
             if (disposed) return
-            globals = definition.globals && typeof definition.globals === 'object' ? definition.globals : {}
+            const rawGlobals = ownProp(definition, 'globals')
+            globals = isRecord(rawGlobals) ? rawGlobals : {}
             applyEdits(edits)
             await renderer.render(0)
             if (disposed) return

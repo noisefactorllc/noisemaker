@@ -613,3 +613,176 @@ test('startPortableHost guards headless startup, own-property realm messages, em
         globalThis.setInterval = prevSetInterval
     }
 })
+
+test('startPackageRealm skips invalid stepIndex, rejects detached file buffers, detaches SAB views, and requires own plain definition.globals', async () => {
+    const { startPackageRealm } = await import('../../demo/shaders/lib/portable-realm.js')
+    const prevWindow = globalThis.window
+    const prevLocation = globalThis.location
+    const defFile = ['definition', 'json'].join('.')
+
+    const makeValidFiles = (extraDef = {}, extraBinary = null) => {
+        const defBytes = new TextEncoder().encode(JSON.stringify({
+            format: 'noisemaker-portable-effect',
+            version: 2,
+            name: 'RealmFx',
+            func: 'realmFx',
+            namespace: 'user',
+            passes: { main: { program: 'main', outputs: { fragColor: 'outputTex' } } },
+            ...extraDef,
+        }))
+        const shaderBytes = new TextEncoder().encode('#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){ fragColor = vec4(1.0); }\n')
+        const entries = [
+            [defFile, defBytes.buffer],
+            ['glsl/main.glsl', shaderBytes.buffer],
+        ]
+        if (extraBinary) entries.push(extraBinary)
+        return entries
+    }
+
+    const runRealm = async (files, { edits = {}, structure = [], registerSpy = null } = {}) => {
+        const posted = []
+        const setCalls = []
+        let changeHandler = null
+        let messageHandler = null
+        const parent = { postMessage(msg) { posted.push(msg) } }
+        const fakeWindow = {
+            parent,
+            dispatchEvent() {},
+            addEventListener(type, fn) { if (type === 'message') messageHandler = fn },
+            removeEventListener(type, fn) { if (type === 'message' && fn === messageHandler) messageHandler = null },
+        }
+        globalThis.window = fakeWindow
+        globalThis.location = { origin: 'http://localhost' }
+        const demo = {
+            renderer: {
+                backend: 'glsl',
+                stop() {},
+                async dispose() {},
+                async render() {},
+                async registerPortableEffect(def, opts) {
+                    registerSpy?.(def, opts)
+                    return { instance: { func: def.func, starter: true } }
+                },
+            },
+            ui: {
+                programState: {
+                    on(evt, fn) { if (evt === 'change') changeHandler = fn },
+                    off() {},
+                    getStructure: () => structure,
+                    batch(fn) { fn() },
+                    setValue(stepKey, name, value) { setCalls.push({ stepKey, name, value }) },
+                },
+                setDsl() {},
+                _syncControlValuesFromState() {},
+            },
+            async compileDsl() {},
+            setPaused() {},
+            setPausedTime() {},
+        }
+        startPackageRealm(demo)
+        messageHandler({
+            source: parent,
+            origin: 'http://localhost',
+            data: { source: 'portable-viewer', type: 'load', revision: 1, files, edits },
+        })
+        for (let i = 0; i < 40 && posted.length < 2; i++) {
+            await new Promise(r => setTimeout(r, 5))
+        }
+        return { posted, setCalls, changeHandler, dispose: () => fakeWindow.__portableRealm.dispose() }
+    }
+
+    try {
+        // 1. Detached ArrayBuffer and detached Uint8Array view fail cleanly with "buffer is detached"
+        const ab1 = new ArrayBuffer(8)
+        structuredClone(ab1, { transfer: [ab1] })
+        const rDetachedAb = await runRealm([[defFile, ab1]])
+        try {
+            const failed = rDetachedAb.posted.find(m => m.type === 'failed')
+            assert.ok(failed, JSON.stringify(rDetachedAb.posted))
+            assert.match(failed.error, /buffer is detached/)
+        } finally {
+            await rDetachedAb.dispose()
+        }
+
+        const ab2 = new ArrayBuffer(8)
+        const detachedView = new Uint8Array(ab2)
+        structuredClone(ab2, { transfer: [ab2] })
+        const rDetachedView = await runRealm([[defFile, detachedView]])
+        try {
+            const failed = rDetachedView.posted.find(m => m.type === 'failed')
+            assert.ok(failed, JSON.stringify(rDetachedView.posted))
+            assert.match(failed.error, /buffer is detached/)
+        } finally {
+            await rDetachedView.dispose()
+        }
+
+        // 2. SharedArrayBuffer-backed view is copied into a non-shared detached Uint8Array
+        let capturedFiles = null
+        const sab = new SharedArrayBuffer(4)
+        const sabView = new Uint8Array(sab)
+        sabView.set([7, 8, 9, 10])
+        const rSab = await runRealm(
+            makeValidFiles({ globals: { gain: { type: 'float', default: 1 } } }, ['assets/data.bin', sabView]),
+            {
+                edits: { gain: 0.5 },
+                structure: [
+                    { stepIndex: Symbol('bad'), effectKey: 'user.realmFx' },
+                    { stepIndex: Object.create(null), effectKey: 'user.realmFx' },
+                    { effectKey: 'user.realmFx' },
+                    { stepIndex: 2, effectKey: 'user.realmFx' },
+                ],
+                registerSpy: (_def, opts) => { capturedFiles = opts.files },
+            }
+        )
+        try {
+            const accepted = rSab.posted.find(m => m.type === 'accepted')
+            assert.ok(accepted, JSON.stringify(rSab.posted))
+            sabView.fill(0)
+            const stored = capturedFiles.get('assets/data.bin')
+            assert.ok(stored instanceof Uint8Array)
+            assert.ok(stored.buffer instanceof ArrayBuffer)
+            assert.deepEqual(Array.from(stored), [7, 8, 9, 10])
+            // 3. applyEdits skipped Symbol/null-proto/missing stepIndex and applied step_2 cleanly
+            assert.deepEqual(rSab.setCalls, [{ stepKey: 'step_2', name: 'gain', value: 0.5 }])
+            // onStateChange must not throw when structure has Symbol/null-proto stepIndex entries
+            assert.doesNotThrow(() => rSab.changeHandler({ stepKey: 'step_2', paramName: 'gain', value: 0.75 }))
+            assert.doesNotThrow(() => rSab.changeHandler({ stepKey: 'step_undefined', paramName: 'gain', value: 0.75 }))
+            const editMsgs = rSab.posted.filter(m => m.type === 'edit')
+            assert.equal(editMsgs.length, 1)
+            assert.equal(editMsgs[0].value, 0.75)
+        } finally {
+            await rSab.dispose()
+        }
+
+        // 4. Inherited Object.prototype.globals must not allow unowned edit keys
+        const prevGlobalsDesc = Object.getOwnPropertyDescriptor(Object.prototype, 'globals')
+        Object.defineProperty(Object.prototype, 'globals', {
+            value: { injected: { type: 'float', default: 0 } },
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+        let rProto
+        try {
+            rProto = await runRealm(
+                makeValidFiles(),
+                {
+                    edits: { injected: 42 },
+                    structure: [{ stepIndex: 0, effectKey: 'user.realmFx' }],
+                }
+            )
+            const accepted = rProto.posted.find(m => m.type === 'accepted')
+            assert.ok(accepted, JSON.stringify(rProto.posted))
+            assert.deepEqual(rProto.setCalls, [])
+        } finally {
+            if (prevGlobalsDesc) Object.defineProperty(Object.prototype, 'globals', prevGlobalsDesc)
+            else delete Object.prototype.globals
+            if (rProto) await rProto.dispose()
+        }
+    } finally {
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        else delete globalThis.window
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+        else delete globalThis.location
+    }
+})
