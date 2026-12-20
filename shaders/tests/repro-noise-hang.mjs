@@ -25,11 +25,16 @@ const VALID_BACKENDS = new Set(['glsl', 'wgsl'])
 const WARM_DIR = join(tmpdir(), 'noisemaker-repro-warm')
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {
@@ -42,8 +47,8 @@ export function parseReproArgs(argv = process.argv.slice(2)) {
         throw new TypeError('parseReproArgs requires an argument array')
     }
     for (let i = 0; i < argv.length; i++) {
-        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
-            throw new TypeError('CLI arguments must be strings')
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string' || argv[i].includes('\0')) {
+            throw new TypeError('CLI arguments must be strings without NUL bytes')
         }
     }
     let onlyBackend = null
@@ -90,8 +95,8 @@ export function summarizeCompileLines(lines) {
     }
     const parsed = []
     for (let i = 0; i < lines.length; i++) {
-        if (!Object.hasOwn(lines, i) || typeof lines[i] !== 'string') {
-            throw new TypeError('summarizeCompileLines entries must be strings')
+        if (!Object.hasOwn(lines, i) || typeof lines[i] !== 'string' || lines[i].includes('\0')) {
+            throw new TypeError('summarizeCompileLines entries must be strings without NUL bytes')
         }
         const line = lines[i]
         const match = /\btotal=([^\s]+?)(?:ms\b|$)/.exec(line)
@@ -102,8 +107,8 @@ export function summarizeCompileLines(lines) {
                 throw new RangeError(`Malformed total value in compile line: ${line}`)
             }
             total = Number(raw)
-            if (!Number.isFinite(total)) {
-                throw new RangeError(`Non-finite total value in compile line: ${line}`)
+            if (!Number.isFinite(total) || total < 0) {
+                throw new RangeError(`Invalid total value in compile line: ${line}`)
             }
         }
         parsed.push({ line, total })
@@ -112,118 +117,123 @@ export function summarizeCompileLines(lines) {
 }
 
 async function runOnce(backend, label, { warm, testVariants }) {
-    const userDataDir = warm ? WARM_DIR : mkdtempSync(join(tmpdir(), 'noisemaker-repro-'))
     const url = buildReproUrl(backend)
+    const userDataDir = warm ? WARM_DIR : mkdtempSync(join(tmpdir(), 'noisemaker-repro-'))
     console.log(`\n=== ${label} | backend=${backend} | warm=${warm} ===`)
     console.log(`url=${url}`)
     console.log(`userDataDir=${userDataDir}`)
 
-    const ctx = await chromium.launchPersistentContext(userDataDir, {
-        executablePath: CHROME_PATH,
-        headless: false,
-        viewport: { width: 1280, height: 900 },
-        args: [
-            '--enable-unsafe-webgpu',
-            '--use-angle=d3d11',
-            '--enable-gpu-rasterization',
-            '--ignore-gpu-blocklist',
-        ],
-    })
-
-    const page = ctx.pages()[0] || (await ctx.newPage())
-
-    const compileLines = []
-    const errors = []
-
-    page.on('console', msg => {
-        const text = msg.text()
-        if (text.startsWith('[compile-')) {
-            compileLines.push(text)
-            console.log(`  CONSOLE: ${text}`)
-        } else if (msg.type() === 'error') {
-            errors.push(text)
-            console.log(`  CONSOLE-ERR: ${text}`)
-        }
-    })
-    page.on('pageerror', err => {
-        errors.push(err.message)
-        console.log(`  PAGEERR: ${err.message}`)
-    })
-    page.on('crash', () => {
-        console.log(`  *** PAGE CRASHED ***`)
-    })
-
-    const t0 = Date.now()
-    const timings = []
-
+    let ctx = null
     try {
-        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 })
-        timings.push({ phase: 'dom-loaded', ms: Date.now() - t0 })
+        ctx = await chromium.launchPersistentContext(userDataDir, {
+            executablePath: CHROME_PATH,
+            headless: false,
+            viewport: { width: 1280, height: 900 },
+            args: [
+                '--enable-unsafe-webgpu',
+                '--use-angle=d3d11',
+                '--enable-gpu-rasterization',
+                '--ignore-gpu-blocklist',
+            ],
+        })
 
-        await page.waitForFunction(() => typeof window.__noisemakerCanvasRenderer !== 'undefined', { timeout: 30_000 })
-        timings.push({ phase: 'renderer-global-present', ms: Date.now() - t0 })
+        const page = ctx.pages()[0] || (await ctx.newPage())
 
-        await page.waitForFunction(
-            () => window.__noisemakerRenderingPipeline !== null && window.__noisemakerRenderingPipeline !== undefined,
-            { timeout: PIPELINE_READY_TIMEOUT_MS, polling: 50 }
-        )
-        timings.push({ phase: 'pipeline-ready', ms: Date.now() - t0 })
-    } catch (e) {
-        timings.push({ phase: 'TIMEOUT-OR-ERROR', ms: Date.now() - t0, error: e.message })
-    }
+        const compileLines = []
+        const errors = []
 
-    // If --variants, switch through every distinct NOISE_TYPE via the renderer.compile()
-    // path (the same path the dropdown handler will use). Each variant should compile
-    // independently and produce its own [compile-glsl ...__NOISE_TYPE_<n>] line.
-    if (testVariants) {
-        for (const t of NOISE_VARIANT_VALUES) {
-            const variantStart = Date.now()
-            try {
-                await page.evaluate(async (type) => {
-                    const dsl = `search synth, render\n\nnoise(type: ${type}).write(o0)\nrender(o0)`
-                    await window.__noisemakerCanvasRenderer.compile(dsl)
-                }, t)
-                console.log(`  variant type=${t}: ${Date.now() - variantStart}ms wall`)
-            } catch (e) {
-                console.log(`  variant type=${t}: FAILED in ${Date.now() - variantStart}ms — ${e.message}`)
+        page.on('console', msg => {
+            const text = msg.text()
+            if (text.startsWith('[compile-')) {
+                compileLines.push(text)
+                console.log(`  CONSOLE: ${text}`)
+            } else if (msg.type() === 'error') {
+                errors.push(text)
+                console.log(`  CONSOLE-ERR: ${text}`)
             }
-        }
-    }
+        })
+        page.on('pageerror', err => {
+            const message = formatVal(err?.message ?? err)
+            errors.push(message)
+            console.log(`  PAGEERR: ${message}`)
+        })
+        page.on('crash', () => {
+            console.log(`  *** PAGE CRASHED ***`)
+        })
 
-    // Capture GL_RENDERER for ground truth (so we know we hit ANGLE→D3D, not SwiftShader)
-    const gpuInfo = await page.evaluate(() => {
+        const t0 = Date.now()
+        const timings = []
+
         try {
-            const backend = typeof window.__noisemakerCurrentBackend === 'function' ? window.__noisemakerCurrentBackend() : null
-            const canvas = document.getElementById('canvas')
-            const gl = canvas?.getContext('webgl2')
-            if (gl) {
-                const ext = gl.getExtension('WEBGL_debug_renderer_info')
-                return {
-                    backend,
-                    glRenderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
-                    glVendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
-                    glVersion: gl.getParameter(gl.VERSION),
+            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 })
+            timings.push({ phase: 'dom-loaded', ms: Date.now() - t0 })
+
+            await page.waitForFunction(() => typeof window.__noisemakerCanvasRenderer !== 'undefined', { timeout: 30_000 })
+            timings.push({ phase: 'renderer-global-present', ms: Date.now() - t0 })
+
+            await page.waitForFunction(
+                () => window.__noisemakerRenderingPipeline !== null && window.__noisemakerRenderingPipeline !== undefined,
+                { timeout: PIPELINE_READY_TIMEOUT_MS, polling: 50 }
+            )
+            timings.push({ phase: 'pipeline-ready', ms: Date.now() - t0 })
+        } catch (e) {
+            timings.push({ phase: 'TIMEOUT-OR-ERROR', ms: Date.now() - t0, error: formatVal(e?.message ?? e) })
+        }
+
+        // If --variants, switch through every distinct NOISE_TYPE via the renderer.compile()
+        // path (the same path the dropdown handler will use). Each variant should compile
+        // independently and produce its own [compile-glsl ...__NOISE_TYPE_<n>] line.
+        if (testVariants) {
+            for (const t of NOISE_VARIANT_VALUES) {
+                const variantStart = Date.now()
+                try {
+                    await page.evaluate(async (type) => {
+                        const dsl = `search synth, render\n\nnoise(type: ${type}).write(o0)\nrender(o0)`
+                        await window.__noisemakerCanvasRenderer.compile(dsl)
+                    }, t)
+                    console.log(`  variant type=${t}: ${Date.now() - variantStart}ms wall`)
+                } catch (e) {
+                    console.log(`  variant type=${t}: FAILED in ${Date.now() - variantStart}ms — ${formatVal(e?.message ?? e)}`)
                 }
             }
-            return { backend, glRenderer: 'unknown (no webgl2 ctx — likely wgpu mode)' }
-        } catch (e) {
-            return { error: e.message }
         }
-    })
 
-    console.log(`  gpuInfo: ${JSON.stringify(gpuInfo)}`)
-    console.log(`  timings: ${timings.map(t => `${t.phase}=${t.ms}ms`).join(' ')}`)
-    console.log(`  compileLines (${compileLines.length}):`)
-    for (const line of compileLines) console.log(`    ${line}`)
-    if (errors.length) console.log(`  errors (${errors.length}):`, errors)
+        // Capture GL_RENDERER for ground truth (so we know we hit ANGLE→D3D, not SwiftShader)
+        const gpuInfo = await page.evaluate(() => {
+            try {
+                const backend = typeof window.__noisemakerCurrentBackend === 'function' ? window.__noisemakerCurrentBackend() : null
+                const canvas = document.getElementById('canvas')
+                const gl = canvas?.getContext('webgl2')
+                if (gl) {
+                    const ext = gl.getExtension('WEBGL_debug_renderer_info')
+                    return {
+                        backend,
+                        glRenderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+                        glVendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+                        glVersion: gl.getParameter(gl.VERSION),
+                    }
+                }
+                return { backend, glRenderer: 'unknown (no webgl2 ctx — likely wgpu mode)' }
+            } catch (e) {
+                return { error: e?.message ?? String(e) }
+            }
+        })
 
-    await ctx.close()
+        console.log(`  gpuInfo: ${JSON.stringify(gpuInfo)}`)
+        console.log(`  timings: ${timings.map(t => `${t.phase}=${t.ms}ms`).join(' ')}`)
+        console.log(`  compileLines (${compileLines.length}):`)
+        for (const line of compileLines) console.log(`    ${line}`)
+        if (errors.length) console.log(`  errors (${errors.length}):`, errors)
 
-    if (!warm) {
-        try { rmSync(userDataDir, { recursive: true, force: true }) } catch {}
+        return { backend, timings, compileLines, errors, gpuInfo }
+    } finally {
+        if (ctx) {
+            try { await ctx.close() } catch { /* already closed */ }
+        }
+        if (!warm) {
+            try { rmSync(userDataDir, { recursive: true, force: true }) } catch { /* ignore */ }
+        }
     }
-
-    return { backend, timings, compileLines, errors, gpuInfo }
 }
 
 async function main() {

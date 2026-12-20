@@ -119,6 +119,16 @@ test('repro-noise-hang.mjs imports cleanly and validates CLI args, URLs, and com
     ])
     assert.equal(top[0].total, 42.5)
     assert.equal(top[1].total, 5.2)
+
+    assert.equal(repro.isDirectEntry(123), false)
+    assert.equal(repro.isDirectEntry(Symbol('argv1')), false)
+    assert.equal(repro.isDirectEntry({}), false)
+    assert.equal(repro.isDirectEntry('repro\0.mjs'), false)
+    assert.throws(() => repro.parseReproArgs(['--warm\0']), TypeError)
+    assert.throws(() => repro.parseReproArgs(['--backend', 'glsl\0']), TypeError)
+    assert.throws(() => repro.buildReproUrl(Object.create(null)), { name: 'RangeError', message: /\[unprintable\]/ })
+    assert.throws(() => repro.summarizeCompileLines(['[compile-glsl a] total=5ms\0']), TypeError)
+    assert.throws(() => repro.summarizeCompileLines(['[compile-glsl a] total=-1.5ms']), RangeError)
 })
 
 test('gauntlet.mjs guards null-proto formatVal, non-string isDirectEntry, and writeCsv own/dense/string invariants', async () => {
