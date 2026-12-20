@@ -343,6 +343,9 @@ export async function runComposition(name, points, views) {
     if (!Array.isArray(points) || points.length === 0) {
         throw new RangeError('runComposition requires a non-empty points array')
     }
+    if (points.length > 2) {
+        throw new RangeError('runComposition supports at most 2 point groups')
+    }
     if (!Array.isArray(views) || views.length === 0) {
         throw new RangeError('runComposition requires a non-empty views array')
     }
@@ -356,6 +359,9 @@ export async function runComposition(name, points, views) {
         }
         if (group.length === 0) {
             throw new RangeError(`runComposition points[${i}] must be a non-empty array`)
+        }
+        if (group.length > 2) {
+            throw new RangeError(`runComposition points[${i}] supports at most 2 points`)
         }
         for (let j = 0; j < group.length; j++) {
             if (!Object.prototype.hasOwnProperty.call(group, j)) {

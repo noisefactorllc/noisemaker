@@ -249,7 +249,11 @@ export async function measure(spec, backend) {
     if (!Number.isSafeInteger(cameraCount) || cameraCount < 1 || cameraCount > cameras.length) {
         throw new RangeError(`measure spec.cameras must be in [1, ${cameras.length}] (got ${formatLabel(cameraCount)})`)
     }
-    if (!Number.isSafeInteger(grid) || grid < 1) {
+    const perPointBytes = 100 + cameraCount * (objects === 1 ? 64 : 96)
+    if (!Number.isSafeInteger(count * perPointBytes)) {
+        throw new RangeError(`measure spec.count byte estimate overflows safe integer bounds (got ${formatLabel(count)})`)
+    }
+    if (!Number.isSafeInteger(grid) || grid < 1 || !Number.isSafeInteger(grid * grid)) {
         throw new RangeError(`measure spec.grid must be a positive safe integer (got ${formatLabel(grid)})`)
     }
     if (typeof sigma !== 'number' || !Number.isFinite(sigma) || sigma <= 0) {

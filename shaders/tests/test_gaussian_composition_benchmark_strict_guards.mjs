@@ -97,6 +97,14 @@ test('gaussian-composition runComposition formats null-proto/throwing backend sa
         () => runComposition('webgl2', [[validPoint]], [{ pos: detachedPos }]),
         { name: 'TypeError', message: /views\[0\]\.pos.*detached/i },
     )
+    await assert.rejects(
+        () => runComposition('webgl2', [[validPoint], [validPoint], [validPoint]], [validView]),
+        { name: 'RangeError', message: /runComposition supports at most 2 point groups/ },
+    )
+    await assert.rejects(
+        () => runComposition('webgl2', [[validPoint, validPoint, validPoint]], [validView]),
+        { name: 'RangeError', message: /runComposition points\[0\] supports at most 2 points/ },
+    )
 })
 
 test('gaussian-benchmark measure validates workload spec and backend name eagerly', async () => {
@@ -156,6 +164,14 @@ test('gaussian-benchmark measure formats null-proto/throwing values safely and e
     await assert.rejects(
         () => measure({ ...baseSpec, count: 16, objects: 8 }, 'webgl2'),
         { name: 'RangeError', message: /measure spec\.objects must evenly divide sqrt\(count\) \(got 8\)/ },
+    )
+    await assert.rejects(
+        () => measure({ ...baseSpec, count: 94906265 ** 2, objects: 1 }, 'webgl2'),
+        { name: 'RangeError', message: /measure spec\.count byte estimate overflows safe integer bounds/ },
+    )
+    await assert.rejects(
+        () => measure({ ...baseSpec, grid: 2 ** 27 }, 'webgl2'),
+        { name: 'RangeError', message: /measure spec\.grid must be a positive safe integer/ },
     )
 
     // Every real workload from gaussian-capacity.mjs passes all spec checks and reaches backend validation
