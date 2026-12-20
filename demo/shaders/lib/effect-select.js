@@ -243,7 +243,7 @@ class EffectSelect extends BaseElement {
         this._outsideClickDocument = null
         this._handleOutsideClick = (event) => {
             if (!event) return
-            if (!this.contains(event.target)) this._closeDropdown()
+            if (typeof this.contains !== 'function' || !this.contains(event.target)) this._closeDropdown()
         }
 
         // Type-ahead search state (mimics native select behavior)
@@ -295,15 +295,19 @@ class EffectSelect extends BaseElement {
         const nextValue = val == null ? '' : safeString(val)
         this._value = nextValue
         if (nextValue === '') {
-            this.removeAttribute?.('value')
-        } else {
+            if (typeof this.removeAttribute === 'function') this.removeAttribute('value')
+        } else if (typeof this.setAttribute === 'function') {
             this.setAttribute('value', nextValue)
         }
         this._updateDisplay()
 
         // If value changed, dispatch change event (for test harness compatibility)
         // This ensures setting .value programmatically triggers change handlers
-        if (oldValue !== nextValue && this._flatOptions.some(opt => opt.value === nextValue)) {
+        if (
+            oldValue !== nextValue &&
+            this._flatOptions.some(opt => opt.value === nextValue) &&
+            typeof this.dispatchEvent === 'function'
+        ) {
             this.dispatchEvent(new Event('change', { bubbles: true }))
         }
     }
@@ -670,8 +674,10 @@ class EffectSelect extends BaseElement {
 
     _closeDropdown() {
         this._isOpen = false
-        this.classList.remove('open')
-        this.classList.remove('flip-up')
+        if (typeof this.classList?.remove === 'function') {
+            this.classList.remove('open')
+            this.classList.remove('flip-up')
+        }
         this._focusedIndex = -1
         this._clearFocus()
     }
@@ -680,18 +686,20 @@ class EffectSelect extends BaseElement {
         const nextValue = value == null ? '' : safeString(value)
         this._value = nextValue
         if (nextValue === '') {
-            this.removeAttribute?.('value')
-        } else {
+            if (typeof this.removeAttribute === 'function') this.removeAttribute('value')
+        } else if (typeof this.setAttribute === 'function') {
             this.setAttribute('value', nextValue)
         }
         this._updateDisplay()
         this._closeDropdown()
 
         // Dispatch change event
-        this.dispatchEvent(new CustomEvent('change', {
-            bubbles: true,
-            detail: { value: nextValue }
-        }))
+        if (typeof this.dispatchEvent === 'function') {
+            this.dispatchEvent(new CustomEvent('change', {
+                bubbles: true,
+                detail: { value: nextValue }
+            }))
+        }
     }
 
     _moveFocus(direction) {
@@ -734,16 +742,17 @@ class EffectSelect extends BaseElement {
                 ? dropdown.querySelector(`.es-option[data-value="${CSS.escape(value)}"]`)
                 : [...dropdown.querySelectorAll('.es-option')].find(opt => opt.dataset?.value === value)
             if (option) {
-                option.classList.add('focused')
+                if (typeof option.classList?.add === 'function') {
+                    option.classList.add('focused')
+                }
                 // Scroll within dropdown only (avoid propagating to ancestor scroll containers)
-                const dr = this.querySelector('.es-dropdown')
-                if (dr) {
-                    const drRect = dr.getBoundingClientRect()
+                if (typeof dropdown.getBoundingClientRect === 'function' && typeof option.getBoundingClientRect === 'function') {
+                    const drRect = dropdown.getBoundingClientRect()
                     const optRect = option.getBoundingClientRect()
                     if (optRect.bottom > drRect.bottom) {
-                        dr.scrollTop += optRect.bottom - drRect.bottom
+                        dropdown.scrollTop += optRect.bottom - drRect.bottom
                     } else if (optRect.top < drRect.top) {
-                        dr.scrollTop -= drRect.top - optRect.top
+                        dropdown.scrollTop -= drRect.top - optRect.top
                     }
                 }
             }

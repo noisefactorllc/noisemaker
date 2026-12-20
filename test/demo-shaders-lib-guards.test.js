@@ -5,6 +5,7 @@ import { readPackage, errorText as hostErrorText, startPortableHost } from '../d
 import { ControlFactory } from '../demo/shaders/lib/control-factory.js'
 import { HandfishControlFactory } from '../demo/shaders/lib/handfish-control-factory.js'
 import { extractEffectsFromDsl } from '../demo/shaders/lib/dsl-utils.js'
+import { EffectSelect } from '../demo/shaders/lib/effect-select.js'
 import { registerOp, registerStarterOps } from '../shaders/src/index.js'
 
 function withPrototypePollution(proto, entries, fn) {
@@ -342,4 +343,90 @@ test('dsl-utils extractEffectsFromDsl ignores inherited Object.prototype _ast/na
         assert.equal(typeof noiseStep.args.scale, 'number')
         assert.equal(noiseStep.args.scale, 2)
     })
+})
+
+test('EffectSelect guards missing and non-function DOM methods in outside-click, value/select, close, and focus updates', () => {
+    // 1. _handleOutsideClick and disconnectedCallback/_closeDropdown tolerate missing or non-function contains/classList.remove
+    const sel = new EffectSelect()
+    sel.querySelector = () => null
+    sel.contains = 1
+    sel.classList = { remove: 1 }
+    sel._isOpen = true
+    assert.doesNotThrow(() => sel._handleOutsideClick({ target: {} }))
+    assert.equal(sel._isOpen, false)
+
+    sel.contains = () => true
+    sel._isOpen = true
+    sel._handleOutsideClick({ target: {} })
+    assert.equal(sel._isOpen, true)
+    delete sel.classList
+    assert.doesNotThrow(() => sel.disconnectedCallback())
+    assert.equal(sel._isOpen, false)
+    assert.equal(sel._focusedIndex, -1)
+
+    // 2. set value and _selectOption tolerate missing or non-function setAttribute, removeAttribute, and dispatchEvent
+    const dispatched = []
+    const noSetAttr = new EffectSelect()
+    noSetAttr.querySelector = () => null
+    noSetAttr.setAttribute = 1
+    noSetAttr.removeAttribute = 1
+    noSetAttr.dispatchEvent = (ev) => dispatched.push(ev)
+    noSetAttr.setEffects([{ namespace: 'synth', name: 'noise' }])
+    assert.doesNotThrow(() => { noSetAttr.value = 'synth/noise' })
+    assert.equal(noSetAttr.value, 'synth/noise')
+    assert.equal(dispatched.length, 1)
+    assert.doesNotThrow(() => noSetAttr._selectOption('synth/noise'))
+    assert.equal(dispatched.length, 2)
+    assert.equal(dispatched[1].detail.value, 'synth/noise')
+    assert.doesNotThrow(() => { noSetAttr.value = '' })
+    assert.equal(noSetAttr.value, '')
+    assert.doesNotThrow(() => noSetAttr._selectOption(''))
+    assert.equal(dispatched.length, 3)
+    assert.equal(dispatched[2].detail.value, '')
+
+    const attrs = []
+    const noDispatch = new EffectSelect()
+    noDispatch.querySelector = () => null
+    noDispatch.setAttribute = (k, v) => attrs.push([k, v])
+    noDispatch.dispatchEvent = 1
+    noDispatch.setEffects([{ namespace: 'synth', name: 'noise' }])
+    assert.doesNotThrow(() => { noDispatch.value = 'synth/noise' })
+    assert.deepEqual(attrs, [['value', 'synth/noise']])
+    assert.doesNotThrow(() => noDispatch._selectOption('synth/noise'))
+    assert.equal(attrs.length, 2)
+
+    // 3. _updateFocusedOption tolerates missing/non-function classList.add and getBoundingClientRect without requiring global document
+    const makeFocusHost = (dropdown, option) => {
+        const host = new EffectSelect()
+        host.querySelector = () => null
+        host.setEffects([{ namespace: 'synth', name: 'noise' }])
+        host.querySelector = (q) => (q === '.es-dropdown' ? dropdown : null)
+        dropdown.querySelector = () => option
+        dropdown.querySelectorAll = (q) => (q === '.es-option' ? [option] : [])
+        host._focusedIndex = 0
+        return host
+    }
+
+    const focusedClasses = new Set()
+    const optWithRect = {
+        dataset: { value: 'synth/noise' },
+        classList: { add(c) { focusedClasses.add(c) } },
+        getBoundingClientRect: () => ({ top: 80, bottom: 120 }),
+    }
+    const dropNoRect = { scrollTop: 0, getBoundingClientRect: 1 }
+    assert.doesNotThrow(() => makeFocusHost(dropNoRect, optWithRect)._updateFocusedOption())
+    assert.equal(focusedClasses.has('focused'), true)
+
+    const optNoRectNoClass = {
+        dataset: { value: 'synth/noise' },
+        classList: { add: 1 },
+        getBoundingClientRect: 1,
+    }
+    const dropWithRect = { scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 100 }) }
+    assert.doesNotThrow(() => makeFocusHost(dropWithRect, optNoRectNoClass)._updateFocusedOption())
+    assert.equal(dropWithRect.scrollTop, 0)
+
+    const dropScroll = { scrollTop: 0, getBoundingClientRect: () => ({ top: 0, bottom: 100 }) }
+    makeFocusHost(dropScroll, optWithRect)._updateFocusedOption()
+    assert.equal(dropScroll.scrollTop, 20)
 })
