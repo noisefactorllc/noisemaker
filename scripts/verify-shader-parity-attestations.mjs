@@ -28,6 +28,19 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function formatDiagnostic(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 export function parseVerifierArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseVerifierArgs requires an argument array')
@@ -47,7 +60,9 @@ export function parseVerifierArgs(argv = process.argv.slice(2)) {
             if (files !== null) {
                 throw new Error('Duplicate flag: --files')
             }
-            const raw = arg === '--files' ? argv[++i] : arg.slice('--files='.length)
+            const raw = arg === '--files'
+                ? (i + 1 < argv.length ? argv[++i] : undefined)
+                : arg.slice('--files='.length)
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
                 throw new Error('--files requires a comma-separated list of file paths')
             }
@@ -71,21 +86,30 @@ export function parseVerifierArgs(argv = process.argv.slice(2)) {
 
 function git(args, required = true) {
     const result = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' })
-    if (required && result.status !== 0) {
-        throw new Error(`git ${args.join(' ')} failed:\n${result.stderr}`)
+    if (required && (result.error || result.status !== 0)) {
+        const detail = result.error?.message || result.stderr || result.signal || String(result.status)
+        throw new Error(`git ${args.join(' ')} failed:\n${detail}`)
     }
-    return result.status === 0 ? result.stdout.trim() : null
+    return !result.error && result.status === 0 ? result.stdout.trim() : null
 }
 
-function resolveBase() {
-    const requested = process.env.SHADER_PARITY_BASE?.trim()
+export function resolveBase(env = process.env) {
+    if (!isPlainRecord(env)) {
+        throw new TypeError('resolveBase requires an environment object')
+    }
+    const raw = env === process.env ? env.SHADER_PARITY_BASE : ownProp(env, 'SHADER_PARITY_BASE')
+    const requested = typeof raw === 'string' ? raw.trim() : ''
     if (requested && !/^0+$/.test(requested)) {
+        if (requested.startsWith('-') || requested.includes('\0') || /\s/.test(requested)) {
+            throw new Error(`SHADER_PARITY_BASE commit is unavailable: ${requested}`)
+        }
         if (git(['cat-file', '-e', `${requested}^{commit}`], false) === null) {
             throw new Error(`SHADER_PARITY_BASE commit is unavailable: ${requested}`)
         }
         return requested
     }
-    return process.env.CI ? git(['rev-parse', 'HEAD^'], false) : null
+    const isCi = env === process.env ? Boolean(env.CI) : Boolean(ownProp(env, 'CI'))
+    return isCi ? git(['rev-parse', 'HEAD^'], false) : null
 }
 
 function changedFiles(explicitFiles = null) {
@@ -93,7 +117,7 @@ function changedFiles(explicitFiles = null) {
 
     const base = resolveBase()
     const tracked = base
-        ? git(['diff', '--name-only', base, 'HEAD']).split('\n').filter(Boolean)
+        ? git(['diff', '--name-only', base, 'HEAD', '--']).split('\n').filter(Boolean)
         : process.env.CI
             ? git(['diff-tree', '--root', '--no-commit-id', '--name-only', '-r', 'HEAD']).split('\n').filter(Boolean)
             : git(['diff', '--name-only', 'HEAD']).split('\n').filter(Boolean)
@@ -107,7 +131,7 @@ export async function main(argv = process.argv.slice(2)) {
     try {
         parsed = parseVerifierArgs(argv)
     } catch (error) {
-        console.error(error?.message || String(error))
+        console.error(typeof error?.message === 'string' && error.message ? error.message : formatDiagnostic(error))
         console.error(USAGE)
         process.exitCode = 2
         return 2
@@ -136,7 +160,7 @@ export async function main(argv = process.argv.slice(2)) {
 
         const casePath = path.join(dir, 'parity-case.json')
         const attestationPath = path.join(dir, 'parity-attestation.json')
-        const missing = [casePath, attestationPath].filter((file) => !fs.existsSync(file))
+        const missing = [casePath, attestationPath].filter((file) => !fs.existsSync(file) || !fs.statSync(file).isFile())
         if (missing.length > 0) {
             failed = true
             console.error(`${effectId}: missing ${missing.map((file) => path.basename(file)).join(' and ')}`)
@@ -175,7 +199,7 @@ export async function main(argv = process.argv.slice(2)) {
             }
         } catch (error) {
             failed = true
-            console.error(`${effectId}: ${typeof error?.message === 'string' && error.message ? error.message : String(error)}`)
+            console.error(`${effectId}: ${typeof error?.message === 'string' && error.message ? error.message : formatDiagnostic(error)}`)
         }
     }
 

@@ -16,7 +16,8 @@ import {
     attestPortableCatalog,
     parseCliArgs as parseAttestCliArgs,
 } from '../../scripts/attest-portable-catalog.mjs'
-import { parseVerifierArgs } from '../../scripts/verify-shader-parity-attestations.mjs'
+import * as parityVerifier from '../../scripts/verify-shader-parity-attestations.mjs'
+const { parseVerifierArgs } = parityVerifier
 import { parseCliArgs as parseAgreementCliArgs } from '../../scripts/cross-backend-agreement.mjs'
 
 function withPrototypePollution(entries, fn) {
@@ -127,4 +128,49 @@ test('prepare-matched-particle-benchmark and attest-portable-catalog reject arra
     } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+})
+
+test('verify-shader-parity-attestations guards trailing --files Array.prototype lookahead and SHADER_PARITY_BASE validation', () => {
+    withPrototypePollution([[Array.prototype, 1, 'shaders/a.wgsl']], () => {
+        assert.throws(
+            () => parseVerifierArgs(['--files']),
+            /--files requires a comma-separated list of file paths/,
+        )
+    })
+
+    withPrototypePollution([[Array.prototype, 2, '--bogus']], () => {
+        assert.deepEqual(
+            parseVerifierArgs(['--files', 'shaders/a.wgsl']),
+            { help: false, files: ['shaders/a.wgsl'] },
+        )
+    })
+
+    assert.equal(typeof parityVerifier.resolveBase, 'function')
+    assert.throws(() => parityVerifier.resolveBase(null), TypeError)
+    assert.throws(() => parityVerifier.resolveBase([]), TypeError)
+    assert.throws(
+        () => parityVerifier.resolveBase({ SHADER_PARITY_BASE: 'HEAD\0x' }),
+        /SHADER_PARITY_BASE commit is unavailable/,
+    )
+    assert.throws(
+        () => parityVerifier.resolveBase({ SHADER_PARITY_BASE: '--help' }),
+        /SHADER_PARITY_BASE commit is unavailable/,
+    )
+    assert.throws(
+        () => parityVerifier.resolveBase({ SHADER_PARITY_BASE: 'HEAD main' }),
+        /SHADER_PARITY_BASE commit is unavailable/,
+    )
+    assert.equal(
+        parityVerifier.resolveBase({ SHADER_PARITY_BASE: '0000000000000000000000000000000000000000' }),
+        null,
+    )
+    withPrototypePollution(
+        [
+            [Object.prototype, 'SHADER_PARITY_BASE', '--forged'],
+            [Object.prototype, 'CI', '1'],
+        ],
+        () => {
+            assert.equal(parityVerifier.resolveBase({}), null)
+        },
+    )
 })
