@@ -90,6 +90,14 @@ test('generate-w25-waves rejects sparse awaiting arrays and non-regular wave fil
         const missingResult = await checkW25WavesFile(tmp, 'missing-waves.json')
         assert.equal(missingResult.ok, false)
         assert.match(missingResult.reason, /missing missing-waves\.json/)
+
+        const fileRoot = path.join(tmp, 'not-a-dir')
+        const missingRoot = path.join(tmp, 'missing-root')
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        await assert.rejects(() => buildW25WaveDocument(fileRoot), /requires an existing repoRoot directory/)
+        await assert.rejects(() => buildW25WaveDocument(missingRoot), /requires an existing repoRoot directory/)
+        await assert.rejects(() => checkW25WavesFile(fileRoot, 'waves.json'), /requires an existing repoRoot directory/)
+        await assert.rejects(() => checkW25WavesFile(missingRoot, 'waves.json'), /requires an existing repoRoot directory/)
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }

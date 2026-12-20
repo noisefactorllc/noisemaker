@@ -20,6 +20,14 @@ import {
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
 export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
@@ -41,6 +49,9 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
     }
     const rawExpectedFailures = ownProp(existingObj, 'expectedFailures')
     const rawNoiseRangeTolerances = ownProp(existingObj, 'noiseRangeTolerances')
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`buildW25WaveDocument requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
     const doc = {
         schemaVersion: 1,
@@ -90,6 +101,9 @@ export async function checkW25WavesFile(repoRoot = REPO_ROOT, relativePath = W25
     }
     if (typeof relativePath !== 'string' || !relativePath.trim() || relativePath.includes('\0')) {
         throw new TypeError('relativePath must be a non-empty string without NUL bytes')
+    }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkW25WavesFile requires an existing repoRoot directory: ${repoRoot}`)
     }
     const full = path.join(repoRoot, relativePath)
     let stat
