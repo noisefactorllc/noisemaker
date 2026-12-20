@@ -15,6 +15,33 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isDetachedBuffer(value) {
+    if (value instanceof ArrayBuffer) return value.detached === true
+    return ArrayBuffer.isView(value) && value.buffer?.detached === true
+}
+
+function assertAttachedBuffer(value, label) {
+    if (isDetachedBuffer(value)) {
+        throw new TypeError(`${label} buffer is detached`)
+    }
+}
+
 function formatValue(value) {
     if (typeof value === 'symbol') return value.toString()
     try {
@@ -75,6 +102,7 @@ export function encodeFloat16(value) {
  * negative and > 1 float values and refusing any non-finite sample.
  */
 export function decodeRawTextureValues(bytes, format) {
+    assertAttachedBuffer(bytes, 'decodeRawTextureValues')
     const normalized = typeof format === 'string' ? format.toLowerCase() : ''
     let view
     if (bytes instanceof Uint8Array) {
@@ -120,6 +148,7 @@ export function decodeRawTextureValues(bytes, format) {
  * Compute linear-interpolated percentile `p` (0 <= p <= 1) over an unsorted or sorted numeric array.
  */
 export function percentile(values, p) {
+    assertAttachedBuffer(values, 'percentile values')
     if (!isNumericBuffer(values)) {
         throw new TypeError('percentile requires an array or typed array of numbers')
     }
@@ -156,6 +185,7 @@ function isNumericBuffer(value) {
 }
 
 export function measureChannelPercentiles(rgbaValues, options = {}) {
+    assertAttachedBuffer(rgbaValues, 'measureChannelPercentiles rgbaValues')
     if (!isNumericBuffer(rgbaValues)) {
         throw new TypeError('measureChannelPercentiles requires an array or typed array of RGBA values')
     }
@@ -371,8 +401,11 @@ export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('readNoiseRangeCases requires a non-empty repoRoot path without NUL bytes')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`readNoiseRangeCases requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const casesPath = path.join(repoRoot, NOISE_RANGE_CASES_RELATIVE)
-    if (fs.existsSync(casesPath) && !fs.statSync(casesPath).isFile()) {
+    if (!isRegularFile(casesPath)) {
         throw new Error(`${NOISE_RANGE_CASES_RELATIVE} must be a regular file`)
     }
     const parsed = JSON.parse(fs.readFileSync(casesPath, 'utf8'))
@@ -388,11 +421,11 @@ export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
  * instead of silently falling back to the current run's measured spread.
  */
 export function resolveActiveTolerances(effectId, backendName, options = {}) {
-    if (typeof effectId !== 'string' || !effectId.trim()) {
-        throw new TypeError('resolveActiveTolerances requires a non-empty string effectId')
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('resolveActiveTolerances requires a non-empty string effectId without NUL bytes')
     }
-    if (typeof backendName !== 'string' || !backendName.trim()) {
-        throw new TypeError('resolveActiveTolerances requires a non-empty string backendName')
+    if (typeof backendName !== 'string' || !backendName.trim() || backendName.includes('\0')) {
+        throw new TypeError('resolveActiveTolerances requires a non-empty string backendName without NUL bytes')
     }
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('resolveActiveTolerances options must be a plain object')

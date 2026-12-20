@@ -276,3 +276,47 @@ test('w25-noise-range validates readNoiseRangeCases files/objects, non-plain rec
         )
     }
 })
+
+test('w25-noise-range rejects detached raw/percentile buffers, non-directory/missing readNoiseRangeCases paths, and NUL IDs in resolveActiveTolerances', () => {
+    const detachedAb = new ArrayBuffer(16)
+    structuredClone(detachedAb, { transfer: [detachedAb] })
+    const detachU8 = () => {
+        const view = new Uint8Array(16)
+        structuredClone(view, { transfer: [view.buffer] })
+        return view
+    }
+    const detachDv = () => {
+        const ab = new ArrayBuffer(16)
+        const dv = new DataView(ab)
+        structuredClone(ab, { transfer: [ab] })
+        return dv
+    }
+    const detachF32 = () => {
+        const view = new Float32Array([0.1, 0.2, 0.3, 1.0])
+        structuredClone(view, { transfer: [view.buffer] })
+        return view
+    }
+
+    assert.throws(() => decodeRawTextureValues(detachedAb, 'rgba32f'), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => decodeRawTextureValues(detachU8(), 'rgba8'), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => decodeRawTextureValues(detachDv(), 'rgba32f'), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => percentile(detachF32(), 0.5), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => measureChannelPercentiles(detachF32()), (err) => err instanceof TypeError && /detached/i.test(err.message))
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-noise-range-root-'))
+    const fileRoot = path.join(tmpRoot, 'not-a-dir')
+    const missingRoot = path.join(tmpRoot, 'missing-dir')
+    const emptyRepo = path.join(tmpRoot, 'empty-repo')
+    try {
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        fs.mkdirSync(emptyRepo, { recursive: true })
+        assert.throws(() => readNoiseRangeCases(fileRoot), /requires an existing repoRoot directory/)
+        assert.throws(() => readNoiseRangeCases(missingRoot), /requires an existing repoRoot directory/)
+        assert.throws(() => readNoiseRangeCases(emptyRepo), /must be a regular file/)
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+
+    assert.throws(() => resolveActiveTolerances('synth/noise\0bad', 'webgl2'), TypeError)
+    assert.throws(() => resolveActiveTolerances('synth/noise', 'webgl2\0bad'), TypeError)
+})
