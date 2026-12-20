@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
     parseCliArgs as parseAgreementCliArgs,
@@ -12,11 +13,13 @@ import {
     buildManifest,
     parseGenerateShaderManifestArgs,
 } from '../scripts/generate-shader-manifest.mjs'
-import {
+import * as runPinChecksMod from '../scripts/run-pin-checks.mjs'
+
+const {
     collectPinCases,
     parseRunPinChecksArgs,
     runPinChecks,
-} from '../scripts/run-pin-checks.mjs'
+} = runPinChecksMod
 
 test('cross-backend-agreement rejects invalid flagName and leading-dash comma-list entries', () => {
     assert.throws(() => parseCommaList('synth/noise', ''), TypeError)
@@ -104,4 +107,40 @@ test('run-pin-checks rejects non-string CLI entries and NUL bytes in case, basel
     assert.throws(() => runPinChecks({ toolPath: '/tool\0bad.mjs' }), TypeError)
     assert.throws(() => runPinChecks({ casesRoot: '/cases\0bad' }), TypeError)
     assert.throws(() => runPinChecks({ baselinesRoot: '/baselines\0bad' }), TypeError)
+})
+
+test('run-pin-checks skips whitespace-stem case files, validates toolPath upfront before missing baselines, and guards isDirectEntry argv1', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-run-pin-checks-upfront-'))
+    try {
+        const casesDir = path.join(tmp, 'cases')
+        const baseDir = path.join(tmp, 'baselines')
+        fs.mkdirSync(casesDir, { recursive: true })
+        fs.mkdirSync(baseDir, { recursive: true })
+
+        fs.writeFileSync(path.join(casesDir, '   .json'), '{}')
+        fs.writeFileSync(path.join(casesDir, 'valid-case.json'), '{}')
+        const collected = collectPinCases(casesDir, baseDir)
+        assert.deepEqual(collected.map((c) => c.name), ['valid-case'])
+
+        assert.throws(
+            () => runPinChecks({
+                casesRoot: casesDir,
+                baselinesRoot: baseDir,
+                toolPath: path.join(tmp, 'missing-tool.mjs'),
+            }),
+            /not a regular file/,
+        )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(typeof runPinChecksMod.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../scripts/run-pin-checks.mjs', import.meta.url))
+    assert.equal(runPinChecksMod.isDirectEntry(scriptPath), true)
+    assert.equal(runPinChecksMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(runPinChecksMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(runPinChecksMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(runPinChecksMod.isDirectEntry(''), false)
+    assert.equal(runPinChecksMod.isDirectEntry(null), false)
+    assert.equal(runPinChecksMod.isDirectEntry(123), false)
 })

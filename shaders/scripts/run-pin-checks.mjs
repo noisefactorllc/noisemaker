@@ -62,7 +62,7 @@ export function collectPinCases(casesRoot = caseDir, baselinesRoot = baselineDir
         throw new TypeError('baselinesRoot must be a non-empty string without NUL bytes')
     }
     return readdirSync(casesRoot, { withFileTypes: true })
-        .filter((entry) => entry.isFile() && entry.name.endsWith('.json') && entry.name.length > 5)
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.json') && entry.name.slice(0, -5).trim().length > 0)
         .map((entry) => entry.name)
         .sort()
         .map((file) => {
@@ -89,15 +89,15 @@ export function runPinChecks(options = {}) {
     if (cases.length === 0) {
         throw new Error(`No pin cases found in ${casesRoot}`)
     }
+    if (!isRegularFile(toolPath)) {
+        throw new Error(`Pin check tool is not a regular file: ${toolPath}`)
+    }
     let failed = 0
     for (const entry of cases) {
         if (!isRegularFile(entry.baselinePath)) {
             console.error(`PIN CHECK FAILED: ${entry.name} (missing baseline ${entry.baselinePath})`)
             failed++
             continue
-        }
-        if (!isRegularFile(toolPath)) {
-            throw new Error(`Pin check tool is not a regular file: ${toolPath}`)
         }
         const result = spawnSync(
             process.execPath,
@@ -118,8 +118,8 @@ export function runPinChecks(options = {}) {
     return { total: cases.length, failed }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {
