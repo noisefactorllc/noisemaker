@@ -219,10 +219,20 @@ function stripInertDimKeys(declaration) {
             for (const key of INERT_DIM_SPEC_KEYS) delete dim[key]
         }
     }
-    for (const tex of Object.values(copy.textures ?? {})) scrub(tex, ['width', 'height', 'depth'])
-    for (const tex of Object.values(copy.textures3d ?? {})) scrub(tex, ['width', 'height', 'depth'])
-    if (Array.isArray(copy.passes)) {
-        for (const pass of copy.passes) scrub(ownProp(pass, 'viewport'), ['width', 'height'])
+    const textures = ownProp(copy, 'textures')
+    if (isPlainRecord(textures)) {
+        for (const tex of Object.values(textures)) scrub(tex, ['width', 'height', 'depth'])
+    }
+    const textures3d = ownProp(copy, 'textures3d')
+    if (isPlainRecord(textures3d)) {
+        for (const tex of Object.values(textures3d)) scrub(tex, ['width', 'height', 'depth'])
+    }
+    const passes = ownProp(copy, 'passes')
+    if (Array.isArray(passes)) {
+        for (let i = 0; i < passes.length; i++) {
+            if (!Object.hasOwn(passes, i)) continue
+            scrub(ownProp(passes[i], 'viewport'), ['width', 'height'])
+        }
     }
     return copy
 }
@@ -249,6 +259,13 @@ export async function convertEffects(ids, options = {}) {
         resolvedDirs.set(effectId, resolveEffectDirectory(effectsRoot, effectId))
     }
     const converted = []
+    for (const effectId of ids) {
+        const directory = resolvedDirs.get(effectId)
+        const jsonFile = path.join(directory, 'definition.json')
+        if (fs.existsSync(jsonFile)) throw new Error(`${effectId}: already has a definition.json`)
+        const shape = shapes.get(effectId)
+        if (!isPlainRecord(shape)) throw new Error(`${effectId}: no export kind is recorded for it`)
+    }
     const unkept = await effectConfigKeys(
         effectsRoot,
         ids.filter(effectId => !fs.existsSync(path.join(resolvedDirs.get(effectId), 'definition.json')))
@@ -258,7 +275,7 @@ export async function convertEffects(ids, options = {}) {
         const jsonFile = path.join(directory, 'definition.json')
         if (fs.existsSync(jsonFile)) throw new Error(`${effectId}: already has a definition.json`)
         const shape = shapes.get(effectId)
-        if (!shape) throw new Error(`${effectId}: no export kind is recorded for it`)
+        if (!isPlainRecord(shape)) throw new Error(`${effectId}: no export kind is recorded for it`)
         const module = await import(pathToFileURL(path.join(directory, 'definition.js')).href)
         const exported = module.default
         const instance = typeof exported === 'function' ? new exported() : exported
@@ -301,8 +318,8 @@ export function parseMigratePortableArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseMigratePortableArgs requires an argument array')
     }
-    for (const item of argv) {
-        if (typeof item !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }
@@ -318,7 +335,9 @@ export function parseMigratePortableArgs(argv = []) {
             check = true
         } else if (arg === '--effects-root' || arg.startsWith('--effects-root=')) {
             if (seenEffectsRoot) throw new Error('--effects-root may only be passed once')
-            const value = arg === '--effects-root' ? argv[++index] : arg.slice('--effects-root='.length)
+            const value = arg === '--effects-root'
+                ? (index + 1 < argv.length && Object.hasOwn(argv, index + 1) ? argv[++index] : undefined)
+                : arg.slice('--effects-root='.length)
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--effects-root needs a directory')
             }
@@ -330,9 +349,15 @@ export function parseMigratePortableArgs(argv = []) {
         } else if (arg === '--convert') {
             if (converting) throw new Error('--convert may only be passed once')
             converting = true
-            while (typeof argv[index + 1] === 'string' && !argv[index + 1].startsWith('-')) {
+            while (
+                index + 1 < argv.length &&
+                Object.hasOwn(argv, index + 1) &&
+                typeof argv[index + 1] === 'string' &&
+                !argv[index + 1].startsWith('-')
+            ) {
                 const next = argv[++index]
                 if (!next.trim()) throw new Error('--convert effect IDs must be non-empty')
+                if (next.includes('\0')) throw new Error('--convert effect IDs must not contain NUL bytes')
                 convert.push(next)
             }
         } else throw new Error(`unknown argument ${arg}`)
@@ -376,8 +401,17 @@ function isDirectEntry(argv1 = process.argv[1]) {
 
 if (isDirectEntry()) {
     main(process.argv.slice(2)).then(code => process.exit(code), error => {
-        console.error('Error:', error.message)
-        for (const entry of error.diagnostics ?? []) console.error(`  ${entry.path}: ${entry.message} (${entry.code})`)
+        const message = error && typeof error === 'object' && typeof error.message === 'string'
+            ? error.message
+            : formatValue(error)
+        console.error('Error:', message)
+        const diagnostics = error && typeof error === 'object' && Array.isArray(error.diagnostics)
+            ? error.diagnostics
+            : []
+        for (const entry of diagnostics) {
+            if (!isPlainRecord(entry)) continue
+            console.error(`  ${formatValue(ownProp(entry, 'path'))}: ${formatValue(ownProp(entry, 'message'))} (${formatValue(ownProp(entry, 'code'))})`)
+        }
         process.exit(1)
     })
 }
