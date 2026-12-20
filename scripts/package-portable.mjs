@@ -240,7 +240,7 @@ export function zipEntries(entries) {
         }
         seenNames.add(name)
         const fileStat = fs.statSync(file)
-        if (!fileStat.isFile()) {
+        if (typeof fileStat?.isFile === 'function' && !fileStat.isFile()) {
             throw new Error(`ZIP entry file must be a regular file: ${file}`)
         }
         let data = fs.readFileSync(file)
