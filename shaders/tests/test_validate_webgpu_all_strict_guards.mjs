@@ -70,3 +70,37 @@ test('validate-webgpu-all.mjs imports cleanly and fails closed on pageerror, fai
         errors: [{ type: 'pageerror', text: 'Uncaught TypeError' }],
     }), false)
 })
+
+test('validate-webgpu-all.mjs guards null-proto formatVal, detached buffers, non-string isDirectEntry, and malformed errors', async () => {
+    const validator = await import(VALIDATE_URL)
+    const nullProto = Object.create(null)
+
+    assert.throws(
+        () => validator.summarizeReadbackData(new Uint8Array(4), nullProto, 1),
+        { name: 'RangeError', message: /\[unprintable\]/ }
+    )
+
+    const ab = new ArrayBuffer(4)
+    const detached = new Uint8Array(ab)
+    structuredClone(ab, { transfer: [ab] })
+    assert.throws(() => validator.summarizeReadbackData(detached, 1, 1), TypeError)
+
+    assert.equal(validator.isDirectEntry(123), false)
+    assert.equal(validator.isDirectEntry(Symbol('argv1')), false)
+    assert.equal(validator.isDirectEntry({}), false)
+    assert.equal(validator.isDirectEntry('validate\0.mjs'), false)
+
+    const baseResult = {
+        compileResult: { status: 'ok' },
+        readback: { ok: true, nonZeroFrac: 0.5, nonTransparentFrac: 1, distinct: 4 },
+    }
+    assert.throws(() => validator.classifyValidationResult({ ...baseResult, errors: 'bad' }), TypeError)
+    assert.throws(() => validator.classifyValidationResult({ ...baseResult, errors: {} }), TypeError)
+
+    const sparseErrors = new Array(1)
+    Object.setPrototypeOf(
+        sparseErrors,
+        Object.assign(Object.create(Array.prototype), { 0: { type: 'pageerror', text: 'boom' } })
+    )
+    assert.throws(() => validator.classifyValidationResult({ ...baseResult, errors: sparseErrors }), TypeError)
+})

@@ -29,7 +29,12 @@ function ownOr(obj, key, fallback) {
 }
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
 }
 
 function isRgbaBuffer(value) {
@@ -37,12 +42,13 @@ function isRgbaBuffer(value) {
         ArrayBuffer.isView(value) &&
         !(value instanceof DataView) &&
         !(value instanceof BigInt64Array) &&
-        !(value instanceof BigUint64Array)
+        !(value instanceof BigUint64Array) &&
+        !value.buffer?.detached
     )
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
@@ -103,11 +109,15 @@ export function classifyValidationResult(input) {
     const compileResult = ownProp(input, 'compileResult')
     const readback = ownProp(input, 'readback')
     const rawErrors = ownOr(input, 'errors', [])
+    if (!Array.isArray(rawErrors)) {
+        throw new TypeError('classifyValidationResult errors must be an array')
+    }
     const errorList = []
-    if (Array.isArray(rawErrors)) {
-        for (let i = 0; i < rawErrors.length; i++) {
-            if (Object.hasOwn(rawErrors, i)) errorList.push(rawErrors[i])
+    for (let i = 0; i < rawErrors.length; i++) {
+        if (!Object.hasOwn(rawErrors, i)) {
+            throw new TypeError('classifyValidationResult errors must not contain sparse holes')
         }
+        errorList.push(rawErrors[i])
     }
     const pageErr = errorList.some(e => ownProp(e, 'type') === 'pageerror')
     const wgslErr = errorList.some(e => {
