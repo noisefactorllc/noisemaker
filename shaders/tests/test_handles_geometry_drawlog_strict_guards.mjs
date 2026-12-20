@@ -233,6 +233,154 @@ test('scene-geometry rejects array renderers, formats null-proto/Symbol errors s
     )
 })
 
+test('scene-geometry instanceGeometry and replaceDuringExport validate mesh nodes, world matrices, sparse faces, cubemap frames, and readPixels', async () => {
+    assert.throws(
+        () => instanceGeometry({ sceneTree: { getMeshNodes: () => 'not-array' } }),
+        { name: 'TypeError', message: /sceneTree\.getMeshNodes\(\) must return an array/ },
+    )
+    const sparseNodes = new Array(2)
+    sparseNodes[1] = { meshType: 'cone', getWorldMatrix: () => new Float32Array(16) }
+    assert.throws(
+        () => instanceGeometry({ sceneTree: { getMeshNodes: () => sparseNodes } }),
+        { name: 'RangeError', message: /must not contain sparse holes/ },
+    )
+
+    // Atomic validation: failing second node must not leave first node mutated
+    const goodNode = { meshType: 'cone', getWorldMatrix: () => new Float32Array(16) }
+    const noMethodNode = { meshType: 'grid' }
+    assert.throws(
+        () => instanceGeometry({ sceneTree: { getMeshNodes: () => [goodNode, noMethodNode] } }),
+        { name: 'TypeError', message: /mesh node 1 requires getWorldMatrix\(\)/ },
+    )
+    assert.equal(Object.hasOwn(goodNode, 'instances'), false)
+
+    const detachedMat = new Float32Array(16)
+    structuredClone(detachedMat.buffer, { transfer: [detachedMat.buffer] })
+    assert.throws(
+        () => instanceGeometry({ sceneTree: { getMeshNodes: () => [{ meshType: 'cone', getWorldMatrix: () => detachedMat }] } }),
+        { name: 'TypeError', message: /worldMatrix must not use a detached ArrayBuffer/ },
+    )
+    assert.throws(
+        () => instanceGeometry({ sceneTree: { getMeshNodes: () => [{ meshType: 'cone', getWorldMatrix: () => new Float32Array(9) }] } }),
+        { name: 'RangeError', message: /16-element numeric buffer/ },
+    )
+    const sparseMat = new Array(16).fill(0)
+    delete sparseMat[3]
+    assert.throws(
+        () => instanceGeometry({ sceneTree: { getMeshNodes: () => [{ meshType: 'cone', getWorldMatrix: () => sparseMat }] } }),
+        { name: 'RangeError', message: /worldMatrix must not contain sparse holes/ },
+    )
+    const nanMat = new Float32Array(16)
+    nanMat[5] = Number.NaN
+    assert.throws(
+        () => instanceGeometry({ sceneTree: { getMeshNodes: () => [{ meshType: 'cone', getWorldMatrix: () => nanMat }] } }),
+        { name: 'RangeError', message: /worldMatrix\[5\] must be a finite number/ },
+    )
+
+    const validMat = new Float32Array(16)
+    validMat[0] = 1
+    const okNode = { meshType: 'cone', getWorldMatrix: () => validMat }
+    assert.equal(instanceGeometry({ sceneTree: { getMeshNodes: () => [okNode] } }), 1)
+    assert.equal(okNode.instances.length, 1)
+    assert.equal(okNode.instances[0].worldMatrix[0], 1)
+
+    const validFaces = Array.from({ length: 6 }, () => new Uint8Array([1, 2, 3, 4]))
+    const sparseFace = new Array(4)
+    sparseFace[0] = 1
+    await assert.rejects(
+        () => replaceDuringExport(
+            { sceneRenderer: { renderCubemapFace: async () => {} }, renderCubemap: async () => [] },
+            {},
+            async () => {},
+            [sparseFace, ...validFaces.slice(1)],
+        ),
+        { name: 'RangeError', message: /original\[0\] must not contain sparse holes/ },
+    )
+
+    // Missing renderCubemap rejected upfront without touching sceneRenderer.renderCubemapFace
+    const origDrawFace = async () => {}
+    const sr = { renderCubemapFace: origDrawFace }
+    await assert.rejects(
+        () => replaceDuringExport({ sceneRenderer: sr }, {}, async () => {}, validFaces),
+        { name: 'TypeError', message: /requires renderer\.renderCubemap\(\)/ },
+    )
+    assert.equal(sr.renderCubemapFace, origDrawFace)
+
+    // Non-array, sparse, or bad-data cubemap frames rejected cleanly
+    await assert.rejects(
+        () => replaceDuringExport(
+            { sceneRenderer: { renderCubemapFace: async () => {} }, renderCubemap: async () => null },
+            {},
+            async () => {},
+            validFaces,
+        ),
+        { name: 'Error', message: /loaded mesh changed within a cubemap/ },
+    )
+    const sparseFrames = new Array(6)
+    sparseFrames[1] = { data: new Uint8Array([1, 2, 3, 4]) }
+    await assert.rejects(
+        () => replaceDuringExport(
+            { sceneRenderer: { renderCubemapFace: async () => {} }, renderCubemap: async () => sparseFrames },
+            {},
+            async () => {},
+            validFaces,
+        ),
+        { name: 'TypeError', message: /cubemap frames\[0\] must not be sparse/ },
+    )
+    const badFrameData = Array.from({ length: 6 }, () => ({ data: { length: 4 } }))
+    await assert.rejects(
+        () => replaceDuringExport(
+            { sceneRenderer: { renderCubemapFace: async () => {} }, renderCubemap: async () => badFrameData },
+            {},
+            async () => {},
+            validFaces,
+        ),
+        { name: 'TypeError', message: /cubemap frames\[0\]\.data must be a face buffer/ },
+    )
+
+    // Missing renderer.render, missing backend.readPixels, and bad readPixels data rejected cleanly after cubemap pass
+    const makePassingCubemapRenderer = (extra = {}) => {
+        const sceneRenderer = {
+            async renderCubemapFace() {},
+            ...(extra.sceneRenderer || {}),
+        }
+        return {
+            sceneRenderer,
+            loadOBJFromString: async () => ({ success: true, vertexCount: 3 }),
+            async renderCubemap() {
+                for (let i = 0; i < 6; i++) await sceneRenderer.renderCubemapFace()
+                return Array.from({ length: 6 }, () => ({ data: new Uint8Array([1, 2, 3, 4]) }))
+            },
+            ...extra.renderer,
+        }
+    }
+    await assert.rejects(
+        () => replaceDuringExport(makePassingCubemapRenderer(), {}, async () => {}, validFaces),
+        { name: 'TypeError', message: /requires renderer\.render\(\)/ },
+    )
+    await assert.rejects(
+        () => replaceDuringExport(
+            makePassingCubemapRenderer({ renderer: { render: async () => {} } }),
+            {},
+            async () => {},
+            validFaces,
+        ),
+        { name: 'TypeError', message: /requires sceneRenderer\.backend\.readPixels\(\)/ },
+    )
+    await assert.rejects(
+        () => replaceDuringExport(
+            makePassingCubemapRenderer({
+                renderer: { render: async () => {} },
+                sceneRenderer: { backend: { readPixels: async () => ({ data: null }) } },
+            }),
+            {},
+            async () => {},
+            validFaces,
+        ),
+        { name: 'TypeError', message: /readPixels data must be a face buffer/ },
+    )
+})
+
 test('seeded-draw-log-hooks load validates url, nextLoad, and loaded source result', async () => {
     await assert.rejects(() => seededDrawLogLoad(null, {}, async () => ({})), /url|string/i)
     await assert.rejects(() => seededDrawLogLoad('file:///x.js', {}, null), /nextLoad|function/i)

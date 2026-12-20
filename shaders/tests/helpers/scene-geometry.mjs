@@ -62,6 +62,22 @@ function isFaceBuffer(value) {
     )
 }
 
+function assertValidFaceBuffer(value, label, invalidMessage = `${label} must be a face buffer`) {
+    if (ArrayBuffer.isView(value) && value.buffer?.detached) {
+        throw new TypeError(`${label} must not use a detached ArrayBuffer`)
+    }
+    if (!isFaceBuffer(value)) {
+        throw new TypeError(invalidMessage)
+    }
+    if (Array.isArray(value)) {
+        for (let j = 0; j < value.length; j++) {
+            if (!Object.prototype.hasOwnProperty.call(value, j)) {
+                throw new RangeError(`${label} must not contain sparse holes`)
+            }
+        }
+    }
+}
+
 export async function loadSceneTriangles(renderer) {
     if (!isRecord(renderer) || typeof renderer.loadOBJFromString !== 'function' || typeof renderer.loadGLTFFromString !== 'function') {
         throw new TypeError('loadSceneTriangles requires a renderer with loadOBJFromString and loadGLTFFromString')
@@ -85,9 +101,39 @@ export function instanceGeometry(renderer, includePlane = false) {
     }
     const shapes = ['cone', 'capsule', 'icosphere', 'grid', 'loaded']
     if (includePlane) shapes.push('plane')
-    const meshes = renderer.sceneTree.getMeshNodes().filter(node => shapes.includes(ownProp(node, 'meshType')))
+    const rawNodes = renderer.sceneTree.getMeshNodes()
+    if (!Array.isArray(rawNodes)) {
+        throw new TypeError('instanceGeometry sceneTree.getMeshNodes() must return an array')
+    }
+    for (let i = 0; i < rawNodes.length; i++) {
+        if (!Object.prototype.hasOwnProperty.call(rawNodes, i)) {
+            throw new RangeError('instanceGeometry sceneTree.getMeshNodes() must not contain sparse holes')
+        }
+    }
+    const meshes = rawNodes.filter(node => shapes.includes(ownProp(node, 'meshType')))
+    const validated = []
     for (const [index, node] of meshes.entries()) {
-        node.instances = [{ worldMatrix: new Float32Array(node.getWorldMatrix()), indexPath: [index] }]
+        if (typeof node.getWorldMatrix !== 'function') {
+            throw new TypeError(`instanceGeometry mesh node ${index} requires getWorldMatrix()`)
+        }
+        const matrix = node.getWorldMatrix()
+        assertValidFaceBuffer(
+            matrix,
+            `instanceGeometry mesh node ${index} worldMatrix`,
+            `instanceGeometry mesh node ${index} worldMatrix must be a 16-element numeric buffer`,
+        )
+        if (matrix.length !== 16) {
+            throw new RangeError(`instanceGeometry mesh node ${index} worldMatrix must be a 16-element numeric buffer`)
+        }
+        for (let j = 0; j < 16; j++) {
+            if (typeof matrix[j] !== 'number' || !Number.isFinite(matrix[j])) {
+                throw new RangeError(`instanceGeometry mesh node ${index} worldMatrix[${j}] must be a finite number`)
+            }
+        }
+        validated.push([node, new Float32Array(matrix), index])
+    }
+    for (const [node, worldMatrix, index] of validated) {
+        node.instances = [{ worldMatrix, indexPath: [index] }]
     }
     return meshes.length
 }
@@ -108,21 +154,31 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
         if (!Object.prototype.hasOwnProperty.call(original, i)) {
             throw new TypeError(`replaceDuringExport requires original[${i}] to be a face buffer`)
         }
-        const face = original[i]
-        if (ArrayBuffer.isView(face) && face.buffer?.detached) {
-            throw new TypeError(`replaceDuringExport original[${i}] must not use a detached ArrayBuffer`)
-        }
-        if (!isFaceBuffer(face)) {
-            throw new TypeError(`replaceDuringExport requires original[${i}] to be a face buffer`)
-        }
+        assertValidFaceBuffer(
+            original[i],
+            `replaceDuringExport original[${i}]`,
+            `replaceDuringExport requires original[${i}] to be a face buffer`,
+        )
+    }
+    if (typeof renderer.renderCubemap !== 'function') {
+        throw new TypeError('replaceDuringExport requires renderer.renderCubemap()')
     }
     const sr = renderer.sceneRenderer
     const hadOwnDrawFace = Object.prototype.hasOwnProperty.call(sr, 'renderCubemapFace')
     const drawFace = sr.renderCubemapFace
     let draws = 0
     const read = async () => {
+        if (typeof renderer.render !== 'function') {
+            throw new TypeError('replaceDuringExport requires renderer.render()')
+        }
+        if (!isRecord(sr.backend) || typeof sr.backend.readPixels !== 'function') {
+            throw new TypeError('replaceDuringExport requires sceneRenderer.backend.readPixels()')
+        }
         await renderer.render(0.25)
-        return (await renderer.sceneRenderer.backend.readPixels('scene_color')).data
+        const pixelResult = await sr.backend.readPixels('scene_color')
+        const data = ownProp(pixelResult, 'data')
+        assertValidFaceBuffer(data, 'replaceDuringExport readPixels data')
+        return data
     }
     const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
     try {
@@ -135,7 +191,16 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
             return drawFace.apply(this, args)
         }
         const frames = await renderer.renderCubemap({ size: 64, time: 0.25 })
-        if (draws !== 6 || frames.length !== 6 || frames.some((frame, i) => !same(frame.data, original[i]))) {
+        if (!Array.isArray(frames) || frames.length !== 6) {
+            throw new Error('loaded mesh changed within a cubemap')
+        }
+        for (let i = 0; i < 6; i++) {
+            if (!Object.prototype.hasOwnProperty.call(frames, i)) {
+                throw new TypeError(`replaceDuringExport cubemap frames[${i}] must not be sparse`)
+            }
+            assertValidFaceBuffer(ownProp(frames[i], 'data'), `replaceDuringExport cubemap frames[${i}].data`)
+        }
+        if (draws !== 6 || frames.some((frame, i) => !same(frame.data, original[i]))) {
             throw new Error('loaded mesh changed within a cubemap')
         }
     } finally {
