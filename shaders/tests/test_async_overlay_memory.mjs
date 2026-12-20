@@ -454,7 +454,9 @@ window.compileAndRender = async (dsl) => {
         if (useLinuxComponents) {
             // Bound Chromium's memfd presentation SharedImage pool (4 RGBA8
             // frames + 2 MiB IPC headroom), allow at most one single-frame
-            // swapchain step, and cap step-adjusted upward drift at 1 MiB.
+            // swapchain step (coalescing contiguous >0.50 MB deltas when one
+            // buffer faults across adjacent samples), and cap step-adjusted
+            // upward drift at 1 MiB.
             const frameRgba8Mb = (width * height * 4) / (1024 * 1024)
             const shmemPoolMaxMb = 4 * frameRgba8Mb + 2
             const shmemFrameStepMinMb = frameRgba8Mb * 0.9
@@ -462,30 +464,56 @@ window.compileAndRender = async (dsl) => {
             const shmemAdjustedDriftMaxMb = 1
             const shmemSeries = [...cycles.map(c => c.gpuShmemMb), quiescenceSnap.gpuComponents.shmemMb]
             const maxShmemMb = Math.max(...shmemSeries)
-            const shmemDeltas = []
+            const shmemStepBursts = []
             for (let i = 1; i < shmemSeries.length; i++) {
-                shmemDeltas.push({ index: i, deltaMb: shmemSeries[i] - shmemSeries[i - 1] })
+                const deltaMb = shmemSeries[i] - shmemSeries[i - 1]
+                if (deltaMb <= 0.5) continue
+                const prev = shmemStepBursts[shmemStepBursts.length - 1]
+                if (prev && i === prev.endIndex + 1) {
+                    prev.endIndex = i
+                    prev.deltaMb += deltaMb
+                    prev.parts.push({ index: i, deltaMb })
+                } else {
+                    shmemStepBursts.push({
+                        startIndex: i,
+                        endIndex: i,
+                        deltaMb,
+                        parts: [{ index: i, deltaMb }]
+                    })
+                }
             }
-            const largeShmemSteps = shmemDeltas.filter(d => d.deltaMb > 0.5)
+            const formatBurst = (burst) => burst.parts.length === 1
+                ? `+${burst.deltaMb.toFixed(2)}MB@idx${burst.startIndex}`
+                : `+${burst.deltaMb.toFixed(2)}MB@idx${burst.startIndex}-${burst.endIndex}(${burst.parts.map(p => `+${p.deltaMb.toFixed(2)}MB@idx${p.index}`).join(',')})`
             assert.ok(
                 maxShmemMb <= shmemPoolMaxMb,
                 `repeated-compiles GPU RssShmem peaked at ${maxShmemMb.toFixed(2)} MB ` +
                 `(limit ${shmemPoolMaxMb.toFixed(2)} MB = 4x${frameRgba8Mb.toFixed(2)} MB presentation buffers + 2.00 MB IPC headroom)`
             )
             assert.ok(
-                largeShmemSteps.length <= 1,
-                `repeated-compiles GPU RssShmem had ${largeShmemSteps.length} steps > 0.50 MB ` +
-                `(${largeShmemSteps.map(s => `+${s.deltaMb.toFixed(2)}MB@idx${s.index}`).join(', ')}; at most 1 swapchain step permitted)`
+                shmemStepBursts.length <= 1,
+                `repeated-compiles GPU RssShmem had ${shmemStepBursts.length} step bursts > 0.50 MB ` +
+                `(${shmemStepBursts.map(formatBurst).join(', ')}; at most 1 swapchain step permitted)`
             )
             let adjustedShmem = shmemSeries
-            if (largeShmemSteps.length === 1) {
-                const step = largeShmemSteps[0]
+            if (shmemStepBursts.length === 1) {
+                const burst = shmemStepBursts[0]
                 assert.ok(
-                    step.deltaMb >= shmemFrameStepMinMb && step.deltaMb <= shmemFrameStepMaxMb,
-                    `repeated-compiles GPU RssShmem single step +${step.deltaMb.toFixed(2)} MB outside single presentation buffer range ` +
+                    burst.deltaMb >= shmemFrameStepMinMb && burst.deltaMb <= shmemFrameStepMaxMb,
+                    `repeated-compiles GPU RssShmem single step burst ${formatBurst(burst)} outside single presentation buffer range ` +
                     `[${shmemFrameStepMinMb.toFixed(2)}, ${shmemFrameStepMaxMb.toFixed(2)}] MB`
                 )
-                adjustedShmem = shmemSeries.map((v, i) => (i < step.index ? v : v - step.deltaMb))
+                const subtractedByIndex = new Map()
+                let cumulative = 0
+                for (const part of burst.parts) {
+                    cumulative += part.deltaMb
+                    subtractedByIndex.set(part.index, cumulative)
+                }
+                adjustedShmem = shmemSeries.map((v, i) => {
+                    if (i < burst.startIndex) return v
+                    if (i <= burst.endIndex) return v - subtractedByIndex.get(i)
+                    return v - burst.deltaMb
+                })
             }
             let minSoFar = adjustedShmem[0]
             let shmemAdjustedDriftMb = 0
@@ -497,7 +525,7 @@ window.compileAndRender = async (dsl) => {
                 shmemAdjustedDriftMb <= shmemAdjustedDriftMaxMb,
                 `repeated-compiles GPU RssShmem step-adjusted upward drift ${shmemAdjustedDriftMb.toFixed(2)} MB exceeded ${shmemAdjustedDriftMaxMb.toFixed(2)} MB bound`
             )
-            shmemSummary = ` maxShmem=${maxShmemMb.toFixed(2)}MB shmemAdjDrift=${shmemAdjustedDriftMb.toFixed(2)}MB shmemSteps=${largeShmemSteps.length}`
+            shmemSummary = ` maxShmem=${maxShmemMb.toFixed(2)}MB shmemAdjDrift=${shmemAdjustedDriftMb.toFixed(2)}MB shmemSteps=${shmemStepBursts.length}`
         }
 
         console.log(
