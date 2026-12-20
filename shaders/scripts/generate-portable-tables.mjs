@@ -76,8 +76,25 @@ function safeString(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
     }
+}
+
+function formatJsonLiteral(value) {
+    if (value === undefined) return 'undefined'
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return String(value)
+    try {
+        const serialized = JSON.stringify(value)
+        if (serialized !== undefined) return serialized
+    } catch {
+        // Fall through for circular objects or throwing toJSON getters.
+    }
+    return safeString(value)
 }
 
 // The accepted values of a schema node, as reStructuredText.
@@ -114,11 +131,11 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
             if (!Object.hasOwn(enumValues, i)) {
                 throw new TypeError('Schema node.enum must not contain sparse holes')
             }
-            parts.push(`\`\`${JSON.stringify(enumValues[i])}\`\``)
+            parts.push(`\`\`${formatJsonLiteral(enumValues[i])}\`\``)
         }
         return parts.join(', ')
     }
-    if (hasOwn(node, 'const')) return `\`\`${JSON.stringify(node.const)}\`\``
+    if (hasOwn(node, 'const')) return `\`\`${formatJsonLiteral(node.const)}\`\``
     if (hasOwn(node, 'anyOf')) {
         const anyOfOptions = node.anyOf
         if (!Array.isArray(anyOfOptions)) {
@@ -141,6 +158,12 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
     if (nodeType === 'array') {
         const minItems = ownProp(node, 'minItems')
         const maxItems = ownProp(node, 'maxItems')
+        if (minItems !== undefined && (!Number.isSafeInteger(minItems) || minItems < 0)) {
+            throw new TypeError('Schema node.minItems must be a non-negative safe integer')
+        }
+        if (maxItems !== undefined && (!Number.isSafeInteger(maxItems) || maxItems < 0)) {
+            throw new TypeError('Schema node.maxItems must be a non-negative safe integer')
+        }
         const bounds = minItems === maxItems ? `${minItems}` : `${minItems ?? 0} to ${maxItems ?? 'any number of'}`
         const rawItems = ownProp(node, 'items')
         const items = rawItems !== undefined ? rawItems : {}

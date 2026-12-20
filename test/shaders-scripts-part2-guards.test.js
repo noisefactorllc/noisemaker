@@ -113,6 +113,40 @@ test('generate-portable-tables guards inherited schema fields, sparse enum/anyOf
     assert.throws(() => describeSchemaNode({ $ref: Object.create(null) }), /Unknown schema \$ref/)
 })
 
+test('generate-portable-tables safely formats BigInt/circular/throwing enum and const literals, guards throwing toStringTag $ref, and validates array bounds', () => {
+    const circular = {}
+    circular.self = circular
+    const throwingToJson = {
+        toJSON() { throw new Error('boom') },
+    }
+    const throwingTag = Object.create(null)
+    Object.defineProperty(throwingTag, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') },
+    })
+
+    const enumText = describeSchemaNode({ enum: [1n, circular, throwingToJson, undefined] })
+    assert.match(enumText, /``1``/)
+    assert.match(enumText, /``\[object Object\]``/)
+    assert.match(enumText, /``undefined``/)
+
+    assert.equal(describeSchemaNode({ const: 2n }), '``2``')
+    assert.equal(describeSchemaNode({ const: circular }), '``[object Object]``')
+    assert.equal(describeSchemaNode({ const: throwingToJson }), '``[object Object]``')
+
+    assert.throws(() => describeSchemaNode({ $ref: throwingTag }), /Unknown schema \$ref: \[unprintable\]/)
+
+    for (const badBound of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '2', 2n, Symbol('n'), Object.create(null)]) {
+        assert.throws(
+            () => describeSchemaNode({ type: 'array', minItems: badBound }),
+            { name: 'TypeError', message: /minItems/ },
+        )
+        assert.throws(
+            () => describeSchemaNode({ type: 'array', maxItems: badBound }),
+            { name: 'TypeError', message: /maxItems/ },
+        )
+    }
+})
+
 test('pin-baselines guards inherited baseline/pin/frame fields and sparse otherFields', () => {
     withPrototypePollution(Array.prototype, { 0: 'extra' }, () => {
         const sparseFields = new Array(1)
