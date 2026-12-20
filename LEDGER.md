@@ -1063,6 +1063,23 @@ work, verify it, then update the checkpoint and append a log line.
   checkpoints and record remaining work here. Historical entries below do
   not retroactively certify these added delivery checks.
 - **Log:**
+  - 2026-12-20 — candidate pair repair over `29f8667077668e463496c1a3101daeba559c51fd`
+    (audited Noisemaker source `c6e427f0867f4df52ae6789255c0946d9e82151d`;
+    Shade trigger range `96eaccae9ffd6434e9656509016307003cb2ac15..f3dda3ee4f7587fb8c9d9a107a0e51f56e3ba582`,
+    tested Shade source `f3dda3ee4f7587fb8c9d9a107a0e51f56e3ba582`, configured
+    immutable server pin `5fdbd18368002545dbaea41950f97b1b65e7752c` release
+    v0.7.1, vendored delivery release v0.7.5 at `8f7ac085f88fc142b8ffc1a388e369c7773fcd9c`;
+    checkpoint stays at `a08dc448c14b4d946295a2f835592d4303d37c9d` /
+    `5fdbd18368002545dbaea41950f97b1b65e7752c` until exact-source CI clears).
+    Updated `llms-full.txt` byte-packer rules (`shaders/src/runtime/backend.js`)
+    to state the maximum-end 16-byte-floor buffer size, the input-length bound
+    alongside slot capacity when `components` is omitted, and `Number()` boolean
+    conversion; qualified both non-finite `defaultFrom` fallback statements
+    (`shaders/src/lang/validator.js`) to state that `defaultFrom` reads the
+    already-resolved argument in parameter declaration order and falls back to
+    `def.default` when `undefined`. Verified with Node probes against
+    `shaders/src/runtime/backend.js` and `shaders/src/lang/validator.js` and the
+    contract guard tests.
   - 2026-12-19 — candidate pair: Noisemaker
     `c6e427f0867f4df52ae6789255c0946d9e82151d` and Shade MCP
     `5fdbd18368002545dbaea41950f97b1b65e7752c` (release v0.7.1). The four
