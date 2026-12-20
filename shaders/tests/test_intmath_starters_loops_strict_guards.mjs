@@ -60,6 +60,9 @@ test('check-w25-loops.mjs rejects non-string CLI entries and duplicate flags', (
     assert.throws(() => parseLoopCheckArgs(['--dsl', 'a', '--dsl', 'b']), /Duplicate|--dsl/i)
     assert.throws(() => parseLoopCheckArgs(['--frames', '10', '--frames', '20']), /Duplicate|--frames/i)
     assert.throws(() => parseLoopCheckArgs(['--warmup-steps', '1', '--warmup-steps', '2']), /Duplicate|--warmup-steps/i)
+    assert.throws(() => parseLoopCheckArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseLoopCheckArgs(['--write-expected', '--write-expected', 123]), TypeError)
+    assert.throws(() => parseLoopCheckArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
 })
 
 test('check-w25-starters.mjs uses repoRoot effectsRoot, guards waves.scopeSets.starters, and defines own failuresByEffect keys', async () => {
