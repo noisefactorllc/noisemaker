@@ -2237,13 +2237,13 @@ export function parseArgs(argv = process.argv.slice(2)) {
             const next = argv[i + 1]
             if (next === undefined || !next.trim() || next.startsWith('-')) throw new Error('--versions needs a value')
             const parts = argv[++i].split(',').map(part => part.trim()).filter(Boolean)
-            if (parts.length === 0) throw new Error('--versions needs a value')
+            if (parts.length === 0 || parts.some(part => part.startsWith('-'))) throw new Error('--versions needs a value')
             args.versions.push(...parts)
         } else if (arg === '--effects') {
             args.effectsGiven = true
             while (argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) {
                 const parts = argv[++i].split(',').map(part => part.trim()).filter(Boolean)
-                if (parts.length === 0) throw new Error('--effects needs at least one effect ID')
+                if (parts.length === 0 || parts.some(part => part.startsWith('-'))) throw new Error('--effects needs at least one effect ID')
                 args.effects.push(...parts)
             }
         } else if (arg === '--commit' || arg === '--reason' || arg === '--reference') {
@@ -2349,10 +2349,10 @@ async function main() {
     }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     const selfPath = fileURLToPath(import.meta.url)
-    const entryPath = path.resolve(process.argv[1])
+    const entryPath = path.resolve(argv1)
     if (entryPath === selfPath) return true
     try {
         return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)

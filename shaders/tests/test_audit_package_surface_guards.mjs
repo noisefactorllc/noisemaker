@@ -3,15 +3,17 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import {
-    parseArgs as parseAuditArgs,
+import * as auditMigrationMod from '../../scripts/audit-portable-migration.mjs'
+const {
+    parseArgs: parseAuditArgs,
     isAncestor,
     migrationClosed,
     manifestEffectIds,
     extractTarArchive,
     exportReferenceSource,
-} from '../../scripts/audit-portable-migration.mjs'
+} = auditMigrationMod
 import {
     packageEntries,
     zipEntries,
@@ -158,4 +160,19 @@ test('audit-portable-migration enforces strict PAX parsing, detached buffers, NU
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('audit-portable-migration rejects leading-dash comma items in --versions/--effects and guards isDirectEntry argv1', () => {
+    assert.throws(() => parseAuditArgs(['--realms', '--versions', '1.0.0, -bad']), /--versions/)
+    assert.throws(() => parseAuditArgs(['--record', '--effects', 'synth/noise, -bad', '--commit', 'abc']), /--effects/)
+
+    assert.equal(typeof auditMigrationMod.isDirectEntry, 'function')
+    const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/audit-portable-migration.mjs')
+    assert.equal(auditMigrationMod.isDirectEntry(scriptPath), true)
+    assert.equal(auditMigrationMod.isDirectEntry(''), false)
+    assert.equal(auditMigrationMod.isDirectEntry(null), false)
+    assert.equal(auditMigrationMod.isDirectEntry(123), false)
+    assert.equal(auditMigrationMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(auditMigrationMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(auditMigrationMod.isDirectEntry(path.join(path.dirname(scriptPath), 'does-not-exist.mjs')), false)
 })
