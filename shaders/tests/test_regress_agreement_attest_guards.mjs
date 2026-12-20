@@ -133,3 +133,69 @@ test('scripts/attest-portable-catalog.mjs supports --help, validates CLI flags a
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('scripts/regress.js guards spawn result own properties, array results, Buffer/non-string streams, non-Error py.error, and Symbol signal/status', async () => {
+    const mod = await import('../../scripts/regress.js')
+
+    // 1. Array spawn result is rejected as non-plain
+    assert.throws(
+        () => mod.runRegression({ spawn: () => [] }),
+        /returned no result/,
+    )
+
+    // 2. Buffer stderr decodes cleanly instead of throwing TypeError on .trim()
+    assert.throws(
+        () => mod.runRegression({
+            spawn: () => ({ status: 2, stderr: Buffer.from('  python stderr detail  '), stdout: '' }),
+        }),
+        err => err instanceof Error && err.exitCode === 2 && err.message === 'python stderr detail',
+    )
+
+    // 3. Non-Error py.error (Symbol / null-prototype) preserves formatted message; Symbol signal/status and NaN status are handled safely
+    assert.throws(
+        () => mod.runRegression({
+            spawn: () => ({ status: null, error: Symbol('spawnErr'), stderr: '', stdout: '' }),
+        }),
+        err => err instanceof Error && err.exitCode === 1 && err.message.includes('Symbol(spawnErr)'),
+    )
+    assert.throws(
+        () => mod.runRegression({
+            spawn: () => ({ status: Number.NaN, signal: Symbol('SIGKILL'), stderr: '', stdout: '' }),
+        }),
+        err => err instanceof Error && err.exitCode === 1 && err.message.includes('Symbol(SIGKILL)'),
+    )
+    assert.throws(
+        () => mod.runRegression({
+            spawn: () => ({ status: Object.create(null), stderr: '', stdout: '' }),
+        }),
+        err => err instanceof Error && err.exitCode === 1 && err.message.includes('[object Object]'),
+    )
+
+    // 4. Non-string/non-Buffer stdout throws descriptive Error rather than raw TypeError on .trim()
+    assert.throws(
+        () => mod.runRegression({
+            spawn: () => ({ status: 0, stdout: 123, stderr: '' }),
+        }),
+        err => err instanceof Error && !(err instanceof TypeError) && /output/i.test(err.message),
+    )
+
+    // 5. Prototype pollution on Object.prototype (error/status/stderr/signal/stdout) must not hijack spawn result
+    const protoKeys = { error: new Error('leaked-error'), status: 0, stderr: 'leaked-stderr', signal: 'SIGLEAK', stdout: '[[0]]' }
+    for (const [k, v] of Object.entries(protoKeys)) {
+        Object.defineProperty(Object.prototype, k, { value: v, configurable: true, writable: true })
+    }
+    try {
+        // Empty object has no own status=0 and must ignore inherited status/stdout/error/stderr/signal
+        assert.throws(
+            () => mod.runRegression({ spawn: () => ({}) }),
+            err => err instanceof Error && err.exitCode === 1 && !err.message.includes('leaked') && !err.message.includes('SIGLEAK'),
+        )
+        // Explicit own status=0 and Buffer stdout must ignore inherited Object.prototype.error
+        assert.throws(
+            () => mod.runRegression({ shape: [1, 1], spawn: () => ({ status: 0, stdout: Buffer.from('[]') }) }),
+            err => err instanceof Error && /non-empty|length mismatch/i.test(err.message) && !err.message.includes('leaked-error'),
+        )
+    } finally {
+        for (const k of Object.keys(protoKeys)) delete Object.prototype[k]
+    }
+})

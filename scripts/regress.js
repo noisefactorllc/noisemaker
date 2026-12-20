@@ -94,6 +94,12 @@ const ownOrDefault = (obj, key, fallback) => {
   return value === undefined ? fallback : value
 }
 
+function decodeStream(value) {
+  if (typeof value === 'string') return value
+  if (Buffer.isBuffer(value)) return value.toString('utf8')
+  return null
+}
+
 export function runRegression(options = {}) {
   if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
     throw new TypeError('runRegression options must be a plain object')
@@ -146,19 +152,31 @@ data=simplex([${shape0}, ${shape1}], time=${time}, seed=${seed}, speed=${speed},
 print(json.dumps(data[:, :, 0].tolist()))
 `
   const py = spawn(python, ['-'], { input: pyCode, encoding: 'utf8' })
-  if (!py || typeof py !== 'object') {
+  if (!isPlainObject(py)) {
     throw new Error('Python simplex subprocess returned no result')
   }
-  if (py.error || py.status !== 0) {
-    const exitCode = typeof py.status === 'number' && py.status !== 0 ? py.status : 1
-    const detail = py.error
-      ? py.error.message
-      : (py.stderr || '').trim() || (py.signal ? `terminated by signal ${py.signal}` : `exited with status ${py.status}`)
+  const pyError = ownProp(py, 'error')
+  const pyStatus = ownProp(py, 'status')
+  const pySignal = ownProp(py, 'signal')
+  const pyStderr = decodeStream(ownProp(py, 'stderr'))
+  const pyStdout = decodeStream(ownProp(py, 'stdout'))
+  if (pyError || pyStatus !== 0) {
+    const exitCode = typeof pyStatus === 'number' && Number.isSafeInteger(pyStatus) && pyStatus !== 0 ? pyStatus : 1
+    let detail
+    if (pyError) {
+      const rawErrMsg = pyError instanceof Error ? pyError.message : ownProp(pyError, 'message')
+      detail = typeof rawErrMsg === 'string' && rawErrMsg ? rawErrMsg : formatValue(pyError)
+    } else {
+      detail = (pyStderr || '').trim() || (pySignal ? `terminated by signal ${formatValue(pySignal)}` : `exited with status ${formatValue(pyStatus)}`)
+    }
     const error = new Error(detail)
     error.exitCode = exitCode
     throw error
   }
-  const parsed = JSON.parse((py.stdout || '').trim())
+  if (pyStdout === null) {
+    throw new Error('Python simplex output must be a JSON string')
+  }
+  const parsed = JSON.parse(pyStdout.trim())
   if (!Array.isArray(parsed)) {
     throw new Error('Python simplex output must be a JSON array')
   }
