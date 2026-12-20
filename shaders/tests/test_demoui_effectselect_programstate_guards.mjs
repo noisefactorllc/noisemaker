@@ -187,3 +187,69 @@ test('ProgramState ignores inherited renderer/overrides/_varRef/spec fields and 
         assert.deepEqual(validated, [0.25, 0.5])
     })
 })
+
+test('ProgramState handles cyclic automation arrays, BigInt/cyclic define and DSL updates, and own-property override/preserve checks', () => {
+    const ps = new ProgramState({})
+
+    // Cyclic array in _validateValue must not overflow call stack in isAutomationBound
+    const cyclicArr = []
+    cyclicArr.push(cyclicArr)
+    assert.deepEqual(ps._validateValue(cyclicArr, { type: 'vec2', default: [0.1, 0.2] }), [0.1, 0.2])
+
+    // _defineValues must format BigInt and cyclic values safely and ignore inherited define/globals
+    const circularObj = {}
+    circularObj.self = circularObj
+    ps._stepStates.set('step_0', {
+        effectKey: 'filter.demo',
+        effectDef: {
+            globals: {
+                bigDef: { type: 'int', define: 'BIG_DEF' },
+                cycDef: { type: 'object', define: 'CYC_DEF' },
+                plain: { type: 'float' },
+            },
+        },
+        stepIndex: 0,
+        values: { bigDef: 1n, cycDef: circularObj, plain: 0.5 },
+    })
+    withPrototypePollution(Object.prototype, { define: 'LEAKED_DEF' }, () => {
+        const defs = ps._defineValues()
+        assert.match(defs, /step_0\.bigDef=1/)
+        assert.match(defs, /step_0\.cycDef=\[object Object\]/)
+        assert.equal(defs.includes('plain='), false)
+    })
+
+    // _updateValuesFromDsl must not crash on BigInt/circular values and must guard __proto__
+    const argsWithProto = {}
+    Object.defineProperty(argsWithProto, '__proto__', { value: 123, enumerable: true, configurable: true, writable: true })
+    argsWithProto.bigDef = 2n
+    argsWithProto.cycDef = circularObj
+    ps._updateValuesFromDsl([{ stepIndex: 0, args: argsWithProto }])
+    assert.equal(ps._stepStates.get('step_0').values.bigDef, 2n)
+    assert.equal(Object.hasOwn(ps._stepStates.get('step_0').values, '__proto__'), true)
+    assert.equal(ps._stepStates.get('step_0').values['__proto__'], 123)
+    assert.equal(Object.getPrototypeOf(ps._stepStates.get('step_0').values), Object.prototype)
+
+    // _buildParameterOverrides must not let inherited ui/control suppress parameter overrides
+    ps._structure = [{ effectKey: 'filter.demo', args: {} }]
+    ps._stepStates.set('step_0', {
+        effectKey: 'filter.demo',
+        effectDef: { globals: { gain: { type: 'float', default: 1 } } },
+        stepIndex: 0,
+        values: { gain: 0.5 },
+    })
+    withPrototypePollution(Object.prototype, { ui: { control: false }, control: 'button' }, () => {
+        const overrides = ps._buildParameterOverrides()
+        assert.equal(overrides[0]?.gain, 0.5)
+    })
+
+    // _rebuildStepStates must preserve own param named 'toString' when effect.args does not own it
+    ps._stepStates.set('step_0', {
+        effectKey: 'filter.demo',
+        effectDef: { globals: {} },
+        stepIndex: 0,
+        values: { toString: 42 },
+    })
+    const preserved = ps._preserveValuesByOccurrence()
+    ps._rebuildStepStates([{ effectKey: 'filter.demo', stepIndex: 0, args: {} }], preserved)
+    assert.equal(ps._stepStates.get('step_0').values.toString, 42)
+})

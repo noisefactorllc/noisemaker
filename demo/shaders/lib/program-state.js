@@ -26,6 +26,32 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function defineOwn(target, key, value) {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
+function formatDefineValue(value) {
+    if (value === undefined) return 'undefined'
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return String(value)
+    try {
+        const serialized = JSON.stringify(value)
+        if (serialized !== undefined) return serialized
+    } catch {
+        // Fall through for circular objects or throwing toJSON hooks.
+    }
+    try {
+        return Object.prototype.toString.call(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
 /** An oscillator, MIDI or audio descriptor, or its parser node. */
 function isAutomationDescriptor(value) {
     if (!isPlainRecord(value)) return false
@@ -42,12 +68,14 @@ function isAutomationDescriptor(value) {
  * one, or a vector with such a component, as vec3(0, osc(), 0) is. A stored
  * value never overwrites it.
  */
-function isAutomationBound(value) {
+function isAutomationBound(value, seen = new WeakSet()) {
     if (!value || typeof value !== 'object') return false
+    if (seen.has(value)) return false
+    seen.add(value)
     if (Array.isArray(value)) {
         for (let i = 0; i < value.length; i++) {
             if (!Object.hasOwn(value, i)) continue
-            if (isAutomationBound(value[i])) return true
+            if (isAutomationBound(value[i], seen)) return true
         }
         return false
     }
@@ -772,8 +800,10 @@ export class ProgramState extends Emitter {
     _defineValues() {
         const values = []
         for (const [stepKey, stepState] of this._stepStates) {
-            for (const [name, spec] of Object.entries(stepState.effectDef?.globals || {})) {
-                if (spec?.define) values.push(`${stepKey}.${name}=${JSON.stringify(this.getValue(stepKey, name))}`)
+            const globals = ownProp(stepState.effectDef, 'globals')
+            if (!isPlainRecord(globals)) continue
+            for (const [name, spec] of Object.entries(globals)) {
+                if (ownProp(spec, 'define')) values.push(`${stepKey}.${name}=${formatDefineValue(this.getValue(stepKey, name))}`)
             }
         }
         return values.join('|')
@@ -1900,18 +1930,21 @@ export class ProgramState extends Emitter {
             const values = {}
 
             // Start with defaults from effect definition
-            if (effectDef?.globals) {
-                for (const [paramName, spec] of Object.entries(effectDef.globals)) {
-                    if (spec.default !== undefined) {
-                        values[paramName] = this._cloneValue(spec.default)
+            const defGlobals = ownProp(effectDef, 'globals')
+            if (isPlainRecord(defGlobals)) {
+                for (const [paramName, spec] of Object.entries(defGlobals)) {
+                    const specDefault = ownProp(spec, 'default')
+                    if (specDefault !== undefined) {
+                        defineOwn(values, paramName, this._cloneValue(specDefault))
                     }
                 }
             }
 
             // Override with values from DSL args
-            if (effect.args) {
-                for (const [paramName, value] of Object.entries(effect.args)) {
-                    values[paramName] = this._cloneValue(value)
+            const effectArgs = isPlainRecord(effect.args) ? effect.args : null
+            if (effectArgs) {
+                for (const [paramName, value] of Object.entries(effectArgs)) {
+                    defineOwn(values, paramName, this._cloneValue(value))
                 }
             }
 
@@ -1920,7 +1953,7 @@ export class ProgramState extends Emitter {
             // but respects explicit values from pasted/edited DSL
             for (const [paramName, value] of Object.entries(preservedVals)) {
                 // Skip if DSL explicitly specifies this param (use DSL value instead)
-                if (effect.args && paramName in effect.args) {
+                if (effectArgs && Object.hasOwn(effectArgs, paramName)) {
                     continue
                 }
 
@@ -1933,15 +1966,11 @@ export class ProgramState extends Emitter {
 
                 if (paramName.startsWith('_') || value !== undefined) {
                     // Don't overwrite automation bindings from DSL with preserved scalar values
-                    const dslArg = effect.args?.[paramName]
-                    if (dslArg && typeof dslArg === 'object' && (
-                        dslArg.type === 'Oscillator' || dslArg._ast?.type === 'Oscillator' ||
-                        dslArg.type === 'Midi' || dslArg._ast?.type === 'Midi' ||
-                        dslArg.type === 'Audio' || dslArg._ast?.type === 'Audio'
-                    )) {
+                    const dslArg = effectArgs && Object.hasOwn(effectArgs, paramName) ? effectArgs[paramName] : undefined
+                    if (isAutomationDescriptor(dslArg)) {
                         continue
                     }
-                    values[paramName] = this._cloneValue(value)
+                    defineOwn(values, paramName, this._cloneValue(value))
                 }
             }
 
@@ -1967,13 +1996,14 @@ export class ProgramState extends Emitter {
             const stepState = this._stepStates.get(stepKey)
             if (!stepState) continue
 
-            const args = effect.args
+            const args = isPlainRecord(effect.args) ? effect.args : null
             if (args) {
                 for (const [paramName, value] of Object.entries(args)) {
                     // Only update if different (avoid unnecessary events)
-                    const currentValue = stepState.values[paramName]
-                    if (JSON.stringify(currentValue) !== JSON.stringify(value)) {
-                        stepState.values[paramName] = this._cloneValue(value)
+                    const hasCurrent = Object.hasOwn(stepState.values, paramName)
+                    const currentValue = hasCurrent ? stepState.values[paramName] : undefined
+                    if (!hasCurrent || !valuesDeepEqual(currentValue, value)) {
+                        defineOwn(stepState.values, paramName, this._cloneValue(value))
                     }
                 }
             }
@@ -2000,36 +2030,36 @@ export class ProgramState extends Emitter {
             const effectInfo = this._structure[stepIndex]
 
             const stepOverrides = {}
-            const globals = stepState.effectDef?.globals
+            const globals = ownProp(stepState.effectDef, 'globals')
+            const rawKwargs = ownProp(effectInfo, 'rawKwargs')
+            const effectArgs = ownProp(effectInfo, 'args')
             for (const [paramName, value] of Object.entries(stepState.values)) {
                 // Skip internal flags EXCEPT _skip which is a DSL argument
                 if (paramName.startsWith('_') && paramName !== '_skip') continue
 
                 // Skip internal-only params (no UI control, set programmatically)
-                const spec = globals?.[paramName]
-                if (spec?.ui?.control === false) continue
+                const spec = ownProp(globals, paramName)
+                const uiControl = ownProp(ownProp(spec, 'ui'), 'control')
+                if (uiControl === false) continue
 
                 // Skip button params (actions like resetState, not persistent state)
-                if (spec?.ui?.control === 'button') continue
+                if (uiControl === 'button') continue
 
                 // Skip untouched automated parameters so original DSL syntax passes through,
                 // while still emitting static edits, modified automation, and resetStep() defaults.
-                const rawKwarg = effectInfo?.rawKwargs?.[paramName]
-                const isAutomatedInDsl = rawKwarg && typeof rawKwarg === 'object' && (
-                    rawKwarg.type === 'Oscillator' ||
-                    rawKwarg.type === 'Midi' ||
-                    rawKwarg.type === 'Audio'
-                )
+                const rawKwarg = ownProp(rawKwargs, paramName)
+                const isAutomatedInDsl = isAutomationDescriptor(rawKwarg)
 
-                if (isAutomatedInDsl && valuesDeepEqual(value, effectInfo?.args?.[paramName])) {
+                if (isAutomatedInDsl && valuesDeepEqual(value, ownProp(effectArgs, paramName))) {
                     continue
                 }
 
                 // Unwrap automation bindings for DSL (use varRef, not value)
-                if (value && typeof value === 'object' && value._varRef) {
-                    stepOverrides[paramName] = { _varRef: value._varRef }
+                const varRef = ownProp(value, '_varRef')
+                if (varRef) {
+                    defineOwn(stepOverrides, paramName, { _varRef: varRef })
                 } else {
-                    stepOverrides[paramName] = value
+                    defineOwn(stepOverrides, paramName, value)
                 }
             }
 
