@@ -1,4 +1,4 @@
-import { classifyEffectResult, parseArgs } from './test-harness.js'
+import { augmentFrameMetrics, classifyEffectResult, parseArgs } from './test-harness.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -158,7 +158,7 @@ test('portable-presented-frames guards own fields, sparse pixel buffers, inherit
     )
 })
 
-test('test-harness guards throwing toStringTag in classifyEffectResult, duplicate --effects, and NUL bytes in --backend', () => {
+test('test-harness guards throwing message/toStringTag getters, duplicate --effects, and NUL bytes in --backend', async () => {
     const poisonTag = Object.create(null)
     Object.defineProperty(poisonTag, Symbol.toStringTag, {
         get() { throw new Error('tag boom') },
@@ -166,6 +166,17 @@ test('test-harness guards throwing toStringTag in classifyEffectResult, duplicat
     const res = classifyEffectResult({ compile: poisonTag, render: 'ok' })
     assert.equal(res.passed, false)
     assert.ok(res.reasons.includes('compile: [unprintable]'))
+
+    const poisonErr = Object.create(null)
+    Object.defineProperty(poisonErr, 'message', {
+        get() { throw new Error('message boom') },
+    })
+    Object.defineProperty(poisonErr, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') },
+    })
+    const frameResult = { status: 'ok', metrics: {} }
+    await augmentFrameMetrics({ page: { evaluate: async () => { throw poisonErr } } }, frameResult)
+    assert.equal(frameResult.metrics.temporal_probe_error, '[unprintable]')
 
     assert.throws(
         () => parseArgs(['--effects', 'synth/noise', '--effects', 'filter/tint']),

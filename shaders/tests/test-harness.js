@@ -130,7 +130,7 @@ async function renderEffectFrame(session, effectId, options = {}) {
  * color count. Metrics are additive; no existing field or threshold is
  * changed.
  */
-async function augmentFrameMetrics(session, result) {
+export async function augmentFrameMetrics(session, result) {
     if (!result || result.status !== 'ok' || !result.metrics) return result
 
     const markProbeFailure = (error) => {
