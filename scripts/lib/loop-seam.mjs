@@ -126,6 +126,9 @@ export async function renderSeamFrames(options) {
     if (!pipeline.globalUniforms || typeof pipeline.globalUniforms !== 'object' || Array.isArray(pipeline.globalUniforms)) {
         throw new TypeError('renderSeamFrames requires pipeline.globalUniforms')
     }
+    if (typeof pipeline.frameIndex !== 'number' || !Number.isFinite(pipeline.frameIndex)) {
+        throw new TypeError('renderSeamFrames requires a finite pipeline.frameIndex')
+    }
     const steps = []
     for (let k = from; k <= to; k++) {
         const time = seamFrameTime(k, frames, warmupLoops)
@@ -133,6 +136,9 @@ export async function renderSeamFrames(options) {
             const before = pipeline.frameIndex
             // CanvasRenderer.render() is async for a scene program.
             await render(time)
+            if (typeof pipeline.frameIndex !== 'number' || !Number.isFinite(pipeline.frameIndex)) {
+                throw new TypeError('renderSeamFrames requires a finite pipeline.frameIndex')
+            }
             if (pipeline.frameIndex !== before) break
             if (attempt === 99) throw new Error(`Frame ${k} was never rendered: the runtime skipped it 100 times`)
             await settle()
@@ -270,8 +276,8 @@ function checkOptions({ backend, width, height, frames, warmupLoops }) {
  * @returns {Promise<{run: object, backends: object[]}>}
  */
 export async function measureLoopSeam(dsl, options = {}) {
-    if (typeof dsl !== 'string' || !dsl.trim()) {
-        throw new TypeError('measureLoopSeam requires a non-empty DSL string')
+    if (typeof dsl !== 'string' || !dsl.trim() || dsl.includes('\0')) {
+        throw new TypeError('measureLoopSeam requires a non-empty DSL string without NUL bytes')
     }
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('measureLoopSeam options must be a plain object')
@@ -322,6 +328,14 @@ export async function measureLoopSeam(dsl, options = {}) {
             ) {
                 throw new TypeError('measureLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings without NUL bytes')
             }
+            if (
+                itemPath.startsWith('/') ||
+                itemPath.includes('\\') ||
+                /\s/.test(itemPath) ||
+                itemPath.split('/').some(seg => seg === '' || seg === '.' || seg === '..')
+            ) {
+                throw new TypeError(`measureLoopSeam meshInputs path must be a normalized relative path: ${formatOptionValue(itemPath)}`)
+            }
         }
     }
     if (shared !== null && shared !== undefined) {
@@ -334,14 +348,17 @@ export async function measureLoopSeam(dsl, options = {}) {
         ) {
             throw new TypeError('measureLoopSeam shared must be a plain object with baseUrl and browser')
         }
+        if (/\s/.test(sharedBaseUrl)) {
+            throw new TypeError(`measureLoopSeam shared.baseUrl must not contain whitespace: ${formatOptionValue(sharedBaseUrl)}`)
+        }
         let parsedBaseUrl
         try {
             parsedBaseUrl = new URL(sharedBaseUrl)
         } catch {
             throw new TypeError(`measureLoopSeam shared.baseUrl must be a valid http(s) URL: ${formatOptionValue(sharedBaseUrl)}`)
         }
-        if (parsedBaseUrl.protocol !== 'http:' && parsedBaseUrl.protocol !== 'https:') {
-            throw new TypeError(`measureLoopSeam shared.baseUrl must be a valid http(s) URL: ${formatOptionValue(sharedBaseUrl)}`)
+        if ((parsedBaseUrl.protocol !== 'http:' && parsedBaseUrl.protocol !== 'https:') || parsedBaseUrl.search || parsedBaseUrl.hash) {
+            throw new TypeError(`measureLoopSeam shared.baseUrl must be a valid http(s) base URL without query or fragment: ${formatOptionValue(sharedBaseUrl)}`)
         }
     }
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
@@ -356,10 +373,21 @@ export async function measureLoopSeam(dsl, options = {}) {
         const frame = seekFrames[i]
         if (!Number.isInteger(frame) || frame < 0 || frame > frames) throw new Error(`Invalid seek frame: ${formatOptionValue(frame)}`)
     }
+    if (shared !== null && shared !== undefined) {
+        if (typeof shared.browser.version !== 'function' || typeof shared.browser.newPage !== 'function') {
+            throw new TypeError('measureLoopSeam shared.browser must provide version() and newPage() methods')
+        }
+    }
     const [{ PNG }, fs, path, { execFileSync }, { fileURLToPath }, { launchShaderTestBrowser }, { isReadbackPerformanceWarning }, { withPageDeadline }] = await Promise.all([
         import('pngjs'), import('node:fs/promises'), import('node:path'), import('node:child_process'),
         import('node:url'), import('./shader-test-browser.mjs'), import('./shader-parity-attestation.mjs'), import('./agreement-browser.mjs'),
     ])
+    if (out) {
+        const outStat = await fs.stat(out).catch(() => null)
+        if (outStat && !outStat.isDirectory()) {
+            throw new Error(`measureLoopSeam out must not be an existing file: ${out}`)
+        }
+    }
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
     process.env.SHADE_PROJECT_ROOT ??= root
     process.env.SHADE_EFFECTS_DIR ??= path.join(root, 'shaders/effects')

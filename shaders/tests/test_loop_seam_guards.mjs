@@ -1,10 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
     compareSeamFrames,
     irregularSteps,
     measureLoopSeam,
+    renderSeamFrames,
     seamFrames,
     seamFrameTime,
 } from '../../scripts/lib/loop-seam.mjs'
@@ -191,5 +195,105 @@ test('measureLoopSeam fails fast on RGBA/frame overflow, NUL paths, invalid shar
         else process.env.SHADE_PROJECT_ROOT = prevProjectRoot
         if (prevEffectsDir === undefined) delete process.env.SHADE_EFFECTS_DIR
         else process.env.SHADE_EFFECTS_DIR = prevEffectsDir
+    }
+})
+
+test('renderSeamFrames rejects non-finite pipeline.frameIndex upfront and after render', async () => {
+    let calls = 0
+    const nanBefore = {
+        frameIndex: Number.NaN,
+        globalUniforms: { deltaTime: 0 },
+        backend: { async waitForIdle() {} },
+    }
+    await assert.rejects(
+        () => renderSeamFrames({
+            pipeline: nanBefore,
+            frames: 2,
+            warmupLoops: 0,
+            from: 0,
+            to: 0,
+            render: () => { calls++ },
+        }),
+        (err) => err instanceof TypeError && /finite pipeline\.frameIndex/.test(err.message),
+    )
+    assert.equal(calls, 0)
+
+    const nanAfter = {
+        frameIndex: 0,
+        globalUniforms: { deltaTime: 0 },
+        backend: { async waitForIdle() {} },
+    }
+    await assert.rejects(
+        () => renderSeamFrames({
+            pipeline: nanAfter,
+            frames: 2,
+            warmupLoops: 0,
+            from: 0,
+            to: 0,
+            render: () => {
+                calls++
+                nanAfter.frameIndex = Number.NaN
+            },
+        }),
+        (err) => err instanceof TypeError && /finite pipeline\.frameIndex/.test(err.message),
+    )
+    assert.equal(calls, 1)
+})
+
+test('measureLoopSeam rejects NUL DSL, malformed meshInputs paths, whitespace/query/fragment shared.baseUrl, invalid shared.browser, and file-backed out', async () => {
+    const failBrowser = {
+        version() {
+            throw new Error('must not reach browser')
+        },
+        async newPage() {
+            throw new Error('must not reach browser')
+        },
+    }
+    const validShared = { baseUrl: 'http://127.0.0.1:8080', browser: failBrowser }
+
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)\0bad', { shared: validShared }),
+        (err) => err instanceof TypeError && /without NUL bytes/.test(err.message),
+    )
+
+    for (const badPath of ['/abs.obj', 'sub\\mesh.obj', 'share/meshes/a b.obj', '../escape.obj', './cube.obj', 'a//b.obj']) {
+        await assert.rejects(
+            () => measureLoopSeam('render(o0)', { meshInputs: [{ path: badPath, mesh: 'm0' }], shared: validShared }),
+            (err) => err instanceof TypeError && /normalized relative path/.test(err.message),
+        )
+    }
+
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { shared: { baseUrl: ' http://127.0.0.1:8080', browser: failBrowser } }),
+        (err) => err instanceof TypeError && /whitespace/.test(err.message),
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { shared: { baseUrl: 'http://127.0.0.1:8080?x=1', browser: failBrowser } }),
+        (err) => err instanceof TypeError && /without query or fragment/.test(err.message),
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { shared: { baseUrl: 'http://127.0.0.1:8080#frag', browser: failBrowser } }),
+        (err) => err instanceof TypeError && /without query or fragment/.test(err.message),
+    )
+
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { shared: { baseUrl: 'http://127.0.0.1:8080', browser: { version: () => 'v1' } } }),
+        (err) => err instanceof TypeError && /version\(\) and newPage\(\)/.test(err.message),
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { shared: { baseUrl: 'http://127.0.0.1:8080', browser: { async newPage() {} } } }),
+        (err) => err instanceof TypeError && /version\(\) and newPage\(\)/.test(err.message),
+    )
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-loop-seam-out-'))
+    try {
+        const existingFile = path.join(tmp, 'existing-out')
+        fs.writeFileSync(existingFile, 'not a dir\n')
+        await assert.rejects(
+            () => measureLoopSeam('render(o0)', { out: existingFile, shared: validShared }),
+            /out must not be an existing file/,
+        )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
