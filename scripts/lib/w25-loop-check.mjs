@@ -63,6 +63,54 @@ function formatOptionValue(value) {
     }
 }
 
+function validateSeamOptions(caller, {
+    backend,
+    width,
+    height,
+    frames,
+    warmupLoops,
+    warmupSteps,
+    maxPixelsAbove2,
+    shared,
+    includeExactOptions = false,
+}) {
+    if (!Number.isSafeInteger(width) || width < 1 || width > Math.floor(Number.MAX_SAFE_INTEGER / 4)) {
+        throw new Error(`Invalid width: ${formatOptionValue(width)}`)
+    }
+    if (!Number.isSafeInteger(height) || height < 1 || height > Math.floor(Number.MAX_SAFE_INTEGER / (width * 4))) {
+        throw new Error(`Invalid height: ${formatOptionValue(height)}`)
+    }
+    if (includeExactOptions) {
+        if (!Number.isSafeInteger(frames) || frames < 1) {
+            throw new Error(`Invalid frame count: ${formatOptionValue(frames)}`)
+        }
+        if (!Number.isSafeInteger(warmupLoops) || warmupLoops < 0) {
+            throw new Error(`Invalid warmup loops: ${formatOptionValue(warmupLoops)}`)
+        }
+        if (warmupLoops + 1 > Math.floor(Number.MAX_SAFE_INTEGER / frames)) {
+            throw new Error(`Frame count exceeds safe integer range: (${warmupLoops} + 1) * ${frames}`)
+        }
+    }
+    if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
+        throw new Error(`Invalid warmupSteps: ${formatOptionValue(warmupSteps)}`)
+    }
+    if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
+        throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
+    }
+    if (shared !== null && shared !== undefined) {
+        const sharedBaseUrl = ownProp(shared, 'baseUrl')
+        const sharedBrowser = ownProp(shared, 'browser')
+        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || !sharedBrowser || typeof sharedBrowser !== 'object') {
+            throw new TypeError(`${caller} shared must be a plain object with baseUrl and browser`)
+        }
+    }
+    const requested = backend === 'both' ? BACKENDS : [backend]
+    if (!requested.every((name) => BACKENDS.includes(name))) {
+        throw new Error(`backend must be webgl2, webgpu or both, not ${formatOptionValue(backend)}`)
+    }
+    return requested
+}
+
 function readLoopingScopeIds(waves) {
     const rawLooping = ownProp(ownProp(waves, 'scopeSets'), 'looping')
     if (rawLooping === undefined) return null
@@ -215,6 +263,9 @@ export async function scanCatalogLoopTerms(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`scanCatalogLoopTerms requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const waves = readW25Waves(repoRoot)
     const loopingIds = readLoopingScopeIds(waves)
     const ids = loopingIds !== null
@@ -238,7 +289,7 @@ export function validateTimeEvenReview(effectId, review, shaders) {
     if (typeof effectId !== 'string' || !effectId.trim()) {
         throw new TypeError('effectId must be a non-empty string')
     }
-    if (Array.isArray(review)) {
+    if (!isPlainRecord(review)) {
         throw new TypeError(`${effectId}: time-even review must be a plain object`)
     }
     const reviewer = ownProp(review, 'reviewer')
@@ -273,6 +324,10 @@ export async function measureLoopMotion(first, sample, options = {}) {
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
         throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
     }
+    if (typeof zeroSpeed !== 'boolean') {
+        throw new TypeError(`measureLoopMotion zeroSpeed must be a boolean, not ${formatOptionValue(zeroSpeed)}`)
+    }
+    compareSeamFrames(first, first)
     const pairs = []
     // Dyadic phases keep both timestamps exact in the shader. Avoid the
     // quarter turns where faster periodic motions can revisit the same point.
@@ -448,6 +503,9 @@ export async function measureExactLoopSeam(dsl, options = {}) {
     if (rates !== undefined && rates !== null && !Array.isArray(rates)) {
         throw new TypeError('measureExactLoopSeam rates must be an array')
     }
+    if (effectId !== null && (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0'))) {
+        throw new TypeError(`Invalid effectId: ${formatOptionValue(effectId)}`)
+    }
     if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
         throw new Error(`Invalid warmupSteps: ${formatOptionValue(warmupSteps)}`)
     }
@@ -516,21 +574,17 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
     if (rates !== undefined && rates !== null && !Array.isArray(rates)) {
         throw new TypeError('measureNoiseLoopSeam rates must be an array')
     }
-    if (!Number.isSafeInteger(width) || width < 1 || width > Math.floor(Number.MAX_SAFE_INTEGER / 4)) {
-        throw new Error(`Invalid width: ${formatOptionValue(width)}`)
+    if (effectId !== null && (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0'))) {
+        throw new TypeError(`Invalid effectId: ${formatOptionValue(effectId)}`)
     }
-    if (!Number.isSafeInteger(height) || height < 1 || height > Math.floor(Number.MAX_SAFE_INTEGER / (width * 4))) {
-        throw new Error(`Invalid height: ${formatOptionValue(height)}`)
-    }
-    if (rates !== undefined && rates !== null && !Array.isArray(rates)) {
-        throw new TypeError('measureExactLoopSeam rates must be an array')
-    }
-    if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
-        throw new Error(`Invalid warmupSteps: ${formatOptionValue(warmupSteps)}`)
-    }
-    if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
-        throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
-    }
+    const requested = validateSeamOptions('measureNoiseLoopSeam', {
+        backend,
+        width,
+        height,
+        warmupSteps,
+        maxPixelsAbove2,
+        shared,
+    })
     if (effects !== null && effects !== undefined) {
         if (!Array.isArray(effects)) {
             throw new TypeError('measureNoiseLoopSeam effects must be an array of non-empty strings')
@@ -556,17 +610,6 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
                 throw new TypeError('measureNoiseLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings')
             }
         }
-    }
-    if (shared !== null && shared !== undefined) {
-        const sharedBaseUrl = ownProp(shared, 'baseUrl')
-        const sharedBrowser = ownProp(shared, 'browser')
-        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || !sharedBrowser || typeof sharedBrowser !== 'object') {
-            throw new TypeError('measureNoiseLoopSeam shared must be a plain object with baseUrl and browser')
-        }
-    }
-    const requested = backend === 'both' ? BACKENDS : [backend]
-    if (!requested.every((name) => BACKENDS.includes(name))) {
-        throw new Error(`backend must be webgl2, webgpu or both, not ${formatOptionValue(backend)}`)
     }
     const [
         { PNG },
@@ -896,6 +939,20 @@ export async function checkEffectLoop(repoRoot, effectId, opts = {}) {
     if (dsl !== undefined && (typeof dsl !== 'string' || !dsl.trim())) {
         throw new TypeError('checkEffectLoop dsl must be a non-empty string')
     }
+    validateSeamOptions('checkEffectLoop', {
+        backend,
+        width,
+        height,
+        frames,
+        warmupLoops,
+        warmupSteps,
+        maxPixelsAbove2,
+        shared,
+        includeExactOptions: true,
+    })
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkEffectLoop requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const defPath = path.join(effectDir, 'definition.json')
     const rawDef = isRegularFile(defPath) ? JSON.parse(fs.readFileSync(defPath, 'utf8')) : {}
     const def = isPlainRecord(rawDef) ? rawDef : {}
@@ -905,17 +962,22 @@ export async function checkEffectLoop(repoRoot, effectId, opts = {}) {
     const cases = isPlainRecord(rawCasesFile) && isPlainRecord(ownProp(rawCasesFile, 'cases')) ? rawCasesFile.cases : {}
     const renderCase = Object.hasOwn(cases, effectId) && isPlainRecord(cases[effectId]) ? cases[effectId] : null
     const resolvedDsl = dsl ?? ownProp(renderCase, 'dsl') ?? ownProp(def, 'defaultProgram')
-    if (!resolvedDsl) throw new Error(`No DSL program available for ${effectId}`)
+    if (typeof resolvedDsl !== 'string' || !resolvedDsl.trim()) {
+        throw new Error(`No DSL program available for ${effectId}`)
+    }
     const timeEvenPath = path.join(repoRoot, 'shaders/tests/fixtures/w25/time-even.json')
     if (!isRegularFile(timeEvenPath)) {
         throw new Error(`Missing or invalid time-even judgments file: ${timeEvenPath}`)
     }
     const rawJudgments = JSON.parse(fs.readFileSync(timeEvenPath, 'utf8'))
-    const judgments = isPlainRecord(rawJudgments) ? rawJudgments : {}
+    if (!isPlainRecord(rawJudgments)) {
+        throw new TypeError(`Invalid time-even judgments file (expected JSON object): ${timeEvenPath}`)
+    }
+    const judgments = rawJudgments
     const review = dsl === undefined && Object.hasOwn(judgments, effectId) ? (judgments[effectId] ?? null) : null
     const shaders = isDirectory(effectDir) ? readShaderFiles(effectDir) : {}
     const rates = quantizedLoopRates(shaders)
-    if (review) validateTimeEvenReview(effectId, review, shaders)
+    if (review !== null) validateTimeEvenReview(effectId, review, shaders)
     const playbackFindings = []
     if (isPlainRecord(shaders)) {
         for (const [program, stages] of Object.entries(shaders)) {
@@ -977,10 +1039,24 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
             if (!Object.hasOwn(ids, i) || typeof ids[i] !== 'string' || !ids[i].trim()) {
                 throw new TypeError('checkCatalogLoops ids must be an array of non-empty strings')
             }
+            resolveSafeEffectDir(repoRoot, ids[i])
         }
     }
     if (typeof log !== 'function') {
         throw new TypeError('checkCatalogLoops log must be a function')
+    }
+    validateSeamOptions('checkCatalogLoops', {
+        backend,
+        width,
+        height,
+        frames,
+        warmupLoops,
+        warmupSteps,
+        maxPixelsAbove2,
+        includeExactOptions: true,
+    })
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkCatalogLoops requires an existing repoRoot directory: ${repoRoot}`)
     }
     const waves = readW25Waves(repoRoot)
     let targetIds = ids
