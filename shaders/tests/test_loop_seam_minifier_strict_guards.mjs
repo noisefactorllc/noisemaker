@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -7,8 +10,12 @@ import {
     renderSeamFrames,
 } from '../../scripts/lib/loop-seam.mjs'
 import {
+    checkCatalogLoops,
+    checkEffectLoop,
     measureLoopMotion,
+    measurePlaybackWrap,
     scanCatalogLoopTerms,
+    scanEffectLoopTerms,
 } from '../../scripts/lib/w25-loop-check.mjs'
 import { minifyShader } from '../../scripts/shader-minifier.js'
 
@@ -53,6 +60,33 @@ test('w25-loop-check.mjs rejects NUL-byte repoRoot and non-plain-object options 
     await assert.rejects(() => scanCatalogLoopTerms('/tmp/repo\0bad'), /without NUL bytes/i)
     await assert.rejects(() => measureLoopMotion(new Uint8Array(4), async () => new Uint8Array(4), []), TypeError)
     await assert.rejects(() => measureLoopMotion(new Uint8Array(4), async () => new Uint8Array(4), 'bad'), TypeError)
+})
+
+test('w25-loop-check.mjs guards NUL repoRoot, Symbol/null-proto effectId, unsafe wrap frames, and inherited log option', async () => {
+    assert.throws(() => scanEffectLoopTerms('/tmp/repo\0bad', 'synth/noise'), /without NUL bytes/i)
+    await assert.rejects(() => checkEffectLoop('/tmp/repo\0bad', 'synth/noise'), /without NUL bytes/i)
+
+    assert.throws(() => scanEffectLoopTerms('/tmp/repo', Symbol('eff')), /Invalid effectId: Symbol\(eff\)/)
+    assert.throws(() => scanEffectLoopTerms('/tmp/repo', Object.create(null)), /Invalid effectId:/)
+    assert.throws(
+        () => scanEffectLoopTerms('/tmp/repo', { toString() { throw new Error('boom') } }),
+        /Invalid effectId:/,
+    )
+
+    await assert.rejects(
+        () => measurePlaybackWrap(Number.MAX_SAFE_INTEGER + 10, async () => ({ width: 1, height: 1, data: new Uint8Array(4) })),
+        /Invalid playback wrap frame count/,
+    )
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-loop-check-guard-'))
+    try {
+        await assert.rejects(
+            () => checkCatalogLoops(tmpDir, Object.create({ log: 'not-a-function' })),
+            (err) => err?.code === 'ENOENT',
+        )
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
 })
 
 test('shader-minifier.js minifyShader rejects embedded NUL bytes', () => {

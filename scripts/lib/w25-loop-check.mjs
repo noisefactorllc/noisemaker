@@ -128,11 +128,11 @@ export function scanShaderLoopTerms(source, file = 'shader') {
 }
 
 function resolveSafeEffectDir(repoRoot, effectId) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     if (typeof effectId !== 'string' || effectId.includes('\\') || effectId.includes('\0')) {
-        throw new Error(`Invalid effectId: ${String(effectId)}`)
+        throw new Error(`Invalid effectId: ${formatOptionValue(effectId)}`)
     }
     const parts = effectId.split('/')
     if (parts.length !== 2 || parts.some(part => !part || part === '.' || part === '..')) {
@@ -175,8 +175,16 @@ export async function scanCatalogLoopTerms(repoRoot = REPO_ROOT) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     const waves = readW25Waves(repoRoot)
-    const ids = waves?.scopeSets?.looping
-        ?? (await readPortableCatalog({ root: repoRoot })).map((entry) => entry.effectId)
+    const rawLooping = ownProp(ownProp(waves, 'scopeSets'), 'looping')
+    let ids = null
+    if (Array.isArray(rawLooping)) {
+        ids = []
+        for (let i = 0; i < rawLooping.length; i++) {
+            if (Object.hasOwn(rawLooping, i)) ids.push(rawLooping[i])
+        }
+    } else {
+        ids = (await readPortableCatalog({ root: repoRoot })).map((entry) => entry.effectId)
+    }
     const failures = new Map()
     for (const id of ids) {
         const hits = scanEffectLoopTerms(repoRoot, id)
@@ -305,7 +313,7 @@ export async function measurePlaybackWrap(frames, sample, maxPixelsAbove2 = LOOP
     if (typeof sample !== 'function') {
         throw new TypeError('measurePlaybackWrap sample must be a function')
     }
-    if (!Number.isInteger(frames) || frames < 3) {
+    if (!Number.isSafeInteger(frames) || frames < 3) {
         throw new Error(`Invalid playback wrap frame count: ${formatOptionValue(frames)}`)
     }
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
@@ -316,7 +324,7 @@ export async function measurePlaybackWrap(frames, sample, maxPixelsAbove2 = LOOP
         for (let i = 0; i < rates.length; i++) {
             if (!Object.hasOwn(rates, i)) continue
             const rate = rates[i]
-            if (!Number.isInteger(rate) || rate < 2 || rate >= frames) continue
+            if (!Number.isSafeInteger(rate) || rate < 2 || rate >= frames) continue
             for (let k = 1; k < rate; k++) boundaries.add(Math.ceil(k * frames / rate) - 1)
         }
     }
@@ -905,7 +913,7 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
     const warmupLoops = ownOr(opts, 'warmupLoops', 0)
     const warmupSteps = ownOr(opts, 'warmupSteps', 2)
     const maxPixelsAbove2 = ownOr(opts, 'maxPixelsAbove2', LOOP_SEAM_MAX_PIXELS_ABOVE_2)
-    const log = opts.log === undefined ? () => {} : opts.log
+    const log = ownOr(opts, 'log', () => {})
     if (ids !== null && ids !== undefined) {
         if (!Array.isArray(ids)) {
             throw new TypeError('checkCatalogLoops ids must be an array of non-empty strings')
@@ -926,7 +934,14 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
         const exactIds = catalog
             .filter((entry) => effectiveLoopLevel(entry.definition) === 'exact')
             .map((entry) => entry.effectId)
-        targetIds = [...new Set([...(waves?.scopeSets?.looping ?? []), ...exactIds])].sort()
+        const rawLooping = ownProp(ownProp(waves, 'scopeSets'), 'looping')
+        const loopingIds = []
+        if (Array.isArray(rawLooping)) {
+            for (let i = 0; i < rawLooping.length; i++) {
+                if (Object.hasOwn(rawLooping, i)) loopingIds.push(rawLooping[i])
+            }
+        }
+        targetIds = [...new Set([...loopingIds, ...exactIds])].sort()
     }
     const [{ launchShaderTestBrowser }, harness] = await Promise.all([
         import('./shader-test-browser.mjs'),
