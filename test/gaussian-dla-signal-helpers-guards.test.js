@@ -90,8 +90,8 @@ test('gaussian-render requires own texture/device/point fields and rejects spars
 
 test('gaussian-composition rejects sparse points and views arrays', async () => {
     const sparse = new Array(1)
-    await assert.rejects(() => runComposition('webgl2', sparse, [{}]), RangeError)
-    await assert.rejects(() => runComposition('webgl2', [{}], sparse), RangeError)
+    await assert.rejects(() => runComposition('webgl2', sparse, [{ pos: [0, 0, 0] }]), RangeError)
+    await assert.rejects(() => runComposition('webgl2', [[{ center: [0, 0, 0] }]], sparse), RangeError)
 })
 
 test('dla-lattice requires own births and final properties on page evaluation result', async () => {
