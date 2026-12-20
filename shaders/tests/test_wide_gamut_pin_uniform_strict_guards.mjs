@@ -142,6 +142,8 @@ test('pin-effect-pixels.mjs rejects NUL-byte roots, NUL-byte entry IDs, empty co
 
 test('generate_uniform_layouts.js rejects NUL-byte effectId args and malformed layout program maps', () => {
     assert.throws(() => parseGenerateUniformLayoutsArgs(['synth/noise\0bad']), /without NUL bytes|NUL/i)
+    assert.throws(() => parseGenerateUniformLayoutsArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
+    assert.throws(() => parseGenerateUniformLayoutsArgs(['--all', 'extra\0arg']), /without NUL bytes|NUL/i)
     assert.throws(() => formatLayouts({ programs: { p: null }, isSingleProgram: true, areLayoutsIdentical: true }), TypeError)
     assert.throws(() => formatLayouts({ programs: { p: { a: null } }, isSingleProgram: true, areLayoutsIdentical: true }), TypeError)
 })
