@@ -786,3 +786,55 @@ test('startPackageRealm skips invalid stepIndex, rejects detached file buffers, 
         else delete globalThis.location
     }
 })
+
+test('readPackage rejects detached ArrayBuffer/view responses on directory and zip loads and rejects NUL-byte URL fields', async () => {
+    const makeDetachedAb = () => {
+        const ab = new ArrayBuffer(8)
+        structuredClone(ab, { transfer: [ab] })
+        return ab
+    }
+    const makeDetachedView = () => {
+        const ab = new ArrayBuffer(8)
+        const view = new Uint8Array(ab)
+        structuredClone(ab, { transfer: [ab] })
+        return view
+    }
+
+    for (const makePayload of [makeDetachedAb, makeDetachedView]) {
+        await assert.rejects(
+            () => readPackage(new URL('http://localhost/pkg/'), async () => ({
+                ok: true,
+                status: 200,
+                headers: new Headers(),
+                arrayBuffer: async () => makePayload(),
+            })),
+            err => err instanceof TypeError && /Invalid response/.test(err.message) && err.stamps instanceof Map,
+        )
+        await assert.rejects(
+            () => readPackage(new URL('http://localhost/pkg/effect.zip'), async () => ({
+                ok: true,
+                status: 200,
+                headers: new Headers(),
+                arrayBuffer: async () => makePayload(),
+            })),
+            err => err instanceof TypeError && /Invalid response/.test(err.message) && err.stamps instanceof Map,
+        )
+    }
+
+    let fetched = false
+    await assert.rejects(
+        () => readPackage({ href: 'http://localhost/pkg/effect\0.zip', pathname: '/pkg/effect.zip' }, async () => {
+            fetched = true
+            return { ok: false, status: 404, headers: new Headers() }
+        }),
+        err => err instanceof TypeError && /requires a URL object/.test(err.message),
+    )
+    await assert.rejects(
+        () => readPackage({ href: 'http://localhost/pkg/effect.zip', pathname: '/pkg/effect\0.zip' }, async () => {
+            fetched = true
+            return { ok: false, status: 404, headers: new Headers() }
+        }),
+        err => err instanceof TypeError && /requires a URL object/.test(err.message),
+    )
+    assert.equal(fetched, false)
+})

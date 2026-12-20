@@ -61,8 +61,14 @@ async function fetchFile(url, files, read, path, required, fetchImpl = fetch) {
     }
     const raw = await response.arrayBuffer()
     if (raw instanceof ArrayBuffer) {
+        if (raw.detached) {
+            throw new TypeError(`Invalid response for ${path}`)
+        }
         files.set(path, raw)
     } else if (ArrayBuffer.isView(raw)) {
+        if (raw.buffer?.detached) {
+            throw new TypeError(`Invalid response for ${path}`)
+        }
         files.set(path, new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice().buffer)
     } else {
         throw new TypeError(`Invalid response for ${path}`)
@@ -130,7 +136,14 @@ export function resolvePackageChildUrl(packageUrl, relativePath) {
 }
 
 async function readFiles(url, files, read, fetchImpl = fetch) {
-    if (!url || typeof url !== 'object' || typeof url.href !== 'string' || typeof url.pathname !== 'string') {
+    if (
+        !url ||
+        typeof url !== 'object' ||
+        typeof url.href !== 'string' ||
+        typeof url.pathname !== 'string' ||
+        url.href.includes('\0') ||
+        url.pathname.includes('\0')
+    ) {
         throw new TypeError('readPackage requires a URL object')
     }
     if (typeof fetchImpl !== 'function') {
@@ -143,9 +156,12 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
         if (!response || !response.ok) throw new Error(`Failed to load ${url.pathname} (${safeString(response?.status ?? 'unknown')})`)
         if (typeof response.arrayBuffer !== 'function') throw new TypeError(`Invalid response for ${url.pathname}`)
         const raw = await response.arrayBuffer()
-        const zipBytes = raw instanceof ArrayBuffer
-            ? new Uint8Array(raw)
-            : (ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice() : null)
+        let zipBytes = null
+        if (raw instanceof ArrayBuffer) {
+            if (!raw.detached) zipBytes = new Uint8Array(raw)
+        } else if (ArrayBuffer.isView(raw) && !raw.buffer?.detached) {
+            zipBytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice()
+        }
         if (!zipBytes) throw new TypeError(`Invalid response for ${url.pathname}`)
         const archive = await fileMapFromZip(zipBytes)
         if (!archive.files) throw Object.assign(new Error('the archive does not read'), { diagnostics: archive.diagnostics })
@@ -234,7 +250,7 @@ function backendFor(files, requested) {
 
 function safeString(value) {
     if (typeof value === 'string') return value
-    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
     try {
         return String(value)
     } catch {
