@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -45,4 +47,49 @@ test('check-w25-starters handles keyed pass objects in isStatefulStarter and val
         skipGitCheck: true,
     })
     assert.throws(() => parseStarterArgs(['--bogus']), /Unknown argument/)
+})
+
+test('check-w25-discrete-ints formats Symbol/null-proto/BigInt/throwing spec values and rejects non-object --fixture JSON cleanly', () => {
+    const nullProto = Object.create(null)
+    const throwingToStr = {
+        toString() { throw new Error('boom') },
+    }
+    const audit = auditEffectDiscreteInts(
+        'synth/test',
+        {
+            globals: {
+                badType: { type: Symbol('float') },
+                badTypeNull: { type: nullProto },
+                badBounds: {
+                    type: 'int',
+                    default: nullProto,
+                    min: Symbol('min'),
+                    max: throwingToStr,
+                    step: 1n,
+                },
+            },
+        },
+        { requiredIntParams: ['badType', 'badTypeNull'] },
+    )
+    assert.equal(audit.intParams.length, 1)
+    assert.ok(audit.violations.some(v => v.param === 'badType' && v.reason.includes('Symbol(float)')))
+    assert.ok(audit.violations.some(v => v.param === 'badTypeNull' && v.reason.includes('[object Object]')))
+    assert.ok(audit.violations.some(v => v.param === 'badBounds' && v.reason.includes('default [object Object]')))
+    assert.ok(audit.violations.some(v => v.param === 'badBounds' && v.reason.includes('min Symbol(min)')))
+    assert.ok(audit.violations.some(v => v.param === 'badBounds' && v.reason.includes('max [object Object]')))
+    assert.ok(audit.violations.some(v => v.param === 'badBounds' && v.reason.includes('step 1n')))
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'discrete-int-fixture-'))
+    try {
+        const nullFixture = path.join(tmpDir, 'null.json')
+        fs.writeFileSync(nullFixture, 'null\n')
+        const res = spawnSync(process.execPath, ['scripts/check-w25-discrete-ints.mjs', '--fixture', nullFixture], {
+            cwd: REPO_ROOT,
+            encoding: 'utf8',
+        })
+        assert.equal(res.status, 1)
+        assert.match(res.stderr, /FAIL:.*JSON object/)
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
 })

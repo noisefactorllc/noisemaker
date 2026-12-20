@@ -74,6 +74,21 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function formatValue(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
+    }
+}
+
 export function auditEffectDiscreteInts(effectId, definition, options = {}) {
     if (typeof effectId !== 'string' || !effectId.trim()) {
         throw new TypeError('auditEffectDiscreteInts requires a non-empty effectId string')
@@ -109,7 +124,7 @@ export function auditEffectDiscreteInts(effectId, definition, options = {}) {
             violations.push({
                 effectId,
                 param: requiredParam,
-                reason: `approved discrete parameter '${requiredParam}' has type '${specType}' instead of 'int'`,
+                reason: `approved discrete parameter '${requiredParam}' has type '${formatValue(specType)}' instead of 'int'`,
             })
         }
     }
@@ -122,7 +137,7 @@ export function auditEffectDiscreteInts(effectId, definition, options = {}) {
             violations.push({
                 effectId,
                 param,
-                reason: `int parameter '${param}' default ${specDefault} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
+                reason: `int parameter '${param}' default ${formatValue(specDefault)} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
             })
         }
         for (const bound of ['min', 'max']) {
@@ -131,7 +146,7 @@ export function auditEffectDiscreteInts(effectId, definition, options = {}) {
                 violations.push({
                     effectId,
                     param,
-                    reason: `int parameter '${param}' ${bound} ${boundValue} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
+                    reason: `int parameter '${param}' ${bound} ${formatValue(boundValue)} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
                 })
             }
         }
@@ -140,7 +155,7 @@ export function auditEffectDiscreteInts(effectId, definition, options = {}) {
             violations.push({
                 effectId,
                 param,
-                reason: `int parameter '${param}' step ${specStep} is not a positive integer with x < ${DISCRETE_INT_LIMIT}`,
+                reason: `int parameter '${param}' step ${formatValue(specStep)} is not a positive integer with x < ${DISCRETE_INT_LIMIT}`,
             })
         }
     }
@@ -252,7 +267,15 @@ async function main() {
     if (args.fixture) {
         const fixturePath = path.resolve(args.fixture)
         const def = JSON.parse(fs.readFileSync(fixturePath, 'utf8'))
-        const effectId = def.namespace && def.func ? `${def.namespace}/${def.func}` : path.basename(fixturePath)
+        if (!isRecord(def)) {
+            console.error(`FAIL: ${fixturePath} must contain a JSON object`)
+            process.exit(1)
+        }
+        const defNs = ownProp(def, 'namespace')
+        const defFunc = ownProp(def, 'func')
+        const effectId = typeof defNs === 'string' && defNs && typeof defFunc === 'string' && defFunc
+            ? `${defNs}/${defFunc}`
+            : path.basename(fixturePath)
         const requiredIntParams = APPROVED_DISCRETE_INT_PARAMS
             .filter((entry) => entry.effectId === effectId)
             .map((entry) => entry.param)
