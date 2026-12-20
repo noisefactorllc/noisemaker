@@ -4,16 +4,22 @@ import {
     computeTextureBytes, computeStagingBufferBytes, measurePipelineBytes, safeAddBytes, safeMultiplyBytes,
 } from '../../src/index.js'
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+
 function assertBackendName(backend, fnName) {
     if (backend !== 'webgl2' && backend !== 'webgpu') {
-        throw new TypeError(`${fnName} backend must be webgl2 or webgpu (got ${String(backend)})`)
+        throw new TypeError(`${fnName} backend must be webgl2 or webgpu (got ${formatLabel(backend)})`)
     }
 }
 
 function assertPositiveSize(size, fnName) {
-    if (!size || typeof size !== 'object' || Array.isArray(size) ||
-        !Number.isSafeInteger(size.width) || size.width < 1 ||
-        !Number.isSafeInteger(size.height) || size.height < 1) {
+    const width = ownProp(size, 'width')
+    const height = ownProp(size, 'height')
+    if (!isRecord(size) ||
+        !Number.isSafeInteger(width) || width < 1 ||
+        !Number.isSafeInteger(height) || height < 1) {
         throw new RangeError(`${fnName} size must have positive safe-integer width and height`)
     }
 }
@@ -48,17 +54,18 @@ export async function openProgram(files, backend, size, onError) {
 // Preview cameras share the saved points. Each sink owns its order, target and
 // export queue. Reconfiguring the canvas does not resize a capture request.
 export function captureViews(handle, cameras, size, onFrame, onError) {
-    if (!handle || typeof handle !== 'object' || Array.isArray(handle) || !handle.renderer || !handle.resource || !handle.resource.budget) {
+    const renderer = ownProp(handle, 'renderer')
+    const resource = ownProp(handle, 'resource')
+    if (!isRecord(handle) || !renderer || !resource || typeof resource !== 'object' || !resource.budget) {
         throw new TypeError('captureViews requires a handle with renderer and resource.budget')
     }
-    if (!cameras || typeof cameras !== 'object' || Array.isArray(cameras)) {
+    if (!isRecord(cameras)) {
         throw new TypeError('captureViews cameras must be a plain object')
     }
     assertPositiveSize(size, 'captureViews')
     if (typeof onFrame !== 'function') {
         throw new TypeError('captureViews requires an onFrame function')
     }
-    const { renderer, resource } = handle
     const { budget } = resource
     const slots = 2
     const outputs = new Map()

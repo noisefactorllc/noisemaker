@@ -4,11 +4,15 @@ export function check(condition, message) {
 
 // Count the actual create/destroy calls independently of the budget ledger.
 // Exclude device initialization and count each texture once across views.
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
 export function trackHandles(backend) {
-    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+    if (!isRecord(backend)) {
         throw new TypeError('trackHandles requires a plain backend object')
     }
-    const { gl, device } = backend
+    const gl = ownProp(backend, 'gl')
+    const device = ownProp(backend, 'device')
     if (!gl && !device) {
         throw new TypeError('trackHandles requires backend.gl or backend.device')
     }

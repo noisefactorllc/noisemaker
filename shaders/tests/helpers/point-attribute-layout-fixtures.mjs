@@ -26,48 +26,61 @@ export const POINT_LAYOUT_WGSL = '@fragment fn main() -> @location(0) vec4<f32> 
 export const CUSTOM_SIGNAL_DEFAULT = Object.freeze([0.25, -0.5, 1.5, 2.0])
 export const CUSTOM_FLAGS_DEFAULT = Object.freeze([17, 34, 51, 255])
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+
 function assertTuple4(value, name) {
-    if (!Array.isArray(value) || value.length !== 4 || !value.every(v => typeof v === 'number' && Number.isFinite(v))) {
+    if (!Array.isArray(value) || value.length !== 4) {
         throw new TypeError(`${name} must be a 4-element finite numeric array`)
+    }
+    for (let i = 0; i < 4; i++) {
+        if (!Object.prototype.hasOwnProperty.call(value, i) || typeof value[i] !== 'number' || !Number.isFinite(value[i])) {
+            throw new TypeError(`${name} must be a 4-element finite numeric array`)
+        }
     }
 }
 
 export function buildLayoutV1RoundtripFixture(options = {}) {
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isRecord(options)) {
         throw new TypeError('buildLayoutV1RoundtripFixture options must be a plain object')
     }
-    const width = options.width ?? 4
-    const height = options.height ?? 4
+    const width = ownOrDefault(options, 'width', 4)
+    const height = ownOrDefault(options, 'height', 4)
     if (!Number.isSafeInteger(width) || width < 1) {
-        throw new RangeError(`width must be a positive safe integer (got ${String(width)})`)
+        throw new RangeError(`width must be a positive safe integer (got ${formatLabel(width)})`)
     }
     if (!Number.isSafeInteger(height) || height < 1) {
-        throw new RangeError(`height must be a positive safe integer (got ${String(height)})`)
+        throw new RangeError(`height must be a positive safe integer (got ${formatLabel(height)})`)
     }
     const slots = width * height
     if (!Number.isSafeInteger(slots) || slots < 2) {
         throw new RangeError('width * height must provide at least 2 slots')
     }
-    const capacity = options.capacity ?? Math.max(1, slots - 2)
+    const capacity = ownOrDefault(options, 'capacity', Math.max(1, slots - 2))
     if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > slots) {
         throw new RangeError(`capacity must be a safe integer in [1, ${slots}]`)
     }
-    const objectId = options.objectId ?? 7
+    const objectId = ownOrDefault(options, 'objectId', 7)
     if (!Number.isSafeInteger(objectId) || objectId < 0 || objectId > MAX_POINT_OBJECT_ID) {
         throw new RangeError(`objectId must be a safe integer in [0, ${MAX_POINT_OBJECT_ID}]`)
     }
-    const centerColor = options.centerColor ?? [255, 0, 0, 255]
+    const centerColor = ownOrDefault(options, 'centerColor', [255, 0, 0, 255])
     assertTuple4(centerColor, 'centerColor')
-    const func = options.func ?? 'pointLayoutRoundtrip'
+    const func = ownOrDefault(options, 'func', 'pointLayoutRoundtrip')
     if (typeof func !== 'string' || !func.trim()) {
         throw new TypeError('func must be a non-empty string')
     }
-    const customSignalDefault = options.customSignalDefault ?? [...CUSTOM_SIGNAL_DEFAULT]
-    const customFlagsDefault = options.customFlagsDefault ?? [...CUSTOM_FLAGS_DEFAULT]
-    const customSignalSlot0 = options.customSignalSlot0 ?? [11.25, -22.5, 33.75, 44.125]
-    const customFlagsSlot0 = options.customFlagsSlot0 ?? [101, 102, 103, 254]
-    const customSignalSlot1 = options.customSignalSlot1 ?? [-7.5, 8.25, -9.125, 10.5]
-    const customFlagsSlot1 = options.customFlagsSlot1 ?? [201, 202, 203, 128]
+    const customSignalDefault = ownOrDefault(options, 'customSignalDefault', [...CUSTOM_SIGNAL_DEFAULT])
+    const customFlagsDefault = ownOrDefault(options, 'customFlagsDefault', [...CUSTOM_FLAGS_DEFAULT])
+    const customSignalSlot0 = ownOrDefault(options, 'customSignalSlot0', [11.25, -22.5, 33.75, 44.125])
+    const customFlagsSlot0 = ownOrDefault(options, 'customFlagsSlot0', [101, 102, 103, 254])
+    const customSignalSlot1 = ownOrDefault(options, 'customSignalSlot1', [-7.5, 8.25, -9.125, 10.5])
+    const customFlagsSlot1 = ownOrDefault(options, 'customFlagsSlot1', [201, 202, 203, 128])
     for (const [label, tuple] of [
         ['customSignalDefault', customSignalDefault],
         ['customFlagsDefault', customFlagsDefault],
@@ -78,8 +91,8 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
     ]) {
         assertTuple4(tuple, label)
     }
-    const centerSlot = options.centerSlot ?? 2
-    const secondarySlot = options.secondarySlot ?? (slots > 5 ? 5 : 1)
+    const centerSlot = ownOrDefault(options, 'centerSlot', 2)
+    const secondarySlot = ownOrDefault(options, 'secondarySlot', slots > 5 ? 5 : 1)
     if (!Number.isSafeInteger(centerSlot) || centerSlot < 0 || centerSlot >= slots) {
         throw new RangeError(`centerSlot must be a safe integer in [0, ${slots - 1}]`)
     }
@@ -124,7 +137,7 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
         width,
         height,
         capacity,
-        space: options.space ?? 'agent',
+        space: ownOrDefault(options, 'space', 'agent'),
         localTransform: [
             1, 0, 0, 0,
             0, 1, 0, 0,
@@ -269,6 +282,15 @@ export function buildLayoutMismatchVariants(baseFiles) {
  *   `attribute-format-mismatch`.
  */
 export function buildExtraLayoutNegativeVariants(baseFiles, width, height) {
+    if (!(baseFiles instanceof Map)) {
+        throw new TypeError('buildExtraLayoutNegativeVariants requires a Map of package files')
+    }
+    if (!baseFiles.has('definition.json')) {
+        throw new Error('buildExtraLayoutNegativeVariants missing required package file: definition.json')
+    }
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+        throw new RangeError('buildExtraLayoutNegativeVariants requires positive safe-integer width and height')
+    }
     const unknownTopLevel = mutateDefinition(baseFiles, (def) => {
         def.outputIds = 'global_ids'
     })

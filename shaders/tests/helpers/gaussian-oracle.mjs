@@ -12,14 +12,48 @@ const dot = (a, b) => a.reduce((sum, x, i) => sum + x * b[i], 0)
 const transform = (m, v) => [0, 1, 2, 3].map(i =>
     m[i] * v[0] + m[i + 4] * v[1] + m[i + 8] * v[2] + m[i + 12] * v[3])
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+
 function isNumericList(value) {
     return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
 }
 
+function readDenseFiniteList(value, expectedLength, label, errorCtor = RangeError) {
+    if (!isNumericList(value) || value.length !== expectedLength) {
+        throw new TypeError(label)
+    }
+    const isArray = Array.isArray(value)
+    const out = new Array(expectedLength)
+    for (let i = 0; i < expectedLength; i++) {
+        if ((isArray && !Object.prototype.hasOwnProperty.call(value, i)) ||
+            typeof value[i] !== 'number' || !Number.isFinite(value[i])) {
+            throw new errorCtor(label)
+        }
+        out[i] = value[i]
+    }
+    return out
+}
+
+function hasDenseIndices(value) {
+    if (!Array.isArray(value)) return true
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.prototype.hasOwnProperty.call(value, i)) return false
+    }
+    return true
+}
+
 function assertSize(size) {
-    if (!size || typeof size !== 'object' || Array.isArray(size) ||
-        typeof size.width !== 'number' || !Number.isFinite(size.width) || size.width <= 0 ||
-        typeof size.height !== 'number' || !Number.isFinite(size.height) || size.height <= 0) {
+    const width = ownProp(size, 'width')
+    const height = ownProp(size, 'height')
+    if (!isRecord(size) ||
+        typeof width !== 'number' || !Number.isFinite(width) || width <= 0 ||
+        typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
         throw new TypeError('size must be a plain object with positive finite width and height')
     }
 }
@@ -28,10 +62,7 @@ export function rotationRows(rotation) {
     if (!isNumericList(rotation) || rotation.length !== 4) {
         throw new TypeError('rotation must be a 4-element quaternion')
     }
-    const q = Array.from(rotation)
-    if (!q.every(v => typeof v === 'number' && Number.isFinite(v))) {
-        throw new RangeError('rotation components must be finite numbers')
-    }
+    const q = readDenseFiniteList(rotation, 4, 'rotation components must be finite numbers', RangeError)
     const length = Math.hypot(...q)
     if (!Number.isFinite(length) || length === 0) {
         throw new RangeError('rotation quaternion must have non-zero norm')
@@ -45,38 +76,44 @@ export function rotationRows(rotation) {
 }
 
 export function project(point, options) {
-    if (!point || typeof point !== 'object' || Array.isArray(point)) {
+    if (!isRecord(point)) {
         throw new TypeError('point must be a plain object')
     }
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isRecord(options)) {
         throw new TypeError('options must be a plain object')
     }
-    const {
-        projection, backend, size = raster, view = camera, localTransform,
-    } = options
+    const projection = ownProp(options, 'projection')
+    const backend = ownProp(options, 'backend')
+    const size = ownOrDefault(options, 'size', raster)
+    const view = ownOrDefault(options, 'view', camera)
+    const localTransform = ownProp(options, 'localTransform')
     if (backend !== 'webgl2' && backend !== 'webgpu') {
-        throw new TypeError(`backend must be webgl2 or webgpu (got ${String(backend)})`)
+        throw new TypeError(`backend must be webgl2 or webgpu (got ${formatLabel(backend)})`)
     }
     assertSize(size)
-    if (!view || typeof view !== 'object' || Array.isArray(view)) {
+    if (!isRecord(view)) {
         throw new TypeError('view must be a plain object')
     }
     if (localTransform !== undefined && localTransform !== null) {
-        if (!isNumericList(localTransform) || localTransform.length !== 16 || !Array.from(localTransform).every(Number.isFinite)) {
+        if (!isNumericList(localTransform) || localTransform.length !== 16 || !hasDenseIndices(localTransform) || !Array.from(localTransform).every(Number.isFinite)) {
             throw new TypeError('localTransform must be a 16-element finite numeric array')
         }
     }
-    const { center, scale, rotation, color, id } = point
-    if (!isNumericList(center) || center.length !== 3) {
+    const center = ownProp(point, 'center')
+    const scale = ownProp(point, 'scale')
+    const rotation = ownProp(point, 'rotation')
+    const color = ownProp(point, 'color')
+    const id = ownProp(point, 'id')
+    if (!isNumericList(center) || center.length !== 3 || !hasDenseIndices(center)) {
         throw new TypeError('point.center must be a 3-element numeric list')
     }
-    if (!isNumericList(scale) || scale.length !== 3) {
+    if (!isNumericList(scale) || scale.length !== 3 || !hasDenseIndices(scale)) {
         throw new TypeError('point.scale must be a 3-element numeric list')
     }
-    if (!isNumericList(rotation) || rotation.length !== 4) {
+    if (!isNumericList(rotation) || rotation.length !== 4 || !hasDenseIndices(rotation)) {
         throw new TypeError('point.rotation must be a 4-element numeric list')
     }
-    if (!isNumericList(color) || color.length !== 4) {
+    if (!isNumericList(color) || color.length !== 4 || !hasDenseIndices(color)) {
         throw new TypeError('point.color must be a 4-element numeric list')
     }
     if (![...center, ...rotation, ...scale, ...color].every(Number.isFinite) ||

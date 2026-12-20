@@ -7,22 +7,26 @@ export const byteLimit = 128 * 1024 * 1024
 export const liveLimit = 65536
 
 const VALID_OCCUPANCIES = new Set(['full', 'dead17', 'live16'])
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
 
 function assertOccupancy(spec, fnName) {
-    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    if (!isRecord(spec)) {
         throw new TypeError(`${fnName} requires a plain spec object`)
     }
-    if (!VALID_OCCUPANCIES.has(spec.occupancy)) {
-        throw new TypeError(`${fnName} invalid occupancy: ${String(spec.occupancy)}`)
+    const occupancy = ownProp(spec, 'occupancy')
+    if (!VALID_OCCUPANCIES.has(occupancy)) {
+        throw new TypeError(`${fnName} invalid occupancy: ${formatLabel(occupancy)}`)
     }
-    return spec.occupancy
+    return occupancy
 }
 
 export function activeCount(spec) {
     const occupancy = assertOccupancy(spec, 'activeCount')
-    const { count } = spec
+    const count = ownProp(spec, 'count')
     if (!Number.isSafeInteger(count) || count < 0) {
-        throw new RangeError(`activeCount count must be a non-negative safe integer (got ${String(count)})`)
+        throw new RangeError(`activeCount count must be a non-negative safe integer (got ${formatLabel(count)})`)
     }
     if (occupancy === 'dead17') return count - Math.floor(count / 17)
     if (occupancy === 'live16') return Math.ceil(count / 16)
@@ -55,7 +59,7 @@ export function workloads() {
 export function active(spec, slot) {
     const occupancy = assertOccupancy(spec, 'active')
     if (!Number.isSafeInteger(slot) || slot < 0) {
-        throw new RangeError(`active slot must be a non-negative safe integer (got ${String(slot)})`)
+        throw new RangeError(`active slot must be a non-negative safe integer (got ${formatLabel(slot)})`)
     }
     if (occupancy === 'dead17') return slot % 17 !== 16
     if (occupancy === 'live16') return slot % 16 === 0
@@ -65,15 +69,16 @@ export function active(spec, slot) {
 // Repeat a finite set of footprints. Keep the actual GPU storage, sort and
 // source-over contributions for every slot, including ties across objects.
 export function templates(spec) {
-    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    if (!isRecord(spec)) {
         throw new TypeError('templates requires a plain spec object')
     }
-    const { grid, sigma } = spec
+    const grid = ownProp(spec, 'grid')
+    const sigma = ownProp(spec, 'sigma')
     if (!Number.isSafeInteger(grid) || grid < 1) {
-        throw new RangeError(`templates grid must be a positive safe integer (got ${String(grid)})`)
+        throw new RangeError(`templates grid must be a positive safe integer (got ${formatLabel(grid)})`)
     }
     if (typeof sigma !== 'number' || !Number.isFinite(sigma) || sigma <= 0) {
-        throw new RangeError(`templates sigma must be a positive finite number (got ${String(sigma)})`)
+        throw new RangeError(`templates sigma must be a positive finite number (got ${formatLabel(sigma)})`)
     }
     return Array.from({ length: grid * grid * 5 }, (_, i) => {
         const coord = n => (n % grid - (grid - 1) / 2) * 0.375
@@ -87,7 +92,7 @@ export function templates(spec) {
 }
 
 export function reference(spec, backend, view, dx, size = raster) {
-    const { count } = spec
+    const count = ownProp(spec, 'count')
     const shapes = templates(spec).map(({ center: [x, y, z], ...rest }) => {
         const point = project({ ...rest, center: [x + dx, y, z] }, { backend, view, size, projection: size.projection })
         check(point, 'unexpected cull')
@@ -127,31 +132,35 @@ function isNumericBuffer(value) {
 }
 
 export function permutation(spec, expected, order, ids) {
-    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    if (!isRecord(spec)) {
         throw new TypeError('permutation requires a plain spec object')
     }
-    if (!Number.isSafeInteger(spec.count) || spec.count < 1) {
-        throw new RangeError(`permutation count must be a positive safe integer (got ${String(spec.count)})`)
+    const count = ownProp(spec, 'count')
+    const objects = ownProp(spec, 'objects')
+    if (!Number.isSafeInteger(count) || count < 1) {
+        throw new RangeError(`permutation count must be a positive safe integer (got ${formatLabel(count)})`)
     }
-    const width = Math.sqrt(spec.count)
-    if (!Number.isSafeInteger(width) || width * width !== spec.count) {
-        throw new RangeError(`permutation count must be a perfect square (got ${spec.count})`)
+    const width = Math.sqrt(count)
+    if (!Number.isSafeInteger(width) || width * width !== count) {
+        throw new RangeError(`permutation count must be a perfect square (got ${count})`)
     }
-    if (!Number.isSafeInteger(spec.objects) || spec.objects < 1 || spec.count % spec.objects !== 0) {
-        throw new RangeError(`permutation objects must evenly divide count (got ${String(spec.objects)})`)
+    if (!Number.isSafeInteger(objects) || objects < 1 || count % objects !== 0) {
+        throw new RangeError(`permutation objects must evenly divide count (got ${formatLabel(objects)})`)
     }
-    if (!expected || typeof expected !== 'object' || !expected.slots || !expected.distance) {
+    const slots = ownProp(expected, 'slots')
+    const distance = ownProp(expected, 'distance')
+    if (!slots || !distance) {
         throw new TypeError('permutation requires expected with slots and distance')
     }
     if (!isNumericBuffer(order) || !isNumericBuffer(ids)) {
         throw new TypeError('permutation order and ids must be arrays or typed arrays')
     }
-    const perObject = spec.count / spec.objects
-    check(order.length === spec.count * 4 && ids.length === order.length, 'truncated order or IDs')
-    for (let rank = 0; rank < spec.count; rank++) {
-        const slot = expected.slots[rank], i = rank * 4, j = slot * 4
+    const perObject = count / objects
+    check(order.length === count * 4 && ids.length === order.length, 'truncated order or IDs')
+    for (let rank = 0; rank < count; rank++) {
+        const slot = slots[rank], i = rank * 4, j = slot * 4
         if (order[i] !== slot % width || order[i + 1] !== Math.floor(slot / width) ||
-            order[i + 2] !== expected.distance[slot] || order[i + 3] !== spec.count ||
+            order[i + 2] !== distance[slot] || order[i + 3] !== count ||
             ids[j] !== 0 || ids[j + 1] !== Math.floor(slot / perObject) + 1 ||
             ids[j + 2] !== 0 || ids[j + 3] !== slot % perObject) {
             throw new Error('permutation mismatch at rank ' + rank + ', expected slot ' + slot)
@@ -167,9 +176,13 @@ export function pixelError(actual, expected) {
         throw new RangeError('pixelError requires non-empty pixel buffers')
     }
     check(actual.length === expected.length, 'truncated image')
+    const actualIsArray = Array.isArray(actual)
+    const expectedIsArray = Array.isArray(expected)
     let worst = 0
     for (let i = 0; i < actual.length; i++) {
-        if (typeof actual[i] !== 'number' || !Number.isFinite(actual[i]) ||
+        if ((actualIsArray && !Object.prototype.hasOwnProperty.call(actual, i)) ||
+            (expectedIsArray && !Object.prototype.hasOwnProperty.call(expected, i)) ||
+            typeof actual[i] !== 'number' || !Number.isFinite(actual[i]) ||
             typeof expected[i] !== 'number' || !Number.isFinite(expected[i])) {
             throw new RangeError(`pixel error: non-finite pixel value at index ${i}`)
         }
@@ -190,7 +203,7 @@ export function lastVerified(rows, accept) {
     let end = null
     for (const row of rows) {
         if (!accept(row)) break
-        end = row.value
+        end = ownProp(row, 'value')
     }
     return end
 }
