@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/chromaticAberration",
-  "sourceHash": "e79b769b6d02f97b982429708bc30a6fb724f586dc5f7c282d75118a675e64a3",
+  "sourceHash": "e9c0c89f046ef3340f827a8f55bf54b704f3d3b461ee61059354d987a7ed1688",
   "caseHash": "1ac3c865e17b199af621211eb66fb112bca681a1e6db58d1b0300e6cdb28e16f",
   "resolution": [
     64,

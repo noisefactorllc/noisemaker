@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/sine",
-  "sourceHash": "c77122c71a1fe5f965d062a53dfc39e9528a7bb000878c9a7828f339dbdd97ec",
+  "sourceHash": "0536a1714b643baed0f159c3f151650bcf993fb2de0c72d624c93678a96290d5",
   "caseHash": "21c1490f43c65e690d6fee54c8f2de041767824f085fabffee7c200a46512b9c",
   "resolution": [
     64,
