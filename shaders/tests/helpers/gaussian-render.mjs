@@ -10,9 +10,29 @@ export { check, trackHandles }
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 
+function formatLabel(value) {
+    try {
+        return typeof value === 'symbol' ? Symbol.prototype.toString.call(value) : String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
+function assertNumberTuple(value, expectedLength, label, requireSafeInteger = false) {
+    if (!Array.isArray(value) || value.length !== expectedLength) {
+        throw new RangeError(`${label} must contain ${expectedLength} ${requireSafeInteger ? 'finite safe integers' : 'numbers'}`)
+    }
+    for (let i = 0; i < expectedLength; i++) {
+        if (!Object.prototype.hasOwnProperty.call(value, i) || typeof value[i] !== 'number' ||
+            (requireSafeInteger && !Number.isSafeInteger(value[i]))) {
+            throw new RangeError(`${label} must contain ${expectedLength} ${requireSafeInteger ? 'finite safe integers' : 'numbers'}`)
+        }
+    }
+}
+
 export async function openBackend(name, errors) {
     if (name !== 'webgl2' && name !== 'webgpu') {
-        throw new TypeError(`openBackend backend must be webgl2 or webgpu (got ${String(name)})`)
+        throw new TypeError(`openBackend backend must be webgl2 or webgpu (got ${formatLabel(name)})`)
     }
     if (!Array.isArray(errors)) {
         throw new TypeError('openBackend requires an errors array')
@@ -31,10 +51,10 @@ export async function openBackend(name, errors) {
 }
 
 export async function read(backend, budget, id) {
-    if (!backend || typeof backend !== 'object' || !backend.textures || typeof backend.textures.get !== 'function') {
+    if (!isRecord(backend) || !backend.textures || typeof backend.textures.get !== 'function') {
         throw new TypeError('read requires a backend with a textures Map')
     }
-    if (!budget || typeof budget !== 'object') {
+    if (!isRecord(budget)) {
         throw new TypeError('read requires a budget object')
     }
     if (typeof id !== 'string' || !id) {
@@ -90,6 +110,11 @@ export async function populate(backend, resource, points, slots = [2, 3, 0, 4, 1
         if (!Array.isArray(center) || !Array.isArray(scale) || !Array.isArray(rotation) || !Array.isArray(color) || !Array.isArray(id)) {
             throw new TypeError(`populate points[${i}] must provide own center, scale, rotation, color, and id arrays`)
         }
+        assertNumberTuple(center, 3, `populate points[${i}].center`)
+        assertNumberTuple(scale, 3, `populate points[${i}].scale`)
+        assertNumberTuple(rotation, 4, `populate points[${i}].rotation`)
+        assertNumberTuple(color, 4, `populate points[${i}].color`)
+        assertNumberTuple(id, 4, `populate points[${i}].id`, true)
         entries.push({
             slot: slots[i], xyz: [...center, 1], scale: [...scale, 0], rotation,
             linearColor: color, objectId: id[0] * 65536 + id[1], birthId: id[2] * 16777216 + id[3],
@@ -310,10 +335,15 @@ async function memory(backend, budget, tracker, { view, points, size }) {
 
 export async function runGaussianFixtures(name, fixtures) {
     if (name !== 'webgl2' && name !== 'webgpu') {
-        throw new TypeError(`runGaussianFixtures backend must be webgl2 or webgpu (got ${String(name)})`)
+        throw new TypeError(`runGaussianFixtures backend must be webgl2 or webgpu (got ${formatLabel(name)})`)
     }
     if (!Array.isArray(fixtures) || fixtures.length === 0) {
         throw new RangeError('runGaussianFixtures requires a non-empty fixtures array')
+    }
+    for (let i = 0; i < fixtures.length; i++) {
+        if (!Object.prototype.hasOwnProperty.call(fixtures, i) || !isRecord(fixtures[i])) {
+            throw new TypeError(`runGaussianFixtures fixtures[${i}] must be a plain object`)
+        }
     }
     const errors = []
     const backend = await openBackend(name, errors)

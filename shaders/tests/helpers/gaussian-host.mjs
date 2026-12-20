@@ -6,7 +6,14 @@ import {
 
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
-const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+
+function formatLabel(value) {
+    try {
+        return typeof value === 'symbol' ? Symbol.prototype.toString.call(value) : String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
 
 function assertBackendName(backend, fnName) {
     if (backend !== 'webgl2' && backend !== 'webgpu') {
@@ -28,8 +35,18 @@ export async function openProgram(files, backend, size, onError) {
     if (!files || typeof files === 'string' || typeof files[Symbol.iterator] !== 'function') {
         throw new TypeError('openProgram requires an iterable files collection')
     }
+    if (Array.isArray(files)) {
+        for (let i = 0; i < files.length; i++) {
+            if (!Object.prototype.hasOwnProperty.call(files, i)) {
+                throw new RangeError(`openProgram files[${i}] must not be sparse`)
+            }
+        }
+    }
     assertBackendName(backend, 'openProgram')
     assertPositiveSize(size, 'openProgram')
+    if (onError !== undefined && typeof onError !== 'function') {
+        throw new TypeError('openProgram onError must be a function when provided')
+    }
     const saved = loadPortablePackage(new Map(files), { backend, requirePointPayloads: true })
     if (!saved.definition || saved.diagnostics.length) throw new Error(JSON.stringify(saved.diagnostics))
     const renderer = new CanvasRenderer({
@@ -56,15 +73,23 @@ export async function openProgram(files, backend, size, onError) {
 export function captureViews(handle, cameras, size, onFrame, onError) {
     const renderer = ownProp(handle, 'renderer')
     const resource = ownProp(handle, 'resource')
-    if (!isRecord(handle) || !renderer || !resource || typeof resource !== 'object' || !resource.budget) {
+    if (!isRecord(handle) || !isRecord(renderer) || !isRecord(resource) || !isRecord(resource.budget)) {
         throw new TypeError('captureViews requires a handle with renderer and resource.budget')
     }
     if (!isRecord(cameras)) {
         throw new TypeError('captureViews cameras must be a plain object')
     }
+    for (const [name, camera] of Object.entries(cameras)) {
+        if (!isRecord(camera)) {
+            throw new TypeError(`captureViews cameras.${name} must be a plain object`)
+        }
+    }
     assertPositiveSize(size, 'captureViews')
     if (typeof onFrame !== 'function') {
         throw new TypeError('captureViews requires an onFrame function')
+    }
+    if (onError !== undefined && typeof onError !== 'function') {
+        throw new TypeError('captureViews onError must be a function when provided')
     }
     const { budget } = resource
     const slots = 2

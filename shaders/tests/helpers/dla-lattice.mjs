@@ -3,6 +3,26 @@ import assert from 'node:assert/strict'
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 
+function formatLabel(value) {
+    try {
+        return typeof value === 'symbol' ? Symbol.prototype.toString.call(value) : String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
+function assertDenseArray(value, label) {
+    if (!Array.isArray(value)) {
+        throw new TypeError(`${label} must be a dense array`)
+    }
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.prototype.hasOwnProperty.call(value, i)) {
+            throw new RangeError(`${label} must not be sparse`)
+        }
+    }
+    return value
+}
+
 // The Python reference builds sets of touched and expanded cells before
 // moving any surviving walker. Check those sets directly against GPU state,
 // independently of the raster election and separable neighborhood passes.
@@ -77,14 +97,14 @@ function simulate(births, { depth, iterations, size, steps }) {
 }
 
 export async function checkDla(page, baseUrl, backend) {
-    if (!page || typeof page !== 'object' || typeof page.evaluate !== 'function') {
+    if (!isRecord(page) || typeof page.evaluate !== 'function') {
         throw new TypeError('checkDla requires a Playwright page with evaluate()')
     }
     if (typeof baseUrl !== 'string' || !baseUrl.trim() || baseUrl.includes('\0')) {
         throw new TypeError('checkDla requires a non-empty baseUrl string without NUL bytes')
     }
     if (backend !== 'webgl2' && backend !== 'webgpu') {
-        throw new TypeError(`checkDla backend must be webgl2 or webgpu (got ${String(backend)})`)
+        throw new TypeError(`checkDla backend must be webgl2 or webgpu (got ${formatLabel(backend)})`)
     }
     for (const [depth, size] of [[0, 128], [0.75, 128], [0.75, 256]]) {
         let reference
@@ -177,8 +197,12 @@ render(o0)`
             if (!isRecord(births) || !isRecord(finalState)) {
                 throw new TypeError('checkDla expected evaluation result with own births and final')
             }
-            const { slots, occupied, dims, key, duplicates, seeds, edgeRehits } = simulate(births, config)
-            const { xyz, vel, status } = finalState
+            const birthXyz = assertDenseArray(ownProp(births, 'xyz'), 'checkDla births.xyz')
+            const birthVel = assertDenseArray(ownProp(births, 'vel'), 'checkDla births.vel')
+            const xyz = assertDenseArray(ownProp(finalState, 'xyz'), 'checkDla final.xyz')
+            const vel = assertDenseArray(ownProp(finalState, 'vel'), 'checkDla final.vel')
+            const status = assertDenseArray(ownProp(finalState, 'status'), 'checkDla final.status')
+            const { slots, occupied, dims, key, duplicates, seeds, edgeRehits } = simulate({ xyz: birthXyz, vel: birthVel }, config)
             const label = `${backend} depth=${depth} size=${size} iterations=${iterations}`
             assert.ok(occupied.size > seeds && duplicates > 0, label + ': exercise growth and collisions')
             if (!depth) assert.ok(edgeRehits > 0, label + ': activate a clipped seed at the edge')
