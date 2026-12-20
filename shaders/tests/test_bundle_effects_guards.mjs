@@ -312,3 +312,15 @@ test('bundle-effects guards non-directory .temp, directory outfile, non-string f
     assert.equal(bundleEffectsMod.isDirectEntry({}), false)
     assert.equal(bundleEffectsMod.isDirectEntry(123), false)
 })
+
+test('parseBundleEffectsArgs validates dense string entries upfront and isDirectEntry rejects NUL bytes', () => {
+    assert.throws(() => parseBundleEffectsArgs(['--unknown', 123]), TypeError)
+    const sparse = ['--unknown', 'drop']
+    delete sparse[1]
+    assert.throws(() => parseBundleEffectsArgs(sparse), TypeError)
+    assert.throws(() => parseBundleEffectsArgs(['--unknown']), /Unknown option/)
+
+    assert.equal(bundleEffectsMod.isDirectEntry('/tmp/bundle-effects\0.js'), false)
+    assert.equal(bundleEffectsMod.isDirectEntry(Buffer.from('scripts/bundle-effects.js')), false)
+    assert.equal(bundleEffectsMod.isDirectEntry(fileURLToPath(new URL('../../scripts/bundle-effects.js', import.meta.url))), true)
+})
