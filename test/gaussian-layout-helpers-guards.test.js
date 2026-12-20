@@ -157,6 +157,157 @@ test('gaussian-host requires own size and handle fields and handles Symbol backe
     )
 })
 
+test('gaussian-host captureViews validates renderer/budget methods upfront, requires remove function from addSink, and guards null current in submit and poll', () => {
+    let added = 0
+    const missingPipelineRenderer = {
+        addSink() {
+            added++
+            return () => {}
+        },
+        createFrameExportQueue() {},
+        createPointView() {},
+    }
+    const validBudget = {
+        entries: () => [],
+        assertCanAdmit() {},
+        transaction() {},
+        release() {},
+    }
+    // Missing renderer.pipeline.backend.getName must fail BEFORE calling addSink
+    assert.throws(
+        () => captureViews(
+            { renderer: missingPipelineRenderer, resource: { budget: validBudget } },
+            { front: {} },
+            { width: 16, height: 16 },
+            () => {},
+        ),
+        { name: 'TypeError', message: /pipeline\.backend\.getName/ },
+    )
+    assert.equal(added, 0)
+
+    // Missing renderer.createFrameExportQueue / createPointView must fail BEFORE calling addSink
+    const missingExportMethodsRenderer = {
+        pipeline: { backend: { getName: () => 'WebGL2' } },
+        addSink() {
+            added++
+            return () => {}
+        },
+    }
+    assert.throws(
+        () => captureViews(
+            { renderer: missingExportMethodsRenderer, resource: { budget: validBudget } },
+            { front: {} },
+            { width: 16, height: 16 },
+            () => {},
+        ),
+        { name: 'TypeError', message: /createFrameExportQueue|createPointView/ },
+    )
+    assert.equal(added, 0)
+
+    // Missing budget methods must fail BEFORE calling addSink
+    const completeRenderer = {
+        pipeline: { backend: { getName: () => 'WebGL2' } },
+        addSink() {
+            added++
+            return () => {}
+        },
+        createFrameExportQueue() {},
+        createPointView() {},
+    }
+    assert.throws(
+        () => captureViews(
+            { renderer: completeRenderer, resource: { budget: { entries: () => [] } } },
+            { front: {} },
+            { width: 16, height: 16 },
+            () => {},
+        ),
+        { name: 'TypeError', message: /budget\.assertCanAdmit/ },
+    )
+    assert.equal(added, 0)
+
+    // Non-function return from addSink cleans up prior sinks without throwing a masking cleanup TypeError
+    let firstRemoved = false
+    let sinkCalls = 0
+    const badRemoveRenderer = {
+        pipeline: { backend: { getName: () => 'WebGL2' } },
+        addSink() {
+            sinkCalls++
+            if (sinkCalls === 1) {
+                return () => { firstRemoved = true }
+            }
+            return null
+        },
+        createFrameExportQueue() {},
+        createPointView() {},
+    }
+    assert.throws(
+        () => captureViews(
+            { renderer: badRemoveRenderer, resource: { budget: validBudget } },
+            { first: {}, second: {} },
+            { width: 16, height: 16 },
+            () => {},
+        ),
+        { name: 'TypeError', message: /addSink must return a remove function/ },
+    )
+    assert.equal(firstRemoved, true)
+
+    // Sink submit() before replace() populates output.current (or after close()) returns false instead of throwing
+    let capturedSink = null
+    let released = 0
+    const submitBeforeReadyRenderer = {
+        pipeline: { backend: { getName: () => 'WebGL2' }, textures: [] },
+        addSink(sink) {
+            capturedSink = sink
+            return () => sink.close()
+        },
+        createFrameExportQueue() {
+            throw new Error('forced replace failure')
+        },
+        createPointView() {},
+    }
+    const trackingBudget = {
+        entries: () => [],
+        assertCanAdmit() {},
+        transaction(_records, { allocate }) {
+            // Simulate a sink submit firing before output.current is populated
+            assert.equal(capturedSink.submit(null, 0), false)
+            allocate()
+        },
+        release() {
+            released++
+        },
+    }
+    assert.throws(
+        () => captureViews(
+            { renderer: submitBeforeReadyRenderer, resource: { budget: trackingBudget } },
+            { front: {} },
+            { width: 16, height: 16 },
+            () => {},
+        ),
+        { name: 'Error', message: /^forced replace failure$/ },
+    )
+    assert.equal(released, 1)
+    assert.equal(capturedSink.submit(null, 1), false)
+
+    // poll() and close() stay safe when output.current has not been populated
+    const noopHandle = captureViews(
+        {
+            renderer: {
+                pipeline: { backend: { getName: () => 'WebGL2' }, textures: [] },
+                addSink(sink) { return () => sink.close() },
+                createFrameExportQueue() {},
+                createPointView() {},
+            },
+            resource: { budget: validBudget },
+        },
+        { front: {} },
+        { width: 16, height: 16 },
+        () => {},
+    )
+    assert.doesNotThrow(() => noopHandle.poll())
+    assert.doesNotThrow(() => noopHandle.close())
+})
+
 test('gaussian-handles requires own gl or device properties on backend', async () => {
     await withProtoProps(
         {

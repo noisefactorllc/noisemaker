@@ -80,13 +80,27 @@ export function captureViews(handle, cameras, size, onFrame, onError) {
     if (!isRecord(cameras)) {
         throw new TypeError('captureViews cameras must be a plain object')
     }
-    for (const [name, camera] of Object.entries(cameras)) {
+    const cameraEntries = Object.entries(cameras)
+    for (const [name, camera] of cameraEntries) {
         if (!isRecord(camera)) {
             throw new TypeError(`captureViews cameras.${name} must be a plain object`)
         }
     }
-    if (Object.keys(cameras).length > 0 && typeof renderer.addSink !== 'function') {
-        throw new TypeError('captureViews requires renderer.addSink when cameras are provided')
+    if (cameraEntries.length > 0) {
+        if (typeof renderer.addSink !== 'function') {
+            throw new TypeError('captureViews requires renderer.addSink when cameras are provided')
+        }
+        if (typeof renderer.createFrameExportQueue !== 'function' || typeof renderer.createPointView !== 'function') {
+            throw new TypeError('captureViews requires renderer.createFrameExportQueue and renderer.createPointView when cameras are provided')
+        }
+        if (!isRecord(renderer.pipeline) || !isRecord(renderer.pipeline.backend) || typeof renderer.pipeline.backend.getName !== 'function') {
+            throw new TypeError('captureViews requires renderer.pipeline.backend.getName when cameras are provided')
+        }
+        for (const method of ['entries', 'assertCanAdmit', 'transaction', 'release']) {
+            if (typeof resource.budget[method] !== 'function') {
+                throw new TypeError(`captureViews requires resource.budget.${method} when cameras are provided`)
+            }
+        }
     }
     assertPositiveSize(size, 'captureViews')
     if (typeof onFrame !== 'function') {
@@ -152,17 +166,17 @@ export function captureViews(handle, cameras, size, onFrame, onError) {
     }
 
     function close() {
-        for (const output of outputs.values()) output.remove()
+        for (const output of [...outputs.values()]) output.remove()
     }
 
     try {
-        for (const [name, camera] of Object.entries(cameras)) {
+        for (const [name, camera] of cameraEntries) {
             const output = { id: 'capture_' + name, camera }
-            output.remove = renderer.addSink({
+            const remove = renderer.addSink({
                 configure() {}, // Explicit capture dimensions are independent of the canvas.
                 submit(_, timestamp) {
                     const current = output.current
-                    if (!current.queue.available) return false
+                    if (!current?.queue?.available) return false
                     const frame = current.view.render(camera, current.descriptor)
                     const key = { view: name, revision: frame.revision, submissionId: ++submissionId }
                     return current.queue.enqueue(frame.texture, timestamp, (image, stamp, context) => {
@@ -174,11 +188,15 @@ export function captureViews(handle, cameras, size, onFrame, onError) {
                     const old = output.current
                     output.current = null
                     outputs.delete(name)
-                    old?.queue.close(options)
-                    old?.view.dispose()
+                    old?.queue?.close?.(options)
+                    old?.view?.dispose?.()
                     budget.release(output.id)
                 },
             })
+            if (typeof remove !== 'function') {
+                throw new TypeError('captureViews renderer.addSink must return a remove function')
+            }
+            output.remove = remove
             outputs.set(name, output)
         }
         replace(size)
@@ -189,6 +207,6 @@ export function captureViews(handle, cameras, size, onFrame, onError) {
     return {
         replace, close,
         remove(name) { outputs.get(name)?.remove() },
-        poll() { for (const output of outputs.values()) output.current.queue.poll() },
+        poll() { for (const output of outputs.values()) output.current?.queue?.poll() },
     }
 }
