@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
     isAncestor,
@@ -14,6 +17,7 @@ import {
 } from '../../scripts/lib/w25-waves.mjs'
 import {
     auditCameraCatalog,
+    auditCameraRenderer,
     createLegacy1xRenderLit3dEffect,
     evaluateCameraFailures,
 } from '../../scripts/lib/w25-camera.mjs'
@@ -52,4 +56,59 @@ test('w25-camera.mjs rejects non-string/blank/NUL-byte repoRoot across catalog a
     assert.throws(() => evaluateCameraFailures([], '/tmp/repo\0bad'), /without NUL bytes/i)
     assert.throws(() => createLegacy1xRenderLit3dEffect(''), TypeError)
     assert.throws(() => createLegacy1xRenderLit3dEffect('/tmp/repo\0bad'), /without NUL bytes/i)
+})
+
+test('w25-camera.mjs formats throwing Symbol.toStringTag values safely and guards directory/non-object definition and shader paths', () => {
+    const hostile = {
+        toString() { throw new Error('str-boom') },
+        toJSON() { throw new Error('json-boom') },
+        get [Symbol.toStringTag]() { throw new Error('tag-boom') },
+    }
+    const res = auditCameraRenderer('render/custom', {
+        definition: {
+            capabilities: [{ id: 'noisemaker/program-camera', version: 1 }],
+            globals: {
+                rotation: { type: 'vec3', min: hostile, max: 360, ui: { control: hostile } },
+                translation: { type: 'vec3', ui: { control: 'vector3' } },
+                zoom: { type: 'float' },
+            },
+        },
+        shaders: { main: { glsl: 'viewMatrix', wgsl: 'viewMatrix' } },
+    })
+    assert.equal(res.ok, false)
+    assert.ok(res.problems.some(p => p.includes('got [unformattable]')), res.problems.join('\n'))
+    assert.ok(res.problems.some(p => p.includes('got [[unformattable], 360]')), res.problems.join('\n'))
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-camera-types-'))
+    try {
+        const fileRoot = path.join(tmp, 'file-root')
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        assert.throws(() => auditCameraCatalog(fileRoot), /existing directory/)
+        assert.throws(() => createLegacy1xRenderLit3dEffect(fileRoot), /existing directory/)
+
+        const repoDir = path.join(tmp, 'repo')
+        const meshDir = path.join(repoDir, 'shaders', 'effects', 'render', 'meshRender')
+        fs.mkdirSync(path.join(meshDir, 'definition.json'), { recursive: true })
+        assert.throws(() => auditCameraCatalog(repoDir), /Missing or invalid camera renderer definition/)
+
+        const litDir = path.join(repoDir, 'shaders', 'effects', 'render', 'renderLit3d')
+        fs.mkdirSync(path.join(litDir, 'definition.json'), { recursive: true })
+        fs.mkdirSync(path.join(litDir, 'glsl', 'renderLit3d.glsl'), { recursive: true })
+        fs.mkdirSync(path.join(litDir, 'wgsl', 'renderLit3d.wgsl'), { recursive: true })
+        assert.throws(() => createLegacy1xRenderLit3dEffect(repoDir), /Missing or invalid renderLit3d definition/)
+
+        fs.rmSync(path.join(litDir, 'definition.json'), { recursive: true, force: true })
+        fs.writeFileSync(path.join(litDir, 'definition.json'), 'null\n')
+        assert.throws(() => createLegacy1xRenderLit3dEffect(repoDir), /Missing or invalid renderLit3d GLSL shader/)
+
+        fs.rmSync(path.join(litDir, 'glsl', 'renderLit3d.glsl'), { recursive: true, force: true })
+        fs.writeFileSync(path.join(litDir, 'glsl', 'renderLit3d.glsl'), 'const float TAU = 6.28;\n// Prevent FMA contraction\n')
+        assert.throws(() => createLegacy1xRenderLit3dEffect(repoDir), /Missing or invalid renderLit3d WGSL shader/)
+
+        fs.rmSync(path.join(litDir, 'wgsl', 'renderLit3d.wgsl'), { recursive: true, force: true })
+        fs.writeFileSync(path.join(litDir, 'wgsl', 'renderLit3d.wgsl'), 'const TAU: f32 = 6.28;\n// Prevent FMA contraction\n')
+        assert.throws(() => createLegacy1xRenderLit3dEffect(repoDir), /definition\.json must be a JSON object/)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })

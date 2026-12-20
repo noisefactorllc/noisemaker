@@ -86,6 +86,20 @@ function collectBackendSources(shaders) {
 }
 
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const isRegularFile = (targetPath) => {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+const isDirectory = (targetPath) => {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 const ownOrDefault = (obj, key, fallback) => {
     const value = ownProp(obj, key)
@@ -105,7 +119,11 @@ const formatValue = (value) => {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
     }
 }
 const formatControl = (value) => {
@@ -274,11 +292,17 @@ export function auditCameraCatalog(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`auditCameraCatalog repoRoot must be an existing directory: ${repoRoot}`)
+    }
     const results = new Map()
     const failingIds = []
     for (const id of CAMERA_RENDERER_IDS) {
         const dir = path.join(repoRoot, 'shaders/effects', id)
         const defPath = path.join(dir, 'definition.json')
+        if (!isRegularFile(defPath)) {
+            throw new Error(`Missing or invalid camera renderer definition: ${defPath}`)
+        }
         const definition = JSON.parse(fs.readFileSync(defPath, 'utf8'))
         const shaders = readShaderFiles(dir)
         const res = auditCameraRenderer(id, { definition, shaders })
@@ -677,10 +701,28 @@ export function createLegacy1xRenderLit3dEffect(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`createLegacy1xRenderLit3dEffect repoRoot must be an existing directory: ${repoRoot}`)
+    }
     const dir = path.join(repoRoot, 'shaders/effects/render/renderLit3d')
-    const currentDef = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
-    const currentGlsl = fs.readFileSync(path.join(dir, 'glsl/renderLit3d.glsl'), 'utf8')
-    const currentWgsl = fs.readFileSync(path.join(dir, 'wgsl/renderLit3d.wgsl'), 'utf8')
+    const defPath = path.join(dir, 'definition.json')
+    const glslPath = path.join(dir, 'glsl/renderLit3d.glsl')
+    const wgslPath = path.join(dir, 'wgsl/renderLit3d.wgsl')
+    if (!isRegularFile(defPath)) {
+        throw new Error(`Missing or invalid renderLit3d definition: ${defPath}`)
+    }
+    if (!isRegularFile(glslPath)) {
+        throw new Error(`Missing or invalid renderLit3d GLSL shader: ${glslPath}`)
+    }
+    if (!isRegularFile(wgslPath)) {
+        throw new Error(`Missing or invalid renderLit3d WGSL shader: ${wgslPath}`)
+    }
+    const currentDef = JSON.parse(fs.readFileSync(defPath, 'utf8'))
+    if (!isPlainObject(currentDef)) {
+        throw new Error(`renderLit3d definition.json must be a JSON object: ${defPath}`)
+    }
+    const currentGlsl = fs.readFileSync(glslPath, 'utf8')
+    const currentWgsl = fs.readFileSync(wgslPath, 'utf8')
 
     const glslStart = currentGlsl.indexOf('const float TAU')
     const glslEnd = currentGlsl.indexOf('// Prevent FMA contraction')
