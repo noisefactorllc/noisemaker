@@ -45,6 +45,7 @@ test('check-w25-starters.mjs rejects non-string CLI entries, duplicate flags, an
     assert.throws(() => parseStarterArgs(['--skip-git-check', null]), TypeError)
     assert.throws(() => parseStarterArgs(['--write-expected', '--write-expected']), /Duplicate|--write-expected/i)
     assert.throws(() => parseStarterArgs(['--skip-git-check', '--skip-git-check']), /Duplicate|--skip-git-check/i)
+    assert.throws(() => parseStarterArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
 
     await assert.rejects(() => checkCatalogStarters('/tmp/root\0bad'), /without NUL bytes/i)
 })
@@ -165,6 +166,7 @@ test('check-w25-starters.mjs rejects non-object scopeSets, duplicate starter IDs
     assert.equal(startersMod.isDirectEntry(null), false)
     assert.equal(startersMod.isDirectEntry({}), false)
     assert.equal(startersMod.isDirectEntry(123), false)
+    assert.equal(startersMod.isDirectEntry(`${scriptPath}\0`), false)
 })
 
 test('check-w25-integer-math.mjs validates trailing CLI entries and approvedParams type upfront before directory checks', async () => {
