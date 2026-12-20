@@ -84,6 +84,22 @@ const isDenseArray = value => {
     return true
 }
 
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
 function git(repo, args, env = process.env) {
     return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env })
 }
@@ -152,7 +168,15 @@ export function manifestEffectIds(repo) {
 }
 
 function readManifest(repo) {
-    return JSON.parse(fs.readFileSync(path.join(repo, 'shaders/effects/manifest.json'), 'utf8'))
+    const manifestPath = path.join(repo, 'shaders/effects/manifest.json')
+    if (!isRegularFile(manifestPath)) {
+        throw new Error(`Missing or invalid manifest file: ${manifestPath}`)
+    }
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    if (!isPlainObject(parsed)) {
+        throw new Error(`shaders/effects/manifest.json must be a JSON object: ${manifestPath}`)
+    }
+    return parsed
 }
 
 /** The per-effect bundle IDs that a release's `SHA256SUMS` lists, sorted. */
@@ -357,9 +381,13 @@ function parsePaxRecords(payload) {
     while (offset < payload.length) {
         const space = payload.indexOf(0x20, offset)
         if (space === -1) throw new Error('Invalid PAX record: missing length separator')
-        const length = Number.parseInt(payload.subarray(offset, space).toString('ascii'), 10)
-        if (!Number.isInteger(length) || length <= 0 || offset + length > payload.length) {
-            throw new Error(`Invalid PAX record length: ${length}`)
+        const lengthText = payload.subarray(offset, space).toString('ascii')
+        if (!/^\d+$/.test(lengthText)) {
+            throw new Error(`Invalid PAX record length: ${JSON.stringify(lengthText)}`)
+        }
+        const length = Number(lengthText)
+        if (!Number.isSafeInteger(length) || length <= (space - offset + 1) || offset + length > payload.length) {
+            throw new Error(`Invalid PAX record length: ${lengthText}`)
         }
         const record = payload.subarray(space + 1, offset + length).toString('utf8')
         if (!record.endsWith('\n')) throw new Error('Invalid PAX record: missing trailing newline')
@@ -393,20 +421,32 @@ function resolveTarEntryPath(root, entryPath) {
  * --format=tar`) into `destDir` without spawning an external `tar` binary.
  */
 export function extractTarArchive(archive, destDir) {
-    if (typeof destDir !== 'string' || !destDir.trim()) {
-        throw new TypeError('extractTarArchive requires a non-empty destination directory path')
+    if (typeof destDir !== 'string' || !destDir.trim() || destDir.includes('\0')) {
+        throw new TypeError('extractTarArchive requires a non-empty destination directory path without NUL bytes')
     }
     let buffer
     if (Buffer.isBuffer(archive)) {
+        if (archive.buffer?.detached) {
+            throw new TypeError('extractTarArchive archive buffer must not be detached')
+        }
         buffer = archive
     } else if (archive instanceof ArrayBuffer) {
+        if (archive.detached) {
+            throw new TypeError('extractTarArchive archive buffer must not be detached')
+        }
         buffer = Buffer.from(archive)
     } else if (ArrayBuffer.isView(archive)) {
+        if (archive.buffer?.detached) {
+            throw new TypeError('extractTarArchive archive buffer must not be detached')
+        }
         buffer = Buffer.from(archive.buffer, archive.byteOffset, archive.byteLength)
     } else {
         throw new TypeError('extractTarArchive requires a Buffer, TypedArray, DataView, or ArrayBuffer')
     }
     const root = path.resolve(destDir)
+    if (fs.existsSync(root) && !isDirectory(root)) {
+        throw new Error(`extractTarArchive destination exists and is not a directory: ${root}`)
+    }
     fs.mkdirSync(root, { recursive: true })
     let offset = 0
     let entryPax = null
@@ -428,9 +468,13 @@ export function extractTarArchive(archive, destDir) {
         const mode = parseTarOctal(header, 100, 108)
         const headerSize = parseTarOctal(header, 124, 136)
         const typeFlag = String.fromCharCode(header[156])
-        const effectiveSize = (typeFlag !== 'x' && typeFlag !== 'g' && typeFlag !== 'L' && entryPax?.size !== undefined)
-            ? Number.parseInt(entryPax.size, 10)
-            : headerSize
+        let effectiveSize = headerSize
+        if (typeFlag !== 'x' && typeFlag !== 'g' && typeFlag !== 'L' && entryPax?.size !== undefined) {
+            if (typeof entryPax.size !== 'string' || !/^\d+$/.test(entryPax.size)) {
+                throw new Error(`Invalid tar entry size at offset ${offset}`)
+            }
+            effectiveSize = Number(entryPax.size)
+        }
         if (!Number.isSafeInteger(effectiveSize) || effectiveSize < 0) {
             throw new Error(`Invalid tar entry size at offset ${offset}`)
         }
@@ -478,13 +522,14 @@ export function extractTarArchive(archive, destDir) {
  * copy, and never a Git worktree. Returns `dir`.
  */
 export function exportReferenceSource(repo, sha, dir) {
-    if (typeof repo !== 'string' || !repo.trim()) {
-        throw new TypeError('exportReferenceSource requires a non-empty repository path')
+    if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
+        throw new TypeError('exportReferenceSource requires a non-empty repository path without NUL bytes')
     }
-    if (typeof dir !== 'string' || !dir.trim()) {
-        throw new TypeError('exportReferenceSource requires a non-empty output directory path')
+    if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
+        throw new TypeError('exportReferenceSource requires a non-empty output directory path without NUL bytes')
     }
     if (!/^[0-9a-f]{40}$/.test(sha || '')) throw new Error('exportReferenceSource needs a full commit SHA')
+    if (!isDirectory(repo)) throw new Error(`exportReferenceSource repository must be an existing directory: ${repo}`)
     if (fs.existsSync(dir)) throw new Error(`${dir} already exists`)
     fs.mkdirSync(dir, { recursive: true })
     const archive = execFileSync('git', ['-C', repo, 'archive', '--format=tar', sha], { maxBuffer: 1024 * 1024 * 1024 })
@@ -553,11 +598,11 @@ function writeJson(file, value) {
 
 /** True once the migration is closed (`closed` in `waves.json`). */
 export function migrationClosed(repo) {
-    if (typeof repo !== 'string' || !repo.trim()) {
-        throw new TypeError('migrationClosed requires a non-empty repository path')
+    if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
+        throw new TypeError('migrationClosed requires a non-empty repository path without NUL bytes')
     }
     const file = path.join(repo, WAVES_RELATIVE)
-    return fs.existsSync(file) && ownProp(readJson(file), 'closed') === true
+    return isRegularFile(file) && ownProp(readJson(file), 'closed') === true
 }
 
 function ownElements(list) {
