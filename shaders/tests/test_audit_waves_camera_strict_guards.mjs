@@ -204,3 +204,24 @@ test('w25-camera.mjs rejects blank/NUL spec rule entries and fails closed on mis
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('w25-camera.mjs evaluateCameraFailures rejects malformed waveFile expectedFailures shapes and entries', () => {
+    for (const badExpectedFailures of [[], 'bad', 123]) {
+        assert.throws(
+            () => evaluateCameraFailures([], undefined, { expectedFailures: badExpectedFailures }),
+            { name: 'TypeError', message: /expectedFailures must be a plain object/ },
+        )
+    }
+    for (const badCamera of ['render/meshRender', {}, 123]) {
+        assert.throws(
+            () => evaluateCameraFailures([], undefined, { expectedFailures: { camera: badCamera } }),
+            { name: 'TypeError', message: /expectedFailures.camera must be an array/ },
+        )
+    }
+    for (const badEntry of [123, '', '   ', 'render/meshRender\0bad']) {
+        assert.throws(
+            () => evaluateCameraFailures([], undefined, { expectedFailures: { camera: [badEntry] } }),
+            { name: 'TypeError', message: /expectedFailures.camera entries must be non-empty strings without NUL bytes/ },
+        )
+    }
+})

@@ -354,8 +354,19 @@ export function evaluateCameraFailures(failingIds, repoRoot = REPO_ROOT, waveFil
     }
     const sorted = [...new Set(collected)].sort()
     const expectedFailures = ownProp(waveFile, 'expectedFailures')
+    if (expectedFailures !== undefined && expectedFailures !== null && !isPlainObject(expectedFailures)) {
+        throw new TypeError('evaluateCameraFailures waveFile.expectedFailures must be a plain object')
+    }
     const rawExpectedCamera = ownProp(expectedFailures, 'camera')
+    if (rawExpectedCamera !== undefined && rawExpectedCamera !== null && !Array.isArray(rawExpectedCamera)) {
+        throw new TypeError('evaluateCameraFailures waveFile.expectedFailures.camera must be an array')
+    }
     const expectedList = Array.isArray(rawExpectedCamera) ? ownArrayElements(rawExpectedCamera) : []
+    for (const id of expectedList) {
+        if (!isValidSpecKey(id)) {
+            throw new TypeError('evaluateCameraFailures waveFile.expectedFailures.camera entries must be non-empty strings without NUL bytes')
+        }
+    }
     const expectedSet = new Set(expectedList)
     const unexpected = sorted.filter(id => !expectedSet.has(id))
     const expected = sorted.filter(id => expectedSet.has(id))
