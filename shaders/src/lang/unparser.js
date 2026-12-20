@@ -120,19 +120,33 @@ const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
 const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'].map((key, i) => [key, i]))
 const SIGNAL_KEY_RANK = new Map(Object.entries(SIGNAL_PARAMETERS)
     .map(([name, keys]) => [name, new Map(keys.map((key, i) => [key, i]))]))
+function denseArray(value) {
+    if (!Array.isArray(value)) return []
+    const out = []
+    for (let i = 0; i < value.length; i++) {
+        if (Object.hasOwn(value, i)) out.push(value[i])
+    }
+    return out
+}
+
+function ownRecord(value) {
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
 function canonicalSceneKeywords(callName, kwargs) {
-    const entries = Object.entries(kwargs ?? {})
+    const record = ownRecord(kwargs)
+    const entries = record ? Object.entries(record) : []
     const ranks = callName === 'fog' ? FOG_KEY_RANK
         : callName === 'replicate' ? REPLICATE_KEY_RANK
-        : callName === 'camera' && kwargs?.projection ? CAMERA_KEY_RANK : SIGNAL_KEY_RANK.get(callName)
+        : callName === 'camera' && ownProp(record, 'projection') ? CAMERA_KEY_RANK : SIGNAL_KEY_RANK.get(callName)
     if (!ranks || entries.length <= 1) return entries
     return entries.sort(([a], [b]) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity))
 }
 
 // The comments the parser keeps inside a call, an array or an object
 // (keepComments in parser.js): before an entry, and after the last one.
-const commentsBefore = node => (node && typeof node === 'object' && Array.isArray(node.commentsBefore)) ? node.commentsBefore : []
-const commentsAtEnd = node => (node && typeof node === 'object' && Array.isArray(node.commentsAtEnd)) ? node.commentsAtEnd : []
+const commentsBefore = node => denseArray(ownProp(node, 'commentsBefore'))
+const commentsAtEnd = node => denseArray(ownProp(node, 'commentsAtEnd'))
 
 // The fields of the value nodes that osc(), audio() and midi() become, in the
 // parser's parameter order, with the call that writes each.
@@ -144,33 +158,39 @@ const VALUE_NODE_FIELDS = Object.freeze({
 
 /** A value node's call name and its written fields, as [keyword, node] pairs. */
 function valueNodeFields(node) {
-    const { name, keys } = VALUE_NODE_FIELDS[node.type]
+    const nodeType = ownProp(node, 'type')
+    const spec = typeof nodeType === 'string' && Object.hasOwn(VALUE_NODE_FIELDS, nodeType)
+        ? VALUE_NODE_FIELDS[nodeType]
+        : null
+    if (!spec) return { name: '', fields: [] }
+    const { name, keys } = spec
     const fields = []
     for (const key of keys) {
         const [keyword, field] = Array.isArray(key) ? key : [key, key]
-        if (node[field] !== undefined) fields.push([keyword, node[field]])
+        const value = ownProp(node, field)
+        if (value !== undefined) fields.push([keyword, value])
     }
     return { name, fields }
 }
 
 /** The entries of a call, array, object or value node that the scene emitter lays out. */
 function sceneChildren(node) {
-    if (!node || typeof node !== 'object') return []
-    switch (node.type) {
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return []
+    switch (ownProp(node, 'type')) {
         case 'Call': {
-            const kw = node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs)
-                ? Object.values(node.kwargs)
-                : []
-            const args = Array.isArray(node.args) ? node.args : []
+            const kwargs = ownRecord(ownProp(node, 'kwargs'))
+            const kw = kwargs ? Object.values(kwargs) : []
+            const args = denseArray(ownProp(node, 'args'))
             return [...kw, ...args]
         }
-        case 'ArrayLiteral': return Array.isArray(node.elements) ? node.elements : []
-        case 'Object': return node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)
-            ? Object.values(node.properties)
-            : []
-        case 'Chain': return Array.isArray(node.chain) ? node.chain : []
-        case 'Binary': return [node.left, node.right]
-        case 'Unary': return [node.arg]
+        case 'ArrayLiteral': return denseArray(ownProp(node, 'elements'))
+        case 'Object': {
+            const props = ownRecord(ownProp(node, 'properties'))
+            return props ? Object.values(props) : []
+        }
+        case 'Chain': return denseArray(ownProp(node, 'chain'))
+        case 'Binary': return [ownProp(node, 'left'), ownProp(node, 'right')]
+        case 'Unary': return [ownProp(node, 'arg')]
         case 'Oscillator':
         case 'Audio':
         case 'Midi': return valueNodeFields(node).fields.map(([, value]) => value)
@@ -183,12 +203,13 @@ function sceneChildren(node) {
  * entries, after its last entry, or before a link of a chain within it.
  */
 function hasSceneComments(node, seen = new Set()) {
-    if (!node || typeof node !== 'object' || seen.has(node)) return false
+    if (!node || typeof node !== 'object' || Array.isArray(node) || seen.has(node)) return false
     seen.add(node)
     if (commentsAtEnd(node).length) return true
+    const nodeType = ownProp(node, 'type')
     const children = sceneChildren(node)
     return children.some((child, index) => commentsBefore(child).length > 0 ||
-        (node.type === 'Chain' && index > 0 && Array.isArray(child?.leadingComments) && child.leadingComments.length > 0) ||
+        (nodeType === 'Chain' && index > 0 && denseArray(ownProp(child, 'leadingComments')).length > 0) ||
         hasSceneComments(child, seen))
 }
 
@@ -220,25 +241,28 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
     // substitute(), which tags the copy with the name it came from. Emitting
     // the literal instead dissolves the binding the user wrote; the 2D path
     // has honoured this tag all along.
-    if (typeof node._varRef === 'string') return node._varRef
+    const varRef = ownProp(node, '_varRef')
+    if (typeof varRef === 'string') return varRef
     if (active.has(node)) {
         throw new Error('unparse: cyclic scene AST detected')
     }
     active.add(node)
     try {
-        switch (node.type) {
+        const nodeType = ownProp(node, 'type')
+        switch (nodeType) {
             case 'Call': {
-                const callName = safeSceneToken(node.name)
+                const rawName = ownProp(node, 'name')
+                const callName = safeSceneToken(rawName)
                 const slots = enumArguments(node, searchOrder)
                 const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??
                     formatSceneAst(value, depth, searchOrder, active)
-                const positionals = Array.isArray(node.args) ? node.args : []
+                const positionals = denseArray(ownProp(node, 'args'))
                 const keywords = canonicalSceneKeywords(
-                    node.name,
-                    node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs) ? node.kwargs : undefined
+                    rawName,
+                    ownRecord(ownProp(node, 'kwargs')) ?? undefined
                 )
                 if (indent !== null && positionals.length + keywords.length + commentsAtEnd(node).length > 0 &&
-                    (SCENE_BLOCK_CALLS.has(node.name) || hasSceneComments(node))) {
+                    (SCENE_BLOCK_CALLS.has(rawName) || hasSceneComments(node))) {
                     // Settings first, then children, one per line. Positional and
                     // keyword arguments are stored apart, so their interleaving in
                     // the source is not recoverable; this order reads naturally.
@@ -247,7 +271,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                     const inner = `${indent}  `
                     const entries = keywords.map(([key, value]) => {
                         const text = argText(value, inner)
-                        const scalar = node.name === 'replicate' && key === 'scale' && value?.type === 'Number'
+                        const scalar = rawName === 'replicate' && key === 'scale' && ownProp(value, 'type') === 'Number'
                         return { node: value, text: `${key}: ${scalar ? `[${text}, ${text}, ${text}]` : text}` }
                     })
                     for (const arg of positionals) {
@@ -255,7 +279,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                     }
                     return `${callName}(\n${blockLines(entries, node, inner)}\n${indent})`
                 }
-                const parts = node.name === 'iterate'
+                const parts = rawName === 'iterate'
                     ? [
                         ...keywords.map(([key, value]) => `${key}: ${argText(value, null)}`),
                         ...positionals.map(arg => argText(arg, null))
@@ -269,15 +293,15 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
             case 'Chain':
                 // A comment before a link of the chain goes on its own line, with
                 // the link on the next.
-                return (Array.isArray(node.chain) ? node.chain : []).map((el, index) => {
+                return denseArray(ownProp(node, 'chain')).map((el, index) => {
                     const text = formatSceneAst(el, indent, searchOrder, active)
-                    const comments = index > 0 && indent !== null && Array.isArray(el?.leadingComments) ? el.leadingComments : []
+                    const comments = index > 0 && indent !== null ? denseArray(ownProp(el, 'leadingComments')) : []
                     if (!comments.length) return index > 0 ? `.${text}` : text
                     const inner = `${indent}  `
                     return `\n${comments.map(comment => `${inner}${comment}`).join('\n')}\n${inner}.${text}`
                 }).join('')
             case 'ArrayLiteral': {
-                const elements = Array.isArray(node.elements) ? node.elements : []
+                const elements = denseArray(ownProp(node, 'elements'))
                 if (indent !== null && hasSceneComments(node)) {
                     const inner = `${indent}  `
                     const entries = elements.map(element => ({ node: element, text: formatSceneAst(element, inner, searchOrder, active) }))
@@ -286,9 +310,8 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 return `[${elements.map(element => formatSceneAst(element, null, searchOrder, active)).join(', ')}]`
             }
             case 'Object': {
-                const properties = node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)
-                    ? Object.entries(node.properties)
-                    : []
+                const props = ownRecord(ownProp(node, 'properties'))
+                const properties = props ? Object.entries(props) : []
                 if (indent !== null && hasSceneComments(node)) {
                     const inner = `${indent}  `
                     const entries = properties.map(([key, value]) => ({ node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active)}` }))
@@ -317,9 +340,9 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
             case 'Unary':
                 return formatLetExpr(node, {}, undefined, child => formatSceneAst(child, null, searchOrder, active))
             case 'Member':
-                return Array.isArray(node.path) ? node.path.map(safeSceneToken).join('.') : ''
+                return denseArray(ownProp(node, 'path')).map(safeSceneToken).join('.')
             case 'Ident':
-                return safeSceneToken(node.name)
+                return safeSceneToken(ownProp(node, 'name'))
             case 'OutputRef':
             case 'VolRef':
             case 'GeoRef':
@@ -328,21 +351,21 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
             case 'RgbaRef':
             case 'VelRef':
             case 'XyzRef':
-                return safeSceneToken(node.name)
+                return safeSceneToken(ownProp(node, 'name'))
             case 'String':
-                return formatStringLiteral(node.value)
+                return formatStringLiteral(ownProp(node, 'value'))
             case 'Boolean':
-                return node.value ? 'true' : 'false'
+                return ownProp(node, 'value') ? 'true' : 'false'
             case 'Number':
-                return formatNumber(node.value)
+                return formatNumber(ownProp(node, 'value'))
             case 'Color':
-                return formatColorLiteral(node.value)
+                return formatColorLiteral(ownProp(node, 'value'))
             default:
                 // Returning '' here spliced the node out of the emitted source —
                 // `intensity: audio(...)` became `intensity: )` — silently
                 // corrupting the user's program. A loud failure is strictly
                 // better than a mangled round-trip.
-                throw new Error(`unparse: no scene emitter for AST node type '${safeSceneToken(node.type)}'`)
+                throw new Error(`unparse: no scene emitter for AST node type '${safeSceneToken(nodeType)}'`)
         }
     } finally {
         active.delete(node)
