@@ -3,6 +3,7 @@ import test from 'node:test'
 
 import {
     checkCatalogParticles,
+    checkDownstreamParticleStateSize,
     checkPointsEmitDefinition,
     parseParticleArgs,
 } from '../../scripts/check-w25-particles.mjs'
@@ -85,4 +86,62 @@ test('check-w25-particles rejects sparse CLI arrays and ignores Array.prototype 
             else delete Array.prototype[key]
         }
     }
+})
+
+test('check-w25-particles formats BigInt, cyclic, Symbol, null-prototype, and throwing values in diagnostics without throwing', () => {
+    const cyclic = {}
+    cyclic.self = cyclic
+    const nullProto = Object.create(null)
+    const throwingObj = {
+        toString() {
+            throw new Error('toString boom')
+        },
+        get [Symbol.toStringTag]() {
+            throw new Error('tag boom')
+        },
+    }
+
+    const emitProblems = checkPointsEmitDefinition({
+        globals: {
+            heightTex: {
+                type: 'surface',
+                unset: 42n,
+                colorModeUniform: cyclic,
+                ui: { category: 'input', control: 'surface' },
+            },
+            diffuseTex: {
+                type: 'surface',
+                unset: Symbol('unset'),
+                colorModeUniform: nullProto,
+                ui: { category: 'input', control: 'surface' },
+            },
+        },
+        passes: [{ program: 'init', inputs: { diffuseTex: throwingObj } }],
+    })
+    assert.ok(emitProblems.some((p) => p.includes('42n')), emitProblems.join('\n'))
+    assert.ok(emitProblems.some((p) => p.includes('Symbol(unset)')), emitProblems.join('\n'))
+    assert.ok(emitProblems.some((p) => p.includes('init pass must bind diffuseTex')), emitProblems.join('\n'))
+
+    const badDefProblems = checkDownstreamParticleStateSize(Symbol('fxSym'), null)
+    assert.ok(badDefProblems.some((p) => p.includes('Symbol(fxSym)')), badDefProblems.join('\n'))
+
+    const downstreamProblems = checkDownstreamParticleStateSize(throwingObj, {
+        globals: {
+            stateSize: {
+                type: 1n,
+                default: cyclic,
+                uniform: Symbol('u'),
+                ui: { control: throwingObj },
+            },
+        },
+        textures: {
+            state: {
+                width: { param: 'stateSize', default: 256n },
+                height: { param: 'stateSize', default: nullProto },
+            },
+        },
+    })
+    assert.ok(downstreamProblems.some((p) => p.includes('1n')), downstreamProblems.join('\n'))
+    assert.ok(downstreamProblems.some((p) => p.includes('Symbol(u)')), downstreamProblems.join('\n'))
+    assert.ok(downstreamProblems.some((p) => p.includes('256n')), downstreamProblems.join('\n'))
 })

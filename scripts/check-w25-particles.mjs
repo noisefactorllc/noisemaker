@@ -70,6 +70,34 @@ const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !
 const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
 const ownProp = (obj, key) => (isPlainObject(obj) && hasOwn(obj, key) ? obj[key] : undefined)
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (value === null) return 'null'
+    if (value === undefined) return 'undefined'
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+    if (typeof value === 'bigint') return `${value}n`
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[object]'
+        }
+    }
+}
+
+function formatDiagnosticJson(value) {
+    if (typeof value === 'symbol') return formatDiagnosticValue(value)
+    try {
+        const serialized = JSON.stringify(value)
+        return serialized === undefined ? 'undefined' : serialized
+    } catch {
+        return formatDiagnosticValue(value)
+    }
+}
+
 export function checkPointsEmitDefinition(def) {
     if (!isPlainObject(def)) {
         return ['render/pointsEmit: definition must be a plain object']
@@ -87,11 +115,11 @@ export function checkPointsEmitDefinition(def) {
         }
         const unset = ownProp(spec, 'unset')
         if (unset !== 'chain') {
-            problems.push(`render/pointsEmit.${param}: unset must be 'chain' (got ${JSON.stringify(unset)})`)
+            problems.push(`render/pointsEmit.${param}: unset must be 'chain' (got ${formatDiagnosticJson(unset)})`)
         }
         const colorModeUniform = ownProp(spec, 'colorModeUniform')
         if (colorModeUniform !== activeUniform) {
-            problems.push(`render/pointsEmit.${param}: colorModeUniform must be '${activeUniform}' (got ${JSON.stringify(colorModeUniform)})`)
+            problems.push(`render/pointsEmit.${param}: colorModeUniform must be '${activeUniform}' (got ${formatDiagnosticJson(colorModeUniform)})`)
         }
         const ui = ownProp(spec, 'ui')
         if (!isPlainObject(ui) || ownProp(ui, 'category') !== 'input') {
@@ -129,7 +157,7 @@ export function checkPointsEmitDefinition(def) {
             ? ownProp(initInputs, 'diffuseTex')
             : undefined
         if (boundDiffuse !== 'diffuseTex') {
-            problems.push(`render/pointsEmit: init pass must bind diffuseTex (got ${JSON.stringify(boundDiffuse)})`)
+            problems.push(`render/pointsEmit: init pass must bind diffuseTex (got ${formatDiagnosticJson(boundDiffuse)})`)
         }
     }
 
@@ -137,32 +165,33 @@ export function checkPointsEmitDefinition(def) {
 }
 
 export function checkDownstreamParticleStateSize(id, def) {
+    const idLabel = formatDiagnosticValue(id)
     if (!isPlainObject(def)) {
-        return [`${id}: definition must be a plain object`]
+        return [`${idLabel}: definition must be a plain object`]
     }
     const problems = []
     const rawGlobals = ownProp(def, 'globals')
     const globals = isPlainObject(rawGlobals) ? rawGlobals : {}
     const spec = ownProp(globals, 'stateSize')
     if (!isPlainObject(spec)) {
-        problems.push(`${id}: missing hidden global 'stateSize'`)
+        problems.push(`${idLabel}: missing hidden global 'stateSize'`)
     } else {
         const specType = ownProp(spec, 'type')
         if (specType !== 'int') {
-            problems.push(`${id}.stateSize: type must be 'int' (got ${JSON.stringify(specType)})`)
+            problems.push(`${idLabel}.stateSize: type must be 'int' (got ${formatDiagnosticJson(specType)})`)
         }
         const specDefault = ownProp(spec, 'default')
         if (specDefault !== 256) {
-            problems.push(`${id}.stateSize: default must be 256 (got ${JSON.stringify(specDefault)})`)
+            problems.push(`${idLabel}.stateSize: default must be 256 (got ${formatDiagnosticJson(specDefault)})`)
         }
         const specUniform = ownProp(spec, 'uniform')
         if (specUniform !== 'stateSize') {
-            problems.push(`${id}.stateSize: uniform must be 'stateSize' (got ${JSON.stringify(specUniform)})`)
+            problems.push(`${idLabel}.stateSize: uniform must be 'stateSize' (got ${formatDiagnosticJson(specUniform)})`)
         }
         const ui = ownProp(spec, 'ui')
         const uiControl = isPlainObject(ui) ? ownProp(ui, 'control') : undefined
         if (uiControl !== false) {
-            problems.push(`${id}.stateSize: ui.control must be false (hidden; got ${JSON.stringify(uiControl)})`)
+            problems.push(`${idLabel}.stateSize: ui.control must be false (hidden; got ${formatDiagnosticJson(uiControl)})`)
         }
     }
 
@@ -174,14 +203,14 @@ export function checkDownstreamParticleStateSize(id, def) {
             const dim = ownProp(texSpec, axis)
             if (isPlainObject(dim) && ownProp(dim, 'param') === 'stateSize') {
                 if (ownProp(dim, 'inherit') !== undefined) {
-                    problems.push(`${id}.textures.${texName}.${axis}: stateSize dimension must not set inherit (always inherited)`)
+                    problems.push(`${idLabel}.textures.${texName}.${axis}: stateSize dimension must not set inherit (always inherited)`)
                 }
                 const dimDefault = ownProp(dim, 'default')
                 if (dimDefault !== 256) {
-                    problems.push(`${id}.textures.${texName}.${axis}: stateSize dimension default must be 256 (got ${JSON.stringify(dimDefault)})`)
+                    problems.push(`${idLabel}.textures.${texName}.${axis}: stateSize dimension default must be 256 (got ${formatDiagnosticJson(dimDefault)})`)
                 }
                 if (ownProp(dim, 'paramDefault') !== undefined) {
-                    problems.push(`${id}.textures.${texName}.${axis}: must use default: 256, not paramDefault`)
+                    problems.push(`${idLabel}.textures.${texName}.${axis}: must use default: 256, not paramDefault`)
                 }
             }
         }
