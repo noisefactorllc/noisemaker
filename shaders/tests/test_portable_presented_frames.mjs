@@ -231,3 +231,85 @@ for (const [name, mutate, pattern] of [
         assert.throws(() => validatePresentedObservation(o, { requireParticleDepositControl: true }), pattern)
     })
 }
+
+test('portable-presented-frames guards sparse resolution/captures, inherited fields, byte-length overflow, and Symbol diffPixels', async () => {
+    const {
+        buildParticleDepositControl,
+        validatePresentedFrame,
+        validatePresentedObservation,
+    } = await helpers()
+
+    const validFrame = { presented: true, presentCount: 1, targetPassCount: 1, width: 1, height: 1, data: [255, 0, 0, 255] }
+    const sparseRes = new Array(2)
+    Object.setPrototypeOf(sparseRes, Object.assign(Object.create(Array.prototype), { 0: 1, 1: 1 }))
+    assert.throws(() => validatePresentedFrame(validFrame, sparseRes), /invalid frame dimensions/)
+
+    const inheritedDimsFrame = Object.assign(
+        Object.create({ width: 1, height: 1, data: [255, 0, 0, 255] }),
+        { presented: true, presentCount: 1, targetPassCount: 1 },
+    )
+    assert.throws(() => validatePresentedFrame(inheritedDimsFrame, [1, 1]), /presented dimensions differ/)
+
+    const inheritedDataFrame = Object.assign(
+        Object.create({ data: [255, 0, 0, 255] }),
+        { presented: true, presentCount: 1, targetPassCount: 1, width: 1, height: 1 },
+    )
+    assert.throws(() => validatePresentedFrame(inheritedDataFrame, [1, 1]), /RGBA buffer/)
+
+    assert.throws(
+        () => validatePresentedFrame(
+            { presented: true, presentCount: 1, targetPassCount: 1, width: 2 ** 30, height: 2 ** 30, data: [] },
+            [2 ** 30, 2 ** 30],
+        ),
+        /invalid frame dimensions/,
+    )
+
+    assert.throws(
+        () => validatePresentedFrame(validFrame, [1, 1], { control: { sha256: '0'.repeat(64), diffPixels: Symbol('d') } }),
+        err => err instanceof assert.AssertionError && /missing or collapsed particle deposits/.test(err.message),
+    )
+
+    const baseControl = {
+        frames: [0],
+        presentedFrames: 1,
+        targetPasses: 1,
+        gpu: 'test-gpu',
+        captures: [{ frame: 0 }],
+    }
+    const inheritedInput = Object.create({
+        dsl: 'a().pointsRender(density: 0).write(o0)',
+        control: baseControl,
+        rawCaptures: [[255, 0, 0, 255]],
+        controlPixels: [[0, 0, 0, 255]],
+    })
+    assert.throws(() => buildParticleDepositControl(inheritedInput), TypeError)
+    assert.throws(
+        () => buildParticleDepositControl({ dsl: 'x', control: { ...baseControl, captures: null }, rawCaptures: [], controlPixels: [] }),
+        /control captures/,
+    )
+    assert.throws(
+        () => buildParticleDepositControl({ dsl: 'x', control: { ...baseControl, frames: null }, rawCaptures: [[1, 0, 0, 255]], controlPixels: [[0, 0, 0, 255]] }),
+        /control frames/,
+    )
+    const sparsePixels = new Array(1)
+    Object.setPrototypeOf(sparsePixels, Object.assign(Object.create(Array.prototype), { 0: [255, 0, 0, 255] }))
+    assert.throws(
+        () => buildParticleDepositControl({ dsl: 'x', control: baseControl, rawCaptures: sparsePixels, controlPixels: [[0, 0, 0, 255]] }),
+        /raw pixel buffers/,
+    )
+
+    const obsNullCapture = particleObservation()
+    obsNullCapture.captures[0] = null
+    assert.throws(
+        () => validatePresentedObservation(obsNullCapture),
+        err => err instanceof assert.AssertionError && /captured-frame evidence is missing/.test(err.message),
+    )
+    const obsSparseCapture = particleObservation()
+    const sparseCaps = new Array(obsSparseCapture.captures.length)
+    Object.setPrototypeOf(sparseCaps, Object.assign(Object.create(Array.prototype), Object.fromEntries(obsSparseCapture.captures.map((c, idx) => [idx, c]))))
+    obsSparseCapture.captures = sparseCaps
+    assert.throws(
+        () => validatePresentedObservation(obsSparseCapture),
+        err => err instanceof assert.AssertionError && /captured-frame evidence is missing/.test(err.message),
+    )
+})

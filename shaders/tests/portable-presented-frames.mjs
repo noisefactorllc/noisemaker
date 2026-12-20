@@ -20,6 +20,14 @@ function ownOr(obj, key, fallback) {
     return value === undefined ? fallback : value
 }
 
+function isDenseArray(value) {
+    if (!Array.isArray(value)) return false
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i)) return false
+    }
+    return true
+}
+
 export function hasParticleDeposits(renderCase) {
     const effects = ownProp(renderCase, 'effects')
     if (!Array.isArray(effects)) return false
@@ -153,29 +161,37 @@ export function validatePresentedFrame(frame, resolution, options = {}) {
     const targetPassCount = ownProp(frame, 'targetPassCount')
     assert.ok(Number.isInteger(presentCount) && presentCount > 0, 'no presentation was observed')
     assert.ok(Number.isInteger(targetPassCount) && targetPassCount > 0, 'the target did not execute')
-    assert.ok(Array.isArray(resolution) && resolution.length === 2, 'invalid frame dimensions')
-    assert.deepEqual([frame.width, frame.height], resolution, 'presented dimensions differ from the case')
+    assert.ok(isDenseArray(resolution) && resolution.length === 2, 'invalid frame dimensions')
+    const frameWidth = ownProp(frame, 'width')
+    const frameHeight = ownProp(frame, 'height')
+    const frameData = ownProp(frame, 'data')
+    assert.deepEqual([frameWidth, frameHeight], resolution, 'presented dimensions differ from the case')
     const [width, height] = resolution
-    assert.ok(Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0, 'invalid frame dimensions')
-    assert.ok(isRgbaBuffer(frame.data), 'presented readback data must be an RGBA buffer')
-    assert.equal(frame.data.length, width * height * 4, 'presented readback length differs from its dimensions')
-    const isArrData = Array.isArray(frame.data)
-    for (let i = 0; i < frame.data.length; i++) {
-        if (isArrData && !Object.hasOwn(frame.data, i)) {
+    assert.ok(
+        Number.isSafeInteger(width) && width > 0 &&
+        Number.isSafeInteger(height) && height > 0 &&
+        Number.isSafeInteger(width * height * 4),
+        'invalid frame dimensions',
+    )
+    assert.ok(isRgbaBuffer(frameData), 'presented readback data must be an RGBA buffer')
+    assert.equal(frameData.length, width * height * 4, 'presented readback length differs from its dimensions')
+    const isArrData = Array.isArray(frameData)
+    for (let i = 0; i < frameData.length; i++) {
+        if (isArrData && !Object.hasOwn(frameData, i)) {
             throw new RangeError(`presented frame data has sparse hole at index ${i}`)
         }
-        const value = frame.data[i]
+        const value = frameData[i]
         assert.ok(Number.isFinite(value), 'presented pixels must be finite')
         assert.ok(Number.isInteger(value) && value >= 0 && value <= 255, 'canvas pixels must be RGBA bytes')
     }
     let nonzeroRgbPixels = 0
     const colors = new Set()
-    for (let i = 0; i < frame.data.length; i += 4) {
-        if (frame.data[i] || frame.data[i + 1] || frame.data[i + 2]) nonzeroRgbPixels++
-        colors.add(`${frame.data[i]},${frame.data[i + 1]},${frame.data[i + 2]},${frame.data[i + 3]}`)
+    for (let i = 0; i < frameData.length; i += 4) {
+        if (frameData[i] || frameData[i + 1] || frameData[i + 2]) nonzeroRgbPixels++
+        colors.add(`${frameData[i]},${frameData[i + 1]},${frameData[i + 2]},${frameData[i + 3]}`)
     }
     if (!allowEmpty) assert.ok(nonzeroRgbPixels > 0, 'presented frame is empty')
-    const sha256 = crypto.createHash('sha256').update(Buffer.from(frame.data)).digest('hex')
+    const sha256 = crypto.createHash('sha256').update(Buffer.from(frameData)).digest('hex')
     let controlSummary
     if (control) {
         assertPlainObject(control, 'validatePresentedFrame control')
@@ -184,7 +200,7 @@ export function validatePresentedFrame(frame, resolution, options = {}) {
             const cWidth = ownProp(control, 'width') ?? width
             const cHeight = ownProp(control, 'height') ?? height
             assert.deepEqual([cWidth, cHeight], resolution, 'control dimensions differ from the case')
-            const diffPixels = countDifferentPixels(frame.data, controlData)
+            const diffPixels = countDifferentPixels(frameData, controlData)
             const controlSha256 = crypto.createHash('sha256').update(Buffer.from(controlData)).digest('hex')
             assert.notEqual(sha256, controlSha256, 'presented frame equals its zero-density control (missing particle deposits)')
             assert.ok(diffPixels > 1, `presented frame differs from its zero-density control by ${diffPixels} pixel(s) (missing or collapsed particle deposits)`)
@@ -196,7 +212,7 @@ export function validatePresentedFrame(frame, resolution, options = {}) {
             assert.notEqual(sha256, controlSha, 'presented frame equals its zero-density control (missing particle deposits)')
             if (controlDiff !== undefined) {
                 assert.ok(Number.isInteger(controlDiff) && controlDiff > 1,
-                    `presented frame differs from its zero-density control by ${controlDiff} pixel(s) (missing or collapsed particle deposits)`)
+                    `presented frame differs from its zero-density control by ${String(controlDiff)} pixel(s) (missing or collapsed particle deposits)`)
             }
             controlSummary = { controlSha256: controlSha, ...(controlDiff !== undefined ? { controlDiffPixels: controlDiff } : {}) }
         }
@@ -216,21 +232,30 @@ function assertPlainObject(value, label) {
 
 export function buildParticleDepositControl(input) {
     assertPlainObject(input, 'buildParticleDepositControl input')
-    const { dsl, control, rawCaptures, controlPixels } = input
+    const dsl = ownProp(input, 'dsl')
+    const control = ownProp(input, 'control')
+    const rawCaptures = ownProp(input, 'rawCaptures')
+    const controlPixels = ownProp(input, 'controlPixels')
     assertPlainObject(control, 'buildParticleDepositControl control')
-    assert.ok(Array.isArray(rawCaptures) && Array.isArray(controlPixels), 'raw pixel buffers are required to build a particle deposit control')
-    assert.equal(rawCaptures.length, control.captures.length, 'raw capture count differs from control captures')
-    assert.equal(controlPixels.length, control.captures.length, 'control pixel count differs from control captures')
+    const controlCaptures = ownProp(control, 'captures')
+    const controlFrames = ownProp(control, 'frames')
+    assert.ok(isDenseArray(controlCaptures), 'control captures must be a dense array')
+    assert.ok(isDenseArray(controlFrames), 'control frames must be a dense array')
+    assert.ok(isDenseArray(rawCaptures) && isDenseArray(controlPixels), 'raw pixel buffers are required to build a particle deposit control')
+    assert.equal(rawCaptures.length, controlCaptures.length, 'raw capture count differs from control captures')
+    assert.equal(controlPixels.length, controlCaptures.length, 'control pixel count differs from control captures')
+    const coreSha256 = ownProp(control, 'coreSha256')
+    const effectSha256 = ownProp(control, 'effectSha256')
     return {
         kind: 'zero-density',
         dsl,
-        frames: [...control.frames],
-        presentedFrames: control.presentedFrames,
-        targetPasses: control.targetPasses,
-        gpu: control.gpu,
-        ...(control.coreSha256 ? { coreSha256: control.coreSha256 } : {}),
-        ...(control.effectSha256 ? { effectSha256: { ...control.effectSha256 } } : {}),
-        captures: control.captures.map((capture, index) => ({
+        frames: [...controlFrames],
+        presentedFrames: ownProp(control, 'presentedFrames'),
+        targetPasses: ownProp(control, 'targetPasses'),
+        gpu: ownProp(control, 'gpu'),
+        ...(coreSha256 ? { coreSha256 } : {}),
+        ...(isPlainRecord(effectSha256) ? { effectSha256: { ...effectSha256 } } : {}),
+        captures: controlCaptures.map((capture, index) => ({
             ...capture,
             diffPixels: countDifferentPixels(rawCaptures[index], controlPixels[index]),
         })),
@@ -259,7 +284,9 @@ export function validateParticleDepositControl(observation) {
     assert.equal(control.gpu, observation.gpu, `${effectId}: zero-density control ran on a different GPU`)
     if (observation.coreSha256) assert.equal(control.coreSha256, observation.coreSha256, `${effectId}: zero-density control core digest differs`)
     if (observation.effectSha256) assert.deepEqual(control.effectSha256, observation.effectSha256, `${effectId}: zero-density control effect digests differ`)
-    for (const [index, capture] of captures.entries()) {
+    for (let index = 0; index < captures.length; index++) {
+        assert.ok(Object.hasOwn(captures, index) && isPlainRecord(captures[index]), `${effectId}: captured-frame evidence is missing`)
+        const capture = captures[index]
         const controlCapture = control.captures[index]
         assert.equal(controlCapture.frame, capture.frame, `${effectId}: control capture frame does not match observation`)
         assert.equal(controlCapture.time, capture.time, `${effectId}: control capture time does not match observation`)
@@ -310,7 +337,9 @@ export function validatePresentedObservation(observation, options = {}) {
         `${effectId}: target execution is missing`)
     assert.ok(Array.isArray(captures) && captures.length === frames.length,
         `${effectId}: captured-frame evidence is missing`)
-    for (const [index, capture] of captures.entries()) {
+    for (let index = 0; index < captures.length; index++) {
+        assert.ok(Object.hasOwn(captures, index) && isPlainRecord(captures[index]), `${effectId}: captured-frame evidence is missing`)
+        const capture = captures[index]
         assert.equal(capture.frame, frames[index], `${effectId}: captured frame does not match the timeline`)
         assert.ok(Number.isFinite(capture.time) && capture.time >= 0, `${effectId}: invalid captured time`)
         assert.ok(Number.isInteger(capture.width) && capture.width > 0 && Number.isInteger(capture.height) && capture.height > 0,
