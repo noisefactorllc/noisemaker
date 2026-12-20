@@ -144,6 +144,13 @@ export function parseLoopCheckArgs(argv = []) {
     return out
 }
 
+export function assertWritableWaveFile(doc) {
+    if (!isPlainRecord(doc)) {
+        throw new Error(`${W25_WAVES_RELATIVE} must exist and contain a JSON object`)
+    }
+    return doc
+}
+
 async function main() {
     const {
         writeExpected,
@@ -179,6 +186,10 @@ async function main() {
         return
     }
 
+    if (writeExpected) {
+        assertWritableWaveFile(readW25Waves(REPO_ROOT))
+    }
+
     const run = await checkCatalogLoops(REPO_ROOT, {
         backend,
         frames,
@@ -198,10 +209,7 @@ async function main() {
             throw new Error('Cannot record a playback or harness failure as an expected endpoint failure')
         }
         const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
-        const doc = readW25Waves(REPO_ROOT)
-        if (!isPlainRecord(doc)) {
-            throw new Error(`${W25_WAVES_RELATIVE} must exist and contain a JSON object`)
-        }
+        const doc = assertWritableWaveFile(readW25Waves(REPO_ROOT))
         const existingExpected = ownProp(doc, 'expectedFailures')
         doc.expectedFailures = {
             ...(isPlainRecord(existingExpected) ? existingExpected : {}),
@@ -225,12 +233,12 @@ async function main() {
     }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 

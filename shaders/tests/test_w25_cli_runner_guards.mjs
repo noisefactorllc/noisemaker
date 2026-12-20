@@ -131,3 +131,19 @@ test('check-w25-noise-range validates waveFile/targets upfront and guards isDire
     assert.equal(noiseRangeMod.isDirectEntry(123), false)
     assert.equal(noiseRangeMod.isDirectEntry('/tmp/noise-range\0.mjs'), false)
 })
+
+test('check-w25-loops validates writable waveFile upfront and guards isDirectEntry argv1', () => {
+    assert.equal(typeof loopMod.assertWritableWaveFile, 'function')
+    assert.throws(() => loopMod.assertWritableWaveFile(null), /must exist and contain a JSON object/)
+    assert.throws(() => loopMod.assertWritableWaveFile([]), /must exist and contain a JSON object/)
+    assert.throws(() => loopMod.assertWritableWaveFile('bad'), /must exist and contain a JSON object/)
+    assert.deepEqual(loopMod.assertWritableWaveFile({ expectedFailures: {} }), { expectedFailures: {} })
+
+    assert.equal(typeof loopMod.isDirectEntry, 'function')
+    assert.equal(loopMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'check-w25-loops.mjs')), true)
+    assert.equal(loopMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'check-w25-noise-range.mjs')), false)
+    assert.equal(loopMod.isDirectEntry(''), false)
+    assert.equal(loopMod.isDirectEntry(null), false)
+    assert.equal(loopMod.isDirectEntry(123), false)
+    assert.equal(loopMod.isDirectEntry('/tmp/loops\0.mjs'), false)
+})
