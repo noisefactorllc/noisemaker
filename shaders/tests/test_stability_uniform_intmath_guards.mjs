@@ -59,6 +59,70 @@ test('generate-stability-docs validates CLI flags, root paths, prose JSON shape,
     }
 })
 
+test('generate-stability-docs skips .rst directories, rejects directory targets, and validates readProse page objects', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-stability-files-'))
+    try {
+        const docsDir = path.join(tmp, 'docs', 'shaders')
+        fs.mkdirSync(docsDir, { recursive: true })
+        fs.writeFileSync(path.join(docsDir, 'scene.rst'), 'Scene\n')
+        fs.mkdirSync(path.join(docsDir, 'subdir.rst'))
+        fs.writeFileSync(path.join(tmp, 'README.md'), 'Readme\n')
+        fs.writeFileSync(path.join(tmp, 'llms.txt'), 'llms\n')
+        fs.writeFileSync(path.join(tmp, 'llms-full.txt'), 'llms-full\n')
+
+        assert.deepEqual(
+            documentationFiles(tmp),
+            ['docs/shaders/scene.rst', 'README.md', 'llms.txt', 'llms-full.txt'],
+        )
+        const texts = readDocumentation(tmp)
+        assert.equal(texts.get('docs/shaders/scene.rst'), 'Scene\n')
+        assert.equal(texts.get('docs/shaders/experimental.rst'), '')
+
+        fs.mkdirSync(path.join(docsDir, 'experimental.rst'))
+        assert.throws(() => readDocumentation(tmp), /regular file/)
+        fs.rmSync(path.join(docsDir, 'experimental.rst'), { recursive: true, force: true })
+
+        fs.rmSync(path.join(tmp, 'README.md'))
+        fs.mkdirSync(path.join(tmp, 'README.md'))
+        assert.throws(() => readDocumentation(tmp), /regular file/)
+
+        const prosePath = path.join(docsDir, 'experimental-features.json')
+        fs.mkdirSync(prosePath)
+        assert.throws(() => readProse(tmp), /regular file/)
+        fs.rmSync(prosePath, { recursive: true, force: true })
+
+        for (const badPage of [
+            undefined,
+            null,
+            [],
+            'not-an-object',
+            { label: '', url: 'https://example.invalid' },
+            { label: 'feat-label', url: '   ' },
+            { label: 123, url: 'https://example.invalid' },
+        ]) {
+            const entry = { title: 'Feature', does: 'Does something.' }
+            if (badPage !== undefined) entry.page = badPage
+            fs.writeFileSync(prosePath, `${JSON.stringify({ feat: entry })}\n`)
+            assert.throws(() => readProse(tmp), /page/)
+        }
+
+        fs.writeFileSync(
+            prosePath,
+            `${JSON.stringify({
+                feat: {
+                    title: 'Feature',
+                    does: 'Does something.',
+                    page: { label: 'feat-label', url: 'https://example.invalid/feat' },
+                },
+            })}\n`,
+        )
+        const parsed = readProse(tmp)
+        assert.equal(parsed.feat.page.label, 'feat-label')
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
 test('generate-stability-docs validates file, id/key, and optional limits/guideLimits types', () => {
     const validProse = {
         feat: {

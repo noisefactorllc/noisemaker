@@ -50,8 +50,9 @@ export function documentationFiles(root = repoRoot) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
         throw new TypeError('documentationFiles requires a non-empty root directory path without NUL bytes')
     }
-    const pages = fs.readdirSync(path.join(root, 'docs', 'shaders'))
-        .filter((name) => name.endsWith('.rst') && `docs/shaders/${name}` !== PAGE_FILE)
+    const pages = fs.readdirSync(path.join(root, 'docs', 'shaders'), { withFileTypes: true })
+        .filter((entry) => entry.isFile() && entry.name.endsWith('.rst') && `docs/shaders/${entry.name}` !== PAGE_FILE)
+        .map((entry) => entry.name)
         .sort()
         .map((name) => `docs/shaders/${name}`)
     return [...pages, 'README.md', ...GUIDE_FILES]
@@ -282,9 +283,22 @@ export function readDocumentation(root = repoRoot) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
         throw new TypeError('readDocumentation requires a non-empty root directory path without NUL bytes')
     }
-    const texts = new Map(documentationFiles(root).map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]))
+    const texts = new Map(documentationFiles(root).map((file) => {
+        const full = path.join(root, file)
+        if (fs.existsSync(full) && !fs.statSync(full).isFile()) {
+            throw new Error(`${file} must be a regular file`)
+        }
+        return [file, fs.readFileSync(full, 'utf8')]
+    }))
     const page = path.join(root, PAGE_FILE)
-    texts.set(PAGE_FILE, fs.existsSync(page) ? fs.readFileSync(page, 'utf8') : '')
+    if (fs.existsSync(page)) {
+        if (!fs.statSync(page).isFile()) {
+            throw new Error(`${PAGE_FILE} must be a regular file`)
+        }
+        texts.set(PAGE_FILE, fs.readFileSync(page, 'utf8'))
+    } else {
+        texts.set(PAGE_FILE, '')
+    }
     return texts
 }
 
@@ -295,7 +309,11 @@ export function readProse(root = repoRoot) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
         throw new TypeError('readProse requires a non-empty root directory path without NUL bytes')
     }
-    const prose = JSON.parse(fs.readFileSync(path.join(root, PROSE_FILE), 'utf8'))
+    const prosePath = path.join(root, PROSE_FILE)
+    if (fs.existsSync(prosePath) && !fs.statSync(prosePath).isFile()) {
+        throw new Error(`${PROSE_FILE}: must be a regular file`)
+    }
+    const prose = JSON.parse(fs.readFileSync(prosePath, 'utf8'))
     if (!prose || typeof prose !== 'object' || Array.isArray(prose)) {
         throw new Error(`${PROSE_FILE}: root must be a JSON object`)
     }
@@ -308,6 +326,18 @@ export function readProse(root = repoRoot) {
         }
         for (const key of PROSE_KEYS.filter((name) => name !== 'page')) {
             if (Object.hasOwn(entry, key) && entry[key] !== undefined && typeof entry[key] !== 'string') throw new Error(`${PROSE_FILE}: '${id}.${key}' must be a string`)
+        }
+        const page = ownProp(entry, 'page')
+        if (!isRecord(page)) {
+            throw new Error(`${PROSE_FILE}: '${id}.page' must be a JSON object`)
+        }
+        const pageLabel = ownProp(page, 'label')
+        const pageUrl = ownProp(page, 'url')
+        if (typeof pageLabel !== 'string' || !pageLabel.trim()) {
+            throw new Error(`${PROSE_FILE}: '${id}.page.label' must be a non-empty string`)
+        }
+        if (typeof pageUrl !== 'string' || !pageUrl.trim()) {
+            throw new Error(`${PROSE_FILE}: '${id}.page.url' must be a non-empty string`)
         }
     }
     return prose
