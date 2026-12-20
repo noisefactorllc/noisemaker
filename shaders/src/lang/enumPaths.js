@@ -96,7 +96,8 @@ export function parameterChoices(spec, registry = enums) {
 export function choiceValue(table, name) {
     if (!isPlainRecord(table) || typeof name !== 'string' || !Object.hasOwn(table, name) || name.endsWith(':')) return undefined
     const entry = table[name]
-    return entry?.type === 'Number' || entry?.type === 'Boolean' ? entry.value : entry ?? undefined
+    const entryType = ownProp(entry, 'type')
+    return entryType === 'Number' || entryType === 'Boolean' ? ownProp(entry, 'value') : entry ?? undefined
 }
 
 // Only shorten a member in the slot that gives it meaning. Older programs
@@ -124,50 +125,60 @@ export function enumArguments(call, searchOrder, fallback) {
     const slots = new Map()
     if (!isPlainRecord(call)) return slots
     function add(value, spec) {
-        if (!value || !spec || !(spec.choices || spec.enumPath || spec.enum)) return
-        if (value.type === 'Random' && value.fn === 'pick') {
+        if (!isPlainRecord(value) || !isPlainRecord(spec) || !(ownProp(spec, 'choices') || ownProp(spec, 'enumPath') || ownProp(spec, 'enum'))) return
+        const valueType = ownProp(value, 'type')
+        if (valueType === 'Random' && ownProp(value, 'fn') === 'pick') {
             if (slots.has(value)) return
             slots.set(value, spec)
-            if (Array.isArray(value.args)) {
-                for (let i = 0; i < value.args.length; i++) {
-                    if (Object.hasOwn(value.args, i)) add(value.args[i], spec)
+            const pickArgs = ownProp(value, 'args')
+            if (Array.isArray(pickArgs)) {
+                for (let i = 0; i < pickArgs.length; i++) {
+                    if (Object.hasOwn(pickArgs, i)) add(pickArgs[i], spec)
                 }
             }
-        } else if (value.type === 'Member' || value.type === 'Ident') {
+        } else if (valueType === 'Member' || valueType === 'Ident') {
             slots.set(value, spec)
         }
     }
-    if (typeof call.type === 'string' && Object.hasOwn(descriptorEnumFields, call.type)) {
-        for (const [key, name] of Object.entries(descriptorEnumFields[call.type])) add(call[key], { enum: name })
-    } else if (call.type === 'Call' && typeof call.name === 'string') {
-        const order = Array.isArray(call.namespace?.searchOrder)
-            ? call.namespace.searchOrder
+    const callType = ownProp(call, 'type')
+    const callName = ownProp(call, 'name')
+    if (typeof callType === 'string' && Object.hasOwn(descriptorEnumFields, callType)) {
+        for (const [key, name] of Object.entries(descriptorEnumFields[callType])) add(ownProp(call, key), { enum: name })
+    } else if (callType === 'Call' && typeof callName === 'string') {
+        const callNamespace = ownProp(call, 'namespace')
+        const nsOrder = ownProp(callNamespace, 'searchOrder')
+        const order = Array.isArray(nsOrder)
+            ? nsOrder
             : (Array.isArray(searchOrder) ? searchOrder : [])
         for (let i = 0; i < order.length; i++) {
             if (!Object.hasOwn(order, i)) continue
             const ns = order[i]
             if (typeof ns !== 'string' || !ns) continue
-            const op = `${ns}.${call.name}`
-            const opArgs = Object.hasOwn(ops, op) ? ops[op]?.args : undefined
+            const op = `${ns}.${callName}`
+            const opEntry = Object.hasOwn(ops, op) ? ops[op] : undefined
+            const opArgs = ownProp(opEntry, 'args')
             const fbArgs = isPlainRecord(fallback) && Object.hasOwn(fallback, op) ? fallback[op] : undefined
             const args = Array.isArray(opArgs) ? opArgs : (Array.isArray(fbArgs) ? fbArgs : null)
             if (!args) continue
             const aliases = getParamAliases(op)
             const filled = new Set()
-            if (isPlainRecord(call.kwargs)) {
-                for (const [key, value] of Object.entries(call.kwargs)) {
+            const callKwargs = ownProp(call, 'kwargs')
+            if (isPlainRecord(callKwargs)) {
+                for (const [key, value] of Object.entries(callKwargs)) {
                     const name = Object.hasOwn(aliases, key) ? aliases[key] : key
                     filled.add(name)
-                    add(value, args.find(arg => arg && arg.name === name))
+                    add(value, args.find(arg => ownProp(arg, 'name') === name))
                 }
             }
-            if (Array.isArray(call.args)) {
+            const callArgs = ownProp(call, 'args')
+            const positionalsByIndex = Boolean(ownProp(call, 'positionalsByIndex'))
+            if (Array.isArray(callArgs)) {
                 let index = 0
                 for (const spec of args) {
-                    if (!spec || typeof spec !== 'object') continue
-                    if (index >= call.args.length) break
-                    if (filled.has(spec.name) && !call.positionalsByIndex) continue
-                    const argVal = Object.hasOwn(call.args, index) ? call.args[index] : undefined
+                    if (!isPlainRecord(spec)) continue
+                    if (index >= callArgs.length) break
+                    if (filled.has(ownProp(spec, 'name')) && !positionalsByIndex) continue
+                    const argVal = Object.hasOwn(callArgs, index) ? callArgs[index] : undefined
                     index++
                     add(argVal, spec)
                 }

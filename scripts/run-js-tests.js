@@ -188,6 +188,7 @@ const testEntries = [
   { file: 'test/shader-test-browser.test.js', parity: false },
   { file: 'test/scripts-parity-browser-guards.test.js', parity: false },
   { file: 'test/scripts-catalog-parity-guards.test.js', parity: false },
+  { file: 'test/lang-enum-paths-guards.test.js', parity: false },
   { file: 'test/emitter.test.js', parity: false },
   { file: 'test/program-state.test.js', parity: false },
   { file: 'test/demo-ui.test.js', parity: false },
