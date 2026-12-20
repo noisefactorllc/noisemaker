@@ -15,6 +15,10 @@ function formatVal(value) {
     }
 }
 
+function isDetachedBuffer(value) {
+    return Boolean(ArrayBuffer.isView(value) && value.buffer?.detached)
+}
+
 function isNumericBuffer(value) {
     return Array.isArray(value) || (
         ArrayBuffer.isView(value) &&
@@ -36,7 +40,18 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
     if (firstFrameMs !== null && (typeof firstFrameMs !== 'number' || !Number.isFinite(firstFrameMs) || firstFrameMs < 0)) {
         throw new RangeError(`sampleStudy requires null or a non-negative finite firstFrameMs (got ${formatVal(firstFrameMs)})`)
     }
-    const backend = renderer.sceneRenderer.backend
+    const backend = isPlainObject(renderer.sceneRenderer) ? renderer.sceneRenderer.backend : undefined
+    if (!isPlainObject(backend) || typeof backend.executePass !== 'function' ||
+        typeof backend.uploadDataTexture !== 'function' || !backend.textures || typeof backend.textures.values !== 'function') {
+        throw new TypeError('sampleStudy requires renderer.sceneRenderer.backend with executePass, uploadDataTexture, and textures')
+    }
+    const settings = isPlainObject(renderer.sceneTree) ? renderer.sceneTree.settings : undefined
+    if (!isPlainObject(settings)) {
+        throw new TypeError('sampleStudy requires renderer.sceneTree.settings')
+    }
+    if (!isPlainObject(renderer.pipeline) || typeof renderer.pipeline.markEdit !== 'function' || typeof renderer.render !== 'function') {
+        throw new TypeError('sampleStudy requires renderer.pipeline.markEdit and renderer.render')
+    }
     const passes = backend.executePass
     const upload = backend.uploadDataTexture
     const times = []
@@ -63,7 +78,6 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
     }
     const ownPass = Object.hasOwn(backend, 'executePass')
     const ownUpload = Object.hasOwn(backend, 'uploadDataTexture')
-    const settings = renderer.sceneTree.settings
     const exposure = ownProp(settings, 'exposure')
     let editMs
     await renderer.render(0)
@@ -77,7 +91,10 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
         editMs = performance.now() - start
         const beforeData = (typeof ImageData !== 'undefined' && before instanceof ImageData) ? before.data : ownProp(before, 'data')
         const editedData = (typeof ImageData !== 'undefined' && edited instanceof ImageData) ? edited.data : ownProp(edited, 'data')
-        if (!isNumericBuffer(beforeData) || !isNumericBuffer(editedData) || beforeData.length !== editedData.length) {
+        if (isDetachedBuffer(beforeData) || isDetachedBuffer(editedData)) {
+            throw new TypeError('study edit buffer must not use a detached ArrayBuffer')
+        }
+        if (!isNumericBuffer(beforeData) || !isNumericBuffer(editedData) || !beforeData.length || beforeData.length !== editedData.length) {
             throw new Error('study edit buffer mismatch')
         }
         const beforeIsArr = Array.isArray(beforeData)
@@ -145,8 +162,9 @@ export function registerStudyOps(registerOp, registerStarterOps, read) {
         const namespace = ownProp(def, 'namespace')
         const func = ownProp(def, 'func')
         const globals = ownProp(def, 'globals')
-        if (typeof namespace !== 'string' || !namespace || typeof func !== 'string' || !func || !isPlainObject(globals)) {
-            throw new TypeError(`registerStudyOps read(${id}) requires own namespace, func, and globals`)
+        if (typeof namespace !== 'string' || !namespace.trim() || namespace.includes('\0') ||
+            typeof func !== 'string' || !func.trim() || func.includes('\0') || !isPlainObject(globals)) {
+            throw new TypeError(`registerStudyOps read(${id}) requires own non-empty namespace, func, and globals`)
         }
         const args = Object.entries(globals).map(([name, spec]) => {
             if (!isPlainObject(spec)) {
@@ -255,6 +273,9 @@ export function reliefViews(source) {
 // The mixed study uses metallic 0 for the mesh and 0.5 for the density hit.
 // Read the depth-tested material before fog and lighting.
 export function reliefMask(depth, albedo) {
+    if (isDetachedBuffer(depth) || isDetachedBuffer(albedo)) {
+        throw new TypeError('reliefMask buffers must not use a detached ArrayBuffer')
+    }
     if (!isNumericBuffer(depth) || !isNumericBuffer(albedo)) {
         throw new TypeError('reliefMask requires array or typed-array buffers')
     }
@@ -298,6 +319,9 @@ export function compareRelief(ref, cur, mode) {
     const curMask = ownProp(cur, 'mask')
     const refData = ownProp(ref, 'data')
     const curData = ownProp(cur, 'data')
+    if (isDetachedBuffer(refMask) || isDetachedBuffer(curMask) || isDetachedBuffer(refData) || isDetachedBuffer(curData)) {
+        throw new TypeError('compareRelief buffers must not use a detached ArrayBuffer')
+    }
     const n = isNumericBuffer(refMask) ? refMask.length : 0
     if (!n || !isNumericBuffer(curMask) || curMask.length !== n ||
         !isNumericBuffer(refData) || refData.length !== 4 * n ||

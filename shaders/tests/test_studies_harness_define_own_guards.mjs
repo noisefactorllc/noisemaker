@@ -202,6 +202,95 @@ test('scene-studies guards sampleStudy, registerStudyOps, view builders, reliefM
     assert.equal(compared.diffPixels, 1)
 })
 
+test('scene-studies rejects incomplete renderers, detached/empty buffers, and whitespace/NUL op identifiers', async () => {
+    const mod = await import(STUDIES_URL)
+    const detach = (arr) => {
+        structuredClone(arr.buffer, { transfer: [arr.buffer] })
+        return arr
+    }
+    const makeValidRenderer = () => {
+        const backend = {
+            textures: new Map([['t0', { size: 4 }]]),
+            executePass() {},
+            uploadDataTexture() {},
+        }
+        return {
+            sceneRenderer: { backend },
+            sceneTree: { settings: {} },
+            pipeline: { markEdit() {} },
+            async render() {},
+        }
+    }
+
+    // Structural renderer checks before mutating settings or rendering
+    await assert.rejects(
+        () => mod.sampleStudy({}, async () => ({ data: new Uint8Array(4) }), 0),
+        { name: 'TypeError', message: /sampleStudy requires renderer\.sceneRenderer\.backend/ },
+    )
+    await assert.rejects(
+        () => mod.sampleStudy({ sceneRenderer: { backend: {} } }, async () => ({ data: new Uint8Array(4) }), 0),
+        { name: 'TypeError', message: /sampleStudy requires renderer\.sceneRenderer\.backend/ },
+    )
+    const missingSettings = makeValidRenderer()
+    missingSettings.sceneTree = {}
+    await assert.rejects(
+        () => mod.sampleStudy(missingSettings, async () => ({ data: new Uint8Array(4) }), 0),
+        { name: 'TypeError', message: /sampleStudy requires renderer\.sceneTree\.settings/ },
+    )
+    const missingPipeline = makeValidRenderer()
+    missingPipeline.pipeline = {}
+    await assert.rejects(
+        () => mod.sampleStudy(missingPipeline, async () => ({ data: new Uint8Array(4) }), 0),
+        { name: 'TypeError', message: /sampleStudy requires renderer\.pipeline\.markEdit and renderer\.render/ },
+    )
+    const missingRender = makeValidRenderer()
+    missingRender.render = null
+    await assert.rejects(
+        () => mod.sampleStudy(missingRender, async () => ({ data: new Uint8Array(4) }), 0),
+        { name: 'TypeError', message: /sampleStudy requires renderer\.pipeline\.markEdit and renderer\.render/ },
+    )
+
+    // Detached and empty edit buffers in sampleStudy
+    await assert.rejects(
+        () => mod.sampleStudy(makeValidRenderer(), async () => ({ data: detach(new Uint8Array(4)) }), 0),
+        { name: 'TypeError', message: /study edit buffer must not use a detached ArrayBuffer/ },
+    )
+    await assert.rejects(
+        () => mod.sampleStudy(makeValidRenderer(), async () => ({ data: new Uint8Array(0) }), 0),
+        { name: 'Error', message: /study edit buffer mismatch/ },
+    )
+
+    // Whitespace / NUL-byte op identifiers in registerStudyOps
+    assert.throws(
+        () => mod.registerStudyOps(() => {}, () => {}, () => ({ namespace: '   ', func: 'f', globals: {} })),
+        { name: 'TypeError', message: /registerStudyOps read\([^)]+\) requires own non-empty namespace, func, and globals/ },
+    )
+    assert.throws(
+        () => mod.registerStudyOps(() => {}, () => {}, () => ({ namespace: 'synth', func: 'bad\0fn', globals: {} })),
+        { name: 'TypeError', message: /registerStudyOps read\([^)]+\) requires own non-empty namespace, func, and globals/ },
+    )
+
+    // Detached TypedArrays in reliefMask and compareRelief
+    assert.throws(
+        () => mod.reliefMask(detach(new Uint8Array(4)), new Uint8Array(4)),
+        { name: 'TypeError', message: /reliefMask buffers must not use a detached ArrayBuffer/ },
+    )
+    assert.throws(
+        () => mod.reliefMask(new Uint8Array(4), detach(new Uint8Array(4))),
+        { name: 'TypeError', message: /reliefMask buffers must not use a detached ArrayBuffer/ },
+    )
+    const validMask = new Uint8Array([0, 1, 2])
+    const validData = new Uint8Array(12).fill(50)
+    assert.throws(
+        () => mod.compareRelief({ mask: detach(new Uint8Array([0, 1, 2])), data: validData }, { mask: validMask, data: validData }, 'smooth'),
+        { name: 'TypeError', message: /compareRelief buffers must not use a detached ArrayBuffer/ },
+    )
+    assert.throws(
+        () => mod.compareRelief({ mask: validMask, data: validData }, { mask: validMask, data: detach(new Uint8Array(12)) }, 'smooth'),
+        { name: 'TypeError', message: /compareRelief buffers must not use a detached ArrayBuffer/ },
+    )
+})
+
 test('test-harness guards isDirectEntry, sparse CLI args, own structure/result properties, and Symbol compile/render status', async () => {
     const mod = await import(HARNESS_URL)
 
