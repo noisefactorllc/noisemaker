@@ -128,7 +128,6 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { launchShaderTestBrowser } from './lib/shader-test-browser.mjs'
 import { readNearParityPolicy, recordNearParityEvidence } from './lib/shader-parity-near.mjs'
 
 import {
@@ -167,6 +166,9 @@ export function parseAttestArgs(argv = process.argv.slice(2)) {
         if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
+        if (argv[i].includes('\0')) {
+            throw new Error('CLI arguments must not contain NUL bytes')
+        }
     }
     if (argv.includes('--help') || argv.includes('-h')) {
         return { help: true, effectId: null, write: false }
@@ -175,9 +177,6 @@ export function parseAttestArgs(argv = process.argv.slice(2)) {
     let write = false
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
-        if (arg.includes('\0')) {
-            throw new Error('CLI arguments must not contain NUL bytes')
-        }
         if (arg === '--write') {
             if (write) {
                 throw new Error('Duplicate flag: --write')
@@ -199,6 +198,15 @@ export function parseAttestArgs(argv = process.argv.slice(2)) {
     return { help: false, effectId, write }
 }
 
+function isPositiveIntPair(value) {
+    return Array.isArray(value) &&
+        value.length === 2 &&
+        Object.hasOwn(value, 0) &&
+        Object.hasOwn(value, 1) &&
+        Number.isSafeInteger(value[0]) && value[0] > 0 &&
+        Number.isSafeInteger(value[1]) && value[1] > 0
+}
+
 // A tiled case renders the full image as a grid of tiles through the same
 // setTileRegion() call the host's large-format export uses: each tile renders
 // at tile size with its offset (bottom-origin, as the host passes it), the full
@@ -209,15 +217,31 @@ export function buildTilePlan(parityCase) {
         throw new TypeError('buildTilePlan requires a parity case object')
     }
     const tiles = ownProp(parityCase, 'tiles')
-    if (!tiles) return null
+    if (tiles === undefined || tiles === null) return null
+    if (!isPlainRecord(tiles)) {
+        throw new TypeError('buildTilePlan requires tiles to be a plain object')
+    }
     const resolution = ownProp(parityCase, 'resolution')
     const size = ownProp(tiles, 'size')
+    if (!isPositiveIntPair(resolution)) {
+        throw new TypeError('buildTilePlan requires resolution to be a [width, height] pair of positive integers')
+    }
+    if (!isPositiveIntPair(size)) {
+        throw new TypeError('buildTilePlan requires tiles.size to be a [width, height] pair of positive integers')
+    }
+    if (resolution[0] % size[0] !== 0 || resolution[1] % size[1] !== 0) {
+        throw new RangeError('buildTilePlan requires tiles.size to divide resolution evenly')
+    }
     const renderScale = ownProp(tiles, 'renderScale') ?? 1
+    if (typeof renderScale !== 'number' || !Number.isFinite(renderScale) || renderScale <= 0) {
+        throw new RangeError('buildTilePlan requires tiles.renderScale to be a positive finite number')
+    }
+    const columns = resolution[0] / size[0]
+    const rows = resolution[1] / size[1]
     return {
-        fullResolution: resolution,
+        fullResolution: [resolution[0], resolution[1]],
         renderScale,
-        tiles: Array.from({ length: (resolution[1] / size[1]) * (resolution[0] / size[0]) }, (_, index) => {
-            const columns = resolution[0] / size[0]
+        tiles: Array.from({ length: rows * columns }, (_, index) => {
             return { offset: [(index % columns) * size[0], Math.floor(index / columns) * size[1]] }
         }),
     }
@@ -232,18 +256,37 @@ export function buildTimelinePlan(parityCase) {
         throw new TypeError('buildTimelinePlan requires a parity case object')
     }
     const timeline = ownProp(parityCase, 'timeline')
-    if (!timeline) return null
+    if (timeline === undefined || timeline === null) return null
+    if (!isPlainRecord(timeline)) {
+        throw new TypeError('buildTimelinePlan requires timeline to be a plain object')
+    }
+    const rawFrames = ownProp(timeline, 'frames')
+    if (!Array.isArray(rawFrames) || rawFrames.length === 0) {
+        throw new TypeError('buildTimelinePlan requires timeline.frames to be a non-empty array')
+    }
+    const frames = []
+    for (let i = 0; i < rawFrames.length; i++) {
+        if (!Object.hasOwn(rawFrames, i) || !Number.isSafeInteger(rawFrames[i]) || rawFrames[i] < 0) {
+            throw new TypeError('buildTimelinePlan requires timeline.frames entries to be non-negative integers')
+        }
+        frames.push(rawFrames[i])
+    }
+    const loopSeconds = ownProp(timeline, 'loopSeconds') ?? TIMELINE_DEFAULT_LOOP_SECONDS
+    if (typeof loopSeconds !== 'number' || !Number.isFinite(loopSeconds) || loopSeconds <= 0 || loopSeconds > 600) {
+        throw new RangeError('buildTimelinePlan requires timeline.loopSeconds to be a finite number in (0, 600]')
+    }
+    const cleanTimeline = Object.assign(Object.create(null), { frames, loopSeconds })
     return {
-        loopSeconds: ownProp(timeline, 'loopSeconds') ?? TIMELINE_DEFAULT_LOOP_SECONDS,
-        frames: ownProp(timeline, 'frames'),
-        times: timelineTimes(timeline),
+        loopSeconds,
+        frames,
+        times: timelineTimes(cleanTimeline),
     }
 }
 
 // A control render may leave the target out (a producer replaced by an empty
 // input), so it returns the target pass count for the caller to judge. The
 // case itself must execute the target.
-async function renderBackend(browser, baseUrl, preferWebGPU, context, { dsl = context.parityCase.dsl, control = false } = {}) {
+async function renderBackend(browser, baseUrl, preferWebGPU, context, { dsl = ownProp(context.parityCase, 'dsl'), control = false } = {}) {
     const { effectId, parityCase, resolution, tilePlan, timelinePlan } = context
     const tiles = ownProp(parityCase, 'tiles')
     const [width, height] = tilePlan ? ownProp(tiles, 'size') : resolution
@@ -505,6 +548,7 @@ export async function main(argv = process.argv.slice(2)) {
     let browser
 
     try {
+        const { launchShaderTestBrowser } = await import('./lib/shader-test-browser.mjs')
         browser = await launchShaderTestBrowser()
         const webglResult = await renderBackend(browser, baseUrl, false, context)
         const webgpuResult = await renderBackend(browser, baseUrl, true, context)

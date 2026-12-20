@@ -63,6 +63,7 @@ test('attest-shader-parity guards direct entry and validates CLI arguments stric
     assert.throws(() => mod.parseAttestArgs(['--write']), /effect/i)
     assert.throws(() => mod.parseAttestArgs(['   ']), /effect/i)
     assert.throws(() => mod.parseAttestArgs(['synth/noise\0']), /NUL/)
+    assert.throws(() => mod.parseAttestArgs(['--help', 'synth/noise\0']), /NUL/)
     assert.throws(() => mod.parseAttestArgs(['--bogus']), /Unknown/i)
     assert.throws(() => mod.parseAttestArgs(['-x']), /Unknown/i)
     assert.throws(() => mod.parseAttestArgs(['--write=true']), /Unknown/i)
@@ -102,8 +103,17 @@ test('attest-shader-parity buildTilePlan and buildTimelinePlan require own prope
 
     assert.throws(() => buildTilePlan(null), TypeError)
     assert.throws(() => buildTilePlan([]), TypeError)
+    assert.throws(() => buildTilePlan({ resolution: [8, 8], tiles: true }), TypeError)
+    assert.throws(() => buildTilePlan({ resolution: [8, 8], tiles: { size: [0, 4] } }), TypeError)
+    assert.throws(() => buildTilePlan({ resolution: [8, 8], tiles: { size: [3, 4] } }), RangeError)
+    assert.throws(() => buildTilePlan({ resolution: [8, 8], tiles: { size: [4, 4], renderScale: 0 } }), RangeError)
     assert.throws(() => buildTimelinePlan(null), TypeError)
     assert.throws(() => buildTimelinePlan([]), TypeError)
+    assert.throws(() => buildTimelinePlan({ timeline: true }), TypeError)
+    const sparseFrames = new Array(2)
+    sparseFrames[0] = 0
+    assert.throws(() => buildTimelinePlan({ timeline: { frames: sparseFrames } }), TypeError)
+    assert.throws(() => buildTimelinePlan({ timeline: { frames: [0, 1], loopSeconds: 0 } }), RangeError)
 
     withProtoProps(
         {
@@ -131,7 +141,7 @@ test('attest-shader-parity buildTilePlan and buildTimelinePlan require own prope
             const timelinePlan = buildTimelinePlan({ timeline: { frames: [0, 1] } })
             assert.equal(timelinePlan.loopSeconds, 10)
             assert.deepEqual(timelinePlan.frames, [0, 1])
-            assert.equal(timelinePlan.times.length, 2)
+            assert.deepEqual(timelinePlan.times, [0, 1 / 600])
         },
     )
 })
