@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -16,6 +19,17 @@ import {
 
 test('agreement-source.mjs explicitly rejects NUL bytes in root path', async () => {
     await assert.rejects(() => agreementFingerprint('/tmp/repo\0bad'), /without NUL bytes/i)
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agreement-src-dir-guards-'))
+    const fileRoot = path.join(tmpRoot, 'not-a-dir')
+    const missingRoot = path.join(tmpRoot, 'missing-root')
+    try {
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        await assert.rejects(() => agreementFingerprint(fileRoot), /requires an existing root directory/)
+        await assert.rejects(() => agreementFingerprint(missingRoot), /requires an existing root directory/)
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })
 
 test('serve.js rejects NUL bytes in base and createStaticServer rootDir', () => {
