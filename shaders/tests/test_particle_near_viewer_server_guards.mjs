@@ -77,3 +77,18 @@ test('particle-heightmap-near matchesNearHost rejects blank platform, non-boolea
     assert.equal(matchesNearHost({ ...validSpec, webgl2RendererPatterns: [' '] }, validIdentity), false)
     assert.equal(matchesNearHost({ ...validSpec, webgl2RendererPatterns: ['   '] }, validIdentity), false)
 })
+
+test('particle-heightmap-near rejects non-boolean rotatedSprite and faintDefocus options', () => {
+    const a = new Uint8Array([255, 0, 0, 1])
+    const b = new Uint8Array([0, 0, 0, 1])
+    for (const bad of ['false', 1, null, {}]) {
+        assert.throws(
+            () => measureParticleHeightmapFrameDiff(a, b, { rotatedSprite: bad }),
+            (err) => err instanceof TypeError && /rotatedSprite must be a boolean/.test(err.message),
+        )
+        assert.throws(
+            () => measureParticleHeightmapFrameDiff(a, b, { faintDefocus: bad }),
+            (err) => err instanceof TypeError && /faintDefocus must be a boolean/.test(err.message),
+        )
+    }
+})

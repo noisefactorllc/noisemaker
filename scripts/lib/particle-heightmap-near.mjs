@@ -250,6 +250,12 @@ export function measureParticleHeightmapFrameDiff(
     const opts = isPlainRecord(options) ? options : {}
     const rotatedSprite = ownOr(opts, 'rotatedSprite', false)
     const faintDefocus = ownOr(opts, 'faintDefocus', false)
+    if (typeof rotatedSprite !== 'boolean') {
+        throw new TypeError('measureParticleHeightmapFrameDiff rotatedSprite must be a boolean')
+    }
+    if (typeof faintDefocus !== 'boolean') {
+        throw new TypeError('measureParticleHeightmapFrameDiff faintDefocus must be a boolean')
+    }
     if (isDetachedView(webgpuData) || isDetachedView(webgl2Data)) {
         throw new TypeError('measureParticleHeightmapFrameDiff buffers must not use a detached ArrayBuffer')
     }
