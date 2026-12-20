@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -96,8 +96,32 @@ export function parseBenchmarkArgs(argv = process.argv.slice(2)) {
     return { configPath, outputPath }
 }
 
+function assertRegularFile(targetPath, label) {
+    let stat
+    try {
+        stat = statSync(targetPath)
+    } catch {
+        throw new Error(`Benchmark ${label} must be an existing regular file: ${targetPath}`)
+    }
+    if (typeof stat?.isFile === 'function' && !stat.isFile()) {
+        throw new Error(`Benchmark ${label} must be a regular file: ${targetPath}`)
+    }
+}
+
+function assertDirectory(targetPath, label) {
+    let stat
+    try {
+        stat = statSync(targetPath)
+    } catch {
+        throw new Error(`Benchmark ${label} must be an existing directory: ${targetPath}`)
+    }
+    if (typeof stat?.isDirectory === 'function' && !stat.isDirectory()) {
+        throw new Error(`Benchmark ${label} must be a directory: ${targetPath}`)
+    }
+}
+
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {
@@ -107,6 +131,7 @@ export function isDirectEntry(argv1 = process.argv[1]) {
 
 export function runPrepareMatchedParticleBenchmark(argv = process.argv.slice(2)) {
     const { configPath, outputPath } = parseBenchmarkArgs(argv)
+    assertRegularFile(configPath, 'config')
     const config = JSON.parse(readFileSync(configPath, 'utf8'))
     assert.ok(isPlainRecord(config), 'Benchmark config must be a JSON object')
     const revisions = ownProp(config, 'revisions')
@@ -121,6 +146,8 @@ export function runPrepareMatchedParticleBenchmark(argv = process.argv.slice(2))
         typeof toolDir === 'string' && toolDir.trim() && !toolDir.includes('\0'),
         'Benchmark config tool must be a non-empty string without NUL bytes',
     )
+    assertRegularFile(programsPath, 'programs')
+    assertDirectory(toolDir, 'tool')
     const corpus = readFileSync(programsPath)
     assert.equal(sha256(corpus), corpusHash, 'Expected the pinned curated corpus')
     const parsedCorpus = JSON.parse(corpus)
@@ -148,7 +175,9 @@ export function runPrepareMatchedParticleBenchmark(argv = process.argv.slice(2))
     }))
 
     const tools = Object.fromEntries(Object.entries(toolHashes).map(([file, hash]) => {
-        const source = readFileSync(join(toolDir, file), 'utf8')
+        const toolPath = join(toolDir, file)
+        assertRegularFile(toolPath, `tool ${file}`)
+        const source = readFileSync(toolPath, 'utf8')
         assert.equal(sha256(source), hash, `Expected the pinned benchmark source for ${file}`)
         return [file, source]
     }))

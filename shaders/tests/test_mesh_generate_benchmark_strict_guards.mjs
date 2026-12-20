@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
@@ -47,4 +49,55 @@ test('prepare-matched-particle-benchmark.mjs guards direct entry and validates C
     assert.throws(() => parseBenchmarkArgs(['cfg\0bad', 'out']), /NUL/i)
     assert.throws(() => parseBenchmarkArgs(['cfg', 'out\0bad']), /NUL/i)
     assert.throws(() => replaceOnce(null, 'a', 'b'), TypeError)
+})
+
+test('prepare-matched-particle-benchmark.mjs guards non-string isDirectEntry and directory/file-type inputs', async () => {
+    const { isDirectEntry, runPrepareMatchedParticleBenchmark } = await import(BENCH_URL)
+    assert.equal(isDirectEntry(123), false)
+    assert.equal(isDirectEntry(Symbol('entry')), false)
+    assert.equal(isDirectEntry({}), false)
+    assert.equal(isDirectEntry('/tmp/bad\0entry.mjs'), false)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bench-guards-'))
+    try {
+        const configDir = path.join(tmp, 'config-dir')
+        const programsDir = path.join(tmp, 'programs-dir')
+        const toolFile = path.join(tmp, 'not-a-tool-dir.txt')
+        const outDir = path.join(tmp, 'out')
+        fs.mkdirSync(configDir)
+        fs.mkdirSync(programsDir)
+        fs.writeFileSync(toolFile, 'not a dir')
+
+        // Directory passed as configPath must fail with clear regular-file error instead of raw EISDIR
+        assert.throws(
+            () => runPrepareMatchedParticleBenchmark([configDir, outDir]),
+            /config.*regular file/i,
+        )
+
+        // Directory passed as config.programs must fail with clear regular-file error
+        const cfgDirPrograms = path.join(tmp, 'cfg-dir-programs.json')
+        fs.writeFileSync(cfgDirPrograms, JSON.stringify({
+            revisions: { A: '5a0a12ef1ffb7f44cff0fcfd8aba06c205d70bc5' },
+            programs: programsDir,
+            tool: tmp,
+        }))
+        assert.throws(
+            () => runPrepareMatchedParticleBenchmark([cfgDirPrograms, outDir]),
+            /programs.*regular file/i,
+        )
+
+        // Regular file passed as config.tool must fail with clear directory error before corpus read
+        const cfgFileTool = path.join(tmp, 'cfg-file-tool.json')
+        fs.writeFileSync(cfgFileTool, JSON.stringify({
+            revisions: { A: '5a0a12ef1ffb7f44cff0fcfd8aba06c205d70bc5' },
+            programs: cfgDirPrograms,
+            tool: toolFile,
+        }))
+        assert.throws(
+            () => runPrepareMatchedParticleBenchmark([cfgFileTool, outDir]),
+            /tool.*directory/i,
+        )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })
