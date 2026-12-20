@@ -53,8 +53,13 @@ export function trackHandles(backend) {
     const live = new Map()
     let bytes = 0, peak = 0, allocations = 0
     function add(handle, size) {
+        const prev = live.has(handle) ? live.get(handle) : 0
+        const nextBytes = bytes - prev + size
+        if (!Number.isSafeInteger(nextBytes)) {
+            throw new RangeError('trackHandles cumulative bytes exceeded safe integer range')
+        }
         live.set(handle, size)
-        bytes += size
+        bytes = nextBytes
         peak = Math.max(peak, bytes)
         allocations++
     }
@@ -68,7 +73,7 @@ export function trackHandles(backend) {
             const destroy = gl['delete' + type].bind(gl)
             gl['create' + type] = (...args) => {
                 const handle = create(...args)
-                add(handle, 0)
+                if (handle) add(handle, 0)
                 return handle
             }
             gl['delete' + type] = handle => { remove(handle); destroy(handle) }
@@ -89,8 +94,7 @@ export function trackHandles(backend) {
                 if (!Number.isSafeInteger(bufSize) || bufSize < 0) {
                     throw new RangeError('trackHandles observed invalid WebGL2 buffer size')
                 }
-                remove(handle)
-                add(handle, bufSize)
+                if (handle) add(handle, bufSize)
             }
         }
         const allocate = gl.texImage2D.bind(gl)
@@ -103,9 +107,9 @@ export function trackHandles(backend) {
             if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0 || !Number.isSafeInteger(width * height * bpp)) {
                 throw new RangeError('trackHandles observed invalid WebGL2 texture dimensions')
             }
-            remove(handle)
-            add(handle, width * height * bpp)
+            const texSize = width * height * bpp
             allocate(...args)
+            add(handle, texSize)
         }
     } else {
         for (const method of ['createBuffer', 'createTexture']) {
@@ -116,6 +120,12 @@ export function trackHandles(backend) {
                     throw new TypeError(`trackHandles WebGPU ${method} must return a handle with destroy()`)
                 }
                 const bpp = handle.format === 'rgba32float' ? 16 : handle.format === 'rgba8unorm' ? 4 : 0
+                if (
+                    method === 'createTexture'
+                    && (!Number.isSafeInteger(handle.width) || handle.width <= 0 || !Number.isSafeInteger(handle.height) || handle.height <= 0)
+                ) {
+                    throw new RangeError('trackHandles observed invalid WebGPU texture dimensions')
+                }
                 const size = method === 'createBuffer' ? handle.size : handle.width * handle.height * bpp
                 if (!Number.isSafeInteger(size) || size < 0) {
                     throw new RangeError('trackHandles observed invalid WebGPU allocation size')

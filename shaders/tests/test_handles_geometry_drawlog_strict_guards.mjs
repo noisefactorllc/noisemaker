@@ -135,6 +135,127 @@ test('gaussian-handles check formats unprintable messages safely and trackHandle
     assert.equal(gpuTracker.bytes, 0)
 })
 
+test('gaussian-handles trackHandles skips null WebGL2 handles, keeps failed texImage2D and cumulative overflow atomic, and validates WebGPU texture dimensions', () => {
+    const texA = {}
+    const texB = {}
+    const bufA = {}
+    let nextTex = null
+    let boundTex = null
+    let boundBuf = null
+    let reportedBufSize = 64
+    let shouldThrowTexImage = false
+    const gl = {
+        PIXEL_PACK_BUFFER: 1,
+        PIXEL_PACK_BUFFER_BINDING: 2,
+        BUFFER_SIZE: 3,
+        TEXTURE_BINDING_2D: 4,
+        RGBA32F: 5,
+        RGBA8: 6,
+        createFramebuffer: () => null,
+        deleteFramebuffer() {},
+        createTexture: () => nextTex,
+        deleteTexture() {},
+        createProgram: () => null,
+        deleteProgram() {},
+        createShader: () => null,
+        deleteShader() {},
+        createVertexArray: () => null,
+        deleteVertexArray() {},
+        createBuffer: () => bufA,
+        deleteBuffer() {},
+        fenceSync: () => null,
+        deleteSync() {},
+        bufferData() {},
+        texImage2D() {
+            if (shouldThrowTexImage) throw new Error('texImage2D failed')
+        },
+        getParameter(param) {
+            if (param === 2) return boundBuf
+            if (param === 4) return boundTex
+            return null
+        },
+        getBufferParameter() {
+            return reportedBufSize
+        },
+    }
+    const glTracker = trackHandles({ gl })
+
+    // Null WebGL2 create handles (e.g., context loss) must not enter live or increment allocations
+    assert.equal(gl.createTexture(), null)
+    assert.equal(gl.createFramebuffer(), null)
+    assert.equal(glTracker.live.size, 0)
+    assert.equal(glTracker.allocations, 0)
+
+    // Unbound PIXEL_PACK_BUFFER (null binding) must not insert null into live
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, 64)
+    assert.equal(glTracker.live.size, 0)
+    assert.equal(glTracker.bytes, 0)
+
+    // Failed gl.texImage2D must not inflate bytes, peak, or allocations
+    nextTex = texA
+    gl.createTexture()
+    boundTex = texA
+    shouldThrowTexImage = true
+    assert.throws(
+        () => gl.texImage2D(0, 0, gl.RGBA32F, 4, 4),
+        { name: 'Error', message: /^texImage2D failed$/ },
+    )
+    assert.equal(glTracker.bytes, 0)
+    assert.equal(glTracker.peak, 0)
+    assert.equal(glTracker.allocations, 1)
+
+    // Successful texImage2D charges bytes, then cumulative safe-integer overflow rejects atomically
+    shouldThrowTexImage = false
+    gl.texImage2D(0, 0, gl.RGBA32F, 4, 4)
+    assert.equal(glTracker.bytes, 256)
+    gl.createBuffer()
+    boundBuf = bufA
+    reportedBufSize = Number.MAX_SAFE_INTEGER
+    assert.throws(
+        () => gl.bufferData(gl.PIXEL_PACK_BUFFER, 16),
+        { name: 'RangeError', message: /cumulative bytes exceeded safe integer range/ },
+    )
+    assert.equal(glTracker.live.has(bufA), true)
+    assert.equal(glTracker.bytes, 256)
+    assert.equal(glTracker.peak, 256)
+
+    // Re-allocating an existing texture updates live atomically when total stays safe
+    nextTex = texB
+    gl.createTexture()
+    boundTex = texB
+    gl.texImage2D(0, 0, gl.RGBA8, 2, 2)
+    assert.equal(glTracker.bytes, 272)
+
+    // WebGPU createTexture rejects negative or fractional dimensions and cumulative safe-integer overflow
+    let nextBuf = { size: Number.MAX_SAFE_INTEGER - 8, destroy() {} }
+    let nextGpuTex = { format: 'rgba32float', width: -4, height: -4, destroy() {} }
+    const device = {
+        createBuffer: () => nextBuf,
+        createTexture: () => nextGpuTex,
+    }
+    const gpuTracker = trackHandles({ device })
+    assert.throws(
+        () => device.createTexture({}),
+        { name: 'RangeError', message: /invalid WebGPU texture dimensions/ },
+    )
+    nextGpuTex = { format: 'rgba32float', width: 1.5, height: 2, destroy() {} }
+    assert.throws(
+        () => device.createTexture({}),
+        { name: 'RangeError', message: /invalid WebGPU texture dimensions/ },
+    )
+    assert.equal(gpuTracker.live.size, 0)
+
+    device.createBuffer({})
+    assert.equal(gpuTracker.bytes, Number.MAX_SAFE_INTEGER - 8)
+    nextBuf = { size: 16, destroy() {} }
+    assert.throws(
+        () => device.createBuffer({}),
+        { name: 'RangeError', message: /cumulative bytes exceeded safe integer range/ },
+    )
+    assert.equal(gpuTracker.live.size, 1)
+    assert.equal(gpuTracker.bytes, Number.MAX_SAFE_INTEGER - 8)
+})
+
 test('scene-geometry helpers validate renderer, options, and cubemap arguments', async () => {
     await assert.rejects(() => loadSceneTriangles(null), /renderer/i)
     await assert.rejects(
