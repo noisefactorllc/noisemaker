@@ -87,6 +87,18 @@ export function buildViewerUrl(viewerBase, backend) {
     if (typeof backend !== 'string' || !SUPPORTED_BACKENDS.has(backend)) {
         throw new RangeError(`buildViewerUrl requires backend glsl or wgsl (got ${formatVal(backend)})`)
     }
+    let parsed
+    try {
+        parsed = new URL(viewerBase)
+    } catch {
+        throw new TypeError(`buildViewerUrl requires a valid viewerBase URL (got ${viewerBase})`)
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new RangeError(`buildViewerUrl requires an http or https viewerBase URL (got ${parsed.protocol})`)
+    }
+    if (parsed.search || parsed.hash) {
+        throw new RangeError('buildViewerUrl requires a viewerBase URL without query or hash')
+    }
     return `${viewerBase}?backend=${backend}&effect=${encodeURIComponent('synth.noise')}`
 }
 
@@ -112,99 +124,108 @@ async function main(argv = process.argv.slice(2)) {
     const { backend } = parseDefineRecompileArgs(argv)
     process.env.SHADE_EFFECTS_DIR = effectsDir
     process.env.SHADE_PROJECT_ROOT = repoRoot
-    const { acquireServer, releaseServer } = await import(join(repoRoot, 'vendor/shade-mcp/harness/index.js'))
-    const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
-    const viewerBase = `${baseUrl}/demo/shaders/`
-    const userDataDir = mkdtempSync(join(tmpdir(), 'noisemaker-define-recompile-'))
-    console.log(`backend=${backend}  userDataDir=${userDataDir}`)
-
-    const ctx = await chromium.launchPersistentContext(userDataDir, {
-        headless: true,
-        viewport: { width: 1280, height: 900 },
-        args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist',
-            process.platform === 'darwin' ? '--use-angle=metal'
-                : process.platform === 'win32' ? '--use-angle=d3d11'
-                    : '--use-angle=vulkan'],
-    })
-
-    const page = ctx.pages()[0] || (await ctx.newPage())
-
-    const errors = []
-    page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
-    page.on('pageerror', err => errors.push(`pageerror: ${err.message}`))
-
-    const url = buildViewerUrl(viewerBase, backend)
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS })
-    await page.waitForFunction(
-        () => window.__noisemakerRenderingPipeline != null,
-        { timeout: PIPELINE_TIMEOUT_MS, polling: 50 }
-    )
-    await page.waitForFunction(
-        () => (window.__noisemakerRenderingPipeline?.backend?.programs?.size ?? 0) > 0,
-        { timeout: PIPELINE_TIMEOUT_MS, polling: 50 }
-    )
-
+    let releaseServer = null
+    let userDataDir = null
+    let ctx = null
     let failed = false
 
-    // The noise effect's `type` global has default=10 (simplex), so the initial
-    // program key should carry `__NOISE_TYPE_10`.
-    const initialKeys = await programKeys(page)
-    console.log(`initial programs=${initialKeys.length}`)
-    for (const k of initialKeys) console.log(`  ${k}`)
-    if (!initialKeys.some(k => k.includes('__NOISE_TYPE_10'))) {
-        console.log('\nFAIL: initial program key does not carry __NOISE_TYPE_10')
-        failed = true
-    }
-
-    // Change the noise type via the ProgramState test hook. Going through the
-    // state layer (rather than the custom-element dropdown) tests exactly the
-    // wiring we care about: setValue on a `define:`-flagged param should
-    // trigger a recompile.
-    await page.evaluate(() => {
-        const ps = window.__noisemakerProgramState
-        if (!ps) throw new Error('window.__noisemakerProgramState not set')
-        // Pick a value different from the default 10. constant=0 in the choices.
-        ps.setValue('step_0', 'type', 0)
-    })
-    await page.waitForTimeout(2000)
-
-    const afterDefine = await programKeys(page)
-    const newVariants = afterDefine.filter(k => !initialKeys.includes(k))
-    console.log(`\nnew programs after define change=${newVariants.length}`)
-    for (const k of newVariants) console.log(`  ${k}`)
-
-    if (!newVariants.some(k => k.includes('__NOISE_TYPE_0'))) {
-        console.log('\nFAIL: noise type change did not trigger a recompile of the new variant')
-        failed = true
-    }
-
-    // Negative case: changing a regular runtime uniform must NOT trigger a
-    // recompile. `octaves` is a real noise global with no `define:` flag, so
-    // after bumping it no new program key should appear.
-    await page.evaluate(() => {
-        window.__noisemakerProgramState.setValue('step_0', 'octaves', 5)
-    })
-    await page.waitForTimeout(1000)
-
-    const afterRuntime = await programKeys(page)
-    const unexpected = afterRuntime.filter(k => !afterDefine.includes(k))
-    if (unexpected.length > 0) {
-        console.log(`\nFAIL: runtime uniform change triggered ${unexpected.length} unexpected compile(s):`)
-        for (const k of unexpected) console.log(`  ${k}`)
-        failed = true
-    }
-
-    if (errors.length > 0) {
-        console.log('\nERRORS:')
-        for (const e of errors) console.log(`  ${e}`)
-        failed = true
-    }
-
     try {
-        await ctx.close()
+        const harness = await import(join(repoRoot, 'vendor/shade-mcp/harness/index.js'))
+        releaseServer = harness.releaseServer
+        const baseUrl = await harness.acquireServer(undefined, repoRoot, effectsDir)
+        const viewerBase = `${baseUrl}/demo/shaders/`
+        userDataDir = mkdtempSync(join(tmpdir(), 'noisemaker-define-recompile-'))
+        console.log(`backend=${backend}  userDataDir=${userDataDir}`)
+
+        ctx = await chromium.launchPersistentContext(userDataDir, {
+            headless: true,
+            viewport: { width: 1280, height: 900 },
+            args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist',
+                process.platform === 'darwin' ? '--use-angle=metal'
+                    : process.platform === 'win32' ? '--use-angle=d3d11'
+                        : '--use-angle=vulkan'],
+        })
+
+        const page = ctx.pages()[0] || (await ctx.newPage())
+
+        const errors = []
+        page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
+        page.on('pageerror', err => errors.push(`pageerror: ${formatVal(err?.message ?? err)}`))
+
+        const url = buildViewerUrl(viewerBase, backend)
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS })
+        await page.waitForFunction(
+            () => window.__noisemakerRenderingPipeline != null,
+            { timeout: PIPELINE_TIMEOUT_MS, polling: 50 }
+        )
+        await page.waitForFunction(
+            () => (window.__noisemakerRenderingPipeline?.backend?.programs?.size ?? 0) > 0,
+            { timeout: PIPELINE_TIMEOUT_MS, polling: 50 }
+        )
+
+        // The noise effect's `type` global has default=10 (simplex), so the initial
+        // program key should carry `__NOISE_TYPE_10`.
+        const initialKeys = await programKeys(page)
+        console.log(`initial programs=${initialKeys.length}`)
+        for (const k of initialKeys) console.log(`  ${k}`)
+        if (!initialKeys.some(k => k.includes('__NOISE_TYPE_10'))) {
+            console.log('\nFAIL: initial program key does not carry __NOISE_TYPE_10')
+            failed = true
+        }
+
+        // Change the noise type via the ProgramState test hook. Going through the
+        // state layer (rather than the custom-element dropdown) tests exactly the
+        // wiring we care about: setValue on a `define:`-flagged param should
+        // trigger a recompile.
+        await page.evaluate(() => {
+            const ps = window.__noisemakerProgramState
+            if (!ps) throw new Error('window.__noisemakerProgramState not set')
+            // Pick a value different from the default 10. constant=0 in the choices.
+            ps.setValue('step_0', 'type', 0)
+        })
+        await page.waitForTimeout(2000)
+
+        const afterDefine = await programKeys(page)
+        const newVariants = afterDefine.filter(k => !initialKeys.includes(k))
+        console.log(`\nnew programs after define change=${newVariants.length}`)
+        for (const k of newVariants) console.log(`  ${k}`)
+
+        if (!newVariants.some(k => k.includes('__NOISE_TYPE_0'))) {
+            console.log('\nFAIL: noise type change did not trigger a recompile of the new variant')
+            failed = true
+        }
+
+        // Negative case: changing a regular runtime uniform must NOT trigger a
+        // recompile. `octaves` is a real noise global with no `define:` flag, so
+        // after bumping it no new program key should appear.
+        await page.evaluate(() => {
+            window.__noisemakerProgramState.setValue('step_0', 'octaves', 5)
+        })
+        await page.waitForTimeout(1000)
+
+        const afterRuntime = await programKeys(page)
+        const unexpected = afterRuntime.filter(k => !afterDefine.includes(k))
+        if (unexpected.length > 0) {
+            console.log(`\nFAIL: runtime uniform change triggered ${unexpected.length} unexpected compile(s):`)
+            for (const k of unexpected) console.log(`  ${k}`)
+            failed = true
+        }
+
+        if (errors.length > 0) {
+            console.log('\nERRORS:')
+            for (const e of errors) console.log(`  ${e}`)
+            failed = true
+        }
     } finally {
-        rmSync(userDataDir, { recursive: true, force: true })
-        await releaseServer()
+        if (ctx) {
+            try { await ctx.close() } catch { /* already closed */ }
+        }
+        if (userDataDir) {
+            try { rmSync(userDataDir, { recursive: true, force: true }) } catch { /* ignore */ }
+        }
+        if (releaseServer) {
+            try { await releaseServer() } catch { /* already released */ }
+        }
     }
 
     if (failed) process.exit(1)

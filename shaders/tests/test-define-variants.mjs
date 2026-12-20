@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 // process.exit() paths below, where only synchronous work still runs.
 let activeContext = null
 let activeReleaseServer = null
+let activeUserDataDir = null
 let shuttingDown = false
 
 async function shutdownAndExit(code) {
@@ -31,12 +32,21 @@ async function shutdownAndExit(code) {
     shuttingDown = true
     const context = activeContext
     const release = activeReleaseServer
+    const userDataDir = activeUserDataDir
     activeContext = null
     activeReleaseServer = null
+    activeUserDataDir = null
     try {
         await context?.close()
     } catch {
         // Already closed.
+    }
+    if (userDataDir) {
+        try {
+            rmSync(userDataDir, { recursive: true, force: true })
+        } catch {
+            // Already removed.
+        }
     }
     try {
         await release?.()
@@ -66,6 +76,40 @@ export function parseDefineVariantsArgs(argv = process.argv.slice(2)) {
     return {}
 }
 
+export function formatVariantError(err) {
+    if (err && typeof err === 'object' && typeof err.message === 'string') {
+        return err.message.split('\n')[0]
+    }
+    if (typeof err === 'symbol') return err.toString()
+    try {
+        return String(err).split('\n')[0]
+    } catch {
+        return Object.prototype.toString.call(err)
+    }
+}
+
+export function buildVariantViewerUrl(viewerBase, effect) {
+    if (typeof viewerBase !== 'string' || !viewerBase.trim() || viewerBase.includes('\0')) {
+        throw new TypeError('buildVariantViewerUrl requires a non-empty viewerBase URL string')
+    }
+    if (typeof effect !== 'string' || !effect.trim() || effect.includes('\0')) {
+        throw new TypeError('buildVariantViewerUrl requires a non-empty effect string without NUL bytes')
+    }
+    let parsed
+    try {
+        parsed = new URL(viewerBase)
+    } catch {
+        throw new TypeError(`buildVariantViewerUrl requires a valid viewerBase URL (got ${viewerBase})`)
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new RangeError(`buildVariantViewerUrl requires an http or https viewerBase URL (got ${parsed.protocol})`)
+    }
+    if (parsed.search || parsed.hash) {
+        throw new RangeError('buildVariantViewerUrl requires a viewerBase URL without query or hash')
+    }
+    return `${viewerBase}?backend=glsl&effect=${encodeURIComponent(effect)}`
+}
+
 export function filterVariantErrors(errors) {
     if (!Array.isArray(errors)) {
         throw new TypeError('filterVariantErrors requires an array of error strings')
@@ -73,11 +117,11 @@ export function filterVariantErrors(errors) {
     const filtered = []
     for (let i = 0; i < errors.length; i++) {
         if (!Object.hasOwn(errors, i)) {
-            throw new TypeError('filterVariantErrors entries must be strings')
+            throw new TypeError('filterVariantErrors entries must be strings without NUL bytes')
         }
         const item = errors[i]
-        if (typeof item !== 'string') {
-            throw new TypeError('filterVariantErrors entries must be strings')
+        if (typeof item !== 'string' || item.includes('\0')) {
+            throw new TypeError('filterVariantErrors entries must be strings without NUL bytes')
         }
         if (!/passive event/i.test(item)) {
             filtered.push(item)
@@ -201,82 +245,97 @@ async function main(argv = process.argv.slice(2)) {
     const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
     const viewerBase = `${baseUrl}/demo/shaders/`
     const userDataDir = mkdtempSync(join(tmpdir(), 'noisemaker-variants-'))
-    const ctx = await chromium.launchPersistentContext(userDataDir, {
-        headless: true,
-        viewport: { width: 1280, height: 900 },
-        args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist',
-            process.platform === 'darwin' ? '--use-angle=metal'
-                : process.platform === 'win32' ? '--use-angle=d3d11'
-                    : '--use-angle=vulkan'],
-    })
-    activeContext = ctx
-    const page = ctx.pages()[0] || (await ctx.newPage())
+    activeUserDataDir = userDataDir
+    let ctx = null
 
     let totalChecks = 0
     let totalFailures = 0
     let suiteFailures = 0
 
-    for (const suite of SUITES) {
-        const errors = []
-        const errorListener = msg => {
-            if (msg.type() === 'error') errors.push(msg.text())
-        }
-        const pageErrorListener = err => errors.push(`pageerror: ${err.message}`)
+    try {
+        ctx = await chromium.launchPersistentContext(userDataDir, {
+            headless: true,
+            viewport: { width: 1280, height: 900 },
+            args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist',
+                process.platform === 'darwin' ? '--use-angle=metal'
+                    : process.platform === 'win32' ? '--use-angle=d3d11'
+                        : '--use-angle=vulkan'],
+        })
+        activeContext = ctx
+        const page = ctx.pages()[0] || (await ctx.newPage())
 
-        page.on('console', errorListener)
-        page.on('pageerror', pageErrorListener)
+        for (const suite of SUITES) {
+            const errors = []
+            const errorListener = msg => {
+                if (msg.type() === 'error') errors.push(msg.text())
+            }
+            const pageErrorListener = err => errors.push(`pageerror: ${formatVariantError(err)}`)
 
-        const url = `${viewerBase}?backend=glsl&effect=${encodeURIComponent(suite.effect)}`
-        try {
-            await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 })
-            await page.waitForFunction(() => window.__noisemakerProgramState != null, { timeout: 25000 })
-            await page.waitForFunction(() => window.__noisemakerRenderingPipeline != null, { timeout: 25000 })
-        } catch (e) {
-            console.log(`\n[${suite.effect}] FAIL on initial load: ${e.message.split('\n')[0]}`)
-            suiteFailures++
-            page.off('console', errorListener)
-            page.off('pageerror', pageErrorListener)
-            continue
-        }
+            page.on('console', errorListener)
+            page.on('pageerror', pageErrorListener)
 
-        console.log(`\n[${suite.effect}] initial load OK`)
+            const url = buildVariantViewerUrl(viewerBase, suite.effect)
+            try {
+                await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 })
+                await page.waitForFunction(() => window.__noisemakerProgramState != null, { timeout: 25000 })
+                await page.waitForFunction(() => window.__noisemakerRenderingPipeline != null, { timeout: 25000 })
+            } catch (e) {
+                console.log(`\n[${suite.effect}] FAIL on initial load: ${formatVariantError(e)}`)
+                suiteFailures++
+                page.off('console', errorListener)
+                page.off('pageerror', pageErrorListener)
+                continue
+            }
 
-        let suiteChecks = 0
-        let suiteOk = 0
-        for (const { param, values } of suite.variants) {
-            for (const v of values) {
-                const errorsBefore = errors.length
-                await page.evaluate(({ p, val }) => {
-                    const ps = window.__noisemakerProgramState
-                    const stepKey = ps.getStepKeys()[0]
-                    ps.setValue(stepKey, p, val)
-                }, { p: param, val: v })
-                await page.waitForTimeout(400)
-                const newErrors = filterVariantErrors(errors.slice(errorsBefore))
-                totalChecks++
-                suiteChecks++
-                if (newErrors.length > 0) {
-                    totalFailures++
-                    console.log(`  FAIL ${param}=${v}: ${newErrors[0].slice(0, 200)}`)
-                } else {
-                    suiteOk++
-                    console.log(`    ok ${param}=${v}`)
+            console.log(`\n[${suite.effect}] initial load OK`)
+
+            let suiteChecks = 0
+            let suiteOk = 0
+            try {
+                for (const { param, values } of suite.variants) {
+                    for (const v of values) {
+                        const errorsBefore = errors.length
+                        await page.evaluate(({ p, val }) => {
+                            const ps = window.__noisemakerProgramState
+                            if (!ps) throw new Error('window.__noisemakerProgramState not set')
+                            const stepKeys = ps.getStepKeys()
+                            if (!Array.isArray(stepKeys) || stepKeys.length === 0) {
+                                throw new Error('No step keys available')
+                            }
+                            ps.setValue(stepKeys[0], p, val)
+                        }, { p: param, val: v })
+                        await page.waitForTimeout(400)
+                        const newErrors = filterVariantErrors(errors.slice(errorsBefore))
+                        totalChecks++
+                        suiteChecks++
+                        if (newErrors.length > 0) {
+                            totalFailures++
+                            console.log(`  FAIL ${param}=${v}: ${newErrors[0].slice(0, 200)}`)
+                        } else {
+                            suiteOk++
+                            console.log(`    ok ${param}=${v}`)
+                        }
+                    }
                 }
+                console.log(`[${suite.effect}] ${suiteOk}/${suiteChecks} variants OK`)
+            } finally {
+                page.off('console', errorListener)
+                page.off('pageerror', pageErrorListener)
             }
         }
-        console.log(`[${suite.effect}] ${suiteOk}/${suiteChecks} variants OK`)
 
-        page.off('console', errorListener)
-        page.off('pageerror', pageErrorListener)
+        console.log(`\n=== TOTAL: ${totalChecks - totalFailures}/${totalChecks} variants OK across ${SUITES.length} effects ===`)
+        if (suiteFailures > 0) {
+            console.log(`(${suiteFailures} suite(s) failed to load and were skipped)`)
+        }
+    } finally {
+        activeContext = null
+        activeUserDataDir = null
+        if (ctx) {
+            try { await ctx.close() } catch { /* already closed */ }
+        }
+        try { rmSync(userDataDir, { recursive: true, force: true }) } catch { /* already removed */ }
     }
-
-    console.log(`\n=== TOTAL: ${totalChecks - totalFailures}/${totalChecks} variants OK across ${SUITES.length} effects ===`)
-    if (suiteFailures > 0) {
-        console.log(`(${suiteFailures} suite(s) failed to load and were skipped)`)
-    }
-    await ctx.close()
-    activeContext = null
-    try { rmSync(userDataDir, { recursive: true, force: true }) } catch {}
     return totalFailures > 0 || suiteFailures > 0
 }
 
@@ -285,6 +344,9 @@ if (isDirectEntry()) {
     process.on('SIGTERM', () => { shutdownAndExit(143) })
     process.on('exit', () => {
         try { activeContext?.close() } catch { /* already closed */ }
+        if (activeUserDataDir) {
+            try { rmSync(activeUserDataDir, { recursive: true, force: true }) } catch { /* already removed */ }
+        }
         try { activeReleaseServer?.() } catch { /* already released */ }
     })
     main()
