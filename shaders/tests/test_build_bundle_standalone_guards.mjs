@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import * as standaloneMod from '../../scripts/build-standalone-cli.js'
 import { generateCoreModule, parseBundleShadersArgs } from '../../scripts/bundle-shaders.js'
@@ -73,4 +74,46 @@ test('build.js validates array CLI args and non-empty string distDir in buildMod
     assert.throws(() => buildModuleBundles(''), TypeError)
     assert.throws(() => buildModuleBundles('   '), TypeError)
     assert.throws(() => buildModuleBundles(null), TypeError)
+})
+
+test('build-standalone-cli rejects colliding SEA paths before mutating entryPath and guards isDirectEntry argv1', async () => {
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'sea-cfg-collide-'))
+    try {
+        const entry = path.join(tmp, 'bundle.cjs')
+        const blob = path.join(tmp, 'sea.blob')
+        const cfg = path.join(tmp, 'sea-config.json')
+        const shebangSrc = '#!/usr/bin/env node\nconsole.log(1)\n'
+        await fs.writeFile(entry, shebangSrc)
+
+        await assert.rejects(
+            () => standaloneMod.createSEAConfig(entry, blob, path.join(tmp, '.', 'bundle.cjs')),
+            /configPath must not match entryPath/,
+        )
+        assert.equal(await fs.readFile(entry, 'utf8'), shebangSrc)
+
+        await assert.rejects(
+            () => standaloneMod.createSEAConfig(entry, path.join(tmp, '.', 'bundle.cjs'), cfg),
+            /blobPath must not match entryPath/,
+        )
+        assert.equal(await fs.readFile(entry, 'utf8'), shebangSrc)
+        await assert.rejects(() => fs.stat(cfg), { code: 'ENOENT' })
+
+        await assert.rejects(
+            () => standaloneMod.createSEAConfig(entry, cfg, path.join(tmp, '.', 'sea-config.json')),
+            /blobPath must not match configPath/,
+        )
+        assert.equal(await fs.readFile(entry, 'utf8'), shebangSrc)
+        await assert.rejects(() => fs.stat(cfg), { code: 'ENOENT' })
+    } finally {
+        await fs.rm(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(typeof standaloneMod.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../../scripts/build-standalone-cli.js', import.meta.url))
+    assert.equal(standaloneMod.isDirectEntry(scriptPath), true)
+    assert.equal(standaloneMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(standaloneMod.isDirectEntry(''), false)
+    assert.equal(standaloneMod.isDirectEntry(null), false)
+    assert.equal(standaloneMod.isDirectEntry({}), false)
+    assert.equal(standaloneMod.isDirectEntry(123), false)
 })

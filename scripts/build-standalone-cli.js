@@ -82,6 +82,18 @@ export async function createSEAConfig(entryPath, blobPath, configPath = join(rep
   if (typeof configPath !== 'string' || !configPath.trim() || configPath.includes('\0')) {
     throw new TypeError('createSEAConfig requires a non-empty configPath string without NUL bytes')
   }
+  const resolvedEntry = resolve(entryPath)
+  const resolvedBlob = resolve(blobPath)
+  const resolvedConfig = resolve(configPath)
+  if (resolvedEntry === resolvedConfig) {
+    throw new Error(`createSEAConfig configPath must not match entryPath: ${configPath}`)
+  }
+  if (resolvedEntry === resolvedBlob) {
+    throw new Error(`createSEAConfig blobPath must not match entryPath: ${blobPath}`)
+  }
+  if (resolvedBlob === resolvedConfig) {
+    throw new Error(`createSEAConfig blobPath must not match configPath: ${blobPath}`)
+  }
   const entryStat = await stat(entryPath)
   if (typeof entryStat?.isFile === 'function' && !entryStat.isFile()) {
     throw new Error(`createSEAConfig entryPath must be a regular file: ${entryPath}`)
@@ -227,12 +239,12 @@ async function buildStandalone() {
   console.log('Run this build on each target platform to create all binaries.')
 }
 
-function isDirectEntry() {
-  if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1) return false
   try {
-    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+    return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
   } catch {
-    return resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    return resolve(argv1) === fileURLToPath(import.meta.url)
   }
 }
 
