@@ -357,7 +357,7 @@ jobs:
     runs-on:
       group: noisemaker-linux-gpu
       labels: [noisemaker-linux-gpu]
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       contents: read
     env:
@@ -385,6 +385,9 @@ jobs:
 
     - name: Verify declared storage texture targets on both GPU backends
       run: npm run test:shaders:storage-textures
+
+    - name: Verify simulation reproducibility across frame rates on WebGL2
+      run: node shaders/tests/test_simulation_reproducibility_render.mjs --backend webgl2
 
   gpu-linux-suites:
     name: Linux GPU (${{ matrix.suite }})

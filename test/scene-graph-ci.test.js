@@ -291,6 +291,11 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
     assert.match(linux, command, `${suite} runs unchanged on Linux`)
     assert.doesNotMatch(apple, command, `${suite} runs once per workflow`)
   }
+  const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts
+  assert.match(linux, /\n {4}timeout-minutes: 40\n/)
+  assert.ok(linux.includes('\n      run: node shaders/tests/test_simulation_reproducibility_render.mjs --backend webgl2\n'), 'gpu-linux runs WebGL2 simulation reproducibility directly')
+  assert.doesNotMatch(scripts['test:shaders:render:webgl2'], /test_simulation_reproducibility_render\.mjs/, 'software WebGL2 omits simulation reproducibility')
+  assert.ok(scripts['test:shaders:render'].includes('node shaders/tests/test_simulation_reproducibility_render.mjs --backend webgl2'), 'full render script keeps WebGL2 simulation reproducibility')
   for (const suite of ['render:webgpu', 'visual', 'pins', 'portable:gpu', 'alpha', 'orientation', 'classic-effects', 'particles']) {
     const command = new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm')
     assert.match(apple, command, `${suite} keeps its current hardware`)
