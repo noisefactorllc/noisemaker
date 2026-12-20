@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import * as unusedMod from '../../scripts/find-unused-shaders.js'
 import { DEFAULT_PACKAGE, parseValidatePortableArgs, readPackageDirectory, validatePortable } from '../../scripts/validate-portable.mjs'
@@ -113,4 +114,16 @@ test('find-unused-shaders skips blank/whitespace program names and guards isDire
     assert.equal(unusedMod.isDirectEntry(null), false)
     assert.equal(unusedMod.isDirectEntry(123), false)
     assert.equal(unusedMod.isDirectEntry('/tmp/unused\0.js'), false)
+})
+
+test('migrate-portable-effects exports isDirectEntry and guards non-string argv1', () => {
+    assert.equal(typeof migrateMod.isDirectEntry, 'function')
+    const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/migrate-portable-effects.mjs')
+    assert.equal(migrateMod.isDirectEntry(scriptPath), true)
+    assert.equal(migrateMod.isDirectEntry(''), false)
+    assert.equal(migrateMod.isDirectEntry(null), false)
+    assert.equal(migrateMod.isDirectEntry(123), false)
+    assert.equal(migrateMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(migrateMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(migrateMod.isDirectEntry(path.join(path.dirname(scriptPath), 'does-not-exist.mjs')), false)
 })
