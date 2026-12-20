@@ -1623,6 +1623,12 @@ test('preset-viewer handles cyclic/BigInt/Symbol formatPreset, null serializePre
   {
     const container = new MockElement('div')
     const canvas = new MockElement('canvas'); canvas.className = 'preset-viewer-canvas'
+    canvas.renderedLabel = null
+    canvas.getContext = () => ({
+      putImageData(img) { canvas.renderedLabel = img.label },
+      clearRect() { canvas.renderedLabel = null },
+      drawImage(srcCanvas) { canvas.renderedLabel = srcCanvas.renderedLabel },
+    })
     const select = new MockElement('select'); select.className = 'preset-viewer-select'
     const codeArea = new MockElement('pre'); codeArea.className = 'preset-viewer-code'
     const loading = new MockElement('div'); loading.className = 'preset-viewer-loading'
@@ -1641,7 +1647,9 @@ test('preset-viewer handles cyclic/BigInt/Symbol formatPreset, null serializePre
           is_effect() { return false }
         },
         PRESETS: () => ({ alpha: {}, beta: {} }),
-        Context: class {},
+        Context: class {
+          constructor(c) { this.canvas = c }
+        },
         rng: { setSeed() {} },
         render: (preset, _seed, opts) => {
           const idx = renderCall++
@@ -1657,7 +1665,18 @@ test('preset-viewer handles cyclic/BigInt/Symbol formatPreset, null serializePre
         readyState: 'complete',
         querySelector: () => ({ src: '/_static/noisemaker.js' }),
         querySelectorAll: (sel) => (sel === '.preset-viewer-container' ? [container] : []),
-        createElement: (tag) => new MockElement(tag),
+        createElement: (tag) => {
+          const el = new MockElement(tag)
+          if (tag === 'canvas') {
+            el.renderedLabel = null
+            el.getContext = () => ({
+              putImageData(img) { el.renderedLabel = img.label },
+              clearRect() { el.renderedLabel = null },
+              drawImage(srcCanvas) { el.renderedLabel = srcCanvas.renderedLabel },
+            })
+          }
+          return el
+        },
       },
       fetch: async () => ({
         ok: true,
@@ -1678,21 +1697,25 @@ test('preset-viewer handles cyclic/BigInt/Symbol formatPreset, null serializePre
     pendingRenders[0].opts.progressCallback(Number.POSITIVE_INFINITY)
     assert.equal(loading.textContent, 'Rendering...')
 
-    // Start beta while alpha is still pending; beta resolves first, stale alpha resolves later
+    // Start beta while alpha is still pending; beta draws and resolves first, stale alpha draws and resolves later
     select.value = 'beta'
     select.dispatch('change')
     for (let i = 0; i < 4; i++) await flushMicrotasks()
     assert.equal(pendingRenders.length, 2)
 
+    pendingRenders[1].opts.ctx.canvas.getContext('2d').putImageData({ label: 'beta' })
     pendingRenders[1].resolve()
     for (let i = 0; i < 4; i++) await flushMicrotasks()
     assert.match(codeArea.textContent, /"beta"/)
+    assert.equal(canvas.renderedLabel, 'beta')
     assert.equal(loading.style.display, 'none')
 
-    // Stale alpha resolution must not overwrite beta
+    // Stale alpha drawing before resolving must not overwrite beta on either codeArea or the visible canvas
+    pendingRenders[0].opts.ctx.canvas.getContext('2d').putImageData({ label: 'alpha' })
     pendingRenders[0].resolve()
     for (let i = 0; i < 4; i++) await flushMicrotasks()
     assert.match(codeArea.textContent, /"beta"/)
+    assert.equal(canvas.renderedLabel, 'beta')
 
     // Prototype-named preset must not match Object.prototype
     select.value = 'toString'

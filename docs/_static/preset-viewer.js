@@ -512,9 +512,12 @@
                     renderPreset = basePreset;
                 }
                 
-                // Render exactly like demo/js does
+                // Render into a scratch canvas so a stale render cannot paint over a newer selection.
                 updateRenderProgress(30);
-                const ctx = new Context(canvas);
+                const scratchCanvas = document.createElement('canvas');
+                scratchCanvas.width = canvas.width;
+                scratchCanvas.height = canvas.height;
+                const ctx = new Context(scratchCanvas);
                 await render(renderPreset, seed, {
                     width: canvas.width,
                     height: canvas.height,
@@ -527,6 +530,15 @@
                 });
                 if (currentGeneration !== renderGeneration) {
                     return;
+                }
+                const displayCtx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+                if (displayCtx && typeof displayCtx.drawImage === 'function') {
+                    canvas.width = scratchCanvas.width;
+                    canvas.height = scratchCanvas.height;
+                    if (typeof displayCtx.clearRect === 'function') {
+                        displayCtx.clearRect(0, 0, canvas.width, canvas.height);
+                    }
+                    displayCtx.drawImage(scratchCanvas, 0, 0);
                 }
                 updateRenderProgress(100);
 
