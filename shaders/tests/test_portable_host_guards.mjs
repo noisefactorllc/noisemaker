@@ -838,3 +838,172 @@ test('readPackage rejects detached ArrayBuffer/view responses on directory and z
     )
     assert.equal(fetched, false)
 })
+
+test('startPortableHost guards non-function DOM/window/realm methods, null-source messages, and whitespace/NUL __portableSelectEffect args', async () => {
+    const { startPortableHost } = await import('../../demo/shaders/lib/portable-host.js')
+    const prevWindow = globalThis.window
+    const prevDocument = globalThis.document
+    const prevLocation = globalThis.location
+    const prevFetch = globalThis.fetch
+    const prevSetInterval = globalThis.setInterval
+    const prevSetTimeout = globalThis.setTimeout
+
+    const defBytes = new TextEncoder().encode(JSON.stringify({ passes: {} }))
+    const makeFetch = (ok = true) => async (url) => {
+        if (ok && String(url).endsWith('/definition.json')) {
+            return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => defBytes.buffer }
+        }
+        return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) }
+    }
+
+    try {
+        globalThis.location = { href: 'http://localhost/demo/shaders/package.html?package=/pkg/', origin: 'http://localhost', search: '?package=/pkg/' }
+        globalThis.setInterval = () => 1
+
+        // 1. Non-function document.getElementById = 1 and window.addEventListener = 1 at startup
+        globalThis.fetch = makeFetch(false)
+        globalThis.document = { getElementById: 1, createElement: () => ({}) }
+        globalThis.window = { addEventListener: 1, removeEventListener: 1 }
+        assert.doesNotThrow(() => startPortableHost())
+        await new Promise(r => setTimeout(r, 10))
+
+        // 2. __portableSelectEffect rejects whitespace, NUL-byte, and invalid options.url values
+        for (const badId of ['   ', 'fx\0bad']) {
+            await assert.rejects(
+                () => globalThis.window.__portableSelectEffect(badId),
+                err => err instanceof TypeError && /non-empty string id/.test(err.message),
+            )
+        }
+        for (const badUrl of ['   ', '/pkg/\0bad', 123]) {
+            await assert.rejects(
+                () => globalThis.window.__portableSelectEffect('fx', { url: badUrl }),
+                err => err instanceof TypeError && /options\.url must be a non-empty string/.test(err.message),
+            )
+        }
+
+        // 3. Pre-realm source: undefined edit injection, detached contentWindow: null accepted spoof,
+        //    and non-function frames.appendChild / frame.remove / frame.classList.add / postMessage / setPaused / removeEventListener
+        const messageListeners = []
+        const postedToFrame = []
+        const framesCreated = []
+        let frameIndex = 0
+        const statusEl = { textContent: '', className: '' }
+        const fakeWindow = {
+            addEventListener(type, fn) { if (type === 'message') messageListeners.push(fn) },
+            removeEventListener: 1,
+        }
+        globalThis.window = fakeWindow
+        globalThis.fetch = makeFetch(true)
+        globalThis.document = {
+            getElementById(id) {
+                if (id === 'status') return statusEl
+                if (id === 'realms') return { appendChild: 1 }
+                return null
+            },
+            createElement() {
+                const idx = frameIndex++
+                const frame = idx === 0
+                    ? {
+                        classList: { add: 1 },
+                        contentWindow: null,
+                        remove: 1,
+                    }
+                    : idx === 1
+                        ? {
+                            classList: { add: 1 },
+                            contentWindow: {
+                                postMessage(msg) { postedToFrame.push(msg) },
+                                __portableRealm: { setPaused: 1, setPausedTime: 1 },
+                            },
+                            remove: 1,
+                        }
+                        : {
+                            classList: { add: 1 },
+                            contentWindow: { postMessage: 1 },
+                            remove: 1,
+                        }
+                framesCreated.push(frame)
+                return frame
+            },
+        }
+
+        startPortableHost()
+        await new Promise(r => setTimeout(r, 20))
+        assert.equal(framesCreated.length, 1)
+
+        // Before any realm is visible, an edit with source: undefined must be ignored
+        for (const fn of [...messageListeners]) {
+            fn({ origin: 'http://localhost', source: undefined, data: { source: 'portable-viewer', type: 'edit', name: 'preRealmEdit', value: 99 } })
+        }
+
+        // While frame0.contentWindow is null, an accepted message with source: null must be ignored
+        for (const fn of [...messageListeners]) {
+            fn({ origin: 'http://localhost', source: null, data: { source: 'portable-viewer', type: 'accepted', revision: 1, func: 'spoof', backend: 'glsl' } })
+        }
+        await new Promise(r => setTimeout(r, 10))
+        assert.notEqual(statusEl.className, 'success')
+
+        // Attach a real contentWindow on frame0 and fail revision 1 to exercise frame.remove = 1 and removeEventListener = 1
+        const win0 = {}
+        framesCreated[0].contentWindow = win0
+        for (const fn of [...messageListeners]) {
+            fn({ origin: 'http://localhost', source: win0, data: { source: 'portable-viewer', type: 'failed', revision: 1, error: 'boom' } })
+        }
+        await new Promise(r => setTimeout(r, 10))
+        assert.equal(statusEl.className, 'error')
+
+        // Revision 2 (frame1): verify preRealmEdit was NOT injected, accept with classList.add = 1, and call setPaused/setPausedTime = 1
+        const load2 = fakeWindow.__portableSelectEffect('pkg', { url: '/pkg/' })
+        await new Promise(r => setTimeout(r, 20))
+        assert.equal(framesCreated.length, 2)
+        const frame1 = framesCreated[1]
+        for (const fn of [...messageListeners]) {
+            fn({ origin: 'http://localhost', source: frame1.contentWindow, data: { source: 'portable-viewer', type: 'ready' } })
+        }
+        assert.equal(postedToFrame.length, 1)
+        assert.equal(Object.hasOwn(postedToFrame[0].edits, 'preRealmEdit'), false)
+        for (const fn of [...messageListeners]) {
+            fn({ origin: 'http://localhost', source: frame1.contentWindow, data: { source: 'portable-viewer', type: 'accepted', revision: 2, func: 'fx1', backend: 'glsl' } })
+        }
+        assert.deepEqual(await load2, { ok: true })
+        assert.equal(fakeWindow.__portableSetPaused(true), undefined)
+        assert.equal(fakeWindow.__portableSetPausedTime(0.5), undefined)
+
+        // Revision 3 (frame2, contentWindow.postMessage = 1): trigger both ready postMessage and post-accept edits-replay postMessage
+        const load3 = fakeWindow.__portableSelectEffect('pkg', { url: '/pkg/' })
+        await new Promise(r => setTimeout(r, 20))
+        assert.equal(framesCreated.length, 3)
+        const frame2 = framesCreated[2]
+        for (const fn of [...messageListeners]) {
+            fn({ origin: 'http://localhost', source: frame2.contentWindow, data: { source: 'portable-viewer', type: 'ready' } })
+        }
+        // Emit a real edit from still-visible frame1 so edits !== sentEdits when frame2 is accepted
+        for (const fn of [...messageListeners]) {
+            fn({ origin: 'http://localhost', source: frame1.contentWindow, data: { source: 'portable-viewer', type: 'edit', name: 'gain', value: 0.4 } })
+        }
+        for (const fn of [...messageListeners]) {
+            fn({ origin: 'http://localhost', source: frame2.contentWindow, data: { source: 'portable-viewer', type: 'accepted', revision: 3, func: 'fx2', backend: 'glsl' } })
+        }
+        assert.deepEqual(await load3, { ok: true })
+
+        // 4. Non-function window.addEventListener = 1 inside loadRevision must not throw
+        fakeWindow.addEventListener = 1
+        globalThis.setTimeout = (fn) => {
+            queueMicrotask(fn)
+            return 1
+        }
+        const load4 = await fakeWindow.__portableSelectEffect('pkg', { url: '/pkg/' })
+        assert.match(load4.error, /did not start or report/)
+    } finally {
+        globalThis.setTimeout = prevSetTimeout
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        else delete globalThis.window
+        if (prevDocument !== undefined) globalThis.document = prevDocument
+        else delete globalThis.document
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+        else delete globalThis.location
+        if (prevFetch !== undefined) globalThis.fetch = prevFetch
+        else delete globalThis.fetch
+        globalThis.setInterval = prevSetInterval
+    }
+})

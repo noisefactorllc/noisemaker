@@ -326,8 +326,8 @@ export function startPortableHost() {
     if (typeof window === 'undefined' || typeof document === 'undefined' || typeof location === 'undefined') {
         throw new Error('startPortableHost requires a browser window, document, and location')
     }
-    const statusEl = document.getElementById('status')
-    const frames = document.getElementById('realms')
+    const statusEl = typeof document.getElementById === 'function' ? document.getElementById('status') : null
+    const frames = typeof document.getElementById === 'function' ? document.getElementById('realms') : null
 
     const params = new URLSearchParams(location.search)
     let packageUrl = resolvePackageUrl(params.get('package'))
@@ -379,7 +379,7 @@ function createRealm(backend) {
     const src = new URL(REALM_URL)
     src.searchParams.set('backend', backend)
     frame.src = src.href
-    frames?.appendChild(frame)
+    if (typeof frames?.appendChild === 'function') frames.appendChild(frame)
     return frame
 }
 
@@ -392,7 +392,7 @@ async function disposeRealm(frame) {
     } catch {
         // A realm that never started has nothing to dispose.
     }
-    frame.remove()
+    if (typeof frame.remove === 'function') frame.remove()
 }
 
 // A realm that has not started and reported on its revision by then is
@@ -451,11 +451,13 @@ async function loadRevision(revision) {
         let timer = null
         const finish = result => {
             clearTimeout(timer)
-            window.removeEventListener('message', onMessage)
+            if (typeof window.removeEventListener === 'function') {
+                window.removeEventListener('message', onMessage)
+            }
             resolve(result)
         }
         const onMessage = event => {
-            if (event.source !== frame.contentWindow || event.origin !== location.origin) return
+            if (!frame.contentWindow || event.source !== frame.contentWindow || event.origin !== location.origin) return
             const message = event.data
             if (ownProp(message, 'source') !== SOURCE) return
             const msgType = ownProp(message, 'type')
@@ -463,8 +465,10 @@ async function loadRevision(revision) {
             if (msgType === 'ready') {
                 const entries = [...files].map(([path, buffer]) => [path, buffer.slice(0)])
                 sentEdits = edits
-                frame.contentWindow?.postMessage({ source: SOURCE, type: 'load', revision, files: entries, edits: { ...edits } },
-                    location.origin, entries.map(([, buffer]) => buffer))
+                if (typeof frame.contentWindow?.postMessage === 'function') {
+                    frame.contentWindow.postMessage({ source: SOURCE, type: 'load', revision, files: entries, edits: { ...edits } },
+                        location.origin, entries.map(([, buffer]) => buffer))
+                }
             } else if (msgType === 'accepted' && msgRevision === revision) {
                 finish({ ok: true, func: ownProp(message, 'func'), backend: ownProp(message, 'backend') })
             } else if (msgType === 'failed' && (msgRevision === revision || msgRevision === null)) {
@@ -475,7 +479,9 @@ async function loadRevision(revision) {
         }
         candidate = { frame, revision, cancel: () => finish(SUPERSEDED) }
         timer = setTimeout(() => finish({ error: 'The viewer frame did not start or report on the package in time' }), REALM_TIMEOUT_MS)
-        window.addEventListener('message', onMessage)
+        if (typeof window.addEventListener === 'function') {
+            window.addEventListener('message', onMessage)
+        }
     })
     if (candidate?.frame === frame) candidate = null
     // A final revision check: only the latest revision replaces the visible realm.
@@ -491,10 +497,12 @@ async function loadRevision(revision) {
     }
     const previous = visible
     visible = { frame, revision }
-    frame.classList.add('active')
+    if (typeof frame.classList?.add === 'function') frame.classList.add('active')
     currentBackend = outcome.backend
     // Edits made in the previous realm while this one compiled.
-    if (edits !== sentEdits) frame.contentWindow?.postMessage({ source: SOURCE, type: 'edits', edits: { ...edits } }, location.origin)
+    if (edits !== sentEdits && typeof frame.contentWindow?.postMessage === 'function') {
+        frame.contentWindow.postMessage({ source: SOURCE, type: 'edits', edits: { ...edits } }, location.origin)
+    }
     await disposeRealm(previous?.frame)
     pipelineGeneration++
     setStatus(`Loaded: user.${safeString(outcome.func)} (${outcome.backend === 'wgsl' ? 'WebGPU' : 'WebGL'})`, 'success')
@@ -502,21 +510,24 @@ async function loadRevision(revision) {
 }
 
 // Edits of the visible realm's package steps, replayed in later realms.
-window.addEventListener('message', event => {
-    if (event.origin !== location.origin || event.source !== visible?.frame?.contentWindow) return
-    const message = event.data
-    const editName = ownProp(message, 'name')
-    if (
-        ownProp(message, 'source') === SOURCE &&
-        ownProp(message, 'type') === 'edit' &&
-        typeof editName === 'string' &&
-        editName !== '__proto__' &&
-        editName !== 'constructor' &&
-        editName !== 'prototype'
-    ) {
-        edits = Object.assign(Object.create(null), edits, { [editName]: ownProp(message, 'value') })
-    }
-})
+if (typeof window.addEventListener === 'function') {
+    window.addEventListener('message', event => {
+        const visibleSource = visible?.frame?.contentWindow
+        if (!visibleSource || event.origin !== location.origin || event.source !== visibleSource) return
+        const message = event.data
+        const editName = ownProp(message, 'name')
+        if (
+            ownProp(message, 'source') === SOURCE &&
+            ownProp(message, 'type') === 'edit' &&
+            typeof editName === 'string' &&
+            editName !== '__proto__' &&
+            editName !== 'constructor' &&
+            editName !== 'prototype'
+        ) {
+            edits = Object.assign(Object.create(null), edits, { [editName]: ownProp(message, 'value') })
+        }
+    })
+}
 
 // The harness's loads run one at a time, and the poll waits for them. A poll
 // that finds an edit while its own reload is still loading starts the newer
@@ -599,22 +610,31 @@ Object.defineProperty(window, '__portableCurrentEffect', {
 })
 Object.defineProperty(window, '__portablePipelineGeneration', { get: () => pipelineGeneration, configurable: true })
 window.__portableCurrentBackend = () => realm()?.renderer?.backend ?? currentBackend
-window.__portableSetPaused = paused => realm()?.setPaused(paused)
-window.__portableSetPausedTime = time => realm()?.setPausedTime(time)
+window.__portableSetPaused = paused => {
+    const currentRealm = realm()
+    return typeof currentRealm?.setPaused === 'function' ? currentRealm.setPaused(paused) : undefined
+}
+window.__portableSetPausedTime = time => {
+    const currentRealm = realm()
+    return typeof currentRealm?.setPausedTime === 'function' ? currentRealm.setPausedTime(time) : undefined
+}
 // Select an effect by its id and the URL its directory is served at.
 window.__portableSelectEffect = (id, options = {}) => runLoad(() => {
     const opts = isRecord(options) ? options : {}
     const rawUrl = ownProp(opts, 'url')
-    const explicitUrl = typeof rawUrl === 'string' && rawUrl ? rawUrl : ''
-    if (!explicitUrl && (typeof id !== 'string' || !id)) {
+    if (rawUrl !== undefined && rawUrl !== null && (typeof rawUrl !== 'string' || !rawUrl.trim() || rawUrl.includes('\0'))) {
+        throw new TypeError('__portableSelectEffect options.url must be a non-empty string without NUL bytes')
+    }
+    const explicitUrl = typeof rawUrl === 'string' ? rawUrl.trim() : ''
+    if (!explicitUrl && (typeof id !== 'string' || !id.trim() || id.includes('\0'))) {
         throw new TypeError('__portableSelectEffect requires a non-empty string id or options.url')
     }
-    const url = resolvePackageUrl(explicitUrl || `../${id}/`)
+    const url = resolvePackageUrl(explicitUrl || `../${id.trim()}/`)
     if (url.href !== packageUrl.href) {
         packageUrl = url
         edits = Object.create(null)
     }
-    currentEffectId = typeof id === 'string' ? id : effectIdOf(url)
+    currentEffectId = typeof id === 'string' && id.trim() && !id.includes('\0') ? id.trim() : effectIdOf(url)
 })
 // Show the package on another backend. A package without that language for
 // every program is refused.
