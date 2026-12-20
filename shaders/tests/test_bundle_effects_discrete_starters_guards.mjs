@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 
 import {
@@ -62,4 +65,24 @@ test('check-w25-starters guards array definitions/textures/non-object outputs an
     await assert.rejects(() => checkCatalogStarters(''), TypeError)
     await assert.rejects(() => checkCatalogStarters('   '), TypeError)
     await assert.rejects(() => checkCatalogStarters(null), TypeError)
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-starters-dir-guards-'))
+    const fileRoot = path.join(tmpRoot, 'not-a-dir')
+    const missingRoot = path.join(tmpRoot, 'missing-root')
+    const repoRoot = path.join(tmpRoot, 'repo')
+    const wavesDir = path.join(repoRoot, 'shaders', 'tests', 'fixtures', 'w25')
+    try {
+        fs.writeFileSync(fileRoot, 'not a directory\n')
+        await assert.rejects(() => checkCatalogStarters(fileRoot), /requires an existing repoRoot directory/)
+        await assert.rejects(() => checkCatalogStarters(missingRoot), /requires an existing repoRoot directory/)
+
+        fs.mkdirSync(wavesDir, { recursive: true })
+        fs.writeFileSync(
+            path.join(wavesDir, 'waves.json'),
+            JSON.stringify({ scopeSets: { starters: ['synth/noise\0bad'] } }),
+        )
+        await assert.rejects(() => checkCatalogStarters(repoRoot), TypeError)
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })

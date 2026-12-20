@@ -30,8 +30,25 @@ const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 function formatDiagnostic(value) {
-    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+    if (typeof value === 'bigint') return `${value}n`
     try {
         return String(value)
     } catch {
@@ -41,6 +58,22 @@ function formatDiagnostic(value) {
             return '[unformattable]'
         }
     }
+}
+
+function extractErrorText(error) {
+    if (error && (typeof error === 'object' || typeof error === 'function')) {
+        try {
+            if (typeof error.stack === 'string' && error.stack) return error.stack
+        } catch {
+            // Fall through to message/diagnostic formatting.
+        }
+        try {
+            if (typeof error.message === 'string' && error.message) return error.message
+        } catch {
+            // Fall through to safe diagnostic formatting.
+        }
+    }
+    return formatDiagnostic(error)
 }
 
 function setOwnProperty(obj, key, value) {
@@ -86,7 +119,7 @@ async function registerCatalogForCheck(repoRoot) {
 
     for (const entry of catalog) {
         const modPath = path.join(repoRoot, 'shaders/effects', entry.effectId, 'definition.js')
-        if (!fs.existsSync(modPath) || !fs.statSync(modPath).isFile()) continue
+        if (!isRegularFile(modPath)) continue
         const { default: exported } = await import(pathToFileURL(modPath).href)
         const instance = typeof exported === 'function' ? new exported() : exported
         const [namespace] = entry.effectId.split('/')
@@ -126,6 +159,9 @@ export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('checkCatalogStarters requires a non-empty repoRoot path without NUL bytes')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkCatalogStarters requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const waves = readW25Waves(repoRoot)
     if (!isRecord(waves)) {
         throw new Error(`Missing or invalid wave file at ${path.join(repoRoot, W25_WAVES_RELATIVE)}`)
@@ -138,8 +174,13 @@ export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
     const starterIds = []
     if (Array.isArray(rawStarters)) {
         for (let i = 0; i < rawStarters.length; i++) {
-            if (!Object.hasOwn(rawStarters, i) || typeof rawStarters[i] !== 'string' || !rawStarters[i].trim()) {
-                throw new TypeError('waves.scopeSets.starters entries must be non-empty strings')
+            if (
+                !Object.hasOwn(rawStarters, i) ||
+                typeof rawStarters[i] !== 'string' ||
+                !rawStarters[i].trim() ||
+                rawStarters[i].includes('\0')
+            ) {
+                throw new TypeError('waves.scopeSets.starters entries must be non-empty strings without NUL bytes')
             }
             starterIds.push(rawStarters[i])
         }
@@ -250,7 +291,7 @@ async function main() {
     if (args.writeExpected) {
         const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const waveFile = readW25Waves(REPO_ROOT)
-        if (!isRecord(waveFile)) {
+        if (!isRecord(waveFile) || !isRegularFile(wavePath)) {
             throw new Error(`Missing or invalid wave file at ${wavePath}`)
         }
         const existingExpected = ownProp(waveFile, 'expectedFailures')
@@ -287,7 +328,7 @@ function isDirectEntry() {
 
 if (isDirectEntry()) {
     main().catch(err => {
-        console.error(err?.stack || formatDiagnostic(err))
+        console.error(extractErrorText(err))
         process.exit(1)
     })
 }
