@@ -270,7 +270,7 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
     if (!isPlainRecord(manifest)) {
         throw new Error(`${MANIFEST_RELATIVE} must be a JSON object`)
     }
-    const catalog = await readPortableCatalog({ root: repoRoot })
+    const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     const allIds = catalog.map((entry) => entry.effectId).sort(compareNames)
     const idSet = new Set(allIds)
 

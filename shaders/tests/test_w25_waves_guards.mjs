@@ -216,3 +216,17 @@ test('w25-waves guards directory-named JSON files, file-backed roots, invalid aw
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('computeW25ScopeAndWaves reads the requested repoRoot effects directory instead of falling back to the repository catalog', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-waves-effects-root-'))
+    try {
+        fs.mkdirSync(path.join(tmp, 'shaders', 'effects'), { recursive: true })
+        fs.writeFileSync(path.join(tmp, 'shaders', 'effects', 'manifest.json'), '{}\n')
+        await assert.rejects(
+            () => computeW25ScopeAndWaves(tmp),
+            /Missing camera renderer\(s\) in catalog/,
+        )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
