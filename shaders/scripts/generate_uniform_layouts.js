@@ -216,28 +216,43 @@ export function findAllEffects(effectsRoot = EFFECTS_ROOT) {
     return effects
 }
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Format a single layout as JavaScript object entries.
  */
 function formatLayoutEntries(layout, indent = '        ') {
-    if (!layout || typeof layout !== 'object' || Array.isArray(layout)) {
+    if (!isRecord(layout)) {
         throw new TypeError('formatLayoutEntries requires a plain layout object')
     }
     const entries = Object.entries(layout)
     for (const [name, spec] of entries) {
-        if (!spec || typeof spec !== 'object' || Array.isArray(spec) || typeof spec.components !== 'string' || !spec.components.length) {
+        const components = ownProp(spec, 'components')
+        if (!isRecord(spec) || typeof components !== 'string' || !components.length) {
             throw new TypeError(`Invalid uniform layout spec for ${name}`)
         }
     }
+    const compOrder = { x: 0, y: 1, z: 2, w: 3 }
     entries.sort((a, b) => {
-            // Sort by slot, then by component
-            if (a[1].slot !== b[1].slot) return a[1].slot - b[1].slot
-            const compOrder = { x: 0, y: 1, z: 2, w: 3 }
-            return compOrder[a[1].components[0]] - compOrder[b[1].components[0]]
-        })
+        // Sort by slot, then by component
+        const slotA = ownProp(a[1], 'slot')
+        const slotB = ownProp(b[1], 'slot')
+        if (slotA !== slotB) return slotA - slotB
+        const compA = ownProp(a[1], 'components')[0]
+        const compB = ownProp(b[1], 'components')[0]
+        const orderA = Object.hasOwn(compOrder, compA) ? compOrder[compA] : 4
+        const orderB = Object.hasOwn(compOrder, compB) ? compOrder[compB] : 4
+        return orderA - orderB
+    })
 
     return entries.map(([name, spec]) => {
-        return `${indent}${name}: { slot: ${spec.slot}, components: '${spec.components}' }`
+        return `${indent}${name}: { slot: ${ownProp(spec, 'slot')}, components: '${ownProp(spec, 'components')}' }`
     }).join(',\n')
 }
 
@@ -245,11 +260,13 @@ function formatLayoutEntries(layout, indent = '        ') {
  * Format layouts for output - chooses between single layout and per-program layouts.
  */
 export function formatLayouts(result) {
-    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+    if (!isRecord(result)) {
         throw new TypeError('formatLayouts requires a layout result object')
     }
-    const { programs, isSingleProgram, areLayoutsIdentical } = result
-    if (!programs || typeof programs !== 'object' || Array.isArray(programs)) {
+    const programs = ownProp(result, 'programs')
+    const isSingleProgram = ownProp(result, 'isSingleProgram')
+    const areLayoutsIdentical = ownProp(result, 'areLayoutsIdentical')
+    if (!isRecord(programs)) {
         throw new TypeError('formatLayouts requires a programs object')
     }
     const programNames = Object.keys(programs)
@@ -291,8 +308,8 @@ export function parseGenerateUniformLayoutsArgs(args = []) {
     if (args.length === 0) {
         throw new Error(USAGE)
     }
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }

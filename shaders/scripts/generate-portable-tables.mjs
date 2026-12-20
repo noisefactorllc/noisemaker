@@ -66,70 +66,105 @@ const RESOURCE = {
     sampler: ['``samplerTypes``', 'WebGPU', 'The sampler of a sampled WGSL input (see ``samplerTypes``).'],
 }
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+
+function safeString(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
 
 // The accepted values of a schema node, as reStructuredText.
 export function describeSchemaNode(node, defs = {}, seen = new Set()) {
-    if (!node || typeof node !== 'object' || Array.isArray(node)) {
+    if (!isRecord(node)) {
         throw new TypeError('Schema node must be a plain object')
     }
-    if (!defs || typeof defs !== 'object' || Array.isArray(defs)) {
+    if (!isRecord(defs)) {
         throw new TypeError('Schema defs must be a plain object')
     }
     if (!(seen instanceof Set)) {
         throw new TypeError('Schema seen must be a Set')
     }
-    if (node.$ref) {
-        const refName = typeof node.$ref === 'string' ? node.$ref.split('/').pop() : ''
+    const ref = ownProp(node, '$ref')
+    if (ref) {
+        const refName = typeof ref === 'string' ? ref.split('/').pop() : ''
         if (!refName || !hasOwn(defs, refName)) {
-            throw new Error(`Unknown schema $ref: ${String(node.$ref)}`)
+            throw new Error(`Unknown schema $ref: ${safeString(ref)}`)
         }
         if (seen.has(refName)) {
-            throw new Error(`Cyclic schema $ref: ${String(node.$ref)}`)
+            throw new Error(`Cyclic schema $ref: ${safeString(ref)}`)
         }
         const nextSeen = new Set(seen)
         nextSeen.add(refName)
         return describeSchemaNode(defs[refName], defs, nextSeen)
     }
     if (hasOwn(node, 'enum')) {
-        if (!Array.isArray(node.enum)) {
+        const enumValues = node.enum
+        if (!Array.isArray(enumValues)) {
             throw new TypeError('Schema node.enum must be an array')
         }
-        return node.enum.map(value => `\`\`${JSON.stringify(value)}\`\``).join(', ')
+        const parts = []
+        for (let i = 0; i < enumValues.length; i++) {
+            if (!Object.hasOwn(enumValues, i)) {
+                throw new TypeError('Schema node.enum must not contain sparse holes')
+            }
+            parts.push(`\`\`${JSON.stringify(enumValues[i])}\`\``)
+        }
+        return parts.join(', ')
     }
     if (hasOwn(node, 'const')) return `\`\`${JSON.stringify(node.const)}\`\``
     if (hasOwn(node, 'anyOf')) {
-        if (!Array.isArray(node.anyOf)) {
+        const anyOfOptions = node.anyOf
+        if (!Array.isArray(anyOfOptions)) {
             throw new TypeError('Schema node.anyOf must be an array')
         }
-        return node.anyOf.map(option => describeSchemaNode(option, defs, seen)).join('; or ')
+        const parts = []
+        for (let i = 0; i < anyOfOptions.length; i++) {
+            if (!Object.hasOwn(anyOfOptions, i)) {
+                throw new TypeError('Schema node.anyOf must not contain sparse holes')
+            }
+            parts.push(describeSchemaNode(anyOfOptions[i], defs, seen))
+        }
+        return parts.join('; or ')
     }
-    if (node.type === 'integer') return node.minimum === 1 ? 'positive integer' : 'integer'
-    if (node.type === 'number') return node.exclusiveMinimum === 0 ? 'number above 0' : 'number'
-    if (node.type === 'boolean') return 'boolean'
-    if (node.type === 'string') return node.pattern === grammar.IDENTIFIER_PATTERN ? 'DSL identifier' : (node.minLength ? 'nonempty string' : 'string')
-    if (node.type === 'array') {
-        const bounds = node.minItems === node.maxItems ? `${node.minItems}` : `${node.minItems ?? 0} to ${node.maxItems ?? 'any number of'}`
-        const items = hasOwn(node, 'items') && node.items !== undefined ? node.items : {}
-        if (!items || typeof items !== 'object' || Array.isArray(items)) {
+    const nodeType = ownProp(node, 'type')
+    if (nodeType === 'integer') return ownProp(node, 'minimum') === 1 ? 'positive integer' : 'integer'
+    if (nodeType === 'number') return ownProp(node, 'exclusiveMinimum') === 0 ? 'number above 0' : 'number'
+    if (nodeType === 'boolean') return 'boolean'
+    if (nodeType === 'string') return ownProp(node, 'pattern') === grammar.IDENTIFIER_PATTERN ? 'DSL identifier' : (ownProp(node, 'minLength') ? 'nonempty string' : 'string')
+    if (nodeType === 'array') {
+        const minItems = ownProp(node, 'minItems')
+        const maxItems = ownProp(node, 'maxItems')
+        const bounds = minItems === maxItems ? `${minItems}` : `${minItems ?? 0} to ${maxItems ?? 'any number of'}`
+        const rawItems = ownProp(node, 'items')
+        const items = rawItems !== undefined ? rawItems : {}
+        if (!isRecord(items)) {
             throw new TypeError('Schema node.items must be a plain object')
         }
         return `array of ${bounds} items, each: ${describeSchemaNode(items, defs, seen)}`
     }
-    if (node.type === 'object') {
-        if (hasOwn(node, 'properties') && node.properties !== undefined) {
-            if (!node.properties || typeof node.properties !== 'object' || Array.isArray(node.properties)) {
+    if (nodeType === 'object') {
+        const props = ownProp(node, 'properties')
+        const additionalProperties = ownProp(node, 'additionalProperties')
+        if (props !== undefined) {
+            if (!isRecord(props)) {
                 throw new TypeError('Schema node.properties must be a plain object')
             }
-            if (node.additionalProperties === false) {
-                return `object with ${Object.keys(node.properties).map(key => `\`\`${key}\`\``).join(', ')}`
+            if (additionalProperties === false) {
+                return `object with ${Object.keys(props).map(key => `\`\`${key}\`\``).join(', ')}`
             }
         }
-        if (hasOwn(node, 'additionalProperties') && node.additionalProperties !== undefined && typeof node.additionalProperties !== 'boolean') {
-            if (!node.additionalProperties || typeof node.additionalProperties !== 'object' || Array.isArray(node.additionalProperties)) {
+        if (additionalProperties !== undefined && typeof additionalProperties !== 'boolean') {
+            if (!isRecord(additionalProperties)) {
                 throw new TypeError('Schema node.additionalProperties must be a boolean or plain object')
             }
-            return `object of names to: ${describeSchemaNode(node.additionalProperties, defs, seen)}`
+            return `object of names to: ${describeSchemaNode(additionalProperties, defs, seen)}`
         }
         return 'object'
     }
@@ -178,10 +213,11 @@ export function parseGeneratePortableTablesArgs(args = []) {
         throw new TypeError('parseGeneratePortableTablesArgs requires an argument array')
     }
     let check = false
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
+        const arg = args[i]
         if (arg === '--check') {
             if (check) {
                 throw new Error('--check may only be passed once')

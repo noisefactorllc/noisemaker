@@ -24,12 +24,19 @@ const caseDir = path.resolve(here, '../tests/pin-cases')
 const baselineDir = path.resolve(here, '../tests/pin-baselines')
 const tool = path.resolve(here, 'pin-effect-pixels.mjs')
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 export function parseRunPinChecksArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseRunPinChecksArgs requires an argument array')
     }
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }
@@ -61,10 +68,12 @@ export function collectPinCases(casesRoot = caseDir, baselinesRoot = baselineDir
 }
 
 export function runPinChecks(options = {}) {
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isRecord(options)) {
         throw new TypeError('runPinChecks options must be an object')
     }
-    const { casesRoot = caseDir, baselinesRoot = baselineDir, toolPath = tool } = options
+    const casesRoot = ownOrDefault(options, 'casesRoot', caseDir)
+    const baselinesRoot = ownOrDefault(options, 'baselinesRoot', baselineDir)
+    const toolPath = ownOrDefault(options, 'toolPath', tool)
     if (typeof toolPath !== 'string' || !toolPath.trim() || toolPath.includes('\0')) {
         throw new TypeError('toolPath must be a non-empty string without NUL bytes')
     }

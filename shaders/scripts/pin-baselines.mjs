@@ -20,23 +20,31 @@ const PARITY_FIELDS = ['effects', 'dsl', 'surface', 'resolution', 'settleMs', 't
  *   parity case shape and audio, or null to leave them to the case's file
  * @returns {string[]}
  */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+
 export function pinCaseErrors(pinCase, target, otherFields = null) {
-    if (!pinCase || typeof pinCase !== 'object' || Array.isArray(pinCase)) {
+    if (!isRecord(pinCase)) {
         return ['pin case must be a plain object']
     }
     if (otherFields !== null && !Array.isArray(otherFields)) {
         throw new TypeError('pinCaseErrors otherFields must be an array or null')
     }
-    if (otherFields && otherFields.some((field) => typeof field !== 'string' || !field.trim())) {
-        throw new TypeError('pinCaseErrors otherFields entries must be non-empty strings')
+    if (otherFields) {
+        for (let i = 0; i < otherFields.length; i++) {
+            if (!Object.hasOwn(otherFields, i) || typeof otherFields[i] !== 'string' || !otherFields[i].trim()) {
+                throw new TypeError('pinCaseErrors otherFields entries must be non-empty strings')
+            }
+        }
     }
     const fields = Object.fromEntries(
         PARITY_FIELDS
             .filter((field) => Object.hasOwn(pinCase, field) && pinCase[field] !== undefined)
             .map((field) => [field, pinCase[field]])
     )
+    const ownControl = ownProp(pinCase, 'control')
     const errors = validateParityCase({ schemaVersion: 1, epsilon: 0, requireColorVariation: true, ...fields }, target)
-        .filter((error) => !(pinCase.control === undefined && error.startsWith('parity case control ')))
+        .filter((error) => !(ownControl === undefined && error.startsWith('parity case control ')))
     if (otherFields) {
         const known = new Set([...PARITY_FIELDS, 'schemaVersion', 'epsilon', 'requireColorVariation', 'audio', ...otherFields])
         for (const key of Object.keys(pinCase)) if (!known.has(key)) errors.push(`pin case has an unknown field ${key}`)
@@ -65,11 +73,10 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
  */
 export function baselineForGpu(pinFile, gpu) {
     if (typeof gpu !== 'string' || !gpu) throw new Error('The GPU could not be identified, so no pin baseline applies')
-    const baselines = pinFile?.baselines && typeof pinFile.baselines === 'object' && !Array.isArray(pinFile.baselines)
-        ? pinFile.baselines
-        : null
+    const rawBaselines = ownProp(pinFile, 'baselines')
+    const baselines = isRecord(rawBaselines) ? rawBaselines : null
     const rawBaseline = baselines && Object.hasOwn(baselines, gpu) ? baselines[gpu] : null
-    const baseline = rawBaseline && typeof rawBaseline === 'object' && !Array.isArray(rawBaseline) ? rawBaseline : null
+    const baseline = isRecord(rawBaseline) ? rawBaseline : null
     if (!baseline) {
         const listed = Object.keys(baselines ?? {})
         throw new Error(`No pin baseline for this GPU: ${gpu}. ` +
@@ -80,35 +87,39 @@ export function baselineForGpu(pinFile, gpu) {
 }
 
 export function withGpuBaseline(pinFile, pin) {
-    if (pinFile !== null && pinFile !== undefined && (typeof pinFile !== 'object' || Array.isArray(pinFile))) {
+    if (pinFile !== null && pinFile !== undefined && !isRecord(pinFile)) {
         throw new TypeError('withGpuBaseline pinFile must be a plain object or nullish')
     }
-    if (!pin || typeof pin !== 'object' || Array.isArray(pin) || typeof pin.gpu !== 'string' || !pin.gpu.trim()) {
+    const pinGpu = ownProp(pin, 'gpu')
+    if (!isRecord(pin) || typeof pinGpu !== 'string' || !pinGpu.trim()) {
         throw new Error('The GPU could not be identified, so no pin baseline can be recorded')
     }
-    if (typeof pin.case !== 'string' || !pin.case.trim()) {
+    const pinCase = ownProp(pin, 'case')
+    if (typeof pinCase !== 'string' || !pinCase.trim()) {
         throw new TypeError('withGpuBaseline requires a non-empty pin.case string')
     }
-    const sameCase = pinFile?.case === pin.case &&
-        JSON.stringify(pinFile?.resolution) === JSON.stringify(pin.resolution)
+    const pinResolution = ownProp(pin, 'resolution')
+    const sameCase = ownProp(pinFile, 'case') === pinCase &&
+        JSON.stringify(ownProp(pinFile, 'resolution')) === JSON.stringify(pinResolution)
     const baselines = {}
-    if (sameCase && pinFile?.baselines && typeof pinFile.baselines === 'object' && !Array.isArray(pinFile.baselines)) {
-        for (const [key, value] of Object.entries(pinFile.baselines)) {
+    const fileBaselines = ownProp(pinFile, 'baselines')
+    if (sameCase && isRecord(fileBaselines)) {
+        for (const [key, value] of Object.entries(fileBaselines)) {
             if (key !== '__proto__') Object.defineProperty(baselines, key, { value, enumerable: true, writable: true, configurable: true })
         }
     }
-    if (pin.gpu === '__proto__') {
+    if (pinGpu === '__proto__') {
         throw new Error('Refusing reserved GPU key "__proto__"')
     }
-    Object.defineProperty(baselines, pin.gpu, {
-        value: { webgl2: pin.webgl2, webgpu: pin.webgpu },
+    Object.defineProperty(baselines, pinGpu, {
+        value: { webgl2: ownProp(pin, 'webgl2'), webgpu: ownProp(pin, 'webgpu') },
         enumerable: true,
         writable: true,
         configurable: true,
     })
     return {
-        case: pin.case,
-        resolution: pin.resolution,
+        case: pinCase,
+        resolution: pinResolution,
         baselines,
     }
 }
@@ -195,19 +206,23 @@ const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
  *   image upside down, at the pinned size and counts. It still fails.
  */
 export function compareFrame(backend, before, capture) {
-    if (!capture || typeof capture !== 'object' || Array.isArray(capture)) {
+    if (!isRecord(capture)) {
         throw new TypeError('compareFrame requires a capture object')
     }
-    if (before !== undefined && before !== null && (typeof before !== 'object' || Array.isArray(before))) {
+    if (before !== undefined && before !== null && !isRecord(before)) {
         throw new TypeError('compareFrame before must be an object or nullish')
     }
-    const pinnedOrder = readbackOrder(backend, before?.readbackOrder)
-    const readOrder = readbackOrder(backend, capture.readbackOrder)
-    const bytes = rowsInOrder(capture.data, capture.width, capture.height, readOrder, pinnedOrder)
+    const pinnedOrder = readbackOrder(backend, ownProp(before, 'readbackOrder'))
+    const readOrder = readbackOrder(backend, ownProp(capture, 'readbackOrder'))
+    const captureData = ownProp(capture, 'data')
+    const captureWidth = ownProp(capture, 'width')
+    const captureHeight = ownProp(capture, 'height')
+    const bytes = rowsInOrder(captureData, captureWidth, captureHeight, readOrder, pinnedOrder)
     const sha256 = digest(bytes)
-    const status = before?.sha256 === sha256 ? 'IDENTICAL' : 'CHANGED'
-    const rowsReversed = status === 'CHANGED' && before?.sha256 === digest(rowsInOrder(bytes, capture.width, capture.height, 'top-down', 'bottom-up')) &&
-        before.width === capture.width && before.height === capture.height &&
-        before.nonzeroRgbPixels === capture.nonzeroRgbPixels && before.uniqueColors === capture.uniqueColors
+    const beforeSha256 = ownProp(before, 'sha256')
+    const status = beforeSha256 === sha256 ? 'IDENTICAL' : 'CHANGED'
+    const rowsReversed = status === 'CHANGED' && beforeSha256 === digest(rowsInOrder(bytes, captureWidth, captureHeight, 'top-down', 'bottom-up')) &&
+        ownProp(before, 'width') === captureWidth && ownProp(before, 'height') === captureHeight &&
+        ownProp(before, 'nonzeroRgbPixels') === ownProp(capture, 'nonzeroRgbPixels') && ownProp(before, 'uniqueColors') === ownProp(capture, 'uniqueColors')
     return { status, sha256, readOrder, pinnedOrder, rowsReversed }
 }

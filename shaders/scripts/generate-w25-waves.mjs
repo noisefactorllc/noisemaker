@@ -17,29 +17,32 @@ import {
     computeW25ScopeAndWaves,
 } from '../../scripts/lib/w25-waves.mjs'
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+
 export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
-    if (existing !== null && existing !== undefined && (typeof existing !== 'object' || Array.isArray(existing))) {
+    if (existing !== null && existing !== undefined && !isRecord(existing)) {
         throw new TypeError('existing wave document must be a plain object')
     }
-    const existingObj = existing && typeof existing === 'object' ? existing : null
+    const existingObj = isRecord(existing) ? existing : null
     const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
+    const rawAwaiting = ownProp(existingObj, 'awaiting')
+    const rawExpectedFailures = ownProp(existingObj, 'expectedFailures')
+    const rawNoiseRangeTolerances = ownProp(existingObj, 'noiseRangeTolerances')
     const doc = {
         schemaVersion: 1,
-        through: existingObj && Object.prototype.hasOwnProperty.call(existingObj, 'through') ? existingObj.through : null,
+        through: existingObj && Object.hasOwn(existingObj, 'through') ? existingObj.through : null,
         scopeSets,
         classicNoisedeckCourses,
         waves,
-        awaiting: Array.isArray(existingObj?.awaiting) ? existingObj.awaiting : [],
-        expectedFailures:
-            existingObj?.expectedFailures && typeof existingObj.expectedFailures === 'object' && !Array.isArray(existingObj.expectedFailures)
-                ? existingObj.expectedFailures
-                : {},
+        awaiting: Array.isArray(rawAwaiting) ? rawAwaiting : [],
+        expectedFailures: isRecord(rawExpectedFailures) ? rawExpectedFailures : {},
     }
-    if (existingObj?.noiseRangeTolerances && typeof existingObj.noiseRangeTolerances === 'object' && !Array.isArray(existingObj.noiseRangeTolerances)) {
-        doc.noiseRangeTolerances = existingObj.noiseRangeTolerances
+    if (isRecord(rawNoiseRangeTolerances)) {
+        doc.noiseRangeTolerances = rawNoiseRangeTolerances
     }
     return doc
 }
@@ -50,10 +53,11 @@ export function parseGenerateW25WavesArgs(args = []) {
     }
     let write = false
     let check = false
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
+        const arg = args[i]
         if (arg === '--write') {
             if (write) throw new Error('--write may only be passed once')
             write = true
