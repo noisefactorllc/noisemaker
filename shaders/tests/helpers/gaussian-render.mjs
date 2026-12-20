@@ -7,6 +7,9 @@ import { check, trackHandles } from './gaussian-handles.mjs'
 
 export { check, trackHandles }
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
 export async function openBackend(name, errors) {
     if (name !== 'webgl2' && name !== 'webgpu') {
         throw new TypeError(`openBackend backend must be webgl2 or webgpu (got ${String(name)})`)
@@ -41,9 +44,13 @@ export async function read(backend, budget, id) {
     if (!tex) {
         throw new Error(`read: missing texture ${id}`)
     }
-    const { width, height } = tex
+    const width = ownProp(tex, 'width')
+    const height = ownProp(tex, 'height')
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+        throw new RangeError(`read: invalid texture dimensions for ${id}`)
+    }
     // Reserve the padded copy even when the device layout needs fewer pixels.
-    const bytes = backend.device ? Math.ceil(width * 16 / 256) * 256 * height : 0
+    const bytes = ownProp(backend, 'device') ? Math.ceil(width * 16 / 256) * 256 * height : 0
     if (bytes) budget.reserve({ id: 'readback', category: 'view', bytes })
     try {
         return (await readRawRgbaTexture(backend, id)).data
@@ -66,10 +73,28 @@ export async function populate(backend, resource, points, slots = [2, 3, 0, 4, 1
         throw new RangeError('populate slots must be an array with at least points.length entries')
     }
     // Non-square storage with a sparse row boundary and an unused tail.
-    const entries = points.map(({ center, scale, rotation, color, id }, i) => ({
-        slot: slots[i], xyz: [...center, 1], scale: [...scale, 0], rotation,
-        linearColor: color, objectId: id[0] * 65536 + id[1], birthId: id[2] * 16777216 + id[3],
-    }))
+    const entries = []
+    for (let i = 0; i < points.length; i++) {
+        if (!Object.prototype.hasOwnProperty.call(points, i) || !isRecord(points[i])) {
+            throw new TypeError(`populate points[${i}] must be a plain point object`)
+        }
+        if (!Object.prototype.hasOwnProperty.call(slots, i) || !Number.isSafeInteger(slots[i]) || slots[i] < 0) {
+            throw new RangeError(`populate slots[${i}] must be a non-negative safe integer`)
+        }
+        const point = points[i]
+        const center = ownProp(point, 'center')
+        const scale = ownProp(point, 'scale')
+        const rotation = ownProp(point, 'rotation')
+        const color = ownProp(point, 'color')
+        const id = ownProp(point, 'id')
+        if (!Array.isArray(center) || !Array.isArray(scale) || !Array.isArray(rotation) || !Array.isArray(color) || !Array.isArray(id)) {
+            throw new TypeError(`populate points[${i}] must provide own center, scale, rotation, color, and id arrays`)
+        }
+        entries.push({
+            slot: slots[i], xyz: [...center, 1], scale: [...scale, 0], rotation,
+            linearColor: color, objectId: id[0] * 65536 + id[1], birthId: id[2] * 16777216 + id[3],
+        })
+    }
     // Inject nonfinite renderer probes directly into storage. Normal slot
     // writes reject these values before the shader can exercise its cull.
     const probes = []

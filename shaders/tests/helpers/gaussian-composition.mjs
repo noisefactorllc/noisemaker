@@ -307,8 +307,18 @@ export async function runComposition(name, points, views) {
     if (!Array.isArray(points) || points.length === 0) {
         throw new RangeError('runComposition requires a non-empty points array')
     }
+    for (let i = 0; i < points.length; i++) {
+        if (!Object.prototype.hasOwnProperty.call(points, i)) {
+            throw new RangeError(`runComposition points[${i}] must not be sparse`)
+        }
+    }
     if (!Array.isArray(views) || views.length === 0) {
         throw new RangeError('runComposition requires a non-empty views array')
+    }
+    for (let i = 0; i < views.length; i++) {
+        if (!Object.prototype.hasOwnProperty.call(views, i)) {
+            throw new RangeError(`runComposition views[${i}] must not be sparse`)
+        }
     }
     const memory = await residency(name, points)
     const layers = await overlays(name)

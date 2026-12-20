@@ -214,30 +214,40 @@ async function residency(gpu, scene, budget, tracker, verify) {
     return { base, resize, queues, replacement: required, peak: budget.peakBytes }
 }
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
 export async function measure(spec, backend) {
-    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    if (!isRecord(spec)) {
         throw new TypeError('measure requires a plain workload spec object')
     }
-    if (!Number.isSafeInteger(spec.count) || spec.count < 1) {
-        throw new RangeError(`measure spec.count must be a positive safe integer (got ${String(spec.count)})`)
+    const count = ownProp(spec, 'count')
+    const objects = ownProp(spec, 'objects')
+    const cameraCount = ownProp(spec, 'cameras')
+    const grid = ownProp(spec, 'grid')
+    const sigma = ownProp(spec, 'sigma')
+    const source = ownProp(spec, 'source')
+    const occupancy = ownProp(spec, 'occupancy')
+    if (!Number.isSafeInteger(count) || count < 1) {
+        throw new RangeError(`measure spec.count must be a positive safe integer (got ${String(count)})`)
     }
-    if (!Number.isSafeInteger(spec.objects) || spec.objects < 1 || spec.count % spec.objects !== 0) {
-        throw new RangeError(`measure spec.objects must evenly divide count (got ${String(spec.objects)})`)
+    if (!Number.isSafeInteger(objects) || objects < 1 || count % objects !== 0) {
+        throw new RangeError(`measure spec.objects must evenly divide count (got ${String(objects)})`)
     }
-    if (!Number.isSafeInteger(spec.cameras) || spec.cameras < 1 || spec.cameras > cameras.length) {
-        throw new RangeError(`measure spec.cameras must be in [1, ${cameras.length}] (got ${String(spec.cameras)})`)
+    if (!Number.isSafeInteger(cameraCount) || cameraCount < 1 || cameraCount > cameras.length) {
+        throw new RangeError(`measure spec.cameras must be in [1, ${cameras.length}] (got ${String(cameraCount)})`)
     }
-    if (!Number.isSafeInteger(spec.grid) || spec.grid < 1) {
-        throw new RangeError(`measure spec.grid must be a positive safe integer (got ${String(spec.grid)})`)
+    if (!Number.isSafeInteger(grid) || grid < 1) {
+        throw new RangeError(`measure spec.grid must be a positive safe integer (got ${String(grid)})`)
     }
-    if (typeof spec.sigma !== 'number' || !Number.isFinite(spec.sigma) || spec.sigma <= 0) {
-        throw new RangeError(`measure spec.sigma must be a positive finite number (got ${String(spec.sigma)})`)
+    if (typeof sigma !== 'number' || !Number.isFinite(sigma) || sigma <= 0) {
+        throw new RangeError(`measure spec.sigma must be a positive finite number (got ${String(sigma)})`)
     }
-    if (spec.source !== 'ply' && spec.source !== 'animated') {
-        throw new TypeError(`measure spec.source must be ply or animated (got ${String(spec.source)})`)
+    if (source !== 'ply' && source !== 'animated') {
+        throw new TypeError(`measure spec.source must be ply or animated (got ${String(source)})`)
     }
-    if (spec.occupancy !== 'full' && spec.occupancy !== 'dead17' && spec.occupancy !== 'live16') {
-        throw new TypeError(`measure spec.occupancy must be full, dead17, or live16 (got ${String(spec.occupancy)})`)
+    if (occupancy !== 'full' && occupancy !== 'dead17' && occupancy !== 'live16') {
+        throw new TypeError(`measure spec.occupancy must be full, dead17, or live16 (got ${String(occupancy)})`)
     }
     if (backend !== 'webgl2' && backend !== 'webgpu') {
         throw new TypeError(`measure backend must be webgl2 or webgpu (got ${String(backend)})`)
@@ -255,9 +265,8 @@ export async function measure(spec, backend) {
     check(hardware && !/swiftshader|llvmpipe|software/i.test(hardware) && !info?.isFallbackAdapter, 'software adapter')
     const tracker = trackHandles(gpu)
     const budget = new GpuMemoryBudget({ limitBytes: byteLimit })
-    const { count, objects } = spec
-    const minBytes = count * (100 + spec.cameras * (objects === 1 ? 64 : 96)) +
-        spec.cameras * computeTextureBytes({ ...raster, format: 'rgba32f' })
+    const minBytes = count * (100 + cameraCount * (objects === 1 ? 64 : 96)) +
+        cameraCount * computeTextureBytes({ ...raster, format: 'rgba32f' })
     const result = { hardware, minBytes, requestedLive: activeCount(spec), images: [] }
     const raw = async id => (await readRawRgbaTexture(gpu, id, { budget })).data
     const oracles = new Map()

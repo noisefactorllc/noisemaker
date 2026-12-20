@@ -9,6 +9,17 @@ function hash(n) {
 }
 
 export function referenceNoise(x, y, z, seed) {
+    if (typeof x !== 'number' || !Number.isFinite(x) ||
+        typeof y !== 'number' || !Number.isFinite(y) ||
+        typeof z !== 'number' || !Number.isFinite(z)) {
+        throw new RangeError('referenceNoise requires finite numeric coordinates')
+    }
+    if (typeof seed !== 'number') {
+        throw new TypeError('referenceNoise requires a numeric uint32 seed')
+    }
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
+        throw new RangeError('referenceNoise seed must be an integer in [0, 4294967295]')
+    }
     const scratch = new Float32Array(1)
     const cast = n => { scratch[0] = n; return scratch[0] }
     const sum = (a, b) => cast(a + b)

@@ -121,6 +121,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 
 export async function verifySignalVectors(backend) {
+    if (!backend || typeof backend !== 'object' || typeof backend.getName !== 'function') {
+        throw new TypeError('verifySignalVectors requires a backend with getName()')
+    }
     const webgpu = backend.getName().toLowerCase() === 'webgpu'
     const response = await fetch('/shaders/shared/hash.' + (webgpu ? 'wgsl' : 'glsl'))
     if (!response.ok) throw new Error('Cannot load shared shader hash')

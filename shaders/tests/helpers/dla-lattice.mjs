@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
 // The Python reference builds sets of touched and expanded cells before
 // moving any surviving walker. Check those sets directly against GPU state,
 // independently of the raster election and separable neighborhood passes.
@@ -169,8 +172,13 @@ render(o0)`
                     await r.dispose()
                 }
             }, { baseUrl, backend, config })
-            const { slots, occupied, dims, key, duplicates, seeds, edgeRehits } = simulate(result.births, config)
-            const { xyz, vel, status } = result.final
+            const births = ownProp(result, 'births')
+            const finalState = ownProp(result, 'final')
+            if (!isRecord(births) || !isRecord(finalState)) {
+                throw new TypeError('checkDla expected evaluation result with own births and final')
+            }
+            const { slots, occupied, dims, key, duplicates, seeds, edgeRehits } = simulate(births, config)
+            const { xyz, vel, status } = finalState
             const label = `${backend} depth=${depth} size=${size} iterations=${iterations}`
             assert.ok(occupied.size > seeds && duplicates > 0, label + ': exercise growth and collisions')
             if (!depth) assert.ok(edgeRehits > 0, label + ': activate a clipped seed at the edge')
@@ -196,7 +204,7 @@ render(o0)`
                 const positions = data => data.map((v, i) => i % 4 === 3 ? Math.min(v, 1) : v)
                 assert.deepEqual(positions(xyz), positions(reference.xyz), label + ': iteration grouping changed the positions')
             }
-            reference = result.final
+            reference = finalState
             console.log('DLA', label, 'occupied', occupied.size, 'duplicates', duplicates)
         }
     }
