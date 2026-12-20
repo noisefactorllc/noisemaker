@@ -192,6 +192,44 @@ export function parseBundleShadersArgs(args = []) {
     return { minifyShaders }
 }
 
+function statOrNull(targetPath) {
+    try {
+        return fs.statSync(targetPath)
+    } catch {
+        return null
+    }
+}
+
+function canonicalPath(targetPath) {
+    try {
+        return fs.realpathSync(targetPath)
+    } catch {
+        return path.resolve(targetPath)
+    }
+}
+
+export function assertManifestCopyPaths(manifestSrc, manifestDest) {
+    if (typeof manifestSrc !== 'string' || !manifestSrc.trim() || manifestSrc.includes('\0')) {
+        throw new TypeError('manifest source must be a non-empty string without NUL bytes')
+    }
+    if (typeof manifestDest !== 'string' || !manifestDest.trim() || manifestDest.includes('\0')) {
+        throw new TypeError('manifest destination must be a non-empty string without NUL bytes')
+    }
+    const srcStat = statOrNull(manifestSrc)
+    if (!srcStat) return false
+    if (!srcStat.isFile()) {
+        throw new Error(`manifest source must be a regular file: ${manifestSrc}`)
+    }
+    if (canonicalPath(manifestSrc) === canonicalPath(manifestDest)) {
+        throw new Error(`manifest destination must not match source: ${manifestDest}`)
+    }
+    const destStat = statOrNull(manifestDest)
+    if (destStat && destStat.isDirectory()) {
+        throw new Error(`manifest destination must not be a directory: ${manifestDest}`)
+    }
+    return true
+}
+
 /**
  * Main entry point
  */
@@ -219,7 +257,7 @@ async function main() {
         const manifestSrc = path.join(shadersDir, 'effects', 'manifest.json')
         const manifestDestDir = path.join(distDir, 'effects')
         const manifestDest = path.join(manifestDestDir, 'manifest.json')
-        if (fs.existsSync(manifestSrc)) {
+        if (assertManifestCopyPaths(manifestSrc, manifestDest)) {
             fs.mkdirSync(manifestDestDir, { recursive: true })
             const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
             if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
@@ -282,8 +320,8 @@ async function main() {
     }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {

@@ -6,7 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import * as standaloneMod from '../../scripts/build-standalone-cli.js'
-import { generateCoreModule, parseBundleShadersArgs } from '../../scripts/bundle-shaders.js'
+import * as bundleShadersMod from '../../scripts/bundle-shaders.js'
+const { generateCoreModule, parseBundleShadersArgs } = bundleShadersMod
 import { buildModuleBundles, parseBuildArgs } from '../../scripts/build.js'
 
 test('build-standalone-cli validates CLI flags and createSEAConfig string paths', async () => {
@@ -116,4 +117,35 @@ test('build-standalone-cli rejects colliding SEA paths before mutating entryPath
     assert.equal(standaloneMod.isDirectEntry(null), false)
     assert.equal(standaloneMod.isDirectEntry({}), false)
     assert.equal(standaloneMod.isDirectEntry(123), false)
+})
+
+test('bundle-shaders preflights manifest copy paths and guards isDirectEntry argv1', async () => {
+    assert.equal(typeof bundleShadersMod.assertManifestCopyPaths, 'function')
+    assert.equal(typeof bundleShadersMod.isDirectEntry, 'function')
+
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'bundle-shaders-paths-'))
+    try {
+        const srcFile = path.join(tmp, 'manifest.json')
+        const srcDir = path.join(tmp, 'src-dir')
+        const destDir = path.join(tmp, 'dest-dir')
+        await fs.writeFile(srcFile, '{}\n')
+        await fs.mkdir(srcDir)
+        await fs.mkdir(destDir)
+
+        assert.throws(() => bundleShadersMod.assertManifestCopyPaths(srcDir, path.join(tmp, 'out.json')), /manifest source must be a regular file/)
+        assert.throws(() => bundleShadersMod.assertManifestCopyPaths(srcFile, destDir), /manifest destination must not be a directory/)
+        assert.throws(() => bundleShadersMod.assertManifestCopyPaths(srcFile, path.join(tmp, '.', 'manifest.json')), /manifest destination must not match source/)
+        assert.doesNotThrow(() => bundleShadersMod.assertManifestCopyPaths(srcFile, path.join(tmp, 'out.json')))
+        assert.doesNotThrow(() => bundleShadersMod.assertManifestCopyPaths(path.join(tmp, 'missing.json'), path.join(tmp, 'out.json')))
+    } finally {
+        await fs.rm(tmp, { recursive: true, force: true })
+    }
+
+    const scriptPath = fileURLToPath(new URL('../../scripts/bundle-shaders.js', import.meta.url))
+    assert.equal(bundleShadersMod.isDirectEntry(scriptPath), true)
+    assert.equal(bundleShadersMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(bundleShadersMod.isDirectEntry(''), false)
+    assert.equal(bundleShadersMod.isDirectEntry(null), false)
+    assert.equal(bundleShadersMod.isDirectEntry(123), false)
+    assert.equal(bundleShadersMod.isDirectEntry('/tmp/bundle-shaders\0.js'), false)
 })
