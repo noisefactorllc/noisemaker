@@ -257,3 +257,11 @@ test('generate-stability-docs omits whitespace-only limits, validates readProse 
     assert.equal(stabilityDocsMod.isDirectEntry({}), false)
     assert.equal(stabilityDocsMod.isDirectEntry(123), false)
 })
+
+test('generate-stability-docs validates dense string CLI entries upfront before parsing flags', () => {
+    assert.throws(() => parseGenerateStabilityDocsArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseGenerateStabilityDocsArgs(['--check', '--check', 123]), TypeError)
+    const sparse = ['--unknown']
+    sparse.length = 2
+    assert.throws(() => parseGenerateStabilityDocsArgs(sparse), TypeError)
+})

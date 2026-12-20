@@ -390,11 +390,13 @@ export function parseGenerateStabilityDocsArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseGenerateStabilityDocsArgs requires an argument array')
     }
-    let check = false
     for (let i = 0; i < args.length; i++) {
         if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseGenerateStabilityDocsArgs entries must be strings')
         }
+    }
+    let check = false
+    for (let i = 0; i < args.length; i++) {
         const arg = args[i]
         if (arg === '--check') {
             if (check) {
