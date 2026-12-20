@@ -131,18 +131,39 @@ export function parseLoopSeamArgs(args = []) {
     }
 }
 
+export async function assertLoopSeamPaths(programPath, outPath) {
+    if (typeof programPath !== 'string' || !programPath.trim() || programPath.includes('\0')) {
+        throw new TypeError('program path must be a non-empty string without NUL bytes')
+    }
+    let programStat
+    try {
+        programStat = await fs.stat(programPath)
+    } catch {
+        programStat = null
+    }
+    if (!programStat || !programStat.isFile()) {
+        throw new Error(`program path must be a regular file: ${programPath}`)
+    }
+    if (outPath !== undefined) {
+        if (typeof outPath !== 'string' || !outPath.trim() || outPath.includes('\0')) {
+            throw new TypeError('--out path must be a non-empty string without NUL bytes')
+        }
+        let outStat
+        try {
+            outStat = await fs.stat(outPath)
+        } catch {
+            outStat = null
+        }
+        if (outStat && !outStat.isDirectory()) {
+            throw new Error(`--out path exists and is not a directory: ${outPath}`)
+        }
+    }
+}
+
 async function main() {
     try {
         const parsed = parseLoopSeamArgs(process.argv.slice(2))
-        let programStat
-        try {
-            programStat = await fs.stat(parsed.programPath)
-        } catch {
-            programStat = null
-        }
-        if (!programStat || !programStat.isFile()) {
-            throw new Error(`program path must be a regular file: ${parsed.programPath}`)
-        }
+        await assertLoopSeamPaths(parsed.programPath, parsed.out)
         const dsl = await fs.readFile(parsed.programPath, 'utf8')
         const { run, backends } = await measureLoopSeam(dsl, {
             backend: parsed.backend,
@@ -159,8 +180,8 @@ async function main() {
     }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {

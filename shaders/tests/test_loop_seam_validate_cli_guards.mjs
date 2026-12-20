@@ -6,11 +6,12 @@ import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import {
+import * as loopSeamMod from '../../scripts/loop-seam.mjs'
+const {
     parseInteger,
     parseLoopSeamArgs,
     parseSize,
-} from '../../scripts/loop-seam.mjs'
+} = loopSeamMod
 import {
     compareSeamFrames,
     measureLoopSeam,
@@ -91,6 +92,38 @@ test('loop-seam library validates renderSeamFrames bounds, integer dimensions, a
     await assert.rejects(() => measureLoopSeam(null), TypeError)
     await assert.rejects(() => measureLoopSeam('render(o0)', { backend: Symbol('gpu') }), /--backend must be/)
     await assert.rejects(() => measureLoopSeam('render(o0)', { seekFrames: null }), TypeError)
+})
+
+test('loop-seam CLI preflights programPath and --out paths and guards isDirectEntry argv1', async () => {
+    assert.equal(typeof loopSeamMod.assertLoopSeamPaths, 'function')
+    assert.equal(typeof loopSeamMod.isDirectEntry, 'function')
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-loop-seam-paths-'))
+    try {
+        const progFile = path.join(tmp, 'prog.dsl')
+        const progDir = path.join(tmp, 'prog-dir')
+        const fileOut = path.join(tmp, 'file-out')
+        const okOut = path.join(tmp, 'ok-out')
+        fs.writeFileSync(progFile, 'render(o0)\n')
+        fs.mkdirSync(progDir)
+        fs.writeFileSync(fileOut, 'not a dir\n')
+        fs.mkdirSync(okOut)
+
+        await assert.rejects(() => loopSeamMod.assertLoopSeamPaths(progDir), /program path must be a regular file/)
+        await assert.rejects(() => loopSeamMod.assertLoopSeamPaths(path.join(tmp, 'missing.dsl')), /program path must be a regular file/)
+        await assert.rejects(() => loopSeamMod.assertLoopSeamPaths(progFile, fileOut), /--out path exists and is not a directory/)
+        await assert.doesNotReject(() => loopSeamMod.assertLoopSeamPaths(progFile, okOut))
+        await assert.doesNotReject(() => loopSeamMod.assertLoopSeamPaths(progFile, path.join(tmp, 'new-out')))
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(loopSeamMod.isDirectEntry(LOOP_SEAM_SCRIPT), true)
+    assert.equal(loopSeamMod.isDirectEntry(VALIDATE_SCRIPT), false)
+    assert.equal(loopSeamMod.isDirectEntry(''), false)
+    assert.equal(loopSeamMod.isDirectEntry(null), false)
+    assert.equal(loopSeamMod.isDirectEntry(123), false)
+    assert.equal(loopSeamMod.isDirectEntry('/tmp/loop-seam\0.mjs'), false)
 })
 
 test('validate-portable CLI parser rejects extra positionals, single-dash flags, duplicate or invalid --backend', () => {
