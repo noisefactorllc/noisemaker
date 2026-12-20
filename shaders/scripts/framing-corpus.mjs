@@ -56,6 +56,29 @@ const ownOrDefault = (obj, key, fallback) => {
     const value = ownProp(obj, key)
     return value === undefined ? fallback : value
 }
+const isDenseArray = value => {
+    if (!Array.isArray(value)) return false
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i)) return false
+    }
+    return true
+}
+const formatValue = value => (typeof value === 'symbol' ? value.toString() : String(value))
+
+function firstCaseId(entry, caller) {
+    if (!isPlainObject(entry)) {
+        throw new TypeError(`${caller} requires each case to be a plain object`)
+    }
+    const ids = ownProp(entry, 'ids')
+    if (!isDenseArray(ids) || ids.length === 0) {
+        throw new TypeError(`${caller} requires each case to have a non-empty own ids array`)
+    }
+    const id = ownProp(ids[0], 'id')
+    if (typeof id !== 'string' || !id.trim()) {
+        throw new TypeError(`${caller} requires each case ids[0].id to be a non-empty string`)
+    }
+    return id
+}
 
 function resolveCompatEffectId(def1x, def2x, fallbackName = '', explicitEffectId = null) {
     if (typeof explicitEffectId === 'string' && explicitEffectId.includes('/')) return explicitEffectId
@@ -1583,57 +1606,155 @@ export function coveragePlan(program) {
  * below threshold outside named Section 8.4 exemptions (case 1: orthographic particles on non-square outputs).
  */
 export function renderProblems(cases, results, check, expectedFailures = []) {
+    if (!isDenseArray(cases)) {
+        throw new TypeError('renderProblems requires a dense cases array')
+    }
+    if (!(results instanceof Map)) {
+        throw new TypeError('renderProblems requires a results Map')
+    }
+    if (!isPlainObject(check)) {
+        throw new TypeError('renderProblems requires a check object')
+    }
+    const backends = ownProp(check, 'backends')
+    if (!isDenseArray(backends) || backends.length === 0 || backends.some(b => typeof b !== 'string' || !b.trim())) {
+        throw new TypeError('renderProblems requires check.backends to be a dense array of non-empty strings')
+    }
+    const resolutions = ownProp(check, 'resolutions')
+    if (!isDenseArray(resolutions) || resolutions.length === 0) {
+        throw new TypeError('renderProblems requires check.resolutions to be a dense array of [width, height] pairs')
+    }
+    const expectedKeys = []
+    for (const pair of resolutions) {
+        if (!isDenseArray(pair) || pair.length !== 2 || !Number.isInteger(pair[0]) || pair[0] <= 0 || !Number.isInteger(pair[1]) || pair[1] <= 0) {
+            throw new TypeError('renderProblems requires each resolution to be a positive integer [width, height] pair')
+        }
+    }
+    for (const backend of backends) {
+        for (const [width, height] of resolutions) expectedKeys.push({ key: `${backend}:${width}x${height}`, backend, width, height })
+    }
+    const minIou = ownProp(check, 'coverageIntersectionOverUnion')
+    if (typeof minIou !== 'number' || !Number.isFinite(minIou) || minIou < 0 || minIou > 1) {
+        throw new TypeError('renderProblems requires finite check.coverageIntersectionOverUnion in [0, 1]')
+    }
+    const expectedFailureSet = new Set()
+    if (expectedFailures !== undefined && expectedFailures !== null) {
+        if (expectedFailures instanceof Set) {
+            for (const id of expectedFailures) {
+                if (typeof id !== 'string' || !id.trim()) {
+                    throw new TypeError('renderProblems expectedFailures must contain non-empty strings')
+                }
+                expectedFailureSet.add(id)
+            }
+        } else if (isDenseArray(expectedFailures)) {
+            for (let i = 0; i < expectedFailures.length; i++) {
+                const id = expectedFailures[i]
+                if (typeof id !== 'string' || !id.trim()) {
+                    throw new TypeError('renderProblems expectedFailures must contain non-empty strings')
+                }
+                expectedFailureSet.add(id)
+            }
+        } else {
+            throw new TypeError('renderProblems expectedFailures must be a Set or dense array of case IDs')
+        }
+    }
     const problems = []
     const listed = new Set()
-    const expectedFailureSet = expectedFailures instanceof Set ? expectedFailures : new Set(expectedFailures || [])
-    const expectedKeys = []
-    for (const backend of check.backends) {
-        for (const [width, height] of check.resolutions) expectedKeys.push({ key: `${backend}:${width}x${height}`, backend, width, height })
-    }
     const expectedKeySet = new Set(expectedKeys.map(item => item.key))
-    const minIou = check.coverageIntersectionOverUnion
-    for (const entry of cases) {
-        const id = entry.ids[0].id
+    for (let ci = 0; ci < cases.length; ci++) {
+        const entry = cases[ci]
+        const id = firstCaseId(entry, 'renderProblems')
         listed.add(id)
-        const plan = entry.coverage ?? []
-        if (!plan.length) { problems.push(`${id} records no coverage plan`); continue }
+        const rawPlan = ownProp(entry, 'coverage')
+        if (rawPlan === undefined || rawPlan === null) {
+            problems.push(`${id} records no coverage plan`)
+            continue
+        }
+        if (!isDenseArray(rawPlan)) {
+            problems.push(`${id} has invalid coverage plan`)
+            continue
+        }
+        if (!rawPlan.length) {
+            problems.push(`${id} records no coverage plan`)
+            continue
+        }
+        const rawExempt = ownProp(entry, 'exempt')
+        const hasOwnExempt = Object.hasOwn(entry, 'exempt') && rawExempt !== undefined
+        const exemptValid = !hasOwnExempt || (isDenseArray(rawExempt) && rawExempt.every(code => Number.isInteger(code)))
         const caseResult = results.get(id)
-        if (!caseResult) { problems.push(`${id} has no rendered result`); continue }
+        if (!results.has(id) || caseResult === undefined || caseResult === null) {
+            problems.push(`${id} has no rendered result`)
+            continue
+        }
+        if (!isPlainObject(caseResult)) {
+            problems.push(`${id} has invalid rendered result`)
+            continue
+        }
         const structuralProblems = []
         const iouProblems = []
+        if (!exemptValid) {
+            structuralProblems.push(`${id} has invalid exempt list`)
+        }
         for (const key of Object.keys(caseResult)) {
             if (!expectedKeySet.has(key)) structuralProblems.push(`${id}: unexpected render key ${key}`)
         }
         for (const { key, width, height } of expectedKeys) {
-            const steps = caseResult[key]
+            const steps = ownProp(caseResult, key)
             if (!Array.isArray(steps)) { structuralProblems.push(`${id} (${key}) has no step results`); continue }
-            if (steps.length !== plan.length) {
-                structuralProblems.push(`${id} (${key}): observed ${steps.length} renderer steps, expected ${plan.length}`)
+            if (steps.length !== rawPlan.length) {
+                structuralProblems.push(`${id} (${key}): observed ${steps.length} renderer steps, expected ${rawPlan.length}`)
                 continue
             }
-            for (let i = 0; i < plan.length; i++) {
-                const expected = plan[i]
-                const got = steps[i]
-                const label = `${id} (${key}) step ${i} (${expected.renderer} line ${expected.line})`
-                if (got.renderer !== expected.renderer) {
-                    structuralProblems.push(`${label}: observed renderer ${got.renderer}`)
+            for (let i = 0; i < rawPlan.length; i++) {
+                const expected = rawPlan[i]
+                if (!isPlainObject(expected)) {
+                    structuralProblems.push(`${id} (${key}) step ${i}: invalid coverage plan entry`)
                     continue
                 }
-                if (expected.allowEmpty === 'exact') {
-                    if (got.lit1 !== 0 || got.lit2 !== 0) {
-                        structuralProblems.push(`${label}: expected empty volume (${expected.reason}), observed lit1=${got.lit1}, lit2=${got.lit2}`)
+                const expectedRenderer = ownProp(expected, 'renderer')
+                const expectedLine = ownProp(expected, 'line')
+                const expectedAllowEmpty = ownProp(expected, 'allowEmpty')
+                const expectedReason = ownProp(expected, 'reason')
+                const expectedMode = ownProp(expected, 'mode')
+                const label = `${id} (${key}) step ${i} (${formatValue(expectedRenderer)} line ${formatValue(expectedLine)})`
+                if (typeof expectedRenderer !== 'string' || !expectedRenderer.trim()) {
+                    structuralProblems.push(`${label}: invalid expected renderer`)
+                    continue
+                }
+                if (!Object.hasOwn(steps, i) || !isPlainObject(steps[i])) {
+                    structuralProblems.push(`${label}: missing or invalid step result`)
+                    continue
+                }
+                const got = steps[i]
+                const gotRenderer = ownProp(got, 'renderer')
+                if (gotRenderer !== expectedRenderer) {
+                    structuralProblems.push(`${label}: observed renderer ${formatValue(gotRenderer)}`)
+                    continue
+                }
+                const gotLit1 = ownProp(got, 'lit1')
+                const gotLit2 = ownProp(got, 'lit2')
+                if (expectedAllowEmpty === 'exact') {
+                    if (gotLit1 !== 0 || gotLit2 !== 0) {
+                        structuralProblems.push(`${label}: expected empty volume (${formatValue(expectedReason)}), observed lit1=${formatValue(gotLit1)}, lit2=${formatValue(gotLit2)}`)
                     }
                     continue
                 }
-                if (expected.allowEmpty === 'optional' && got.lit1 === 0 && got.lit2 === 0) continue
-                if (!(got.lit1 > 0) || !(got.lit2 > 0)) {
-                    structuralProblems.push(`${label}: empty coverage (lit1=${got.lit1}, lit2=${got.lit2})`)
+                if (expectedAllowEmpty === 'optional' && gotLit1 === 0 && gotLit2 === 0) continue
+                if (typeof gotLit1 !== 'number' || !Number.isFinite(gotLit1) || !(gotLit1 > 0) ||
+                    typeof gotLit2 !== 'number' || !Number.isFinite(gotLit2) || !(gotLit2 > 0)) {
+                    structuralProblems.push(`${label}: empty coverage (lit1=${formatValue(gotLit1)}, lit2=${formatValue(gotLit2)})`)
                     continue
                 }
-                const exemptCase1 = width !== height && expected.mode === 'ortho' &&
-                    expected.renderer !== 'renderLandscape3d' && (entry.exempt ?? []).includes(1)
-                if (!exemptCase1 && !(got.iou >= minIou)) {
-                    iouProblems.push(`${label}: IoU ${got.iou.toFixed(6)} is below ${minIou} (lit1=${got.lit1}, lit2=${got.lit2}, inter=${got.inter}, uni=${got.uni})`)
+                const gotIou = ownProp(got, 'iou')
+                const gotInter = ownProp(got, 'inter')
+                const gotUni = ownProp(got, 'uni')
+                if (typeof gotIou !== 'number' || !Number.isFinite(gotIou) || gotIou < 0 || gotIou > 1) {
+                    structuralProblems.push(`${label}: invalid IoU ${formatValue(gotIou)} (lit1=${formatValue(gotLit1)}, lit2=${formatValue(gotLit2)}, inter=${formatValue(gotInter)}, uni=${formatValue(gotUni)})`)
+                    continue
+                }
+                const exemptCase1 = width !== height && expectedMode === 'ortho' &&
+                    expectedRenderer !== 'renderLandscape3d' && exemptValid && hasOwnExempt && rawExempt.includes(1)
+                if (!exemptCase1 && !(gotIou >= minIou)) {
+                    iouProblems.push(`${label}: IoU ${gotIou.toFixed(6)} is below ${minIou} (lit1=${formatValue(gotLit1)}, lit2=${formatValue(gotLit2)}, inter=${formatValue(gotInter)}, uni=${formatValue(gotUni)})`)
                 }
             }
         }
@@ -1649,7 +1770,7 @@ export function renderProblems(cases, results, check, expectedFailures = []) {
     for (const id of expectedFailureSet) {
         if (!listed.has(id)) problems.push(`${id}: listed in expectedFailures.framing but is not a listed case`)
     }
-    for (const id of results.keys()) if (!listed.has(id)) problems.push(`${id} has a rendered result but is not a listed case`)
+    for (const id of results.keys()) if (!listed.has(id)) problems.push(`${formatValue(id)} has a rendered result but is not a listed case`)
     return problems
 }
 
@@ -1659,20 +1780,56 @@ export function renderProblems(cases, results, check, expectedFailures = []) {
  * fails even when the other programs' points are many; a renderer that proves no point must record why.
  */
 export function proofProblems(cases, results) {
+    if (!isDenseArray(cases)) {
+        throw new TypeError('proofProblems requires a dense cases array')
+    }
+    if (!(results instanceof Map)) {
+        throw new TypeError('proofProblems requires a results Map')
+    }
     const problems = []
     const listed = new Set()
-    for (const entry of cases) {
-        const id = entry.ids[0].id
+    for (let ci = 0; ci < cases.length; ci++) {
+        const entry = cases[ci]
+        const id = firstCaseId(entry, 'proofProblems')
         listed.add(id)
-        for (const item of entry.proof ?? []) {
-            if (!(item.points > 0) && !item.reason) problems.push(`${id}: ${item.renderer} on line ${item.line} proves no point and records no reason`)
+        const rawProof = ownProp(entry, 'proof')
+        let expected = 0
+        let planValid = true
+        if (!Array.isArray(rawProof) || !rawProof.length) {
+            problems.push(`${id} records no proof plan`)
+        } else {
+            for (let i = 0; i < rawProof.length; i++) {
+                if (!Object.hasOwn(rawProof, i) || !isPlainObject(rawProof[i])) {
+                    problems.push(`${id}: proof plan entry ${i} is invalid`)
+                    planValid = false
+                    continue
+                }
+                const item = rawProof[i]
+                const points = ownProp(item, 'points')
+                const reason = ownProp(item, 'reason')
+                const renderer = ownProp(item, 'renderer')
+                const line = ownProp(item, 'line')
+                if (typeof points !== 'number' || !Number.isInteger(points) || points < 0) {
+                    problems.push(`${id}: ${formatValue(renderer)} on line ${formatValue(line)} has invalid proof point count ${formatValue(points)}`)
+                    planValid = false
+                    continue
+                }
+                if (points === 0 && (typeof reason !== 'string' || !reason.trim())) {
+                    problems.push(`${id}: ${formatValue(renderer)} on line ${formatValue(line)} proves no point and records no reason`)
+                }
+                expected += points
+            }
         }
-        const expected = (entry.proof ?? []).reduce((sum, item) => sum + item.points, 0)
-        if (!entry.proof?.length) problems.push(`${id} records no proof plan`)
-        if (!results.has(id)) problems.push(`${id} has no proof result`)
-        else if (results.get(id) !== expected) problems.push(`${id}: its proof checked ${results.get(id)} points, and its plan records ${expected}`)
+        if (!results.has(id)) {
+            problems.push(`${id} has no proof result`)
+        } else {
+            const actual = results.get(id)
+            if (typeof actual !== 'number' || !Number.isInteger(actual) || actual < 0 || (planValid && actual !== expected)) {
+                problems.push(`${id}: its proof checked ${formatValue(actual)} points, and its plan records ${expected}`)
+            }
+        }
     }
-    for (const id of results.keys()) if (!listed.has(id)) problems.push(`${id} has a proof result but is not a listed case`)
+    for (const id of results.keys()) if (!listed.has(id)) problems.push(`${formatValue(id)} has a proof result but is not a listed case`)
     return problems
 }
 
@@ -1956,20 +2113,27 @@ export function checkFixture(fixture, readCase, listCaseDir) {
         ? rawInventoryIds
         : {}
     const placed = new Map()
+    const listed = new Set()
     const rawCases = ownProp(fixture, 'cases')
     const cases = Array.isArray(rawCases) ? rawCases : []
-    for (const entry of cases) {
-        const entryFile = ownProp(entry, 'file')
-        if (!isPlainObject(entry) || typeof entryFile !== 'string' || !entryFile.trim()) {
-            problems.push(`${String(entryFile)} is missing`)
+    for (let ci = 0; ci < cases.length; ci++) {
+        if (!Object.hasOwn(cases, ci)) {
+            problems.push(`cases[${ci}] is missing`)
             continue
         }
+        const entry = cases[ci]
+        const entryFile = ownProp(entry, 'file')
+        if (!isPlainObject(entry) || typeof entryFile !== 'string' || !entryFile.trim()) {
+            problems.push(`${formatValue(entryFile)} is missing`)
+            continue
+        }
+        listed.add(path.basename(entryFile))
         const text = readCase(entryFile)
         if (text === null) { problems.push(`${entryFile} is missing`); continue }
         const entrySha = ownProp(entry, 'sha256')
-        if (sha256(text) !== entrySha) problems.push(`${entryFile} does not hash to ${entrySha}`)
+        if (sha256(text) !== entrySha) problems.push(`${entryFile} does not hash to ${formatValue(entrySha)}`)
         const entryRenderers = ownProp(entry, 'renderers')
-        if (!Array.isArray(entryRenderers)) {
+        if (!isDenseArray(entryRenderers) || entryRenderers.some(r => typeof r !== 'string')) {
             problems.push(`${entryFile} has invalid renderers list`)
         } else if (JSON.stringify(renderersOf(text)) !== JSON.stringify(entryRenderers)) {
             problems.push(`${entryFile} calls ${renderersOf(text).join(', ')}, not ${entryRenderers.join(', ')}`)
@@ -1979,7 +2143,12 @@ export function checkFixture(fixture, readCase, listCaseDir) {
             problems.push(`${entryFile} has no ID`)
             continue
         }
-        for (const item of entryIds) {
+        for (let ji = 0; ji < entryIds.length; ji++) {
+            if (!Object.hasOwn(entryIds, ji)) {
+                problems.push(`${entryFile} has an invalid ID entry`)
+                continue
+            }
+            const item = entryIds[ji]
             const id = ownProp(item, 'id')
             if (!isPlainObject(item) || typeof id !== 'string' || !id.trim()) {
                 problems.push(`${entryFile} has an invalid ID entry`)
@@ -1988,16 +2157,30 @@ export function checkFixture(fixture, readCase, listCaseDir) {
             if (placed.has(id)) problems.push(`${id} is listed twice`)
             placed.set(id, entrySha)
             if (!Object.hasOwn(inventory, id)) problems.push(`${id} is not in the inventory`)
-            else if (inventory[id] !== entrySha) problems.push(`${id} is listed under ${entryFile}, but its source holds the program ${inventory[id]}`)
+            else if (inventory[id] !== entrySha) problems.push(`${id} is listed under ${entryFile}, but its source holds the program ${formatValue(inventory[id])}`)
         }
     }
     for (const id of Object.keys(inventory)) if (!placed.has(id)) problems.push(`${id} is in the inventory but no case lists it`)
-    const listed = new Set(cases.map(entry => ownProp(entry, 'file')).filter(file => typeof file === 'string').map(file => path.basename(file)))
     const dirEntries = listCaseDir()
     if (!dirEntries || typeof dirEntries === 'string' || typeof dirEntries[Symbol.iterator] !== 'function') {
         throw new TypeError('listCaseDir must return an iterable of filenames')
     }
-    for (const name of dirEntries) if (!listed.has(name)) problems.push(`${CASE_DIR}/${name} is not listed`)
+    if (Array.isArray(dirEntries)) {
+        for (let i = 0; i < dirEntries.length; i++) {
+            if (!Object.hasOwn(dirEntries, i) || typeof dirEntries[i] !== 'string') {
+                throw new TypeError('listCaseDir must return an iterable of filenames')
+            }
+            const name = dirEntries[i]
+            if (!listed.has(name)) problems.push(`${CASE_DIR}/${name} is not listed`)
+        }
+    } else {
+        for (const name of dirEntries) {
+            if (typeof name !== 'string') {
+                throw new TypeError('listCaseDir must return an iterable of filenames')
+            }
+            if (!listed.has(name)) problems.push(`${CASE_DIR}/${name} is not listed`)
+        }
+    }
     return problems
 }
 
@@ -2016,8 +2199,8 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
     }
-    for (const item of argv) {
-        if (typeof item !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }
@@ -2057,7 +2240,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
         flags[arg] = next
         i++
     }
-    if (!flags['--ports'] || !flags['--noisedeck']) {
+    if (!Object.hasOwn(flags, '--ports') || !Object.hasOwn(flags, '--noisedeck')) {
         throw new Error(`${command} needs --ports <dir> and --noisedeck <repository>`)
     }
     return { help: false, command, flags }
