@@ -21,7 +21,12 @@ function ownOr(obj, key, fallback) {
 }
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
 }
 
 const BUNDLE_CONTENT_TYPES = Object.freeze(Object.assign(Object.create(null), {
@@ -64,13 +69,19 @@ export async function renderCatalogCase(options) {
     if (!isPlainRecord(renderCase) || !Array.isArray(caseEffects)) {
         throw new TypeError('renderCatalogCase requires a renderCase object with an effects array')
     }
+    for (let i = 0; i < caseEffects.length; i++) {
+        if (!Object.hasOwn(caseEffects, i) || typeof caseEffects[i] !== 'string' || !caseEffects[i].trim()) {
+            throw new TypeError('renderCatalogCase renderCase.effects entries must be non-empty strings')
+        }
+    }
     assert.ok(caseEffects.includes(effectId), `${formatVal(effectId)}: absent from the case`)
     const caseResolution = ownProp(renderCase, 'resolution')
     if (
         !Array.isArray(caseResolution) || caseResolution.length !== 2 ||
         !Object.hasOwn(caseResolution, 0) || !Object.hasOwn(caseResolution, 1) ||
         !Number.isSafeInteger(caseResolution[0]) || caseResolution[0] <= 0 ||
-        !Number.isSafeInteger(caseResolution[1]) || caseResolution[1] <= 0
+        !Number.isSafeInteger(caseResolution[1]) || caseResolution[1] <= 0 ||
+        !Number.isSafeInteger(caseResolution[0] * caseResolution[1] * 4)
     ) {
         throw new RangeError('renderCatalogCase requires a positive safe integer [width, height] resolution')
     }
@@ -82,6 +93,12 @@ export async function renderCatalogCase(options) {
     }) : []
     const [width, height] = caseResolution
     assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0, 'A bounded render timeout is required')
+    if (!browser || typeof browser !== 'object' || Array.isArray(browser) || typeof browser.newPage !== 'function') {
+        throw new TypeError('renderCatalogCase requires a browser with newPage()')
+    }
+    if (typeof baseUrl !== 'string' || !baseUrl.trim()) {
+        throw new TypeError('renderCatalogCase requires a non-empty baseUrl string')
+    }
     const page = await browser.newPage({ viewport: { width, height } })
     let timedOut = false
     const deadline = setTimeout(() => {
@@ -95,7 +112,7 @@ export async function renderCatalogCase(options) {
     const coreReads = []
     const effectReads = []
     const engine = { core: `${baseUrl}/shaders/src/index.js`, basePath: `${baseUrl}/shaders` }
-    page.on('pageerror', error => errors.push(error.message))
+    page.on('pageerror', error => errors.push(error?.message || formatVal(error)))
     page.on('console', message => {
         if (['error', 'warning'].includes(message.type()) && !isReadbackPerformanceWarning(message.type(), message.text())) errors.push(message.text())
     })
