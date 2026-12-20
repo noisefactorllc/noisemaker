@@ -447,6 +447,9 @@ export function copyShaderManifest(options) {
         if (destStat && destStat.isDirectory()) {
             throw new TypeError('copyShaderManifest manifestDest must not be a directory')
         }
+        if (destStat && fs.realpathSync(manifestSrc) === fs.realpathSync(manifestDest)) {
+            throw new Error('copyShaderManifest manifestDest must not overwrite manifestSrc')
+        }
         const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
         if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
             throw new Error('manifest.json root must be a JSON object')
@@ -485,7 +488,9 @@ export function parseBundleSiteArgs(args = []) {
         if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseBundleSiteArgs entries must be strings')
         }
-        throw new Error(`Unknown argument: ${args[i]}`)
+    }
+    if (args.length > 0) {
+        throw new Error(`Unknown argument: ${args[0]}`)
     }
     return {}
 }
@@ -564,8 +569,8 @@ async function main() {
     console.log('  open http://localhost:8080/demo/shaders/')
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
