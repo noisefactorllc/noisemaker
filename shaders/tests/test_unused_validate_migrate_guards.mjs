@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import * as unusedMod from '../../scripts/find-unused-shaders.js'
-import { parseValidatePortableArgs, readPackageDirectory } from '../../scripts/validate-portable.mjs'
+import { DEFAULT_PACKAGE, parseValidatePortableArgs, readPackageDirectory, validatePortable } from '../../scripts/validate-portable.mjs'
 import * as migrateMod from '../../scripts/migrate-portable-effects.mjs'
 
 test('find-unused-shaders validates CLI flags, directory paths, and confines referenced program names', async () => {
@@ -62,4 +62,29 @@ test('migrate-portable-effects exports strict CLI parser and rejects invalid opt
     assert.throws(() => migrateMod.wrapperDrift({ effectsRoot: '' }), TypeError)
     assert.throws(() => migrateMod.wrapperDrift({ effectsRoot: null }), TypeError)
     assert.throws(() => migrateMod.wrapperDrift([]), TypeError)
+})
+
+test('validate-portable rejects non-function onNotice options and whitespace-only --backend values', async () => {
+    assert.throws(() => parseValidatePortableArgs(['--backend', '   ']), /--backend requires a value/)
+    assert.throws(() => parseValidatePortableArgs(['--backend=   ']), /--backend requires a value/)
+
+    for (const badNotice of ['not-a-fn', null, 123, {}]) {
+        await assert.rejects(
+            () => validatePortable(DEFAULT_PACKAGE, { onNotice: badNotice }),
+            (err) => err instanceof TypeError && /validatePortable onNotice must be a function/.test(err.message),
+        )
+    }
+
+    const prevNotice = Object.getOwnPropertyDescriptor(Object.prototype, 'onNotice')
+    Object.defineProperty(Object.prototype, 'onNotice', {
+        value: 'forged-not-a-fn',
+        configurable: true,
+        writable: true,
+    })
+    try {
+        assert.deepEqual(await validatePortable(DEFAULT_PACKAGE, {}), [])
+    } finally {
+        if (prevNotice) Object.defineProperty(Object.prototype, 'onNotice', prevNotice)
+        else delete Object.prototype.onNotice
+    }
 })

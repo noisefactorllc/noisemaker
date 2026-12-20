@@ -124,6 +124,9 @@ export async function validatePortable(location, options = {}) {
     if (backend !== undefined && !VALID_BACKENDS.has(backend)) {
         throw new Error(`--backend must be webgl2 or webgpu, not ${formatOptionValue(backend)}`)
     }
+    if (onNotice !== undefined && typeof onNotice !== 'function') {
+        throw new TypeError('validatePortable onNotice must be a function')
+    }
     if (typeof location !== 'string' || !location.trim() || location.includes('\0')) {
         return [{ code: 'missing-package', path: '', message: 'invalid package location' }]
     }
@@ -211,7 +214,7 @@ export function parseValidatePortableArgs(argv = []) {
             } else {
                 value = arg.slice('--backend='.length)
             }
-            if (typeof value !== 'string' || !value || value.startsWith('-')) {
+            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--backend requires a value')
             }
             if (!VALID_BACKENDS.has(value)) {
