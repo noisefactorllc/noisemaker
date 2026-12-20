@@ -1,9 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
     baselineForGpu,
     compareFrame,
+    pinCaseErrors,
+    readbackOrder,
     rowsInOrder,
     withGpuBaseline,
 } from '../scripts/pin-baselines.mjs'
@@ -42,4 +47,99 @@ test('generate-stability-docs handles CRLF regions and guards missing prose entr
     assert.equal(grammarProduction(null), null)
     assert.equal(unmarked(null), '')
     assert.throws(() => markGrammar('   FogCall ::= "fog"', null), TypeError)
+})
+
+test('readbackOrder rejects non-string backend keys and formats BigInt, cyclic, Symbol, and null-prototype inputs safely', () => {
+    const cyclic = {}
+    cyclic.self = cyclic
+
+    assert.throws(() => readbackOrder(['webgl2']), /Unknown backend/)
+    assert.throws(() => readbackOrder(Object.create(null)), /Unknown backend/)
+    assert.throws(() => readbackOrder(1n), /Unknown backend/)
+    assert.throws(() => readbackOrder(cyclic), /Unknown backend/)
+    assert.throws(() => readbackOrder(Symbol('b')), /Unknown backend/)
+    assert.throws(() => readbackOrder('webgpu', 1n), /Unknown readback order/)
+    assert.throws(() => readbackOrder('webgpu', cyclic), /Unknown readback order/)
+    assert.throws(() => readbackOrder('webgpu', Object.create(null)), /Unknown readback order/)
+})
+
+test('pinCaseErrors formats BigInt and cyclic audio safely and pin-baselines keeps JSDoc attached to pinCaseErrors', () => {
+    const cyclic = {}
+    cyclic.self = cyclic
+    const baseCase = {
+        effects: ['synth/noise'],
+        dsl: 'noise().write(o0)\nrender(o0)',
+        surface: 'o0',
+        resolution: [4, 4],
+    }
+
+    const bigintErrors = pinCaseErrors({ ...baseCase, audio: 1n }, 'synth/noise')
+    assert.ok(bigintErrors.some((e) => e.includes('pin case audio must be "ramps"')))
+    const cyclicErrors = pinCaseErrors({ ...baseCase, audio: cyclic }, 'synth/noise')
+    assert.ok(cyclicErrors.some((e) => e.includes('pin case audio must be "ramps"')))
+
+    const src = fs.readFileSync(
+        path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/pin-baselines.mjs'),
+        'utf8',
+    )
+    assert.match(src, /\*\/\r?\nexport function pinCaseErrors\(/)
+})
+
+test('withGpuBaseline compares resolutions without crashing on BigInt/cyclic values or equating sparse holes', () => {
+    const cyclic = []
+    cyclic.push(cyclic)
+    const basePin = {
+        case: 'c',
+        resolution: [4, 4],
+        gpu: 'GPU-A',
+        webgl2: { sha256: 'a' },
+        webgpu: { sha256: 'b' },
+    }
+    const existing = withGpuBaseline(null, basePin)
+
+    const withBigInt = withGpuBaseline(existing, { ...basePin, gpu: 'GPU-B', resolution: [4n, 4n] })
+    assert.deepEqual(Object.keys(withBigInt.baselines), ['GPU-B'])
+
+    const withCyclic = withGpuBaseline(existing, { ...basePin, gpu: 'GPU-C', resolution: cyclic })
+    assert.deepEqual(Object.keys(withCyclic.baselines), ['GPU-C'])
+
+    const sparseRes = []
+    sparseRes.length = 2
+    sparseRes[1] = 4
+    Object.defineProperty(Array.prototype, 0, { value: 4, configurable: true, writable: true })
+    try {
+        const withSparse = withGpuBaseline(existing, { ...basePin, gpu: 'GPU-D', resolution: sparseRes })
+        assert.deepEqual(Object.keys(withSparse.baselines), ['GPU-D'])
+    } finally {
+        delete Array.prototype[0]
+    }
+})
+
+test('rowsInOrder guards BigInt/Symbol diagnostics, dimension overflow, sparse arrays, non-byte elements, and BigInt64Array', () => {
+    const cyclic = {}
+    cyclic.self = cyclic
+
+    assert.throws(() => rowsInOrder(new Uint8Array(4), 1, 1, 1n, 'top-down'), /Unknown source readback order/)
+    assert.throws(() => rowsInOrder(new Uint8Array(4), 1, 1, 'top-down', cyclic), /Unknown target readback order/)
+    assert.throws(() => rowsInOrder(new Uint8Array(4), Symbol('w'), 1, 'top-down', 'top-down'), /Invalid frame dimensions/)
+    assert.throws(() => rowsInOrder(new Uint8Array(4), Object.create(null), 1, 'top-down', 'top-down'), /Invalid frame dimensions/)
+    assert.throws(() => rowsInOrder(new Uint8Array(4), 1e10, 1e10, 'top-down', 'top-down'), /Invalid frame dimensions/)
+
+    const sparse = new Array(4)
+    sparse[1] = 0
+    sparse[2] = 0
+    sparse[3] = 255
+    Object.defineProperty(Array.prototype, 0, { value: 255, configurable: true, writable: true })
+    try {
+        assert.throws(() => rowsInOrder(sparse, 1, 1, 'top-down', 'top-down'), TypeError)
+    } finally {
+        delete Array.prototype[0]
+    }
+
+    assert.throws(() => rowsInOrder([NaN, 0, 0, 255], 1, 1, 'top-down', 'top-down'), TypeError)
+    assert.throws(() => rowsInOrder([-1, 0, 0, 255], 1, 1, 'top-down', 'top-down'), TypeError)
+    assert.throws(() => rowsInOrder([256, 0, 0, 255], 1, 1, 'top-down', 'top-down'), TypeError)
+    assert.throws(() => rowsInOrder([1.5, 0, 0, 255], 1, 1, 'top-down', 'top-down'), TypeError)
+    assert.throws(() => rowsInOrder(['1', 0, 0, 255], 1, 1, 'top-down', 'top-down'), TypeError)
+    assert.throws(() => rowsInOrder(new BigInt64Array(4), 1, 1, 'top-down', 'top-down'), TypeError)
 })

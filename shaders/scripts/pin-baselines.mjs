@@ -4,6 +4,36 @@ import { validateParityCase } from '../../scripts/lib/shader-parity-attestation.
 // The fields a pin case shares with a parity case, which mean what they mean there.
 const PARITY_FIELDS = ['effects', 'dsl', 'surface', 'resolution', 'settleMs', 'tiles', 'textureInputs', 'meshInputs', 'timeline', 'control', 'midiMessages', 'midiInputs']
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+
+function formatDiagnosticValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        const json = JSON.stringify(value)
+        if (json !== undefined) return json
+    } catch {
+        // Fall through for cyclic objects or throwing toJSON hooks.
+    }
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
+function sameResolution(left, right) {
+    if (left === right) return true
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    for (let i = 0; i < left.length; i++) {
+        if (!Object.hasOwn(left, i) || !Object.hasOwn(right, i)) return false
+        if (typeof left[i] !== 'number' || typeof right[i] !== 'number') return false
+        if (!Number.isFinite(left[i]) || !Number.isFinite(right[i]) || left[i] !== right[i]) return false
+    }
+    return true
+}
+
 /**
  * The problems of a pin case, checked as the attestation checks a parity case:
  * its parity-case fields go through validateParityCase, and its audio must be
@@ -20,9 +50,6 @@ const PARITY_FIELDS = ['effects', 'dsl', 'surface', 'resolution', 'settleMs', 't
  *   parity case shape and audio, or null to leave them to the case's file
  * @returns {string[]}
  */
-const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
-const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
-
 export function pinCaseErrors(pinCase, target, otherFields = null) {
     if (!isRecord(pinCase)) {
         return ['pin case must be a plain object']
@@ -50,7 +77,7 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
         for (const key of Object.keys(pinCase)) if (!known.has(key)) errors.push(`pin case has an unknown field ${key}`)
     }
     if (Object.hasOwn(pinCase, 'audio') && pinCase.audio !== undefined && pinCase.audio !== 'ramps') {
-        errors.push(`pin case audio must be "ramps", not ${JSON.stringify(pinCase.audio)}`)
+        errors.push(`pin case audio must be "ramps", not ${formatDiagnosticValue(pinCase.audio)}`)
     }
     return errors
 }
@@ -100,7 +127,7 @@ export function withGpuBaseline(pinFile, pin) {
     }
     const pinResolution = ownProp(pin, 'resolution')
     const sameCase = ownProp(pinFile, 'case') === pinCase &&
-        JSON.stringify(ownProp(pinFile, 'resolution')) === JSON.stringify(pinResolution)
+        sameResolution(ownProp(pinFile, 'resolution'), pinResolution)
     const baselines = {}
     const fileBaselines = ownProp(pinFile, 'baselines')
     if (sameCase && isRecord(fileBaselines)) {
@@ -150,10 +177,12 @@ export const LEGACY_READBACK_ORDER = Object.freeze({ webgl2: 'top-down', webgpu:
  * @returns {'top-down'|'bottom-up'}
  */
 export function readbackOrder(backend, declared) {
-    if (!Object.hasOwn(LEGACY_READBACK_ORDER, backend)) throw new Error(`Unknown backend ${JSON.stringify(backend)}`)
+    if (typeof backend !== 'string' || !Object.hasOwn(LEGACY_READBACK_ORDER, backend)) {
+        throw new Error(`Unknown backend ${formatDiagnosticValue(backend)}`)
+    }
     if (declared === undefined || declared === null) return LEGACY_READBACK_ORDER[backend]
-    if (!READBACK_ORDERS.includes(declared)) {
-        throw new Error(`Unknown readback order ${JSON.stringify(declared)} on ${backend}: it is 'top-down' or 'bottom-up'`)
+    if (typeof declared !== 'string' || !READBACK_ORDERS.includes(declared)) {
+        throw new Error(`Unknown readback order ${formatDiagnosticValue(declared)} on ${backend}: it is 'top-down' or 'bottom-up'`)
     }
     return declared
 }
@@ -169,21 +198,50 @@ export function readbackOrder(backend, declared) {
  * @returns {Uint8Array}
  */
 export function rowsInOrder(data, width, height, from, to) {
-    if (!READBACK_ORDERS.includes(from)) {
-        throw new Error(`Unknown source readback order ${JSON.stringify(from)}: it is 'top-down' or 'bottom-up'`)
+    if (typeof from !== 'string' || !READBACK_ORDERS.includes(from)) {
+        throw new Error(`Unknown source readback order ${formatDiagnosticValue(from)}: it is 'top-down' or 'bottom-up'`)
     }
-    if (!READBACK_ORDERS.includes(to)) {
-        throw new Error(`Unknown target readback order ${JSON.stringify(to)}: it is 'top-down' or 'bottom-up'`)
+    if (typeof to !== 'string' || !READBACK_ORDERS.includes(to)) {
+        throw new Error(`Unknown target readback order ${formatDiagnosticValue(to)}: it is 'top-down' or 'bottom-up'`)
     }
-    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
-        throw new Error(`Invalid frame dimensions ${width} x ${height}`)
+    if (
+        !Number.isSafeInteger(width) ||
+        width < 1 ||
+        !Number.isSafeInteger(height) ||
+        height < 1 ||
+        width > Math.floor(Number.MAX_SAFE_INTEGER / 4) ||
+        height > Math.floor(Number.MAX_SAFE_INTEGER / (width * 4))
+    ) {
+        throw new Error(`Invalid frame dimensions ${formatDiagnosticValue(width)} x ${formatDiagnosticValue(height)}`)
     }
-    if (!(Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView)))) {
+    const isByteView = ArrayBuffer.isView(data) &&
+        !(data instanceof DataView) &&
+        !(data instanceof BigInt64Array) &&
+        !(data instanceof BigUint64Array)
+    if (!(Array.isArray(data) || isByteView)) {
         throw new TypeError('rowsInOrder requires array or typed-array RGBA8 byte data')
     }
-    const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data)
     const rowBytes = width * 4
-    if (bytes.length !== rowBytes * height) throw new Error(`${bytes.length} bytes are not ${width} x ${height} RGBA8 pixels`)
+    const expectedBytes = rowBytes * height
+    if (data.length !== expectedBytes) {
+        throw new Error(`${data.length} bytes are not ${width} x ${height} RGBA8 pixels`)
+    }
+    let bytes
+    if (Array.isArray(data)) {
+        bytes = new Uint8Array(expectedBytes)
+        for (let i = 0; i < expectedBytes; i++) {
+            if (!Object.hasOwn(data, i)) {
+                throw new TypeError('rowsInOrder data array must not contain sparse holes')
+            }
+            const value = data[i]
+            if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 255) {
+                throw new TypeError('rowsInOrder data array elements must be byte integers in 0..255')
+            }
+            bytes[i] = value
+        }
+    } else {
+        bytes = data instanceof Uint8Array ? data : Uint8Array.from(data)
+    }
     if (from === to) return bytes
     const reversed = new Uint8Array(bytes.length)
     for (let y = 0; y < height; y++) reversed.set(bytes.subarray((height - 1 - y) * rowBytes, (height - y) * rowBytes), y * rowBytes)
