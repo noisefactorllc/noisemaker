@@ -34,10 +34,14 @@ const channel = value => {
     return Math.round(Math.min(1, Math.max(0, numeric)) * 255)
 }
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+
 const normalizeColor = (value, fallback) => {
     const src = Array.isArray(value) || ArrayBuffer.isView(value) ? value : null
+    const isArray = Array.isArray(src)
     return [0, 1, 2].map(index => {
-        const raw = src && index < src.length ? src[index] : fallback[index]
+        const raw = src && index < src.length && (!isArray || Object.hasOwn(src, index)) ? src[index] : fallback[index]
         return typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback[index]
     })
 }
@@ -49,19 +53,18 @@ export const gradientProvider = Object.freeze({
     // create() runs once for each effect that declares the capability. The
     // host's createCanvas service, when it gives one, makes the canvas.
     create(options) {
-        const opts = options && typeof options === 'object' ? options : {}
-        const bindings = opts.bindings && typeof opts.bindings === 'object' ? opts.bindings : null
-        const paramBindings = bindings?.parameters && typeof bindings.parameters === 'object' ? bindings.parameters : null
-        const textureBindings = bindings?.textures && typeof bindings.textures === 'object' ? bindings.textures : null
-        const top = paramBindings?.top
-        const bottom = paramBindings?.bottom
-        const target = textureBindings?.target
+        const bindings = ownProp(options, 'bindings')
+        const paramBindings = ownProp(bindings, 'parameters')
+        const textureBindings = ownProp(bindings, 'textures')
+        const top = ownProp(paramBindings, 'top')
+        const bottom = ownProp(paramBindings, 'bottom')
+        const target = ownProp(textureBindings, 'target')
         if (typeof top !== 'string' || !top || typeof bottom !== 'string' || !bottom || typeof target !== 'string' || !target) {
             throw new TypeError('gradientProvider requires bindings.parameters.{top,bottom} and bindings.textures.target')
         }
-        const host = opts.host && typeof opts.host === 'object' ? opts.host : null
-        const createCanvas = typeof host?.createCanvas === 'function'
-            ? host.createCanvas
+        const host = ownProp(options, 'host')
+        const createCanvas = host && typeof host.createCanvas === 'function'
+            ? ((width, height) => host.createCanvas(width, height))
             : ((width, height) => {
                 if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
                     throw new Error('gradientProvider requires host.createCanvas when document is unavailable')
@@ -73,7 +76,9 @@ export const gradientProvider = Object.freeze({
             })
         return {
             async asyncInit(context) {
-                const { width, height, params } = context || {}
+                const width = ownProp(context, 'width')
+                const height = ownProp(context, 'height')
+                const params = ownProp(context, 'params')
                 if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
                     throw new RangeError('gradientProvider requires positive integer width and height')
                 }

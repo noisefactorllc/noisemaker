@@ -40,15 +40,19 @@ function fileMap(files, label) {
     }
 }
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value));
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined);
+
 function functionName(files) {
     const file = Object.hasOwn(files, 'definition.json') ? files['definition.json'] : undefined;
     require(file?.encoding === 'utf8', 'definition.json must be a UTF-8 file');
     let definition;
     try { definition = JSON.parse(file.data); } catch { throw new TypeError('definition.json must contain valid JSON'); }
     record(definition, 'definition.json');
-    const func = definition.func ?? definition.name;
+    const func = ownProp(definition, 'func') ?? ownProp(definition, 'name');
     require(typeof func === 'string' && IDENTIFIER.test(func), 'definition.json needs a valid function identity');
-    require(definition.namespace === undefined || definition.namespace === 'user', 'portable effects register in the user namespace');
+    const namespace = ownProp(definition, 'namespace');
+    require(namespace === undefined || namespace === 'user', 'portable effects register in the user namespace');
     require(Object.entries(files).some(([path, file]) =>
         /^(glsl\/.+\.glsl|wgsl\/.+\.wgsl)$/.test(path) && file.encoding === 'utf8' && file.data.trim()),
     'effect needs at least one nonempty UTF-8 shader file');
@@ -63,7 +67,9 @@ function validate(workspace) {
     require(Array.isArray(workspace.effects), 'workspace.effects must be an array');
     const ids = new Set();
     const functions = new Set();
-    for (const effect of workspace.effects) {
+    for (let i = 0; i < workspace.effects.length; i++) {
+        require(Object.hasOwn(workspace.effects, i), 'effect must be an object');
+        const effect = workspace.effects[i];
         shape(effect, ['id', 'files'], 'effect');
         validId(effect.id, 'effect.id');
         require(!ids.has(effect.id), 'duplicate effect.id');
@@ -77,8 +83,11 @@ function validate(workspace) {
     shape(workspace.composition, ['dsl', 'effectIds'], 'composition');
     require(typeof workspace.composition.dsl === 'string' && workspace.composition.dsl.trim(), 'composition.dsl must be nonempty');
     const dependencies = workspace.composition.effectIds;
-    require(Array.isArray(dependencies) && dependencies.every(id => ids.has(id))
-        && new Set(dependencies).size === dependencies.length, 'composition.effectIds must reference unique existing effects');
+    require(Array.isArray(dependencies), 'composition.effectIds must reference unique existing effects');
+    for (let i = 0; i < dependencies.length; i++) {
+        require(Object.hasOwn(dependencies, i) && ids.has(dependencies[i]), 'composition.effectIds must reference unique existing effects');
+    }
+    require(new Set(dependencies).size === dependencies.length, 'composition.effectIds must reference unique existing effects');
     return workspace;
 }
 
@@ -273,8 +282,10 @@ export function unpackWorkspace(packed) {
             file.data = file.encoding === 'utf8' ? new TextDecoder('utf-8', { fatal: true }).decode(data) : data;
         }
     };
-    for (const effect of workspace.effects) {
-        record(effect, 'effect');
+    for (let i = 0; i < workspace.effects.length; i++) {
+        require(Object.hasOwn(workspace.effects, i), 'effect must be an object');
+        const effect = workspace.effects[i];
+        shape(effect, ['id', 'files'], 'effect');
         validId(effect.id, 'effect.id');
         fill(effect.files, `effects/${effect.id}/`, `effect ${effect.id}`);
     }
@@ -284,7 +295,9 @@ export function unpackWorkspace(packed) {
 }
 
 export function importSingleEffect(files, options = {}) {
-    const { workspaceId, effectId, dsl } = options && typeof options === 'object' ? options : {};
+    const workspaceId = ownProp(options, 'workspaceId');
+    const effectId = ownProp(options, 'effectId');
+    const dsl = ownProp(options, 'dsl');
     record(files, 'legacy files');
     const encoded = Object.fromEntries(Object.entries(files).map(([path, data]) => {
         require(typeof data === 'string', 'legacy files must contain UTF-8 strings');
@@ -296,7 +309,7 @@ export function importSingleEffect(files, options = {}) {
     return validate({
         format: FORMAT, version: 1, id: workspaceId, revision: 0,
         effects: [{ id: effectId, files: encoded }], assets: {},
-        composition: { dsl: dsl ?? definition.defaultProgram, effectIds: [effectId] },
+        composition: { dsl: dsl ?? ownProp(definition, 'defaultProgram'), effectIds: [effectId] },
     });
 }
 
@@ -328,7 +341,7 @@ export function exportEffect(workspace, effectId) {
 // Produces a detached candidate. Consumers compile/render it before committing
 // it to history, then compare the current revision again after asynchronous work.
 export function replaceEffect(workspace, effectId, files, options = {}) {
-    const { expectedRevision } = options && typeof options === 'object' ? options : {};
+    const expectedRevision = ownProp(options, 'expectedRevision');
     validate(workspace);
     require(workspace.revision === expectedRevision, 'workspace revision conflict');
     const effect = findEffect(workspace, effectId);
