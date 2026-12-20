@@ -150,3 +150,41 @@ test('generate_uniform_layouts skips empty-stem .wgsl dotfiles, guards file root
         )
     }
 })
+
+test('generate_uniform_layouts rejects NUL shader source, skips unsafe slots and >4-char swizzles, and rejects NUL/newline layout names', () => {
+    assert.throws(
+        () => parseUniformLayout('let speed = uniforms.data[0].x;\0'),
+        (err) => err instanceof TypeError && /NUL/i.test(err.message),
+    )
+
+    const parsed = parseUniformLayout([
+        'let hugeSwiz = uniforms.data[99999999999999999999].x;',
+        'let wideSwiz = uniforms.data[0].xyzwx;',
+        'let hugeVec: vec4<f32> = uniforms.data[99999999999999999999];',
+        'let okSwiz = uniforms.data[1].xy;',
+        'let okVec: vec4<f32> = uniforms.data[2];',
+    ].join('\n'))
+    assert.deepEqual(parsed, {
+        okSwiz: { slot: 1, components: 'xy' },
+        okVec: { slot: 2, components: 'xyzw' },
+    })
+
+    for (const badName of ['', 'bad\0name', 'bad\nname', 'bad\rname']) {
+        assert.throws(
+            () => formatLayouts({
+                programs: { main: { [badName]: { slot: 0, components: 'x' } } },
+                isSingleProgram: true,
+                areLayoutsIdentical: true,
+            }),
+            TypeError,
+        )
+        assert.throws(
+            () => formatLayouts({
+                programs: { [badName]: { gain: { slot: 0, components: 'x' } } },
+                isSingleProgram: true,
+                areLayoutsIdentical: true,
+            }),
+            TypeError,
+        )
+    }
+})

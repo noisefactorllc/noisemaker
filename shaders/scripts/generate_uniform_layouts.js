@@ -48,6 +48,9 @@ function defineOwn(target, key, value) {
 
 export function parseUniformLayout(source) {
     if (typeof source !== 'string' || !source) return {}
+    if (source.includes('\0')) {
+        throw new TypeError('parseUniformLayout source must not contain NUL bytes')
+    }
     const cleaned = stripWgslComments(source)
     const layout = {}
 
@@ -65,6 +68,10 @@ export function parseUniformLayout(source) {
         const slot = parseInt(match[2], 10)
         const components = match[3]
 
+        if (!Number.isSafeInteger(slot) || components.length > 4) {
+            continue
+        }
+
         // Skip internal names that shouldn't be exposed as uniforms
         if (name === 'uv' || name === 'st') {
             continue
@@ -80,6 +87,10 @@ export function parseUniformLayout(source) {
     while ((match = fullVec4Regex.exec(cleaned)) !== null) {
         const name = match[1]
         const slot = parseInt(match[2], 10)
+
+        if (!Number.isSafeInteger(slot)) {
+            continue
+        }
 
         defineOwn(layout, name, { slot, components: 'xyzw' })
     }
@@ -258,6 +269,9 @@ function formatLayoutEntries(layout, indent = '        ') {
     }
     const entries = Object.entries(layout)
     for (const [name, spec] of entries) {
+        if (!name || /[\0\r\n]/.test(name)) {
+            throw new TypeError('Uniform layout name must be a non-empty string without NUL or newline characters')
+        }
         const slot = ownProp(spec, 'slot')
         const components = ownProp(spec, 'components')
         if (
@@ -304,6 +318,11 @@ export function formatLayouts(result) {
     const programNames = Object.keys(programs)
     if (programNames.length === 0) {
         throw new Error('formatLayouts requires at least one program layout')
+    }
+    for (const name of programNames) {
+        if (!name || /[\0\r\n]/.test(name)) {
+            throw new TypeError('Program layout name must be a non-empty string without NUL or newline characters')
+        }
     }
 
     // Single program or identical layouts: use simple uniformLayout
