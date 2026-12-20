@@ -499,6 +499,11 @@ window.compileAndRender = async (dsl) => {
             if (shmemStepBursts.length === 1) {
                 const burst = shmemStepBursts[0]
                 assert.ok(
+                    burst.parts.length <= 2,
+                    `repeated-compiles GPU RssShmem single step burst ${formatBurst(burst)} spanned ${burst.parts.length} samples ` +
+                    `(at most 2 adjacent samples permitted for one split presentation buffer fault)`
+                )
+                assert.ok(
                     burst.deltaMb >= shmemFrameStepMinMb && burst.deltaMb <= shmemFrameStepMaxMb,
                     `repeated-compiles GPU RssShmem single step burst ${formatBurst(burst)} outside single presentation buffer range ` +
                     `[${shmemFrameStepMinMb.toFixed(2)}, ${shmemFrameStepMaxMb.toFixed(2)}] MB`
