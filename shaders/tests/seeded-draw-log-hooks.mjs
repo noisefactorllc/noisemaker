@@ -10,8 +10,8 @@ function ownProp(obj, key) {
 // shaders/src/lang/draws.js so that each draw a compile makes is logged with
 // its seed and key. It changes no value.
 export async function load(url, context, nextLoad) {
-    if (typeof url !== 'string' || !url.trim()) {
-        throw new TypeError('seeded-draw-log-hooks load requires a non-empty url string')
+    if (typeof url !== 'string' || !url.trim() || url.includes('\0')) {
+        throw new TypeError('seeded-draw-log-hooks load requires a non-empty url string without NUL bytes')
     }
     if (typeof nextLoad !== 'function') {
         throw new TypeError('seeded-draw-log-hooks load requires a nextLoad function')
@@ -19,6 +19,10 @@ export async function load(url, context, nextLoad) {
     const result = await nextLoad(url, context)
     if (!url.endsWith('/shaders/src/lang/draws.js')) return result
     const rawSource = ownProp(result, 'source')
+    if ((rawSource instanceof ArrayBuffer && rawSource.detached) ||
+        (ArrayBuffer.isView(rawSource) && rawSource.buffer?.detached)) {
+        throw new TypeError('seeded-draw-log-hooks load source buffer must not be detached')
+    }
     let original
     if (typeof rawSource === 'string') {
         original = rawSource

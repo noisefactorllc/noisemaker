@@ -13,6 +13,12 @@ export function trackHandles(backend) {
     }
     const gl = ownProp(backend, 'gl')
     const device = ownProp(backend, 'device')
+    if (gl !== undefined && gl !== null && !isRecord(gl)) {
+        throw new TypeError('trackHandles backend.gl must be an object')
+    }
+    if (device !== undefined && device !== null && !isRecord(device)) {
+        throw new TypeError('trackHandles backend.device must be an object')
+    }
     if (!gl && !device) {
         throw new TypeError('trackHandles requires backend.gl or backend.device')
     }

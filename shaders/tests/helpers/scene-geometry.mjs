@@ -44,22 +44,40 @@ export function triangleGLB() {
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 
+function formatError(value, fallback) {
+    if (value === undefined || value === null) return fallback
+    try {
+        return typeof value === 'symbol' ? Symbol.prototype.toString.call(value) : String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
+function isFaceBuffer(value) {
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
+}
+
 export async function loadSceneTriangles(renderer) {
-    if (!renderer || typeof renderer !== 'object' || typeof renderer.loadOBJFromString !== 'function' || typeof renderer.loadGLTFFromString !== 'function') {
+    if (!isRecord(renderer) || typeof renderer.loadOBJFromString !== 'function' || typeof renderer.loadGLTFFromString !== 'function') {
         throw new TypeError('loadSceneTriangles requires a renderer with loadOBJFromString and loadGLTFFromString')
     }
     const obj = await renderer.loadOBJFromString(triangleOBJ, 'mesh0')
     const gltf = await renderer.loadGLTFFromString(triangleGLB(), 'mesh7')
     for (const result of [obj, gltf]) {
         if (!ownProp(result, 'success') || ownProp(result, 'vertexCount') !== 3) {
-            throw new Error(ownProp(result, 'error') ?? 'expected a complete triangle')
+            throw new Error(formatError(ownProp(result, 'error'), 'expected a complete triangle'))
         }
     }
 }
 
 // Exercise the instancing renderer using the fixture's authored transforms.
 export function instanceGeometry(renderer, includePlane = false) {
-    if (!renderer || typeof renderer !== 'object' || !renderer.sceneTree || typeof renderer.sceneTree.getMeshNodes !== 'function') {
+    if (!isRecord(renderer) || !isRecord(renderer.sceneTree) || typeof renderer.sceneTree.getMeshNodes !== 'function') {
         throw new TypeError('instanceGeometry requires a renderer with sceneTree.getMeshNodes')
     }
     if (typeof includePlane !== 'boolean') {
@@ -77,7 +95,7 @@ export function instanceGeometry(renderer, includePlane = false) {
 // Change the backing slot between faces, before the visible -Z face. The
 // compiled scene must retain its snapshot until the next successful compile.
 export async function replaceDuringExport(renderer, fixture, prepare, original) {
-    if (!renderer || typeof renderer !== 'object' || !renderer.sceneRenderer || typeof renderer.sceneRenderer.renderCubemapFace !== 'function') {
+    if (!isRecord(renderer) || !isRecord(renderer.sceneRenderer) || typeof renderer.sceneRenderer.renderCubemapFace !== 'function') {
         throw new TypeError('replaceDuringExport requires a renderer with sceneRenderer.renderCubemapFace')
     }
     if (typeof prepare !== 'function') {
@@ -87,7 +105,14 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
         throw new TypeError('replaceDuringExport requires original to be a 6-face array')
     }
     for (let i = 0; i < 6; i++) {
-        if (!Object.prototype.hasOwnProperty.call(original, i) || !original[i] || typeof original[i].length !== 'number') {
+        if (!Object.prototype.hasOwnProperty.call(original, i)) {
+            throw new TypeError(`replaceDuringExport requires original[${i}] to be a face buffer`)
+        }
+        const face = original[i]
+        if (ArrayBuffer.isView(face) && face.buffer?.detached) {
+            throw new TypeError(`replaceDuringExport original[${i}] must not use a detached ArrayBuffer`)
+        }
+        if (!isFaceBuffer(face)) {
             throw new TypeError(`replaceDuringExport requires original[${i}] to be a face buffer`)
         }
     }
@@ -105,7 +130,7 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
             if (++draws === 2) {
                 const changed = triangleOBJ.replace('-0.25 1 0', '-0.25 -0.25 0')
                 const result = await renderer.loadOBJFromString(changed, 'mesh0')
-                if (!ownProp(result, 'success')) throw new Error(ownProp(result, 'error') ?? 'mesh replacement failed')
+                if (!ownProp(result, 'success')) throw new Error(formatError(ownProp(result, 'error'), 'mesh replacement failed'))
             }
             return drawFace.apply(this, args)
         }
@@ -124,7 +149,7 @@ export async function replaceDuringExport(renderer, fixture, prepare, original) 
         throw new Error('recompile failed to show the replacement')
     }
     const result = await renderer.loadOBJFromString(triangleOBJ, 'mesh0')
-    if (!ownProp(result, 'success')) throw new Error(ownProp(result, 'error') ?? 'mesh restore failed')
+    if (!ownProp(result, 'success')) throw new Error(formatError(ownProp(result, 'error'), 'mesh restore failed'))
     await prepare(fixture)
     if (!same(frozen, await read())) throw new Error('recompiled original lost its pixels')
 }
