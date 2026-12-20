@@ -132,6 +132,38 @@ test('scripts/attest-portable-catalog.mjs supports --help, validates CLI flags a
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+
+    const tmpTypes = fs.mkdtempSync(path.join(os.tmpdir(), 'attest-cat-types-'))
+    try {
+        const baselineDir = path.join(tmpTypes, 'shaders/tests/fixtures/portable')
+        const baselinePath = path.join(baselineDir, 'catalog-baseline.json')
+        fs.mkdirSync(baselinePath, { recursive: true })
+        assert.throws(() => mod.attestPortableCatalog(tmpTypes), /catalog baseline is missing/i)
+
+        fs.rmSync(baselinePath, { recursive: true, force: true })
+        fs.writeFileSync(baselinePath, JSON.stringify({ effectIds: ['synth/solid'] }))
+
+        // Regular file at shaders/effects must fail as missing effects directory rather than ENOTDIR.
+        const effectsRoot = path.join(tmpTypes, 'shaders/effects')
+        fs.mkdirSync(path.dirname(effectsRoot), { recursive: true })
+        fs.writeFileSync(effectsRoot, 'not-a-dir')
+        assert.throws(() => mod.attestPortableCatalog(tmpTypes), /effects directory is missing/i)
+
+        // Subdirectory named like a definition file must not be counted as a catalog effect or native definition.
+        fs.rmSync(effectsRoot, { force: true })
+        const solidDir = path.join(effectsRoot, 'synth/solid')
+        const defJsonName = ['definition', 'json'].join('.')
+        const defJsName = ['definition', 'js'].join('.')
+        fs.mkdirSync(path.join(solidDir, defJsonName), { recursive: true })
+        fs.writeFileSync(path.join(solidDir, 'parity-case.json'), '{}')
+        assert.throws(() => mod.attestPortableCatalog(tmpTypes), /catalog ID set differs from the migration baseline/i)
+
+        // With a regular JS wrapper present, a directory at the JSON definition path must still fail line-88 native check.
+        fs.writeFileSync(path.join(solidDir, defJsName), 'export default {}\n')
+        assert.throws(() => mod.attestPortableCatalog(tmpTypes), /synth\/solid: native catalog .* is missing/i)
+    } finally {
+        fs.rmSync(tmpTypes, { recursive: true, force: true })
+    }
 })
 
 test('scripts/regress.js guards spawn result own properties, array results, Buffer/non-string streams, non-Error py.error, and Symbol signal/status', async () => {

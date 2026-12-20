@@ -25,6 +25,22 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 export function parseCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
@@ -53,7 +69,7 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
 
 function catalogIds(repoRoot) {
     const root = path.join(repoRoot, 'shaders/effects')
-    assert.ok(fs.existsSync(root), `effects directory is missing: ${root}`)
+    assert.ok(isDirectory(root), `effects directory is missing: ${root}`)
     const ids = []
     for (const namespace of fs.readdirSync(root, { withFileTypes: true })) {
         if (!namespace.isDirectory()) continue
@@ -61,7 +77,7 @@ function catalogIds(repoRoot) {
             if (!effect.isDirectory()) continue
             const id = `${namespace.name}/${effect.name}`
             const dir = effectDirectory(repoRoot, id)
-            if (['definition.js', 'definition.json'].some(file => fs.existsSync(path.join(dir, file)))) ids.push(id)
+            if (['definition.js', 'definition.json'].some(file => isRegularFile(path.join(dir, file)))) ids.push(id)
         }
     }
     return ids.sort()
@@ -72,6 +88,7 @@ function prepareCatalog(repoRoot) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     const baselinePath = path.join(repoRoot, baselineRelative)
+    assert.ok(isRegularFile(baselinePath), `catalog baseline is missing: ${baselinePath}`)
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
     assert.ok(isPlainRecord(baseline), 'catalog baseline must be a JSON object')
     const ids = ownProp(baseline, 'effectIds')
@@ -85,8 +102,9 @@ function prepareCatalog(repoRoot) {
     assert.deepEqual(registeredParityEffectIds(repoRoot), [...ids].sort(), 'parity case ID set differs from the migration baseline')
     const entries = [...ids].sort().map(effectId => {
         const dir = effectDirectory(repoRoot, effectId)
-        assert.ok(fs.existsSync(path.join(dir, 'definition.json')), `${effectId}: native catalog definition.json is missing`)
+        assert.ok(isRegularFile(path.join(dir, 'definition.json')), `${effectId}: native catalog definition.json is missing`)
         const casePath = path.join(dir, 'parity-case.json')
+        assert.ok(isRegularFile(casePath), `${effectId}: parity case is missing: ${casePath}`)
         const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
         assert.ok(isPlainRecord(parityCase), `${effectId}: parity case must be a JSON object`)
         const errors = validateParityCase(parityCase, effectId)
@@ -111,6 +129,7 @@ function prepareCatalog(repoRoot) {
 export function attestPortableCatalog(repoRoot) {
     const catalog = prepareCatalog(repoRoot)
     const recorder = path.join(repoRoot, 'scripts/attest-shader-parity.mjs')
+    assert.ok(isRegularFile(recorder), `parity recorder is missing: ${recorder}`)
     const recorderHash = computeFileHash(recorder)
     const assertUnchanged = () => {
         assert.equal(computeFileHash(catalog.baselinePath), catalog.baselineHash, 'catalog changed during collection')
@@ -138,6 +157,7 @@ export function attestPortableCatalog(repoRoot) {
         assert.ok(writtenPaths.includes(relative), `${entry.effectId}: recorder did not write fresh evidence`)
         assertUnchanged()
         const attestationPath = path.join(repoRoot, relative)
+        assert.ok(isRegularFile(attestationPath), `${entry.effectId}: parity attestation is missing: ${attestationPath}`)
         const attestation = JSON.parse(fs.readFileSync(attestationPath, 'utf8'))
         assert.ok(isPlainRecord(attestation), `${entry.effectId}: parity attestation must be a JSON object`)
         const c = entry.parityCase
