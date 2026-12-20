@@ -47,7 +47,10 @@ export function readNearParityPolicy(repoRoot, effectId, parityCase) {
 }
 
 function nearErrors(near, parity, policy) {
-    if (!policy) return ['no reviewed near policy matches this exact case']
+    if (!policy || typeof policy !== 'object' || !policy.entry || !Array.isArray(policy.entry.channels) ||
+        !policy.entry.case || !Array.isArray(policy.entry.case.resolution)) {
+        return ['no reviewed near policy matches this exact case']
+    }
     if (!exactKeys(near, ['status', 'policyHash', 'differences']) || near.status !== 'near' ||
         near.policyHash !== policy.sha256 || !Array.isArray(near.differences) || !near.differences.length) {
         return ['near evidence is missing, malformed or stale']
@@ -78,9 +81,14 @@ function nearErrors(near, parity, policy) {
 }
 
 export function recordNearParityEvidence(webgl, webgpu, parity, policy) {
-    if (!policy) throw new Error('PIXEL PARITY FAILED: no reviewed near policy matches this exact case')
+    if (!policy || typeof policy !== 'object' || !policy.entry || !policy.entry.case ||
+        !Array.isArray(policy.entry.case.resolution) || policy.entry.case.resolution.length !== 2) {
+        throw new Error('PIXEL PARITY FAILED: no reviewed near policy matches this exact case')
+    }
     const [width, height] = policy.entry.case.resolution
-    if (webgl.width !== width || webgpu.width !== width || webgl.height !== height || webgpu.height !== height ||
+    if (!webgl || typeof webgl !== 'object' || !webgpu || typeof webgpu !== 'object' ||
+        !webgl.data || !webgpu.data ||
+        webgl.width !== width || webgpu.width !== width || webgl.height !== height || webgpu.height !== height ||
         webgl.data.length !== width * height * 4 || webgpu.data.length !== width * height * 4) {
         throw new Error('Near capture dimensions differ from the reviewed case')
     }
@@ -108,9 +116,14 @@ const zeroRequirements = new Set([
 ])
 
 export function validateRecordedParityAttestation(attestation, expected, policy = null) {
+    if (!expected || typeof expected !== 'object' || Array.isArray(expected) || !Object.hasOwn(expected, 'effectId')) {
+        return ['near evidence belongs to a different or unapproved case']
+    }
     const errors = validateParityAttestation(attestation, expected)
-    if (attestation?.near === undefined) return errors
-    if (policy?.effectId !== expected.effectId || !isDeepStrictEqual(policy?.entry.case, expected.parityCase)) {
+    if (!attestation || typeof attestation !== 'object' || Array.isArray(attestation) ||
+        !Object.hasOwn(attestation, 'near') || attestation.near === undefined) return errors
+    if (!policy || typeof policy !== 'object' || Array.isArray(policy) ||
+        policy.effectId !== expected.effectId || !isDeepStrictEqual(policy.entry?.case, expected.parityCase)) {
         return [...errors, 'near evidence belongs to a different or unapproved case']
     }
     const failures = nearErrors(attestation.near, attestation.parity, policy)

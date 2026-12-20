@@ -186,6 +186,7 @@ const testEntries = [
   { file: 'shaders/tests/test_wide_gamut_corpus.mjs', parity: false },
   { file: 'test/scene-graph-ci.test.js', parity: false },
   { file: 'test/shader-test-browser.test.js', parity: false },
+  { file: 'test/scripts-parity-browser-guards.test.js', parity: false },
   { file: 'test/emitter.test.js', parity: false },
   { file: 'test/program-state.test.js', parity: false },
   { file: 'test/demo-ui.test.js', parity: false },
