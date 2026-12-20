@@ -24,6 +24,9 @@ export function findWgslFiles(dir) {
     return files.sort()
 }
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+
 // The programs an effect's passes name, from its metadata through the catalog
 // reader: the same from its definition.json as from its legacy definition.js.
 export async function findReferencedPrograms(definitionPath) {
@@ -31,11 +34,17 @@ export async function findReferencedPrograms(definitionPath) {
         throw new TypeError('findReferencedPrograms requires a non-empty definitionPath string without NUL bytes')
     }
     const definition = await readCatalogMetadata(path.dirname(path.resolve(definitionPath)))
-    const rawPasses = definition?.passes
+    const rawPasses = ownProp(definition, 'passes')
     const passes = Array.isArray(rawPasses)
         ? rawPasses
-        : (rawPasses && typeof rawPasses === 'object' ? Object.values(rawPasses) : [])
-    return new Set(passes.map(pass => pass?.program).filter(program => typeof program === 'string'))
+        : (isRecord(rawPasses) ? Object.values(rawPasses) : [])
+    const programs = new Set()
+    for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const program = ownProp(passes[i], 'program')
+        if (typeof program === 'string') programs.add(program)
+    }
+    return programs
 }
 
 export function findDefinitionDirs(dir) {
@@ -100,8 +109,8 @@ export function parseFindUnusedShadersArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseFindUnusedShadersArgs requires an argument array')
     }
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }

@@ -259,6 +259,13 @@ function isSafeEffectSegment(value) {
         && value !== '..'
 }
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 export function loadEffectShaders(
     namespace,
     effectName,
@@ -269,10 +276,12 @@ export function loadEffectShaders(
     if (!isSafeEffectSegment(namespace) || !isSafeEffectSegment(effectName)) {
         throw new TypeError('loadEffectShaders requires valid namespace and effectName identifiers')
     }
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('loadEffectShaders options must be a plain object')
     }
-    const { effectsRoot = effectsDir, sharedRoot = shadersDir } = (options && typeof options === 'object' ? options : {})
+    const safeOptions = isRecord(options) ? options : {}
+    const effectsRoot = ownOrDefault(safeOptions, 'effectsRoot', effectsDir)
+    const sharedRoot = ownOrDefault(safeOptions, 'sharedRoot', shadersDir)
     if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
         throw new TypeError('loadEffectShaders requires a non-empty effectsRoot path without NUL bytes')
     }
@@ -312,11 +321,12 @@ export function loadEffectShaders(
     }
 
     // Load GLSL shaders
-    if (effectManifest.glsl !== undefined && effectManifest.glsl !== null) {
-        if (typeof effectManifest.glsl !== 'object' || Array.isArray(effectManifest.glsl)) {
+    const rawGlsl = ownProp(effectManifest, 'glsl')
+    if (rawGlsl !== undefined && rawGlsl !== null) {
+        if (!isRecord(rawGlsl)) {
             throw new TypeError(`${effectId}: manifest glsl map must be a plain object`)
         }
-        for (const [prog, info] of Object.entries(effectManifest.glsl)) {
+        for (const [prog, info] of Object.entries(rawGlsl)) {
             const slot = ensureShaderSlot(prog)
 
             if (info === 'combined') {
@@ -325,15 +335,15 @@ export function loadEffectShaders(
                     slot.glsl = src
                     stageEntries.push({ stagePath: `glsl/${prog}.glsl`, language: 'glsl', program: prog, key: 'glsl', source: src })
                 }
-            } else if (info && typeof info === 'object') {
-                if (info.v) {
+            } else if (isRecord(info)) {
+                if (ownProp(info, 'v')) {
                     const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.vert`))
                     if (src) {
                         slot.vertex = src
                         stageEntries.push({ stagePath: `glsl/${prog}.vert`, language: 'glsl', program: prog, key: 'vertex', source: src })
                     }
                 }
-                if (info.f) {
+                if (ownProp(info, 'f')) {
                     const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.frag`))
                     if (src) {
                         slot.fragment = src
@@ -345,11 +355,12 @@ export function loadEffectShaders(
     }
 
     // Load WGSL shaders
-    if (effectManifest.wgsl !== undefined && effectManifest.wgsl !== null) {
-        if (typeof effectManifest.wgsl !== 'object' || Array.isArray(effectManifest.wgsl)) {
+    const rawWgsl = ownProp(effectManifest, 'wgsl')
+    if (rawWgsl !== undefined && rawWgsl !== null) {
+        if (!isRecord(rawWgsl)) {
             throw new TypeError(`${effectId}: manifest wgsl map must be a plain object`)
         }
-        for (const [prog, info] of Object.entries(effectManifest.wgsl)) {
+        for (const [prog, info] of Object.entries(rawWgsl)) {
             const slot = ensureShaderSlot(prog)
 
             if (info === 1 || info === 'combined') {
@@ -364,14 +375,16 @@ export function loadEffectShaders(
 
     // Resolve declared shared/#include dependencies before shader minification
     // and inlining so built bundles carry expanded source with no runtime fetch.
-    const declaredIncludes = Array.isArray(effectManifest.includes) ? effectManifest.includes : []
+    const rawIncludes = ownProp(effectManifest, 'includes')
+    const declaredIncludes = Array.isArray(rawIncludes) ? rawIncludes : []
     if (declaredIncludes.length > 0) {
         const sharedFileMap = new Map()
         const sharedBase = path.join(sharedRoot, 'shared')
         const resolvedSharedRoot = fs.existsSync(sharedBase)
             ? fs.realpathSync(sharedBase)
             : path.resolve(sharedBase)
-        for (const inc of declaredIncludes) {
+        for (let i = 0; i < declaredIncludes.length; i++) {
+            const inc = Object.hasOwn(declaredIncludes, i) ? declaredIncludes[i] : undefined
             if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) {
                 throw new Error(`${effectId}: invalid shared shader include path: ${inc}`)
             }
@@ -538,10 +551,13 @@ export async function buildEffectBundle(
     if (!isSafeEffectSegment(namespace) || !isSafeEffectSegment(effectName)) {
         throw new TypeError('buildEffectBundle requires valid namespace and effectName identifiers')
     }
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('buildEffectBundle options must be a plain object')
     }
-    const { effectsRoot = effectsDir, sharedRoot = shadersDir, outRoot = distDir } = (options && typeof options === 'object' ? options : {})
+    const safeOptions = isRecord(options) ? options : {}
+    const effectsRoot = ownOrDefault(safeOptions, 'effectsRoot', effectsDir)
+    const sharedRoot = ownOrDefault(safeOptions, 'sharedRoot', shadersDir)
+    const outRoot = ownOrDefault(safeOptions, 'outRoot', distDir)
     if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
         throw new TypeError('buildEffectBundle requires a non-empty effectsRoot path without NUL bytes')
     }
@@ -610,15 +626,15 @@ export function parseBundleEffectsArgs(argv = []) {
     let specificEffect = null
     let minifyShaders = false
     for (let i = 0; i < argv.length; i++) {
-        const arg = argv[i]
-        if (typeof arg !== 'string') {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseBundleEffectsArgs entries must be strings')
         }
+        const arg = argv[i]
         if (arg === '--namespace') {
             if (specificNamespace !== null) {
                 throw new Error('Duplicate option: --namespace')
             }
-            const value = argv[i + 1]
+            const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--namespace requires a value')
             }
@@ -631,7 +647,7 @@ export function parseBundleEffectsArgs(argv = []) {
             if (specificEffect !== null) {
                 throw new Error('Duplicate option: --effect')
             }
-            const value = argv[i + 1]
+            const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--effect requires a value')
             }

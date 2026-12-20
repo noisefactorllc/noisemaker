@@ -405,18 +405,23 @@ export function stripBundledManifest(manifest) {
     return stripped
 }
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 /**
  * Copy shader manifest (needed by CanvasRenderer), stripping build-time includes.
  */
 export function copyShaderManifest(options) {
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('copyShaderManifest options must be a plain object')
     }
-    const safeOptions = options && typeof options === 'object' ? options : {}
-    const {
-        manifestSrc = path.join(repoRoot, 'shaders', 'effects', 'manifest.json'),
-        manifestDest = path.join(siteDir, 'lib', 'shaders', 'effects', 'manifest.json')
-    } = safeOptions
+    const safeOptions = isRecord(options) ? options : {}
+    const manifestSrc = ownOrDefault(safeOptions, 'manifestSrc', path.join(repoRoot, 'shaders', 'effects', 'manifest.json'))
+    const manifestDest = ownOrDefault(safeOptions, 'manifestDest', path.join(siteDir, 'lib', 'shaders', 'effects', 'manifest.json'))
     if (typeof manifestSrc !== 'string' || !manifestSrc.trim() || manifestSrc.includes('\0')) {
         throw new TypeError('copyShaderManifest requires a non-empty manifestSrc path without NUL bytes')
     }
@@ -458,11 +463,11 @@ export function parseBundleSiteArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseBundleSiteArgs requires an argument array')
     }
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseBundleSiteArgs entries must be strings')
         }
-        throw new Error(`Unknown argument: ${arg}`)
+        throw new Error(`Unknown argument: ${args[i]}`)
     }
     return {}
 }

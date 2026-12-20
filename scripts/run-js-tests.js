@@ -362,6 +362,7 @@ const testEntries = [
   { file: 'shaders/tests/test_worm_tiling_randomize_replicate_gaussianeditor_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_renderer_diagnostics_guards.mjs', parity: false },
   { file: 'shaders/tests/test_demoui_effectselect_programstate_guards.mjs', parity: false },
+  { file: 'test/scripts-bundlers-schema-guards.test.js', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

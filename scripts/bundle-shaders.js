@@ -175,10 +175,11 @@ export function parseBundleShadersArgs(args = []) {
         throw new TypeError('parseBundleShadersArgs requires an argument array')
     }
     let minifyShaders = false
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseBundleShadersArgs entries must be strings')
         }
+        const arg = args[i]
         if (arg === '--minify-shaders') {
             if (minifyShaders) {
                 throw new Error('Duplicate argument: --minify-shaders')

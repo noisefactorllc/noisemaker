@@ -282,10 +282,11 @@ export function parseGeneratePortableSchemaArgs(args = []) {
         throw new TypeError('parseGeneratePortableSchemaArgs requires an argument array')
     }
     let check = false
-    for (const arg of args) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseGeneratePortableSchemaArgs entries must be strings')
         }
+        const arg = args[i]
         if (arg === '--check') {
             if (check) {
                 throw new Error('Duplicate argument: --check')
