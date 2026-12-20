@@ -23,6 +23,16 @@ function assertDenseArray(value, label) {
     return value
 }
 
+function assertFiniteNumbers(value, label) {
+    assertDenseArray(value, label)
+    for (let i = 0; i < value.length; i++) {
+        if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) {
+            throw new RangeError(`${label}[${i}] must be a finite number`)
+        }
+    }
+    return value
+}
+
 // The Python reference builds sets of touched and expanded cells before
 // moving any surviving walker. Check those sets directly against GPU state,
 // independently of the raster election and separable neighborhood passes.
@@ -197,11 +207,31 @@ render(o0)`
             if (!isRecord(births) || !isRecord(finalState)) {
                 throw new TypeError('checkDla expected evaluation result with own births and final')
             }
-            const birthXyz = assertDenseArray(ownProp(births, 'xyz'), 'checkDla births.xyz')
-            const birthVel = assertDenseArray(ownProp(births, 'vel'), 'checkDla births.vel')
-            const xyz = assertDenseArray(ownProp(finalState, 'xyz'), 'checkDla final.xyz')
-            const vel = assertDenseArray(ownProp(finalState, 'vel'), 'checkDla final.vel')
-            const status = assertDenseArray(ownProp(finalState, 'status'), 'checkDla final.status')
+            const birthXyz = assertFiniteNumbers(ownProp(births, 'xyz'), 'checkDla births.xyz')
+            const birthVel = assertFiniteNumbers(ownProp(births, 'vel'), 'checkDla births.vel')
+            const xyz = assertFiniteNumbers(ownProp(finalState, 'xyz'), 'checkDla final.xyz')
+            const vel = assertFiniteNumbers(ownProp(finalState, 'vel'), 'checkDla final.vel')
+            const status = assertFiniteNumbers(ownProp(finalState, 'status'), 'checkDla final.status')
+            if (birthXyz.length === 0 || birthXyz.length % 4 !== 0) {
+                throw new RangeError('checkDla births.xyz length must be a positive multiple of 4')
+            }
+            const pool = birthXyz.length / 4
+            const minRoot = (pool + (depth ? 16 * 16 + 16 : 64)) / 2
+            if ((pool & (pool - 1)) !== 0 || minRoot >= pool) {
+                throw new RangeError(`checkDla particle pool (${pool}) must be a power of two larger than the emitter root offset`)
+            }
+            if (birthVel.length !== birthXyz.length) {
+                throw new RangeError('checkDla births.vel length must match births.xyz length')
+            }
+            if (xyz.length !== birthXyz.length) {
+                throw new RangeError('checkDla final.xyz length must match births.xyz length')
+            }
+            if (vel.length !== birthXyz.length) {
+                throw new RangeError('checkDla final.vel length must match births.xyz length')
+            }
+            if (status.length !== pool) {
+                throw new RangeError('checkDla final.status length must match particle pool size')
+            }
             const { slots, occupied, dims, key, duplicates, seeds, edgeRehits } = simulate({ xyz: birthXyz, vel: birthVel }, config)
             const label = `${backend} depth=${depth} size=${size} iterations=${iterations}`
             assert.ok(occupied.size > seeds && duplicates > 0, label + ': exercise growth and collisions')

@@ -110,6 +110,92 @@ test('dla-lattice requires own births and final properties on page evaluation re
     )
 })
 
+test('dla-lattice checkDla validates finite entries, power-of-two pool bounds, and matching buffer lengths before simulate', async () => {
+    const validPool = 128
+    const makeValid = () => ({
+        births: {
+            xyz: new Array(validPool * 4).fill(0.5),
+            vel: new Array(validPool * 4).fill(0),
+        },
+        final: {
+            xyz: new Array(validPool * 4).fill(0.5),
+            vel: new Array(validPool * 4).fill(0),
+            status: new Array(validPool).fill(1),
+        },
+    })
+
+    // Non-finite values in each buffer rejected cleanly
+    for (const [bucket, field] of [
+        ['births', 'xyz'],
+        ['births', 'vel'],
+        ['final', 'xyz'],
+        ['final', 'vel'],
+        ['final', 'status'],
+    ]) {
+        const data = makeValid()
+        data[bucket][field][0] = Number.NaN
+        await assert.rejects(
+            () => checkDla({ evaluate: async () => data }, 'http://localhost', 'webgl2'),
+            { name: 'RangeError', message: new RegExp(`checkDla ${bucket}\\.${field}\\[0\\] must be a finite number`) },
+        )
+    }
+
+    // Empty or non-multiple-of-4 births.xyz rejected
+    const empty = makeValid()
+    empty.births.xyz = []
+    await assert.rejects(
+        () => checkDla({ evaluate: async () => empty }, 'http://localhost', 'webgl2'),
+        { name: 'RangeError', message: /positive multiple of 4/ },
+    )
+    const badMod = makeValid()
+    badMod.births.xyz = [0, 0, 0]
+    await assert.rejects(
+        () => checkDla({ evaluate: async () => badMod }, 'http://localhost', 'webgl2'),
+        { name: 'RangeError', message: /positive multiple of 4/ },
+    )
+
+    // Non-power-of-two pool and too-small power-of-two pool (64 => root=64 >= pool) rejected
+    for (const badPool of [96, 64]) {
+        const data = {
+            births: { xyz: new Array(badPool * 4).fill(0.5), vel: new Array(badPool * 4).fill(0) },
+            final: { xyz: new Array(badPool * 4).fill(0.5), vel: new Array(badPool * 4).fill(0), status: new Array(badPool).fill(1) },
+        }
+        await assert.rejects(
+            () => checkDla({ evaluate: async () => data }, 'http://localhost', 'webgl2'),
+            { name: 'RangeError', message: /power of two larger than the emitter root offset/ },
+        )
+    }
+
+    // Mismatched births.vel, final.xyz, final.vel, and final.status lengths rejected
+    const shortBirthVel = makeValid()
+    shortBirthVel.births.vel = new Array(validPool * 4 - 4).fill(0)
+    await assert.rejects(
+        () => checkDla({ evaluate: async () => shortBirthVel }, 'http://localhost', 'webgl2'),
+        { name: 'RangeError', message: /births\.vel length must match births\.xyz length/ },
+    )
+
+    const shortFinalXyz = makeValid()
+    shortFinalXyz.final.xyz = new Array(validPool * 4 - 4).fill(0.5)
+    await assert.rejects(
+        () => checkDla({ evaluate: async () => shortFinalXyz }, 'http://localhost', 'webgl2'),
+        { name: 'RangeError', message: /final\.xyz length must match births\.xyz length/ },
+    )
+
+    const shortFinalVel = makeValid()
+    shortFinalVel.final.vel = new Array(validPool * 4 - 4).fill(0)
+    await assert.rejects(
+        () => checkDla({ evaluate: async () => shortFinalVel }, 'http://localhost', 'webgl2'),
+        { name: 'RangeError', message: /final\.vel length must match births\.xyz length/ },
+    )
+
+    const shortStatus = makeValid()
+    shortStatus.final.status = new Array(validPool - 1).fill(1)
+    await assert.rejects(
+        () => checkDla({ evaluate: async () => shortStatus }, 'http://localhost', 'webgl2'),
+        { name: 'RangeError', message: /final\.status length must match particle pool size/ },
+    )
+})
+
 test('scene-signal-gpu and scene-signal-reference validate backend and finite coordinate/uint32 seed inputs', async () => {
     await assert.rejects(() => verifySignalVectors(null), TypeError)
     await assert.rejects(() => verifySignalVectors({}), TypeError)
