@@ -253,3 +253,66 @@ test('ProgramState handles cyclic automation arrays, BigInt/cyclic define and DS
     ps._rebuildStepStates([{ effectKey: 'filter.demo', stepIndex: 0, args: {} }], preserved)
     assert.equal(ps._stepStates.get('step_0').values.toString, 42)
 })
+
+test('EffectSelect guards non-integer navigation directions, empty dropdown focus/typeahead timer, headless layout rects, and minimal keydown events', async () => {
+    const { EffectSelect } = await import('../../demo/shaders/lib/effect-select.js')
+    const sel = new EffectSelect()
+    const classes = new Set()
+    const triggerListeners = new Map()
+    const dropdownListeners = new Map()
+    const trigger = {
+        addEventListener(type, fn) { triggerListeners.set(type, fn) },
+    }
+    const dropdown = {
+        innerHTML: '',
+        scrollTop: 0,
+        addEventListener(type, fn) { dropdownListeners.set(type, fn) },
+        appendChild() {},
+        querySelector() { return null },
+        querySelectorAll() { return [] },
+    }
+    sel.classList = {
+        add(c) { classes.add(c) },
+        remove(c) { classes.delete(c) },
+    }
+    sel.setAttribute = () => {}
+    sel.removeAttribute = () => {}
+    sel.dispatchEvent = () => {}
+    sel.querySelector = (q) => (q === '.es-trigger' ? trigger : q === '.es-dropdown' ? dropdown : null)
+    sel._setupEventListeners()
+
+    // 1. Empty dropdown: _openDropdown keeps _focusedIndex at -1 and tolerates missing getBoundingClientRect
+    sel._openDropdown()
+    assert.equal(sel._isOpen, true)
+    assert.equal(sel._focusedIndex, -1)
+    assert.equal(classes.has('open'), true)
+
+    // 2. Empty _handleTypeAhead must not schedule a lingering timeout handle
+    sel._handleTypeAhead('a')
+    assert.equal(sel._searchTimeout, null)
+
+    // 3. Minimal keydown event without preventDefault() must not throw
+    const triggerKeydown = triggerListeners.get('keydown')
+    const dropdownKeydown = dropdownListeners.get('keydown')
+    assert.doesNotThrow(() => triggerKeydown({ key: 'ArrowDown' }))
+    assert.doesNotThrow(() => dropdownKeydown({ key: 'ArrowUp' }))
+    assert.doesNotThrow(() => triggerKeydown({ key: 'Enter' }))
+
+    // 4. Non-integer / zero / NaN / string directions must be ignored in _moveFocus and _moveSelection
+    sel._flatOptions = [
+        { value: 'filter/alpha', namespace: 'filter', name: 'alpha', description: '' },
+        { value: 'filter/beta', namespace: 'filter', name: 'beta', description: '' },
+    ]
+    sel._value = 'filter/alpha'
+    sel._focusedIndex = 0
+    for (const badDir of [Number.NaN, Infinity, 0.5, 0, '1', null, undefined]) {
+        assert.doesNotThrow(() => sel._moveFocus(badDir))
+        assert.equal(sel._focusedIndex, 0)
+        assert.doesNotThrow(() => sel._moveSelection(badDir))
+        assert.equal(sel._value, 'filter/alpha')
+    }
+    sel._moveFocus(1)
+    assert.equal(sel._focusedIndex, 1)
+    sel._moveSelection(1)
+    assert.equal(sel._value, 'filter/beta')
+})

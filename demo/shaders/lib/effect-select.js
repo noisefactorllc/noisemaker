@@ -500,7 +500,7 @@ class EffectSelect extends BaseElement {
             if (!e) return
             switch (e.key) {
                 case 'Enter':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     if (this._isOpen) {
                         // Select focused item (if any) and close dropdown
                         if (this._focusedIndex >= 0 && this._focusedIndex < this._flatOptions.length) {
@@ -513,11 +513,11 @@ class EffectSelect extends BaseElement {
                     }
                     break
                 case ' ':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     this._openDropdown()
                     break
                 case 'ArrowDown':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     if (!this._isOpen) {
                         // When closed, arrow down moves to next option (like native select)
                         this._moveSelection(1)
@@ -527,7 +527,7 @@ class EffectSelect extends BaseElement {
                     }
                     break
                 case 'ArrowUp':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     if (!this._isOpen) {
                         // When closed, arrow up moves to previous option (like native select)
                         this._moveSelection(-1)
@@ -540,7 +540,7 @@ class EffectSelect extends BaseElement {
                     this._closeDropdown()
                     break
                 case 'Home':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     if (this._flatOptions.length > 0) {
                         if (this._isOpen) {
                             this._focusedIndex = 0
@@ -551,7 +551,7 @@ class EffectSelect extends BaseElement {
                     }
                     break
                 case 'End':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     if (this._flatOptions.length > 0) {
                         if (this._isOpen) {
                             this._focusedIndex = this._flatOptions.length - 1
@@ -564,7 +564,7 @@ class EffectSelect extends BaseElement {
                 default:
                     // Handle type-ahead for printable characters
                     if (typeof e.key === 'string' && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                        e.preventDefault()
+                        e.preventDefault?.()
                         this._handleTypeAhead(e.key)
                     }
             }
@@ -574,15 +574,15 @@ class EffectSelect extends BaseElement {
             if (!e) return
             switch (e.key) {
                 case 'ArrowDown':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     this._moveFocus(1)
                     break
                 case 'ArrowUp':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     this._moveFocus(-1)
                     break
                 case 'Enter':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     if (this._focusedIndex >= 0 && this._focusedIndex < this._flatOptions.length) {
                         this._selectOption(this._flatOptions[this._focusedIndex].value)
                     } else {
@@ -593,14 +593,14 @@ class EffectSelect extends BaseElement {
                     this._closeDropdown()
                     break
                 case 'Home':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     if (this._flatOptions.length > 0) {
                         this._focusedIndex = 0
                         this._updateFocusedOption()
                     }
                     break
                 case 'End':
-                    e.preventDefault()
+                    e.preventDefault?.()
                     if (this._flatOptions.length > 0) {
                         this._focusedIndex = this._flatOptions.length - 1
                         this._updateFocusedOption()
@@ -609,7 +609,7 @@ class EffectSelect extends BaseElement {
                 default:
                     // Handle type-ahead for printable characters when dropdown is open
                     if (typeof e.key === 'string' && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                        e.preventDefault()
+                        e.preventDefault?.()
                         this._handleTypeAhead(e.key)
                     }
             }
@@ -629,25 +629,29 @@ class EffectSelect extends BaseElement {
         const trigger = this.querySelector('.es-trigger')
         if (!dropdown || !trigger) return
         this._isOpen = true
-        this.classList.add('open')
+        this.classList?.add('open')
 
         // Determine if we need to flip upward
-        const triggerRect = trigger.getBoundingClientRect()
-        const dropdownHeight = Math.min(400, this._flatOptions.length * 28 + 100) // Estimate
-        const viewportHeight = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 0
-        const spaceBelow = viewportHeight - triggerRect.bottom
-        const spaceAbove = triggerRect.top
+        if (typeof trigger.getBoundingClientRect === 'function') {
+            const triggerRect = trigger.getBoundingClientRect()
+            const dropdownHeight = Math.min(400, this._flatOptions.length * 28 + 100) // Estimate
+            const viewportHeight = typeof window !== 'undefined' && Number.isFinite(window.innerHeight) ? window.innerHeight : 0
+            const spaceBelow = viewportHeight - triggerRect.bottom
+            const spaceAbove = triggerRect.top
 
-        // Flip up if not enough space below but enough above
-        if (spaceBelow < dropdownHeight && spaceAbove > spaceBelow) {
-            this.classList.add('flip-up')
+            // Flip up if not enough space below but enough above
+            if (spaceBelow < dropdownHeight && spaceAbove > spaceBelow) {
+                this.classList?.add('flip-up')
+            } else {
+                this.classList?.remove('flip-up')
+            }
         } else {
-            this.classList.remove('flip-up')
+            this.classList?.remove('flip-up')
         }
 
         // Set initial focus to selected item
         const selectedIdx = this._flatOptions.findIndex(opt => opt.value === this._value)
-        this._focusedIndex = selectedIdx >= 0 ? selectedIdx : 0
+        this._focusedIndex = selectedIdx >= 0 ? selectedIdx : (this._flatOptions.length > 0 ? 0 : -1)
         this._updateFocusedOption()
 
         // Scroll selected into view within the dropdown only.
@@ -655,7 +659,7 @@ class EffectSelect extends BaseElement {
         // (like #left-panel), shifting all panel content when the dropdown
         // extends beyond the panel width.
         const selectedOption = dropdown.querySelector('.es-option.selected')
-        if (selectedOption) {
+        if (selectedOption && typeof dropdown.getBoundingClientRect === 'function' && typeof selectedOption.getBoundingClientRect === 'function') {
             const dropdownRect = dropdown.getBoundingClientRect()
             const optionRect = selectedOption.getBoundingClientRect()
             const optionCenter = optionRect.top + optionRect.height / 2
@@ -691,7 +695,7 @@ class EffectSelect extends BaseElement {
     }
 
     _moveFocus(direction) {
-        if (this._flatOptions.length === 0) return
+        if (this._flatOptions.length === 0 || !Number.isInteger(direction) || direction === 0) return
 
         this._focusedIndex += direction
         if (this._focusedIndex < 0) this._focusedIndex = this._flatOptions.length - 1
@@ -705,7 +709,7 @@ class EffectSelect extends BaseElement {
      * @param {number} direction - 1 for next, -1 for previous
      */
     _moveSelection(direction) {
-        if (this._flatOptions.length === 0) return
+        if (this._flatOptions.length === 0 || !Number.isInteger(direction) || direction === 0) return
 
         const currentIdx = this._flatOptions.findIndex(opt => opt.value === this._value)
         let newIdx = currentIdx + direction
@@ -762,7 +766,7 @@ class EffectSelect extends BaseElement {
      * @param {string} char - The character typed
      */
     _handleTypeAhead(char) {
-        if (typeof char !== 'string' || char.length === 0) return
+        if (typeof char !== 'string' || char.length === 0 || this._flatOptions.length === 0) return
         const now = Date.now()
         const timeSinceLastKey = now - this._lastSearchTime
         this._lastSearchTime = now
