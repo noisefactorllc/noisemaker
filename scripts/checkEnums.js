@@ -127,11 +127,11 @@ export function compareMasks(pyMasks, jsMasks) {
   const js = jsMasks && typeof jsMasks === 'object' && !Array.isArray(jsMasks) ? jsMasks : {}
   const mismatches = []
   for (const [name, jsShape] of Object.entries(js)) {
-    const pyShape = Object.hasOwn(py, name) ? py[name] : null
-    if (!pyShape) {
+    if (!Object.hasOwn(py, name)) {
       mismatches.push(`Missing mask ${name} in Python`)
       continue
     }
+    const pyShape = py[name]
     if (!isDeepStrictEqual(pyShape, jsShape)) {
       mismatches.push(`Mask ${name} shape differs: python=${formatVal(pyShape)} js=${formatVal(jsShape)}`)
     }
@@ -245,12 +245,12 @@ async function main() {
   }
 }
 
-function isDirectEntry() {
-  if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1) return false
   try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+    return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
   } catch {
-    return resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+    return resolve(argv1) === fileURLToPath(import.meta.url)
   }
 }
 

@@ -5,7 +5,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { compare, compareMasks } from '../../scripts/checkEnums.js'
+import * as checkEnumsMod from '../../scripts/checkEnums.js'
+
+const { compare, compareMasks } = checkEnumsMod
 import { createSEAConfig, resolvePostjectCliPath, stripShebang } from '../../scripts/build-standalone-cli.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -69,4 +71,20 @@ test('build-standalone-cli resolves and executes postject CLI via process.execPa
     })
     assert.equal(res.status, 0, res.stderr)
     assert.match(res.stdout, /postject/i)
+})
+
+test('checkEnums reports present falsy Python mask shapes as mismatches and guards isDirectEntry argv1', () => {
+    for (const badShape of [0, '', null, false]) {
+        const diffs = compareMasks({ M: badShape }, { M: [1, 1, 1] })
+        assert.equal(diffs.length, 1)
+        assert.match(diffs[0], /Mask M shape differs:/)
+    }
+
+    assert.equal(typeof checkEnumsMod.isDirectEntry, 'function')
+    assert.equal(checkEnumsMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'checkEnums.js')), true)
+    assert.equal(checkEnumsMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'build-standalone-cli.js')), false)
+    assert.equal(checkEnumsMod.isDirectEntry(''), false)
+    assert.equal(checkEnumsMod.isDirectEntry(null), false)
+    assert.equal(checkEnumsMod.isDirectEntry({}), false)
+    assert.equal(checkEnumsMod.isDirectEntry(123), false)
 })
