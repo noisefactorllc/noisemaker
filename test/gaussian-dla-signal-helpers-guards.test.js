@@ -113,9 +113,43 @@ test('dla-lattice requires own births and final properties on page evaluation re
 test('scene-signal-gpu and scene-signal-reference validate backend and finite coordinate/uint32 seed inputs', async () => {
     await assert.rejects(() => verifySignalVectors(null), TypeError)
     await assert.rejects(() => verifySignalVectors({}), TypeError)
+    await assert.rejects(
+        () => verifySignalVectors(Object.assign([], { getName: () => 'webgl2', gl: {} })),
+        { name: 'TypeError', message: /backend with getName/i },
+    )
+    await assert.rejects(
+        () => verifySignalVectors({ getName: () => 'metal', gl: {} }),
+        { name: 'RangeError', message: /webgl2 or webgpu/i },
+    )
+    await assert.rejects(
+        () => verifySignalVectors({ getName: () => Symbol('gpu'), gl: {} }),
+        { name: 'RangeError', message: /Symbol\(gpu\)/ },
+    )
+    await assert.rejects(
+        () => verifySignalVectors({ getName: () => Object.create(null), gl: {} }),
+        { name: 'RangeError', message: /\[unprintable\]/ },
+    )
+    await assert.rejects(
+        () => verifySignalVectors({ getName: () => 'webgpu', device: null }),
+        { name: 'TypeError', message: /own device object/i },
+    )
+    await assert.rejects(
+        () => verifySignalVectors({ getName: () => 'webgpu', device: [] }),
+        { name: 'TypeError', message: /own device object/i },
+    )
+    await assert.rejects(
+        () => verifySignalVectors({ getName: () => 'webgl2', gl: null }),
+        { name: 'TypeError', message: /own gl object/i },
+    )
+    await assert.rejects(
+        () => verifySignalVectors(Object.assign(Object.create({ gl: {} }), { getName: () => 'webgl2' })),
+        { name: 'TypeError', message: /own gl object/i },
+    )
 
     assert.throws(() => referenceNoise(NaN, 0, 0, 0), RangeError)
     assert.throws(() => referenceNoise(0, Infinity, 0, 0), RangeError)
+    assert.throws(() => referenceNoise(1e39, 0, 0, 0), { name: 'RangeError', message: /float32 lattice range/i })
+    assert.throws(() => referenceNoise(3e38, 0, 0, 0), { name: 'RangeError', message: /float32 lattice range/i })
     assert.throws(() => referenceNoise(0, 0, 0, -1), RangeError)
     assert.throws(() => referenceNoise(0, 0, 0, 1.5), RangeError)
     assert.throws(() => referenceNoise(0, 0, 0, 4294967296), RangeError)

@@ -27,7 +27,13 @@ export function referenceNoise(x, y, z, seed) {
     const dot = (u, v) => u.map((s, i) => product(s, v[i])).reduce(sum)
     const skew = (v, k) => v.map(s => product(s, cast(1 / k))).reduce(sum)
     const v = [x, y, z].map(cast)
+    if (!v.every(Number.isFinite)) {
+        throw new RangeError('referenceNoise coordinates overflow float32 lattice range')
+    }
     const lattice = v.map(s => Math.floor(sum(s, skew(v, 3))))
+    if (!lattice.every(Number.isFinite)) {
+        throw new RangeError('referenceNoise coordinates overflow float32 lattice range')
+    }
     const p = v.map((s, i) => sum(sum(s, -lattice[i]), skew(lattice, 6)))
     const [a, b, c] = p
     const corners = [

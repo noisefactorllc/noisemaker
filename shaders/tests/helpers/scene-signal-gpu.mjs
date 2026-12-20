@@ -120,11 +120,32 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
 }
 
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
 export async function verifySignalVectors(backend) {
-    if (!backend || typeof backend !== 'object' || typeof backend.getName !== 'function') {
+    if (!backend || typeof backend !== 'object' || Array.isArray(backend) || typeof backend.getName !== 'function') {
         throw new TypeError('verifySignalVectors requires a backend with getName()')
     }
-    const webgpu = backend.getName().toLowerCase() === 'webgpu'
+    const rawName = backend.getName()
+    const normalized = typeof rawName === 'string' ? rawName.toLowerCase() : null
+    if (normalized !== 'webgl2' && normalized !== 'webgpu') {
+        throw new RangeError(`verifySignalVectors backend.getName() must return webgl2 or webgpu (got ${formatVal(rawName)})`)
+    }
+    const webgpu = normalized === 'webgpu'
+    if (webgpu) {
+        if (!Object.hasOwn(backend, 'device') || !backend.device || typeof backend.device !== 'object' || Array.isArray(backend.device)) {
+            throw new TypeError('verifySignalVectors requires a webgpu backend with an own device object')
+        }
+    } else if (!Object.hasOwn(backend, 'gl') || !backend.gl || typeof backend.gl !== 'object' || Array.isArray(backend.gl)) {
+        throw new TypeError('verifySignalVectors requires a webgl2 backend with an own gl object')
+    }
     const response = await fetch('/shaders/shared/hash.' + (webgpu ? 'wgsl' : 'glsl'))
     if (!response.ok) throw new Error('Cannot load shared shader hash')
     const hash = await response.text()
