@@ -130,3 +130,65 @@ test('validate-portable.mjs guards sparse argv, NUL locations, and unformattable
 test('attest-portable-catalog.mjs explicitly rejects NUL bytes in repoRoot', () => {
     assert.throws(() => attestPortableCatalog('/tmp/repo\0bad'), /without NUL bytes/i)
 })
+
+test('package-portable.mjs guards blank/NUL defaultProgram, file-backed collection target, missing ZIP entry files, and missing output parent dirs', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-portable-preflight-'))
+    const defJsonName = ['definition', 'json'].join('.')
+    try {
+        const makeCollectionEffect = (name, defaultProgram) => {
+            const dir = path.join(tmp, name)
+            fs.mkdirSync(path.join(dir, 'glsl'), { recursive: true })
+            fs.mkdirSync(path.join(dir, 'wgsl'), { recursive: true })
+            fs.writeFileSync(path.join(dir, 'glsl', 'synthDemo.glsl'), 'void main() {}\n')
+            fs.writeFileSync(path.join(dir, 'wgsl', 'synthDemo.wgsl'), '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }\n')
+            fs.writeFileSync(path.join(dir, defJsonName), JSON.stringify({
+                namespace: 'abstract',
+                func: 'demo',
+                passes: { scene: { program: 'synthDemo' } },
+                defaultProgram,
+            }))
+            return dir
+        }
+
+        const blankProgDir = makeCollectionEffect('blank-prog', '   ')
+        const nulProgDir = makeCollectionEffect('nul-prog', 'search abstract\0\ndemo().write(o0)')
+        const validProgDir = makeCollectionEffect('valid-prog', 'search abstract\ndemo().write(o0)\nrender(o0)')
+        const outDir = path.join(tmp, 'out')
+        fs.mkdirSync(outDir, { recursive: true })
+
+        assert.throws(
+            () => collectionPackage(blankProgDir, outDir),
+            /Catalog definition is missing a valid defaultProgram/,
+        )
+        assert.throws(
+            () => collectionPackage(nulProgDir, outDir),
+            /Catalog definition is missing a valid defaultProgram/,
+        )
+
+        const targetFile = path.join(outDir, 'demo')
+        fs.writeFileSync(targetFile, 'blocking file\n')
+        assert.throws(
+            () => collectionPackage(validProgDir, outDir),
+            /Collection target path must be a directory/,
+        )
+
+        const missingFile = path.join(tmp, 'does-not-exist.txt')
+        assert.throws(
+            () => zipEntries([['sample.txt', missingFile]]),
+            /ZIP entry file must be a regular file/,
+        )
+
+        const missingParentZip = path.join(tmp, 'no-such-parent', 'out.zip')
+        assert.throws(
+            () => packagePortable(validProgDir, missingParentZip),
+            /Output parent directory not found/,
+        )
+        const fileParentZip = path.join(targetFile, 'out.zip')
+        assert.throws(
+            () => packagePortable(validProgDir, fileParentZip),
+            /Output parent directory not found/,
+        )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})

@@ -177,20 +177,20 @@ function readWorkspaceDirectory(dir) {
     return readWorkspaceFromFileMap(fileMap)
 }
 
-function isDirectory(targetPath) {
+function statOrNull(targetPath) {
     try {
-        return fs.statSync(targetPath).isDirectory()
+        return fs.statSync(targetPath)
     } catch {
-        return false
+        return null
     }
 }
 
+function isDirectory(targetPath) {
+    return Boolean(statOrNull(targetPath)?.isDirectory())
+}
+
 function isRegularFile(targetPath) {
-    try {
-        return fs.statSync(targetPath).isFile()
-    } catch {
-        return false
-    }
+    return Boolean(statOrNull(targetPath)?.isFile())
 }
 
 function formatDiagnostic(value) {
@@ -239,7 +239,8 @@ export function collectionPackage(dir, output) {
     if (!isDirectory(dir)) {
         throw new Error(`Effect directory not found: ${dir}`)
     }
-    if (fs.existsSync(output) && !isDirectory(output)) {
+    const outputStat = statOrNull(output)
+    if (outputStat && !outputStat.isDirectory()) {
         throw new Error(`Collection output path must be a directory: ${output}`)
     }
     const defPath = path.join(dir, 'definition.json')
@@ -263,7 +264,7 @@ export function collectionPackage(dir, output) {
         throw new Error('Unexpected ' + pass + ' program for ' + namespace + '/' + func)
     }
     const defaultProgram = ownProp(def, 'defaultProgram')
-    if (typeof defaultProgram !== 'string') {
+    if (typeof defaultProgram !== 'string' || !defaultProgram.trim() || defaultProgram.includes('\0')) {
         throw new Error('Catalog definition is missing a valid defaultProgram')
     }
     const slug = func.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
@@ -271,6 +272,10 @@ export function collectionPackage(dir, output) {
     const folder = path.resolve(outputRoot, slug)
     if (!folder.startsWith(`${outputRoot}${path.sep}`)) {
         throw new Error('Catalog definition is missing a valid func name')
+    }
+    const folderStat = statOrNull(folder)
+    if (folderStat && !folderStat.isDirectory()) {
+        throw new Error(`Collection target path must be a directory: ${folder}`)
     }
     for (const language of ['glsl', 'wgsl']) {
         const shaderDir = path.join(dir, language)
@@ -412,8 +417,8 @@ export function zipEntries(entries) {
             throw new Error(`Duplicate ZIP entry name: ${name}`)
         }
         seenNames.add(name)
-        const fileStat = fs.statSync(file)
-        if (typeof fileStat?.isFile === 'function' && !fileStat.isFile()) {
+        const fileStat = statOrNull(file)
+        if (!fileStat || (typeof fileStat.isFile === 'function' && !fileStat.isFile())) {
             throw new Error(`ZIP entry file must be a regular file: ${file}`)
         }
         let data = fs.readFileSync(file)
@@ -505,6 +510,10 @@ export function packagePortable(effectDir, outputPath) {
     }
     if (isDirectory(outputPath)) {
         throw new Error(`Output path must not be a directory: ${outputPath}`)
+    }
+    const outputParent = path.dirname(path.resolve(outputPath))
+    if (!isDirectory(outputParent)) {
+        throw new Error(`Output parent directory not found: ${outputParent}`)
     }
     let archive
     const hasWorkspace = isRegularFile(path.join(effectDir, 'workspace.json'))
