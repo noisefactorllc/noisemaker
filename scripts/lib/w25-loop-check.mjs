@@ -25,6 +25,22 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
 function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
@@ -171,6 +187,7 @@ function resolveSafeEffectDir(repoRoot, effectId) {
  */
 export function scanEffectLoopTerms(repoRoot, effectId) {
     const dir = resolveSafeEffectDir(repoRoot, effectId)
+    if (!isDirectory(dir)) return []
     const shaders = readShaderFiles(dir)
     const findings = []
     if (!isPlainRecord(shaders)) return findings
@@ -337,6 +354,9 @@ export async function measurePlaybackWrap(frames, sample, maxPixelsAbove2 = LOOP
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
         throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
     }
+    if (rates !== undefined && rates !== null && !Array.isArray(rates)) {
+        throw new TypeError('measurePlaybackWrap rates must be an array')
+    }
     const boundaries = new Set()
     if (Array.isArray(rates)) {
         for (let i = 0; i < rates.length; i++) {
@@ -425,6 +445,9 @@ export async function measureExactLoopSeam(dsl, options = {}) {
     const effects = ownOr(opts, 'effects', null)
     const meshInputs = ownOr(opts, 'meshInputs', [])
     const shared = ownOr(opts, 'shared', null)
+    if (rates !== undefined && rates !== null && !Array.isArray(rates)) {
+        throw new TypeError('measureExactLoopSeam rates must be an array')
+    }
     if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
         throw new Error(`Invalid warmupSteps: ${formatOptionValue(warmupSteps)}`)
     }
@@ -490,11 +513,17 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
     const effects = ownOr(opts, 'effects', null)
     const meshInputs = ownOr(opts, 'meshInputs', [])
     const shared = ownOr(opts, 'shared', null)
-    if (!Number.isSafeInteger(width) || width < 1) {
+    if (rates !== undefined && rates !== null && !Array.isArray(rates)) {
+        throw new TypeError('measureNoiseLoopSeam rates must be an array')
+    }
+    if (!Number.isSafeInteger(width) || width < 1 || width > Math.floor(Number.MAX_SAFE_INTEGER / 4)) {
         throw new Error(`Invalid width: ${formatOptionValue(width)}`)
     }
-    if (!Number.isSafeInteger(height) || height < 1) {
+    if (!Number.isSafeInteger(height) || height < 1 || height > Math.floor(Number.MAX_SAFE_INTEGER / (width * 4))) {
         throw new Error(`Invalid height: ${formatOptionValue(height)}`)
+    }
+    if (rates !== undefined && rates !== null && !Array.isArray(rates)) {
+        throw new TypeError('measureExactLoopSeam rates must be an array')
     }
     if (!Number.isSafeInteger(warmupSteps) || warmupSteps < 0) {
         throw new Error(`Invalid warmupSteps: ${formatOptionValue(warmupSteps)}`)
@@ -868,25 +897,33 @@ export async function checkEffectLoop(repoRoot, effectId, opts = {}) {
         throw new TypeError('checkEffectLoop dsl must be a non-empty string')
     }
     const defPath = path.join(effectDir, 'definition.json')
-    const rawDef = fs.existsSync(defPath) ? JSON.parse(fs.readFileSync(defPath, 'utf8')) : {}
+    const rawDef = isRegularFile(defPath) ? JSON.parse(fs.readFileSync(defPath, 'utf8')) : {}
     const def = isPlainRecord(rawDef) ? rawDef : {}
     const level = levelOverride ?? effectiveLoopLevel(def)
     const casesPath = path.join(repoRoot, 'shaders/tests/fixtures/portable/render-cases.json')
-    const rawCasesFile = fs.existsSync(casesPath) ? JSON.parse(fs.readFileSync(casesPath, 'utf8')) : null
+    const rawCasesFile = isRegularFile(casesPath) ? JSON.parse(fs.readFileSync(casesPath, 'utf8')) : null
     const cases = isPlainRecord(rawCasesFile) && isPlainRecord(ownProp(rawCasesFile, 'cases')) ? rawCasesFile.cases : {}
     const renderCase = Object.hasOwn(cases, effectId) && isPlainRecord(cases[effectId]) ? cases[effectId] : null
     const resolvedDsl = dsl ?? ownProp(renderCase, 'dsl') ?? ownProp(def, 'defaultProgram')
     if (!resolvedDsl) throw new Error(`No DSL program available for ${effectId}`)
-    const rawJudgments = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/w25/time-even.json'), 'utf8'))
+    const timeEvenPath = path.join(repoRoot, 'shaders/tests/fixtures/w25/time-even.json')
+    if (!isRegularFile(timeEvenPath)) {
+        throw new Error(`Missing or invalid time-even judgments file: ${timeEvenPath}`)
+    }
+    const rawJudgments = JSON.parse(fs.readFileSync(timeEvenPath, 'utf8'))
     const judgments = isPlainRecord(rawJudgments) ? rawJudgments : {}
     const review = dsl === undefined && Object.hasOwn(judgments, effectId) ? (judgments[effectId] ?? null) : null
-    const shaders = readShaderFiles(path.dirname(defPath))
+    const shaders = isDirectory(effectDir) ? readShaderFiles(effectDir) : {}
     const rates = quantizedLoopRates(shaders)
     if (review) validateTimeEvenReview(effectId, review, shaders)
     const playbackFindings = []
-    for (const [program, stages] of Object.entries(shaders)) {
-        for (const [stage, source] of Object.entries(stages)) {
-            for (const rule of scanPlaybackTerms(source)) playbackFindings.push({ program, stage, rule })
+    if (isPlainRecord(shaders)) {
+        for (const [program, stages] of Object.entries(shaders)) {
+            if (!isPlainRecord(stages)) continue
+            for (const [stage, source] of Object.entries(stages)) {
+                if (typeof source !== 'string') continue
+                for (const rule of scanPlaybackTerms(source)) playbackFindings.push({ program, stage, rule })
+            }
         }
     }
     const measure = level === 'exact' ? measureExactLoopSeam : measureNoiseLoopSeam
@@ -997,7 +1034,15 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
                     log(`ok ${id} [${res.level}] ${res.backends.map(b => `${b.backend}:${b.motion.kind}`).join(' ')}`)
                 }
             } catch (error) {
-                const message = typeof error?.message === 'string' && error.message ? error.message : formatOptionValue(error)
+                let rawMsg
+                if (error && typeof error === 'object') {
+                    try {
+                        if (typeof error.message === 'string' && error.message) rawMsg = error.message
+                    } catch {
+                        // Fall through to safe formatting on throwing message getter.
+                    }
+                }
+                const message = rawMsg ?? formatOptionValue(error)
                 results.push({ effectId: id, passed: false, error: message, backends: [] })
                 failingIds.push(id)
                 log(`FAIL ${id} [error] ${message}`)

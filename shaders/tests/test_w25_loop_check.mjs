@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 
@@ -9,7 +10,10 @@ import { readPortableCatalog, readShaderFiles } from '../../scripts/lib/portable
 import { timelineTimes, validateParityCase } from '../../scripts/lib/shader-parity-attestation.mjs'
 import {
     REPO_ROOT,
+    checkEffectLoop,
+    measureExactLoopSeam,
     measureLoopMotion,
+    measureNoiseLoopSeam,
     measurePlaybackWrap,
     quantizedLoopRates,
     scanPlaybackTerms,
@@ -345,5 +349,36 @@ test('synth/noise wraps every time read in fract() across GLSL and WGSL', () => 
     for (const line of wgslUses) {
         assert.equal(line.replace(/fract\(\s*time\s*\)/g, '').match(/\btime\b/), null,
             `unwrapped WGSL time read: ${line.trim()}`)
+    }
+})
+
+test('w25-loop-check guards file-backed effect dirs, directory-named JSON files, non-array rates, and overflowing noise seam dimensions', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-loop-types-'))
+    try {
+        const effectsDir = path.join(tmp, 'shaders', 'effects', 'synth')
+        fs.mkdirSync(effectsDir, { recursive: true })
+        fs.writeFileSync(path.join(effectsDir, 'asFile'), 'not a dir\n')
+        assert.deepEqual(scanEffectLoopTerms(tmp, 'synth/asFile'), [])
+
+        const fxDir = path.join(effectsDir, 'probe')
+        fs.mkdirSync(path.join(fxDir, 'definition.json'), { recursive: true })
+        fs.mkdirSync(path.join(tmp, 'shaders', 'tests', 'fixtures', 'portable', 'render-cases.json'), { recursive: true })
+        fs.mkdirSync(path.join(tmp, 'shaders', 'tests', 'fixtures', 'w25', 'time-even.json'), { recursive: true })
+        await assert.rejects(
+            () => checkEffectLoop(tmp, 'synth/probe', { dsl: 'search synth\nsolid().write(o0)\nrender(o0)' }),
+            /Missing or invalid time-even judgments file/,
+        )
+        await assert.rejects(
+            () => checkEffectLoop(tmp, 'synth/probe'),
+            /No DSL program available for synth\/probe/,
+        )
+
+        const sample = async () => pixel(128)
+        await assert.rejects(() => measurePlaybackWrap(60, sample, 0, 'bad'), TypeError)
+        await assert.rejects(() => measureExactLoopSeam('noise()', { rates: 'bad' }), TypeError)
+        await assert.rejects(() => measureNoiseLoopSeam('noise()', { rates: 'bad' }), TypeError)
+        await assert.rejects(() => measureNoiseLoopSeam('noise()', { width: 1e9, height: 1e9 }), /Invalid height/)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
