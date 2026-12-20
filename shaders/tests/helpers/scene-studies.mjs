@@ -11,7 +11,11 @@ function formatVal(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
     }
 }
 
@@ -79,6 +83,9 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
     const ownPass = Object.hasOwn(backend, 'executePass')
     const ownUpload = Object.hasOwn(backend, 'uploadDataTexture')
     const exposure = ownProp(settings, 'exposure')
+    if (exposure !== undefined && (typeof exposure !== 'number' || !Number.isFinite(exposure))) {
+        throw new RangeError(`sampleStudy requires finite settings.exposure (got ${formatVal(exposure)})`)
+    }
     let editMs
     await renderer.render(0)
     const before = await readPresented()
@@ -104,9 +111,13 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
             if ((beforeIsArr && !Object.hasOwn(beforeData, i)) || (editedIsArr && !Object.hasOwn(editedData, i))) {
                 throw new RangeError(`missing study pixel sample at index ${i}`)
             }
-            if (beforeData[i] !== editedData[i]) {
+            const bv = beforeData[i]
+            const ev = editedData[i]
+            if (typeof bv !== 'number' || !Number.isFinite(bv) || typeof ev !== 'number' || !Number.isFinite(ev)) {
+                throw new RangeError(`non-finite study pixel sample at index ${i}`)
+            }
+            if (bv !== ev) {
                 identical = false
-                break
             }
         }
         if (identical) throw new Error('study edit was not presented')
@@ -120,13 +131,30 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
             passCount++
             const passInputs = ownProp(pass, 'inputs')
             if (ownProp(passInputs, 'u_positions') && ownProp(pass, 'drawMode') === 'triangles') {
-                vertices += ownProp(pass, 'count') * (ownProp(pass, 'instanceCount') ?? 1)
+                const count = ownProp(pass, 'count')
+                const instanceCount = ownProp(pass, 'instanceCount') ?? 1
+                if (typeof count !== 'number' || !Number.isFinite(count) || count < 0 ||
+                    typeof instanceCount !== 'number' || !Number.isFinite(instanceCount) || instanceCount < 0) {
+                    throw new RangeError(`invalid study draw counts: count=${formatVal(count)}, instanceCount=${formatVal(instanceCount)}`)
+                }
+                const drawVertices = count * instanceCount
+                if (!Number.isFinite(drawVertices) || !Number.isFinite(vertices + drawVertices)) {
+                    throw new RangeError('study vertex counter overflowed finite range')
+                }
+                vertices += drawVertices
                 draws++
             }
             return passes.call(this, pass, ...args)
         }
         backend.uploadDataTexture = function (id, data, ...args) {
-            uploadBytes += data.byteLength
+            const byteLength = data && typeof data === 'object' ? data.byteLength : undefined
+            if (typeof byteLength !== 'number' || !Number.isFinite(byteLength) || byteLength < 0) {
+                throw new RangeError(`invalid study texture upload byteLength: ${formatVal(byteLength)}`)
+            }
+            if (!Number.isFinite(uploadBytes + byteLength)) {
+                throw new RangeError('study uploadBytes counter overflowed finite range')
+            }
+            uploadBytes += byteLength
             return upload.call(this, id, data, ...args)
         }
         for (let sample = 0; sample < 20; sample++) {
@@ -144,7 +172,7 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
         if (ownUpload) backend.uploadDataTexture = upload
         else delete backend.uploadDataTexture
     }
-    if (!(passCount && draws && vertices && Number.isFinite(uploadBytes))) throw new Error('empty study counters')
+    if (!(passCount && draws && vertices && Number.isFinite(vertices) && Number.isFinite(uploadBytes))) throw new Error('empty study counters')
     times.sort((a, b) => a - b)
     return { firstFrameMs, editMs, medianMs: (times[9] + times[10]) / 2, p95Ms: times[18],
         draws, vertices, passCount, uploadBytes, liveTextureBytes, peakTextureBytes }
@@ -355,7 +383,11 @@ export function compareRelief(ref, cur, mode) {
             if (typeof rv !== 'number' || !Number.isFinite(rv) || typeof cv !== 'number' || !Number.isFinite(cv)) {
                 throw new RangeError('non-finite relief pixel sample at ' + c)
             }
-            delta = Math.max(delta, Math.abs(rv - cv))
+            const channelDelta = Math.abs(rv - cv)
+            if (!Number.isFinite(channelDelta)) {
+                throw new RangeError('non-finite relief pixel delta at ' + c)
+            }
+            delta = Math.max(delta, channelDelta)
         }
         if (!(delta <= ceiling[winner])) throw new Error(names[winner] + ' delta ' + delta + ' at pixel ' + i)
         if (delta) diffPixels++

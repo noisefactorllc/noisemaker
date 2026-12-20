@@ -374,3 +374,96 @@ test('test-define-recompile and test-define-variants guard isDirectEntry, sparse
         assert.throws(() => variants.filterVariantErrors(sparseErrors), TypeError)
     })
 })
+
+test('scene-studies guards throwing toStringTag, invalid exposure, NaN/trailing-sparse edit samples, draw/upload counter overflow, and relief delta overflow', async () => {
+    const mod = await import(STUDIES_URL)
+
+    const poisonTag = Object.create(null)
+    Object.defineProperty(poisonTag, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') },
+    })
+    await assert.rejects(
+        () => mod.sampleStudy({}, async () => ({}), poisonTag),
+        { name: 'RangeError', message: /\[unprintable\]/ },
+    )
+
+    const makeStudyHost = ({ exposure = 1, passCountArg = 3, instanceCountArg = 1, uploadData = new Float32Array(4), frames } = {}) => {
+        const settings = exposure === undefined ? {} : { exposure }
+        const backend = {
+            textures: new Map([['t0', { size: 4 }]]),
+            executePass() {},
+            uploadDataTexture() {},
+        }
+        let calls = 0
+        const renderer = {
+            sceneRenderer: { backend },
+            sceneTree: { settings },
+            pipeline: { markEdit() {} },
+            async render() {
+                calls++
+                backend.executePass({
+                    drawMode: 'triangles',
+                    count: passCountArg,
+                    instanceCount: instanceCountArg,
+                    inputs: { u_positions: 'pos' },
+                })
+                backend.uploadDataTexture('inst', uploadData)
+            },
+        }
+        const readPresented = async () => ({
+            data: frames ? frames(calls) : new Uint8Array([calls === 2 ? 200 : 100, 0, 0, 255]),
+        })
+        return { renderer, readPresented }
+    }
+
+    const badExposure = makeStudyHost({ exposure: Number.NaN })
+    await assert.rejects(
+        () => mod.sampleStudy(badExposure.renderer, badExposure.readPresented, 1),
+        { name: 'RangeError', message: /finite settings\.exposure/ },
+    )
+
+    const nanEdit = makeStudyHost({ frames: () => [Number.NaN, 0, 0, 255] })
+    await assert.rejects(
+        () => mod.sampleStudy(nanEdit.renderer, nanEdit.readPresented, 1),
+        { name: 'RangeError', message: /non-finite study pixel sample at index 0/ },
+    )
+
+    const trailingSparseEdit = makeStudyHost({
+        frames: (c) => {
+            const arr = [c === 2 ? 200 : 100, 0, 0, 255]
+            if (c === 2) delete arr[3]
+            return arr
+        },
+    })
+    await assert.rejects(
+        () => mod.sampleStudy(trailingSparseEdit.renderer, trailingSparseEdit.readPresented, 1),
+        { name: 'RangeError', message: /missing study pixel sample at index 3/ },
+    )
+
+    const badCount = makeStudyHost({ passCountArg: -3 })
+    await assert.rejects(
+        () => mod.sampleStudy(badCount.renderer, badCount.readPresented, 1),
+        { name: 'RangeError', message: /invalid study draw counts/ },
+    )
+
+    const overflowVerts = makeStudyHost({ passCountArg: 1e308, instanceCountArg: 10 })
+    await assert.rejects(
+        () => mod.sampleStudy(overflowVerts.renderer, overflowVerts.readPresented, 1),
+        { name: 'RangeError', message: /vertex counter overflowed finite range/ },
+    )
+
+    const badUpload = makeStudyHost({ uploadData: null })
+    await assert.rejects(
+        () => mod.sampleStudy(badUpload.renderer, badUpload.readPresented, 1),
+        { name: 'RangeError', message: /invalid study texture upload byteLength/ },
+    )
+
+    assert.throws(
+        () => mod.compareRelief(
+            { mask: [0, 1, 2], data: [1e308, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255] },
+            { mask: [0, 1, 2], data: [-1e308, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255] },
+            'smooth',
+        ),
+        { name: 'RangeError', message: /non-finite relief pixel delta at 0/ },
+    )
+})
