@@ -28,17 +28,27 @@ export async function buildW25WaveDocument(repoRoot = REPO_ROOT, existing = null
         throw new TypeError('existing wave document must be a plain object')
     }
     const existingObj = isRecord(existing) ? existing : null
-    const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
     const rawAwaiting = ownProp(existingObj, 'awaiting')
+    let awaiting = []
+    if (Array.isArray(rawAwaiting)) {
+        awaiting = []
+        for (let i = 0; i < rawAwaiting.length; i++) {
+            if (!Object.hasOwn(rawAwaiting, i)) {
+                throw new TypeError('existing wave document awaiting must not contain sparse holes')
+            }
+            awaiting.push(rawAwaiting[i])
+        }
+    }
     const rawExpectedFailures = ownProp(existingObj, 'expectedFailures')
     const rawNoiseRangeTolerances = ownProp(existingObj, 'noiseRangeTolerances')
+    const { scopeSets, classicNoisedeckCourses, waves } = await computeW25ScopeAndWaves(repoRoot)
     const doc = {
         schemaVersion: 1,
         through: existingObj && Object.hasOwn(existingObj, 'through') ? existingObj.through : null,
         scopeSets,
         classicNoisedeckCourses,
         waves,
-        awaiting: Array.isArray(rawAwaiting) ? rawAwaiting : [],
+        awaiting,
         expectedFailures: isRecord(rawExpectedFailures) ? rawExpectedFailures : {},
     }
     if (isRecord(rawNoiseRangeTolerances)) {
@@ -82,8 +92,14 @@ export async function checkW25WavesFile(repoRoot = REPO_ROOT, relativePath = W25
         throw new TypeError('relativePath must be a non-empty string without NUL bytes')
     }
     const full = path.join(repoRoot, relativePath)
-    if (!fs.existsSync(full)) {
+    let stat
+    try {
+        stat = fs.statSync(full)
+    } catch {
         return { ok: false, reason: `missing ${relativePath}` }
+    }
+    if (!stat.isFile()) {
+        return { ok: false, reason: `${relativePath} is not a regular file` }
     }
     const raw = fs.readFileSync(full, 'utf8')
     let current
@@ -118,7 +134,13 @@ async function main() {
     const full = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
 
     if (write) {
-        const existing = fs.existsSync(full) ? JSON.parse(fs.readFileSync(full, 'utf8')) : null
+        let existing = null
+        if (fs.existsSync(full)) {
+            if (!fs.statSync(full).isFile()) {
+                throw new Error(`${W25_WAVES_RELATIVE} is not a regular file`)
+            }
+            existing = JSON.parse(fs.readFileSync(full, 'utf8'))
+        }
         const doc = await buildW25WaveDocument(REPO_ROOT, existing)
         fs.mkdirSync(path.dirname(full), { recursive: true })
         fs.writeFileSync(full, `${JSON.stringify(doc, null, 2)}\n`)

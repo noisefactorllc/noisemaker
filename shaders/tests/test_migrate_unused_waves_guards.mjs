@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
     convertEffects,
@@ -55,4 +58,39 @@ test('generate-w25-waves rejects non-plain existing metadata, non-string CLI arg
 
     await assert.rejects(() => checkW25WavesFile('/repo\0bad', 'waves.json'), TypeError)
     await assert.rejects(() => checkW25WavesFile('/repo', 'waves\0.json'), TypeError)
+})
+
+test('generate-w25-waves rejects sparse awaiting arrays and non-regular wave file paths cleanly', async () => {
+    const sparseAwaiting = new Array(2)
+    sparseAwaiting[1] = 'synth/noise'
+    const prevDesc = Object.getOwnPropertyDescriptor(Array.prototype, 0)
+    Object.defineProperty(Array.prototype, 0, {
+        value: 'forged/effect',
+        writable: true,
+        configurable: true,
+        enumerable: false,
+    })
+    try {
+        await assert.rejects(
+            () => buildW25WaveDocument(undefined, { awaiting: sparseAwaiting }),
+            { name: 'TypeError', message: /sparse holes/i },
+        )
+    } finally {
+        if (prevDesc === undefined) delete Array.prototype[0]
+        else Object.defineProperty(Array.prototype, 0, prevDesc)
+    }
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-waves-dir-guard-'))
+    try {
+        fs.mkdirSync(path.join(tmp, 'waves-dir'))
+        const dirResult = await checkW25WavesFile(tmp, 'waves-dir')
+        assert.equal(dirResult.ok, false)
+        assert.match(dirResult.reason, /not a regular file/)
+
+        const missingResult = await checkW25WavesFile(tmp, 'missing-waves.json')
+        assert.equal(missingResult.ok, false)
+        assert.match(missingResult.reason, /missing missing-waves\.json/)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })
