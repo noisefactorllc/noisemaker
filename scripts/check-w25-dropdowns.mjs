@@ -254,7 +254,7 @@ export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
 
     for (let i = 0; i < order.length; i++) {
         const entry = Object.hasOwn(order, i) ? order[i] : undefined
-        if (typeof entry !== 'string' || entry.length === 0 || entry.includes('\0')) {
+        if (typeof entry !== 'string' || !entry.trim() || entry.includes('\0')) {
             problems.push(`${label}: displayOrder entries must be non-empty strings without NUL bytes`)
             continue
         }
@@ -552,12 +552,12 @@ async function main() {
     console.log(`PASS: checked ${report.checkedParams} long dropdowns across ${report.checkedEffects.length} effects (${report.failingEffects.length} in expectedFailures.dropdowns)`)
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 

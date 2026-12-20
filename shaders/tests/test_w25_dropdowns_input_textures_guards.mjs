@@ -1,6 +1,14 @@
+import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import * as dropdownsMod from '../../scripts/check-w25-dropdowns.mjs'
 import {
+    checkDefinitionInputTextures,
+    checkInputTextureName,
+} from '../../scripts/check-w25-input-textures.mjs'
+import { REPO_ROOT } from '../../scripts/lib/w25-waves.mjs'
+
+const {
     checkCatalogDropdowns,
     checkDefinitionDropdowns,
     checkDropdownSpec,
@@ -9,12 +17,7 @@ import {
     isAlphabeticalOrder,
     resolveDropdownChoices,
     sortChoiceNames,
-} from '../../scripts/check-w25-dropdowns.mjs'
-import {
-    checkDefinitionInputTextures,
-    checkInputTextureName,
-} from '../../scripts/check-w25-input-textures.mjs'
-import { REPO_ROOT } from '../../scripts/lib/w25-waves.mjs'
+} = dropdownsMod
 
 test('check-w25-dropdowns handles non-string comparisons, __proto__ choice keys, and prototype baseline lookups', () => {
     assert.equal(compareChoiceName(null, 'a'), -1)
@@ -100,4 +103,39 @@ test('check-w25-dropdowns formats null-proto/throwing choice names and labels, g
         baseline: { metadata: { 'synth/noise': Object.create({ definition: mutatedDef }) } },
     })
     assert.deepEqual(inheritedDefReport.failingEffects, cleanReport.failingEffects)
+})
+
+test('check-w25-dropdowns rejects whitespace-only displayOrder entries and guards non-string isDirectEntry argv1', () => {
+    const longChoices = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`opt${i}`, i]))
+    const wsRes = checkDropdownSpec('synth/test', 'mode', {
+        choices: longChoices,
+        displayOrder: ['   ', ...Object.keys(longChoices).slice(1)],
+    })
+    assert.equal(wsRes.checked, true)
+    assert.ok(
+        wsRes.problems.some((p) => p.includes('displayOrder entries must be non-empty strings without NUL bytes')),
+        wsRes.problems.join('\n'),
+    )
+    assert.equal(
+        wsRes.problems.some((p) => p.includes("unknown choice '   '")),
+        false,
+        wsRes.problems.join('\n'),
+    )
+
+    const wsHeaderRes = checkDropdownSpec('synth/test', 'mode', {
+        choices: longChoices,
+        displayOrder: ['   :', ...Object.keys(longChoices)],
+    })
+    assert.ok(
+        wsHeaderRes.problems.some((p) => p.includes("displayOrder header '   :' must have a non-empty label")),
+        wsHeaderRes.problems.join('\n'),
+    )
+
+    assert.equal(typeof dropdownsMod.isDirectEntry, 'function')
+    assert.equal(dropdownsMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'check-w25-dropdowns.mjs')), true)
+    assert.equal(dropdownsMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'check-w25-input-textures.mjs')), false)
+    assert.equal(dropdownsMod.isDirectEntry(''), false)
+    assert.equal(dropdownsMod.isDirectEntry(null), false)
+    assert.equal(dropdownsMod.isDirectEntry({}), false)
+    assert.equal(dropdownsMod.isDirectEntry(123), false)
 })
