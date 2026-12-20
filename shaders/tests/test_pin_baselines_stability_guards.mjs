@@ -143,3 +143,104 @@ test('rowsInOrder guards BigInt/Symbol diagnostics, dimension overflow, sparse a
     assert.throws(() => rowsInOrder(['1', 0, 0, 255], 1, 1, 'top-down', 'top-down'), TypeError)
     assert.throws(() => rowsInOrder(new BigInt64Array(4), 1, 1, 'top-down', 'top-down'), TypeError)
 })
+
+test('pin-baselines formats objects with throwing Symbol.toStringTag safely across diagnostics', () => {
+    const hostile = {
+        toJSON() { throw new Error('json-fail') },
+        toString() { throw new Error('str-fail') },
+        get [Symbol.toStringTag]() { throw new Error('tag-fail') },
+    }
+    const nullProtoHostile = Object.create(null)
+    nullProtoHostile.toJSON = () => { throw new Error('json-fail') }
+    Object.defineProperty(nullProtoHostile, Symbol.toStringTag, {
+        get() { throw new Error('tag-fail') },
+    })
+
+    assert.throws(() => readbackOrder(hostile, undefined), /Unknown backend \[unformattable\]/)
+    assert.throws(() => readbackOrder('webgpu', nullProtoHostile), /Unknown readback order \[unformattable\]/)
+    assert.throws(() => rowsInOrder(new Uint8Array(4), hostile, 1, 'top-down', 'top-down'), /Invalid frame dimensions \[unformattable\] x 1/)
+    assert.throws(() => rowsInOrder(new Uint8Array(4), 1, 1, hostile, 'top-down'), /Unknown source readback order \[unformattable\]/)
+    assert.throws(() => rowsInOrder(new Uint8Array(4), 1, 1, 'top-down', nullProtoHostile), /Unknown target readback order \[unformattable\]/)
+
+    const baseCase = {
+        effects: ['synth/noise'],
+        dsl: 'noise().write(o0)\nrender(o0)',
+        surface: 'o0',
+        resolution: [4, 4],
+    }
+    const errors = pinCaseErrors({ ...baseCase, audio: hostile }, 'synth/noise')
+    assert.ok(errors.includes('pin case audio must be "ramps", not [unformattable]'))
+})
+
+test('rowsInOrder rejects non-byte typed arrays while accepting Uint8Array and Uint8ClampedArray', () => {
+    const nonByteViews = [
+        new Float32Array([0.5, Number.NaN, -1, 300]),
+        new Float64Array([0, 0, 0, 255]),
+        new Int8Array([-1, 0, 0, 127]),
+        new Int16Array([0, 0, 0, 255]),
+        new Uint16Array([300, 0, 0, 0]),
+        new Int32Array([-5, 0, 0, 255]),
+        new Uint32Array([0, 0, 0, 255]),
+        new BigUint64Array(4),
+    ]
+    for (const view of nonByteViews) {
+        assert.throws(() => rowsInOrder(view, 1, 1, 'top-down', 'top-down'), TypeError)
+    }
+
+    const clamped = new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255])
+    const reversed = rowsInOrder(clamped, 1, 2, 'top-down', 'bottom-up')
+    assert.ok(reversed instanceof Uint8Array)
+    assert.deepEqual([...reversed], [0, 0, 255, 255, 255, 0, 0, 255])
+
+    const bytes = new Uint8Array([1, 2, 3, 4])
+    assert.deepEqual([...rowsInOrder(bytes, 1, 1, 'top-down', 'top-down')], [1, 2, 3, 4])
+})
+
+test('withGpuBaseline rejects shared invalid resolutions and baselineForGpu rejects whitespace GPU keys', () => {
+    const frameA = { webgl2: { sha256: 'a' }, webgpu: { sha256: 'b' } }
+    const frameB = { webgl2: { sha256: 'c' }, webgpu: { sha256: 'd' } }
+
+    const noResExisting = { case: 'c', baselines: { 'GPU-A': frameA } }
+    const noResUpdated = withGpuBaseline(noResExisting, { case: 'c', gpu: 'GPU-B', ...frameB })
+    assert.deepEqual(Object.keys(noResUpdated.baselines), ['GPU-B'])
+
+    const sharedSparse = new Array(2)
+    sharedSparse[1] = 4
+    Object.defineProperty(Array.prototype, 0, { value: 4, configurable: true, writable: true })
+    try {
+        const sparseExisting = { case: 'c', resolution: sharedSparse, baselines: { 'GPU-A': frameA } }
+        const sparseUpdated = withGpuBaseline(sparseExisting, {
+            case: 'c',
+            resolution: sharedSparse,
+            gpu: 'GPU-B',
+            ...frameB,
+        })
+        assert.deepEqual(Object.keys(sparseUpdated.baselines), ['GPU-B'])
+    } finally {
+        delete Array.prototype[0]
+    }
+
+    for (const sharedInvalid of [[Number.NaN, 4], [4n, 4n], []]) {
+        const invalidExisting = { case: 'c', resolution: sharedInvalid, baselines: { 'GPU-A': frameA } }
+        const invalidUpdated = withGpuBaseline(invalidExisting, {
+            case: 'c',
+            resolution: sharedInvalid,
+            gpu: 'GPU-B',
+            ...frameB,
+        })
+        assert.deepEqual(Object.keys(invalidUpdated.baselines), ['GPU-B'])
+    }
+
+    const sharedValid = [4, 4]
+    const validExisting = { case: 'c', resolution: sharedValid, baselines: { 'GPU-A': frameA } }
+    const validUpdated = withGpuBaseline(validExisting, {
+        case: 'c',
+        resolution: sharedValid,
+        gpu: 'GPU-B',
+        ...frameB,
+    })
+    assert.deepEqual(Object.keys(validUpdated.baselines).sort(), ['GPU-A', 'GPU-B'])
+
+    assert.throws(() => baselineForGpu(validExisting, '   '), /GPU could not be identified/)
+    assert.throws(() => baselineForGpu(validExisting, '\t\n'), /GPU could not be identified/)
+})

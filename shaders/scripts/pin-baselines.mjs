@@ -19,13 +19,16 @@ function formatDiagnosticValue(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
     }
 }
 
 function sameResolution(left, right) {
-    if (left === right) return true
-    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length === 0 || left.length !== right.length) return false
     for (let i = 0; i < left.length; i++) {
         if (!Object.hasOwn(left, i) || !Object.hasOwn(right, i)) return false
         if (typeof left[i] !== 'number' || typeof right[i] !== 'number') return false
@@ -99,7 +102,7 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
  * @returns {{webgl2: object, webgpu: object}}
  */
 export function baselineForGpu(pinFile, gpu) {
-    if (typeof gpu !== 'string' || !gpu) throw new Error('The GPU could not be identified, so no pin baseline applies')
+    if (typeof gpu !== 'string' || !gpu.trim()) throw new Error('The GPU could not be identified, so no pin baseline applies')
     const rawBaselines = ownProp(pinFile, 'baselines')
     const baselines = isRecord(rawBaselines) ? rawBaselines : null
     const rawBaseline = baselines && Object.hasOwn(baselines, gpu) ? baselines[gpu] : null
@@ -214,12 +217,9 @@ export function rowsInOrder(data, width, height, from, to) {
     ) {
         throw new Error(`Invalid frame dimensions ${formatDiagnosticValue(width)} x ${formatDiagnosticValue(height)}`)
     }
-    const isByteView = ArrayBuffer.isView(data) &&
-        !(data instanceof DataView) &&
-        !(data instanceof BigInt64Array) &&
-        !(data instanceof BigUint64Array)
+    const isByteView = data instanceof Uint8Array || data instanceof Uint8ClampedArray
     if (!(Array.isArray(data) || isByteView)) {
-        throw new TypeError('rowsInOrder requires array or typed-array RGBA8 byte data')
+        throw new TypeError('rowsInOrder requires array or Uint8Array/Uint8ClampedArray RGBA8 byte data')
     }
     const rowBytes = width * 4
     const expectedBytes = rowBytes * height
