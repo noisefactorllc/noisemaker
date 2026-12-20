@@ -488,6 +488,9 @@ export function parseBundleSiteArgs(args = []) {
         if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseBundleSiteArgs entries must be strings')
         }
+        if (args[i].includes('\0')) {
+            throw new Error('CLI arguments must not contain NUL bytes')
+        }
     }
     if (args.length > 0) {
         throw new Error(`Unknown argument: ${args[0]}`)
@@ -570,7 +573,7 @@ async function main() {
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (typeof argv1 !== 'string' || !argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {

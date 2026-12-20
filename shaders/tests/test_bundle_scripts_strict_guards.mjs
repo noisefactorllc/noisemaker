@@ -125,6 +125,7 @@ test('bundle-site.js rejects overwriting manifestSrc in place, validates trailin
     const trailingSparse = ['--dry-run']
     trailingSparse.length = 2
     assert.throws(() => parseBundleSiteArgs(trailingSparse), TypeError)
+    assert.throws(() => parseBundleSiteArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
 
     assert.equal(typeof bundleSite.isDirectEntry, 'function')
     assert.equal(bundleSite.isDirectEntry(BUNDLE_SITE_SCRIPT), true)
@@ -133,4 +134,5 @@ test('bundle-site.js rejects overwriting manifestSrc in place, validates trailin
     assert.equal(bundleSite.isDirectEntry(123), false)
     assert.equal(bundleSite.isDirectEntry(null), false)
     assert.equal(bundleSite.isDirectEntry(''), false)
+    assert.equal(bundleSite.isDirectEntry(`${BUNDLE_SITE_SCRIPT}\0`), false)
 })
