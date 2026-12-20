@@ -35,17 +35,81 @@ export function parseBuildCliArgs(args = []) {
   return {}
 }
 
-export async function buildCli() {
-  if (!fs.existsSync(entryPoint)) {
-    throw new Error(`Noisemaker CLI entry not found at ${entryPoint}`)
+function statOrNull(targetPath) {
+  try {
+    return fs.statSync(targetPath)
+  } catch {
+    return null
+  }
+}
+
+function canonicalPath(targetPath) {
+  try {
+    return fs.realpathSync(targetPath)
+  } catch {
+    return path.resolve(targetPath)
+  }
+}
+
+function assertPathOption(value, label) {
+  if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
+    throw new TypeError(`buildCli ${label} must be a non-empty string without NUL bytes`)
+  }
+  return value
+}
+
+export async function buildCli(options = {}) {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new TypeError('buildCli options must be an object')
+  }
+  const targetEntryPoint = assertPathOption(
+    Object.hasOwn(options, 'entryPoint') ? options.entryPoint : entryPoint,
+    'entryPoint',
+  )
+  const targetCliDistDir = assertPathOption(
+    Object.hasOwn(options, 'cliDistDir') ? options.cliDistDir : cliDistDir,
+    'cliDistDir',
+  )
+  const targetPresetsDslPath = assertPathOption(
+    Object.hasOwn(options, 'presetsDslPath') ? options.presetsDslPath : presetsDslPath,
+    'presetsDslPath',
+  )
+
+  const entryStat = statOrNull(targetEntryPoint)
+  if (!entryStat) {
+    throw new Error(`Noisemaker CLI entry not found at ${targetEntryPoint}`)
+  }
+  if (!entryStat.isFile()) {
+    throw new Error(`Noisemaker CLI entry must be a regular file: ${targetEntryPoint}`)
   }
 
-  if (!fs.existsSync(presetsDslPath)) {
-    throw new Error(`Preset DSL source missing at ${presetsDslPath}`)
+  const presetsStat = statOrNull(targetPresetsDslPath)
+  if (!presetsStat) {
+    throw new Error(`Preset DSL source missing at ${targetPresetsDslPath}`)
+  }
+  if (!presetsStat.isFile()) {
+    throw new Error(`Preset DSL source must be a regular file: ${targetPresetsDslPath}`)
   }
 
-  const presetsSource = fs.readFileSync(presetsDslPath, 'utf8')
-  fs.mkdirSync(cliDistDir, { recursive: true })
+  const distStat = statOrNull(targetCliDistDir)
+  if (distStat && !distStat.isDirectory()) {
+    throw new Error(`buildCli cliDistDir exists and is not a directory: ${targetCliDistDir}`)
+  }
+
+  const bundleOut = path.join(targetCliDistDir, 'noisemaker-bundle.cjs')
+  const resolvedEntry = canonicalPath(targetEntryPoint)
+  const resolvedPresets = canonicalPath(targetPresetsDslPath)
+  const resolvedOut = canonicalPath(bundleOut)
+  if (resolvedOut === resolvedEntry || resolvedOut === resolvedPresets) {
+    throw new Error(`buildCli output path must not match input path: ${bundleOut}`)
+  }
+  const outStat = statOrNull(bundleOut)
+  if (outStat && outStat.isDirectory()) {
+    throw new Error(`buildCli output path must not be a directory: ${bundleOut}`)
+  }
+
+  const presetsSource = fs.readFileSync(targetPresetsDslPath, 'utf8')
+  fs.mkdirSync(targetCliDistDir, { recursive: true })
 
   // Note: No shebang banner for SEA bundles - they don't execute as scripts
   const banner = [
@@ -55,10 +119,8 @@ export async function buildCli() {
     ' */',
   ].join('\n')
 
-  const bundleOut = path.join(cliDistDir, 'noisemaker-bundle.cjs')
-
   await build({
-    entryPoints: [entryPoint],
+    entryPoints: [targetEntryPoint],
     bundle: true,
     platform: 'node',
     target: ['node20'],
@@ -90,8 +152,8 @@ export async function buildCli() {
   console.log('✓ Built Noisemaker CLI bundle with embedded DSL in dist/cli/')
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-  if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
   try {
     return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
   } catch {

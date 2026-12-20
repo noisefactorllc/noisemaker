@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { buildModuleBundles, parseBuildArgs } from '../../scripts/build.js'
-import { parseBuildCliArgs } from '../../scripts/build-cli.js'
+import { buildCli, isDirectEntry as isBuildCliDirectEntry, parseBuildCliArgs } from '../../scripts/build-cli.js'
 import { createSEAConfig, parseBuildStandaloneCliArgs } from '../../scripts/build-standalone-cli.js'
 
 test('build.js rejects non-string CLI entries and NUL-byte distDir paths', () => {
@@ -17,6 +17,72 @@ test('build.js rejects non-string CLI entries and NUL-byte distDir paths', () =>
 test('build-cli.js rejects non-string CLI entries with TypeError', () => {
     assert.throws(() => parseBuildCliArgs([123]), TypeError)
     assert.throws(() => parseBuildCliArgs([null]), TypeError)
+})
+
+test('build-cli.js guards isDirectEntry argv1 and preflights input/output paths before building', async () => {
+    assert.equal(isBuildCliDirectEntry(123), false)
+    assert.equal(isBuildCliDirectEntry(null), false)
+    assert.equal(isBuildCliDirectEntry(''), false)
+    assert.equal(isBuildCliDirectEntry('/tmp/build-cli\0.js'), false)
+
+    await assert.rejects(() => buildCli(null), TypeError)
+    await assert.rejects(() => buildCli([]), TypeError)
+    await assert.rejects(() => buildCli({ entryPoint: '/tmp/a\0.js' }), TypeError)
+    await assert.rejects(() => buildCli({ presetsDslPath: '   ' }), TypeError)
+    await assert.rejects(() => buildCli({ cliDistDir: 42 }), TypeError)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-build-cli-guards-'))
+    try {
+        const entryFile = path.join(tmp, 'cli-entry.js')
+        const presetsFile = path.join(tmp, 'presets.dsl')
+        const entryDir = path.join(tmp, 'entry-dir')
+        const presetsDir = path.join(tmp, 'presets-dir')
+        const fileDist = path.join(tmp, 'file-dist')
+        fs.writeFileSync(entryFile, '#!/usr/bin/env node\nconsole.log(1)\n')
+        fs.writeFileSync(presetsFile, '')
+        fs.mkdirSync(entryDir)
+        fs.mkdirSync(presetsDir)
+        fs.writeFileSync(fileDist, 'not a dir\n')
+
+        await assert.rejects(
+            () => buildCli({ entryPoint: entryDir, presetsDslPath: presetsFile, cliDistDir: path.join(tmp, 'out-1') }),
+            /CLI entry must be a regular file/i,
+        )
+        assert.equal(fs.existsSync(path.join(tmp, 'out-1')), false)
+
+        await assert.rejects(
+            () => buildCli({ entryPoint: entryFile, presetsDslPath: presetsDir, cliDistDir: path.join(tmp, 'out-2') }),
+            /Preset DSL source must be a regular file/i,
+        )
+        assert.equal(fs.existsSync(path.join(tmp, 'out-2')), false)
+
+        await assert.rejects(
+            () => buildCli({ entryPoint: entryFile, presetsDslPath: presetsFile, cliDistDir: fileDist }),
+            /cliDistDir exists and is not a directory/,
+        )
+
+        const blockedDist = path.join(tmp, 'blocked-dist')
+        fs.mkdirSync(path.join(blockedDist, 'noisemaker-bundle.cjs'), { recursive: true })
+        await assert.rejects(
+            () => buildCli({ entryPoint: entryFile, presetsDslPath: presetsFile, cliDistDir: blockedDist }),
+            /output path must not be a directory/,
+        )
+
+        const collisionDist = path.join(tmp, 'collision-dist')
+        fs.mkdirSync(collisionDist)
+        const collidingEntry = path.join(collisionDist, 'noisemaker-bundle.cjs')
+        fs.writeFileSync(collidingEntry, 'console.log(1)\n')
+        await assert.rejects(
+            () => buildCli({ entryPoint: collidingEntry, presetsDslPath: presetsFile, cliDistDir: collisionDist }),
+            /output path must not match input path/,
+        )
+
+        const okDist = path.join(tmp, 'ok-dist')
+        await buildCli({ entryPoint: entryFile, presetsDslPath: presetsFile, cliDistDir: okDist })
+        assert.equal(fs.statSync(path.join(okDist, 'noisemaker-bundle.cjs')).isFile(), true)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })
 
 test('build-standalone-cli.js rejects non-string CLI entries and NUL-byte SEA config paths', async () => {
