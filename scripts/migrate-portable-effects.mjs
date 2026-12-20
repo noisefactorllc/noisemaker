@@ -30,8 +30,24 @@ import { INERT_DIM_SPEC_KEYS } from '../shaders/src/portable/grammar.js'
 import { toPortablePackage } from '../shaders/src/portable/definition.js'
 import { definitionSchema } from '../shaders/tests/definition-schema.js'
 
+function statOrNull(targetPath) {
+    try {
+        return fs.statSync(targetPath)
+    } catch {
+        return null
+    }
+}
+
+function isDirectory(targetPath) {
+    return Boolean(statOrNull(targetPath)?.isDirectory())
+}
+
+function isRegularFile(targetPath) {
+    return Boolean(statOrNull(targetPath)?.isFile())
+}
+
 function jsonEffects(effectsRoot) {
-    if (fs.existsSync(effectsRoot) && !fs.statSync(effectsRoot).isDirectory()) {
+    if (!isDirectory(effectsRoot)) {
         throw new Error(`effectsRoot is not a directory: ${effectsRoot}`)
     }
     const found = []
@@ -40,7 +56,7 @@ function jsonEffects(effectsRoot) {
         for (const effect of fs.readdirSync(path.join(effectsRoot, namespace.name), { withFileTypes: true })) {
             const directory = path.join(effectsRoot, namespace.name, effect.name)
             const defJsonPath = path.join(directory, 'definition.json')
-            if (effect.isDirectory() && fs.existsSync(defJsonPath) && fs.statSync(defJsonPath).isFile()) {
+            if (effect.isDirectory() && isRegularFile(defJsonPath)) {
                 found.push({ effectId: `${namespace.name}/${effect.name}`, directory })
             }
         }
@@ -102,9 +118,12 @@ export function wrapperFor(effectId, directory, shapes) {
     }
     const shape = shapes.get(effectId)
     if (!isPlainRecord(shape)) throw new Error(`${effectId}: no export kind is recorded for it`)
+    if (!isDirectory(directory)) {
+        throw new Error(`${effectId}: effect directory not found: ${directory}`)
+    }
     const read = readDefinitionJson(directory, { catalog: true })
     if (read.diagnostics.length) throw Object.assign(new Error(`${effectId}: definition.json does not load`), { diagnostics: read.diagnostics })
-    return generateWrapper({ definition: read.definition, ...shape })
+    return generateWrapper({ ...shape, definition: read.definition })
 }
 
 /**
@@ -122,14 +141,18 @@ export function wrapperDrift(options = {}) {
     if (typeof effectsRoot !== 'string' || !effectsRoot.trim() || effectsRoot.includes('\0')) {
         throw new TypeError('effectsRoot must be a non-empty string without NUL bytes')
     }
+    if (!shapes || typeof shapes.get !== 'function') {
+        throw new Error('shapes map is required')
+    }
     const drift = []
     for (const { effectId, directory } of jsonEffects(effectsRoot)) {
         const expected = wrapperFor(effectId, directory, shapes)
         const file = path.join(directory, 'definition.js')
-        if (fs.existsSync(file) && !fs.statSync(file).isFile()) {
+        const fileStat = statOrNull(file)
+        if (fileStat && !fileStat.isFile()) {
             throw new Error(`${effectId}: definition.js must be a regular file`)
         }
-        const actual = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : null
+        const actual = fileStat ? fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : null
         if (actual !== expected) drift.push({ effectId, file, expected })
     }
     return drift
@@ -261,6 +284,10 @@ export async function convertEffects(ids, options = {}) {
         throw new TypeError('effectsRoot must be a non-empty string without NUL bytes')
     }
     if (!shapes || typeof shapes.get !== 'function') throw new Error('shapes map is required')
+    if (!isDirectory(effectsRoot)) {
+        throw new Error(`effectsRoot is not a directory: ${effectsRoot}`)
+    }
+    if (ids.length === 0) return []
     const resolvedDirs = new Map()
     for (let i = 0; i < ids.length; i++) {
         if (!Object.hasOwn(ids, i)) {
@@ -280,6 +307,13 @@ export async function convertEffects(ids, options = {}) {
         if (fs.existsSync(jsonFile)) throw new Error(`${effectId}: already has a definition.json`)
         const shape = shapes.get(effectId)
         if (!isPlainRecord(shape)) throw new Error(`${effectId}: no export kind is recorded for it`)
+        if (!isDirectory(directory)) {
+            throw new Error(`${effectId}: effect directory not found`)
+        }
+        const jsFile = path.join(directory, 'definition.js')
+        if (!isRegularFile(jsFile)) {
+            throw new Error(`${effectId}: definition.js must be a regular file`)
+        }
     }
     const unkept = await effectConfigKeys(
         effectsRoot,
@@ -373,6 +407,12 @@ export function parseMigratePortableArgs(argv = []) {
                 const next = argv[++index]
                 if (!next.trim()) throw new Error('--convert effect IDs must be non-empty')
                 if (next.includes('\0')) throw new Error('--convert effect IDs must not contain NUL bytes')
+                if (!EFFECT_ID_PATTERN.test(next)) {
+                    throw new Error(`${next}: invalid effect ID (expected <namespace>/<effect>)`)
+                }
+                if (convert.includes(next)) {
+                    throw new Error(`Duplicate effect ID: ${next}`)
+                }
                 convert.push(next)
             }
         } else throw new Error(`unknown argument ${arg}`)

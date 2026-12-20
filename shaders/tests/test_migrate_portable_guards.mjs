@@ -143,3 +143,99 @@ test('migrate-portable-effects guards non-directory roots, directory definition 
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('migrate-portable-effects validates missing roots/dirs, upfront shapes, shape.definition shadowing, empty convertEffects, and --convert IDs', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-migrate-preflight-'))
+    const defJsName = ['definition', 'js'].join('.')
+    try {
+        const missingRoot = path.join(tmp, 'missing-root')
+        const emptyRoot = path.join(tmp, 'empty-root')
+        const filePath = path.join(tmp, 'plain-file.txt')
+        fs.mkdirSync(emptyRoot, { recursive: true })
+        fs.writeFileSync(filePath, 'not a dir\n')
+
+        // wrapperDrift validates shapes upfront even when effectsRoot is empty, and rejects missing effectsRoot cleanly
+        assert.throws(
+            () => wrapperDrift({ effectsRoot: emptyRoot, shapes: null }),
+            /shapes map is required/,
+        )
+        assert.throws(
+            () => wrapperDrift({ effectsRoot: emptyRoot, shapes: 'bad' }),
+            /shapes map is required/,
+        )
+        assert.throws(
+            () => wrapperDrift({ effectsRoot: missingRoot, shapes: new Map() }),
+            /effectsRoot is not a directory/,
+        )
+
+        // wrapperFor validates directory exists and prevents shape.definition from shadowing read.definition
+        const fixtureShapes = new Map([['filter3d/fixtureVolume', { exportKind: 'instance' }]])
+        assert.throws(
+            () => wrapperFor('filter3d/fixtureVolume', missingRoot, fixtureShapes),
+            /effect directory not found/,
+        )
+        assert.throws(
+            () => wrapperFor('filter3d/fixtureVolume', filePath, fixtureShapes),
+            /effect directory not found/,
+        )
+        const poisonedShapes = new Map([[
+            'filter3d/fixtureVolume',
+            { exportKind: 'instance', definition: { name: 'poisonedDef', func: 'poisonedDef' } },
+        ]])
+        const generated = wrapperFor('filter3d/fixtureVolume', FIXTURE_VOLUME, poisonedShapes)
+        assert.ok(!generated.includes('poisonedDef'), 'shape.definition must not shadow loaded definition')
+        assert.ok(generated.includes('fixtureVolume'), 'generated wrapper must come from loaded definition')
+
+        // convertEffects rejects missing/file effectsRoot upfront, returns [] fast on empty ids without needing ../src,
+        // and preflights missing effect directories and missing/directory definition.js before sandbox copy
+        await assert.rejects(
+            () => convertEffects([], { effectsRoot: missingRoot, shapes: new Map() }),
+            /effectsRoot is not a directory/,
+        )
+        await assert.rejects(
+            () => convertEffects([], { effectsRoot: filePath, shapes: new Map() }),
+            /effectsRoot is not a directory/,
+        )
+        assert.deepEqual(
+            await convertEffects([], { effectsRoot: emptyRoot, shapes: new Map() }),
+            [],
+        )
+
+        const shapes = new Map([
+            ['synth/missingFx', { exportKind: 'instance' }],
+            ['synth/noJsFx', { exportKind: 'instance' }],
+            ['synth/dirJsFx', { exportKind: 'instance' }],
+        ])
+        fs.mkdirSync(path.join(emptyRoot, 'synth', 'noJsFx'), { recursive: true })
+        fs.mkdirSync(path.join(emptyRoot, 'synth', 'dirJsFx', defJsName), { recursive: true })
+
+        await assert.rejects(
+            () => convertEffects(['synth/missingFx'], { effectsRoot: emptyRoot, shapes }),
+            /synth\/missingFx: effect directory not found/,
+        )
+        await assert.rejects(
+            () => convertEffects(['synth/noJsFx'], { effectsRoot: emptyRoot, shapes }),
+            /synth\/noJsFx: .*must be a regular file/,
+        )
+        await assert.rejects(
+            () => convertEffects(['synth/dirJsFx'], { effectsRoot: emptyRoot, shapes }),
+            /synth\/dirJsFx: .*must be a regular file/,
+        )
+
+        // parseMigratePortableArgs validates --convert ID format and rejects duplicates
+        assert.throws(
+            () => parseMigratePortableArgs(['--convert', '../escape']),
+            /invalid effect ID/,
+        )
+        assert.throws(
+            () => parseMigratePortableArgs(['--convert', 'notAnId']),
+            /invalid effect ID/,
+        )
+        assert.throws(
+            () => parseMigratePortableArgs(['--convert', 'synth/noise', 'synth/noise']),
+            /Duplicate effect ID: synth\/noise/,
+        )
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
