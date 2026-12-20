@@ -13,7 +13,10 @@ import {
     countDifferentPixels,
     particleDepositCaseIds,
     presentedFramePlan,
+    validatePresentedCoverage,
     validatePresentedFrame,
+    validatePresentedObservation,
+    zeroDensityParticleDsl,
 } from './portable-presented-frames.mjs'
 
 test('portable-delivery-reference.mjs rejects NUL-byte paths, flag-prefixed refs, and malformed pinned/options', async () => {
@@ -60,5 +63,46 @@ test('portable-presented-frames.mjs validates plain objects, RGBA buffers, and s
             [Number.MAX_SAFE_INTEGER + 1, 1],
         ),
         /invalid frame dimensions/i,
+    )
+
+    const ab1 = new ArrayBuffer(4)
+    const detached1 = new Uint8Array(ab1)
+    structuredClone(ab1, { transfer: [ab1] })
+    const ab2 = new ArrayBuffer(4)
+    const detached2 = new Uint8Array(ab2)
+    structuredClone(ab2, { transfer: [ab2] })
+    assert.throws(() => countDifferentPixels(detached1, detached2), { name: 'TypeError', message: /detached/i })
+    assert.throws(() => countDifferentPixels([Number.NaN, 0, 0, 255], [0, 0, 0, 255]), RangeError)
+    assert.throws(
+        () => validatePresentedFrame({ presented: true, presentCount: 1, targetPassCount: 1, width: 1, height: 1, data: detached1 }, [1, 1]),
+        { name: 'TypeError', message: /detached/i },
+    )
+    assert.throws(
+        () => validatePresentedFrame(
+            { presented: true, presentCount: 1, targetPassCount: 1, width: 1, height: 1, data: [255, 0, 0, 255] },
+            [1, 1],
+            { control: { sha256: '0'.repeat(64), diffPixels: Object.create(null) } },
+        ),
+        err => err.name === 'AssertionError' && /\[unprintable\]/.test(err.message),
+    )
+
+    assert.throws(() => zeroDensityParticleDsl('noise().pointsRender(density: 1).write(o0)\0'), TypeError)
+
+    const sparseFrames = new Array(2)
+    sparseFrames[0] = 0
+    assert.throws(() => presentedFramePlan({ timeline: { frames: sparseFrames } }), TypeError)
+    assert.throws(() => presentedFramePlan({ timeline: { frames: [0, 1], loopSeconds: 0 } }), RangeError)
+    assert.throws(() => presentedFramePlan({ timeline: { frames: [0, 1], loopSeconds: Number.NaN } }), RangeError)
+
+    assert.throws(
+        () => validatePresentedObservation({ effectId: Object.create(null), frames: [] }),
+        err => err.name === 'AssertionError' && /\[unprintable\]/.test(err.message),
+    )
+
+    const sparseIds = new Array(1)
+    assert.throws(() => validatePresentedCoverage({ expectedEffectIds: sparseIds, skipped: [], failed: [], observations: [] }, sparseIds), TypeError)
+    assert.throws(
+        () => validatePresentedCoverage({ expectedEffectIds: ['synth/noise'], skipped: [], failed: [], observations: [null] }, ['synth/noise']),
+        TypeError,
     )
 })

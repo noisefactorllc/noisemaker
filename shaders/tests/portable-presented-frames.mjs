@@ -28,6 +28,21 @@ function isDenseArray(value) {
     return true
 }
 
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
+function assertNotDetachedView(value, label) {
+    if (ArrayBuffer.isView(value) && value.buffer?.detached) {
+        throw new TypeError(`${label} must not use a detached ArrayBuffer`)
+    }
+}
+
 export function hasParticleDeposits(renderCase) {
     const effects = ownProp(renderCase, 'effects')
     if (!Array.isArray(effects)) return false
@@ -77,6 +92,9 @@ function replaceTopLevelDensity(args) {
 /** Derive the zero-density control program without altering any other stage. */
 export function zeroDensityParticleDsl(dsl) {
     assert.equal(typeof dsl, 'string', 'particle DSL must be a string')
+    if (dsl.includes('\0')) {
+        throw new TypeError('particle DSL must not contain NUL bytes')
+    }
     let out = '', i = 0, calls = 0
     const re = /\.(pointsRender|pointsBillboardRender)\(/g
     let match
@@ -102,10 +120,18 @@ export function zeroDensityParticleDsl(dsl) {
 }
 
 function isRgbaBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView) && !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array) &&
+        !value.buffer?.detached
+    )
 }
 
 export function countDifferentPixels(left, right) {
+    assertNotDetachedView(left, 'countDifferentPixels left buffer')
+    assertNotDetachedView(right, 'countDifferentPixels right buffer')
     if (!isRgbaBuffer(left) || !isRgbaBuffer(right)) {
         throw new TypeError('countDifferentPixels requires typed array or array RGBA buffers')
     }
@@ -115,18 +141,20 @@ export function countDifferentPixels(left, right) {
     const rightArr = Array.isArray(right)
     let different = 0
     for (let i = 0; i < left.length; i += 4) {
-        if (leftArr || rightArr) {
-            for (let c = 0; c < 4; c++) {
-                const idx = i + c
-                if ((leftArr && !Object.hasOwn(left, idx)) || (rightArr && !Object.hasOwn(right, idx))) {
-                    throw new RangeError(`Sparse RGBA pixel slot at index ${idx}`)
-                }
+        let pixelDiff = false
+        for (let c = 0; c < 4; c++) {
+            const idx = i + c
+            if ((leftArr && !Object.hasOwn(left, idx)) || (rightArr && !Object.hasOwn(right, idx))) {
+                throw new RangeError(`Sparse RGBA pixel slot at index ${idx}`)
             }
+            const lv = left[idx]
+            const rv = right[idx]
+            if (typeof lv !== 'number' || !Number.isFinite(lv) || typeof rv !== 'number' || !Number.isFinite(rv)) {
+                throw new RangeError(`Non-finite RGBA pixel value at index ${idx}`)
+            }
+            if (lv !== rv) pixelDiff = true
         }
-        if (left[i] !== right[i] || left[i + 1] !== right[i + 1] ||
-            left[i + 2] !== right[i + 2] || left[i + 3] !== right[i + 3]) {
-            different++
-        }
+        if (pixelDiff) different++
     }
     return different
 }
@@ -139,10 +167,13 @@ export function presentedFramePlan(renderCase) {
     const rawTimeline = ownProp(renderCase, 'timeline')
     const timeline = rawTimeline === undefined || rawTimeline === null ? { frames: [0, 1, 2, 12] } : rawTimeline
     const timelineFrames = ownProp(timeline, 'frames')
-    if (!isPlainRecord(timeline) || !Array.isArray(timelineFrames)) {
-        throw new TypeError('presentedFramePlan requires timeline.frames to be an array')
+    if (!isPlainRecord(timeline) || !isDenseArray(timelineFrames)) {
+        throw new TypeError('presentedFramePlan requires timeline.frames to be a dense array')
     }
     const loopSeconds = ownProp(timeline, 'loopSeconds')
+    if (loopSeconds !== undefined && (typeof loopSeconds !== 'number' || !Number.isFinite(loopSeconds) || loopSeconds <= 0)) {
+        throw new RangeError(`presentedFramePlan requires positive finite loopSeconds (got ${formatVal(loopSeconds)})`)
+    }
     return {
         frames: [...timelineFrames],
         times: timelineTimes(timeline),
@@ -173,6 +204,7 @@ export function validatePresentedFrame(frame, resolution, options = {}) {
         Number.isSafeInteger(width * height * 4),
         'invalid frame dimensions',
     )
+    assertNotDetachedView(frameData, 'presented readback data')
     assert.ok(isRgbaBuffer(frameData), 'presented readback data must be an RGBA buffer')
     assert.equal(frameData.length, width * height * 4, 'presented readback length differs from its dimensions')
     const isArrData = Array.isArray(frameData)
@@ -212,7 +244,7 @@ export function validatePresentedFrame(frame, resolution, options = {}) {
             assert.notEqual(sha256, controlSha, 'presented frame equals its zero-density control (missing particle deposits)')
             if (controlDiff !== undefined) {
                 assert.ok(Number.isInteger(controlDiff) && controlDiff > 1,
-                    `presented frame differs from its zero-density control by ${String(controlDiff)} pixel(s) (missing or collapsed particle deposits)`)
+                    `presented frame differs from its zero-density control by ${formatVal(controlDiff)} pixel(s) (missing or collapsed particle deposits)`)
             }
             controlSummary = { controlSha256: controlSha, ...(controlDiff !== undefined ? { controlDiffPixels: controlDiff } : {}) }
         }
@@ -266,49 +298,51 @@ export function buildParticleDepositControl(input) {
 export function validateParticleDepositControl(observation) {
     assertPlainObject(observation, 'validateParticleDepositControl observation')
     const { effectId, frames, captures } = observation
+    const idLabel = formatVal(effectId)
     const control = observation.particleDepositControl
-    assert.ok(control && typeof control === 'object', `${effectId}: zero-density particle deposit control is missing`)
-    assert.equal(control.kind, 'zero-density', `${effectId}: unexpected particle deposit control kind`)
+    assert.ok(control && typeof control === 'object', `${idLabel}: zero-density particle deposit control is missing`)
+    assert.equal(control.kind, 'zero-density', `${idLabel}: unexpected particle deposit control kind`)
     assert.ok(typeof control.dsl === 'string' && /\bdensity\s*:\s*0\b/.test(control.dsl),
-        `${effectId}: zero-density control DSL is missing density: 0`)
+        `${idLabel}: zero-density control DSL is missing density: 0`)
     if (typeof observation.inputDsl === 'string') {
         assert.equal(control.dsl, zeroDensityParticleDsl(observation.inputDsl),
-            `${effectId}: zero-density control DSL does not match derived input program`)
+            `${idLabel}: zero-density control DSL does not match derived input program`)
     }
-    assert.deepEqual(control.frames, frames, `${effectId}: zero-density control frames differ from observation`)
-    assert.equal(control.presentedFrames, frames.length, `${effectId}: a zero-density control frame was not presented`)
+    assert.deepEqual(control.frames, frames, `${idLabel}: zero-density control frames differ from observation`)
+    assert.equal(control.presentedFrames, frames.length, `${idLabel}: a zero-density control frame was not presented`)
     assert.ok(Number.isInteger(control.targetPasses) && control.targetPasses >= frames.length,
-        `${effectId}: zero-density control target execution is missing`)
-    assert.ok(Array.isArray(control.captures) && control.captures.length === captures.length,
-        `${effectId}: zero-density control captures are missing`)
-    assert.equal(control.gpu, observation.gpu, `${effectId}: zero-density control ran on a different GPU`)
-    if (observation.coreSha256) assert.equal(control.coreSha256, observation.coreSha256, `${effectId}: zero-density control core digest differs`)
-    if (observation.effectSha256) assert.deepEqual(control.effectSha256, observation.effectSha256, `${effectId}: zero-density control effect digests differ`)
+        `${idLabel}: zero-density control target execution is missing`)
+    assert.ok(isDenseArray(control.captures) && control.captures.length === captures.length,
+        `${idLabel}: zero-density control captures are missing`)
+    assert.equal(control.gpu, observation.gpu, `${idLabel}: zero-density control ran on a different GPU`)
+    if (observation.coreSha256) assert.equal(control.coreSha256, observation.coreSha256, `${idLabel}: zero-density control core digest differs`)
+    if (observation.effectSha256) assert.deepEqual(control.effectSha256, observation.effectSha256, `${idLabel}: zero-density control effect digests differ`)
     for (let index = 0; index < captures.length; index++) {
-        assert.ok(Object.hasOwn(captures, index) && isPlainRecord(captures[index]), `${effectId}: captured-frame evidence is missing`)
+        assert.ok(Object.hasOwn(captures, index) && isPlainRecord(captures[index]), `${idLabel}: captured-frame evidence is missing`)
+        assert.ok(isPlainRecord(control.captures[index]), `${idLabel}: zero-density control capture entry is missing`)
         const capture = captures[index]
         const controlCapture = control.captures[index]
-        assert.equal(controlCapture.frame, capture.frame, `${effectId}: control capture frame does not match observation`)
-        assert.equal(controlCapture.time, capture.time, `${effectId}: control capture time does not match observation`)
-        assert.equal(controlCapture.width, capture.width, `${effectId}: control capture width does not match observation`)
-        assert.equal(controlCapture.height, capture.height, `${effectId}: control capture height does not match observation`)
+        assert.equal(controlCapture.frame, capture.frame, `${idLabel}: control capture frame does not match observation`)
+        assert.equal(controlCapture.time, capture.time, `${idLabel}: control capture time does not match observation`)
+        assert.equal(controlCapture.width, capture.width, `${idLabel}: control capture width does not match observation`)
+        assert.equal(controlCapture.height, capture.height, `${idLabel}: control capture height does not match observation`)
         assert.ok(Number.isInteger(controlCapture.finiteSamples) && controlCapture.finiteSamples >= controlCapture.width * controlCapture.height * 4,
-            `${effectId}: control finite-sample evidence is missing`)
+            `${idLabel}: control finite-sample evidence is missing`)
         assert.ok(Number.isInteger(controlCapture.presentCount) && controlCapture.presentCount > 0,
-            `${effectId}: control frame was not presented`)
+            `${idLabel}: control frame was not presented`)
         assert.ok(Number.isInteger(controlCapture.targetPassCount) && controlCapture.targetPassCount > 0,
-            `${effectId}: control target did not execute for a frame`)
+            `${idLabel}: control target did not execute for a frame`)
         assert.ok(Number.isInteger(controlCapture.nonzeroRgbPixels) && controlCapture.nonzeroRgbPixels >= 0 &&
             controlCapture.nonzeroRgbPixels <= controlCapture.width * controlCapture.height,
-        `${effectId}: control frame nonzero pixel count is invalid`)
-        assert.match(controlCapture.sha256 ?? '', /^[0-9a-f]{64}$/, `${effectId}: control pixel digest is missing`)
+        `${idLabel}: control frame nonzero pixel count is invalid`)
+        assert.match(controlCapture.sha256 ?? '', /^[0-9a-f]{64}$/, `${idLabel}: control pixel digest is missing`)
         assert.notEqual(capture.sha256, controlCapture.sha256,
-            `${effectId}: frame ${capture.frame} equals its zero-density control (missing particle deposits)`)
+            `${idLabel}: frame ${capture.frame} equals its zero-density control (missing particle deposits)`)
         assert.ok(Number.isInteger(controlCapture.diffPixels) && controlCapture.diffPixels > 1,
-            `${effectId}: frame ${capture.frame} differs from its zero-density control by ${controlCapture.diffPixels} pixel(s) (missing or collapsed particle deposits)`)
+            `${idLabel}: frame ${capture.frame} differs from its zero-density control by ${formatVal(controlCapture.diffPixels)} pixel(s) (missing or collapsed particle deposits)`)
     }
     assert.equal(control.captures.reduce((sum, frame) => sum + frame.targetPassCount, 0), control.targetPasses,
-        `${effectId}: control target execution total differs from captured frames`)
+        `${idLabel}: control target execution total differs from captured frames`)
 }
 
 /** Validate real presented-frame evidence independently of the loading matrix. */
@@ -317,6 +351,7 @@ export function validatePresentedObservation(observation, options = {}) {
     assertPlainObject(options, 'validatePresentedObservation options')
     const requireParticleDepositControl = ownOr(options, 'requireParticleDepositControl', false)
     const effectId = ownProp(observation, 'effectId')
+    const idLabel = formatVal(effectId)
     const frames = ownProp(observation, 'frames')
     const presentedFrames = ownProp(observation, 'presentedFrames')
     const targetPasses = ownProp(observation, 'targetPasses')
@@ -331,30 +366,30 @@ export function validatePresentedObservation(observation, options = {}) {
         }
         return true
     })()
-    assert.ok(validFrames, `${effectId}: advancing simulation frames are missing`)
-    assert.equal(presentedFrames, frames.length, `${effectId}: a frame was not presented and read`)
+    assert.ok(validFrames, `${idLabel}: advancing simulation frames are missing`)
+    assert.equal(presentedFrames, frames.length, `${idLabel}: a frame was not presented and read`)
     assert.ok(Number.isInteger(targetPasses) && targetPasses >= frames.length,
-        `${effectId}: target execution is missing`)
+        `${idLabel}: target execution is missing`)
     assert.ok(Array.isArray(captures) && captures.length === frames.length,
-        `${effectId}: captured-frame evidence is missing`)
+        `${idLabel}: captured-frame evidence is missing`)
     for (let index = 0; index < captures.length; index++) {
-        assert.ok(Object.hasOwn(captures, index) && isPlainRecord(captures[index]), `${effectId}: captured-frame evidence is missing`)
+        assert.ok(Object.hasOwn(captures, index) && isPlainRecord(captures[index]), `${idLabel}: captured-frame evidence is missing`)
         const capture = captures[index]
-        assert.equal(capture.frame, frames[index], `${effectId}: captured frame does not match the timeline`)
-        assert.ok(Number.isFinite(capture.time) && capture.time >= 0, `${effectId}: invalid captured time`)
+        assert.equal(capture.frame, frames[index], `${idLabel}: captured frame does not match the timeline`)
+        assert.ok(Number.isFinite(capture.time) && capture.time >= 0, `${idLabel}: invalid captured time`)
         assert.ok(Number.isInteger(capture.width) && capture.width > 0 && Number.isInteger(capture.height) && capture.height > 0,
-            `${effectId}: invalid capture dimensions`)
+            `${idLabel}: invalid capture dimensions`)
         assert.ok(Number.isInteger(capture.finiteSamples) && capture.finiteSamples >= capture.width * capture.height * 4,
-            `${effectId}: raw finite-sample evidence is missing`)
-        assert.ok(Number.isInteger(capture.presentCount) && capture.presentCount > 0, `${effectId}: frame was not presented`)
-        assert.ok(Number.isInteger(capture.targetPassCount) && capture.targetPassCount > 0, `${effectId}: target did not execute for a frame`)
+            `${idLabel}: raw finite-sample evidence is missing`)
+        assert.ok(Number.isInteger(capture.presentCount) && capture.presentCount > 0, `${idLabel}: frame was not presented`)
+        assert.ok(Number.isInteger(capture.targetPassCount) && capture.targetPassCount > 0, `${idLabel}: target did not execute for a frame`)
         assert.ok(Number.isInteger(capture.nonzeroRgbPixels) && capture.nonzeroRgbPixels > 0 && capture.nonzeroRgbPixels <= capture.width * capture.height,
-            `${effectId}: captured frame is empty or invalid`)
-        assert.ok(/^[0-9a-f]{64}$/.test(capture.sha256 ?? ''), `${effectId}: captured pixel digest is missing`)
+            `${idLabel}: captured frame is empty or invalid`)
+        assert.ok(/^[0-9a-f]{64}$/.test(capture.sha256 ?? ''), `${idLabel}: captured pixel digest is missing`)
     }
     assert.equal(captures.reduce((sum, frame) => sum + frame.targetPassCount, 0), targetPasses,
-        `${effectId}: target execution total differs from captured frames`)
-    assert.ok(typeof gpu === 'string' && gpu.trim(), `${effectId}: GPU identity is missing`)
+        `${idLabel}: target execution total differs from captured frames`)
+    assert.ok(typeof gpu === 'string' && gpu.trim(), `${idLabel}: GPU identity is missing`)
     if (requireParticleDepositControl || particleDepositControl !== undefined) {
         validateParticleDepositControl(observation)
     }
@@ -363,16 +398,20 @@ export function validatePresentedObservation(observation, options = {}) {
 /** Every loading/backend group must prove the complete identity set itself. */
 export function validatePresentedCoverage(report, expectedIds) {
     assertPlainObject(report, 'validatePresentedCoverage report')
-    assert.ok(Array.isArray(expectedIds) && expectedIds.length > 0, 'expected IDs must be non-empty')
+    if (!isDenseArray(expectedIds)) {
+        throw new TypeError('validatePresentedCoverage expectedIds must be a dense array')
+    }
+    assert.ok(expectedIds.length > 0, 'expected IDs must be non-empty')
     const ids = [...expectedIds].sort()
     assert.equal(new Set(ids).size, ids.length, 'expected IDs contain duplicates')
     assert.deepEqual(report.expectedEffectIds, expectedIds, 'the report names a different expected ID set')
     assert.deepEqual(report.skipped, [], 'the report contains skipped cases')
     assert.deepEqual(report.failed, [], 'the report contains failed cases')
-    assert.ok(Array.isArray(report.observations), 'observations are missing')
+    assert.ok(isDenseArray(report.observations), 'observations are missing')
     const groups = new Map()
     const gpus = new Map()
     for (const observation of report.observations) {
+        assertPlainObject(observation, 'validatePresentedCoverage observation')
         const { mode, backend, effectId, scenario } = observation
         assert.ok(CATALOG_LOADING_MODES.includes(mode), `unknown loading mode ${mode}`)
         assert.ok(CATALOG_BACKENDS.includes(backend), `unknown backend ${backend}`)
@@ -444,9 +483,10 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         for (const digest of Object.values(delivery.effectSha256)) assert.match(digest, /^[0-9a-f]{64}$/, `${line}: effect digest is invalid`)
     }
     assert.match(report.deliveries['1.x'].version ?? '', /^1\.\d+\.\d+$/, 'the reference must be a stable 1.x delivery')
-    assert.ok(Array.isArray(report.observations), 'observations are missing')
+    assert.ok(isDenseArray(report.observations), 'observations are missing')
     const groups = new Map(), gpus = new Map(), timelines = new Map()
     for (const observation of report.observations) {
+        assertPlainObject(observation, 'validateDeliveryCoverage observation')
         const { coreLine, effectLine, backend, effectId } = observation
         assert.ok(DELIVERY_LINES.includes(coreLine) && DELIVERY_LINES.includes(effectLine), 'unknown delivery line')
         assert.ok(CATALOG_BACKENDS.includes(backend), `unknown backend ${backend}`)
@@ -457,9 +497,9 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         const requiredRefusal = coreLine === '1.x' && effectLine === '2.x' ? requiredRefusals[effectId] : null
         assert.equal(observation.status, requiredRefusal ? 'refused' : 'passed', `${effectId}: delivery case did not match its required outcome`)
         assert.equal(observation.coreSha256, report.deliveries[coreLine].coreSha256, `${effectId}: observed core digest differs from the delivery`)
-        assert.ok(observation.effectSha256?.[targetFor(effectLine, effectId)], `${effectId}: target bundle was not observed`)
+        assert.ok(ownProp(observation.effectSha256, targetFor(effectLine, effectId)), `${effectId}: target bundle was not observed`)
         for (const [id, digest] of Object.entries(observation.effectSha256)) {
-            assert.equal(digest, report.deliveries[effectLine].effectSha256[id], `${id}: observed effect digest differs from the delivery`)
+            assert.equal(digest, ownProp(report.deliveries[effectLine].effectSha256, id), `${id}: observed effect digest differs from the delivery`)
         }
         if (requiredRefusal) validateExecutionRefusal(observation, requiredRefusal)
         else validatePresentedObservation(observation, { requireParticleDepositControl: particleDepositSet.has(effectId) })
