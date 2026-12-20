@@ -44,7 +44,9 @@ export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', 
         .filter(([tag, date]) => /^v1\.\d+\.\d+$/.test(tag) && (runCreatedAt === undefined || !date || Number(date) <= Number(runCreatedAt)))
         .map(([tag]) => tag)
     assert.ok(tags.length, 'No merged stable 1.x release tag; fetch the complete release history')
-    assert.equal(`v${ownProp(pinned, 'version')}`, tags[0], 'The delivery reference must equal the newest merged stable 1.x release')
+    const pinnedVersion = ownProp(pinned, 'version')
+    assert.ok(typeof pinnedVersion === 'string', 'The delivery reference must equal the newest merged stable 1.x release')
+    assert.equal(`v${pinnedVersion}`, tags[0], 'The delivery reference must equal the newest merged stable 1.x release')
     const source = git(['rev-parse', `${tags[0]}^{commit}`])
     assert.equal(ownProp(pinned, 'source'), source, 'The delivery reference must equal the immutable release tag source')
     return { version: tags[0].slice(1), source }
@@ -77,6 +79,7 @@ export async function fetchDeliveryReference(destination, options) {
     }
     const read = async url => {
         const response = await fetcher(url, { signal: AbortSignal.timeout(60000) })
+        assert.ok(response && typeof response === 'object' && typeof response.arrayBuffer === 'function', `${url}: invalid HTTP response`)
         assert.equal(response.status, 200, `${url}: HTTP ${response.status}`)
         return Buffer.from(await response.arrayBuffer())
     }
@@ -123,9 +126,11 @@ export async function fetchDeliveryReference(destination, options) {
     const failure = downloads.find(result => result.status === 'rejected')
     if (failure) throw failure.reason
     const metadata = JSON.parse(fs.readFileSync(path.join(destination, 'shaders/deployment-meta.json'), 'utf8'))
-    assert.equal(metadata.version, version, 'Versioned metadata differs from the pinned release')
-    assert.equal(metadata.git_hash, source, 'Versioned source differs from the pinned release')
+    assert.ok(isPlainRecord(metadata), 'Versioned metadata must be a JSON object')
+    assert.equal(ownProp(metadata, 'version'), version, 'Versioned metadata differs from the pinned release')
+    assert.equal(ownProp(metadata, 'git_hash'), source, 'Versioned source differs from the pinned release')
     const catalog = JSON.parse(fs.readFileSync(path.join(destination, 'shaders/effects/manifest.json'), 'utf8'))
+    assert.ok(isPlainRecord(catalog), 'The delivered manifest must be a JSON object')
     assert.deepEqual(Object.keys(catalog).sort(), ids, 'The delivered manifest ID set differs from its effect bundles')
     return { version, source, effectIds: ids, manifestSha256: digest(manifest),
         files: files.sort((a, b) => a.path.localeCompare(b.path)) }

@@ -164,3 +164,57 @@ test('the checked-in delivery reference equals the newest merged stable 1.x rele
     const verified = verifyMergedDeliveryReference(root, pinned, 'HEAD', process.env.NOISEMAKER_RUN_CREATED_AT)
     assert.deepEqual(verified, pinned)
 })
+
+test('delivery reference guards Symbol pinned.version, malformed responses, non-object JSON roots, and inherited metadata', async () => {
+    const { fetchDeliveryReference, verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const history = releaseHistory()
+    try {
+        assert.throws(
+            () => verifyMergedDeliveryReference(history.directory, { ...history.current, version: Symbol('1.5.10') }),
+            err => err instanceof assert.AssertionError && /newest merged stable 1\.x release/.test(err.message),
+        )
+    } finally { fs.rmSync(history.directory, { recursive: true, force: true }) }
+
+    for (const badResponse of [null, { status: 200 }]) {
+        const f = fixture(), destination = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-reference-'))
+        try {
+            await assert.rejects(
+                fetchDeliveryReference(destination, {
+                    expectedIds: f.ids,
+                    version: f.version,
+                    source: f.source,
+                    fetcher: async () => badResponse,
+                }),
+                err => err instanceof assert.AssertionError && /invalid HTTP response/.test(err.message),
+            )
+        } finally { fs.rmSync(destination, { recursive: true, force: true }) }
+    }
+
+    const withOverride = (fileName, body, expectedPattern) => async () => {
+        const f = fixture(), destination = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-reference-'))
+        f.files.set(fileName, body)
+        const sums = [...f.files].map(([name, content]) => `${crypto.createHash('sha256').update(content).digest('hex')}  ${name}`).join('\n') + '\n'
+        f.responses.set('/1.5.36/SHA256SUMS', sums)
+        f.responses.set(`/1.5.36/${fileName}`, body)
+        try {
+            await assert.rejects(
+                fetchDeliveryReference(destination, { expectedIds: f.ids, version: f.version, source: f.source, fetcher: f.fetcher }),
+                err => err instanceof assert.AssertionError && expectedPattern.test(err.message),
+            )
+        } finally { fs.rmSync(destination, { recursive: true, force: true }) }
+    }
+
+    await withOverride('deployment-meta.json', 'null', /Versioned metadata must be a JSON object/)()
+    await withOverride('deployment-meta.json', '[]', /Versioned metadata must be a JSON object/)()
+    await withOverride('effects/manifest.json', 'null', /delivered manifest must be a JSON object/)()
+    await withOverride('effects/manifest.json', '[]', /delivered manifest must be a JSON object/)()
+
+    Object.defineProperty(Object.prototype, 'version', { value: '1.5.36', configurable: true })
+    Object.defineProperty(Object.prototype, 'git_hash', { value: '1'.repeat(40), configurable: true })
+    try {
+        await withOverride('deployment-meta.json', '{}', /Versioned metadata differs/)()
+    } finally {
+        delete Object.prototype.version
+        delete Object.prototype.git_hash
+    }
+})
