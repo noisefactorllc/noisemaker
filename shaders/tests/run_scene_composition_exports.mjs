@@ -25,6 +25,14 @@ import {
 
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isRgbaBuffer(value) {
     return Array.isArray(value) || (
         ArrayBuffer.isView(value) &&
@@ -34,8 +42,23 @@ function isRgbaBuffer(value) {
     )
 }
 
+function assertVec3(vec, label) {
+    if (!isRgbaBuffer(vec)) {
+        throw new TypeError(`${label} must be a 3-element numeric vector`)
+    }
+    if (vec.length !== 3) {
+        throw new RangeError(`${label} must have length 3`)
+    }
+    const isArr = Array.isArray(vec)
+    for (let i = 0; i < 3; i++) {
+        if ((isArr && !Object.hasOwn(vec, i)) || typeof vec[i] !== 'number' || !Number.isFinite(vec[i])) {
+            throw new RangeError(`${label}[${i}] must be a finite number`)
+        }
+    }
+}
+
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {
@@ -56,9 +79,14 @@ export function computeTiledDeltas(direct, stitched, width, height, tileW, tileH
         throw new RangeError('computeTiledDeltas requires positive safe-integer dimensions')
     }
     const expectedLen = width * height * 4
+    if (!Number.isSafeInteger(expectedLen)) {
+        throw new RangeError('computeTiledDeltas dimensions overflow safe integer buffer length')
+    }
     if (direct.length !== expectedLen || stitched.length !== expectedLen) {
         throw new RangeError(`computeTiledDeltas buffer length mismatch: got ${direct.length} and ${stitched.length}, expected ${expectedLen}`)
     }
+    const directIsArr = Array.isArray(direct)
+    const stitchedIsArr = Array.isArray(stitched)
     let fullMaxDelta = 0
     let seamMaxDelta = 0
     let interiorMaxDelta = 0
@@ -67,6 +95,9 @@ export function computeTiledDeltas(direct, stitched, width, height, tileW, tileH
             const idx = (y * width + x) * 4
             let d = 0
             for (let k = 0; k < 4; k++) {
+                if ((directIsArr && !Object.hasOwn(direct, idx + k)) || (stitchedIsArr && !Object.hasOwn(stitched, idx + k))) {
+                    throw new RangeError(`Non-finite RGBA sample at index ${idx + k}`)
+                }
                 const a = direct[idx + k]
                 const b = stitched[idx + k]
                 if (typeof a !== 'number' || !Number.isFinite(a) || typeof b !== 'number' || !Number.isFinite(b)) {
@@ -98,27 +129,55 @@ export function checkCubemapEdges(markers, faces, cubeFaces, faceRightFn, size =
         throw new RangeError(`checkCubemapEdges expected ${cubeFaces.length} faces, got ${faces.length}`)
     }
     const expectedLen = size * size * 4
+    if (!Number.isSafeInteger(expectedLen)) {
+        throw new RangeError('checkCubemapEdges face size overflows safe integer buffer length')
+    }
     for (let fi = 0; fi < faces.length; fi++) {
-        if (!isRgbaBuffer(faces[fi])) {
+        if (!Object.hasOwn(faces, fi) || !isRgbaBuffer(faces[fi])) {
             throw new TypeError(`checkCubemapEdges face ${fi} must be an RGBA buffer`)
         }
         if (faces[fi].length < expectedLen) {
             throw new RangeError(`checkCubemapEdges face ${fi} buffer length ${faces[fi].length} < ${expectedLen}`)
         }
     }
-    const dot = (v, w) => v.reduce((s, x, i) => s + x * w[i], 0)
+    const faceSpecs = new Array(cubeFaces.length)
+    for (let fi = 0; fi < cubeFaces.length; fi++) {
+        if (!Object.hasOwn(cubeFaces, fi) || !isPlainObject(cubeFaces[fi])) {
+            throw new TypeError(`checkCubemapEdges cubeFaces[${fi}] must be an object`)
+        }
+        const forward = ownProp(cubeFaces[fi], 'forward')
+        const up = ownProp(cubeFaces[fi], 'up')
+        assertVec3(forward, `checkCubemapEdges cubeFaces[${fi}].forward`)
+        assertVec3(up, `checkCubemapEdges cubeFaces[${fi}].up`)
+        faceSpecs[fi] = { forward, up }
+    }
+    const dot = (v, w) => v[0] * w[0] + v[1] * w[1] + v[2] * w[2]
     const pixel = c => Math.max(0, Math.min(size - 1, Math.floor((1 + c / 2) * (size / 2))))
     let samples = 0
-    for (const { delta, color } of markers) {
-        for (let fi = 0; fi < cubeFaces.length; fi++) {
-            const { forward, up } = cubeFaces[fi]
+    for (let mi = 0; mi < markers.length; mi++) {
+        if (!Object.hasOwn(markers, mi) || !isPlainObject(markers[mi])) {
+            throw new TypeError(`checkCubemapEdges markers[${mi}] must be an object`)
+        }
+        const delta = ownProp(markers[mi], 'delta')
+        const color = ownProp(markers[mi], 'color')
+        assertVec3(delta, `checkCubemapEdges markers[${mi}].delta`)
+        assertVec3(color, `checkCubemapEdges markers[${mi}].color`)
+        for (let fi = 0; fi < faceSpecs.length; fi++) {
+            const { forward, up } = faceSpecs[fi]
             if (dot(delta, forward) !== 2) continue
-            const x = pixel(dot(delta, faceRightFn(fi)))
+            const right = faceRightFn(fi)
+            assertVec3(right, `checkCubemapEdges faceRightFn(${fi})`)
+            const x = pixel(dot(delta, right))
             const y = pixel(dot(delta, up))
             const offset = (y * size + x) * 4
+            const face = faces[fi]
+            const faceIsArr = Array.isArray(face)
             for (let k = 0; k < 3; k++) {
                 const expected = Math.round(255 * Math.pow(color[k] / (1 + color[k]), 1 / 2.2))
-                const actual = faces[fi][offset + k]
+                if (faceIsArr && !Object.hasOwn(face, offset + k)) {
+                    throw new RangeError(`Non-finite cubemap edge sample at face ${fi} (${x},${y}) channel ${k}`)
+                }
+                const actual = face[offset + k]
                 if (typeof actual !== 'number' || !Number.isFinite(actual) || !Number.isFinite(expected)) {
                     throw new RangeError(`Non-finite cubemap edge sample at face ${fi} (${x},${y}) channel ${k}`)
                 }

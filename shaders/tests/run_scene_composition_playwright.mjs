@@ -35,16 +35,25 @@ const RGBA8_PARITY_CEILING = 6
 const WIDTH = 256
 const HEIGHT = 256
 
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
 function isPixelBuffer(value) {
     return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView) && !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
 }
 
 export function expectedTonemappedByte(linear, exposure = 1) {
     if (typeof linear !== 'number' || !Number.isFinite(linear)) {
-        throw new RangeError(`expectedTonemappedByte linear must be finite (got ${linear})`)
+        throw new RangeError(`expectedTonemappedByte linear must be finite (got ${formatVal(linear)})`)
     }
     if (typeof exposure !== 'number' || !Number.isFinite(exposure)) {
-        throw new RangeError(`expectedTonemappedByte exposure must be finite (got ${exposure})`)
+        throw new RangeError(`expectedTonemappedByte exposure must be finite (got ${formatVal(exposure)})`)
     }
     const hdr = Math.max(0, linear) * exposure
     const mapped = hdr / (hdr + 1)
@@ -60,13 +69,15 @@ export function expectedFoggedRgb8(lit, fogColor, weight) {
         throw new RangeError('expectedFoggedRgb8 requires a 3-component fogColor array')
     }
     if (typeof weight !== 'number' || !Number.isFinite(weight)) {
-        throw new RangeError(`expectedFoggedRgb8 weight must be finite (got ${weight})`)
+        throw new RangeError(`expectedFoggedRgb8 weight must be finite (got ${formatVal(weight)})`)
     }
+    const litIsArr = Array.isArray(lit)
+    const fogIsArr = Array.isArray(fogColor)
     for (let i = 0; i < 3; i++) {
-        if (typeof lit[i] !== 'number' || !Number.isFinite(lit[i])) {
+        if ((litIsArr && !Object.hasOwn(lit, i)) || typeof lit[i] !== 'number' || !Number.isFinite(lit[i])) {
             throw new RangeError(`expectedFoggedRgb8 lit[${i}] must be finite`)
         }
-        if (typeof fogColor[i] !== 'number' || !Number.isFinite(fogColor[i])) {
+        if ((fogIsArr && !Object.hasOwn(fogColor, i)) || typeof fogColor[i] !== 'number' || !Number.isFinite(fogColor[i])) {
             throw new RangeError(`expectedFoggedRgb8 fogColor[${i}] must be finite`)
         }
     }
@@ -92,11 +103,16 @@ export function diffRgba(a, b) {
     if (a.length % 4 !== 0) {
         throw new RangeError(`diffRgba buffer length must be a multiple of 4 (got ${a.length})`)
     }
+    const aIsArr = Array.isArray(a)
+    const bIsArr = Array.isArray(b)
     let maxDelta = 0
     let diffPixels = 0
     for (let i = 0; i < a.length; i += 4) {
         let d = 0
         for (let c = 0; c < 4; c++) {
+            if ((aIsArr && !Object.hasOwn(a, i + c)) || (bIsArr && !Object.hasOwn(b, i + c))) {
+                throw new RangeError(`diffRgba requires finite pixel samples (index ${i + c})`)
+            }
             const av = a[i + c]
             const bv = b[i + c]
             if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
@@ -112,7 +128,7 @@ export function diffRgba(a, b) {
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {

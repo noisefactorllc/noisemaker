@@ -22,8 +22,39 @@ import {
 
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
+function collectionSize(col, name) {
+    if (col === undefined || col === null) return 0
+    if (typeof col !== 'object' || Array.isArray(col)) {
+        throw new TypeError(`computeResourceSnapshot backend.${name} must be a Map or collection object`)
+    }
+    const size = (col instanceof Map || col instanceof Set)
+        ? col.size
+        : (Object.hasOwn(col, 'size') ? col.size : 0)
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) {
+        throw new RangeError(`computeResourceSnapshot backend.${name}.size must be a non-negative safe integer (got ${formatVal(size)})`)
+    }
+    return size
+}
+
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {
@@ -39,35 +70,42 @@ export function formatBytesPerPixel(fmt) {
 }
 
 export function computeResourceSnapshot(backend) {
-    if (!backend || typeof backend !== 'object' || Array.isArray(backend)) {
+    if (!isPlainObject(backend)) {
         throw new TypeError('computeResourceSnapshot requires a backend object')
     }
     let textureBytes = 0
-    if (backend.textures) {
-        for (const tex of backend.textures.values()) {
-            const w = tex?.width ?? tex?.size ?? 0
-            const h = tex?.height ?? tex?.size ?? 0
-            if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || typeof h !== 'number' || !Number.isFinite(h) || h < 0) {
-                throw new RangeError(`Invalid texture dimensions: width=${String(w)}, height=${String(h)}`)
+    const textures = ownProp(backend, 'textures')
+    if (textures !== undefined && textures !== null) {
+        if (typeof textures !== 'object' || Array.isArray(textures) || typeof textures.values !== 'function') {
+            throw new TypeError('computeResourceSnapshot backend.textures must be a collection with values()')
+        }
+        for (const tex of textures.values()) {
+            if (!isPlainObject(tex)) {
+                throw new TypeError('computeResourceSnapshot texture entry must be an object')
             }
-            const faces = tex?.cube || tex?.isCube ? 6 : 1
-            textureBytes += w * h * faces * formatBytesPerPixel(tex?.format)
+            const w = ownProp(tex, 'width') ?? ownProp(tex, 'size') ?? 0
+            const h = ownProp(tex, 'height') ?? ownProp(tex, 'size') ?? 0
+            if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || typeof h !== 'number' || !Number.isFinite(h) || h < 0) {
+                throw new RangeError(`Invalid texture dimensions: width=${formatVal(w)}, height=${formatVal(h)}`)
+            }
+            const faces = ownProp(tex, 'cube') || ownProp(tex, 'isCube') ? 6 : 1
+            textureBytes += w * h * faces * formatBytesPerPixel(ownProp(tex, 'format'))
             if (!Number.isFinite(textureBytes)) {
                 throw new RangeError('Non-finite textureBytes total')
             }
         }
     }
     return {
-        textures: backend.textures?.size ?? 0,
+        textures: collectionSize(textures, 'textures'),
         textureBytes,
-        programs: backend.programs?.size ?? 0,
-        uniformBuffers: backend.uniformBuffers?.size ?? 0,
-        fbos: backend.fbos?.size ?? 0,
-        mrtAttachments: backend.mrtAttachments?.size ?? 0,
-        depthBuffers: backend.depthBuffers?.size ?? 0,
-        pipelines: backend.pipelines?.size ?? 0,
-        bindGroups: backend.bindGroups?.size ?? 0,
-        storageBuffers: backend.storageBuffers?.size ?? 0
+        programs: collectionSize(ownProp(backend, 'programs'), 'programs'),
+        uniformBuffers: collectionSize(ownProp(backend, 'uniformBuffers'), 'uniformBuffers'),
+        fbos: collectionSize(ownProp(backend, 'fbos'), 'fbos'),
+        mrtAttachments: collectionSize(ownProp(backend, 'mrtAttachments'), 'mrtAttachments'),
+        depthBuffers: collectionSize(ownProp(backend, 'depthBuffers'), 'depthBuffers'),
+        pipelines: collectionSize(ownProp(backend, 'pipelines'), 'pipelines'),
+        bindGroups: collectionSize(ownProp(backend, 'bindGroups'), 'bindGroups'),
+        storageBuffers: collectionSize(ownProp(backend, 'storageBuffers'), 'storageBuffers')
     }
 }
 
