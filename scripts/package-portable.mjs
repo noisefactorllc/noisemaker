@@ -60,6 +60,22 @@ const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProp
 const UNSAFE_ZIP_SEGMENTS = new Set(['.', '..', '', '__proto__', 'prototype', 'constructor'])
 const STRICT_UTF8_BOM = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
+function assertAttachedUint8Array(value, label) {
+    if (!(value instanceof Uint8Array) || value.buffer.detached) {
+        throw new TypeError(`${label} must be an attached Uint8Array`)
+    }
+    return value
+}
+
+function defineOwn(target, key, value) {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
 /**
  * Parse a composition workspace from a directory/archive file map (`Map<path, Uint8Array>`).
  * In an unpacked v2 directory, `length` and `sha256` may be omitted in `workspace.json`;
@@ -74,17 +90,18 @@ export function readWorkspaceFromFileMap(fileMap) {
         error.code = 'ambiguous-package'
         throw error
     }
-    const manifestBytes = fileMap.get('workspace.json')
+    const manifestBytes = assertAttachedUint8Array(fileMap.get('workspace.json'), 'workspace.json entry')
     let manifest
     try {
         manifest = JSON.parse(STRICT_UTF8_BOM.decode(manifestBytes))
     } catch (error) {
         throw new Error(`Invalid workspace.json: ${extractErrorMessage(error)}`)
     }
-    if (!isPlainObject(manifest) || (manifest.version !== 1 && manifest.version !== 2)) {
+    const version = ownProp(manifest, 'version')
+    if (!isPlainObject(manifest) || (version !== 1 && version !== 2)) {
         throw new Error('workspace.json must declare version 1 or 2')
     }
-    const isV2 = manifest.version === 2
+    const isV2 = version === 2
     const seen = new Set(['workspace.json'])
     const readEntry = (archivePath, meta) => {
         if (!isPlainObject(meta)) throw new Error(`Invalid manifest entry for ${archivePath}`)
@@ -99,7 +116,7 @@ export function readWorkspaceFromFileMap(fileMap) {
             throw new Error(`Duplicate workspace file reference: ${archivePath}`)
         }
         seen.add(archivePath)
-        const raw = fileMap.get(archivePath)
+        const raw = assertAttachedUint8Array(fileMap.get(archivePath), `Workspace file ${archivePath}`)
         if (isV2) {
             if (Object.hasOwn(meta, 'length')) {
                 if (typeof meta.length !== 'number' || meta.length !== raw.byteLength) {
@@ -120,25 +137,29 @@ export function readWorkspaceFromFileMap(fileMap) {
         copy.set(raw)
         return { encoding: 'binary', data: copy }
     }
-    if (!Array.isArray(manifest.effects)) {
+    const rawEffects = ownProp(manifest, 'effects')
+    if (!Array.isArray(rawEffects)) {
         throw new Error('workspace.json effects must be an array')
     }
-    const effects = manifest.effects.map(effect => {
-        if (!isPlainObject(effect) || typeof effect.id !== 'string' || !isPlainObject(effect.files)) {
+    const effects = rawEffects.map(effect => {
+        const effectId = ownProp(effect, 'id')
+        const effectFiles = ownProp(effect, 'files')
+        if (!isPlainObject(effect) || typeof effectId !== 'string' || !isPlainObject(effectFiles)) {
             throw new Error('workspace.json effect entry must have string id and files object')
         }
         const files = {}
-        for (const [relPath, meta] of Object.entries(effect.files)) {
-            files[relPath] = readEntry(`effects/${effect.id}/${relPath}`, meta)
+        for (const [relPath, meta] of Object.entries(effectFiles)) {
+            defineOwn(files, relPath, readEntry(`effects/${effectId}/${relPath}`, meta))
         }
-        return { id: effect.id, files }
+        return { id: effectId, files }
     })
-    if (!isPlainObject(manifest.assets)) {
+    const rawAssets = ownProp(manifest, 'assets')
+    if (!isPlainObject(rawAssets)) {
         throw new Error('workspace.json assets must be an object')
     }
     const assets = {}
-    for (const [relPath, meta] of Object.entries(manifest.assets)) {
-        assets[relPath] = readEntry(`assets/${relPath}`, meta)
+    for (const [relPath, meta] of Object.entries(rawAssets)) {
+        defineOwn(assets, relPath, readEntry(`assets/${relPath}`, meta))
     }
     for (const key of fileMap.keys()) {
         if (!seen.has(key)) {
@@ -147,23 +168,23 @@ export function readWorkspaceFromFileMap(fileMap) {
     }
     const workspace = isV2
         ? {
-            format: manifest.format,
-            version: manifest.version,
-            id: manifest.id,
-            revision: manifest.revision,
-            engine: manifest.engine,
+            format: ownProp(manifest, 'format'),
+            version,
+            id: ownProp(manifest, 'id'),
+            revision: ownProp(manifest, 'revision'),
+            engine: ownProp(manifest, 'engine'),
             effects,
             assets,
-            composition: manifest.composition,
+            composition: ownProp(manifest, 'composition'),
         }
         : {
-            format: manifest.format,
-            version: manifest.version,
-            id: manifest.id,
-            revision: manifest.revision,
+            format: ownProp(manifest, 'format'),
+            version,
+            id: ownProp(manifest, 'id'),
+            revision: ownProp(manifest, 'revision'),
             effects,
             assets,
-            composition: manifest.composition,
+            composition: ownProp(manifest, 'composition'),
         }
     return workspace
 }
@@ -557,11 +578,13 @@ export function parsePackagePortableArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parsePackagePortableArgs requires an argument array')
     }
-    const positional = []
     for (let i = 0; i < argv.length; i++) {
         if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
+    }
+    const positional = []
+    for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (arg.startsWith('-')) {
             throw new Error(`Unknown option: ${arg}`)
@@ -595,8 +618,8 @@ function main(argv) {
     console.log(`To import: Open Noisedeck → file → import effect from zip → Select ${outputPath}`)
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {

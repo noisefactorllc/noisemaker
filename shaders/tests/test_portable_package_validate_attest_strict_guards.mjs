@@ -3,14 +3,17 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import {
+import * as packagePortableMod from '../../scripts/package-portable.mjs'
+const {
     collectionPackage,
     packageEntries,
     packagePortable,
     parsePackagePortableArgs,
+    readWorkspaceFromFileMap,
     zipEntries,
-} from '../../scripts/package-portable.mjs'
+} = packagePortableMod
 import {
     DEFAULT_PACKAGE,
     parseValidatePortableArgs,
@@ -191,4 +194,147 @@ test('package-portable.mjs guards blank/NUL defaultProgram, file-backed collecti
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('package-portable.mjs guards readWorkspaceFromFileMap bytes, own-properties, __proto__ keys, trailing CLI entries, and isDirectEntry argv1', () => {
+    const encoder = new TextEncoder()
+    const validManifestJson = JSON.stringify({
+        format: 'noisefactor-workspace',
+        version: 2,
+        id: 'ws',
+        revision: 0,
+        effects: [],
+        assets: {},
+        composition: { dsl: '', effectIds: [] },
+    })
+
+    // manifestBytes must be an attached Uint8Array
+    assert.throws(
+        () => readWorkspaceFromFileMap(new Map([['workspace.json', encoder.encode(validManifestJson).buffer]])),
+        TypeError,
+    )
+    assert.throws(
+        () => readWorkspaceFromFileMap(new Map([['workspace.json', undefined]])),
+        TypeError,
+    )
+    const detachedManifestBuf = new ArrayBuffer(8)
+    const detachedManifestView = new Uint8Array(detachedManifestBuf)
+    structuredClone(detachedManifestBuf, { transfer: [detachedManifestBuf] })
+    assert.throws(
+        () => readWorkspaceFromFileMap(new Map([['workspace.json', detachedManifestView]])),
+        TypeError,
+    )
+
+    // Referenced workspace file bytes must be attached Uint8Arrays
+    const utf8Manifest = encoder.encode(JSON.stringify({
+        version: 2,
+        effects: [{ id: 'tint', files: { 'a.glsl': { encoding: 'utf8' } } }],
+        assets: {},
+    }))
+    assert.throws(
+        () => readWorkspaceFromFileMap(new Map([
+            ['workspace.json', utf8Manifest],
+            ['effects/tint/a.glsl', undefined],
+        ])),
+        TypeError,
+    )
+    assert.throws(
+        () => readWorkspaceFromFileMap(new Map([
+            ['workspace.json', utf8Manifest],
+            ['effects/tint/a.glsl', encoder.encode('void main() {}').buffer],
+        ])),
+        TypeError,
+    )
+
+    const binaryManifest = encoder.encode(JSON.stringify({
+        version: 2,
+        effects: [],
+        assets: { 'blob.bin': { encoding: 'binary' } },
+    }))
+    const detachedAssetBuf = new ArrayBuffer(4)
+    const detachedAssetView = new Uint8Array(detachedAssetBuf)
+    structuredClone(detachedAssetBuf, { transfer: [detachedAssetBuf] })
+    assert.throws(
+        () => readWorkspaceFromFileMap(new Map([
+            ['workspace.json', binaryManifest],
+            ['assets/blob.bin', detachedAssetView],
+        ])),
+        TypeError,
+    )
+
+    // Own-property reads ignore Object.prototype pollution on manifest and effect fields
+    const protoBackup = {}
+    const pollutions = {
+        version: 2,
+        effects: [],
+        assets: {},
+        id: 'polluted',
+        files: {},
+        engine: { noisemaker: '9.9.9' },
+    }
+    for (const [key, value] of Object.entries(pollutions)) {
+        protoBackup[key] = Object.getOwnPropertyDescriptor(Object.prototype, key)
+        Object.defineProperty(Object.prototype, key, { value, configurable: true, writable: true })
+    }
+    try {
+        assert.throws(
+            () => readWorkspaceFromFileMap(new Map([['workspace.json', encoder.encode('{}')]])),
+            /version 1 or 2/,
+        )
+        assert.throws(
+            () => readWorkspaceFromFileMap(new Map([
+                ['workspace.json', encoder.encode(JSON.stringify({ version: 1, effects: [{}], assets: {} }))],
+            ])),
+            /effect entry must have string id and files object/,
+        )
+        const cleanWs = readWorkspaceFromFileMap(new Map([
+            ['workspace.json', encoder.encode(JSON.stringify({ version: 2, effects: [], assets: {} }))],
+        ]))
+        assert.equal(cleanWs.engine, undefined)
+    } finally {
+        for (const [key, desc] of Object.entries(protoBackup)) {
+            if (desc) Object.defineProperty(Object.prototype, key, desc)
+            else delete Object.prototype[key]
+        }
+    }
+
+    // __proto__ keys in effect.files and manifest.assets are stored as own data properties
+    const protoKeyManifest = encoder.encode(
+        '{"version":2,"effects":[{"id":"fx","files":{"__proto__":{"encoding":"utf8"}}}],"assets":{"__proto__":{"encoding":"utf8"}}}',
+    )
+    const protoKeyWs = readWorkspaceFromFileMap(new Map([
+        ['workspace.json', protoKeyManifest],
+        ['effects/fx/__proto__', encoder.encode('fx-data')],
+        ['assets/__proto__', encoder.encode('asset-data')],
+    ]))
+    assert.equal(Object.getPrototypeOf(protoKeyWs.effects[0].files), Object.prototype)
+    assert.equal(Object.hasOwn(protoKeyWs.effects[0].files, '__proto__'), true)
+    assert.equal(Object.getOwnPropertyDescriptor(protoKeyWs.effects[0].files, '__proto__').value.data, 'fx-data')
+    assert.equal(Object.getPrototypeOf(protoKeyWs.assets), Object.prototype)
+    assert.equal(Object.hasOwn(protoKeyWs.assets, '__proto__'), true)
+    assert.equal(Object.getOwnPropertyDescriptor(protoKeyWs.assets, '__proto__').value.data, 'asset-data')
+
+    // Upfront dense-string validation in parsePackagePortableArgs catches trailing non-strings and holes
+    assert.throws(() => parsePackagePortableArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parsePackagePortableArgs(['   ', 123]), TypeError)
+    assert.throws(() => parsePackagePortableArgs(['bad\0path', 123]), TypeError)
+    const trailingHole = ['--unknown', undefined]
+    delete trailingHole[1]
+    Object.defineProperty(Array.prototype, 1, { value: 'out.zip', configurable: true, writable: true })
+    try {
+        assert.throws(() => parsePackagePortableArgs(trailingHole), TypeError)
+    } finally {
+        delete Array.prototype[1]
+    }
+
+    // Exported isDirectEntry handles non-string argv1 cleanly
+    assert.equal(typeof packagePortableMod.isDirectEntry, 'function')
+    const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/package-portable.mjs')
+    assert.equal(packagePortableMod.isDirectEntry(scriptPath), true)
+    assert.equal(packagePortableMod.isDirectEntry(''), false)
+    assert.equal(packagePortableMod.isDirectEntry(null), false)
+    assert.equal(packagePortableMod.isDirectEntry(123), false)
+    assert.equal(packagePortableMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(packagePortableMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(packagePortableMod.isDirectEntry(path.join(path.dirname(scriptPath), 'does-not-exist.mjs')), false)
 })
