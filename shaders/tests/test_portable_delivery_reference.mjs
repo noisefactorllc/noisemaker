@@ -218,3 +218,81 @@ test('delivery reference guards Symbol pinned.version, malformed responses, non-
         delete Object.prototype.git_hash
     }
 })
+
+test('delivery reference guards non-directory repo/destination, unprintable status, array response, and detached/invalid buffers', async () => {
+    const { fetchDeliveryReference, verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-ref-guards-'))
+    const regularFile = path.join(tmpDir, 'file.txt')
+    fs.writeFileSync(regularFile, 'hello')
+    const missingDir = path.join(tmpDir, 'does-not-exist')
+    const pinned = { version: '1.5.10', source: '1'.repeat(40) }
+    try {
+        // Regular file or missing path for repo rejected before spawning git
+        assert.throws(
+            () => verifyMergedDeliveryReference(regularFile, pinned),
+            { name: 'Error', message: /verifyMergedDeliveryReference requires an existing repository directory/ },
+        )
+        assert.throws(
+            () => verifyMergedDeliveryReference(missingDir, pinned),
+            { name: 'Error', message: /verifyMergedDeliveryReference requires an existing repository directory/ },
+        )
+
+        const f = fixture()
+        // Array response rejected cleanly
+        const arrayResp = Object.assign([], { status: 200, arrayBuffer: async () => new ArrayBuffer(0) })
+        await assert.rejects(
+            () => fetchDeliveryReference(path.join(tmpDir, 'out1'), {
+                expectedIds: f.ids, version: f.version, source: f.source, fetcher: async () => arrayResp,
+            }),
+            err => err instanceof assert.AssertionError && /invalid HTTP response/.test(err.message),
+        )
+        // Null-proto, throwing-toString, and Symbol HTTP status formatted safely
+        const nullProto = Object.create(null)
+        const throwing = { toString() { throw new Error('boom') } }
+        for (const [badStatus, expectedMsg] of [
+            [nullProto, /HTTP \[unprintable\]/],
+            [throwing, /HTTP \[unprintable\]/],
+            [Symbol('404'), /HTTP Symbol\(404\)/],
+        ]) {
+            await assert.rejects(
+                () => fetchDeliveryReference(path.join(tmpDir, 'out2'), {
+                    expectedIds: f.ids,
+                    version: f.version,
+                    source: f.source,
+                    fetcher: async () => ({ status: badStatus, arrayBuffer: async () => new ArrayBuffer(0) }),
+                }),
+                err => err instanceof assert.AssertionError && expectedMsg.test(err.message),
+            )
+        }
+        // Detached ArrayBuffer and non-ArrayBuffer body rejected with explicit TypeError
+        const detachedAb = new ArrayBuffer(8)
+        structuredClone(detachedAb, { transfer: [detachedAb] })
+        await assert.rejects(
+            () => fetchDeliveryReference(path.join(tmpDir, 'out3'), {
+                expectedIds: f.ids,
+                version: f.version,
+                source: f.source,
+                fetcher: async () => ({ status: 200, arrayBuffer: async () => detachedAb }),
+            }),
+            { name: 'TypeError', message: /HTTP response buffer must not be detached/ },
+        )
+        await assert.rejects(
+            () => fetchDeliveryReference(path.join(tmpDir, 'out4'), {
+                expectedIds: f.ids,
+                version: f.version,
+                source: f.source,
+                fetcher: async () => ({ status: 200, arrayBuffer: async () => null }),
+            }),
+            { name: 'TypeError', message: /HTTP response arrayBuffer\(\) must return an ArrayBuffer/ },
+        )
+        // File-backed destination rejected cleanly instead of raw EEXIST
+        await assert.rejects(
+            () => fetchDeliveryReference(regularFile, {
+                expectedIds: f.ids, version: f.version, source: f.source, fetcher: f.fetcher,
+            }),
+            { name: 'Error', message: /The reference destination must be a directory/ },
+        )
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+})

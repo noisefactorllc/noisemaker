@@ -20,6 +20,14 @@ function ownOr(obj, key, fallback) {
     return value === undefined ? fallback : value
 }
 
+function formatLabel(value) {
+    try {
+        return typeof value === 'symbol' ? Symbol.prototype.toString.call(value) : String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
 /** Check the reference against the candidate's merged release history. */
 export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', runCreatedAt) {
     if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
@@ -34,10 +42,19 @@ export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', 
     if (candidate.startsWith('-')) {
         throw new RangeError('verifyMergedDeliveryReference candidate must not start with a flag prefix')
     }
-    const git = args => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
     if (runCreatedAt !== undefined) {
         assert.match(runCreatedAt, /^[1-9]\d{0,9}$/, 'Invalid workflow run creation time')
     }
+    let repoStat
+    try {
+        repoStat = fs.statSync(repo)
+    } catch {
+        throw new Error('verifyMergedDeliveryReference requires an existing repository directory')
+    }
+    if (!repoStat.isDirectory()) {
+        throw new Error('verifyMergedDeliveryReference requires an existing repository directory')
+    }
+    const git = args => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
     // A lightweight tag has no tagger date, so it cannot be excluded as a later release.
     const tags = git(['tag', '--merged', candidate, '--list', 'v1.*', '--sort=-v:refname', '--format=%(refname:strip=2) %(taggerdate:unix)'])
         .split('\n').map(line => line.split(' '))
@@ -79,9 +96,16 @@ export async function fetchDeliveryReference(destination, options) {
     }
     const read = async url => {
         const response = await fetcher(url, { signal: AbortSignal.timeout(60000) })
-        assert.ok(response && typeof response === 'object' && typeof response.arrayBuffer === 'function', `${url}: invalid HTTP response`)
-        assert.equal(response.status, 200, `${url}: HTTP ${response.status}`)
-        return Buffer.from(await response.arrayBuffer())
+        assert.ok(isPlainRecord(response) && typeof response.arrayBuffer === 'function', `${url}: invalid HTTP response`)
+        assert.equal(response.status, 200, `${url}: HTTP ${formatLabel(response.status)}`)
+        const rawBuf = await response.arrayBuffer()
+        if (rawBuf instanceof ArrayBuffer && rawBuf.detached) {
+            throw new TypeError(`${url}: HTTP response buffer must not be detached`)
+        }
+        if (!(rawBuf instanceof ArrayBuffer)) {
+            throw new TypeError(`${url}: HTTP response arrayBuffer() must return an ArrayBuffer`)
+        }
+        return Buffer.from(rawBuf)
     }
     const base = `${REFERENCE_ORIGIN}/${version}/`
     const manifest = await read(`${base}SHA256SUMS`)
@@ -100,6 +124,15 @@ export async function fetchDeliveryReference(destination, options) {
     const ids = [...sums.keys()].map(name => /^effects\/([^/]+\/[^/]+)\.js$/.exec(name)?.[1]).filter(Boolean).sort()
     assert.equal(new Set(expectedIds).size, expectedIds.length, 'Expected ID set contains duplicates')
     assert.deepEqual(ids, [...expectedIds].sort(), 'The delivered effect ID set differs from the catalog')
+    let destStat = null
+    try {
+        destStat = fs.statSync(destination)
+    } catch (error) {
+        if (!error || error.code !== 'ENOENT') throw error
+    }
+    if (destStat && !destStat.isDirectory()) {
+        throw new Error('The reference destination must be a directory')
+    }
     fs.mkdirSync(destination, { recursive: true })
     assert.deepEqual(fs.readdirSync(destination), [], 'The reference destination must be empty')
     const entries = [...sums]
