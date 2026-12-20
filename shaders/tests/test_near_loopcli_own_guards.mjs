@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 
 import {
     evaluateParticleHeightmapComparison,
     matchesNearHost,
     measureParticleHeightmapFrameDiff,
+    readParticleHeightmapNearPolicy,
     selectParticleHeightmapNearPolicy,
     validateParticleHeightmapNearPolicy,
 } from '../../scripts/lib/particle-heightmap-near.mjs'
@@ -243,4 +247,29 @@ test('check-w25-loops and loop-seam CLI enforce sparse-array guards under Array.
     withPrototypePollution([[Array.prototype, 0, 'prog.dsl']], () => {
         assert.throws(() => parseLoopSeamArgs(new Array(1)), TypeError)
     })
+})
+
+test('particle-heightmap-near rejects directory policy paths and detached ArrayBuffer views explicitly', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phnear-dir-'))
+    try {
+        assert.throws(
+            () => readParticleHeightmapNearPolicy(dir),
+            { name: 'Error', message: /readParticleHeightmapNearPolicy requires a regular file/ },
+        )
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+    }
+
+    const detach = (arr) => {
+        structuredClone(arr.buffer, { transfer: [arr.buffer] })
+        return arr
+    }
+    assert.throws(
+        () => measureParticleHeightmapFrameDiff(detach(new Uint8Array(4)), new Uint8Array(4)),
+        { name: 'TypeError', message: /measureParticleHeightmapFrameDiff buffers must not use a detached ArrayBuffer/ },
+    )
+    assert.throws(
+        () => measureParticleHeightmapFrameDiff(new Uint8Array(4), detach(new Uint8Array(4))),
+        { name: 'TypeError', message: /measureParticleHeightmapFrameDiff buffers must not use a detached ArrayBuffer/ },
+    )
 })

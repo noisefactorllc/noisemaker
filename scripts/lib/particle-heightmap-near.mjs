@@ -150,6 +150,9 @@ export function readParticleHeightmapNearPolicy(filePath = DEFAULT_PARTICLE_HEIG
     if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0')) {
         throw new TypeError('readParticleHeightmapNearPolicy requires a non-empty filePath string without NUL bytes')
     }
+    if (!fs.statSync(filePath).isFile()) {
+        throw new Error(`readParticleHeightmapNearPolicy requires a regular file: ${filePath}`)
+    }
     const bytes = fs.readFileSync(filePath)
     const policy = validateParticleHeightmapNearPolicy(JSON.parse(bytes.toString('utf8')))
     return {
@@ -222,6 +225,10 @@ export function selectParticleHeightmapNearPolicy(policyRecord, caseName, hostId
     return matches[0] || null
 }
 
+function isDetachedView(value) {
+    return Boolean(ArrayBuffer.isView(value) && value.buffer?.detached)
+}
+
 function isPixelBuffer(value) {
     return Array.isArray(value) || (
         ArrayBuffer.isView(value) &&
@@ -242,6 +249,9 @@ export function measureParticleHeightmapFrameDiff(
     const opts = isPlainRecord(options) ? options : {}
     const rotatedSprite = ownOr(opts, 'rotatedSprite', false)
     const faintDefocus = ownOr(opts, 'faintDefocus', false)
+    if (isDetachedView(webgpuData) || isDetachedView(webgl2Data)) {
+        throw new TypeError('measureParticleHeightmapFrameDiff buffers must not use a detached ArrayBuffer')
+    }
     if (!isPixelBuffer(webgpuData) || !isPixelBuffer(webgl2Data)) {
         throw new TypeError('measureParticleHeightmapFrameDiff requires array or typed-array RGBA buffers')
     }
