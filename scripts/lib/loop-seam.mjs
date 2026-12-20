@@ -146,7 +146,7 @@ export async function renderSeamFrames(options) {
         steps.push(pipeline.globalUniforms.deltaTime)
     }
     // Finish the phase on the GPU before the canvas capture starts its own deadline.
-    if (!pipeline.backend || typeof pipeline.backend !== 'object' || typeof pipeline.backend.waitForIdle !== 'function') {
+    if (!isPlainRecord(pipeline.backend) || typeof pipeline.backend.waitForIdle !== 'function') {
         throw new TypeError('renderSeamFrames requires pipeline.backend.waitForIdle')
     }
     await pipeline.backend.waitForIdle()
@@ -338,13 +338,15 @@ export async function measureLoopSeam(dsl, options = {}) {
             }
         }
     }
+    let sharedBaseUrl = null
+    let sharedBrowser = null
     if (shared !== null && shared !== undefined) {
-        const sharedBaseUrl = ownProp(shared, 'baseUrl')
-        const sharedBrowser = ownProp(shared, 'browser')
+        sharedBaseUrl = ownProp(shared, 'baseUrl')
+        sharedBrowser = ownProp(shared, 'browser')
         if (
             !isPlainRecord(shared) ||
             typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || sharedBaseUrl.includes('\0') ||
-            !sharedBrowser || typeof sharedBrowser !== 'object'
+            !isPlainRecord(sharedBrowser)
         ) {
             throw new TypeError('measureLoopSeam shared must be a plain object with baseUrl and browser')
         }
@@ -374,7 +376,7 @@ export async function measureLoopSeam(dsl, options = {}) {
         if (!Number.isInteger(frame) || frame < 0 || frame > frames) throw new Error(`Invalid seek frame: ${formatOptionValue(frame)}`)
     }
     if (shared !== null && shared !== undefined) {
-        if (typeof shared.browser.version !== 'function' || typeof shared.browser.newPage !== 'function') {
+        if (typeof sharedBrowser.version !== 'function' || typeof sharedBrowser.newPage !== 'function') {
             throw new TypeError('measureLoopSeam shared.browser must provide version() and newPage() methods')
         }
     }
@@ -399,8 +401,8 @@ export async function measureLoopSeam(dsl, options = {}) {
     const backends = []
     const ownsSession = !shared
     let releaseServer = null
-    let baseUrl = shared?.baseUrl ?? null
-    let browser = shared?.browser ?? null
+    let baseUrl = sharedBaseUrl
+    let browser = sharedBrowser
     try {
         if (ownsSession) {
             const harness = await import('../../vendor/shade-mcp/harness/index.js')

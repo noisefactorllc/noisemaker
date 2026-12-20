@@ -297,3 +297,119 @@ test('measureLoopSeam rejects NUL DSL, malformed meshInputs paths, whitespace/qu
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('loop-seam rejects array pipeline.backend and array shared.browser, and reads shared properties once', async () => {
+    const arrayBackendPipeline = {
+        frameIndex: 0,
+        globalUniforms: { deltaTime: 0.5 },
+        backend: Object.assign([], { async waitForIdle() {} }),
+    }
+    await assert.rejects(
+        () => renderSeamFrames({
+            pipeline: arrayBackendPipeline,
+            render: () => { arrayBackendPipeline.frameIndex++ },
+            frames: 2,
+            warmupLoops: 0,
+            from: 0,
+            to: 0,
+        }),
+        (err) => err instanceof TypeError && /pipeline\.backend\.waitForIdle/.test(err.message),
+    )
+
+    const arrayBrowser = Object.assign([], {
+        version: () => 'array-browser',
+        async newPage() {
+            throw new Error('must not reach array browser')
+        },
+    })
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', {
+            backend: 'webgl2',
+            shared: { baseUrl: 'http://127.0.0.1:8080', browser: arrayBrowser },
+        }),
+        (err) => err instanceof TypeError && /plain object with baseUrl and browser/.test(err.message),
+    )
+
+    let methodCheckBrowserReads = 0
+    const mutatingMethodShared = { baseUrl: 'http://127.0.0.1:8080' }
+    Object.defineProperty(mutatingMethodShared, 'browser', {
+        enumerable: true,
+        get() {
+            methodCheckBrowserReads++
+            if (methodCheckBrowserReads === 1) {
+                return { version: () => 'v1' }
+            }
+            return {
+                version: () => 'v1',
+                async newPage() {
+                    throw new Error('must not re-read shared.browser')
+                },
+            }
+        },
+    })
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { backend: 'webgl2', shared: mutatingMethodShared }),
+        (err) => err instanceof TypeError && /version\(\) and newPage\(\)/.test(err.message),
+    )
+    assert.equal(methodCheckBrowserReads, 1)
+
+    const prevProjectRoot = process.env.SHADE_PROJECT_ROOT
+    const prevEffectsDir = process.env.SHADE_EFFECTS_DIR
+    let baseUrlReads = 0
+    let browserReads = 0
+    let visitedUrl = null
+    let closedCount = 0
+    const firstBrowser = {
+        version: () => 'validated-browser',
+        async newPage() {
+            return {
+                on() {},
+                async route() {},
+                async goto(url) {
+                    visitedUrl = url
+                    throw new Error('stop-at-goto')
+                },
+                async close() {
+                    closedCount++
+                },
+            }
+        },
+    }
+    const singleReadShared = {}
+    Object.defineProperty(singleReadShared, 'baseUrl', {
+        enumerable: true,
+        get() {
+            baseUrlReads++
+            return baseUrlReads === 1 ? 'http://127.0.0.1:8080' : 'http://127.0.0.1:9999'
+        },
+    })
+    Object.defineProperty(singleReadShared, 'browser', {
+        enumerable: true,
+        get() {
+            browserReads++
+            if (browserReads === 1) return firstBrowser
+            return {
+                version: () => 'unvalidated-browser',
+                async newPage() {
+                    throw new Error('re-read unvalidated browser')
+                },
+            }
+        },
+    })
+
+    try {
+        await assert.rejects(
+            () => measureLoopSeam('render(o0)', { backend: 'webgl2', shared: singleReadShared }),
+            /webgl2: stop-at-goto/,
+        )
+        assert.equal(baseUrlReads, 1)
+        assert.equal(browserReads, 1)
+        assert.equal(visitedUrl, 'http://127.0.0.1:8080/shaders/tests/blank.html')
+        assert.equal(closedCount, 1)
+    } finally {
+        if (prevProjectRoot === undefined) delete process.env.SHADE_PROJECT_ROOT
+        else process.env.SHADE_PROJECT_ROOT = prevProjectRoot
+        if (prevEffectsDir === undefined) delete process.env.SHADE_EFFECTS_DIR
+        else process.env.SHADE_EFFECTS_DIR = prevEffectsDir
+    }
+})
