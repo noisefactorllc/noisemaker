@@ -36,7 +36,8 @@ function ownOr(obj, key, fallback) {
 }
 
 function formatOptionValue(value) {
-    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+    if (typeof value === 'bigint') return `${value}n`
     try {
         return String(value)
     } catch {
@@ -46,6 +47,18 @@ function formatOptionValue(value) {
             return '[object]'
         }
     }
+}
+
+function extractErrorMessage(error) {
+    if (error && (typeof error === 'object' || typeof error === 'function')) {
+        try {
+            const msg = error.message
+            if (typeof msg === 'string' && msg) return msg
+        } catch {
+            // Fall through to safe diagnostic formatting.
+        }
+    }
+    return formatOptionValue(error)
 }
 
 /** The time of frame `k`: (k mod frames) / frames, and 1 for the frame at phase 1. */
@@ -176,6 +189,9 @@ export function compareSeamFrames(a, b) {
     if (!isPixelBuffer(aData) || !isPixelBuffer(bData)) {
         throw new Error('Frame data must be a typed array or array')
     }
+    if ((ArrayBuffer.isView(aData) && aData.buffer?.detached) || (ArrayBuffer.isView(bData) && bData.buffer?.detached)) {
+        throw new TypeError('Frame data buffers must not be detached')
+    }
     const aWidth = ownProp(a, 'width')
     const aHeight = ownProp(a, 'height')
     const bWidth = ownProp(b, 'width')
@@ -184,7 +200,8 @@ export function compareSeamFrames(a, b) {
         !Number.isSafeInteger(aWidth) || !Number.isSafeInteger(aHeight) ||
         aWidth !== bWidth || aHeight !== bHeight ||
         !(aWidth > 0 && aHeight > 0) ||
-        aWidth > Math.floor(Number.MAX_SAFE_INTEGER / (aHeight * 4))
+        aWidth > Math.floor(Number.MAX_SAFE_INTEGER / 4) ||
+        aHeight > Math.floor(Number.MAX_SAFE_INTEGER / 4 / aWidth)
     ) {
         throw new Error('Frame dimensions differ or are empty')
     }
@@ -231,6 +248,9 @@ function checkOptions({ backend, width, height, frames, warmupLoops }) {
         if (!Number.isSafeInteger(value) || value < least) {
             throw new Error(`The ${name} must be an integer of at least ${least}, not ${formatOptionValue(value)}`)
         }
+    }
+    if (width > Math.floor(Number.MAX_SAFE_INTEGER / 4) || height > Math.floor(Number.MAX_SAFE_INTEGER / 4 / width)) {
+        throw new Error(`Frame dimensions exceed safe RGBA byte size: ${width}x${height}`)
     }
     return requested
 }
@@ -279,8 +299,8 @@ export async function measureLoopSeam(dsl, options = {}) {
             throw new TypeError('measureLoopSeam effects must be an array of non-empty strings')
         }
         for (let i = 0; i < effects.length; i++) {
-            if (!Object.hasOwn(effects, i) || typeof effects[i] !== 'string' || !effects[i].trim()) {
-                throw new TypeError('measureLoopSeam effects must be an array of non-empty strings')
+            if (!Object.hasOwn(effects, i) || typeof effects[i] !== 'string' || !effects[i].trim() || effects[i].includes('\0')) {
+                throw new TypeError('measureLoopSeam effects must be an array of non-empty strings without NUL bytes')
             }
         }
     }
@@ -295,19 +315,37 @@ export async function measureLoopSeam(dsl, options = {}) {
             const item = meshInputs[i]
             const itemPath = ownProp(item, 'path')
             const itemMesh = ownProp(item, 'mesh')
-            if (!isPlainRecord(item) || typeof itemPath !== 'string' || !itemPath.trim() || typeof itemMesh !== 'string' || !itemMesh.trim()) {
-                throw new TypeError('measureLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings')
+            if (
+                !isPlainRecord(item) ||
+                typeof itemPath !== 'string' || !itemPath.trim() || itemPath.includes('\0') ||
+                typeof itemMesh !== 'string' || !itemMesh.trim() || itemMesh.includes('\0')
+            ) {
+                throw new TypeError('measureLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings without NUL bytes')
             }
         }
     }
     if (shared !== null && shared !== undefined) {
         const sharedBaseUrl = ownProp(shared, 'baseUrl')
         const sharedBrowser = ownProp(shared, 'browser')
-        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || !sharedBrowser || typeof sharedBrowser !== 'object') {
+        if (
+            !isPlainRecord(shared) ||
+            typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || sharedBaseUrl.includes('\0') ||
+            !sharedBrowser || typeof sharedBrowser !== 'object'
+        ) {
             throw new TypeError('measureLoopSeam shared must be a plain object with baseUrl and browser')
+        }
+        let parsedBaseUrl
+        try {
+            parsedBaseUrl = new URL(sharedBaseUrl)
+        } catch {
+            throw new TypeError(`measureLoopSeam shared.baseUrl must be a valid http(s) URL: ${formatOptionValue(sharedBaseUrl)}`)
+        }
+        if (parsedBaseUrl.protocol !== 'http:' && parsedBaseUrl.protocol !== 'https:') {
+            throw new TypeError(`measureLoopSeam shared.baseUrl must be a valid http(s) URL: ${formatOptionValue(sharedBaseUrl)}`)
         }
     }
     const requested = checkOptions({ backend, width, height, frames, warmupLoops })
+    const { phase0, phase1 } = seamFrames(frames, warmupLoops)
     if (!Array.isArray(seekFrames)) {
         throw new TypeError('seekFrames must be an array of frame indices')
     }
@@ -330,7 +368,6 @@ export async function measureLoopSeam(dsl, options = {}) {
         type: 'run', source: git(['rev-parse', 'HEAD']), dirty: git(['status', '--porcelain']) !== '',
         size: { width, height }, frames, warmupLoops, settleRenders: SETTLE_RENDERS,
     }
-    const { phase0, phase1 } = seamFrames(frames, warmupLoops)
     const backends = []
     const ownsSession = !shared
     let releaseServer = null
@@ -392,7 +429,7 @@ export async function measureLoopSeam(dsl, options = {}) {
                 backends.push(result)
             } catch (error) {
                 // The cause, without Playwright's prefix and the page's stack.
-                const cause = String(error.message).replace(/^page\.evaluate: (Error: )?/, '').split('\n').filter(line => !/^\s+at /.test(line)).join('; ')
+                const cause = extractErrorMessage(error).replace(/^page\.evaluate: (Error: )?/, '').split('\n').filter(line => !/^\s+at /.test(line)).join('; ')
                 throw new Error(`${name}: ${cause}`)
             } finally {
                 await page.close()
@@ -440,7 +477,14 @@ async function setUpProgram({ baseUrl, backend, width, height, dsl, effects, mes
         await r.compile(dsl)
     } catch (error) {
         // The compiler throws diagnostics as plain objects as well as errors.
-        const detail = error?.message || error?.diagnostics?.map(d => d.message).join('; ') || JSON.stringify(error)
+        let detail = error?.message || error?.diagnostics?.map(d => d.message).join('; ')
+        if (!detail) {
+            try {
+                detail = JSON.stringify(error)
+            } catch {
+                detail = String(error)
+            }
+        }
         throw new Error(`The program did not compile: ${detail}`)
     }
     r.stop()

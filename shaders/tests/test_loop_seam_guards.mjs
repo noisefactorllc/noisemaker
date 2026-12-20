@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {
     compareSeamFrames,
     irregularSteps,
+    measureLoopSeam,
     seamFrames,
     seamFrameTime,
 } from '../../scripts/lib/loop-seam.mjs'
@@ -64,4 +65,131 @@ test('loop-seam guards throwing Symbol.toStringTag values, Symbol/BigInt/string 
         ),
         /Frame dimensions/,
     )
+    assert.throws(
+        () => compareSeamFrames(
+            { width: 1, height: Number.MAX_SAFE_INTEGER, data: [0, 0, 0, 0] },
+            { width: 1, height: Number.MAX_SAFE_INTEGER, data: [0, 0, 0, 0] },
+        ),
+        /Frame dimensions/,
+    )
+})
+
+test('compareSeamFrames rejects detached typed-array pixel buffers', () => {
+    const valid = new Uint8Array([0, 0, 0, 255])
+    const detachedA = new Uint8Array(4)
+    const detachedB = new Uint8Array(4)
+    structuredClone(detachedA, { transfer: [detachedA.buffer] })
+    structuredClone(detachedB, { transfer: [detachedB.buffer] })
+
+    assert.throws(
+        () => compareSeamFrames(
+            { width: 1, height: 1, data: detachedA },
+            { width: 1, height: 1, data: detachedB },
+        ),
+        (err) => err instanceof TypeError && /detached/i.test(err.message),
+    )
+    assert.throws(
+        () => compareSeamFrames(
+            { width: 1, height: 1, data: detachedA },
+            { width: 1, height: 1, data: valid },
+        ),
+        (err) => err instanceof TypeError && /detached/i.test(err.message),
+    )
+    assert.throws(
+        () => compareSeamFrames(
+            { width: 1, height: 1, data: valid },
+            { width: 1, height: 1, data: detachedB },
+        ),
+        (err) => err instanceof TypeError && /detached/i.test(err.message),
+    )
+})
+
+test('measureLoopSeam fails fast on RGBA/frame overflow, NUL paths, invalid shared URLs, and handles non-Error page failures', async () => {
+    const failBrowser = {
+        version() {
+            throw new Error('must not reach browser')
+        },
+    }
+    const validShared = { baseUrl: 'http://127.0.0.1:8080', browser: failBrowser }
+
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { width: 1e9, height: 1e9, shared: validShared }),
+        /Frame dimensions exceed safe RGBA byte size/,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { frames: 1_000_000_000, warmupLoops: 10_000_000, shared: validShared }),
+        /exceeds safe integer/i,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { effects: ['synth/noise\0bad'], shared: validShared }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { meshInputs: [{ path: 'a\0b.obj', mesh: 'm0' }], shared: validShared }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { meshInputs: [{ path: 'a.obj', mesh: 'm0\0bad' }], shared: validShared }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { shared: { baseUrl: 'http://127.0.0.1:8080\0bad', browser: failBrowser } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { shared: { baseUrl: 'not-a-url', browser: failBrowser } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('render(o0)', { shared: { baseUrl: 'ftp://127.0.0.1:8080', browser: failBrowser } }),
+        TypeError,
+    )
+
+    const prevProjectRoot = process.env.SHADE_PROJECT_ROOT
+    const prevEffectsDir = process.env.SHADE_EFFECTS_DIR
+    let closedCount = 0
+    const makeMockBrowser = (throwValue) => ({
+        version: () => 'mock-browser',
+        async newPage() {
+            return {
+                on() {},
+                async route() {},
+                async goto() {
+                    throw throwValue
+                },
+                async close() {
+                    closedCount++
+                },
+            }
+        },
+    })
+
+    try {
+        await assert.rejects(
+            () => measureLoopSeam('render(o0)', {
+                backend: 'webgl2',
+                shared: { baseUrl: 'http://127.0.0.1:8080', browser: makeMockBrowser(null) },
+            }),
+            /^Error: webgl2: null$|webgl2: null/,
+        )
+        const throwingErr = {}
+        Object.defineProperty(throwingErr, 'message', {
+            get() {
+                throw new Error('message getter boom')
+            },
+        })
+        await assert.rejects(
+            () => measureLoopSeam('render(o0)', {
+                backend: 'webgl2',
+                shared: { baseUrl: 'http://127.0.0.1:8080', browser: makeMockBrowser(throwingErr) },
+            }),
+            /webgl2:/,
+        )
+        assert.equal(closedCount, 2)
+    } finally {
+        if (prevProjectRoot === undefined) delete process.env.SHADE_PROJECT_ROOT
+        else process.env.SHADE_PROJECT_ROOT = prevProjectRoot
+        if (prevEffectsDir === undefined) delete process.env.SHADE_EFFECTS_DIR
+        else process.env.SHADE_EFFECTS_DIR = prevEffectsDir
+    }
 })
