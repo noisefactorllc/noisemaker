@@ -111,8 +111,18 @@ function scanEffect(effectDir) {
     return result;
 }
 
+function denseOwnArray(values) {
+    const dense = [];
+    for (let i = 0; i < values.length; i++) {
+        if (Object.hasOwn(values, i)) dense.push(values[i]);
+    }
+    return dense;
+}
+
 function sortKeys(obj) {
-    if (Array.isArray(obj)) return obj.map(sortKeys);
+    if (Array.isArray(obj)) {
+        return denseOwnArray(obj).map(sortKeys);
+    }
     if (obj && typeof obj === 'object') {
         const sorted = {};
         for (const key of Object.keys(obj).sort()) {
@@ -196,7 +206,10 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
             if (ownProp(texGlobal, 'type') === 'surface') effectManifest.hasTex = true;
 
             const tags = ownProp(safeDef, 'tags');
-            if (Array.isArray(tags) && tags.length) effectManifest.tags = [...tags];
+            if (Array.isArray(tags) && tags.length) {
+                const denseTags = denseOwnArray(tags);
+                if (denseTags.length) effectManifest.tags = denseTags;
+            }
 
             if (ownProp(safeDef, 'hidden') === true) {
                 effectManifest.hidden = true;
@@ -210,7 +223,8 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
                     const rawDef = JSON.parse(readFileSync(defJsonPath, 'utf8'));
                     const rawIncludes = ownProp(rawDef, 'includes');
                     if (Array.isArray(rawIncludes) && rawIncludes.length > 0) {
-                        effectManifest.includes = [...rawIncludes];
+                        const denseIncludes = denseOwnArray(rawIncludes);
+                        if (denseIncludes.length > 0) effectManifest.includes = denseIncludes;
                     }
                 } catch {
                     // Invalid JSON is reported by readCatalogMetadata above.

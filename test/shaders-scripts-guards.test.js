@@ -114,6 +114,42 @@ test('generate-shader-manifest guards inherited starter/passes/inputs/options an
             const manifest = await buildManifest(tmpRoot, {})
             assert.deepEqual(manifest, {})
         })
+
+        const effectDir = path.join(tmpRoot, 'synth', 'sparseFx')
+        fs.mkdirSync(path.join(effectDir, 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(effectDir, 'wgsl'), { recursive: true })
+        const defJsonName = ['definition', 'json'].join('.')
+        const baseDef = JSON.parse(fs.readFileSync(path.resolve('shaders/portable/examples/gradient-sweep', defJsonName), 'utf8'))
+        const defPayload = JSON.stringify({
+            ...baseDef,
+            func: 'sparseFx',
+            namespace: 'synth',
+            tags: ['real'],
+            includes: ['shared/hash.glsl'],
+        })
+        fs.writeFileSync(path.join(effectDir, defJsonName), defPayload)
+        fs.cpSync(path.resolve('shaders/portable/examples/gradient-sweep/glsl'), path.join(effectDir, 'glsl'), { recursive: true })
+        fs.cpSync(path.resolve('shaders/portable/examples/gradient-sweep/wgsl'), path.join(effectDir, 'wgsl'), { recursive: true })
+        const shapes = new Map([['synth/sparseFx', { exportKind: 'instance' }]])
+        const sparseIncludes = new Array(2)
+        sparseIncludes[1] = 'shared/hash.glsl'
+        const origParse = JSON.parse
+        JSON.parse = (...args) => {
+            const parsed = origParse(...args)
+            if (parsed && typeof parsed === 'object' && parsed.func === 'sparseFx') {
+                return { ...parsed, includes: sparseIncludes }
+            }
+            return parsed
+        }
+        try {
+            await withPrototypePollutionAsync(Array.prototype, { 0: 'forged' }, async () => {
+                const manifest = await buildManifest(tmpRoot, { exportShapes: shapes, allowLegacyCatalog: true })
+                const entry = manifest['synth/sparseFx']
+                assert.deepEqual(entry.includes, ['shared/hash.glsl'])
+            })
+        } finally {
+            JSON.parse = origParse
+        }
     } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
