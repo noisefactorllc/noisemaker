@@ -47,6 +47,10 @@ function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 // A copy of a record without the given keys, in the record's key order.
 function omit(record, keys) {
     return Object.fromEntries(Object.entries(record).filter(([key]) => !keys.includes(key)))
@@ -237,22 +241,26 @@ function checkGlobals(globals, diagnostics) {
             continue
         }
         unknownFields(spec, GLOBAL_SPEC_KEYS, path, diagnostics)
-        if (spec.type === undefined) diagnostics.push(diagnostic('missing-field', `${path}.type`, `${path}.type is required`))
-        checkEnum(spec.type, GLOBAL_TYPES, `${path}.type`, diagnostics)
-        if (spec.unset !== undefined) {
-            if (spec.type !== undefined && GLOBAL_TYPES.includes(spec.type) && !INPUT_TEXTURE_TYPES.includes(spec.type)) {
+        const type = ownProp(spec, 'type')
+        const unset = ownProp(spec, 'unset')
+        const ui = ownProp(spec, 'ui')
+        if (type === undefined) diagnostics.push(diagnostic('missing-field', `${path}.type`, `${path}.type is required`))
+        checkEnum(type, GLOBAL_TYPES, `${path}.type`, diagnostics)
+        if (unset !== undefined) {
+            if (type !== undefined && GLOBAL_TYPES.includes(type) && !INPUT_TEXTURE_TYPES.includes(type)) {
                 diagnostics.push(diagnostic('invalid-value', `${path}.unset`, `${path}.unset is only valid for surface, volume, or geometry parameters`))
             } else {
-                checkEnum(spec.unset, UNSET_BEHAVIORS, `${path}.unset`, diagnostics)
+                checkEnum(unset, UNSET_BEHAVIORS, `${path}.unset`, diagnostics)
             }
         }
-        if (spec.ui !== undefined) {
-            if (!isRecord(spec.ui)) {
+        if (ui !== undefined) {
+            if (!isRecord(ui)) {
                 diagnostics.push(diagnostic('invalid-value', `${path}.ui`, `${path}.ui must be an object`))
             } else {
-                unknownFields(spec.ui, UI_KEYS, `${path}.ui`, diagnostics)
+                unknownFields(ui, UI_KEYS, `${path}.ui`, diagnostics)
                 // false hides the parameter's control.
-                if (spec.ui.control !== false) checkEnum(spec.ui.control, UI_CONTROLS, `${path}.ui.control`, diagnostics)
+                const control = ownProp(ui, 'control')
+                if (control !== false) checkEnum(control, UI_CONTROLS, `${path}.ui.control`, diagnostics)
             }
         }
     }
@@ -260,7 +268,7 @@ function checkGlobals(globals, diagnostics) {
 
 function checkSizeFields(spec, dimensions, path, diagnostics) {
     for (const dimension of dimensions) {
-        const size = spec[dimension]
+        const size = ownProp(spec, dimension)
         if (!isRecord(size)) continue
         for (const key of INERT_DIM_SPEC_KEYS) {
             if (!Object.hasOwn(size, key)) continue
@@ -284,8 +292,8 @@ function checkTextures(textures, field, diagnostics) {
         }
         unknownFields(spec, TEXTURE_SPEC_KEYS, path, diagnostics)
         checkSizeFields(spec, ['width', 'height', 'depth'], path, diagnostics)
-        checkEnum(spec.format, FORMATS, `${path}.format`, diagnostics)
-        checkEnum(spec.filter, TEXTURE_FILTERS, `${path}.filter`, diagnostics)
+        checkEnum(ownProp(spec, 'format'), FORMATS, `${path}.format`, diagnostics)
+        checkEnum(ownProp(spec, 'filter'), TEXTURE_FILTERS, `${path}.filter`, diagnostics)
     }
 }
 
@@ -299,28 +307,32 @@ function checkCooperatingGroups(groups, diagnostics) {
         return
     }
     const seenGroups = new Set()
-    groups.forEach((entry, index) => {
+    for (let index = 0; index < groups.length; index++) {
+        const entry = Object.hasOwn(groups, index) ? groups[index] : undefined
         const path = `cooperatingGroups.${index}`
         if (!isRecord(entry)) {
             diagnostics.push(diagnostic('invalid-value', path, `${path} must be an object`))
-            return
+            continue
         }
         unknownFields(entry, COOPERATING_GROUP_KEYS, path, diagnostics, 'a cooperating group declaration')
-        if (typeof entry.group !== 'string' || !IDENTIFIER.test(entry.group)) {
+        const group = ownProp(entry, 'group')
+        const role = ownProp(entry, 'role')
+        const resources = ownProp(entry, 'resources')
+        if (typeof group !== 'string' || !IDENTIFIER.test(group)) {
             diagnostics.push(diagnostic('invalid-value', `${path}.group`, `${path}.group must be a DSL identifier`))
-        } else if (seenGroups.has(entry.group)) {
-            diagnostics.push(diagnostic('duplicate-group', `${path}.group`, `${path}.group declares '${entry.group}' more than once`))
+        } else if (seenGroups.has(group)) {
+            diagnostics.push(diagnostic('duplicate-group', `${path}.group`, `${path}.group declares '${group}' more than once`))
         } else {
-            seenGroups.add(entry.group)
+            seenGroups.add(group)
         }
-        if (!COOPERATING_GROUP_ROLES.includes(entry.role)) {
+        if (!COOPERATING_GROUP_ROLES.includes(role)) {
             diagnostics.push(diagnostic('invalid-value', `${path}.role`, `${path}.role must be one of ${COOPERATING_GROUP_ROLES.join(', ')}`))
         }
-        if (!isRecord(entry.resources) || Object.keys(entry.resources).length === 0) {
+        if (!isRecord(resources) || Object.keys(resources).length === 0) {
             diagnostics.push(diagnostic('invalid-value', `${path}.resources`, `${path}.resources must be a non-empty object mapping global_* texture names to roles`))
-            return
+            continue
         }
-        for (const [texName, access] of Object.entries(entry.resources)) {
+        for (const [texName, access] of Object.entries(resources)) {
             if (!texName.startsWith('global_') || texName.length <= 'global_'.length) {
                 diagnostics.push(diagnostic('invalid-name', `${path}.resources.${texName}`, `${path}.resources.${texName} must be a global_* texture name`))
             }
@@ -328,7 +340,7 @@ function checkCooperatingGroups(groups, diagnostics) {
                 diagnostics.push(diagnostic('invalid-value', `${path}.resources.${texName}`, `${path}.resources.${texName} must be one of ${COOPERATING_RESOURCE_ROLES.join(', ')}`))
             }
         }
-    })
+    }
 }
 
 function checkCapabilities(capabilities, declared, diagnostics) {
@@ -339,44 +351,52 @@ function checkCapabilities(capabilities, declared, diagnostics) {
         return
     }
     const ids = new Set()
+    const declaredTextures = ownProp(declared, 'textures')
+    const declaredTextures3d = ownProp(declared, 'textures3d')
+    const declaredGlobals = ownProp(declared, 'globals')
     const textureNames = new Set([
-        ...(isRecord(declared.textures) ? Object.keys(declared.textures) : []),
-        ...(isRecord(declared.textures3d) ? Object.keys(declared.textures3d) : []),
+        ...(isRecord(declaredTextures) ? Object.keys(declaredTextures) : []),
+        ...(isRecord(declaredTextures3d) ? Object.keys(declaredTextures3d) : []),
     ])
-    const globalNames = new Set(isRecord(declared.globals) ? Object.keys(declared.globals) : [])
-    capabilities.forEach((entry, index) => {
+    const globalNames = new Set(isRecord(declaredGlobals) ? Object.keys(declaredGlobals) : [])
+    for (let index = 0; index < capabilities.length; index++) {
+        const entry = Object.hasOwn(capabilities, index) ? capabilities[index] : undefined
         const path = `capabilities.${index}`
         if (!isRecord(entry)) {
             diagnostics.push(diagnostic('invalid-value', path, `${path} must be a capability declaration object`))
-            return
+            continue
         }
         unknownFields(entry, CAPABILITY_KEYS, path, diagnostics, 'a capability declaration')
-        if (entry.id === undefined) {
+        const id = ownProp(entry, 'id')
+        const version = ownProp(entry, 'version')
+        const options = ownProp(entry, 'options')
+        const bindings = ownProp(entry, 'bindings')
+        if (id === undefined) {
             diagnostics.push(diagnostic('missing-field', `${path}.id`, `${path}.id is required: the capability's <owner>/<name>`))
-        } else if (typeof entry.id !== 'string' || !CAPABILITY_ID.test(entry.id)) {
+        } else if (typeof id !== 'string' || !CAPABILITY_ID.test(id)) {
             diagnostics.push(diagnostic('invalid-value', `${path}.id`,
                 `${path}.id must be <owner>/<name>, in lower case letters, digits and hyphens`))
-        } else if (ids.has(entry.id)) {
-            diagnostics.push(diagnostic('duplicate-capability', `${path}.id`, `${path}.id: ${entry.id} is declared more than once`))
+        } else if (ids.has(id)) {
+            diagnostics.push(diagnostic('duplicate-capability', `${path}.id`, `${path}.id: ${id} is declared more than once`))
         } else {
-            ids.add(entry.id)
+            ids.add(id)
         }
-        if (entry.version === undefined) {
+        if (version === undefined) {
             diagnostics.push(diagnostic('missing-field', `${path}.version`, `${path}.version is required: the capability's contract version`))
-        } else if (!Number.isSafeInteger(entry.version) || entry.version < 1) {
+        } else if (!Number.isSafeInteger(version) || version < 1) {
             diagnostics.push(diagnostic('invalid-value', `${path}.version`, `${path}.version must be a positive integer`))
         }
-        if (entry.options !== undefined && !isRecord(entry.options)) {
+        if (options !== undefined && !isRecord(options)) {
             diagnostics.push(diagnostic('invalid-value', `${path}.options`, `${path}.options must be an object`))
         }
-        if (entry.bindings === undefined) return
-        if (!isRecord(entry.bindings)) {
+        if (bindings === undefined) continue
+        if (!isRecord(bindings)) {
             diagnostics.push(diagnostic('invalid-value', `${path}.bindings`, `${path}.bindings must be an object`))
-            return
+            continue
         }
-        unknownFields(entry.bindings, BINDING_KINDS, `${path}.bindings`, diagnostics, 'capability bindings')
+        unknownFields(bindings, BINDING_KINDS, `${path}.bindings`, diagnostics, 'capability bindings')
         for (const kind of BINDING_KINDS) {
-            const roles = entry.bindings[kind]
+            const roles = ownProp(bindings, kind)
             if (roles === undefined) continue
             const kindPath = `${path}.bindings.${kind}`
             if (!isRecord(roles)) {
@@ -395,7 +415,7 @@ function checkCapabilities(capabilities, declared, diagnostics) {
                 }
             }
         }
-    })
+    }
 }
 
 // The chain input each handed-on field may pass through unchanged.
@@ -420,14 +440,20 @@ const PASSTHROUGH = Object.freeze({ outputTex3d: 'inputTex3d', outputGeo: 'input
  * version 2.
  */
 function checkHandedOn(declared, passes, diagnostics) {
-    const names = table => isRecord(declared[table]) ? Object.keys(declared[table]) : []
+    const names = table => {
+        const value = ownProp(declared, table)
+        return isRecord(value) ? Object.keys(value) : []
+    }
     const textures3d = new Set(names('textures3d'))
     const pipeline = new Set([...PIPELINE_INPUTS, ...PIPELINE_OUTPUTS])
     const declared2d = new Set(names('textures').filter(name =>
         !textures3d.has(name) && !pipeline.has(name) && !name.startsWith(FEEDBACK_PREFIX)))
-    const writesOut3d = passes.some(pass => isRecord(pass.outputs) && Object.values(pass.outputs).includes('outputTex3d'))
+    const writesOut3d = passes.some(pass => {
+        const outputs = ownProp(pass, 'outputs')
+        return isRecord(outputs) && Object.values(outputs).includes('outputTex3d')
+    })
     for (const [field, passthrough] of Object.entries(PASSTHROUGH)) {
-        const value = declared[field]
+        const value = ownProp(declared, field)
         if (typeof value !== 'string' || value.trim() === '') continue
         // The expander ignores outputTex3d, passthrough or not, when a pass writes outputTex3d.
         if (field === 'outputTex3d' && writesOut3d) {
@@ -470,33 +496,38 @@ function normalizePasses(passes, diagnostics) {
             continue
         }
         unknownFields(pass, PASS_KEYS, path, diagnostics)
-        if (isRecord(pass.viewport)) checkSizeFields(pass.viewport, ['width', 'height'], `${path}.viewport`, diagnostics)
+        const viewport = ownProp(pass, 'viewport')
+        if (isRecord(viewport)) checkSizeFields(viewport, ['width', 'height'], `${path}.viewport`, diagnostics)
         for (const key of INERT_PASS_KEYS) {
-            if (pass[key] !== undefined) {
+            if (ownProp(pass, key) !== undefined) {
                 diagnostics.push(diagnostic('unsupported-field', `${path}.${key}`,
                     `${path}.${key} has no effect: the backends allocate storage buffers from the shader bindings; remove it`))
             }
         }
-        if (isRecord(pass.inputs)) {
-            for (const [binding, texture] of Object.entries(pass.inputs)) {
+        const inputs = ownProp(pass, 'inputs')
+        if (isRecord(inputs)) {
+            for (const [binding, texture] of Object.entries(inputs)) {
                 if (INERT_PIPELINE_INPUTS.includes(texture)) {
                     diagnostics.push(diagnostic('unsupported-field', `${path}.inputs.${binding}`,
                         `${path}.inputs.${binding}: the ${texture} input has no effect, because nothing writes it and it always reads blank`))
                 }
             }
         }
-        if (Array.isArray(pass.workgroups) && pass.workgroups.some(value => typeof value === 'string')) {
+        const workgroups = ownProp(pass, 'workgroups')
+        if (Array.isArray(workgroups) && workgroups.some((value, idx) => Object.hasOwn(workgroups, idx) && typeof value === 'string')) {
             diagnostics.push(diagnostic('unsupported-field', `${path}.workgroups`,
                 `${path}.workgroups: a uniform name has no effect, because the dispatch size is never resolved from one; give positive integers`))
         }
-        if (pass.name !== undefined && pass.name !== name) {
+        const passName = ownProp(pass, 'name')
+        if (passName !== undefined && passName !== name) {
             diagnostics.push(diagnostic('invalid-value', `${path}.name`, `${path}.name must equal its key, or be left out`))
         }
-        if (typeof pass.program !== 'string' || pass.program.length === 0) {
+        const program = ownProp(pass, 'program')
+        if (typeof program !== 'string' || program.length === 0) {
             diagnostics.push(diagnostic('missing-field', `${path}.program`, `${path}.program must name a shader program`))
         }
-        checkEnum(pass.type, PASS_TYPES, `${path}.type`, diagnostics)
-        checkEnum(pass.drawMode, DRAW_MODES, `${path}.drawMode`, diagnostics)
+        checkEnum(ownProp(pass, 'type'), PASS_TYPES, `${path}.type`, diagnostics)
+        checkEnum(ownProp(pass, 'drawMode'), DRAW_MODES, `${path}.drawMode`, diagnostics)
         list.push({ name, ...omit(pass, ['name']) })
     }
     return list
@@ -622,24 +653,28 @@ export function normalizePortableDefinition(pkg, options = {}) {
     if (shaders !== undefined && !loadedShaders) {
         diagnostics.push(diagnostic('unknown-field', 'shaders', 'shaders is not a field of a version 2 package: shader sources are files beside it'))
     }
-    const func = declared.func ?? declared.name
+    const declaredFunc = ownProp(declared, 'func')
+    const declaredName = ownProp(declared, 'name')
+    const func = declaredFunc ?? declaredName
     if (typeof func !== 'string' || !IDENTIFIER.test(func)) {
-        diagnostics.push(diagnostic('missing-field', declared.func === undefined ? 'name' : 'func', 'func, or name when func is left out, must be a DSL identifier'))
+        diagnostics.push(diagnostic('missing-field', declaredFunc === undefined ? 'name' : 'func', 'func, or name when func is left out, must be a DSL identifier'))
     }
-    if (declared.starter !== undefined && typeof declared.starter !== 'boolean') {
+    const starter = ownProp(declared, 'starter')
+    if (starter !== undefined && typeof starter !== 'boolean') {
         diagnostics.push(diagnostic('invalid-value', 'starter', 'starter must be true or false'))
     }
-    checkGlobals(declared.globals, diagnostics)
-    checkTextures(declared.textures, 'textures', diagnostics)
-    checkTextures(declared.textures3d, 'textures3d', diagnostics)
-    checkCooperatingGroups(declared.cooperatingGroups, diagnostics)
-    checkCapabilities(declared.capabilities, declared, diagnostics)
-    validateDeclaredIncludes(declared.includes, diagnostics)
-    if (declared.pointAttributeLayout !== undefined) {
-        const layoutResult = normalizePointAttributeLayout(declared.pointAttributeLayout)
+    checkGlobals(ownProp(declared, 'globals'), diagnostics)
+    checkTextures(ownProp(declared, 'textures'), 'textures', diagnostics)
+    checkTextures(ownProp(declared, 'textures3d'), 'textures3d', diagnostics)
+    checkCooperatingGroups(ownProp(declared, 'cooperatingGroups'), diagnostics)
+    checkCapabilities(ownProp(declared, 'capabilities'), declared, diagnostics)
+    validateDeclaredIncludes(ownProp(declared, 'includes'), diagnostics)
+    const pointAttributeLayout = ownProp(declared, 'pointAttributeLayout')
+    if (pointAttributeLayout !== undefined) {
+        const layoutResult = normalizePointAttributeLayout(pointAttributeLayout)
         diagnostics.push(...layoutResult.diagnostics)
     }
-    const passes = normalizePasses(declared.passes, diagnostics)
+    const passes = normalizePasses(ownProp(declared, 'passes'), diagnostics)
     checkHandedOn(declared, passes, diagnostics)
     for (const d of validateTilingDeclaration({ ...declared, passes })) {
         diagnostics.push(diagnostic(d.code, d.path, d.message))
@@ -649,6 +684,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
     const definition = { ...omit(declared, MARKER_KEYS), passes }
     // starter and capabilities are package fields that registration reads; an
     // effect definition has neither.
+    const declaredTextures3d = ownProp(declared, 'textures3d')
     for (const message of validateEffectDefinition(omit(definition, ['starter', ...PACKAGE_ONLY_KEYS]))) {
         const pass = /^Pass (\d+)((?:\.[A-Za-z]+)*)(?:: | )(.*)$/s.exec(message)
         const name = pass ? passes[Number(pass[1])]?.name : undefined
@@ -659,7 +695,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
             const path = `passes.${name}${pass[2] ?? ''}`
             diagnostics.push(diagnostic('invalid-declaration', path, `${path}: ${pass[3]}`))
         } else if (texture) {
-            const table = isRecord(declared.textures3d) && Object.hasOwn(declared.textures3d, texture[1]) ? 'textures3d' : 'textures'
+            const table = isRecord(declaredTextures3d) && Object.hasOwn(declaredTextures3d, texture[1]) ? 'textures3d' : 'textures'
             const path = `${table}.${texture[1]}${texture[2]}`
             diagnostics.push(diagnostic('invalid-declaration', path, `${path}: ${texture[3]}`))
         } else if (field && DECLARATIVE_TOP_LEVEL_KEYS.includes(field[1])) {

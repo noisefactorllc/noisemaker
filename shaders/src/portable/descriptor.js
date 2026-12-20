@@ -61,6 +61,10 @@ function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function ownProp(obj, key) {
+    return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function diagnostic(code, path, message) {
     return { code, path, message }
 }
@@ -285,62 +289,73 @@ function checkOptionSchema(schema, path, diagnostics) {
         return
     }
     unknownFields(schema, OPTION_SCHEMA_KEYS, path, diagnostics, 'an option schema')
-    const typed = OPTION_TYPES.includes(schema.type)
+    const type = ownProp(schema, 'type')
+    const typed = OPTION_TYPES.includes(type)
     if (!typed) {
         diagnostics.push(diagnostic('invalid-value', `${path}.type`, `${path}.type must be one of ${OPTION_TYPES.join(', ')}`))
     }
-    for (const key of ['minimum', 'maximum']) {
-        if (schema[key] === undefined) continue
-        if (!NUMERIC.has(schema.type)) {
+    const minimum = ownProp(schema, 'minimum')
+    const maximum = ownProp(schema, 'maximum')
+    for (const [key, bound] of [['minimum', minimum], ['maximum', maximum]]) {
+        if (bound === undefined) continue
+        if (!NUMERIC.has(type)) {
             diagnostics.push(diagnostic('invalid-value', `${path}.${key}`, `${path}.${key} belongs to a number or integer option`))
-        } else if (typeof schema[key] !== 'number') {
+        } else if (typeof bound !== 'number') {
             diagnostics.push(diagnostic('invalid-value', `${path}.${key}`, `${path}.${key} must be a number`))
         }
     }
-    if (typeof schema.minimum === 'number' && typeof schema.maximum === 'number' && schema.minimum > schema.maximum) {
+    if (typeof minimum === 'number' && typeof maximum === 'number' && minimum > maximum) {
         diagnostics.push(diagnostic('invalid-value', `${path}.minimum`, `${path}.minimum is greater than its maximum`))
     }
-    if (schema.required !== undefined && typeof schema.required !== 'boolean') {
+    const required = ownProp(schema, 'required')
+    if (required !== undefined && typeof required !== 'boolean') {
         diagnostics.push(diagnostic('invalid-value', `${path}.required`, `${path}.required must be true or false`))
     }
-    if (schema.description !== undefined && typeof schema.description !== 'string') {
+    const description = ownProp(schema, 'description')
+    if (description !== undefined && typeof description !== 'string') {
         diagnostics.push(diagnostic('invalid-value', `${path}.description`, `${path}.description must be a string`))
     }
-    if (schema.enum !== undefined) {
-        if (!Array.isArray(schema.enum) || schema.enum.length === 0) {
+    const enumValues = ownProp(schema, 'enum')
+    if (enumValues !== undefined) {
+        if (!Array.isArray(enumValues) || enumValues.length === 0) {
             diagnostics.push(diagnostic('invalid-value', `${path}.enum`, `${path}.enum must be a non-empty list of values`))
         } else if (typed) {
-            schema.enum.forEach((option, index) => {
-                if (!typeMatches(option, schema.type)) {
-                    diagnostics.push(diagnostic('invalid-value', `${path}.enum.${index}`, `${path}.enum.${index} is not a ${schema.type}`))
+            for (let index = 0; index < enumValues.length; index++) {
+                const option = Object.hasOwn(enumValues, index) ? enumValues[index] : undefined
+                if (!typeMatches(option, type)) {
+                    diagnostics.push(diagnostic('invalid-value', `${path}.enum.${index}`, `${path}.enum.${index} is not a ${type}`))
                 }
-            })
+            }
         }
     }
-    if (schema.properties !== undefined) {
-        if (schema.type !== 'object' || !isRecord(schema.properties)) {
+    const properties = ownProp(schema, 'properties')
+    if (properties !== undefined) {
+        if (type !== 'object' || !isRecord(properties)) {
             diagnostics.push(diagnostic('invalid-value', `${path}.properties`, `${path}.properties belongs to an object option, as an object of option schemas`))
         } else {
-            for (const [name, child] of Object.entries(schema.properties)) {
+            for (const [name, child] of Object.entries(properties)) {
                 if (!IDENTIFIER.test(name)) diagnostics.push(diagnostic('invalid-name', `${path}.properties.${name}`, `${path}.properties.${name}: an option name is an identifier`))
                 checkOptionSchema(child, `${path}.properties.${name}`, diagnostics)
             }
         }
     }
-    if (schema.items !== undefined) {
-        if (schema.type !== 'array') {
+    const items = ownProp(schema, 'items')
+    if (items !== undefined) {
+        if (type !== 'array') {
             diagnostics.push(diagnostic('invalid-value', `${path}.items`, `${path}.items belongs to an array option`))
         } else {
-            checkOptionSchema(schema.items, `${path}.items`, diagnostics)
+            checkOptionSchema(items, `${path}.items`, diagnostics)
         }
     }
 }
 
 function checkIdentity(raw, diagnostics) {
-    if (typeof raw.id !== 'string' || !CAPABILITY_ID.test(raw.id)) {
+    const id = ownProp(raw, 'id')
+    const version = ownProp(raw, 'version')
+    if (typeof id !== 'string' || !CAPABILITY_ID.test(id)) {
         diagnostics.push(diagnostic('invalid-value', 'id', 'id must be <owner>/<name>, in lower case letters, digits and hyphens'))
     }
-    if (!Number.isSafeInteger(raw.version) || raw.version < 1) {
+    if (!Number.isSafeInteger(version) || version < 1) {
         diagnostics.push(diagnostic('invalid-value', 'version', 'version must be a positive integer, the contract version'))
     }
 }
@@ -353,7 +368,7 @@ function checkBindingSlots(bindings, diagnostics) {
     }
     unknownFields(bindings, BINDING_KINDS, 'bindings', diagnostics, 'descriptor bindings')
     for (const kind of BINDING_KINDS) {
-        const slots = bindings[kind]
+        const slots = ownProp(bindings, kind)
         if (slots === undefined) continue
         if (!isRecord(slots)) {
             diagnostics.push(diagnostic('invalid-value', `bindings.${kind}`, `bindings.${kind} must map role names to slots`))
@@ -367,17 +382,20 @@ function checkBindingSlots(bindings, diagnostics) {
                 continue
             }
             unknownFields(slot, BINDING_SLOT_KEYS, path, diagnostics, 'a binding slot')
-            if (slot.types !== undefined) {
-                if (kind !== 'parameters' || !Array.isArray(slot.types) || slot.types.length === 0 ||
-                    slot.types.some(type => !GLOBAL_TYPES.includes(type))) {
+            const types = ownProp(slot, 'types')
+            if (types !== undefined) {
+                if (kind !== 'parameters' || !Array.isArray(types) || types.length === 0 ||
+                    types.some((type, idx) => !Object.hasOwn(types, idx) || !GLOBAL_TYPES.includes(type))) {
                     diagnostics.push(diagnostic('invalid-value', `${path}.types`,
                         `${path}.types is a non-empty list of global types (${GLOBAL_TYPES.join(', ')}), for a parameter role`))
                 }
             }
-            if (slot.required !== undefined && typeof slot.required !== 'boolean') {
+            const required = ownProp(slot, 'required')
+            if (required !== undefined && typeof required !== 'boolean') {
                 diagnostics.push(diagnostic('invalid-value', `${path}.required`, `${path}.required must be true or false`))
             }
-            if (slot.description !== undefined && typeof slot.description !== 'string') {
+            const description = ownProp(slot, 'description')
+            if (description !== undefined && typeof description !== 'string') {
                 diagnostics.push(diagnostic('invalid-value', `${path}.description`, `${path}.description must be a string`))
             }
         }
@@ -390,31 +408,36 @@ function checkNameList(list, path, diagnostics, check) {
         return
     }
     const seen = new Set()
-    list.forEach((name, index) => {
+    for (let index = 0; index < list.length; index++) {
+        const name = Object.hasOwn(list, index) ? list[index] : undefined
         if (seen.has(name)) {
             diagnostics.push(diagnostic('duplicate-name', `${path}.${index}`, `${path}.${index}: ${JSON.stringify(name)} is listed twice`))
-            return
+            continue
         }
         seen.add(name)
         check(name, `${path}.${index}`)
-    })
+    }
 }
 
 function checkDependencies(raw, diagnostics) {
-    const dependencies = raw.dependencies
+    const dependencies = ownProp(raw, 'dependencies')
     if (dependencies === undefined) return
     if (!isRecord(dependencies)) {
         diagnostics.push(diagnostic('invalid-value', 'dependencies', 'dependencies must be an object of dependency kinds'))
         return
     }
     unknownFields(dependencies, DEPENDENCY_KINDS, 'dependencies', diagnostics, 'descriptor dependencies')
+    const rawBindings = ownProp(raw, 'bindings')
+    const rawParams = ownProp(rawBindings, 'parameters')
+    const rawTextures = ownProp(rawBindings, 'textures')
     const roles = {
-        parameters: isRecord(raw.bindings?.parameters) ? Object.keys(raw.bindings.parameters) : [],
-        resources: isRecord(raw.bindings?.textures) ? Object.keys(raw.bindings.textures) : [],
+        parameters: isRecord(rawParams) ? Object.keys(rawParams) : [],
+        resources: isRecord(rawTextures) ? Object.keys(rawTextures) : [],
     }
     for (const kind of DEPENDENCY_KINDS) {
-        if (dependencies[kind] === undefined) continue
-        checkNameList(dependencies[kind], `dependencies.${kind}`, diagnostics, (role, path) => {
+        const depKind = ownProp(dependencies, kind)
+        if (depKind === undefined) continue
+        checkNameList(depKind, `dependencies.${kind}`, diagnostics, (role, path) => {
             if (!roles[kind].includes(role)) {
                 diagnostics.push(diagnostic('unknown-binding', path,
                     `${path}: ${JSON.stringify(role)} is not a ${kind === 'parameters' ? 'parameter' : 'texture'} role of bindings`))
@@ -442,30 +465,36 @@ export function normalizeCapabilityDescriptor(raw) {
     if (!isRecord(data)) return { descriptor: null, diagnostics: [diagnostic('invalid-value', '', 'a capability descriptor is an object')] }
     unknownFields(data, DESCRIPTOR_KEYS, '', diagnostics, 'a capability descriptor')
     checkIdentity(data, diagnostics)
-    if (data.description !== undefined && typeof data.description !== 'string') {
+    const description = ownProp(data, 'description')
+    if (description !== undefined && typeof description !== 'string') {
         diagnostics.push(diagnostic('invalid-value', 'description', 'description must be a string'))
     }
-    if (data.options !== undefined) {
-        if (!isRecord(data.options)) {
+    const options = ownProp(data, 'options')
+    if (options !== undefined) {
+        if (!isRecord(options)) {
             diagnostics.push(diagnostic('invalid-value', 'options', 'options must be an object of option schemas'))
         } else {
-            for (const [name, schema] of Object.entries(data.options)) {
+            for (const [name, schema] of Object.entries(options)) {
                 if (!IDENTIFIER.test(name)) diagnostics.push(diagnostic('invalid-name', `options.${name}`, `options.${name}: an option name is an identifier`))
                 checkOptionSchema(schema, `options.${name}`, diagnostics)
             }
         }
     }
-    checkBindingSlots(data.bindings, diagnostics)
+    const bindings = ownProp(data, 'bindings')
+    checkBindingSlots(bindings, diagnostics)
     checkDependencies(data, diagnostics)
-    const bindsTextures = isRecord(data.bindings?.textures) && Object.keys(data.bindings.textures).length > 0
-    if (data.uploadOrientation !== undefined || bindsTextures) {
-        if (!UPLOAD_ORIENTATIONS.includes(data.uploadOrientation)) {
+    const bindingTextures = ownProp(bindings, 'textures')
+    const bindsTextures = isRecord(bindingTextures) && Object.keys(bindingTextures).length > 0
+    const uploadOrientation = ownProp(data, 'uploadOrientation')
+    if (uploadOrientation !== undefined || bindsTextures) {
+        if (!UPLOAD_ORIENTATIONS.includes(uploadOrientation)) {
             diagnostics.push(diagnostic('invalid-value', 'uploadOrientation',
                 `uploadOrientation must be ${UPLOAD_ORIENTATIONS.join(' or ')}; a descriptor that binds a texture states it`))
         }
     }
-    if (data.methods !== undefined) {
-        checkNameList(data.methods, 'methods', diagnostics, (name, path) => {
+    const methods = ownProp(data, 'methods')
+    if (methods !== undefined) {
+        checkNameList(methods, 'methods', diagnostics, (name, path) => {
             if (typeof name !== 'string' || !IDENTIFIER.test(name) || RESERVED_METHODS.has(name) || name.startsWith('_')) {
                 diagnostics.push(diagnostic('invalid-name', path,
                     `${path}: a method name is an identifier that is not private (no leading underscore), a lifecycle hook or a field of an effect`))
@@ -533,21 +562,27 @@ export function normalizeCapabilityDescriptors(list, pathOf = 'capabilityDescrip
 }
 
 function checkOptionValue(value, schema, path, diagnostics, active = new Set()) {
-    if (!typeMatches(value, schema.type)) {
-        diagnostics.push(diagnostic('invalid-option', path, `${path} must be ${schema.type === 'integer' || schema.type === 'object' || schema.type === 'array' ? 'an' : 'a'} ${schema.type}`))
+    const type = ownProp(schema, 'type')
+    if (!typeMatches(value, type)) {
+        diagnostics.push(diagnostic('invalid-option', path, `${path} must be ${type === 'integer' || type === 'object' || type === 'array' ? 'an' : 'a'} ${type}`))
         return
     }
-    if (schema.enum && !schema.enum.some(option => canonical(option) === canonical(value))) {
-        diagnostics.push(diagnostic('invalid-option', path, `${path} must be one of ${schema.enum.map(option => JSON.stringify(option)).join(', ')}`))
+    const enumValues = ownProp(schema, 'enum')
+    if (Array.isArray(enumValues) && !enumValues.some(option => canonical(option) === canonical(value))) {
+        diagnostics.push(diagnostic('invalid-option', path, `${path} must be one of ${enumValues.map(option => JSON.stringify(option)).join(', ')}`))
     }
-    if (schema.minimum !== undefined && value < schema.minimum) {
-        diagnostics.push(diagnostic('invalid-option', path, `${path} must be at least ${schema.minimum}`))
+    const minimum = ownProp(schema, 'minimum')
+    if (minimum !== undefined && value < minimum) {
+        diagnostics.push(diagnostic('invalid-option', path, `${path} must be at least ${minimum}`))
     }
-    if (schema.maximum !== undefined && value > schema.maximum) {
-        diagnostics.push(diagnostic('invalid-option', path, `${path} must be at most ${schema.maximum}`))
+    const maximum = ownProp(schema, 'maximum')
+    if (maximum !== undefined && value > maximum) {
+        diagnostics.push(diagnostic('invalid-option', path, `${path} must be at most ${maximum}`))
     }
-    if (schema.type === 'object') checkOptionObject(value, schema.properties ?? {}, path, diagnostics, active)
-    if (schema.type === 'array' && schema.items) {
+    const properties = ownProp(schema, 'properties')
+    if (type === 'object') checkOptionObject(value, isRecord(properties) ? properties : {}, path, diagnostics, active)
+    const items = ownProp(schema, 'items')
+    if (type === 'array' && items) {
         if (active.has(value)) {
             diagnostics.push(diagnostic('circular-value', path, `${path} references itself`))
             return
@@ -556,7 +591,7 @@ function checkOptionValue(value, schema, path, diagnostics, active = new Set()) 
         try {
             for (let index = 0; index < value.length; index++) {
                 const item = Object.hasOwn(value, index) ? value[index] : undefined
-                checkOptionValue(item, schema.items, `${path}.${index}`, diagnostics, active)
+                checkOptionValue(item, items, `${path}.${index}`, diagnostics, active)
             }
         } finally {
             active.delete(value)
@@ -579,7 +614,7 @@ function checkOptionObject(value, properties, path, diagnostics, active = new Se
         for (const [key, schema] of Object.entries(properties)) {
             if (Object.hasOwn(value, key)) {
                 checkOptionValue(value[key], schema, `${path}.${key}`, diagnostics, active)
-            } else if (schema.required) {
+            } else if (ownProp(schema, 'required')) {
                 diagnostics.push(diagnostic('missing-option', `${path}.${key}`, `${path}.${key} is required by this capability`))
             }
         }
@@ -592,8 +627,10 @@ function checkBindings(declaration, descriptor, globals, path, diagnostics) {
     const declBindings = Object.hasOwn(declaration, 'bindings') && isRecord(declaration.bindings)
         ? declaration.bindings
         : null
+    const descBindings = ownProp(descriptor, 'bindings')
     for (const kind of BINDING_KINDS) {
-        const slots = descriptor.bindings?.[kind] ?? {}
+        const rawSlots = ownProp(descBindings, kind)
+        const slots = isRecord(rawSlots) ? rawSlots : {}
         const bound = declBindings && Object.hasOwn(declBindings, kind) && isRecord(declBindings[kind])
             ? declBindings[kind]
             : {}
@@ -603,15 +640,15 @@ function checkBindings(declaration, descriptor, globals, path, diagnostics) {
                 diagnostics.push(diagnostic('unknown-binding', rolePath, `${rolePath}: ${descriptor.id} version ${descriptor.version} has no ${kind} role ${role}`))
                 continue
             }
-            const types = slots[role].types
+            const types = ownProp(slots[role], 'types')
             const globalEntry = isRecord(globals) && typeof name === 'string' && Object.hasOwn(globals, name) ? globals[name] : undefined
             const type = isRecord(globalEntry) && Object.hasOwn(globalEntry, 'type') ? globalEntry.type : undefined
-            if (kind === 'parameters' && types && !types.includes(type)) {
+            if (kind === 'parameters' && Array.isArray(types) && !types.includes(type)) {
                 diagnostics.push(diagnostic('invalid-binding', rolePath, `${rolePath}: the role takes a ${types.join(' or ')} global, and ${formatValue(name)} is ${formatValue(type)}`))
             }
         }
         for (const [role, slot] of Object.entries(slots)) {
-            if (slot.required && !Object.hasOwn(bound, role)) {
+            if (ownProp(slot, 'required') && !Object.hasOwn(bound, role)) {
                 diagnostics.push(diagnostic('missing-binding', `${path}.bindings.${kind}.${role}`,
                     `${path}.bindings.${kind}.${role}: ${descriptor.id} version ${descriptor.version} needs this role bound`))
             }
@@ -668,7 +705,8 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
         const declOptions = Object.hasOwn(declaration, 'options') && isRecord(declaration.options)
             ? declaration.options
             : {}
-        checkOptionObject(declOptions, match.options ?? {}, `${path}.options`, diagnostics)
+        const matchOptions = ownProp(match, 'options')
+        checkOptionObject(declOptions, isRecord(matchOptions) ? matchOptions : {}, `${path}.options`, diagnostics)
         checkBindings(declaration, match, ownGlobals, path, diagnostics)
     }
     return { diagnostics, complete: diagnostics.length === 0 && unresolved.length === 0, unresolved, descriptors: read.descriptors }
