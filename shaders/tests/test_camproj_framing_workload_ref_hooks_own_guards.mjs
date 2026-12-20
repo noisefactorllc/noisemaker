@@ -159,3 +159,79 @@ test('seeded-draw-log-hooks rejects array results, inherited source, and Symbol 
         TypeError,
     )
 })
+
+test('framing-corpus-lifecycle guards unprintable formatVal, MAX_SAFE_INTEGER expectedFrame, Symbol frame/time diagnostics, and invalid createRenderer return', async () => {
+    const unprintable = Object.create(null)
+    await assert.rejects(
+        () => renderCaseAtFrame({}, unprintable),
+        err => err instanceof RangeError && /\[unprintable\]/.test(err.message),
+    )
+    await assert.rejects(
+        () => renderCaseAtFrame({}, 0, Number.MAX_SAFE_INTEGER),
+        RangeError,
+    )
+    await assert.rejects(
+        () => runIsolatedCase(() => ({}), { dsl: 'render(o0)', backend: 'webgl2', expectedFrame: Number.MAX_SAFE_INTEGER }),
+        RangeError,
+    )
+
+    const symBeforeRenderer = {
+        pipeline: { frameIndex: Symbol('before'), backend: {} },
+        render: async () => {},
+    }
+    await assert.rejects(
+        () => renderCaseAtFrame(symBeforeRenderer, 0, 0),
+        /Expected pipeline\.frameIndex === 0 before render, got Symbol\(before\)/,
+    )
+
+    const makeSymTraceRenderer = ({ beginFrameVal = 0, beginTimeVal = 0, passFrameVal = 0, passTimeVal = 0, afterFrame = 1 }) => {
+        const backend = {
+            beginFrame() {},
+            executePass() {},
+        }
+        const pipeline = {
+            frameIndex: 0,
+            backend,
+            graph: { passes: [{}] },
+            globalUniforms: { frame: passFrameVal, time: passTimeVal },
+        }
+        return {
+            pipeline,
+            async render() {
+                backend.beginFrame({ globalUniforms: { frame: beginFrameVal, time: beginTimeVal } })
+                backend.executePass()
+                pipeline.frameIndex = afterFrame
+            },
+        }
+    }
+
+    await assert.rejects(
+        () => renderCaseAtFrame(makeSymTraceRenderer({ beginFrameVal: Symbol('bf') }), 0, 0),
+        /Expected beginFrame globalUniforms\.frame === 0, observed \[Symbol\(bf\)\]/,
+    )
+    await assert.rejects(
+        () => renderCaseAtFrame(makeSymTraceRenderer({ beginTimeVal: Symbol('bt') }), 0, 0),
+        /Expected beginFrame globalUniforms\.time === 0, observed \[Symbol\(bt\)\]/,
+    )
+    await assert.rejects(
+        () => renderCaseAtFrame(makeSymTraceRenderer({ passFrameVal: Symbol('pf') }), 0, 0),
+        /Expected executePass globalUniforms\.frame === 0, observed \[Symbol\(pf\)\]/,
+    )
+    await assert.rejects(
+        () => renderCaseAtFrame(makeSymTraceRenderer({ passTimeVal: Symbol('pt') }), 0, 0),
+        /Expected executePass globalUniforms\.time === 0, observed \[Symbol\(pt\)\]/,
+    )
+    await assert.rejects(
+        () => renderCaseAtFrame(makeSymTraceRenderer({ afterFrame: Symbol('af') }), 0, 0),
+        /Expected pipeline\.frameIndex === 1 after render, got Symbol\(af\)/,
+    )
+
+    await assert.rejects(
+        () => runIsolatedCase(() => null, { dsl: 'render(o0)', backend: 'webgl2' }),
+        err => err instanceof TypeError && /createRenderer must return a renderer with compile\(\)/.test(err.message),
+    )
+    await assert.rejects(
+        () => runIsolatedCase(() => ({}), { dsl: 'render(o0)', backend: 'webgl2' }),
+        err => err instanceof TypeError && /createRenderer must return a renderer with compile\(\)/.test(err.message),
+    )
+})

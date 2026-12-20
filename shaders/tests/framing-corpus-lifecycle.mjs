@@ -18,7 +18,12 @@ function ownOr(obj, key, fallback) {
 }
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
 }
 
 /**
@@ -64,7 +69,7 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     if (typeof renderTime !== 'number' || !Number.isFinite(renderTime)) {
         throw new RangeError(`renderCaseAtFrame requires a finite renderTime (got ${formatVal(renderTime)})`)
     }
-    if (typeof expectedFrame !== 'number' || !Number.isSafeInteger(expectedFrame) || expectedFrame < 0) {
+    if (typeof expectedFrame !== 'number' || !Number.isSafeInteger(expectedFrame) || expectedFrame < 0 || expectedFrame >= Number.MAX_SAFE_INTEGER) {
         throw new RangeError(`renderCaseAtFrame requires a non-negative safe integer expectedFrame (got ${formatVal(expectedFrame)})`)
     }
     const pipeline = renderer?.pipeline
@@ -77,7 +82,7 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     }
     const frameIndexBefore = pipeline.frameIndex
     if (frameIndexBefore !== expectedFrame) {
-        throw new Error(`Expected pipeline.frameIndex === ${expectedFrame} before render, got ${frameIndexBefore}`)
+        throw new Error(`Expected pipeline.frameIndex === ${expectedFrame} before render, got ${formatVal(frameIndexBefore)}`)
     }
 
     const beginFrames = []
@@ -127,23 +132,23 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
         throw new Error('renderCaseAtFrame: backend.beginFrame was not called during render')
     }
     if (beginFrames.some(frame => frame !== expectedFrame)) {
-        throw new Error(`Expected beginFrame globalUniforms.frame === ${expectedFrame}, observed [${beginFrames.join(', ')}]`)
+        throw new Error(`Expected beginFrame globalUniforms.frame === ${expectedFrame}, observed [${beginFrames.map(formatVal).join(', ')}]`)
     }
     if (beginTimes.some(time => time !== renderTime)) {
-        throw new Error(`Expected beginFrame globalUniforms.time === ${renderTime}, observed [${beginTimes.join(', ')}]`)
+        throw new Error(`Expected beginFrame globalUniforms.time === ${renderTime}, observed [${beginTimes.map(formatVal).join(', ')}]`)
     }
     const graphPassCount = pipeline.graph?.passes?.length ?? 0
     if (graphPassCount > 0 && passFrames.length === 0) {
         throw new Error(`renderCaseAtFrame: expected at least one executePass for ${graphPassCount}-pass graph`)
     }
     if (passFrames.some(frame => frame !== expectedFrame)) {
-        throw new Error(`Expected executePass globalUniforms.frame === ${expectedFrame}, observed [${passFrames.join(', ')}]`)
+        throw new Error(`Expected executePass globalUniforms.frame === ${expectedFrame}, observed [${passFrames.map(formatVal).join(', ')}]`)
     }
     if (passTimes.some(time => time !== renderTime)) {
-        throw new Error(`Expected executePass globalUniforms.time === ${renderTime}, observed [${passTimes.join(', ')}]`)
+        throw new Error(`Expected executePass globalUniforms.time === ${renderTime}, observed [${passTimes.map(formatVal).join(', ')}]`)
     }
     if (frameIndexAfter !== expectedFrame + 1) {
-        throw new Error(`Expected pipeline.frameIndex === ${expectedFrame + 1} after render, got ${frameIndexAfter}`)
+        throw new Error(`Expected pipeline.frameIndex === ${expectedFrame + 1} after render, got ${formatVal(frameIndexAfter)}`)
     }
     if (pipeline.clock && typeof pipeline.clock.stepsSinceStart === 'number' && pipeline.clock.stepsSinceStart > 1) {
         throw new Error(`Expected single-frame simulation render (stepsSinceStart <= 1), got ${pipeline.clock.stepsSinceStart}`)
@@ -182,7 +187,7 @@ export async function runIsolatedCase(createRenderer, options) {
     if (typeof renderTime !== 'number' || !Number.isFinite(renderTime)) {
         throw new RangeError(`runIsolatedCase requires a finite renderTime (got ${formatVal(renderTime)})`)
     }
-    if (typeof expectedFrame !== 'number' || !Number.isSafeInteger(expectedFrame) || expectedFrame < 0) {
+    if (typeof expectedFrame !== 'number' || !Number.isSafeInteger(expectedFrame) || expectedFrame < 0 || expectedFrame >= Number.MAX_SAFE_INTEGER) {
         throw new RangeError(`runIsolatedCase requires a non-negative safe integer expectedFrame (got ${formatVal(expectedFrame)})`)
     }
     if (prepare !== null && typeof prepare !== 'function') {
@@ -192,6 +197,9 @@ export async function runIsolatedCase(createRenderer, options) {
         throw new TypeError('runIsolatedCase afterRender must be a function or null')
     }
     const renderer = await createRenderer()
+    if (!renderer || typeof renderer !== 'object' || Array.isArray(renderer) || typeof renderer.compile !== 'function') {
+        throw new TypeError('runIsolatedCase createRenderer must return a renderer with compile()')
+    }
     try {
         if (renderer.pipeline != null) {
             throw new Error(`runIsolatedCase(${backend}): createRenderer must return a fresh renderer without an active pipeline`)
