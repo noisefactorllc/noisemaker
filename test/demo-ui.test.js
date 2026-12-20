@@ -2197,3 +2197,132 @@ test('UIController guards isVectorSequence, _valuesEqual, _isAutomationValue, _i
   assert.equal(ui._isControlEnabled(throwingVec), false)
   assert.equal(ui._evaluateCondition('vec', { vec: throwingVec }), false)
 })
+
+test('UIController enforces own-property and sparse-array guards in enum controls, initParameterValues, and formatCompilationError', () => {
+  const withProto = (proto, entries, fn) => {
+    const saved = new Map()
+    for (const [k, v] of Object.entries(entries)) {
+      saved.set(k, Object.getOwnPropertyDescriptor(proto, k))
+      Object.defineProperty(proto, k, { value: v, writable: true, configurable: true, enumerable: false })
+    }
+    try {
+      return fn()
+    } finally {
+      for (const [k, desc] of saved) {
+        if (desc === undefined) delete proto[k]
+        else Object.defineProperty(proto, k, desc)
+      }
+    }
+  }
+
+  const controls = []
+  const stateWrites = []
+  const makeUi = (enums) => {
+    const ctrl = Object.create(UIController.prototype)
+    ctrl._renderer = { enums }
+    ctrl._programState = { setValue(effectKey, key, val) { stateWrites.push({ effectKey, key, val }) } }
+    ctrl._onControlChange = () => {}
+    ctrl._controlFactory = {
+      createSelect(opts) {
+        controls.push({ kind: 'select', choices: opts.choices, value: opts.value })
+        return { element: new Element('select'), getValue: () => opts.value, setValue() {} }
+      },
+      createSlider(opts) {
+        controls.push({ kind: 'slider', min: opts.min, max: opts.max, value: opts.value })
+        return { element: new Element('input'), getValue: () => opts.value, setValue() {} }
+      },
+    }
+    return ctrl
+  }
+
+  // 1. _createEnumIntControl: ignore inherited spec.enum/min/max, array enum nodes, and inherited entry.value
+  const enumUi = makeUi({
+    oscType: { bare: { tag: 1 }, wrapped: { value: 2 } },
+    arrEnum: [{ value: 1 }],
+  })
+  withProto(Object.prototype, { enum: 'oscType', min: 50, max: 99, value: 999 }, () => {
+    enumUi._createEnumIntControl(new Element('div'), 'mode', {}, 0, 'step_0')
+    assert.equal(controls.at(-1).kind, 'slider')
+    assert.equal(controls.at(-1).min, 0)
+    assert.equal(controls.at(-1).max, 10)
+
+    enumUi._createEnumIntControl(new Element('div'), 'modeNull', null, 0, 'step_0')
+    assert.equal(controls.at(-1).kind, 'slider')
+
+    enumUi._createEnumIntControl(new Element('div'), 'modeArr', { enum: 'arrEnum' }, 0, 'step_0')
+    assert.equal(controls.at(-1).kind, 'slider')
+
+    enumUi._createEnumIntControl(new Element('div'), 'modeArrChild', { enum: 'arrEnum.0' }, 0, 'step_0')
+    assert.equal(controls.at(-1).kind, 'slider')
+
+    enumUi._createEnumIntControl(new Element('div'), 'modeOwn', { enum: 'oscType' }, 2, 'step_0')
+    assert.equal(controls.at(-1).kind, 'select')
+    assert.deepEqual(controls.at(-1).choices, [
+      { value: { tag: 1 }, label: 'bare' },
+      { value: 2, label: 'wrapped' },
+    ])
+  })
+
+  // 2. _createMemberControl: ignore inherited spec.enum/enumPath/default, array enum nodes, and inherited entry.value
+  for (const polluted of [{ enum: 'oscType' }, { enumPath: 'oscType' }, { default: 'oscType.wrapped' }]) {
+    const beforeControls = controls.length
+    const beforeWrites = stateWrites.length
+    withProto(Object.prototype, polluted, () => {
+      enumUi._createMemberControl(new Element('div'), 'mem', {}, 0, 'step_0')
+      enumUi._createMemberControl(new Element('div'), 'memNull', null, 0, 'step_0')
+    })
+    assert.equal(controls.length, beforeControls)
+    assert.equal(stateWrites.length, beforeWrites)
+  }
+  {
+    const beforeControls = controls.length
+    enumUi._createMemberControl(new Element('div'), 'memArr', { enum: 'arrEnum' }, 0, 'step_0')
+    enumUi._createMemberControl(new Element('div'), 'memArrChild', { enum: 'arrEnum.0' }, 0, 'step_0')
+    assert.equal(controls.length, beforeControls)
+  }
+  withProto(Object.prototype, { value: 999 }, () => {
+    enumUi._createMemberControl(new Element('div'), 'memOwn', { enum: 'oscType' }, 2, 'step_0')
+    assert.equal(controls.at(-1).kind, 'select')
+    assert.deepEqual(controls.at(-1).choices, [
+      { value: 'oscType.bare', label: 'bare', data: { enumValue: { tag: 1 } } },
+      { value: 'oscType.wrapped', label: 'wrapped', data: { enumValue: 2 } },
+    ])
+    assert.deepEqual(stateWrites.at(-1), { effectKey: 'step_0', key: 'memOwn', val: 'oscType.wrapped' })
+  })
+
+  // 3. initParameterValues: ignore inherited instance/globals/default and array globals, while keeping real Effect defaults
+  const initUi = Object.create(UIController.prototype)
+  const realEffect = new Effect({ globals: { gain: { type: 'float', default: 0.75 } } })
+  withProto(Object.prototype, {
+    instance: { globals: { leakedInst: { default: 1 } } },
+    globals: { leakedGlob: { default: 2 } },
+    default: 99,
+  }, () => {
+    initUi.initParameterValues({})
+    assert.deepEqual(initUi._parameterValues, {})
+
+    initUi.initParameterValues({ instance: {} })
+    assert.deepEqual(initUi._parameterValues, {})
+
+    initUi.initParameterValues({ instance: { globals: [{ default: 3 }] } })
+    assert.deepEqual(initUi._parameterValues, {})
+
+    initUi.initParameterValues({ instance: { globals: { bare: {}, ok: { default: 5 } } } })
+    assert.deepEqual(initUi._parameterValues, { ok: 5 })
+
+    initUi.initParameterValues({ instance: realEffect })
+    assert.deepEqual(initUi._parameterValues, { gain: 0.75 })
+  })
+
+  // 4. formatCompilationError: ignore Array.prototype entries at sparse diagnostic holes
+  const errUi = Object.create(UIController.prototype)
+  errUi.getDsl = () => ''
+  withProto(Array.prototype, { 0: { severity: 'error', message: 'leaked-diag' } }, () => {
+    const sparse = new Array(2)
+    sparse[1] = { severity: 'error', message: 'real-diag' }
+    assert.equal(
+      errUi.formatCompilationError({ code: 'ERR_COMPILATION_FAILED', diagnostics: sparse }),
+      'real-diag',
+    )
+  })
+})

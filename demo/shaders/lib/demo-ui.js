@@ -4249,12 +4249,13 @@ render(o1)`
 
     /** @private */
     _createEnumIntControl(container, key, spec, value, effectKey) {
-        const enumPath = typeof spec.enum === 'string' ? spec.enum : ''
+        const rawEnum = ownProp(spec, 'enum')
+        const enumPath = typeof rawEnum === 'string' ? rawEnum : ''
         let node = enumPath ? this._resolveActiveEnums() : null
         if (node) {
             const parts = enumPath.split('.')
             for (const part of parts) {
-                if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
+                if (isPlainRecord(node) && Object.hasOwn(node, part) && node[part]) {
                     node = node[part]
                 } else {
                     node = null
@@ -4269,11 +4270,11 @@ render(o1)`
             return NaN
         }
 
-        if (node && typeof node === 'object') {
+        if (isPlainRecord(node)) {
             // Build choices for the factory
             const choices = []
             Object.entries(node).forEach(([name, val]) => {
-                const numVal = (val && typeof val === 'object' && 'value' in val) ? val.value : val
+                const numVal = (val && typeof val === 'object' && Object.hasOwn(val, 'value')) ? val.value : val
                 choices.push({ value: numVal, label: name })
             })
 
@@ -4298,8 +4299,8 @@ render(o1)`
             // Fallback to slider
             const handle = this._controlFactory.createSlider({
                 value: value,
-                min: spec.min ?? 0,
-                max: spec.max ?? 10,
+                min: ownProp(spec, 'min') ?? 0,
+                max: ownProp(spec, 'max') ?? 10,
                 step: 1
             })
 
@@ -4319,11 +4320,14 @@ render(o1)`
 
     /** @private */
     _createMemberControl(container, key, spec, value, effectKey) {
-        let enumPath = typeof spec.enum === 'string'
-            ? spec.enum
-            : (typeof spec.enumPath === 'string' ? spec.enumPath : '')
-        if (!enumPath && typeof spec.default === 'string') {
-            const parts = spec.default.split('.')
+        const rawEnum = ownProp(spec, 'enum')
+        const rawEnumPath = ownProp(spec, 'enumPath')
+        const rawDefault = ownProp(spec, 'default')
+        let enumPath = typeof rawEnum === 'string'
+            ? rawEnum
+            : (typeof rawEnumPath === 'string' ? rawEnumPath : '')
+        if (!enumPath && typeof rawDefault === 'string') {
+            const parts = rawDefault.split('.')
             if (parts.length > 1) {
                 enumPath = parts.slice(0, -1).join('.')
             }
@@ -4333,7 +4337,7 @@ render(o1)`
             const parts = enumPath.split('.')
             let node = this._resolveActiveEnums()
             for (const part of parts) {
-                if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part]) {
+                if (isPlainRecord(node) && Object.hasOwn(node, part) && node[part]) {
                     node = node[part]
                 } else {
                     node = null
@@ -4341,14 +4345,14 @@ render(o1)`
                 }
             }
 
-            if (node && typeof node === 'object') {
+            if (isPlainRecord(node)) {
                 // Build choices for the factory
                 const choices = []
                 const enumEntries = []
                 Object.keys(node).forEach(k => {
                     const fullPath = `${enumPath}.${k}`
                     const enumEntry = node[k]
-                    const numericValue = (enumEntry && typeof enumEntry === 'object' && 'value' in enumEntry)
+                    const numericValue = (enumEntry && typeof enumEntry === 'object' && Object.hasOwn(enumEntry, 'value'))
                         ? enumEntry.value
                         : enumEntry
                     choices.push({
@@ -5178,14 +5182,14 @@ render(o1)`
     initParameterValues(effect) {
         this._parameterValues = {}
         this._shaderOverrides = Object.create(null) // Clear shader overrides when switching effects
-        const globals = effect && typeof effect === 'object' && effect.instance && typeof effect.instance === 'object'
-            ? effect.instance.globals
-            : null
-        if (globals && typeof globals === 'object') {
+        const instance = ownProp(effect, 'instance')
+        const globals = ownProp(instance, 'globals')
+        if (isPlainRecord(globals)) {
             for (const [key, spec] of Object.entries(globals)) {
-                if (spec && typeof spec === 'object' && spec.default !== undefined) {
+                const specDefault = ownProp(spec, 'default')
+                if (specDefault !== undefined) {
                     Object.defineProperty(this._parameterValues, key, {
-                        value: cloneParamValue(spec.default),
+                        value: cloneParamValue(specDefault),
                         writable: true,
                         enumerable: true,
                         configurable: true
@@ -5242,7 +5246,7 @@ render(o1)`
                 for (let i = 0; i < len; i++) {
                     let d
                     try {
-                        if (!(i in diagnostics)) continue
+                        if (!Object.hasOwn(diagnostics, i)) continue
                         d = diagnostics[i]
                     } catch {
                         continue
