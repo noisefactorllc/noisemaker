@@ -166,7 +166,7 @@ export function matchesNearHost(hostSpec, hostIdentity) {
     if (!isPlainRecord(hostIdentity)) return false
     const specPlatform = ownProp(hostSpec, 'platform')
     const idPlatform = ownProp(hostIdentity, 'platform')
-    if (typeof specPlatform !== 'string' || idPlatform !== specPlatform) return false
+    if (typeof specPlatform !== 'string' || !specPlatform.trim() || idPlatform !== specPlatform) return false
     const patterns = ownProp(hostSpec, 'webgl2RendererPatterns')
     if (!Array.isArray(patterns) || patterns.length === 0) return false
     const specVendor = ownProp(hostSpec, 'webgpuVendor')
@@ -176,11 +176,12 @@ export function matchesNearHost(hostSpec, hostIdentity) {
     const renderer = typeof rawRenderer === 'string' ? rawRenderer : ''
     if (!renderer) return false
     const requireHardware = ownProp(hostSpec, 'requireHardwareWebgpu')
+    if (typeof requireHardware !== 'boolean') return false
     if (requireHardware && SOFTWARE_GPU_PATTERN.test(renderer)) return false
     for (let i = 0; i < patterns.length; i++) {
         if (!Object.hasOwn(patterns, i)) return false
         const pattern = patterns[i]
-        if (typeof pattern !== 'string' || !pattern) return false
+        if (typeof pattern !== 'string' || !pattern.trim()) return false
         try {
             if (!new RegExp(pattern, 'i').test(renderer)) return false
         } catch {

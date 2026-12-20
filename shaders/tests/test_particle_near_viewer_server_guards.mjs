@@ -44,3 +44,36 @@ test('portable-viewer-server fileFor rejects malformed URIs, null bytes, and esc
     const resolvedAlias = fileFor('/effect/README.md')
     assert.ok(resolvedAlias && resolvedAlias.endsWith(path.join('shaders', 'portable', 'examples', 'gradient-sweep', 'README.md')))
 })
+
+test('particle-heightmap-near matchesNearHost rejects blank platform, non-boolean requireHardwareWebgpu, and whitespace renderer patterns', () => {
+    const validIdentity = {
+        platform: 'win32',
+        webgl2Renderer: 'ANGLE (NVIDIA)',
+        webgpu: { vendor: 'nvidia', fallback: false },
+    }
+    const validSpec = {
+        platform: 'win32',
+        webgl2RendererPatterns: ['NVIDIA'],
+        webgpuVendor: 'nvidia',
+        requireHardwareWebgpu: true,
+    }
+    assert.equal(matchesNearHost(validSpec, validIdentity), true)
+
+    assert.equal(
+        matchesNearHost({ ...validSpec, platform: '   ' }, { ...validIdentity, platform: '   ' }),
+        false,
+    )
+    assert.equal(
+        matchesNearHost({ ...validSpec, platform: '' }, { ...validIdentity, platform: '' }),
+        false,
+    )
+
+    const { requireHardwareWebgpu: _omitted, ...missingRequire } = validSpec
+    assert.equal(matchesNearHost(missingRequire, validIdentity), false)
+    assert.equal(matchesNearHost({ ...validSpec, requireHardwareWebgpu: 0 }, validIdentity), false)
+    assert.equal(matchesNearHost({ ...validSpec, requireHardwareWebgpu: 'true' }, validIdentity), false)
+    assert.equal(matchesNearHost({ ...validSpec, requireHardwareWebgpu: null }, validIdentity), false)
+
+    assert.equal(matchesNearHost({ ...validSpec, webgl2RendererPatterns: [' '] }, validIdentity), false)
+    assert.equal(matchesNearHost({ ...validSpec, webgl2RendererPatterns: ['   '] }, validIdentity), false)
+})
