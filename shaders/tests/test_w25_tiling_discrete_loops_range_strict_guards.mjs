@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import * as tiling from '../../scripts/check-w25-tiling.mjs'
 import { parseDiscreteIntArgs } from '../../scripts/check-w25-discrete-ints.mjs'
@@ -21,4 +22,25 @@ test('check-w25-discrete-ints.mjs, check-w25-loops.mjs, and check-w25-noise-rang
     assert.throws(() => parseLoopCheckArgs(['--effect', 'synth/noise\0bad']), /without NUL bytes|NUL/i)
     assert.throws(() => parseLoopCheckArgs(['--dsl', 'search synth\0']), /without NUL bytes|NUL/i)
     assert.throws(() => parseNoiseRangeArgs(['--effect', 'synth/noise\0bad']), /without NUL bytes|NUL/i)
+})
+
+test('check-w25-tiling.mjs rejects malformed effectId segments, non-string --effects values, and non-string isDirectEntry argv1', () => {
+    for (const badId of ['blur', '/blur', 'filter/', '   /blur', 'filter/   ', 'a/b/c']) {
+        assert.throws(() => tiling.buildTilingCheckDsl(badId, { func: 'blur' }), TypeError)
+    }
+
+    assert.throws(() => tiling.parseTilingArgs(['--effects', 123]), TypeError)
+    assert.throws(() => tiling.parseTilingArgs(['--effects', null]), TypeError)
+    assert.throws(() => tiling.parseTilingArgs(['--effects', {}]), TypeError)
+    assert.throws(() => tiling.parseTilingArgs(['--effects']), /--effects requires/)
+
+    assert.equal(typeof tiling.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../../scripts/check-w25-tiling.mjs', import.meta.url))
+    assert.equal(tiling.isDirectEntry(scriptPath), true)
+    assert.equal(tiling.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(tiling.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(tiling.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(tiling.isDirectEntry(''), false)
+    assert.equal(tiling.isDirectEntry(null), false)
+    assert.equal(tiling.isDirectEntry(123), false)
 })

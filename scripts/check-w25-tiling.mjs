@@ -129,7 +129,11 @@ export function buildTilingCheckDsl(effectId, instance) {
     if (typeof func !== 'string' || !func.trim() || func.includes('\0')) {
         throw new TypeError(`effect definition for '${effectId}' must declare a non-empty func without NUL bytes`)
     }
-    const [ns] = effectId.split('/')
+    const parts = effectId.split('/')
+    if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) {
+        throw new TypeError(`effectId must be a 'namespace/name' string: ${effectId}`)
+    }
+    const [ns] = parts
 
     if (effectId === 'synth/remap') {
         return [
@@ -627,7 +631,18 @@ export function parseTilingArgs(args = []) {
             }
             skipGitCheck = true
         } else if (arg === '--effects' || arg.startsWith('--effects=')) {
-            const raw = arg === '--effects' ? (Object.hasOwn(args, ++i) ? args[i] : undefined) : arg.slice('--effects='.length)
+            let raw
+            if (arg === '--effects') {
+                i += 1
+                if (i < args.length && Object.hasOwn(args, i)) {
+                    if (typeof args[i] !== 'string') {
+                        throw new TypeError('parseTilingArgs requires string arguments')
+                    }
+                    raw = args[i]
+                }
+            } else {
+                raw = arg.slice('--effects='.length)
+            }
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
                 throw new Error('--effects requires a comma-separated list of effect IDs')
             }
@@ -657,8 +672,8 @@ export function parseTilingArgs(args = []) {
     return { staticOnly, writeExpected, skipGitCheck, effects }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
