@@ -55,6 +55,14 @@ const collections = new Map([
 
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const UNSAFE_ZIP_SEGMENTS = new Set(['.', '..', '', '__proto__', 'prototype', 'constructor'])
+function hasControlChar(text) {
+    for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i)
+        if (code <= 0x1f || code === 0x7f) return true
+    }
+    return false
+}
 
 /**
  * Export a collection member with its original user identity. Keep the
@@ -67,7 +75,11 @@ export function collectionPackage(dir, output) {
     if (typeof output !== 'string' || !output.trim() || output.includes('\0')) {
         throw new TypeError('collectionPackage requires a non-empty output string without NUL bytes')
     }
-    const def = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
+    const defPath = path.join(dir, 'definition.json')
+    if (!fs.existsSync(defPath) || !fs.statSync(defPath).isFile()) {
+        throw new Error(`Catalog definition.json must be a regular file: ${defPath}`)
+    }
+    const def = JSON.parse(fs.readFileSync(defPath, 'utf8'))
     const namespace = ownProp(def, 'namespace')
     const func = ownProp(def, 'func')
     const collection = collections.get(namespace)
@@ -112,6 +124,9 @@ export function collectionPackage(dir, output) {
 export function packageEntries(dir) {
     if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
         throw new TypeError('packageEntries requires a non-empty directory path without NUL bytes')
+    }
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+        throw new Error(`Effect directory not found: ${dir}`)
     }
     const entries = []
     const walk = (folder, prefix) => {
@@ -217,13 +232,17 @@ export function zipEntries(entries) {
         if (file.includes('\0')) {
             throw new Error('Unsafe ZIP entry file path: must not contain NUL bytes')
         }
-        if (name.includes('\0') || name.includes('\\') || name.startsWith('/') || name.split('/').some(seg => seg === '..' || seg === '.' || seg === '')) {
+        if (hasControlChar(name) || name.includes('\\') || name.startsWith('/') || name.split('/').some(seg => UNSAFE_ZIP_SEGMENTS.has(seg))) {
             throw new Error(`Unsafe ZIP entry name: ${name}`)
         }
         if (seenNames.has(name)) {
             throw new Error(`Duplicate ZIP entry name: ${name}`)
         }
         seenNames.add(name)
+        const fileStat = fs.statSync(file)
+        if (!fileStat.isFile()) {
+            throw new Error(`ZIP entry file must be a regular file: ${file}`)
+        }
         let data = fs.readFileSync(file)
         // Catalog definitions may carry catalog-only paramAliases; Portable
         // packages reject paramAliases on load, so strip it when packaging.
@@ -243,7 +262,7 @@ export function zipEntries(entries) {
         if (nameBytes.length > 0xffff) {
             throw new Error(`filename is too long for a ZIP archive: ${name}`)
         }
-        const { time, date } = dosDateTime(fs.statSync(file).mtime)
+        const { time, date } = dosDateTime(fileStat.mtime)
         const crc = crc32(data)
         if (data.length > 0xfffffffe || compressed.length > 0xfffffffe || offset > 0xfffffffe) {
             throw new Error(`${name} is too large for a ZIP archive without ZIP64`)
@@ -310,6 +329,9 @@ export function packagePortable(effectDir, outputPath) {
     }
     if (!fs.existsSync(effectDir) || !fs.statSync(effectDir).isDirectory()) {
         throw new Error(`Effect directory not found: ${effectDir}`)
+    }
+    if (fs.existsSync(outputPath) && fs.statSync(outputPath).isDirectory()) {
+        throw new Error(`Output path must not be a directory: ${outputPath}`)
     }
     let archive
     const dir = fs.realpathSync(effectDir)

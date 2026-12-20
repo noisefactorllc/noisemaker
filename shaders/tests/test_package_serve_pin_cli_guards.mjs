@@ -57,6 +57,23 @@ test('package-portable validates CLI flags, safe collection func names, and ZIP 
         assert.throws(() => zipEntries([['/abs.txt', sample]]), /Unsafe ZIP entry/)
         assert.throws(() => zipEntries([['dir\\file.txt', sample]]), /Unsafe ZIP entry/)
         assert.throws(() => zipEntries([['dup.txt', sample], ['dup.txt', sample]]), /Duplicate ZIP entry/)
+        assert.throws(() => zipEntries([['__proto__/evil.txt', sample]]), /Unsafe ZIP entry/)
+        assert.throws(() => zipEntries([['prototype/evil.txt', sample]]), /Unsafe ZIP entry/)
+        assert.throws(() => zipEntries([['constructor/evil.txt', sample]]), /Unsafe ZIP entry/)
+        assert.throws(() => zipEntries([['bad\x01name.txt', sample]]), /Unsafe ZIP entry/)
+        assert.throws(() => zipEntries([['dir.txt', tmp]]), /must be a regular file/)
+        assert.throws(() => pkgPortable.packageEntries(sample), /Effect directory not found/)
+
+        const dirDefColl = path.join(tmp, 'dir-def-coll')
+        fs.mkdirSync(path.join(dirDefColl, ['definition', 'json'].join('.')), { recursive: true })
+        assert.throws(() => collectionPackage(dirDefColl, path.join(tmp, 'out-dir-def')), /must be a regular file/)
+
+        const validFx = path.join(tmp, 'valid-fx')
+        fs.mkdirSync(path.join(validFx, 'glsl'), { recursive: true })
+        fs.writeFileSync(path.join(validFx, 'glsl', 'main.glsl'), 'void main() {}')
+        const outDir = path.join(tmp, 'existing-out-dir')
+        fs.mkdirSync(outDir)
+        assert.throws(() => pkgPortable.packagePortable(validFx, outDir), /Output path must not be a directory/)
 
         const badColl = path.join(tmp, 'bad-coll')
         fs.mkdirSync(badColl)
