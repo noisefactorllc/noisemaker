@@ -244,3 +244,39 @@ test('validateEffectDefinition preserves Effect subclass prototype hooks and get
     const badErrors = validateEffectDefinition(new BadHookEffect())
     assert.ok(badErrors.some(e => e.includes('"onUpdate" must be a function')), `expected subclass hook check, got ${badErrors}`)
 })
+
+test('validateEffectDefinition guards one-sided range bounds, dim specs, and thrown non-Error objects under Object.prototype pollution', () => {
+    withProtoProps(
+        {
+            min: [999],
+            max: [-999],
+            clamp: 'not-an-object',
+            power: 'not-a-number',
+            multiply: 'not-a-number',
+            scale: -1,
+            screenDivide: 123,
+            message: 'polluted-error-message',
+        },
+        () => {
+            const oneSided = validDef({
+                globals: {
+                    lowOnly: { type: 'float', min: 0, default: 0.5 },
+                    highOnly: { type: 'float', max: 1, default: 0.5 },
+                },
+                textures: {
+                    scaled: { width: { scale: 0.5 }, height: { param: 'lowOnly' } },
+                },
+            })
+            assert.deepEqual(validateEffectDefinition(oneSided), [])
+
+            const throwingDef = {
+                get name() {
+                    throw {}
+                },
+            }
+            const thrownErrors = validateEffectDefinition(throwingDef)
+            assert.equal(thrownErrors.length, 1)
+            assert.ok(!thrownErrors[0].includes('polluted-error-message'), `unexpected polluted message: ${thrownErrors[0]}`)
+        },
+    )
+})

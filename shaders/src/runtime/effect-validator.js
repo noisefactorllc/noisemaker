@@ -629,7 +629,7 @@ function validateRangeBounds(spec, errors, label) {
     const type = typeof rawType === 'string' ? rawType : null
     const dims = rangeDims(type)
 
-    const boundValues = {}
+    const boundValues = Object.create(null)
     for (const field of ['min', 'max']) {
         const value = ownProp(spec, field)
         if (value === undefined) continue
@@ -1291,7 +1291,9 @@ function validatePass(source, pass, index, errors, context) {
 function formatThrownError(error) {
     if (error !== null && (typeof error === 'object' || typeof error === 'function')) {
         try {
-            const message = error.message
+            const message = isObj(error)
+                ? nonObjectProtoProp(error, 'message')
+                : (Object.hasOwn(error, 'message') ? error.message : undefined)
             if (message !== undefined && message !== null) return formatDiagnosticValue(message)
         } catch {
             // Fall through to formatting the thrown value directly.
