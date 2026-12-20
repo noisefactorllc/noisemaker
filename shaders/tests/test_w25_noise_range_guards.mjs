@@ -2,12 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+    collectRequiredCatalogEffects,
     computeReferenceTolerance,
     decodeRawTextureValues,
     encodeFloat16,
     evaluateNoiseRangeGrid,
     measureChannelPercentiles,
     percentile,
+    renderNoiseCaseDsl,
     resolveActiveTolerances,
 } from '../../scripts/lib/w25-noise-range.mjs'
 
@@ -103,4 +105,97 @@ test('percentile, measureChannelPercentiles, computeReferenceTolerance, and eval
             channels: ['r'],
         }),
     ), /Missing reference, tolerance, or observation/)
+})
+
+function makeThrowingTagObject() {
+    const obj = Object.create(null)
+    Object.defineProperty(obj, Symbol.toStringTag, {
+        get() {
+            throw new Error('toStringTag boom')
+        },
+    })
+    return obj
+}
+
+test('w25-noise-range rejects BigInt typed arrays in percentile and measureChannelPercentiles', () => {
+    assert.throws(() => percentile(new BigInt64Array([1n, 2n]), 0.5), TypeError)
+    assert.throws(() => percentile(new BigUint64Array([1n, 2n]), 0.5), TypeError)
+    assert.throws(() => measureChannelPercentiles(new BigInt64Array([1n, 2n, 3n, 4n])), TypeError)
+    assert.throws(() => measureChannelPercentiles(new BigUint64Array([1n, 2n, 3n, 4n])), TypeError)
+})
+
+test('w25-noise-range formats Symbol, null-prototype, and throwing-toStringTag arguments safely', () => {
+    const badTag = makeThrowingTagObject()
+    const sym = Symbol('x')
+
+    for (const bad of [sym, badTag]) {
+        assert.throws(
+            () => decodeRawTextureValues(new Uint8Array(4), bad),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Unsupported raw texture format/.test(err.message),
+        )
+        assert.throws(
+            () => percentile([0, 1], bad),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Percentile must be in \[0, 1\]/.test(err.message),
+        )
+        assert.throws(
+            () => percentile([bad, 1], 0.5),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Non-finite value/.test(err.message),
+        )
+        assert.throws(
+            () => measureChannelPercentiles(new Float64Array([0, 0.25, 0.5, 1]), { low: bad }),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Invalid percentile bounds/.test(err.message),
+        )
+        assert.throws(
+            () => measureChannelPercentiles(new Float64Array([0, 0.25, 0.5, 1]), { channels: [bad] }),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Unknown channel/.test(err.message),
+        )
+        assert.throws(
+            () => measureChannelPercentiles([bad, 0.25, 0.5, 1], { channels: ['r'] }),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Non-finite sample/.test(err.message),
+        )
+        assert.throws(
+            () => computeReferenceTolerance([{ r: { p005: 0, p995: 1 } }], [bad]),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Missing or non-finite channel/.test(err.message),
+        )
+        assert.throws(
+            () => evaluateNoiseRangeGrid({
+                reference: { r: { p005: 0.1, p995: 0.9 } },
+                tolerances: { r: { p005Spread: 0.05, p995Spread: 0.05 } },
+                gridMeasurements: [{ setting: { octaves: 1, ridges: false }, percentiles: { r: { p005: 0.1, p995: 0.9 } } }],
+                channels: [bad],
+            }),
+            (err) => err instanceof Error && !(err instanceof TypeError) && /Missing reference, tolerance, or observation/.test(err.message),
+        )
+        assert.equal(
+            typeof renderNoiseCaseDsl({ dslTemplate: '{seed}:{octaves}:{ridges}' }, { seed: bad, octaves: 1, ridges: false }),
+            'string',
+        )
+    }
+
+    const resSymObs = evaluateNoiseRangeGrid({
+        reference: { r: { p005: 0.1, p995: 0.9 } },
+        tolerances: { r: { p005Spread: 0.05, p995Spread: 0.05 } },
+        gridMeasurements: [{ setting: { octaves: 2, ridges: false }, percentiles: { r: { p005: sym, p995: 1n } } }],
+        channels: ['r'],
+    })
+    assert.equal(resSymObs.passed, false)
+    assert.equal(resSymObs.violations.length, 2)
+})
+
+test('collectRequiredCatalogEffects skips sparse array holes under Array.prototype pollution', () => {
+    Object.defineProperty(Array.prototype, 0, {
+        value: 'synth/polluted',
+        configurable: true,
+        writable: true,
+    })
+    try {
+        const sparseIds = new Array(2)
+        sparseIds[1] = 'synth/noise'
+        assert.deepEqual(
+            collectRequiredCatalogEffects(sparseIds, { cases: {} }),
+            ['synth/noise'],
+        )
+    } finally {
+        delete Array.prototype[0]
+    }
 })

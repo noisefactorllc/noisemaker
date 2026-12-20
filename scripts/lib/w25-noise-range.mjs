@@ -15,6 +15,19 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function formatValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 /**
  * Decode an IEEE-754 binary16 (half-float) 16-bit unsigned integer to a JS number.
  * Preserves signed zero, subnormals, negative values, values > 1, Inf and NaN.
@@ -62,7 +75,7 @@ export function encodeFloat16(value) {
  * negative and > 1 float values and refusing any non-finite sample.
  */
 export function decodeRawTextureValues(bytes, format) {
-    const normalized = String(format || '').toLowerCase()
+    const normalized = typeof format === 'string' ? format.toLowerCase() : ''
     let view
     if (bytes instanceof Uint8Array) {
         view = bytes
@@ -92,12 +105,12 @@ export function decodeRawTextureValues(bytes, format) {
         out = new Float64Array(view.byteLength)
         for (let i = 0; i < view.byteLength; i++) out[i] = view[i] / 255
     } else {
-        throw new Error(`Unsupported raw texture format: ${format}`)
+        throw new Error(`Unsupported raw texture format: ${formatValue(format)}`)
     }
 
     for (let i = 0; i < out.length; i++) {
         if (!Number.isFinite(out[i])) {
-            throw new Error(`Non-finite texture sample (${out[i]}) at element ${i} in format ${format}`)
+            throw new Error(`Non-finite texture sample (${out[i]}) at element ${i} in format ${formatValue(format)}`)
         }
     }
     return out
@@ -111,13 +124,13 @@ export function percentile(values, p) {
         throw new TypeError('percentile requires an array or typed array of numbers')
     }
     if (values.length === 0) throw new Error('Cannot compute percentile of empty array')
-    if (!(p >= 0 && p <= 1)) throw new Error(`Percentile must be in [0, 1], got ${p}`)
+    if (typeof p !== 'number' || !(p >= 0 && p <= 1)) throw new Error(`Percentile must be in [0, 1], got ${formatValue(p)}`)
     const isArr = Array.isArray(values)
     const copy = new Float64Array(values.length)
     for (let i = 0; i < values.length; i++) {
         const v = isArr && !Object.hasOwn(values, i) ? undefined : values[i]
         if (typeof v !== 'number' || !Number.isFinite(v)) {
-            throw new Error(`Non-finite value (${v}) at index ${i} in percentile`)
+            throw new Error(`Non-finite value (${formatValue(v)}) at index ${i} in percentile`)
         }
         copy[i] = v
     }
@@ -134,7 +147,12 @@ export function percentile(values, p) {
  * Compute 0.5th and 99.5th percentiles independently for each requested RGBA channel.
  */
 function isNumericBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
 }
 
 export function measureChannelPercentiles(rgbaValues, options = {}) {
@@ -154,8 +172,11 @@ export function measureChannelPercentiles(rgbaValues, options = {}) {
     if (!rgbaValues || rgbaValues.length === 0 || rgbaValues.length % 4 !== 0) {
         throw new Error('rgbaValues must be a non-empty array whose length is a multiple of 4')
     }
-    if (!(low >= 0 && low <= 1) || !(high >= 0 && high <= 1) || low > high) {
-        throw new Error(`Invalid percentile bounds: low=${low}, high=${high}`)
+    if (
+        typeof low !== 'number' || typeof high !== 'number'
+        || !(low >= 0 && low <= 1) || !(high >= 0 && high <= 1) || low > high
+    ) {
+        throw new Error(`Invalid percentile bounds: low=${formatValue(low)}, high=${formatValue(high)}`)
     }
     const pixelCount = rgbaValues.length / 4
     const rgbaIsArr = Array.isArray(rgbaValues)
@@ -163,12 +184,12 @@ export function measureChannelPercentiles(rgbaValues, options = {}) {
     for (let chIdx = 0; chIdx < channels.length; chIdx++) {
         const channel = Object.hasOwn(channels, chIdx) ? channels[chIdx] : undefined
         const offset = typeof channel === 'string' && Object.hasOwn(CHANNEL_INDEX, channel) ? CHANNEL_INDEX[channel] : undefined
-        if (offset === undefined) throw new Error(`Unknown channel ${channel}`)
+        if (offset === undefined) throw new Error(`Unknown channel ${formatValue(channel)}`)
         const samples = new Float64Array(pixelCount)
         for (let i = 0; i < pixelCount; i++) {
             const idx = i * 4 + offset
             const v = rgbaIsArr && !Object.hasOwn(rgbaValues, idx) ? undefined : rgbaValues[idx]
-            if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`Non-finite sample ${v} on channel ${channel}`)
+            if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`Non-finite sample ${formatValue(v)} on channel ${channel}`)
             samples[i] = v
         }
         const sorted = samples.sort()
@@ -200,6 +221,9 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
     const tolerances = {}
     for (let chIdx = 0; chIdx < channels.length; chIdx++) {
         const channel = Object.hasOwn(channels, chIdx) ? channels[chIdx] : undefined
+        if (typeof channel !== 'string' || !channel) {
+            throw new Error(`Missing or non-finite channel ${formatValue(channel)} in reference measurement`)
+        }
         let min005 = Infinity
         let max005 = -Infinity
         let sum005 = 0
@@ -212,7 +236,7 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
             const p005 = ownProp(c, 'p005')
             const p995 = ownProp(c, 'p995')
             if (typeof p005 !== 'number' || !Number.isFinite(p005) || typeof p995 !== 'number' || !Number.isFinite(p995)) {
-                throw new Error(`Missing or non-finite channel ${channel} in reference measurement`)
+                throw new Error(`Missing or non-finite channel ${formatValue(channel)} in reference measurement`)
             }
             if (p005 < min005) min005 = p005
             if (p005 > max005) max005 = p005
@@ -264,11 +288,14 @@ export function evaluateNoiseRangeGrid(options = {}) {
         const setting = ownProp(entry, 'setting')
         for (let chIdx = 0; chIdx < channels.length; chIdx++) {
             const channel = Object.hasOwn(channels, chIdx) ? channels[chIdx] : undefined
+            if (typeof channel !== 'string' || !channel) {
+                throw new Error(`Missing reference, tolerance, or observation for channel ${formatValue(channel)}`)
+            }
             const ref = ownProp(reference, channel)
             const tol = ownProp(tolerances, channel)
             const obs = ownProp(entryPercentiles, channel)
             if (!isPlainObject(ref) || !isPlainObject(tol) || !isPlainObject(obs)) {
-                throw new Error(`Missing reference, tolerance, or observation for channel ${channel}`)
+                throw new Error(`Missing reference, tolerance, or observation for channel ${formatValue(channel)}`)
             }
             const p005Spread = ownProp(tol, 'p005Spread')
             const p995Spread = ownProp(tol, 'p995Spread')
@@ -276,14 +303,18 @@ export function evaluateNoiseRangeGrid(options = {}) {
                 typeof p005Spread !== 'number' || !Number.isFinite(p005Spread) || p005Spread < 0
                 || typeof p995Spread !== 'number' || !Number.isFinite(p995Spread) || p995Spread < 0
             ) {
-                throw new RangeError(`evaluateNoiseRangeGrid tolerances for channel ${channel} must be non-negative finite numbers`)
+                throw new RangeError(`evaluateNoiseRangeGrid tolerances for channel ${formatValue(channel)} must be non-negative finite numbers`)
             }
             const obsP005 = ownProp(obs, 'p005')
             const obsP995 = ownProp(obs, 'p995')
             const refP005 = ownProp(ref, 'p005')
             const refP995 = ownProp(ref, 'p995')
-            const diff005 = Math.abs(obsP005 - refP005)
-            const diff995 = Math.abs(obsP995 - refP995)
+            const diff005 = (typeof obsP005 === 'number' && typeof refP005 === 'number')
+                ? Math.abs(obsP005 - refP005)
+                : Number.NaN
+            const diff995 = (typeof obsP995 === 'number' && typeof refP995 === 'number')
+                ? Math.abs(obsP995 - refP995)
+                : Number.NaN
             if (!(diff005 <= p005Spread + 1e-12)) {
                 violations.push({
                     setting,
@@ -331,9 +362,9 @@ export function renderNoiseCaseDsl(caseSpec, params) {
         }
     }
     return dslTemplate
-        .replace(/\{seed\}/g, String(seed))
-        .replace(/\{octaves\}/g, String(octaves))
-        .replace(/\{ridges\}/g, String(ridges))
+        .replace(/\{seed\}/g, () => formatValue(seed))
+        .replace(/\{octaves\}/g, () => formatValue(octaves))
+        .replace(/\{ridges\}/g, () => formatValue(ridges))
 }
 
 export function readNoiseRangeCases(repoRoot = REPO_ROOT) {
@@ -440,7 +471,15 @@ export function collectRequiredCatalogEffects(effectIds, doc) {
     const rawCases = ownProp(doc, 'cases')
     const cases = isPlainObject(rawCases) ? rawCases : null
     const needed = new Set()
-    for (const id of effectIds) {
+    const idList = []
+    if (Array.isArray(effectIds)) {
+        for (let i = 0; i < effectIds.length; i++) {
+            if (Object.hasOwn(effectIds, i)) idList.push(effectIds[i])
+        }
+    } else {
+        for (const id of effectIds) idList.push(id)
+    }
+    for (const id of idList) {
         if (typeof id !== 'string' || !id) continue
         if (!id.startsWith('user/')) needed.add(id)
         const spec = cases ? ownProp(cases, id) : undefined
