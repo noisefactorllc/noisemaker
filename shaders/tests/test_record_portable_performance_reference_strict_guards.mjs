@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -83,4 +85,51 @@ test('recordPerformanceReference rejects malformed repo, options, paths, and eff
         () => recordPerformanceReference(REPO_ROOT, { output: '/tmp/o.json', bundles: '/tmp/b', effects: ['synth/noise\0x'] }),
         /NUL/i
     )
+})
+
+test('record-portable-performance-reference rejects sparse arrays and inherited indexes', async (t) => {
+    const { parseReferenceCliArgs, recordPerformanceReference } = await import(SCRIPT_URL)
+    const withProto0 = async (value, fn) => {
+        Object.defineProperty(Object.prototype, 0, { value, configurable: true, writable: true, enumerable: true })
+        try {
+            return await fn()
+        } finally {
+            delete Object.prototype[0]
+        }
+    }
+
+    const sparseArgs = new Array(1)
+    await withProto0('--help', async () => {
+        assert.throws(() => parseReferenceCliArgs(sparseArgs), TypeError)
+    })
+
+    const sparseEffects = new Array(1)
+    await withProto0('synth/noise', async () => {
+        await assert.rejects(
+            () => recordPerformanceReference(REPO_ROOT, { output: '/tmp/o.json', bundles: '/tmp/b', effects: sparseEffects }),
+            TypeError
+        )
+    })
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-perf-ref-sparse-'))
+    try {
+        const fixturesDir = path.join(tmp, 'shaders/tests/fixtures/portable')
+        fs.mkdirSync(fixturesDir, { recursive: true })
+        fs.writeFileSync(path.join(fixturesDir, 'catalog-baseline.json'), '{"marker":"cat"}')
+        fs.writeFileSync(path.join(fixturesDir, 'render-cases.json'), '{"cases":{"synth/noise":{}}}')
+        const realParse = JSON.parse
+        const sparseCatalogIds = new Array(1)
+        t.mock.method(JSON, 'parse', (...args) => {
+            if (String(args[0]) === '{"marker":"cat"}') return { effectIds: sparseCatalogIds, sourceSha: '0'.repeat(40) }
+            return realParse(...args)
+        })
+        await withProto0('synth/noise', async () => {
+            await assert.rejects(
+                () => recordPerformanceReference(tmp, { output: path.join(tmp, 'out.json'), bundles: tmp }),
+                TypeError
+            )
+        })
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })

@@ -58,10 +58,11 @@ function assertEffectsArray(effects) {
     if (!Array.isArray(effects)) {
         throw new TypeError('effects must be an array of effect IDs')
     }
-    for (const id of effects) {
-        if (typeof id !== 'string') {
+    for (let i = 0; i < effects.length; i++) {
+        if (!Object.hasOwn(effects, i) || typeof effects[i] !== 'string') {
             throw new TypeError('effect IDs must be strings')
         }
+        const id = effects[i]
         if (!id.trim()) {
             throw new Error('effect IDs must be non-empty strings')
         }
@@ -85,8 +86,8 @@ export function parseReferenceCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseReferenceCliArgs requires an argument array')
     }
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }
@@ -152,6 +153,7 @@ export async function recordPerformanceReference(repo, options) {
     assert.ok(isPlainRecord(catalog), 'catalog-baseline.json must be a JSON object')
     const catalogEffectIds = ownProp(catalog, 'effectIds')
     assert.ok(Array.isArray(catalogEffectIds), 'catalog-baseline.json effectIds must be an array')
+    assertEffectsArray(catalogEffectIds)
     const rawCasesFile = JSON.parse(fs.readFileSync(path.join(repo, 'shaders/tests/fixtures/portable/render-cases.json')))
     const cases = isPlainRecord(rawCasesFile) ? ownProp(rawCasesFile, 'cases') : null
     assert.ok(isPlainRecord(cases), 'render-cases.json cases must be a JSON object')
