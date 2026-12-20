@@ -158,6 +158,9 @@ export async function discreteIntProblems(repoRoot = REPO_ROOT, options = {}) {
     }
     const opts = isPlainRecord(options) ? options : {}
     const approvedParams = ownOr(opts, 'approvedParams', APPROVED_DISCRETE_INT_PARAMS)
+    if (!Array.isArray(approvedParams)) {
+        throw new TypeError('discreteIntProblems approvedParams must be an array')
+    }
     if (!isDirectory(repoRoot)) {
         throw new Error(`discreteIntProblems requires an existing repoRoot directory: ${repoRoot}`)
     }
@@ -169,11 +172,13 @@ export function parseIntegerMathArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseIntegerMathArgs requires an argument array')
     }
-    let writeExpected = false
     for (let i = 0; i < argv.length; i++) {
         if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseIntegerMathArgs entries must be strings')
         }
+    }
+    let writeExpected = false
+    for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (arg === '--write-expected') {
             if (writeExpected) {

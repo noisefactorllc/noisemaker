@@ -163,3 +163,24 @@ test('check-w25-starters.mjs rejects non-object scopeSets, duplicate starter IDs
     assert.equal(startersMod.isDirectEntry({}), false)
     assert.equal(startersMod.isDirectEntry(123), false)
 })
+
+test('check-w25-integer-math.mjs validates trailing CLI entries and approvedParams type upfront before directory checks', async () => {
+    assert.throws(() => parseIntegerMathArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseIntegerMathArgs(['--write-expected', '--write-expected', 123]), TypeError)
+    const trailingHole = ['--unknown', undefined]
+    delete trailingHole[1]
+    Object.defineProperty(Array.prototype, 1, { value: '--write-expected', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseIntegerMathArgs(trailingHole), TypeError)
+    } finally {
+        delete Array.prototype[1]
+    }
+
+    const missingRoot = path.join(os.tmpdir(), `w25-intmath-upfront-${process.pid}-missing`)
+    for (const badApproved of [null, 'bad', 123, {}]) {
+        await assert.rejects(
+            () => discreteIntProblems(missingRoot, { approvedParams: badApproved }),
+            (err) => err instanceof TypeError && /approvedParams must be an array/.test(err.message),
+        )
+    }
+})
