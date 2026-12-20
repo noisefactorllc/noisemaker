@@ -120,3 +120,79 @@ test('repro-noise-hang.mjs imports cleanly and validates CLI args, URLs, and com
     assert.equal(top[0].total, 42.5)
     assert.equal(top[1].total, 5.2)
 })
+
+test('gauntlet.mjs guards null-proto formatVal, non-string isDirectEntry, and writeCsv own/dense/string invariants', async () => {
+    const gauntlet = await import(GAUNTLET_URL)
+    const nullProto = Object.create(null)
+
+    assert.throws(() => gauntlet.urlForEffect('synth/noise', nullProto), { name: 'RangeError', message: /\[unprintable\]/ })
+    assert.equal(gauntlet.isDirectEntry(123), false)
+    assert.equal(gauntlet.isDirectEntry(Symbol('argv1')), false)
+    assert.equal(gauntlet.isDirectEntry({}), false)
+    assert.equal(gauntlet.isDirectEntry('gauntlet\0.mjs'), false)
+
+    const validRow = {
+        effectId: 'synth/noise',
+        status: 'ok',
+        pipelineMs: 10,
+        worstProgramMs: 5.5,
+        sumProgramMs: 5.5,
+        programCount: 1,
+        errorCount: 0,
+        compileLines: ['[compile-glsl n] total=5.5ms'],
+    }
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-gauntlet-guards-'))
+    try {
+        const csvFile = path.join(tmpDir, 'out.csv')
+        assert.throws(() => gauntlet.writeCsv(csvFile, [], nullProto), { name: 'RangeError', message: /\[unprintable\]/ })
+
+        const sparseResults = new Array(1)
+        Object.setPrototypeOf(sparseResults, Object.assign(Object.create(Array.prototype), { 0: validRow }))
+        assert.throws(() => gauntlet.writeCsv(csvFile, sparseResults, 'glsl'), TypeError)
+
+        const arrayRow = Object.assign([], validRow)
+        assert.throws(() => gauntlet.writeCsv(csvFile, [arrayRow], 'glsl'), TypeError)
+
+        const inheritedMetrics = Object.create(validRow)
+        inheritedMetrics.effectId = 'synth/noise'
+        inheritedMetrics.status = 'ok'
+        assert.throws(() => gauntlet.writeCsv(csvFile, [inheritedMetrics], 'glsl'), RangeError)
+
+        assert.throws(
+            () => gauntlet.writeCsv(csvFile, [{ ...validRow, pipelineMs: Symbol('p') }], 'glsl'),
+            { name: 'RangeError', message: /Symbol\(p\)/ }
+        )
+        assert.throws(
+            () => gauntlet.writeCsv(csvFile, [{ ...validRow, pipelineMs: nullProto }], 'glsl'),
+            { name: 'RangeError', message: /\[unprintable\]/ }
+        )
+
+        const inheritedMeta = Object.create({ effectId: 'synth/noise', status: 'ok' })
+        Object.assign(inheritedMeta, { pipelineMs: 1, worstProgramMs: 1, sumProgramMs: 1, programCount: 1, errorCount: 0 })
+        assert.throws(() => gauntlet.writeCsv(csvFile, [inheritedMeta], 'glsl'), TypeError)
+        assert.throws(() => gauntlet.writeCsv(csvFile, [{ ...validRow, effectId: Symbol('e') }], 'glsl'), TypeError)
+        assert.throws(() => gauntlet.writeCsv(csvFile, [{ ...validRow, status: nullProto }], 'glsl'), TypeError)
+
+        const sparseCompile = new Array(1)
+        Object.setPrototypeOf(sparseCompile, Object.assign(Object.create(Array.prototype), { 0: '[compile-glsl x] total=1ms' }))
+        assert.throws(() => gauntlet.writeCsv(csvFile, [{ ...validRow, compileLines: sparseCompile }], 'glsl'), TypeError)
+        assert.throws(() => gauntlet.writeCsv(csvFile, [{ ...validRow, compileLines: [Symbol('c')] }], 'glsl'), TypeError)
+
+        const inheritedCompile = Object.create({ compileLines: ['leaked'] })
+        Object.assign(inheritedCompile, {
+            effectId: 'synth/noise',
+            status: 'ok',
+            pipelineMs: 1,
+            worstProgramMs: 1,
+            sumProgramMs: 1,
+            programCount: 1,
+            errorCount: 0,
+        })
+        gauntlet.writeCsv(csvFile, [inheritedCompile], 'glsl')
+        const written = fs.readFileSync(csvFile, 'utf8')
+        assert.equal(written.includes('leaked'), false)
+        assert.match(written, /glsl,synth\/noise,ok,1,1\.0,1\.0,1,0,""\n$/)
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+})

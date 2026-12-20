@@ -47,11 +47,16 @@ const VALID_BACKENDS = new Set(['glsl', 'wgsl'])
 const RESERVED_COMPILE_KEYS = new Set(['kind', 'programId', '__proto__', 'constructor', 'prototype'])
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {
@@ -373,18 +378,40 @@ export function writeCsv(filePath, results, backend) {
         throw new RangeError(`Invalid backend "${formatVal(backend)}": expected glsl or wgsl`)
     }
     const rows = ['backend,effect,status,pipeline_ms,worst_program_ms,sum_program_ms,program_count,error_count,compile_lines']
-    for (const r of results) {
-        if (!r || typeof r !== 'object') {
+    for (let i = 0; i < results.length; i++) {
+        if (!Object.hasOwn(results, i)) {
+            throw new TypeError('writeCsv results array must not contain sparse holes')
+        }
+        const r = results[i]
+        if (!r || typeof r !== 'object' || Array.isArray(r)) {
             throw new TypeError('writeCsv result entries must be objects')
         }
+        const effectId = Object.hasOwn(r, 'effectId') ? r.effectId : undefined
+        const status = Object.hasOwn(r, 'status') ? r.status : undefined
+        if (typeof effectId !== 'string' || !effectId.trim()) {
+            throw new TypeError(`writeCsv requires an own non-empty string effectId (got ${formatVal(effectId)})`)
+        }
+        if (typeof status !== 'string' || !status.trim()) {
+            throw new TypeError(`writeCsv requires an own non-empty string status (got ${formatVal(status)})`)
+        }
         for (const key of ['pipelineMs', 'worstProgramMs', 'sumProgramMs', 'programCount', 'errorCount']) {
-            if (typeof r[key] !== 'number' || !Number.isFinite(r[key])) {
-                throw new RangeError(`writeCsv requires finite numeric ${key} (got ${String(r[key])})`)
+            const val = Object.hasOwn(r, key) ? r[key] : undefined
+            if (typeof val !== 'number' || !Number.isFinite(val)) {
+                throw new RangeError(`writeCsv requires finite numeric ${key} (got ${formatVal(val)})`)
             }
         }
-        const compileLines = Array.isArray(r.compileLines) ? r.compileLines : []
+        const rawCompileLines = Object.hasOwn(r, 'compileLines') ? r.compileLines : undefined
+        const compileLines = []
+        if (Array.isArray(rawCompileLines)) {
+            for (let j = 0; j < rawCompileLines.length; j++) {
+                if (!Object.hasOwn(rawCompileLines, j) || typeof rawCompileLines[j] !== 'string') {
+                    throw new TypeError('writeCsv compileLines entries must be dense strings')
+                }
+                compileLines.push(rawCompileLines[j])
+            }
+        }
         const compileLinesEscaped = compileLines.join(' || ').replace(/"/g, '""')
-        rows.push(`${backend},${r.effectId},${r.status},${r.pipelineMs},${r.worstProgramMs.toFixed(1)},${r.sumProgramMs.toFixed(1)},${r.programCount},${r.errorCount},"${compileLinesEscaped}"`)
+        rows.push(`${backend},${effectId},${status},${r.pipelineMs},${r.worstProgramMs.toFixed(1)},${r.sumProgramMs.toFixed(1)},${r.programCount},${r.errorCount},"${compileLinesEscaped}"`)
     }
     writeFileSync(filePath, rows.join('\n') + '\n', { flag: 'a' })
 }
