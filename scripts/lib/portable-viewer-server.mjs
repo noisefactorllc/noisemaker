@@ -31,7 +31,7 @@ export function captureCanvas(frame) {
         throw new TypeError('captureCanvas requires a Playwright frame with a locator() method')
     }
     const locator = frame.locator('#canvas')
-    if (!locator || typeof locator !== 'object' || typeof locator.screenshot !== 'function') {
+    if (!locator || typeof locator !== 'object' || Array.isArray(locator) || typeof locator.screenshot !== 'function') {
         throw new TypeError('captureCanvas requires frame.locator("#canvas") to provide a screenshot() method')
     }
     return locator.screenshot({ style: CANVAS_SCREENSHOT_STYLE, scale: 'css' })
@@ -119,8 +119,14 @@ export function startPortableViewerServer() {
             res.end('Method not allowed')
             return
         }
+        const rawUrl = req.url === undefined || req.url === null || req.url === '' ? '/' : req.url
+        if (typeof rawUrl !== 'string' || !rawUrl.startsWith('/') || rawUrl.startsWith('//')) {
+            res.writeHead(400, { 'Content-Type': 'text/plain' })
+            res.end('Bad request')
+            return
+        }
         try {
-            const file = resolveServedFile(new URL(req.url || '/', 'http://localhost').pathname)
+            const file = resolveServedFile(new URL(rawUrl, 'http://localhost').pathname)
             if (!file) throw new Error('outside the checkout')
             const body = await readFile(file)
             const ext = path.extname(file).toLowerCase()
@@ -128,13 +134,21 @@ export function startPortableViewerServer() {
             res.writeHead(200, { 'Content-Type': contentType })
             res.end(req.method === 'HEAD' ? undefined : body)
         } catch {
-            res.writeHead(404)
+            res.writeHead(404, { 'Content-Type': 'text/plain' })
             res.end('Not found')
         }
     })
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
+        const onError = (error) => reject(error)
+        server.once('error', onError)
         server.listen(0, '127.0.0.1', () => {
-            const { port } = server.address()
+            server.off('error', onError)
+            const address = server.address()
+            if (!address || typeof address !== 'object' || typeof address.port !== 'number') {
+                reject(new Error('Failed to determine portable viewer server address'))
+                return
+            }
+            const { port } = address
             resolve({ server, port, origin: `http://127.0.0.1:${port}` })
         })
     })
