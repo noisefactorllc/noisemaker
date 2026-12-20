@@ -63,6 +63,17 @@ function formatOptionValue(value) {
     }
 }
 
+function extractErrorMessage(error) {
+    if (error && (typeof error === 'object' || typeof error === 'function')) {
+        try {
+            if (typeof error.message === 'string' && error.message) return error.message
+        } catch {
+            // Fall through to safe formatting on throwing message getter.
+        }
+    }
+    return formatOptionValue(error)
+}
+
 function validateSeamOptions(caller, {
     backend,
     width,
@@ -97,18 +108,32 @@ function validateSeamOptions(caller, {
     if (!Number.isFinite(maxPixelsAbove2) || maxPixelsAbove2 < 0) {
         throw new Error(`Invalid maxPixelsAbove2: ${formatOptionValue(maxPixelsAbove2)}`)
     }
+    let sharedBaseUrl = null
+    let sharedBrowser = null
     if (shared !== null && shared !== undefined) {
-        const sharedBaseUrl = ownProp(shared, 'baseUrl')
-        const sharedBrowser = ownProp(shared, 'browser')
-        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || sharedBaseUrl.includes('\0') || !sharedBrowser || typeof sharedBrowser !== 'object' || Array.isArray(sharedBrowser)) {
+        sharedBaseUrl = ownProp(shared, 'baseUrl')
+        sharedBrowser = ownProp(shared, 'browser')
+        if (!isPlainRecord(shared) || typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || sharedBaseUrl.includes('\0') || !isPlainRecord(sharedBrowser)) {
             throw new TypeError(`${caller} shared must be a plain object with baseUrl and browser`)
+        }
+        if (/\s/.test(sharedBaseUrl)) {
+            throw new TypeError(`${caller} shared.baseUrl must not contain whitespace: ${formatOptionValue(sharedBaseUrl)}`)
+        }
+        let parsedBaseUrl
+        try {
+            parsedBaseUrl = new URL(sharedBaseUrl)
+        } catch {
+            throw new TypeError(`${caller} shared.baseUrl must be a valid http(s) URL: ${formatOptionValue(sharedBaseUrl)}`)
+        }
+        if ((parsedBaseUrl.protocol !== 'http:' && parsedBaseUrl.protocol !== 'https:') || parsedBaseUrl.search || parsedBaseUrl.hash) {
+            throw new TypeError(`${caller} shared.baseUrl must be a valid http(s) base URL without query or fragment: ${formatOptionValue(sharedBaseUrl)}`)
         }
     }
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((name) => BACKENDS.includes(name))) {
         throw new Error(`backend must be webgl2, webgpu or both, not ${formatOptionValue(backend)}`)
     }
-    return requested
+    return { requested, sharedBaseUrl, sharedBrowser }
 }
 
 function readLoopingScopeIds(waves) {
@@ -557,8 +582,8 @@ export async function measureExactLoopSeam(dsl, options = {}) {
  * For stateless effects, renders directly at `time = 0.0` (frame 0) and `time = 1.0` (frame 1).
  */
 export async function measureNoiseLoopSeam(dsl, options = {}) {
-    if (typeof dsl !== 'string' || !dsl.trim()) {
-        throw new TypeError('measureNoiseLoopSeam requires a non-empty DSL string')
+    if (typeof dsl !== 'string' || !dsl.trim() || dsl.includes('\0')) {
+        throw new TypeError('measureNoiseLoopSeam requires a non-empty DSL string without NUL bytes')
     }
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('measureNoiseLoopSeam options must be a plain object')
@@ -581,7 +606,7 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
     if (effectId !== null && (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0'))) {
         throw new TypeError(`Invalid effectId: ${formatOptionValue(effectId)}`)
     }
-    const requested = validateSeamOptions('measureNoiseLoopSeam', {
+    const { requested, sharedBaseUrl, sharedBrowser } = validateSeamOptions('measureNoiseLoopSeam', {
         backend,
         width,
         height,
@@ -594,8 +619,8 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
             throw new TypeError('measureNoiseLoopSeam effects must be an array of non-empty strings')
         }
         for (let i = 0; i < effects.length; i++) {
-            if (!Object.hasOwn(effects, i) || typeof effects[i] !== 'string' || !effects[i].trim()) {
-                throw new TypeError('measureNoiseLoopSeam effects must be an array of non-empty strings')
+            if (!Object.hasOwn(effects, i) || typeof effects[i] !== 'string' || !effects[i].trim() || effects[i].includes('\0')) {
+                throw new TypeError('measureNoiseLoopSeam effects must be an array of non-empty strings without NUL bytes')
             }
         }
     }
@@ -610,9 +635,26 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
             const item = meshInputs[i]
             const itemPath = ownProp(item, 'path')
             const itemMesh = ownProp(item, 'mesh')
-            if (!isPlainRecord(item) || typeof itemPath !== 'string' || !itemPath.trim() || typeof itemMesh !== 'string' || !itemMesh.trim()) {
-                throw new TypeError('measureNoiseLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings')
+            if (
+                !isPlainRecord(item) ||
+                typeof itemPath !== 'string' || !itemPath.trim() || itemPath.includes('\0') ||
+                typeof itemMesh !== 'string' || !itemMesh.trim() || itemMesh.includes('\0')
+            ) {
+                throw new TypeError('measureNoiseLoopSeam meshInputs entries must be { path, mesh } objects with non-empty strings without NUL bytes')
             }
+            if (
+                itemPath.startsWith('/') ||
+                itemPath.includes('\\') ||
+                /\s/.test(itemPath) ||
+                itemPath.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+            ) {
+                throw new TypeError(`measureNoiseLoopSeam meshInputs path must be a normalized relative path: ${formatOptionValue(itemPath)}`)
+            }
+        }
+    }
+    if (shared !== null && shared !== undefined) {
+        if (typeof sharedBrowser.version !== 'function' || typeof sharedBrowser.newPage !== 'function') {
+            throw new TypeError('measureNoiseLoopSeam shared.browser must provide version() and newPage() methods')
         }
     }
     const [
@@ -631,8 +673,8 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
     process.env.SHADE_EFFECTS_DIR ??= path.join(root, 'shaders/effects')
     const ownsSession = !shared
     let releaseServer = null
-    let baseUrl = shared?.baseUrl ?? null
-    let browser = shared?.browser ?? null
+    let baseUrl = sharedBaseUrl
+    let browser = sharedBrowser
     const backends = []
 
     try {
@@ -699,7 +741,7 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
                     browser: browserBuild,
                 })
             } catch (error) {
-                const cause = String(error.message).replace(/^page\.evaluate: (Error: )?/, '').split('\n').filter((line) => !/^\s+at /.test(line)).join('; ')
+                const cause = extractErrorMessage(error).replace(/^page\.evaluate: (Error: )?/, '').split('\n').filter((line) => !/^\s+at /.test(line)).join('; ')
                 throw new Error(`${name}: ${cause}`)
             } finally {
                 await page.close()
@@ -940,8 +982,8 @@ export async function checkEffectLoop(repoRoot, effectId, opts = {}) {
     if (levelOverride !== null && levelOverride !== undefined && levelOverride !== 'exact' && levelOverride !== 'noise') {
         throw new Error(`Invalid levelOverride: ${formatOptionValue(levelOverride)}`)
     }
-    if (dsl !== undefined && (typeof dsl !== 'string' || !dsl.trim())) {
-        throw new TypeError('checkEffectLoop dsl must be a non-empty string')
+    if (dsl !== undefined && (typeof dsl !== 'string' || !dsl.trim() || dsl.includes('\0'))) {
+        throw new TypeError('checkEffectLoop dsl must be a non-empty string without NUL bytes')
     }
     validateSeamOptions('checkEffectLoop', {
         backend,
@@ -1114,15 +1156,7 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
                     log(`ok ${id} [${res.level}] ${res.backends.map(b => `${b.backend}:${b.motion.kind}`).join(' ')}`)
                 }
             } catch (error) {
-                let rawMsg
-                if (error && typeof error === 'object') {
-                    try {
-                        if (typeof error.message === 'string' && error.message) rawMsg = error.message
-                    } catch {
-                        // Fall through to safe formatting on throwing message getter.
-                    }
-                }
-                const message = rawMsg ?? formatOptionValue(error)
+                const message = extractErrorMessage(error)
                 results.push({ effectId: id, passed: false, error: message, backends: [] })
                 failingIds.push(id)
                 log(`FAIL ${id} [error] ${message}`)

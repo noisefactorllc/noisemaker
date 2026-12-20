@@ -236,3 +236,152 @@ test('w25-loop-check rejects array/NUL shared options, non-object scopeSets, NUL
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('w25-loop-check validates NUL DSL/effects/meshInputs, normalized mesh paths, shared URLs/methods, single-read shared, and non-Error page failures', async () => {
+    const failBrowser = {
+        version() {
+            throw new Error('must not reach browser')
+        },
+        async newPage() {
+            throw new Error('must not reach browser')
+        },
+    }
+    const validShared = { baseUrl: 'http://127.0.0.1:8080', browser: failBrowser }
+    const dsl = 'search synth\nnoise().write(o0)\nrender(o0)'
+
+    await assert.rejects(
+        () => measureNoiseLoopSeam('render(o0)\0bad', { shared: validShared }),
+        (err) => err instanceof TypeError && /without NUL bytes/.test(err.message),
+    )
+    await assert.rejects(
+        () => checkEffectLoop('/repo', 'synth/probe', { dsl: 'render(o0)\0bad', shared: validShared }),
+        (err) => err instanceof TypeError && /without NUL bytes/.test(err.message),
+    )
+    await assert.rejects(
+        () => measureNoiseLoopSeam(dsl, { effects: ['synth/noise\0bad'], shared: validShared }),
+        (err) => err instanceof TypeError && /without NUL bytes/.test(err.message),
+    )
+    await assert.rejects(
+        () => measureNoiseLoopSeam(dsl, { meshInputs: [{ path: 'a\0b.obj', mesh: 'm0' }], shared: validShared }),
+        (err) => err instanceof TypeError && /without NUL bytes/.test(err.message),
+    )
+    await assert.rejects(
+        () => measureNoiseLoopSeam(dsl, { meshInputs: [{ path: 'a.obj', mesh: 'm0\0bad' }], shared: validShared }),
+        (err) => err instanceof TypeError && /without NUL bytes/.test(err.message),
+    )
+    for (const badPath of ['/abs.obj', 'sub\\mesh.obj', 'share/meshes/a b.obj', '../escape.obj', './cube.obj', 'a//b.obj']) {
+        await assert.rejects(
+            () => measureNoiseLoopSeam(dsl, { meshInputs: [{ path: badPath, mesh: 'm0' }], shared: validShared }),
+            (err) => err instanceof TypeError && /normalized relative path/.test(err.message),
+        )
+    }
+
+    for (const [badUrl, pattern] of [
+        [' http://127.0.0.1:8080', /whitespace/],
+        ['not-a-url', /valid http\(s\) URL/],
+        ['ftp://127.0.0.1:8080', /without query or fragment/],
+        ['http://127.0.0.1:8080?x=1', /without query or fragment/],
+        ['http://127.0.0.1:8080#frag', /without query or fragment/],
+    ]) {
+        await assert.rejects(
+            () => measureNoiseLoopSeam(dsl, { shared: { baseUrl: badUrl, browser: failBrowser } }),
+            (err) => err instanceof TypeError && pattern.test(err.message),
+        )
+        await assert.rejects(
+            () => checkEffectLoop('/repo', 'synth/probe', { shared: { baseUrl: badUrl, browser: failBrowser } }),
+            (err) => err instanceof TypeError && pattern.test(err.message),
+        )
+    }
+
+    await assert.rejects(
+        () => measureNoiseLoopSeam(dsl, { shared: { baseUrl: 'http://127.0.0.1:8080', browser: { version: () => 'v1' } } }),
+        (err) => err instanceof TypeError && /version\(\) and newPage\(\)/.test(err.message),
+    )
+    await assert.rejects(
+        () => measureNoiseLoopSeam(dsl, { shared: { baseUrl: 'http://127.0.0.1:8080', browser: { async newPage() {} } } }),
+        (err) => err instanceof TypeError && /version\(\) and newPage\(\)/.test(err.message),
+    )
+
+    const prevProjectRoot = process.env.SHADE_PROJECT_ROOT
+    const prevEffectsDir = process.env.SHADE_EFFECTS_DIR
+    let closedCount = 0
+    const makeMockBrowser = (throwValue, onGoto) => ({
+        version: () => 'mock-browser',
+        async newPage() {
+            return {
+                on() {},
+                async route() {},
+                async goto(url) {
+                    if (onGoto) onGoto(url)
+                    throw throwValue
+                },
+                async close() {
+                    closedCount++
+                },
+            }
+        },
+    })
+
+    try {
+        await assert.rejects(
+            () => measureNoiseLoopSeam(dsl, {
+                backend: 'webgl2',
+                shared: { baseUrl: 'http://127.0.0.1:8080', browser: makeMockBrowser(null) },
+            }),
+            /^Error: webgl2: null$|webgl2: null/,
+        )
+        const throwingErr = {}
+        Object.defineProperty(throwingErr, 'message', {
+            get() {
+                throw new Error('message getter boom')
+            },
+        })
+        await assert.rejects(
+            () => measureNoiseLoopSeam(dsl, {
+                backend: 'webgl2',
+                shared: { baseUrl: 'http://127.0.0.1:8080', browser: makeMockBrowser(throwingErr) },
+            }),
+            /webgl2:/,
+        )
+
+        let baseUrlReads = 0
+        let browserReads = 0
+        let visitedUrl = null
+        const singleReadShared = {}
+        Object.defineProperty(singleReadShared, 'baseUrl', {
+            enumerable: true,
+            get() {
+                baseUrlReads++
+                return baseUrlReads === 1 ? 'http://127.0.0.1:8080' : 'http://127.0.0.1:9999'
+            },
+        })
+        Object.defineProperty(singleReadShared, 'browser', {
+            enumerable: true,
+            get() {
+                browserReads++
+                if (browserReads === 1) {
+                    return makeMockBrowser(new Error('stop-at-goto'), (url) => { visitedUrl = url })
+                }
+                return {
+                    version: () => 'unvalidated-browser',
+                    async newPage() {
+                        throw new Error('re-read unvalidated browser')
+                    },
+                }
+            },
+        })
+        await assert.rejects(
+            () => measureNoiseLoopSeam(dsl, { backend: 'webgl2', shared: singleReadShared }),
+            /webgl2: stop-at-goto/,
+        )
+        assert.equal(baseUrlReads, 1)
+        assert.equal(browserReads, 1)
+        assert.equal(visitedUrl, 'http://127.0.0.1:8080/shaders/tests/blank.html')
+        assert.equal(closedCount, 3)
+    } finally {
+        if (prevProjectRoot === undefined) delete process.env.SHADE_PROJECT_ROOT
+        else process.env.SHADE_PROJECT_ROOT = prevProjectRoot
+        if (prevEffectsDir === undefined) delete process.env.SHADE_EFFECTS_DIR
+        else process.env.SHADE_EFFECTS_DIR = prevEffectsDir
+    }
+})
