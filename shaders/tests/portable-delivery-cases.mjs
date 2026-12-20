@@ -15,6 +15,27 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
+function assertExistingDirectory(root, caller) {
+    let stat
+    try {
+        stat = fs.statSync(root)
+    } catch {
+        throw new Error(`${caller} root path does not exist: ${root}`)
+    }
+    if (!stat.isDirectory()) {
+        throw new Error(`${caller} root path must be a directory: ${root}`)
+    }
+}
+
 function assertEffectIdList(list, label, caller = 'pairMovedIds') {
     if (!Array.isArray(list)) {
         throw new TypeError(`${caller} requires an array of ${label}`)
@@ -75,6 +96,7 @@ export function collectionAdditions(root, commit, differences) {
         }
     }
     assert.match(commit, /^[0-9a-f]{40}$/)
+    assertExistingDirectory(root, 'collectionAdditions')
     execFileSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: root, stdio: 'pipe' })
     const before = new Set(treeEffectIds(root, commit + '^'))
     const after = treeEffectIds(root, commit)
@@ -131,6 +153,7 @@ export function renamedCollectionIds(introduced, removed, added) {
         throw new TypeError('renamedCollectionIds requires introduced, removed, and added arrays')
     }
     assertEffectIdList(introduced, 'introduced', 'renamedCollectionIds')
+    assert.equal(new Set(introduced).size, introduced.length, 'duplicate introduced collection ID')
     assert.ok(removed.length && removed.length === added.length, 'expected only collection renames')
     const byTitle = members => {
         const titles = new Map()
@@ -142,11 +165,11 @@ export function renamedCollectionIds(introduced, removed, added) {
             const id = ownProp(member, 'id')
             const name = ownProp(member, 'name')
             const shaders = ownProp(member, 'shaders')
-            assert.ok(typeof id === 'string' && EFFECT_ID_RE.test(id), `${String(id)}: missing collection ID`)
-            assert.ok(typeof name === 'string' && name.trim(), `${id}: missing collection title`)
+            assert.ok(typeof id === 'string' && EFFECT_ID_RE.test(id), `${formatVal(id)}: missing collection ID`)
+            assert.ok(typeof name === 'string' && name.trim() && !name.includes('\0'), `${id}: missing collection title`)
             assert.ok(Array.isArray(shaders) && shaders.length, `${id}: missing collection shaders`)
             for (let j = 0; j < shaders.length; j++) {
-                assert.ok(Object.hasOwn(shaders, j) && typeof shaders[j] === 'string' && shaders[j].length > 0, `${id}: missing collection shaders`)
+                assert.ok(Object.hasOwn(shaders, j) && typeof shaders[j] === 'string' && shaders[j].length > 0 && !shaders[j].includes('\0'), `${id}: missing collection shaders`)
             }
             const key = id.split('/')[0] + '/' + name
             assert.ok(!titles.has(key), `${key}: ambiguous collection title`)
@@ -193,6 +216,12 @@ export function prepareDeliveryCases(root, cases) {
     if (!cases || typeof cases !== 'object' || Array.isArray(cases)) {
         throw new TypeError('prepareDeliveryCases requires a plain cases object')
     }
+    for (const value of Object.values(cases)) {
+        if (!isPlainRecord(value)) {
+            throw new TypeError('prepareDeliveryCases case entries must be plain objects')
+        }
+    }
+    assertExistingDirectory(root, 'prepareDeliveryCases')
     const policy = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-migrations.json'), 'utf8'))
     assert.equal(policy.schemaVersion, 1)
     assert.match(policy.historicalSource.commit, /^[0-9a-f]{40}$/)
