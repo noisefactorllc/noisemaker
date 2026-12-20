@@ -277,6 +277,32 @@ const PASSTHROUGH_EXEMPT_EFFECTS = new Set([
 // CLI ARGUMENT PARSING
 // =========================================================================
 
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
+function ownOptionalArray(obj, key, ownerName) {
+    const val = ownProp(obj, key)
+    if (val === undefined || val === null) return null
+    if (!Array.isArray(val)) {
+        throw new TypeError(`${ownerName}.${key} must be an array`)
+    }
+    return val
+}
+
 export function parseArgs(args = process.argv.slice(2)) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseArgs requires an argument array')
@@ -302,13 +328,17 @@ export function parseArgs(args = process.argv.slice(2)) {
     }
 
     for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i)) {
+            throw new TypeError('CLI arguments must be strings')
+        }
         const arg = args[i]
         if (typeof arg !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
 
         if (arg === '--effects') {
-            const raw = args[++i]
+            const nextIdx = ++i
+            const raw = nextIdx < args.length && Object.hasOwn(args, nextIdx) ? args[nextIdx] : undefined
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
                 throw new Error('--effects requires a value')
             }
@@ -321,7 +351,8 @@ export function parseArgs(args = process.argv.slice(2)) {
             }
             parsed.effects = items
         } else if (arg === '--backend') {
-            const raw = args[++i]
+            const nextIdx = ++i
+            const raw = nextIdx < args.length && Object.hasOwn(args, nextIdx) ? args[nextIdx] : undefined
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
                 throw new Error('--backend requires a value')
             }
@@ -447,27 +478,32 @@ async function discoverEffectsFromDisk() {
  * Uses filesystem to discover effects and runs on-disk checks.
  */
 export function classifyStructureResult(structureResult) {
-    if (!structureResult || typeof structureResult !== 'object' || Array.isArray(structureResult)) {
+    if (!isPlainObject(structureResult)) {
         throw new TypeError('classifyStructureResult requires a structureResult object')
     }
     const issues = []
-    if (structureResult.missingDescription) {
+    if (ownProp(structureResult, 'missingDescription')) {
         issues.push('missing description')
     }
-    if (structureResult.namingIssues?.length > 0) {
-        issues.push(`${structureResult.namingIssues.length} naming issue(s)`)
+    const namingIssues = ownOptionalArray(structureResult, 'namingIssues', 'structureResult')
+    if (namingIssues && namingIssues.length > 0) {
+        issues.push(`${namingIssues.length} naming issue(s)`)
     }
-    if (structureResult.unusedFiles?.length > 0) {
-        issues.push(`${structureResult.unusedFiles.length} unused file(s)`)
+    const unusedFiles = ownOptionalArray(structureResult, 'unusedFiles', 'structureResult')
+    if (unusedFiles && unusedFiles.length > 0) {
+        issues.push(`${unusedFiles.length} unused file(s)`)
     }
-    if (structureResult.leakedInternalUniforms?.length > 0) {
-        issues.push(`${structureResult.leakedInternalUniforms.length} leaked uniform(s)`)
+    const leakedInternalUniforms = ownOptionalArray(structureResult, 'leakedInternalUniforms', 'structureResult')
+    if (leakedInternalUniforms && leakedInternalUniforms.length > 0) {
+        issues.push(`${leakedInternalUniforms.length} leaked uniform(s)`)
     }
-    if (structureResult.structuralParityIssues?.length > 0) {
-        issues.push(`${structureResult.structuralParityIssues.length} parity issue(s)`)
+    const structuralParityIssues = ownOptionalArray(structureResult, 'structuralParityIssues', 'structureResult')
+    if (structuralParityIssues && structuralParityIssues.length > 0) {
+        issues.push(`${structuralParityIssues.length} parity issue(s)`)
     }
-    if (structureResult.nameCollisions?.length > 0) {
-        issues.push(`${structureResult.nameCollisions.length} name collision(s)`)
+    const nameCollisions = ownOptionalArray(structureResult, 'nameCollisions', 'structureResult')
+    if (nameCollisions && nameCollisions.length > 0) {
+        issues.push(`${nameCollisions.length} name collision(s)`)
     }
     return issues
 }
@@ -481,29 +517,36 @@ export function evaluateBenchmarkFps(fps, minFps = 30) {
 }
 
 export function classifyEffectResult(r, options = {}) {
-    if (!r || typeof r !== 'object' || Array.isArray(r)) {
+    if (!isPlainObject(r)) {
         throw new TypeError('classifyEffectResult requires a result object')
     }
-    const runStructure = Boolean(options?.runStructure)
+    if (options !== undefined && !isPlainObject(options)) {
+        throw new TypeError('classifyEffectResult options must be an object')
+    }
+    const runStructure = Boolean(ownProp(options, 'runStructure'))
     const reasons = []
-    if (r.compile !== 'ok') reasons.push(`compile: ${r.compile}`)
-    if (r.render !== 'ok') reasons.push(`render: ${r.render}`)
-    if (r.isMonochrome) reasons.push('monochrome output')
-    if (r.isEssentiallyBlank) reasons.push('blank output')
-    if (r.isAllTransparent) reasons.push('transparent output')
-    if (r.isLowVarietyFailed) reasons.push('low-variety output')
-    if (r.consoleErrors?.length > 0) reasons.push(`${r.consoleErrors.length} console error(s)`)
-    if (r.uniformsFailed) reasons.push('uniforms unresponsive')
-    if (r.passthroughFailed) reasons.push('passthrough (no-op)')
-    if (r.pixelParityFailed) reasons.push('GLSL/WGSL pixel mismatch')
-    if (r.benchmarkFailed) reasons.push('below target FPS')
-    if (r.visionFailed) reasons.push('vision check failed')
-    if (r.algEquivDivergent) reasons.push('GLSL/WGSL divergent')
+    const compile = ownProp(r, 'compile')
+    const render = ownProp(r, 'render')
+    if (compile !== 'ok') reasons.push(`compile: ${formatVal(compile)}`)
+    if (render !== 'ok') reasons.push(`render: ${formatVal(render)}`)
+    if (ownProp(r, 'isMonochrome')) reasons.push('monochrome output')
+    if (ownProp(r, 'isEssentiallyBlank')) reasons.push('blank output')
+    if (ownProp(r, 'isAllTransparent')) reasons.push('transparent output')
+    if (ownProp(r, 'isLowVarietyFailed')) reasons.push('low-variety output')
+    const consoleErrors = ownOptionalArray(r, 'consoleErrors', 'result')
+    if (consoleErrors && consoleErrors.length > 0) reasons.push(`${consoleErrors.length} console error(s)`)
+    if (ownProp(r, 'uniformsFailed')) reasons.push('uniforms unresponsive')
+    if (ownProp(r, 'passthroughFailed')) reasons.push('passthrough (no-op)')
+    if (ownProp(r, 'pixelParityFailed')) reasons.push('GLSL/WGSL pixel mismatch')
+    if (ownProp(r, 'benchmarkFailed')) reasons.push('below target FPS')
+    if (ownProp(r, 'visionFailed')) reasons.push('vision check failed')
+    if (ownProp(r, 'algEquivDivergent')) reasons.push('GLSL/WGSL divergent')
     if (runStructure) {
-        if (!r.structure || typeof r.structure !== 'object') {
+        const structure = ownProp(r, 'structure')
+        if (!isPlainObject(structure)) {
             reasons.push('missing structure result')
         } else {
-            reasons.push(...classifyStructureResult(r.structure))
+            reasons.push(...classifyStructureResult(structure))
         }
     }
     return { passed: reasons.length === 0, reasons }
@@ -1257,7 +1300,7 @@ async function main() {
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(__filename)
     } catch {

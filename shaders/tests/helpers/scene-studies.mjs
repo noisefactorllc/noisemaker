@@ -1,6 +1,41 @@
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
+function isNumericBuffer(value) {
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
+}
+
 // Frame timings include completion and readback. The backend counters below
 // measure mesh work and texture traffic, with no estimate of device time.
 export async function sampleStudy(renderer, readPresented, firstFrameMs) {
+    if (!isPlainObject(renderer)) {
+        throw new TypeError('sampleStudy requires a renderer object')
+    }
+    if (typeof readPresented !== 'function') {
+        throw new TypeError('sampleStudy requires a readPresented function')
+    }
+    if (firstFrameMs !== null && (typeof firstFrameMs !== 'number' || !Number.isFinite(firstFrameMs) || firstFrameMs < 0)) {
+        throw new RangeError(`sampleStudy requires null or a non-negative finite firstFrameMs (got ${formatVal(firstFrameMs)})`)
+    }
     const backend = renderer.sceneRenderer.backend
     const passes = backend.executePass
     const upload = backend.uploadDataTexture
@@ -11,9 +46,17 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
     const textureBytes = () => {
         let bytes = 0
         for (const tex of backend.textures.values()) {
-            const stride = ['rgba32f', 'rgba32float'].includes(tex.format) ? 16 :
-                ['rgba16f', 'rgba16float'].includes(tex.format) ? 8 : 4
-            bytes += (tex.width ?? tex.size) * (tex.height ?? tex.size) * stride * (tex.cube || tex.isCube ? 6 : 1)
+            if (!isPlainObject(tex)) throw new TypeError('study texture entry must be an object')
+            const fmt = ownProp(tex, 'format')
+            const stride = ['rgba32f', 'rgba32float'].includes(fmt) ? 16 :
+                ['rgba16f', 'rgba16float'].includes(fmt) ? 8 : 4
+            const w = ownProp(tex, 'width') ?? ownProp(tex, 'size')
+            const h = ownProp(tex, 'height') ?? ownProp(tex, 'size')
+            if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || typeof h !== 'number' || !Number.isFinite(h) || h < 0) {
+                throw new RangeError(`invalid study texture dimensions: width=${formatVal(w)}, height=${formatVal(h)}`)
+            }
+            const faces = ownProp(tex, 'cube') || ownProp(tex, 'isCube') ? 6 : 1
+            bytes += w * h * stride * faces
         }
         if (!Number.isFinite(bytes) || bytes <= 0) throw new Error('missing study texture allocation')
         return bytes
@@ -21,7 +64,7 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
     const ownPass = Object.hasOwn(backend, 'executePass')
     const ownUpload = Object.hasOwn(backend, 'uploadDataTexture')
     const settings = renderer.sceneTree.settings
-    const exposure = settings.exposure
+    const exposure = ownProp(settings, 'exposure')
     let editMs
     await renderer.render(0)
     const before = await readPresented()
@@ -32,7 +75,24 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
         await renderer.render(0)
         const edited = await readPresented()
         editMs = performance.now() - start
-        if (before.data.every((v, i) => v === edited.data[i])) throw new Error('study edit was not presented')
+        const beforeData = (typeof ImageData !== 'undefined' && before instanceof ImageData) ? before.data : ownProp(before, 'data')
+        const editedData = (typeof ImageData !== 'undefined' && edited instanceof ImageData) ? edited.data : ownProp(edited, 'data')
+        if (!isNumericBuffer(beforeData) || !isNumericBuffer(editedData) || beforeData.length !== editedData.length) {
+            throw new Error('study edit buffer mismatch')
+        }
+        const beforeIsArr = Array.isArray(beforeData)
+        const editedIsArr = Array.isArray(editedData)
+        let identical = true
+        for (let i = 0; i < beforeData.length; i++) {
+            if ((beforeIsArr && !Object.hasOwn(beforeData, i)) || (editedIsArr && !Object.hasOwn(editedData, i))) {
+                throw new RangeError(`missing study pixel sample at index ${i}`)
+            }
+            if (beforeData[i] !== editedData[i]) {
+                identical = false
+                break
+            }
+        }
+        if (identical) throw new Error('study edit was not presented')
     } finally {
         if (exposure === undefined) delete settings.exposure
         else settings.exposure = exposure
@@ -41,8 +101,9 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
     try {
         backend.executePass = function (pass, ...args) {
             passCount++
-            if (pass.inputs?.u_positions && pass.drawMode === 'triangles') {
-                vertices += pass.count * (pass.instanceCount ?? 1)
+            const passInputs = ownProp(pass, 'inputs')
+            if (ownProp(passInputs, 'u_positions') && ownProp(pass, 'drawMode') === 'triangles') {
+                vertices += ownProp(pass, 'count') * (ownProp(pass, 'instanceCount') ?? 1)
                 draws++
             }
             return passes.call(this, pass, ...args)
@@ -73,9 +134,26 @@ export async function sampleStudy(renderer, readPresented, firstFrameMs) {
 }
 
 export function registerStudyOps(registerOp, registerStarterOps, read) {
+    if (typeof registerOp !== 'function' || typeof registerStarterOps !== 'function' || typeof read !== 'function') {
+        throw new TypeError('registerStudyOps requires registerOp, registerStarterOps, and read functions')
+    }
     for (const id of ['synth3d/noise3d', 'synth/gradient', 'synth/cell', 'filter/halftone']) {
-        const { namespace, func, globals } = read(id)
-        const args = Object.entries(globals).map(([name, spec]) => ({ ...spec, name }))
+        const def = read(id)
+        if (!isPlainObject(def)) {
+            throw new TypeError(`registerStudyOps read(${id}) must return an object`)
+        }
+        const namespace = ownProp(def, 'namespace')
+        const func = ownProp(def, 'func')
+        const globals = ownProp(def, 'globals')
+        if (typeof namespace !== 'string' || !namespace || typeof func !== 'string' || !func || !isPlainObject(globals)) {
+            throw new TypeError(`registerStudyOps read(${id}) requires own namespace, func, and globals`)
+        }
+        const args = Object.entries(globals).map(([name, spec]) => {
+            if (!isPlainObject(spec)) {
+                throw new TypeError(`registerStudyOps ${id} global ${name} must be an object`)
+            }
+            return { ...spec, name }
+        })
         registerOp(namespace + '.' + func, { name: func, args })
         if (namespace !== 'filter') registerStarterOps([func, namespace + '.' + func])
     }
@@ -87,6 +165,11 @@ function substitute(source, before, after) {
 }
 
 export function printViews(source) {
+    if (typeof source !== 'string') {
+        throw new TypeError('printViews requires a DSL string')
+    }
+    const splitIdx = source.indexOf('// Keep both ends')
+    if (splitIdx < 0) throw new Error('missing print study template')
     const row = Array.from({ length: 5 }, (_, i) => [-1.5 + 0.75 * i, -1.4375, 0])
     const ring = Array.from({ length: 9 }, (_, i) => {
         const a = 2 * Math.PI * i / 9
@@ -95,7 +178,7 @@ export function printViews(source) {
     const boxes = [...row, ...ring].map(([x, y, angle]) =>
         `mesh("box", size: [0.46, 0.46, 0.22], pos: [${x}, ${y}, 0], rot: [0, 0, ${angle}])
             .material(surface(o2, tint: [0.9, 0.65, 0.35]).pbr(metallic: 0, roughness: 0.7))`)
-    const head = source.slice(0, source.indexOf('// Keep both ends'))
+    const head = source.slice(0, splitIdx)
     const variant = (name, before, after) => ({ name: 'print-' + name, print: true, dsl: substitute(source, before, after) })
     const sphere = variant('sphere', '"box", size: [0.46, 0.46, 0.22]', '"icosphere", radius: 0.23, subdivisions: 3')
     // Rotate the UV seam to the camera and compare the opposite meridian.
@@ -116,6 +199,9 @@ export function printViews(source) {
 }
 
 export function waveViews(source) {
+    if (typeof source !== 'string') {
+        throw new TypeError('waveViews requires a DSL string')
+    }
     const start = source.indexOf('  iterate(i: 24,')
     const end = source.indexOf('  group(scale:')
     if (start < 0 || end <= start) throw new Error('missing wave template')
@@ -149,6 +235,9 @@ export function waveViews(source) {
 }
 
 export function reliefViews(source) {
+    if (typeof source !== 'string') {
+        throw new TypeError('reliefViews requires a DSL string')
+    }
     const variant = (name, before, after, relief = 'smooth') => {
         if (!source.includes(before)) throw new Error('missing camera relief control ' + before)
         return { name: 'relief-' + name, dsl: source.replace(before, after), relief }
@@ -166,11 +255,31 @@ export function reliefViews(source) {
 // The mixed study uses metallic 0 for the mesh and 0.5 for the density hit.
 // Read the depth-tested material before fog and lighting.
 export function reliefMask(depth, albedo) {
-    if (!depth?.length || depth.length !== albedo?.length || depth.length % 4) throw new Error('missing relief buffers')
+    if (!isNumericBuffer(depth) || !isNumericBuffer(albedo)) {
+        throw new TypeError('reliefMask requires array or typed-array buffers')
+    }
+    if (!depth.length || depth.length !== albedo.length || depth.length % 4) throw new Error('missing relief buffers')
+    const depthIsArr = Array.isArray(depth)
+    const albedoIsArr = Array.isArray(albedo)
     const mask = new Uint8Array(depth.length / 4)
     for (let i = 0; i < mask.length; i++) {
-        if (!depth[4 * i]) continue
-        const id = albedo[4 * i + 3]
+        const depthIdx = 4 * i
+        if (depthIsArr && !Object.hasOwn(depth, depthIdx)) {
+            throw new RangeError('missing relief depth sample at ' + i)
+        }
+        const d = depth[depthIdx]
+        if (typeof d !== 'number' || !Number.isFinite(d)) {
+            throw new RangeError('non-finite relief depth sample at ' + i)
+        }
+        if (!d) continue
+        const albedoIdx = 4 * i + 3
+        if (albedoIsArr && !Object.hasOwn(albedo, albedoIdx)) {
+            throw new RangeError('missing relief albedo sample at ' + i)
+        }
+        const id = albedo[albedoIdx]
+        if (typeof id !== 'number' || !Number.isFinite(id)) {
+            throw new RangeError('non-finite relief albedo sample at ' + i)
+        }
         if (id !== 0 && Math.abs(id - 127.5) > 0.5) throw new Error('unknown relief material at ' + i)
         mask[i] = id === 0 ? 1 : 2
     }
@@ -178,26 +287,52 @@ export function reliefMask(depth, albedo) {
 }
 
 export function compareRelief(ref, cur, mode) {
+    if (!isPlainObject(ref) || !isPlainObject(cur)) {
+        throw new TypeError('compareRelief requires ref and cur objects')
+    }
     const names = ['background', 'mesh', mode]
     if (!['smooth', 'voxel'].includes(mode)) throw new Error('unknown volume mode')
     const ceiling = [6, 6, mode === 'smooth' ? 8 : 7]
     const counts = [0, 0, 0]
-    const n = ref.mask?.length
-    if (!n || cur.mask?.length !== n || ref.data.length !== 4 * n || cur.data.length !== 4 * n) {
+    const refMask = ownProp(ref, 'mask')
+    const curMask = ownProp(cur, 'mask')
+    const refData = ownProp(ref, 'data')
+    const curData = ownProp(cur, 'data')
+    const n = isNumericBuffer(refMask) ? refMask.length : 0
+    if (!n || !isNumericBuffer(curMask) || curMask.length !== n ||
+        !isNumericBuffer(refData) || refData.length !== 4 * n ||
+        !isNumericBuffer(curData) || curData.length !== 4 * n) {
         throw new Error('missing or invalid hit mask')
     }
+    const refMaskIsArr = Array.isArray(refMask)
+    const curMaskIsArr = Array.isArray(curMask)
+    const refDataIsArr = Array.isArray(refData)
+    const curDataIsArr = Array.isArray(curData)
     for (let i = 0; i < n; i++) {
-        const winner = ref.mask[i]
-        if (![0, 1, 2].includes(winner) || winner !== cur.mask[i]) throw new Error('hit mask mismatch at ' + i)
+        if ((refMaskIsArr && !Object.hasOwn(refMask, i)) || (curMaskIsArr && !Object.hasOwn(curMask, i))) {
+            throw new RangeError('missing hit mask sample at ' + i)
+        }
+        const winner = refMask[i]
+        if (![0, 1, 2].includes(winner) || winner !== curMask[i]) throw new Error('hit mask mismatch at ' + i)
         counts[winner]++
     }
     if (counts.includes(0)) throw new Error('empty ' + names[counts.indexOf(0)] + ' region')
     const maxima = [0, 0, 0]
     let diffPixels = 0
     for (let i = 0; i < n; i++) {
-        const winner = ref.mask[i]
+        const winner = refMask[i]
         let delta = 0
-        for (let c = i * 4; c < i * 4 + 4; c++) delta = Math.max(delta, Math.abs(ref.data[c] - cur.data[c]))
+        for (let c = i * 4; c < i * 4 + 4; c++) {
+            if ((refDataIsArr && !Object.hasOwn(refData, c)) || (curDataIsArr && !Object.hasOwn(curData, c))) {
+                throw new RangeError('missing relief pixel sample at ' + c)
+            }
+            const rv = refData[c]
+            const cv = curData[c]
+            if (typeof rv !== 'number' || !Number.isFinite(rv) || typeof cv !== 'number' || !Number.isFinite(cv)) {
+                throw new RangeError('non-finite relief pixel sample at ' + c)
+            }
+            delta = Math.max(delta, Math.abs(rv - cv))
+        }
         if (!(delta <= ceiling[winner])) throw new Error(names[winner] + ' delta ' + delta + ' at pixel ' + i)
         if (delta) diffPixels++
         maxima[winner] = Math.max(maxima[winner], delta)

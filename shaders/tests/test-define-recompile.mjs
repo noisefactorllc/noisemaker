@@ -31,6 +31,15 @@ const NAV_TIMEOUT_MS = 20_000
 const PIPELINE_TIMEOUT_MS = 30_000
 const SUPPORTED_BACKENDS = new Set(['glsl', 'wgsl'])
 
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
 export function parseDefineRecompileArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseDefineRecompileArgs requires an argument array')
@@ -38,6 +47,9 @@ export function parseDefineRecompileArgs(argv = process.argv.slice(2)) {
     let backend = 'glsl'
     let sawBackend = false
     for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i)) {
+            throw new TypeError('parseDefineRecompileArgs arguments must be strings without NUL bytes')
+        }
         const arg = argv[i]
         if (typeof arg !== 'string' || arg.includes('\0')) {
             throw new TypeError('parseDefineRecompileArgs arguments must be strings without NUL bytes')
@@ -47,7 +59,13 @@ export function parseDefineRecompileArgs(argv = process.argv.slice(2)) {
                 throw new Error('Duplicate flag: --backend')
             }
             sawBackend = true
-            const raw = arg === '--backend' ? argv[++i] : arg.slice('--backend='.length)
+            let raw
+            if (arg === '--backend') {
+                const nextIdx = ++i
+                raw = nextIdx < argv.length && Object.hasOwn(argv, nextIdx) ? argv[nextIdx] : undefined
+            } else {
+                raw = arg.slice('--backend='.length)
+            }
             if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0') || raw.startsWith('-')) {
                 throw new Error('--backend requires a value (glsl or wgsl)')
             }
@@ -67,13 +85,13 @@ export function buildViewerUrl(viewerBase, backend) {
         throw new TypeError('buildViewerUrl requires a non-empty viewerBase URL string')
     }
     if (typeof backend !== 'string' || !SUPPORTED_BACKENDS.has(backend)) {
-        throw new RangeError(`buildViewerUrl requires backend glsl or wgsl (got ${String(backend)})`)
+        throw new RangeError(`buildViewerUrl requires backend glsl or wgsl (got ${formatVal(backend)})`)
     }
     return `${viewerBase}?backend=${backend}&effect=${encodeURIComponent('synth.noise')}`
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {

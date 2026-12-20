@@ -53,7 +53,11 @@ export function parseDefineVariantsArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseDefineVariantsArgs requires an argument array')
     }
-    for (const arg of argv) {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i)) {
+            throw new TypeError('parseDefineVariantsArgs arguments must be strings without NUL bytes')
+        }
+        const arg = argv[i]
         if (typeof arg !== 'string' || arg.includes('\0')) {
             throw new TypeError('parseDefineVariantsArgs arguments must be strings without NUL bytes')
         }
@@ -67,7 +71,11 @@ export function filterVariantErrors(errors) {
         throw new TypeError('filterVariantErrors requires an array of error strings')
     }
     const filtered = []
-    for (const item of errors) {
+    for (let i = 0; i < errors.length; i++) {
+        if (!Object.hasOwn(errors, i)) {
+            throw new TypeError('filterVariantErrors entries must be strings')
+        }
+        const item = errors[i]
         if (typeof item !== 'string') {
             throw new TypeError('filterVariantErrors entries must be strings')
         }
@@ -79,7 +87,7 @@ export function filterVariantErrors(errors) {
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {
