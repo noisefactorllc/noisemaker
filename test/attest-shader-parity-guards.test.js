@@ -71,6 +71,15 @@ test('attest-shader-parity guards direct entry and validates CLI arguments stric
     assert.throws(() => mod.parseAttestArgs(['synth/noise', '--write', '--write']), /Duplicate/i)
     assert.throws(() => mod.parseAttestArgs(['synth/noise', 'filter/blur']), /Unexpected/i)
 
+    assert.equal(typeof mod.isDirectEntry, 'function')
+    assert.equal(mod.isDirectEntry(123), false)
+    assert.equal(mod.isDirectEntry(null), false)
+    assert.equal(mod.isDirectEntry(''), false)
+    assert.equal(mod.isDirectEntry(Buffer.from('scripts/attest-shader-parity.mjs')), false)
+    assert.equal(mod.isDirectEntry(new URL('file:///tmp/attest-shader-parity.mjs')), false)
+    assert.equal(mod.isDirectEntry('/tmp/attest-shader-parity\0.mjs'), false)
+    assert.equal(mod.isDirectEntry(ATTEST_SCRIPT), true)
+
     const cliHelp = spawnSync(process.execPath, [ATTEST_SCRIPT, '--help'], {
         cwd: REPO_ROOT,
         encoding: 'utf8',
