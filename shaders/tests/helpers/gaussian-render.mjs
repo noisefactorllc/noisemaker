@@ -57,8 +57,8 @@ export async function read(backend, budget, id) {
     if (!isRecord(budget)) {
         throw new TypeError('read requires a budget object')
     }
-    if (typeof id !== 'string' || !id) {
-        throw new TypeError('read requires a non-empty texture id string')
+    if (typeof id !== 'string' || !id.trim() || id.includes('\0')) {
+        throw new TypeError('read requires a non-empty texture id string without NUL bytes')
     }
     const tex = backend.textures.get(id)
     if (!tex) {
@@ -66,11 +66,14 @@ export async function read(backend, budget, id) {
     }
     const width = ownProp(tex, 'width')
     const height = ownProp(tex, 'height')
-    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+    const rowBytes = Number.isSafeInteger(width) && width >= 1 ? Math.ceil(width * 16 / 256) * 256 : Number.NaN
+    const paddedBytes = Number.isSafeInteger(height) && height >= 1 ? rowBytes * height : Number.NaN
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1 ||
+        !Number.isSafeInteger(width * 16) || !Number.isSafeInteger(rowBytes) || !Number.isSafeInteger(paddedBytes)) {
         throw new RangeError(`read: invalid texture dimensions for ${id}`)
     }
     // Reserve the padded copy even when the device layout needs fewer pixels.
-    const bytes = ownProp(backend, 'device') ? Math.ceil(width * 16 / 256) * 256 * height : 0
+    const bytes = ownProp(backend, 'device') ? paddedBytes : 0
     if (bytes) budget.reserve({ id: 'readback', category: 'view', bytes })
     try {
         return (await readRawRgbaTexture(backend, id)).data
@@ -115,10 +118,21 @@ export async function populate(backend, resource, points, slots = [2, 3, 0, 4, 1
         assertNumberTuple(rotation, 4, `populate points[${i}].rotation`)
         assertNumberTuple(color, 4, `populate points[${i}].color`)
         assertNumberTuple(id, 4, `populate points[${i}].id`, true)
+        if (id.some(v => v < 0)) {
+            throw new RangeError(`populate points[${i}].id limbs must be non-negative`)
+        }
+        const objectId = id[0] * 65536 + id[1]
+        const birthId = id[2] * 16777216 + id[3]
+        if (!Number.isSafeInteger(objectId) || !Number.isSafeInteger(birthId)) {
+            throw new RangeError(`populate points[${i}].id exceeds safe-integer objectId/birthId bounds`)
+        }
         entries.push({
             slot: slots[i], xyz: [...center, 1], scale: [...scale, 0], rotation,
-            linearColor: color, objectId: id[0] * 65536 + id[1], birthId: id[2] * 16777216 + id[3],
+            linearColor: color, objectId, birthId,
         })
+    }
+    if (!isRecord(resource) || typeof resource.writeSlots !== 'function') {
+        throw new TypeError('populate requires a resource with writeSlots()')
     }
     // Inject nonfinite renderer probes directly into storage. Normal slot
     // writes reject these values before the shader can exercise its cull.
@@ -226,6 +240,12 @@ async function capture(backend, budget, fixture, resource = createResource(backe
 }
 
 export function checkLive(budget, tracker) {
+    if (!isRecord(budget) || typeof budget.entries !== 'function') {
+        throw new TypeError('checkLive requires a budget with entries()')
+    }
+    if (!isRecord(tracker) || !(tracker.live instanceof Map)) {
+        throw new TypeError('checkLive requires a tracker with a live Map')
+    }
     check(budget.liveBytes === tracker.bytes, `live bytes: ${budget.liveBytes} vs ${tracker.bytes}`)
     for (const record of budget.entries()) {
         check(tracker.live.get(record.handle) === record.bytes, `handle mismatch: ${record.id}`)

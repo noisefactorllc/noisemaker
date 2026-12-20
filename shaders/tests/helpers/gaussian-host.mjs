@@ -26,7 +26,8 @@ function assertPositiveSize(size, fnName) {
     const height = ownProp(size, 'height')
     if (!isRecord(size) ||
         !Number.isSafeInteger(width) || width < 1 ||
-        !Number.isSafeInteger(height) || height < 1) {
+        !Number.isSafeInteger(height) || height < 1 ||
+        !Number.isSafeInteger(width * height * 4)) {
         throw new RangeError(`${fnName} size must have positive safe-integer width and height`)
     }
 }
@@ -83,6 +84,9 @@ export function captureViews(handle, cameras, size, onFrame, onError) {
         if (!isRecord(camera)) {
             throw new TypeError(`captureViews cameras.${name} must be a plain object`)
         }
+    }
+    if (Object.keys(cameras).length > 0 && typeof renderer.addSink !== 'function') {
+        throw new TypeError('captureViews requires renderer.addSink when cameras are provided')
     }
     assertPositiveSize(size, 'captureViews')
     if (typeof onFrame !== 'function') {

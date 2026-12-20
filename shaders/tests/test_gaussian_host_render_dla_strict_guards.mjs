@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { openProgram, captureViews } from './helpers/gaussian-host.mjs'
-import { openBackend, read, populate, runGaussianFixtures } from './helpers/gaussian-render.mjs'
+import { openBackend, read, populate, checkLive, runGaussianFixtures } from './helpers/gaussian-render.mjs'
 import { checkDla } from './helpers/dla-lattice.mjs'
 
 test('gaussian-host strict guards reject malformed files, backends, sizes, handles, cameras, and callbacks', async () => {
@@ -80,7 +80,21 @@ test('gaussian-host guards format null-proto/throwing backends safely and reject
         get budget() { return {} }
     }
     const handle = captureViews({ renderer: {}, resource: new FakeResource() }, {}, { width: 16, height: 16 }, () => {})
+    handle.poll()
     handle.close()
+
+    await assert.rejects(
+        () => openProgram([], 'webgl2', { width: 2 ** 30, height: 2 ** 30 }),
+        { name: 'RangeError', message: /openProgram size must have positive safe-integer width and height/ },
+    )
+    assert.throws(
+        () => captureViews({ renderer: {}, resource: { budget: {} } }, {}, { width: 2 ** 30, height: 2 ** 30 }, () => {}),
+        { name: 'RangeError', message: /captureViews size must have positive safe-integer width and height/ },
+    )
+    assert.throws(
+        () => captureViews({ renderer: {}, resource: { budget: {} } }, { front: {} }, { width: 16, height: 16 }, () => {}),
+        { name: 'TypeError', message: /captureViews requires renderer\.addSink when cameras are provided/ },
+    )
 })
 
 test('gaussian-render strict guards reject unknown backends, invalid errors, missing textures, and under-sized slots', async () => {
@@ -175,6 +189,41 @@ test('gaussian-render guards format null-proto/throwing backends safely and reje
             assert.equal(wroteEntries.length, 1)
             return err instanceof Error
         },
+    )
+
+    assert.throws(
+        () => checkLive(null, { live: new Map() }),
+        { name: 'TypeError', message: /checkLive requires a budget with entries\(\)/ },
+    )
+    assert.throws(
+        () => checkLive({ entries: () => [] }, { live: {} }),
+        { name: 'TypeError', message: /checkLive requires a tracker with a live Map/ },
+    )
+
+    await assert.rejects(
+        () => read({ textures: new Map() }, {}, '   '),
+        { name: 'TypeError', message: /non-empty texture id string without NUL bytes/ },
+    )
+    await assert.rejects(
+        () => read({ textures: new Map() }, {}, 'tex\0bad'),
+        { name: 'TypeError', message: /non-empty texture id string without NUL bytes/ },
+    )
+    await assert.rejects(
+        () => read({ device: {}, textures: new Map([['big', { width: 2 ** 30, height: 2 ** 30 }]]) }, {}, 'big'),
+        { name: 'RangeError', message: /invalid texture dimensions for big/ },
+    )
+
+    await assert.rejects(
+        () => populate({}, {}, [{ ...basePoint, id: [-1, 0, 0, 0] }], [0]),
+        { name: 'RangeError', message: /populate points\[0\]\.id limbs must be non-negative/ },
+    )
+    await assert.rejects(
+        () => populate({}, {}, [{ ...basePoint, id: [2 ** 40, 0, 0, 0] }], [0]),
+        { name: 'RangeError', message: /populate points\[0\]\.id exceeds safe-integer objectId\/birthId bounds/ },
+    )
+    await assert.rejects(
+        () => populate({}, {}, [basePoint], [0]),
+        { name: 'TypeError', message: /populate requires a resource with writeSlots\(\)/ },
     )
 
     // Sparse or non-plain fixtures rejected before opening a backend
