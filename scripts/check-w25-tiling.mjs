@@ -230,9 +230,11 @@ export function comparePixels(a, b) {
     if (a.length !== b.length) return { count: Math.max(a.length, b.length), max: 255 }
     let count = 0
     let max = 0
+    const aIsArray = Array.isArray(a)
+    const bIsArray = Array.isArray(b)
     for (let i = 0; i < a.length; i++) {
-        const av = a[i]
-        const bv = b[i]
+        const av = aIsArray && !Object.hasOwn(a, i) ? undefined : a[i]
+        const bv = bIsArray && !Object.hasOwn(b, i) ? undefined : b[i]
         if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
             throw new RangeError(`Non-finite pixel channel sample at index ${i}`)
         }
@@ -258,14 +260,19 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
         throw new TypeError('checkCatalogTilingRender options must be a plain object')
     }
     const safeOptions = options && typeof options === 'object' ? options : {}
-    if (safeOptions.effects !== undefined && safeOptions.effects !== null) {
-        if (!Array.isArray(safeOptions.effects)) {
+    const rawEffects = ownProp(safeOptions, 'effects')
+    let validatedEffects = null
+    if (rawEffects !== undefined && rawEffects !== null) {
+        if (!Array.isArray(rawEffects)) {
             throw new TypeError('checkCatalogTilingRender options.effects must be an array')
         }
-        for (const id of safeOptions.effects) {
-            if (typeof id !== 'string' || !id.trim()) {
-                throw new TypeError('checkCatalogTilingRender options.effects entries must be non-empty strings')
+        validatedEffects = []
+        for (let i = 0; i < rawEffects.length; i++) {
+            const id = Object.hasOwn(rawEffects, i) ? rawEffects[i] : undefined
+            if (typeof id !== 'string' || !id.trim() || id.includes('\0')) {
+                throw new TypeError('checkCatalogTilingRender options.effects entries must be non-empty strings without NUL bytes')
             }
+            validatedEffects.push(id)
         }
     }
     const staticReport = await checkCatalogTilingDeclarations(repoRoot)
@@ -278,7 +285,7 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
         }
     }
 
-    const subset = safeOptions.effects ? new Set(safeOptions.effects) : null
+    const subset = validatedEffects ? new Set(validatedEffects) : null
     const candidates = [...staticReport.summary.exact, ...staticReport.summary.overlap]
         .filter(id => !subset || subset.has(id))
         .sort(compareIds)
@@ -446,7 +453,17 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                     const noiseDef = JSON.parse(fs.readFileSync(noiseDefPath, 'utf8'))
                     const wgslPath = path.join(repoRoot, 'shaders/effects/synth/noise/wgsl/noise.wgsl')
                     let wgslSrc = fs.readFileSync(wgslPath, 'utf8')
-                    const declaredIncludes = Array.isArray(noiseDef.includes) ? noiseDef.includes.filter(p => p.endsWith('.wgsl')) : []
+                    const rawIncludes = ownProp(noiseDef, 'includes')
+                    const declaredIncludes = []
+                    if (Array.isArray(rawIncludes)) {
+                        for (let i = 0; i < rawIncludes.length; i++) {
+                            if (!Object.hasOwn(rawIncludes, i)) continue
+                            const inc = rawIncludes[i]
+                            if (typeof inc === 'string' && inc.endsWith('.wgsl')) {
+                                declaredIncludes.push(inc)
+                            }
+                        }
+                    }
                     if (declaredIncludes.length > 0) {
                         const fileMap = new Map()
                         for (const incPath of declaredIncludes) {

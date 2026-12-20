@@ -1,9 +1,17 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveDropdownChoices, checkDropdownSpec, parseDropdownArgs } from '../scripts/check-w25-dropdowns.mjs'
 import { checkDefinitionInputTextures, parseInputTextureArgs } from '../scripts/check-w25-input-textures.mjs'
 import { auditEffectDiscreteInts, parseDiscreteIntArgs } from '../scripts/check-w25-discrete-ints.mjs'
-import { buildTilingCheckDsl, parseTilingArgs } from '../scripts/check-w25-tiling.mjs'
+import {
+    buildTilingCheckDsl,
+    checkCatalogTilingRender,
+    comparePixels,
+    parseTilingArgs,
+} from '../scripts/check-w25-tiling.mjs'
 import { isStatefulStarter, parseStarterArgs } from '../scripts/check-w25-starters.mjs'
 
 function withPrototypePollution(proto, entries, fn) {
@@ -19,6 +27,27 @@ function withPrototypePollution(proto, entries, fn) {
     }
     try {
         return fn()
+    } finally {
+        for (const [key, desc] of previous) {
+            if (desc === undefined) delete proto[key]
+            else Object.defineProperty(proto, key, desc)
+        }
+    }
+}
+
+async function withPrototypePollutionAsync(proto, entries, fn) {
+    const previous = new Map()
+    for (const [key, value] of Object.entries(entries)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(proto, key))
+        Object.defineProperty(proto, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+    try {
+        return await fn()
     } finally {
         for (const [key, desc] of previous) {
             if (desc === undefined) delete proto[key]
@@ -123,6 +152,45 @@ test('check-w25-tiling guards sparse CLI args and inherited instance/pass proper
         assert.equal(dsl.includes('noise3d'), false)
         assert.equal(dsl.includes('srcTex:'), false)
     })
+})
+
+test('check-w25-tiling comparePixels rejects sparse array holes and checkCatalogTilingRender guards inherited/sparse options.effects', async () => {
+    withPrototypePollution(Array.prototype, { 0: 0 }, () => {
+        const sparseA = new Array(4)
+        sparseA[1] = 0
+        sparseA[2] = 0
+        sparseA[3] = 255
+        assert.throws(() => comparePixels(sparseA, [0, 0, 0, 255]), RangeError)
+        assert.throws(() => comparePixels([0, 0, 0, 255], sparseA), RangeError)
+        assert.deepEqual(
+            comparePixels(new Uint8Array([10, 20, 30, 255]), new Uint8Array([10, 25, 30, 255])),
+            { count: 1, max: 5 }
+        )
+    })
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-tiling-guard-'))
+    try {
+        await withPrototypePollutionAsync(Array.prototype, { 0: 'synth/noise' }, async () => {
+            const sparseEffects = new Array(1)
+            await assert.rejects(
+                () => checkCatalogTilingRender(tmpDir, { effects: sparseEffects }),
+                TypeError
+            )
+        })
+
+        await assert.rejects(
+            () => checkCatalogTilingRender(tmpDir, { effects: ['synth/noise\0bad'] }),
+            TypeError
+        )
+
+        await withPrototypePollutionAsync(Object.prototype, { effects: 'not-an-array' }, async () => {
+            const report = await checkCatalogTilingRender(tmpDir, {})
+            assert.ok(report.failingDeclarations.length > 0)
+            assert.equal(report.wgslMutationPassed, false)
+        })
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
 })
 
 test('check-w25-starters guards sparse CLI args and inherited textures/passes/outputs properties', () => {
