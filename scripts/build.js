@@ -36,15 +36,35 @@ export function parseBuildArgs(args = []) {
   return {}
 }
 
+function statOrNull(targetPath) {
+  try {
+    return fs.statSync(targetPath)
+  } catch {
+    return null
+  }
+}
+
 export function buildModuleBundles(distDir = path.join(repoRoot, 'dist')) {
   if (typeof distDir !== 'string' || !distDir.trim() || distDir.includes('\0')) {
     throw new TypeError('buildModuleBundles requires a non-empty distDir string without NUL bytes')
+  }
+  const distStat = statOrNull(distDir)
+  if (distStat && !distStat.isDirectory()) {
+    throw new Error(`buildModuleBundles distDir exists and is not a directory: ${distDir}`)
+  }
+  const esmPath = path.join(distDir, 'noisemaker.mjs')
+  const umdPath = path.join(distDir, 'noisemaker.umd.js')
+  for (const outPath of [esmPath, umdPath]) {
+    const outStat = statOrNull(outPath)
+    if (outStat && outStat.isDirectory()) {
+      throw new Error(`buildModuleBundles output path must not be a directory: ${outPath}`)
+    }
   }
   fs.mkdirSync(distDir, { recursive: true })
 
   // ES module bundle that re-exports individual modules
   const esm = modules.map(m => `export * from '../js/noisemaker/${m}';`).join('\n')
-  fs.writeFileSync(path.join(distDir, 'noisemaker.mjs'), esm)
+  fs.writeFileSync(esmPath, esm)
 
   // UMD wrapper that dynamically imports the ES module
   const umd = `(function(root, factory){\n` +
@@ -56,7 +76,7 @@ export function buildModuleBundles(distDir = path.join(repoRoot, 'dist')) {
   `}(this, function(){\n` +
   `  return import('./noisemaker.mjs');\n` +
   `}));\n`
-  fs.writeFileSync(path.join(distDir, 'noisemaker.umd.js'), umd)
+  fs.writeFileSync(umdPath, umd)
 
   console.log('Built ES module and UMD bundles to dist/')
 }
