@@ -272,3 +272,40 @@ test('portable-catalog rejects sparse arrays in baselineExportShapes, generateWr
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('generate-marcher-shaders exports isDirectEntry with string/NUL guards and preflights non-directory outDir and directory targets', () => {
+    assert.equal(typeof marcher.isDirectEntry, 'function')
+    assert.equal(marcher.isDirectEntry(123), false)
+    assert.equal(marcher.isDirectEntry(null), false)
+    assert.equal(marcher.isDirectEntry(''), false)
+    assert.equal(marcher.isDirectEntry(Buffer.from('shaders/scripts/generate-marcher-shaders.mjs')), false)
+    assert.equal(marcher.isDirectEntry(new URL('file:///tmp/generate-marcher-shaders.mjs')), false)
+    assert.equal(marcher.isDirectEntry('/tmp/generate-marcher-shaders\0.mjs'), false)
+    assert.equal(marcher.isDirectEntry(path.resolve('shaders/scripts/generate-marcher-shaders.mjs')), true)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-marcher-preflight-'))
+    try {
+        const fileOut = path.join(tmp, 'not-a-dir')
+        fs.writeFileSync(fileOut, 'block')
+        const fileOutRes = spawnSync(
+            process.execPath,
+            ['shaders/scripts/generate-marcher-shaders.mjs', '--out-dir', fileOut],
+            { encoding: 'utf8' },
+        )
+        assert.equal(fileOutRes.status, 2, `expected exit 2 for file-backed --out-dir, got ${fileOutRes.status}: ${fileOutRes.stderr}`)
+        assert.match(fileOutRes.stderr, /not a directory/i)
+
+        const dirTargetRoot = path.join(tmp, 'dir-target')
+        const targetDir = path.join(dirTargetRoot, 'shaders/effects/render/render3d/glsl/render3d.glsl')
+        fs.mkdirSync(targetDir, { recursive: true })
+        const dirTargetRes = spawnSync(
+            process.execPath,
+            ['shaders/scripts/generate-marcher-shaders.mjs', '--check', '--out-dir', dirTargetRoot],
+            { encoding: 'utf8' },
+        )
+        assert.equal(dirTargetRes.status, 2, `expected exit 2 for directory target in --check, got ${dirTargetRes.status}: ${dirTargetRes.stderr}`)
+        assert.match(dirTargetRes.stderr, /not a regular file/i)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})

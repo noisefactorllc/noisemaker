@@ -704,12 +704,21 @@ export function parseMarcherArgs(argv = []) {
   return { checkOnly, outDir: outDir ?? repoRoot }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-  if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
   try {
     return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
   } catch {
     return path.resolve(argv1) === fileURLToPath(import.meta.url)
+  }
+}
+
+function statIfExists(targetPath) {
+  try {
+    return fs.statSync(targetPath)
+  } catch (err) {
+    if (err?.code === 'ENOENT') return null
+    throw err
   }
 }
 
@@ -722,9 +731,28 @@ if (isDirectEntry()) {
     console.error(err?.message || String(err))
     process.exit(2)
   }
+  const files = generatedMarcherShaders()
+  try {
+    const outStat = statIfExists(outDir)
+    if (outStat && !outStat.isDirectory()) {
+      console.error(`--out-dir is not a directory: ${outDir}`)
+      process.exit(2)
+    }
+    for (const file of files) {
+      const target = path.join(outDir, file.path)
+      const targetStat = statIfExists(target)
+      if (targetStat && !targetStat.isFile()) {
+        console.error(`Generated shader target is not a regular file: ${target}`)
+        process.exit(2)
+      }
+    }
+  } catch (err) {
+    console.error(err?.message || String(err))
+    process.exit(2)
+  }
   let drift = 0
 
-  for (const file of generatedMarcherShaders()) {
+  for (const file of files) {
     const target = path.join(outDir, file.path)
     const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null
     if (checkOnly) {
