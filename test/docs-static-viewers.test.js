@@ -1037,3 +1037,432 @@ test('GAP-664: docs/_static viewers prevent protocol-relative version redirects,
     assert.doesNotThrow(() => rangeCtrl.dispatch('input'))
   }
 })
+
+test('docs/_static viewers enforce own-property, non-array, and constructor guards across version-switcher, effect-reference, shader-viewer, and scene-viewer', async () => {
+  // 1. version-switcher.js: inherited/non-finite/array VERSION, cross-origin content_root, missing fetch
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/version-switcher.js'), 'utf8')
+    const cases = [
+      Object.create({ VERSION: '2.0.0' }),
+      { VERSION: Number.NaN },
+      Object.assign([], { VERSION: '2.0.0' }),
+    ]
+    for (const opts of cases) {
+      let selectEl = null
+      const ctx = {
+        DOCUMENTATION_OPTIONS: opts,
+        document: {
+          readyState: 'complete',
+          documentElement: { dataset: { content_root: './' } },
+          querySelector: () => ({ insertAdjacentElement() {} }),
+          createElement: (tag) => {
+            const el = new MockElement(tag)
+            el.append = (...nodes) => nodes.forEach((n) => el.children.push(n))
+            el.add = (opt) => el.children.push(opt)
+            if (tag === 'select') selectEl = el
+            return el
+          },
+        },
+        window: { location: { href: 'https://docs.noisemaker.graphics/index.html', pathname: '/index.html', hash: '' } },
+        Option: function Option(label, value, _def, selected) { return { label, value, selected } },
+        URL,
+      }
+      vm.runInNewContext(src, ctx)
+      const selectedOpt = selectEl.children.find((o) => o.selected)
+      assert.equal(selectedOpt?.label, '1.x')
+    }
+
+    // Cross-origin content_root must not match pathname; missing fetch falls back to version.root
+    {
+      let navigated = null
+      let selectEl = null
+      const fetched = []
+      const ctx = {
+        DOCUMENTATION_OPTIONS: { VERSION: '2.0.0' },
+        document: {
+          readyState: 'complete',
+          documentElement: { dataset: { content_root: 'https://evil.example/' } },
+          querySelector: () => ({ insertAdjacentElement() {} }),
+          createElement: (tag) => {
+            const el = new MockElement(tag)
+            el.append = (...nodes) => nodes.forEach((n) => el.children.push(n))
+            el.add = (opt) => el.children.push(opt)
+            if (tag === 'select') selectEl = el
+            return el
+          },
+        },
+        window: {
+          location: {
+            get href() { return navigated || 'https://docs.noisemaker.graphics/2.x/shaders/scene/' },
+            set href(v) { navigated = v },
+            pathname: '/2.x/shaders/scene/',
+            hash: '#sec',
+          },
+        },
+        Option: function Option(label, value, _def, selected) { return { label, value, selected } },
+        URL,
+        fetch: async (target) => { fetched.push(target); return { ok: true } },
+      }
+      vm.runInNewContext(src, ctx)
+      selectEl.value = '1.x'
+      selectEl.dispatch('change')
+      await flushMicrotasks()
+      await flushMicrotasks()
+      assert.deepEqual(fetched, ['/'])
+      assert.equal(navigated, '/#sec')
+    }
+    {
+      let navigated = null
+      let selectEl = null
+      const ctx = {
+        DOCUMENTATION_OPTIONS: { VERSION: '2.0.0' },
+        document: {
+          readyState: 'complete',
+          documentElement: { dataset: { content_root: '/2.x/' } },
+          querySelector: () => ({ insertAdjacentElement() {} }),
+          createElement: (tag) => {
+            const el = new MockElement(tag)
+            el.append = (...nodes) => nodes.forEach((n) => el.children.push(n))
+            el.add = (opt) => el.children.push(opt)
+            if (tag === 'select') selectEl = el
+            return el
+          },
+        },
+        window: {
+          location: {
+            get href() { return navigated || 'https://docs.noisemaker.graphics/2.x/index.html' },
+            set href(v) { navigated = v },
+            pathname: '/2.x/index.html',
+            hash: '',
+          },
+        },
+        Option: function Option(label, value, _def, selected) { return { label, value, selected } },
+        URL,
+      }
+      vm.runInNewContext(src, ctx)
+      selectEl.value = '1.x'
+      assert.doesNotThrow(() => selectEl.dispatch('change'))
+      await flushMicrotasks()
+      assert.equal(navigated, '/')
+    }
+  }
+
+  // 2. effect-reference.js: non-function CanvasRenderer, inherited spec/instance/help/description/effectId, array globals/choices/manifest
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/effect-reference.js'), 'utf8')
+
+    // 2a. Non-function CanvasRenderer reports unavailable
+    {
+      const select = new MockElement('select')
+      const canvas = new MockElement('canvas')
+      const help = new MockElement('div')
+      const ctx = {
+        window: { location: { pathname: '/shaders/effect-reference/' }, NoisemakerShadersCore: { CanvasRenderer: {} } },
+        document: {
+          readyState: 'complete',
+          getElementById: (id) => (id === 'effect-ref-select' ? select : id === 'effect-ref-canvas' ? canvas : id === 'effect-ref-help-content' ? help : null),
+          createElement: (tag) => new MockElement(tag),
+        },
+        console: { error() {}, log() {}, warn() {} },
+        setTimeout,
+      }
+      vm.runInNewContext(src, ctx)
+      for (let i = 0; i < 4; i++) await flushMicrotasks()
+      assert.match(help.innerHTML, /CanvasRenderer not available/)
+    }
+
+    // 2b. Inherited spec fields, array choices, inherited help/description/effectId, array globals, inherited loadedEffect.instance
+    {
+      const select = new MockElement('select')
+      const canvas = new MockElement('canvas')
+      const params = new MockElement('div')
+      const help = new MockElement('div')
+      const descEl = new MockElement('p')
+      const uniformCalls = []
+      const loadedDeps = []
+      let loadMode = 'inheritedSpec'
+
+      const pollutedSpec = Object.create({
+        ui: { control: false },
+        choices: { Polluted: 'bad' },
+        type: 'boolean',
+        min: 10,
+        max: 20,
+        default: 15,
+        uniform: 'pollutedUniform',
+      })
+      const arrayChoiceSpec = { type: 'float', min: 0, max: 1, default: 0.25, choices: ['a', 'b'] }
+      const inheritedMetaInstance = Object.create({ help: '<p>polluted help</p>', description: 'polluted desc' })
+      inheritedMetaInstance.globals = { gain: pollutedSpec, mix: arrayChoiceSpec }
+
+      const arrayGlobalsInstance = { globals: [{ type: 'float', default: 0.5 }] }
+
+      const ctx = {
+        window: {
+          location: { pathname: '/shaders/effect-reference/' },
+          NoisemakerShadersCore: {
+            UIController: class { buildDslSource() { return 'search synth\nnoise().write(o0)\nrender(o0)' } },
+            extractEffectNamesFromDsl: () => [Object.create({ effectId: 'synth/dep' })],
+            CanvasRenderer: class {
+              constructor() {
+                this.manifest = { 'synth/noise': {}, 'synth/dep': {} }
+                this.loadedEffects = new Set()
+                this._pipeline = { setUniform: (k, v) => uniformCalls.push([k, v]) }
+              }
+              async loadManifest() {}
+              getEffectsFromManifest(ns) { return ns === 'synth' ? ['noise'] : [] }
+              getEffectDescription() { return 'own manifest desc' }
+              async loadEffect() {
+                if (loadMode === 'inheritedSpec') return { instance: inheritedMetaInstance }
+                if (loadMode === 'arrayGlobals') return { instance: arrayGlobalsInstance }
+                return Object.create({ instance: { globals: {} } })
+              }
+              async dispose() {}
+              async loadEffects(ids) { loadedDeps.push(...ids) }
+              async compile() {}
+              start() {}
+            },
+          },
+        },
+        document: {
+          readyState: 'complete',
+          getElementById: (id) => {
+            if (id === 'effect-ref-select') return select
+            if (id === 'effect-ref-canvas') return canvas
+            if (id === 'effect-ref-params') return params
+            if (id === 'effect-ref-help-content') return help
+            if (id === 'effect-ref-description') return descEl
+            return null
+          },
+          createElement: (tag) => new MockElement(tag),
+        },
+        console: { error() {}, log() {}, warn() {} },
+        setTimeout,
+      }
+      vm.runInNewContext(src, ctx)
+      for (let i = 0; i < 8; i++) await flushMicrotasks()
+
+      assert.deepEqual(loadedDeps, [])
+      assert.equal(descEl.textContent, 'own manifest desc')
+      assert.match(help.innerHTML, /No documentation available/)
+      // Both controls rendered as float range sliders (neither skipped by inherited ui.control:false nor converted to select by inherited/array choices)
+      assert.equal(params.children.length, 2)
+      const gainInput = params.children[0].children[1].children[0]
+      assert.equal(gainInput.type, 'range')
+      assert.equal(gainInput.min, 0)
+      assert.equal(gainInput.max, 1)
+      gainInput.value = '0.4'
+      gainInput.dispatch('input')
+      assert.ok(uniformCalls.some(([k, v]) => k === 'gain' && v === 0.4))
+      assert.ok(uniformCalls.every(([k]) => k !== 'pollutedUniform'))
+      const mixInput = params.children[1].children[1].children[0]
+      assert.equal(mixInput.type, 'range')
+
+      // Array globals must be rejected
+      loadMode = 'arrayGlobals'
+      select.value = 'synth/noise'
+      select.dispatch('change')
+      for (let i = 0; i < 8; i++) await flushMicrotasks()
+      assert.equal(params.children.length, 1)
+      assert.equal(params.children[0].className, 'no-params-message')
+
+      // Inherited loadedEffect.instance must be rejected
+      loadMode = 'inheritedInstance'
+      select.value = 'synth/noise'
+      select.dispatch('change')
+      for (let i = 0; i < 8; i++) await flushMicrotasks()
+      assert.match(help.innerHTML, /failed to load/)
+    }
+  }
+
+  // 3. shader-viewer.js: non-function CanvasRenderer, inherited spec/effectId/points viewMode, array globals/choices
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/shader-viewer.js'), 'utf8')
+
+    // 3a. Non-function CanvasRenderer reports unavailable
+    {
+      const container = new MockElement('div')
+      const canvas = new MockElement('canvas'); canvas.className = 'shader-viewer-canvas'
+      const select = new MockElement('select'); select.className = 'shader-viewer-select'
+      const params = new MockElement('div'); params.className = 'shader-viewer-params'
+      container.appendChild(canvas); container.appendChild(select); container.appendChild(params)
+      const ctx = {
+        window: { location: { pathname: '/shaders/' }, NoisemakerShadersCore: { CanvasRenderer: {} } },
+        document: {
+          readyState: 'complete',
+          querySelectorAll: (sel) => (sel === '.shader-viewer-container' ? [container] : []),
+          createElement: (tag) => new MockElement(tag),
+        },
+        console: { error() {}, log() {}, warn() {} },
+        setTimeout,
+      }
+      vm.runInNewContext(src, ctx)
+      for (let i = 0; i < 4; i++) await flushMicrotasks()
+      assert.match(params.innerHTML, /CanvasRenderer not available/)
+    }
+
+    // 3b. Points namespace ignores inherited effectId for billboard selection and inherited viewMode/default
+    {
+      const container = new MockElement('div')
+      container.dataset.namespaces = 'points'
+      const canvas = new MockElement('canvas'); canvas.className = 'shader-viewer-canvas'
+      const select = new MockElement('select'); select.className = 'shader-viewer-select'
+      const params = new MockElement('div'); params.className = 'shader-viewer-params'
+      container.appendChild(canvas); container.appendChild(select); container.appendChild(params)
+
+      const loadedEffects = []
+      const loadedDeps = []
+      const uniformCalls = []
+      const behaviorGlobals = Object.create({ viewMode: { default: 'polluted' } })
+      behaviorGlobals.speed = Object.create({
+        ui: { control: false },
+        choices: { Bad: 'bad' },
+        uniform: 'pollutedSpeed',
+        min: 9,
+        max: 10,
+        default: 9.5,
+      })
+
+      const ctx = {
+        window: {
+          location: { pathname: '/shaders/' },
+          NoisemakerShadersCore: {
+            UIController: class { buildDslSource() { return 'search points, render\npointsEmit().swarm().pointsRender().write(o0)\nrender(o0)' } },
+            extractEffectNamesFromDsl: () => [
+              Object.create({ effectId: 'render/pointsBillboardRender' }),
+              Object.create({ effectId: 'synth/dep' }),
+            ],
+            CanvasRenderer: class {
+              constructor() {
+                this.manifest = { 'points/swarm': {}, 'synth/dep': {} }
+                this.loadedEffects = new Set()
+                this._pipeline = { setUniform: (k, v) => uniformCalls.push([k, v]) }
+              }
+              async loadManifest() {}
+              getEffectsFromManifest(ns) { return ns === 'points' ? ['swarm'] : [] }
+              getEffectDescription() { return 'Swarm' }
+              async loadEffect(id) {
+                loadedEffects.push(id)
+                if (id === 'points/swarm') return { instance: { globals: behaviorGlobals } }
+                if (id === 'render/pointsEmit') return { instance: { globals: [{ type: 'float', default: 1 }] } }
+                return {
+                  instance: {
+                    globals: {
+                      viewMode: { type: 'string', default: 'ortho', choices: { Ortho: 'ortho', Polluted: 'polluted' } },
+                    },
+                  },
+                }
+              }
+              async dispose() {}
+              async loadEffects(ids) { loadedDeps.push(...ids) }
+              async compile() {}
+              start() {}
+            },
+          },
+        },
+        document: {
+          readyState: 'complete',
+          querySelectorAll: (sel) => (sel === '.shader-viewer-container' ? [container] : []),
+          createElement: (tag) => new MockElement(tag),
+        },
+        console: { error() {}, log() {}, warn() {} },
+        setTimeout,
+      }
+      vm.runInNewContext(src, ctx)
+      for (let i = 0; i < 12; i++) await flushMicrotasks()
+
+      assert.ok(loadedEffects.includes('render/pointsRender'))
+      assert.ok(!loadedEffects.includes('render/pointsBillboardRender'))
+      assert.deepEqual(loadedDeps, [])
+      assert.equal(params.children[0].children[0].className, 'no-params-message')
+
+      // Points render viewMode kept its own default 'ortho', not inherited 'polluted'
+      const renderSection = params.children[2]
+      const viewModeSelect = renderSection.children[0].children.find((c) => c.tagName === 'SELECT')
+      const selectedOption = viewModeSelect.children.find((o) => o.selected)
+      assert.equal(selectedOption?.textContent, 'Ortho')
+
+      // Behavior speed ignored inherited ui/choices/uniform/min/max/default
+      const behaviorSection = params.children[1]
+      const speedInput = behaviorSection.children[0].children[1].children[0]
+      assert.equal(speedInput.type, 'range')
+      assert.equal(speedInput.min, 0)
+      speedInput.value = '0.6'
+      speedInput.dispatch('input')
+      assert.ok(uniformCalls.some(([k, v]) => k === 'speed' && v === 0.6))
+      assert.ok(uniformCalls.every(([k]) => k !== 'pollutedSpeed'))
+    }
+  }
+
+  // 4. scene-viewer.js: own-property formatError, sparse array prototype isolation, non-array manifest, non-function CanvasRenderer
+  {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/scene-viewer.js'), 'utf8')
+    const safeMatch = src.match(/function safeString\(value\) \{[\s\S]*?\n {4}\}/)
+    const fmtMatch = src.match(/function formatError\(err\) \{[\s\S]*?\n {4}\}/)
+    const fallbackMatch = src.match(/function fallbackExtractEffectNamesFromDsl\(dsl, manifest\) \{[\s\S]*?\n {4}\}/)
+    assert.ok(safeMatch && fmtMatch && fallbackMatch)
+
+    const ctx = { DOMException }
+    vm.runInNewContext(`${safeMatch[0]}\n${fmtMatch[0]}\n${fallbackMatch[0]}`, ctx)
+
+    assert.equal(ctx.formatError(Object.create({ diagnostics: [{ message: 'proto diag' }] })), '[object Object]')
+    assert.equal(ctx.formatError(Object.create({ errors: ['proto err'] })), '[object Object]')
+    assert.equal(ctx.formatError(Object.create({ message: 'proto msg' })), '[object Object]')
+    assert.equal(ctx.formatError(Object.create({ detail: 'proto detail' })), '[object Object]')
+    assert.equal(ctx.formatError(new Error('cross-realm err')), 'cross-realm err')
+    assert.equal(ctx.formatError(new DOMException('dom err', 'AbortError')), 'dom err')
+    assert.equal(
+      ctx.formatError({ diagnostics: [Object.create({ severity: 'warn', code: 'E1', message: 'proto', location: { line: 9, column: 9 } })] }),
+      'error: Unknown error'
+    )
+    assert.equal(
+      ctx.formatError({ diagnostics: [{ message: 'bad', location: Object.create({ line: 9, column: 9 }) }] }),
+      'error: bad (line undefined, col undefined)'
+    )
+    assert.equal(
+      ctx.formatError({ diagnostics: [['raw-arr']] }),
+      'raw-arr'
+    )
+
+    // Sparse arrays inside an isolated VM realm with polluted Array.prototype[0]
+    const sparseRes = vm.runInNewContext(`
+      ${safeMatch[0]}
+      ${fmtMatch[0]}
+      Array.prototype[0] = { message: 'polluted slot' };
+      const sparseDiag = new Array(1);
+      const sparseErr = new Array(1);
+      [formatError({ diagnostics: sparseDiag }), formatError({ errors: sparseErr })];
+    `, {})
+    assert.deepEqual(JSON.parse(JSON.stringify(sparseRes)), ['Unknown error', 'Unknown error'])
+
+    // Array manifest with expando property is rejected
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(ctx.fallbackExtractEffectNamesFromDsl('search synth\nnoise()', Object.assign([], { 'synth/noise': {} })))),
+      []
+    )
+
+    // initSceneViewer rejects non-function CanvasRenderer
+    {
+      const container = new MockElement('div')
+      const canvas = new MockElement('canvas'); canvas.className = 'scene-viewer-canvas'
+      const select = new MockElement('select'); select.className = 'scene-viewer-select'
+      const code = new MockElement('textarea'); code.className = 'scene-viewer-code'
+      const status = new MockElement('div'); status.className = 'scene-viewer-status'
+      container.appendChild(canvas); container.appendChild(select); container.appendChild(code); container.appendChild(status)
+      const initCtx = {
+        window: { location: { pathname: '/shaders/scene/' }, addEventListener() {}, NoisemakerShadersCore: { CanvasRenderer: {} } },
+        document: {
+          readyState: 'complete',
+          documentElement: {},
+          querySelectorAll: (sel) => (sel === '.scene-viewer-container' ? [container] : []),
+          createElement: (tag) => new MockElement(tag),
+        },
+        console: { error() {}, log() {}, warn() {} },
+        setTimeout,
+      }
+      vm.runInNewContext(src, initCtx)
+      for (let i = 0; i < 4; i++) await flushMicrotasks()
+      assert.match(status.textContent, /CanvasRenderer not available/)
+    }
+  }
+})

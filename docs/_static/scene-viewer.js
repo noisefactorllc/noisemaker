@@ -260,7 +260,7 @@
         if (typeof err === 'object') {
             let diagnostics = null;
             try {
-                if (Array.isArray(err.diagnostics) && err.diagnostics.length > 0) {
+                if (Object.hasOwn(err, 'diagnostics') && Array.isArray(err.diagnostics) && err.diagnostics.length > 0) {
                     diagnostics = err.diagnostics;
                 }
             } catch {
@@ -273,7 +273,7 @@
                 for (let i = 0; i < len; i++) {
                     let d;
                     try {
-                        if (!(i in diagnostics)) {
+                        if (!Object.hasOwn(diagnostics, i)) {
                             lines.push(safeString(undefined));
                             continue;
                         }
@@ -282,19 +282,23 @@
                         lines.push('[unformattable error]');
                         continue;
                     }
-                    if (!d || typeof d !== 'object') {
+                    if (!d || typeof d !== 'object' || Array.isArray(d)) {
                         lines.push(safeString(d));
                         continue;
                     }
                     try {
                         const fmtField = (v) => v == null ? String(v) : safeString(v);
-                        const where = d.location && typeof d.location === 'object'
-                            ? ` (line ${fmtField(d.location.line)}, col ${fmtField(d.location.column)})`
+                        const rawLoc = Object.hasOwn(d, 'location') ? d.location : null;
+                        const where = rawLoc && typeof rawLoc === 'object' && !Array.isArray(rawLoc)
+                            ? ` (line ${fmtField(Object.hasOwn(rawLoc, 'line') ? rawLoc.line : undefined)}, col ${fmtField(Object.hasOwn(rawLoc, 'column') ? rawLoc.column : undefined)})`
                             : '';
-                        const severity = d.severity ? safeString(d.severity) : 'error';
-                        const code = d.code ? safeString(d.code) : '';
+                        const rawSeverity = Object.hasOwn(d, 'severity') ? d.severity : undefined;
+                        const severity = rawSeverity ? safeString(rawSeverity) : 'error';
+                        const rawCode = Object.hasOwn(d, 'code') ? d.code : undefined;
+                        const code = rawCode ? safeString(rawCode) : '';
                         const prefix = [severity, code].filter(Boolean).join(' ');
-                        lines.push(`${prefix}: ${safeString(d.message)}${where}`);
+                        const rawMessage = Object.hasOwn(d, 'message') ? d.message : undefined;
+                        lines.push(`${prefix}: ${safeString(rawMessage)}${where}`);
                     } catch {
                         lines.push(safeString(d));
                     }
@@ -303,7 +307,7 @@
             }
             let errors = null;
             try {
-                if (Array.isArray(err.errors) && err.errors.length > 0) {
+                if (Object.hasOwn(err, 'errors') && Array.isArray(err.errors) && err.errors.length > 0) {
                     errors = err.errors;
                 }
             } catch {
@@ -316,7 +320,7 @@
                 for (let i = 0; i < len; i++) {
                     let e;
                     try {
-                        if (!(i in errors)) {
+                        if (!Object.hasOwn(errors, i)) {
                             lines.push(safeString(undefined));
                             continue;
                         }
@@ -326,7 +330,19 @@
                         continue;
                     }
                     try {
-                        lines.push((e && typeof e === 'object' && typeof e.message === 'string' && e.message) ? e.message : safeString(e));
+                        if (e && typeof e === 'object') {
+                            const hasOwnMsg = Object.hasOwn(e, 'message');
+                            let isNativeErr = false;
+                            if (!hasOwnMsg) {
+                                const tag = Object.prototype.toString.call(e);
+                                isNativeErr = tag === '[object Error]' || tag === '[object DOMException]';
+                            }
+                            if ((hasOwnMsg || isNativeErr) && typeof e.message === 'string' && e.message) {
+                                lines.push(e.message);
+                                continue;
+                            }
+                        }
+                        lines.push(safeString(e));
                     } catch {
                         lines.push(safeString(e));
                     }
@@ -334,12 +350,18 @@
                 if (lines.length > 0) return lines.join('\n');
             }
             try {
-                if (typeof err.message === 'string' && err.message) return err.message;
+                const hasOwnMessage = Object.hasOwn(err, 'message');
+                let isNativeError = false;
+                if (!hasOwnMessage) {
+                    const tag = Object.prototype.toString.call(err);
+                    isNativeError = tag === '[object Error]' || tag === '[object DOMException]';
+                }
+                if ((hasOwnMessage || isNativeError) && typeof err.message === 'string' && err.message) return err.message;
             } catch {
                 // Fall through on throwing message getter.
             }
             try {
-                if (typeof err.detail === 'string' && err.detail) return err.detail;
+                if (Object.hasOwn(err, 'detail') && typeof err.detail === 'string' && err.detail) return err.detail;
             } catch {
                 // Fall through on throwing detail getter.
             }
@@ -349,7 +371,7 @@
 
     function fallbackExtractEffectNamesFromDsl(dsl, manifest) {
         const effects = [];
-        if (!dsl || typeof dsl !== 'string' || !manifest || typeof manifest !== 'object') return effects;
+        if (!dsl || typeof dsl !== 'string' || !manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return effects;
 
         const lines = dsl.split('\n');
         let searchNamespaces = [];
@@ -428,7 +450,7 @@
             select.appendChild(option);
         }
 
-        const requestedDefault = container.dataset?.defaultScene;
+        const requestedDefault = typeof container.dataset?.defaultScene === 'string' ? container.dataset.defaultScene : '';
         const initialExample = SCENE_EXAMPLES.find((ex) => ex.id === requestedDefault) || SCENE_EXAMPLES[0];
         select.value = initialExample.id;
         codeInput.value = initialExample.dsl;
@@ -446,8 +468,8 @@
             return;
         }
 
-        const CanvasRenderer = core.CanvasRenderer;
-        if (!CanvasRenderer) {
+        const CanvasRenderer = core?.CanvasRenderer;
+        if (typeof CanvasRenderer !== 'function') {
             setStatus('CanvasRenderer not available in core bundle', true);
             setLoading(null);
             return;
@@ -464,14 +486,14 @@
 
         function pauseRendering() {
             isVisible = false;
-            if (renderer) {
+            if (renderer && typeof renderer.stop === 'function') {
                 renderer.stop();
             }
         }
 
         function resumeRendering() {
             isVisible = true;
-            if (renderer && isCompiled) {
+            if (renderer && isCompiled && typeof renderer.start === 'function') {
                 renderer.start();
             }
         }
@@ -502,7 +524,7 @@
         }
 
         window.addEventListener('pagehide', () => {
-            if (renderer) {
+            if (renderer && typeof renderer.stop === 'function') {
                 renderer.stop();
             }
         });
@@ -546,24 +568,26 @@
                 const rawEffects = extractEffects(dsl, renderer.manifest || {});
                 const effectsInDsl = Array.isArray(rawEffects) ? rawEffects : [];
                 const loadedSet = renderer.loadedEffects;
-                const manifest = renderer.manifest && typeof renderer.manifest === 'object' ? renderer.manifest : null;
+                const manifest = renderer.manifest && typeof renderer.manifest === 'object' && !Array.isArray(renderer.manifest) ? renderer.manifest : null;
                 const needed = effectsInDsl
-                    .map((e) => e?.effectId)
+                    .map((e) => (e && typeof e === 'object' && !Array.isArray(e) && Object.hasOwn(e, 'effectId') ? e.effectId : null))
                     .filter((id) => typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]);
 
-                if (needed.length > 0) {
+                if (needed.length > 0 && typeof renderer.loadEffects === 'function') {
                     setLoading('Loading effects...');
                     await renderer.loadEffects(needed);
                     if (currentRun !== runSequence) return;
                 }
 
                 setLoading('Compiling scene...');
-                await renderer.compile(dsl);
+                if (typeof renderer.compile === 'function') {
+                    await renderer.compile(dsl);
+                }
                 if (currentRun !== runSequence) return;
 
                 isCompiled = true;
                 if (isVisible) {
-                    renderer.start?.();
+                    if (typeof renderer.start === 'function') renderer.start();
                 } else if (typeof renderer.render === 'function') {
                     await renderer.render(0);
                     if (currentRun !== runSequence) return;

@@ -92,10 +92,24 @@
             .replace(/"/g, '&quot;');
     }
 
+    function isPlainRecord(value) {
+        return typeof value === 'object' && value !== null && !Array.isArray(value);
+    }
+
+    function ownProp(obj, key) {
+        return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined;
+    }
+
     function safeErrorText(err) {
         if (err && typeof err === 'object') {
             try {
-                if (typeof err.message === 'string' && err.message) return err.message;
+                const hasOwnMessage = Object.hasOwn(err, 'message');
+                let isNativeError = false;
+                if (!hasOwnMessage) {
+                    const tag = Object.prototype.toString.call(err);
+                    isNativeError = tag === '[object Error]' || tag === '[object DOMException]';
+                }
+                if ((hasOwnMessage || isNativeError) && typeof err.message === 'string' && err.message) return err.message;
             } catch {
                 // Fall through on throwing message getter.
             }
@@ -135,6 +149,7 @@
      * Create a control element for an effect parameter
      */
     function createControl(container, key, spec, currentValue, onChange) {
+        if (!container || !isPlainRecord(spec)) return null;
         const wrapper = document.createElement('div');
         wrapper.className = 'shader-live-control';
 
@@ -143,10 +158,12 @@
         wrapper.appendChild(label);
 
         let input;
-        const type = spec.type || 'float';
+        const rawType = ownProp(spec, 'type');
+        const type = typeof rawType === 'string' && rawType ? rawType : 'float';
+        const rawChoices = ownProp(spec, 'choices');
 
-        if (spec.choices && typeof spec.choices === 'object') {
-            const choiceEntries = Object.entries(spec.choices);
+        if (isPlainRecord(rawChoices)) {
+            const choiceEntries = Object.entries(rawChoices);
             input = document.createElement('select');
             choiceEntries.forEach(([name, value], index) => {
                 const option = document.createElement('option');
@@ -160,7 +177,7 @@
                 const idx = typeof raw === 'number'
                     ? Math.trunc(raw)
                     : (typeof raw === 'string' ? parseInt(raw, 10) : NaN);
-                if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length) {
+                if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length && typeof onChange === 'function') {
                     onChange(key, choiceEntries[idx][1]);
                 }
             });
@@ -169,7 +186,9 @@
             input = document.createElement('input');
             input.type = 'checkbox';
             input.checked = !!currentValue;
-            input.addEventListener('change', () => onChange(key, input.checked));
+            input.addEventListener('change', () => {
+                if (typeof onChange === 'function') onChange(key, input.checked);
+            });
             wrapper.appendChild(input);
         } else if (type === 'int' || type === 'float') {
             const rangeWrapper = document.createElement('div');
@@ -178,13 +197,15 @@
             rangeWrapper.style.gap = '8px';
             rangeWrapper.style.flex = '1';
 
-            const min = typeof spec.min === 'number' && Number.isFinite(spec.min) ? spec.min : 0;
+            const rawMin = ownProp(spec, 'min');
+            const min = typeof rawMin === 'number' && Number.isFinite(rawMin) ? rawMin : 0;
             const defaultMax = type === 'int' ? 10 : 1;
-            const rawMax = typeof spec.max === 'number' && Number.isFinite(spec.max) ? spec.max : defaultMax;
+            const rawMaxProp = ownProp(spec, 'max');
+            const rawMax = typeof rawMaxProp === 'number' && Number.isFinite(rawMaxProp) ? rawMaxProp : defaultMax;
             const max = rawMax >= min ? rawMax : min;
             const rawStep = type === 'int' ? 1 : (max - min) / 100;
             const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : (type === 'int' ? 1 : 0.01);
-            const rawInitial = currentValue ?? spec.default ?? min;
+            const rawInitial = currentValue ?? ownProp(spec, 'default') ?? min;
             const initialNum = typeof rawInitial === 'number' && Number.isFinite(rawInitial)
                 ? rawInitial
                 : (typeof rawInitial === 'string' && rawInitial.trim() !== '' && Number.isFinite(Number(rawInitial))
@@ -214,7 +235,7 @@
                         : NaN);
                 if (!Number.isFinite(val)) return;
                 valueDisplay.textContent = type === 'int' ? val : val.toFixed(2);
-                onChange(key, val);
+                if (typeof onChange === 'function') onChange(key, val);
             });
 
             rangeWrapper.appendChild(input);
@@ -235,7 +256,7 @@
         if (!container) return { values: Object.create(null), uniformMap: Object.create(null) };
         container.innerHTML = '';
 
-        if (!effect || !effect.globals || typeof effect.globals !== 'object') {
+        if (!effect || !effect.globals || typeof effect.globals !== 'object' || Array.isArray(effect.globals)) {
             const msg = document.createElement('div');
             msg.className = 'no-params-message';
             msg.textContent = 'No adjustable parameters';
@@ -248,16 +269,18 @@
         const globals = effect.globals;
 
         for (const [key, spec] of Object.entries(globals)) {
-            if (!spec || typeof spec !== 'object') continue;
-            if (spec.ui && spec.ui.control === false) continue;
-            if (spec.type === 'surface') continue;
+            if (!isPlainRecord(spec)) continue;
+            const ui = ownProp(spec, 'ui');
+            if (isPlainRecord(ui) && ownProp(ui, 'control') === false) continue;
+            if (ownProp(spec, 'type') === 'surface') continue;
 
-            values[key] = spec.default;
-            uniformMap[key] = spec.uniform || key;
+            values[key] = ownProp(spec, 'default');
+            const rawUniform = ownProp(spec, 'uniform');
+            uniformMap[key] = typeof rawUniform === 'string' && rawUniform ? rawUniform : key;
 
             createControl(container, key, spec, values[key], (k, v) => {
                 values[k] = v;
-                onChange(values, uniformMap);
+                if (typeof onChange === 'function') onChange(values, uniformMap);
             });
         }
 
@@ -348,22 +371,31 @@
             const effectId = `${namespace}/${name}`;
             const loadedEffect = await renderer.loadEffect(effectId);
             if (currentSelect !== selectSequence) return;
-            if (!loadedEffect || !loadedEffect.instance) {
+            const loadedInstance = isPlainRecord(loadedEffect) ? ownProp(loadedEffect, 'instance') : null;
+            if (!loadedInstance || typeof loadedInstance !== 'object' || Array.isArray(loadedInstance)) {
                 throw new Error(`Effect ${effectId} failed to load`);
             }
             
-            placeholderEntry.instance = loadedEffect.instance;
+            placeholderEntry.instance = loadedInstance;
             placeholderEntry.loaded = true;
             // Help is attached to the instance by the bundle loader
-            placeholderEntry.help = loadedEffect.instance.help || null;
+            placeholderEntry.help = Object.hasOwn(loadedInstance, 'help') && typeof loadedInstance.help === 'string'
+                ? loadedInstance.help
+                : null;
             currentEffect = placeholderEntry;
 
             // Update title
             if (titleEl) titleEl.textContent = camelToTitleCase(name);
             
             // Update description from effect definition
-            const description = currentEffect.instance.description || 
-                               renderer.getEffectDescription(effectId) ||
+            const ownDescription = Object.hasOwn(currentEffect.instance, 'description') && typeof currentEffect.instance.description === 'string'
+                ? currentEffect.instance.description
+                : '';
+            const manifestDescription = typeof renderer.getEffectDescription === 'function'
+                ? renderer.getEffectDescription(effectId)
+                : '';
+            const description = ownDescription ||
+                               (typeof manifestDescription === 'string' ? manifestDescription : '') ||
                                `${camelToTitleCase(namespace)} effect`;
             if (descriptionEl) descriptionEl.textContent = description;
             
@@ -386,27 +418,33 @@
             currentUniforms = controlResult.values;
 
             // Dispose old pipeline and build new one
-            await renderer.dispose({ loseContext: false, resetCanvas: false });
+            if (typeof renderer.dispose === 'function') {
+                await renderer.dispose({ loseContext: false, resetCanvas: false });
+            }
             if (currentSelect !== selectSequence) return;
 
             // Load dependencies
             const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
             const loadedSet = renderer.loadedEffects;
-            const manifest = renderer.manifest && typeof renderer.manifest === 'object' ? renderer.manifest : null;
+            const manifest = isPlainRecord(renderer.manifest) ? renderer.manifest : null;
             const effectIdsToLoad = effectsInDsl
-                .map(e => e?.effectId)
+                .map(e => (isPlainRecord(e) ? ownProp(e, 'effectId') : null))
                 .filter(id => typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]);
             
-            if (effectIdsToLoad.length > 0) {
+            if (effectIdsToLoad.length > 0 && typeof renderer.loadEffects === 'function') {
                 if (loadingEl) loadingEl.textContent = 'Loading dependencies...';
                 await renderer.loadEffects(effectIdsToLoad);
                 if (currentSelect !== selectSequence) return;
             }
 
             if (loadingEl) loadingEl.textContent = 'Compiling shaders...';
-            await renderer.compile(dsl);
+            if (typeof renderer.compile === 'function') {
+                await renderer.compile(dsl);
+            }
             if (currentSelect !== selectSequence) return;
-            renderer.start();
+            if (typeof renderer.start === 'function') {
+                renderer.start();
+            }
 
             if (canvas) canvas.style.opacity = '1';
             if (loadingEl) loadingEl.style.display = 'none';
@@ -456,8 +494,8 @@
         }
 
         // Create renderer
-        const CanvasRenderer = NoisemakerShaders.CanvasRenderer;
-        if (!CanvasRenderer) {
+        const CanvasRenderer = NoisemakerShaders?.CanvasRenderer;
+        if (typeof CanvasRenderer !== 'function') {
             setHelpError('<p class="error">CanvasRenderer not available</p>');
             if (loadingEl) loadingEl.style.display = 'none';
             return;
@@ -500,12 +538,13 @@
             for (const effectName of effectNames) {
                 if (typeof effectName !== 'string' || !effectName) continue;
                 const effectId = `${dir.namespace}/${effectName}`;
+                const rawDescription = typeof renderer.getEffectDescription === 'function'
+                    ? renderer.getEffectDescription(effectId)
+                    : '';
                 effects.push({
                     namespace: dir.namespace,
                     name: effectName,
-                    description: typeof renderer.getEffectDescription === 'function'
-                        ? renderer.getEffectDescription(effectId)
-                        : '',
+                    description: typeof rawDescription === 'string' ? rawDescription : '',
                     instance: null,
                     loaded: false,
                     help: null

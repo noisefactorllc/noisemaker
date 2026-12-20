@@ -18,14 +18,21 @@
     // documentation_options.js declares DOCUMENTATION_OPTIONS with const, so it
     // is a global binding but not a property of window.
     function currentVersion() {
-        const options = typeof DOCUMENTATION_OPTIONS === 'object' && DOCUMENTATION_OPTIONS !== null ? DOCUMENTATION_OPTIONS : {};
+        const options = typeof DOCUMENTATION_OPTIONS === 'object' && DOCUMENTATION_OPTIONS !== null && !Array.isArray(DOCUMENTATION_OPTIONS)
+            ? DOCUMENTATION_OPTIONS
+            : null;
         let rawVersion = '';
-        try {
-            if (typeof options.VERSION === 'string' || typeof options.VERSION === 'number') {
-                rawVersion = String(options.VERSION);
+        if (options && Object.hasOwn(options, 'VERSION')) {
+            try {
+                const value = options.VERSION;
+                if (typeof value === 'string') {
+                    rawVersion = value;
+                } else if (typeof value === 'number' && Number.isFinite(value)) {
+                    rawVersion = String(value);
+                }
+            } catch {
+                rawVersion = '';
             }
-        } catch {
-            rawVersion = '';
         }
         const major = rawVersion.split('.')[0];
         return VERSIONS.find((version) => version.major === major) || VERSIONS[0];
@@ -39,7 +46,10 @@
             : './';
         let root;
         try {
-            root = new URL(contentRoot, window.location?.href).pathname;
+            const base = new URL(window.location?.href);
+            const resolved = new URL(contentRoot, base);
+            if (resolved.origin !== base.origin) return '';
+            root = resolved.pathname;
         } catch {
             return '';
         }
@@ -51,8 +61,12 @@
     let openSequence = 0;
 
     async function open(version) {
-        if (!window.location) return;
+        if (!window.location || !version || typeof version.root !== 'string') return;
         const currentOpen = ++openSequence;
+        if (typeof fetch !== 'function') {
+            window.location.href = version.root;
+            return;
+        }
         const target = version.root + pagePath();
         const hash = typeof window.location.hash === 'string' ? window.location.hash : '';
         try {
@@ -84,7 +98,9 @@
         });
 
         label.append(select);
-        brand.insertAdjacentElement('afterend', label);
+        if (typeof brand.insertAdjacentElement === 'function') {
+            brand.insertAdjacentElement('afterend', label);
+        }
     }
 
     if (document.readyState === 'loading') {

@@ -96,10 +96,24 @@
             .replace(/"/g, '&quot;');
     }
 
+    function isPlainRecord(value) {
+        return typeof value === 'object' && value !== null && !Array.isArray(value);
+    }
+
+    function ownProp(obj, key) {
+        return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined;
+    }
+
     function safeErrorText(err) {
         if (err && typeof err === 'object') {
             try {
-                if (typeof err.message === 'string' && err.message) return err.message;
+                const hasOwnMessage = Object.hasOwn(err, 'message');
+                let isNativeError = false;
+                if (!hasOwnMessage) {
+                    const tag = Object.prototype.toString.call(err);
+                    isNativeError = tag === '[object Error]' || tag === '[object DOMException]';
+                }
+                if ((hasOwnMessage || isNativeError) && typeof err.message === 'string' && err.message) return err.message;
             } catch {
                 // Fall through on throwing message getter.
             }
@@ -131,6 +145,7 @@
     }
 
     function createControl(container, key, spec, currentValue, onChange) {
+        if (!container || !isPlainRecord(spec)) return null;
         const wrapper = document.createElement('div');
         wrapper.className = 'shader-live-control';
 
@@ -139,10 +154,12 @@
         wrapper.appendChild(label);
 
         let input;
-        const type = spec.type || 'float';
+        const rawType = ownProp(spec, 'type');
+        const type = typeof rawType === 'string' && rawType ? rawType : 'float';
+        const rawChoices = ownProp(spec, 'choices');
 
-        if (spec.choices && typeof spec.choices === 'object') {
-            const choiceEntries = Object.entries(spec.choices);
+        if (isPlainRecord(rawChoices)) {
+            const choiceEntries = Object.entries(rawChoices);
             input = document.createElement('select');
             choiceEntries.forEach(([name, value], index) => {
                 const option = document.createElement('option');
@@ -156,7 +173,7 @@
                 const idx = typeof raw === 'number'
                     ? Math.trunc(raw)
                     : (typeof raw === 'string' ? parseInt(raw, 10) : NaN);
-                if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length) {
+                if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length && typeof onChange === 'function') {
                     onChange(key, choiceEntries[idx][1]);
                 }
             });
@@ -165,7 +182,9 @@
             input = document.createElement('input');
             input.type = 'checkbox';
             input.checked = !!currentValue;
-            input.addEventListener('change', () => onChange(key, input.checked));
+            input.addEventListener('change', () => {
+                if (typeof onChange === 'function') onChange(key, input.checked);
+            });
             wrapper.appendChild(input);
         } else if (type === 'int' || type === 'float') {
             const rangeWrapper = document.createElement('div');
@@ -174,13 +193,15 @@
             rangeWrapper.style.gap = '8px';
             rangeWrapper.style.flex = '1';
 
-            const min = typeof spec.min === 'number' && Number.isFinite(spec.min) ? spec.min : 0;
+            const rawMin = ownProp(spec, 'min');
+            const min = typeof rawMin === 'number' && Number.isFinite(rawMin) ? rawMin : 0;
             const defaultMax = type === 'int' ? 10 : 1;
-            const rawMax = typeof spec.max === 'number' && Number.isFinite(spec.max) ? spec.max : defaultMax;
+            const rawMaxProp = ownProp(spec, 'max');
+            const rawMax = typeof rawMaxProp === 'number' && Number.isFinite(rawMaxProp) ? rawMaxProp : defaultMax;
             const max = rawMax >= min ? rawMax : min;
             const rawStep = type === 'int' ? 1 : (max - min) / 100;
             const step = Number.isFinite(rawStep) && rawStep > 0 ? rawStep : (type === 'int' ? 1 : 0.01);
-            const rawInitial = currentValue ?? spec.default ?? min;
+            const rawInitial = currentValue ?? ownProp(spec, 'default') ?? min;
             const initialNum = typeof rawInitial === 'number' && Number.isFinite(rawInitial)
                 ? rawInitial
                 : (typeof rawInitial === 'string' && rawInitial.trim() !== '' && Number.isFinite(Number(rawInitial))
@@ -210,7 +231,7 @@
                         : NaN);
                 if (!Number.isFinite(val)) return;
                 valueDisplay.textContent = type === 'int' ? val : val.toFixed(2);
-                onChange(key, val);
+                if (typeof onChange === 'function') onChange(key, val);
             });
 
             rangeWrapper.appendChild(input);
@@ -228,7 +249,7 @@
         if (!container) return { values: Object.create(null), uniformMap: Object.create(null) };
         container.innerHTML = '';
 
-        if (!effect || !effect.globals || typeof effect.globals !== 'object') {
+        if (!effect || !effect.globals || typeof effect.globals !== 'object' || Array.isArray(effect.globals)) {
             const msg = document.createElement('div');
             msg.className = 'no-params-message';
             msg.textContent = 'No adjustable parameters';
@@ -241,16 +262,18 @@
         const globals = effect.globals;
 
         for (const [key, spec] of Object.entries(globals)) {
-            if (!spec || typeof spec !== 'object') continue;
-            if (spec.ui && spec.ui.control === false) continue;
-            if (spec.type === 'surface') continue;
+            if (!isPlainRecord(spec)) continue;
+            const ui = ownProp(spec, 'ui');
+            if (isPlainRecord(ui) && ownProp(ui, 'control') === false) continue;
+            if (ownProp(spec, 'type') === 'surface') continue;
 
-            values[key] = spec.default;
-            uniformMap[key] = spec.uniform || key;  // Use spec.uniform if available
+            values[key] = ownProp(spec, 'default');
+            const rawUniform = ownProp(spec, 'uniform');
+            uniformMap[key] = typeof rawUniform === 'string' && rawUniform ? rawUniform : key;  // Use spec.uniform if available
 
             createControl(container, key, spec, values[key], (k, v) => {
                 values[k] = v;
-                onChange(values, uniformMap);
+                if (typeof onChange === 'function') onChange(values, uniformMap);
             });
         }
 
@@ -273,7 +296,7 @@
         const dslOverlay = container.querySelector('.shader-viewer-dsl-overlay');
 
         // Allow filtering namespaces via data-namespaces attribute (comma-separated)
-        const namespacesAttr = container.dataset?.namespaces;
+        const namespacesAttr = typeof container.dataset?.namespaces === 'string' ? container.dataset.namespaces : '';
         let EFFECT_DIRS;
         if (namespacesAttr) {
             const parsed = namespacesAttr.split(',').map(ns => ns.trim()).filter(Boolean).map(ns => ({ namespace: ns }));
@@ -302,8 +325,8 @@
         }
 
         // Create CanvasRenderer - matches demo/shaders/index.html exactly
-        const CanvasRenderer = NoisemakerShaders.CanvasRenderer;
-        if (!CanvasRenderer) {
+        const CanvasRenderer = NoisemakerShaders?.CanvasRenderer;
+        if (typeof CanvasRenderer !== 'function') {
             paramsContainer.innerHTML = '<div class="shader-viewer-error">CanvasRenderer not available</div>';
             if (loadingIndicator) loadingIndicator.style.display = 'none';
             return;
@@ -352,12 +375,13 @@
             for (const effectName of effectNames) {
                 if (typeof effectName !== 'string' || !effectName) continue;
                 const effectId = `${dir.namespace}/${effectName}`;
+                const rawDescription = typeof renderer.getEffectDescription === 'function'
+                    ? renderer.getEffectDescription(effectId)
+                    : '';
                 effects.push({
                     namespace: dir.namespace,
                     name: effectName,
-                    description: typeof renderer.getEffectDescription === 'function'
-                        ? renderer.getEffectDescription(effectId)
-                        : '',
+                    description: typeof rawDescription === 'string' ? rawDescription : '',
                     instance: null,
                     loaded: false
                 });
@@ -446,11 +470,12 @@
                 const effectId = `${namespace}/${name}`;
                 const loadedEffect = await renderer.loadEffect(effectId);
                 if (currentSelect !== selectSequence) return;
-                if (!loadedEffect || !loadedEffect.instance) {
+                const loadedInstance = isPlainRecord(loadedEffect) ? ownProp(loadedEffect, 'instance') : null;
+                if (!loadedInstance || typeof loadedInstance !== 'object' || Array.isArray(loadedInstance)) {
                     throw new Error(`Effect ${effectId} failed to load`);
                 }
                 
-                placeholderEntry.instance = loadedEffect.instance;
+                placeholderEntry.instance = loadedInstance;
                 placeholderEntry.loaded = true;
                 currentEffect = placeholderEntry;
 
@@ -467,17 +492,19 @@
                 
                 if (namespace === 'points') {
                     // Load pointsEmit and the active points renderer effect
-                    const pointsRenderId = effectsInDsl.some(e => e?.effectId === 'render/pointsBillboardRender')
+                    const pointsRenderId = effectsInDsl.some(e => isPlainRecord(e) && ownProp(e, 'effectId') === 'render/pointsBillboardRender')
                         ? 'render/pointsBillboardRender'
                         : 'render/pointsRender';
                     const pointsEmitEffect = await renderer.loadEffect('render/pointsEmit');
                     if (currentSelect !== selectSequence) return;
-                    if (!pointsEmitEffect || !pointsEmitEffect.instance) {
+                    const pointsEmitInstance = isPlainRecord(pointsEmitEffect) ? ownProp(pointsEmitEffect, 'instance') : null;
+                    if (!pointsEmitInstance || typeof pointsEmitInstance !== 'object' || Array.isArray(pointsEmitInstance)) {
                         throw new Error('Effect render/pointsEmit failed to load');
                     }
                     const pointsRenderEffect = await renderer.loadEffect(pointsRenderId);
                     if (currentSelect !== selectSequence) return;
-                    if (!pointsRenderEffect || !pointsRenderEffect.instance) {
+                    const rawPointsRenderInstance = isPlainRecord(pointsRenderEffect) ? ownProp(pointsRenderEffect, 'instance') : null;
+                    if (!rawPointsRenderInstance || typeof rawPointsRenderInstance !== 'object' || Array.isArray(rawPointsRenderInstance)) {
                         throw new Error(`Effect ${pointsRenderId} failed to load`);
                     }
                     
@@ -489,7 +516,7 @@
                     emitSection.appendChild(emitHeader);
                     paramsContainer.appendChild(emitSection);
                     
-                    const emitResult = buildControlsForEffect(emitSection, pointsEmitEffect.instance, (newValues, uniformMap) => {
+                    const emitResult = buildControlsForEffect(emitSection, pointsEmitInstance, (newValues, uniformMap) => {
                         Object.assign(allUniforms, newValues);
                         Object.assign(allUniformMaps, uniformMap);
                         if (renderer?._pipeline && typeof renderer._pipeline.setUniform === 'function') {
@@ -525,15 +552,18 @@
                     
                     // Build controls for points renderer without mutating the
                     // shared effect definition's default viewMode.
-                    const behaviorViewMode = currentEffect.instance.globals?.viewMode;
-                    let pointsRenderInstance = pointsRenderEffect.instance;
-                    if (behaviorViewMode && pointsRenderInstance.globals?.viewMode) {
+                    const behaviorGlobals = currentEffect.instance.globals;
+                    const behaviorViewMode = isPlainRecord(behaviorGlobals) ? ownProp(behaviorGlobals, 'viewMode') : null;
+                    let pointsRenderInstance = rawPointsRenderInstance;
+                    const renderGlobals = pointsRenderInstance.globals;
+                    const renderViewMode = isPlainRecord(renderGlobals) ? ownProp(renderGlobals, 'viewMode') : null;
+                    if (isPlainRecord(behaviorViewMode) && Object.hasOwn(behaviorViewMode, 'default') && isPlainRecord(renderViewMode)) {
                         pointsRenderInstance = {
                             ...pointsRenderInstance,
                             globals: {
-                                ...pointsRenderInstance.globals,
+                                ...renderGlobals,
                                 viewMode: {
-                                    ...pointsRenderInstance.globals.viewMode,
+                                    ...renderViewMode,
                                     default: behaviorViewMode.default
                                 }
                             }
@@ -576,7 +606,9 @@
                 }
 
                 // Dispose old pipeline before building new one - matches demo exactly
-                await renderer.dispose({ loseContext: false, resetCanvas: false });
+                if (typeof renderer.dispose === 'function') {
+                    await renderer.dispose({ loseContext: false, resetCanvas: false });
+                }
                 if (currentSelect !== selectSequence) return;
 
                 // Update DSL overlay - wrap each line in a span for per-line background
@@ -587,12 +619,12 @@
 
                 // Load any dependencies in the DSL - matches demo exactly
                 const loadedSet = renderer.loadedEffects;
-                const manifest = renderer.manifest && typeof renderer.manifest === 'object' ? renderer.manifest : null;
+                const manifest = isPlainRecord(renderer.manifest) ? renderer.manifest : null;
                 const effectIdsToLoad = effectsInDsl
-                    .map(e => e?.effectId)
+                    .map(e => (isPlainRecord(e) ? ownProp(e, 'effectId') : null))
                     .filter(id => typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]);
                 
-                if (effectIdsToLoad.length > 0) {
+                if (effectIdsToLoad.length > 0 && typeof renderer.loadEffects === 'function') {
                     if (loadingIndicator) {
                         loadingIndicator.textContent = `Loading dependencies...`;
                     }
@@ -604,9 +636,13 @@
                     loadingIndicator.textContent = `Compiling shaders...`;
                 }
                 
-                await renderer.compile(dsl);
+                if (typeof renderer.compile === 'function') {
+                    await renderer.compile(dsl);
+                }
                 if (currentSelect !== selectSequence) return;
-                renderer.start();
+                if (typeof renderer.start === 'function') {
+                    renderer.start();
+                }
 
                 canvas.style.opacity = '1';
                 if (loadingIndicator) {
@@ -642,7 +678,7 @@
         }
         
         // Check for explicit default effect via data-default-effect attribute
-        const defaultEffectAttr = container.dataset?.defaultEffect;
+        const defaultEffectAttr = typeof container.dataset?.defaultEffect === 'string' ? container.dataset.defaultEffect : '';
         let defaultEffect = null;
         
         if (defaultEffectAttr) {
