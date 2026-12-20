@@ -396,6 +396,9 @@
         "shaders/tests/test_gaussian_host_export.mjs": {
             "role": "portable-package"
         },
+        "shaders/tests/test_gaussian_ply_guards.mjs": {
+            "role": "portable-package"
+        },
         "shaders/tests/test_gaussian_ply_import.mjs": {
             "role": "portable-package"
         },
