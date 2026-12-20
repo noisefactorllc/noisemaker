@@ -168,7 +168,7 @@ export function validateCoordinateExemptions(
         const param = ownProp(spec, 'param')
         if (!Object.prototype.hasOwnProperty.call(manifest, id)) {
             missing.push(id)
-        } else if (typeof param !== 'string' || !param) {
+        } else if (typeof param !== 'string' || !param.trim() || param.includes('\0')) {
             throw new Error(`Parameter coordinate exemption for ${id} must name a parameter`)
         }
     }
@@ -390,6 +390,20 @@ function assertValidRgbaImage(image, label = 'image') {
         for (let i = 0; i < expectedLen; i++) {
             if (!Object.hasOwn(data, i)) {
                 throw new RangeError(`${label} data has sparse hole at index ${i}`)
+            }
+            const value = data[i]
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
+                throw new RangeError(`${label} data has non-finite sample at index ${i}`)
+            }
+        }
+    } else if (
+        data instanceof Float32Array ||
+        data instanceof Float64Array ||
+        (typeof globalThis.Float16Array === 'function' && data instanceof globalThis.Float16Array)
+    ) {
+        for (let i = 0; i < expectedLen; i++) {
+            if (!Number.isFinite(data[i])) {
+                throw new RangeError(`${label} data has non-finite sample at index ${i}`)
             }
         }
     }
@@ -718,12 +732,7 @@ export function meanAbsDiffRgb(a, b) {
     const len = a.data.length
     for (let i = 0; i < len; i += 4) {
         for (let c = 0; c < 3; c++) {
-            const av = a.data[i + c]
-            const bv = b.data[i + c]
-            if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
-                throw new RangeError(`Non-finite RGB channel sample at index ${i + c}`)
-            }
-            sum += Math.abs(av - bv)
+            sum += Math.abs(a.data[i + c] - b.data[i + c])
         }
     }
     return sum / ((len / 4) * 3)
@@ -1602,8 +1611,8 @@ export function evaluateCoordinateFailures(failingIds, repoRoot = REPO_ROOT, wav
             throw new TypeError('evaluateCoordinateFailures failingIds must not contain sparse holes')
         }
         const id = failingIds[i]
-        if (typeof id !== 'string' || !id.trim()) {
-            throw new TypeError('evaluateCoordinateFailures failingIds entries must be non-empty strings')
+        if (typeof id !== 'string' || !id.trim() || id.includes('\0')) {
+            throw new TypeError('evaluateCoordinateFailures failingIds entries must be non-empty strings without NUL bytes')
         }
     }
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
@@ -1611,6 +1620,9 @@ export function evaluateCoordinateFailures(failingIds, repoRoot = REPO_ROOT, wav
     }
     if (waveFile !== null && waveFile !== undefined && !isPlainRecord(waveFile)) {
         throw new TypeError('evaluateCoordinateFailures waveFile must be a plain object or null')
+    }
+    if ((waveFile === null || waveFile === undefined) && !isDirectory(repoRoot)) {
+        throw new Error(`evaluateCoordinateFailures requires an existing repoRoot directory: ${repoRoot}`)
     }
     const doc = waveFile ?? readW25Waves(repoRoot)
     if (!doc) {

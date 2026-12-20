@@ -8,13 +8,17 @@ import {
     REPO_ROOT,
     buildCatalogCoordinatePlan,
     cropImage,
+    evaluateCoordinateFailures,
     featureSimilarity,
     generateAsymmetricReference,
     generateBlackReference,
     generateUvReference,
+    imageFeatures,
+    meanAbsDiffRgb,
     orientationScores,
     readStatefulEffectIds,
     remapOrientationScores,
+    remapPolar,
     resizeImage,
     transformImage,
     validateCoordinateExemptions,
@@ -228,6 +232,59 @@ test('w25-coordinates rejects detached buffers, overflowing RGBA dimensions, and
         fs.mkdirSync(path.join(repoDir, 'shaders', 'effects', 'manifest.json'), { recursive: true })
         assert.throws(() => readStatefulEffectIds(repoDir), /Missing or invalid reproducibility test file/)
         await assert.rejects(() => buildCatalogCoordinatePlan(repoDir), /Missing or invalid manifest file/)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('w25-coordinates rejects blank/NUL paramExemptions, non-finite RGBA array/float samples across image ops, and NUL/missing-root failure evaluations', () => {
+    const manifest = { 'synth/media': {} }
+    assert.throws(
+        () => validateCoordinateExemptions(manifest, {}, { 'synth/media': { param: '   ' } }),
+        /must name a parameter/,
+    )
+    assert.throws(
+        () => validateCoordinateExemptions(manifest, {}, { 'synth/media': { param: 'flip\0bad' } }),
+        /must name a parameter/,
+    )
+
+    const valid1x1 = { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) }
+    const badBuffers = [
+        [Number.NaN, 0, 0, 255],
+        [0, 0, 0, Number.POSITIVE_INFINITY],
+        ['1', 0, 0, 255],
+        new Float32Array([Number.NaN, 0, 0, 255]),
+        new Float32Array([0, 0, 0, Number.NEGATIVE_INFINITY]),
+        new Float64Array([Number.POSITIVE_INFINITY, 0, 0, 255]),
+    ]
+    if (typeof globalThis.Float16Array === 'function') {
+        badBuffers.push(new globalThis.Float16Array([Number.NaN, 0, 0, 255]))
+    }
+    for (const data of badBuffers) {
+        const badImg = { width: 1, height: 1, data }
+        assert.throws(() => transformImage(badImg, 'authored'), RangeError)
+        assert.throws(() => cropImage(badImg, 0, 0, 1, 1), RangeError)
+        assert.throws(() => resizeImage(badImg, 1, 1), RangeError)
+        assert.throws(() => imageFeatures(badImg), RangeError)
+        assert.throws(() => remapPolar(badImg), RangeError)
+        assert.throws(() => meanAbsDiffRgb(badImg, valid1x1), RangeError)
+        assert.throws(() => meanAbsDiffRgb(valid1x1, badImg), RangeError)
+    }
+
+    assert.throws(() => evaluateCoordinateFailures(['filter/blur\0bad'], REPO_ROOT, { expectedFailures: {} }), TypeError)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-coords-eval-'))
+    try {
+        const fileRoot = path.join(tmp, 'file-root')
+        const missingRoot = path.join(tmp, 'missing-root')
+        const emptyDir = path.join(tmp, 'empty-dir')
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        fs.mkdirSync(emptyDir)
+
+        assert.throws(() => evaluateCoordinateFailures([], fileRoot), /existing repoRoot directory/)
+        assert.throws(() => evaluateCoordinateFailures([], missingRoot), /existing repoRoot directory/)
+        assert.equal(evaluateCoordinateFailures([], emptyDir).ok, true)
+        assert.equal(evaluateCoordinateFailures([], fileRoot, { expectedFailures: {} }).ok, true)
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
