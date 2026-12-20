@@ -53,7 +53,7 @@ async function fetchFile(url, files, read, path, required, fetchImpl = fetch) {
     const response = await fetchImpl(url, { cache: 'no-store' })
     read.set(url.href, validator(response))
     if (!response || !response.ok) {
-        if (required) throw new Error(`Failed to load ${path} (${response?.status ?? 'unknown'})`)
+        if (required) throw new Error(`Failed to load ${path} (${safeString(response?.status ?? 'unknown')})`)
         return
     }
     if (typeof response.arrayBuffer !== 'function') {
@@ -63,7 +63,7 @@ async function fetchFile(url, files, read, path, required, fetchImpl = fetch) {
     if (raw instanceof ArrayBuffer) {
         files.set(path, raw)
     } else if (ArrayBuffer.isView(raw)) {
-        files.set(path, raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
+        files.set(path, new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice().buffer)
     } else {
         throw new TypeError(`Invalid response for ${path}`)
     }
@@ -82,7 +82,21 @@ export async function readPackage(url, fetchImpl = fetch) {
     try {
         await readFiles(url, files, read, fetchImpl)
     } catch (error) {
-        throw Object.assign(error instanceof Error ? error : new Error(safeString(error)), { stamps: read })
+        if (error instanceof Error) {
+            try {
+                error.stamps = read
+                throw error
+            } catch (assignError) {
+                if (assignError === error) throw error
+            }
+            const wrapped = new Error(errorText(error), { cause: error })
+            if (Object.hasOwn(error, 'diagnostics')) wrapped.diagnostics = error.diagnostics
+            wrapped.stamps = read
+            throw wrapped
+        }
+        const wrapped = new Error(safeString(error))
+        wrapped.stamps = read
+        throw wrapped
     }
     return { files, stamps: read }
 }
@@ -126,12 +140,12 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
         read.set(url.href, null)
         const response = await fetchImpl(url, { cache: 'no-store' })
         read.set(url.href, validator(response))
-        if (!response || !response.ok) throw new Error(`Failed to load ${url.pathname} (${response?.status ?? 'unknown'})`)
+        if (!response || !response.ok) throw new Error(`Failed to load ${url.pathname} (${safeString(response?.status ?? 'unknown')})`)
         if (typeof response.arrayBuffer !== 'function') throw new TypeError(`Invalid response for ${url.pathname}`)
         const raw = await response.arrayBuffer()
         const zipBytes = raw instanceof ArrayBuffer
             ? new Uint8Array(raw)
-            : (ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : null)
+            : (ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice() : null)
         if (!zipBytes) throw new TypeError(`Invalid response for ${url.pathname}`)
         const archive = await fileMapFromZip(zipBytes)
         if (!archive.files) throw Object.assign(new Error('the archive does not read'), { diagnostics: archive.diagnostics })
@@ -293,6 +307,9 @@ export function errorText(error) {
 }
 
 export function startPortableHost() {
+    if (typeof window === 'undefined' || typeof document === 'undefined' || typeof location === 'undefined') {
+        throw new Error('startPortableHost requires a browser window, document, and location')
+    }
     const statusEl = document.getElementById('status')
     const frames = document.getElementById('realms')
 
@@ -424,16 +441,20 @@ async function loadRevision(revision) {
         const onMessage = event => {
             if (event.source !== frame.contentWindow || event.origin !== location.origin) return
             const message = event.data
-            if (message?.source !== SOURCE) return
-            if (message.type === 'ready') {
+            if (ownProp(message, 'source') !== SOURCE) return
+            const msgType = ownProp(message, 'type')
+            const msgRevision = ownProp(message, 'revision')
+            if (msgType === 'ready') {
                 const entries = [...files].map(([path, buffer]) => [path, buffer.slice(0)])
                 sentEdits = edits
                 frame.contentWindow?.postMessage({ source: SOURCE, type: 'load', revision, files: entries, edits: { ...edits } },
                     location.origin, entries.map(([, buffer]) => buffer))
-            } else if (message.type === 'accepted' && message.revision === revision) {
-                finish({ ok: true, func: message.func, backend: message.backend })
-            } else if (message.type === 'failed' && (message.revision === revision || message.revision === null)) {
-                finish({ error: message.error })
+            } else if (msgType === 'accepted' && msgRevision === revision) {
+                finish({ ok: true, func: ownProp(message, 'func'), backend: ownProp(message, 'backend') })
+            } else if (msgType === 'failed' && (msgRevision === revision || msgRevision === null)) {
+                const rawErr = ownProp(message, 'error')
+                const errText = rawErr === undefined || rawErr === null || rawErr === '' ? 'Failed to load effect' : safeString(rawErr)
+                finish({ error: errText })
             }
         }
         candidate = { frame, revision, cancel: () => finish(SUPERSEDED) }
@@ -460,7 +481,7 @@ async function loadRevision(revision) {
     if (edits !== sentEdits) frame.contentWindow?.postMessage({ source: SOURCE, type: 'edits', edits: { ...edits } }, location.origin)
     await disposeRealm(previous?.frame)
     pipelineGeneration++
-    setStatus(`Loaded: user.${outcome.func} (${outcome.backend === 'wgsl' ? 'WebGPU' : 'WebGL'})`, 'success')
+    setStatus(`Loaded: user.${safeString(outcome.func)} (${outcome.backend === 'wgsl' ? 'WebGPU' : 'WebGL'})`, 'success')
     return { ok: true }
 }
 
@@ -468,15 +489,16 @@ async function loadRevision(revision) {
 window.addEventListener('message', event => {
     if (event.origin !== location.origin || event.source !== visible?.frame?.contentWindow) return
     const message = event.data
+    const editName = ownProp(message, 'name')
     if (
-        message?.source === SOURCE &&
-        message.type === 'edit' &&
-        typeof message.name === 'string' &&
-        message.name !== '__proto__' &&
-        message.name !== 'constructor' &&
-        message.name !== 'prototype'
+        ownProp(message, 'source') === SOURCE &&
+        ownProp(message, 'type') === 'edit' &&
+        typeof editName === 'string' &&
+        editName !== '__proto__' &&
+        editName !== 'constructor' &&
+        editName !== 'prototype'
     ) {
-        edits = Object.assign(Object.create(null), edits, { [message.name]: message.value })
+        edits = Object.assign(Object.create(null), edits, { [editName]: ownProp(message, 'value') })
     }
 })
 
@@ -553,7 +575,10 @@ Object.defineProperty(window, '__portableCanvasRenderer', { get: () => realm()?.
 Object.defineProperty(window, '__portableRenderingPipeline', { get: () => realm()?.renderer?.pipeline ?? null, configurable: true })
 Object.defineProperty(window, '__portableFrameCount', { get: () => realm()?.renderer?.pipeline?.frameIndex ?? 0, configurable: true })
 Object.defineProperty(window, '__portableCurrentEffect', {
-    get: () => ({ id: currentEffectId, instance: { globals: definition?.globals || {} } }),
+    get: () => {
+        const globals = ownProp(definition, 'globals')
+        return { id: currentEffectId, instance: { globals: isRecord(globals) ? globals : {} } }
+    },
     configurable: true,
 })
 Object.defineProperty(window, '__portablePipelineGeneration', { get: () => pipelineGeneration, configurable: true })

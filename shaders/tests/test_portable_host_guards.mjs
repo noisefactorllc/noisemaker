@@ -436,3 +436,180 @@ test('portable-realm and portable-host guard throwing diagnostic elements, headl
         globalThis.setInterval = prevSetInterval
     }
 })
+
+test('readPackage preserves frozen errors with stamps, safely formats Symbol HTTP status, and returns standalone ArrayBuffer for SharedArrayBuffer views', async () => {
+    const pkgUrl = new URL('http://localhost/pkg/')
+    const frozenErr = Object.freeze(new Error('frozen network failure'))
+    await assert.rejects(
+        () => readPackage(pkgUrl, async () => { throw frozenErr }),
+        err => err instanceof Error && /frozen network failure/.test(err.message) && err.stamps instanceof Map && err.stamps.has('http://localhost/pkg/definition.json'),
+    )
+
+    await assert.rejects(
+        () => readPackage(pkgUrl, async () => ({
+            ok: false,
+            status: Symbol('status503'),
+            headers: new Headers(),
+            arrayBuffer: async () => new ArrayBuffer(0),
+        })),
+        err => err instanceof Error && err.message.includes('Symbol(status503)') && err.stamps instanceof Map,
+    )
+
+    if (typeof SharedArrayBuffer !== 'undefined') {
+        const defJson = new TextEncoder().encode(JSON.stringify({ passes: {} }))
+        const sab = new SharedArrayBuffer(defJson.byteLength)
+        const sabView = new Uint8Array(sab)
+        sabView.set(defJson)
+        const { files } = await readPackage(pkgUrl, async (url) => {
+            if (String(url).endsWith('/definition.json')) {
+                return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => sabView }
+            }
+            return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) }
+        })
+        assert.ok(files.get('definition.json') instanceof ArrayBuffer)
+    }
+})
+
+test('startPortableHost guards headless startup, own-property realm messages, empty failed errors, Symbol func status, and inherited __portableCurrentEffect.globals', async () => {
+    const { startPortableHost } = await import('../../demo/shaders/lib/portable-host.js')
+    const prevWindow = globalThis.window
+    const prevDocument = globalThis.document
+    const prevLocation = globalThis.location
+    const prevFetch = globalThis.fetch
+    const prevSetInterval = globalThis.setInterval
+
+    // 1. Headless guard throws descriptive Error instead of raw ReferenceError
+    delete globalThis.window
+    delete globalThis.document
+    delete globalThis.location
+    try {
+        assert.throws(() => startPortableHost(), /browser window, document, and location/)
+    } finally {
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        if (prevDocument !== undefined) globalThis.document = prevDocument
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+    }
+
+    // 2. Own-property realm message check, fail-closed empty failed error, Symbol func status, and own __portableCurrentEffect.globals
+    const messageListeners = []
+    const postedToFrame = []
+    const framesCreated = []
+    const statusEl = { textContent: '', className: '' }
+    const fakeWindow = {
+        addEventListener(type, fn) { if (type === 'message') messageListeners.push(fn) },
+        removeEventListener(type, fn) {
+            if (type === 'message') {
+                const idx = messageListeners.indexOf(fn)
+                if (idx >= 0) messageListeners.splice(idx, 1)
+            }
+        },
+    }
+    const fakeDocument = {
+        getElementById(id) {
+            if (id === 'status') return statusEl
+            if (id === 'realms') return { appendChild() {} }
+            return null
+        },
+        createElement() {
+            const frame = {
+                active: false,
+                removed: false,
+                classList: { add(c) { if (c === 'active') frame.active = true } },
+                contentWindow: { postMessage(msg) { postedToFrame.push(msg) } },
+                remove() { frame.removed = true },
+            }
+            framesCreated.push(frame)
+            return frame
+        },
+    }
+
+    const defBytes = new TextEncoder().encode(JSON.stringify({ passes: {} }))
+    globalThis.window = fakeWindow
+    globalThis.document = fakeDocument
+    globalThis.location = { href: 'http://localhost/demo/shaders/package.html?package=/pkg/', origin: 'http://localhost', search: '?package=/pkg/' }
+    globalThis.setInterval = () => 1
+    globalThis.fetch = async (url) => {
+        if (String(url).endsWith('/definition.json')) {
+            return { ok: true, status: 200, headers: new Headers(), arrayBuffer: async () => defBytes.buffer }
+        }
+        return { ok: false, status: 404, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(0) }
+    }
+
+    const withProto = (props, fn) => {
+        const keys = Object.keys(props)
+        for (const k of keys) Object.defineProperty(Object.prototype, k, { value: props[k], configurable: true, writable: true })
+        try { return fn() } finally { for (const k of keys) delete Object.prototype[k] }
+    }
+
+    try {
+        startPortableHost()
+        await new Promise(r => setTimeout(r, 20))
+        assert.equal(framesCreated.length, 1)
+        const frame1 = framesCreated[0]
+
+        // Inherited Object.prototype.globals must not leak through __portableCurrentEffect
+        withProto({ globals: { leaked: 1 } }, () => {
+            assert.deepEqual(fakeWindow.__portableCurrentEffect.instance.globals, {})
+        })
+
+        // Prototype-polluted empty message must NOT be treated as realm 'accepted'
+        withProto({ source: 'portable-viewer', type: 'accepted', revision: 1, func: 'spoof', backend: 'glsl' }, () => {
+            for (const fn of [...messageListeners]) {
+                fn({ source: frame1.contentWindow, origin: 'http://localhost', data: {} })
+            }
+        })
+        await new Promise(r => setTimeout(r, 10))
+        assert.equal(frame1.active, false, 'prototype-forged accepted message must be ignored')
+
+        // A real 'failed' message with empty error string must still fail closed (never activate frame)
+        for (const fn of [...messageListeners]) {
+            fn({ source: frame1.contentWindow, origin: 'http://localhost', data: { source: 'portable-viewer', type: 'failed', revision: 1, error: '' } })
+        }
+        await new Promise(r => setTimeout(r, 10))
+        assert.equal(frame1.active, false, 'empty failed message must not activate realm')
+        assert.equal(frame1.removed, true, 'failed realm must be disposed')
+        assert.equal(statusEl.className, 'error')
+
+        // Reload (revision 2): accepted with Symbol func formats safely; prototype-forged edit is ignored
+        const load2 = fakeWindow.__portableSelectEffect('pkg', { url: '/pkg/' })
+        await new Promise(r => setTimeout(r, 20))
+        assert.equal(framesCreated.length, 2)
+        const frame2 = framesCreated[1]
+        for (const fn of [...messageListeners]) {
+            fn({ source: frame2.contentWindow, origin: 'http://localhost', data: { source: 'portable-viewer', type: 'accepted', revision: 2, func: Symbol('fx'), backend: 'glsl' } })
+        }
+        const res2 = await load2
+        assert.deepEqual(res2, { ok: true })
+        assert.match(statusEl.textContent, /Symbol\(fx\)/)
+
+        // Prototype-polluted edit message must NOT mutate edits replayed to next realm
+        withProto({ source: 'portable-viewer', type: 'edit', name: 'spoofedParam', value: 99 }, () => {
+            for (const fn of [...messageListeners]) {
+                fn({ source: frame2.contentWindow, origin: 'http://localhost', data: {} })
+            }
+        })
+        const load3 = fakeWindow.__portableSelectEffect('pkg', { url: '/pkg/' })
+        await new Promise(r => setTimeout(r, 20))
+        const frame3 = framesCreated[2]
+        postedToFrame.length = 0
+        for (const fn of [...messageListeners]) {
+            fn({ source: frame3.contentWindow, origin: 'http://localhost', data: { source: 'portable-viewer', type: 'ready' } })
+        }
+        assert.equal(postedToFrame.length, 1)
+        assert.equal(Object.hasOwn(postedToFrame[0].edits, 'spoofedParam'), false)
+        for (const fn of [...messageListeners]) {
+            fn({ source: frame3.contentWindow, origin: 'http://localhost', data: { source: 'portable-viewer', type: 'accepted', revision: 3, func: 'fx', backend: 'glsl' } })
+        }
+        await load3
+    } finally {
+        if (prevWindow !== undefined) globalThis.window = prevWindow
+        else delete globalThis.window
+        if (prevDocument !== undefined) globalThis.document = prevDocument
+        else delete globalThis.document
+        if (prevLocation !== undefined) globalThis.location = prevLocation
+        else delete globalThis.location
+        if (prevFetch !== undefined) globalThis.fetch = prevFetch
+        else delete globalThis.fetch
+        globalThis.setInterval = prevSetInterval
+    }
+})
