@@ -104,3 +104,38 @@ test('validate-webgpu-all.mjs guards null-proto formatVal, detached buffers, non
     )
     assert.throws(() => validator.classifyValidationResult({ ...baseResult, errors: sparseErrors }), TypeError)
 })
+
+test('validate-webgpu-all.mjs rejects out-of-range/fractional RGBA bytes and out-of-unit-interval readback fractions', async () => {
+    const validator = await import(VALIDATE_URL)
+
+    assert.throws(
+        () => validator.summarizeReadbackData([0.5, 0, 0, 255], 1, 1),
+        { name: 'RangeError', message: /Invalid RGBA byte sample at index 0/ },
+    )
+    assert.throws(
+        () => validator.summarizeReadbackData([-1, 0, 0, 255], 1, 1),
+        { name: 'RangeError', message: /Invalid RGBA byte sample at index 0/ },
+    )
+    assert.throws(
+        () => validator.summarizeReadbackData([256, 0, 0, 255], 1, 1),
+        { name: 'RangeError', message: /Invalid RGBA byte sample at index 0/ },
+    )
+
+    for (const [nonZeroFrac, nonTransparentFrac] of [[-0.1, 1], [1.5, 1], [0.5, -0.01], [0.5, 1.01]]) {
+        const res = validator.classifyValidationResult({
+            compileResult: { status: 'ok' },
+            readback: { ok: true, nonZeroFrac, nonTransparentFrac, distinct: 4 },
+            errors: [],
+        })
+        assert.equal(res.readbackNonFinite, true)
+        assert.equal(res.failed, true)
+    }
+
+    const ok = validator.classifyValidationResult({
+        compileResult: { status: 'ok' },
+        readback: { ok: true, nonZeroFrac: 1, nonTransparentFrac: 1, distinct: 4 },
+        errors: [],
+    })
+    assert.equal(ok.readbackNonFinite, false)
+    assert.equal(ok.failed, false)
+})

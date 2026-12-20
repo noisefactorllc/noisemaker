@@ -82,12 +82,12 @@ export function summarizeReadbackData(data, width, height) {
         const b = data[i + 2]
         const a = data[i + 3]
         if (
-            typeof r !== 'number' || !Number.isFinite(r) ||
-            typeof g !== 'number' || !Number.isFinite(g) ||
-            typeof b !== 'number' || !Number.isFinite(b) ||
-            typeof a !== 'number' || !Number.isFinite(a)
+            typeof r !== 'number' || !Number.isInteger(r) || r < 0 || r > 255 ||
+            typeof g !== 'number' || !Number.isInteger(g) || g < 0 || g > 255 ||
+            typeof b !== 'number' || !Number.isInteger(b) || b < 0 || b > 255 ||
+            typeof a !== 'number' || !Number.isInteger(a) || a < 0 || a > 255
         ) {
-            throw new RangeError(`Non-finite RGBA sample at index ${i}`)
+            throw new RangeError(`Invalid RGBA byte sample at index ${i}`)
         }
         samples++
         if (r | g | b) nonZero++
@@ -135,8 +135,8 @@ export function classifyValidationResult(input) {
     const nonTransparentFrac = ownProp(readback, 'nonTransparentFrac')
     const readbackMissing = compileOk && (!isPlainRecord(readback) || !readbackOk || Boolean(readbackErr))
     const readbackNonFinite = compileOk && readbackOk && (
-        typeof nonZeroFrac !== 'number' || !Number.isFinite(nonZeroFrac) ||
-        typeof nonTransparentFrac !== 'number' || !Number.isFinite(nonTransparentFrac)
+        typeof nonZeroFrac !== 'number' || !Number.isFinite(nonZeroFrac) || nonZeroFrac < 0 || nonZeroFrac > 1 ||
+        typeof nonTransparentFrac !== 'number' || !Number.isFinite(nonTransparentFrac) || nonTransparentFrac < 0 || nonTransparentFrac > 1
     )
     const renderFailed = compileOk && readbackOk && !readbackNonFinite &&
         nonZeroFrac < 0.001 && nonTransparentFrac < 0.001
