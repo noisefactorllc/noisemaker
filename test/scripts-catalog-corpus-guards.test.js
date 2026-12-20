@@ -13,9 +13,16 @@ import {
     caseVariants,
     compareCatalog,
     evaluatePerfBudgets,
+    firstDifference,
+    loadCatalog,
+    median,
+    parityGateProblems,
     perfBudget,
     pinTargets,
     readPackageDir,
+    record,
+    recordEffects,
+    rewriteEffects,
 } from '../scripts/audit-portable-migration.mjs'
 import { runRegression } from '../scripts/regress.js'
 import {
@@ -294,4 +301,182 @@ test('framing-corpus ignores inherited Object.prototype properties across compat
             assert.deepEqual(problems, [])
         },
     )
+})
+
+test('audit-portable-migration guards sparse lists, cyclic diffs, own-property compareCatalog/rewriteEffects, option objects, and sparse/undefined perf budgets', async () => {
+    // 1. parityGateProblems & listProblems: sparse array must NOT match populated baselineIds,
+    //    null/non-object observed and inherited properties must fail cleanly instead of throwing or passing
+    const sparse = new Array(1)
+    const sparseProblems = parityGateProblems(['synth/noise'], {
+        cases: sparse,
+        attestations: ['synth/noise'],
+        registered: ['synth/noise'],
+    })
+    assert.ok(sparseProblems.some((p) => p.includes('The list of parity cases')))
+
+    assert.throws(() => parityGateProblems(['synth/noise'], null), TypeError)
+    assert.throws(() => parityGateProblems('not-an-array', { cases: [], attestations: [], registered: [] }), TypeError)
+
+    withProtoProps(
+        {
+            cases: ['synth/noise'],
+            attestations: ['synth/noise'],
+            registered: ['synth/noise'],
+        },
+        () => {
+            const inheritedProblems = parityGateProblems(['synth/noise'], {})
+            assert.equal(inheritedProblems.length, 3)
+        },
+    )
+
+    // 2. firstDifference: sparse array hole differs from [undefined] and ignores Array.prototype[0];
+    //    cyclic structures do not stack-overflow
+    const hole = new Array(1)
+    assert.equal(firstDifference(hole, [undefined]), '[0]')
+    assert.equal(firstDifference([undefined], hole), '[0]')
+    withProtoProps({}, () => {
+        const prev0 = Object.getOwnPropertyDescriptor(Array.prototype, 0)
+        Object.defineProperty(Array.prototype, 0, { value: 'polluted', configurable: true, writable: true })
+        try {
+            assert.equal(firstDifference(new Array(1), ['polluted']), '[0]')
+        } finally {
+            if (prev0) Object.defineProperty(Array.prototype, 0, prev0)
+            else delete Array.prototype[0]
+        }
+    })
+    const cycA = { a: 1 }
+    cycA.self = cycA
+    const cycB = { a: 1 }
+    cycB.self = cycB
+    assert.equal(typeof firstDifference(cycA, cycB), 'string')
+
+    // 3. compareCatalog: rejects non-plain objects and ignores inherited baseline/observed/context/commitOn fields
+    assert.throws(() => compareCatalog(null, {}, {}), TypeError)
+    assert.throws(() => compareCatalog({}, null, {}), TypeError)
+    assert.throws(() => compareCatalog({}, {}, null), TypeError)
+
+    withProtoProps(
+        {
+            published: true,
+            main: true,
+            line: true,
+            treeIds: ['synth/noise'],
+            manifestIds: ['synth/noise'],
+            exportKinds: [['synth/noise', 'instance']],
+            mergeBaseIds: ['synth/noise'],
+        },
+        () => {
+            const cmp = compareCatalog(
+                {
+                    sourceSha: 'a'.repeat(40),
+                    effectIds: ['synth/noise'],
+                    referenceEffectIds: ['synth/noise'],
+                    exportKinds: [['synth/noise', 'instance']],
+                    metadata: { 'synth/noise': { id: 'synth/noise' } },
+                },
+                {
+                    treeIds: ['synth/noise'],
+                    manifestIds: ['synth/noise'],
+                    exportKinds: [['synth/noise', 'instance']],
+                    metadata: { 'synth/noise': { id: 'synth/noise' } },
+                },
+                {
+                    mergeBaseIds: ['synth/noise'],
+                    commitOn: () => ({}),
+                },
+            )
+            assert.ok(cmp.some((p) => p.includes('is not a commit on')))
+        },
+    )
+
+    // Non-array exportKinds or sparse entries in compareCatalog fail cleanly without TypeError
+    const badKinds = compareCatalog(
+        {
+            sourceSha: 'a'.repeat(40),
+            effectIds: ['synth/noise'],
+            referenceEffectIds: ['synth/noise'],
+            exportKinds: [['synth/noise', 'instance']],
+            metadata: { 'synth/noise': { id: 'synth/noise' } },
+        },
+        {
+            treeIds: ['synth/noise'],
+            manifestIds: ['synth/noise'],
+            exportKinds: [null],
+            metadata: { 'synth/noise': { id: 'synth/noise' } },
+        },
+        {
+            mergeBaseIds: ['synth/noise'],
+            commitOn: () => ({ main: true, published: true, line: true }),
+        },
+    )
+    assert.ok(badKinds.some((p) => p.includes('export kinds')))
+
+    // 4. rewriteEffects: guards non-plain baseline/options and does NOT leak Object.prototype via sources[id] or metadata[id]
+    assert.throws(() => rewriteEffects(null, {}), TypeError)
+    assert.throws(() => rewriteEffects({ effectIds: [] }, null), TypeError)
+
+    const validBaseline = {
+        sourceSha: 'a'.repeat(40),
+        effectIds: ['synth/noise'],
+        referenceEffectIds: ['synth/noise'],
+        explainedDifferences: [],
+        exportKinds: [['synth/noise', 'instance']],
+        metadata: { 'synth/noise': { id: 'synth/noise', v: 1 } },
+    }
+    withProtoProps(
+        {
+            'synth/noise': 'runtime',
+            onMain: true,
+        },
+        () => {
+            const rewritten = rewriteEffects(validBaseline, {
+                ids: ['synth/noise'],
+                commit: 'b'.repeat(40),
+                reason: 'update',
+                onMain: false,
+                present: new Set(['synth/noise']),
+                exportKinds: new Map([['synth/noise', 'instance']]),
+                metadata: { 'synth/noise': { id: 'synth/noise', v: 2 } },
+                sources: {},
+                keep: new Set(),
+            })
+            assert.equal(rewritten.explainedDifferences.length, 1)
+            assert.equal(Object.hasOwn(rewritten.explainedDifferences[0], 'source'), false)
+        },
+    )
+
+    // Non-plain options rejected cleanly by loadCatalog, record, recordEffects
+    await assert.rejects(() => loadCatalog('/tmp', [], null), TypeError)
+    await assert.rejects(() => record('/tmp', '1.0.0', null), TypeError)
+    await assert.rejects(() => recordEffects('/tmp', null), TypeError)
+
+    // 5. median & evaluatePerfBudgets: sparse arrays rejected even under Array.prototype[1] pollution;
+    //    undefined budgets.gpu + undefined gpu must NOT bypass GPU check
+    const sparseNums = [1, , 3] // eslint-disable-line no-sparse-arrays
+    assert.throws(() => median(sparseNums), RangeError)
+    {
+        const prev1 = Object.getOwnPropertyDescriptor(Array.prototype, 1)
+        Object.defineProperty(Array.prototype, 1, { value: 2, configurable: true, writable: true })
+        try {
+            assert.throws(() => median(sparseNums), RangeError)
+            const sparseBudgetProblems = evaluatePerfBudgets(
+                'synth/noise',
+                { webgl2: sparseNums },
+                { gpu: 'Apple M4', webgl2: { budgetMs: 10 } },
+                'Apple M4',
+            )
+            assert.ok(sparseBudgetProblems.some((p) => p.includes('invalid webgl2 measured medians')))
+        } finally {
+            if (prev1) Object.defineProperty(Array.prototype, 1, prev1)
+            else delete Array.prototype[1]
+        }
+    }
+
+    const undefGpuProblems = evaluatePerfBudgets(
+        'synth/noise',
+        { webgl2: [1.0] },
+        { webgl2: { budgetMs: 10 } },
+        undefined,
+    )
+    assert.ok(undefGpuProblems.length > 0)
 })

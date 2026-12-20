@@ -70,6 +70,19 @@ const ownOrDefault = (obj, key, fallback) => {
     const value = ownProp(obj, key)
     return value === undefined ? fallback : value
 }
+const defineOwnProp = (obj, key, value) => Object.defineProperty(obj, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+})
+const isDenseArray = value => {
+    if (!Array.isArray(value)) return false
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i)) return false
+    }
+    return true
+}
 
 function git(repo, args, env = process.env) {
     return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env })
@@ -277,7 +290,11 @@ function effectFiles(repo, id, env) {
  * the renderer does. An ID that does not load or register fails the run.
  * Returns the export kinds and the metadata snapshots, in ID order.
  */
-export async function loadCatalog(repo, ids, { gitEnv } = {}) {
+export async function loadCatalog(repo, ids, options = {}) {
+    if (!isPlainObject(options)) {
+        throw new TypeError('loadCatalog options must be a plain object')
+    }
+    const gitEnv = ownProp(options, 'gitEnv')
     const engine = await loadEngine(repo)
     const renderer = new engine.CanvasRenderer({ basePath: pathToFileURL(path.join(repo, 'shaders')).href })
     const manifest = readManifest(repo)
@@ -298,7 +315,7 @@ export async function loadCatalog(repo, ids, { gitEnv } = {}) {
             } finally {
                 console.error = quiet
             }
-            metadata[id] = asStored(metadataSnapshot({ id, effect, manifestEntry: manifest[id], files: effectFiles(repo, id, gitEnv), engine }))
+            defineOwnProp(metadata, id, asStored(metadataSnapshot({ id, effect, manifestEntry: ownProp(manifest, id), files: effectFiles(repo, id, gitEnv), engine })))
             renderer.registerEffectWithRuntime(effect)
             if (engine.getEffect(id) !== effect.instance) throw new Error('the loader did not register it under its ID')
             exportKinds.push([id, kind])
@@ -543,16 +560,34 @@ export function migrationClosed(repo) {
     return fs.existsSync(file) && ownProp(readJson(file), 'closed') === true
 }
 
+function ownElements(list) {
+    const out = []
+    for (let i = 0; i < list.length; i++) {
+        if (Object.hasOwn(list, i)) out.push(list[i])
+    }
+    return out
+}
+
 function difference(a, b) {
-    const other = new Set(b)
-    return a.filter(id => !other.has(id))
+    const other = new Set(Array.isArray(b) ? ownElements(b) : [])
+    return (Array.isArray(a) ? ownElements(a) : []).filter(id => !other.has(id))
 }
 
 function sameList(a, b) {
-    return a.length === b.length && a.every((value, index) => value === b[index])
+    if (!isDenseArray(a) || !isDenseArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+        if (a[i] !== b[i]) return false
+    }
+    return true
 }
 
 function listProblems(label, actual, expected) {
+    if (!isDenseArray(actual)) {
+        return [`${label} differs from the baseline's effectIds: invalid or sparse list`]
+    }
+    if (!isDenseArray(expected)) {
+        return [`${label} differs from the baseline's effectIds: invalid or sparse baseline list`]
+    }
     if (sameList(actual, expected)) return []
     const missing = difference(expected, actual)
     const extra = difference(actual, expected)
@@ -568,7 +603,16 @@ function listProblems(label, actual, expected) {
  * parity case, the effects with an attestation, and the IDs that the
  * attestation verifier registers each equal the baseline's effectIds.
  */
-export function parityGateProblems(baselineIds, { cases, attestations, registered }) {
+export function parityGateProblems(baselineIds, observed) {
+    if (!isDenseArray(baselineIds)) {
+        throw new TypeError('parityGateProblems requires a dense baselineIds array')
+    }
+    if (!isPlainObject(observed)) {
+        throw new TypeError('parityGateProblems requires a plain observed object')
+    }
+    const cases = ownProp(observed, 'cases')
+    const attestations = ownProp(observed, 'attestations')
+    const registered = ownProp(observed, 'registered')
     return [
         ...listProblems('The list of parity cases', cases, baselineIds),
         ...listProblems('The list of parity attestations', attestations, baselineIds),
@@ -577,27 +621,47 @@ export function parityGateProblems(baselineIds, { cases, attestations, registere
 }
 
 /** The first path at which two JSON values differ, key order included. */
-export function firstDifference(actual, expected, where = '') {
+export function firstDifference(actual, expected, where = '', seenActual = new Set(), seenExpected = new Set()) {
     if (actual === expected) return null
     const kind = value => Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value
     if (kind(actual) !== kind(expected)) return where || '(root)'
     if (kind(actual) === 'array') {
+        if (seenActual.has(actual) || seenExpected.has(expected)) return `${where || '(root)'}.(cycle)`
         if (actual.length !== expected.length) return `${where}.length`
-        for (let i = 0; i < actual.length; i++) {
-            const found = firstDifference(actual[i], expected[i], `${where}[${i}]`)
-            if (found) return found
+        seenActual.add(actual)
+        seenExpected.add(expected)
+        try {
+            for (let i = 0; i < actual.length; i++) {
+                const hasA = Object.hasOwn(actual, i)
+                const hasB = Object.hasOwn(expected, i)
+                if (hasA !== hasB) return `${where}[${i}]`
+                if (!hasA) continue
+                const found = firstDifference(actual[i], expected[i], `${where}[${i}]`, seenActual, seenExpected)
+                if (found) return found
+            }
+            return null
+        } finally {
+            seenActual.delete(actual)
+            seenExpected.delete(expected)
         }
-        return null
     }
     if (kind(actual) === 'object') {
-        const ka = Object.keys(actual)
-        const kb = Object.keys(expected)
-        for (let i = 0; i < Math.max(ka.length, kb.length); i++) {
-            if (ka[i] !== kb[i]) return `${where}.{key order or set, at ${JSON.stringify(ka[i] ?? null)} / ${JSON.stringify(kb[i] ?? null)}}`
-            const found = firstDifference(actual[ka[i]], expected[kb[i]], `${where}.${ka[i]}`)
-            if (found) return found
+        if (seenActual.has(actual) || seenExpected.has(expected)) return `${where || '(root)'}.(cycle)`
+        seenActual.add(actual)
+        seenExpected.add(expected)
+        try {
+            const ka = Object.keys(actual)
+            const kb = Object.keys(expected)
+            for (let i = 0; i < Math.max(ka.length, kb.length); i++) {
+                if (ka[i] !== kb[i]) return `${where}.{key order or set, at ${JSON.stringify(ka[i] ?? null)} / ${JSON.stringify(kb[i] ?? null)}}`
+                const found = firstDifference(actual[ka[i]], expected[kb[i]], `${where}.${ka[i]}`, seenActual, seenExpected)
+                if (found) return found
+            }
+            return null
+        } finally {
+            seenActual.delete(actual)
+            seenExpected.delete(expected)
         }
-        return null
     }
     return where || '(root)'
 }
@@ -613,19 +677,46 @@ export function firstDifference(actual, expected, where = '') {
  * `origin/2.x` or below `HEAD`. The baseline's source must be published.
  */
 export function compareCatalog(baseline, observed, context) {
+    if (!isPlainObject(baseline)) {
+        throw new TypeError('compareCatalog requires a plain baseline object')
+    }
+    if (!isPlainObject(observed)) {
+        throw new TypeError('compareCatalog requires a plain observed object')
+    }
+    if (!isPlainObject(context)) {
+        throw new TypeError('compareCatalog requires a plain context object')
+    }
+    const commitOn = ownProp(context, 'commitOn')
+    if (typeof commitOn !== 'function') {
+        throw new TypeError('compareCatalog requires context.commitOn to be a function')
+    }
+    const baselineEffectIds = ownProp(baseline, 'effectIds')
+    const treeIds = ownProp(observed, 'treeIds')
+    const manifestIds = ownProp(observed, 'manifestIds')
     const problems = []
-    problems.push(...listProblems('The tree', observed.treeIds, baseline.effectIds))
-    problems.push(...listProblems('The tracked manifest', observed.manifestIds, baseline.effectIds))
+    problems.push(...listProblems('The tree', treeIds, baselineEffectIds))
+    problems.push(...listProblems('The tracked manifest', manifestIds, baselineEffectIds))
 
-    const source = context.commitOn(baseline.sourceSha)
-    if (!source.published) problems.push(`sourceSha ${baseline.sourceSha} is not a commit on ${LINE_REF}`)
+    const sourceSha = ownProp(baseline, 'sourceSha')
+    const source = commitOn(sourceSha)
+    if (!ownProp(source, 'published')) problems.push(`sourceSha ${sourceSha} is not a commit on ${LINE_REF}`)
 
-    const reference = ownProp(baseline, 'referenceEffectIds') || []
-    const differences = [
-        ...difference(observed.treeIds, reference).map(effectId => ({ effectId, change: 'added' })),
-        ...difference(reference, observed.treeIds).map(effectId => ({ effectId, change: 'removed' })),
-    ]
-    const entries = ownProp(baseline, 'explainedDifferences') || []
+    const rawReference = ownProp(baseline, 'referenceEffectIds')
+    const reference = isDenseArray(rawReference) ? rawReference : []
+    if (rawReference !== undefined && !isDenseArray(rawReference)) {
+        problems.push('referenceEffectIds is not a dense array')
+    }
+    const differences = isDenseArray(treeIds)
+        ? [
+            ...difference(treeIds, reference).map(effectId => ({ effectId, change: 'added' })),
+            ...difference(reference, treeIds).map(effectId => ({ effectId, change: 'removed' })),
+        ]
+        : []
+    const rawEntries = ownProp(baseline, 'explainedDifferences')
+    const entries = isDenseArray(rawEntries) ? rawEntries : []
+    if (rawEntries !== undefined && !isDenseArray(rawEntries)) {
+        problems.push('explainedDifferences is not a dense array')
+    }
     const isClosed = Boolean(ownProp(context, 'closed'))
     for (const entry of entries) {
         const entryChange = ownProp(entry, 'change')
@@ -637,8 +728,8 @@ export function compareCatalog(baseline, observed, context) {
         if (entrySource !== undefined && !ENTRY_SOURCES.includes(entrySource)) {
             problems.push(`explainedDifferences entry for ${entryEffectId} has an unknown source ${JSON.stringify(entrySource)}`)
         }
-        const on = context.commitOn(entryCommit)
-        const accepted = on.main || (isClosed && on.line && typeof entryReason === 'string' && entryReason.trim() !== '')
+        const on = commitOn(entryCommit)
+        const accepted = Boolean(ownProp(on, 'main')) || (isClosed && Boolean(ownProp(on, 'line')) && typeof entryReason === 'string' && entryReason.trim() !== '')
         if (!accepted) {
             problems.push(`explainedDifferences entry for ${entryEffectId} names ${entryCommit}, which is not a commit on ${MAIN_REF}`
                 + (isClosed ? ', nor a 2.x commit with a reason' : ''))
@@ -652,10 +743,10 @@ export function compareCatalog(baseline, observed, context) {
     }
 
     if (!isClosed) {
-        problems.push(...listProblems(`The definition.js list of the merge base with ${MAIN_REF}`, context.mergeBaseIds, baseline.effectIds))
+        problems.push(...listProblems(`The definition.js list of the merge base with ${MAIN_REF}`, ownProp(context, 'mergeBaseIds'), baselineEffectIds))
     }
 
-    const kindProblems = listKinds(observed.exportKinds, baseline.exportKinds)
+    const kindProblems = listKinds(ownProp(observed, 'exportKinds'), ownProp(baseline, 'exportKinds'))
     problems.push(...kindProblems)
 
     const rawAwaiting = ownProp(context, 'awaiting')
@@ -664,7 +755,7 @@ export function compareCatalog(baseline, observed, context) {
     const awaitingChecks = isPlainObject(rawAwaitingChecks) ? rawAwaitingChecks : {}
     const obsMetadata = ownProp(observed, 'metadata')
     const baseMetadata = ownProp(baseline, 'metadata')
-    for (const id of baseline.effectIds) {
+    for (const id of isDenseArray(baselineEffectIds) ? baselineEffectIds : []) {
         if (!isPlainObject(obsMetadata) || !Object.hasOwn(obsMetadata, id)) continue
         if (awaiting.has(id)) {
             const replacement = ownProp(awaitingChecks, id)
@@ -681,15 +772,34 @@ export function compareCatalog(baseline, observed, context) {
     return problems
 }
 
+function parseKindPairs(entries) {
+    if (!isDenseArray(entries)) return null
+    const ids = []
+    const map = new Map()
+    for (const pair of entries) {
+        if (!isDenseArray(pair) || pair.length !== 2 || typeof pair[0] !== 'string' || typeof pair[1] !== 'string') {
+            return null
+        }
+        ids.push(pair[0])
+        map.set(pair[0], pair[1])
+    }
+    return { ids, map }
+}
+
 function listKinds(actual, expected) {
+    const parsedActual = parseKindPairs(actual)
+    const parsedExpected = parseKindPairs(expected)
+    if (!parsedActual || !parsedExpected) {
+        return ['The export kinds list is malformed']
+    }
     const problems = []
-    const a = new Map(actual)
-    const b = new Map(expected)
+    const a = parsedActual.map
+    const b = parsedExpected.map
     for (const [id, kind] of expected) {
         if (!a.has(id)) continue
         if (a.get(id) !== kind) problems.push(`The export kind of ${id} is ${a.get(id)}, and the baseline has ${kind}`)
     }
-    if (!sameList(actual.map(([id]) => id), expected.map(([id]) => id))) {
+    if (!sameList(parsedActual.ids, parsedExpected.ids)) {
         const missing = [...b.keys()].filter(id => !a.has(id))
         const extra = [...a.keys()].filter(id => !b.has(id))
         problems.push(`The export kinds list other IDs than the baseline${missing.length ? `: missing ${missing.join(', ')}` : ''}${extra.length ? `; not in the baseline ${extra.join(', ')}` : ''}`)
@@ -762,7 +872,11 @@ function requireClean(repo) {
  * the migration's test reference, so it never replaces an existing one unless
  * `replace` is set (`--replace-baseline`).
  */
-export async function record(repo, referenceVersion, { replace = false } = {}) {
+export async function record(repo, referenceVersion, options = {}) {
+    if (!isPlainObject(options)) {
+        throw new TypeError('record options must be a plain object')
+    }
+    const replace = Boolean(ownProp(options, 'replace'))
     if (!referenceVersion) throw new Error('--record needs --reference <the 1.x version of the reference release>')
     if (fs.existsSync(path.join(repo, BASELINE_RELATIVE)) && !replace) {
         throw new Error(`${BASELINE_RELATIVE} exists. It is the test reference; rewrite listed IDs with --record --effects, or replace it with --replace-baseline`)
@@ -799,7 +913,7 @@ export async function record(repo, referenceVersion, { replace = false } = {}) {
 }
 
 function unpinnedShadeProjectionIds(ids, existing) {
-    return ids.filter(id => !PINNED_LEGACY_SHADE_PROJECTION_SET.has(id) || !(id in existing))
+    return ids.filter(id => !PINNED_LEGACY_SHADE_PROJECTION_SET.has(id) || !(isPlainObject(existing) && Object.hasOwn(existing, id)))
 }
 
 /**
@@ -821,7 +935,7 @@ export async function recordConsumers(repo, ids) {
     const previous = fs.existsSync(projectionFile) ? readJson(projectionFile) : {}
     const fresh = await loadShadeProjections(repo, unpinnedShadeProjectionIds(list, previous))
     const merged = {}
-    for (const id of list) merged[id] = id in fresh ? fresh[id] : previous[id]
+    for (const id of list) defineOwnProp(merged, id, Object.hasOwn(fresh, id) ? fresh[id] : ownProp(previous, id))
     writeJson(projectionFile, merged)
     writeJson(path.join(repo, LAYERS_SOURCE_RELATIVE), await loadLayersSource(repo, list))
     return list
@@ -832,43 +946,73 @@ export async function recordConsumers(repo, ids) {
  * HEAD, with an `explainedDifferences` entry for each that names `commit`.
  * A commit that is not on `origin/main` is a 2.x commit, and needs a reason.
  */
-export function rewriteEffects(baseline, { ids, commit, reason, onMain, present, exportKinds, metadata, sources = {}, keep = new Set() }) {
+export function rewriteEffects(baseline, options) {
+    if (!isPlainObject(baseline)) {
+        throw new TypeError('rewriteEffects requires a plain baseline object')
+    }
+    if (!isPlainObject(options)) {
+        throw new TypeError('rewriteEffects requires a plain options object')
+    }
+    const ids = ownProp(options, 'ids')
+    const commit = ownProp(options, 'commit')
+    const reason = ownProp(options, 'reason')
+    const onMain = Boolean(ownProp(options, 'onMain'))
+    const present = ownProp(options, 'present')
+    const exportKinds = ownProp(options, 'exportKinds')
+    const metadata = ownProp(options, 'metadata')
+    const rawSources = ownProp(options, 'sources')
+    const sources = rawSources === undefined ? {} : rawSources
+    const rawKeep = ownProp(options, 'keep')
+    const keep = rawKeep === undefined ? new Set() : rawKeep
+    if (!isDenseArray(ids)) {
+        throw new TypeError('rewriteEffects requires a dense ids array')
+    }
+    if (!(present instanceof Set) || !(exportKinds instanceof Map) || !isPlainObject(metadata) || !isPlainObject(sources) || !(keep instanceof Set)) {
+        throw new TypeError('rewriteEffects requires valid present, exportKinds, metadata, sources, and keep options')
+    }
     if (!onMain && !(typeof reason === 'string' && reason.trim())) {
         throw new Error(`${commit} is a 2.x commit: --record --effects needs --reason <text>, the public reason of every entry it adds`)
     }
     if (onMain && reason !== undefined && reason !== null) {
         throw new Error(`${commit} is a main commit; its entries name the commit alone, so --reason is for a 2.x commit only`)
     }
-    const known = new Set(baseline.effectIds)
+    const baselineEffectIds = ownProp(baseline, 'effectIds')
+    if (!isDenseArray(baselineEffectIds)) {
+        throw new TypeError('rewriteEffects requires baseline.effectIds to be a dense array')
+    }
+    const known = new Set(baselineEffectIds)
     const unknown = ids.filter(id => !present.has(id) && !known.has(id))
     if (unknown.length) throw new Error(`Neither the tree nor the baseline has ${unknown.join(', ')}`)
     const next = structuredClone(baseline)
-    const reference = new Set(next.referenceEffectIds)
+    const reference = new Set(isDenseArray(ownProp(next, 'referenceEffectIds')) ? next.referenceEffectIds : [])
     for (const id of ids) {
         // An entry recorded already for this commit stays as it is, in its place.
         if (keep.has(id)) continue
         const has = present.has(id)
-        const ids = new Set(next.effectIds)
-        if (has) ids.add(id)
-        else ids.delete(id)
-        next.effectIds = [...ids].sort(compareIds)
-        const kinds = new Map(next.exportKinds)
+        const nextIds = new Set(next.effectIds)
+        if (has) nextIds.add(id)
+        else nextIds.delete(id)
+        next.effectIds = [...nextIds].sort(compareIds)
+        const kinds = new Map(isDenseArray(ownProp(next, 'exportKinds')) ? next.exportKinds : [])
         if (has) kinds.set(id, exportKinds.get(id))
         else kinds.delete(id)
         next.exportKinds = next.effectIds.filter(effectId => kinds.has(effectId)).map(effectId => [effectId, kinds.get(effectId)])
         const meta = {}
+        const nextMetadata = ownProp(next, 'metadata')
         for (const effectId of next.effectIds) {
             if (effectId === id) {
-                if (has) meta[effectId] = metadata[id]
-            } else if (next.metadata[effectId]) {
-                meta[effectId] = next.metadata[effectId]
+                if (has && Object.hasOwn(metadata, id)) defineOwnProp(meta, effectId, metadata[id])
+            } else if (isPlainObject(nextMetadata) && Object.hasOwn(nextMetadata, effectId) && nextMetadata[effectId]) {
+                defineOwnProp(meta, effectId, nextMetadata[effectId])
             }
         }
         next.metadata = meta
         const change = !has ? 'removed' : !reference.has(id) ? 'added' : 'changed'
-        const entry = { effectId: id, change, commit, ...(sources[id] ? { source: sources[id] } : {}), ...(onMain ? {} : { reason: reason.trim() }) }
+        const entrySource = ownProp(sources, id)
+        const entry = { effectId: id, change, commit, ...(entrySource ? { source: entrySource } : {}), ...(onMain ? {} : { reason: reason.trim() }) }
+        const existingEntries = isDenseArray(ownProp(next, 'explainedDifferences')) ? next.explainedDifferences : []
         next.explainedDifferences = [
-            ...next.explainedDifferences.filter(old => !(old.effectId === id && old.commit === commit)),
+            ...existingEntries.filter(old => !(ownProp(old, 'effectId') === id && ownProp(old, 'commit') === commit)),
             entry,
         ]
     }
@@ -957,8 +1101,14 @@ export async function runtimeMetadata(repo, commit, ids) {
 }
 
 /** `--record --effects <IDs> --commit <sha> [--reason <text>]`. */
-export async function recordEffects(repo, { ids, commit, reason }) {
-    if (!ids.length) throw new Error('--effects needs at least one effect ID')
+export async function recordEffects(repo, options) {
+    if (!isPlainObject(options)) {
+        throw new TypeError('recordEffects requires a plain options object')
+    }
+    const ids = ownProp(options, 'ids')
+    const commit = ownProp(options, 'commit')
+    const reason = ownProp(options, 'reason')
+    if (!isDenseArray(ids) || !ids.length) throw new Error('--effects needs at least one effect ID')
     if (!/^[0-9a-f]{40}$/.test(commit || '')) throw new Error('--commit needs a full 40-character commit SHA')
     if (!isAncestor(repo, commit, 'HEAD')) throw new Error(`${commit} is not an ancestor of HEAD`)
     // The commit an entry names must be the one that changed that effect: in
@@ -983,11 +1133,14 @@ export async function recordEffects(repo, { ids, commit, reason }) {
     const { exportKinds, metadata } = await loadCatalog(repo, loadable)
     // Recording a runtime commit again, once its entry holds, changes nothing.
     const keep = new Set()
+    const baseEntries = isDenseArray(ownProp(baseline, 'explainedDifferences')) ? baseline.explainedDifferences : []
+    const baseMetadata = ownProp(baseline, 'metadata')
     for (const id of throughRuntime) {
-        const entry = (baseline.explainedDifferences || []).find(old => old.effectId === id && old.commit === commit && old.source === 'runtime')
-        if (!entry || !isDeepStrictEqual(baseline.metadata?.[id], metadata[id])) continue
+        const entry = baseEntries.find(old => ownProp(old, 'effectId') === id && ownProp(old, 'commit') === commit && ownProp(old, 'source') === 'runtime')
+        if (!entry || !isDeepStrictEqual(ownProp(baseMetadata, id), ownProp(metadata, id))) continue
         // A main commit's entry has no reason; rewriteEffects refuses --reason for it.
-        if (reason !== undefined && reason !== null && entry.reason !== undefined && reason.trim() !== entry.reason) {
+        const entryReason = ownProp(entry, 'reason')
+        if (reason !== undefined && reason !== null && entryReason !== undefined && reason.trim() !== entryReason) {
             throw new Error(`${id} is recorded already for ${commit} with another reason`)
         }
         keep.add(id)
@@ -997,15 +1150,15 @@ export async function recordEffects(repo, { ids, commit, reason }) {
     if (unrecorded.length) {
         const { before, after } = await runtimeMetadata(repo, commit, unrecorded)
         for (const id of unrecorded) {
-            if (isDeepStrictEqual(before[id], after[id])) {
+            if (isDeepStrictEqual(ownProp(before, id), ownProp(after, id))) {
                 throw new Error(`${commit} changes the definition runtime, but not the metadata of ${id}`)
             }
             // `after` is HEAD's committed tree and `metadata` is the working
             // tree's; requireClean below makes them the same, and this compares them.
-            if (!isDeepStrictEqual(baseline.metadata?.[id], before[id]) || !isDeepStrictEqual(metadata[id], after[id])) {
+            if (!isDeepStrictEqual(ownProp(baseMetadata, id), ownProp(before, id)) || !isDeepStrictEqual(ownProp(metadata, id), ownProp(after, id))) {
                 throw new Error(`${commit}'s change to the definition runtime does not account for the whole difference of ${id} from the baseline`)
             }
-            sources[id] = 'runtime'
+            defineOwnProp(sources, id, 'runtime')
         }
     }
     requireClean(repo)
@@ -1018,13 +1171,13 @@ export async function recordEffects(repo, { ids, commit, reason }) {
     const projections = fs.existsSync(projectionsFile) ? readJson(projectionsFile) : {}
     const fresh = await loadShadeProjections(repo, unpinnedShadeProjectionIds(loadable, projections))
     const merged = {}
-    for (const id of next.effectIds) merged[id] = id in fresh ? fresh[id] : projections[id]
+    for (const id of next.effectIds) defineOwnProp(merged, id, Object.hasOwn(fresh, id) ? fresh[id] : ownProp(projections, id))
     writeJson(projectionsFile, merged)
     const layersFile = path.join(repo, LAYERS_SOURCE_RELATIVE)
     const layers = fs.existsSync(layersFile) ? readJson(layersFile) : {}
     const freshLayers = await loadLayersSource(repo, loadable)
     const mergedLayers = {}
-    for (const id of next.effectIds) mergedLayers[id] = id in freshLayers ? freshLayers[id] : layers[id]
+    for (const id of next.effectIds) defineOwnProp(mergedLayers, id, Object.hasOwn(freshLayers, id) ? freshLayers[id] : ownProp(layers, id))
     writeJson(layersFile, mergedLayers)
     return next
 }
@@ -1732,7 +1885,11 @@ export function median(values) {
     if (values.length === 0) {
         throw new RangeError('median requires a non-empty array of finite numbers')
     }
-    for (const value of values) {
+    for (let i = 0; i < values.length; i++) {
+        if (!Object.hasOwn(values, i)) {
+            throw new RangeError('median requires dense finite numeric values')
+        }
+        const value = values[i]
         if (typeof value !== 'number' || !Number.isFinite(value)) {
             throw new RangeError('median requires finite numeric values')
         }
@@ -1749,7 +1906,7 @@ export function evaluatePerfBudgets(id, result, budgets, gpu) {
         return problems
     }
     const budgetsGpu = ownProp(budgets, 'gpu')
-    if (budgetsGpu !== gpu) {
+    if (typeof budgetsGpu !== 'string' || !budgetsGpu.trim() || typeof gpu !== 'string' || !gpu.trim() || budgetsGpu !== gpu) {
         problems.push(`${id}: its budgets were measured on ${budgetsGpu}, and this GPU is ${gpu}`)
         return problems
     }
@@ -1768,7 +1925,7 @@ export function evaluatePerfBudgets(id, result, budgets, gpu) {
             problems.push(`${id}: invalid ${name} budget ${String(budget)}`)
             continue
         }
-        if (!Array.isArray(medians) || medians.length === 0 || medians.some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+        if (!isDenseArray(medians) || medians.length === 0 || medians.some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
             problems.push(`${id}: invalid ${name} measured medians`)
             continue
         }
