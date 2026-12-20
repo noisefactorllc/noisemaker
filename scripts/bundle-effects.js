@@ -655,9 +655,18 @@ export async function buildEffectBundle(
         throw new Error(`buildEffectBundle output directory path exists and is not a directory: ${outDir}`)
     }
 
-    const tempDir = path.join(outRoot, '.temp', namespace)
+    const tempRoot = path.join(outRoot, '.temp')
+    const tempRootStat = statOrNull(tempRoot)
+    if (tempRootStat && !tempRootStat.isDirectory()) {
+        throw new Error(`buildEffectBundle temp directory path exists and is not a directory: ${tempRoot}`)
+    }
+    const tempDir = path.join(tempRoot, namespace)
     const banner = `/* ${namespace}/${effectName} */`
     const outfile = path.join(outDir, `${effectName}.js`)
+    const outfileStat = statOrNull(outfile)
+    if (outfileStat && !outfileStat.isFile()) {
+        throw new Error(`buildEffectBundle output file path exists and is not a regular file: ${outfile}`)
+    }
 
     // ESM build, minified (for dynamic import)
     try {
@@ -717,6 +726,9 @@ export function parseBundleEffectsArgs(argv = []) {
                 throw new Error('Duplicate option: --namespace')
             }
             const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
+            if (value !== undefined && typeof value !== 'string') {
+                throw new TypeError('parseBundleEffectsArgs entries must be strings')
+            }
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--namespace requires a value')
             }
@@ -730,6 +742,9 @@ export function parseBundleEffectsArgs(argv = []) {
                 throw new Error('Duplicate option: --effect')
             }
             const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
+            if (value !== undefined && typeof value !== 'string') {
+                throw new TypeError('parseBundleEffectsArgs entries must be strings')
+            }
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--effect requires a value')
             }
@@ -816,12 +831,12 @@ async function main() {
     }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 

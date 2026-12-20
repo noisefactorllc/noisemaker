@@ -3,8 +3,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
-import { buildDslSource, buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } from '../../scripts/bundle-effects.js'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import * as bundleEffectsMod from '../../scripts/bundle-effects.js'
+
+const { buildDslSource, buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } = bundleEffectsMod
 
 test('loadEffectShaders rejects path traversal and non-shared include paths', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-effects-'))
@@ -260,4 +262,53 @@ test('loadEffectShaders rejects backslash shared includes and buildEffectBundle 
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('bundle-effects guards non-directory .temp, directory outfile, non-string flag values, and isDirectEntry argv1', async () => {
+    assert.throws(() => parseBundleEffectsArgs(['--namespace', 123]), TypeError)
+    assert.throws(() => parseBundleEffectsArgs(['--effect', null]), TypeError)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-preflight-'))
+    try {
+        const effectsRoot = path.join(tmp, 'effects')
+        const sharedRoot = path.join(tmp, 'shaders')
+        fs.mkdirSync(path.join(effectsRoot, 'synth', 'probe', 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(sharedRoot, 'shared'), { recursive: true })
+        fs.writeFileSync(path.join(effectsRoot, 'synth', 'probe', 'glsl', 'main.glsl'), 'void main() {}\n')
+        fs.writeFileSync(
+            path.join(effectsRoot, 'synth', 'probe', 'definition.js'),
+            'export default { name: "Probe", namespace: "synth", func: "probe", tags: ["starter"], globals: {}, passes: [] }\n',
+        )
+
+        // Regular file at outRoot/.temp must fail closed without deleting the user file
+        const tempFileOutRoot = path.join(tmp, 'out-temp-file')
+        fs.mkdirSync(tempFileOutRoot, { recursive: true })
+        const existingTempFile = path.join(tempFileOutRoot, '.temp')
+        fs.writeFileSync(existingTempFile, 'keep-me\n')
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', {}, false, { effectsRoot, sharedRoot, outRoot: tempFileOutRoot }),
+            /buildEffectBundle temp directory path exists and is not a directory/,
+        )
+        assert.equal(fs.readFileSync(existingTempFile, 'utf8'), 'keep-me\n')
+
+        // Directory at outfile (outRoot/<ns>/<effect>.js) must fail closed before creating .temp
+        const dirOutfileRoot = path.join(tmp, 'out-outfile-dir')
+        fs.mkdirSync(path.join(dirOutfileRoot, 'synth', 'probe.js'), { recursive: true })
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', {}, false, { effectsRoot, sharedRoot, outRoot: dirOutfileRoot }),
+            /buildEffectBundle output file path exists and is not a regular file/,
+        )
+        assert.equal(fs.existsSync(path.join(dirOutfileRoot, '.temp')), false)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(typeof bundleEffectsMod.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../../scripts/bundle-effects.js', import.meta.url))
+    assert.equal(bundleEffectsMod.isDirectEntry(scriptPath), true)
+    assert.equal(bundleEffectsMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(bundleEffectsMod.isDirectEntry(''), false)
+    assert.equal(bundleEffectsMod.isDirectEntry(null), false)
+    assert.equal(bundleEffectsMod.isDirectEntry({}), false)
+    assert.equal(bundleEffectsMod.isDirectEntry(123), false)
 })
