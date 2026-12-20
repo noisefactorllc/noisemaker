@@ -242,3 +242,48 @@ for (const mutation of ['non-object fields', 'backend key in fields', 'missing t
         assert.throws(() => assertManifestCompatibility(candidate, reference, options))
     })
 }
+
+test('bundle-catalog-keys formats Symbol/null-proto effectId safely and rejects sparse explainedDifferences and key lists', () => {
+    const nullProto = Object.create(null)
+
+    for (const badId of [Symbol('eff'), nullProto]) {
+        const expectedPattern = typeof badId === 'symbol' ? /Symbol\(eff\): migration must name a compared effect/ : /\[unprintable\]: migration must name a compared effect/
+        const cat = fixture()
+        cat.options.migrations[0].effectId = badId
+        assert.throws(() => assertCatalogKeys(cat.candidate, cat.reference, cat.options), {
+            name: 'AssertionError',
+            message: expectedPattern,
+        })
+
+        const man = manifestFieldFixture()
+        man.options.migrations[0].effectId = badId
+        assert.throws(() => assertManifestCompatibility(man.candidate, man.reference, man.options), {
+            name: 'AssertionError',
+            message: expectedPattern,
+        })
+    }
+
+    const catSparseDiff = fixture()
+    const sparseDiff = new Array(1)
+    Object.setPrototypeOf(sparseDiff, Object.assign(Object.create(Array.prototype), { 0: catSparseDiff.options.explainedDifferences[0] }))
+    catSparseDiff.options.explainedDifferences = sparseDiff
+    assert.throws(() => assertCatalogKeys(catSparseDiff.candidate, catSparseDiff.reference, catSparseDiff.options), TypeError)
+
+    const manSparseDiff = manifestFieldFixture()
+    const sparseManDiff = new Array(1)
+    Object.setPrototypeOf(sparseManDiff, Object.assign(Object.create(Array.prototype), { 0: manSparseDiff.options.explainedDifferences[0] }))
+    manSparseDiff.options.explainedDifferences = sparseManDiff
+    assert.throws(() => assertManifestCompatibility(manSparseDiff.candidate, manSparseDiff.reference, manSparseDiff.options), TypeError)
+
+    const catSparseRemoved = fixture()
+    const sparseRemoved = new Array(1)
+    Object.setPrototypeOf(sparseRemoved, Object.assign(Object.create(Array.prototype), { 0: 'render/example.old' }))
+    catSparseRemoved.options.migrations[0].removed = sparseRemoved
+    assert.throws(() => assertCatalogKeys(catSparseRemoved.candidate, catSparseRemoved.reference, catSparseRemoved.options), TypeError)
+
+    const catSparseAdded = fixture()
+    const sparseAdded = new Array(1)
+    Object.setPrototypeOf(sparseAdded, Object.assign(Object.create(Array.prototype), { 0: 'render/example.new' }))
+    catSparseAdded.options.migrations[0].added = sparseAdded
+    assert.throws(() => assertCatalogKeys(catSparseAdded.candidate, catSparseAdded.reference, catSparseAdded.options), TypeError)
+})

@@ -13,6 +13,23 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
+function assertDenseArray(arr, name) {
+    for (let i = 0; i < arr.length; i++) {
+        if (!Object.prototype.hasOwnProperty.call(arr, i)) {
+            throw new TypeError(`${name} must not contain sparse holes`)
+        }
+    }
+}
+
 /** The keys of a string catalog, for the compared effects. */
 export function catalogKeys(catalog, compared) {
     assertPlainObject(catalog, 'catalog')
@@ -37,6 +54,7 @@ export function assertCatalogKeys(candidate, reference, options) {
     if (!Array.isArray(explainedDifferences)) {
         throw new TypeError('explainedDifferences must be an array')
     }
+    assertDenseArray(explainedDifferences, 'explainedDifferences')
     if (typeof label !== 'string' || !label.trim()) {
         throw new TypeError('label must be a non-empty string')
     }
@@ -53,7 +71,7 @@ export function assertCatalogKeys(candidate, reference, options) {
         const reason = ownProp(migration, 'reason')
         const removed = ownProp(migration, 'removed')
         const added = ownProp(migration, 'added')
-        const context = `${label}: ${effectId}`
+        const context = `${label}: ${formatVal(effectId)}`
         assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)
         assert.ok(!effects.has(effectId), `${context}: duplicate effect migration`)
         effects.add(effectId)
@@ -63,6 +81,8 @@ export function assertCatalogKeys(candidate, reference, options) {
             `${context}: migration commit must explain this effect's change in the catalog baseline`)
         assert.ok(Array.isArray(removed) && Array.isArray(added) && removed.length + added.length > 0,
             `${context}: migration needs explicit removed and added key lists`)
+        assertDenseArray(removed, `${context}: removed`)
+        assertDenseArray(added, `${context}: added`)
         const keys = [...removed, ...added]
         assert.equal(new Set(keys).size, keys.length, `${context}: duplicate or overlapping migration key`)
         for (const key of keys) {
@@ -133,6 +153,7 @@ export function assertManifestCompatibility(candidate, reference, options) {
     if (!Array.isArray(explainedDifferences)) {
         throw new TypeError('explainedDifferences must be an array')
     }
+    assertDenseArray(explainedDifferences, 'explainedDifferences')
     if (typeof label !== 'string' || !label.trim()) {
         throw new TypeError('label must be a non-empty string')
     }
@@ -150,7 +171,7 @@ export function assertManifestCompatibility(candidate, reference, options) {
         const removed = ownProp(migration, 'removed')
         const added = ownProp(migration, 'added')
         const fields = ownOrDefault(migration, 'fields', {})
-        const context = `${label}: ${effectId}`
+        const context = `${label}: ${formatVal(effectId)}`
         assert.ok(compared.has(effectId), `${context}: migration must name a compared effect`)
         assert.ok(!effects.has(effectId), `${context}: duplicate effect migration`)
         effects.add(effectId)
