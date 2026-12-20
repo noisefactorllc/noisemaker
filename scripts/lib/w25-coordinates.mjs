@@ -822,14 +822,21 @@ function endlessPrint(x, y) {
     const logR = Math.log(Math.max(0.003, Math.hypot(x, y)))
     const winding = 0.671 * logR * TAU
     const incline = 0.517 + 0.247
-    const bankX = x / Math.cos(incline)
-    const depth = Math.max(0.19, 1 + 0.47 * incline * x)
-    const sweep = Math.atan2(y, bankX)
-    const coil = 0.671 * Math.log(0.006 + Math.hypot(bankX, y) / depth) - sweep / TAU
-    const roll = 0.981 * Math.sin(3 * sweep + 0.27 * Math.sin(5 * sweep))
+    const slope = 0.33 * Math.sin(1.84 * logR)
+    const axisX = Math.cos(slope)
+    const axisY = Math.sin(slope)
+    const height = x * axisX + y * axisY
+    const depth = Math.max(0.19, 1 + 0.47 * incline * height)
+    const stretch = height * (1 / Math.cos(incline) - 1)
+    const bankX = (x + axisX * stretch) / depth
+    const bankY = (y + axisY * stretch) / depth
+    const sweep = Math.atan2(bankY, bankX + 0.000001)
+    const coil = 0.671 * Math.log(0.006 + Math.hypot(bankX, bankY)) - sweep / TAU
+    const roll = 0.981 * Math.sin(3 * sweep + 0.67 * Math.sin(5 * sweep))
     const section = (coil - Math.round(coil)) / (0.271 * Math.cos(roll))
     const offset = Math.sqrt(Math.max(0, 1 - section ** 2)) * (0.23 * Math.sin(roll) + 0.156 * section)
-    const angle = Math.atan2(y, x) + winding + (0.24 + 0.3) * Math.sin(2.46 * logR) + offset
+    const angle = Math.atan2(y, x + 0.000001) + winding + 0.42 * Math.sin(winding)
+        + (0.24 + 0.3) * Math.sin(2.46 * logR) + offset
     const radius = (0.96 + 0.18 * 0.53) * (0.57 + 0.43 * Math.cos(winding))
     return turn(radius, 0, angle)
 }
@@ -850,11 +857,13 @@ function irisRelay(x, y) {
 function prismSwarm(x, y) {
     const gx = (x + y * 0.57735) * 2.56
     const gy = y * 1.1547 * 2.56
+    const cellX = Math.floor(gx)
+    const cellY = Math.floor(gy)
     const side = fract(gx) + fract(gy) >= 1 ? 1 : -1
-    const wave = side * Math.sin(Math.floor(gx) * 1.37 + Math.floor(gy) * 2.71)
-    const [dx, dy] = turn(fract(gx) - 0.5, fract(gy) - 0.5, side * 0.24 * 1.4)
+    const wave = Math.sin(cellX * 1.37 + cellY * 2.71 - 0.79 * Math.sin(Math.hypot(cellX, cellY)))
+    const [dx, dy] = turn(fract(gx) - 0.5, fract(gy) - 0.5, 1.36 * wave + side * 0.24 * 1.4)
     const shift = 0.23 + 0.42 * 0.18
-    return [x + shift * dx + 0.18 * wave, y + shift * dy + 0.117 * wave]
+    return [x + shift * dx + side * 0.18 * wave, y + shift * dy + side * 0.117 * wave]
 }
 
 function spectralAccordion(x, y) {
@@ -864,12 +873,14 @@ function spectralAccordion(x, y) {
 }
 
 function timeMosaic(x, y) {
-    const gx = (x + 0.24 * Math.sin(y)) * 1.89
-    const gy = (y + 0.14) * 1.89
-    const roll = (0.73 * 0.24 + 1.06) * Math.cos(Math.floor(gx) + 0.86 * Math.floor(gy))
+    const gx = (x + 0.161 * Math.sin(2.36 * y)) * 1.89
+    const gy = (y + 0.124 * Math.cos(2.31 * x)) * 1.89
+    const cellX = Math.floor(gx)
+    const cellY = Math.floor(gy)
+    const roll = (0.73 * 0.24 + 1.06) * Math.cos(cellX + 0.86 * cellY - 0.97 * Math.sin(1.71 * Math.hypot(cellX, cellY)))
     const [dx, dy] = turn(fract(gx) - 0.5, fract(gy) - 0.5, roll)
     const size = 0.44 + 0.17 * 0.18
-    return [(Math.floor(gx) + 0.5) / 1.89 + dx * size, (Math.floor(gy) + 0.5) / 1.89 + dy * size]
+    return [(cellX + 0.5) / 1.89 + dx * size, (cellY + 0.5) / 1.89 + dy * size]
 }
 
 export const REMAP_ORACLES = Object.freeze({
