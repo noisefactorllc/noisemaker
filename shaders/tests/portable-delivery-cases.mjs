@@ -7,14 +7,23 @@ import { isAncestor, treeEffectIds } from '../../scripts/audit-portable-migratio
 
 const EFFECT_ID_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function assertEffectIdList(list, label) {
     if (!Array.isArray(list)) {
         throw new TypeError(`pairMovedIds requires an array of ${label}`)
     }
-    for (const id of list) {
-        if (typeof id !== 'string') {
+    for (let i = 0; i < list.length; i++) {
+        if (!Object.hasOwn(list, i) || typeof list[i] !== 'string') {
             throw new TypeError(`pairMovedIds ${label} entries must be strings`)
         }
+        const id = list[i]
         if (!EFFECT_ID_RE.test(id)) {
             throw new RangeError(`pairMovedIds ${label} entry must match namespace/name (got ${id})`)
         }
@@ -105,16 +114,25 @@ function collectionMembers(root, rev, ids) {
 
 /** Only introductions may change identity. Unchanged IDs retain their original provenance. */
 export function renamedCollectionIds(introduced, removed, added) {
+    if (!Array.isArray(introduced) || !Array.isArray(removed) || !Array.isArray(added)) {
+        throw new TypeError('renamedCollectionIds requires introduced, removed, and added arrays')
+    }
     assert.ok(removed.length && removed.length === added.length, 'expected only collection renames')
     const byTitle = members => {
         const titles = new Map()
         for (const member of members) {
-            const { id, name, shaders } = member
+            if (!isPlainRecord(member)) {
+                throw new TypeError('renamedCollectionIds member must be a plain object')
+            }
+            const id = ownProp(member, 'id')
+            const name = ownProp(member, 'name')
+            const shaders = ownProp(member, 'shaders')
+            assert.ok(typeof id === 'string' && EFFECT_ID_RE.test(id), `${String(id)}: missing collection ID`)
             assert.ok(typeof name === 'string' && name.trim(), `${id}: missing collection title`)
-            assert.ok(shaders.length, `${id}: missing collection shaders`)
+            assert.ok(Array.isArray(shaders) && shaders.length, `${id}: missing collection shaders`)
             const key = id.split('/')[0] + '/' + name
             assert.ok(!titles.has(key), `${key}: ambiguous collection title`)
-            titles.set(key, member)
+            titles.set(key, { id, name, shaders })
         }
         return titles
     }
@@ -171,7 +189,7 @@ export function prepareDeliveryCases(root, cases) {
     const historical = JSON.parse(original).cases
     assert.equal(new Set(policy.historicalCaseIds).size, policy.historicalCaseIds.length, 'duplicate historical case ID')
     for (const id of policy.historicalCaseIds) {
-        assert.ok(cases[id] && historical[id], `${id}: missing delivery case`)
+        assert.ok(Object.hasOwn(cases, id) && Object.hasOwn(historical, id) && cases[id] && historical[id], `${id}: missing delivery case`)
         assert.deepEqual(historical[id].effects, cases[id].effects, `${id}: migrated dependency set changed`)
         assert.deepEqual(historical[id].resolution, cases[id].resolution, `${id}: migrated dimensions changed`)
         assert.deepEqual(historical[id].timeline, cases[id].timeline, `${id}: migrated timeline changed`)
@@ -189,18 +207,18 @@ export function prepareDeliveryCases(root, cases) {
     assert.equal(new Set(introducedIds).size, introducedIds.length, 'duplicate catalog additions')
     assert.deepEqual(Object.keys(cases).sort(), baseline.effectIds, 'delivery cases differ from the catalog')
     for (const id of introducedIds) {
-        assert.ok(cases[id], `${id}: missing introduced delivery case`)
-        assert.ok(!referenceIds.includes(id) && !historical[id], `${id}: introduced effect has a historical delivery`)
+        assert.ok(Object.hasOwn(cases, id) && cases[id], `${id}: missing introduced delivery case`)
+        assert.ok(!referenceIds.includes(id) && !Object.hasOwn(historical, id), `${id}: introduced effect has a historical delivery`)
     }
     const caseIds = { '1.x': Object.keys(cases).filter(id => !introducedIds.includes(id)), '2.x': Object.keys(cases) }
     const movedIds = pairMovedIds(caseIds['1.x'], referenceIds, retiredIds)
     const catalogIdOf = Object.fromEntries(Object.entries(movedIds).map(([id, referenceId]) => [referenceId, id]))
     for (const [id, referenceId] of Object.entries(movedIds)) {
-        const frozen = historical[referenceId]
+        const frozen = Object.hasOwn(historical, referenceId) ? historical[referenceId] : undefined
         assert.ok(frozen, `${referenceId}: missing frozen 1.x case`)
         assert.ok(frozen.effects.includes(referenceId), `${referenceId}: the frozen 1.x case omits its target`)
         assert.ok(frozen.effects.every(dependency => referenceIds.includes(dependency)), `${referenceId}: unknown 1.x dependency`)
-        assert.deepEqual(frozen.effects.map(dependency => catalogIdOf[dependency] ?? dependency).sort(), [...cases[id].effects].sort(),
+        assert.deepEqual(frozen.effects.map(dependency => (Object.hasOwn(catalogIdOf, dependency) ? catalogIdOf[dependency] : dependency)).sort(), [...cases[id].effects].sort(),
             `${id}: moved dependency set changed`)
         assert.deepEqual(frozen.resolution, cases[id].resolution, `${id}: moved dimensions changed`)
         assert.deepEqual(frozen.timeline, cases[id].timeline, `${id}: moved timeline changed`)
@@ -232,7 +250,7 @@ export function prepareDeliveryCases(root, cases) {
         optionsFor(coreLine, effectLine, effectId) {
             assert.ok(['1.x', '2.x'].includes(coreLine), 'unknown core delivery')
             const selected = caseFor(effectLine, effectId)
-            const expectedRefusal = coreLine === '1.x' && effectLine === '2.x' ? requiredRefusals[effectId] : undefined
+            const expectedRefusal = coreLine === '1.x' && effectLine === '2.x' && Object.hasOwn(requiredRefusals, effectId) ? requiredRefusals[effectId] : undefined
             // Reach execution-capability negotiation on a parser that predates
             // the camera syntax. This is a refusal probe only: it must never
             // render successfully or stand in for a supported program.

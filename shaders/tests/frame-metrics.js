@@ -50,6 +50,9 @@ export function computeTemporalDiff(samplesA, samplesB) {
     }
     let diffSum = 0
     for (let i = 0; i < samplesA.length; i++) {
+        if (!Object.hasOwn(samplesA, i) || !Object.hasOwn(samplesB, i)) {
+            throw new Error(`computeTemporalDiff: sample lists must not contain sparse holes (index ${i})`)
+        }
         const a = samplesA[i]
         const b = samplesB[i]
         if (typeof a !== 'number' || !Number.isFinite(a) || typeof b !== 'number' || !Number.isFinite(b)) {

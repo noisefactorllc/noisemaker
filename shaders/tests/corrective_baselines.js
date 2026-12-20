@@ -34,19 +34,33 @@ function formatIdentity(identity) {
     }
 }
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function correctiveBaselines(identity) {
-    if (!identity || typeof identity !== 'object' || Array.isArray(identity)) {
+    if (!isPlainRecord(identity)) {
         throw new TypeError(`Unsupported GPU for exact corrective pixel baselines: ${formatIdentity(identity)}`)
     }
-    const model = identity.renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
-        ? 'Apple M2' : identity.renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)'
+    const renderer = ownProp(identity, 'renderer')
+    const vendor = ownProp(identity, 'vendor')
+    const architecture = ownProp(identity, 'architecture')
+    const device = ownProp(identity, 'device')
+    const description = ownProp(identity, 'description')
+    const model = renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
+        ? 'Apple M2' : renderer === 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)'
             ? 'Apple M4' : undefined
-    const host = identity.hostGpus
-    if (identity.vendor !== 'apple' || identity.architecture !== 'metal-3' ||
-        identity.device !== '0x0000' || identity.description !== model || !BASELINES.has(identity.renderer) ||
-        !Array.isArray(host) || host.length !== 1 || host[0]?.model !== model ||
-        host[0]?.vendor !== 'sppci_vendor_Apple') {
+    const host = ownProp(identity, 'hostGpus')
+    const firstHost = Array.isArray(host) && host.length === 1 && Object.hasOwn(host, 0) ? host[0] : null
+    if (vendor !== 'apple' || architecture !== 'metal-3' ||
+        device !== '0x0000' || description !== model || !BASELINES.has(renderer) ||
+        ownProp(firstHost, 'model') !== model ||
+        ownProp(firstHost, 'vendor') !== 'sppci_vendor_Apple') {
         throw new Error(`Unsupported GPU for exact corrective pixel baselines: ${formatIdentity(identity)}`)
     }
-    return BASELINES.get(identity.renderer)
+    return BASELINES.get(renderer)
 }

@@ -7,9 +7,26 @@ export const CATALOG_BACKENDS = ['webgl2', 'webgpu']
 export const DELIVERY_LINES = ['1.x', '2.x']
 export const PARTICLE_DEPOSIT_RENDERERS = ['render/pointsRender', 'render/pointsBillboardRender']
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 export function hasParticleDeposits(renderCase) {
-    return Array.isArray(renderCase?.effects) &&
-        renderCase.effects.some(id => PARTICLE_DEPOSIT_RENDERERS.includes(id))
+    const effects = ownProp(renderCase, 'effects')
+    if (!Array.isArray(effects)) return false
+    for (let i = 0; i < effects.length; i++) {
+        if (Object.hasOwn(effects, i) && PARTICLE_DEPOSIT_RENDERERS.includes(effects[i])) return true
+    }
+    return false
 }
 
 export function particleDepositCaseIds(cases) {
@@ -86,8 +103,18 @@ export function countDifferentPixels(left, right) {
     }
     assert.equal(left.length, right.length, 'control frame length differs from presented frame')
     assert.equal(left.length % 4, 0, 'RGBA buffer length must be a multiple of 4')
+    const leftArr = Array.isArray(left)
+    const rightArr = Array.isArray(right)
     let different = 0
     for (let i = 0; i < left.length; i += 4) {
+        if (leftArr || rightArr) {
+            for (let c = 0; c < 4; c++) {
+                const idx = i + c
+                if ((leftArr && !Object.hasOwn(left, idx)) || (rightArr && !Object.hasOwn(right, idx))) {
+                    throw new RangeError(`Sparse RGBA pixel slot at index ${idx}`)
+                }
+            }
+        }
         if (left[i] !== right[i] || left[i + 1] !== right[i + 1] ||
             left[i + 2] !== right[i + 2] || left[i + 3] !== right[i + 3]) {
             different++
@@ -98,34 +125,49 @@ export function countDifferentPixels(left, right) {
 
 /** Extra simulation observations are separate from the frozen first-frame pins. */
 export function presentedFramePlan(renderCase) {
-    if (!renderCase || typeof renderCase !== 'object' || Array.isArray(renderCase)) {
+    if (!isPlainRecord(renderCase)) {
         throw new TypeError('presentedFramePlan requires a plain renderCase object')
     }
-    const timeline = renderCase.timeline ?? { frames: [0, 1, 2, 12] }
-    if (!timeline || typeof timeline !== 'object' || Array.isArray(timeline) || !Array.isArray(timeline.frames)) {
+    const rawTimeline = ownProp(renderCase, 'timeline')
+    const timeline = rawTimeline === undefined || rawTimeline === null ? { frames: [0, 1, 2, 12] } : rawTimeline
+    const timelineFrames = ownProp(timeline, 'frames')
+    if (!isPlainRecord(timeline) || !Array.isArray(timelineFrames)) {
         throw new TypeError('presentedFramePlan requires timeline.frames to be an array')
     }
+    const loopSeconds = ownProp(timeline, 'loopSeconds')
     return {
-        frames: [...timeline.frames],
+        frames: [...timelineFrames],
         times: timelineTimes(timeline),
-        loopSeconds: timeline.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS,
+        loopSeconds: loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS,
     }
 }
 
 export function validatePresentedFrame(frame, resolution, options = {}) {
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainRecord(options)) {
         throw new TypeError('validatePresentedFrame requires a plain options object')
     }
-    const { allowEmpty = false, control = null } = options
-    assert.equal(frame?.presented, true, 'the frame must be read from the presented canvas')
-    assert.ok(Number.isInteger(frame.presentCount) && frame.presentCount > 0, 'no presentation was observed')
-    assert.ok(Number.isInteger(frame.targetPassCount) && frame.targetPassCount > 0, 'the target did not execute')
+    const allowEmpty = ownOr(options, 'allowEmpty', false)
+    const control = ownOr(options, 'control', null)
+    assert.equal(ownProp(frame, 'presented'), true, 'the frame must be read from the presented canvas')
+    const presentCount = ownProp(frame, 'presentCount')
+    const targetPassCount = ownProp(frame, 'targetPassCount')
+    assert.ok(Number.isInteger(presentCount) && presentCount > 0, 'no presentation was observed')
+    assert.ok(Number.isInteger(targetPassCount) && targetPassCount > 0, 'the target did not execute')
+    assert.ok(Array.isArray(resolution) && resolution.length === 2, 'invalid frame dimensions')
     assert.deepEqual([frame.width, frame.height], resolution, 'presented dimensions differ from the case')
     const [width, height] = resolution
     assert.ok(Number.isSafeInteger(width) && width > 0 && Number.isSafeInteger(height) && height > 0, 'invalid frame dimensions')
-    assert.equal(frame.data?.length, width * height * 4, 'presented readback length differs from its dimensions')
-    assert.ok(frame.data.every(value => Number.isFinite(value)), 'presented pixels must be finite')
-    assert.ok(frame.data.every(value => Number.isInteger(value) && value >= 0 && value <= 255), 'canvas pixels must be RGBA bytes')
+    assert.ok(isRgbaBuffer(frame.data), 'presented readback data must be an RGBA buffer')
+    assert.equal(frame.data.length, width * height * 4, 'presented readback length differs from its dimensions')
+    const isArrData = Array.isArray(frame.data)
+    for (let i = 0; i < frame.data.length; i++) {
+        if (isArrData && !Object.hasOwn(frame.data, i)) {
+            throw new RangeError(`presented frame data has sparse hole at index ${i}`)
+        }
+        const value = frame.data[i]
+        assert.ok(Number.isFinite(value), 'presented pixels must be finite')
+        assert.ok(Number.isInteger(value) && value >= 0 && value <= 255, 'canvas pixels must be RGBA bytes')
+    }
     let nonzeroRgbPixels = 0
     const colors = new Set()
     for (let i = 0; i < frame.data.length; i += 4) {
@@ -136,26 +178,32 @@ export function validatePresentedFrame(frame, resolution, options = {}) {
     const sha256 = crypto.createHash('sha256').update(Buffer.from(frame.data)).digest('hex')
     let controlSummary
     if (control) {
-        if (control.data !== undefined) {
-            assert.deepEqual([control.width ?? width, control.height ?? height], resolution, 'control dimensions differ from the case')
-            const controlSha256 = crypto.createHash('sha256').update(Buffer.from(control.data)).digest('hex')
-            const diffPixels = countDifferentPixels(frame.data, control.data)
+        assertPlainObject(control, 'validatePresentedFrame control')
+        const controlData = ownProp(control, 'data')
+        if (controlData !== undefined) {
+            const cWidth = ownProp(control, 'width') ?? width
+            const cHeight = ownProp(control, 'height') ?? height
+            assert.deepEqual([cWidth, cHeight], resolution, 'control dimensions differ from the case')
+            const diffPixels = countDifferentPixels(frame.data, controlData)
+            const controlSha256 = crypto.createHash('sha256').update(Buffer.from(controlData)).digest('hex')
             assert.notEqual(sha256, controlSha256, 'presented frame equals its zero-density control (missing particle deposits)')
             assert.ok(diffPixels > 1, `presented frame differs from its zero-density control by ${diffPixels} pixel(s) (missing or collapsed particle deposits)`)
             controlSummary = { controlSha256, controlDiffPixels: diffPixels }
         } else {
-            assert.match(control.sha256 ?? '', /^[0-9a-f]{64}$/, 'zero-density control digest is missing')
-            assert.notEqual(sha256, control.sha256, 'presented frame equals its zero-density control (missing particle deposits)')
-            if (control.diffPixels !== undefined) {
-                assert.ok(Number.isInteger(control.diffPixels) && control.diffPixels > 1,
-                    `presented frame differs from its zero-density control by ${control.diffPixels} pixel(s) (missing or collapsed particle deposits)`)
+            const controlSha = ownProp(control, 'sha256')
+            const controlDiff = ownProp(control, 'diffPixels')
+            assert.match(controlSha ?? '', /^[0-9a-f]{64}$/, 'zero-density control digest is missing')
+            assert.notEqual(sha256, controlSha, 'presented frame equals its zero-density control (missing particle deposits)')
+            if (controlDiff !== undefined) {
+                assert.ok(Number.isInteger(controlDiff) && controlDiff > 1,
+                    `presented frame differs from its zero-density control by ${controlDiff} pixel(s) (missing or collapsed particle deposits)`)
             }
-            controlSummary = { controlSha256: control.sha256, ...(control.diffPixels !== undefined ? { controlDiffPixels: control.diffPixels } : {}) }
+            controlSummary = { controlSha256: controlSha, ...(controlDiff !== undefined ? { controlDiffPixels: controlDiff } : {}) }
         }
     }
     return {
         width, height, nonzeroRgbPixels, uniqueColors: colors.size,
-        sha256, presentCount: frame.presentCount, targetPassCount: frame.targetPassCount,
+        sha256, presentCount, targetPassCount,
         ...(controlSummary ?? {}),
     }
 }
@@ -240,17 +288,29 @@ export function validateParticleDepositControl(observation) {
 export function validatePresentedObservation(observation, options = {}) {
     assertPlainObject(observation, 'validatePresentedObservation observation')
     assertPlainObject(options, 'validatePresentedObservation options')
-    const { requireParticleDepositControl = false } = options
-    const { effectId, frames } = observation
-    assert.ok(Array.isArray(frames) && frames.length >= 2 && frames[0] === 0 &&
-        frames.every((frame, index) => Number.isInteger(frame) && (index === 0 || frame > frames[index - 1])),
-    `${effectId}: advancing simulation frames are missing`)
-    assert.equal(observation.presentedFrames, frames.length, `${effectId}: a frame was not presented and read`)
-    assert.ok(Number.isInteger(observation.targetPasses) && observation.targetPasses >= frames.length,
+    const requireParticleDepositControl = ownOr(options, 'requireParticleDepositControl', false)
+    const effectId = ownProp(observation, 'effectId')
+    const frames = ownProp(observation, 'frames')
+    const presentedFrames = ownProp(observation, 'presentedFrames')
+    const targetPasses = ownProp(observation, 'targetPasses')
+    const captures = ownProp(observation, 'captures')
+    const gpu = ownProp(observation, 'gpu')
+    const particleDepositControl = ownProp(observation, 'particleDepositControl')
+    const validFrames = Array.isArray(frames) && frames.length >= 2 && Object.hasOwn(frames, 0) && frames[0] === 0 && (() => {
+        for (let i = 0; i < frames.length; i++) {
+            if (!Object.hasOwn(frames, i) || !Number.isInteger(frames[i]) || (i > 0 && frames[i] <= frames[i - 1])) {
+                return false
+            }
+        }
+        return true
+    })()
+    assert.ok(validFrames, `${effectId}: advancing simulation frames are missing`)
+    assert.equal(presentedFrames, frames.length, `${effectId}: a frame was not presented and read`)
+    assert.ok(Number.isInteger(targetPasses) && targetPasses >= frames.length,
         `${effectId}: target execution is missing`)
-    assert.ok(Array.isArray(observation.captures) && observation.captures.length === frames.length,
+    assert.ok(Array.isArray(captures) && captures.length === frames.length,
         `${effectId}: captured-frame evidence is missing`)
-    for (const [index, capture] of observation.captures.entries()) {
+    for (const [index, capture] of captures.entries()) {
         assert.equal(capture.frame, frames[index], `${effectId}: captured frame does not match the timeline`)
         assert.ok(Number.isFinite(capture.time) && capture.time >= 0, `${effectId}: invalid captured time`)
         assert.ok(Number.isInteger(capture.width) && capture.width > 0 && Number.isInteger(capture.height) && capture.height > 0,
@@ -263,10 +323,10 @@ export function validatePresentedObservation(observation, options = {}) {
             `${effectId}: captured frame is empty or invalid`)
         assert.ok(/^[0-9a-f]{64}$/.test(capture.sha256 ?? ''), `${effectId}: captured pixel digest is missing`)
     }
-    assert.equal(observation.captures.reduce((sum, frame) => sum + frame.targetPassCount, 0), observation.targetPasses,
+    assert.equal(captures.reduce((sum, frame) => sum + frame.targetPassCount, 0), targetPasses,
         `${effectId}: target execution total differs from captured frames`)
-    assert.ok(typeof observation.gpu === 'string' && observation.gpu.trim(), `${effectId}: GPU identity is missing`)
-    if (requireParticleDepositControl || observation.particleDepositControl !== undefined) {
+    assert.ok(typeof gpu === 'string' && gpu.trim(), `${effectId}: GPU identity is missing`)
+    if (requireParticleDepositControl || particleDepositControl !== undefined) {
         validateParticleDepositControl(observation)
     }
 }
@@ -399,18 +459,20 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
 export function validateExecutionRefusal(observation, required) {
     assertPlainObject(observation, 'validateExecutionRefusal observation')
     assertPlainObject(required, 'validateExecutionRefusal required')
-    assert.equal(observation.status, 'refused', 'the required capability was not refused')
-    assert.equal(observation.refusal?.code, 'ERR_PORTABLE_EXECUTION_CAPABILITY', 'not an execution capability refusal')
-    assert.equal(observation.refusal.capability, required.capability, 'wrong refused capability')
-    assert.equal(observation.refusal.version, required.version, 'wrong refused capability version')
+    assert.equal(ownProp(observation, 'status'), 'refused', 'the required capability was not refused')
+    const refusal = ownProp(observation, 'refusal')
+    assert.equal(ownProp(refusal, 'code'), 'ERR_PORTABLE_EXECUTION_CAPABILITY', 'not an execution capability refusal')
+    assert.equal(ownProp(refusal, 'capability'), ownProp(required, 'capability'), 'wrong refused capability')
+    assert.equal(ownProp(refusal, 'version'), ownProp(required, 'version'), 'wrong refused capability version')
     assert.ok(['viewMatrix', 'projectionMatrix', 'inverseViewProjection', 'viewPosition',
-        'viewNear', 'viewFar', 'viewTanHalfFov', 'viewOrthoHeight'].includes(observation.refusal.uniform), 'missing camera global was not observed')
-    assert.equal(observation.renderAttempts, 1, 'the refusal must follow a real render attempt')
-    assert.equal(observation.targetPasses, 0, 'the refused target executed')
-    assert.equal(observation.executedPasses, 0, 'a pass executed before the refusal')
-    assert.equal(observation.presentations, 0, 'the refused program presented a frame')
-    assert.equal(observation.presentedFrames, 0, 'the refused program claims presented frames')
-    assert.deepEqual(observation.captures, [], 'the refused program claims captures')
-    assert.deepEqual(observation.frames, [], 'the refused program claims a timeline')
-    assert.ok(typeof observation.gpu === 'string' && observation.gpu.trim(), 'refusal GPU identity is missing')
+        'viewNear', 'viewFar', 'viewTanHalfFov', 'viewOrthoHeight'].includes(ownProp(refusal, 'uniform')), 'missing camera global was not observed')
+    assert.equal(ownProp(observation, 'renderAttempts'), 1, 'the refusal must follow a real render attempt')
+    assert.equal(ownProp(observation, 'targetPasses'), 0, 'the refused target executed')
+    assert.equal(ownProp(observation, 'executedPasses'), 0, 'a pass executed before the refusal')
+    assert.equal(ownProp(observation, 'presentations'), 0, 'the refused program presented a frame')
+    assert.equal(ownProp(observation, 'presentedFrames'), 0, 'the refused program claims presented frames')
+    assert.deepEqual(ownProp(observation, 'captures'), [], 'the refused program claims captures')
+    assert.deepEqual(ownProp(observation, 'frames'), [], 'the refused program claims a timeline')
+    const gpu = ownProp(observation, 'gpu')
+    assert.ok(typeof gpu === 'string' && gpu.trim(), 'refusal GPU identity is missing')
 }
