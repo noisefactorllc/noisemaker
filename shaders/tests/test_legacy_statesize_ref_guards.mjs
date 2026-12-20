@@ -4,6 +4,7 @@ import {
     applyLegacy1xReferenceStateSize,
     auditInheritedParticleStateSize,
     findParticleEmitterSegments,
+    validateLegacy1xReferenceStateSize,
 } from '../../scripts/lib/legacy-statesize-ref.mjs'
 
 test('findParticleEmitterSegments guards null or non-object AST inputs', () => {
@@ -290,4 +291,52 @@ test('auditInheritedParticleStateSize handles non-string Map keys, null-proto lo
     assert.ok(symResult.problems.some(p => p.includes('Symbol(emitNode)')), symResult.problems.join('\n'))
     assert.ok(symResult.problems.some(p => p.includes('Symbol(notBool)')), symResult.problems.join('\n'))
     assert.ok(symResult.problems.some(p => p.includes('Symbol(expectedSz)')), symResult.problems.join('\n'))
+})
+
+test('legacy-statesize-ref guards cyclic ASTs, NUL DSL inputs, non-string validation DSLs, and function JSON diagnostics', () => {
+    const cyclicPlan = { chain: [{ type: 'Call', name: 'render.pointsEmit', kwargs: {} }] }
+    cyclicPlan.self = cyclicPlan
+    const segs = findParticleEmitterSegments({ plans: [cyclicPlan] })
+    assert.equal(segs.length, 1)
+
+    const validDsl = 'search synth, points, render\npointsEmit(stateSize: x64).flow().write(o0)\n'
+    assert.throws(
+        () => applyLegacy1xReferenceStateSize(`${validDsl}\0`),
+        /without NUL bytes/i,
+    )
+
+    assert.deepEqual(
+        validateLegacy1xReferenceStateSize(null, validDsl),
+        ['originalDsl must be a non-empty string without NUL bytes'],
+    )
+    assert.deepEqual(
+        validateLegacy1xReferenceStateSize(`${validDsl}\0`, validDsl),
+        ['originalDsl must be a non-empty string without NUL bytes'],
+    )
+    assert.deepEqual(
+        validateLegacy1xReferenceStateSize(validDsl, null),
+        ['candidateRefDsl must be a non-empty string without NUL bytes'],
+    )
+    assert.deepEqual(
+        validateLegacy1xReferenceStateSize(validDsl, `${validDsl}\0`),
+        ['candidateRefDsl must be a non-empty string without NUL bytes'],
+    )
+
+    const fnDiagResult = auditInheritedParticleStateSize({
+        passes: [
+            { id: 'p0', nodeId: 'n0', effectKey: 'render/pointsEmit', effectFunc: 'pointsEmit', uniforms: { stateSize: 64, stateSize_n0: 64 } },
+            { id: 'p1', nodeId: 'n1', effectKey: 'points/flow', effectFunc: 'flow', inheritsStateSize: true, uniforms: { stateSize: 64, stateSize_n0: 64 } },
+        ],
+        textures: {
+            global_state_n0: { width: { param: () => {} }, height: { param: 'stateSize_n0' } },
+        },
+        backendTextures: { global_state_n0: { width: 64, height: 64 } },
+        expectedEmitters: [{ stateSize: 64 }],
+        activeDefs: {
+            'render/pointsEmit': { textures: { global_state: { width: { param: 'stateSize' }, height: { param: 'stateSize' } } } },
+            'points/flow': { textures: { global_state: { width: { param: 'stateSize' }, height: { param: 'stateSize' } } } },
+        },
+    })
+    assert.equal(fnDiagResult.ok, false)
+    assert.ok(fnDiagResult.problems.some(p => p.includes('width.param=() => {}')), fnDiagResult.problems.join('\n'))
 })

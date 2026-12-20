@@ -93,7 +93,7 @@ function formatDiagnosticJson(value) {
     if (typeof value === 'symbol') return formatDiagnosticValue(value)
     try {
         const serialized = JSON.stringify(value)
-        return serialized === undefined ? 'undefined' : serialized
+        return serialized === undefined ? formatDiagnosticValue(value) : serialized
     } catch {
         return formatDiagnosticValue(value)
     }
@@ -110,11 +110,13 @@ function isSkippedCall(call) {
     return ownProp(skip, 'type') === 'Boolean' && ownProp(skip, 'value') === true
 }
 
-function walkPlanCalls(node, out = []) {
+function walkPlanCalls(node, out = [], seen = new Set()) {
     if (!node || typeof node !== 'object') return out
+    if (seen.has(node)) return out
+    seen.add(node)
     if (Array.isArray(node)) {
         for (let i = 0; i < node.length; i++) {
-            if (Object.hasOwn(node, i)) walkPlanCalls(node[i], out)
+            if (Object.hasOwn(node, i)) walkPlanCalls(node[i], out, seen)
         }
         return out
     }
@@ -124,7 +126,7 @@ function walkPlanCalls(node, out = []) {
     }
     for (const [key, value] of Object.entries(node)) {
         if (key === 'kwargs' || key === 'args' || key === 'loc') continue
-        walkPlanCalls(value, out)
+        walkPlanCalls(value, out, seen)
     }
     return out
 }
@@ -211,8 +213,8 @@ export function findParticleEmitterSegments(ast) {
  * before returning.
  */
 export function applyLegacy1xReferenceStateSize(dsl, options = {}) {
-    if (typeof dsl !== 'string' || !dsl.trim()) {
-        throw new Error('applyLegacy1xReferenceStateSize requires a non-empty DSL string')
+    if (typeof dsl !== 'string' || !dsl.trim() || dsl.includes('\0')) {
+        throw new Error('applyLegacy1xReferenceStateSize requires a non-empty DSL string without NUL bytes')
     }
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
         throw new TypeError('applyLegacy1xReferenceStateSize options must be a plain object')
@@ -374,6 +376,12 @@ export function validateLegacy1xReferenceStateSize(originalDsl, candidateRefDsl,
         throw new TypeError('validateLegacy1xReferenceStateSize options must be a plain object')
     }
     const requireChange = ownOrDefault(options, 'requireChange', true)
+    if (typeof originalDsl !== 'string' || !originalDsl.trim() || originalDsl.includes('\0')) {
+        return ['originalDsl must be a non-empty string without NUL bytes']
+    }
+    if (typeof candidateRefDsl !== 'string' || !candidateRefDsl.trim() || candidateRefDsl.includes('\0')) {
+        return ['candidateRefDsl must be a non-empty string without NUL bytes']
+    }
     const problems = []
     let origAst
     let candAst
