@@ -71,6 +71,34 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function formatDiagnosticValue(value) {
+    if (typeof value === 'string') return value
+    if (value === null) return 'null'
+    if (value === undefined) return 'undefined'
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+    if (typeof value === 'bigint') return `${value}n`
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[object]'
+        }
+    }
+}
+
+function formatDiagnosticJson(value) {
+    if (typeof value === 'symbol') return formatDiagnosticValue(value)
+    try {
+        const serialized = JSON.stringify(value)
+        return serialized === undefined ? 'undefined' : serialized
+    } catch {
+        return formatDiagnosticValue(value)
+    }
+}
+
 function baseEffectName(name) {
     if (typeof name !== 'string') return ''
     return name.includes('.') ? name.split('.').pop() : name
@@ -116,9 +144,16 @@ function parseStateSizeArg(arg) {
         return { token: null, value: null, isFunctionSource: true }
     }
     let token = null
-    if (type === 'Ident') token = ownProp(arg, 'name')
-    else if (type === 'Number') token = String(ownProp(arg, 'value'))
-    if (token !== null && Object.hasOwn(STATE_SIZE_VALUE_BY_TOKEN, token)) {
+    if (type === 'Ident') {
+        const name = ownProp(arg, 'name')
+        if (typeof name === 'string') token = name
+    } else if (type === 'Number') {
+        const rawValue = ownProp(arg, 'value')
+        if (typeof rawValue === 'number' || typeof rawValue === 'string') {
+            token = String(rawValue)
+        }
+    }
+    if (typeof token === 'string' && Object.hasOwn(STATE_SIZE_VALUE_BY_TOKEN, token)) {
         return { token, value: STATE_SIZE_VALUE_BY_TOKEN[token], isFunctionSource: false }
     }
     return { token, value: null, isFunctionSource: false }
@@ -186,8 +221,21 @@ export function applyLegacy1xReferenceStateSize(dsl, options = {}) {
     if (emitterLines !== null && emitterLines !== undefined && (typeof emitterLines === 'string' || typeof emitterLines[Symbol.iterator] !== 'function')) {
         throw new TypeError('applyLegacy1xReferenceStateSize emitterLines must be an iterable')
     }
-    const allowedLines = emitterLines ? new Set(emitterLines) : null
-    if (allowedLines) {
+    let allowedLines = null
+    if (emitterLines) {
+        allowedLines = new Set()
+        if (Array.isArray(emitterLines)) {
+            for (let i = 0; i < emitterLines.length; i++) {
+                if (!Object.hasOwn(emitterLines, i)) {
+                    throw new TypeError('applyLegacy1xReferenceStateSize emitterLines entries must be positive safe integers')
+                }
+                allowedLines.add(emitterLines[i])
+            }
+        } else {
+            for (const line of emitterLines) {
+                allowedLines.add(line)
+            }
+        }
         for (const line of allowedLines) {
             if (typeof line !== 'number') {
                 throw new TypeError('applyLegacy1xReferenceStateSize emitterLines entries must be positive safe integers')
@@ -453,13 +501,24 @@ export function validateLegacy1xReferenceStateSize(originalDsl, candidateRefDsl,
 
 function lookupActiveEffectDef(activeDefs, effectKey, effectFunc) {
     if (!activeDefs || typeof activeDefs !== 'object') return null
-    const get = (k) => (activeDefs instanceof Map ? activeDefs.get(k) : (Object.hasOwn(activeDefs, k) ? activeDefs[k] : undefined))
-    if (effectKey && get(effectKey)) return get(effectKey)
-    if (effectFunc && get(effectFunc)) return get(effectFunc)
+    const get = (k) => {
+        if (activeDefs instanceof Map) return activeDefs.get(k)
+        return typeof k === 'string' && Object.hasOwn(activeDefs, k) ? activeDefs[k] : undefined
+    }
+    if (typeof effectKey === 'string' && effectKey && get(effectKey)) return get(effectKey)
+    if (typeof effectFunc === 'string' && effectFunc && get(effectFunc)) return get(effectFunc)
     const keys = activeDefs instanceof Map ? [...activeDefs.keys()] : Object.keys(activeDefs)
     for (const key of keys) {
         const def = get(key)
-        if (def && (ownProp(def, 'func') === effectFunc || key.endsWith(`/${effectFunc}`) || key.endsWith(`.${effectFunc}`))) {
+        if (!def) continue
+        if (typeof effectFunc === 'string' && ownProp(def, 'func') === effectFunc) {
+            return def
+        }
+        if (
+            typeof key === 'string' &&
+            typeof effectFunc === 'string' &&
+            (key.endsWith(`/${effectFunc}`) || key.endsWith(`.${effectFunc}`))
+        ) {
             return def
         }
     }
@@ -468,7 +527,8 @@ function lookupActiveEffectDef(activeDefs, effectKey, effectFunc) {
 
 function resolveTextureEntry(textures, key) {
     if (!textures || typeof textures !== 'object') return undefined
-    return textures instanceof Map ? textures.get(key) : (Object.hasOwn(textures, key) ? textures[key] : undefined)
+    if (textures instanceof Map) return textures.get(key)
+    return typeof key === 'string' && Object.hasOwn(textures, key) ? textures[key] : undefined
 }
 
 function listTextureKeys(textures) {
@@ -480,16 +540,17 @@ function resolveGpuTexture(texId, backendTextures, surfaces, frameReadTextures) 
     if (typeof texId !== 'string') return { resolvedId: texId, gpuTex: null }
     const readEntry = (source, key) => {
         if (!source || typeof source !== 'object') return undefined
-        return source instanceof Map ? source.get(key) : (Object.hasOwn(source, key) ? source[key] : undefined)
+        if (source instanceof Map) return source.get(key)
+        return typeof key === 'string' && Object.hasOwn(source, key) ? source[key] : undefined
     }
     const getTex = (k) => readEntry(backendTextures, k)
     if (getTex(texId)) return { resolvedId: texId, gpuTex: getTex(texId) }
     const surfName = texId.startsWith('global_') ? texId.slice(7) : texId
     const readTex = readEntry(frameReadTextures, surfName)
-    if (readTex && getTex(readTex)) return { resolvedId: readTex, gpuTex: getTex(readTex) }
+    if (typeof readTex === 'string' && readTex && getTex(readTex)) return { resolvedId: readTex, gpuTex: getTex(readTex) }
     const surf = readEntry(surfaces, surfName)
     const surfRead = ownProp(surf, 'read')
-    if (surfRead && getTex(surfRead)) return { resolvedId: surfRead, gpuTex: getTex(surfRead) }
+    if (typeof surfRead === 'string' && surfRead && getTex(surfRead)) return { resolvedId: surfRead, gpuTex: getTex(surfRead) }
     return { resolvedId: texId, gpuTex: null }
 }
 
@@ -572,7 +633,7 @@ export function auditInheritedParticleStateSize(options = {}) {
             current.stepsByNode.get(passNodeId).passes.push(pass)
         } else if (PARTICLE_DOWNSTREAM_EFFECTS.has(func)) {
             if (!current) {
-                problems.push(`downstream particle pass ${passId} (${func}) appears before any pointsEmit`)
+                problems.push(`downstream particle pass ${formatDiagnosticValue(passId)} (${func}) appears before any pointsEmit`)
                 continue
             }
             current.downstreamPasses.push(pass)
@@ -608,51 +669,57 @@ export function auditInheritedParticleStateSize(options = {}) {
         const expectedEmitter = expectedEmitters[i]
         const expectedSize = ownProp(expectedEmitter, 'stateSize')
         const expectedUniform = ownProp(expectedEmitter, 'isFunctionSource') === true ? '__function__' : expectedSize
-        const scopedParam = `stateSize_${seg.emitterNodeId}`
+        const emitterNodeLabel = formatDiagnosticValue(seg.emitterNodeId)
+        const scopedParam = `stateSize_${emitterNodeLabel}`
 
         // Verify emitter owns its authored stateSize
         for (const ep of seg.emitterPasses) {
+            const epId = formatDiagnosticValue(ownProp(ep, 'id'))
             const epUniforms = ownProp(ep, 'uniforms')
             const epStateSize = ownProp(epUniforms, 'stateSize')
             const epScoped = ownProp(epUniforms, scopedParam)
             if (ownProp(ep, 'inheritsStateSize') === true) {
-                problems.push(`emitter ${ep.id} (${seg.emitterNodeId}) must not set inheritsStateSize=true`)
+                problems.push(`emitter ${epId} (${emitterNodeLabel}) must not set inheritsStateSize=true`)
             }
             if (epStateSize !== expectedUniform) {
-                problems.push(`emitter ${ep.id}: uniforms.stateSize=${epStateSize}, expected ${expectedUniform}`)
+                problems.push(`emitter ${epId}: uniforms.stateSize=${formatDiagnosticValue(epStateSize)}, expected ${formatDiagnosticValue(expectedUniform)}`)
             }
             if (epScoped !== expectedUniform) {
-                problems.push(`emitter ${ep.id}: uniforms.${scopedParam}=${epScoped}, expected ${expectedUniform}`)
+                problems.push(`emitter ${epId}: uniforms.${scopedParam}=${formatDiagnosticValue(epScoped)}, expected ${formatDiagnosticValue(expectedUniform)}`)
             }
         }
 
         if (seg.downstreamPasses.length === 0) {
-            problems.push(`emitter ${seg.emitterNodeId}: expected at least one downstream particle pass`)
+            problems.push(`emitter ${emitterNodeLabel}: expected at least one downstream particle pass`)
         }
 
         // 2. Verify EVERY expected downstream pass (independently enumerated by effectFunc)
         for (const dp of seg.downstreamPasses) {
             auditedPasses++
+            const dpId = formatDiagnosticValue(ownProp(dp, 'id'))
+            const dpEffectFunc = formatDiagnosticValue(ownProp(dp, 'effectFunc'))
             const dpInherits = ownProp(dp, 'inheritsStateSize')
             const dpUniforms = ownProp(dp, 'uniforms')
             const dpStateSize = ownProp(dpUniforms, 'stateSize')
             const dpScoped = ownProp(dpUniforms, scopedParam)
             if (requireInheritsFlag && dpInherits !== true) {
-                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): inheritsStateSize=${dpInherits}, expected true`)
+                problems.push(`downstream pass ${dpId} (${dpEffectFunc}): inheritsStateSize=${formatDiagnosticValue(dpInherits)}, expected true`)
             }
             if (dpStateSize !== expectedUniform) {
-                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.stateSize=${dpStateSize}, expected ${expectedUniform}`)
+                problems.push(`downstream pass ${dpId} (${dpEffectFunc}): uniforms.stateSize=${formatDiagnosticValue(dpStateSize)}, expected ${formatDiagnosticValue(expectedUniform)}`)
             }
             if (dpScoped !== expectedUniform) {
-                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.${scopedParam}=${dpScoped}, expected ${expectedUniform}`)
+                problems.push(`downstream pass ${dpId} (${dpEffectFunc}): uniforms.${scopedParam}=${formatDiagnosticValue(dpScoped)}, expected ${formatDiagnosticValue(expectedUniform)}`)
             }
         }
 
         // 3. Derive EVERY expected stateSize texture from the active edition's loaded definitions
         for (const step of seg.stepsByNode.values()) {
+            const stepNodeLabel = formatDiagnosticValue(step.nodeId)
+            const stepStateLabel = formatDiagnosticValue(step.stateId)
             const def = lookupActiveEffectDef(activeDefs, step.effectKey, step.effectFunc)
             if (!def) {
-                problems.push(`active edition definition missing for ${step.effectKey || step.effectFunc} (${step.nodeId})`)
+                problems.push(`active edition definition missing for ${formatDiagnosticValue(step.effectKey || step.effectFunc)} (${stepNodeLabel})`)
                 continue
             }
             const rawDefTextures = ownProp(def, 'textures')
@@ -667,7 +734,7 @@ export function auditInheritedParticleStateSize(options = {}) {
                 auditedTextures++
                 let resolvedKey = null
                 if (!texName.startsWith('global_')) {
-                    const localKey = `${step.stateId}_${texName}`
+                    const localKey = `${stepStateLabel}_${texName}`
                     if (resolveTextureEntry(textures, localKey)) resolvedKey = localKey
                 } else {
                     // Collect all texture IDs bound by this step's passes whose prefix matches texName
@@ -690,17 +757,17 @@ export function auditInheritedParticleStateSize(options = {}) {
                     if (boundInGraph.length === 1) {
                         resolvedKey = boundInGraph[0]
                     } else if (boundInGraph.length > 1) {
-                        problems.push(`${step.effectFunc} (${step.nodeId}) texture ${texName}: ambiguous graph keys ${boundInGraph.join(', ')}`)
+                        problems.push(`${step.effectFunc} (${stepNodeLabel}) texture ${texName}: ambiguous graph keys ${boundInGraph.join(', ')}`)
                         continue
                     } else {
                         // Fallback check: look for emitter-scoped key directly
-                        const direct = `${texName}_${seg.emitterNodeId}`
+                        const direct = `${texName}_${emitterNodeLabel}`
                         if (resolveTextureEntry(textures, direct)) {
                             resolvedKey = direct
                         } else {
-                            const matching = allTexKeys.filter((k) => k === texName || k.startsWith(`${texName}_`))
+                            const matching = allTexKeys.filter((k) => typeof k === 'string' && (k === texName || k.startsWith(`${texName}_`)))
                             problems.push(
-                                `${step.effectFunc} (${step.nodeId}) expected stateSize texture '${texName}' missing from step bindings/graph (found: ${matching.join(', ') || 'none'})`,
+                                `${step.effectFunc} (${stepNodeLabel}) expected stateSize texture '${texName}' missing from step bindings/graph (found: ${matching.join(', ') || 'none'})`,
                             )
                             continue
                         }
@@ -709,24 +776,26 @@ export function auditInheritedParticleStateSize(options = {}) {
 
                 const spec = resolvedKey ? resolveTextureEntry(textures, resolvedKey) : null
                 if (!spec) {
-                    problems.push(`${step.effectFunc} (${step.nodeId}) expected stateSize texture '${texName}' (${resolvedKey || `${step.stateId}_${texName}`}) missing from graph.textures`)
+                    problems.push(`${step.effectFunc} (${stepNodeLabel}) expected stateSize texture '${texName}' (${resolvedKey || `${stepStateLabel}_${texName}`}) missing from graph.textures`)
                     continue
                 }
                 auditedTextureKeys.add(resolvedKey)
                 const specWidthParam = ownProp(ownProp(spec, 'width'), 'param')
                 const specHeightParam = ownProp(ownProp(spec, 'height'), 'param')
                 if (specWidthParam !== scopedParam) {
-                    problems.push(`texture ${resolvedKey}: width.param=${JSON.stringify(specWidthParam)}, expected '${scopedParam}'`)
+                    problems.push(`texture ${resolvedKey}: width.param=${formatDiagnosticJson(specWidthParam)}, expected '${scopedParam}'`)
                 }
                 if (specHeightParam !== scopedParam) {
-                    problems.push(`texture ${resolvedKey}: height.param=${JSON.stringify(specHeightParam)}, expected '${scopedParam}'`)
+                    problems.push(`texture ${resolvedKey}: height.param=${formatDiagnosticJson(specHeightParam)}, expected '${scopedParam}'`)
                 }
                 if (backendTextures) {
                     const { resolvedId, gpuTex } = resolveGpuTexture(resolvedKey, backendTextures, surfaces, frameReadTextures)
                     if (!gpuTex) {
-                        problems.push(`texture ${resolvedKey} (resolved ${resolvedId}): missing GPU backend allocation`)
+                        problems.push(`texture ${resolvedKey} (resolved ${formatDiagnosticValue(resolvedId)}): missing GPU backend allocation`)
                     } else if (ownProp(gpuTex, 'width') !== expectedSize || ownProp(gpuTex, 'height') !== expectedSize) {
-                        problems.push(`texture ${resolvedKey}: GPU allocation ${ownProp(gpuTex, 'width')}x${ownProp(gpuTex, 'height')}, expected ${expectedSize}x${expectedSize}`)
+                        problems.push(
+                            `texture ${resolvedKey}: GPU allocation ${formatDiagnosticValue(ownProp(gpuTex, 'width'))}x${formatDiagnosticValue(ownProp(gpuTex, 'height'))}, expected ${formatDiagnosticValue(expectedSize)}x${formatDiagnosticValue(expectedSize)}`,
+                        )
                     }
                 }
             }
@@ -743,7 +812,7 @@ export function auditInheritedParticleStateSize(options = {}) {
         const refsStateSize = (typeof wParam === 'string' && (wParam === 'stateSize' || wParam.startsWith('stateSize_'))) ||
             (typeof hParam === 'string' && (hParam === 'stateSize' || hParam.startsWith('stateSize_')))
         if (refsStateSize) {
-            problems.push(`unexpected stateSize texture '${texId}' in graph.textures not accounted for by active edition definitions`)
+            problems.push(`unexpected stateSize texture '${formatDiagnosticValue(texId)}' in graph.textures not accounted for by active edition definitions`)
         }
     }
 

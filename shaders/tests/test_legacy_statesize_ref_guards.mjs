@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+    applyLegacy1xReferenceStateSize,
     auditInheritedParticleStateSize,
     findParticleEmitterSegments,
 } from '../../scripts/lib/legacy-statesize-ref.mjs'
@@ -154,4 +155,139 @@ test('auditInheritedParticleStateSize ignores inherited pass/def/surface fields 
     assert.equal(result.ok, false)
     assert.ok(result.problems.some(p => p.includes('active edition definition missing for points/flow')), result.problems.join('\n'))
     assert.ok(result.problems.some(p => p.includes('missing GPU backend allocation')), result.problems.join('\n'))
+})
+
+test('findParticleEmitterSegments handles null-prototype Ident.name and Number.value without throwing', () => {
+    const nullProto = Object.create(null)
+    const segs = findParticleEmitterSegments({
+        plans: [{
+            chain: [
+                { type: 'Call', name: 'render.pointsEmit', kwargs: { stateSize: { type: 'Ident', name: nullProto } } },
+                { type: 'Call', name: 'render.pointsEmit', kwargs: { stateSize: { type: 'Number', value: nullProto } } },
+                { type: 'Call', name: 'render.pointsEmit', kwargs: { stateSize: { type: 'Number', value: Symbol('sz') } } },
+            ],
+        }],
+    })
+    assert.equal(segs.length, 3)
+    for (const seg of segs) {
+        assert.equal(seg.writtenToken, null)
+        assert.equal(seg.writtenValue, 256)
+    }
+})
+
+test('applyLegacy1xReferenceStateSize rejects sparse emitterLines holes instead of leaking prototype indices', () => {
+    const dsl = 'search synth, points, render\npointsEmit(stateSize: x64).flow().write(o0)\n'
+    const sparseLines = new Array(2)
+    sparseLines[0] = 2
+
+    Object.defineProperty(Object.prototype, 1, { value: 2, configurable: true, writable: true })
+    try {
+        assert.throws(
+            () => applyLegacy1xReferenceStateSize(dsl, { emitterLines: sparseLines }),
+            TypeError,
+        )
+    } finally {
+        delete Object.prototype[1]
+    }
+})
+
+test('auditInheritedParticleStateSize handles non-string Map keys, null-proto lookups, inherited pass metadata, and unsafe diagnostic values', () => {
+    const nullProto = Object.create(null)
+    const throwingObj = {
+        toString() {
+            throw new Error('toString boom')
+        },
+        get [Symbol.toStringTag]() {
+            throw new Error('tag boom')
+        },
+    }
+    const cyclic = {}
+    cyclic.self = cyclic
+
+    // 1. Non-string keys in activeDefs Map (exercising suffix scan) and textures Map (exercising prefix scan + reverse check)
+    const activeDefsMap = new Map([
+        [Symbol('symKey'), { func: 'unrelated' }],
+        [42, { func: 'other' }],
+        [nullProto, { func: 'other2' }],
+        ['render/pointsEmit', {
+            textures: {
+                global_state: { width: { param: 'stateSize' }, height: { param: 'stateSize' } },
+            },
+        }],
+        ['custom/flow', {
+            textures: {
+                global_state: { width: { param: 'stateSize' }, height: { param: 'stateSize' } },
+            },
+        }],
+    ])
+    const texturesMap = new Map([
+        [Symbol('nonStringTex'), { width: { param: 'stateSize_n0' }, height: { param: 'stateSize_n0' } }],
+        [nullProto, { width: { param: 'stateSize_n0' }, height: { param: 'stateSize_n0' } }],
+        ['global_state_n0', { width: { param: 64n }, height: { param: cyclic } }],
+    ])
+
+    const mapResult = auditInheritedParticleStateSize({
+        passes: [
+            { id: 'p0', nodeId: 'n0', effectKey: 'render/pointsEmit', effectFunc: 'pointsEmit', uniforms: { stateSize: 64, stateSize_n0: 64 } },
+            { id: 'p1', nodeId: 'n1', effectKey: 'points/flow', effectFunc: 'flow', inheritsStateSize: true, uniforms: { stateSize: 64, stateSize_n0: 64 } },
+        ],
+        textures: texturesMap,
+        backendTextures: { global_state_n0: { width: Symbol('w'), height: throwingObj } },
+        surfaces: { state_n0: { read: nullProto } },
+        frameReadTextures: { state_n0: nullProto },
+        expectedEmitters: [{ stateSize: 64 }],
+        activeDefs: activeDefsMap,
+    })
+    assert.equal(mapResult.ok, false)
+    assert.ok(mapResult.problems.some(p => p.includes('width.param=64n')), mapResult.problems.join('\n'))
+    assert.ok(mapResult.problems.some(p => p.includes('height.param=')), mapResult.problems.join('\n'))
+    assert.ok(mapResult.problems.some(p => p.includes('GPU allocation Symbol(w)x')), mapResult.problems.join('\n'))
+
+    // Also exercise missing global texture fallback scan over textures Map with non-string keys
+    const missingGlobalResult = auditInheritedParticleStateSize({
+        passes: [
+            { id: 'p0', nodeId: 'n0', effectKey: 'render/pointsEmit', effectFunc: 'pointsEmit', uniforms: { stateSize: 64, stateSize_n0: 64 } },
+            { id: 'p1', nodeId: 'n1', effectKey: 'points/flow', effectFunc: 'flow', inheritsStateSize: true, uniforms: { stateSize: 64, stateSize_n0: 64 } },
+        ],
+        textures: new Map([
+            [Symbol('nonStringTex'), { width: { param: 'stateSize_n0' }, height: { param: 'stateSize_n0' } }],
+            [42, { width: { param: 'stateSize_n0' }, height: { param: 'stateSize_n0' } }],
+        ]),
+        backendTextures: {},
+        expectedEmitters: [{ stateSize: 64 }],
+        activeDefs: activeDefsMap,
+    })
+    assert.equal(missingGlobalResult.ok, false)
+    assert.ok(missingGlobalResult.problems.some(p => p.includes("expected stateSize texture 'global_state' missing")), missingGlobalResult.problems.join('\n'))
+
+    // 2. Symbol / null-proto / throwing diagnostic fields + inherited ep.id / dp.id / dp.effectFunc
+    const inheritedEmitter = Object.assign(Object.create({ id: 'LEAKED_EP_ID' }), {
+        nodeId: Symbol('emitNode'),
+        effectKey: nullProto,
+        effectFunc: 'pointsEmit',
+        inheritsStateSize: true,
+        uniforms: { stateSize: nullProto },
+    })
+    const inheritedDownstream = Object.assign(Object.create({ id: 'LEAKED_DP_ID', effectFunc: 'LEAKED_FUNC' }), {
+        nodeId: throwingObj,
+        effectKey: 'points.flow',
+        inheritsStateSize: Symbol('notBool'),
+        uniforms: { stateSize: throwingObj },
+    })
+    const symResult = auditInheritedParticleStateSize({
+        passes: [inheritedEmitter, inheritedDownstream],
+        textures: {},
+        backendTextures: {},
+        surfaces: { state_n0: { read: nullProto } },
+        frameReadTextures: { state_n0: nullProto },
+        expectedEmitters: [{ stateSize: Symbol('expectedSz') }],
+        activeDefs: {},
+    })
+    assert.equal(symResult.ok, false)
+    assert.equal(symResult.problems.some(p => p.includes('LEAKED_EP_ID')), false, symResult.problems.join('\n'))
+    assert.equal(symResult.problems.some(p => p.includes('LEAKED_DP_ID')), false, symResult.problems.join('\n'))
+    assert.equal(symResult.problems.some(p => p.includes('LEAKED_FUNC')), false, symResult.problems.join('\n'))
+    assert.ok(symResult.problems.some(p => p.includes('Symbol(emitNode)')), symResult.problems.join('\n'))
+    assert.ok(symResult.problems.some(p => p.includes('Symbol(notBool)')), symResult.problems.join('\n'))
+    assert.ok(symResult.problems.some(p => p.includes('Symbol(expectedSz)')), symResult.problems.join('\n'))
 })
