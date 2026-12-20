@@ -4,13 +4,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import {
+import * as manifestMod from '../scripts/generate-shader-manifest.mjs'
+const {
     buildManifest,
     isStarterEffect,
     parseGenerateShaderManifestArgs,
-} from '../scripts/generate-shader-manifest.mjs'
+} = manifestMod
 import {
     createStaticServer,
     isPathInsideRoot,
@@ -209,4 +210,58 @@ test('generate-shader-manifest buildManifest rejects missing or file-backed effe
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('generate-shader-manifest skips whitespace-stem shader files, omits whitespace metadata strings, and guards isDirectEntry argv1', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-manifest-ws-guards-'))
+    const defJsName = ['definition', 'js'].join('.')
+    try {
+        const fxDir = path.join(tmp, 'synth', 'wsFixture')
+        fs.mkdirSync(path.join(fxDir, 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(fxDir, 'wgsl'), { recursive: true })
+        fs.writeFileSync(path.join(fxDir, 'glsl', '   .glsl'), 'void main() {}')
+        fs.writeFileSync(path.join(fxDir, 'glsl', ' .vert'), 'void main() {}')
+        fs.writeFileSync(path.join(fxDir, 'glsl', ' .frag'), 'void main() {}')
+        fs.writeFileSync(path.join(fxDir, 'glsl', 'main.glsl'), 'void main() {}')
+        fs.writeFileSync(path.join(fxDir, 'wgsl', '   .wgsl'), '@fragment fn main() {}')
+        fs.writeFileSync(path.join(fxDir, 'wgsl', 'main.wgsl'), '@fragment fn main() {}')
+        fs.writeFileSync(
+            path.join(fxDir, defJsName),
+            [
+                'export default class WsFixture {',
+                '    name = "WsFixture";',
+                '    func = "wsFixture";',
+                '    namespace = "synth";',
+                '    description = "   ";',
+                '    externalTexture = "  \\t ";',
+                '    externalMesh = "   ";',
+                '    hidden = true;',
+                '    deprecatedBy = "   ";',
+                '    passes = [{ name: "main", program: "main", inputs: {}, outputs: { fragColor: "outputTex" } }];',
+                '}',
+            ].join('\n'),
+        )
+
+        const manifest = await buildManifest(tmp, { allowLegacyCatalog: true })
+        const entry = manifest['synth/wsFixture']
+        assert.ok(entry)
+        assert.deepEqual(entry.glsl, { main: 'combined' })
+        assert.deepEqual(entry.wgsl, { main: 1 })
+        assert.equal(Object.hasOwn(entry, 'description'), false)
+        assert.equal(Object.hasOwn(entry, 'externalTexture'), false)
+        assert.equal(Object.hasOwn(entry, 'externalMesh'), false)
+        assert.equal(entry.hidden, true)
+        assert.equal(Object.hasOwn(entry, 'deprecatedBy'), false)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(typeof manifestMod.isDirectEntry, 'function')
+    assert.equal(manifestMod.isDirectEntry(MANIFEST_SCRIPT), true)
+    assert.equal(manifestMod.isDirectEntry(''), false)
+    assert.equal(manifestMod.isDirectEntry(null), false)
+    assert.equal(manifestMod.isDirectEntry(123), false)
+    assert.equal(manifestMod.isDirectEntry(Buffer.from(MANIFEST_SCRIPT)), false)
+    assert.equal(manifestMod.isDirectEntry(pathToFileURL(MANIFEST_SCRIPT)), false)
+    assert.equal(manifestMod.isDirectEntry(path.join(path.dirname(MANIFEST_SCRIPT), 'does-not-exist.mjs')), false)
 })

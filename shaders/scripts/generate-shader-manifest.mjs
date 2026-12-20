@@ -68,7 +68,7 @@ export function isStarterEffect(definition) {
     return true;
 }
 
-const text = value => (typeof value === 'string' && value ? value : null);
+const text = value => (typeof value === 'string' && value.trim() ? value : null);
 
 function isDirectory(targetPath) {
     try {
@@ -96,16 +96,16 @@ function scanEffect(effectDir) {
             if (!isRegularFile(fullPath)) continue;
             if (name.endsWith('.glsl')) {
                 const stem = name.slice(0, -5);
-                if (!stem) continue;
+                if (!stem.trim()) continue;
                 defineOwn(result.glsl, stem, 'combined');
             } else if (name.endsWith('.vert')) {
                 const stem = name.slice(0, -5);
-                if (!stem) continue;
+                if (!stem.trim()) continue;
                 if (!Object.hasOwn(result.glsl, stem)) defineOwn(result.glsl, stem, {});
                 if (result.glsl[stem] && typeof result.glsl[stem] === 'object') result.glsl[stem].v = 1;
             } else if (name.endsWith('.frag')) {
                 const stem = name.slice(0, -5);
-                if (!stem) continue;
+                if (!stem.trim()) continue;
                 if (!Object.hasOwn(result.glsl, stem)) defineOwn(result.glsl, stem, {});
                 if (result.glsl[stem] && typeof result.glsl[stem] === 'object') result.glsl[stem].f = 1;
             }
@@ -119,7 +119,7 @@ function scanEffect(effectDir) {
             if (!isRegularFile(fullPath)) continue;
             if (name.endsWith('.wgsl')) {
                 const stem = name.slice(0, -5);
-                if (!stem) continue;
+                if (!stem.trim()) continue;
                 defineOwn(result.wgsl, stem, 1);
             }
         }
@@ -291,8 +291,8 @@ async function main() {
     console.log(`Generated ${OUTPUT_FILE} (${Object.keys(manifest).length} effects)`);
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false;
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false;
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url));
     } catch {
