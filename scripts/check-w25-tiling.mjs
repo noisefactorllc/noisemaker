@@ -38,20 +38,25 @@ import { resolvePackageIncludes } from '../shaders/src/portable/includes.js'
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
 function is3dGeneratorDef(def) {
-    return Boolean(def?.outputTex3d || def?.outputGeo || def?.textures3d)
+    return Boolean(ownProp(def, 'outputTex3d') || ownProp(def, 'outputGeo') || ownProp(def, 'textures3d'))
 }
 
 function is3dConsumerDef(def) {
-    const passes = Array.isArray(def?.passes)
-        ? def.passes
-        : isPlainObject(def?.passes)
-            ? Object.values(def.passes)
+    const rawPasses = ownProp(def, 'passes')
+    const passes = Array.isArray(rawPasses)
+        ? rawPasses
+        : isPlainObject(rawPasses)
+            ? Object.values(rawPasses)
             : []
-    for (const pass of passes) {
-        if (!isPlainObject(pass) || !isPlainObject(pass.inputs)) continue
-        for (const v of Object.values(pass.inputs)) {
+    for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const pass = passes[i]
+        const passInputs = ownProp(pass, 'inputs')
+        if (!isPlainObject(passInputs)) continue
+        for (const v of Object.values(passInputs)) {
             if (v === 'inputTex3d' || v === 'inputGeo') return true
         }
     }
@@ -65,14 +70,14 @@ export function buildTilingCheckDsl(effectId, instance) {
     if (typeof effectId !== 'string' || !effectId.trim()) {
         throw new TypeError('effectId must be a non-empty string')
     }
-    if (!instance || typeof instance !== 'object' || Array.isArray(instance)) {
+    if (!isPlainObject(instance)) {
         throw new TypeError(`effect definition for '${effectId}' must be an object`)
     }
-    if (typeof instance.func !== 'string' || !instance.func.trim()) {
+    const func = ownProp(instance, 'func')
+    if (typeof func !== 'string' || !func.trim()) {
         throw new TypeError(`effect definition for '${effectId}' must declare a non-empty func`)
     }
     const [ns] = effectId.split('/')
-    const func = instance.func
 
     if (effectId === 'synth/remap') {
         return [
@@ -109,8 +114,10 @@ export function buildTilingCheckDsl(effectId, instance) {
     if (isStarterEffect({ instance })) {
         return `search ${ns}\n${func}().write(o0)\nrender(o0)`
     }
-    if (ns === 'mixer' || Object.values(instance.globals || {}).some(g => g?.type === 'surface')) {
-        const surfaceParam = Object.entries(instance.globals || {}).find(([, g]) => g?.type === 'surface')?.[0]
+    const rawGlobals = ownProp(instance, 'globals')
+    const globals = isPlainObject(rawGlobals) ? rawGlobals : {}
+    if (ns === 'mixer' || Object.values(globals).some(g => ownProp(g, 'type') === 'surface')) {
+        const surfaceParam = Object.entries(globals).find(([, g]) => ownProp(g, 'type') === 'surface')?.[0]
         if (surfaceParam) {
             return `search synth, ${ns}\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).${func}(${surfaceParam}: read(o1)).write(o0)\nrender(o0)`
         }
@@ -504,10 +511,10 @@ export function parseTilingArgs(args = []) {
     let effects = null
 
     for (let i = 0; i < args.length; i++) {
-        const arg = args[i]
-        if (typeof arg !== 'string') {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseTilingArgs requires string arguments')
         }
+        const arg = args[i]
         if (arg === '--static-only') {
             if (staticOnly) {
                 throw new Error('Duplicate argument: --static-only')
@@ -524,7 +531,7 @@ export function parseTilingArgs(args = []) {
             }
             skipGitCheck = true
         } else if (arg === '--effects' || arg.startsWith('--effects=')) {
-            const raw = arg === '--effects' ? args[++i] : arg.slice('--effects='.length)
+            const raw = arg === '--effects' ? (Object.hasOwn(args, ++i) ? args[i] : undefined) : arg.slice('--effects='.length)
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
                 throw new Error('--effects requires a comma-separated list of effect IDs')
             }

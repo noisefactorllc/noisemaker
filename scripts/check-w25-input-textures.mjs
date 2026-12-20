@@ -82,55 +82,69 @@ export function checkInputTextureName(name, type) {
  * @param {{ migrationEntries?: object[] }} [options]
  * @returns {{ checkedParams: number, problems: string[] }}
  */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 export function checkDefinitionInputTextures(effectId, definition, options = {}) {
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('checkDefinitionInputTextures options must be a plain object')
     }
-    const opts = options ?? {}
-    const { migrationEntries = MIGRATION_ENTRIES } = opts
+    const migrationEntries = ownOrDefault(options, 'migrationEntries', MIGRATION_ENTRIES)
     if (!Array.isArray(migrationEntries)) {
         throw new TypeError('checkDefinitionInputTextures migrationEntries must be an array')
     }
-    const rawGlobals = definition?.globals
-    const globals = rawGlobals && typeof rawGlobals === 'object' && !Array.isArray(rawGlobals) ? rawGlobals : {}
+    const rawGlobals = ownProp(definition, 'globals')
+    const globals = isRecord(rawGlobals) ? rawGlobals : {}
     const problems = []
     let checkedParams = 0
 
     for (const [param, spec] of Object.entries(globals)) {
-        if (!spec || typeof spec !== 'object') continue
+        if (!isRecord(spec)) continue
 
         // Ensure enabledBy.param points to an existing global.
-        const enabledByParam = spec.ui?.enabledBy?.param
+        const specUi = ownProp(spec, 'ui')
+        const enabledBy = ownProp(specUi, 'enabledBy')
+        const enabledByParam = ownProp(enabledBy, 'param')
         if (enabledByParam && !Object.hasOwn(globals, enabledByParam)) {
             problems.push(`${effectId}.${param}: ui.enabledBy.param references missing global '${enabledByParam}'`)
         }
 
-        if (!INPUT_TYPE_SET.has(spec.type)) continue
+        const specType = ownProp(spec, 'type')
+        if (!INPUT_TYPE_SET.has(specType)) continue
         checkedParams++
         const label = `${effectId}.${param}`
 
-        const nameProblem = checkInputTextureName(param, spec.type)
+        const nameProblem = checkInputTextureName(param, specType)
         if (nameProblem) problems.push(`${label}: ${nameProblem}`)
 
-        if (spec.ui?.category !== INPUT_CATEGORY_TOKEN) {
-            problems.push(`${label}: ui.category must be "${INPUT_CATEGORY_TOKEN}" (got ${JSON.stringify(spec.ui?.category)})`)
+        const uiCategory = ownProp(specUi, 'category')
+        if (uiCategory !== INPUT_CATEGORY_TOKEN) {
+            problems.push(`${label}: ui.category must be "${INPUT_CATEGORY_TOKEN}" (got ${JSON.stringify(uiCategory)})`)
         }
-        if (spec.ui?.control !== SURFACE_CONTROL_TOKEN) {
-            problems.push(`${label}: ui.control must be "${SURFACE_CONTROL_TOKEN}" (got ${JSON.stringify(spec.ui?.control)})`)
+        const uiControl = ownProp(specUi, 'control')
+        if (uiControl !== SURFACE_CONTROL_TOKEN) {
+            problems.push(`${label}: ui.control must be "${SURFACE_CONTROL_TOKEN}" (got ${JSON.stringify(uiControl)})`)
         }
-        if (!UNSET_SET.has(spec.unset)) {
-            problems.push(`${label}: unset must be one of ${UNSET_BEHAVIORS.join(', ')} (got ${JSON.stringify(spec.unset)})`)
-        } else if (spec.unset === 'named') {
-            if (typeof spec.default !== 'string' || !spec.default || spec.default === 'none' || spec.default === 'inputTex') {
+        const specUnset = ownProp(spec, 'unset')
+        const specDefault = ownProp(spec, 'default')
+        const colorModeUniform = ownProp(spec, 'colorModeUniform')
+        if (!UNSET_SET.has(specUnset)) {
+            problems.push(`${label}: unset must be one of ${UNSET_BEHAVIORS.join(', ')} (got ${JSON.stringify(specUnset)})`)
+        } else if (specUnset === 'named') {
+            if (typeof specDefault !== 'string' || !specDefault || specDefault === 'none' || specDefault === 'inputTex') {
                 problems.push(`${label}: unset "named" requires a named default resource`)
             }
-        } else if (spec.unset === 'black' || spec.unset === 'own') {
-            if (spec.default !== undefined && spec.default !== 'none') {
-                problems.push(`${label}: unset "${spec.unset}" requires default "none" (got ${JSON.stringify(spec.default)})`)
+        } else if (specUnset === 'black' || specUnset === 'own') {
+            if (specDefault !== undefined && specDefault !== 'none') {
+                problems.push(`${label}: unset "${specUnset}" requires default "none" (got ${JSON.stringify(specDefault)})`)
             }
-        } else if (spec.unset === 'chain') {
-            const direct = spec.default === 'inputTex'
-            const flagged = (spec.default === undefined || spec.default === 'none') && Boolean(spec.colorModeUniform)
+        } else if (specUnset === 'chain') {
+            const direct = specDefault === 'inputTex'
+            const flagged = (specDefault === undefined || specDefault === 'none') && Boolean(colorModeUniform)
             if (!direct && !flagged) {
                 problems.push(`${label}: unset "chain" requires default "inputTex" or default "none" with colorModeUniform`)
             }
@@ -139,23 +153,25 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
 
     // Verify migration entries for this effect match catalog paramAliases and live globals.
     const opName = typeof effectId === 'string' ? effectId.replace('/', '.') : ''
-    const rawAliases = definition?.paramAliases
-    const aliases = rawAliases && typeof rawAliases === 'object' && !Array.isArray(rawAliases) ? rawAliases : {}
+    const rawAliases = ownProp(definition, 'paramAliases')
+    const aliases = isRecord(rawAliases) ? rawAliases : {}
     for (const [oldName, newName] of Object.entries(aliases)) {
         if (!Object.hasOwn(globals, newName)) {
             problems.push(`${effectId}: paramAliases['${oldName}'] targets missing global '${newName}'`)
         }
     }
 
-    const opRenames = Array.isArray(migrationEntries)
-        ? migrationEntries.filter(e => e && typeof e === 'object' && e.kind === 'renameParam' && e.op === opName)
-        : []
-    for (const entry of opRenames) {
-        if (!Object.hasOwn(globals, entry.to)) {
-            problems.push(`${effectId}: migration renameParam '${entry.from}' -> '${entry.to}' targets missing global`)
+    for (let i = 0; i < migrationEntries.length; i++) {
+        if (!Object.hasOwn(migrationEntries, i)) continue
+        const entry = migrationEntries[i]
+        if (!isRecord(entry) || ownProp(entry, 'kind') !== 'renameParam' || ownProp(entry, 'op') !== opName) continue
+        const entryFrom = ownProp(entry, 'from')
+        const entryTo = ownProp(entry, 'to')
+        if (!Object.hasOwn(globals, entryTo)) {
+            problems.push(`${effectId}: migration renameParam '${entryFrom}' -> '${entryTo}' targets missing global`)
         }
-        if (!Object.hasOwn(aliases, entry.from) || aliases[entry.from] !== entry.to) {
-            problems.push(`${effectId}: migration renameParam '${entry.from}' -> '${entry.to}' is missing matching paramAliases entry`)
+        if (!Object.hasOwn(aliases, entryFrom) || aliases[entryFrom] !== entryTo) {
+            problems.push(`${effectId}: migration renameParam '${entryFrom}' -> '${entryTo}' is missing matching paramAliases entry`)
         }
     }
 
@@ -210,8 +226,8 @@ export function parseInputTextureArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseInputTextureArgs requires an argument array')
     }
-    for (const item of argv) {
-        if (typeof item !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }

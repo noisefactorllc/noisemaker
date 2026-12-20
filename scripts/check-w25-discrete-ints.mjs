@@ -67,70 +67,80 @@ export const APPROVED_DISCRETE_INT_PARAMS = Object.freeze([
  * @param {{ requiredIntParams?: string[] }} [options]
  * @returns {{ effectId: string, intParams: string[], violations: Array<{ effectId: string, param: string, reason: string }> }}
  */
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 export function auditEffectDiscreteInts(effectId, definition, options = {}) {
     if (typeof effectId !== 'string' || !effectId.trim()) {
         throw new TypeError('auditEffectDiscreteInts requires a non-empty effectId string')
     }
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('auditEffectDiscreteInts options must be a plain object')
     }
-    const { requiredIntParams = [] } = options && typeof options === 'object' ? options : {}
+    const requiredIntParams = ownOrDefault(options, 'requiredIntParams', [])
     if (!Array.isArray(requiredIntParams)) {
         throw new TypeError('auditEffectDiscreteInts requiredIntParams must be an array')
     }
-    for (const requiredParam of requiredIntParams) {
-        if (typeof requiredParam !== 'string' || !requiredParam.trim()) {
+    for (let i = 0; i < requiredIntParams.length; i++) {
+        if (!Object.hasOwn(requiredIntParams, i) || typeof requiredIntParams[i] !== 'string' || !requiredIntParams[i].trim()) {
             throw new TypeError('auditEffectDiscreteInts requiredIntParams entries must be non-empty strings')
         }
     }
-    const globals = definition?.globals && typeof definition.globals === 'object' && !Array.isArray(definition.globals)
-        ? definition.globals
-        : {}
+    const rawGlobals = ownProp(definition, 'globals')
+    const globals = isRecord(rawGlobals) ? rawGlobals : {}
     const required = requiredIntParams
     const intParams = []
     const violations = []
 
     for (const requiredParam of required) {
         const spec = Object.hasOwn(globals, requiredParam) ? globals[requiredParam] : undefined
-        if (!spec || typeof spec !== 'object') {
+        const specType = ownProp(spec, 'type')
+        if (!isRecord(spec)) {
             violations.push({
                 effectId,
                 param: requiredParam,
                 reason: `approved discrete parameter '${requiredParam}' is missing from globals`,
             })
-        } else if (spec.type !== 'int') {
+        } else if (specType !== 'int') {
             violations.push({
                 effectId,
                 param: requiredParam,
-                reason: `approved discrete parameter '${requiredParam}' has type '${spec.type}' instead of 'int'`,
+                reason: `approved discrete parameter '${requiredParam}' has type '${specType}' instead of 'int'`,
             })
         }
     }
 
     for (const [param, spec] of Object.entries(globals)) {
-        if (!spec || typeof spec !== 'object' || spec.type !== 'int') continue
+        if (!isRecord(spec) || ownProp(spec, 'type') !== 'int') continue
         intParams.push(param)
-        if (spec.default !== undefined && !isValidDiscreteIntBound(spec.default)) {
+        const specDefault = ownProp(spec, 'default')
+        if (specDefault !== undefined && !isValidDiscreteIntBound(specDefault)) {
             violations.push({
                 effectId,
                 param,
-                reason: `int parameter '${param}' default ${spec.default} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
+                reason: `int parameter '${param}' default ${specDefault} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
             })
         }
         for (const bound of ['min', 'max']) {
-            if (spec[bound] !== undefined && !isValidDiscreteIntBound(spec[bound])) {
+            const boundValue = ownProp(spec, bound)
+            if (boundValue !== undefined && !isValidDiscreteIntBound(boundValue)) {
                 violations.push({
                     effectId,
                     param,
-                    reason: `int parameter '${param}' ${bound} ${spec[bound]} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
+                    reason: `int parameter '${param}' ${bound} ${boundValue} is not an exact integer with |x| < ${DISCRETE_INT_LIMIT}`,
                 })
             }
         }
-        if (spec.step !== undefined && (!isValidDiscreteIntBound(spec.step) || spec.step <= 0)) {
+        const specStep = ownProp(spec, 'step')
+        if (specStep !== undefined && (!isValidDiscreteIntBound(specStep) || specStep <= 0)) {
             violations.push({
                 effectId,
                 param,
-                reason: `int parameter '${param}' step ${spec.step} is not a positive integer with x < ${DISCRETE_INT_LIMIT}`,
+                reason: `int parameter '${param}' step ${specStep} is not a positive integer with x < ${DISCRETE_INT_LIMIT}`,
             })
         }
     }
@@ -148,22 +158,23 @@ export async function checkW25DiscreteInts(repoRoot = REPO_ROOT, options = {}) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('checkW25DiscreteInts requires a non-empty repoRoot path without NUL bytes')
     }
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('checkW25DiscreteInts options must be a plain object')
     }
-    const { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = options && typeof options === 'object' ? options : {}
+    const approvedParams = ownOrDefault(options, 'approvedParams', APPROVED_DISCRETE_INT_PARAMS)
     if (!Array.isArray(approvedParams)) {
         throw new TypeError('checkW25DiscreteInts approvedParams must be an array')
     }
-    for (const entry of approvedParams) {
+    for (let i = 0; i < approvedParams.length; i++) {
+        const entry = Object.hasOwn(approvedParams, i) ? approvedParams[i] : undefined
+        const entryEffectId = ownProp(entry, 'effectId')
+        const entryParam = ownProp(entry, 'param')
         if (
-            !entry
-            || typeof entry !== 'object'
-            || Array.isArray(entry)
-            || typeof entry.effectId !== 'string'
-            || !entry.effectId.trim()
-            || typeof entry.param !== 'string'
-            || !entry.param.trim()
+            !isRecord(entry)
+            || typeof entryEffectId !== 'string'
+            || !entryEffectId.trim()
+            || typeof entryParam !== 'string'
+            || !entryParam.trim()
         ) {
             throw new TypeError('checkW25DiscreteInts approvedParams entries must be objects with non-empty string effectId and param')
         }
@@ -213,14 +224,14 @@ export function parseDiscreteIntArgs(argv = []) {
     }
     const args = { fixture: null }
     for (let i = 0; i < argv.length; i++) {
-        if (typeof argv[i] !== 'string') {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseDiscreteIntArgs entries must be strings')
         }
         if (argv[i] === '--fixture') {
             if (args.fixture !== null) {
                 throw new Error('--fixture may only be passed once')
             }
-            const value = argv[i + 1]
+            const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path')
             }

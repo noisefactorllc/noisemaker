@@ -27,23 +27,29 @@ import { mergeIntoEnums } from '../shaders/src/lang/enums.js'
 import { expand } from '../shaders/src/runtime/expander.js'
 
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
 function is3dStarter(def) {
-    return Boolean(def?.outputTex3d || def?.outputGeo || def?.textures3d)
+    return Boolean(ownProp(def, 'outputTex3d') || ownProp(def, 'outputGeo') || ownProp(def, 'textures3d'))
 }
 
 export function isStatefulStarter(def) {
-    if (!def || typeof def !== 'object' || Array.isArray(def)) return false
-    if (def.textures && typeof def.textures === 'object' && !Array.isArray(def.textures) && Object.keys(def.textures).length > 0) return true
-    if (def.textures3d && typeof def.textures3d === 'object' && !Array.isArray(def.textures3d) && Object.keys(def.textures3d).length > 0) return true
-    const rawPasses = def.passes
+    if (!isRecord(def)) return false
+    const textures = ownProp(def, 'textures')
+    if (isRecord(textures) && Object.keys(textures).length > 0) return true
+    const textures3d = ownProp(def, 'textures3d')
+    if (isRecord(textures3d) && Object.keys(textures3d).length > 0) return true
+    const rawPasses = ownProp(def, 'passes')
     const passes = Array.isArray(rawPasses)
         ? rawPasses
-        : (rawPasses && typeof rawPasses === 'object' ? Object.values(rawPasses) : [])
-    for (const pass of passes) {
-        if (!pass || typeof pass !== 'object' || Array.isArray(pass)) continue
-        if (!pass.outputs || typeof pass.outputs !== 'object' || Array.isArray(pass.outputs)) continue
-        for (const v of Object.values(pass.outputs)) {
+        : (isRecord(rawPasses) ? Object.values(rawPasses) : [])
+    for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const pass = passes[i]
+        const outputs = ownProp(pass, 'outputs')
+        if (!isRecord(outputs)) continue
+        for (const v of Object.values(outputs)) {
             if (typeof v === 'string' && v.startsWith('global_')) return true
         }
     }
@@ -170,10 +176,11 @@ export function parseStarterArgs(argv = []) {
         throw new TypeError('parseStarterArgs requires an argument array')
     }
     const args = { writeExpected: false, skipGitCheck: false }
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseStarterArgs entries must be strings')
         }
+        const arg = argv[i]
         if (arg === '--write-expected') {
             if (args.writeExpected) {
                 throw new Error('Duplicate argument: --write-expected')

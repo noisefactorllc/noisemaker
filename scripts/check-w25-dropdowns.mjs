@@ -41,6 +41,12 @@ export const APPROVED_DROPDOWN_EXCEPTIONS = Object.freeze(new Set([
 ]))
 
 const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
 
 export function compareChoiceName(a, b) {
     const sa = typeof a === 'symbol' ? a.toString() : String(a ?? '')
@@ -100,12 +106,13 @@ function resolveStdEnumTable(enumPath) {
 }
 
 export function resolveDropdownChoices(spec) {
-    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return null
-    if (spec.choices && typeof spec.choices === 'object' && !Array.isArray(spec.choices)) {
+    if (!isRecord(spec)) return null
+    const rawChoices = ownProp(spec, 'choices')
+    if (isRecord(rawChoices)) {
         const selectableKeys = []
         const headers = []
         const valueMap = {}
-        for (const [key, value] of Object.entries(spec.choices)) {
+        for (const [key, value] of Object.entries(rawChoices)) {
             if (value === null) {
                 headers.push(key)
             } else {
@@ -117,12 +124,13 @@ export function resolveDropdownChoices(spec) {
             source: 'choices',
             selectableKeys,
             headers,
-            rawKeys: Object.keys(spec.choices),
+            rawKeys: Object.keys(rawChoices),
             valueMap,
         }
     }
-    if (typeof spec.enum === 'string' && spec.enum) {
-        const table = resolveStdEnumTable(spec.enum)
+    const rawEnum = ownProp(spec, 'enum')
+    if (typeof rawEnum === 'string' && rawEnum) {
+        const table = resolveStdEnumTable(rawEnum)
         if (!table) return null
         const selectableKeys = Object.keys(table)
         const valueMap = {}
@@ -131,7 +139,7 @@ export function resolveDropdownChoices(spec) {
         }
         return {
             source: 'enum',
-            enumName: spec.enum,
+            enumName: rawEnum,
             selectableKeys,
             headers: [],
             rawKeys: selectableKeys,
@@ -146,10 +154,10 @@ export function resolveDropdownChoices(spec) {
  * display-order contract.
  */
 export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('checkDropdownSpec options must be a plain object')
     }
-    const { baselineSpec = null } = options ?? {}
+    const baselineSpec = ownOrDefault(options, 'baselineSpec', null)
     const resolved = resolveDropdownChoices(spec)
     if (!resolved || resolved.selectableKeys.length <= LONG_DROPDOWN_THRESHOLD) {
         return { checked: false, problems: [] }
@@ -170,7 +178,7 @@ export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
         }
     }
 
-    const order = spec.displayOrder
+    const order = ownProp(spec, 'displayOrder')
     if (!Array.isArray(order) || order.length === 0) {
         problems.push(`${label}: missing displayOrder for ${resolved.selectableKeys.length}-choice dropdown`)
         return { checked: true, problems, resolved }
@@ -183,7 +191,8 @@ export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
     let openHeader = null
     let itemsUnderHeader = 0
 
-    for (const entry of order) {
+    for (let i = 0; i < order.length; i++) {
+        const entry = Object.hasOwn(order, i) ? order[i] : undefined
         if (typeof entry !== 'string' || entry.length === 0) {
             problems.push(`${label}: displayOrder entries must be non-empty strings`)
             continue
@@ -264,16 +273,14 @@ export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
  * Evaluate a single definition object (e.g. a mutation fixture).
  */
 export function checkDefinitionDropdowns(effectId, definition, options = {}) {
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('checkDefinitionDropdowns options must be a plain object')
     }
-    const { baselineDefinition = null } = options ?? {}
-    const rawGlobals = definition?.globals
-    const globals = rawGlobals && typeof rawGlobals === 'object' && !Array.isArray(rawGlobals) ? rawGlobals : {}
-    const rawBaselineGlobals = baselineDefinition?.globals
-    const baselineGlobals = rawBaselineGlobals && typeof rawBaselineGlobals === 'object' && !Array.isArray(rawBaselineGlobals)
-        ? rawBaselineGlobals
-        : {}
+    const baselineDefinition = ownOrDefault(options, 'baselineDefinition', null)
+    const rawGlobals = ownProp(definition, 'globals')
+    const globals = isRecord(rawGlobals) ? rawGlobals : {}
+    const rawBaselineGlobals = ownProp(baselineDefinition, 'globals')
+    const baselineGlobals = isRecord(rawBaselineGlobals) ? rawBaselineGlobals : {}
     let checkedParams = 0
     const problems = []
 
@@ -296,10 +303,10 @@ export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, options = {}) 
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string')
     }
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('checkCatalogDropdowns options must be a plain object')
     }
-    const { baseline = null } = options ?? {}
+    const baseline = ownOrDefault(options, 'baseline', null)
     if (baseline !== null && baseline !== undefined && (typeof baseline !== 'object' || Array.isArray(baseline))) {
         throw new TypeError('checkCatalogDropdowns baseline must be a plain object')
     }
@@ -347,8 +354,8 @@ export function parseDropdownArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseDropdownArgs requires an argument array')
     }
-    for (const item of argv) {
-        if (typeof item !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }
