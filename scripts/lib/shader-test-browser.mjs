@@ -42,20 +42,25 @@ function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function ownString(record, key) {
-    return isPlainRecord(record) && Object.hasOwn(record, key) && typeof record[key] === 'string' ? record[key] : ''
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 export function assertNvidiaGpu(identity) {
     const software = /swiftshader|llvmpipe|lavapipe|softpipe|software|basic render|\bwarp\b/i
-    const webgl2 = ownString(identity, 'webgl2')
-    const gpu = isPlainRecord(identity) && Object.hasOwn(identity, 'webgpu') && isPlainRecord(identity.webgpu)
-        ? identity.webgpu
-        : null
-    const vendor = ownString(gpu, 'vendor')
-    const fallback = gpu && Object.hasOwn(gpu, 'fallback') ? gpu.fallback : undefined
+    const rawWebgl2 = ownProp(identity, 'webgl2')
+    const webgl2 = typeof rawWebgl2 === 'string' ? rawWebgl2 : ''
+    const rawGpu = ownProp(identity, 'webgpu')
+    const gpu = isPlainRecord(rawGpu) ? rawGpu : null
+    const rawVendor = ownProp(gpu, 'vendor')
+    const vendor = typeof rawVendor === 'string' ? rawVendor : ''
+    const fallback = ownProp(gpu, 'fallback')
+    const strField = (key) => {
+        const value = ownProp(gpu, key)
+        return typeof value === 'string' ? value : ''
+    }
     const webgpu = gpu
-        ? [vendor, ownString(gpu, 'architecture'), ownString(gpu, 'device'), ownString(gpu, 'description')].join(' ')
+        ? [vendor, strField('architecture'), strField('device'), strField('description')].join(' ')
         : ''
     if (!/nvidia/i.test(webgl2) || software.test(webgl2) ||
         !/nvidia/i.test(vendor) || software.test(webgpu) || fallback !== false) {
@@ -94,9 +99,7 @@ async function verifyHardware(browser) {
 }
 
 export async function launchShaderTestBrowser(launchOptions = undefined) {
-    const timeout = isPlainRecord(launchOptions) && Object.hasOwn(launchOptions, 'timeout')
-        ? launchOptions.timeout
-        : undefined
+    const timeout = ownProp(launchOptions, 'timeout')
     const hardware = gpuMode() === 'nvidia'
     const options = browserOptions(hardware)
     if (timeout !== undefined) options.timeout = timeout

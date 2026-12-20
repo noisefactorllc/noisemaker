@@ -4,23 +4,6 @@ import { isReadbackPerformanceWarning } from './shader-parity-attestation.mjs'
 
 export const agreementSize = 96
 
-function safeErrorText(error) {
-    if (error && typeof error === 'object') {
-        try {
-            if (Object.hasOwn(error, 'message') && typeof error.message === 'string' && error.message.length > 0) {
-                return error.message
-            }
-        } catch {
-            // Fall through to string conversion
-        }
-    }
-    try {
-        return String(error)
-    } catch {
-        return 'Unknown page error'
-    }
-}
-
 export async function withPageDeadline(page, operation, timeoutMs = 60_000) {
     if (typeof operation !== 'function') {
         throw new TypeError('withPageDeadline operation must be a function')
@@ -49,7 +32,7 @@ export async function withPageDeadline(page, operation, timeoutMs = 60_000) {
 export async function createAgreementPage(browser, baseUrl, backend) {
     const page = await browser.newPage({ viewport: { width: agreementSize, height: agreementSize }, deviceScaleFactor: 1 })
     const errors = []
-    page.on('pageerror', error => errors.push(safeErrorText(error)))
+    page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => {
         if (isReadbackPerformanceWarning(message.type(), message.text())) return
         if (['warning', 'error'].includes(message.type())) errors.push(message.text())
