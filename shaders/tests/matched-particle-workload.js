@@ -41,7 +41,7 @@ function particleTexture(graph) {
     const collect = (entry) => {
         if (!Array.isArray(entry) || entry.length < 2 || !Object.hasOwn(entry, 0) || !Object.hasOwn(entry, 1)) return
         const [id, texture] = entry
-        if (typeof id === 'string' && /^global_xyz_(node|id)_/.test(id)) {
+        if (typeof id === 'string' && !id.includes('\0') && /^global_xyz_(node|id)_/.test(id)) {
             textures.push([id, texture])
         }
     }
@@ -130,7 +130,9 @@ export function readMatchedParticleCount(pipeline, stateSize) {
     const [id] = particleTexture(pipeline.graph)
     const surface = pipeline.surfaces.get(id.slice('global_'.length))
     const readId = ownProp(surface, 'read')
-    const texture = typeof readId === 'string' && readId.length > 0 ? pipeline.backend.textures.get(readId) : undefined
+    const texture = typeof readId === 'string' && readId.length > 0 && !readId.includes('\0')
+        ? pipeline.backend.textures.get(readId)
+        : undefined
     const texWidth = ownProp(texture, 'width')
     const texHeight = ownProp(texture, 'height')
     if (!isPlainRecord(texture) || texWidth !== stateSize || texHeight !== stateSize) {

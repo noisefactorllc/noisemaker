@@ -307,3 +307,112 @@ test('framing-corpus-lifecycle guards unprintable formatVal, MAX_SAFE_INTEGER ex
         err => err instanceof TypeError && /createRenderer must return a renderer with compile\(\)/.test(err.message),
     )
 })
+
+test('framing-corpus-lifecycle rejects primitive/array pipeline or backend and guards own globalUniforms/clock; matched-particle-workload rejects NUL texture/read IDs', async () => {
+    await assert.rejects(
+        () => renderCaseAtFrame({ pipeline: 123, render: async () => {} }, 0, 0),
+        /no compiled pipeline\/backend/,
+    )
+    await assert.rejects(
+        () => renderCaseAtFrame({ pipeline: { backend: [] }, render: async () => {} }, 0, 0),
+        /no compiled pipeline\/backend/,
+    )
+
+    // Primitive globalUniforms must not throw TypeError from `'time' in ...`
+    const makePrimitiveUniformsRenderer = (beginUniforms, passUniforms) => {
+        const backend = { beginFrame() {}, executePass() {} }
+        const pipeline = {
+            frameIndex: 0,
+            backend,
+            graph: { passes: [{}] },
+            globalUniforms: passUniforms,
+        }
+        return {
+            pipeline,
+            async render() {
+                backend.beginFrame({ globalUniforms: beginUniforms })
+                backend.executePass()
+                pipeline.frameIndex = 1
+            },
+        }
+    }
+    await assert.rejects(
+        () => renderCaseAtFrame(makePrimitiveUniformsRenderer('not-an-object', { frame: 0, time: 0 }), 0, 0),
+        /Expected beginFrame globalUniforms\.frame === 0, observed \[undefined\]/,
+    )
+    await assert.rejects(
+        () => renderCaseAtFrame(makePrimitiveUniformsRenderer({ frame: 0, time: 0 }, 42), 0, 0),
+        /Expected executePass globalUniforms\.frame === 0, observed \[undefined\]/,
+    )
+
+    // Inherited Object.prototype frame/time/stepsSinceStart must not spoof or corrupt observations
+    const protoKeys = { frame: 0, time: 99, stepsSinceStart: 99 }
+    for (const [k, v] of Object.entries(protoKeys)) {
+        Object.defineProperty(Object.prototype, k, { value: v, configurable: true, writable: true })
+    }
+    try {
+        const backend = { beginFrame() {}, executePass() {} }
+        const pipeline = {
+            frameIndex: 0,
+            backend,
+            graph: { passes: [{}] },
+            globalUniforms: {},
+            clock: {},
+        }
+        const protoRenderer = {
+            pipeline,
+            async render() {
+                backend.beginFrame({ globalUniforms: {} })
+                backend.executePass()
+                pipeline.frameIndex = 1
+            },
+        }
+        await assert.rejects(
+            () => renderCaseAtFrame(protoRenderer, 0, 0),
+            /Expected beginFrame globalUniforms\.frame === 0, observed \[undefined\]/,
+        )
+
+        const okBackend = { beginFrame() {}, executePass() {} }
+        const okPipeline = {
+            frameIndex: 0,
+            backend: okBackend,
+            graph: { passes: [{}] },
+            globalUniforms: { frame: 0, time: 0 },
+            clock: {},
+        }
+        const okRenderer = {
+            pipeline: okPipeline,
+            async render() {
+                okBackend.beginFrame({ globalUniforms: { frame: 0, time: 0 } })
+                okBackend.executePass()
+                okPipeline.frameIndex = 1
+            },
+        }
+        const trace = await renderCaseAtFrame(okRenderer, 0, 0)
+        assert.deepEqual(trace.beginFrames, [0])
+        assert.deepEqual(trace.passFrames, [0])
+    } finally {
+        for (const k of Object.keys(protoKeys)) delete Object.prototype[k]
+    }
+
+    // matched-particle-workload must reject NUL bytes in particle texture IDs and surface.read IDs
+    const nulTexPipeline = {
+        graph: { textures: [['global_xyz_node_a\0b', { width: { param: 'stateSize_a' }, height: { param: 'stateSize_a' } }]] },
+        surfaces: new Map([['xyz_node_a\0b', { read: 'tex0' }]]),
+        backend: { textures: new Map([['tex0', { width: 4, height: 4 }]]) },
+    }
+    assert.throws(
+        () => readMatchedParticleCount(nulTexPipeline, 4),
+        /must have one scoped particle texture/,
+    )
+
+    const nulReadPipeline = {
+        graph: { textures: [['global_xyz_node_a', { width: { param: 'stateSize_a' }, height: { param: 'stateSize_a' } }]] },
+        surfaces: new Map([['xyz_node_a', { read: 'tex\0bad' }]]),
+        backend: { textures: new Map([['tex\0bad', { width: 4, height: 4 }]]) },
+    }
+    assert.throws(
+        () => readMatchedParticleCount(nulReadPipeline, 4),
+        /Expected a 4x4 particle texture, got undefinedxundefined/,
+    )
+})

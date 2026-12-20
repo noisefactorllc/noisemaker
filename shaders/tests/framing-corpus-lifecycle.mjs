@@ -82,8 +82,8 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
         throw new RangeError(`renderCaseAtFrame requires a non-negative safe integer expectedFrame (got ${formatVal(expectedFrame)})`)
     }
     const pipeline = renderer?.pipeline
-    const backend = pipeline?.backend
-    if (!pipeline || !backend) {
+    const backend = isPlainRecord(pipeline) ? pipeline.backend : null
+    if (!isPlainRecord(pipeline) || !isPlainRecord(backend)) {
         throw new Error('renderCaseAtFrame: renderer has no compiled pipeline/backend')
     }
     if (typeof renderer.render !== 'function') {
@@ -106,18 +106,20 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
 
     if (typeof origBeginFrame === 'function') {
         backend.beginFrame = function (state, ...rest) {
-            beginFrames.push(state?.globalUniforms?.frame)
-            if (state?.globalUniforms && 'time' in state.globalUniforms) {
-                beginTimes.push(state.globalUniforms.time)
+            const uniforms = isPlainRecord(state?.globalUniforms) ? state.globalUniforms : null
+            beginFrames.push(ownProp(uniforms, 'frame'))
+            if (uniforms && Object.hasOwn(uniforms, 'time')) {
+                beginTimes.push(uniforms.time)
             }
             return origBeginFrame.call(this, state, ...rest)
         }
     }
     if (typeof origExecutePass === 'function') {
         backend.executePass = function (...args) {
-            passFrames.push(pipeline.globalUniforms?.frame)
-            if (pipeline.globalUniforms && 'time' in pipeline.globalUniforms) {
-                passTimes.push(pipeline.globalUniforms.time)
+            const uniforms = isPlainRecord(pipeline.globalUniforms) ? pipeline.globalUniforms : null
+            passFrames.push(ownProp(uniforms, 'frame'))
+            if (uniforms && Object.hasOwn(uniforms, 'time')) {
+                passTimes.push(uniforms.time)
             }
             return origExecutePass.apply(this, args)
         }
@@ -159,10 +161,10 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     if (frameIndexAfter !== expectedFrame + 1) {
         throw new Error(`Expected pipeline.frameIndex === ${expectedFrame + 1} after render, got ${formatVal(frameIndexAfter)}`)
     }
-    if (pipeline.clock && pipeline.clock.stepsSinceStart !== undefined) {
-        const steps = pipeline.clock.stepsSinceStart
-        if (typeof steps !== 'number' || !Number.isSafeInteger(steps) || steps < 0 || steps > 1) {
-            throw new Error(`Expected single-frame simulation render (stepsSinceStart in {0, 1}), got ${formatVal(steps)}`)
+    const clockSteps = ownProp(pipeline.clock, 'stepsSinceStart')
+    if (clockSteps !== undefined) {
+        if (typeof clockSteps !== 'number' || !Number.isSafeInteger(clockSteps) || clockSteps < 0 || clockSteps > 1) {
+            throw new Error(`Expected single-frame simulation render (stepsSinceStart in {0, 1}), got ${formatVal(clockSteps)}`)
         }
     }
 
