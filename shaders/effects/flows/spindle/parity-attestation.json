@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/spindle",
-  "sourceHash": "532df58e3b9b1cc7f53b3608699c65d2583f11e2e72918f9ceb194c21d4f9372",
+  "sourceHash": "93f70a6b45dc64c70fc463302e0dce845a346450c3a0634fadc9f61dd9cf56f9",
   "caseHash": "5e12dffaaa025baf5f731a18724ff707cf96dc541bc2de74b582c3847169a6e2",
   "resolution": [
     64,

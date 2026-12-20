@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/splinteringHalo",
-  "sourceHash": "b11955016e28dfc0f3e13ca09b975a2315a7d0504505565a3bc1f74a840d839c",
+  "sourceHash": "d4bb974540b8ac26fa582533245ef687c665f07f96cc6526992d44160c2b56a5",
   "caseHash": "28c0d0380cc097ac50bc1b5fd709b7c4cb818a2b6f57d9f3a1bb96f9d833716c",
   "resolution": [
     64,

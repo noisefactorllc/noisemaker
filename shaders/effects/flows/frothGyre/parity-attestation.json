@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothGyre",
-  "sourceHash": "9d39e1bc51eda00fca176202af61d02ef05ab62d7a37ae44aac6b3228b825930",
+  "sourceHash": "5cc2b35ffd83258c740b41b19e59f7a8cb0a2a04ba2f89ebffb8375e4d8769d9",
   "caseHash": "794256b902f0c33d6d430518e70bb58078fe6dbe6a817697dfdbab2c0493ab63",
   "resolution": [
     64,
