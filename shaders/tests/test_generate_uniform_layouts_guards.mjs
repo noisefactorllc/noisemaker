@@ -4,10 +4,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+import { fileURLToPath } from 'node:url'
+
+import * as uniformLayouts from '../scripts/generate_uniform_layouts.js'
 import {
     EFFECTS_ROOT,
     findAllEffects,
     formatLayouts,
+    parseGenerateUniformLayoutsArgs,
     parseUniformLayout,
     processEffect,
 } from '../scripts/generate_uniform_layouts.js'
@@ -187,4 +191,70 @@ test('generate_uniform_layouts rejects NUL shader source, skips unsafe slots and
             TypeError,
         )
     }
+})
+
+test('generate_uniform_layouts rejects non-identifier or __proto__ layout keys, malformed CLI effect IDs, and non-string isDirectEntry values', () => {
+    for (const badIdent of ['   ', '123bad', 'foo bar', 'a: 1, b', 'a.wgsl', '__proto__']) {
+        const badUniformLayout = {}
+        Object.defineProperty(badUniformLayout, badIdent, {
+            value: { slot: 0, components: 'x' },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        })
+        assert.throws(
+            () => formatLayouts({
+                programs: { main: badUniformLayout },
+                isSingleProgram: true,
+                areLayoutsIdentical: true,
+            }),
+            TypeError,
+        )
+
+        const badPrograms = {}
+        Object.defineProperty(badPrograms, badIdent, {
+            value: { gain: { slot: 0, components: 'x' } },
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        })
+        assert.throws(
+            () => formatLayouts({
+                programs: badPrograms,
+                isSingleProgram: false,
+                areLayoutsIdentical: false,
+            }),
+            TypeError,
+        )
+    }
+
+    const formatted = formatLayouts({
+        programs: {
+            passA: { gain_1: { slot: 0, components: 'x' } },
+            passB: { $scale: { slot: 1, components: 'xy' } },
+        },
+        isSingleProgram: false,
+        areLayoutsIdentical: false,
+    })
+    assert.ok(formatted.includes('passA:'))
+    assert.ok(formatted.includes('gain_1:'))
+    assert.ok(formatted.includes('$scale:'))
+
+    for (const badId of ['../escape/evil', 'missingSlash', 'a/b/c', 'synth/noise bad']) {
+        assert.throws(() => parseGenerateUniformLayoutsArgs([badId]), /Invalid effect ID/)
+    }
+    assert.deepEqual(
+        parseGenerateUniformLayoutsArgs(['classicNoisedeck/bit_effects-2']),
+        { all: false, effectId: 'classicNoisedeck/bit_effects-2' },
+    )
+
+    assert.equal(typeof uniformLayouts.isDirectEntry, 'function')
+    assert.equal(uniformLayouts.isDirectEntry(123), false)
+    assert.equal(uniformLayouts.isDirectEntry({}), false)
+    assert.equal(uniformLayouts.isDirectEntry(Symbol('entry')), false)
+    assert.equal(uniformLayouts.isDirectEntry(''), false)
+    assert.equal(uniformLayouts.isDirectEntry(null), false)
+    const scriptPath = fileURLToPath(new URL('../scripts/generate_uniform_layouts.js', import.meta.url))
+    assert.equal(uniformLayouts.isDirectEntry(scriptPath), true)
+    assert.equal(uniformLayouts.isDirectEntry(fileURLToPath(import.meta.url)), false)
 })

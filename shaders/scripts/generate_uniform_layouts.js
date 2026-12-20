@@ -27,6 +27,28 @@ import { fileURLToPath } from 'url'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 export const EFFECTS_ROOT = path.resolve(__dirname, '..', 'effects')
+const EFFECT_ID_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
+const JS_IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/
+
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isSafeJsPropertyIdent(name) {
+    return JS_IDENT_RE.test(name) && name !== '__proto__'
+}
 
 function stripWgslComments(source) {
     return String(source)
@@ -124,13 +146,13 @@ function canonicalizeLayout(layout) {
  */
 function findWGSLShaders(effectDir) {
     const wgslDir = path.join(effectDir, 'wgsl')
-    if (!fs.existsSync(wgslDir) || !fs.statSync(wgslDir).isDirectory()) {
+    if (!isDirectory(wgslDir)) {
         return []
     }
 
     return fs.readdirSync(wgslDir)
         .sort()
-        .filter(f => f.length > 5 && f.endsWith('.wgsl') && fs.statSync(path.join(wgslDir, f)).isFile())
+        .filter(f => f.length > 5 && f.endsWith('.wgsl') && isRegularFile(path.join(wgslDir, f)))
         .map(f => ({
             name: f.slice(0, -5),  // Program name derived from filename
             path: path.join(wgslDir, f)
@@ -142,7 +164,7 @@ function findWGSLShaders(effectDir) {
  * Returns { programs: { [name]: layout }, isSingleProgram: boolean }
  */
 function resolveEffectDir(effectId, effectsRoot) {
-    if (typeof effectId !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(effectId)) {
+    if (typeof effectId !== 'string' || !EFFECT_ID_RE.test(effectId)) {
         return null
     }
     const [namespace, effectName] = effectId.split('/')
@@ -160,7 +182,7 @@ export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
         throw new TypeError('processEffect requires a non-empty effectsRoot path without NUL bytes')
     }
     const effectDir = resolveEffectDir(effectId, effectsRoot)
-    if (!effectDir || !fs.existsSync(effectDir) || !fs.statSync(effectDir).isDirectory()) {
+    if (!effectDir || !isDirectory(effectDir)) {
         console.error(`Effect not found: ${formatId(effectId)}`)
         return null
     }
@@ -228,21 +250,21 @@ export function findAllEffects(effectsRoot = EFFECTS_ROOT) {
         throw new TypeError('findAllEffects requires a non-empty effectsRoot path without NUL bytes')
     }
     const effects = []
-    if (!fs.existsSync(effectsRoot) || !fs.statSync(effectsRoot).isDirectory()) return effects
+    if (!isDirectory(effectsRoot)) return effects
 
     for (const namespace of fs.readdirSync(effectsRoot).sort()) {
         const namespaceDir = path.join(effectsRoot, namespace)
-        if (!fs.statSync(namespaceDir).isDirectory()) continue
+        if (!isDirectory(namespaceDir)) continue
 
         for (const effectName of fs.readdirSync(namespaceDir).sort()) {
             const effectDir = path.join(namespaceDir, effectName)
-            if (!fs.statSync(effectDir).isDirectory()) continue
+            if (!isDirectory(effectDir)) continue
 
             // Check if it has a definition.json or definition.js regular file
             const defJson = path.join(effectDir, 'definition.json')
             const defJs = path.join(effectDir, 'definition.js')
-            const hasDefJson = fs.existsSync(defJson) && fs.statSync(defJson).isFile()
-            const hasDefJs = fs.existsSync(defJs) && fs.statSync(defJs).isFile()
+            const hasDefJson = isRegularFile(defJson)
+            const hasDefJs = isRegularFile(defJs)
             if (hasDefJson || hasDefJs) {
                 effects.push(`${namespace}/${effectName}`)
             }
@@ -269,8 +291,8 @@ function formatLayoutEntries(layout, indent = '        ') {
     }
     const entries = Object.entries(layout)
     for (const [name, spec] of entries) {
-        if (!name || /[\0\r\n]/.test(name)) {
-            throw new TypeError('Uniform layout name must be a non-empty string without NUL or newline characters')
+        if (!isSafeJsPropertyIdent(name)) {
+            throw new TypeError('Uniform layout name must be a valid JavaScript identifier')
         }
         const slot = ownProp(spec, 'slot')
         const components = ownProp(spec, 'components')
@@ -320,8 +342,8 @@ export function formatLayouts(result) {
         throw new Error('formatLayouts requires at least one program layout')
     }
     for (const name of programNames) {
-        if (!name || /[\0\r\n]/.test(name)) {
-            throw new TypeError('Program layout name must be a non-empty string without NUL or newline characters')
+        if (!isSafeJsPropertyIdent(name)) {
+            throw new TypeError('Program layout name must be a valid JavaScript identifier')
         }
     }
 
@@ -341,12 +363,12 @@ export function formatLayouts(result) {
     return `  // WGSL uniform packing layouts (per-program for multi-pass effects)\n  uniformLayouts = {\n${programSections}\n  };`
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(__filename)
+        return fs.realpathSync(argv1) === fs.realpathSync(__filename)
     } catch {
-        return path.resolve(process.argv[1]) === __filename
+        return path.resolve(argv1) === __filename
     }
 }
 
@@ -381,6 +403,9 @@ export function parseGenerateUniformLayoutsArgs(args = []) {
     }
     if (args[0].includes('\0')) {
         throw new Error('Effect ID must be without NUL bytes')
+    }
+    if (!EFFECT_ID_RE.test(args[0])) {
+        throw new Error(`Invalid effect ID: ${args[0]} (expected namespace/effect)`)
     }
     return { all: false, effectId: args[0] }
 }
