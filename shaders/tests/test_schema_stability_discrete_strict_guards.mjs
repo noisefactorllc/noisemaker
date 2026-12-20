@@ -4,7 +4,8 @@ import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { parseGeneratePortableSchemaArgs } from '../../shaders/scripts/generate-portable-schema.mjs'
+import * as schemaMod from '../../shaders/scripts/generate-portable-schema.mjs'
+const { parseGeneratePortableSchemaArgs } = schemaMod
 import {
     documentationFiles,
     featureEntry,
@@ -24,6 +25,40 @@ test('generate-portable-schema.mjs rejects non-string CLI entries and duplicate 
     assert.throws(() => parseGeneratePortableSchemaArgs([123]), TypeError)
     assert.throws(() => parseGeneratePortableSchemaArgs(['--check', null]), TypeError)
     assert.throws(() => parseGeneratePortableSchemaArgs(['--check', '--check']), /Duplicate|--check/i)
+})
+
+test('generate-portable-schema.mjs preflights schema path and guards isDirectEntry argv1', () => {
+    assert.equal(typeof schemaMod.assertSchemaOutputPath, 'function')
+    assert.equal(typeof schemaMod.isDirectEntry, 'function')
+
+    assert.throws(() => schemaMod.assertSchemaOutputPath(''), TypeError)
+    assert.throws(() => schemaMod.assertSchemaOutputPath('/tmp/schema\0.json'), TypeError)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-schema-path-guards-'))
+    try {
+        const schemaDir = path.join(tmp, 'schema-dir')
+        const fileParent = path.join(tmp, 'file-parent')
+        const okFile = path.join(tmp, 'nested', 'schema.json')
+        fs.mkdirSync(schemaDir)
+        fs.writeFileSync(fileParent, 'not a dir\n')
+
+        assert.throws(() => schemaMod.assertSchemaOutputPath(schemaDir), /must not be a directory/)
+        assert.throws(() => schemaMod.assertSchemaOutputPath(path.join(fileParent, 'schema.json')), /parent exists and is not a directory/)
+        assert.equal(schemaMod.assertSchemaOutputPath(okFile), null)
+
+        const existing = path.join(tmp, 'existing.json')
+        fs.writeFileSync(existing, '{}\n')
+        assert.equal(schemaMod.assertSchemaOutputPath(existing)?.isFile(), true)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(schemaMod.isDirectEntry(path.resolve('shaders/scripts/generate-portable-schema.mjs')), true)
+    assert.equal(schemaMod.isDirectEntry(path.resolve('scripts/bundle.js')), false)
+    assert.equal(schemaMod.isDirectEntry(''), false)
+    assert.equal(schemaMod.isDirectEntry(null), false)
+    assert.equal(schemaMod.isDirectEntry(123), false)
+    assert.equal(schemaMod.isDirectEntry('/tmp/schema\0.mjs'), false)
 })
 
 test('generate-stability-docs.mjs rejects non-string CLI entries, duplicate --check, and NUL-byte root paths', () => {

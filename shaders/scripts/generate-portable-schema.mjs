@@ -299,8 +299,31 @@ export function parseGeneratePortableSchemaArgs(args = []) {
     return { check }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+function statOrNull(targetPath) {
+    try {
+        return fs.statSync(targetPath)
+    } catch {
+        return null
+    }
+}
+
+export function assertSchemaOutputPath(targetPath) {
+    if (typeof targetPath !== 'string' || !targetPath.trim() || targetPath.includes('\0')) {
+        throw new TypeError('schema path must be a non-empty string without NUL bytes')
+    }
+    const parentStat = statOrNull(path.dirname(targetPath))
+    if (parentStat && !parentStat.isDirectory()) {
+        throw new Error(`schema parent exists and is not a directory: ${path.dirname(targetPath)}`)
+    }
+    const targetStat = statOrNull(targetPath)
+    if (targetStat && targetStat.isDirectory()) {
+        throw new Error(`schema path must not be a directory: ${targetPath}`)
+    }
+    return targetStat
+}
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
@@ -317,7 +340,8 @@ if (isDirectEntry()) {
         process.exit(2)
     }
     const text = renderPortableSchema()
-    const current = fs.existsSync(SCHEMA_PATH) ? fs.readFileSync(SCHEMA_PATH, 'utf8').replace(/\r\n/g, '\n') : null
+    const targetStat = assertSchemaOutputPath(SCHEMA_PATH)
+    const current = targetStat && targetStat.isFile() ? fs.readFileSync(SCHEMA_PATH, 'utf8').replace(/\r\n/g, '\n') : null
     if (parsed.check) {
         if (current !== text) {
             console.error(`${path.relative(repoRoot, SCHEMA_PATH)} is out of date: run node shaders/scripts/generate-portable-schema.mjs`)
