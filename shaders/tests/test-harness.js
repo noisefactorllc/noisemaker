@@ -220,7 +220,15 @@ async function augmentFrameMetrics(session, result) {
         result.metrics.is_no_animation = isNoAnimation(temporalDiff)
         result.metrics.is_low_variety = isLowVariety(result.metrics.unique_sampled_colors)
     } catch (err) {
-        markProbeFailure(formatVal(err?.message ?? err))
+        let errDetail = err
+        if (err && typeof err === 'object') {
+            try {
+                if (err.message !== undefined && err.message !== null) errDetail = err.message
+            } catch {
+                // Fall back to formatting the error object safely.
+            }
+        }
+        markProbeFailure(formatVal(errDetail))
     }
     return result
 }
@@ -290,7 +298,11 @@ function formatVal(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
     }
 }
 
@@ -339,6 +351,8 @@ export function parseArgs(args = process.argv.slice(2)) {
         parsed.backend = nextBackend
     }
 
+    let sawEffectsFlag = false
+
     for (let i = 0; i < args.length; i++) {
         if (!Object.hasOwn(args, i)) {
             throw new TypeError('CLI arguments must be strings without NUL bytes')
@@ -349,6 +363,10 @@ export function parseArgs(args = process.argv.slice(2)) {
         }
 
         if (arg === '--effects') {
+            if (sawEffectsFlag) {
+                throw new Error('Duplicate flag: --effects')
+            }
+            sawEffectsFlag = true
             const nextIdx = ++i
             const raw = nextIdx < args.length && Object.hasOwn(args, nextIdx) ? args[nextIdx] : undefined
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
@@ -361,12 +379,15 @@ export function parseArgs(args = process.argv.slice(2)) {
             if (items.some(e => !e || e.startsWith('-'))) {
                 throw new Error('--effects contains empty or invalid pattern entry')
             }
-            parsed.effects = items
+            parsed.effects.push(...items)
         } else if (arg === '--backend') {
             const nextIdx = ++i
             const raw = nextIdx < args.length && Object.hasOwn(args, nextIdx) ? args[nextIdx] : undefined
             if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
                 throw new Error('--backend requires a value')
+            }
+            if (raw.includes('\0')) {
+                throw new Error('--backend value must be without NUL bytes')
             }
             if (raw !== 'webgl2' && raw !== 'webgpu') {
                 throw new Error(`Invalid --backend value "${raw}": expected webgl2 or webgpu`)

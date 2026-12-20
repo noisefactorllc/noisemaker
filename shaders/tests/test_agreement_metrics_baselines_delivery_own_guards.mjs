@@ -1,3 +1,4 @@
+import { classifyEffectResult, parseArgs } from './test-harness.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -155,4 +156,25 @@ test('portable-presented-frames guards own fields, sparse pixel buffers, inherit
         () => validateExecutionRefusal(Object.create(validRefusal), { capability: 'cap', version: 1 }),
         /required capability was not refused/,
     )
+})
+
+test('test-harness guards throwing toStringTag in classifyEffectResult, duplicate --effects, and NUL bytes in --backend', () => {
+    const poisonTag = Object.create(null)
+    Object.defineProperty(poisonTag, Symbol.toStringTag, {
+        get() { throw new Error('tag boom') },
+    })
+    const res = classifyEffectResult({ compile: poisonTag, render: 'ok' })
+    assert.equal(res.passed, false)
+    assert.ok(res.reasons.includes('compile: [unprintable]'))
+
+    assert.throws(
+        () => parseArgs(['--effects', 'synth/noise', '--effects', 'filter/tint']),
+        /Duplicate flag: --effects/,
+    )
+    assert.throws(
+        () => parseArgs(['--backend', 'webgl2\0bad']),
+        /without NUL bytes/,
+    )
+    const combined = parseArgs(['filter/tint', '--effects', 'synth/noise', '--webgl2'])
+    assert.deepEqual(combined.effects, ['filter/tint', 'synth/noise'])
 })
