@@ -387,7 +387,7 @@ export function runSceneCompositionSurfaceCheck(args) {
         }
         for (const badFixture of spec.invalidFixtures ?? []) {
             const fixturePath = path.join(FIXTURES_DIR, badFixture)
-            if (!fs.existsSync(fixturePath) || !fs.statSync(fixturePath).isFile()) {
+            if (!isRegularFile(fixturePath)) {
                 errors.push(`Missing required invalid fixture: shaders/tests/fixtures/scene-composition/${badFixture}`)
                 continue
             }
@@ -425,12 +425,21 @@ export function runSceneCompositionSurfaceCheck(args) {
     return { report, errors }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isRegularFile(targetPath) {
+    if (typeof targetPath !== 'string' || !targetPath || targetPath.includes('\0')) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+        return fs.statSync(targetPath).isFile()
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return false
+    }
+}
+
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 

@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {
+import * as surfaceMod from '../scripts/check-scene-composition-surface.mjs'
+const {
     parseSurfaceCheckArgs,
     runSceneCompositionSurfaceCheck,
-} from '../scripts/check-scene-composition-surface.mjs'
+} = surfaceMod
 import {
     DEFAULT_EFFECTS_DIR,
     analyzeUnusedShaders,
@@ -23,6 +24,32 @@ test('check-scene-composition-surface rejects prototype feature selectors and fl
 
     const all = runSceneCompositionSurfaceCheck({ feature: 'all', ports: 'maintained', kits: 'universal' })
     assert.deepEqual(all.errors, [])
+})
+
+test('check-scene-composition-surface checks regular files safely and guards isDirectEntry argv1', () => {
+    assert.equal(typeof surfaceMod.isRegularFile, 'function')
+    assert.equal(typeof surfaceMod.isDirectEntry, 'function')
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-surface-regfile-'))
+    try {
+        const f = path.join(tmp, 'f.dsl')
+        const d = path.join(tmp, 'd')
+        fs.writeFileSync(f, 'render(o0)\n')
+        fs.mkdirSync(d)
+        assert.equal(surfaceMod.isRegularFile(f), true)
+        assert.equal(surfaceMod.isRegularFile(d), false)
+        assert.equal(surfaceMod.isRegularFile(path.join(tmp, 'missing.dsl')), false)
+        assert.equal(surfaceMod.isRegularFile('/tmp/bad\0.dsl'), false)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(surfaceMod.isDirectEntry(path.resolve('shaders/scripts/check-scene-composition-surface.mjs')), true)
+    assert.equal(surfaceMod.isDirectEntry(path.resolve('scripts/bundle.js')), false)
+    assert.equal(surfaceMod.isDirectEntry(''), false)
+    assert.equal(surfaceMod.isDirectEntry(null), false)
+    assert.equal(surfaceMod.isDirectEntry(123), false)
+    assert.equal(surfaceMod.isDirectEntry('/tmp/surface\0.mjs'), false)
 })
 
 test('find-unused-shaders resolves catalog root independent of cwd and reports unused WGSL files', async () => {
