@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import * as inputTexMod from '../../scripts/check-w25-input-textures.mjs'
 import * as dropdownMod from '../../scripts/check-w25-dropdowns.mjs'
@@ -124,4 +125,74 @@ test('check-w25-dropdowns guards trailing --fixture Array.prototype lookahead, e
     } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+})
+
+test('check-w25-input-textures rejects whitespace role prefixes, NUL default/colorModeUniform values, and non-string isDirectEntry', () => {
+    assert.match(inputTexMod.checkInputTextureName('   ', 'unknown') ?? '', /non-empty string without NUL bytes/)
+    assert.match(inputTexMod.checkInputTextureName('   Tex', 'surface') ?? '', /must be named '<role>Tex'/)
+    assert.match(inputTexMod.checkInputTextureName('   Vol', 'volume') ?? '', /must be named '<role>Vol'/)
+    assert.match(inputTexMod.checkInputTextureName('   Geo', 'geometry') ?? '', /must be named '<role>Geo'/)
+    assert.equal(inputTexMod.checkInputTextureName('maskTex', 'surface'), null)
+    assert.equal(inputTexMod.checkInputTextureName('densityVol', 'volume'), null)
+    assert.equal(inputTexMod.checkInputTextureName('meshGeo', 'geometry'), null)
+
+    const validNamed = inputTexMod.checkDefinitionInputTextures('filter/demo', {
+        globals: {
+            maskTex: {
+                type: 'surface',
+                unset: 'named',
+                default: 'global_o1',
+                ui: { category: 'input', control: 'surface' },
+            },
+        },
+    }, { migrationEntries: [] })
+    assert.deepEqual(validNamed.problems, [])
+
+    const nulNamed = inputTexMod.checkDefinitionInputTextures('filter/demo', {
+        globals: {
+            maskTex: {
+                type: 'surface',
+                unset: 'named',
+                default: 'global_o1\0bad',
+                ui: { category: 'input', control: 'surface' },
+            },
+        },
+    }, { migrationEntries: [] })
+    assert.ok(nulNamed.problems.some((p) => p.includes('unset "named" requires a named default resource')))
+
+    const validChain = inputTexMod.checkDefinitionInputTextures('filter/demo', {
+        globals: {
+            maskTex: {
+                type: 'surface',
+                unset: 'chain',
+                default: 'none',
+                colorModeUniform: 'useTex',
+                ui: { category: 'input', control: 'surface' },
+            },
+        },
+    }, { migrationEntries: [] })
+    assert.deepEqual(validChain.problems, [])
+
+    const nulChainUniform = inputTexMod.checkDefinitionInputTextures('filter/demo', {
+        globals: {
+            maskTex: {
+                type: 'surface',
+                unset: 'chain',
+                default: 'none',
+                colorModeUniform: 'useTex\0bad',
+                ui: { category: 'input', control: 'surface' },
+            },
+        },
+    }, { migrationEntries: [] })
+    assert.ok(nulChainUniform.problems.some((p) => p.includes('unset "chain" requires default "inputTex" or default "none" with colorModeUniform')))
+
+    assert.equal(typeof inputTexMod.isDirectEntry, 'function')
+    assert.equal(inputTexMod.isDirectEntry(123), false)
+    assert.equal(inputTexMod.isDirectEntry({}), false)
+    assert.equal(inputTexMod.isDirectEntry(Symbol('entry')), false)
+    assert.equal(inputTexMod.isDirectEntry(''), false)
+    assert.equal(inputTexMod.isDirectEntry(null), false)
+    const scriptPath = fileURLToPath(new URL('../../scripts/check-w25-input-textures.mjs', import.meta.url))
+    assert.equal(inputTexMod.isDirectEntry(scriptPath), true)
+    assert.equal(inputTexMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
 })

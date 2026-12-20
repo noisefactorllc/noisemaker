@@ -73,7 +73,7 @@ function isRegularFile(targetPath) {
  * @returns {string|null} Violation description, or null if valid
  */
 export function checkInputTextureName(name, type) {
-    if (typeof name !== 'string' || name.length === 0 || name.includes('\0')) {
+    if (typeof name !== 'string' || !name.trim() || name.includes('\0')) {
         return `input texture parameter name must be a non-empty string without NUL bytes`
     }
     if (DISALLOWED_NAMES.has(name)) {
@@ -84,7 +84,7 @@ export function checkInputTextureName(name, type) {
     }
     const suffix = typeof type === 'string' && Object.hasOwn(EXPECTED_SUFFIX, type) ? EXPECTED_SUFFIX[type] : null
     if (!suffix) return null
-    if (!name.endsWith(suffix) || name.length <= suffix.length) {
+    if (!name.endsWith(suffix) || !name.slice(0, -suffix.length).trim()) {
         return `${type} parameter '${name}' must be named '<role>${suffix}'`
     }
     return null
@@ -191,7 +191,7 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
         if (!UNSET_SET.has(specUnset)) {
             problems.push(`${label}: unset must be one of ${UNSET_BEHAVIORS.join(', ')} (got ${formatValue(specUnset)})`)
         } else if (specUnset === 'named') {
-            if (typeof specDefault !== 'string' || !specDefault.trim() || specDefault === 'none' || specDefault === 'inputTex') {
+            if (typeof specDefault !== 'string' || !specDefault.trim() || specDefault.includes('\0') || specDefault === 'none' || specDefault === 'inputTex') {
                 problems.push(`${label}: unset "named" requires a named default resource`)
             }
         } else if (specUnset === 'black' || specUnset === 'own') {
@@ -203,6 +203,7 @@ export function checkDefinitionInputTextures(effectId, definition, options = {})
             const flagged = (specDefault === undefined || specDefault === 'none')
                 && typeof colorModeUniform === 'string'
                 && colorModeUniform.trim().length > 0
+                && !colorModeUniform.includes('\0')
             if (!direct && !flagged) {
                 problems.push(`${label}: unset "chain" requires default "inputTex" or default "none" with colorModeUniform`)
             }
@@ -417,12 +418,12 @@ async function main() {
     console.log(`PASS: checked ${report.checkedParams} input-texture parameters across ${report.checkedEffects.length} effects (${report.failingEffects.length} in expectedFailures.inputTextures)`)
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 
