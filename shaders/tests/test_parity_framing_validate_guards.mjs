@@ -495,3 +495,268 @@ test('validate-portable rejects blank positional paths, non-plain options, inval
     assert.deepEqual(await validatePortable(DEFAULT_PACKAGE, null), [])
     assert.deepEqual(await validatePortable(DEFAULT_PACKAGE, { backend: 'webgl2' }), [])
 })
+
+function withPrototypeEntries(proto, entries, fn) {
+    const previous = new Map()
+    for (const [key, value] of Object.entries(entries)) {
+        previous.set(key, Object.getOwnPropertyDescriptor(proto, key))
+        Object.defineProperty(proto, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+    try {
+        return fn()
+    } finally {
+        for (const [key, desc] of previous) {
+            if (desc === undefined) delete proto[key]
+            else Object.defineProperty(proto, key, desc)
+        }
+    }
+}
+
+test('framing-corpus validates reference/stateSize/surface alignment inputs, migratedLineOffset, addShaders1Pragma, and validateSurfaceCaptureAndBinding', () => {
+    const cleanDsl = 'search synth\nnoise().write(o0)\nrender(o0)\n'
+    const baseCheck = { frame: 0, time: 0 }
+
+    // 1. referenceInputProblems container, own-property, sparse-array, and Symbol formatting guards
+    assert.throws(() => framingCorpus.referenceInputProblems(null, () => cleanDsl, baseCheck), /dense cases array/)
+    assert.throws(() => framingCorpus.referenceInputProblems([], null, baseCheck), /readCase function/)
+    assert.throws(() => framingCorpus.referenceInputProblems([], () => cleanDsl, null), /check object/)
+    withPrototypeEntries(Object.prototype, { referenceInputs: [{}], file: 'inherited.dsl' }, () => {
+        assert.deepEqual(framingCorpus.referenceInputProblems([{ ids: [{ id: 'case/ref' }] }], () => cleanDsl, baseCheck), [])
+    })
+    withPrototypeEntries(Array.prototype, { 0: { effect: 'synth/noise' } }, () => {
+        const probs = framingCorpus.referenceInputProblems(
+            [{ ids: [{ id: 'case/ref' }], file: 'a.dsl', referenceInputs: new Array(1) }],
+            () => cleanDsl,
+            baseCheck,
+        )
+        assert.ok(probs.some(p => /non-empty array/.test(p)))
+    })
+    const symRefProbs = framingCorpus.referenceInputProblems(
+        [{ ids: [{ id: 'case/ref' }], file: Symbol('f'), referenceInputs: [{ effect: Symbol('e'), param: Object.create(null), line: 1 }] }],
+        () => cleanDsl,
+        baseCheck,
+    )
+    assert.ok(symRefProbs.length > 0)
+    const missingSymFile = framingCorpus.referenceInputProblems(
+        [{ ids: [{ id: 'case/ref' }], file: Symbol('missing'), referenceInputs: [{}] }],
+        () => null,
+        baseCheck,
+    )
+    assert.ok(missingSymFile.some(p => /missing case file Symbol\(missing\)/.test(p)))
+
+    // 2. applyReferenceInputs guards
+    assert.throws(() => framingCorpus.applyReferenceInputs(123, [], baseCheck), /program string/)
+    assert.throws(() => framingCorpus.applyReferenceInputs(cleanDsl, 'bad', baseCheck), /dense referenceInputs array/)
+    withPrototypeEntries(Array.prototype, { 0: {} }, () => {
+        assert.throws(() => framingCorpus.applyReferenceInputs(cleanDsl, new Array(1), baseCheck), /dense referenceInputs array/)
+    })
+    const symItem = { effect: Symbol('fx'), param: Object.create(null), line: 1 }
+    assert.throws(
+        () => framingCorpus.applyReferenceInputs(cleanDsl, [symItem, symItem], baseCheck),
+        /missing required key|entry must be|effect must be|Duplicate referenceInputs target Symbol(fx)/,
+    )
+
+    // 3. applySubstitutedReferenceInputs guards
+    assert.throws(() => framingCorpus.applySubstitutedReferenceInputs(123, [], [], baseCheck), /program2x string/)
+    assert.throws(() => framingCorpus.applySubstitutedReferenceInputs(cleanDsl, [], [], baseCheck, []), /plain object/)
+    assert.equal(framingCorpus.applySubstitutedReferenceInputs(cleanDsl, [], [], baseCheck, null), cleanDsl)
+    assert.throws(() => framingCorpus.applySubstitutedReferenceInputs(cleanDsl, 'bad', ['synth/noise'], baseCheck), /dense referenceInputs array/)
+    assert.throws(() => framingCorpus.applySubstitutedReferenceInputs(cleanDsl, [{ effect: 'synth/noise' }], 'synth/noise', baseCheck), /Set or dense array/)
+    withPrototypeEntries(Object.prototype, { raw1x: 'search synth\nnoise((', effect: 'synth/noise' }, () => {
+        assert.equal(framingCorpus.applySubstitutedReferenceInputs(cleanDsl, [{}], ['synth/noise'], baseCheck, {}), cleanDsl)
+        assert.throws(
+            () => framingCorpus.applySubstitutedReferenceInputs(cleanDsl, [{ effect: 'synth/noise' }], ['synth/noise'], baseCheck, {}),
+            /missing required key param/,
+        )
+    })
+    const symSubFx = Symbol('subfx')
+    assert.throws(
+        () => framingCorpus.applySubstitutedReferenceInputs(cleanDsl, [{ effect: symSubFx, param: Object.create(null), line: 1 }], new Set([symSubFx]), baseCheck),
+        /missing required key source/,
+    )
+
+    // 4. migratedLineOffset guards
+    assert.throws(() => framingCorpus.migratedLineOffset(123, cleanDsl), /raw1x and migrated2x strings/)
+    assert.throws(() => framingCorpus.migratedLineOffset(cleanDsl, null), /raw1x and migrated2x strings/)
+
+    // 5. stateSizeInputProblems guards
+    assert.throws(() => framingCorpus.stateSizeInputProblems(null, () => cleanDsl), /dense cases array/)
+    assert.throws(() => framingCorpus.stateSizeInputProblems([], null), /readCase function/)
+    withPrototypeEntries(Object.prototype, { stateSizeInputs: [{}] }, () => {
+        assert.deepEqual(
+            framingCorpus.stateSizeInputProblems([{ ids: [{ id: 'case/ss' }], file: 'a.dsl' }], () => cleanDsl),
+            [],
+        )
+    })
+    withPrototypeEntries(Array.prototype, { 0: { effect: 'render/pointsEmit' } }, () => {
+        const probs = framingCorpus.stateSizeInputProblems(
+            [{ ids: [{ id: 'case/ss' }], file: 'a.dsl', stateSizeInputs: new Array(1) }],
+            () => cleanDsl,
+        )
+        assert.ok(probs.some(p => /non-empty array/.test(p)))
+    })
+    const symStateProbs = framingCorpus.stateSizeInputProblems(
+        [{ ids: [{ id: 'case/ss' }], file: 'a.dsl', stateSizeInputs: [{ effect: Symbol('e'), param: Object.create(null), line: 1 }] }],
+        () => cleanDsl,
+    )
+    assert.ok(symStateProbs.length > 0)
+    const missingSymStateFile = framingCorpus.stateSizeInputProblems(
+        [{ ids: [{ id: 'case/ss' }], file: Symbol('missingSS') }],
+        () => null,
+    )
+    assert.ok(missingSymStateFile.some(p => /missing case file Symbol\(missingSS\)/.test(p)))
+
+    // 6. applyStateSizeInputs guards
+    assert.throws(() => framingCorpus.applyStateSizeInputs(123, []), /program string/)
+    assert.throws(() => framingCorpus.applyStateSizeInputs(cleanDsl, [], []), /plain object/)
+    assert.equal(framingCorpus.applyStateSizeInputs(cleanDsl, [], null), cleanDsl)
+    assert.throws(() => framingCorpus.applyStateSizeInputs(cleanDsl, [], { lineOffset: -1 }), RangeError)
+    assert.throws(() => framingCorpus.applyStateSizeInputs(cleanDsl, [], { lineOffset: Number.NaN }), RangeError)
+    withPrototypeEntries(Object.prototype, { lineOffset: -1 }, () => {
+        assert.equal(framingCorpus.applyStateSizeInputs(cleanDsl, [], {}), cleanDsl)
+    })
+    assert.throws(() => framingCorpus.applyStateSizeInputs(cleanDsl, 'bad'), /dense stateSizeInputs array/)
+    withPrototypeEntries(Array.prototype, { 0: {} }, () => {
+        assert.throws(() => framingCorpus.applyStateSizeInputs(cleanDsl, new Array(1)), /dense stateSizeInputs array/)
+    })
+    assert.throws(
+        () => framingCorpus.applyStateSizeInputs(cleanDsl, [symItem]),
+        /missing required key|effect must be/,
+    )
+
+    // 7. surfaceInputProblems guards
+    assert.throws(() => framingCorpus.surfaceInputProblems(null, () => cleanDsl, baseCheck), /dense cases array/)
+    assert.throws(() => framingCorpus.surfaceInputProblems([], null, baseCheck), /readCase function/)
+    assert.throws(() => framingCorpus.surfaceInputProblems([], () => cleanDsl, null), /check object/)
+    withPrototypeEntries(Object.prototype, { surfaceInputs: [{}] }, () => {
+        assert.deepEqual(framingCorpus.surfaceInputProblems([{ ids: [{ id: 'case/surf' }] }], () => cleanDsl, baseCheck), [])
+    })
+    withPrototypeEntries(Array.prototype, { 0: { effect: 'points/heightGrid' } }, () => {
+        const probs = framingCorpus.surfaceInputProblems(
+            [{ ids: [{ id: 'case/surf' }], file: 'a.dsl', surfaceInputs: new Array(1) }],
+            () => cleanDsl,
+            baseCheck,
+        )
+        assert.ok(probs.some(p => /non-empty array/.test(p)))
+    })
+    const symSurfProbs = framingCorpus.surfaceInputProblems(
+        [{ ids: [{ id: 'case/surf' }], file: 'a.dsl', surfaceInputs: [{ effect: Symbol('e'), param: Object.create(null), line: 1 }] }],
+        () => cleanDsl,
+        baseCheck,
+    )
+    assert.ok(symSurfProbs.length > 0)
+    const missingSymSurfFile = framingCorpus.surfaceInputProblems(
+        [{ ids: [{ id: 'case/surf' }], file: Symbol('missingSurf'), surfaceInputs: [{}] }],
+        () => null,
+        baseCheck,
+    )
+    assert.ok(missingSymSurfFile.some(p => /missing case file Symbol\(missingSurf\)/.test(p)))
+
+    // 8. validateSurfaceCaptureAndBinding plain-object, own-property, finite-range, and Symbol-formatting guards
+    const digest = 'a'.repeat(64)
+    const validExpected = {
+        referenceVersion: '1.5.0',
+        referenceGitHash: 'b'.repeat(40),
+        effect: 'points/heightGrid',
+        param: 'heightTex',
+        surface: 'o1',
+        width: 16,
+        height: 16,
+    }
+    const validCapture = {
+        version: '1.5.0',
+        source: 'b'.repeat(40),
+        effect: 'points/heightGrid',
+        param: 'heightTex',
+        surface: 'o1',
+        width: 16,
+        height: 16,
+        format: 'rgba16f',
+        byteLength: 16 * 16 * 8,
+        sha256: digest,
+        nonZeroTexels: 10,
+        minValue: 0.0,
+        maxValue: 1.0,
+    }
+    const validBinding = {
+        width: 16,
+        height: 16,
+        format: 'rgba16f',
+        uploadedSha256: digest,
+        readbackSha256: digest,
+    }
+    assert.deepEqual(framingCorpus.validateSurfaceCaptureAndBinding(validCapture, validBinding, validExpected), [])
+    assert.deepEqual(framingCorpus.validateSurfaceCaptureAndBinding([], validBinding, validExpected), ['missing captured surface metadata'])
+    assert.deepEqual(framingCorpus.validateSurfaceCaptureAndBinding(validCapture, [], validExpected), ['missing leg surface binding metadata'])
+    assert.deepEqual(framingCorpus.validateSurfaceCaptureAndBinding(validCapture, validBinding, null), ['missing expected surface capture metadata'])
+    assert.deepEqual(framingCorpus.validateSurfaceCaptureAndBinding(validCapture, validBinding, []), ['missing expected surface capture metadata'])
+
+    withPrototypeEntries(Object.prototype, {
+        ...validCapture,
+        ...validExpected,
+        uploadedSha256: digest,
+        readbackSha256: digest,
+    }, () => {
+        const probs = framingCorpus.validateSurfaceCaptureAndBinding({}, {}, validExpected)
+        assert.ok(probs.some(p => /provenance mismatch/.test(p)))
+        assert.ok(probs.some(p => /capture format/.test(p)))
+        assert.ok(probs.some(p => /leg binding format/.test(p)))
+        const expProbs = framingCorpus.validateSurfaceCaptureAndBinding(validCapture, validBinding, {})
+        assert.ok(expProbs.some(p => /provenance mismatch/.test(p)))
+    })
+
+    assert.ok(
+        framingCorpus.validateSurfaceCaptureAndBinding({ ...validCapture, nonZeroTexels: '10' }, validBinding, validExpected)
+            .some(p => /constant or degenerate/.test(p)),
+    )
+    assert.ok(
+        framingCorpus.validateSurfaceCaptureAndBinding({ ...validCapture, maxValue: Number.POSITIVE_INFINITY }, validBinding, validExpected)
+            .some(p => /constant or degenerate/.test(p)),
+    )
+    assert.ok(
+        framingCorpus.validateSurfaceCaptureAndBinding({ ...validCapture, minValue: Number.NEGATIVE_INFINITY }, validBinding, validExpected)
+            .some(p => /constant or degenerate/.test(p)),
+    )
+
+    const symCapture = {
+        version: Symbol('v'),
+        source: Object.create(null),
+        effect: Symbol('e'),
+        param: Symbol('p'),
+        surface: Symbol('s'),
+        width: Symbol('w'),
+        height: Symbol('h'),
+        format: Symbol('f'),
+        byteLength: Symbol('b'),
+        sha256: Symbol('sha'),
+        nonZeroTexels: Symbol('nz'),
+        minValue: Symbol('mn'),
+        maxValue: Symbol('mx'),
+    }
+    const symBinding = {
+        width: Symbol('lw'),
+        height: Symbol('lh'),
+        format: Symbol('lf'),
+        uploadedSha256: Symbol('lu'),
+        readbackSha256: Symbol('lr'),
+    }
+    const symExpected = {
+        referenceVersion: Symbol('ev'),
+        referenceGitHash: Symbol('eg'),
+        effect: Symbol('ee'),
+        param: Symbol('ep'),
+        surface: Symbol('es'),
+        width: Symbol('ew'),
+        height: Symbol('eh'),
+    }
+    const symSurfaceProbs = framingCorpus.validateSurfaceCaptureAndBinding(symCapture, symBinding, symExpected)
+    assert.ok(symSurfaceProbs.length >= 6)
+
+    // 9. addShaders1Pragma NUL guard
+    assert.throws(() => framingCorpus.addShaders1Pragma('search synth\nnoise().write(o0)\0\n'), /NUL/)
+})

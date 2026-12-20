@@ -908,25 +908,36 @@ function resolveReferenceInput(entry, program, ast, src, vars, check) {
  * substituted value from the case's program file at `check.time` (frame 0).
  */
 export function referenceInputProblems(cases, readCase, check) {
+    if (!isDenseArray(cases)) {
+        throw new TypeError('referenceInputProblems requires a dense cases array')
+    }
+    if (typeof readCase !== 'function') {
+        throw new TypeError('referenceInputProblems requires a readCase function')
+    }
+    if (!isPlainObject(check)) {
+        throw new TypeError('referenceInputProblems requires a check object')
+    }
     const problems = []
     for (const entry of cases) {
-        const id = entry.ids[0].id
-        if (entry.referenceInputs === undefined) continue
-        if (!Array.isArray(entry.referenceInputs) || entry.referenceInputs.length === 0) {
+        const id = firstCaseId(entry, 'referenceInputProblems')
+        const rawRefInputs = ownProp(entry, 'referenceInputs')
+        if (rawRefInputs === undefined) continue
+        if (!isDenseArray(rawRefInputs) || rawRefInputs.length === 0) {
             problems.push(`${id}: referenceInputs must be a non-empty array when present`)
             continue
         }
-        const program = readCase(entry.file)
+        const entryFile = ownProp(entry, 'file')
+        const program = readCase(entryFile)
         if (typeof program !== 'string') {
-            problems.push(`${id}: missing case file ${entry.file}`)
+            problems.push(`${id}: missing case file ${formatValue(entryFile)}`)
             continue
         }
         const src = new SourceSpans(program)
         const ast = parse(src.tokens)
         const vars = new Map((ast.vars || []).map(v => [v.name, v.expr]))
         const seen = new Set()
-        for (const item of entry.referenceInputs) {
-            const key = `${item?.effect}:${item?.param}:${item?.line}`
+        for (const item of rawRefInputs) {
+            const key = `${formatValue(ownProp(item, 'effect'))}:${formatValue(ownProp(item, 'param'))}:${formatValue(ownProp(item, 'line'))}`
             if (seen.has(key)) {
                 problems.push(`${id}: duplicate referenceInputs target ${key}`)
                 continue
@@ -945,14 +956,21 @@ export function referenceInputProblems(cases, readCase, check) {
  * returns `program` byte-for-byte unchanged when `referenceInputs` is absent.
  */
 export function applyReferenceInputs(program, referenceInputs, check) {
-    if (!referenceInputs || referenceInputs.length === 0) return program
+    if (typeof program !== 'string') {
+        throw new TypeError('applyReferenceInputs requires a program string')
+    }
+    if (referenceInputs === undefined || referenceInputs === null) return program
+    if (!isDenseArray(referenceInputs)) {
+        throw new TypeError('applyReferenceInputs requires a dense referenceInputs array')
+    }
+    if (referenceInputs.length === 0) return program
     const src = new SourceSpans(program)
     const ast = parse(src.tokens)
     const vars = new Map((ast.vars || []).map(v => [v.name, v.expr]))
     const seen = new Set()
     const edits = []
     for (const item of referenceInputs) {
-        const key = `${item?.effect}:${item?.param}:${item?.line}`
+        const key = `${formatValue(ownProp(item, 'effect'))}:${formatValue(ownProp(item, 'param'))}:${formatValue(ownProp(item, 'line'))}`
         if (seen.has(key)) throw new Error(`Duplicate referenceInputs target ${key}`)
         seen.add(key)
         const resolved = resolveReferenceInput(item, program, ast, src, vars, check)
@@ -977,10 +995,24 @@ export function applyReferenceInputs(program, referenceInputs, check) {
  * effects untouched and accepts arguments that `migrate()` already rounded to
  * the exact target integer `item.value`.
  */
-export function applySubstitutedReferenceInputs(program2x, referenceInputs, substitutedIds, check, { raw1x = null } = {}) {
-    if (!referenceInputs || referenceInputs.length === 0 || !substitutedIds) return program2x
+export function applySubstitutedReferenceInputs(program2x, referenceInputs, substitutedIds, check, options = {}) {
+    if (typeof program2x !== 'string') {
+        throw new TypeError('applySubstitutedReferenceInputs requires a program2x string')
+    }
+    if (options !== undefined && options !== null && !isPlainObject(options)) {
+        throw new TypeError('applySubstitutedReferenceInputs options must be a plain object')
+    }
+    if (referenceInputs === undefined || referenceInputs === null) return program2x
+    if (!isDenseArray(referenceInputs)) {
+        throw new TypeError('applySubstitutedReferenceInputs requires a dense referenceInputs array')
+    }
+    if (referenceInputs.length === 0 || !substitutedIds) return program2x
+    if (!(substitutedIds instanceof Set) && !isDenseArray(substitutedIds)) {
+        throw new TypeError('applySubstitutedReferenceInputs substitutedIds must be a Set or dense array')
+    }
+    const raw1x = ownOrDefault(options, 'raw1x', null)
     const substitutedSet = substitutedIds instanceof Set ? substitutedIds : new Set(substitutedIds)
-    const active = referenceInputs.filter(item => substitutedSet.has(item?.effect))
+    const active = referenceInputs.filter(item => substitutedSet.has(ownProp(item, 'effect')))
     if (active.length === 0) return program2x
 
     const src2x = new SourceSpans(program2x)
@@ -993,7 +1025,7 @@ export function applySubstitutedReferenceInputs(program2x, referenceInputs, subs
     const edits = []
 
     for (const item of active) {
-        const key = `${item?.effect}:${item?.param}:${item?.line}`
+        const key = `${formatValue(ownProp(item, 'effect'))}:${formatValue(ownProp(item, 'param'))}:${formatValue(ownProp(item, 'line'))}`
         if (seen.has(key)) throw new Error(`Duplicate referenceInputs target ${key}`)
         seen.add(key)
 
@@ -1131,6 +1163,9 @@ export function legacy150OverwrittenEmitters(ast) {
  * (`migration 5` / `camera(...)`) before the body of a 1.x program.
  */
 export function migratedLineOffset(raw1x, migrated2x) {
+    if (typeof raw1x !== 'string' || typeof migrated2x !== 'string') {
+        throw new TypeError('migratedLineOffset requires raw1x and migrated2x strings')
+    }
     const rawLines = raw1x.split('\n')
     const migLines = migrated2x.split('\n')
     let inserted = 0
@@ -1210,12 +1245,19 @@ function resolveStateSizeInput(item, src, overwrittenMap, lineOffset = 0) {
  * match with the emitters whose `stateSize` 1.5.0 overwrote to split-brain 256.
  */
 export function stateSizeInputProblems(cases, readCase) {
+    if (!isDenseArray(cases)) {
+        throw new TypeError('stateSizeInputProblems requires a dense cases array')
+    }
+    if (typeof readCase !== 'function') {
+        throw new TypeError('stateSizeInputProblems requires a readCase function')
+    }
     const problems = []
     for (const entry of cases) {
-        const id = entry.ids[0].id
-        const raw = readCase(entry.file)
+        const id = firstCaseId(entry, 'stateSizeInputProblems')
+        const entryFile = ownProp(entry, 'file')
+        const raw = readCase(entryFile)
         if (typeof raw !== 'string') {
-            problems.push(`${id}: missing case file ${entry.file}`)
+            problems.push(`${id}: missing case file ${formatValue(entryFile)}`)
             continue
         }
         const dsl2x = migrate(raw).source
@@ -1227,21 +1269,22 @@ export function stateSizeInputProblems(cases, readCase) {
         const ast2x = parse(src2x.tokens)
         const overwritten2x = legacy150OverwrittenEmitters(ast2x)
 
-        if (entry.stateSizeInputs === undefined) {
+        const rawStateSizeInputs = ownProp(entry, 'stateSizeInputs')
+        if (rawStateSizeInputs === undefined) {
             if (overwritten1x.size > 0 || overwritten2x.size > 0) {
                 problems.push(`${id}: missing stateSizeInputs for 1.5.0-overwritten pointsEmit at line(s) ${[...overwritten1x.keys()].join(', ')}`)
             }
             continue
         }
-        if (!Array.isArray(entry.stateSizeInputs) || entry.stateSizeInputs.length === 0) {
+        if (!isDenseArray(rawStateSizeInputs) || rawStateSizeInputs.length === 0) {
             problems.push(`${id}: stateSizeInputs must be a non-empty array when present`)
             continue
         }
         const seen = new Set()
         const covered1x = new Set()
         const covered2x = new Set()
-        for (const item of entry.stateSizeInputs) {
-            const key = `${item?.effect}:${item?.param}:${item?.line}`
+        for (const item of rawStateSizeInputs) {
+            const key = `${formatValue(ownProp(item, 'effect'))}:${formatValue(ownProp(item, 'param'))}:${formatValue(ownProp(item, 'line'))}`
             if (seen.has(key)) {
                 problems.push(`${id}: duplicate stateSizeInputs target ${key}`)
                 continue
@@ -1281,15 +1324,29 @@ export function stateSizeInputProblems(cases, readCase) {
  * split-brain (256x256 textures + uniform stateSize = N) and framing coverage
  * measures identical scenes. Returns `program` unchanged when absent.
  */
-export function applyStateSizeInputs(program, stateSizeInputs, { lineOffset = 0 } = {}) {
-    if (!stateSizeInputs || stateSizeInputs.length === 0) return program
+export function applyStateSizeInputs(program, stateSizeInputs, options = {}) {
+    if (typeof program !== 'string') {
+        throw new TypeError('applyStateSizeInputs requires a program string')
+    }
+    if (options !== undefined && options !== null && !isPlainObject(options)) {
+        throw new TypeError('applyStateSizeInputs options must be a plain object')
+    }
+    const lineOffset = ownOrDefault(options, 'lineOffset', 0)
+    if (!Number.isSafeInteger(lineOffset) || lineOffset < 0) {
+        throw new RangeError(`applyStateSizeInputs lineOffset must be a non-negative safe integer (got ${formatValue(lineOffset)})`)
+    }
+    if (stateSizeInputs === undefined || stateSizeInputs === null) return program
+    if (!isDenseArray(stateSizeInputs)) {
+        throw new TypeError('applyStateSizeInputs requires a dense stateSizeInputs array')
+    }
+    if (stateSizeInputs.length === 0) return program
     const src = new SourceSpans(program)
     const ast = parse(src.tokens)
     const overwrittenMap = legacy150OverwrittenEmitters(ast)
     const seen = new Set()
     const edits = []
     for (const item of stateSizeInputs) {
-        const key = `${item?.effect}:${item?.param}:${item?.line}`
+        const key = `${formatValue(ownProp(item, 'effect'))}:${formatValue(ownProp(item, 'param'))}:${formatValue(ownProp(item, 'line'))}`
         if (seen.has(key)) throw new Error(`Duplicate stateSizeInputs target ${key}`)
         seen.add(key)
         const resolved = resolveStateSizeInput(item, src, overwrittenMap, lineOffset)
@@ -1450,25 +1507,36 @@ function resolveSurfaceInput(entry, ast, migAst, migReport, check) {
  * generator was retired and rewritten by a `mergeEffect` migration.
  */
 export function surfaceInputProblems(cases, readCase, check) {
+    if (!isDenseArray(cases)) {
+        throw new TypeError('surfaceInputProblems requires a dense cases array')
+    }
+    if (typeof readCase !== 'function') {
+        throw new TypeError('surfaceInputProblems requires a readCase function')
+    }
+    if (!isPlainObject(check)) {
+        throw new TypeError('surfaceInputProblems requires a check object')
+    }
     const problems = []
     for (const entry of cases) {
-        const id = entry.ids[0].id
-        if (entry.surfaceInputs === undefined) continue
-        if (!Array.isArray(entry.surfaceInputs) || entry.surfaceInputs.length === 0) {
+        const id = firstCaseId(entry, 'surfaceInputProblems')
+        const rawSurfaceInputs = ownProp(entry, 'surfaceInputs')
+        if (rawSurfaceInputs === undefined) continue
+        if (!isDenseArray(rawSurfaceInputs) || rawSurfaceInputs.length === 0) {
             problems.push(`${id}: surfaceInputs must be a non-empty array when present`)
             continue
         }
-        const program = readCase(entry.file)
+        const entryFile = ownProp(entry, 'file')
+        const program = readCase(entryFile)
         if (typeof program !== 'string') {
-            problems.push(`${id}: missing case file ${entry.file}`)
+            problems.push(`${id}: missing case file ${formatValue(entryFile)}`)
             continue
         }
         const ast = parse(lex(program))
         const mig = migrate(program)
         const migAst = parse(lex(mig.source))
         const seen = new Set()
-        for (const item of entry.surfaceInputs) {
-            const key = `${item?.effect}:${item?.param}:${item?.line}`
+        for (const item of rawSurfaceInputs) {
+            const key = `${formatValue(ownProp(item, 'effect'))}:${formatValue(ownProp(item, 'param'))}:${formatValue(ownProp(item, 'line'))}`
             if (seen.has(key)) {
                 problems.push(`${id}: duplicate surfaceInputs target ${key}`)
                 continue
@@ -1488,41 +1556,76 @@ export function surfaceInputProblems(cases, readCase, check) {
  */
 export function validateSurfaceCaptureAndBinding(captured, legBinding, expected) {
     const problems = []
-    if (!captured || typeof captured !== 'object') return ['missing captured surface metadata']
-    if (!legBinding || typeof legBinding !== 'object') return ['missing leg surface binding metadata']
-    if (captured.version !== expected.referenceVersion || captured.source !== expected.referenceGitHash) {
-        problems.push(`provenance mismatch: got ${captured.version}@${captured.source}, expected ${expected.referenceVersion}@${expected.referenceGitHash}`)
+    if (!isPlainObject(captured)) return ['missing captured surface metadata']
+    if (!isPlainObject(legBinding)) return ['missing leg surface binding metadata']
+    if (!isPlainObject(expected)) return ['missing expected surface capture metadata']
+
+    const capVersion = ownProp(captured, 'version')
+    const capSource = ownProp(captured, 'source')
+    const capEffect = ownProp(captured, 'effect')
+    const capParam = ownProp(captured, 'param')
+    const capSurface = ownProp(captured, 'surface')
+    const capWidth = ownProp(captured, 'width')
+    const capHeight = ownProp(captured, 'height')
+    const capFormat = ownProp(captured, 'format')
+    const capByteLength = ownProp(captured, 'byteLength')
+    const capSha256 = ownProp(captured, 'sha256')
+    const capNonZeroTexels = ownProp(captured, 'nonZeroTexels')
+    const capMinValue = ownProp(captured, 'minValue')
+    const capMaxValue = ownProp(captured, 'maxValue')
+
+    const legWidth = ownProp(legBinding, 'width')
+    const legHeight = ownProp(legBinding, 'height')
+    const legFormat = ownProp(legBinding, 'format')
+    const legUploadedSha256 = ownProp(legBinding, 'uploadedSha256')
+    const legReadbackSha256 = ownProp(legBinding, 'readbackSha256')
+
+    const expVersion = ownProp(expected, 'referenceVersion')
+    const expGitHash = ownProp(expected, 'referenceGitHash')
+    const expEffect = ownProp(expected, 'effect')
+    const expParam = ownProp(expected, 'param')
+    const expSurface = ownProp(expected, 'surface')
+    const expWidth = ownProp(expected, 'width')
+    const expHeight = ownProp(expected, 'height')
+
+    if (capVersion !== expVersion || capSource !== expGitHash) {
+        problems.push(`provenance mismatch: got ${formatValue(capVersion)}@${formatValue(capSource)}, expected ${formatValue(expVersion)}@${formatValue(expGitHash)}`)
     }
-    if (captured.effect !== expected.effect || captured.param !== expected.param || captured.surface !== expected.surface) {
-        problems.push(`target mismatch: got ${captured.effect}.${captured.param}(${captured.surface}), expected ${expected.effect}.${expected.param}(${expected.surface})`)
+    if (capEffect !== expEffect || capParam !== expParam || capSurface !== expSurface) {
+        problems.push(`target mismatch: got ${formatValue(capEffect)}.${formatValue(capParam)}(${formatValue(capSurface)}), expected ${formatValue(expEffect)}.${formatValue(expParam)}(${formatValue(expSurface)})`)
     }
-    if (captured.width !== expected.width || captured.height !== expected.height) {
-        problems.push(`capture dimensions mismatch: got ${captured.width}x${captured.height}, expected ${expected.width}x${expected.height}`)
+    if (capWidth !== expWidth || capHeight !== expHeight) {
+        problems.push(`capture dimensions mismatch: got ${formatValue(capWidth)}x${formatValue(capHeight)}, expected ${formatValue(expWidth)}x${formatValue(expHeight)}`)
     }
-    if (captured.format !== 'rgba16f') {
-        problems.push(`capture format must preserve lossless rgba16f precision (got ${captured.format})`)
+    if (capFormat !== 'rgba16f') {
+        problems.push(`capture format must preserve lossless rgba16f precision (got ${formatValue(capFormat)})`)
     }
-    const expectedBytes = expected.width * expected.height * 8
-    if (captured.byteLength !== expectedBytes) {
-        problems.push(`capture byteLength mismatch: got ${captured.byteLength}, expected ${expectedBytes}`)
+    const expectedBytes = typeof expWidth === 'number' && typeof expHeight === 'number' ? expWidth * expHeight * 8 : Number.NaN
+    if (capByteLength !== expectedBytes) {
+        problems.push(`capture byteLength mismatch: got ${formatValue(capByteLength)}, expected ${expectedBytes}`)
     }
-    if (!SHA256_HEX.test(captured.sha256 || '')) {
-        problems.push(`capture sha256 is invalid: ${captured.sha256}`)
+    if (typeof capSha256 !== 'string' || !SHA256_HEX.test(capSha256)) {
+        problems.push(`capture sha256 is invalid: ${formatValue(capSha256)}`)
     }
-    if (!(captured.nonZeroTexels > 0) || !(typeof captured.minValue === 'number' && typeof captured.maxValue === 'number' && captured.maxValue > captured.minValue)) {
-        problems.push(`captured surface is constant or degenerate (nonZeroTexels=${captured.nonZeroTexels}, range=[${captured.minValue}, ${captured.maxValue}])`)
+    if (
+        typeof capNonZeroTexels !== 'number' || !Number.isFinite(capNonZeroTexels) || !(capNonZeroTexels > 0) ||
+        typeof capMinValue !== 'number' || !Number.isFinite(capMinValue) ||
+        typeof capMaxValue !== 'number' || !Number.isFinite(capMaxValue) ||
+        !(capMaxValue > capMinValue)
+    ) {
+        problems.push(`captured surface is constant or degenerate (nonZeroTexels=${formatValue(capNonZeroTexels)}, range=[${formatValue(capMinValue)}, ${formatValue(capMaxValue)}])`)
     }
-    if (legBinding.width !== captured.width || legBinding.height !== captured.height) {
-        problems.push(`leg binding dimensions mismatch: got ${legBinding.width}x${legBinding.height}, expected ${captured.width}x${captured.height}`)
+    if (legWidth !== capWidth || legHeight !== capHeight) {
+        problems.push(`leg binding dimensions mismatch: got ${formatValue(legWidth)}x${formatValue(legHeight)}, expected ${formatValue(capWidth)}x${formatValue(capHeight)}`)
     }
-    if (legBinding.format !== 'rgba16f') {
-        problems.push(`leg binding format must be rgba16f (got ${legBinding.format})`)
+    if (legFormat !== 'rgba16f') {
+        problems.push(`leg binding format must be rgba16f (got ${formatValue(legFormat)})`)
     }
-    if (legBinding.uploadedSha256 !== captured.sha256) {
-        problems.push(`leg binding uploadedSha256 mismatch: got ${legBinding.uploadedSha256}, expected ${captured.sha256}`)
+    if (legUploadedSha256 !== capSha256) {
+        problems.push(`leg binding uploadedSha256 mismatch: got ${formatValue(legUploadedSha256)}, expected ${formatValue(capSha256)}`)
     }
-    if (legBinding.readbackSha256 !== captured.sha256) {
-        problems.push(`leg binding readbackSha256 mismatch: got ${legBinding.readbackSha256}, expected ${captured.sha256}`)
+    if (legReadbackSha256 !== capSha256) {
+        problems.push(`leg binding readbackSha256 mismatch: got ${formatValue(legReadbackSha256)}, expected ${formatValue(capSha256)}`)
     }
     return problems
 }
@@ -1532,8 +1635,8 @@ export function validateSurfaceCaptureAndBinding(captured, legBinding, expected)
  * of a 1.x program so it executes under the 1.x legacy edition on the 2.x runtime.
  */
 export function addShaders1Pragma(program) {
-    if (typeof program !== 'string' || !/^search [^\n]*\n/.test(program)) {
-        throw new Error('addShaders1Pragma requires a program starting with a search directive')
+    if (typeof program !== 'string' || program.includes('\0') || !/^search [^\n]*\n/.test(program)) {
+        throw new Error('addShaders1Pragma requires a program starting with a search directive without NUL bytes')
     }
     if (/^shaders\s+/m.test(program)) {
         throw new Error('Program already declares a shaders pragma')
