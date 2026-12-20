@@ -269,11 +269,13 @@ export function parseStarterArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseStarterArgs requires an argument array')
     }
-    const args = { writeExpected: false, skipGitCheck: false }
     for (let i = 0; i < argv.length; i++) {
         if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseStarterArgs entries must be strings')
         }
+    }
+    const args = { writeExpected: false, skipGitCheck: false }
+    for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (arg === '--write-expected') {
             if (args.writeExpected) {

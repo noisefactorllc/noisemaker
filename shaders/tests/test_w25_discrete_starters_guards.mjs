@@ -180,3 +180,17 @@ test('check-w25-discrete-ints flags inverted/out-of-range int bounds, non-string
     assert.equal(discreteIntsMod.isDirectEntry(scriptPath), true)
     assert.equal(discreteIntsMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
 })
+
+test('check-w25-starters validates trailing CLI entries and sparse holes upfront', () => {
+    assert.throws(() => parseStarterArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseStarterArgs(['--write-expected', '--write-expected', 123]), TypeError)
+    assert.throws(() => parseStarterArgs(['--skip-git-check', '--skip-git-check', 123]), TypeError)
+    const trailingHole = ['--unknown', undefined]
+    delete trailingHole[1]
+    Object.defineProperty(Array.prototype, 1, { value: '--skip-git-check', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseStarterArgs(trailingHole), TypeError)
+    } finally {
+        delete Array.prototype[1]
+    }
+})
