@@ -8,7 +8,7 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
 function formatDiagnosticValue(value) {
-    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
     if (typeof value === 'bigint') return `${value}n`
     try {
         const json = JSON.stringify(value)
@@ -62,8 +62,8 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
     }
     if (otherFields) {
         for (let i = 0; i < otherFields.length; i++) {
-            if (!Object.hasOwn(otherFields, i) || typeof otherFields[i] !== 'string' || !otherFields[i].trim()) {
-                throw new TypeError('pinCaseErrors otherFields entries must be non-empty strings')
+            if (!Object.hasOwn(otherFields, i) || typeof otherFields[i] !== 'string' || !otherFields[i].trim() || otherFields[i].includes('\0')) {
+                throw new TypeError('pinCaseErrors otherFields entries must be non-empty strings without NUL bytes')
             }
         }
     }
@@ -102,7 +102,7 @@ export function pinCaseErrors(pinCase, target, otherFields = null) {
  * @returns {{webgl2: object, webgpu: object}}
  */
 export function baselineForGpu(pinFile, gpu) {
-    if (typeof gpu !== 'string' || !gpu.trim()) throw new Error('The GPU could not be identified, so no pin baseline applies')
+    if (typeof gpu !== 'string' || !gpu.trim() || gpu.includes('\0')) throw new Error('The GPU could not be identified, so no pin baseline applies')
     const rawBaselines = ownProp(pinFile, 'baselines')
     const baselines = isRecord(rawBaselines) ? rawBaselines : null
     const rawBaseline = baselines && Object.hasOwn(baselines, gpu) ? baselines[gpu] : null
@@ -121,12 +121,12 @@ export function withGpuBaseline(pinFile, pin) {
         throw new TypeError('withGpuBaseline pinFile must be a plain object or nullish')
     }
     const pinGpu = ownProp(pin, 'gpu')
-    if (!isRecord(pin) || typeof pinGpu !== 'string' || !pinGpu.trim()) {
+    if (!isRecord(pin) || typeof pinGpu !== 'string' || !pinGpu.trim() || pinGpu.includes('\0')) {
         throw new Error('The GPU could not be identified, so no pin baseline can be recorded')
     }
     const pinCase = ownProp(pin, 'case')
-    if (typeof pinCase !== 'string' || !pinCase.trim()) {
-        throw new TypeError('withGpuBaseline requires a non-empty pin.case string')
+    if (typeof pinCase !== 'string' || !pinCase.trim() || pinCase.includes('\0')) {
+        throw new TypeError('withGpuBaseline requires a non-empty pin.case string without NUL bytes')
     }
     const pinResolution = ownProp(pin, 'resolution')
     const sameCase = ownProp(pinFile, 'case') === pinCase &&
@@ -220,6 +220,9 @@ export function rowsInOrder(data, width, height, from, to) {
     const isByteView = data instanceof Uint8Array || data instanceof Uint8ClampedArray
     if (!(Array.isArray(data) || isByteView)) {
         throw new TypeError('rowsInOrder requires array or Uint8Array/Uint8ClampedArray RGBA8 byte data')
+    }
+    if (isByteView && data.buffer?.detached) {
+        throw new TypeError('rowsInOrder requires attached RGBA8 byte data')
     }
     const rowBytes = width * 4
     const expectedBytes = rowBytes * height

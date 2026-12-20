@@ -244,3 +244,42 @@ test('withGpuBaseline rejects shared invalid resolutions and baselineForGpu reje
     assert.throws(() => baselineForGpu(validExisting, '   '), /GPU could not be identified/)
     assert.throws(() => baselineForGpu(validExisting, '\t\n'), /GPU could not be identified/)
 })
+
+test('pin-baselines rejects detached RGBA8 buffers and NUL-byte GPU, case, and otherFields entries', () => {
+    const detachedU8 = new Uint8Array(4)
+    structuredClone(detachedU8, { transfer: [detachedU8.buffer] })
+    const detachedClamped = new Uint8ClampedArray(4)
+    structuredClone(detachedClamped, { transfer: [detachedClamped.buffer] })
+
+    assert.throws(
+        () => rowsInOrder(detachedU8, 1, 1, 'top-down', 'top-down'),
+        (err) => err instanceof TypeError && /attached/i.test(err.message),
+    )
+    assert.throws(
+        () => rowsInOrder(detachedClamped, 1, 1, 'top-down', 'bottom-up'),
+        (err) => err instanceof TypeError && /attached/i.test(err.message),
+    )
+    assert.throws(
+        () => compareFrame('webgl2', {}, { width: 1, height: 1, data: detachedU8 }),
+        (err) => err instanceof TypeError && /attached/i.test(err.message),
+    )
+
+    assert.throws(() => baselineForGpu({ baselines: {} }, 'GPU\0bad'), /GPU could not be identified/)
+    assert.throws(
+        () => withGpuBaseline(null, { case: 'c', resolution: [1, 1], gpu: 'GPU\0bad', webgl2: {}, webgpu: {} }),
+        /GPU could not be identified/,
+    )
+    assert.throws(
+        () => withGpuBaseline(null, { case: 'c\0bad', resolution: [1, 1], gpu: 'GPU-A', webgl2: {}, webgpu: {} }),
+        TypeError,
+    )
+    assert.throws(
+        () => pinCaseErrors({
+            effects: ['synth/noise'],
+            dsl: 'noise().write(o0)\nrender(o0)',
+            surface: 'o0',
+            resolution: [4, 4],
+        }, 'synth/noise', ['custom\0field']),
+        TypeError,
+    )
+})
