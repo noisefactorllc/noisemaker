@@ -6,7 +6,16 @@ import fs from 'fs'
 import { isDeepStrictEqual } from 'node:util'
 
 function formatVal(value) {
-  return typeof value === 'symbol' ? value.toString() : String(value)
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url))

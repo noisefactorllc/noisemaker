@@ -30,6 +30,18 @@ test('checkEnums formats Symbol values safely, compares non-JSON mask shapes, an
 
     const sparseUpdate = sparseWithProto(1, { 0: '--update' })
     assert.throws(() => parseCheckEnumsArgs(sparseUpdate), TypeError)
+
+    const nullProto = Object.create(null)
+    const throwingVal = { toString() { throw new Error('boom') } }
+    for (const bad of [nullProto, throwingVal]) {
+        const enumNullDiffs = compare({ Mode: { A: bad } }, { Mode: { A: 1 } })
+        assert.equal(enumNullDiffs.length, 1)
+        assert.match(enumNullDiffs[0], /Enum Mode differs for A:/)
+
+        const maskNullDiffs = compareMasks({ M: bad }, { M: [1, 1, 1] })
+        assert.equal(maskNullDiffs.length, 1)
+        assert.match(maskNullDiffs[0], /Mask M shape differs:/)
+    }
 })
 
 test('check-w25-noise-range rejects sparse argv entries and sparse flag values', () => {
