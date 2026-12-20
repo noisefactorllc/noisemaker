@@ -1326,13 +1326,19 @@ backend packers consume the strings above by length and starting lane.
 
 The `{type: "byte"}` form writes each entry at its own `offset` and `size`
 through helpers on the shared `Backend` base class, which both backend packers
-call. The buffer size rounds `structSize`, or the last `offset + size` when that
-is absent, up to 16 bytes. An entry may omit `components` and then fills its
-whole slot capacity. The packer writes `int` and `uint` entries as signed and
+call. The buffer size rounds `structSize`, or the maximum `offset + size` across
+all entries when `structSize` is absent, up to a 16-byte multiple with a 16-byte
+minimum floor. Each entry writes `Math.min(components, capacity, inputLength)`
+lanes, where `capacity` is `Math.floor(size / 4)`, `components` defaults to
+`capacity` when omitted, and `inputLength` is `value.length` for an array or
+typed array (excluding `DataView`) or 1 for a scalar number or boolean; omitting
+`components` therefore remains bounded by both slot capacity and input length.
+Each written component converts through `Number()` (so boolean `true` writes 1
+and `false` writes 0). The packer writes `int` and `uint` entries as signed and
 unsigned 32-bit integers after `Math.round()`. The float types use 32-bit
 floats. A nine-value `mat3` in a twelve-lane slot pads each column, so column
-starts fall on lanes 0, 4, and 8. The packer leaves an entry with no numeric or
-numeric-array value at zero.
+starts fall on lanes 0, 4, and 8. The packer leaves an entry whose value is
+neither an array/typed array, a number, nor a boolean at zero.
 
 `validateEffectDefinition()` structurally checks uniform-layout slot/byte
 forms, including component strings out of `xyzw` order (`yx`) and duplicate
@@ -1624,7 +1630,7 @@ Formal value contracts:
 
 | Type | DSL form and resolution |
 |---|---|
-| numeric/general | number, boolean->`0/1`, enum member, matching bare enum/choice identifier, state identifier, automation, or default. The validator clamps a finite number to present `min/max`. A number that is not finite produces `S002` (`got <value>, requires a finite number`) and stores the fallback — the resolved value of the global named by the spec's `defaultFrom`, when the spec declares one, otherwise the default. |
+| numeric/general | number, boolean->`0/1`, enum member, matching bare enum/choice identifier, state identifier, automation, or default. The validator clamps a finite number to present `min/max`. A number that is not finite produces `S002` (`got <value>, requires a finite number`) and stores the fallback: when the spec declares `defaultFrom`, the already-resolved value of that referenced argument in `args` if it was resolved earlier in parameter declaration order, or `def.default` when it is still `undefined`; otherwise `def.default`. |
 | `member` | Normally an enum member/bare enum identifier. The validator stores a numeric value after enum resolution. |
 | `surface` | `oN`, `sN`, `xyzN`, `velN`, `rgbaN`, `meshN`, `none`, `read(surface)`, or nested call/chain producing a temp. The validator rejects quoted strings. |
 | `volume` | `vol0`-`vol7`, `none`, or single-argument `read3d(volN)` |
@@ -1853,9 +1859,12 @@ Numeric input pass/fail is measurable:
 - Input below `min` or above `max` is clamped and emits `S002`. Compilation still
   succeeds because `S002` is a warning.
 - An input that is not a finite number is not clamped. It emits `S002` with
-  `requires a finite number` and stores the fallback — the resolved value of the
-  global named by the spec's `defaultFrom`, when the spec declares one,
-  otherwise the default. A literal division by zero is the common source.
+  `requires a finite number` and stores the fallback: when the spec declares
+  `defaultFrom`, the validator reads the already-resolved value of that
+  referenced argument in `args` if it was resolved earlier in parameter
+  declaration order, and falls back to `def.default` when it is still
+  `undefined`; otherwise it stores `def.default`. A literal division by zero is
+  the common source.
 - A strict authoring gate should require zero `S002` diagnostics rather than
   treating clamping as success.
 - An `int` test value in `testUniformResponsiveness` is rounded. Normal DSL
