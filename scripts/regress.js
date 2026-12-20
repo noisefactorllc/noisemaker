@@ -46,11 +46,13 @@ export function parseArgs(argv = process.argv.slice(2)) {
   if (!Array.isArray(argv)) {
     throw new TypeError('argv must be an array')
   }
-  let help = false
   for (let i = 0; i < argv.length; i++) {
     if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
       throw new TypeError('CLI arguments must be strings')
     }
+  }
+  let help = false
+  for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--help' || arg === '-h') {
       help = true
@@ -214,7 +216,7 @@ print(json.dumps(data[:, :, 0].tolist()))
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-  if (typeof argv1 !== 'string' || !argv1) return false
+  if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
   const selfPath = fileURLToPath(import.meta.url)
   const entryPath = path.resolve(argv1)
   if (entryPath === selfPath) return true

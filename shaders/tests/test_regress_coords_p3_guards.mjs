@@ -126,3 +126,15 @@ test('regress.js safely handles throwing pyError.message getters, preserves own-
     assert.equal(regressMod.isDirectEntry({}), false)
     assert.equal(regressMod.isDirectEntry(123), false)
 })
+
+test('regress.js validates dense string CLI args upfront and guards isDirectEntry NUL bytes', () => {
+    assert.throws(() => parseArgs(['--unknown', 123]), TypeError)
+    const sparse = ['--unknown', 'drop']
+    delete sparse[1]
+    assert.throws(() => parseArgs(sparse), TypeError)
+    assert.throws(() => parseArgs(['--unknown']), /Unknown argument: --unknown/)
+
+    assert.equal(regressMod.isDirectEntry('/tmp/regress\0.js'), false)
+    assert.equal(regressMod.isDirectEntry(Buffer.from('scripts/regress.js')), false)
+    assert.equal(regressMod.isDirectEntry(fileURLToPath(new URL('../../scripts/regress.js', import.meta.url))), true)
+})
