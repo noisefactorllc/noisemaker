@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import { SimulationClock } from '../src/runtime/simulation-clock.js'
 import { currentLightInView, modeOf, nearOutput, OUTPUTS, provable } from './camera-migration-projection.mjs'
 import { disposeCaseRenderer, renderCaseAtFrame, runIsolatedCase } from './framing-corpus-lifecycle.mjs'
 import { installMatchedParticleWorkload, readMatchedParticleCount } from './matched-particle-workload.js'
@@ -394,6 +395,35 @@ test('framing-corpus-lifecycle rejects primitive/array pipeline or backend and g
     } finally {
         for (const k of Object.keys(protoKeys)) delete Object.prototype[k]
     }
+
+    // Real SimulationClock exposes stepsSinceStart as a class prototype getter and must enforce the single-frame check
+    const makeRealClockRenderer = (stepsToAdvance) => {
+        const backend = { beginFrame() {}, executePass() {} }
+        const clock = new SimulationClock(10)
+        const pipeline = {
+            frameIndex: 0,
+            backend,
+            graph: { passes: [{}] },
+            globalUniforms: { frame: 0, time: 0 },
+            clock,
+        }
+        return {
+            pipeline,
+            async render() {
+                for (let k = 0; k < stepsToAdvance; k++) {
+                    clock.advance(0.1 + k * clock.stepSize)
+                }
+                backend.beginFrame({ globalUniforms: { frame: 0, time: 0 } })
+                backend.executePass()
+                pipeline.frameIndex = 1
+            },
+        }
+    }
+    await renderCaseAtFrame(makeRealClockRenderer(1), 0, 0)
+    await assert.rejects(
+        () => renderCaseAtFrame(makeRealClockRenderer(2), 0, 0),
+        /Expected single-frame simulation render \(stepsSinceStart in \{0, 1\}\), got 2/,
+    )
 
     // matched-particle-workload must reject NUL bytes in particle texture IDs and surface.read IDs
     const nulTexPipeline = {

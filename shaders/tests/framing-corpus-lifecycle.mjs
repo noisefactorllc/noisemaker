@@ -12,6 +12,18 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function readClassOrOwnProp(obj, key) {
+    if (!isPlainRecord(obj)) return undefined
+    let cur = obj
+    while (cur && cur !== Object.prototype) {
+        if (Object.hasOwn(cur, key)) {
+            return obj[key]
+        }
+        cur = Object.getPrototypeOf(cur)
+    }
+    return undefined
+}
+
 function ownOr(obj, key, fallback) {
     const value = ownProp(obj, key)
     return value === undefined ? fallback : value
@@ -161,7 +173,7 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     if (frameIndexAfter !== expectedFrame + 1) {
         throw new Error(`Expected pipeline.frameIndex === ${expectedFrame + 1} after render, got ${formatVal(frameIndexAfter)}`)
     }
-    const clockSteps = ownProp(pipeline.clock, 'stepsSinceStart')
+    const clockSteps = readClassOrOwnProp(pipeline.clock, 'stepsSinceStart')
     if (clockSteps !== undefined) {
         if (typeof clockSteps !== 'number' || !Number.isSafeInteger(clockSteps) || clockSteps < 0 || clockSteps > 1) {
             throw new Error(`Expected single-frame simulation render (stepsSinceStart in {0, 1}), got ${formatVal(clockSteps)}`)
