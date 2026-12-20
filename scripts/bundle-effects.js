@@ -30,21 +30,47 @@ const distDir = path.join(repoRoot, 'dist', 'effects')
 
 const manifestPath = path.join(effectsDir, 'manifest.json')
 
+const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function readDefProp(obj, key) {
+    if (!isRecord(obj)) return undefined
+    for (let cur = obj; cur && cur !== Object.prototype; cur = Object.getPrototypeOf(cur)) {
+        if (Object.hasOwn(cur, key)) return Reflect.get(cur, key, obj)
+    }
+    return undefined
+}
+
+function hasDefTag(effectDef, tag) {
+    const tags = readDefProp(effectDef, 'tags')
+    if (!Array.isArray(tags)) return false
+    for (let i = 0; i < tags.length; i++) {
+        if (Object.hasOwn(tags, i) && tags[i] === tag) return true
+    }
+    return false
+}
+
 /**
  * Check if effect is a starter (generator) - no input texture required
  */
-function isStarterEffect(effectDef) {
-    if (!effectDef) return false
+export function isStarterEffect(effectDef) {
+    if (!isRecord(effectDef)) return false
 
     // Check tags for 'starter'
-    if (effectDef.tags && effectDef.tags.includes('starter')) return true
+    if (hasDefTag(effectDef, 'starter')) return true
 
     // Check if it has no inputTex in passes
-    if (effectDef.passes) {
-        for (const pass of effectDef.passes) {
-            if (pass.inputs) {
-                const inputs = Object.values(pass.inputs)
-                if (inputs.includes('inputTex')) return false
+    const passes = readDefProp(effectDef, 'passes')
+    if (Array.isArray(passes)) {
+        for (let i = 0; i < passes.length; i++) {
+            if (!Object.hasOwn(passes, i)) continue
+            const inputs = readDefProp(passes[i], 'inputs')
+            if (isRecord(inputs)) {
+                if (Object.values(inputs).includes('inputTex')) return false
             }
         }
         return true
@@ -56,11 +82,12 @@ function isStarterEffect(effectDef) {
 /**
  * Return the name of an effect's primary surface parameter, if any.
  */
-function getPrimarySurfaceParam(effectDef) {
-    if (!effectDef || !effectDef.globals) return null
-    if (effectDef.globals.tex?.type === 'surface') return 'tex'
-    for (const [key, spec] of Object.entries(effectDef.globals)) {
-        if (spec?.type === 'surface') return key
+export function getPrimarySurfaceParam(effectDef) {
+    const globals = readDefProp(effectDef, 'globals')
+    if (!isRecord(globals)) return null
+    if (ownProp(ownProp(globals, 'tex'), 'type') === 'surface') return 'tex'
+    for (const [key, spec] of Object.entries(globals)) {
+        if (ownProp(spec, 'type') === 'surface') return key
     }
     return null
 }
@@ -68,48 +95,50 @@ function getPrimarySurfaceParam(effectDef) {
 /**
  * Check if effect has a surface input parameter
  */
-function hasTexSurfaceParam(effectDef) {
+export function hasTexSurfaceParam(effectDef) {
     return getPrimarySurfaceParam(effectDef) !== null
 }
 
 /**
  * Check if effect has explicit surface parameter (not inputTex default)
  */
-function hasExplicitTexParam(effectDef) {
+export function hasExplicitTexParam(effectDef) {
     const key = getPrimarySurfaceParam(effectDef)
-    return Boolean(key && effectDef.globals[key]?.default !== 'inputTex')
+    if (!key) return false
+    const globals = readDefProp(effectDef, 'globals')
+    return ownProp(ownProp(globals, key), 'default') !== 'inputTex'
 }
 
 /**
  * Check if effect is a 3D volume generator
  */
-function is3dGenerator(effectDef) {
-    if (!effectDef) return false
-    return effectDef.namespace === 'synth3d' ||
-           (effectDef.tags && effectDef.tags.includes('3d-gen'))
+export function is3dGenerator(effectDef) {
+    if (!isRecord(effectDef)) return false
+    return readDefProp(effectDef, 'namespace') === 'synth3d' || hasDefTag(effectDef, '3d-gen')
 }
 
 /**
  * Check if effect is a 3D processor
  */
-function is3dProcessor(effectDef) {
-    if (!effectDef) return false
-    return effectDef.namespace === 'filter3d' ||
-           (effectDef.tags && effectDef.tags.includes('3d-proc'))
+export function is3dProcessor(effectDef) {
+    if (!isRecord(effectDef)) return false
+    return readDefProp(effectDef, 'namespace') === 'filter3d' || hasDefTag(effectDef, '3d-proc')
 }
 
 /**
  * Get volume and geometry parameters from effect
  */
-function getVolGeoParams(effectDef) {
-    if (!effectDef || !effectDef.globals) {
+export function getVolGeoParams(effectDef) {
+    const globals = readDefProp(effectDef, 'globals')
+    if (!isRecord(globals)) {
         return { volParam: null, geoParam: null }
     }
     let volParam = null
     let geoParam = null
-    for (const [key, spec] of Object.entries(effectDef.globals)) {
-        if (spec.type === 'volume' && !volParam) volParam = key
-        if (spec.type === 'geometry' && !geoParam) geoParam = key
+    for (const [key, spec] of Object.entries(globals)) {
+        const type = ownProp(spec, 'type')
+        if (type === 'volume' && !volParam) volParam = key
+        if (type === 'geometry' && !geoParam) geoParam = key
     }
     return { volParam, geoParam }
 }
@@ -117,12 +146,14 @@ function getVolGeoParams(effectDef) {
 /**
  * Build DSL usage source for an effect - matches demo/shaders patterns
  */
-function buildDslSource(effectDef) {
-    if (!effectDef) return ''
+export function buildDslSource(effectDef) {
+    if (!isRecord(effectDef)) return ''
 
-    if (effectDef.namespace === 'flows' && effectDef.defaultProgram) return effectDef.defaultProgram
-    const namespace = effectDef.namespace
-    const funcName = effectDef.func
+    const namespace = readDefProp(effectDef, 'namespace')
+    const defaultProgram = readDefProp(effectDef, 'defaultProgram')
+    if (namespace === 'flows' && typeof defaultProgram === 'string' && defaultProgram) return defaultProgram
+    const funcName = readDefProp(effectDef, 'func')
+    if (typeof funcName !== 'string' || !funcName.trim()) return ''
 
     // Determine search directive
     let searchNs = namespace
@@ -257,13 +288,6 @@ function isSafeEffectSegment(value) {
         && !value.includes('\\')
         && value !== '.'
         && value !== '..'
-}
-
-const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
-const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
-const ownOrDefault = (obj, key, fallback) => {
-    const value = ownProp(obj, key)
-    return value === undefined ? fallback : value
 }
 
 export function loadEffectShaders(

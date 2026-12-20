@@ -3,7 +3,16 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { loadEffectShaders, buildEffectBundle, parseBundleEffectsArgs } from '../scripts/bundle-effects.js'
+import {
+    loadEffectShaders,
+    buildEffectBundle,
+    parseBundleEffectsArgs,
+    isStarterEffect,
+    getPrimarySurfaceParam,
+    hasExplicitTexParam,
+    getVolGeoParams,
+    buildDslSource,
+} from '../scripts/bundle-effects.js'
 import { parseBundleShadersArgs } from '../scripts/bundle-shaders.js'
 import { findReferencedPrograms, parseFindUnusedShadersArgs } from '../scripts/find-unused-shaders.js'
 import { copyShaderManifest, parseBundleSiteArgs } from '../scripts/bundle-site.js'
@@ -166,4 +175,55 @@ test('generate-portable-schema rejects sparse CLI argument arrays', () => {
         const sparse = new Array(1)
         assert.throws(() => parseGeneratePortableSchemaArgs(sparse), TypeError)
     })
+})
+
+test('bundle-effects definition helpers guard null specs, sparse/string tags, and Object.prototype pollution while preserving subclass props', () => {
+    // Null global specs and non-object inputs must not crash getVolGeoParams/isStarterEffect/buildDslSource
+    assert.deepEqual(getVolGeoParams({ globals: { bad: null, vol: { type: 'volume' }, geo: { type: 'geometry' } } }), {
+        volParam: 'vol',
+        geoParam: 'geo',
+    })
+    assert.deepEqual(getVolGeoParams({ globals: 'not-an-object' }), { volParam: null, geoParam: null })
+    assert.equal(isStarterEffect({ tags: 'starter', passes: [{ inputs: { tex: 'inputTex' } }] }), false)
+    assert.equal(isStarterEffect({ passes: [null, { inputs: 'bad' }, { inputs: { a: 'inputTex' } }] }), false)
+    assert.equal(buildDslSource({ namespace: 'synth' }), '')
+
+    // Sparse tags array must not match polluted Array.prototype[0]
+    withPrototypePollution(Array.prototype, { 0: 'starter' }, () => {
+        assert.equal(isStarterEffect({ tags: new Array(1), passes: [{ inputs: { tex: 'inputTex' } }] }), false)
+    })
+
+    // Object.prototype pollution must not hijack tags, passes, globals, tex, default, type, namespace, func, or defaultProgram
+    withPrototypePollution(Object.prototype, {
+        tags: ['starter', '3d-gen', '3d-proc'],
+        passes: [{ inputs: {} }],
+        globals: { tex: { type: 'surface', default: 'custom' } },
+        tex: { type: 'surface', default: 'custom' },
+        type: 'surface',
+        default: 'inputTex',
+        namespace: 'flows',
+        func: 'forged',
+        defaultProgram: 'forged()',
+    }, () => {
+        assert.equal(isStarterEffect({}), false)
+        assert.equal(getPrimarySurfaceParam({}), null)
+        assert.equal(getPrimarySurfaceParam({ globals: { a: {} } }), null)
+        assert.equal(hasExplicitTexParam({ globals: { tex: { type: 'surface' } } }), true)
+        assert.deepEqual(getVolGeoParams({}), { volParam: null, geoParam: null })
+        assert.equal(buildDslSource({}), '')
+        assert.equal(
+            buildDslSource({ namespace: 'filter', func: 'blur', passes: [{ inputs: { tex: 'inputTex' } }] }),
+            'search filter, synth\n\nnoise(seed: 1, ridges: true)\n  .blur()\n  .write(o0)\n\nrender(o0)',
+        )
+    })
+
+    // Subclass prototype getters/fields on Effect instances still work cleanly
+    class CustomEffect {
+        get namespace() { return 'synth' }
+        get func() { return 'myGen' }
+        get tags() { return ['starter'] }
+    }
+    const inst = new CustomEffect()
+    assert.equal(isStarterEffect(inst), true)
+    assert.equal(buildDslSource(inst), 'search synth\n\nmyGen()\n  .write(o0)\n\nrender(o0)')
 })
