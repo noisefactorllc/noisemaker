@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const DROPDOWNS_SCRIPT = path.join(REPO_ROOT, 'scripts/check-w25-dropdowns.mjs')
 const INPUT_TEXTURES_SCRIPT = path.join(REPO_ROOT, 'scripts/check-w25-input-textures.mjs')
 
 import {
@@ -41,6 +42,31 @@ test('check-w25-dropdowns rejects non-string CLI entries, non-plain options/base
     await assert.rejects(() => checkCatalogDropdowns('/repo', 'bad'), TypeError)
     await assert.rejects(() => checkCatalogDropdowns('/repo', { baseline: [] }), TypeError)
     await assert.rejects(() => checkCatalogDropdowns('/repo', { baseline: 'bad' }), TypeError)
+
+    const longChoices = Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`c${i}`, i]))
+    const nulOrderRes = checkDropdownSpec('synth/test', 'mode', {
+        choices: longChoices,
+        displayOrder: ['c0\0bad', ...Object.keys(longChoices).slice(1)],
+    })
+    assert.ok(nulOrderRes.problems.some((p) => p.includes('without NUL bytes')))
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-dropdowns-root-guards-'))
+    const fileRoot = path.join(tmpDir, 'not-a-dir')
+    const missingRoot = path.join(tmpDir, 'missing-dir')
+    try {
+        fs.writeFileSync(fileRoot, 'not a dir\n')
+        await assert.rejects(() => checkCatalogDropdowns(fileRoot), /requires an existing repoRoot directory/)
+        await assert.rejects(() => checkCatalogDropdowns(missingRoot), /requires an existing repoRoot directory/)
+
+        const cliMissing = spawnSync(process.execPath, [DROPDOWNS_SCRIPT, '--fixture', path.join(tmpDir, 'missing.json')], {
+            encoding: 'utf8',
+            timeout: 15000,
+        })
+        assert.equal(cliMissing.status, 1)
+        assert.match(cliMissing.stderr, /must be a regular file/)
+    } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
 })
 
 test('check-w25-input-textures rejects non-string CLI entries, non-plain options, non-array migrationEntries, and invalid repoRoot', async () => {

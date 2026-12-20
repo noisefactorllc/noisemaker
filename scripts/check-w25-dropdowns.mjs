@@ -48,6 +48,22 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 function formatChoiceName(value) {
     if (value === null || value === undefined) return ''
     if (typeof value === 'string') return value
@@ -238,8 +254,8 @@ export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
 
     for (let i = 0; i < order.length; i++) {
         const entry = Object.hasOwn(order, i) ? order[i] : undefined
-        if (typeof entry !== 'string' || entry.length === 0) {
-            problems.push(`${label}: displayOrder entries must be non-empty strings`)
+        if (typeof entry !== 'string' || entry.length === 0 || entry.includes('\0')) {
+            problems.push(`${label}: displayOrder entries must be non-empty strings without NUL bytes`)
             continue
         }
         if (entry.endsWith(':')) {
@@ -358,11 +374,14 @@ export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, options = {}) 
     if (baseline !== null && baseline !== undefined && (typeof baseline !== 'object' || Array.isArray(baseline))) {
         throw new TypeError('checkCatalogDropdowns baseline must be a plain object')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkCatalogDropdowns requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     let baselineDoc = baseline
     if (baselineDoc === null) {
         const baselinePath = path.join(repoRoot, BASELINE_RELATIVE)
-        if (fs.existsSync(baselinePath) && fs.statSync(baselinePath).isFile()) {
+        if (isRegularFile(baselinePath)) {
             const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
             if (!isRecord(parsed)) {
                 throw new TypeError(`Baseline file ${baselinePath} must contain a JSON object`)
@@ -470,7 +489,7 @@ async function main() {
 
     if (fixture !== null) {
         const resolvedPath = path.resolve(REPO_ROOT, fixture)
-        if (fs.existsSync(resolvedPath) && !fs.statSync(resolvedPath).isFile()) {
+        if (!isRegularFile(resolvedPath)) {
             console.error(`FAIL: ${resolvedPath} must be a regular file`)
             process.exit(1)
         }
