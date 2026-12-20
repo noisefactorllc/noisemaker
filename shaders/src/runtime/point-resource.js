@@ -306,6 +306,18 @@ function ownProp(obj, key) {
     return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function readInstanceProp(obj, key) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return undefined
+    let cur = obj
+    while (cur && cur !== Object.prototype) {
+        if (Object.hasOwn(cur, key)) {
+            return Reflect.get(cur, key, obj)
+        }
+        cur = Object.getPrototypeOf(cur)
+    }
+    return undefined
+}
+
 /**
  * Monotonic, non-reusing allocator for 32-bit objectIds and 48-bit per-object birthIds.
  * Preflights full batch capacity before advancing any counter.
@@ -434,15 +446,19 @@ export class PointIdAllocator {
  * explicitly converted.
  */
 export function assertGaussianRenderable(resource) {
-    if (!resource || typeof resource !== 'object') {
+    if (!resource || typeof resource !== 'object' || Array.isArray(resource)) {
         throw new TypeError('assertGaussianRenderable requires a PointResource instance')
     }
-    const attrs = resource.attributes || {}
-    if (resource.kind !== 'gaussians' || !attrs.scale || !attrs.rotation) {
+    const kind = readInstanceProp(resource, 'kind')
+    const rawAttrs = readInstanceProp(resource, 'attributes')
+    const attrs = rawAttrs && typeof rawAttrs === 'object' && !Array.isArray(rawAttrs) ? rawAttrs : {}
+    const hasScale = Boolean(ownProp(attrs, 'scale'))
+    const hasRotation = Boolean(ownProp(attrs, 'rotation'))
+    if (kind !== 'gaussians' || !hasScale || !hasRotation) {
         throw new PointResourceError(
             'Ordinary point resources cannot be rendered as Gaussians without explicit conversion supplying scale and rotation',
             'POINT_RESOURCE_NOT_GAUSSIAN',
-            { kind: resource.kind, hasScale: Boolean(attrs.scale), hasRotation: Boolean(attrs.rotation) }
+            { kind, hasScale, hasRotation }
         )
     }
     return true
@@ -457,65 +473,76 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     if (!operator || typeof operator !== 'object' || Array.isArray(operator)) {
         throw new PointOperatorContractError('Point operator must be an object')
     }
-    if (typeof operator.name !== 'string' || operator.name.trim().length === 0) {
+    const operatorName = ownProp(operator, 'name')
+    if (typeof operatorName !== 'string' || operatorName.trim().length === 0) {
         throw new PointOperatorContractError('Point operator requires a non-empty name')
     }
-    if (!VALID_TOPOLOGY_CHANGES.has(operator.topologyChange)) {
+    const topologyChange = ownProp(operator, 'topologyChange')
+    if (!VALID_TOPOLOGY_CHANGES.has(topologyChange)) {
         throw new PointOperatorContractError(
-            `Operator "${operator.name}" has invalid topologyChange "${formatValue(operator.topologyChange)}"`
+            `Operator "${operatorName}" has invalid topologyChange "${formatValue(topologyChange)}"`
         )
     }
 
     const toNameArray = (value, field) => {
         if (value === undefined) return []
         if (!Array.isArray(value)) {
-            throw new PointOperatorContractError(`Operator "${operator.name}" field "${field}" must be a string array`)
+            throw new PointOperatorContractError(`Operator "${operatorName}" field "${field}" must be a string array`)
         }
+        const out = []
         for (let i = 0; i < value.length; i++) {
             if (!Object.hasOwn(value, i) || typeof value[i] !== 'string' || value[i].length === 0) {
-                throw new PointOperatorContractError(`Operator "${operator.name}" field "${field}" must be a string array`)
+                throw new PointOperatorContractError(`Operator "${operatorName}" field "${field}" must be a string array`)
             }
+            out.push(value[i])
         }
-        return value
+        return out
     }
 
-    const reads = toNameArray(operator.reads, 'reads')
-    const writes = toNameArray(operator.writes, 'writes')
-    const drops = toNameArray(operator.drops, 'drops')
-    const createsRaw = operator.creates === undefined ? [] : operator.creates
+    const reads = toNameArray(ownProp(operator, 'reads'), 'reads')
+    const writes = toNameArray(ownProp(operator, 'writes'), 'writes')
+    const drops = toNameArray(ownProp(operator, 'drops'), 'drops')
+    const rawCreates = ownProp(operator, 'creates')
+    const createsRaw = rawCreates === undefined ? [] : rawCreates
     if (!Array.isArray(createsRaw)) {
-        throw new PointOperatorContractError(`Operator "${operator.name}" field "creates" must be an array`)
+        throw new PointOperatorContractError(`Operator "${operatorName}" field "creates" must be an array`)
     }
     const creates = []
     for (let i = 0; i < createsRaw.length; i++) {
         if (!Object.hasOwn(createsRaw, i)) {
-            throw new PointOperatorContractError(`Operator "${operator.name}" has invalid creates entry`)
+            throw new PointOperatorContractError(`Operator "${operatorName}" has invalid creates entry`)
         }
         const entry = createsRaw[i]
         if (typeof entry === 'string') {
             creates.push({ name: entry, format: 'rgba32f' })
             continue
         }
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry) || typeof entry.name !== 'string' || entry.name.length === 0) {
-            throw new PointOperatorContractError(`Operator "${operator.name}" has invalid creates entry`)
+        const entryName = ownProp(entry, 'name')
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry) || typeof entryName !== 'string' || entryName.length === 0) {
+            throw new PointOperatorContractError(`Operator "${operatorName}" has invalid creates entry`)
         }
-        assertRgbaPointFormat(entry.format, `operator "${operator.name}" creates.${entry.name}`)
-        creates.push({ name: entry.name, format: entry.format, defaultValue: entry.defaultValue })
+        const entryFormat = ownProp(entry, 'format')
+        assertRgbaPointFormat(entryFormat, `operator "${operatorName}" creates.${entryName}`)
+        creates.push({ name: entryName, format: entryFormat, defaultValue: ownProp(entry, 'defaultValue') })
     }
 
-    const preserves = operator.preserves === undefined ? 'all-untouched' : operator.preserves
+    const rawPreserves = ownProp(operator, 'preserves')
+    const preserves = rawPreserves === undefined ? 'all-untouched' : rawPreserves
+    let validatedPreserves = 'all-untouched'
     if (preserves !== 'all-untouched') {
         if (!Array.isArray(preserves)) {
             throw new PointOperatorContractError(
-                `Operator "${operator.name}" field "preserves" must be 'all-untouched' or a string array`
+                `Operator "${operatorName}" field "preserves" must be 'all-untouched' or a string array`
             )
         }
+        validatedPreserves = []
         for (let i = 0; i < preserves.length; i++) {
             if (!Object.hasOwn(preserves, i) || typeof preserves[i] !== 'string' || preserves[i].length === 0) {
                 throw new PointOperatorContractError(
-                    `Operator "${operator.name}" field "preserves" must be 'all-untouched' or a string array`
+                    `Operator "${operatorName}" field "preserves" must be 'all-untouched' or a string array`
                 )
             }
+            validatedPreserves.push(preserves[i])
         }
     }
 
@@ -529,9 +556,9 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     for (const item of creates) {
         if (createNames.has(item.name)) {
             throw new PointOperatorContractError(
-                `Operator "${operator.name}" declares duplicate create attribute "${item.name}"`,
+                `Operator "${operatorName}" declares duplicate create attribute "${item.name}"`,
                 'POINT_OPERATOR_CONFLICT',
-                { operator: operator.name, attribute: item.name }
+                { operator: operatorName, attribute: item.name }
             )
         }
         createNames.add(item.name)
@@ -539,12 +566,13 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
 
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const kind = Object.hasOwn(opts, 'kind') ? opts.kind : undefined
-    if (operator.requiresGaussian === true) {
+    const requiresGaussian = ownProp(operator, 'requiresGaussian') === true
+    if (requiresGaussian) {
         if (kind !== 'gaussians' || !existingNames.has('scale') || !existingNames.has('rotation')) {
             throw new PointResourceError(
-                `Operator "${operator.name}" requires a Gaussian point resource with scale and rotation`,
+                `Operator "${operatorName}" requires a Gaussian point resource with scale and rotation`,
                 'POINT_RESOURCE_NOT_GAUSSIAN',
-                { operator: operator.name, kind }
+                { operator: operatorName, kind }
             )
         }
     }
@@ -552,19 +580,18 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     for (const item of creates) {
         if (dropSet.has(item.name)) {
             throw new PointOperatorContractError(
-                `Operator "${operator.name}" cannot both create and drop attribute "${item.name}"`,
+                `Operator "${operatorName}" cannot both create and drop attribute "${item.name}"`,
                 'POINT_OPERATOR_CONFLICT',
-                { operator: operator.name, attribute: item.name }
+                { operator: operatorName, attribute: item.name }
             )
         }
-        const existingDesc = resourceAttributes && Object.hasOwn(resourceAttributes, item.name)
-            ? resourceAttributes[item.name]
-            : null
-        if (existingDesc?.format && existingDesc.format !== item.format) {
+        const existingDesc = ownProp(attrsMap, item.name)
+        const existingFormat = ownProp(existingDesc, 'format')
+        if (existingFormat && existingFormat !== item.format) {
             throw new PointOperatorContractError(
-                `Operator "${operator.name}" creates attribute "${item.name}" as "${item.format}" but existing attribute is "${existingDesc.format}"`,
+                `Operator "${operatorName}" creates attribute "${item.name}" as "${item.format}" but existing attribute is "${existingFormat}"`,
                 'POINT_OPERATOR_FORMAT_MISMATCH',
-                { operator: operator.name, attribute: item.name, expectedFormat: item.format, existingFormat: existingDesc.format }
+                { operator: operatorName, attribute: item.name, expectedFormat: item.format, existingFormat }
             )
         }
     }
@@ -572,9 +599,9 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     for (const name of reads) {
         if (!existingNames.has(name)) {
             throw new PointOperatorContractError(
-                `Operator "${operator.name}" reads missing attribute "${name}"`,
+                `Operator "${operatorName}" reads missing attribute "${name}"`,
                 'POINT_OPERATOR_MISSING_ATTRIBUTE',
-                { operator: operator.name, attribute: name }
+                { operator: operatorName, attribute: name }
             )
         }
     }
@@ -583,9 +610,9 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
         if (CORE_REQUIRED_ATTRIBUTE_NAMES.has(name) ||
             (kind === 'gaussians' && GAUSSIAN_REQUIRED_ATTRIBUTE_NAMES.has(name))) {
             throw new PointOperatorContractError(
-                `Operator "${operator.name}" cannot drop required attribute "${name}"`,
+                `Operator "${operatorName}" cannot drop required attribute "${name}"`,
                 'POINT_OPERATOR_REQUIRED_ATTRIBUTE_DROP',
-                { operator: operator.name, attribute: name }
+                { operator: operatorName, attribute: name }
             )
         }
     }
@@ -593,37 +620,37 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     for (const name of writes) {
         if (dropSet.has(name)) {
             throw new PointOperatorContractError(
-                `Operator "${operator.name}" cannot both write and drop attribute "${name}"`,
+                `Operator "${operatorName}" cannot both write and drop attribute "${name}"`,
                 'POINT_OPERATOR_CONFLICT',
-                { operator: operator.name, attribute: name }
+                { operator: operatorName, attribute: name }
             )
         }
         if (!existingNames.has(name) && !createNames.has(name)) {
             throw new PointOperatorContractError(
-                `Operator "${operator.name}" writes undeclared attribute "${name}"`,
+                `Operator "${operatorName}" writes undeclared attribute "${name}"`,
                 'POINT_OPERATOR_MISSING_ATTRIBUTE',
-                { operator: operator.name, attribute: name }
+                { operator: operatorName, attribute: name }
             )
         }
     }
 
-    if (Array.isArray(preserves)) {
-        const preserveSet = new Set(preserves)
+    if (Array.isArray(validatedPreserves)) {
+        const preserveSet = new Set(validatedPreserves)
         for (const name of preserveSet) {
             if (dropSet.has(name)) {
                 throw new PointOperatorContractError(
-                    `Operator "${operator.name}" cannot both preserve and drop attribute "${name}"`,
+                    `Operator "${operatorName}" cannot both preserve and drop attribute "${name}"`,
                     'POINT_OPERATOR_CONFLICT',
-                    { operator: operator.name, attribute: name }
+                    { operator: operatorName, attribute: name }
                 )
             }
         }
         for (const name of existingNames) {
             if (!writeSet.has(name) && !dropSet.has(name) && !preserveSet.has(name)) {
                 throw new PointOperatorContractError(
-                    `Operator "${operator.name}" would drop untouched attribute "${name}" without declaring it in drops`,
+                    `Operator "${operatorName}" would drop untouched attribute "${name}" without declaring it in drops`,
                     'POINT_OPERATOR_UNDECLARED_DROP',
-                    { operator: operator.name, attribute: name }
+                    { operator: operatorName, attribute: name }
                 )
             }
         }
@@ -637,15 +664,15 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     }
 
     return {
-        name: operator.name,
+        name: operatorName,
         reads,
         writes,
         creates,
         drops,
-        preserves: preserves === 'all-untouched' ? 'all-untouched' : [...preserves],
+        preserves: validatedPreserves === 'all-untouched' ? 'all-untouched' : [...validatedPreserves],
         preservedNames,
-        topologyChange: operator.topologyChange,
-        requiresGaussian: operator.requiresGaussian === true,
+        topologyChange,
+        requiresGaussian,
     }
 }
 

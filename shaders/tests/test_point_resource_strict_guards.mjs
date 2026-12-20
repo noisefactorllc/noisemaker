@@ -5,6 +5,7 @@ import {
     PointOperatorContractError,
     PointResource,
     PointResourceError,
+    assertGaussianRenderable,
     assertRgbaPointFormat,
     assertValidBirthId,
     assertValidObjectId,
@@ -365,4 +366,90 @@ test('GAP-810: PointResource.dispose requires own backendLost option property', 
     const shadowed = mk()
     shadowed.pr.dispose(Object.assign(Object.create({ backendLost: true }), { backendLost: undefined }))
     assert.equal(shadowed.getDestroyed(), 1)
+})
+
+test('assertGaussianRenderable and validatePointOperator reject arrays and ignore inherited Object.prototype fields', () => {
+    assert.throws(() => assertGaussianRenderable([]), TypeError)
+
+    const restore = []
+    const pollute = (key, value) => {
+        restore.push([key, Object.getOwnPropertyDescriptor(Object.prototype, key)])
+        Object.defineProperty(Object.prototype, key, {
+            value,
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+    }
+
+    try {
+        pollute('kind', 'gaussians')
+        pollute('attributes', { scale: { format: 'rgba32f' }, rotation: { format: 'rgba32f' } })
+        pollute('scale', { format: 'rgba32f' })
+        pollute('rotation', { format: 'rgba32f' })
+        pollute('name', 'polluted')
+        pollute('topologyChange', 'none')
+        pollute('reads', ['missing'])
+        pollute('writes', ['missing'])
+        pollute('drops', ['pos'])
+        pollute('creates', [{ name: 'forged', format: 'rgba32f' }])
+        pollute('preserves', ['missing'])
+        pollute('requiresGaussian', true)
+        pollute('format', 'rgba32f')
+        pollute('defaultValue', [1, 2, 3, 4])
+
+        assert.throws(
+            () => assertGaussianRenderable({}),
+            (e) => e instanceof PointResourceError && e.code === 'POINT_RESOURCE_NOT_GAUSSIAN'
+        )
+        assert.throws(
+            () => assertGaussianRenderable({ kind: 'gaussians', attributes: {} }),
+            (e) => e instanceof PointResourceError && e.code === 'POINT_RESOURCE_NOT_GAUSSIAN'
+        )
+
+        const prValid = Object.create(PointResource.prototype)
+        prValid._kind = 'gaussians'
+        prValid._attributes = new Map([
+            ['scale', { format: 'rgba32f' }],
+            ['rotation', { format: 'rgba32f' }],
+        ])
+        assert.equal(assertGaussianRenderable(prValid), true)
+
+        const prMissing = Object.create(PointResource.prototype)
+        prMissing._kind = 'gaussians'
+        prMissing._attributes = new Map([['pos', { format: 'rgba32f' }]])
+        assert.throws(
+            () => assertGaussianRenderable(prMissing),
+            (e) => e instanceof PointResourceError && e.code === 'POINT_RESOURCE_NOT_GAUSSIAN'
+        )
+
+        assert.throws(() => validatePointOperator({}, {}), PointOperatorContractError)
+
+        const validated = validatePointOperator(
+            { name: 'cleanOp', topologyChange: 'none' },
+            { pos: { format: 'rgba32f' } }
+        )
+        assert.deepEqual(validated.reads, [])
+        assert.deepEqual(validated.writes, [])
+        assert.deepEqual(validated.drops, [])
+        assert.deepEqual(validated.creates, [])
+        assert.equal(validated.preserves, 'all-untouched')
+        assert.equal(validated.requiresGaussian, false)
+
+        assert.throws(
+            () => validatePointOperator({ name: 'badCreate', topologyChange: 'none', creates: [{ name: 'c' }] }, {}),
+            TypeError
+        )
+
+        const createWithExisting = validatePointOperator(
+            { name: 'createOp', topologyChange: 'none', creates: [{ name: 'c', format: 'rgba8' }] },
+            { c: {} }
+        )
+        assert.deepEqual(createWithExisting.creates, [{ name: 'c', format: 'rgba8', defaultValue: undefined }])
+    } finally {
+        for (const [key, desc] of restore.reverse()) {
+            if (desc) Object.defineProperty(Object.prototype, key, desc)
+            else delete Object.prototype[key]
+        }
+    }
 })
