@@ -192,6 +192,7 @@ const testEntries = [
   { file: 'test/lang-randomize-guards.test.js', parity: false },
   { file: 'test/lang-unparser-guards.test.js', parity: false },
   { file: 'test/lang-seeding-guards.test.js', parity: false },
+  { file: 'test/lang-transform-guards.test.js', parity: false },
   { file: 'test/portable-catalog-marcher-guards.test.js', parity: false },
   { file: 'test/scene-bindings-own-guards.test.js', parity: false },
   { file: 'test/emitter.test.js', parity: false },

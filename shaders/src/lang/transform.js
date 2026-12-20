@@ -324,11 +324,13 @@ function typeMatches(value, type) {
  */
 function collectAcceptedArgNames(spec, instance, aliases) {
     const accepted = new Set()
-    const specArgs = Array.isArray(spec?.args) ? spec.args : []
+    const rawSpecArgs = ownProp(spec, 'args')
+    const specArgs = Array.isArray(rawSpecArgs) ? rawSpecArgs : []
     for (let i = 0; i < specArgs.length; i++) {
         if (!Object.hasOwn(specArgs, i)) continue
         const def = specArgs[i]
-        if (isRecord(def) && typeof def.name === 'string' && def.name) accepted.add(def.name)
+        const defName = ownProp(def, 'name')
+        if (typeof defName === 'string' && defName) accepted.add(defName)
     }
     if (instance?.globals && typeof instance.globals === 'object') {
         for (const key of Object.keys(instance.globals)) accepted.add(key)
@@ -481,12 +483,14 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         }
     }
     const knownDefs = new Map()
-    const specArgs = Array.isArray(spec?.args) ? spec.args : []
+    const rawSpecArgs = ownProp(spec, 'args')
+    const specArgs = Array.isArray(rawSpecArgs) ? rawSpecArgs : []
     for (let i = 0; i < specArgs.length; i++) {
         if (!Object.hasOwn(specArgs, i)) continue
         const def = specArgs[i]
-        if (isRecord(def) && typeof def.name === 'string') {
-            knownDefs.set(def.name, def)
+        const defName = ownProp(def, 'name')
+        if (typeof defName === 'string') {
+            knownDefs.set(defName, def)
         }
     }
     if (instance?.globals && typeof instance.globals === 'object') {
@@ -495,7 +499,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         }
     }
     for (const [key, def] of knownDefs) {
-        if (def?.default === undefined && !providedCanonical.has(key)) {
+        if (ownProp(def, 'default') === undefined && !providedCanonical.has(key)) {
             prediction.arguments.missing.push(key)
         }
     }
@@ -511,20 +515,24 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         const canonical = resolveAlias(key)
         const def = knownDefs.get(canonical)
         if (!def) continue
-        const declaredType = def.type === 'color' ? 'color' : def.type
+        const rawType = ownProp(def, 'type')
+        const declaredType = rawType === 'color' ? 'color' : rawType
         if (!typeMatches(value, declaredType)) {
             prediction.types.push({ arg: key, expected: declaredType, actual: typeof value })
         }
+        const defMin = ownProp(def, 'min')
+        const defMax = ownProp(def, 'max')
         if (typeof value === 'number' && Number.isFinite(value)) {
-            if (typeof def.min === 'number' && Number.isFinite(def.min) && value < def.min) {
-                prediction.ranges.push({ arg: canonical, value, min: def.min, max: def.max })
+            if (typeof defMin === 'number' && Number.isFinite(defMin) && value < defMin) {
+                prediction.ranges.push({ arg: canonical, value, min: defMin, max: defMax })
             }
-            if (typeof def.max === 'number' && Number.isFinite(def.max) && value > def.max) {
-                prediction.ranges.push({ arg: canonical, value, min: def.min, max: def.max })
+            if (typeof defMax === 'number' && Number.isFinite(defMax) && value > defMax) {
+                prediction.ranges.push({ arg: canonical, value, min: defMin, max: defMax })
             }
         }
-        if (def.choices && typeof def.choices === 'object' && !Array.isArray(def.choices) && typeof value === 'number' && Number.isFinite(value)) {
-            const allowed = Object.values(def.choices)
+        const defChoices = ownProp(def, 'choices')
+        if (isRecord(defChoices) && typeof value === 'number' && Number.isFinite(value)) {
+            const allowed = Object.values(defChoices)
             if (!allowed.includes(value)) {
                 prediction.ranges.push({ arg: canonical, value, choices: allowed })
             }
@@ -645,12 +653,18 @@ function collectIdentNames(root, out, excludeNode = null, seen = new Set()) {
 }
 
 function useTargetsPart(useNode, partName) {
-    if (!useNode || useNode.type !== 'Use') return false
-    const target = useNode.target
-    if (!target || typeof target !== 'object') return false
-    if (target.type === 'Ident') return target.name === partName
-    if (target.type === 'Random' && target.fn === 'pick' && Array.isArray(target.args)) {
-        return target.args.some(arg => arg?.type === 'Ident' && arg.name === partName)
+    if (ownProp(useNode, 'type') !== 'Use') return false
+    const target = ownProp(useNode, 'target')
+    if (!isRecord(target)) return false
+    const targetType = ownProp(target, 'type')
+    if (targetType === 'Ident') return ownProp(target, 'name') === partName
+    const targetArgs = ownProp(target, 'args')
+    if (targetType === 'Random' && ownProp(target, 'fn') === 'pick' && Array.isArray(targetArgs)) {
+        for (let i = 0; i < targetArgs.length; i++) {
+            if (!Object.hasOwn(targetArgs, i)) continue
+            const arg = targetArgs[i]
+            if (ownProp(arg, 'type') === 'Ident' && ownProp(arg, 'name') === partName) return true
+        }
     }
     return false
 }
@@ -661,10 +675,12 @@ function collectUsesForPart(compiled, partName) {
         if (!node || typeof node !== 'object' || seen.has(node)) return
         seen.add(node)
         if (Array.isArray(node)) {
-            for (const item of node) walk(item, seen)
+            for (let i = 0; i < node.length; i++) {
+                if (Object.hasOwn(node, i)) walk(node[i], seen)
+            }
             return
         }
-        if (node.type === 'Use' && useTargetsPart(node, partName)) {
+        if (ownProp(node, 'type') === 'Use' && useTargetsPart(node, partName)) {
             uses.push(node)
         }
         for (const key of Object.keys(node)) {
@@ -672,47 +688,63 @@ function collectUsesForPart(compiled, partName) {
             walk(node[key], seen)
         }
     }
-    const planList = Array.isArray(compiled?.planOrder)
-        ? compiled.planOrder
-        : (Array.isArray(compiled?.plans) ? compiled.plans : [])
-    for (const plan of planList) {
-        if (plan?.source) walk(plan.source)
+    const planOrder = ownProp(compiled, 'planOrder')
+    const plans = ownProp(compiled, 'plans')
+    const planList = Array.isArray(planOrder)
+        ? planOrder
+        : (Array.isArray(plans) ? plans : [])
+    for (let i = 0; i < planList.length; i++) {
+        if (!Object.hasOwn(planList, i)) continue
+        const source = ownProp(planList[i], 'source')
+        if (source) walk(source)
     }
-    for (const part of Array.isArray(compiled?.parts) ? compiled.parts : []) {
-        walk(part)
+    const parts = ownProp(compiled, 'parts')
+    if (Array.isArray(parts)) {
+        for (let i = 0; i < parts.length; i++) {
+            if (Object.hasOwn(parts, i)) walk(parts[i])
+        }
     }
-    for (const v of Array.isArray(compiled?.vars) ? compiled.vars : []) {
-        walk(v?.expr)
+    const vars = ownProp(compiled, 'vars')
+    if (Array.isArray(vars)) {
+        for (let i = 0; i < vars.length; i++) {
+            if (Object.hasOwn(vars, i)) walk(ownProp(vars[i], 'expr'))
+        }
     }
     return uses
 }
 
 function formatAstArgPreview(node) {
-    if (!node || typeof node !== 'object') return formatValue(node)
-    switch (node.type) {
+    if (!isRecord(node)) return formatValue(node)
+    const nodeType = ownProp(node, 'type')
+    const nodeValue = ownProp(node, 'value')
+    switch (nodeType) {
         case 'Number':
-            return formatValue(node.value)
+            return formatValue(nodeValue)
         case 'Boolean':
-            return node.value ? 'true' : 'false'
+            return nodeValue ? 'true' : 'false'
         case 'String':
-            if (typeof node.value === 'string') return JSON.stringify(node.value)
-            return formatValue(node.value)
+            if (typeof nodeValue === 'string') return JSON.stringify(nodeValue)
+            return formatValue(nodeValue)
         case 'Ident':
-            return formatValue(node.name)
-        case 'Member':
-            return Array.isArray(node.path) ? node.path.map(formatValue).join('.') : '[member]'
-        case 'Color':
-            return typeof node.hex === 'string' ? node.hex : (typeof node.value === 'string' ? node.value : '#color')
+            return formatValue(ownProp(node, 'name'))
+        case 'Member': {
+            const path = ownProp(node, 'path')
+            return Array.isArray(path) ? path.map(formatValue).join('.') : '[member]'
+        }
+        case 'Color': {
+            const hex = ownProp(node, 'hex')
+            return typeof hex === 'string' ? hex : (typeof nodeValue === 'string' ? nodeValue : '#color')
+        }
         case 'Call':
-            return `${formatValue(node.name)}(...)`
+            return `${formatValue(ownProp(node, 'name'))}(...)`
         case 'Random':
-            return `${formatValue(node.fn)}(...)`
+            return `${formatValue(ownProp(node, 'fn'))}(...)`
         case 'Unary':
-            return `${formatValue(node.op || '-')}${formatAstArgPreview(node.arg)}`
+            return `${formatValue(ownProp(node, 'op') || '-')}${formatAstArgPreview(ownProp(node, 'arg'))}`
         case 'Binary':
-            return `${formatAstArgPreview(node.left)} ${formatValue(node.op)} ${formatAstArgPreview(node.right)}`
+            return `${formatAstArgPreview(ownProp(node, 'left'))} ${formatValue(ownProp(node, 'op'))} ${formatAstArgPreview(ownProp(node, 'right'))}`
         default:
-            return typeof node.type === 'string' && node.type ? node.type : formatValue(node)
+            return typeof nodeType === 'string' && nodeType ? nodeType : formatValue(node)
     }
 }
 
