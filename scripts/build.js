@@ -31,7 +31,9 @@ export function parseBuildArgs(args = []) {
     if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
       throw new TypeError('parseBuildArgs entries must be strings')
     }
-    throw new Error(`Unknown argument: ${args[i]}`)
+  }
+  if (args.length > 0) {
+    throw new Error(`Unknown argument: ${args[0]}`)
   }
   return {}
 }
@@ -81,8 +83,8 @@ export function buildModuleBundles(distDir = path.join(repoRoot, 'dist')) {
   console.log('Built ES module and UMD bundles to dist/')
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-  if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1) return false
   try {
     return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
   } catch {

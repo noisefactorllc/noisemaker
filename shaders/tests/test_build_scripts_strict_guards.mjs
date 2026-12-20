@@ -3,8 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { buildModuleBundles, parseBuildArgs } from '../../scripts/build.js'
+import * as buildMod from '../../scripts/build.js'
+const { buildModuleBundles, parseBuildArgs } = buildMod
 import { buildCli, isDirectEntry as isBuildCliDirectEntry, parseBuildCliArgs } from '../../scripts/build-cli.js'
 import { createSEAConfig, parseBuildStandaloneCliArgs } from '../../scripts/build-standalone-cli.js'
 
@@ -118,4 +120,27 @@ test('build.js rejects file-backed distDir and directory-blocked bundle outputs 
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('build.js validates trailing CLI entries upfront and guards isDirectEntry argv1', () => {
+    assert.throws(() => parseBuildArgs(['--unknown', 123]), TypeError)
+    const trailingHole = ['--unknown', undefined]
+    delete trailingHole[1]
+    Object.defineProperty(Array.prototype, 1, { value: '--extra', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseBuildArgs(trailingHole), TypeError)
+    } finally {
+        delete Array.prototype[1]
+    }
+    assert.throws(() => parseBuildArgs(['--unknown']), /Unknown argument: --unknown/)
+
+    assert.equal(typeof buildMod.isDirectEntry, 'function')
+    const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/build.js')
+    assert.equal(buildMod.isDirectEntry(scriptPath), true)
+    assert.equal(buildMod.isDirectEntry(''), false)
+    assert.equal(buildMod.isDirectEntry(null), false)
+    assert.equal(buildMod.isDirectEntry(123), false)
+    assert.equal(buildMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(buildMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(buildMod.isDirectEntry(path.join(path.dirname(scriptPath), 'does-not-exist.js')), false)
 })
