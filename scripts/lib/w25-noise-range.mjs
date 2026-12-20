@@ -245,6 +245,9 @@ export function measureChannelPercentiles(rgbaValues, options = {}) {
     if (!Array.isArray(channels)) {
         throw new TypeError('measureChannelPercentiles channels must be an array')
     }
+    if (channels.length === 0) {
+        throw new RangeError('measureChannelPercentiles requires a non-empty channels array')
+    }
     if (!rgbaValues || rgbaValues.length === 0 || rgbaValues.length % 4 !== 0) {
         throw new Error('rgbaValues must be a non-empty array whose length is a multiple of 4')
     }
@@ -483,6 +486,15 @@ export function resolveActiveTolerances(effectId, backendName, options = {}) {
     const recordedTolerances = ownOrDefault(opts, 'recordedTolerances', null)
     const measuredTolerances = ownOrDefault(opts, 'measuredTolerances', null)
     const requireRecordedTolerance = ownOrDefault(opts, 'requireRecordedTolerance', false)
+    if (typeof requireRecordedTolerance !== 'boolean') {
+        throw new TypeError('resolveActiveTolerances requireRecordedTolerance must be a boolean')
+    }
+    if (recordedTolerances !== null && !isPlainObject(recordedTolerances)) {
+        throw new TypeError('resolveActiveTolerances recordedTolerances must be a plain object or null')
+    }
+    if (measuredTolerances !== null && !isPlainObject(measuredTolerances)) {
+        throw new TypeError('resolveActiveTolerances measuredTolerances must be a plain object or null')
+    }
     const rawRecorded = isPlainObject(recordedTolerances) && Object.hasOwn(recordedTolerances, backendName)
         ? recordedTolerances[backendName]
         : null
@@ -672,6 +684,12 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
     }
     if (casesDoc !== null && !isPlainObject(casesDoc)) {
         throw new TypeError('measureEffectNoiseRange casesDoc must be a plain object')
+    }
+    if (recordedTolerances !== null && !isPlainObject(recordedTolerances)) {
+        throw new TypeError('measureEffectNoiseRange recordedTolerances must be a plain object or null')
+    }
+    if (typeof requireRecordedTolerance !== 'boolean') {
+        throw new TypeError('measureEffectNoiseRange requireRecordedTolerance must be a boolean')
     }
     if (dslBuilder !== null && typeof dslBuilder !== 'function') {
         throw new TypeError('measureEffectNoiseRange dslBuilder must be a function')
@@ -957,6 +975,9 @@ export async function measureCatalogNoiseRange(options = {}) {
     }
     if (recordedTolerancesMap !== null && !isPlainObject(recordedTolerancesMap)) {
         throw new TypeError('measureCatalogNoiseRange recordedTolerancesMap must be a plain object')
+    }
+    if (typeof requireRecordedTolerance !== 'boolean') {
+        throw new TypeError('measureCatalogNoiseRange requireRecordedTolerance must be a boolean')
     }
     if (typeof log !== 'function') {
         throw new TypeError('measureCatalogNoiseRange log must be a function')

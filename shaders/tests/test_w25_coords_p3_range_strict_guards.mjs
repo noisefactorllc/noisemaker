@@ -13,6 +13,9 @@ import {
 } from '../../scripts/lib/w25-p3.mjs'
 import {
     evaluateNoiseRangeGrid,
+    measureCatalogNoiseRange,
+    measureChannelPercentiles,
+    measureEffectNoiseRange,
     renderNoiseCaseDsl,
     resolveActiveTolerances,
 } from '../../scripts/lib/w25-noise-range.mjs'
@@ -52,4 +55,44 @@ test('w25-noise-range.mjs rejects empty channels, negative tolerances, non-finit
     assert.throws(() => renderNoiseCaseDsl({ dslTemplate: '{seed} {octaves} {ridges}' }, { seed: NaN, octaves: 1, ridges: 0 }), RangeError)
     assert.throws(() => resolveActiveTolerances('', 'webgl2'), TypeError)
     assert.throws(() => resolveActiveTolerances('synth/noise', ''), TypeError)
+})
+
+test('w25-noise-range.mjs rejects empty measureChannelPercentiles channels, non-boolean requireRecordedTolerance, and non-plain tolerance maps', async () => {
+    assert.throws(
+        () => measureChannelPercentiles(new Float64Array([0, 0.25, 0.5, 1]), { channels: [] }),
+        { name: 'RangeError', message: /non-empty channels array/ },
+    )
+    assert.throws(
+        () => resolveActiveTolerances('synth/noise', 'webgl2', { requireRecordedTolerance: 'false' }),
+        { name: 'TypeError', message: /requireRecordedTolerance must be a boolean/ },
+    )
+    assert.throws(
+        () => resolveActiveTolerances('synth/noise', 'webgl2', { recordedTolerances: [] }),
+        { name: 'TypeError', message: /recordedTolerances must be a plain object or null/ },
+    )
+    assert.throws(
+        () => resolveActiveTolerances('synth/noise', 'webgl2', { measuredTolerances: [] }),
+        { name: 'TypeError', message: /measuredTolerances must be a plain object or null/ },
+    )
+
+    const fakeDoc = {
+        resolution: [8, 8],
+        time: 0,
+        seeds: [1],
+        channels: ['r'],
+        percentiles: { low: 0.005, high: 0.995 },
+        cases: { 'synth/noise': { dslTemplate: 'search synth\nnoise(seed: {seed}).write(o0)\nrender(o0)' } },
+    }
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: fakeDoc, recordedTolerances: [] }),
+        { name: 'TypeError', message: /recordedTolerances must be a plain object or null/ },
+    )
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: fakeDoc, requireRecordedTolerance: 'false' }),
+        { name: 'TypeError', message: /requireRecordedTolerance must be a boolean/ },
+    )
+    await assert.rejects(
+        () => measureCatalogNoiseRange({ casesDoc: fakeDoc, ids: ['synth/noise'], requireRecordedTolerance: 'false' }),
+        { name: 'TypeError', message: /requireRecordedTolerance must be a boolean/ },
+    )
 })
