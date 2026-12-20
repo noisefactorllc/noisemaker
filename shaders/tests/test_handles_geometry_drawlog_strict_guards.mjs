@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { trackHandles } from './helpers/gaussian-handles.mjs'
+import { check, trackHandles } from './helpers/gaussian-handles.mjs'
 import {
     loadSceneTriangles,
     instanceGeometry,
@@ -19,6 +19,120 @@ test('gaussian-handles trackHandles rejects primitive or array gl/device values'
     assert.throws(() => trackHandles({ gl: [] }), { name: 'TypeError', message: /trackHandles backend\.gl must be an object/ })
     assert.throws(() => trackHandles({ device: 'gpu' }), { name: 'TypeError', message: /trackHandles backend\.device must be an object/ })
     assert.throws(() => trackHandles({ device: [] }), { name: 'TypeError', message: /trackHandles backend\.device must be an object/ })
+})
+
+test('gaussian-handles check formats unprintable messages safely and trackHandles validates gl/device methods and allocation sizes atomically', () => {
+    assert.throws(() => check(false, Symbol('bad')), { name: 'Error', message: /^Symbol\(bad\)$/ })
+    assert.throws(() => check(false, Object.create(null)), { name: 'Error', message: /^\[unprintable\]$/ })
+
+    // Atomic validation on partial WebGL2 context: no method is wrapped before failure
+    const origCreateFramebuffer = () => ({})
+    const partialGl = {
+        createFramebuffer: origCreateFramebuffer,
+        deleteFramebuffer() {},
+    }
+    assert.throws(
+        () => trackHandles({ gl: partialGl }),
+        { name: 'TypeError', message: /missing required WebGL2 method/ },
+    )
+    assert.equal(partialGl.createFramebuffer, origCreateFramebuffer)
+
+    // Atomic validation on partial WebGPU device: no method is wrapped before failure
+    const origCreateBuffer = () => ({ size: 16, destroy() {} })
+    const partialDevice = { createBuffer: origCreateBuffer }
+    assert.throws(
+        () => trackHandles({ device: partialDevice }),
+        { name: 'TypeError', message: /missing required WebGPU method/ },
+    )
+    assert.equal(partialDevice.createBuffer, origCreateBuffer)
+
+    // Full WebGL2 mock: reject invalid bufferData size and overflowing texImage2D dimensions without corrupting bytes
+    const texHandle = {}
+    const bufHandle = {}
+    let reportedBufSize = -1
+    const gl = {
+        PIXEL_PACK_BUFFER: 1,
+        PIXEL_PACK_BUFFER_BINDING: 2,
+        BUFFER_SIZE: 3,
+        TEXTURE_BINDING_2D: 4,
+        RGBA32F: 5,
+        RGBA8: 6,
+        createFramebuffer: () => ({}),
+        deleteFramebuffer() {},
+        createTexture: () => texHandle,
+        deleteTexture() {},
+        createProgram: () => ({}),
+        deleteProgram() {},
+        createShader: () => ({}),
+        deleteShader() {},
+        createVertexArray: () => ({}),
+        deleteVertexArray() {},
+        createBuffer: () => bufHandle,
+        deleteBuffer() {},
+        fenceSync: () => ({}),
+        deleteSync() {},
+        bufferData() {},
+        texImage2D() {},
+        getParameter(param) {
+            if (param === 2) return bufHandle
+            if (param === 4) return texHandle
+            return null
+        },
+        getBufferParameter() {
+            return reportedBufSize
+        },
+    }
+    const glTracker = trackHandles({ gl })
+    gl.createBuffer()
+    gl.createTexture()
+    assert.throws(
+        () => gl.bufferData(gl.PIXEL_PACK_BUFFER, 16),
+        { name: 'RangeError', message: /invalid WebGL2 buffer size/ },
+    )
+    reportedBufSize = Number.NaN
+    assert.throws(
+        () => gl.bufferData(gl.PIXEL_PACK_BUFFER, 16),
+        { name: 'RangeError', message: /invalid WebGL2 buffer size/ },
+    )
+    assert.throws(
+        () => gl.texImage2D(0, 0, gl.RGBA32F, -4, 4),
+        { name: 'RangeError', message: /invalid WebGL2 texture dimensions/ },
+    )
+    assert.throws(
+        () => gl.texImage2D(0, 0, gl.RGBA32F, 2 ** 30, 2 ** 30),
+        { name: 'RangeError', message: /invalid WebGL2 texture dimensions/ },
+    )
+    assert.equal(glTracker.bytes, 0)
+
+    // WebGPU mock: reject null handle, missing destroy(), and unsafe allocation size before mutating live ledger
+    let nextBufferHandle = null
+    let nextTextureHandle = null
+    const device = {
+        createBuffer: () => nextBufferHandle,
+        createTexture: () => nextTextureHandle,
+    }
+    const gpuTracker = trackHandles({ device })
+    assert.throws(
+        () => device.createBuffer({}),
+        { name: 'TypeError', message: /WebGPU createBuffer must return a handle with destroy\(\)/ },
+    )
+    nextBufferHandle = { size: 64 }
+    assert.throws(
+        () => device.createBuffer({}),
+        { name: 'TypeError', message: /WebGPU createBuffer must return a handle with destroy\(\)/ },
+    )
+    nextBufferHandle = { size: Number.MAX_SAFE_INTEGER + 1, destroy() {} }
+    assert.throws(
+        () => device.createBuffer({}),
+        { name: 'RangeError', message: /invalid WebGPU allocation size/ },
+    )
+    nextTextureHandle = { format: 'rgba32float', width: 2 ** 30, height: 2 ** 30, destroy() {} }
+    assert.throws(
+        () => device.createTexture({}),
+        { name: 'RangeError', message: /invalid WebGPU allocation size/ },
+    )
+    assert.equal(gpuTracker.live.size, 0)
+    assert.equal(gpuTracker.bytes, 0)
 })
 
 test('scene-geometry helpers validate renderer, options, and cubemap arguments', async () => {
