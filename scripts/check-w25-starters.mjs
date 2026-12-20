@@ -167,11 +167,15 @@ export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
         throw new Error(`Missing or invalid wave file at ${path.join(repoRoot, W25_WAVES_RELATIVE)}`)
     }
     const scopeSets = ownProp(waves, 'scopeSets')
+    if (scopeSets !== undefined && !isRecord(scopeSets)) {
+        throw new TypeError('waves.scopeSets must be a plain object')
+    }
     const rawStarters = ownProp(scopeSets, 'starters')
     if (rawStarters !== undefined && !Array.isArray(rawStarters)) {
         throw new TypeError('waves.scopeSets.starters must be an array')
     }
     const starterIds = []
+    const seenStarters = new Set()
     if (Array.isArray(rawStarters)) {
         for (let i = 0; i < rawStarters.length; i++) {
             if (
@@ -182,6 +186,10 @@ export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
             ) {
                 throw new TypeError('waves.scopeSets.starters entries must be non-empty strings without NUL bytes')
             }
+            if (seenStarters.has(rawStarters[i])) {
+                throw new Error(`Duplicate starter ID in waves.scopeSets.starters: ${rawStarters[i]}`)
+            }
+            seenStarters.add(rawStarters[i])
             starterIds.push(rawStarters[i])
         }
     }
@@ -317,12 +325,12 @@ async function main() {
     )
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
-        return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(process.argv[1]))
+        return fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(path.resolve(argv1))
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 

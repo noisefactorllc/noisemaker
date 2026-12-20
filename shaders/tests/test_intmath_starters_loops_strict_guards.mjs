@@ -3,13 +3,16 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
     discreteIntProblems,
     parseIntegerMathArgs,
     scanCatalogFloatHashes,
 } from '../../scripts/check-w25-integer-math.mjs'
-import { checkCatalogStarters, parseStarterArgs } from '../../scripts/check-w25-starters.mjs'
+import * as startersMod from '../../scripts/check-w25-starters.mjs'
+
+const { checkCatalogStarters, parseStarterArgs } = startersMod
 import { parseLoopCheckArgs } from '../../scripts/check-w25-loops.mjs'
 
 test('check-w25-integer-math.mjs rejects non-string CLI entries, duplicate flags, and NUL-byte roots', async () => {
@@ -124,4 +127,39 @@ test('check-w25-starters.mjs uses repoRoot effectsRoot, guards waves.scopeSets.s
     } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+})
+
+test('check-w25-starters.mjs rejects non-object scopeSets, duplicate starter IDs, and non-string isDirectEntry argv1', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-starters-scope-guards-'))
+    const wavesDir = path.join(tmpRoot, 'shaders', 'tests', 'fixtures', 'w25')
+    const wavesPath = path.join(wavesDir, 'waves.json')
+    try {
+        fs.mkdirSync(wavesDir, { recursive: true })
+        fs.mkdirSync(path.join(tmpRoot, 'shaders', 'effects'), { recursive: true })
+
+        for (const badScopeSets of [null, [], 'bad', 123]) {
+            fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: badScopeSets }))
+            await assert.rejects(
+                () => checkCatalogStarters(tmpRoot),
+                (err) => err instanceof TypeError && /waves\.scopeSets must be a plain object/.test(err.message),
+            )
+        }
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { starters: ['synth/missing', 'synth/missing'] } }))
+        await assert.rejects(
+            () => checkCatalogStarters(tmpRoot),
+            /Duplicate starter ID in waves\.scopeSets\.starters: synth\/missing/,
+        )
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+
+    assert.equal(typeof startersMod.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../../scripts/check-w25-starters.mjs', import.meta.url))
+    assert.equal(startersMod.isDirectEntry(scriptPath), true)
+    assert.equal(startersMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(startersMod.isDirectEntry(''), false)
+    assert.equal(startersMod.isDirectEntry(null), false)
+    assert.equal(startersMod.isDirectEntry({}), false)
+    assert.equal(startersMod.isDirectEntry(123), false)
 })
