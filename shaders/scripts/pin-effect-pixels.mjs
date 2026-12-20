@@ -79,6 +79,35 @@ const CONTENT_TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.j
 
 const BUNDLE_MOUNT = '/__bundles/'
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatErr(error) {
+    if (error && typeof error === 'object') {
+        try {
+            if (typeof error.message === 'string' && error.message) return error.message
+        } catch {
+            // Fall through on throwing message getter.
+        }
+    }
+    if (typeof error === 'symbol') return error.toString()
+    try {
+        return String(error)
+    } catch {
+        return Object.prototype.toString.call(error)
+    }
+}
+
 export function resolveServedPath(root, relative) {
     if (typeof root !== 'string' || !root || root.includes('\0') || typeof relative !== 'string' || relative.includes('\0')) {
         return null
@@ -140,7 +169,8 @@ export function serveCheckoutAndBundles(checkout, bundleRoot) {
             response.end('not found')
             return
         }
-        response.writeHead(200, { ...cors, 'Content-Type': CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream' })
+        const ext = path.extname(file)
+        response.writeHead(200, { ...cors, 'Content-Type': Object.hasOwn(CONTENT_TYPES, ext) ? CONTENT_TYPES[ext] : 'application/octet-stream' })
         if (request.method === 'HEAD') {
             response.end()
             return
@@ -191,9 +221,14 @@ function currentEffectId(id) {
     return current
 }
 function migrateHistoricalCase(rawCase) {
-    const effects = Array.isArray(rawCase?.effects) ? rawCase.effects : []
+    if (!isPlainRecord(rawCase)) return rawCase
+    const rawEffects = ownProp(rawCase, 'effects')
+    const effects = Array.isArray(rawEffects)
+        ? rawEffects.filter((_, i) => Object.hasOwn(rawEffects, i))
+        : []
     if (!effects.some((id) => EFFECT_RENAMES.has(id))) return rawCase
-    const dsl = typeof rawCase.dsl === 'string' ? migrate(rawCase.dsl).source : rawCase.dsl
+    const rawDsl = ownProp(rawCase, 'dsl')
+    const dsl = typeof rawDsl === 'string' ? migrate(rawDsl).source : rawDsl
     const nextEffects = new Set(effects.map(currentEffectId))
     if (typeof dsl === 'string') {
         if (/\brefract\s*\(/.test(dsl)) nextEffects.add('filter/refract')
@@ -217,8 +252,11 @@ function migrateHistoricalCase(rawCase) {
 export function classifyPinReplacement(name, rawCase, awaitingSet) {
     if (name === null || !(awaitingSet instanceof Set) || awaitingSet.size === 0) return null
     if (awaitingSet.has(name)) return { kind: 'awaiting', awaitingDeps: [] }
-    const migrated = rawCase ? migrateHistoricalCase(rawCase) : null
-    const caseEffects = Array.isArray(migrated?.effects) ? migrated.effects : []
+    const migrated = isPlainRecord(rawCase) ? migrateHistoricalCase(rawCase) : null
+    const rawCaseEffects = ownProp(migrated, 'effects')
+    const caseEffects = Array.isArray(rawCaseEffects)
+        ? rawCaseEffects.filter((_, i) => Object.hasOwn(rawCaseEffects, i))
+        : []
     const awaitingDeps = [...new Set(caseEffects.filter((dep) => dep !== name && awaitingSet.has(dep)))].sort()
     if (awaitingDeps.length > 0) return { kind: 'dependent', awaitingDeps, renderCase: migrated }
     return null
@@ -229,11 +267,16 @@ export function classifyPinReplacement(name, rawCase, awaitingSet) {
  * `classifyPinReplacement` applies to a catalog entry, or report
  * `{ replaced: false }` when the entry must be checked against its pixel pin.
  */
-export async function verifyPinReplacement(repo, name, rawCase, {
-    waveFile = readW25Waves(repo),
-    awaitingSet = new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : []),
-    cache = null,
-} = {}) {
+export async function verifyPinReplacement(repo, name, rawCase, options = {}) {
+    const opts = isPlainRecord(options) ? options : {}
+    const rawWaveFile = ownProp(opts, 'waveFile')
+    const waveFile = rawWaveFile === undefined ? readW25Waves(repo) : rawWaveFile
+    const rawAwaitingSet = ownProp(opts, 'awaitingSet')
+    const rawAwaiting = isPlainRecord(waveFile) ? ownProp(waveFile, 'awaiting') : undefined
+    const awaitingSet = rawAwaitingSet === undefined
+        ? new Set(Array.isArray(rawAwaiting) ? rawAwaiting : [])
+        : rawAwaitingSet
+    const cache = ownOr(opts, 'cache', null)
     const mode = classifyPinReplacement(name, rawCase, awaitingSet)
     if (!mode) {
         return { replaced: false, kind: null, ok: true, errors: [], awaitingDeps: [] }
@@ -252,7 +295,8 @@ export async function verifyPinReplacement(repo, name, rawCase, {
 
 /** A case of the file, checked, with what the page renders it from. */
 function prepareCase(file, name, casePath) {
-    const rawCase = name === null ? file : file?.cases?.[name]
+    const casesObj = ownProp(file, 'cases')
+    const rawCase = name === null ? file : (isPlainRecord(casesObj) && Object.hasOwn(casesObj, name) ? casesObj[name] : undefined)
     if (!rawCase) throw new Error(`${casePath} has no case ${name}`)
     const pinCase = migrateHistoricalCase(rawCase)
     // The file the case comes from defines its other fields.
@@ -484,8 +528,12 @@ export async function checkPinBatch(entries, verify, compare, log = console.log)
     let rendered = 0
     let awaiting = 0
     let dependent = 0
-    for (const name of entries) {
+    for (let i = 0; i < entries.length; i++) {
+        const name = Object.hasOwn(entries, i) ? entries[i] : undefined
         try {
+            if (!Object.hasOwn(entries, i) || typeof name !== 'string' || !name.trim()) {
+                throw new TypeError('checkPinBatch entries must be non-empty strings')
+            }
             const result = await verify(name)
             if (!result.replaced) {
                 await compare(name)
@@ -503,7 +551,7 @@ export async function checkPinBatch(entries, verify, compare, log = console.log)
                 log(`ok ${name} (${label})`)
             }
         } catch (error) {
-            log(`FAILED ${name}: ${String(error?.message ?? error).split('\n').join(' | ')}`)
+            log(`FAILED ${formatErr(name)}: ${formatErr(error).split('\n').join(' | ')}`)
         }
     }
     const passed = rendered + awaiting + dependent
@@ -522,8 +570,8 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
     }
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parsePinCliArgs requires string arguments')
         }
     }
@@ -532,7 +580,7 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
     }
     const missingValues = []
     const unknownArgs = []
-    const flags = {}
+    const flags = Object.create(null)
     let allowBlank = false
     const pathFlags = new Set(['--case', '--out', '--check', '--pins', '--bundles'])
     for (let i = 0; i < argv.length; i++) {

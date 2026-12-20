@@ -72,6 +72,28 @@ const VALID_BACKENDS = new Set(['webgl2', 'webgpu'])
 const UNIFORM_ALLOWED_KEYS = new Set(['id', 'reason', 'backend'])
 const LEGACY_STATE_SIZE_REF_KEYS = new Set(['id', 'reason'])
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatVal(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+
 /**
  * Validate `legacyStateSizeRefIds` entries. Each entry must name a
  * demonstrated legacy 1.x `stateSize` overwrite case with a non-empty `reason`
@@ -85,27 +107,33 @@ export function parseLegacyStateSizeRefEntries(rawEntries = []) {
     }
     const entries = []
     const lookup = new Map()
-    for (const entry of rawEntries) {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    for (let i = 0; i < rawEntries.length; i++) {
+        if (!Object.hasOwn(rawEntries, i)) {
+            throw new Error('legacyStateSizeRefIds entry must be an object with id and reason (got undefined)')
+        }
+        const entry = rawEntries[i]
+        if (!isPlainRecord(entry)) {
             throw new Error(`legacyStateSizeRefIds entry must be an object with id and reason (got ${JSON.stringify(entry)})`)
         }
+        const id = ownProp(entry, 'id')
+        const reason = ownProp(entry, 'reason')
         for (const key of Object.keys(entry)) {
             if (!LEGACY_STATE_SIZE_REF_KEYS.has(key)) {
-                throw new Error(`Unknown key "${key}" in legacyStateSizeRefIds entry for ${entry.id ?? '<missing id>'}`)
+                throw new Error(`Unknown key "${key}" in legacyStateSizeRefIds entry for ${formatVal(id ?? '<missing id>')}`)
             }
         }
-        if (typeof entry.id !== 'string' || entry.id.trim().length === 0) {
+        if (typeof id !== 'string' || id.trim().length === 0) {
             throw new Error('legacyStateSizeRefIds entry requires a non-empty string id')
         }
-        if (typeof entry.reason !== 'string' || entry.reason.trim().length === 0) {
-            throw new Error(`legacyStateSizeRefIds entry for ${entry.id} requires a non-empty reason`)
+        if (typeof reason !== 'string' || reason.trim().length === 0) {
+            throw new Error(`legacyStateSizeRefIds entry for ${id} requires a non-empty reason`)
         }
-        if (lookup.has(entry.id)) {
-            throw new Error(`Duplicate legacyStateSizeRefIds entry for ${entry.id}`)
+        if (lookup.has(id)) {
+            throw new Error(`Duplicate legacyStateSizeRefIds entry for ${id}`)
         }
-        const normalized = { id: entry.id, reason: entry.reason }
+        const normalized = { id, reason }
         entries.push(normalized)
-        lookup.set(entry.id, normalized)
+        lookup.set(id, normalized)
     }
     return { entries, lookup }
 }
@@ -122,32 +150,39 @@ export function parseUniformAllowedEntries(rawEntries = []) {
     }
     const entries = []
     const lookup = new Map()
-    for (const entry of rawEntries) {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+    for (let i = 0; i < rawEntries.length; i++) {
+        if (!Object.hasOwn(rawEntries, i)) {
+            throw new Error('uniformAllowedIds entry must be an object with id and reason (got undefined)')
+        }
+        const entry = rawEntries[i]
+        if (!isPlainRecord(entry)) {
             throw new Error(`uniformAllowedIds entry must be an object with id and reason (got ${JSON.stringify(entry)})`)
         }
+        const id = ownProp(entry, 'id')
+        const reason = ownProp(entry, 'reason')
+        const backend = ownProp(entry, 'backend')
         for (const key of Object.keys(entry)) {
             if (!UNIFORM_ALLOWED_KEYS.has(key)) {
-                throw new Error(`Unknown key "${key}" in uniformAllowedIds entry for ${entry.id ?? '<missing id>'}`)
+                throw new Error(`Unknown key "${key}" in uniformAllowedIds entry for ${formatVal(id ?? '<missing id>')}`)
             }
         }
-        if (typeof entry.id !== 'string' || entry.id.trim().length === 0) {
+        if (typeof id !== 'string' || id.trim().length === 0) {
             throw new Error('uniformAllowedIds entry requires a non-empty string id')
         }
-        if (typeof entry.reason !== 'string' || entry.reason.trim().length === 0) {
-            throw new Error(`uniformAllowedIds entry for ${entry.id} requires a non-empty reason`)
+        if (typeof reason !== 'string' || reason.trim().length === 0) {
+            throw new Error(`uniformAllowedIds entry for ${id} requires a non-empty reason`)
         }
-        if (entry.backend !== undefined && !VALID_BACKENDS.has(entry.backend)) {
-            throw new Error(`uniformAllowedIds entry for ${entry.id} has invalid backend "${entry.backend}" (expected "webgl2" or "webgpu")`)
+        if (backend !== undefined && !VALID_BACKENDS.has(backend)) {
+            throw new Error(`uniformAllowedIds entry for ${id} has invalid backend "${formatVal(backend)}" (expected "webgl2" or "webgpu")`)
         }
-        const key = `${entry.id}::${entry.backend ?? '*'}`
+        const key = `${id}::${backend ?? '*'}`
         if (lookup.has(key)) {
-            throw new Error(`Duplicate uniformAllowedIds entry for ${entry.id} (${entry.backend ?? 'all backends'})`)
+            throw new Error(`Duplicate uniformAllowedIds entry for ${id} (${backend ?? 'all backends'})`)
         }
         const normalized = {
-            id: entry.id,
-            reason: entry.reason,
-            ...(entry.backend ? { backend: entry.backend } : {}),
+            id,
+            reason,
+            ...(backend ? { backend } : {}),
         }
         entries.push(normalized)
         lookup.set(key, normalized)
@@ -162,7 +197,7 @@ export function parseUniformAllowedEntries(rawEntries = []) {
  */
 export function isUniformAllowed(p3, caseId, backend = null) {
     if (typeof caseId !== 'string' || !caseId) return false
-    const lookup = p3?.uniformAllowedLookup
+    const lookup = ownProp(p3, 'uniformAllowedLookup')
     if (!(lookup instanceof Map)) return false
     if (lookup.has(`${caseId}::*`)) return true
     if (typeof backend === 'string' && backend && lookup.has(`${caseId}::${backend}`)) return true
@@ -182,41 +217,46 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         throw new TypeError('loadP3Cases requires a non-empty manifestRel path without NUL bytes')
     }
     const config = JSON.parse(fs.readFileSync(path.join(repoRoot, manifestRel), 'utf8'))
-    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    if (!isPlainRecord(config)) {
         throw new Error(`${manifestRel} must be a JSON object`)
     }
-    if (typeof config.corpusPath !== 'string' || !config.corpusPath) {
+    const corpusPath = ownProp(config, 'corpusPath')
+    if (typeof corpusPath !== 'string' || !corpusPath) {
         throw new Error(`${manifestRel} must declare a string corpusPath`)
     }
-    if (typeof config.migratedOriginalsPath !== 'string' || !config.migratedOriginalsPath) {
+    const migratedOriginalsPath = ownProp(config, 'migratedOriginalsPath')
+    if (typeof migratedOriginalsPath !== 'string' || !migratedOriginalsPath) {
         throw new Error(`${manifestRel} must declare a string migratedOriginalsPath`)
     }
-    const corpus = JSON.parse(fs.readFileSync(path.join(repoRoot, config.corpusPath), 'utf8'))
-    if (!corpus || typeof corpus !== 'object' || Array.isArray(corpus)) {
-        throw new Error(`${config.corpusPath} must be a JSON object`)
+    const corpus = JSON.parse(fs.readFileSync(path.join(repoRoot, corpusPath), 'utf8'))
+    if (!isPlainRecord(corpus)) {
+        throw new Error(`${corpusPath} must be a JSON object`)
     }
-    const migratedDoc = JSON.parse(fs.readFileSync(path.join(repoRoot, config.migratedOriginalsPath), 'utf8'))
-    if (!migratedDoc || typeof migratedDoc !== 'object' || Array.isArray(migratedDoc)) {
-        throw new Error(`${config.migratedOriginalsPath} must be a JSON object`)
+    const migratedDoc = JSON.parse(fs.readFileSync(path.join(repoRoot, migratedOriginalsPath), 'utf8'))
+    if (!isPlainRecord(migratedDoc)) {
+        throw new Error(`${migratedOriginalsPath} must be a JSON object`)
     }
 
     const originalDslByFile = new Map()
-    for (const entry of migratedDoc.programs || []) {
-        if (entry.pointer === '/dsl' && typeof entry.file === 'string' && typeof entry.program === 'string') {
+    const migratedPrograms = ownProp(migratedDoc, 'programs')
+    for (const entry of Array.isArray(migratedPrograms) ? migratedPrograms : []) {
+        if (isPlainRecord(entry) && ownProp(entry, 'pointer') === '/dsl' && typeof ownProp(entry, 'file') === 'string' && typeof ownProp(entry, 'program') === 'string') {
             originalDslByFile.set(entry.file, entry.program)
         }
     }
 
-    const allowedGroups = new Set(config.corpusGroups || ['parity', 'basics', 'classic', 'curated'])
-    const webgl2OnlySet = new Set(config.webgl2OnlyIds || [])
-    const originalDslOverrides = config.originalDslOverrides || {}
+    const allowedGroups = new Set(ownProp(config, 'corpusGroups') || ['parity', 'basics', 'classic', 'curated'])
+    const webgl2OnlySet = new Set(ownProp(config, 'webgl2OnlyIds') || [])
+    const rawOverrides = ownProp(config, 'originalDslOverrides')
+    const originalDslOverrides = isPlainRecord(rawOverrides) ? rawOverrides : {}
     const {
         entries: legacyStateSizeRefEntries,
         lookup: legacyStateSizeRefLookup,
-    } = parseLegacyStateSizeRefEntries(config.legacyStateSizeRefIds || [])
+    } = parseLegacyStateSizeRefEntries(ownProp(config, 'legacyStateSizeRefIds') || [])
     const corpusCases = []
 
-    for (const entry of corpus.cases || []) {
+    const rawCorpusCases = ownProp(corpus, 'cases')
+    for (const entry of Array.isArray(rawCorpusCases) ? rawCorpusCases : []) {
         const group = String(entry.id || '').split('/')[0]
         if (!allowedGroups.has(group)) continue
         if (!entry.case || !entry.case.endsWith('.json')) continue
@@ -354,7 +394,9 @@ export async function resolveLineRelease(
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('resolveLineRelease options must be a plain object')
     }
-    const { origin = DEFAULT_SHADERS_CDN_ORIGIN, fetchImpl = globalThis.fetch } = options ?? {}
+    const opts = isPlainRecord(options) ? options : {}
+    const origin = ownOr(opts, 'origin', DEFAULT_SHADERS_CDN_ORIGIN)
+    const fetchImpl = opts.fetchImpl === undefined ? globalThis.fetch : opts.fetchImpl
     if (typeof origin !== 'string' || !origin.trim() || origin.includes('\0')) {
         throw new TypeError('resolveLineRelease requires a non-empty string origin without NUL bytes')
     }
@@ -369,12 +411,13 @@ export async function resolveLineRelease(
         throw new Error(`Failed to resolve 1.x release metadata from ${metaUrl}: HTTP ${res?.status}`)
     }
     const meta = await res.json()
-    if (!meta || typeof meta.version !== 'string' || !meta.version) {
+    const resolvedVersion = ownProp(meta, 'version')
+    if (!isPlainRecord(meta) || typeof resolvedVersion !== 'string' || !resolvedVersion) {
         throw new Error(`Invalid deployment-meta.json at ${metaUrl}: missing version`)
     }
-    const resolvedVersion = meta.version
     parseShadersPragma(resolvedVersion)
-    const gitHash = typeof meta.git_hash === 'string' ? meta.git_hash : null
+    const rawGitHash = ownProp(meta, 'git_hash')
+    const gitHash = typeof rawGitHash === 'string' ? rawGitHash : null
     return {
         pragmaVersion: version,
         resolvedVersion,
@@ -401,12 +444,17 @@ export function compareExactRgbaFrames(
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('compareExactRgbaFrames options must be a plain object')
     }
-    const { width, height, caseId = null, acceptedDifferences = null, allowUniform = false } = options ?? {}
+    const opts = isPlainRecord(options) ? options : {}
+    const width = ownProp(opts, 'width')
+    const height = ownProp(opts, 'height')
+    const caseId = ownOr(opts, 'caseId', null)
+    const acceptedDifferences = ownOr(opts, 'acceptedDifferences', null)
+    const allowUniform = ownOr(opts, 'allowUniform', false)
     if (!isByteBuffer(refBytes) || !isByteBuffer(candBytes)) {
         throw new TypeError('compareExactRgbaFrames requires array or typed-array refBytes and candBytes')
     }
     if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
-        throw new Error(`Invalid frame dimensions: ${width}x${height}`)
+        throw new Error(`Invalid frame dimensions: ${formatVal(width)}x${formatVal(height)}`)
     }
     if (refBytes.length !== candBytes.length) {
         throw new Error(`Frame byte length mismatch: ref=${refBytes.length} cand=${candBytes.length}`)
@@ -415,20 +463,36 @@ export function compareExactRgbaFrames(
     if (refBytes.length !== expectedLen) {
         throw new Error(`Frame byte length ${refBytes.length} does not match ${width}x${height}x4=${expectedLen}`)
     }
+    const refIsArray = Array.isArray(refBytes)
+    const candIsArray = Array.isArray(candBytes)
     const rowStride = width * 4
     let diffPixels = 0
     let maxChannelDelta = 0
     let firstDiff = null
     let refUniform = true
-    const r0 = refBytes[0]
-    const g0 = refBytes[1]
-    const b0 = refBytes[2]
-    const a0 = refBytes[3]
+    const r0 = refIsArray && !Object.hasOwn(refBytes, 0) ? undefined : refBytes[0]
+    const g0 = refIsArray && !Object.hasOwn(refBytes, 1) ? undefined : refBytes[1]
+    const b0 = refIsArray && !Object.hasOwn(refBytes, 2) ? undefined : refBytes[2]
+    const a0 = refIsArray && !Object.hasOwn(refBytes, 3) ? undefined : refBytes[3]
 
     for (let y = 0; y < height; y++) {
         const row = y * rowStride
         for (let x = 0; x < width; x++) {
             const off = row + x * 4
+            let pixelMax = 0
+            for (let c = 0; c < 4; c++) {
+                const idx = off + c
+                if ((refIsArray && !Object.hasOwn(refBytes, idx)) || (candIsArray && !Object.hasOwn(candBytes, idx))) {
+                    throw new Error(`Non-finite RGBA sample at offset ${idx}`)
+                }
+                const rv = refBytes[idx]
+                const cv = candBytes[idx]
+                if (!Number.isFinite(rv) || !Number.isFinite(cv)) {
+                    throw new Error(`Non-finite RGBA sample at offset ${idx}`)
+                }
+                const delta = Math.abs(rv - cv)
+                if (delta > pixelMax) pixelMax = delta
+            }
             if (refUniform && (
                 refBytes[off] !== r0 ||
                 refBytes[off + 1] !== g0 ||
@@ -436,16 +500,6 @@ export function compareExactRgbaFrames(
                 refBytes[off + 3] !== a0
             )) {
                 refUniform = false
-            }
-            let pixelMax = 0
-            for (let c = 0; c < 4; c++) {
-                const rv = refBytes[off + c]
-                const cv = candBytes[off + c]
-                if (!Number.isFinite(rv) || !Number.isFinite(cv)) {
-                    throw new Error(`Non-finite RGBA sample at offset ${off + c}`)
-                }
-                const delta = Math.abs(rv - cv)
-                if (delta > pixelMax) pixelMax = delta
             }
             if (pixelMax > 0) {
                 diffPixels++
