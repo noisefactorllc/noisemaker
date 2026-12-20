@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import * as harness from './scene-composition-harness.mjs'
 import { checkPresentedTextureFinite } from './portable-presented-finite.js'
 import {
+    disposeCaseRenderer,
     renderCaseAtFrame,
     runIsolatedCase,
 } from './framing-corpus-lifecycle.mjs'
@@ -41,7 +42,41 @@ test('framing-corpus-lifecycle.mjs validates renderTime, expectedFrame, createRe
     await assert.rejects(() => runIsolatedCase(() => ({}), null), TypeError)
     await assert.rejects(() => runIsolatedCase(() => ({}), { dsl: 'x', backend: 'metal' }), /backend/i)
     await assert.rejects(() => runIsolatedCase(() => ({}), { dsl: '', backend: 'webgl2' }), /dsl/i)
+    await assert.rejects(
+        () => runIsolatedCase(() => ({}), { dsl: 'render(o0)\0', backend: 'webgl2' }),
+        { name: 'TypeError', message: /without NUL bytes/i },
+    )
     await assert.rejects(() => runIsolatedCase(() => ({}), { dsl: 'x', backend: 'webgl2', renderTime: Infinity }), RangeError)
+
+    await assert.rejects(() => disposeCaseRenderer(123, 'webgl2'), TypeError)
+    await assert.rejects(() => disposeCaseRenderer([], 'webgl2'), TypeError)
+    await assert.rejects(() => disposeCaseRenderer({ pipeline: null }, 'metal'), RangeError)
+    await assert.rejects(() => disposeCaseRenderer({ pipeline: null }, Symbol('b')), RangeError)
+    await assert.rejects(() => disposeCaseRenderer({ pipeline: null }, Object.create(null)), { name: 'RangeError', message: /\[unprintable\]/ })
+    await assert.rejects(() => renderCaseAtFrame(null, 0, 0), TypeError)
+    await assert.rejects(() => renderCaseAtFrame([], 0, 0), TypeError)
+
+    const makeClockRenderer = (stepsSinceStart) => {
+        const backend = { beginFrame() {}, executePass() {} }
+        const pipeline = {
+            frameIndex: 0,
+            backend,
+            graph: { passes: [{}] },
+            globalUniforms: { frame: 0, time: 0 },
+            clock: { stepsSinceStart },
+        }
+        return {
+            pipeline,
+            async render() {
+                backend.beginFrame({ globalUniforms: { frame: 0, time: 0 } })
+                backend.executePass()
+                pipeline.frameIndex = 1
+            },
+        }
+    }
+    await assert.rejects(() => renderCaseAtFrame(makeClockRenderer(Number.NaN), 0, 0), /stepsSinceStart/)
+    await assert.rejects(() => renderCaseAtFrame(makeClockRenderer(-1), 0, 0), /stepsSinceStart/)
+    await assert.rejects(() => renderCaseAtFrame(makeClockRenderer(1.5), 0, 0), /stepsSinceStart/)
 })
 
 test('portable-presented-finite guards backend.getName, missing gl/device, unprintable gpuFormat, and sample/byte overflow', async () => {

@@ -35,7 +35,13 @@ function formatVal(value) {
  * @param {'webgl2'|'webgpu'} backend
  */
 export async function disposeCaseRenderer(renderer, backend) {
-    if (!renderer) return
+    if (renderer === null || renderer === undefined) return
+    if (!isPlainRecord(renderer)) {
+        throw new TypeError('disposeCaseRenderer requires a renderer object or nullish')
+    }
+    if (backend !== 'webgl2' && backend !== 'webgpu') {
+        throw new RangeError(`disposeCaseRenderer backend must be webgl2 or webgpu (got ${formatVal(backend)})`)
+    }
     const pipeline = renderer.pipeline ?? null
     const gpuDevice = backend === 'webgpu' ? (pipeline?.backend?.device ?? null) : null
     const canvas = renderer.canvas ?? null
@@ -66,6 +72,9 @@ export async function disposeCaseRenderer(renderer, backend) {
  * @returns {Promise<{ frameIndexBefore: number, frameIndexAfter: number, beginFrames: number[], passFrames: number[] }>}
  */
 export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0) {
+    if (!isPlainRecord(renderer)) {
+        throw new TypeError('renderCaseAtFrame requires a renderer object')
+    }
     if (typeof renderTime !== 'number' || !Number.isFinite(renderTime)) {
         throw new RangeError(`renderCaseAtFrame requires a finite renderTime (got ${formatVal(renderTime)})`)
     }
@@ -150,8 +159,11 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
     if (frameIndexAfter !== expectedFrame + 1) {
         throw new Error(`Expected pipeline.frameIndex === ${expectedFrame + 1} after render, got ${formatVal(frameIndexAfter)}`)
     }
-    if (pipeline.clock && typeof pipeline.clock.stepsSinceStart === 'number' && pipeline.clock.stepsSinceStart > 1) {
-        throw new Error(`Expected single-frame simulation render (stepsSinceStart <= 1), got ${pipeline.clock.stepsSinceStart}`)
+    if (pipeline.clock && pipeline.clock.stepsSinceStart !== undefined) {
+        const steps = pipeline.clock.stepsSinceStart
+        if (typeof steps !== 'number' || !Number.isSafeInteger(steps) || steps < 0 || steps > 1) {
+            throw new Error(`Expected single-frame simulation render (stepsSinceStart in {0, 1}), got ${formatVal(steps)}`)
+        }
     }
 
     return { frameIndexBefore, frameIndexAfter, beginFrames, beginTimes, passFrames, passTimes }
@@ -178,8 +190,8 @@ export async function runIsolatedCase(createRenderer, options) {
     const expectedFrame = ownOr(options, 'expectedFrame', 0)
     const prepare = ownOr(options, 'prepare', null)
     const afterRender = ownOr(options, 'afterRender', null)
-    if (typeof dsl !== 'string' || !dsl.trim()) {
-        throw new TypeError('runIsolatedCase requires a non-empty string dsl')
+    if (typeof dsl !== 'string' || !dsl.trim() || dsl.includes('\0')) {
+        throw new TypeError('runIsolatedCase requires a non-empty string dsl without NUL bytes')
     }
     if (backend !== 'webgl2' && backend !== 'webgpu') {
         throw new RangeError(`runIsolatedCase backend must be webgl2 or webgpu (got ${formatVal(backend)})`)
