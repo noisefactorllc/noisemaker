@@ -222,3 +222,60 @@ test('serve parseServerPort formats Symbol and null-prototype fallback values as
     assert.throws(() => parseServerPort(undefined, Object.create(null)), RangeError)
     assert.equal(parseServerPort(undefined, 8080), 8080)
 })
+
+test('generate-effect-strings skips non-directory namespaces, directory definitions, array exports, throwing-tag errors, and inherited effect fields', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-strings-hard-'))
+    const origError = console.error
+    const logged = []
+    console.error = (...args) => logged.push(args.join(' '))
+    try {
+        // 1. Namespace path that is a regular file must be skipped (not ENOTDIR)
+        fs.writeFileSync(path.join(tmpRoot, 'filter'), 'not a directory')
+
+        // 2. Effect where definition.js is a directory and definition.json is a valid file
+        const dirDefFx = path.join(tmpRoot, 'synth', 'dirDefFx')
+        fs.mkdirSync(path.join(dirDefFx, 'definition.js'), { recursive: true })
+        fs.writeFileSync(path.join(dirDefFx, 'definition.json'), JSON.stringify({ name: 'Dir Def Fx' }))
+
+        // 3. Effect whose definition.js throws a null-proto object with throwing Symbol.toStringTag
+        const badThrowFx = path.join(tmpRoot, 'synth', 'badThrowFx')
+        fs.mkdirSync(badThrowFx, { recursive: true })
+        fs.writeFileSync(
+            path.join(badThrowFx, 'definition.js'),
+            'const err = Object.create(null);\nObject.defineProperty(err, Symbol.toStringTag, { get() { throw new Error("tag boom"); } });\nthrow err;\n',
+        )
+
+        // 4. Effect whose definition.js exports an Array
+        const arrFx = path.join(tmpRoot, 'synth', 'arrFx')
+        fs.mkdirSync(arrFx, { recursive: true })
+        fs.writeFileSync(
+            path.join(arrFx, 'definition.js'),
+            'export default Object.assign([], { name: "Array Fx", description: "Should be skipped" });\n',
+        )
+
+        // 5. Minimal JSON effect omitting name, description, and globals under Object.prototype pollution
+        const minFx = path.join(tmpRoot, 'synth', 'minFx')
+        fs.mkdirSync(minFx, { recursive: true })
+        fs.writeFileSync(path.join(minFx, 'definition.json'), JSON.stringify({}))
+
+        await withPrototypePollutionAsync(Object.prototype, {
+            name: 'Forged Name',
+            description: 'Forged Desc',
+            globals: { forgedParam: { type: 'float', ui: { label: 'Forged Param' } } },
+        }, async () => {
+            const catalog = await buildCatalog(tmpRoot)
+            assert.equal(catalog['@ns/filter'], undefined)
+            assert.equal(catalog['synth/dirDefFx'], 'Dir Def Fx')
+            assert.equal(catalog['synth/badThrowFx'], undefined)
+            assert.equal(catalog['synth/arrFx'], undefined)
+            assert.equal(catalog['synth/arrFx#desc'], undefined)
+            assert.equal(catalog['synth/minFx'], 'min fx')
+            assert.equal(catalog['synth/minFx#desc'], undefined)
+            assert.equal(catalog['synth/minFx.forgedParam'], undefined)
+            assert.ok(logged.some((line) => line.includes('skipped synth/badThrowFx')))
+        })
+    } finally {
+        console.error = origError
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+})

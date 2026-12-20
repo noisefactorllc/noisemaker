@@ -50,7 +50,27 @@ function safeString(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return existsSync(targetPath) && statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function isDirectory(targetPath) {
+    try {
+        return existsSync(targetPath) && statSync(targetPath).isDirectory()
+    } catch {
+        return false
     }
 }
 
@@ -92,14 +112,14 @@ function sortKeys(obj) {
 
 async function loadEffect(effectDir) {
     const defFile = join(effectDir, 'definition.js')
-    if (existsSync(defFile)) {
+    if (isRegularFile(defFile)) {
         const mod = await import(pathToFileURL(defFile).href)
         const exported = mod.default
         if (!exported) return null
         return (typeof exported === 'function') ? new exported() : exported
     }
     const jsonFile = join(effectDir, 'definition.json')
-    if (existsSync(jsonFile)) {
+    if (isRegularFile(jsonFile)) {
         const parsed = JSON.parse(readFileSync(jsonFile, 'utf8'))
         return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
     }
@@ -135,13 +155,13 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
 
     for (const namespace of NAMESPACES) {
         const nsDir = join(effectsRoot, namespace)
-        if (!existsSync(nsDir)) continue
+        if (!isDirectory(nsDir)) continue
         defineOwn(catalog, `@ns/${namespace}`, camelToSpaceCase(namespace))
 
         for (const entry of readdirSync(nsDir).sort()) {
             const effectDir = join(nsDir, entry)
-            if (!statSync(effectDir).isDirectory()) continue
-            if (!existsSync(join(effectDir, 'definition.js')) && !existsSync(join(effectDir, 'definition.json'))) continue
+            if (!isDirectory(effectDir)) continue
+            if (!isRegularFile(join(effectDir, 'definition.js')) && !isRegularFile(join(effectDir, 'definition.json'))) continue
 
             const effectId = `${namespace}/${entry}`
             let eff
@@ -153,11 +173,14 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
                 console.error(`[strings] skipped ${effectId}: ${msg}`)
                 continue
             }
-            if (!eff || typeof eff !== 'object') continue
+            if (!isRecord(eff)) continue
 
-            defineOwn(catalog, effectId, (typeof eff.name === 'string' && eff.name) ? eff.name : camelToSpaceCase(entry))
-            if (typeof eff.description === 'string' && eff.description) defineOwn(catalog, `${effectId}#desc`, eff.description)
-            addParamStrings(catalog, effectId, eff.globals)
+            const name = ownProp(eff, 'name')
+            const description = ownProp(eff, 'description')
+            const globals = ownProp(eff, 'globals')
+            defineOwn(catalog, effectId, (typeof name === 'string' && name) ? name : camelToSpaceCase(entry))
+            if (typeof description === 'string' && description) defineOwn(catalog, `${effectId}#desc`, description)
+            addParamStrings(catalog, effectId, globals)
         }
     }
 
