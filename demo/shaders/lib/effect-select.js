@@ -8,6 +8,14 @@
  * document head once, using the 'es-' prefix for scoping.
  */
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function safeString(value) {
     if (value == null) return ''
     if (typeof value === 'string') return value
@@ -332,9 +340,19 @@ class EffectSelect extends BaseElement {
      * @param {Array} effects - Array of { namespace, name, description? }
      */
     setEffects(effects) {
-        this._effects = Array.isArray(effects)
-            ? effects.filter(effect => effect && typeof effect === 'object' && typeof effect.namespace === 'string' && typeof effect.name === 'string')
-            : []
+        const filtered = []
+        if (Array.isArray(effects)) {
+            for (let i = 0; i < effects.length; i++) {
+                if (!Object.hasOwn(effects, i)) continue
+                const effect = effects[i]
+                const namespace = ownProp(effect, 'namespace')
+                const name = ownProp(effect, 'name')
+                if (typeof namespace === 'string' && typeof name === 'string') {
+                    filtered.push(effect)
+                }
+            }
+        }
+        this._effects = filtered
         this._buildFlatOptions()
         this._renderDropdown()
         this._updateDisplay()
@@ -364,11 +382,12 @@ class EffectSelect extends BaseElement {
 
         for (const namespace of sortedNamespaces) {
             grouped[namespace].sort((a, b) => a.name.localeCompare(b.name)).forEach(effect => {
+                const desc = ownProp(effect, 'description')
                 this._flatOptions.push({
                     value: `${namespace}/${effect.name}`,
                     namespace,
                     name: effect.name,
-                    description: effect.description == null ? '' : safeString(effect.description)
+                    description: desc == null ? '' : safeString(desc)
                 })
             })
         }
@@ -408,7 +427,8 @@ class EffectSelect extends BaseElement {
                 nameSpan.textContent = camelToSpaceCase(effect.name)
                 option.appendChild(nameSpan)
 
-                const descriptionText = effect.description == null ? '' : safeString(effect.description)
+                const desc = ownProp(effect, 'description')
+                const descriptionText = desc == null ? '' : safeString(desc)
                 if (descriptionText) {
                     const descSpan = document.createElement('span')
                     descSpan.className = 'es-option-description'

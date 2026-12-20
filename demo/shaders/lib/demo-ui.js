@@ -41,11 +41,19 @@ let showSuccess = (m) => console.log(m)
 let showError = (m) => console.error(m)
 let showInfo = (m) => console.log(m)
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function setToastProvider(provider) {
-    if (!provider || typeof provider !== 'object') return
-    if (typeof provider.showSuccess === 'function') showSuccess = provider.showSuccess
-    if (typeof provider.showError === 'function') showError = provider.showError
-    if (typeof provider.showInfo === 'function') showInfo = provider.showInfo
+    if (!isPlainRecord(provider)) return
+    if (typeof provider.showSuccess === 'function') showSuccess = (...args) => provider.showSuccess(...args)
+    if (typeof provider.showError === 'function') showError = (...args) => provider.showError(...args)
+    if (typeof provider.showInfo === 'function') showInfo = (...args) => provider.showInfo(...args)
 }
 
 import { ProgramState } from './program-state.js'
@@ -65,13 +73,18 @@ function isAutomationBound(value, seen = new Set()) {
         if (seen.has(value)) return false
         seen.add(value)
         try {
-            return value.some((item) => isAutomationBound(item, seen))
+            for (let i = 0; i < value.length; i++) {
+                if (!Object.hasOwn(value, i)) continue
+                if (isAutomationBound(value[i], seen)) return true
+            }
+            return false
         } finally {
             seen.delete(value)
         }
     }
-    if (value._varRef) return true
-    const type = value.type || value._ast?.type
+    if (ownProp(value, '_varRef')) return true
+    const ast = ownProp(value, '_ast')
+    const type = ownProp(value, 'type') || ownProp(ast, 'type')
     return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
 }
 
@@ -226,7 +239,7 @@ export function createEffectDefCallback(getEffect) {
  */
 export function extractEffectNamesFromDsl(dsl, manifest) {
     const effects = []
-    if (!dsl || typeof dsl !== 'string' || !manifest || typeof manifest !== 'object') return effects
+    if (!dsl || typeof dsl !== 'string' || !isPlainRecord(manifest)) return effects
 
     let tokens
     try {
@@ -366,28 +379,34 @@ export class UIController {
      * @param {string} [options.meshBasePath] - Base that built-in mesh paths ("share/meshes/x.obj") resolve against; defaults to the renderer's basePath
      */
     constructor(renderer, options = {}) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isPlainRecord(options) ? options : {}
         this._renderer = renderer
-        this._meshBasePath = opts.meshBasePath
+        this._meshBasePath = ownProp(opts, 'meshBasePath')
 
         // Control factory - allows downstream projects to substitute web components
-        this._controlFactory = opts.controlFactory || defaultControlFactory
+        this._controlFactory = ownProp(opts, 'controlFactory') || defaultControlFactory
 
         // DOM elements
-        this._effectSelect = opts.effectSelect
-        this._dslEditor = opts.dslEditor
-        this._controlsContainer = opts.controlsContainer
-        this._statusEl = opts.statusEl
-        this._fpsCounterEl = opts.fpsCounterEl
-        this._loadingDialog = opts.loadingDialog
-        this._loadingDialogTitle = opts.loadingDialogTitle
-        this._loadingDialogStatus = opts.loadingDialogStatus
-        this._loadingDialogProgress = opts.loadingDialogProgress
+        this._effectSelect = ownProp(opts, 'effectSelect')
+        this._dslEditor = ownProp(opts, 'dslEditor')
+        this._controlsContainer = ownProp(opts, 'controlsContainer')
+        this._statusEl = ownProp(opts, 'statusEl')
+        this._fpsCounterEl = ownProp(opts, 'fpsCounterEl')
+        this._loadingDialog = ownProp(opts, 'loadingDialog')
+        this._loadingDialogTitle = ownProp(opts, 'loadingDialogTitle')
+        this._loadingDialogStatus = ownProp(opts, 'loadingDialogStatus')
+        this._loadingDialogProgress = ownProp(opts, 'loadingDialogProgress')
 
         // Callbacks
-        this._onControlChangeCallback = opts.onControlChange || null
-        this._onRequestRecompileCallback = opts.onRequestRecompile || null
-        this._onEffectControlsResetCallback = opts.onEffectControlsReset || null
+        this._onControlChangeCallback = typeof opts.onControlChange === 'function'
+            ? (...args) => opts.onControlChange(...args)
+            : null
+        this._onRequestRecompileCallback = typeof opts.onRequestRecompile === 'function'
+            ? (...args) => opts.onRequestRecompile(...args)
+            : null
+        this._onEffectControlsResetCallback = typeof opts.onEffectControlsReset === 'function'
+            ? (...args) => opts.onEffectControlsReset(...args)
+            : null
 
         // State
         this._parameterValues = {}

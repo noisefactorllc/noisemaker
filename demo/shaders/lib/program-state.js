@@ -18,12 +18,23 @@ import { getEffect, isStarterEffect } from '../../../shaders/src/renderer/canvas
 import { extractShadersPragma, withLegacyEdition } from '../../../shaders/src/runtime/shaders-pragma.js'
 import { coerceDiscreteInt } from '../../../shaders/src/lang/discrete-int.js'
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /** An oscillator, MIDI or audio descriptor, or its parser node. */
 function isAutomationDescriptor(value) {
-    if (!value || typeof value !== 'object') return false
-    return value.type === 'Oscillator' || value._ast?.type === 'Oscillator' ||
-        value.type === 'Midi' || value._ast?.type === 'Midi' ||
-        value.type === 'Audio' || value._ast?.type === 'Audio'
+    if (!isPlainRecord(value)) return false
+    const ast = ownProp(value, '_ast')
+    const type = ownProp(value, 'type')
+    const astType = ownProp(ast, 'type')
+    return type === 'Oscillator' || astType === 'Oscillator' ||
+        type === 'Midi' || astType === 'Midi' ||
+        type === 'Audio' || astType === 'Audio'
 }
 
 /**
@@ -33,8 +44,14 @@ function isAutomationDescriptor(value) {
  */
 function isAutomationBound(value) {
     if (!value || typeof value !== 'object') return false
-    if (Array.isArray(value)) return value.some(isAutomationBound)
-    return Boolean(value._varRef) || isAutomationDescriptor(value)
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+            if (!Object.hasOwn(value, i)) continue
+            if (isAutomationBound(value[i])) return true
+        }
+        return false
+    }
+    return Boolean(ownProp(value, '_varRef')) || isAutomationDescriptor(value)
 }
 
 function safeParseFloat(value) {
@@ -113,7 +130,10 @@ function valuesDeepEqual(a, b, seen = new WeakMap()) {
     if (Array.isArray(a)) {
         if (a.length !== b.length) return false
         for (let i = 0; i < a.length; i++) {
-            if (!valuesDeepEqual(a[i], b[i], seen)) return false
+            const hasA = Object.hasOwn(a, i)
+            const hasB = Object.hasOwn(b, i)
+            if (hasA !== hasB) return false
+            if (hasA && !valuesDeepEqual(a[i], b[i], seen)) return false
         }
         return true
     }
@@ -166,9 +186,9 @@ export class ProgramState extends Emitter {
     constructor(options = {}) {
         super()
 
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = isPlainRecord(options) ? options : {}
         // Renderer reference (for pipeline integration)
-        this._renderer = opts.renderer || null
+        this._renderer = ownProp(opts, 'renderer') || null
 
         // Core state
         /** @type {Map<string, StepState>} */
@@ -221,8 +241,8 @@ export class ProgramState extends Emitter {
         if (!stepState || !stepState.values || !Object.hasOwn(stepState.values, paramName)) return undefined
         const value = stepState.values[paramName]
         // Unwrap automation bindings (oscillator, midi, audio) to return actual value
-        if (value && typeof value === 'object' && value._varRef) {
-            return value.value
+        if (isPlainRecord(value) && ownProp(value, '_varRef')) {
+            return ownProp(value, 'value')
         }
         return value
     }
@@ -1594,28 +1614,30 @@ export class ProgramState extends Emitter {
      * @param {object} data - Serialized state
      */
     deserialize(data) {
-        if (!data || typeof data !== 'object') return
+        if (!isPlainRecord(data)) return
 
-        if (data.version !== 1) {
-            console.warn('[ProgramState] Unknown serialization version:', data.version)
+        const version = ownProp(data, 'version')
+        if (version !== 1) {
+            console.warn('[ProgramState] Unknown serialization version:', version)
         }
 
         // Saved step values can override compile-time defines even without a DSL change.
         const definesBefore = this._defineValues()
 
         // Restore overrides (JSON/Object.fromEntries stringifies numeric Map keys)
-        this._writeTargetOverrides = restoreIndexMap(data.overrides?.writeTargets)
-        this._writeStepTargetOverrides = restoreIndexMap(data.overrides?.writeStepTargets)
-        this._readSourceOverrides = restoreIndexMap(data.overrides?.readSources)
-        this._read3dVolOverrides = restoreIndexMap(data.overrides?.read3dVol)
-        this._read3dGeoOverrides = restoreIndexMap(data.overrides?.read3dGeo)
-        this._write3dVolOverrides = restoreIndexMap(data.overrides?.write3dVol)
-        this._write3dGeoOverrides = restoreIndexMap(data.overrides?.write3dGeo)
-        this._renderTargetOverride = data.overrides?.renderTarget || null
+        const overrides = ownProp(data, 'overrides')
+        this._writeTargetOverrides = restoreIndexMap(ownProp(overrides, 'writeTargets'))
+        this._writeStepTargetOverrides = restoreIndexMap(ownProp(overrides, 'writeStepTargets'))
+        this._readSourceOverrides = restoreIndexMap(ownProp(overrides, 'readSources'))
+        this._read3dVolOverrides = restoreIndexMap(ownProp(overrides, 'read3dVol'))
+        this._read3dGeoOverrides = restoreIndexMap(ownProp(overrides, 'read3dGeo'))
+        this._write3dVolOverrides = restoreIndexMap(ownProp(overrides, 'write3dVol'))
+        this._write3dGeoOverrides = restoreIndexMap(ownProp(overrides, 'write3dGeo'))
+        this._renderTargetOverride = ownProp(overrides, 'renderTarget') || null
 
         // Restore media/text metadata
-        this._mediaInputs = restoreIndexMap(data.mediaInputs)
-        this._textInputs = restoreIndexMap(data.textInputs)
+        this._mediaInputs = restoreIndexMap(ownProp(data, 'mediaInputs'))
+        this._textInputs = restoreIndexMap(ownProp(data, 'textInputs'))
 
         // Load DSL (this rebuilds stepStates from structure). A snapshot can
         // hold another program than the compiled one, as an undo across an
@@ -1625,15 +1647,16 @@ export class ProgramState extends Emitter {
         // restored when its structure or a compile-time define differs.
         let programChanged = false
         let recompileKeyBefore = null
-        if (data.dsl) {
-            if (this._renderer && this._renderer.currentDsl !== data.dsl) {
+        const dataDsl = ownProp(data, 'dsl')
+        if (typeof dataDsl === 'string' && dataDsl) {
+            if (this._renderer && this._renderer.currentDsl !== dataDsl) {
                 const currentDsl = this._renderer.currentDsl || ''
                 const compiled = this._withEditionForDsl(currentDsl, () => extractEffectsFromDsl(currentDsl)) || []
-                const nextEffects = this._withEditionForDsl(data.dsl, () => extractEffectsFromDsl(data.dsl)) || []
+                const nextEffects = this._withEditionForDsl(dataDsl, () => extractEffectsFromDsl(dataDsl)) || []
                 const currentCompiled = this._tryCompile(currentDsl)
                 let nextShaders = null
                 try {
-                    nextShaders = extractShadersPragma(data.dsl)
+                    nextShaders = extractShadersPragma(dataDsl)
                 } catch {
                     nextShaders = null
                 }
@@ -1642,20 +1665,19 @@ export class ProgramState extends Emitter {
                 if (!programChanged) {
                     recompileKeyBefore = this._recompileKeyOf(currentCompiled)
                 }
-                this._renderer.currentDsl = data.dsl
+                this._renderer.currentDsl = dataDsl
             }
-            this.fromDsl(data.dsl)
+            this.fromDsl(dataDsl)
         }
 
         // Override stepState values from serialized data
-        const stepStates = data.stepStates && typeof data.stepStates === 'object' && !Array.isArray(data.stepStates)
-            ? data.stepStates
-            : {}
+        const rawStepStates = ownProp(data, 'stepStates')
+        const stepStates = isPlainRecord(rawStepStates) ? rawStepStates : {}
         for (const [key, savedState] of Object.entries(stepStates)) {
             const stepState = this._stepStates.get(key)
-            if (stepState && savedState && typeof savedState === 'object' &&
-                savedState.values && typeof savedState.values === 'object' && !Array.isArray(savedState.values)) {
-                stepState.values = { ...stepState.values, ...savedState.values }
+            const savedValues = ownProp(savedState, 'values')
+            if (stepState && isPlainRecord(savedValues)) {
+                stepState.values = { ...stepState.values, ...savedValues }
             }
         }
 
@@ -1682,11 +1704,11 @@ export class ProgramState extends Emitter {
      * @private
      */
     _validateValue(value, spec) {
-        if (!spec) return value
+        if (!isPlainRecord(spec)) return value
 
         // Preserve automation configs (oscillator, midi, audio) untouched, and a
         // vector with a bound component
-        if (isAutomationDescriptor(value) || (Array.isArray(value) && value.some(isAutomationBound))) {
+        if (isAutomationDescriptor(value) || (Array.isArray(value) && isAutomationBound(value))) {
             return value
         }
 
@@ -1694,9 +1716,9 @@ export class ProgramState extends Emitter {
             const def = Array.isArray(fallback) ? fallback : []
             const out = new Array(len)
             for (let i = 0; i < len; i++) {
-                const defVal = i < def.length ? safeNumber(def[i]) : 0
+                const defVal = i < def.length && Object.hasOwn(def, i) ? safeNumber(def[i]) : 0
                 const safeDef = Number.isFinite(defVal) ? defVal : 0
-                if (Array.isArray(raw) && i < raw.length) {
+                if (Array.isArray(raw) && i < raw.length && Object.hasOwn(raw, i)) {
                     const parsed = safeParseFloat(raw[i])
                     out[i] = Number.isFinite(parsed) ? parsed : safeDef
                 } else {
@@ -1706,17 +1728,22 @@ export class ProgramState extends Emitter {
             return out
         }
 
-        switch (spec.type) {
+        const specType = ownProp(spec, 'type')
+        const specDefault = ownProp(spec, 'default')
+        const specMin = ownProp(spec, 'min')
+        const specMax = ownProp(spec, 'max')
+
+        switch (specType) {
             case 'float': {
                 const parsed = safeParseFloat(value)
                 if (Number.isFinite(parsed)) {
                     value = parsed
                 } else {
-                    const fallback = safeNumber(spec.default ?? 0)
+                    const fallback = safeNumber(specDefault ?? 0)
                     value = Number.isFinite(fallback) ? fallback : 0
                 }
-                if (Number.isFinite(spec.min)) value = Math.max(spec.min, value)
-                if (Number.isFinite(spec.max)) value = Math.min(spec.max, value)
+                if (Number.isFinite(specMin)) value = Math.max(specMin, value)
+                if (Number.isFinite(specMax)) value = Math.min(specMax, value)
                 return value
             }
 
@@ -1731,9 +1758,9 @@ export class ProgramState extends Emitter {
                 } else {
                     raw = NaN
                 }
-                const coerced = coerceDiscreteInt(raw, { min: spec.min, max: spec.max })
+                const coerced = coerceDiscreteInt(raw, { min: specMin, max: specMax })
                 if (!coerced.ok) {
-                    const fallback = coerceDiscreteInt(spec.default ?? 0, { min: spec.min, max: spec.max })
+                    const fallback = coerceDiscreteInt(specDefault ?? 0, { min: specMin, max: specMax })
                     return fallback.ok ? fallback.value : 0
                 }
                 return coerced.value
@@ -1743,19 +1770,19 @@ export class ProgramState extends Emitter {
                 return Boolean(value)
 
             case 'vec2':
-                return normalizeVector(value, 2, spec.default)
+                return normalizeVector(value, 2, specDefault)
 
             case 'vec3':
-                return normalizeVector(value, 3, spec.default)
+                return normalizeVector(value, 3, specDefault)
 
             case 'vec4':
-                return normalizeVector(value, 4, spec.default)
+                return normalizeVector(value, 4, specDefault)
 
             case 'color':
                 // Color type: ensure value is a finite 3-element array
                 // Handle shorthand (#RGB), full (#RRGGBB), and 8-digit (#RRGGBBAA) hex strings
                 if (Array.isArray(value)) {
-                    return normalizeVector(value, 3, spec.default)
+                    return normalizeVector(value, 3, specDefault)
                 }
                 if (typeof value === 'string' && value.startsWith('#')) {
                     const hex = value.slice(1)
@@ -1774,7 +1801,7 @@ export class ProgramState extends Emitter {
                         ]
                     }
                 }
-                return normalizeVector(null, 3, spec.default)
+                return normalizeVector(null, 3, specDefault)
 
             default:
                 return value
