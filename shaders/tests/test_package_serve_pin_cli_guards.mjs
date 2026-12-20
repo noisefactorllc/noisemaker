@@ -99,7 +99,11 @@ test('serve.js guards empty base paths, Symbol ports, invalid rootDir, and non-G
     assert.throws(() => createStaticServer(null), TypeError)
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-guard-'))
-    fs.writeFileSync(path.join(tmp, 'index.html'), '<h1>ok</h1>')
+    const indexFile = path.join(tmp, 'index.html')
+    fs.writeFileSync(indexFile, '<h1>ok</h1>')
+    assert.throws(() => createStaticServer(indexFile), /requires an existing root directory/)
+    assert.throws(() => createStaticServer(path.join(tmp, 'missing-dir')), /requires an existing root directory/)
+    assert.throws(() => parseServerPort(undefined, 4173n), /4173n/)
     const server = createStaticServer(tmp)
     try {
         await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))

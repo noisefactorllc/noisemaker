@@ -1,5 +1,5 @@
 import http from 'http'
-import { realpathSync } from 'fs'
+import { realpathSync, statSync } from 'fs'
 import fs from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -7,8 +7,17 @@ import { fileURLToPath } from 'url'
 const host = process.env.HOST || '127.0.0.1'
 const root = process.cwd()
 
+function isDirectory(targetPath) {
+  try {
+    return statSync(targetPath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
 function formatPortValue(value) {
-  if (typeof value === 'symbol') return value.toString()
+  if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+  if (typeof value === 'bigint') return `${value}n`
   try {
     return String(value)
   } catch {
@@ -18,6 +27,17 @@ function formatPortValue(value) {
       return '[unformattable value]'
     }
   }
+}
+
+function extractErrorMessage(error) {
+  if (error && (typeof error === 'object' || typeof error === 'function')) {
+    try {
+      if (typeof error.message === 'string' && error.message) return error.message
+    } catch {
+      // Fall through to safe formatting.
+    }
+  }
+  return formatPortValue(error)
 }
 
 export function parseServerPort(raw, fallback = 4173) {
@@ -99,6 +119,9 @@ export function isPathInsideRoot(rootReal, candidateReal) {
 export function createStaticServer(rootDir = root) {
   if (typeof rootDir !== 'string' || !rootDir.trim() || rootDir.includes('\0')) {
     throw new TypeError('createStaticServer requires a non-empty root directory path without NUL bytes')
+  }
+  if (!isDirectory(rootDir)) {
+    throw new Error(`createStaticServer requires an existing root directory: ${rootDir}`)
   }
   return http.createServer(async (req, res) => {
     try {
@@ -223,7 +246,7 @@ if (isDirectEntry()) {
   try {
     port = parseServerPort(process.env.PORT, 4173)
   } catch (err) {
-    console.error(err?.message || String(err))
+    console.error(extractErrorMessage(err))
     process.exit(2)
   }
   const server = createStaticServer(root)
