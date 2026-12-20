@@ -10,7 +10,12 @@ function ownProp(obj, key) {
 }
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
 }
 
 /**
@@ -61,7 +66,7 @@ export class EffectHarness {
         if (!this.instance && typeof this.def === 'function') {
              this.instance = new this.def()
         }
-        if (!this.instance || typeof this.instance !== 'object') {
+        if (!isPlainRecord(this.instance)) {
             throw new TypeError('EffectHarness requires an effect instance before mount()')
         }
 
@@ -70,7 +75,12 @@ export class EffectHarness {
         if (isPlainRecord(globals)) {
             Object.entries(globals).forEach(([key, spec]) => {
                 if (isPlainRecord(spec) && Object.hasOwn(spec, 'default')) {
-                    this.context.uniforms[key] = spec.default
+                    Object.defineProperty(this.context.uniforms, key, {
+                        value: spec.default,
+                        enumerable: true,
+                        writable: true,
+                        configurable: true,
+                    })
                 }
             })
         }
@@ -84,10 +94,14 @@ export class EffectHarness {
         if (typeof dt !== 'number' || !Number.isFinite(dt) || dt < 0) {
             throw new RangeError(`EffectHarness.update requires a non-negative finite dt (got ${formatVal(dt)})`)
         }
-        if (!this.instance || typeof this.instance !== 'object') {
+        if (!isPlainRecord(this.instance)) {
             throw new TypeError('EffectHarness requires an effect instance before update()')
         }
-        this.context.time += dt
+        const nextTime = this.context.time + dt
+        if (!Number.isFinite(nextTime)) {
+            throw new RangeError(`EffectHarness.update time overflowed finite bounds (dt=${formatVal(dt)})`)
+        }
+        this.context.time = nextTime
         this.context.delta = dt
 
         let runtimeUniforms = {}

@@ -45,3 +45,38 @@ test('corrective_baselines.js validates identity objects and handles circular/Bi
     assert.throws(() => correctiveBaselines(circular), /Unsupported GPU/i)
     assert.throws(() => correctiveBaselines({ vendor: 1n }), /Unsupported GPU/i)
 })
+
+test('harness_effect.js guards unprintable dt, __proto__ uniform mutation, array constructor returns, and time overflow', () => {
+    const h = new EffectHarness({ globals: {} })
+    h.mount()
+    assert.throws(
+        () => h.update(Object.create(null)),
+        err => err instanceof RangeError && /\[unprintable\]/.test(err.message),
+    )
+
+    const protoGlobals = Object.defineProperty({}, '__proto__', {
+        value: { default: { polluted: true } },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+    const protoHarness = new EffectHarness({ globals: protoGlobals })
+    protoHarness.mount()
+    assert.equal(Object.hasOwn(protoHarness.context.uniforms, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(protoHarness.context.uniforms), Object.prototype)
+
+    class ArrayReturningEffect {
+        constructor() {
+            return []
+        }
+    }
+    const arrHarness = new EffectHarness(ArrayReturningEffect)
+    assert.throws(() => arrHarness.mount(), TypeError)
+    assert.throws(() => arrHarness.update(0.016), TypeError)
+
+    const overflowHarness = new EffectHarness({ globals: {} })
+    overflowHarness.mount()
+    overflowHarness.update(Number.MAX_VALUE)
+    assert.throws(() => overflowHarness.update(Number.MAX_VALUE), RangeError)
+    assert.equal(overflowHarness.context.time, Number.MAX_VALUE)
+})
