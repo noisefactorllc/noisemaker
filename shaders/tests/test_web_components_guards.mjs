@@ -317,3 +317,86 @@ test('GAP-645: ToggleSwitch setters, _toggle, _setupEventListeners, disconnected
         else delete globalThis.document
     }
 })
+
+test('ToggleSwitch detaches and deduplicates track listeners, coerces hasAttribute, handles undefined attributes, and guards null style creation', async () => {
+    const prevHtmlElement = globalThis.HTMLElement
+    const prevDoc = globalThis.document
+    delete globalThis.HTMLElement
+    let returnNullStyle = true
+    const appended = []
+    globalThis.document = {
+        head: {
+            appendChild(el) {
+                appended.push(el)
+            },
+        },
+        createElement(tag) {
+            if (returnNullStyle) return null
+            return { tagName: tag, id: '', textContent: '' }
+        },
+        getElementById() {
+            return null
+        },
+    }
+    try {
+        const { ToggleSwitch } = await import(`../../demo/shaders/lib/toggle-switch.js?toggle-guards=${Date.now()}`)
+
+        // Null createElement('style') must not throw or permanently suppress later style injection
+        const sw = new ToggleSwitch()
+        assert.doesNotThrow(() => sw.connectedCallback())
+        assert.equal(appended.length, 0)
+
+        returnNullStyle = false
+        sw.connectedCallback()
+        assert.equal(appended.length, 1)
+        assert.equal(appended[0].id, 'toggle-switch-styles')
+
+        // attributeChangedCallback must treat undefined newVal as absent (false)
+        sw.checked = true
+        sw.attributeChangedCallback('checked', '', undefined)
+        assert.equal(sw.checked, false)
+        sw.disabled = true
+        sw.attributeChangedCallback('disabled', '', undefined)
+        assert.equal(sw.disabled, false)
+
+        // _render must coerce non-boolean hasAttribute results to booleans
+        sw.hasAttribute = (name) => (name === 'checked' ? 1 : 0)
+        sw._render()
+        assert.strictEqual(sw.checked, true)
+        assert.strictEqual(sw.disabled, false)
+
+        // Track click/keydown listeners must not duplicate across reconnects and must detach on disconnect
+        const listeners = { click: [], keydown: [] }
+        const track = {
+            addEventListener(type, fn) {
+                listeners[type].push(fn)
+            },
+            removeEventListener(type, fn) {
+                const idx = listeners[type].indexOf(fn)
+                if (idx >= 0) listeners[type].splice(idx, 1)
+            },
+            classList: { toggle() {} },
+            setAttribute() {},
+        }
+        sw.hasAttribute = () => false
+        sw.querySelector = () => track
+        sw.connectedCallback()
+        sw.connectedCallback()
+        assert.equal(listeners.click.length, 1)
+        assert.equal(listeners.keydown.length, 1)
+
+        // One click toggles once (false -> true), not twice
+        for (const fn of [...listeners.click]) fn({ preventDefault() {}, stopPropagation() {} })
+        assert.strictEqual(sw.checked, true)
+
+        // disconnectedCallback detaches both track listeners
+        sw.disconnectedCallback()
+        assert.equal(listeners.click.length, 0)
+        assert.equal(listeners.keydown.length, 0)
+    } finally {
+        if (prevHtmlElement !== undefined) globalThis.HTMLElement = prevHtmlElement
+        else delete globalThis.HTMLElement
+        if (prevDoc !== undefined) globalThis.document = prevDoc
+        else delete globalThis.document
+    }
+})

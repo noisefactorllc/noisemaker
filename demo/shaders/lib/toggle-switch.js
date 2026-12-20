@@ -26,6 +26,7 @@ function injectStyles() {
     }
 
     const style = document.createElement('style')
+    if (!style || typeof style !== 'object') return
     style.id = 'toggle-switch-styles'
     style.textContent = `
         toggle-switch {
@@ -126,6 +127,21 @@ class ToggleSwitch extends BaseElement {
         /** @type {HTMLElement|null} */
         this._track = null
 
+        this._boundTrack = null
+        this._handleTrackClick = (e) => {
+            if (!e || this._disabled) return
+            if (typeof e.preventDefault === 'function') e.preventDefault()
+            if (typeof e.stopPropagation === 'function') e.stopPropagation()
+            this._toggle()
+        }
+        this._handleTrackKeydown = (e) => {
+            if (!e || this._disabled) return
+            if (e.key === ' ' || e.key === 'Enter') {
+                if (typeof e.preventDefault === 'function') e.preventDefault()
+                this._toggle()
+            }
+        }
+
         this._hostClickAttached = false
         this._handleHostClick = (e) => {
             if (!e || this._disabled) return
@@ -147,6 +163,7 @@ class ToggleSwitch extends BaseElement {
     }
 
     disconnectedCallback() {
+        this._detachTrackListeners()
         if (this._hostClickAttached) {
             if (typeof this.removeEventListener === 'function') {
                 this.removeEventListener('click', this._handleHostClick)
@@ -157,9 +174,9 @@ class ToggleSwitch extends BaseElement {
 
     attributeChangedCallback(name, oldVal, newVal) {
         if (name === 'checked') {
-            this._checked = newVal !== null
+            this._checked = newVal !== null && newVal !== undefined
         } else if (name === 'disabled') {
-            this._disabled = newVal !== null
+            this._disabled = newVal !== null && newVal !== undefined
         }
         this._updateVisualState()
     }
@@ -202,11 +219,20 @@ class ToggleSwitch extends BaseElement {
         }
     }
 
+    _detachTrackListeners() {
+        if (this._boundTrack && typeof this._boundTrack.removeEventListener === 'function') {
+            this._boundTrack.removeEventListener('click', this._handleTrackClick)
+            this._boundTrack.removeEventListener('keydown', this._handleTrackKeydown)
+        }
+        this._boundTrack = null
+    }
+
     /**
      * Render the component's DOM
      * @private
      */
     _render() {
+        this._detachTrackListeners()
         this.innerHTML = `
             <div class="ts-track" role="switch" aria-checked="false" tabindex="0">
                 <div class="ts-thumb"></div>
@@ -215,8 +241,8 @@ class ToggleSwitch extends BaseElement {
         this._track = typeof this.querySelector === 'function' ? this.querySelector('.ts-track') : null
 
         // Sync initial state from attributes
-        this._checked = typeof this.hasAttribute === 'function' ? this.hasAttribute('checked') : this._checked
-        this._disabled = typeof this.hasAttribute === 'function' ? this.hasAttribute('disabled') : this._disabled
+        this._checked = typeof this.hasAttribute === 'function' ? Boolean(this.hasAttribute('checked')) : this._checked
+        this._disabled = typeof this.hasAttribute === 'function' ? Boolean(this.hasAttribute('disabled')) : this._disabled
         this._updateVisualState()
     }
 
@@ -225,23 +251,18 @@ class ToggleSwitch extends BaseElement {
      * @private
      */
     _setupEventListeners() {
-        if (!this._track) return
+        if (!this._track) {
+            this._detachTrackListeners()
+            return
+        }
 
-        if (typeof this._track.addEventListener === 'function') {
-            this._track.addEventListener('click', (e) => {
-                if (!e || this._disabled) return
-                if (typeof e.preventDefault === 'function') e.preventDefault()
-                if (typeof e.stopPropagation === 'function') e.stopPropagation()
-                this._toggle()
-            })
-
-            this._track.addEventListener('keydown', (e) => {
-                if (!e || this._disabled) return
-                if (e.key === ' ' || e.key === 'Enter') {
-                    if (typeof e.preventDefault === 'function') e.preventDefault()
-                    this._toggle()
-                }
-            })
+        if (this._boundTrack !== this._track) {
+            this._detachTrackListeners()
+            if (typeof this._track.addEventListener === 'function') {
+                this._track.addEventListener('click', this._handleTrackClick)
+                this._track.addEventListener('keydown', this._handleTrackKeydown)
+                this._boundTrack = this._track
+            }
         }
 
         // Also listen on host element for clicks that miss the track (attach once per connection)
