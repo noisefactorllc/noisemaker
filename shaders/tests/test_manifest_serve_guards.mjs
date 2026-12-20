@@ -14,6 +14,7 @@ import {
     createStaticServer,
     isPathInsideRoot,
     parseServerPort,
+    safeJoin,
 } from '../scripts/serve.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -136,10 +137,52 @@ test('serve.js confines resolved paths inside rootDir, rejects directory index.h
             )
             assert.equal(status, 200)
             assert.equal(body, 'INSIDE_ROOT')
+
+            // Protocol-relative and non-origin-form request targets must return 400
+            for (const badUrl of ['//evil.com/ok.txt', '//ok.txt', 'http://evil.com/ok.txt', 123]) {
+                let badStatus = 0
+                await handler(
+                    { url: badUrl, headers: {} },
+                    {
+                        writeHead(code) { badStatus = code },
+                        end() {},
+                    }
+                )
+                assert.equal(badStatus, 400)
+            }
+
+            // Percent-encoded backslash targets must return 403
+            let bsStatus = 0
+            await handler(
+                { url: '/%5c..%5cok.txt', headers: {} },
+                {
+                    writeHead(code) { bsStatus = code },
+                    end() {},
+                }
+            )
+            assert.equal(bsStatus, 403)
         } finally {
             await new Promise((resolve) => server.close(resolve))
         }
     } finally {
         fs.rmSync(outer, { recursive: true, force: true })
     }
+})
+
+test('serve.js handles throwing toStringTag ports, filesystem-root confinement, and backslash targets', () => {
+    const throwingTag = {
+        [Symbol.toPrimitive]() { throw new Error('boom primitive') },
+        get [Symbol.toStringTag]() { throw new Error('boom tag') },
+    }
+    assert.throws(
+        () => parseServerPort(undefined, throwingTag),
+        (err) => err instanceof RangeError && /\[unformattable value\]/.test(err.message)
+    )
+
+    const fsRoot = path.parse(path.resolve('.')).root
+    assert.equal(isPathInsideRoot(fsRoot, path.resolve('ok.txt')), true)
+    assert.equal(isPathInsideRoot(fsRoot, fsRoot), true)
+
+    assert.equal(safeJoin('/tmp/root', '\\..\\secret.txt'), null)
+    assert.equal(safeJoin('/tmp/root', 'sub\\file.txt'), null)
 })

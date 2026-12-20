@@ -12,7 +12,11 @@ function formatPortValue(value) {
   try {
     return String(value)
   } catch {
-    return Object.prototype.toString.call(value)
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable value]'
+    }
   }
 }
 
@@ -55,7 +59,14 @@ export function getContentType(filePath) {
 }
 
 export function safeJoin(base, target) {
-  if (typeof base !== 'string' || !base.trim() || base.includes('\0') || typeof target !== 'string' || target.includes('\0')) {
+  if (
+    typeof base !== 'string' ||
+    !base.trim() ||
+    base.includes('\0') ||
+    typeof target !== 'string' ||
+    target.includes('\0') ||
+    target.includes('\\')
+  ) {
     return null
   }
   const baseRoot = path.resolve(base)
@@ -81,7 +92,8 @@ export function isPathInsideRoot(rootReal, candidateReal) {
   }
   const normalizedRoot = path.resolve(rootReal)
   const normalizedCandidate = path.resolve(candidateReal)
-  return normalizedCandidate === normalizedRoot || normalizedCandidate.startsWith(`${normalizedRoot}${path.sep}`)
+  const relative = path.relative(normalizedRoot, normalizedCandidate)
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
 export function createStaticServer(rootDir = root) {
@@ -96,7 +108,7 @@ export function createStaticServer(rootDir = root) {
         res.end('Method Not Allowed')
         return
       }
-      if (!req.url) {
+      if (typeof req.url !== 'string' || !req.url.startsWith('/') || req.url.startsWith('//')) {
         res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
         res.end('Bad Request')
         return
