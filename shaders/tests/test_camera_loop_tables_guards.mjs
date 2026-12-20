@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
     auditCameraRenderer,
@@ -130,4 +133,72 @@ test('generate-portable-tables rejects non-string CLI args and non-plain defs, s
     assert.throws(() => describeSchemaNode({ type: 'array', items: null }, {}), TypeError)
     assert.throws(() => describeSchemaNode({ type: 'array', items: [] }, {}), TypeError)
     assert.throws(() => describeSchemaNode({ type: 'array', items: 'string' }, {}), TypeError)
+})
+
+test('w25-loop-check guards throwing Symbol.toStringTag formatting, scanCatalogLoopTerms effectsRoot wiring, and waves.scopeSets.looping validation', async () => {
+    const hostile = {
+        toString() { throw new Error('str-boom') },
+        get [Symbol.toStringTag]() { throw new Error('tag-boom') },
+    }
+    const nullProtoHostile = Object.create(null)
+    Object.defineProperty(nullProtoHostile, Symbol.toStringTag, {
+        get() { throw new Error('tag-boom') },
+    })
+
+    await assert.rejects(() => checkEffectLoop('/repo', hostile), /Invalid effectId: \[unformattable\]/)
+    await assert.rejects(() => checkEffectLoop('/repo', nullProtoHostile), /Invalid effectId: \[unformattable\]/)
+    await assert.rejects(
+        () => checkEffectLoop('/repo', 'synth/noise', { levelOverride: hostile }),
+        /Invalid levelOverride: \[unformattable\]/,
+    )
+    await assert.rejects(
+        () => measureExactLoopSeam('noise()', { warmupSteps: hostile }),
+        /Invalid warmupSteps: \[unformattable\]/,
+    )
+    await assert.rejects(
+        () => measureNoiseLoopSeam('noise()', { width: nullProtoHostile }),
+        /Invalid width: \[unformattable\]/,
+    )
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-loop-check-guards-'))
+    const effectsDir = path.join(tmpRoot, 'shaders', 'effects')
+    const wavesDir = path.join(tmpRoot, 'shaders', 'tests', 'fixtures', 'w25')
+    const wavesPath = path.join(wavesDir, 'waves.json')
+    try {
+        await assert.rejects(() => scanCatalogLoopTerms(tmpRoot), { code: 'ENOENT' })
+
+        fs.mkdirSync(effectsDir, { recursive: true })
+        const emptyRes = await scanCatalogLoopTerms(tmpRoot)
+        assert.equal(emptyRes.scanned, 0)
+        assert.deepEqual(emptyRes.failingIds, [])
+        assert.equal(emptyRes.failures.size, 0)
+
+        fs.mkdirSync(wavesDir, { recursive: true })
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { looping: 'not-an-array' } }))
+        await assert.rejects(() => scanCatalogLoopTerms(tmpRoot), TypeError)
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { looping: [123] } }))
+        await assert.rejects(() => scanCatalogLoopTerms(tmpRoot), TypeError)
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { looping: ['   '] } }))
+        await assert.rejects(() => scanCatalogLoopTerms(tmpRoot), TypeError)
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: {} }))
+        const prevLooping = Object.getOwnPropertyDescriptor(Object.prototype, 'looping')
+        Object.defineProperty(Object.prototype, 'looping', {
+            value: ['forged/loop'],
+            configurable: true,
+            writable: true,
+        })
+        try {
+            const pollutedRes = await scanCatalogLoopTerms(tmpRoot)
+            assert.equal(pollutedRes.scanned, 0)
+            assert.deepEqual(pollutedRes.failingIds, [])
+        } finally {
+            if (prevLooping) Object.defineProperty(Object.prototype, 'looping', prevLooping)
+            else delete Object.prototype.looping
+        }
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })

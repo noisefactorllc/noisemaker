@@ -39,8 +39,28 @@ function formatOptionValue(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
     }
+}
+
+function readLoopingScopeIds(waves) {
+    const rawLooping = ownProp(ownProp(waves, 'scopeSets'), 'looping')
+    if (rawLooping === undefined) return null
+    if (!Array.isArray(rawLooping)) {
+        throw new TypeError('waves.scopeSets.looping must be an array')
+    }
+    const ids = []
+    for (let i = 0; i < rawLooping.length; i++) {
+        if (!Object.hasOwn(rawLooping, i) || typeof rawLooping[i] !== 'string' || !rawLooping[i].trim()) {
+            throw new TypeError('waves.scopeSets.looping entries must be non-empty strings')
+        }
+        ids.push(rawLooping[i])
+    }
+    return ids
 }
 
 function stripShaderComments(source) {
@@ -153,13 +173,17 @@ export function scanEffectLoopTerms(repoRoot, effectId) {
     const dir = resolveSafeEffectDir(repoRoot, effectId)
     const shaders = readShaderFiles(dir)
     const findings = []
+    if (!isPlainRecord(shaders)) return findings
     for (const [lang, programs] of Object.entries(shaders)) {
+        if (!isPlainRecord(programs)) continue
         for (const [program, value] of Object.entries(programs)) {
             if (typeof value === 'string') {
                 findings.push(...scanShaderLoopTerms(value, `${effectId}/${lang}/${program}`))
-            } else if (value && typeof value === 'object') {
+            } else if (isPlainRecord(value)) {
                 for (const [stage, stageSrc] of Object.entries(value)) {
-                    findings.push(...scanShaderLoopTerms(stageSrc, `${effectId}/${lang}/${program}.${stage}`))
+                    if (typeof stageSrc === 'string') {
+                        findings.push(...scanShaderLoopTerms(stageSrc, `${effectId}/${lang}/${program}.${stage}`))
+                    }
                 }
             }
         }
@@ -175,16 +199,10 @@ export async function scanCatalogLoopTerms(repoRoot = REPO_ROOT) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
     const waves = readW25Waves(repoRoot)
-    const rawLooping = ownProp(ownProp(waves, 'scopeSets'), 'looping')
-    let ids = null
-    if (Array.isArray(rawLooping)) {
-        ids = []
-        for (let i = 0; i < rawLooping.length; i++) {
-            if (Object.hasOwn(rawLooping, i)) ids.push(rawLooping[i])
-        }
-    } else {
-        ids = (await readPortableCatalog({ root: repoRoot })).map((entry) => entry.effectId)
-    }
+    const loopingIds = readLoopingScopeIds(waves)
+    const ids = loopingIds !== null
+        ? loopingIds
+        : (await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })).map((entry) => entry.effectId)
     const failures = new Map()
     for (const id of ids) {
         const hits = scanEffectLoopTerms(repoRoot, id)
@@ -934,13 +952,7 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
         const exactIds = catalog
             .filter((entry) => effectiveLoopLevel(entry.definition) === 'exact')
             .map((entry) => entry.effectId)
-        const rawLooping = ownProp(ownProp(waves, 'scopeSets'), 'looping')
-        const loopingIds = []
-        if (Array.isArray(rawLooping)) {
-            for (let i = 0; i < rawLooping.length; i++) {
-                if (Object.hasOwn(rawLooping, i)) loopingIds.push(rawLooping[i])
-            }
-        }
+        const loopingIds = readLoopingScopeIds(waves) ?? []
         targetIds = [...new Set([...loopingIds, ...exactIds])].sort()
     }
     const [{ launchShaderTestBrowser }, harness] = await Promise.all([
@@ -985,7 +997,7 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
                     log(`ok ${id} [${res.level}] ${res.backends.map(b => `${b.backend}:${b.motion.kind}`).join(' ')}`)
                 }
             } catch (error) {
-                const message = error?.message || String(error)
+                const message = typeof error?.message === 'string' && error.message ? error.message : formatOptionValue(error)
                 results.push({ effectId: id, passed: false, error: message, backends: [] })
                 failingIds.push(id)
                 log(`FAIL ${id} [error] ${message}`)
