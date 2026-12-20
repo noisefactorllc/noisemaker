@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
-import { checkCatalogParticles, parseParticleArgs } from '../../scripts/check-w25-particles.mjs'
+import * as particlesMod from '../../scripts/check-w25-particles.mjs'
+
+const { checkCatalogParticles, parseParticleArgs } = particlesMod
 import {
     buildTilingCheckDsl,
     checkCatalogTilingDeclarations,
@@ -164,4 +167,22 @@ test('check-w25-tiling.mjs requires existing repoRoot directories and a regular 
         else process.env.SHADE_EFFECTS_DIR = prevEffectsDir
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+})
+
+test('check-w25-particles.mjs rejects non-string --fixture values as TypeError and guards isDirectEntry argv1', () => {
+    assert.throws(() => parseParticleArgs(['--fixture', 123]), TypeError)
+    assert.throws(() => parseParticleArgs(['--fixture', null]), TypeError)
+    assert.throws(() => parseParticleArgs(['--fixture', {}]), TypeError)
+    assert.throws(() => parseParticleArgs(['--fixture']), /--fixture requires a path/)
+    assert.throws(() => parseParticleArgs(['--fixture', '   ']), /--fixture requires a path/)
+
+    assert.equal(typeof particlesMod.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../../scripts/check-w25-particles.mjs', import.meta.url))
+    assert.equal(particlesMod.isDirectEntry(scriptPath), true)
+    assert.equal(particlesMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(particlesMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(particlesMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(particlesMod.isDirectEntry(''), false)
+    assert.equal(particlesMod.isDirectEntry(null), false)
+    assert.equal(particlesMod.isDirectEntry(123), false)
 })

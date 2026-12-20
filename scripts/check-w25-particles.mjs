@@ -491,9 +491,18 @@ export function parseParticleArgs(args = []) {
             if (fixture !== null) {
                 throw new Error('--fixture may only be passed once')
             }
-            const value = arg === '--fixture'
-                ? (Object.hasOwn(args, ++i) ? args[i] : undefined)
-                : arg.slice('--fixture='.length)
+            let value
+            if (arg === '--fixture') {
+                i += 1
+                if (i < args.length && Object.hasOwn(args, i)) {
+                    if (typeof args[i] !== 'string') {
+                        throw new TypeError('parseParticleArgs requires string arguments')
+                    }
+                    value = args[i]
+                }
+            } else {
+                value = arg.slice('--fixture='.length)
+            }
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path')
             }
@@ -551,8 +560,8 @@ async function main() {
     )
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
