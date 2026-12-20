@@ -140,21 +140,26 @@ function collectShaderTexts(shaders) {
 }
 
 function effectHoldsState(definition) {
-    const textures = new Set(Object.keys(definition?.textures || {}))
+    const rawTextures = ownProp(definition, 'textures')
+    const textures = new Set(isPlainRecord(rawTextures) ? Object.keys(rawTextures) : [])
     for (const name of textures) {
         if (name.startsWith('global_')) return true
     }
-    const rawPasses = definition?.passes
-    const passes = Array.isArray(rawPasses) ? rawPasses : Object.values(rawPasses || {})
+    const rawPasses = ownProp(definition, 'passes')
+    const passes = Array.isArray(rawPasses)
+        ? ownArrayElements(rawPasses)
+        : (isPlainRecord(rawPasses) ? Object.values(rawPasses) : [])
     const written = new Set()
     for (const pass of passes) {
-        for (const src of Object.values(pass?.inputs || {})) {
+        const inputs = ownProp(pass, 'inputs')
+        for (const src of isPlainRecord(inputs) ? Object.values(inputs) : []) {
             if (typeof src !== 'string') continue
             if (src === 'selfTex' || src.startsWith('global_') || (textures.has(src) && !written.has(src))) {
                 return true
             }
         }
-        for (const dst of Object.values(pass?.outputs || {})) {
+        const outputs = ownProp(pass, 'outputs')
+        for (const dst of isPlainRecord(outputs) ? Object.values(outputs) : []) {
             if (typeof dst !== 'string') continue
             if (dst.startsWith('global_')) return true
             written.add(dst)
@@ -208,7 +213,7 @@ function resolveStdEnumKeys(enumPath) {
             return null
         }
     }
-    if (node && typeof node === 'object' && node.value === undefined) {
+    if (node && typeof node === 'object' && (!Object.hasOwn(node, 'value') || node.value === undefined)) {
         return Object.keys(node)
     }
     return null
@@ -238,8 +243,10 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
 
     for (const entry of catalog) {
         const id = entry.effectId
-        const def = entry.definition || {}
-        const globals = def.globals || {}
+        const rawDef = ownProp(entry, 'definition')
+        const def = isPlainRecord(rawDef) ? rawDef : {}
+        const rawGlobals = ownProp(def, 'globals')
+        const globals = isPlainRecord(rawGlobals) ? rawGlobals : {}
         const dir = path.join(repoRoot, 'shaders/effects', id)
         const code = collectShaderTexts(readShaderFiles(dir)).join('\n')
 
@@ -261,27 +268,30 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
 
         for (const param of Object.keys(globals).sort(compareNames)) {
             const spec = globals[param]
-            if (!spec || typeof spec !== 'object') continue
-            if (spec.type === 'int') {
+            if (!isPlainRecord(spec)) continue
+            const specType = ownProp(spec, 'type')
+            if (specType === 'int') {
                 intParams.push({ effectId: id, param })
             }
-            if (INPUT_TEXTURE_TYPES.has(spec.type)) {
-                inputTextureParams.push({ effectId: id, param, type: spec.type })
+            if (INPUT_TEXTURE_TYPES.has(specType)) {
+                inputTextureParams.push({ effectId: id, param, type: specType })
             }
-            if (spec.choices && typeof spec.choices === 'object') {
-                const realChoices = Object.entries(spec.choices).filter(([, value]) => value !== null)
+            const specChoices = ownProp(spec, 'choices')
+            const specEnum = ownProp(spec, 'enum')
+            if (isPlainRecord(specChoices)) {
+                const realChoices = Object.entries(specChoices).filter(([, value]) => value !== null)
                 if (realChoices.length > 8) {
                     dropdownParams.push({ effectId: id, param, choiceCount: realChoices.length })
                 }
-            } else if (typeof spec.enum === 'string' && spec.enum) {
-                const enumKeys = resolveStdEnumKeys(spec.enum)
+            } else if (typeof specEnum === 'string' && specEnum) {
+                const enumKeys = resolveStdEnumKeys(specEnum)
                 if (enumKeys && enumKeys.length > 8) {
                     dropdownParams.push({ effectId: id, param, choiceCount: enumKeys.length })
                 }
             }
         }
 
-        if (manifest[id]?.starter === true) {
+        if (isPlainRecord(manifest) && Object.hasOwn(manifest, id) && ownProp(manifest[id], 'starter') === true) {
             starters.push(id)
         }
 
@@ -453,7 +463,7 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
     if (fs.existsSync(defJsonPath)) {
         try {
             const rawDef = JSON.parse(fs.readFileSync(defJsonPath, 'utf8'))
-            for (const inc of Array.isArray(rawDef?.includes) ? rawDef.includes : []) {
+            for (const inc of ownArrayElements(ownProp(rawDef, 'includes'))) {
                 if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) continue
                 const candidate = path.resolve(resolvedSharedBase, inc.slice('shared/'.length))
                 if (!isWithin(resolvedSharedBase, candidate)) continue
@@ -867,9 +877,10 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                             const parents = intro.isWorkingTree ? [] : getParents(intro.sha)
                             const isMergeStep = intro.isWorkingTree ? hasMergeHead : parents.length > 1
                             const explained = explainedAdditions.get(id)
+                            const explainedCommit = ownProp(explained, 'commit')
                             const fromMain = Boolean(explained) && (
-                                (hasMainRef && isCommitAncestor(repoRoot, explained.commit, mainRef)) ||
-                                (!intro.isWorkingTree && isMergeStep && parents.slice(1).some((p) => isCommitAncestor(repoRoot, explained.commit, p)))
+                                (hasMainRef && isCommitAncestor(repoRoot, explainedCommit, mainRef)) ||
+                                (!intro.isWorkingTree && isMergeStep && parents.slice(1).some((p) => isCommitAncestor(repoRoot, explainedCommit, p)))
                             )
                             admitted = (isBoundaryStep || isMergeStep) && fromMain
                         }
@@ -908,29 +919,29 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                 const refByKey = new Map()
                 for (const sha of priorWaveCommits) {
                     const doc = readJsonAtCommit(repoRoot, sha, waveRelativePath)
-                    const tol = doc?.noiseRangeTolerances
-                    if (!tol || typeof tol !== 'object' || Array.isArray(tol)) continue
+                    const tol = ownProp(doc, 'noiseRangeTolerances')
+                    if (!isPlainRecord(tol)) continue
                     const label = `commit ${sha.slice(0, 8)}`
                     for (const [effectId, backends] of Object.entries(tol)) {
-                        if (!backends || typeof backends !== 'object') continue
+                        if (!isPlainRecord(backends)) continue
                         if (!tightestTolerances[effectId]) {
                             tightestTolerances[effectId] = Object.create(null)
                             refByKey.set(effectId, label)
                         }
                         for (const [backend, channels] of Object.entries(backends)) {
-                            if (!channels || typeof channels !== 'object') continue
+                            if (!isPlainRecord(channels)) continue
                             if (!tightestTolerances[effectId][backend]) {
                                 tightestTolerances[effectId][backend] = Object.create(null)
                                 refByKey.set(`${effectId}.${backend}`, label)
                             }
                             for (const [ch, metrics] of Object.entries(channels)) {
-                                if (!metrics || typeof metrics !== 'object') continue
+                                if (!isPlainRecord(metrics)) continue
                                 if (!tightestTolerances[effectId][backend][ch]) {
                                     tightestTolerances[effectId][backend][ch] = Object.create(null)
                                     refByKey.set(`${effectId}.${backend}.${ch}`, label)
                                 }
                                 for (const metric of ['p005Spread', 'p995Spread']) {
-                                    const val = metrics?.[metric]
+                                    const val = ownProp(metrics, metric)
                                     if (typeof val !== 'number' || !Number.isFinite(val)) continue
                                     const prev = tightestTolerances[effectId][backend][ch][metric]
                                     if (prev === undefined || val < prev) {
@@ -1042,11 +1053,11 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
                     effectId,
                     sourceHash,
                     caseHash: computeFileHash(casePath),
-                    resolution: parityCase.resolution,
-                    epsilon: parityCase.epsilon,
-                    requireColorVariation: parityCase.requireColorVariation === true,
-                    timeline: parityCase.timeline,
-                    control: parityCase.control,
+                    resolution: ownProp(parityCase, 'resolution'),
+                    epsilon: ownProp(parityCase, 'epsilon'),
+                    requireColorVariation: ownProp(parityCase, 'requireColorVariation') === true,
+                    timeline: ownProp(parityCase, 'timeline'),
+                    control: ownProp(parityCase, 'control'),
                     parityCase,
                 }, nearPolicy)
                 errors.push(...attestationErrors)
@@ -1092,10 +1103,12 @@ const DECLARATIVE_BOUNDARY_DEF_KEYS = new Set(['tiling', 'tilingReason', 'sampli
 const DECLARATIVE_BOUNDARY_GLOBAL_KEYS = new Set(['displayOrder'])
 
 function parityCaseDiffersOnlyByMigrationHeader(oldCase, newCase) {
-    if (!oldCase || !newCase || typeof oldCase !== 'object' || typeof newCase !== 'object') return false
-    if (typeof oldCase.dsl !== 'string' || typeof newCase.dsl !== 'string') return false
-    const oldLines = oldCase.dsl.split('\n')
-    const newLines = newCase.dsl.split('\n')
+    if (!isPlainRecord(oldCase) || !isPlainRecord(newCase)) return false
+    const oldDsl = ownProp(oldCase, 'dsl')
+    const newDsl = ownProp(newCase, 'dsl')
+    if (typeof oldDsl !== 'string' || typeof newDsl !== 'string') return false
+    const oldLines = oldDsl.split('\n')
+    const newLines = newDsl.split('\n')
     if (oldLines.length !== newLines.length) return false
     let headerDiffs = 0
     for (let i = 0; i < oldLines.length; i += 1) {
@@ -1174,7 +1187,7 @@ function loadExportShapesCached(repoRoot, baselineRelativePath, cache) {
     let shapes = null
     if (fs.existsSync(baselinePath)) {
         const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
-        if (Array.isArray(baseline.exportKinds)) {
+        if (Array.isArray(ownProp(baseline, 'exportKinds'))) {
             shapes = baselineExportShapes(baselinePath).shapes
         }
     }

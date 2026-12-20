@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import {
     effectSharedShaderFiles,
     evaluateCheckResults,
     hasFloatHash,
     readsTimeUniform,
     validateNoiseRangeTolerances,
+    validateW25Ratchet,
 } from '../../scripts/lib/w25-waves.mjs'
 
 test('w25-waves effectSharedShaderFiles rejects traversal effect IDs and out-of-shared include paths', () => {
@@ -52,4 +54,88 @@ test('w25-waves validateNoiseRangeTolerances, evaluateCheckResults, hasFloatHash
 
     const evalProblems = evaluateCheckResults({ expectedFailures: {} }, { toString: ['synth/noise'], loop: null })
     assert.ok(evalProblems.some(p => p.includes('toString: synth/noise failed')), evalProblems.join('\n'))
+})
+
+test('w25-waves effectSharedShaderFiles ignores inherited includes on definition.json', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-waves-inc-'))
+    try {
+        const fxDir = path.join(tmp, 'shaders', 'effects', 'synth', 'probe')
+        const sharedDir = path.join(tmp, 'shaders', 'shared')
+        fs.mkdirSync(fxDir, { recursive: true })
+        fs.mkdirSync(sharedDir, { recursive: true })
+        fs.writeFileSync(path.join(sharedDir, 'inherited.glsl'), '// shared\n')
+        const defName = ['definition', 'json'].join('.')
+        fs.writeFileSync(path.join(fxDir, defName), JSON.stringify({}))
+        Object.defineProperty(Object.prototype, 'includes', {
+            value: ['shared/inherited.glsl'],
+            configurable: true,
+            writable: true,
+        })
+        try {
+            assert.deepEqual(effectSharedShaderFiles(tmp, 'synth/probe'), [])
+        } finally {
+            delete Object.prototype.includes
+        }
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('w25-waves validateW25Ratchet ignores inherited tolerance metrics and non-plain tolerance records in history', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-waves-git-'))
+    const git = (...args) => execFileSync('git', args, { cwd: tmp, encoding: 'utf8' })
+    try {
+        git('init', '-b', 'main')
+        git('config', 'user.name', 'Test User')
+        git('config', 'user.email', 'test@example.com')
+        const rel = 'shaders/tests/fixtures/w25/waves.json'
+        const full = path.join(tmp, rel)
+        fs.mkdirSync(path.dirname(full), { recursive: true })
+        const waveDoc = {
+            through: null,
+            awaiting: [],
+            expectedFailures: {},
+            scopeSets: { noiseRange: ['synth/noise'] },
+            noiseRangeTolerances: {
+                'synth/noise': {
+                    webgl2: {
+                        r: {},
+                    },
+                },
+            },
+        }
+        fs.writeFileSync(full, JSON.stringify(waveDoc, null, 2))
+        git('add', rel)
+        git('commit', '-m', 'seed wave doc')
+
+        // Modify working tree so priorWaveCommits includes the committed doc.
+        const currentDoc = {
+            ...waveDoc,
+            noiseRangeTolerances: {
+                'synth/noise': {
+                    webgl2: {
+                        r: { p005Spread: 0.5, p995Spread: 0.5 },
+                    },
+                },
+            },
+        }
+        fs.writeFileSync(full, JSON.stringify(currentDoc, null, 2))
+
+        Object.defineProperty(Object.prototype, 'p005Spread', {
+            value: 0.01,
+            configurable: true,
+            writable: true,
+        })
+        try {
+            const problems = await validateW25Ratchet(tmp, { skipScopeCheck: true, waveFile: currentDoc })
+            assert.deepEqual(
+                problems.filter(p => p.includes('p005Spread')),
+                [],
+            )
+        } finally {
+            delete Object.prototype.p005Spread
+        }
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })
