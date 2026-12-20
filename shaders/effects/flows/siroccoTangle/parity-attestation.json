@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/siroccoTangle",
-  "sourceHash": "d3a9f548aa2fb829beb56f45f3575c98ee16936fa1a96f10d870f0d70a5fa6a3",
+  "sourceHash": "b89ec4228203ffadd1fe3d93b7a973a70723cb806a03aac7f6f93375a1bc6b47",
   "caseHash": "f4dc6ee01e6ea1470e39a40cf9286872cd3150e22d241253c438d294057cce4b",
   "resolution": [
     64,
