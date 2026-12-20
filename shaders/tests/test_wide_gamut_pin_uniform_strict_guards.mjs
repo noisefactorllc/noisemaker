@@ -6,7 +6,10 @@ import {
     compareP3Frame,
     frameBanding,
     frameRecord,
+    p3RoundTrip,
+    parseCliArgs,
     referenceFailures,
+    roundTripExcesses,
 } from '../scripts/wide-gamut-corpus.mjs'
 import {
     parsePinCliArgs,
@@ -28,6 +31,89 @@ test('wide-gamut-corpus.mjs validates P3 frame options, dimensions, buffers, and
     assert.throws(() => frameBanding('bad'), TypeError)
     assert.throws(() => frameBanding([0, 0, 0]), RangeError)
     assert.throws(() => referenceFailures(null), TypeError)
+
+    // roundTripExcesses must reject non-number coercibles (null/false/''/[]/-Infinity), non-integer frames, and Symbol values
+    const coercedSummary = {
+        backend: 'webgl2',
+        frames: 1,
+        failed: 0,
+        opaque: { maxError: null },
+        translucent: { maxError: false, maxPremultipliedError: '' },
+        overAlpha: { maxError: [] },
+        zeroAlpha: { maxError: -Infinity },
+        alphaMaxError: null,
+    }
+    const coercedExcesses = roundTripExcesses(coercedSummary)
+    assert.equal(coercedExcesses.length, 6)
+
+    const badFramesExcesses = roundTripExcesses({
+        backend: 'webgl2',
+        frames: '1',
+        failed: 0,
+        opaque: { maxError: 0 },
+        translucent: { maxError: 0, maxPremultipliedError: 0 },
+        overAlpha: { maxError: 0 },
+        zeroAlpha: { maxError: 0 },
+        alphaMaxError: 0,
+    })
+    assert.ok(badFramesExcesses.some((msg) => msg.includes('no frame')))
+    assert.throws(() => roundTripExcesses({ backend: Symbol('gpu') }), /Unknown backend: Symbol\(gpu\)/)
+    const symMetricExcesses = roundTripExcesses({
+        backend: 'webgl2',
+        frames: 1,
+        failed: 0,
+        opaque: { maxError: Symbol('err') },
+        translucent: { maxError: 0, maxPremultipliedError: 0 },
+        overAlpha: { maxError: 0 },
+        zeroAlpha: { maxError: 0 },
+        alphaMaxError: 0,
+    })
+    assert.ok(symMetricExcesses.some((msg) => msg.includes('Symbol(err)')))
+
+    // Sparse argv / pixel buffers / references must be rejected even under Array.prototype[0] pollution
+    const prev0 = Object.getOwnPropertyDescriptor(Array.prototype, 0)
+    Object.defineProperty(Array.prototype, 0, { value: '--help', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseCliArgs(new Array(1)), TypeError)
+    } finally {
+        if (prev0) Object.defineProperty(Array.prototype, 0, prev0)
+        else delete Array.prototype[0]
+    }
+
+    const prevNum0 = Object.getOwnPropertyDescriptor(Array.prototype, 0)
+    Object.defineProperty(Array.prototype, 0, { value: 1, configurable: true, writable: true })
+    try {
+        const sparse4 = new Array(4)
+        sparse4[1] = 0
+        sparse4[2] = 0
+        sparse4[3] = 255
+        assert.throws(() => compareP3Frame({ srgb: sparse4, p3: [0, 0, 0, 1], backend: 'webgl2', width: 1, height: 1 }), RangeError)
+        const nanAlpha = compareP3Frame({ srgb: [0, 0, 0, 255], p3: [0, 0, 0, NaN], backend: 'webgl2', width: 1, height: 1 })
+        assert.equal(nanAlpha.alphaMaxError, 255)
+        assert.equal(nanAlpha.opaque.maxError, 255)
+        assert.throws(() => compareP3Frame({ srgb: [0, 0, 0, 255], p3: [0, 0, 0, 1], backend: Symbol('b'), width: 1, height: 1 }), RangeError)
+        assert.throws(() => checkReference({ id: 'r', expected: [[1, 0, 0]], outsideSrgb: false }, { floats: sparse4, displaySpace: [255, 0, 0, 255], width: 1, height: 1 }), RangeError)
+        assert.throws(() => checkReference({ id: 'r', expected: [[1, 0, 0], [0, 1, 0]], outsideSrgb: false }, { floats: new Float32Array(12), displaySpace: new Uint8Array(12), width: 3, height: 1 }), RangeError)
+        assert.throws(() => frameRecord('readPixels', 1, 1, sparse4), RangeError)
+        assert.throws(() => frameBanding(sparse4), RangeError)
+        assert.throws(() => p3RoundTrip(new Array(3), (v) => v), RangeError)
+    } finally {
+        if (prevNum0) Object.defineProperty(Array.prototype, 0, prevNum0)
+        else delete Array.prototype[0]
+    }
+
+    // referenceFailures ignores polluted Array.prototype[0] and requires strict ok === true
+    const prevRef0 = Object.getOwnPropertyDescriptor(Array.prototype, 0)
+    Object.defineProperty(Array.prototype, 0, { value: { id: 'ref/a', ok: true }, configurable: true, writable: true })
+    try {
+        const missingRef = referenceFailures({ referenceIds: ['ref/a'], references: new Array(1) })
+        assert.ok(missingRef.some((msg) => msg.includes('did not render')))
+        const truthyNotBool = referenceFailures({ referenceIds: ['ref/a'], references: [{ id: 'ref/a', ok: 'yes' }] })
+        assert.ok(truthyNotBool.some((msg) => msg.includes('failed')))
+    } finally {
+        if (prevRef0) Object.defineProperty(Array.prototype, 0, prevRef0)
+        else delete Array.prototype[0]
+    }
 })
 
 test('pin-effect-pixels.mjs rejects NUL-byte roots, NUL-byte entry IDs, empty comma entries, and flag-prefixed entries', () => {

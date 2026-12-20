@@ -78,6 +78,31 @@ export const PROGRAM_RESOLUTION = [64, 64]
 const rel = file => path.relative(repoRoot, file).split(path.sep).join('/')
 const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const formatValue = value => {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+const assertDenseArrayBuffer = (buffer, label) => {
+    if (!Array.isArray(buffer)) return
+    for (let i = 0; i < buffer.length; i++) {
+        if (!Object.hasOwn(buffer, i)) {
+            throw new RangeError(`${label} must not contain sparse array holes (missing index ${i})`)
+        }
+    }
+}
+const expectedPixelLength = (width, height, label) => {
+    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
+        throw new RangeError(`${label} requires positive safe integer dimensions (got ${formatValue(width)}x${formatValue(height)})`)
+    }
+    if (width > Math.floor(Number.MAX_SAFE_INTEGER / 4 / height)) {
+        throw new RangeError(`${label} dimensions overflow safe integer buffer length (${width}x${height})`)
+    }
+    return width * height * 4
+}
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 const writeJson = (file, value) => {
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -133,10 +158,15 @@ export function programCase(source, key, program, manifest) {
         // Inline user effects: the pin tool loads only catalog effects, so the
         // case is compared by canvas bytes, with its definitions registered.
         pinCase.userEffects = effects
-        const glslOnly = effects.some(effect => {
-            const shaders = ownProp(effect, 'shaders')
-            return Object.values(isPlainObject(shaders) ? shaders : {}).some(shader => !ownProp(shader, 'wgsl'))
-        })
+        let glslOnly = false
+        for (let i = 0; i < effects.length; i++) {
+            if (!Object.hasOwn(effects, i)) continue
+            const shaders = ownProp(effects[i], 'shaders')
+            if (Object.values(isPlainObject(shaders) ? shaders : {}).some(shader => !ownProp(shader, 'wgsl'))) {
+                glslOnly = true
+                break
+            }
+        }
         if (glslOnly) pinCase.backends = ['webgl2']
     }
     return pinCase
@@ -461,16 +491,14 @@ function isNumericPixelBuffer(value) {
 }
 
 export function frameRecord(method, width, height, bytes) {
-    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
-        throw new RangeError(`frameRecord requires positive integer dimensions (got ${width}x${height})`)
-    }
+    const expectedLength = expectedPixelLength(width, height, 'frameRecord')
     if (!isNumericPixelBuffer(bytes)) {
         throw new TypeError('frameRecord requires an array or typed-array byte buffer')
     }
-    const expectedLength = width * height * 4
     if (bytes.length !== expectedLength) {
         throw new RangeError(`frameRecord byte length ${bytes.length} does not match ${width}x${height}x4 (${expectedLength})`)
     }
+    assertDenseArrayBuffer(bytes, 'frameRecord bytes')
     let nonzeroRgbPixels = 0
     const colors = new Set()
     for (let i = 0; i < bytes.length; i += 4) {
@@ -641,6 +669,17 @@ export const CANVAS_QUANTIZERS = {
 
 /** An 8-bit sRGB color through the present conversion into a P3 canvas format, and back. */
 export function p3RoundTrip(rgb, quantize) {
+    if (!Array.isArray(rgb) || rgb.length !== 3) {
+        throw new TypeError('p3RoundTrip requires a 3-element numeric RGB array')
+    }
+    if (typeof quantize !== 'function') {
+        throw new TypeError('p3RoundTrip requires a quantize function')
+    }
+    for (let i = 0; i < 3; i++) {
+        if (!Object.hasOwn(rgb, i) || typeof rgb[i] !== 'number' || !Number.isFinite(rgb[i])) {
+            throw new RangeError(`p3RoundTrip requires finite numeric RGB channels (invalid index ${i})`)
+        }
+    }
     const p3 = apply3(SRGB_TO_P3, rgb.map(c => decodeSrgb(c / 255))).map(c => quantize(encodeSrgb(clamp01(c))))
     const back = apply3(P3_TO_SRGB, p3.map(decodeSrgb)).map(c => Math.round(clamp01(encodeSrgb(c)) * 255))
     return { p3, back, error: Math.max(...back.map((c, i) => Math.abs(c - rgb[i]))) }
@@ -668,19 +707,18 @@ export function compareP3Frame(options) {
     const backend = ownProp(options, 'backend')
     const width = ownProp(options, 'width')
     const height = ownProp(options, 'height')
-    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
-        throw new RangeError(`compareP3Frame requires positive safe integer dimensions (got ${width}x${height})`)
-    }
+    const expectedLength = expectedPixelLength(width, height, 'compareP3Frame')
     if (backend !== 'webgl2' && backend !== 'webgpu') {
-        throw new RangeError(`compareP3Frame backend must be webgl2 or webgpu (got ${String(backend)})`)
+        throw new RangeError(`compareP3Frame backend must be webgl2 or webgpu (got ${formatValue(backend)})`)
     }
     if (!isNumericPixelBuffer(srgb) || !isNumericPixelBuffer(p3)) {
         throw new TypeError('compareP3Frame requires array or typed-array srgb and p3 buffers')
     }
-    const expectedLength = width * height * 4
     if (srgb.length !== expectedLength || p3.length !== expectedLength) {
         throw new RangeError(`compareP3Frame buffer lengths (${srgb.length}, ${p3.length}) must match ${expectedLength}`)
     }
+    assertDenseArrayBuffer(srgb, 'compareP3Frame srgb')
+    assertDenseArrayBuffer(p3, 'compareP3Frame p3')
     // maxPremultipliedError is the error times alpha: on WebGL2 it is maxError;
     // on WebGPU it shows how much of maxError comes from unpremultiplying.
     const bucket = () => ({ pixels: 0, maxError: 0, overOne: 0, maxPremultipliedError: 0 })
@@ -692,7 +730,8 @@ export function compareP3Frame(options) {
             const i = (y * width + x) * 4
             const j = backend === 'webgl2' ? ((height - 1 - y) * width + x) * 4 : i
             const alpha = clamp01(p3[i + 3])
-            stats.alphaMaxError = Math.max(stats.alphaMaxError, Math.abs(Math.round(alpha * 255) - srgb[j + 3]))
+            const alphaDiff = Math.abs(Math.round(alpha * 255) - srgb[j + 3])
+            stats.alphaMaxError = Math.max(stats.alphaMaxError, Number.isFinite(alphaDiff) ? alphaDiff : 255)
             if (srgb[j + 3] === 0) {
                 // A color at alpha 0 adds to what is behind it on a premultiplied canvas.
                 // At a P3 alpha of 0 the copy holds the color as it is; at an alpha
@@ -701,7 +740,13 @@ export function compareP3Frame(options) {
                     const color = alpha > 0 ? [0, 1, 2].map(c => p3[i + c] / alpha) : [p3[i], p3[i + 1], p3[i + 2]]
                     const shown = displayP3ToSrgb(color).map(v => Math.round(clamp01(alpha > 0 ? v * alpha : v) * 255))
                     stats.zeroAlpha.pixels++
-                    stats.zeroAlpha.maxError = Math.max(stats.zeroAlpha.maxError, ...shown.map((v, c) => Math.abs(v - srgb[j + c])))
+                    stats.zeroAlpha.maxError = Math.max(
+                        stats.zeroAlpha.maxError,
+                        ...shown.map((v, c) => {
+                            const diff = Math.abs(v - srgb[j + c])
+                            return Number.isFinite(diff) ? diff : 255
+                        }),
+                    )
                 }
                 continue
             }
@@ -711,10 +756,12 @@ export function compareP3Frame(options) {
             // Clamped as the srgb read-back is: premultiplied on WebGL2, unpremultiplied on WebGPU.
             const scale = !opaque && backend === 'webgl2' ? alpha * 255 : 255
             // A value that is not a number counts as the largest error.
-            const error = Math.max(...back.map((v, c) => {
-                const step = Math.abs(Math.round(Math.min(255, Math.max(0, v * scale))) - srgb[j + c])
-                return Number.isFinite(step) ? step : 255
-            }))
+            const error = Number.isFinite(alpha)
+                ? Math.max(...back.map((v, c) => {
+                    const step = Math.abs(Math.round(Math.min(255, Math.max(0, v * scale))) - srgb[j + c])
+                    return Number.isFinite(step) ? step : 255
+                }))
+                : 255
             if (!opaque && backend === 'webgl2' && Math.max(srgb[j], srgb[j + 1], srgb[j + 2]) > srgb[j + 3]) {
                 stats.overAlpha.pixels++
                 stats.overAlpha.maxError = Math.max(stats.overAlpha.maxError, error)
@@ -756,12 +803,16 @@ export function roundTripExcesses(summary) {
         throw new TypeError('roundTripExcesses requires a summary object')
     }
     const backend = ownProp(summary, 'backend')
-    if (!Object.hasOwn(ROUND_TRIP_BOUNDS, backend)) {
-        throw new Error(`Unknown backend: ${backend}`)
+    if (typeof backend !== 'string' || !Object.hasOwn(ROUND_TRIP_BOUNDS, backend)) {
+        throw new Error(`Unknown backend: ${formatValue(backend)}`)
     }
     const bounds = ROUND_TRIP_BOUNDS[backend]
     const excesses = []
-    const check = (name, value, bound) => { if (!(value <= bound)) excesses.push(`${backend} ${name}: ${value} > ${bound}`) }
+    const check = (name, value, bound) => {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > bound) {
+            excesses.push(`${backend} ${name}: ${formatValue(value)} > ${bound}`)
+        }
+    }
     const opaque = ownProp(summary, 'opaque')
     const translucent = ownProp(summary, 'translucent')
     const overAlpha = ownProp(summary, 'overAlpha')
@@ -773,9 +824,13 @@ export function roundTripExcesses(summary) {
     check('zero-alpha', ownProp(zeroAlpha, 'maxError'), bounds.zeroAlpha)
     check('alpha', ownProp(summary, 'alphaMaxError'), bounds.alpha)
     const failed = ownProp(summary, 'failed')
-    if (failed) excesses.push(`${backend}: ${failed} cases failed to render`)
+    if (failed !== undefined && failed !== 0) {
+        excesses.push(`${backend}: ${formatValue(failed)} cases failed to render`)
+    }
     const frames = ownProp(summary, 'frames')
-    if (!(frames > 0)) excesses.push(`${backend}: no frame was compared`)
+    if (typeof frames !== 'number' || !Number.isSafeInteger(frames) || frames <= 0) {
+        excesses.push(`${backend}: no frame was compared`)
+    }
     return excesses
 }
 
@@ -834,16 +889,28 @@ export function checkReference(reference, capture) {
     const displaySpace = ownProp(capture, 'displaySpace')
     const width = ownProp(capture, 'width')
     const height = ownProp(capture, 'height')
-    if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
-        throw new RangeError(`checkReference requires positive safe integer dimensions (got ${width}x${height})`)
+    const expectedLength = expectedPixelLength(width, height, 'checkReference')
+    if (refExpected.length !== 1 && refExpected.length < width) {
+        throw new RangeError(`checkReference expected length ${refExpected.length} must be 1 or at least width (${width})`)
+    }
+    const neededExpected = refExpected.length === 1 ? 1 : width
+    for (let x = 0; x < neededExpected; x++) {
+        if (!Object.hasOwn(refExpected, x) || !Array.isArray(refExpected[x]) || refExpected[x].length < 3) {
+            throw new RangeError(`checkReference expected[${x}] must be a 3-channel finite numeric RGB array`)
+        }
+        for (let c = 0; c < 3; c++) {
+            if (!Object.hasOwn(refExpected[x], c) || typeof refExpected[x][c] !== 'number' || !Number.isFinite(refExpected[x][c])) {
+                throw new RangeError(`checkReference expected[${x}][${c}] must be a finite number`)
+            }
+        }
     }
     if (!isNumericPixelBuffer(floats)) {
         throw new TypeError('checkReference requires an array or typed-array floats buffer')
     }
-    const expectedLength = width * height * 4
     if (floats.length !== expectedLength) {
         throw new RangeError(`checkReference floats length ${floats.length} must match ${expectedLength}`)
     }
+    assertDenseArrayBuffer(floats, 'checkReference floats')
     if (displaySpace !== undefined && displaySpace !== null) {
         if (!isNumericPixelBuffer(displaySpace)) {
             throw new TypeError('checkReference displaySpace must be an array or typed array')
@@ -851,6 +918,7 @@ export function checkReference(reference, capture) {
         if (displaySpace.length !== expectedLength) {
             throw new RangeError(`checkReference displaySpace length ${displaySpace.length} must match ${expectedLength}`)
         }
+        assertDenseArrayBuffer(displaySpace, 'checkReference displaySpace')
     }
     let canvasCopyMaxError = 0
     let displaySpaceMaxError = displaySpace ? 0 : Infinity
@@ -884,12 +952,34 @@ export function referenceFailures(summary) {
     }
     const rawRefs = ownProp(summary, 'references')
     const rawRefIds = ownProp(summary, 'referenceIds')
-    const checked = new Map((Array.isArray(rawRefs) ? rawRefs : []).map(result => [ownProp(result, 'id'), result]))
-    return (Array.isArray(rawRefIds) ? rawRefIds : []).flatMap(id => {
+    const checked = new Map()
+    if (Array.isArray(rawRefs)) {
+        for (let i = 0; i < rawRefs.length; i++) {
+            if (!Object.hasOwn(rawRefs, i)) continue
+            const result = rawRefs[i]
+            if (!isPlainObject(result)) continue
+            const id = ownProp(result, 'id')
+            if (typeof id === 'string') checked.set(id, result)
+        }
+    }
+    if (!Array.isArray(rawRefIds)) return []
+    const failures = []
+    for (let i = 0; i < rawRefIds.length; i++) {
+        if (!Object.hasOwn(rawRefIds, i) || typeof rawRefIds[i] !== 'string') {
+            failures.push(`Reference program entry at index ${i} is missing or invalid`)
+            continue
+        }
+        const id = rawRefIds[i]
         const result = checked.get(id)
-        if (!result) return [`Reference program did not render: ${id}`]
-        return ownProp(result, 'ok') ? [] : [`Reference program failed: ${id} (canvas copy ${ownProp(result, 'canvasCopyMaxError')}, display space ${ownProp(result, 'displaySpaceMaxError')}, outside sRGB ${ownProp(result, 'outsideSrgb')})`]
-    })
+        if (!result) {
+            failures.push(`Reference program did not render: ${id}`)
+            continue
+        }
+        if (ownProp(result, 'ok') !== true) {
+            failures.push(`Reference program failed: ${id} (canvas copy ${formatValue(ownProp(result, 'canvasCopyMaxError'))}, display space ${formatValue(ownProp(result, 'displaySpaceMaxError'))}, outside sRGB ${formatValue(ownProp(result, 'outsideSrgb'))})`)
+        }
+    }
+    return failures
 }
 
 /**
@@ -968,6 +1058,7 @@ export function frameBanding(bytes) {
     if (bytes.length === 0 || bytes.length % 4 !== 0) {
         throw new RangeError(`frameBanding requires a non-empty RGBA buffer divisible by 4 (got ${bytes.length})`)
     }
+    assertDenseArrayBuffer(bytes, 'frameBanding bytes')
     const colors = new Set()
     for (let i = 0; i < bytes.length; i += 4) if (bytes[i + 3] === 255) colors.add((bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2])
     const formats = {}
@@ -1230,8 +1321,8 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
     }
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseCliArgs requires string arguments')
         }
     }
