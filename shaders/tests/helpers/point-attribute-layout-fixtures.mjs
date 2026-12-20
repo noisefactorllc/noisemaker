@@ -52,6 +52,15 @@ function assertTuple4(value, name) {
     }
 }
 
+function assertByteTuple4(value, name) {
+    assertTuple4(value, name)
+    for (let i = 0; i < 4; i++) {
+        if (!Number.isInteger(value[i]) || value[i] < 0 || value[i] > 255) {
+            throw new RangeError(`${name} elements must be integer bytes in [0, 255]`)
+        }
+    }
+}
+
 export function buildLayoutV1RoundtripFixture(options = {}) {
     if (!isRecord(options)) {
         throw new TypeError('buildLayoutV1RoundtripFixture options must be a plain object')
@@ -65,8 +74,8 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
         throw new RangeError(`height must be a positive safe integer (got ${formatLabel(height)})`)
     }
     const slots = width * height
-    if (!Number.isSafeInteger(slots) || slots < 2) {
-        throw new RangeError('width * height must provide at least 2 slots')
+    if (!Number.isSafeInteger(slots) || !Number.isSafeInteger(slots * 4) || slots < 2) {
+        throw new RangeError('width * height must provide at least 2 slots within safe buffer bounds')
     }
     const capacity = ownOrDefault(options, 'capacity', Math.max(1, slots - 2))
     if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > slots) {
@@ -77,7 +86,7 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
         throw new RangeError(`objectId must be a safe integer in [0, ${MAX_POINT_OBJECT_ID}]`)
     }
     const centerColor = ownOrDefault(options, 'centerColor', [255, 0, 0, 255])
-    assertTuple4(centerColor, 'centerColor')
+    assertByteTuple4(centerColor, 'centerColor')
     const func = ownOrDefault(options, 'func', 'pointLayoutRoundtrip')
     if (typeof func !== 'string' || !func.trim() || func.includes('\0')) {
         throw new TypeError('func must be a non-empty string without NUL bytes')
@@ -94,13 +103,17 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
     const customFlagsSlot1 = ownOrDefault(options, 'customFlagsSlot1', [201, 202, 203, 128])
     for (const [label, tuple] of [
         ['customSignalDefault', customSignalDefault],
-        ['customFlagsDefault', customFlagsDefault],
         ['customSignalSlot0', customSignalSlot0],
-        ['customFlagsSlot0', customFlagsSlot0],
         ['customSignalSlot1', customSignalSlot1],
-        ['customFlagsSlot1', customFlagsSlot1],
     ]) {
         assertTuple4(tuple, label)
+    }
+    for (const [label, tuple] of [
+        ['customFlagsDefault', customFlagsDefault],
+        ['customFlagsSlot0', customFlagsSlot0],
+        ['customFlagsSlot1', customFlagsSlot1],
+    ]) {
+        assertByteTuple4(tuple, label)
     }
     const centerSlot = ownOrDefault(options, 'centerSlot', 2)
     const secondarySlot = ownOrDefault(options, 'secondarySlot', slots > 5 ? 5 : 1)
@@ -212,7 +225,7 @@ export function buildLayoutV1RoundtripFixture(options = {}) {
 function clonePackageFiles(files) {
     const out = new Map()
     for (const [key, bytes] of files) {
-        if (typeof key !== 'string' || !key || key.includes('\0')) {
+        if (typeof key !== 'string' || !key.trim() || key.includes('\0')) {
             throw new TypeError('package file keys must be non-empty strings without NUL bytes')
         }
         if (ArrayBuffer.isView(bytes) && bytes.buffer?.detached) {

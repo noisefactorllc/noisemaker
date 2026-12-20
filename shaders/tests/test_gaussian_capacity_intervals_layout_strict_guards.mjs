@@ -137,3 +137,27 @@ test('gaussian-capacity guards null-proto formatLabel, BigInt/detached buffers, 
     Object.setPrototypeOf(sparseRows, Object.assign(Object.create(Array.prototype), { 0: { value: 42 } }))
     assert.throws(() => lastVerified(sparseRows, () => true), TypeError)
 })
+
+test('point-attribute-layout-fixtures rejects slots*4 overflow, out-of-range rgba8 tuples, and whitespace package keys', () => {
+    assert.throws(
+        () => buildLayoutV1RoundtripFixture({ width: 2 ** 51, height: 1 }),
+        { name: 'RangeError', message: /safe buffer bounds/ },
+    )
+
+    for (const field of ['centerColor', 'customFlagsDefault', 'customFlagsSlot0', 'customFlagsSlot1']) {
+        for (const badByteTuple of [[-1, 0, 0, 255], [256, 0, 0, 255], [1.5, 0, 0, 255]]) {
+            assert.throws(
+                () => buildLayoutV1RoundtripFixture({ [field]: badByteTuple }),
+                { name: 'RangeError', message: new RegExp(`${field} elements must be integer bytes`) },
+            )
+        }
+    }
+
+    const valid = buildLayoutV1RoundtripFixture()
+    const blankKeyMap = new Map(valid.files)
+    blankKeyMap.set('   ', new Uint8Array(4))
+    assert.throws(
+        () => buildLayoutMismatchVariants(blankKeyMap),
+        { name: 'TypeError', message: /keys must be non-empty strings without NUL bytes/ },
+    )
+})
