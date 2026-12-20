@@ -39,26 +39,26 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3865,
+        "uniqueColors": 3862,
         "alpha": [
           255,
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "5211fc22bed2dbd319bcb8967a6871b711abf59a9455803abd77b7165274ba07"
+        "sha256": "2bcfbb2fa74bf4408fafbdb706f86be85c0fd2acc7443ff8b800594a5b23710e"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3865,
+        "uniqueColors": 3862,
         "alpha": [
           255,
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "5211fc22bed2dbd319bcb8967a6871b711abf59a9455803abd77b7165274ba07"
+        "sha256": "2bcfbb2fa74bf4408fafbdb706f86be85c0fd2acc7443ff8b800594a5b23710e"
       }
     }
   }
