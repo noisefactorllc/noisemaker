@@ -142,8 +142,9 @@ export function project(point, options) {
     if (!isNumericList(color) || color.length !== 4 || !hasDenseIndices(color)) {
         throw new TypeError('point.color must be a 4-element numeric list')
     }
+    const rotNorm = Math.hypot(...rotation)
     if (![...center, ...rotation, ...scale, ...color].every(Number.isFinite) ||
-        scale.some(s => s <= 0) || !Math.hypot(...rotation)) return null
+        scale.some(s => s <= 0) || !Number.isFinite(rotNorm) || rotNorm === 0) return null
 
     const v = viewMatrix(new Float64Array(16), view)
     const p = projectionMatrix(new Float64Array(16), view, size, { projection, backend })
@@ -189,13 +190,21 @@ export function project(point, options) {
     }
 }
 
+function compareIds(a, b) {
+    if (!isNumericList(a) || a.length < 4 || !isNumericList(b) || b.length < 4) return 0
+    for (let i = 0; i < 4; i++) {
+        const diff = a[i] - b[i]
+        if (Number.isFinite(diff) && diff !== 0) return diff
+    }
+    return 0
+}
+
 export function drawOrder(points, options) {
     if (!Array.isArray(points) || !hasDenseIndices(points)) {
         throw new TypeError('drawOrder requires a dense points array')
     }
     return points.map(point => project(point, options)).filter(Boolean).sort((a, b) =>
-        b.distance - a.distance || a.id[0] - b.id[0] || a.id[1] - b.id[1] ||
-        a.id[2] - b.id[2] || a.id[3] - b.id[3])
+        b.distance - a.distance || compareIds(a.id, b.id))
 }
 
 // Top-row-first readback of a linear, transparent target.
@@ -227,7 +236,7 @@ export function sample(order, column, row, size = raster) {
         }
         const color = readDenseFiniteList(ownProp(point, 'color'), 4, 'sample order entry requires a 4-element finite color list', RangeError)
         const r2 = radiusSquared(column + 0.5 - x, size.height - 0.5 - row - y)
-        if (r2 > 9) continue
+        if (typeof r2 !== 'number' || !Number.isFinite(r2) || r2 < 0 || r2 > 9) continue
         const alpha = color[3] * Math.exp(-r2 / 2)
         for (let i = 0; i < 4; i++) {
             const src = i === 3 ? 1 : color[i]

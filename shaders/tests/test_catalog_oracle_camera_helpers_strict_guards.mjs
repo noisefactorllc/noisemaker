@@ -71,6 +71,28 @@ test('gaussian-oracle strict guards reject zero quaternions, wrong-length tuples
     assert.throws(() => sample([{ x: 0, y: 0, color: [1, 0, 0, 1] }], 0, 0), TypeError)
     assert.throws(() => sample([{ x: Number.NaN, y: 0, color: [1, 0, 0, 1], radiusSquared: () => 0 }], 0, 0), RangeError)
     assert.throws(() => sample([{ x: 0, y: 0, color: [1, 0, 0], radiusSquared: () => 0 }], 0, 0), TypeError)
+
+    // Overflowing quaternion norm returns null instead of throwing inside rotationRows
+    assert.equal(
+        project({ ...basePoint, rotation: [1.5e308, 1.5e308, 0, 0] }, { projection: 'perspective', backend: 'webgl2' }),
+        null,
+    )
+
+    // Equal-distance drawOrder entries without valid 4-element numeric ids must not throw
+    const tiedOrder = drawOrder(
+        [
+            { ...basePoint, id: undefined },
+            { ...basePoint, id: [1, 0, 0, 0] },
+        ],
+        { projection: 'perspective', backend: 'webgl2' },
+    )
+    assert.equal(tiedOrder.length, 2)
+
+    // Non-finite, non-number, or negative radiusSquared returns must be skipped without poisoning sample output
+    for (const badR2 of [Number.NaN, -1000, '0']) {
+        const px = sample([{ x: 0, y: 0, color: [1, 0.5, 0.25, 1], radiusSquared: () => badR2 }], 0, 0)
+        assert.deepEqual(px, [0, 0, 0, 0])
+    }
 })
 
 test('collection-camera strict guards reject malformed inputs and empty, truncated, or NaN frames', async () => {
