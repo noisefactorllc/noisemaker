@@ -49,10 +49,28 @@ function isRepoCatalogPath(targetPath) {
     return target === root || target.startsWith(`${root}${path.sep}`)
 }
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+function assertOptionsRecord(options, fnName) {
+    if (options === undefined) return {}
+    if (!isRecord(options)) {
+        throw new TypeError(`${fnName} options must be an object`)
+    }
+    return options
+}
+
 /** True once the catalog migration reaches Wave E (`through === 'E'` in `waves.json`). */
 export function legacyCatalogRetired(wavesPath = WAVES) {
     if (!fs.existsSync(wavesPath)) return false
-    return JSON.parse(fs.readFileSync(wavesPath, 'utf8')).through === 'E'
+    const parsed = JSON.parse(fs.readFileSync(wavesPath, 'utf8'))
+    if (!isRecord(parsed)) {
+        throw new TypeError(`${wavesPath}: waves.json must contain a JSON object`)
+    }
+    return ownProp(parsed, 'through') === 'E'
 }
 
 /**
@@ -60,7 +78,10 @@ export function legacyCatalogRetired(wavesPath = WAVES) {
  * Wave E. Applies only to paths under the repository catalog so external
  * test fixtures and author packages keep their own handling.
  */
-export function assertNativeCatalogIfRetired(targetPath, { allowLegacyCatalog = false, effectId } = {}) {
+export function assertNativeCatalogIfRetired(targetPath, options) {
+    const opts = assertOptionsRecord(options, 'assertNativeCatalogIfRetired')
+    const allowLegacyCatalog = ownOrDefault(opts, 'allowLegacyCatalog', false)
+    const effectId = ownProp(opts, 'effectId')
     if (!isRepoCatalogPath(targetPath) || !legacyCatalogRetired()) return
     if (allowLegacyCatalog) {
         throw new Error('allowLegacyCatalog is not permitted for the repository catalog at Wave E')
@@ -130,7 +151,9 @@ const isAliasMap = value => value !== null && typeof value === 'object' && !Arra
  * out before the package check and carried on the definition, as the catalog
  * registers them. A package from anyone else is refused for them.
  */
-export function readDefinitionJson(dir, { catalog = false } = {}) {
+export function readDefinitionJson(dir, options) {
+    const opts = assertOptionsRecord(options, 'readDefinitionJson')
+    const catalog = ownOrDefault(opts, 'catalog', false)
     const files = readPackageDirectory(dir)
     let aliases
     if (catalog && files.has('definition.json')) {
@@ -140,10 +163,11 @@ export function readDefinitionJson(dir, { catalog = false } = {}) {
         } catch {
             // The package loader reports what is wrong with it.
         }
-        if (raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.includes) && raw.includes.length > 0) {
+        const rawIncludes = ownProp(raw, 'includes')
+        if (Array.isArray(rawIncludes) && rawIncludes.length > 0) {
             const shadersRoot = path.join(REPO_ROOT, 'shaders')
             const sharedRoot = canonicalPath(path.join(shadersRoot, 'shared'))
-            for (const inc of raw.includes) {
+            for (const inc of rawIncludes) {
                 if (typeof inc !== 'string' || !inc.startsWith('shared/')) continue
                 const incDiagnostics = []
                 validateDeclaredIncludes([inc], incDiagnostics)
@@ -222,7 +246,10 @@ const PROVIDER_IMPORTS = [
     { provider: wormOverlayProvider, name: 'wormOverlayProvider', module: 'worm-overlay' },
     { provider: mediaDimensionsProvider, name: 'mediaDimensionsProvider', module: 'media-dimensions' },
 ]
-const declaresCapabilities = definition => Array.isArray(definition.capabilities) && definition.capabilities.length > 0
+const declaresCapabilities = definition => {
+    const caps = ownProp(definition, 'capabilities')
+    return Array.isArray(caps) && caps.length > 0
+}
 const plainLiteral = (value, indent = '') => JSON.stringify(value, null, 4).split('\n').join(`\n${indent}`)
 
 const COMPACT_MIN_RUN = 3
@@ -995,13 +1022,20 @@ const literal = (value, indent = '') => emitDefinitionValue(value, indent).text
 // Whether the module defines a class of its own: for a class export, for an
 // effect whose capabilities give it methods, and for an instance of a named
 // subclass.
-function definesClass({ definition, exportKind, className }) {
+function definesClass(shape) {
+    if (!isRecord(shape)) {
+        throw new TypeError('definesClass requires a shape object')
+    }
+    const definition = ownProp(shape, 'definition')
+    const exportKind = ownProp(shape, 'exportKind')
+    const className = ownProp(shape, 'className')
+    const funcName = ownProp(definition, 'func')
     if (exportKind !== 'instance' && exportKind !== 'class') {
-        throw new Error(`${definition.func}: unknown export kind ${JSON.stringify(exportKind)}`)
+        throw new Error(`${funcName}: unknown export kind ${JSON.stringify(exportKind)}`)
     }
     const named = exportKind === 'class' || className !== undefined
-    if (named && !IDENTIFIER.test(className ?? '')) {
-        throw new Error(`${definition.func}: class name ${JSON.stringify(className)} is not an identifier`)
+    if (named && (typeof className !== 'string' || !IDENTIFIER.test(className))) {
+        throw new Error(`${funcName}: class name ${JSON.stringify(className)} is not an identifier`)
     }
     return named
 }
@@ -1012,7 +1046,7 @@ function capabilityMembers(definition) {
     const composed = composeCatalogCapabilities(definition)
     return {
         composed,
-        hooks: LIFECYCLE_HOOKS.filter(hook => typeof composed.hooks[hook] === 'function'),
+        hooks: LIFECYCLE_HOOKS.filter(hook => typeof ownProp(composed.hooks, hook) === 'function'),
         methods: Object.keys(composed.methods).sort(compareNames),
     }
 }
@@ -1024,7 +1058,11 @@ function capabilityMembers(definition) {
  * capabilities, whose methods are the ones its providers give.
  */
 export function instantiateCatalogDefinition(shape) {
-    const { definition, className } = shape
+    if (!isRecord(shape)) {
+        throw new TypeError('instantiateCatalogDefinition requires a shape object')
+    }
+    const definition = ownProp(shape, 'definition')
+    const className = ownProp(shape, 'className')
     if (!definesClass(shape) && !declaresCapabilities(definition)) return new Effect(structuredClone(definition))
     let Named
     if (declaresCapabilities(definition)) {
@@ -1032,7 +1070,7 @@ export function instantiateCatalogDefinition(shape) {
         // Registration takes starter out of a package's fields; a catalog
         // effect keeps the starter it declares. The fields follow in the
         // definition's order, as the generated module assigns them.
-        const starter = starterConfig(definition.starter)
+        const starter = starterConfig(ownProp(definition, 'starter'))
         const name = className ?? ''
         Named = { [name]: class extends Effect { constructor() { super(starter); Object.assign(this, structuredClone(composed.fields)); composed.attach(this) } } }[name]
         for (const hook of hooks) {
@@ -1042,7 +1080,9 @@ export function instantiateCatalogDefinition(shape) {
             Object.defineProperty(Named.prototype, method, { value: function (...args) { return composed.methods[method].apply(this, args) }, writable: true, configurable: true })
         }
     } else {
-        const { starter, ...fields } = structuredClone(definition)
+        const fields = structuredClone(definition)
+        const starter = ownProp(fields, 'starter')
+        delete fields.starter
         delete fields.capabilities
         delete fields.includes
         delete fields.pointAttributeLayout
@@ -1063,7 +1103,12 @@ const starterConfig = starter => (typeof starter === 'boolean' ? { starter } : u
  * its class defines the lifecycle hooks and methods they give.
  */
 export function generateWrapper(shape) {
-    const { definition, exportKind, className } = shape
+    if (!isRecord(shape)) {
+        throw new TypeError('generateWrapper requires a shape object')
+    }
+    const definition = ownProp(shape, 'definition')
+    const exportKind = ownProp(shape, 'exportKind')
+    const className = ownProp(shape, 'className')
     const lines = [GENERATED_HEADER, "import { Effect } from '../../../src/runtime/effect.js'"]
     if (!definesClass(shape) && !declaresCapabilities(definition)) {
         lines.push('', `export default new Effect(${literal(definition)})`)
@@ -1072,8 +1117,9 @@ export function generateWrapper(shape) {
     if (declaresCapabilities(definition)) {
         const { hooks, methods } = capabilityMembers(definition)
         lines.push("import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'")
-        const providers = PROVIDER_IMPORTS.filter(({ provider }) => definition.capabilities.some(
-            declaration => declaration.id === provider.id && declaration.version === provider.version))
+        const capabilities = ownProp(definition, 'capabilities')
+        const providers = PROVIDER_IMPORTS.filter(({ provider }) => capabilities.some(
+            declaration => ownProp(declaration, 'id') === provider.id && ownProp(declaration, 'version') === provider.version))
         if (providers.length) {
             lines.push("import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'")
             for (const { name, module } of providers) {
@@ -1089,7 +1135,7 @@ export function generateWrapper(shape) {
         // The declared starter goes to the constructor, since registration's
         // composition leaves it out of the fields. The fields follow in the
         // definition's order, as a class's own fields do.
-        const starter = starterConfig(definition.starter)
+        const starter = starterConfig(ownProp(definition, 'starter'))
         lines.push(definesClass(shape) ? `class ${className} extends Effect {` : 'const effect = new class extends Effect {',
             '    constructor() {', `        super(${starter ? JSON.stringify(starter) : ''})`,
             '        Object.assign(this, structuredClone(capabilities.fields))', '        capabilities.attach(this)', '    }')
@@ -1106,7 +1152,9 @@ export function generateWrapper(shape) {
         }
         lines.push('}')
     } else {
-        const { starter, ...fields } = definition
+        const starter = ownProp(definition, 'starter')
+        const fields = { ...definition }
+        delete fields.starter
         delete fields.capabilities
         delete fields.includes
         delete fields.pointAttributeLayout
@@ -1126,13 +1174,15 @@ export function generateWrapper(shape) {
  * ID its last two path segments give; an effect the baseline does not list
  * exports an instance.
  */
-export function readEffectDefinition(dir, { exportShapes } = {}) {
+export function readEffectDefinition(dir, options) {
+    const opts = assertOptionsRecord(options, 'readEffectDefinition')
+    const exportShapes = ownProp(opts, 'exportShapes')
     const effectId = path.resolve(dir).split(path.sep).slice(-2).join('/')
     const read = readDefinitionJson(dir, { catalog: true })
     if (read.diagnostics.length) throw Object.assign(new Error(`${effectId}: definition.json does not load`), { diagnostics: read.diagnostics })
     const shape = (exportShapes ?? baselineExportShapes().shapes).get(effectId) ?? { exportKind: 'instance' }
     const instance = instantiateCatalogDefinition({ definition: read.definition, ...shape })
-    return { effectId, definition: definitionSchema(instance), shaders: read.shaders, exportKind: shape.exportKind, starter: instance.starter }
+    return { effectId, definition: definitionSchema(instance), shaders: read.shaders, exportKind: ownProp(shape, 'exportKind'), starter: instance.starter }
 }
 
 // An effect's schema with the starter it declares, which the Effect holds as a
@@ -1148,7 +1198,10 @@ function withStarter(schema, starter) {
  * Readers of a definition use this, never the text of a definition.js, whose
  * generated form is not the legacy form.
  */
-export async function readCatalogMetadata(dir, { exportShapes, allowLegacyCatalog } = {}) {
+export async function readCatalogMetadata(dir, options) {
+    const opts = assertOptionsRecord(options, 'readCatalogMetadata')
+    const exportShapes = ownProp(opts, 'exportShapes')
+    const allowLegacyCatalog = ownProp(opts, 'allowLegacyCatalog')
     const effectId = path.resolve(dir).split(path.sep).slice(-2).join('/')
     assertNativeCatalogIfRetired(dir, { allowLegacyCatalog: Boolean(allowLegacyCatalog) })
     if (fs.existsSync(path.join(dir, 'definition.json'))) {
@@ -1169,18 +1222,43 @@ export async function readCatalogMetadata(dir, { exportShapes, allowLegacyCatalo
 /** The catalog baseline's export kinds and class names, by effect ID. */
 export function baselineExportShapes(baselinePath = BASELINE) {
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+    if (!isRecord(baseline)) {
+        throw new TypeError(`${baselinePath}: baseline must contain a JSON object`)
+    }
+    const exportKinds = ownProp(baseline, 'exportKinds')
+    if (!Array.isArray(exportKinds)) {
+        throw new TypeError(`${baselinePath}: baseline exportKinds must be an array`)
+    }
+    const effectIds = ownProp(baseline, 'effectIds')
+    if (!Array.isArray(effectIds)) {
+        throw new TypeError(`${baselinePath}: baseline effectIds must be an array`)
+    }
+    const metadata = ownProp(baseline, 'metadata')
+    if (metadata !== undefined && !isRecord(metadata)) {
+        throw new TypeError(`${baselinePath}: baseline metadata must be an object`)
+    }
     const shapes = new Map()
-    for (const [id, kind] of baseline.exportKinds) {
-        const meta = baseline.metadata && typeof baseline.metadata === 'object' && !Array.isArray(baseline.metadata) && Object.hasOwn(baseline.metadata, id)
-            ? baseline.metadata[id]
-            : undefined
-        const classes = meta?.classes ?? []
+    for (const entry of exportKinds) {
+        if (!Array.isArray(entry) || entry.length < 2 || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') {
+            throw new TypeError(`${baselinePath}: baseline exportKinds entries must be [id, kind] string pairs`)
+        }
+        const [id, kind] = entry
+        const entryMeta = ownProp(metadata, id)
+        if (entryMeta !== undefined && !isRecord(entryMeta)) {
+            throw new TypeError(`${baselinePath}: metadata[${JSON.stringify(id)}] must be an object`)
+        }
+        const rawClasses = ownProp(entryMeta, 'classes')
+        if (rawClasses !== undefined && !Array.isArray(rawClasses)) {
+            throw new TypeError(`${baselinePath}: metadata[${JSON.stringify(id)}].classes must be an array`)
+        }
+        const classes = rawClasses ?? []
         // The class the module defines: the class exported, or the named
         // subclass of Effect that an instance export is made from.
-        const className = classes[0] && classes[0] !== 'Effect' ? classes[0] : undefined
+        const firstClass = classes.length > 0 ? classes[0] : undefined
+        const className = firstClass && firstClass !== 'Effect' ? firstClass : undefined
         shapes.set(id, { exportKind: kind, className })
     }
-    return { shapes, effectIds: [...baseline.effectIds] }
+    return { shapes, effectIds: [...effectIds] }
 }
 
 export function effectDirectories(effectsRoot) {
@@ -1211,7 +1289,12 @@ export function effectDirectories(effectsRoot) {
  * `exportShapes` gives each effect's export kind and class name (by default
  * the catalog baseline's).
  */
-export async function readPortableCatalog({ effectsRoot = EFFECTS_ROOT, allowLegacyCatalog = false, legacyIds, exportShapes } = {}) {
+export async function readPortableCatalog(options) {
+    const opts = assertOptionsRecord(options, 'readPortableCatalog')
+    const effectsRoot = ownOrDefault(opts, 'effectsRoot', EFFECTS_ROOT)
+    const allowLegacyCatalog = ownOrDefault(opts, 'allowLegacyCatalog', false)
+    const legacyIds = ownProp(opts, 'legacyIds')
+    const exportShapes = ownProp(opts, 'exportShapes')
     assertNativeCatalogIfRetired(effectsRoot, { allowLegacyCatalog })
     const baseline = (!legacyIds || !exportShapes) ? baselineExportShapes() : null
     const trusted = new Set(legacyIds ?? baseline.effectIds)
@@ -1233,7 +1316,7 @@ export async function readPortableCatalog({ effectsRoot = EFFECTS_ROOT, allowLeg
                 }
             }
             const instance = instantiateCatalogDefinition(input)
-            entries.push({ effectId, directory, definition: definitionSchema(instance), shaders: read.shaders, exportKind: shape.exportKind, source: 'json' })
+            entries.push({ effectId, directory, definition: definitionSchema(instance), shaders: read.shaders, exportKind: ownProp(shape, 'exportKind'), source: 'json' })
             continue
         }
         assertNativeCatalogIfRetired(directory, { allowLegacyCatalog, effectId })

@@ -610,13 +610,36 @@ fn main(@builtin(position) position: vec4<f32>) -> FragmentOutput {
   },
 ])
 
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
+function extractRecipeParts(recipe, fnName) {
+  const header = ownProp(recipe, 'header')
+  const sections = ownProp(recipe, 'sections')
+  if (typeof header !== 'string') {
+    throw new TypeError(`${fnName} requires a recipe object with a string header`)
+  }
+  if (!Array.isArray(sections)) {
+    throw new TypeError(`${fnName} requires a recipe object with a sections array`)
+  }
+  const denseSections = []
+  for (let i = 0; i < sections.length; i++) {
+    if (!Object.prototype.hasOwnProperty.call(sections, i) || typeof sections[i] !== 'string') {
+      throw new TypeError(`${fnName} sections[${i}] must be a string`)
+    }
+    denseSections.push(sections[i])
+  }
+  return { header, sections: denseSections }
+}
+
 /**
  * Assemble one effect's GLSL file: header, preamble, then its sections.
  * @param {{header: string, sections: string[]}} recipe
  * @returns {string}
  */
 export function emitGLSL(recipe) {
-  return [recipe.header, GLSL_PREAMBLE, ...recipe.sections].join('\n\n') + '\n'
+  const { header, sections } = extractRecipeParts(recipe, 'emitGLSL')
+  return [header, GLSL_PREAMBLE, ...sections].join('\n\n') + '\n'
 }
 
 /**
@@ -625,7 +648,8 @@ export function emitGLSL(recipe) {
  * @returns {string}
  */
 export function emitWGSL(recipe) {
-  return [recipe.header, WGSL_PREAMBLE, ...recipe.sections].join('\n\n') + '\n'
+  const { header, sections } = extractRecipeParts(recipe, 'emitWGSL')
+  return [header, WGSL_PREAMBLE, ...sections].join('\n\n') + '\n'
 }
 
 /**
@@ -647,18 +671,65 @@ export function generatedMarcherShaders() {
   return files
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
-  const checkOnly = process.argv.includes('--check')
-  const outDirIndex = process.argv.indexOf('--out-dir')
-  let outDir = repoRoot
-  if (outDirIndex !== -1) {
-    const outDirArg = process.argv[outDirIndex + 1]
-    if (!outDirArg || outDirArg.startsWith('-')) {
-      console.error('--out-dir requires a directory path')
-      process.exit(2)
+export function parseMarcherArgs(argv = []) {
+  if (!Array.isArray(argv)) {
+    throw new TypeError('parseMarcherArgs requires an argument array')
+  }
+  let checkOnly = false
+  let outDir = null
+  for (let i = 0; i < argv.length; i++) {
+    if (!Object.prototype.hasOwnProperty.call(argv, i) || typeof argv[i] !== 'string') {
+      throw new TypeError('parseMarcherArgs entries must be strings')
     }
-    outDir = path.resolve(outDirArg)
+    const arg = argv[i]
+    if (arg === '--check') {
+      if (checkOnly) throw new Error('Duplicate argument: --check')
+      checkOnly = true
+    } else if (arg === '--out-dir' || arg.startsWith('--out-dir=')) {
+      if (outDir !== null) throw new Error('Duplicate argument: --out-dir')
+      let raw
+      if (arg === '--out-dir') {
+        if (i + 1 >= argv.length || !Object.prototype.hasOwnProperty.call(argv, i + 1)) {
+          throw new Error('--out-dir requires a directory path')
+        }
+        raw = argv[++i]
+        if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
+          throw new Error('--out-dir requires a directory path')
+        }
+      } else {
+        raw = arg.slice('--out-dir='.length)
+        if (!raw.trim()) {
+          throw new Error('--out-dir requires a directory path')
+        }
+      }
+      if (raw.includes('\0')) {
+        throw new Error('--out-dir must not contain NUL bytes')
+      }
+      outDir = path.resolve(raw)
+    } else {
+      throw new Error(`Unknown argument: ${arg}`)
+    }
+  }
+  return { checkOnly, outDir: outDir ?? repoRoot }
+}
+
+function isDirectEntry(argv1 = process.argv[1]) {
+  if (!argv1) return false
+  try {
+    return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return path.resolve(argv1) === fileURLToPath(import.meta.url)
+  }
+}
+
+if (isDirectEntry()) {
+  let checkOnly
+  let outDir
+  try {
+    ;({ checkOnly, outDir } = parseMarcherArgs(process.argv.slice(2)))
+  } catch (err) {
+    console.error(err?.message || String(err))
+    process.exit(2)
   }
   let drift = 0
 
