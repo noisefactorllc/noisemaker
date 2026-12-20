@@ -1633,16 +1633,27 @@ export function evaluateCoordinateFailures(failingIds, repoRoot = REPO_ROOT, wav
             problems: failingIds.map(id => `coordinates: ${id} failed (no wave file found)`),
         }
     }
-    const sorted = [...new Set(failingIds)].sort(compareNames)
-    const problems = evaluateCheckResults(doc, { coordinates: sorted })
     const expectedFailures = ownProp(doc, 'expectedFailures')
+    if (expectedFailures !== undefined && expectedFailures !== null && !isPlainRecord(expectedFailures)) {
+        throw new TypeError('evaluateCoordinateFailures waveFile.expectedFailures must be a plain object')
+    }
     const expectedCoords = ownProp(expectedFailures, 'coordinates')
+    if (expectedCoords !== undefined && expectedCoords !== null && !Array.isArray(expectedCoords)) {
+        throw new TypeError('evaluateCoordinateFailures waveFile.expectedFailures.coordinates must be an array')
+    }
     const expectedSet = new Set()
     if (Array.isArray(expectedCoords)) {
         for (let i = 0; i < expectedCoords.length; i++) {
-            if (Object.hasOwn(expectedCoords, i)) expectedSet.add(expectedCoords[i])
+            if (!Object.hasOwn(expectedCoords, i)) continue
+            const id = expectedCoords[i]
+            if (typeof id !== 'string' || !id.trim() || id.includes('\0')) {
+                throw new TypeError('evaluateCoordinateFailures expectedFailures.coordinates entries must be non-empty strings without NUL bytes')
+            }
+            expectedSet.add(id)
         }
     }
+    const sorted = [...new Set(failingIds)].sort(compareNames)
+    const problems = evaluateCheckResults(doc, { coordinates: sorted })
     const expected = sorted.filter(id => expectedSet.has(id))
     const unexpected = sorted.filter(id => !expectedSet.has(id))
     return {

@@ -41,3 +41,30 @@ test('w25-noise-range.mjs rejects string percentile inputs, non-array channels, 
     )
     assert.throws(() => readNoiseRangeCases('/tmp/root\0bad'), /without NUL bytes/i)
 })
+
+test('w25-coordinates.mjs evaluateCoordinateFailures rejects malformed waveFile.expectedFailures and coordinates entries', () => {
+    for (const badExpected of [[], 'bad', 123]) {
+        assert.throws(
+            () => evaluateCoordinateFailures([], process.cwd(), { expectedFailures: badExpected }),
+            (err) => err instanceof TypeError && /expectedFailures must be a plain object/.test(err.message),
+        )
+    }
+    for (const badCoords of [{}, 'filter/blur', 42]) {
+        assert.throws(
+            () => evaluateCoordinateFailures([], process.cwd(), { expectedFailures: { coordinates: badCoords } }),
+            (err) => err instanceof TypeError && /expectedFailures\.coordinates must be an array/.test(err.message),
+        )
+    }
+    for (const badEntry of [123, '', '   ', 'filter/blur\0bad']) {
+        assert.throws(
+            () => evaluateCoordinateFailures([], process.cwd(), { expectedFailures: { coordinates: [badEntry] } }),
+            (err) => err instanceof TypeError && /expectedFailures\.coordinates entries must be non-empty strings/.test(err.message),
+        )
+    }
+    assert.equal(evaluateCoordinateFailures([], process.cwd(), { expectedFailures: null }).ok, true)
+    assert.equal(evaluateCoordinateFailures([], process.cwd(), { expectedFailures: { coordinates: null } }).ok, true)
+    const matched = evaluateCoordinateFailures(['filter/blur'], process.cwd(), { expectedFailures: { coordinates: ['filter/blur'] } })
+    assert.equal(matched.ok, true)
+    assert.deepEqual(matched.expected, ['filter/blur'])
+    assert.deepEqual(matched.unexpected, [])
+})
