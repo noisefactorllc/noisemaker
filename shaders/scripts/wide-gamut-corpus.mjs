@@ -90,6 +90,16 @@ const formatValue = value => {
         }
     }
 }
+const isDetachedBuffer = value => (
+    value instanceof ArrayBuffer
+        ? value.detached === true
+        : ArrayBuffer.isView(value) && value.buffer?.detached === true
+)
+const assertAttachedBuffer = (value, label) => {
+    if (isDetachedBuffer(value)) {
+        throw new TypeError(`${label} buffer is detached`)
+    }
+}
 const assertDenseArrayBuffer = (buffer, label) => {
     if (!Array.isArray(buffer)) return
     for (let i = 0; i < buffer.length; i++) {
@@ -126,8 +136,8 @@ export function renderSurface(dsl) {
 
 /** The programs of one noisedeck list, in a stable order, each with its key. */
 export function listPrograms(source, json) {
-    if (typeof source !== 'string' || !source) {
-        throw new TypeError('listPrograms requires a non-empty source name')
+    if (typeof source !== 'string' || !source.trim() || source.includes('\0')) {
+        throw new TypeError('listPrograms requires a non-empty source name without NUL bytes')
     }
     if (!json || typeof json !== 'object' || Array.isArray(json)) {
         throw new TypeError(`listPrograms requires an object for ${source}`)
@@ -244,7 +254,10 @@ export function recordPin(caseFile) {
     return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}`.trim().split('\n').slice(-3).join(' | ') }
 }
 
-export const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
+export const sha256 = bytes => {
+    assertAttachedBuffer(bytes, 'sha256')
+    return crypto.createHash('sha256').update(bytes).digest('hex')
+}
 
 /** The demo scenes of the scene line, by their committed pin cases. */
 export const DEMO_SCENE_CASES = ['shaders/tests/pin-cases/scene-hello-engine.json', 'shaders/tests/pin-cases/scene-materials-lab.json']
@@ -496,6 +509,7 @@ function isNumericPixelBuffer(value) {
 
 export function frameRecord(method, width, height, bytes) {
     const expectedLength = expectedPixelLength(width, height, 'frameRecord')
+    assertAttachedBuffer(bytes, 'frameRecord bytes')
     if (!isNumericPixelBuffer(bytes)) {
         throw new TypeError('frameRecord requires an array or typed-array byte buffer')
     }
@@ -715,6 +729,8 @@ export function compareP3Frame(options) {
     if (backend !== 'webgl2' && backend !== 'webgpu') {
         throw new RangeError(`compareP3Frame backend must be webgl2 or webgpu (got ${formatValue(backend)})`)
     }
+    assertAttachedBuffer(srgb, 'compareP3Frame srgb')
+    assertAttachedBuffer(p3, 'compareP3Frame p3')
     if (!isNumericPixelBuffer(srgb) || !isNumericPixelBuffer(p3)) {
         throw new TypeError('compareP3Frame requires array or typed-array srgb and p3 buffers')
     }
@@ -908,6 +924,7 @@ export function checkReference(reference, capture) {
             }
         }
     }
+    assertAttachedBuffer(floats, 'checkReference floats')
     if (!isNumericPixelBuffer(floats)) {
         throw new TypeError('checkReference requires an array or typed-array floats buffer')
     }
@@ -916,6 +933,7 @@ export function checkReference(reference, capture) {
     }
     assertDenseArrayBuffer(floats, 'checkReference floats')
     if (displaySpace !== undefined && displaySpace !== null) {
+        assertAttachedBuffer(displaySpace, 'checkReference displaySpace')
         if (!isNumericPixelBuffer(displaySpace)) {
             throw new TypeError('checkReference displaySpace must be an array or typed array')
         }
@@ -1056,6 +1074,7 @@ export const P3_PHOTO_COLORS = Object.freeze([
 
 /** The banding of one frame's opaque pixels in each canvas format. */
 export function frameBanding(bytes) {
+    assertAttachedBuffer(bytes, 'frameBanding bytes')
     if (!isNumericPixelBuffer(bytes)) {
         throw new TypeError('frameBanding requires an array or typed-array RGBA buffer')
     }
@@ -1185,7 +1204,9 @@ export function testCommand(scripts, test) {
     if (!isPlainObject(scripts)) throw new TypeError('testCommand requires a scripts object')
     if (!isPlainObject(test)) throw new TypeError('testCommand requires a test descriptor object')
     const testFile = ownProp(test, 'file')
-    if (typeof testFile !== 'string' || !testFile) throw new TypeError('testCommand requires test.file string')
+    if (typeof testFile !== 'string' || !testFile.trim() || testFile.includes('\0')) {
+        throw new TypeError('testCommand requires a non-empty test.file string without NUL bytes')
+    }
     const rawScripts = ownProp(test, 'scripts')
     const scriptList = Array.isArray(rawScripts)
         ? rawScripts.filter((_, idx) => Object.hasOwn(rawScripts, idx))
@@ -1217,7 +1238,26 @@ export function provesOf(subject, comparison) {
     return `${formatValue(subject)} keeps ${parts.join(' and ')}`
 }
 
-export const sha256File = file => sha256(fs.readFileSync(path.join(repoRoot, file)))
+export function sha256File(file) {
+    if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
+        throw new TypeError('sha256File requires a non-empty relative file path without NUL bytes')
+    }
+    const resolved = path.resolve(repoRoot, file)
+    const relative = path.relative(repoRoot, resolved)
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new Error(`sha256File refused path outside repoRoot: ${file}`)
+    }
+    let stat
+    try {
+        stat = fs.statSync(resolved)
+    } catch {
+        throw new Error(`sha256File requires an existing regular file: ${file}`)
+    }
+    if (!stat.isFile()) {
+        throw new Error(`sha256File requires an existing regular file: ${file}`)
+    }
+    return sha256(fs.readFileSync(resolved))
+}
 
 function caseRecord({ source, edition, W, pinCase, assets, proves }) {
     return {
@@ -1357,7 +1397,6 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     const valueFlags = new Set(spec.valueFlags)
     const boolFlags = new Set(spec.boolFlags)
     const flags = {}
-    const pathFlags = new Set(['--programs', '--root', '--frames', '--excluded', '--scene-pins'])
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]
         if (boolFlags.has(arg)) {
@@ -1373,8 +1412,8 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
             if (typeof next !== 'string' || !next.trim() || next.startsWith('-')) {
                 throw new Error(`${arg} requires a value`)
             }
-            if (pathFlags.has(arg) && next.includes('\0')) {
-                throw new Error(`${arg} path must not contain NUL bytes`)
+            if (next.includes('\0')) {
+                throw new Error(`${arg} value must not contain NUL bytes`)
             }
             flags[arg] = next
             i++

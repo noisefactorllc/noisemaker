@@ -6,6 +6,7 @@ import {
     compareP3Frame,
     frameBanding,
     frameRecord,
+    listPrograms,
     p3RoundTrip,
     parseCliArgs,
     programCase,
@@ -13,6 +14,8 @@ import {
     referenceFailures,
     renderSurface,
     roundTripExcesses,
+    sha256,
+    sha256File,
     slug,
     testCommand,
 } from '../scripts/wide-gamut-corpus.mjs'
@@ -180,4 +183,43 @@ test('wide-gamut-corpus.mjs guards out-of-bounds CLI lookahead, own flags[--back
         delete Object.prototype['test:polluted']
     }
     assert.equal(provesOf(Symbol('fx'), null), 'Symbol(fx) keeps ')
+})
+
+test('wide-gamut-corpus.mjs rejects detached pixel/hash buffers, unsafe sha256File paths, and NUL bytes in CLI/helper identifiers', () => {
+    const detachU8 = () => {
+        const buf = new Uint8Array([1, 2, 3, 255])
+        structuredClone(buf, { transfer: [buf.buffer] })
+        return buf
+    }
+    const detachF32 = () => {
+        const buf = new Float32Array([1, 0, 0, 1])
+        structuredClone(buf, { transfer: [buf.buffer] })
+        return buf
+    }
+    const detachedAb = new ArrayBuffer(4)
+    structuredClone(detachedAb, { transfer: [detachedAb] })
+
+    assert.throws(() => sha256(detachedAb), /detached/i)
+    assert.throws(() => sha256(detachU8()), /detached/i)
+    assert.throws(() => frameRecord('readPixels', 1, 1, detachU8()), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => compareP3Frame({ srgb: detachU8(), p3: [0, 0, 0, 1], backend: 'webgl2', width: 1, height: 1 }), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => compareP3Frame({ srgb: [0, 0, 0, 255], p3: detachF32(), backend: 'webgl2', width: 1, height: 1 }), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => checkReference({ id: 'r', expected: [[1, 0, 0]], outsideSrgb: false }, { floats: detachF32(), displaySpace: [255, 0, 0, 255], width: 1, height: 1 }), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => checkReference({ id: 'r', expected: [[1, 0, 0]], outsideSrgb: false }, { floats: [1, 0, 0, 1], displaySpace: detachU8(), width: 1, height: 1 }), (err) => err instanceof TypeError && /detached/i.test(err.message))
+    assert.throws(() => frameBanding(detachU8()), (err) => err instanceof TypeError && /detached/i.test(err.message))
+
+    assert.throws(() => sha256File(''), TypeError)
+    assert.throws(() => sha256File('package\0.json'), TypeError)
+    assert.throws(() => sha256File('../outside-repo.txt'), /outside repoRoot/)
+    assert.throws(() => sha256File('shaders/scripts'), /existing regular file/)
+    assert.throws(() => sha256File('shaders/scripts/does-not-exist-wide-gamut.json'), /existing regular file/)
+    assert.match(sha256File('package.json'), /^[0-9a-f]{64}$/)
+
+    assert.throws(() => listPrograms('curated\0bad', { programs: {} }), TypeError)
+    assert.throws(() => listPrograms('   ', { programs: {} }), TypeError)
+    assert.throws(() => testCommand({ s: 'node a.js' }, { file: 'a\0.js', script: 's' }), TypeError)
+    assert.throws(() => testCommand({ s: 'node a.js' }, { file: '   ', script: 's' }), TypeError)
+    assert.throws(() => parseCliArgs(['pins', '--only', 'synth\0noise']), /NUL/i)
+    assert.throws(() => parseCliArgs(['list', '--programs', 'programs-dir', '--w', 'abc\0def', '--gpu', 'Apple M4']), /NUL/i)
+    assert.throws(() => parseCliArgs(['list', '--programs', 'programs-dir', '--w', 'abcdef', '--gpu', 'Apple\0M4']), /NUL/i)
 })
