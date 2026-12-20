@@ -40,6 +40,28 @@ const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
+function setOwnProperty(obj, key, value) {
+    Object.defineProperty(obj, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
+function formatDiagnostic(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
 function is3dGeneratorDef(def) {
     return Boolean(ownProp(def, 'outputTex3d') || ownProp(def, 'outputGeo') || ownProp(def, 'textures3d'))
 }
@@ -126,14 +148,14 @@ export function buildTilingCheckDsl(effectId, instance) {
 }
 
 async function registerCatalogForTilingCheck(repoRoot) {
-    const catalog = await readPortableCatalog({ root: repoRoot })
+    const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     const renderer = new CanvasRenderer()
     const starterOps = []
     const byId = new Map()
 
     for (const entry of catalog) {
         const modPath = path.join(repoRoot, 'shaders/effects', entry.effectId, 'definition.js')
-        if (!fs.existsSync(modPath)) continue
+        if (!fs.existsSync(modPath) || !fs.statSync(modPath).isFile()) continue
         const { default: exported } = await import(pathToFileURL(modPath).href)
         const instance = typeof exported === 'function' ? new exported() : exported
         const [namespace] = entry.effectId.split('/')
@@ -167,7 +189,7 @@ export async function checkCatalogTilingDeclarations(repoRoot = REPO_ROOT) {
         checkedEffects.push(id)
         const info = byId.get(id)
         if (!info) {
-            declarationFailures[id] = ['missing effect instance']
+            setOwnProperty(declarationFailures, id, ['missing effect instance'])
             continue
         }
         const def = info.instance
@@ -205,7 +227,7 @@ export async function checkCatalogTilingDeclarations(repoRoot = REPO_ROOT) {
             }
         }
 
-        if (errs.length > 0) declarationFailures[id] = errs
+        if (errs.length > 0) setOwnProperty(declarationFailures, id, errs)
     }
 
     checkedEffects.sort(compareIds)
@@ -296,12 +318,13 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
         pathToFileURL(path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')).href
     )
     const baseUrl = await acquireServer(undefined, repoRoot, process.env.SHADE_EFFECTS_DIR)
-    const browser = await launchShaderTestBrowser()
+    let browser
 
     const failuresByEffect = {}
     let wgslMutationPassed = false
 
     try {
+        browser = await launchShaderTestBrowser()
         for (const backend of ['webgl2', 'webgpu']) {
             const page = await browser.newPage({ viewport: { width: 256, height: 256 } })
             const pageErrors = []
@@ -504,8 +527,11 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
             }
         }
     } finally {
-        await browser.close()
-        await releaseServer()
+        try {
+            if (browser) await browser.close()
+        } finally {
+            await releaseServer()
+        }
     }
 
     const failingEffects = Object.keys(failuresByEffect).sort(compareIds)
@@ -592,7 +618,7 @@ if (isDirectEntry()) {
     try {
         parsed = parseTilingArgs(process.argv.slice(2))
     } catch (err) {
-        console.error(`ERROR: ${err?.message || String(err)}`)
+        console.error(`ERROR: ${typeof err?.message === 'string' && err.message ? err.message : formatDiagnostic(err)}`)
         process.exit(2)
     }
     const { staticOnly, writeExpected, skipGitCheck, effects } = parsed
@@ -618,7 +644,15 @@ if (isDirectEntry()) {
     if (writeExpected) {
         const wavesPath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const waves = readW25Waves(REPO_ROOT)
-        waves.expectedFailures = { ...(waves.expectedFailures || {}), tiling: report.failingEffects }
+        if (!isPlainObject(waves)) {
+            console.error(`FAIL: missing or invalid wave file at ${W25_WAVES_RELATIVE}`)
+            process.exit(1)
+        }
+        const existingExpected = ownProp(waves, 'expectedFailures')
+        waves.expectedFailures = {
+            ...(isPlainObject(existingExpected) ? existingExpected : {}),
+            tiling: report.failingEffects,
+        }
         fs.writeFileSync(wavesPath, `${JSON.stringify(waves, null, 2)}\n`)
         console.log(`Wrote expectedFailures.tiling (${report.failingEffects.length} IDs) to ${W25_WAVES_RELATIVE}`)
         for (const id of report.failingEffects) {

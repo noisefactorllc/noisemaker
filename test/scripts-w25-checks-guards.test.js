@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveDropdownChoices, checkDropdownSpec, parseDropdownArgs } from '../scripts/check-w25-dropdowns.mjs'
@@ -182,6 +183,11 @@ test('check-w25-tiling comparePixels rejects sparse array holes and checkCatalog
             () => checkCatalogTilingRender(tmpDir, { effects: ['synth/noise\0bad'] }),
             TypeError
         )
+
+        const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+        const fixtureSolidDir = path.join(tmpDir, 'shaders', 'effects', 'synth', 'solid')
+        fs.cpSync(path.join(repoRoot, 'shaders', 'effects', 'synth', 'solid'), fixtureSolidDir, { recursive: true })
+        fs.rmSync(path.join(fixtureSolidDir, 'definition.js'), { force: true })
 
         await withPrototypePollutionAsync(Object.prototype, { effects: 'not-an-array' }, async () => {
             const report = await checkCatalogTilingRender(tmpDir, {})
