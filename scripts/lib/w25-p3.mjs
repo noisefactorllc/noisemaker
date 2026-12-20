@@ -341,10 +341,20 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     }
 
     const rawCorpusGroups = ownProp(config, 'corpusGroups')
-    const allowedGroups = new Set(Array.isArray(rawCorpusGroups) ? ownArrayElements(rawCorpusGroups) : ['parity', 'basics', 'classic', 'curated'])
-    const webgl2OnlySet = new Set(ownArrayElements(ownProp(config, 'webgl2OnlyIds')))
+    if (rawCorpusGroups !== undefined && !Array.isArray(rawCorpusGroups)) {
+        throw new Error(`corpusGroups must be an array in ${manifestRel}`)
+    }
+    const allowedGroups = new Set(rawCorpusGroups ? ownArrayElements(rawCorpusGroups) : ['parity', 'basics', 'classic', 'curated'])
+    const rawWebgl2OnlyIds = ownProp(config, 'webgl2OnlyIds')
+    if (rawWebgl2OnlyIds !== undefined && !Array.isArray(rawWebgl2OnlyIds)) {
+        throw new Error(`webgl2OnlyIds must be an array in ${manifestRel}`)
+    }
+    const webgl2OnlySet = new Set(ownArrayElements(rawWebgl2OnlyIds))
     const rawOverrides = ownProp(config, 'originalDslOverrides')
-    const originalDslOverrides = isPlainRecord(rawOverrides) ? rawOverrides : {}
+    if (rawOverrides !== undefined && !isPlainRecord(rawOverrides)) {
+        throw new Error(`originalDslOverrides must be an object in ${manifestRel}`)
+    }
+    const originalDslOverrides = rawOverrides ?? {}
     const {
         entries: legacyStateSizeRefEntries,
         lookup: legacyStateSizeRefLookup,
@@ -352,6 +362,9 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     const corpusCases = []
 
     const rawCorpusCases = ownProp(corpus, 'cases')
+    if (!Array.isArray(rawCorpusCases)) {
+        throw new Error(`${corpusPath} must declare a cases array`)
+    }
     for (const entry of ownArrayElements(rawCorpusCases)) {
         if (!isPlainRecord(entry)) continue
         const entryId = ownProp(entry, 'id')
@@ -423,7 +436,11 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         })
     }
 
-    const pinnedCases = ownArrayElements(ownProp(config, 'pinnedCases')).filter(isPlainRecord).map((entry) => {
+    const rawPinnedCases = ownProp(config, 'pinnedCases')
+    if (rawPinnedCases !== undefined && !Array.isArray(rawPinnedCases)) {
+        throw new Error(`pinnedCases must be an array in ${manifestRel}`)
+    }
+    const pinnedCases = ownArrayElements(rawPinnedCases).filter(isPlainRecord).map((entry) => {
         const entryId = ownProp(entry, 'id')
         const entryDsl = ownProp(entry, 'dsl')
         const entryPragma = ownProp(entry, 'pragmaVersion')
@@ -499,7 +516,13 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         corpusCases,
         pinnedCases,
         gamutCase: ownProp(config, 'gamutCase'),
-        acceptedDifferences: new Map(ownArrayElements(ownProp(config, 'acceptedDifferences')).filter(isPlainRecord).map((d) => [ownProp(d, 'id'), d])),
+        acceptedDifferences: (() => {
+            const rawAccepted = ownProp(config, 'acceptedDifferences')
+            if (rawAccepted !== undefined && !Array.isArray(rawAccepted)) {
+                throw new Error(`acceptedDifferences must be an array in ${manifestRel}`)
+            }
+            return new Map(ownArrayElements(rawAccepted).filter(isPlainRecord).map((d) => [ownProp(d, 'id'), d]))
+        })(),
         uniformAllowedEntries,
         uniformAllowedLookup,
         uniformAllowedIds: new Set(uniformAllowedEntries.filter((e) => !e.backend).map((e) => e.id)),

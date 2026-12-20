@@ -502,3 +502,35 @@ test('w25-p3 resolveLineRelease validates http(s) origin URL and strict boolean 
         )
     }
 })
+
+test('w25-p3 loadP3Cases rejects non-array corpusGroups, webgl2OnlyIds, pinnedCases, acceptedDifferences, corpus.cases, and non-object originalDslOverrides', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-p3-collections-'))
+    try {
+        const simpleDsl = 'search synth\nsolid().write(o0)\nrender(o0)'
+        fs.writeFileSync(path.join(tmp, 'migrated.json'), JSON.stringify({ programs: [] }))
+        fs.writeFileSync(path.join(tmp, 'case.json'), JSON.stringify({ dsl: simpleDsl, effects: ['synth/solid'] }))
+        fs.writeFileSync(path.join(tmp, 'corpus-ok.json'), JSON.stringify({
+            cases: [{ id: 'parity/demo', case: 'case.json' }],
+        }))
+        fs.writeFileSync(path.join(tmp, 'corpus-bad.json'), JSON.stringify({ cases: 'not-an-array' }))
+
+        const writeP3 = (name, patch) => {
+            fs.writeFileSync(path.join(tmp, name), JSON.stringify({
+                corpusPath: 'corpus-ok.json',
+                migratedOriginalsPath: 'migrated.json',
+                pushSubsetIds: ['parity/demo'],
+                ...patch,
+            }))
+            return name
+        }
+
+        assert.throws(() => loadP3Cases(tmp, writeP3('bad-groups.json', { corpusGroups: 'parity' })), /corpusGroups must be an array/)
+        assert.throws(() => loadP3Cases(tmp, writeP3('bad-webgl2.json', { webgl2OnlyIds: 'parity/demo' })), /webgl2OnlyIds must be an array/)
+        assert.throws(() => loadP3Cases(tmp, writeP3('bad-overrides.json', { originalDslOverrides: [] })), /originalDslOverrides must be an object/)
+        assert.throws(() => loadP3Cases(tmp, writeP3('bad-pinned.json', { pinnedCases: {} })), /pinnedCases must be an array/)
+        assert.throws(() => loadP3Cases(tmp, writeP3('bad-accepted.json', { acceptedDifferences: {} })), /acceptedDifferences must be an array/)
+        assert.throws(() => loadP3Cases(tmp, writeP3('bad-corpus.json', { corpusPath: 'corpus-bad.json' })), /must declare a cases array/)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
