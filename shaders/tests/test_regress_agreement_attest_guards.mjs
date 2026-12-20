@@ -309,3 +309,28 @@ test('scripts/cross-backend-agreement.mjs rejects NUL flagName/CLI tokens, guard
     }
     assert.equal(mod.formatErrorMessage(throwingGetterErr), '[unprintable error]')
 })
+
+test('scripts/attest-portable-catalog.mjs validates trailing CLI entries upfront and guards isDirectEntry argv1', async () => {
+    const mod = await import('../../scripts/attest-portable-catalog.mjs')
+    assert.throws(() => mod.parseCliArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => mod.parseCliArgs(['--write', '--write', 123]), TypeError)
+    const trailingHole = ['--unknown', undefined]
+    delete trailingHole[1]
+    Object.defineProperty(Array.prototype, 1, { value: '--help', configurable: true, writable: true })
+    try {
+        assert.throws(() => mod.parseCliArgs(trailingHole), TypeError)
+    } finally {
+        delete Array.prototype[1]
+    }
+
+    assert.equal(typeof mod.isDirectEntry, 'function')
+    const scriptPath = path.join(repoRoot, 'scripts/attest-portable-catalog.mjs')
+    assert.equal(mod.isDirectEntry(scriptPath), true)
+    assert.equal(mod.isDirectEntry(''), false)
+    assert.equal(mod.isDirectEntry(null), false)
+    assert.equal(mod.isDirectEntry(123), false)
+    assert.equal(mod.isDirectEntry(`${scriptPath}\0bad`), false)
+    assert.equal(mod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(mod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(mod.isDirectEntry(path.join(repoRoot, 'scripts/does-not-exist.mjs')), false)
+})
