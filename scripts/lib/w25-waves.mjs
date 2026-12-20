@@ -91,6 +91,32 @@ const INPUT_TEXTURE_TYPES = new Set(['surface', 'volume', 'geometry'])
 
 const compareNames = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatVal(value) {
+    return typeof value === 'symbol' ? value.toString() : String(value)
+}
+
+function ownArrayElements(arr) {
+    if (!Array.isArray(arr)) return []
+    const out = []
+    for (let i = 0; i < arr.length; i += 1) {
+        if (Object.hasOwn(arr, i)) out.push(arr[i])
+    }
+    return out
+}
+
 function sortedUnique(values) {
     return [...new Set(values)].sort(compareNames)
 }
@@ -379,7 +405,7 @@ export function readW25Waves(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELA
 
 export function readW25AwaitingSet(repoRoot = REPO_ROOT, relativePath = W25_WAVES_RELATIVE) {
     const waveFile = readW25Waves(repoRoot, relativePath)
-    return new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : [])
+    return new Set(ownArrayElements(ownProp(waveFile, 'awaiting')))
 }
 
 export function finishedWavesFor(through) {
@@ -394,7 +420,7 @@ export function finishedWavesFor(through) {
  * Supports `#include "..."` directives (relative to the shader file or repo root).
  */
 export function effectSharedShaderFiles(repoRoot, effectId) {
-    if (typeof repoRoot !== 'string' || !repoRoot || typeof effectId !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(effectId)) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0') || typeof effectId !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(effectId)) {
         return []
     }
     const resolvedRepo = fs.existsSync(repoRoot) ? fs.realpathSync(repoRoot) : path.resolve(repoRoot)
@@ -534,14 +560,22 @@ export function validateNoiseRangeTolerances(
     boundaryLabel = 'boundary',
     options = {},
 ) {
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainRecord(options)) {
         throw new TypeError('validateNoiseRangeTolerances options must be a plain object')
     }
-    const { activeScopeIds = null, refByKey = null } = options
+    const activeScopeIds = ownOr(options, 'activeScopeIds', null)
+    const refByKey = ownOr(options, 'refByKey', null)
+    if (activeScopeIds !== null && typeof activeScopeIds?.has !== 'function') {
+        throw new TypeError('validateNoiseRangeTolerances activeScopeIds must be a Set-like object or null')
+    }
+    if (refByKey !== null && typeof refByKey?.get !== 'function') {
+        throw new TypeError('validateNoiseRangeTolerances refByKey must be a Map-like object or null')
+    }
+    const labelText = formatVal(boundaryLabel)
     const problems = []
     const EPS = 1e-12
-    const hasCurrent = Boolean(currentTolerances && typeof currentTolerances === 'object' && !Array.isArray(currentTolerances))
-    const hasPrevious = Boolean(previousTolerances && typeof previousTolerances === 'object' && !Array.isArray(previousTolerances))
+    const hasCurrent = isPlainRecord(currentTolerances)
+    const hasPrevious = isPlainRecord(previousTolerances)
 
     if (currentTolerances !== undefined && currentTolerances !== null && !hasCurrent) {
         problems.push('noiseRangeTolerances must be an object mapping effect IDs to tolerance tables')
@@ -551,18 +585,18 @@ export function validateNoiseRangeTolerances(
     // 1. Validate every present entry has finite non-negative numbers.
     if (hasCurrent) {
         for (const [effectId, backends] of Object.entries(currentTolerances)) {
-            if (!backends || typeof backends !== 'object' || Array.isArray(backends)) {
+            if (!isPlainRecord(backends)) {
                 problems.push(`noiseRangeTolerances.${effectId} must be an object`)
                 continue
             }
             for (const [backend, channels] of Object.entries(backends)) {
-                if (!channels || typeof channels !== 'object' || Array.isArray(channels)) {
+                if (!isPlainRecord(channels)) {
                     problems.push(`noiseRangeTolerances.${effectId}.${backend} must be an object`)
                     continue
                 }
                 for (const [ch, metrics] of Object.entries(channels)) {
                     for (const metric of ['p005Spread', 'p995Spread']) {
-                        const curVal = metrics?.[metric]
+                        const curVal = ownProp(metrics, metric)
                         if (typeof curVal !== 'number' || !Number.isFinite(curVal) || curVal < 0) {
                             problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} must be a finite non-negative number`)
                         }
@@ -577,34 +611,34 @@ export function validateNoiseRangeTolerances(
     if (hasPrevious) {
         for (const [effectId, prevBackends] of Object.entries(previousTolerances)) {
             if (activeScopeIds && !activeScopeIds.has(effectId)) continue
-            if (!prevBackends || typeof prevBackends !== 'object') continue
-            const curBackends = hasCurrent && Object.hasOwn(currentTolerances, effectId) ? currentTolerances[effectId] : undefined
-            if (!curBackends || typeof curBackends !== 'object') {
-                const ref = refByKey?.get(effectId) ?? boundaryLabel
+            if (!isPlainRecord(prevBackends)) continue
+            const curBackends = hasCurrent ? ownProp(currentTolerances, effectId) : undefined
+            if (!isPlainRecord(curBackends)) {
+                const ref = formatVal(refByKey?.get(effectId) ?? labelText)
                 problems.push(`noiseRangeTolerances.${effectId} was removed since ${ref}`)
                 continue
             }
             for (const [backend, prevChannels] of Object.entries(prevBackends)) {
-                if (!prevChannels || typeof prevChannels !== 'object') continue
-                const curChannels = Object.hasOwn(curBackends, backend) ? curBackends[backend] : undefined
-                if (!curChannels || typeof curChannels !== 'object') {
-                    const ref = refByKey?.get(`${effectId}.${backend}`) ?? boundaryLabel
+                if (!isPlainRecord(prevChannels)) continue
+                const curChannels = ownProp(curBackends, backend)
+                if (!isPlainRecord(curChannels)) {
+                    const ref = formatVal(refByKey?.get(`${effectId}.${backend}`) ?? labelText)
                     problems.push(`noiseRangeTolerances.${effectId}.${backend} was removed since ${ref}`)
                     continue
                 }
                 for (const [ch, prev] of Object.entries(prevChannels)) {
-                    if (!prev || typeof prev !== 'object') continue
-                    const cur = Object.hasOwn(curChannels, ch) ? curChannels[ch] : undefined
-                    if (!cur || typeof cur !== 'object') {
-                        const ref = refByKey?.get(`${effectId}.${backend}.${ch}`) ?? boundaryLabel
+                    if (!isPlainRecord(prev)) continue
+                    const cur = ownProp(curChannels, ch)
+                    if (!isPlainRecord(cur)) {
+                        const ref = formatVal(refByKey?.get(`${effectId}.${backend}.${ch}`) ?? labelText)
                         problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch} was removed since ${ref}`)
                         continue
                     }
                     for (const metric of ['p005Spread', 'p995Spread']) {
-                        const prevVal = prev?.[metric]
+                        const prevVal = ownProp(prev, metric)
                         if (typeof prevVal !== 'number' || !Number.isFinite(prevVal)) continue
-                        const curVal = Object.hasOwn(cur, metric) ? cur[metric] : undefined
-                        const ref = refByKey?.get(`${effectId}.${backend}.${ch}.${metric}`) ?? boundaryLabel
+                        const curVal = ownProp(cur, metric)
+                        const ref = formatVal(refByKey?.get(`${effectId}.${backend}.${ch}.${metric}`) ?? labelText)
                         if (typeof curVal !== 'number' || !Number.isFinite(curVal)) {
                             problems.push(`noiseRangeTolerances.${effectId}.${backend}.${ch}.${metric} was removed since ${ref}`)
                         } else if (curVal > prevVal + EPS) {
@@ -626,14 +660,15 @@ export function validateNoiseRangeTolerances(
  */
 export function evaluateCheckResults(waveFile, checkFailures = {}) {
     const problems = []
-    const expectedMap = waveFile?.expectedFailures && typeof waveFile.expectedFailures === 'object' ? waveFile.expectedFailures : {}
-    if (!checkFailures || typeof checkFailures !== 'object') return problems
+    const rawExpected = ownProp(waveFile, 'expectedFailures')
+    const expectedMap = isPlainRecord(rawExpected) ? rawExpected : {}
+    if (!isPlainRecord(checkFailures)) return problems
     for (const [checkName, failingIds] of Object.entries(checkFailures)) {
-        const expectedList = Object.hasOwn(expectedMap, checkName) && Array.isArray(expectedMap[checkName]) ? expectedMap[checkName] : []
-        const expected = new Set(expectedList)
-        for (const id of Array.isArray(failingIds) ? failingIds : []) {
+        const expectedList = ownProp(expectedMap, checkName)
+        const expected = new Set(ownArrayElements(expectedList))
+        for (const id of ownArrayElements(failingIds)) {
             if (!expected.has(id)) {
-                problems.push(`${checkName}: ${id} failed and is not in expectedFailures.${checkName}`)
+                problems.push(`${checkName}: ${formatVal(id)} failed and is not in expectedFailures.${checkName}`)
             }
         }
     }
@@ -646,49 +681,63 @@ export function evaluateCheckResults(waveFile, checkFailures = {}) {
  * Returns a list of problem strings (empty when valid).
  */
 export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) {
-        throw new TypeError('repoRoot must be a non-empty string')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainRecord(options)) {
         throw new TypeError('validateW25Ratchet options must be a plain object')
     }
-    const {
-        waveRelativePath = W25_WAVES_RELATIVE,
-        baselineRelativePath = BASELINE_RELATIVE,
-        waveFile: waveFileOverride = null,
-        checkFailures = {},
-        skipScopeCheck = false,
-        skipGitCheck = false,
-        mainRef = 'origin/main',
-    } = options
+    const waveRelativePath = ownOr(options, 'waveRelativePath', W25_WAVES_RELATIVE)
+    const baselineRelativePath = ownOr(options, 'baselineRelativePath', BASELINE_RELATIVE)
+    const waveFileOverride = ownOr(options, 'waveFile', null)
+    const checkFailures = ownOr(options, 'checkFailures', {})
+    const skipScopeCheck = ownOr(options, 'skipScopeCheck', false)
+    const skipGitCheck = ownOr(options, 'skipGitCheck', false)
+    const mainRef = ownOr(options, 'mainRef', 'origin/main')
+    if (!skipGitCheck) {
+        if (typeof mainRef !== 'string' || !mainRef.trim() || mainRef.includes('\0')) {
+            throw new TypeError('mainRef must be a non-empty string without NUL bytes')
+        }
+        if (mainRef.startsWith('-')) {
+            throw new Error(`Invalid git ref: ${mainRef} (must not start with flag prefix)`)
+        }
+    }
     const problems = []
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)
-    if (!waveFile || typeof waveFile !== 'object') {
-        return [`W25 wave file is missing or invalid: ${waveRelativePath}`]
+    if (!isPlainRecord(waveFile)) {
+        return [`W25 wave file is missing or invalid: ${formatVal(waveRelativePath)}`]
     }
 
-    if (!THROUGH_VALUES.includes(waveFile.through)) {
-        problems.push(`through must be one of ${JSON.stringify(THROUGH_VALUES)}, got ${JSON.stringify(waveFile.through)}`)
+    const waveThrough = ownProp(waveFile, 'through')
+    const waveAwaiting = ownProp(waveFile, 'awaiting')
+    const waveExpectedFailures = ownProp(waveFile, 'expectedFailures')
+    const waveScopeSets = ownProp(waveFile, 'scopeSets')
+    const waveClassicCourses = ownProp(waveFile, 'classicNoisedeckCourses')
+    const waveWaves = ownProp(waveFile, 'waves')
+    const waveNoiseRangeTolerances = ownProp(waveFile, 'noiseRangeTolerances')
+
+    if (!THROUGH_VALUES.includes(waveThrough)) {
+        problems.push(`through must be one of ${JSON.stringify(THROUGH_VALUES)}, got ${JSON.stringify(waveThrough)}`)
     }
 
-    if (!Array.isArray(waveFile.awaiting)) {
+    if (!Array.isArray(waveAwaiting)) {
         problems.push('awaiting must be an array of effect IDs')
     }
 
-    if (!waveFile.expectedFailures || typeof waveFile.expectedFailures !== 'object' || Array.isArray(waveFile.expectedFailures)) {
+    if (!isPlainRecord(waveExpectedFailures)) {
         problems.push('expectedFailures must be an object mapping check names to ID arrays')
     }
 
     // 0. Scope sets, classicNoisedeck courses, and waves match live 2.x sources.
     if (!skipScopeCheck) {
         const computed = await computeW25ScopeAndWaves(repoRoot)
-        if (!isDeepStrictEqual(waveFile.scopeSets, computed.scopeSets)) {
+        if (!isDeepStrictEqual(waveScopeSets, computed.scopeSets)) {
             problems.push('scopeSets differs from recomputed 2.x sources (run node shaders/scripts/generate-w25-waves.mjs --write)')
         }
-        if (!isDeepStrictEqual(waveFile.classicNoisedeckCourses, computed.classicNoisedeckCourses)) {
+        if (!isDeepStrictEqual(waveClassicCourses, computed.classicNoisedeckCourses)) {
             problems.push('classicNoisedeckCourses differs from recorded classicNoisedeck courses')
         }
-        if (!isDeepStrictEqual(waveFile.waves, computed.waves)) {
+        if (!isDeepStrictEqual(waveWaves, computed.waves)) {
             problems.push('waves membership differs from recomputed scope sets and classicNoisedeck exclusions')
         }
     }
@@ -697,25 +746,25 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
     problems.push(...evaluateCheckResults(waveFile, checkFailures))
 
     // 4. Finished waves cannot have IDs in expectedFailures or awaiting.
-    const finished = finishedWavesFor(waveFile.through)
+    const finished = finishedWavesFor(waveThrough)
     const finishedIds = new Set()
     for (const wave of finished) {
-        for (const id of waveFile.waves?.[wave] || []) finishedIds.add(id)
+        for (const id of ownArrayElements(ownProp(waveWaves, wave))) finishedIds.add(id)
     }
-    const awaiting = Array.isArray(waveFile.awaiting) ? waveFile.awaiting : []
+    const awaiting = ownArrayElements(waveAwaiting)
     for (const id of awaiting) {
         if (finishedIds.has(id)) {
-            problems.push(`awaiting contains ${id}, which belongs to a finished wave (through=${waveFile.through})`)
+            problems.push(`awaiting contains ${id}, which belongs to a finished wave (through=${waveThrough})`)
         }
     }
-    for (const [checkName, ids] of Object.entries(waveFile.expectedFailures || {})) {
+    for (const [checkName, ids] of Object.entries(isPlainRecord(waveExpectedFailures) ? waveExpectedFailures : {})) {
         if (!Array.isArray(ids)) {
             problems.push(`expectedFailures.${checkName} must be an array`)
             continue
         }
-        for (const id of ids) {
+        for (const id of ownArrayElements(ids)) {
             if (finishedIds.has(id)) {
-                problems.push(`expectedFailures.${checkName} contains ${id}, which belongs to a finished wave (through=${waveFile.through})`)
+                problems.push(`expectedFailures.${checkName} contains ${id}, which belongs to a finished wave (through=${waveThrough})`)
             }
         }
     }
@@ -749,12 +798,13 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
             // 2. Ratchet monotonicity: expectedFailures may not grow since last boundary,
             //    except for brand-new check sets or an ID whose introducing commit after the
             //    boundary is a boundary or merge commit and that carries an explainedDifferences entry.
-            if (boundaryDoc && boundaryDoc.expectedFailures) {
+            if (isPlainRecord(ownProp(boundaryDoc, 'expectedFailures'))) {
+                const boundaryExpected = ownProp(boundaryDoc, 'expectedFailures')
                 const baselinePath = path.join(repoRoot, baselineRelativePath)
                 const baseline = fs.existsSync(baselinePath) ? JSON.parse(fs.readFileSync(baselinePath, 'utf8')) : null
                 const explainedAdditions = new Map()
-                for (const entry of baseline?.explainedDifferences || []) {
-                    if (entry?.change === 'added' && typeof entry.effectId === 'string') {
+                for (const entry of ownArrayElements(ownProp(baseline, 'explainedDifferences'))) {
+                    if (ownProp(entry, 'change') === 'added' && typeof ownProp(entry, 'effectId') === 'string') {
                         explainedAdditions.set(entry.effectId, entry)
                     }
                 }
@@ -786,23 +836,23 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                 }
                 const hasMergeHead = fs.existsSync(path.join(gitDir, 'MERGE_HEAD'))
 
-                for (const [checkName, currentIds] of Object.entries(waveFile.expectedFailures || {})) {
+                for (const [checkName, currentIds] of Object.entries(isPlainRecord(waveExpectedFailures) ? waveExpectedFailures : {})) {
                     if (!Array.isArray(currentIds)) continue
-                    if (!Object.prototype.hasOwnProperty.call(boundaryDoc.expectedFailures, checkName)) {
+                    if (!Object.hasOwn(boundaryExpected, checkName)) {
                         // Exempt: a check set that did not exist at the last boundary.
                         continue
                     }
-                    const boundarySet = new Set(boundaryDoc.expectedFailures[checkName] || [])
-                    for (const id of currentIds) {
+                    const boundarySet = new Set(ownArrayElements(ownProp(boundaryExpected, checkName)))
+                    for (const id of ownArrayElements(currentIds)) {
                         if (boundarySet.has(id)) continue
 
                         // Locate the latest step that introduced `id` into expectedFailures[checkName].
                         let introIdx = -1
                         for (let i = states.length - 1; i >= 1; i -= 1) {
-                            const currIds = states[i].doc?.expectedFailures?.[checkName]
-                            const prevIds = states[i - 1].doc?.expectedFailures?.[checkName]
-                            const currHas = Array.isArray(currIds) && currIds.includes(id)
-                            const prevHas = Array.isArray(prevIds) && prevIds.includes(id)
+                            const currIds = ownProp(ownProp(states[i].doc, 'expectedFailures'), checkName)
+                            const prevIds = ownProp(ownProp(states[i - 1].doc, 'expectedFailures'), checkName)
+                            const currHas = Array.isArray(currIds) && ownArrayElements(currIds).includes(id)
+                            const prevHas = Array.isArray(prevIds) && ownArrayElements(prevIds).includes(id)
                             if (currHas && !prevHas) {
                                 introIdx = i
                                 break
@@ -813,7 +863,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                         if (introIdx >= 1) {
                             const intro = states[introIdx]
                             const prev = states[introIdx - 1]
-                            const isBoundaryStep = intro.doc?.through !== prev.doc?.through
+                            const isBoundaryStep = ownProp(intro.doc, 'through') !== ownProp(prev.doc, 'through')
                             const parents = intro.isWorkingTree ? [] : getParents(intro.sha)
                             const isMergeStep = intro.isWorkingTree ? hasMergeHead : parents.length > 1
                             const explained = explainedAdditions.get(id)
@@ -893,13 +943,14 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                     }
                 }
 
-                if (Object.keys(tightestTolerances).length > 0 || waveFile.noiseRangeTolerances !== undefined) {
-                    const activeScopeIds = Array.isArray(waveFile.scopeSets?.noiseRange)
-                        ? new Set(waveFile.scopeSets.noiseRange)
+                if (Object.keys(tightestTolerances).length > 0 || waveNoiseRangeTolerances !== undefined) {
+                    const activeNoiseRange = ownProp(waveScopeSets, 'noiseRange')
+                    const activeScopeIds = Array.isArray(activeNoiseRange)
+                        ? new Set(ownArrayElements(activeNoiseRange))
                         : null
                     problems.push(
                         ...validateNoiseRangeTolerances(
-                            waveFile.noiseRangeTolerances,
+                            waveNoiseRangeTolerances,
                             tightestTolerances,
                             referenceBoundary ? `boundary ${referenceBoundary.slice(0, 8)}` : 'history',
                             { activeScopeIds, refByKey },
@@ -951,12 +1002,20 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
  * Runs the effect's parity attestation check and checks its Section 5 ratchet
  * compliance. Reports explicit pass or fail; never skips.
  */
-export async function verifyAwaitingReplacement(repoRoot, effectId, {
-    waveRelativePath = W25_WAVES_RELATIVE,
-    waveFile: waveFileOverride = null,
-    checkFailures = {},
-    allowFinishedWave = false,
-} = {}) {
+export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
+    }
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('effectId must be a non-empty string without NUL bytes')
+    }
+    if (!isPlainRecord(options)) {
+        throw new TypeError('verifyAwaitingReplacement options must be a plain object')
+    }
+    const waveRelativePath = ownOr(options, 'waveRelativePath', W25_WAVES_RELATIVE)
+    const waveFileOverride = ownOr(options, 'waveFile', null)
+    const checkFailures = ownOr(options, 'checkFailures', {})
+    const allowFinishedWave = ownOr(options, 'allowFinishedWave', false)
     const errors = []
     const dir = effectDirectory(repoRoot, effectId)
     const casePath = path.join(dir, 'parity-case.json')
@@ -1005,17 +1064,23 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, {
     }
 
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)
-    if (waveFile) {
+    if (isPlainRecord(waveFile)) {
+        const waveThrough = ownProp(waveFile, 'through')
+        const waveWaves = ownProp(waveFile, 'waves')
         if (!allowFinishedWave) {
-            const finished = finishedWavesFor(waveFile.through)
-            const finishedIds = new Set(finished.flatMap((wave) => waveFile.waves?.[wave] || []))
+            const finished = finishedWavesFor(waveThrough)
+            const finishedIds = new Set(finished.flatMap((wave) => ownArrayElements(ownProp(waveWaves, wave))))
             if (finishedIds.has(effectId)) {
-                errors.push(`${effectId} belongs to a finished wave (through=${waveFile.through}) and cannot use awaiting replacement`)
+                errors.push(`${effectId} belongs to a finished wave (through=${waveThrough}) and cannot use awaiting replacement`)
             }
         }
         const filteredFailures = {}
-        for (const [checkName, failingIds] of Object.entries(checkFailures || {})) {
-            if ((failingIds || []).includes(effectId)) filteredFailures[checkName] = [effectId]
+        if (isPlainRecord(checkFailures)) {
+            for (const [checkName, failingIds] of Object.entries(checkFailures)) {
+                if (Array.isArray(failingIds) && ownArrayElements(failingIds).includes(effectId)) {
+                    filteredFailures[checkName] = [effectId]
+                }
+            }
         }
         errors.push(...evaluateCheckResults(waveFile, filteredFailures))
     }
@@ -1259,19 +1324,27 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
  * shared include, asset, or non-declarative definition change since the last
  * boundary commit). Reports explicit pass or fail; never skips.
  */
-export async function verifyDependentAwaitingReplacement(repoRoot, effectId, renderCase, {
-    waveRelativePath = W25_WAVES_RELATIVE,
-    waveFile: waveFileOverride = null,
-    checkFailures = {},
-    baselineRelativePath = BASELINE_RELATIVE,
-    cache = null,
-} = {}) {
+export async function verifyDependentAwaitingReplacement(repoRoot, effectId, renderCase, options = {}) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
+    }
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('effectId must be a non-empty string without NUL bytes')
+    }
+    if (!isPlainRecord(options)) {
+        throw new TypeError('verifyDependentAwaitingReplacement options must be a plain object')
+    }
+    const waveRelativePath = ownOr(options, 'waveRelativePath', W25_WAVES_RELATIVE)
+    const waveFileOverride = ownOr(options, 'waveFile', null)
+    const checkFailures = ownOr(options, 'checkFailures', {})
+    const baselineRelativePath = ownOr(options, 'baselineRelativePath', BASELINE_RELATIVE)
+    const cache = ownOr(options, 'cache', null)
     const errors = []
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)
-    const awaiting = new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : [])
+    const awaiting = new Set(ownArrayElements(ownProp(waveFile, 'awaiting')))
     const caseEffects = sortedUnique([
         effectId,
-        ...(Array.isArray(renderCase?.effects) ? renderCase.effects : []),
+        ...ownArrayElements(ownProp(renderCase, 'effects')),
     ])
     const awaitingDeps = caseEffects.filter((id) => id !== effectId && awaiting.has(id))
     if (awaitingDeps.length === 0) {
@@ -1335,6 +1408,18 @@ export async function verifyDependentAwaitingReplacement(repoRoot, effectId, ren
  * Convenience helper: returns git diff --name-only for a single effect since boundary.
  */
 export function changedEffectPathsSince(repoRoot, boundary, effectId) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
+    }
+    if (typeof boundary !== 'string' || !boundary.trim() || boundary.includes('\0')) {
+        throw new TypeError('boundary must be a non-empty string without NUL bytes')
+    }
+    if (boundary.startsWith('-')) {
+        throw new Error(`Invalid git ref: ${boundary} (must not start with flag prefix)`)
+    }
+    if (typeof effectId !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(effectId)) {
+        throw new TypeError('effectId must be a valid namespace/name identifier')
+    }
     const trackedPaths = [`shaders/effects/${effectId}/`, ...effectSharedShaderFiles(repoRoot, effectId)]
     return execFileSync('git', ['-C', repoRoot, 'diff', '--name-only', `${boundary}..HEAD`, '--', ...trackedPaths], {
         encoding: 'utf8',

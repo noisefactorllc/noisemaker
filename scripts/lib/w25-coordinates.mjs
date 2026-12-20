@@ -58,6 +58,23 @@ export const DIHEDRAL_RECT = Object.freeze([
 
 const compareNames = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatVal(value) {
+    return typeof value === 'symbol' ? value.toString() : String(value)
+}
+
 function fract(x) {
     return x - Math.floor(x)
 }
@@ -92,13 +109,13 @@ export function validateCoordinateExemptions(
     exemptions = COORDINATE_EXEMPTIONS,
     paramExemptions = COORDINATE_PARAM_EXEMPTIONS,
 ) {
-    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    if (!isPlainRecord(manifest)) {
         throw new Error('manifest must be a plain object')
     }
-    if (!exemptions || typeof exemptions !== 'object' || Array.isArray(exemptions)) {
+    if (!isPlainRecord(exemptions)) {
         throw new Error('exemptions must be a plain object')
     }
-    if (!paramExemptions || typeof paramExemptions !== 'object' || Array.isArray(paramExemptions)) {
+    if (!isPlainRecord(paramExemptions)) {
         throw new Error('paramExemptions must be a plain object')
     }
     const missing = []
@@ -108,9 +125,10 @@ export function validateCoordinateExemptions(
         }
     }
     for (const [id, spec] of Object.entries(paramExemptions)) {
+        const param = ownProp(spec, 'param')
         if (!Object.prototype.hasOwnProperty.call(manifest, id)) {
             missing.push(id)
-        } else if (!spec || typeof spec.param !== 'string' || !spec.param) {
+        } else if (typeof param !== 'string' || !param) {
             throw new Error(`Parameter coordinate exemption for ${id} must name a parameter`)
         }
     }
@@ -128,17 +146,18 @@ export function validateCoordinateExemptions(
  * @returns {'clamp'|'repeat'|null}
  */
 export function wrapOverrideForDefinition(definition) {
-    const wrap = definition?.globals?.wrap
-    const choices = wrap?.choices
-    if (!choices || typeof choices !== 'object') return null
-    if (!Object.prototype.hasOwnProperty.call(choices, 'mirror')) return null
-    if (Object.prototype.hasOwnProperty.call(choices, 'clamp') && choices.clamp !== null) {
+    const globals = ownProp(definition, 'globals')
+    const wrap = ownProp(globals, 'wrap')
+    const choices = ownProp(wrap, 'choices')
+    if (!isPlainRecord(choices)) return null
+    if (!Object.hasOwn(choices, 'mirror')) return null
+    if (Object.hasOwn(choices, 'clamp') && choices.clamp !== null) {
         return 'clamp'
     }
-    if (Object.prototype.hasOwnProperty.call(choices, 'repeat') && choices.repeat !== null) {
+    if (Object.hasOwn(choices, 'repeat') && choices.repeat !== null) {
         return 'repeat'
     }
-    throw new Error(`Effect ${definition?.namespace}/${definition?.func} offers mirror wrap with neither clamp nor repeat choice`)
+    throw new Error(`Effect ${formatVal(ownProp(definition, 'namespace'))}/${formatVal(ownProp(definition, 'func'))} offers mirror wrap with neither clamp nor repeat choice`)
 }
 
 /**
@@ -151,7 +170,7 @@ export function wrapOverrideForDefinition(definition) {
  */
 function assertPositiveIntDimensions(width, height, fnName) {
     if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
-        throw new RangeError(`${fnName} requires positive integer dimensions, got ${width}x${height}`)
+        throw new RangeError(`${fnName} requires positive integer dimensions, got ${formatVal(width)}x${formatVal(height)}`)
     }
 }
 
@@ -297,7 +316,32 @@ function dihedralSourceCoords(name, x, y, width, height) {
         case 'transpose': return [y, x]
         case 'antiTranspose': return [height - 1 - y, width - 1 - x]
         default:
-            throw new Error(`Unknown dihedral transform: ${name}`)
+            throw new Error(`Unknown dihedral transform: ${formatVal(name)}`)
+    }
+}
+
+function isPixelBuffer(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+}
+
+function assertValidRgbaImage(image, label = 'image') {
+    if (!isPlainRecord(image) || !isPixelBuffer(image.data)) {
+        throw new TypeError(`${label} must provide width, height, and RGBA data`)
+    }
+    const { width, height, data } = image
+    if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
+        throw new Error(`${label} has invalid dimensions: ${formatVal(width)}x${formatVal(height)}`)
+    }
+    const expectedLen = width * height * 4
+    if (!Number.isSafeInteger(expectedLen) || data.length !== expectedLen) {
+        throw new Error(`${label} data length ${data.length} does not match ${width}x${height}x4`)
+    }
+    if (Array.isArray(data)) {
+        for (let i = 0; i < expectedLen; i++) {
+            if (!Object.hasOwn(data, i)) {
+                throw new RangeError(`${label} data has sparse hole at index ${i}`)
+            }
+        }
     }
 }
 
@@ -307,28 +351,11 @@ function dihedralSourceCoords(name, x, y, width, height) {
  * @param {string} transformName
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
-function isPixelBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
-}
-
-function assertValidRgbaImage(image, label = 'image') {
-    if (!image || typeof image !== 'object' || Array.isArray(image) || !isPixelBuffer(image.data)) {
-        throw new TypeError(`${label} must provide width, height, and RGBA data`)
-    }
-    const { width, height, data } = image
-    if (!Number.isInteger(width) || width < 1 || !Number.isInteger(height) || height < 1) {
-        throw new Error(`${label} has invalid dimensions: ${width}x${height}`)
-    }
-    if (data.length !== width * height * 4) {
-        throw new Error(`${label} data length ${data.length} does not match ${width}x${height}x4`)
-    }
-}
-
 export function transformImage(image, transformName) {
     assertValidRgbaImage(image)
     const { width, height, data } = image
     if (width !== height && !DIHEDRAL_RECT.includes(transformName)) {
-        throw new Error(`Transform ${transformName} requires a square image (got ${width}x${height})`)
+        throw new Error(`Transform ${formatVal(transformName)} requires a square image (got ${width}x${height})`)
     }
     const out = new Uint8Array(width * height * 4)
     for (let y = 0; y < height; y++) {
@@ -356,15 +383,19 @@ export function cropImage(image, x0, y0, x1, y1) {
         x0 < 0 || y0 < 0 || x1 > image.width || y1 > image.height ||
         x1 <= x0 || y1 <= y0
     ) {
-        throw new Error(`Invalid crop bounds [${x0}, ${y0}, ${x1}, ${y1}) for ${image.width}x${image.height} image`)
+        throw new Error(`Invalid crop bounds [${formatVal(x0)}, ${formatVal(y0)}, ${formatVal(x1)}, ${formatVal(y1)}) for ${image.width}x${image.height} image`)
     }
     const width = x1 - x0
     const height = y1 - y0
     const data = new Uint8Array(width * height * 4)
+    const isArrayData = Array.isArray(image.data)
     for (let y = 0; y < height; y++) {
         const srcRow = ((y0 + y) * image.width + x0) * 4
         const dstRow = y * width * 4
-        data.set(image.data.subarray(srcRow, srcRow + width * 4), dstRow)
+        const rowSlice = isArrayData
+            ? image.data.slice(srcRow, srcRow + width * 4)
+            : image.data.subarray(srcRow, srcRow + width * 4)
+        data.set(rowSlice, dstRow)
     }
     return { width, height, data }
 }
@@ -375,7 +406,7 @@ export function cropImage(image, x0, y0, x1, y1) {
 export function resizeImage(image, dstWidth, dstHeight) {
     assertValidRgbaImage(image)
     if (!Number.isSafeInteger(dstWidth) || dstWidth < 1 || !Number.isSafeInteger(dstHeight) || dstHeight < 1) {
-        throw new Error(`Invalid resize dimensions: ${dstWidth}x${dstHeight}`)
+        throw new Error(`Invalid resize dimensions: ${formatVal(dstWidth)}x${formatVal(dstHeight)}`)
     }
     const data = new Uint8Array(dstWidth * dstHeight * 4)
     for (let y = 0; y < dstHeight; y++) {
@@ -484,20 +515,33 @@ export function imageFeatures(image) {
     return { width: image.width, height: image.height, channels, edge }
 }
 
+function assertValidFeatures(feat, fnName) {
+    const channels = ownProp(feat, 'channels')
+    const edge = ownProp(feat, 'edge')
+    if (!Array.isArray(channels) || channels.length === 0 || !isPixelBuffer(edge)) {
+        throw new TypeError(`${fnName} requires precomputed image feature objects`)
+    }
+    for (let i = 0; i < channels.length; i++) {
+        if (!Object.hasOwn(channels, i) || !isPixelBuffer(channels[i])) {
+            throw new TypeError(`${fnName} requires precomputed image feature objects`)
+        }
+    }
+    return { channels, edge }
+}
+
 /**
  * Maximum |NCC| similarity between two same-sized feature sets.
  */
 export function featureSimilarity(a, b) {
-    if (!a || typeof a !== 'object' || !Array.isArray(a.channels) || !b || typeof b !== 'object' || !Array.isArray(b.channels)) {
-        throw new TypeError('featureSimilarity requires precomputed image feature objects')
-    }
+    const featA = assertValidFeatures(a, 'featureSimilarity')
+    const featB = assertValidFeatures(b, 'featureSimilarity')
     let best = 0
-    for (const ca of a.channels) {
-        for (const cb of b.channels) {
+    for (const ca of featA.channels) {
+        for (const cb of featB.channels) {
             best = Math.max(best, Math.abs(normalizedCrossCorrelation(ca, cb)))
         }
     }
-    best = Math.max(best, normalizedCrossCorrelation(a.edge, b.edge))
+    best = Math.max(best, normalizedCrossCorrelation(featA.edge, featB.edge))
     return Number(best.toFixed(4))
 }
 
@@ -506,24 +550,36 @@ export function featureSimilarity(a, b) {
  * orientations (8 for square images, 4 for non-square images).
  */
 export function orientationScores(observed, reference) {
-    if (!observed || typeof observed !== 'object' || Array.isArray(observed)) {
+    if (!isPlainRecord(observed)) {
         throw new TypeError('orientationScores requires an observed image or feature object')
     }
-    if (!reference || typeof reference !== 'object' || Array.isArray(reference)) {
+    if (!isPlainRecord(reference)) {
         throw new TypeError('orientationScores requires a reference image or feature object')
     }
-    const obsFeat = observed.channels ? observed : imageFeatures(observed)
-    const refFeat = reference.channels ? reference : imageFeatures(reference)
-    if (obsFeat.width !== refFeat.width || obsFeat.height !== refFeat.height) {
-        throw new Error(`Image size mismatch: observed ${obsFeat.width}x${obsFeat.height} vs reference ${refFeat.width}x${refFeat.height}`)
+    const obsFeat = ownProp(observed, 'channels') !== undefined
+        ? (assertValidFeatures(observed, 'orientationScores'), observed)
+        : imageFeatures(observed)
+    const refFeat = ownProp(reference, 'channels') !== undefined
+        ? (assertValidFeatures(reference, 'orientationScores'), reference)
+        : imageFeatures(reference)
+    const obsW = ownProp(obsFeat, 'width')
+    const obsH = ownProp(obsFeat, 'height')
+    const refW = ownProp(refFeat, 'width')
+    const refH = ownProp(refFeat, 'height')
+    if (!Number.isSafeInteger(obsW) || obsW < 1 || !Number.isSafeInteger(obsH) || obsH < 1 ||
+        !Number.isSafeInteger(refW) || refW < 1 || !Number.isSafeInteger(refH) || refH < 1) {
+        throw new TypeError('orientationScores requires positive integer feature dimensions')
     }
-    const transforms = obsFeat.width === obsFeat.height ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
+    if (obsW !== refW || obsH !== refH) {
+        throw new Error(`Image size mismatch: observed ${obsW}x${obsH} vs reference ${refW}x${refH}`)
+    }
+    const transforms = obsW === obsH ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
     const scores = {}
     for (const name of transforms) {
         let best = 0
         const refChannels = name === 'authored'
             ? refFeat.channels
-            : refFeat.channels.map(c => transformPlane(c, refFeat.width, refFeat.height, name))
+            : refFeat.channels.map(c => transformPlane(c, refW, refH, name))
         for (const oc of obsFeat.channels) {
             for (const rc of refChannels) {
                 best = Math.max(best, Math.abs(normalizedCrossCorrelation(oc, rc)))
@@ -531,7 +587,7 @@ export function orientationScores(observed, reference) {
         }
         const refEdge = name === 'authored'
             ? refFeat.edge
-            : transformPlane(refFeat.edge, refFeat.width, refFeat.height, name)
+            : transformPlane(refFeat.edge, refW, refH, name)
         best = Math.max(best, normalizedCrossCorrelation(obsFeat.edge, refEdge))
         scores[name] = Number(best.toFixed(4))
     }
@@ -542,15 +598,16 @@ export function orientationScores(observed, reference) {
  * Classify orientation scores into 'upright', 'FLIPPED:<transform>', 'no-image', or 'inconclusive'.
  */
 export function classifyOrientation(scores, options = {}) {
-    if (!scores || typeof scores !== 'object' || Array.isArray(scores)) {
+    if (!isPlainRecord(scores)) {
         throw new TypeError('classifyOrientation requires a scores object')
     }
-    if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
+    if (options !== undefined && options !== null && !isPlainRecord(options)) {
         throw new TypeError('classifyOrientation options must be a plain object')
     }
-    const { margin = ORIENTATION_MARGIN, floor = ORIENTATION_FLOOR } = options ?? {}
+    const margin = ownOr(options, 'margin', ORIENTATION_MARGIN)
+    const floor = ownOr(options, 'floor', ORIENTATION_FLOOR)
     if (!Number.isFinite(margin) || margin < 0 || !Number.isFinite(floor) || floor < 0) {
-        throw new RangeError(`Invalid classifyOrientation thresholds: margin=${margin}, floor=${floor}`)
+        throw new RangeError(`Invalid classifyOrientation thresholds: margin=${formatVal(margin)}, floor=${formatVal(floor)}`)
     }
     if (!Object.hasOwn(scores, 'authored') || !Number.isFinite(scores.authored)) {
         throw new Error('classifyOrientation requires a finite authored score')
@@ -562,7 +619,7 @@ export function classifyOrientation(scores, options = {}) {
     }
     for (const [name, value] of others) {
         if (!Number.isFinite(value)) {
-            throw new Error(`classifyOrientation score for ${name} must be finite, got ${value}`)
+            throw new Error(`classifyOrientation score for ${name} must be finite, got ${formatVal(value)}`)
         }
     }
     others.sort((a, b) => b[1] - a[1])
@@ -625,6 +682,7 @@ function sampleImageBottomLeft(image, u, v) {
 }
 
 function remapCpuImage(srcImage, mapPixel) {
+    assertValidRgbaImage(srcImage, 'srcImage')
     const { width, height } = srcImage
     const data = new Uint8Array(width * height * 4)
     const aspect = width / height
@@ -800,7 +858,13 @@ export function remapOrientationScores(observed, cpuReference, remapFn) {
     if (typeof remapFn !== 'function') {
         throw new TypeError('remapOrientationScores requires a remapFn function')
     }
-    const obsFeat = observed.channels ? observed : imageFeatures(observed)
+    if (!isPlainRecord(observed)) {
+        throw new TypeError('remapOrientationScores requires an observed image or feature object')
+    }
+    assertValidRgbaImage(cpuReference, 'cpuReference')
+    const obsFeat = ownProp(observed, 'channels') !== undefined
+        ? (assertValidFeatures(observed, 'remapOrientationScores'), observed)
+        : imageFeatures(observed)
     const transforms = cpuReference.width === cpuReference.height ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
     const scores = {}
     for (const name of transforms) {
@@ -818,7 +882,7 @@ export function remapOrientationScores(observed, cpuReference, remapFn) {
  */
 export function createMirrorMutationEffect(axis = 'x') {
     if (axis !== 'x' && axis !== 'y') {
-        throw new Error(`Unknown mirror axis: ${axis}`)
+        throw new Error(`Unknown mirror axis: ${formatVal(axis)}`)
     }
     const suffix = axis === 'x' ? 'X' : 'Y'
     const glslCoord = axis === 'x' ? 'vec2(1.0 - uv.x, uv.y)' : 'vec2(uv.x, 1.0 - uv.y)'
@@ -902,7 +966,15 @@ function defaultReadsInputTex(definition) {
  *   particle passthrough + heightGrid above-view checks and cross-backend match.
  * - No-image-input generators: cross-backend agreement at default parameters.
  */
-export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, { size = CATALOG_REFERENCE_SIZE } = {}) {
+export async function buildCatalogCoordinatePlan(repoRoot = REPO_ROOT, options = {}) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('buildCatalogCoordinatePlan requires a non-empty repoRoot path without NUL bytes')
+    }
+    if (!isPlainRecord(options)) {
+        throw new TypeError('buildCatalogCoordinatePlan options must be a plain object')
+    }
+    const size = ownOr(options, 'size', CATALOG_REFERENCE_SIZE)
+    assertPositiveIntDimensions(size, size, 'buildCatalogCoordinatePlan')
     const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, MANIFEST_RELATIVE), 'utf8'))
     const exemptIds = validateCoordinateExemptions(manifest)
     const exemptSet = new Set(exemptIds)
@@ -1392,13 +1464,20 @@ export function evaluateCoordinateFailures(failingIds, repoRoot = REPO_ROOT, wav
     if (!Array.isArray(failingIds)) {
         throw new TypeError('evaluateCoordinateFailures requires an array of failingIds')
     }
-    for (const id of failingIds) {
+    for (let i = 0; i < failingIds.length; i++) {
+        if (!Object.hasOwn(failingIds, i)) {
+            throw new TypeError('evaluateCoordinateFailures failingIds must not contain sparse holes')
+        }
+        const id = failingIds[i]
         if (typeof id !== 'string' || !id.trim()) {
             throw new TypeError('evaluateCoordinateFailures failingIds entries must be non-empty strings')
         }
     }
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('evaluateCoordinateFailures requires a non-empty repoRoot path without NUL bytes')
+    }
+    if (waveFile !== null && waveFile !== undefined && !isPlainRecord(waveFile)) {
+        throw new TypeError('evaluateCoordinateFailures waveFile must be a plain object or null')
     }
     const doc = waveFile ?? readW25Waves(repoRoot)
     if (!doc) {
@@ -1411,7 +1490,9 @@ export function evaluateCoordinateFailures(failingIds, repoRoot = REPO_ROOT, wav
     }
     const sorted = [...new Set(failingIds)].sort(compareNames)
     const problems = evaluateCheckResults(doc, { coordinates: sorted })
-    const expectedSet = new Set(Array.isArray(doc.expectedFailures?.coordinates) ? doc.expectedFailures.coordinates : [])
+    const expectedFailures = ownProp(doc, 'expectedFailures')
+    const expectedCoords = ownProp(expectedFailures, 'coordinates')
+    const expectedSet = new Set(Array.isArray(expectedCoords) ? expectedCoords : [])
     const expected = sorted.filter(id => expectedSet.has(id))
     const unexpected = sorted.filter(id => !expectedSet.has(id))
     return {
