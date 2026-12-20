@@ -87,20 +87,41 @@ export function parseUniformLayout(source) {
     return layout
 }
 
+function formatId(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unprintable]'
+        }
+    }
+}
+
+function canonicalizeLayout(layout) {
+    return JSON.stringify(
+        Object.keys(layout).sort().map(key => [key, layout[key].slot, layout[key].components])
+    )
+}
+
 /**
  * Find all WGSL shaders in an effect directory.
  * Returns array of { name: string, path: string }
  */
 function findWGSLShaders(effectDir) {
     const wgslDir = path.join(effectDir, 'wgsl')
-    if (!fs.existsSync(wgslDir)) {
+    if (!fs.existsSync(wgslDir) || !fs.statSync(wgslDir).isDirectory()) {
         return []
     }
 
     return fs.readdirSync(wgslDir)
-        .filter(f => f.endsWith('.wgsl'))
+        .sort()
+        .filter(f => f.endsWith('.wgsl') && fs.statSync(path.join(wgslDir, f)).isFile())
         .map(f => ({
-            name: f.replace('.wgsl', ''),  // Program name derived from filename
+            name: f.slice(0, -5),  // Program name derived from filename
             path: path.join(wgslDir, f)
         }))
 }
@@ -129,7 +150,7 @@ export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
     }
     const effectDir = resolveEffectDir(effectId, effectsRoot)
     if (!effectDir || !fs.existsSync(effectDir)) {
-        console.error(`Effect not found: ${effectId}`)
+        console.error(`Effect not found: ${formatId(effectId)}`)
         return null
     }
 
@@ -153,7 +174,7 @@ export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
 
         const layout = parseUniformLayout(source)
         if (Object.keys(layout).length > 0) {
-            programs[shader.name] = layout
+            defineOwn(programs, shader.name, layout)
             hasAnyLayout = true
         }
     }
@@ -170,9 +191,9 @@ export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
     // Check if layouts are identical across programs
     let areLayoutsIdentical = true
     if (programNames.length > 1) {
-        const firstLayout = JSON.stringify(programs[programNames[0]], Object.keys(programs[programNames[0]]).sort())
+        const firstLayout = canonicalizeLayout(programs[programNames[0]])
         for (let i = 1; i < programNames.length; i++) {
-            const thisLayout = JSON.stringify(programs[programNames[i]], Object.keys(programs[programNames[i]]).sort())
+            const thisLayout = canonicalizeLayout(programs[programNames[i]])
             if (thisLayout !== firstLayout) {
                 areLayoutsIdentical = false
                 break
@@ -233,8 +254,9 @@ function formatLayoutEntries(layout, indent = '        ') {
     }
     const entries = Object.entries(layout)
     for (const [name, spec] of entries) {
+        const slot = ownProp(spec, 'slot')
         const components = ownProp(spec, 'components')
-        if (!isRecord(spec) || typeof components !== 'string' || !components.length) {
+        if (!isRecord(spec) || !Number.isSafeInteger(slot) || slot < 0 || typeof components !== 'string' || !components.length) {
             throw new TypeError(`Invalid uniform layout spec for ${name}`)
         }
     }

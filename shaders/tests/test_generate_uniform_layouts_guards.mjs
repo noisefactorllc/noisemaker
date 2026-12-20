@@ -7,6 +7,7 @@ import path from 'node:path'
 import {
     EFFECTS_ROOT,
     findAllEffects,
+    formatLayouts,
     parseUniformLayout,
     processEffect,
 } from '../scripts/generate_uniform_layouts.js'
@@ -47,5 +48,60 @@ test('processEffect rejects traversal or malformed effect IDs and parses valid t
         assert.deepEqual(res.programs.passA, { speed: { slot: 0, components: 'x' } })
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('generate_uniform_layouts compares slots/components across passes, formats non-string IDs safely, handles __proto__ files, and validates slots', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-uniform-layouts-strict-'))
+    try {
+        // Non-string effectIds that throw on template coercion must return null cleanly
+        assert.equal(processEffect(Symbol('fx'), tmp), null)
+        assert.equal(processEffect(Object.create(null), tmp), null)
+
+        // Two passes with identical variable names at different slots/components must NOT be marked identical
+        const diffDir = path.join(tmp, 'testNs', 'diffPasses', 'wgsl')
+        fs.mkdirSync(diffDir, { recursive: true })
+        fs.writeFileSync(path.join(diffDir, 'passA.wgsl'), 'let speed = uniforms.data[0].x;\n')
+        fs.writeFileSync(path.join(diffDir, 'passB.wgsl'), 'let speed = uniforms.data[2].z;\n')
+        // Subdirectory ending in .wgsl must be ignored instead of throwing EISDIR
+        fs.mkdirSync(path.join(diffDir, 'nested.wgsl'))
+        const diffRes = processEffect('testNs/diffPasses', tmp)
+        assert.ok(diffRes)
+        assert.equal(diffRes.isSingleProgram, false)
+        assert.equal(diffRes.areLayoutsIdentical, false)
+
+        // Two passes with identical slots/components declared in different orders MUST be marked identical
+        const sameDir = path.join(tmp, 'testNs', 'samePasses', 'wgsl')
+        fs.mkdirSync(sameDir, { recursive: true })
+        fs.writeFileSync(path.join(sameDir, 'passA.wgsl'), 'let alpha = uniforms.data[0].x;\nlet beta = uniforms.data[0].y;\n')
+        fs.writeFileSync(path.join(sameDir, 'passB.wgsl'), 'let beta = uniforms.data[0].y;\nlet alpha = uniforms.data[0].x;\n')
+        const sameRes = processEffect('testNs/samePasses', tmp)
+        assert.ok(sameRes)
+        assert.equal(sameRes.isSingleProgram, false)
+        assert.equal(sameRes.areLayoutsIdentical, true)
+
+        // __proto__.wgsl and double-suffix names must be stored safely as own properties
+        const edgeDir = path.join(tmp, 'testNs', 'edgeNames', 'wgsl')
+        fs.mkdirSync(edgeDir, { recursive: true })
+        fs.writeFileSync(path.join(edgeDir, '__proto__.wgsl'), 'let gain = uniforms.data[0].x;\n')
+        fs.writeFileSync(path.join(edgeDir, 'a.wgsl.wgsl'), 'let gain = uniforms.data[0].x;\n')
+        const edgeRes = processEffect('testNs/edgeNames', tmp)
+        assert.ok(edgeRes)
+        assert.equal(Object.hasOwn(edgeRes.programs, '__proto__'), true)
+        assert.equal(Object.hasOwn(edgeRes.programs, 'a.wgsl'), true)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    // formatLayouts must reject missing, negative, fractional, NaN, BigInt, or Symbol slots
+    for (const badSlot of [undefined, null, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '0', 0n, Symbol('s')]) {
+        assert.throws(
+            () => formatLayouts({
+                programs: { main: { gain: { slot: badSlot, components: 'x' } } },
+                isSingleProgram: true,
+                areLayoutsIdentical: true,
+            }),
+            TypeError,
+        )
     }
 })
