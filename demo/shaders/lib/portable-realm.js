@@ -153,8 +153,8 @@ export function startPackageRealm(demo) {
     const compileDsl = typeof demo.compileDsl === 'function' ? (...args) => demo.compileDsl(...args) : null
     const setPaused = typeof demo.setPaused === 'function' ? (...args) => demo.setPaused(...args) : null
     const setPausedTime = typeof demo.setPausedTime === 'function' ? (...args) => demo.setPausedTime(...args) : undefined
-    if (!renderer || typeof renderer !== 'object' || !ui || typeof ui !== 'object' ||
-        !ui.programState || typeof ui.programState.on !== 'function' ||
+    if (!isRecord(renderer) || !isRecord(ui) ||
+        !isRecord(ui.programState) || typeof ui.programState.on !== 'function' ||
         typeof ui.programState.getStructure !== 'function' ||
         !compileDsl || !setPaused) {
         throw new TypeError('startPackageRealm requires renderer, ui (with programState), compileDsl, and setPaused')
@@ -166,11 +166,15 @@ export function startPackageRealm(demo) {
     let disposed = false
     const post = message => {
         if (disposed) return
-        parent?.postMessage({ source: SOURCE, ...message }, location.origin)
+        if (typeof parent?.postMessage === 'function') {
+            parent.postMessage({ source: SOURCE, ...message }, location.origin)
+        }
     }
     // The demo sizes its canvas to its layout on a resize; its layout is
     // shown now, so size the canvas before the first frame.
-    window.dispatchEvent(new Event('resize'))
+    if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+        window.dispatchEvent(new Event('resize'))
+    }
     let loading = null
     let func = null
     let revision = null
@@ -203,7 +207,9 @@ export function startPackageRealm(demo) {
         } else {
             apply()
         }
-        ui._syncControlValuesFromState?.()
+        if (typeof ui._syncControlValuesFromState === 'function') {
+            ui._syncControlValuesFromState()
+        }
     }
 
     // Report an edit of the package's own step, so that the viewer can replay
@@ -287,7 +293,9 @@ export function startPackageRealm(demo) {
             if (disposed) return
             func = cached?.instance?.func ?? definition.func
             const dsl = packageProgram({ ...definition, func }, Boolean(cached?.instance?.starter))
-            ui.setDsl?.(dsl)
+            if (typeof ui.setDsl === 'function') {
+                ui.setDsl(dsl)
+            }
             await compileDsl(dsl)
             if (disposed) return
             const rawGlobals = ownProp(definition, 'globals')
@@ -305,7 +313,7 @@ export function startPackageRealm(demo) {
 
     const onMessage = event => {
         if (disposed || !event) return
-        if (event.source !== parent || event.origin !== location.origin) return
+        if (!parent || event.source !== parent || event.origin !== location.origin) return
         const message = event.data
         if (!isRecord(message) || ownProp(message, 'source') !== SOURCE) return
         const msgType = ownProp(message, 'type')
@@ -323,7 +331,9 @@ export function startPackageRealm(demo) {
             }).catch(() => {})
         }
     }
-    window.addEventListener('message', onMessage)
+    if (typeof window.addEventListener === 'function') {
+        window.addEventListener('message', onMessage)
+    }
 
     // The viewer reads the visible realm through this object.
     window.__portableRealm = {
@@ -334,14 +344,20 @@ export function startPackageRealm(demo) {
         async dispose() {
             if (disposed) return
             disposed = true
-            window.removeEventListener('message', onMessage)
+            if (typeof window.removeEventListener === 'function') {
+                window.removeEventListener('message', onMessage)
+            }
             if (typeof ui.programState.off === 'function') {
                 ui.programState.off('change', onStateChange)
             }
             try {
-                renderer.stop?.()
+                if (typeof renderer.stop === 'function') {
+                    renderer.stop()
+                }
             } finally {
-                await renderer.dispose?.()
+                if (typeof renderer.dispose === 'function') {
+                    await renderer.dispose()
+                }
             }
         },
     }

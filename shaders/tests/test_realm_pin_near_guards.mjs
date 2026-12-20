@@ -134,6 +134,178 @@ test('portable-realm.js rejects NUL bytes in packageProgram, rejects blank/NUL l
     }
 })
 
+test('portable-realm.js rejects array config objects, guards non-function host/UI/renderer methods, and ignores null-parent messages', async (t) => {
+    const validUi = () => ({
+        programState: {
+            on() {},
+            getStructure: () => [],
+            batch: (fn) => fn(),
+            setValue() {},
+        },
+    })
+    assert.throws(
+        () => startPackageRealm({ renderer: [], ui: validUi(), compileDsl: async () => {}, setPaused: () => {} }),
+        TypeError,
+    )
+    assert.throws(
+        () => startPackageRealm({
+            renderer: {},
+            ui: Object.assign([], { programState: validUi().programState }),
+            compileDsl: async () => {},
+            setPaused: () => {},
+        }),
+        TypeError,
+    )
+    assert.throws(
+        () => startPackageRealm({
+            renderer: {},
+            ui: { programState: Object.assign([], { on() {}, getStructure: () => [] }) },
+            compileDsl: async () => {},
+            setPaused: () => {},
+        }),
+        TypeError,
+    )
+
+    const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+    const prevLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+    const prevEvent = Object.getOwnPropertyDescriptor(globalThis, 'Event')
+    t.after(() => {
+        if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow)
+        else delete globalThis.window
+        if (prevLocation) Object.defineProperty(globalThis, 'location', prevLocation)
+        else delete globalThis.location
+        if (prevEvent) Object.defineProperty(globalThis, 'Event', prevEvent)
+        else delete globalThis.Event
+    })
+
+    globalThis.location = { origin: 'https://example.test' }
+
+    // Missing and non-function (= 1) host methods on parent/window/renderer must not throw
+    for (const hostStub of [
+        { parent: {}, dispatchEvent: undefined, addEventListener: undefined, removeEventListener: undefined },
+        { parent: { postMessage: 1 }, dispatchEvent: 1, addEventListener: 1, removeEventListener: 1 },
+    ]) {
+        globalThis.window = { ...hostStub }
+        startPackageRealm({
+            renderer: { stop: 1, dispose: 1 },
+            ui: validUi(),
+            compileDsl: async () => {},
+            setPaused: () => {},
+        })
+        await globalThis.window.__portableRealm.dispose()
+    }
+
+    // Non-function global Event must not throw on initial resize dispatch
+    globalThis.Event = 1
+    globalThis.window = { parent: { postMessage() {} }, dispatchEvent() {}, addEventListener() {}, removeEventListener() {} }
+    startPackageRealm({
+        renderer: {},
+        ui: validUi(),
+        compileDsl: async () => {},
+        setPaused: () => {},
+    })
+    await globalThis.window.__portableRealm.dispose()
+    if (prevEvent) Object.defineProperty(globalThis, 'Event', prevEvent)
+    else delete globalThis.Event
+
+    // Real load with non-function ui.setDsl = 1, ui._syncControlValuesFromState = 1, renderer.stop = 1, renderer.dispose = 1
+    const defFile = ['definition', 'json'].join('.')
+    const defBytes = new TextEncoder().encode(JSON.stringify({
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'RealmFx',
+        func: 'realmFx',
+        namespace: 'user',
+        globals: { amount: { type: 'float', default: 0.5, min: 0, max: 1 } },
+        passes: { main: { program: 'main', outputs: { fragColor: 'outputTex' } } },
+    }))
+    const shaderBytes = new TextEncoder().encode('#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){ fragColor = vec4(1.0); }\n')
+    const validFiles = [
+        [defFile, defBytes.buffer],
+        ['glsl/main.glsl', shaderBytes.buffer],
+    ]
+
+    let messageHandler = null
+    const posted = []
+    const setCalls = []
+    const parent = { postMessage(msg) { posted.push(msg) } }
+    globalThis.window = {
+        parent,
+        dispatchEvent() {},
+        addEventListener(type, fn) { if (type === 'message') messageHandler = fn },
+        removeEventListener(type, fn) { if (type === 'message' && fn === messageHandler) messageHandler = null },
+    }
+    startPackageRealm({
+        renderer: {
+            backend: 'glsl',
+            stop: 1,
+            dispose: 1,
+            async render() {},
+            async registerPortableEffect(def) {
+                return { instance: { func: def.func, starter: true } }
+            },
+        },
+        ui: {
+            programState: {
+                on() {},
+                off() {},
+                getStructure: () => [{ effectKey: 'user.realmFx', stepIndex: 0 }],
+                batch: (fn) => fn(),
+                setValue(stepKey, name, value) { setCalls.push({ stepKey, name, value }) },
+            },
+            setDsl: 1,
+            _syncControlValuesFromState: 1,
+        },
+        compileDsl: async () => {},
+        setPaused: () => {},
+    })
+    messageHandler({
+        source: parent,
+        origin: 'https://example.test',
+        data: { source: 'portable-viewer', type: 'load', revision: 1, files: validFiles, edits: { amount: 0.75 } },
+    })
+    for (let i = 0; i < 40 && posted.length < 2; i++) {
+        await new Promise((r) => setTimeout(r, 5))
+    }
+    const accepted = posted.find((m) => m.type === 'accepted')
+    assert.ok(accepted, `expected accepted message, got ${JSON.stringify(posted)}`)
+    assert.equal(accepted.func, 'realmFx')
+    assert.deepEqual(setCalls, [{ stepKey: 'step_0', name: 'amount', value: 0.75 }])
+    await globalThis.window.__portableRealm.dispose()
+
+    // Top-level non-iframe window (window.parent === window => parent === null) must ignore source: null load messages
+    let topHandler = null
+    let registerCalled = false
+    const topWindow = {
+        dispatchEvent() {},
+        addEventListener(type, fn) { if (type === 'message') topHandler = fn },
+        removeEventListener() {},
+    }
+    topWindow.parent = topWindow
+    globalThis.window = topWindow
+    startPackageRealm({
+        renderer: {
+            backend: 'glsl',
+            async render() {},
+            async registerPortableEffect() {
+                registerCalled = true
+                return { instance: { func: 'realmFx', starter: true } }
+            },
+        },
+        ui: validUi(),
+        compileDsl: async () => {},
+        setPaused: () => {},
+    })
+    topHandler({
+        source: null,
+        origin: 'https://example.test',
+        data: { source: 'portable-viewer', type: 'load', revision: 1, files: validFiles, edits: {} },
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    assert.equal(registerCalled, false)
+    await globalThis.window.__portableRealm.dispose()
+})
+
 test('pin-baselines.mjs rejects non-object pinCase, non-array otherFields, and array baselines', () => {
     assert.deepEqual(pinCaseErrors(null, 'synth/noise'), ['pin case must be a plain object'])
     assert.deepEqual(pinCaseErrors([], 'synth/noise'), ['pin case must be a plain object'])
