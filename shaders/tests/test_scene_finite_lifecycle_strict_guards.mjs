@@ -43,3 +43,61 @@ test('framing-corpus-lifecycle.mjs validates renderTime, expectedFrame, createRe
     await assert.rejects(() => runIsolatedCase(() => ({}), { dsl: '', backend: 'webgl2' }), /dsl/i)
     await assert.rejects(() => runIsolatedCase(() => ({}), { dsl: 'x', backend: 'webgl2', renderTime: Infinity }), RangeError)
 })
+
+test('portable-presented-finite guards backend.getName, missing gl/device, unprintable gpuFormat, and sample/byte overflow', async () => {
+    const tex = { handle: {}, width: 2, height: 2, gpuFormat: 'rgba16float' }
+    await assert.rejects(
+        () => checkPresentedTextureFinite({ textures: new Map([['o0', tex]]) }, 'o0'),
+        /Unsupported presentation backend/,
+    )
+    await assert.rejects(
+        () => checkPresentedTextureFinite({ textures: new Map([['o0', tex]]), getName: () => null }, 'o0'),
+        /Unsupported presentation backend/,
+    )
+    await assert.rejects(
+        () => checkPresentedTextureFinite({ textures: new Map([['o0', tex]]), getName: () => 'webgl2', gl: null }, 'o0'),
+        /Missing WebGL2 context/,
+    )
+    await assert.rejects(
+        () => checkPresentedTextureFinite({ textures: new Map([['o0', tex]]), getName: () => 'webgpu', device: null }, 'o0'),
+        /Missing WebGPU device/,
+    )
+
+    const unprintableFormat = Object.create(null)
+    await assert.rejects(
+        () => checkPresentedTextureFinite({
+            textures: new Map([['o0', { handle: {}, width: 2, height: 2, gpuFormat: unprintableFormat }]]),
+            getName: () => 'webgpu',
+        }, 'o0'),
+        /Unsupported presented texture format: \[unprintable\]/,
+    )
+
+    const hugeGlBackend = {
+        getName: () => 'webgl2',
+        gl: { RGBA: 1, RED: 2, UNSIGNED_BYTE: 3 },
+        textures: new Map([['o0', { handle: {}, width: 2 ** 30, height: 2 ** 30, glFormat: { format: 1, type: 3 } }]]),
+    }
+    await assert.rejects(
+        () => checkPresentedTextureFinite(hugeGlBackend, 'o0'),
+        /Invalid presented texture dimensions/,
+    )
+
+    const hugeWebGpu8 = {
+        getName: () => 'webgpu',
+        textures: new Map([['o0', { handle: {}, width: 2 ** 30, height: 2 ** 30, gpuFormat: 'rgba8unorm' }]]),
+    }
+    await assert.rejects(
+        () => checkPresentedTextureFinite(hugeWebGpu8, 'o0'),
+        /Invalid presented texture dimensions/,
+    )
+
+    const hugeWebGpuFloat = {
+        getName: () => 'webgpu',
+        device: { createBuffer: () => { throw new Error('should not allocate') } },
+        textures: new Map([['o0', { handle: {}, width: 2 ** 28, height: 2 ** 26, gpuFormat: 'rgba32float' }]]),
+    }
+    await assert.rejects(
+        () => checkPresentedTextureFinite(hugeWebGpuFloat, 'o0'),
+        /Invalid presented texture dimensions/,
+    )
+})

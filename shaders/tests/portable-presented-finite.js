@@ -1,6 +1,13 @@
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
-const formatLabel = value => (typeof value === 'symbol' ? value.toString() : String(value))
+const formatLabel = value => {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
 
 /** Inspect the exact texture submitted for presentation before conversion to bytes. */
 export async function checkPresentedTextureFinite(backend, textureId) {
@@ -19,14 +26,20 @@ export async function checkPresentedTextureFinite(backend, textureId) {
         throw new Error(`Invalid presented texture dimensions: ${textureId}`)
     }
     const fail = () => { throw new Error(`Non-finite sample in presented texture: ${textureId}`) }
-    if (backend.getName().toLowerCase() === 'webgl2') {
+    const rawBackendName = typeof backend.getName === 'function' ? backend.getName() : null
+    const backendName = typeof rawBackendName === 'string' ? rawBackendName.toLowerCase() : ''
+    if (backendName === 'webgl2') {
         const gl = backend.gl
+        if (!gl || typeof gl !== 'object') throw new Error('Missing WebGL2 context')
         const glFormat = ownProp(texture, 'glFormat')
         const format = ownProp(glFormat, 'format')
         const type = ownProp(glFormat, 'type')
         const channels = format === gl.RGBA ? 4 : format === gl.RED ? 1 : 0
         if (!channels) throw new Error(`Unsupported presented texture format: ${textureId}`)
         const samples = width * height * channels
+        if (!Number.isSafeInteger(samples)) {
+            throw new Error(`Invalid presented texture dimensions: ${textureId}`)
+        }
         if (type === gl.UNSIGNED_BYTE) return { samples }
         if (type !== gl.HALF_FLOAT && type !== gl.FLOAT) throw new Error(`Unsupported presented texture type: ${textureId}`)
         if (gl.getError() !== gl.NO_ERROR) throw new Error('WebGL error before presented texture readback')
@@ -55,10 +68,14 @@ export async function checkPresentedTextureFinite(backend, textureId) {
             gl.deleteFramebuffer(framebuffer)
         }
     }
-    if (backend.getName().toLowerCase() !== 'webgpu') throw new Error('Unsupported presentation backend')
+    if (backendName !== 'webgpu') throw new Error('Unsupported presentation backend')
     const gpuFormat = ownProp(texture, 'gpuFormat')
     if (typeof gpuFormat === 'string' && ['rgba8unorm', 'bgra8unorm', 'rgba8unorm-srgb', 'bgra8unorm-srgb'].includes(gpuFormat)) {
-        return { samples: width * height * 4 }
+        const samples = width * height * 4
+        if (!Number.isSafeInteger(samples)) {
+            throw new Error(`Invalid presented texture dimensions: ${textureId}`)
+        }
+        return { samples }
     }
     const formats = { rgba16float: [4, 2], rgba32float: [4, 4], r16float: [1, 2], r32float: [1, 4] }
     const layout = typeof gpuFormat === 'string' && Object.prototype.hasOwnProperty.call(formats, gpuFormat)
@@ -66,9 +83,15 @@ export async function checkPresentedTextureFinite(backend, textureId) {
         : undefined
     if (!layout) throw new Error(`Unsupported presented texture format: ${formatLabel(gpuFormat)}`)
     const [channels, sampleBytes] = layout
-    const bytesPerRow = Math.ceil(width * channels * sampleBytes / 256) * 256
+    const rowBytes = width * channels * sampleBytes
+    const bytesPerRow = Math.ceil(rowBytes / 256) * 256
+    const totalBytes = bytesPerRow * height
+    if (!Number.isSafeInteger(rowBytes) || !Number.isSafeInteger(bytesPerRow) || !Number.isSafeInteger(totalBytes)) {
+        throw new Error(`Invalid presented texture dimensions: ${textureId}`)
+    }
     const device = backend.device
-    const buffer = device.createBuffer({ size: bytesPerRow * height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
+    if (!device || typeof device !== 'object') throw new Error('Missing WebGPU device')
+    const buffer = device.createBuffer({ size: totalBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
     try {
         // Submit the copy before yielding, so subsequent renders cannot overwrite it.
         const encoder = device.createCommandEncoder()
