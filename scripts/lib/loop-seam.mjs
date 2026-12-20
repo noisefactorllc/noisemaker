@@ -40,7 +40,11 @@ function formatOptionValue(value) {
     try {
         return String(value)
     } catch {
-        return Object.prototype.toString.call(value)
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[object]'
+        }
     }
 }
 
@@ -141,7 +145,7 @@ export function irregularSteps(steps, frames) {
             continue
         }
         const step = steps[frame]
-        if (!(Math.abs(step - 1 / frames) <= STEP_TOLERANCE)) {
+        if (typeof step !== 'number' || !(Math.abs(step - 1 / frames) <= STEP_TOLERANCE)) {
             bad.push({ frame, step })
         }
     }
@@ -179,7 +183,8 @@ export function compareSeamFrames(a, b) {
     if (
         !Number.isSafeInteger(aWidth) || !Number.isSafeInteger(aHeight) ||
         aWidth !== bWidth || aHeight !== bHeight ||
-        !(aWidth > 0 && aHeight > 0)
+        !(aWidth > 0 && aHeight > 0) ||
+        aWidth > Math.floor(Number.MAX_SAFE_INTEGER / (aHeight * 4))
     ) {
         throw new Error('Frame dimensions differ or are empty')
     }

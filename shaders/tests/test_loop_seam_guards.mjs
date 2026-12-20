@@ -35,3 +35,33 @@ test('compareSeamFrames rejects null frames and fails closed on NaN or non-finit
         /Non-finite pixel channel/,
     )
 })
+
+test('loop-seam guards throwing Symbol.toStringTag values, Symbol/BigInt/string irregularSteps entries, and dimension overflow in compareSeamFrames', () => {
+    const throwingTag = Object.create(null)
+    Object.defineProperty(throwingTag, Symbol.toStringTag, {
+        get() {
+            throw new Error('toStringTag boom')
+        },
+    })
+    assert.throws(() => seamFrameTime(throwingTag, 60, 0), /Invalid frame index: \[object\]/)
+    assert.throws(() => seamFrames(throwingTag, 0), /Invalid frame count: \[object\]/)
+
+    const symStep = Symbol('step')
+    const bad = irregularSteps([0.5, symStep, 1n, '0.5'], 2)
+    assert.equal(bad.length, 3)
+    assert.equal(bad[0].frame, 1)
+    assert.equal(bad[0].step, symStep)
+    assert.equal(bad[1].frame, 2)
+    assert.equal(bad[1].step, 1n)
+    assert.equal(bad[2].frame, 3)
+    assert.equal(bad[2].step, '0.5')
+
+    // Dimensions whose width * height * 4 exceeds Number.MAX_SAFE_INTEGER must fail as invalid dimensions
+    assert.throws(
+        () => compareSeamFrames(
+            { width: 1e9, height: 1e9, data: [0, 0, 0, 0] },
+            { width: 1e9, height: 1e9, data: [0, 0, 0, 0] },
+        ),
+        /Frame dimensions/,
+    )
+})
