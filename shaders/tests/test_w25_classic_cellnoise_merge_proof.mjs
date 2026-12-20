@@ -25,6 +25,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
 import { migrate } from '../src/lang/migration.js'
+import { compareFrames } from './agreement-cases.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 
@@ -298,15 +299,16 @@ try {
         const gpu = gpuById.get(c.id)
         assert.ok(gl.nonZero > 100 && gl.uniqueColors >= 4, `${c.id}: WebGL2 frame appears blank or flat`)
         assert.ok(gpu.nonZero > 100 && gpu.uniqueColors >= 4, `${c.id}: WebGPU frame appears blank or flat`)
-        const cross = diffPngs(gl.png, gpu.png)
-        assert.ok(cross.maxDiff <= 1, `${c.id}: WebGL2 vs WebGPU diverged (${cross.mismatch}/${cross.pixels}, maxDiff=${cross.maxDiff})`)
+        const cross = compareFrames(gl.png, gpu.png)
+        const agreement = `${cross.differingPixels}/${cross.pixelCount} outside tolerance, maxDiff=${cross.maxDifference}`
+        assert.ok(cross.pass, `${c.id}: WebGL2 vs WebGPU diverged (${agreement})`)
 
         if (legacyGlById && legacyGlById.has(c.id)) {
             const leg = legacyGlById.get(c.id)
             const cmp = diffPngs(leg.png, gl.png)
-            console.log(`PROOF ${c.id}: migrated gl~gpu(${cross.mismatch}/${cross.pixels}, maxDiff=${cross.maxDiff}) nonZero=${gl.nonZero}/${gl.total} unique=${gl.uniqueColors} mean=${JSON.stringify(gl.meanRgb)} | builtinVsMigrated diff=${cmp.mismatch}/${cmp.pixels} mae=${cmp.meanRgbAbsDiff} maxDiff=${cmp.maxDiff}`)
+            console.log(`PROOF ${c.id}: migrated gl~gpu(${agreement}) nonZero=${gl.nonZero}/${gl.total} unique=${gl.uniqueColors} mean=${JSON.stringify(gl.meanRgb)} | builtinVsMigrated diff=${cmp.mismatch}/${cmp.pixels} mae=${cmp.meanRgbAbsDiff} maxDiff=${cmp.maxDiff}`)
         } else {
-            console.log(`PASS ${c.id}: WebGL2~WebGPU (${cross.mismatch}/${cross.pixels}, maxDiff=${cross.maxDiff}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
+            console.log(`PASS ${c.id}: WebGL2~WebGPU (${agreement}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
         }
     }
     console.log(`All ${allCases.length} classic cellNoise merge proof cases (${FEATURE_CASES.length} feature + ${corpusCases.length} bundled corpus) passed on WebGL2 and WebGPU.`)
