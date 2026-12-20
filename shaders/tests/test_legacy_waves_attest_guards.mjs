@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
     applyLegacy1xReferenceStateSize,
@@ -8,11 +11,14 @@ import {
 } from '../../scripts/lib/legacy-statesize-ref.mjs'
 import {
     computeW25ScopeAndWaves,
+    effectSharedShaderFiles,
+    evaluateCheckResults,
     readW25Waves,
     readW25AwaitingSet,
     findLastBoundaryCommit,
     validateNoiseRangeTolerances,
     validateW25Ratchet,
+    verifyDependentAwaitingReplacement,
 } from '../../scripts/lib/w25-waves.mjs'
 import {
     parseCliArgs as parseAttestCatalogArgs,
@@ -66,4 +72,61 @@ test('attest-portable-catalog parseCliArgs rejects non-string argv entries with 
     assert.throws(() => parseAttestCatalogArgs([123]), TypeError)
     assert.throws(() => parseAttestCatalogArgs(['--help', 123]), TypeError)
     assert.throws(() => parseAttestCatalogArgs(['--write', null]), TypeError)
+})
+
+function makeThrowingTagObject() {
+    const obj = Object.create(null)
+    Object.defineProperty(obj, Symbol.toStringTag, {
+        get() {
+            throw new Error('tag boom')
+        },
+    })
+    return obj
+}
+
+test('w25-waves formats BigInt, cyclic, null-prototype, and throwing-toStringTag values safely', async () => {
+    const badTag = makeThrowingTagObject()
+    const cyclic = {}
+    cyclic.self = cyclic
+
+    const tolProblems = validateNoiseRangeTolerances(
+        {},
+        { 'synth/noise': { webgl2: { r: { p005Spread: 0.01, p995Spread: 0.01 } } } },
+        badTag,
+    )
+    assert.ok(tolProblems.some((p) => p.includes('noiseRangeTolerances.synth/noise was removed')))
+
+    const checkProblems = evaluateCheckResults({ expectedFailures: { looping: [] } }, { looping: [badTag] })
+    assert.ok(checkProblems.some((p) => p.includes('failed and is not in expectedFailures.looping')))
+
+    for (const badThrough of [1n, cyclic, badTag]) {
+        const problems = await validateW25Ratchet('.', {
+            skipScopeCheck: true,
+            skipGitCheck: true,
+            waveFile: { through: badThrough, awaiting: [], expectedFailures: {} },
+        })
+        assert.ok(problems.some((p) => p.includes('through must be one of')))
+    }
+})
+
+test('w25-waves effectSharedShaderFiles skips non-directory glsl/wgsl entries and verifyDependentAwaitingReplacement ignores Symbol effects', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-waves-file-'))
+    try {
+        const effDir = path.join(tmpRoot, 'shaders', 'effects', 'synth', 'demo')
+        fs.mkdirSync(effDir, { recursive: true })
+        fs.writeFileSync(path.join(effDir, 'glsl'), 'not a dir')
+        fs.writeFileSync(path.join(effDir, 'wgsl'), 'not a dir')
+        assert.deepEqual(effectSharedShaderFiles(tmpRoot, 'synth/demo'), [])
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+
+    const res = await verifyDependentAwaitingReplacement(
+        '.',
+        'synth/noise',
+        { effects: [Symbol('dep'), null, ''] },
+        { waveFile: { through: null, awaiting: [], expectedFailures: {} } },
+    )
+    assert.equal(res.ok, false)
+    assert.deepEqual(res.awaitingDeps, [])
 })

@@ -105,7 +105,26 @@ function ownOr(obj, key, fallback) {
 }
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function formatJsonVal(value) {
+    try {
+        const serialized = JSON.stringify(value)
+        if (serialized !== undefined) return serialized
+    } catch {
+        // Fall through to formatVal for BigInt, cyclic, or throwing values.
+    }
+    return formatVal(value)
 }
 
 function ownArrayElements(arr) {
@@ -450,7 +469,7 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
 
     for (const sub of ['glsl', 'wgsl']) {
         const folder = path.join(dir, sub)
-        if (!fs.existsSync(folder)) continue
+        if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) continue
         for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
             if (entry.isFile()) queue.push(path.join(folder, entry.name))
         }
@@ -727,7 +746,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
     const waveNoiseRangeTolerances = ownProp(waveFile, 'noiseRangeTolerances')
 
     if (!THROUGH_VALUES.includes(waveThrough)) {
-        problems.push(`through must be one of ${JSON.stringify(THROUGH_VALUES)}, got ${JSON.stringify(waveThrough)}`)
+        problems.push(`through must be one of ${JSON.stringify(THROUGH_VALUES)}, got ${formatJsonVal(waveThrough)}`)
     }
 
     if (!Array.isArray(waveAwaiting)) {
@@ -764,7 +783,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
     const awaiting = ownArrayElements(waveAwaiting)
     for (const id of awaiting) {
         if (finishedIds.has(id)) {
-            problems.push(`awaiting contains ${id}, which belongs to a finished wave (through=${waveThrough})`)
+            problems.push(`awaiting contains ${formatVal(id)}, which belongs to a finished wave (through=${formatVal(waveThrough)})`)
         }
     }
     for (const [checkName, ids] of Object.entries(isPlainRecord(waveExpectedFailures) ? waveExpectedFailures : {})) {
@@ -774,7 +793,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
         }
         for (const id of ownArrayElements(ids)) {
             if (finishedIds.has(id)) {
-                problems.push(`expectedFailures.${checkName} contains ${id}, which belongs to a finished wave (through=${waveThrough})`)
+                problems.push(`expectedFailures.${checkName} contains ${formatVal(id)}, which belongs to a finished wave (through=${formatVal(waveThrough)})`)
             }
         }
     }
@@ -887,7 +906,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
 
                         if (!admitted) {
                             problems.push(
-                                `expectedFailures.${checkName} added ${id}, which was not in that set at boundary ${referenceBoundary.slice(0, 8)}`,
+                                `expectedFailures.${checkName} added ${formatVal(id)}, which was not in that set at boundary ${referenceBoundary.slice(0, 8)}`,
                             )
                         }
                     }
@@ -996,7 +1015,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                         ).stdout.trim()
                         if (!committedDiff && !workingDiff && !untracked) {
                             problems.push(
-                                `awaiting contains ${id}, but none of its files or shared shader includes changed since boundary ${diffBase.slice(0, 8)}`,
+                                `awaiting contains ${formatVal(id)}, but none of its files or shared shader includes changed since boundary ${diffBase.slice(0, 8)}`,
                             )
                         }
                     }
@@ -1082,7 +1101,7 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
             const finished = finishedWavesFor(waveThrough)
             const finishedIds = new Set(finished.flatMap((wave) => ownArrayElements(ownProp(waveWaves, wave))))
             if (finishedIds.has(effectId)) {
-                errors.push(`${effectId} belongs to a finished wave (through=${waveThrough}) and cannot use awaiting replacement`)
+                errors.push(`${effectId} belongs to a finished wave (through=${formatVal(waveThrough)}) and cannot use awaiting replacement`)
             }
         }
         const filteredFailures = {}
@@ -1357,7 +1376,7 @@ export async function verifyDependentAwaitingReplacement(repoRoot, effectId, ren
     const awaiting = new Set(ownArrayElements(ownProp(waveFile, 'awaiting')))
     const caseEffects = sortedUnique([
         effectId,
-        ...ownArrayElements(ownProp(renderCase, 'effects')),
+        ...ownArrayElements(ownProp(renderCase, 'effects')).filter((id) => typeof id === 'string' && id.length > 0),
     ])
     const awaitingDeps = caseEffects.filter((id) => id !== effectId && awaiting.has(id))
     if (awaitingDeps.length === 0) {
