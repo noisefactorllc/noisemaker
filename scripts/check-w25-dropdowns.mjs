@@ -200,6 +200,9 @@ export function checkDropdownSpec(effectId, paramName, spec, options = {}) {
         throw new TypeError('checkDropdownSpec options must be a plain object')
     }
     const baselineSpec = ownOrDefault(options, 'baselineSpec', null)
+    if (baselineSpec !== null && baselineSpec !== undefined && !isRecord(baselineSpec)) {
+        throw new TypeError('checkDropdownSpec baselineSpec must be a plain object')
+    }
     const resolved = resolveDropdownChoices(spec)
     if (!resolved || resolved.selectableKeys.length <= LONG_DROPDOWN_THRESHOLD) {
         return { checked: false, problems: [] }
@@ -319,6 +322,9 @@ export function checkDefinitionDropdowns(effectId, definition, options = {}) {
         throw new TypeError('checkDefinitionDropdowns options must be a plain object')
     }
     const baselineDefinition = ownOrDefault(options, 'baselineDefinition', null)
+    if (baselineDefinition !== null && baselineDefinition !== undefined && !isRecord(baselineDefinition)) {
+        throw new TypeError('checkDefinitionDropdowns baselineDefinition must be a plain object')
+    }
     const rawGlobals = ownProp(definition, 'globals')
     const globals = isRecord(rawGlobals) ? rawGlobals : {}
     const rawBaselineGlobals = ownProp(baselineDefinition, 'globals')
@@ -446,6 +452,9 @@ export function parseDropdownArgs(argv = []) {
     if (out.fixture !== null && out.writeExpected) {
         throw new Error('--fixture and --write-expected cannot be combined')
     }
+    if (out.fixture !== null && out.skipGitCheck) {
+        throw new Error('--fixture and --skip-git-check cannot be combined')
+    }
     return out
 }
 
@@ -461,6 +470,10 @@ async function main() {
 
     if (fixture !== null) {
         const resolvedPath = path.resolve(REPO_ROOT, fixture)
+        if (fs.existsSync(resolvedPath) && !fs.statSync(resolvedPath).isFile()) {
+            console.error(`FAIL: ${resolvedPath} must be a regular file`)
+            process.exit(1)
+        }
         const def = JSON.parse(fs.readFileSync(resolvedPath, 'utf8'))
         if (!def || typeof def !== 'object' || Array.isArray(def)) {
             console.error(`FAIL: ${resolvedPath} must contain a JSON object`)
