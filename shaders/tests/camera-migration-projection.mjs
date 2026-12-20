@@ -100,6 +100,29 @@ function assertFiniteVec3(vec, fnName, fieldName) {
     return vec
 }
 
+function assertOutputDims(out, fnName) {
+    if (!isPlainRecord(out)) {
+        throw new TypeError(`${fnName} requires an output dimensions object`)
+    }
+    const width = ownProp(out, 'width')
+    const height = ownProp(out, 'height')
+    if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 || typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
+        throw new RangeError(`${fnName} requires positive finite output width and height`)
+    }
+    return { width, height }
+}
+
+function assertProjectionInputs(point, v, out, fnName, requireCamera = false) {
+    assertFiniteVec3(point, fnName, 'point')
+    if (!isPlainRecord(v)) {
+        throw new TypeError(`${fnName} requires a values object`)
+    }
+    if (requireCamera && !isPlainRecord(ownProp(v, 'camera'))) {
+        throw new TypeError(`${fnName} requires an own camera object`)
+    }
+    return assertOutputDims(out, fnName)
+}
+
 // ---------------------------------------------------------------- programs
 
 function walk(node, visit) {
@@ -137,13 +160,26 @@ const isDescriptor = n => n && ['Oscillator', 'Midi', 'Audio'].includes(n.type)
 // A value at sample s: every descriptor gives min + s · (max − min), its
 // min and max evaluated the same way, so descriptors that share a type, speed,
 // offset and seed move together.
-function unitAt(node, lets, s) {
+function unitAt(node, lets, s, seen = new Set()) {
+    if (!isPlainRecord(node)) {
+        throw new TypeError('cannot evaluate invalid expression node')
+    }
     if (node.type === 'Number') return node.value
-    if (node.type === 'Unary') return -unitAt(node.arg, lets, s)
-    if (node.type === 'Ident' && lets.has(node.name)) return unitAt(lets.get(node.name), lets, s)
+    if (node.type === 'Unary') return -unitAt(node.arg, lets, s, seen)
+    if (node.type === 'Ident' && lets.has(node.name)) {
+        if (seen.has(node.name)) {
+            throw new RangeError(`cyclic let binding: ${node.name}`)
+        }
+        seen.add(node.name)
+        try {
+            return unitAt(lets.get(node.name), lets, s, seen)
+        } finally {
+            seen.delete(node.name)
+        }
+    }
     if (isDescriptor(node)) {
-        const min = node.min ? unitAt(node.min, lets, s) : 0
-        const max = node.max ? unitAt(node.max, lets, s) : 1
+        const min = node.min ? unitAt(node.min, lets, s, seen) : 0
+        const max = node.max ? unitAt(node.max, lets, s, seen) : 1
         return min + s * (max - min)
     }
     throw new Error(`cannot evaluate a ${node.type}`)
@@ -178,7 +214,8 @@ export function modeOf(call, kind) {
     if (kind === 'lit3d') return 'perspective'
     const node = ownProp(ownProp(call, 'kwargs'), 'viewMode')
     if (!node) return kind === 'landscape' ? 'ortho' : 'flat'
-    if (node.type === 'Ident' || node.type === 'Member') return node.type === 'Ident' ? node.name : node.path.at(-1)
+    if (node.type === 'Ident') return node.name
+    if (node.type === 'Member') return Array.isArray(node.path) && node.path.length > 0 ? node.path.at(-1) : null
     if (node.type === 'Number') return MODES[node.value]
     return null
 }
@@ -299,6 +336,7 @@ const is2D = (p, mode) => mode === 'ortho' && Math.abs(p[2]) < 1 && p[0] >= 0 &&
 // The particle vertex shaders: the point's clip position, or null where they
 // cull it, and the billboard renderer's depth terms.
 export function legacyParticle(p, v, out, billboard) {
+    const dims = assertProjectionInputs(p, v, out, 'legacyParticle')
     const flat = is2D(p, v.mode)
     const q = legacyRotate(flat ? [p[0] - 0.5, p[1] - 0.5, 0] : p, v)
     q[0] += v.posX
@@ -310,7 +348,7 @@ export function legacyParticle(p, v, out, billboard) {
     if (v.mode === 'perspective') {
         if (depth <= 0.1) return null
         const f = legacyFocal(v.fieldOfView)
-        ndc = [q[0] * f * v.viewScale / depth * out.height / out.width, q[1] * f * v.viewScale / depth]
+        ndc = [q[0] * f * v.viewScale / depth * dims.height / dims.width, q[1] * f * v.viewScale / depth]
         scale = 80 * f * v.viewScale / (1.732050808 * depth)
     } else if (flat) {
         ndc = [q[0] * 3.5 * v.viewScale, q[1] * 3.5 * v.viewScale]
@@ -318,7 +356,7 @@ export function legacyParticle(p, v, out, billboard) {
         ndc = [q[0] / 40 * v.viewScale, q[1] / 40 * v.viewScale]
     }
     const terms = billboard ? depthTerms(Math.hypot(q[0], q[1], depth), depth, v, 0.1, scale) : null
-    return { pixel: toPixels(ndc, out), terms }
+    return { pixel: toPixels(ndc, dims), terms }
 }
 
 function depthTerms(distance, depth, v, floor, scale) {
@@ -333,7 +371,8 @@ function depthTerms(distance, depth, v, floor, scale) {
 // The landscape shader: the output pixel whose ray reaches a content point at
 // w (in the volume's ±40 units), or null where its rays start beyond it.
 export function legacyLandscape(w, v, out) {
-    const aspect = out.width / out.height
+    const dims = assertProjectionInputs(w, v, out, 'legacyLandscape')
+    const aspect = dims.width / dims.height
     let uv
     if (v.mode === 'perspective') {
         const q = legacyRotate(w, v)
@@ -351,28 +390,31 @@ export function legacyLandscape(w, v, out) {
         uv = [dot(right, w) / (80 * span) - v.panX, dot(up, w) / (80 * span) - v.panY]
     }
     // uv is the fragment position from the output's centre over its height.
-    return { pixel: [uv[0] * out.height + out.width / 2, uv[1] * out.height + out.height / 2] }
+    return { pixel: [uv[0] * dims.height + dims.width / 2, uv[1] * dims.height + dims.height / 2] }
 }
 
 // 1.x meshRender vertex shader: scale + pre-rotation offset, then 1.x's
 // column-major-transposed rotationZ * rotationY * rotationX (which equals
 // right-handed Rz(-rz) * Ry(-ry) * Rx(-rx)), then posX/posY, then ortho viewScale.
 export function legacyMesh(p, v, out) {
+    const dims = assertProjectionInputs(p, v, out, 'legacyMesh')
     const deg = Math.PI / 180
     let q = [p[0] * v.scale + v.offsetX, p[1] * v.scale + v.offsetY, p[2] * v.scale + v.offsetZ]
     q = legacyRotate(q, { rotateX: -v.rotateX * deg, rotateY: -v.rotateY * deg, rotateZ: -v.rotateZ * deg })
     q = [q[0] + v.posX, q[1] + v.posY, q[2]]
-    const aspect = out.width / out.height
+    const aspect = dims.width / dims.height
     const ndc = [q[0] * v.viewScale / aspect, q[1] * v.viewScale]
-    return { pixel: toPixels(ndc, out) }
+    return { pixel: toPixels(ndc, dims) }
 }
 
 // 1.x renderLit3d ray setup: camera at ro = cameraPosition * 3.5 looking at
 // origin with vertical half-height 0.5 at distance 1.
 export function legacyLit3d(p, v, out) {
-    const ro = v.cameraPosition.map(c => c * 3.5)
+    const dims = assertProjectionInputs(p, v, out, 'legacyLit3d')
+    const cameraPosition = assertFiniteVec3(ownProp(v, 'cameraPosition'), 'legacyLit3d', 'cameraPosition')
+    const ro = cameraPosition.map(c => c * 3.5)
     const d = Math.hypot(...ro)
-    if (d < 0.001) return null
+    if (!Number.isFinite(d) || d < 0.001) return null
     const forward = ro.map(c => -c / d)
     const worldUp = Math.abs(forward[1]) > 0.999 ? [0, 0, Math.sign(forward[1])] : [0, 1, 0]
     const right = normalize(cross(forward, worldUp))
@@ -382,7 +424,7 @@ export function legacyLit3d(p, v, out) {
     const depth = dot(rel, forward)
     if (depth <= 0.01) return null
     const uv = [dot(rel, right) / depth, dot(rel, up) / depth]
-    return { pixel: [uv[0] * out.height + out.width / 2, uv[1] * out.height + out.height / 2] }
+    return { pixel: [uv[0] * dims.height + dims.width / 2, uv[1] * dims.height + dims.height / 2] }
 }
 
 export function legacyLit3dLightInView(v) {
@@ -465,6 +507,7 @@ function projectView(view, v, out, projection) {
 }
 
 export function currentParticle(p, v, out, billboard) {
+    const dims = assertProjectionInputs(p, v, out, 'currentParticle', true)
     const flat = is2D(p, v.mode)
     const view = viewPosition(flat ? [p[0] - 0.5, p[1] - 0.5, 0] : p, v)
     const depth = -view[2]
@@ -472,47 +515,50 @@ export function currentParticle(p, v, out, billboard) {
     let scale = 1
     if (v.mode === 'perspective') {
         if (depth <= 0.0025) return null
-        ndc = projectView(view, v, out, 'perspective')
+        ndc = projectView(view, v, dims, 'perspective')
         scale = 2 * (1 / Math.tan(v.camera.fov * Math.PI / 360)) * v.zoom / (1.732050808 * depth)
     } else if (flat) {
-        ndc = projectView([140 * view[0], 140 * view[1], view[2]], v, out, 'orthographic')
+        ndc = projectView([140 * view[0], 140 * view[1], view[2]], v, dims, 'orthographic')
     } else {
-        ndc = projectView(view, v, out, 'orthographic')
+        ndc = projectView(view, v, dims, 'orthographic')
     }
     const terms = billboard ? depthTerms(Math.hypot(...view), depth, v, 0.0025, scale) : null
-    return { pixel: toPixels(ndc, out), terms }
+    return { pixel: toPixels(ndc, dims), terms }
 }
 
 export function currentLandscape(w, v, out) {
+    const dims = assertProjectionInputs(w, v, out, 'currentLandscape', true)
     const view = viewPosition(w, v)
     if (v.mode === 'perspective' && -view[2] <= 0.0025) return null
-    const ndc = projectView(view, v, out, v.mode === 'perspective' ? 'perspective' : 'orthographic')
-    const aspect = out.width / out.height
+    const ndc = projectView(view, v, dims, v.mode === 'perspective' ? 'perspective' : 'orthographic')
+    const aspect = dims.width / dims.height
     // (uv + pan) = zoom · ndc ⊙ (aspect, 1) / 2, the zoom already in ndc.
     const uv = [ndc[0] * aspect / 2 - v.panX, ndc[1] / 2 - v.panY]
-    return { pixel: [uv[0] * out.height + out.width / 2, uv[1] * out.height + out.height / 2] }
+    return { pixel: [uv[0] * dims.height + dims.width / 2, uv[1] * dims.height + dims.height / 2] }
 }
 
 export function currentMesh(p, v, out) {
+    const dims = assertProjectionInputs(p, v, out, 'currentMesh', true)
     const pre = [p[0] * v.scale + v.offset[0], p[1] * v.scale + v.offset[1], p[2] * v.scale + v.offset[2]]
     const deg = Math.PI / 180
     const rot = legacyRotate(pre, { rotateX: v.rotation[0] * deg, rotateY: v.rotation[1] * deg, rotateZ: v.rotation[2] * deg })
     const world = [rot[0] + v.translation[0], rot[1] + v.translation[1], rot[2] + v.translation[2]]
     const view = transformPoint(viewMatrix(new Float32Array(16), v.camera), [...world, 1]).slice(0, 3)
-    const ndc = projectView(view, v, out, 'orthographic')
-    return { pixel: toPixels(ndc, out) }
+    const ndc = projectView(view, v, dims, 'orthographic')
+    return { pixel: toPixels(ndc, dims) }
 }
 
 export function currentLit3d(p, v, out) {
+    const dims = assertProjectionInputs(p, v, out, 'currentLit3d', true)
     const deg = Math.PI / 180
     const rot = legacyRotate(p, { rotateX: v.rotation[0] * deg, rotateY: v.rotation[1] * deg, rotateZ: v.rotation[2] * deg })
     const world = [rot[0] + v.translation[0], rot[1] + v.translation[1], rot[2] + v.translation[2]]
     const view = transformPoint(viewMatrix(new Float32Array(16), v.camera), [...world, 1]).slice(0, 3)
     if (-view[2] <= 0.01) return null
-    const ndc = projectView(view, v, out, 'perspective')
-    const aspect = out.width / out.height
+    const ndc = projectView(view, v, dims, 'perspective')
+    const aspect = dims.width / dims.height
     const uv = [ndc[0] * aspect / 2, ndc[1] / 2]
-    return { pixel: [uv[0] * out.height + out.width / 2, uv[1] * out.height + out.height / 2] }
+    return { pixel: [uv[0] * dims.height + dims.width / 2, uv[1] * dims.height + dims.height / 2] }
 }
 
 export const MESH_POINTS = []
@@ -551,14 +597,7 @@ export const nearOutput = (px, out) => {
     if (!Number.isFinite(px[0]) || !Number.isFinite(px[1])) {
         throw new RangeError('nearOutput requires finite [x, y] pixel coordinates')
     }
-    if (!isPlainRecord(out)) {
-        throw new TypeError('nearOutput requires an output dimensions object')
-    }
-    const width = ownProp(out, 'width')
-    const height = ownProp(out, 'height')
-    if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 || typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
-        throw new RangeError('nearOutput requires positive finite output width and height')
-    }
+    const { width, height } = assertOutputDims(out, 'nearOutput')
     return px[0] >= -width / 2 && px[0] <= width * 1.5 &&
         px[1] >= -height / 2 && px[1] <= height * 1.5
 }

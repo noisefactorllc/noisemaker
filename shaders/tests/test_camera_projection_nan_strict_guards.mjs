@@ -2,11 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+    currentLandscape,
     currentLightInView,
+    currentLit3d,
+    currentMesh,
+    currentParticle,
     currentValues,
+    legacyLandscape,
     legacyLightInView,
+    legacyLit3d,
     legacyLit3dLightInView,
+    legacyMesh,
+    legacyParticle,
     legacyValues,
+    modeOf,
     nearOutput,
     proveProgram,
     readProgram,
@@ -81,5 +90,58 @@ test('camera-migration-projection guards NUL-byte programs, legacyValues/current
     assert.throws(
         () => currentLightInView({ camera: baseCamera }),
         { name: 'TypeError', message: /normalize requires a non-empty numeric vector/ },
+    )
+})
+
+test('camera-migration-projection validates projection inputs, member viewMode paths, and cyclic let bindings', () => {
+    const out = { width: 1024, height: 1024 }
+    const badOut = { width: 0, height: 1024 }
+    const baseCamera = { pos: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 4, near: 0.1, far: 100 }
+
+    const legacyFns = [
+        ['legacyParticle', legacyParticle],
+        ['legacyLandscape', legacyLandscape],
+        ['legacyMesh', legacyMesh],
+        ['legacyLit3d', legacyLit3d],
+    ]
+    for (const [name, fn] of legacyFns) {
+        assert.throws(() => fn([0, Number.NaN, 0], {}, out), { name: 'RangeError', message: new RegExp(`${name} requires finite point components`) })
+        assert.throws(() => fn([0, 0, 0], null, out), { name: 'TypeError', message: new RegExp(`${name} requires a values object`) })
+        assert.throws(() => fn([0, 0, 0], {}, badOut), { name: 'RangeError', message: new RegExp(`${name} requires positive finite output width and height`) })
+    }
+    assert.throws(
+        () => legacyLit3d([0, 0, 0], Object.create({ cameraPosition: [0, 0, 1] }), out),
+        { name: 'TypeError', message: /legacyLit3d requires a 3-element cameraPosition array/ },
+    )
+    assert.equal(legacyLit3d([0, 0, 0], { cameraPosition: [1e308, 0, 0] }, out), null)
+
+    const currentFns = [
+        ['currentParticle', currentParticle],
+        ['currentLandscape', currentLandscape],
+        ['currentMesh', currentMesh],
+        ['currentLit3d', currentLit3d],
+    ]
+    for (const [name, fn] of currentFns) {
+        assert.throws(() => fn([0, Infinity, 0], { camera: baseCamera }, out), { name: 'RangeError', message: new RegExp(`${name} requires finite point components`) })
+        assert.throws(() => fn([0, 0, 0], null, out), { name: 'TypeError', message: new RegExp(`${name} requires a values object`) })
+        assert.throws(() => fn([0, 0, 0], Object.create({ camera: baseCamera }), out), { name: 'TypeError', message: new RegExp(`${name} requires an own camera object`) })
+        assert.throws(() => fn([0, 0, 0], { camera: baseCamera }, badOut), { name: 'RangeError', message: new RegExp(`${name} requires positive finite output width and height`) })
+    }
+
+    assert.equal(modeOf({ kwargs: { viewMode: { type: 'Member', path: null } } }, 'points'), null)
+    assert.equal(modeOf({ kwargs: { viewMode: { type: 'Member', path: [] } } }, 'points'), null)
+    assert.equal(modeOf({ kwargs: { viewMode: { type: 'Member', path: ['viewMode', 'ortho'] } } }, 'points'), 'ortho')
+
+    const cyclicLets = new Map([
+        ['a', { type: 'Ident', name: 'b' }],
+        ['b', { type: 'Ident', name: 'a' }],
+    ])
+    assert.throws(
+        () => legacyValues({ name: 'pointsRender', kwargs: { zoom: { type: 'Ident', name: 'a' } } }, cyclicLets, 0.5),
+        { name: 'RangeError', message: /cyclic let binding: b/ },
+    )
+    assert.throws(
+        () => legacyValues({ name: 'pointsRender', kwargs: { zoom: { type: 'Unary', arg: null } } }, new Map(), 0.5),
+        { name: 'TypeError', message: /cannot evaluate invalid expression node/ },
     )
 })
