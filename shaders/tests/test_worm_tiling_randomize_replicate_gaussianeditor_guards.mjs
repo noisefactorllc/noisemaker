@@ -5,6 +5,7 @@ import { WORM_OVERLAY_RECIPES, drawWormOverlay } from '../src/portable/providers
 import { computeProgramOverlap } from '../src/runtime/tiling.js'
 import { containsRandom, resolveRandom } from '../src/lang/randomize.js'
 import { createReplicationPlan } from '../src/scene/replicate.js'
+import { SceneNode } from '../src/scene/node.js'
 import { createGaussianEditor, gaussianEdit } from '../src/renderer/gaussian-editor.js'
 
 function withArrayPrototypePollution(entries, fn) {
@@ -247,4 +248,133 @@ test('createGaussianEditor rejects inherited applyNode fields and sparse sceneIR
         }
     )
     assert.equal(moveCalls, 0)
+})
+
+test('createGaussianEditor.applyNode accepts real SceneNode instances while rejecting inherited plain-object positions', async () => {
+    const validDsl = 'search synth\nscene(group(id: "focus", pos: [0, 0, -2])).write(o0)\nrender(o0)\n'
+    const compiledDsls = []
+    let currentDsl = validDsl
+    const resource = {
+        id: 'res0',
+        kind: 'gaussians',
+        disposed: false,
+        attributes: { scale: {}, rotation: {} },
+        budget: { reserve() {}, release() {} },
+        _views: new Set(),
+        async moveCenterByIdentity() {},
+    }
+    const focusNode = new SceneNode({ id: 'focus', position: [0, 0, -2] })
+    const pipeline = { backend: {}, graph: {} }
+    const renderer = {
+        pipeline,
+        sceneTree: {
+            root: new SceneNode({ id: 'root' }),
+            getById(id) {
+                return id === 'focus' ? focusNode : null
+            },
+        },
+        get currentDsl() {
+            return currentDsl
+        },
+        getPointResource(id) {
+            return id === resource.id ? resource : null
+        },
+        compile(dsl) {
+            compiledDsls.push(dsl)
+            currentDsl = dsl
+            return Promise.resolve(pipeline)
+        },
+    }
+
+    const editor = createGaussianEditor(renderer, resource, { objectId: 7, birthId: 16777225 }, 'focus')
+
+    // Real SceneNode route matching shaders/tests/test_gaussian_edit_render.mjs:134-137.
+    const moved = [0.125, -0.0625, -2.25]
+    const liveNode = new SceneNode({ id: 'focus' })
+    liveNode.position = moved
+    await editor.applyNode(liveNode)
+    assert.equal(editor.history.cursor, 1)
+    assert.equal(editor.history.entries[0].route, 'nodes')
+    assert.equal(
+        compiledDsls.at(-1),
+        'search synth\nscene(group(id: "focus", pos: [0.125, -0.0625, -2.25])).write(o0)\nrender(o0)\n'
+    )
+
+    // SceneNode subclass overriding the prototype position getter.
+    class DerivedSceneNode extends SceneNode {
+        get position() {
+            return [0.5, -0.25, -1.5]
+        }
+    }
+    await editor.applyNode(new DerivedSceneNode({ id: 'focus' }))
+    assert.equal(
+        compiledDsls.at(-1),
+        'search synth\nscene(group(id: "focus", pos: [0.5, -0.25, -1.5])).write(o0)\nrender(o0)\n'
+    )
+
+    // Plain object with own id and own position remains accepted.
+    await editor.applyNode({ id: 'focus', position: [1, -2, 3] })
+    assert.equal(
+        compiledDsls.at(-1),
+        'search synth\nscene(group(id: "focus", pos: [1, -2, 3])).write(o0)\nrender(o0)\n'
+    )
+
+    const countBeforeRejections = compiledDsls.length
+
+    // Hostile plain object with own id and inherited position must be rejected.
+    assert.throws(
+        () => editor.applyNode(Object.assign(Object.create({ position: [1, 2, 3] }), { id: 'focus' })),
+        /Expected a finite Gaussian center/
+    )
+
+    // Forged SceneNode prototype without constructor-initialized own _position must be rejected.
+    assert.throws(
+        () => editor.applyNode(Object.assign(Object.create(SceneNode.prototype), { id: 'focus' })),
+        /Expected a finite Gaussian center/
+    )
+
+    // Object inheriting _position from a real SceneNode prototype must be rejected.
+    assert.throws(
+        () => editor.applyNode(Object.assign(Object.create(liveNode), { id: 'focus' })),
+        /Expected a finite Gaussian center/
+    )
+
+    // Object.prototype.position and Object.prototype._position pollution must not bypass the guards.
+    const prevProtoPosition = Object.getOwnPropertyDescriptor(Object.prototype, 'position')
+    const prevProtoPrivatePosition = Object.getOwnPropertyDescriptor(Object.prototype, '_position')
+    Object.defineProperty(Object.prototype, 'position', {
+        value: [1, 2, 3],
+        writable: true,
+        configurable: true,
+        enumerable: false,
+    })
+    Object.defineProperty(Object.prototype, '_position', {
+        value: [1, 2, 3],
+        writable: true,
+        configurable: true,
+        enumerable: false,
+    })
+    try {
+        assert.throws(
+            () => editor.applyNode({ id: 'focus' }),
+            /Expected a finite Gaussian center/
+        )
+        assert.throws(
+            () => editor.applyNode(Object.assign(Object.create(SceneNode.prototype), { id: 'focus' })),
+            /Expected a finite Gaussian center/
+        )
+    } finally {
+        if (prevProtoPosition) {
+            Object.defineProperty(Object.prototype, 'position', prevProtoPosition)
+        } else {
+            delete Object.prototype.position
+        }
+        if (prevProtoPrivatePosition) {
+            Object.defineProperty(Object.prototype, '_position', prevProtoPrivatePosition)
+        } else {
+            delete Object.prototype._position
+        }
+    }
+
+    assert.equal(compiledDsls.length, countBeforeRejections)
 })

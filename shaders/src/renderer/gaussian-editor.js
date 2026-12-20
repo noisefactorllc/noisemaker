@@ -3,6 +3,7 @@ import { parse } from '../lang/parser.js'
 import { formatValue } from '../lang/unparser.js'
 import { GaussianRenderer } from '../rendering/gaussian-renderer.js'
 import { assertGaussianRenderable, assertValidBirthId, assertValidObjectId } from '../runtime/point-resource.js'
+import { SceneNode } from '../scene/node.js'
 import { EditHistory } from './edit-history.js'
 import { unchargedBytes } from './point-view.js'
 
@@ -184,7 +185,10 @@ export function createGaussianEditor(renderer, resource, identityArg, nodeId) {
                 throw new TypeError('applyNode requires an edited scene node object')
             }
             if (ownProp(edited, 'id') !== nodeId) throw new RangeError('Wrong scene node for this center')
-            return moveCenter(ownProp(edited, 'position'), 'nodes')
+            const editedPosition = edited instanceof SceneNode && Object.hasOwn(edited, '_position')
+                ? edited.position
+                : ownProp(edited, 'position')
+            return moveCenter(editedPosition, 'nodes')
         },
         async createView() {
             return createGaussianView(renderer, resource, checkLive)
