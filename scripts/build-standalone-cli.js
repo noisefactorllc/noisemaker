@@ -67,7 +67,9 @@ export function parseBuildStandaloneCliArgs(args = []) {
     if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
       throw new TypeError('parseBuildStandaloneCliArgs entries must be strings')
     }
-    throw new Error(`Unknown argument: ${args[i]}`)
+  }
+  if (args.length > 0) {
+    throw new Error(`Unknown argument: ${args[0]}`)
   }
   return {}
 }
@@ -240,7 +242,7 @@ async function buildStandalone() {
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-  if (typeof argv1 !== 'string' || !argv1) return false
+  if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
   try {
     return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
   } catch {

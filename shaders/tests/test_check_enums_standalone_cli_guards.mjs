@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import * as checkEnumsMod from '../../scripts/checkEnums.js'
 
 const { compare, compareMasks } = checkEnumsMod
-import { createSEAConfig, resolvePostjectCliPath, stripShebang } from '../../scripts/build-standalone-cli.js'
+import { createSEAConfig, isDirectEntry as isStandaloneDirectEntry, parseBuildStandaloneCliArgs, resolvePostjectCliPath, stripShebang } from '../../scripts/build-standalone-cli.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -87,4 +87,16 @@ test('checkEnums reports present falsy Python mask shapes as mismatches and guar
     assert.equal(checkEnumsMod.isDirectEntry(null), false)
     assert.equal(checkEnumsMod.isDirectEntry({}), false)
     assert.equal(checkEnumsMod.isDirectEntry(123), false)
+})
+
+test('build-standalone-cli validates dense string CLI args upfront and guards isDirectEntry NUL bytes', () => {
+    assert.throws(() => parseBuildStandaloneCliArgs(['--unknown', 123]), TypeError)
+    const sparse = ['--unknown', 'drop']
+    delete sparse[1]
+    assert.throws(() => parseBuildStandaloneCliArgs(sparse), TypeError)
+    assert.throws(() => parseBuildStandaloneCliArgs(['--unknown']), /Unknown argument: --unknown/)
+
+    assert.equal(isStandaloneDirectEntry('/tmp/build-standalone-cli\0.js'), false)
+    assert.equal(isStandaloneDirectEntry(Buffer.from('scripts/build-standalone-cli.js')), false)
+    assert.equal(isStandaloneDirectEntry(path.join(REPO_ROOT, 'scripts', 'build-standalone-cli.js')), true)
 })
