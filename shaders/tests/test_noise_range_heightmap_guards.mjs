@@ -21,6 +21,30 @@ test('check-w25-noise-range rejects single-dash/blank --effect values and non-st
     assert.throws(() => parseNoiseRangeArgs([123]), TypeError)
 })
 
+test('check-w25-noise-range rejects non-string flag values and conflicting --skip-git-check combinations', () => {
+    assert.throws(() => parseNoiseRangeArgs(['--effect', 123]), TypeError)
+    assert.throws(() => parseNoiseRangeArgs(['--effect', undefined]), TypeError)
+    assert.throws(() => parseNoiseRangeArgs(['--backend', null]), TypeError)
+    assert.throws(
+        () => parseNoiseRangeArgs(['--effect', 'synth/noise', '--skip-git-check']),
+        /--skip-git-check cannot be combined with --effect/,
+    )
+    assert.throws(
+        () => parseNoiseRangeArgs(['--record-tolerances', '--skip-git-check']),
+        /--skip-git-check cannot be combined with --record-tolerances/,
+    )
+    assert.deepEqual(
+        parseNoiseRangeArgs(['--effect', 'synth/noise', '--record-tolerances']),
+        {
+            backend: 'both',
+            single: 'synth/noise',
+            all: false,
+            recordTolerances: true,
+            skipGitCheck: false,
+        },
+    )
+})
+
 test('w25-noise-range rejects string/DataView RGBA buffers, array options, non-array channels, and invalid repoRoot', () => {
     assert.throws(() => measureChannelPercentiles('1234'), TypeError)
     assert.throws(() => measureChannelPercentiles(new DataView(new ArrayBuffer(4))), TypeError)

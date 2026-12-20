@@ -48,7 +48,10 @@ export function parseNoiseRangeArgs(argv = []) {
             throw new Error(`${flag} requires a value`)
         }
         const value = argv[index + 1]
-        if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
+        if (typeof value !== 'string') {
+            throw new TypeError('parseNoiseRangeArgs requires string arguments')
+        }
+        if (!value.trim() || value.startsWith('-')) {
             throw new Error(`${flag} requires a value`)
         }
         if (value.includes('\0')) {
@@ -94,6 +97,12 @@ export function parseNoiseRangeArgs(argv = []) {
     if (out.all && out.single !== null) {
         throw new Error('--all cannot be combined with --effect')
     }
+    if (out.single !== null && out.skipGitCheck) {
+        throw new Error('--skip-git-check cannot be combined with --effect')
+    }
+    if (out.recordTolerances && out.skipGitCheck) {
+        throw new Error('--skip-git-check cannot be combined with --record-tolerances')
+    }
     return out
 }
 
@@ -136,6 +145,9 @@ async function main() {
     })
 
     if (recordTolerances) {
+        if (!isPlainRecord(waveFile)) {
+            throw new Error(`${W25_WAVES_RELATIVE} must exist and contain a JSON object`)
+        }
         const tolerances = { ...(isPlainRecord(recordedTolerances) ? recordedTolerances : {}) }
         for (const res of run.results) {
             tolerances[res.effectId] = Object.fromEntries(
