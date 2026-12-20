@@ -149,60 +149,104 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
-const effectId = process.argv.slice(2).find((arg) => !arg.startsWith('--'))
-const shouldWrite = process.argv.includes('--write')
+const USAGE = 'Usage: node scripts/attest-shader-parity.mjs <namespace/effect> [--write] [--help]'
 
-if (!effectId) {
-    console.error('Usage: node scripts/attest-shader-parity.mjs <namespace/effect> [--write]')
-    process.exit(2)
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-const effectDir = effectDirectory(repoRoot, effectId)
-const casePath = path.join(effectDir, 'parity-case.json')
-const attestationPath = path.join(effectDir, 'parity-attestation.json')
-
-if (!fs.existsSync(casePath)) {
-    throw new Error(`${effectId} has no parity-case.json`)
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
-const initialCaseHash = computeFileHash(casePath)
-const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
-assert.equal(computeFileHash(casePath), initialCaseHash, 'Parity case changed while loading')
-const caseErrors = validateParityCase(parityCase, effectId)
-if (caseErrors.length > 0) throw new Error(`Invalid parity case: ${caseErrors.join('; ')}`)
-const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase)
-const resolution = parityCase.resolution
-const initialSourceHash = computeParitySourceHash(repoRoot, parityCase)
+export function parseAttestArgs(argv = process.argv.slice(2)) {
+    if (!Array.isArray(argv)) {
+        throw new TypeError('parseAttestArgs requires an argument array')
+    }
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
+    }
+    if (argv.includes('--help') || argv.includes('-h')) {
+        return { help: true, effectId: null, write: false }
+    }
+    let effectId = null
+    let write = false
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg.includes('\0')) {
+            throw new Error('CLI arguments must not contain NUL bytes')
+        }
+        if (arg === '--write') {
+            if (write) {
+                throw new Error('Duplicate flag: --write')
+            }
+            write = true
+        } else if (arg.startsWith('-')) {
+            throw new Error(`Unknown argument: ${arg}`)
+        } else if (effectId !== null) {
+            throw new Error(`Unexpected extra argument: ${arg}`)
+        } else if (!arg.trim()) {
+            throw new Error('Effect ID must be a non-empty <namespace/effect>')
+        } else {
+            effectId = arg
+        }
+    }
+    if (effectId === null) {
+        throw new Error('Missing required <namespace/effect> argument')
+    }
+    return { help: false, effectId, write }
+}
 
 // A tiled case renders the full image as a grid of tiles through the same
 // setTileRegion() call the host's large-format export uses: each tile renders
 // at tile size with its offset (bottom-origin, as the host passes it), the full
 // resolution and the case's renderScale, and the tiles are stitched back into
 // one full-resolution frame per backend.
-const tilePlan = parityCase.tiles ? {
-    fullResolution: resolution,
-    renderScale: parityCase.tiles.renderScale ?? 1,
-    tiles: Array.from({ length: (resolution[1] / parityCase.tiles.size[1]) * (resolution[0] / parityCase.tiles.size[0]) }, (_, index) => {
-        const columns = resolution[0] / parityCase.tiles.size[0]
-        return { offset: [(index % columns) * parityCase.tiles.size[0], Math.floor(index / columns) * parityCase.tiles.size[1]] }
-    }),
-} : null
+export function buildTilePlan(parityCase) {
+    if (!isPlainRecord(parityCase)) {
+        throw new TypeError('buildTilePlan requires a parity case object')
+    }
+    const tiles = ownProp(parityCase, 'tiles')
+    if (!tiles) return null
+    const resolution = ownProp(parityCase, 'resolution')
+    const size = ownProp(tiles, 'size')
+    const renderScale = ownProp(tiles, 'renderScale') ?? 1
+    return {
+        fullResolution: resolution,
+        renderScale,
+        tiles: Array.from({ length: (resolution[1] / size[1]) * (resolution[0] / size[0]) }, (_, index) => {
+            const columns = resolution[0] / size[0]
+            return { offset: [(index % columns) * size[0], Math.floor(index / columns) * size[1]] }
+        }),
+    }
+}
 
 // A timed case steps the engine through its frames on the fixed-step clock, in
 // order. After each frame it uploads the texture inputs and sends the MIDI
 // messages stated for that frame, and it captures at its last frame. An untimed
 // case is one frame at time 0: it uploads after that render, as before.
-const timelinePlan = parityCase.timeline ? {
-    loopSeconds: parityCase.timeline.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS,
-    frames: parityCase.timeline.frames,
-    times: timelineTimes(parityCase.timeline),
-} : null
+export function buildTimelinePlan(parityCase) {
+    if (!isPlainRecord(parityCase)) {
+        throw new TypeError('buildTimelinePlan requires a parity case object')
+    }
+    const timeline = ownProp(parityCase, 'timeline')
+    if (!timeline) return null
+    return {
+        loopSeconds: ownProp(timeline, 'loopSeconds') ?? TIMELINE_DEFAULT_LOOP_SECONDS,
+        frames: ownProp(timeline, 'frames'),
+        times: timelineTimes(timeline),
+    }
+}
 
 // A control render may leave the target out (a producer replaced by an empty
 // input), so it returns the target pass count for the caller to judge. The
 // case itself must execute the target.
-async function renderBackend(browser, baseUrl, preferWebGPU, { dsl = parityCase.dsl, control = false } = {}) {
-    const [width, height] = tilePlan ? parityCase.tiles.size : resolution
+async function renderBackend(browser, baseUrl, preferWebGPU, context, { dsl = context.parityCase.dsl, control = false } = {}) {
+    const { effectId, parityCase, resolution, tilePlan, timelinePlan } = context
+    const tiles = ownProp(parityCase, 'tiles')
+    const [width, height] = tilePlan ? ownProp(tiles, 'size') : resolution
     const page = await browser.newPage({ viewport: { width, height } })
     const consoleMessages = []
     page.on('console', (message) => {
@@ -231,10 +275,10 @@ const renderer = new CanvasRenderer({
 const timeline = ${JSON.stringify(timelinePlan)};
 const frames = timeline ? timeline.frames : [0];
 const times = timeline ? timeline.times : [0];
-const textureInputs = ${JSON.stringify(parityCase.textureInputs || [])};
-const midiMessages = ${JSON.stringify(parityCase.midiMessages || [])};
+const textureInputs = ${JSON.stringify(ownProp(parityCase, 'textureInputs') || [])};
+const midiMessages = ${JSON.stringify(ownProp(parityCase, 'midiMessages') || [])};
 await renderer.loadManifest();
-await renderer.loadEffects(${JSON.stringify(parityCase.effects)});
+await renderer.loadEffects(${JSON.stringify(ownProp(parityCase, 'effects'))});
 if (timeline) renderer.setLoopDuration(timeline.loopSeconds);
 // Note activity goes through the engine's own MIDI state, which the pipeline
 // packs into its note grid texture before each frame.
@@ -252,7 +296,7 @@ function uploadTexture(texture) {
     // Only the target's passes that bind the fixture's uniform take it: a
     // pass of the same effect that binds other inputs, such as a history
     // shift, is left as it is.
-    const bound = passes.filter((pass) => typeof pass.inputs?.[texture.uniform] === 'string');
+    const bound = passes.filter((pass) => pass.inputs && typeof pass.inputs === 'object' && Object.hasOwn(pass.inputs, texture.uniform) && typeof pass.inputs[texture.uniform] === 'string');
     if (!bound.length) throw new Error('Texture fixture uniform is not bound: ' + texture.uniform);
     for (const pass of bound) {
         const textureId = pass.inputs[texture.uniform];
@@ -277,12 +321,12 @@ function applyInputs(frame) {
 // Each note goes in as a note-on message, as midiMessages do, so every
 // reader of the MIDI state sees it, through one MIDI state for every input
 // and at the fixed time 0, so a note's age reads the same on every run.
-(${feedMidiInputs.toString()})(renderer, ${JSON.stringify((parityCase.midiInputs || []).map((midiInput) => midiNoteOnMessages([midiInput])))});
+(${feedMidiInputs.toString()})(renderer, ${JSON.stringify((ownProp(parityCase, 'midiInputs') || []).map((midiInput) => midiNoteOnMessages([midiInput])))});
 // Scene programs and paced WebGPU simulations render asynchronously, so
 // every case awaits each frame before its inputs and readback.
 await renderer.render(times[0]);
 applyInputs(frames[0]);
-for (const mesh of ${JSON.stringify(parityCase.meshInputs || [])}) {
+for (const mesh of ${JSON.stringify(ownProp(parityCase, 'meshInputs') || [])}) {
     const loaded = await renderer.loadOBJFromURL('${baseUrl}/' + mesh.path, mesh.mesh);
     if (!loaded.success || !loaded.vertexCount) throw new Error('Mesh fixture did not load: ' + mesh.path + ' ' + (loaded.error || ''));
 }
@@ -294,8 +338,8 @@ for (let index = 1; index < frames.length; index++) {
 // render at the same time runs no simulation step, so the captured state is
 // the last frame's.
 const captureTime = times.at(-1);
-const settleMs = ${JSON.stringify(parityCase.settleMs || 0)};
-const surface = renderer.pipeline.surfaces.get(${JSON.stringify(parityCase.surface || 'o0')});
+const settleMs = ${JSON.stringify(ownProp(parityCase, 'settleMs') || 0)};
+const surface = renderer.pipeline.surfaces.get(${JSON.stringify(ownProp(parityCase, 'surface') || 'o0')});
 const candidates = [surface?.read, surface?.write].filter(Boolean);
 async function readBest() {
     await renderer.render(captureTime);
@@ -404,8 +448,8 @@ window.parityResult = {
         assert.equal(result.backend, expectedBackend, `expected ${expectedBackend}, got ${result.backend}`)
         if (!control) assert.ok(result.targetPassCount > 0, `${expectedBackend} graph did not execute ${effectId}`)
         assert.ok(result.capture, `${expectedBackend} produced no readable output`)
-        if ((parityCase.settleMs || 0) > 0) {
-            assert.ok(result.settled, `${expectedBackend} capture did not settle within ${parityCase.settleMs} ms`)
+        if ((ownProp(parityCase, 'settleMs') || 0) > 0) {
+            assert.ok(result.settled, `${expectedBackend} capture did not settle within ${ownProp(parityCase, 'settleMs')} ms`)
         }
         assert.deepEqual(consoleMessages, [], `${expectedBackend} console errors:\n${consoleMessages.join('\n')}`)
         return result
@@ -414,114 +458,169 @@ window.parityResult = {
     }
 }
 
-const effectsDir = path.join(repoRoot, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
-process.env.SHADE_PROJECT_ROOT = repoRoot
-const { acquireServer, releaseServer } = await import('../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(0, repoRoot, effectsDir)
-let browser
-
-try {
-    browser = await launchShaderTestBrowser()
-    const webglResult = await renderBackend(browser, baseUrl, false)
-    const webgpuResult = await renderBackend(browser, baseUrl, true)
-    const webgl = webglResult.capture
-    const webgpu = webgpuResult.capture
-    const frames = {
-        webgl2: {
-            width: webgl.width,
-            height: webgl.height,
-            nonzeroRgbPixels: webgl.nonzeroRgbPixels,
-            nonzeroAlphaPixels: webgl.nonzeroAlphaPixels,
-            uniqueColors: webgl.uniqueColors,
-        },
-        webgpu: {
-            width: webgpu.width,
-            height: webgpu.height,
-            nonzeroRgbPixels: webgpu.nonzeroRgbPixels,
-            nonzeroAlphaPixels: webgpu.nonzeroAlphaPixels,
-            uniqueColors: webgpu.uniqueColors,
-        },
+export async function main(argv = process.argv.slice(2)) {
+    let parsed
+    try {
+        parsed = parseAttestArgs(argv)
+    } catch (error) {
+        console.error(error?.message || String(error))
+        console.error(USAGE)
+        process.exitCode = 2
+        return 2
     }
-    const execution = {
-        webgl2TargetPasses: webglResult.targetPassCount,
-        webgpuTargetPasses: webgpuResult.targetPassCount,
+    if (parsed.help) {
+        console.log(USAGE)
+        return 0
     }
 
-    const frameErrors = validateFrameEvidence(frames, parityCase.requireColorVariation === true)
-    if (frameErrors.length > 0) {
-        throw new Error(`EMPTY FRAME GATE FAILED: ${frameErrors.join('; ')}`)
+    const { effectId, write: shouldWrite } = parsed
+    const effectDir = effectDirectory(repoRoot, effectId)
+    const casePath = path.join(effectDir, 'parity-case.json')
+    const attestationPath = path.join(effectDir, 'parity-attestation.json')
+
+    if (!fs.existsSync(casePath)) {
+        throw new Error(`${effectId} has no parity-case.json`)
     }
 
-    const parity = comparePixelFrames(webgl, webgpu)
-    let near = null
-    if (parity.mismatchCount !== 0 || parity.maxDiff !== 0) {
-        if (nearPolicy) {
-            near = recordNearParityEvidence(webgl, webgpu, parity, nearPolicy)
-            console.error(`NEAR ${effectId}: ${parity.mismatchCount} channels, maximum difference ${parity.maxDiff}; exact reviewed case/channel record, not exact parity`)
-        } else {
-            const samples = []
-            for (let y = 0; y < webgl.height && samples.length < 8; y++) {
-                for (let x = 0; x < webgl.width && samples.length < 8; x++) {
-                    const gl = webgl.data.slice((y * webgl.width + x) * 4, (y * webgl.width + x + 1) * 4)
-                    const gpu = webgpu.data.slice((y * webgpu.width + x) * 4, (y * webgpu.width + x + 1) * 4)
-                    if (gl.some((value, channel) => value !== gpu[channel])) samples.push({ x, y, webgl2: gl, webgpu: gpu })
+    const initialCaseHash = computeFileHash(casePath)
+    const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
+    if (!isPlainRecord(parityCase)) {
+        throw new Error('parity-case.json must be a JSON object')
+    }
+    assert.equal(computeFileHash(casePath), initialCaseHash, 'Parity case changed while loading')
+    const caseErrors = validateParityCase(parityCase, effectId)
+    if (caseErrors.length > 0) throw new Error(`Invalid parity case: ${caseErrors.join('; ')}`)
+    const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase)
+    const resolution = ownProp(parityCase, 'resolution')
+    const initialSourceHash = computeParitySourceHash(repoRoot, parityCase)
+    const tilePlan = buildTilePlan(parityCase)
+    const timelinePlan = buildTimelinePlan(parityCase)
+    const context = { effectId, parityCase, resolution, tilePlan, timelinePlan }
+
+    const effectsDir = path.join(repoRoot, 'shaders/effects')
+    process.env.SHADE_EFFECTS_DIR = effectsDir
+    process.env.SHADE_PROJECT_ROOT = repoRoot
+    const { acquireServer, releaseServer } = await import('../vendor/shade-mcp/harness/index.js')
+    const baseUrl = await acquireServer(0, repoRoot, effectsDir)
+    let browser
+
+    try {
+        browser = await launchShaderTestBrowser()
+        const webglResult = await renderBackend(browser, baseUrl, false, context)
+        const webgpuResult = await renderBackend(browser, baseUrl, true, context)
+        const webgl = webglResult.capture
+        const webgpu = webgpuResult.capture
+        const frames = {
+            webgl2: {
+                width: webgl.width,
+                height: webgl.height,
+                nonzeroRgbPixels: webgl.nonzeroRgbPixels,
+                nonzeroAlphaPixels: webgl.nonzeroAlphaPixels,
+                uniqueColors: webgl.uniqueColors,
+            },
+            webgpu: {
+                width: webgpu.width,
+                height: webgpu.height,
+                nonzeroRgbPixels: webgpu.nonzeroRgbPixels,
+                nonzeroAlphaPixels: webgpu.nonzeroAlphaPixels,
+                uniqueColors: webgpu.uniqueColors,
+            },
+        }
+        const execution = {
+            webgl2TargetPasses: webglResult.targetPassCount,
+            webgpuTargetPasses: webgpuResult.targetPassCount,
+        }
+
+        const frameErrors = validateFrameEvidence(frames, ownProp(parityCase, 'requireColorVariation') === true)
+        if (frameErrors.length > 0) {
+            throw new Error(`EMPTY FRAME GATE FAILED: ${frameErrors.join('; ')}`)
+        }
+
+        const parity = comparePixelFrames(webgl, webgpu)
+        let near = null
+        if (parity.mismatchCount !== 0 || parity.maxDiff !== 0) {
+            if (nearPolicy) {
+                near = recordNearParityEvidence(webgl, webgpu, parity, nearPolicy)
+                console.error(`NEAR ${effectId}: ${parity.mismatchCount} channels, maximum difference ${parity.maxDiff}; exact reviewed case/channel record, not exact parity`)
+            } else {
+                const samples = []
+                for (let y = 0; y < webgl.height && samples.length < 8; y++) {
+                    for (let x = 0; x < webgl.width && samples.length < 8; x++) {
+                        const gl = webgl.data.slice((y * webgl.width + x) * 4, (y * webgl.width + x + 1) * 4)
+                        const gpu = webgpu.data.slice((y * webgpu.width + x) * 4, (y * webgpu.width + x + 1) * 4)
+                        if (gl.some((value, channel) => value !== gpu[channel])) samples.push({ x, y, webgl2: gl, webgpu: gpu })
+                    }
                 }
+                throw new Error(`PIXEL PARITY FAILED: ${JSON.stringify({ ...parity, samples })}`)
             }
-            throw new Error(`PIXEL PARITY FAILED: ${JSON.stringify({ ...parity, samples })}`)
         }
-    }
 
-    // A case with a control must show that its target matters: the control,
-    // the case with the target's contribution disabled (its time-dependence, or
-    // a producer's output), must render a different frame on each backend, with
-    // the same timeline and inputs. Identical frames fail, as an empty frame does.
-    let control = null
-    if (parityCase.control !== undefined) {
-        const differs = {}
-        const targetPasses = {}
-        for (const [backend, preferWebGPU, capture] of [['webgl2', false, webgl], ['webgpu', true, webgpu]]) {
-            const result = await renderBackend(browser, baseUrl, preferWebGPU, { dsl: parityCase.control, control: true })
-            const frame = result.capture
-            differs[backend] = !(frame.width === capture.width && frame.height === capture.height &&
-                frame.data.length === capture.data.length && frame.data.every((value, index) => value === capture.data[index]))
-            targetPasses[backend] = result.targetPassCount
+        // A case with a control must show that its target matters: the control,
+        // the case with the target's contribution disabled (its time-dependence, or
+        // a producer's output), must render a different frame on each backend, with
+        // the same timeline and inputs. Identical frames fail, as an empty frame does.
+        let control = null
+        const controlDsl = ownProp(parityCase, 'control')
+        if (controlDsl !== undefined) {
+            const differs = {}
+            const targetPasses = {}
+            for (const [backend, preferWebGPU, capture] of [['webgl2', false, webgl], ['webgpu', true, webgpu]]) {
+                const result = await renderBackend(browser, baseUrl, preferWebGPU, context, { dsl: controlDsl, control: true })
+                const frame = result.capture
+                differs[backend] = !(frame.width === capture.width && frame.height === capture.height &&
+                    frame.data.length === capture.data.length && frame.data.every((value, index) => value === capture.data[index]))
+                targetPasses[backend] = result.targetPassCount
+            }
+            // A timed control disables the target's time-dependence, so it must
+            // still run the target; only a producer's control may replace it.
+            if (timelinePlan && (targetPasses.webgl2 < 1 || targetPasses.webgpu < 1)) {
+                throw new Error(`CONTROL GATE FAILED: a timed case control must run ${effectId} (target passes ${JSON.stringify(targetPasses)})`)
+            }
+            if (!differs.webgl2 || !differs.webgpu) {
+                throw new Error(`CONTROL GATE FAILED: the control renders the same frame as the case (${JSON.stringify(differs)}); the case does not show that ${effectId} contributes to the frame`)
+            }
+            control = { differs, targetPasses }
         }
-        // A timed control disables the target's time-dependence, so it must
-        // still run the target; only a producer's control may replace it.
-        if (timelinePlan && (targetPasses.webgl2 < 1 || targetPasses.webgpu < 1)) {
-            throw new Error(`CONTROL GATE FAILED: a timed case control must run ${effectId} (target passes ${JSON.stringify(targetPasses)})`)
+
+        assert.equal(computeParitySourceHash(repoRoot, parityCase), initialSourceHash, 'Shader sources changed during attestation')
+        assert.equal(computeFileHash(casePath), initialCaseHash, 'Parity case changed during attestation')
+
+        const attestation = {
+            schemaVersion: PARITY_ATTESTATION_SCHEMA_VERSION,
+            effect: effectId,
+            sourceHash: initialSourceHash,
+            caseHash: initialCaseHash,
+            resolution,
+            frames,
+            execution,
+            parity,
+            ...(near ? { near } : {}),
+            ...(timelinePlan ? { timeline: { frames: timelinePlan.frames, loopSeconds: timelinePlan.loopSeconds } } : {}),
+            ...(control ? { control } : {}),
         }
-        if (!differs.webgl2 || !differs.webgpu) {
-            throw new Error(`CONTROL GATE FAILED: the control renders the same frame as the case (${JSON.stringify(differs)}); the case does not show that ${effectId} contributes to the frame`)
+
+        if (shouldWrite) {
+            fs.writeFileSync(attestationPath, `${JSON.stringify(attestation, null, 2)}\n`)
+            console.log(`Wrote ${path.relative(repoRoot, attestationPath)}`)
+        } else {
+            process.stdout.write(`${JSON.stringify(attestation, null, 2)}\n`)
         }
-        control = { differs, targetPasses }
+        return 0
+    } finally {
+        if (browser) await browser.close()
+        releaseServer()
     }
+}
 
-    assert.equal(computeParitySourceHash(repoRoot, parityCase), initialSourceHash, 'Shader sources changed during attestation')
-    assert.equal(computeFileHash(casePath), initialCaseHash, 'Parity case changed during attestation')
-
-    const attestation = {
-        schemaVersion: PARITY_ATTESTATION_SCHEMA_VERSION,
-        effect: effectId,
-        sourceHash: initialSourceHash,
-        caseHash: initialCaseHash,
-        resolution,
-        frames,
-        execution,
-        parity,
-        ...(near ? { near } : {}),
-        ...(timelinePlan ? { timeline: { frames: timelinePlan.frames, loopSeconds: timelinePlan.loopSeconds } } : {}),
-        ...(control ? { control } : {}),
+function isDirectEntry(argv1 = process.argv[1]) {
+    if (!argv1) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
+}
 
-    if (shouldWrite) {
-        fs.writeFileSync(attestationPath, `${JSON.stringify(attestation, null, 2)}\n`)
-        console.log(`Wrote ${path.relative(repoRoot, attestationPath)}`)
-    } else {
-        process.stdout.write(`${JSON.stringify(attestation, null, 2)}\n`)
-    }
-} finally {
-    if (browser) await browser.close()
-    releaseServer()
+if (isDirectEntry()) {
+    await main(process.argv.slice(2))
 }
