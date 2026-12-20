@@ -30,7 +30,12 @@ export function parseBuildCliArgs(args = []) {
     if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
       throw new TypeError('parseBuildCliArgs entries must be strings')
     }
-    throw new Error(`Unknown argument: ${args[i]}`)
+    if (args[i].includes('\0')) {
+      throw new Error('CLI arguments must not contain NUL bytes')
+    }
+  }
+  if (args.length > 0) {
+    throw new Error(`Unknown argument: ${args[0]}`)
   }
   return {}
 }

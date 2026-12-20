@@ -19,6 +19,16 @@ test('build.js rejects non-string CLI entries and NUL-byte distDir paths', () =>
 test('build-cli.js rejects non-string CLI entries with TypeError', () => {
     assert.throws(() => parseBuildCliArgs([123]), TypeError)
     assert.throws(() => parseBuildCliArgs([null]), TypeError)
+    assert.throws(() => parseBuildCliArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseBuildCliArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
+    const trailingSparse = ['--unknown', undefined]
+    delete trailingSparse[1]
+    Object.defineProperty(Array.prototype, 1, { value: '--extra', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseBuildCliArgs(trailingSparse), TypeError)
+    } finally {
+        delete Array.prototype[1]
+    }
 })
 
 test('build-cli.js guards isDirectEntry argv1 and preflights input/output paths before building', async () => {
