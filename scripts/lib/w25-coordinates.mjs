@@ -72,7 +72,16 @@ function ownOr(obj, key, fallback) {
 }
 
 function formatVal(value) {
-    return typeof value === 'symbol' ? value.toString() : String(value)
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
 }
 
 function fract(x) {
@@ -321,14 +330,21 @@ function dihedralSourceCoords(name, x, y, width, height) {
 }
 
 function isPixelBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
 }
 
 function assertValidRgbaImage(image, label = 'image') {
-    if (!isPlainRecord(image) || !isPixelBuffer(image.data)) {
+    const data = ownProp(image, 'data')
+    if (!isPlainRecord(image) || !isPixelBuffer(data)) {
         throw new TypeError(`${label} must provide width, height, and RGBA data`)
     }
-    const { width, height, data } = image
+    const width = ownProp(image, 'width')
+    const height = ownProp(image, 'height')
     if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
         throw new Error(`${label} has invalid dimensions: ${formatVal(width)}x${formatVal(height)}`)
     }
@@ -468,12 +484,14 @@ function normalizedCrossCorrelation(a, b) {
     if (n === 0 || b.length !== n) {
         throw new Error(`Channel length mismatch: ${a.length} vs ${b.length}`)
     }
+    const aIsArray = Array.isArray(a)
+    const bIsArray = Array.isArray(b)
     let ma = 0
     let mb = 0
     for (let i = 0; i < n; i++) {
-        const av = a[i]
-        const bv = b[i]
-        if (!Number.isFinite(av) || !Number.isFinite(bv)) {
+        const av = aIsArray && !Object.hasOwn(a, i) ? undefined : a[i]
+        const bv = bIsArray && !Object.hasOwn(b, i) ? undefined : b[i]
+        if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
             throw new Error(`Non-finite feature sample at index ${i}`)
         }
         ma += av
@@ -927,6 +945,9 @@ fn main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
  * Read the canonical STATEFUL effect list from test_simulation_reproducibility_render.mjs.
  */
 export function readStatefulEffectIds(repoRoot = REPO_ROOT) {
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('readStatefulEffectIds requires a non-empty repoRoot path without NUL bytes')
+    }
     const reproPath = path.join(repoRoot, 'shaders/tests/test_simulation_reproducibility_render.mjs')
     const text = fs.readFileSync(reproPath, 'utf8')
     const match = text.match(/const STATEFUL = Object\.freeze\(\[([\s\S]*?)\]\)/)
@@ -1492,7 +1513,12 @@ export function evaluateCoordinateFailures(failingIds, repoRoot = REPO_ROOT, wav
     const problems = evaluateCheckResults(doc, { coordinates: sorted })
     const expectedFailures = ownProp(doc, 'expectedFailures')
     const expectedCoords = ownProp(expectedFailures, 'coordinates')
-    const expectedSet = new Set(Array.isArray(expectedCoords) ? expectedCoords : [])
+    const expectedSet = new Set()
+    if (Array.isArray(expectedCoords)) {
+        for (let i = 0; i < expectedCoords.length; i++) {
+            if (Object.hasOwn(expectedCoords, i)) expectedSet.add(expectedCoords[i])
+        }
+    }
     const expected = sorted.filter(id => expectedSet.has(id))
     const unexpected = sorted.filter(id => !expectedSet.has(id))
     return {

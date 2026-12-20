@@ -15,6 +15,7 @@ import {
     generateUvReference,
     meanAbsDiffRgb,
     orientationScores,
+    readStatefulEffectIds,
     remapOrientationScores,
     remapPolar,
     resizeImage,
@@ -159,6 +160,61 @@ test('w25-coordinates guards feature objects, remap inputs, classifyOrientation 
     const sparseFailing = new Array(1)
     Object.setPrototypeOf(sparseFailing, Object.assign(Object.create(Array.prototype), { 0: 'filter/blur' }))
     assert.throws(() => evaluateCoordinateFailures(sparseFailing, REPO_ROOT, { expectedFailures: {} }), TypeError)
+})
+
+test('w25-coordinates guards null-proto/throwing formatVal, inherited image fields, BigInt buffers, sparse features/expectedFailures, and readStatefulEffectIds', () => {
+    const nullProto = Object.create(null)
+    const throwingObj = { toString() { throw new Error('boom') } }
+    assert.throws(() => generateBlackReference(nullProto, 2), RangeError)
+    assert.throws(() => generateBlackReference(throwingObj, 2), RangeError)
+    assert.throws(() => createMirrorMutationEffect(nullProto), /Unknown mirror axis/)
+    assert.throws(() => createMirrorMutationEffect(throwingObj), /Unknown mirror axis/)
+
+    // BigInt typed arrays rejected in image and feature validators
+    assert.throws(
+        () => transformImage({ width: 1, height: 1, data: new BigInt64Array(4) }, 'authored'),
+        TypeError,
+    )
+    assert.throws(
+        () => transformImage({ width: 1, height: 1, data: new BigUint64Array(4) }, 'authored'),
+        TypeError,
+    )
+
+    // Inherited width/height/data must be rejected by assertValidRgbaImage
+    assert.throws(
+        () => transformImage(Object.create({ width: 1, height: 1, data: new Uint8Array(4) }), 'authored'),
+        TypeError,
+    )
+    assert.throws(
+        () => transformImage(Object.assign(Object.create({ width: 1, height: 1 }), { data: new Uint8Array(4) }), 'authored'),
+        /invalid dimensions/,
+    )
+
+    // Sparse JS arrays in featureSimilarity must reject holes even when Array.prototype[0] is polluted
+    const sparseChannel = new Array(4)
+    sparseChannel[1] = 1
+    sparseChannel[2] = 2
+    sparseChannel[3] = 3
+    Object.setPrototypeOf(sparseChannel, Object.assign(Object.create(Array.prototype), { 0: 0 }))
+    assert.throws(
+        () => featureSimilarity(
+            { width: 2, height: 2, channels: [sparseChannel], edge: new Float32Array([0, 1, 2, 3]) },
+            { width: 2, height: 2, channels: [new Float32Array([0, 1, 2, 3])], edge: new Float32Array([0, 1, 2, 3]) },
+        ),
+        /Non-finite feature sample at index 0/,
+    )
+
+    // readStatefulEffectIds validates repoRoot
+    assert.throws(() => readStatefulEffectIds(''), TypeError)
+    assert.throws(() => readStatefulEffectIds('/tmp/root\0bad'), TypeError)
+    assert.throws(() => readStatefulEffectIds(null), TypeError)
+
+    // evaluateCoordinateFailures must not inherit sparse expectedFailures.coordinates holes
+    const sparseExpected = new Array(1)
+    Object.setPrototypeOf(sparseExpected, Object.assign(Object.create(Array.prototype), { 0: 'filter/blur' }))
+    const res = evaluateCoordinateFailures(['filter/blur'], REPO_ROOT, { expectedFailures: { coordinates: sparseExpected } })
+    assert.deepEqual(res.expected, [])
+    assert.deepEqual(res.unexpected, ['filter/blur'])
 })
 
 test('w25-waves validates own properties, arrays, sparse lists, and Symbols in tolerance and check evaluators', () => {
