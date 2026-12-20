@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/spindleRain",
-  "sourceHash": "03f1d052fa2eb4a4d270e851d2a4372d1aaae2deeb8d85ea26b5592de65c9da1",
+  "sourceHash": "bf0056ebbbeb6d7ad1b189e2f2f989b5ab3fd8d97a76238382f854db72d35884",
   "caseHash": "ca67bf26e775f00363ae768776fafe6ecf24c0f3e32b0299d3dad58be30aef27",
   "resolution": [
     64,

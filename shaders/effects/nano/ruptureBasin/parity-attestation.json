@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/ruptureBasin",
-  "sourceHash": "cd6de7b1b4ec0644a1da3f0c2dbdd916db78200d5d10a582d5d2101d5bef70c9",
+  "sourceHash": "bc5afb58ee8488f142fcc21beeebbbc50a81f1abb73c0441659dbc996d0e2981",
   "caseHash": "8cf36ef7a0b1038f08ea98b23595172daa8851bac31bc3430bb7176caa1102ee",
   "resolution": [
     64,
