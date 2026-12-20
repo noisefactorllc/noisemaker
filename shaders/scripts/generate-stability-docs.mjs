@@ -45,12 +45,35 @@ export const GUIDE_FILES = Object.freeze(['llms.txt', 'llms-full.txt'])
 export const GRAMMAR_REGION = 'grammar'
 export const SECTION_REGION = 'experimental-features'
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 /** The files that hold regions, relative to the repository. The generated page is not one of them. */
 export function documentationFiles(root = repoRoot) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
         throw new TypeError('documentationFiles requires a non-empty root directory path without NUL bytes')
     }
-    const pages = fs.readdirSync(path.join(root, 'docs', 'shaders'), { withFileTypes: true })
+    if (!isDirectory(root)) {
+        throw new Error(`documentationFiles requires an existing root directory: ${root}`)
+    }
+    const docsDir = path.join(root, 'docs', 'shaders')
+    if (!isDirectory(docsDir)) {
+        throw new Error(`documentationFiles requires an existing docs/shaders directory: ${docsDir}`)
+    }
+    const pages = fs.readdirSync(docsDir, { withFileTypes: true })
         .filter((entry) => entry.isFile() && entry.name.endsWith('.rst') && `docs/shaders/${entry.name}` !== PAGE_FILE)
         .map((entry) => entry.name)
         .sort()
@@ -99,11 +122,11 @@ const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[ke
 
 /** One feature's entry on the Experimental features page, or in a guide's section. */
 export function featureEntry(file, id, prose) {
-    if (typeof file !== 'string' || !file.trim()) {
-        throw new TypeError('featureEntry requires a non-empty file string')
+    if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
+        throw new TypeError('featureEntry requires a non-empty file string without NUL bytes')
     }
-    if (typeof id !== 'string' || !id.trim()) {
-        throw new TypeError(`${file}: featureEntry requires a non-empty id string`)
+    if (typeof id !== 'string' || !id.trim() || id.includes('\0')) {
+        throw new TypeError(`${file}: featureEntry requires a non-empty id string without NUL bytes`)
     }
     if (!isRecord(prose)) {
         throw new TypeError(`${file}: experimental prose must be a plain object`)
@@ -158,11 +181,11 @@ export function featureEntry(file, id, prose) {
 
 /** The text between the markers of one region. */
 export function regionBody(file, key, prose, features = FEATURES) {
-    if (typeof file !== 'string' || !file.trim()) {
-        throw new TypeError('regionBody requires a non-empty file string')
+    if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
+        throw new TypeError('regionBody requires a non-empty file string without NUL bytes')
     }
-    if (typeof key !== 'string' || !key.trim()) {
-        throw new TypeError(`${file}: regionBody requires a non-empty key string`)
+    if (typeof key !== 'string' || !key.trim() || key.includes('\0')) {
+        throw new TypeError(`${file}: regionBody requires a non-empty key string without NUL bytes`)
     }
     if (!features || typeof features !== 'object' || Array.isArray(features)) {
         throw new TypeError(`${file}: stability features map must be a plain object`)
@@ -185,8 +208,8 @@ export function regionBody(file, key, prose, features = FEATURES) {
 
 /** A file's text with every region filled from the registry. */
 export function fillRegions(file, text, prose, features = FEATURES) {
-    if (typeof file !== 'string' || !file.trim()) {
-        throw new TypeError('fillRegions requires a non-empty file string')
+    if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
+        throw new TypeError('fillRegions requires a non-empty file string without NUL bytes')
     }
     if (typeof text !== 'string') throw new TypeError(`${file}: fillRegions requires string text`)
     const lines = text.split(/\r?\n/)
@@ -283,16 +306,25 @@ export function readDocumentation(root = repoRoot) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
         throw new TypeError('readDocumentation requires a non-empty root directory path without NUL bytes')
     }
+    if (!isDirectory(root)) {
+        throw new Error(`readDocumentation requires an existing root directory: ${root}`)
+    }
     const texts = new Map(documentationFiles(root).map((file) => {
         const full = path.join(root, file)
-        if (fs.existsSync(full) && !fs.statSync(full).isFile()) {
+        if (!isRegularFile(full)) {
             throw new Error(`${file} must be a regular file`)
         }
         return [file, fs.readFileSync(full, 'utf8')]
     }))
     const page = path.join(root, PAGE_FILE)
-    if (fs.existsSync(page)) {
-        if (!fs.statSync(page).isFile()) {
+    let pageStat = null
+    try {
+        pageStat = fs.statSync(page)
+    } catch (error) {
+        if (error?.code !== 'ENOENT') throw error
+    }
+    if (pageStat) {
+        if (!pageStat.isFile()) {
             throw new Error(`${PAGE_FILE} must be a regular file`)
         }
         texts.set(PAGE_FILE, fs.readFileSync(page, 'utf8'))
@@ -309,8 +341,11 @@ export function readProse(root = repoRoot) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
         throw new TypeError('readProse requires a non-empty root directory path without NUL bytes')
     }
+    if (!isDirectory(root)) {
+        throw new Error(`readProse requires an existing root directory: ${root}`)
+    }
     const prosePath = path.join(root, PROSE_FILE)
-    if (fs.existsSync(prosePath) && !fs.statSync(prosePath).isFile()) {
+    if (!isRegularFile(prosePath)) {
         throw new Error(`${PROSE_FILE}: must be a regular file`)
     }
     const prose = JSON.parse(fs.readFileSync(prosePath, 'utf8'))
