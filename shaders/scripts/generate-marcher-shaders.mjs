@@ -675,32 +675,23 @@ export function parseMarcherArgs(argv = []) {
   if (!Array.isArray(argv)) {
     throw new TypeError('parseMarcherArgs requires an argument array')
   }
-  let checkOnly = false
-  let outDir = null
   for (let i = 0; i < argv.length; i++) {
     if (!Object.prototype.hasOwnProperty.call(argv, i) || typeof argv[i] !== 'string') {
       throw new TypeError('parseMarcherArgs entries must be strings')
     }
+  }
+  let checkOnly = false
+  let outDir = null
+  for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--check') {
       if (checkOnly) throw new Error('Duplicate argument: --check')
       checkOnly = true
     } else if (arg === '--out-dir' || arg.startsWith('--out-dir=')) {
       if (outDir !== null) throw new Error('Duplicate argument: --out-dir')
-      let raw
-      if (arg === '--out-dir') {
-        if (i + 1 >= argv.length || !Object.prototype.hasOwnProperty.call(argv, i + 1)) {
-          throw new Error('--out-dir requires a directory path')
-        }
-        raw = argv[++i]
-        if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
-          throw new Error('--out-dir requires a directory path')
-        }
-      } else {
-        raw = arg.slice('--out-dir='.length)
-        if (!raw.trim()) {
-          throw new Error('--out-dir requires a directory path')
-        }
+      const raw = arg === '--out-dir' ? argv[++i] : arg.slice('--out-dir='.length)
+      if (typeof raw !== 'string' || !raw.trim() || raw.startsWith('-')) {
+        throw new Error('--out-dir requires a directory path')
       }
       if (raw.includes('\0')) {
         throw new Error('--out-dir must not contain NUL bytes')

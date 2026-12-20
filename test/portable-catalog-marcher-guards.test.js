@@ -176,10 +176,15 @@ test('generate-marcher-shaders rejects inherited recipe fields, sparse sections,
     assert.throws(() => marcher.parseMarcherArgs('not-an-array'), TypeError)
     const sparseArgv = new Array(1)
     assert.throws(() => marcher.parseMarcherArgs(sparseArgv), TypeError)
+    const sparseOutDir = ['--out-dir']
+    sparseOutDir.length = 2
+    assert.throws(() => marcher.parseMarcherArgs(sparseOutDir), TypeError)
     assert.throws(() => marcher.parseMarcherArgs([42]), TypeError)
+    assert.throws(() => marcher.parseMarcherArgs(['--out-dir', 42]), TypeError)
     assert.throws(() => marcher.parseMarcherArgs(['--check', '--check']), /Duplicate/)
     assert.throws(() => marcher.parseMarcherArgs(['--out-dir', 'a', '--out-dir=b']), /Duplicate/)
     assert.throws(() => marcher.parseMarcherArgs(['--out-dir', '--check']), /--out-dir/)
+    assert.throws(() => marcher.parseMarcherArgs(['--out-dir=--check']), /--out-dir/)
     assert.throws(() => marcher.parseMarcherArgs(['--out-dir=   ']), /--out-dir/)
     assert.throws(() => marcher.parseMarcherArgs(['--out-dir', 'bad\0dir']), /NUL/)
     assert.throws(() => marcher.parseMarcherArgs(['--bogus']), /Unknown/)
