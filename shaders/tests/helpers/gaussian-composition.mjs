@@ -300,25 +300,83 @@ render(o0)`)
     }
 }
 
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
+function formatLabel(value) {
+    try {
+        return typeof value === 'symbol' ? Symbol.prototype.toString.call(value) : String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
+function isNumericList(value) {
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
+}
+
+function assertFiniteVec3(value, label) {
+    if (ArrayBuffer.isView(value) && value.buffer?.detached) {
+        throw new TypeError(`${label} must not use a detached ArrayBuffer`)
+    }
+    if (!isNumericList(value) || value.length !== 3) {
+        throw new TypeError(`${label} must contain 3 finite numbers`)
+    }
+    const isArray = Array.isArray(value)
+    for (let i = 0; i < 3; i++) {
+        if ((isArray && !Object.prototype.hasOwnProperty.call(value, i)) ||
+            typeof value[i] !== 'number' || !Number.isFinite(value[i])) {
+            throw new RangeError(`${label} must contain 3 finite numbers`)
+        }
+    }
+}
+
 export async function runComposition(name, points, views) {
     if (name !== 'webgl2' && name !== 'webgpu') {
-        throw new TypeError(`runComposition backend must be webgl2 or webgpu (got ${String(name)})`)
+        throw new TypeError(`runComposition backend must be webgl2 or webgpu (got ${formatLabel(name)})`)
     }
     if (!Array.isArray(points) || points.length === 0) {
         throw new RangeError('runComposition requires a non-empty points array')
+    }
+    if (!Array.isArray(views) || views.length === 0) {
+        throw new RangeError('runComposition requires a non-empty views array')
     }
     for (let i = 0; i < points.length; i++) {
         if (!Object.prototype.hasOwnProperty.call(points, i)) {
             throw new RangeError(`runComposition points[${i}] must not be sparse`)
         }
-    }
-    if (!Array.isArray(views) || views.length === 0) {
-        throw new RangeError('runComposition requires a non-empty views array')
+        const group = points[i]
+        if (!Array.isArray(group)) {
+            throw new TypeError(`runComposition points[${i}] must be a non-empty array`)
+        }
+        if (group.length === 0) {
+            throw new RangeError(`runComposition points[${i}] must be a non-empty array`)
+        }
+        for (let j = 0; j < group.length; j++) {
+            if (!Object.prototype.hasOwnProperty.call(group, j)) {
+                throw new RangeError(`runComposition points[${i}][${j}] must not be sparse`)
+            }
+            const point = group[j]
+            if (!isRecord(point)) {
+                throw new TypeError(`runComposition points[${i}][${j}] must be a plain object`)
+            }
+            assertFiniteVec3(ownProp(point, 'center'), `runComposition points[${i}][${j}].center`)
+        }
     }
     for (let i = 0; i < views.length; i++) {
         if (!Object.prototype.hasOwnProperty.call(views, i)) {
             throw new RangeError(`runComposition views[${i}] must not be sparse`)
         }
+        const view = views[i]
+        if (!isRecord(view)) {
+            throw new TypeError(`runComposition views[${i}] must be a plain object`)
+        }
+        assertFiniteVec3(ownProp(view, 'pos'), `runComposition views[${i}].pos`)
     }
     const memory = await residency(name, points)
     const layers = await overlays(name)

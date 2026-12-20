@@ -217,6 +217,14 @@ async function residency(gpu, scene, budget, tracker, verify) {
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 
+function formatLabel(value) {
+    try {
+        return typeof value === 'symbol' ? Symbol.prototype.toString.call(value) : String(value)
+    } catch {
+        return '[unprintable]'
+    }
+}
+
 export async function measure(spec, backend) {
     if (!isRecord(spec)) {
         throw new TypeError('measure requires a plain workload spec object')
@@ -229,28 +237,32 @@ export async function measure(spec, backend) {
     const source = ownProp(spec, 'source')
     const occupancy = ownProp(spec, 'occupancy')
     if (!Number.isSafeInteger(count) || count < 1) {
-        throw new RangeError(`measure spec.count must be a positive safe integer (got ${String(count)})`)
+        throw new RangeError(`measure spec.count must be a positive safe integer (got ${formatLabel(count)})`)
     }
-    if (!Number.isSafeInteger(objects) || objects < 1 || count % objects !== 0) {
-        throw new RangeError(`measure spec.objects must evenly divide count (got ${String(objects)})`)
+    const width = Math.sqrt(count)
+    if (!Number.isSafeInteger(width)) {
+        throw new RangeError(`measure spec.count must be a positive perfect square (got ${formatLabel(count)})`)
+    }
+    if (!Number.isSafeInteger(objects) || objects < 1 || width % objects !== 0) {
+        throw new RangeError(`measure spec.objects must evenly divide sqrt(count) (got ${formatLabel(objects)})`)
     }
     if (!Number.isSafeInteger(cameraCount) || cameraCount < 1 || cameraCount > cameras.length) {
-        throw new RangeError(`measure spec.cameras must be in [1, ${cameras.length}] (got ${String(cameraCount)})`)
+        throw new RangeError(`measure spec.cameras must be in [1, ${cameras.length}] (got ${formatLabel(cameraCount)})`)
     }
     if (!Number.isSafeInteger(grid) || grid < 1) {
-        throw new RangeError(`measure spec.grid must be a positive safe integer (got ${String(grid)})`)
+        throw new RangeError(`measure spec.grid must be a positive safe integer (got ${formatLabel(grid)})`)
     }
     if (typeof sigma !== 'number' || !Number.isFinite(sigma) || sigma <= 0) {
-        throw new RangeError(`measure spec.sigma must be a positive finite number (got ${String(sigma)})`)
+        throw new RangeError(`measure spec.sigma must be a positive finite number (got ${formatLabel(sigma)})`)
     }
     if (source !== 'ply' && source !== 'animated') {
-        throw new TypeError(`measure spec.source must be ply or animated (got ${String(source)})`)
+        throw new TypeError(`measure spec.source must be ply or animated (got ${formatLabel(source)})`)
     }
     if (occupancy !== 'full' && occupancy !== 'dead17' && occupancy !== 'live16') {
-        throw new TypeError(`measure spec.occupancy must be full, dead17, or live16 (got ${String(occupancy)})`)
+        throw new TypeError(`measure spec.occupancy must be full, dead17, or live16 (got ${formatLabel(occupancy)})`)
     }
     if (backend !== 'webgl2' && backend !== 'webgpu') {
-        throw new TypeError(`measure backend must be webgl2 or webgpu (got ${String(backend)})`)
+        throw new TypeError(`measure backend must be webgl2 or webgpu (got ${formatLabel(backend)})`)
     }
     const errors = []
     const gpu = await openBackend(backend, errors)
