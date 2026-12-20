@@ -45,3 +45,35 @@ for (const [name, mutate, pattern] of [
         finally { fs.rmSync(f.root, { recursive: true, force: true }) }
     })
 }
+
+test('portable-presented-catalog guards assertPresentedSource env, non-regular definition paths, and resolution overflow', async () => {
+    const { assertPresentedSource, preparePresentedCatalog } = await import('./portable-presented-catalog.mjs')
+
+    assert.throws(() => assertPresentedSource('abc', null), TypeError)
+    assert.throws(() => assertPresentedSource('abc', []), TypeError)
+    assert.doesNotThrow(() => assertPresentedSource('actual', Object.create({ NOISEMAKER_SOURCE_SHA: 'expected', GITHUB_SHA: 'expected' })))
+    assert.throws(() => assertPresentedSource('actual', { NOISEMAKER_SOURCE_SHA: 'expected' }), /same CI source/)
+
+    for (const [defName, pattern] of [
+        ['definition.json', /native.*ID set/],
+        ['definition.js', /module.*ID set/],
+    ]) {
+        const f = fixture()
+        try {
+            const target = path.join(f.root, 'shaders/effects/filter/example', defName)
+            fs.unlinkSync(target)
+            fs.mkdirSync(target)
+            assert.throws(() => preparePresentedCatalog(f.root), pattern)
+        } finally { fs.rmSync(f.root, { recursive: true, force: true }) }
+    }
+
+    for (const badRes of [[1e20, 2], [2 ** 30, 2 ** 30]]) {
+        const f = fixture()
+        try {
+            f.write('shaders/tests/fixtures/portable/render-cases.json', {
+                cases: Object.fromEntries(f.ids.map(id => [id, { effects: [id], dsl: 'example().write(o0)', resolution: badRes }])),
+            })
+            assert.throws(() => preparePresentedCatalog(f.root), /invalid resolution/)
+        } finally { fs.rmSync(f.root, { recursive: true, force: true }) }
+    }
+})

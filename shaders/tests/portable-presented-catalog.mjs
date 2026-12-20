@@ -2,14 +2,26 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 
-// A dispatch can test a commit behind the branch head recorded in GITHUB_SHA.
-export function assertPresentedSource(source, env = process.env) {
-    const expected = env.NOISEMAKER_SOURCE_SHA || env.GITHUB_SHA
-    if (expected) assert.equal(source, expected, 'The artifact and checkout must belong to the same CI source')
-}
-
 const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+
+function isRegularFile(filePath) {
+    try {
+        return fs.statSync(filePath).isFile()
+    } catch {
+        return false
+    }
+}
+
+// A dispatch can test a commit behind the branch head recorded in GITHUB_SHA.
+export function assertPresentedSource(source, env = process.env) {
+    if (!isRecord(env)) {
+        throw new TypeError('assertPresentedSource requires an environment object')
+    }
+    const readEnv = key => (env === process.env ? env[key] : ownProp(env, key))
+    const expected = readEnv('NOISEMAKER_SOURCE_SHA') || readEnv('GITHUB_SHA')
+    if (expected) assert.equal(source, expected, 'The artifact and checkout must belong to the same CI source')
+}
 
 /** Fail before starting a browser if any loading mode would omit an identity. */
 export function preparePresentedCatalog(root) {
@@ -27,7 +39,7 @@ export function preparePresentedCatalog(root) {
     const effectsRoot = path.join(root, 'shaders/effects')
     const physical = name => fs.readdirSync(effectsRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).flatMap(namespace =>
         fs.readdirSync(path.join(effectsRoot, namespace.name), { withFileTypes: true })
-            .filter(entry => entry.isDirectory() && fs.existsSync(path.join(effectsRoot, namespace.name, entry.name, name)))
+            .filter(entry => entry.isDirectory() && isRegularFile(path.join(effectsRoot, namespace.name, entry.name, name)))
             .map(entry => `${namespace.name}/${entry.name}`)).sort()
     assert.deepEqual(physical('definition.json'), expected, 'native catalog ID set differs from the baseline')
     assert.deepEqual(physical('definition.js'), expected, 'module catalog ID set differs from the baseline')
@@ -45,7 +57,12 @@ export function preparePresentedCatalog(root) {
         assert.ok(Array.isArray(effects) && effects.includes(id), `${id}: render case omits its target`)
         assert.ok(effects.every(dependency => ids.includes(dependency)), `${id}: unknown case dependency`)
         assert.ok(typeof dsl === 'string' && dsl.trim(), `${id}: missing DSL`)
-        assert.ok(Array.isArray(resolution) && resolution.length === 2 && resolution.every(n => Number.isInteger(n) && n > 0), `${id}: invalid resolution`)
+        assert.ok(
+            Array.isArray(resolution) && resolution.length === 2 &&
+            resolution.every(n => Number.isSafeInteger(n) && n > 0) &&
+            Number.isSafeInteger(resolution[0] * resolution[1] * 4),
+            `${id}: invalid resolution`,
+        )
     }
     return { ids: [...ids], cases }
 }
