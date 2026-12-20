@@ -75,7 +75,7 @@ function finiteOr(value, fallback = 0) {
 
 function isNumericSequence(value) {
     return Array.isArray(value) ||
-        (ArrayBuffer.isView(value) && !(value instanceof DataView) &&
+        (ArrayBuffer.isView(value) && !value.buffer?.detached && !(value instanceof DataView) &&
          !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
 }
 

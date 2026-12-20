@@ -174,7 +174,7 @@ function finiteOr(value, fallback = 0) {
 
 function isNumericSequence(value) {
     return Array.isArray(value) ||
-        (ArrayBuffer.isView(value) && !(value instanceof DataView) &&
+        (ArrayBuffer.isView(value) && !value.buffer?.detached && !(value instanceof DataView) &&
          !(value instanceof BigInt64Array) && !(value instanceof BigUint64Array))
 }
 
@@ -239,7 +239,8 @@ export class ControlFactory {
             },
             getSelectedData: () => {
                 const idx = select.selectedIndex
-                const opt = Number.isInteger(idx) && idx >= 0 ? select.options?.[idx] : undefined
+                const optsList = select.options
+                const opt = optsList && Number.isInteger(idx) && idx >= 0 && idx < optsList.length ? optsList[idx] : undefined
                 return opt?.dataset || {}
             },
             /**
@@ -295,7 +296,12 @@ export class ControlFactory {
 
         return {
             element: slider,
-            getValue: () => parseFloat(slider.value),
+            getValue: () => {
+                const raw = slider.value
+                if (typeof raw === 'number') return raw
+                if (typeof raw === 'string') return parseFloat(raw)
+                return Number.NaN
+            },
             setValue: (v) => { slider.value = v }
         }
     }
@@ -484,8 +490,8 @@ export class ControlFactory {
         if (typeof className === 'string' && className) button.className = className
         const tooltip = ownProp(opts, 'tooltip')
         if (tooltip) {
-            button.classList.add('tooltip')
-            button.dataset.title = safeText(tooltip)
+            button.classList?.add('tooltip')
+            if (button.dataset) button.dataset.title = safeText(tooltip)
         }
 
         // Buttons don't have get/set values in the traditional sense

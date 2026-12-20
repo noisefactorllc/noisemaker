@@ -281,3 +281,76 @@ test('ControlFactory distinguishes built-in objects in _valuesEqual, stringifies
         }
     })
 })
+
+test('ControlFactory and HandfishControlFactory reject detached typed arrays in vector pickers, bound select options, and guard slider/button edge inputs', () => {
+    withMockDom(() => {
+        const cf = new ControlFactory()
+        const hcf = new HandfishControlFactory()
+
+        const makeDetached = () => {
+            const view = new Float32Array([0.9, 0.8, 0.7])
+            structuredClone(view.buffer, { transfer: [view.buffer] })
+            return view
+        }
+
+        const cfV2 = cf.createVector2dPicker({ value: [0.5, -0.25] })
+        cfV2.setValue(makeDetached())
+        assert.deepEqual(cfV2.getValue(), [0.5, -0.25])
+
+        const cfV3 = cf.createVector3dPicker({ value: [0.1, 0.2, 0.3] })
+        cfV3.setValue(makeDetached())
+        assert.deepEqual(cfV3.getValue(), [0.1, 0.2, 0.3])
+
+        const hcfV2 = hcf.createVector2dPicker({ value: [0.5, -0.25] })
+        hcfV2.setValue(makeDetached())
+        assert.deepEqual(hcfV2.getValue(), [0.5, -0.25])
+
+        const hcfV3 = hcf.createVector3dPicker({ value: [0.1, 0.2, 0.3] })
+        hcfV3.setValue(makeDetached())
+        assert.deepEqual(hcfV3.getValue(), [0.1, 0.2, 0.3])
+
+        // Out-of-bounds positive selectedIndex must not leak Array.prototype[5]
+        const prev5 = Object.getOwnPropertyDescriptor(Array.prototype, '5')
+        Object.defineProperty(Array.prototype, '5', {
+            value: { dataset: { leaked: 'yes' } },
+            writable: true,
+            configurable: true,
+            enumerable: false,
+        })
+        try {
+            const sel = cf.createSelect({
+                choices: [{ label: 'One', value: 1, data: { tag: 'a' } }],
+                value: 1,
+            })
+            sel.element.selectedIndex = 5
+            assert.deepEqual(sel.getSelectedData(), {})
+        } finally {
+            if (prev5) Object.defineProperty(Array.prototype, '5', prev5)
+            else delete Array.prototype['5']
+        }
+
+        // ControlFactory createSlider getValue handles Symbol, null-prototype, and numeric values safely
+        const slider = cf.createSlider({ value: 0.5 })
+        assert.equal(slider.getValue(), 0.5)
+        slider.element.value = '0.25'
+        assert.equal(slider.getValue(), 0.25)
+        slider.element.value = Symbol('bad')
+        assert.equal(Number.isNaN(slider.getValue()), true)
+        slider.element.value = Object.create(null)
+        assert.equal(Number.isNaN(slider.getValue()), true)
+
+        // ControlFactory createButton tolerates minimal elements without classList or dataset
+        const prevCreate = globalThis.document.createElement
+        globalThis.document.createElement = (tag) => {
+            const el = prevCreate(tag)
+            delete el.classList
+            delete el.dataset
+            return el
+        }
+        try {
+            assert.doesNotThrow(() => cf.createButton({ label: 'Run', tooltip: 'Execute' }))
+        } finally {
+            globalThis.document.createElement = prevCreate
+        }
+    })
+})
