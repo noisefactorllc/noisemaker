@@ -29,6 +29,8 @@ function formatVal(value) {
     }
 }
 
+const MAX_TIMEOUT_MS = 2147483647
+
 const BUNDLE_CONTENT_TYPES = Object.freeze(Object.assign(Object.create(null), {
     '.js': 'text/javascript',
     '.json': 'application/json',
@@ -70,11 +72,22 @@ export async function renderCatalogCase(options) {
         throw new TypeError('renderCatalogCase requires a renderCase object with an effects array')
     }
     for (let i = 0; i < caseEffects.length; i++) {
-        if (!Object.hasOwn(caseEffects, i) || typeof caseEffects[i] !== 'string' || !caseEffects[i].trim()) {
-            throw new TypeError('renderCatalogCase renderCase.effects entries must be non-empty strings')
+        if (!Object.hasOwn(caseEffects, i) || typeof caseEffects[i] !== 'string' || !caseEffects[i].trim() || caseEffects[i].includes('\0')) {
+            throw new TypeError('renderCatalogCase renderCase.effects entries must be non-empty strings without NUL bytes')
         }
     }
     assert.ok(caseEffects.includes(effectId), `${formatVal(effectId)}: absent from the case`)
+    const rawMidiInputs = ownProp(renderCase, 'midiInputs')
+    if (rawMidiInputs !== undefined && !Array.isArray(rawMidiInputs)) {
+        throw new TypeError('renderCatalogCase renderCase.midiInputs must be an array')
+    }
+    if (rawMidiInputs) {
+        for (let i = 0; i < rawMidiInputs.length; i++) {
+            if (!Object.hasOwn(rawMidiInputs, i)) {
+                throw new TypeError('renderCatalogCase renderCase.midiInputs must not be sparse')
+            }
+        }
+    }
     const caseResolution = ownProp(renderCase, 'resolution')
     if (
         !Array.isArray(caseResolution) || caseResolution.length !== 2 ||
@@ -92,12 +105,23 @@ export async function renderCatalogCase(options) {
         return { id, definition: loaded.definition, shaders: loaded.shaders }
     }) : []
     const [width, height] = caseResolution
-    assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0, 'A bounded render timeout is required')
+    assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS, 'A bounded render timeout is required')
+    if (artifactDir !== undefined && artifactDir !== null && (typeof artifactDir !== 'string' || !artifactDir.trim() || artifactDir.includes('\0'))) {
+        throw new TypeError('renderCatalogCase artifactDir must be a non-empty path without NUL bytes')
+    }
+    if (mode === 'bundles') {
+        if (typeof bundles !== 'string' || !bundles.trim() || bundles.includes('\0')) {
+            throw new TypeError('renderCatalogCase bundles mode requires a non-empty bundles path without NUL bytes')
+        }
+        if (typeof coreBundles !== 'string' || !coreBundles.trim() || coreBundles.includes('\0')) {
+            throw new TypeError('renderCatalogCase bundles mode requires a non-empty coreBundles path without NUL bytes')
+        }
+    }
     if (!browser || typeof browser !== 'object' || Array.isArray(browser) || typeof browser.newPage !== 'function') {
         throw new TypeError('renderCatalogCase requires a browser with newPage()')
     }
-    if (typeof baseUrl !== 'string' || !baseUrl.trim()) {
-        throw new TypeError('renderCatalogCase requires a non-empty baseUrl string')
+    if (typeof baseUrl !== 'string' || !baseUrl.trim() || baseUrl.includes('\0')) {
+        throw new TypeError('renderCatalogCase requires a non-empty baseUrl string without NUL bytes')
     }
     const page = await browser.newPage({ viewport: { width, height } })
     let timedOut = false
@@ -124,22 +148,31 @@ export async function renderCatalogCase(options) {
     page.on('response', response => {
         if (mode === 'bundles' && response.url() === engine.core) {
             coreReads.push(response.body().then(bytes => ({ sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
-                error => ({ error: error.message })))
+                error => ({ error: error?.message || formatVal(error) })))
         }
         if (mode === 'bundles' && response.url().startsWith(`${engine.bundlePath}/`)) {
             const id = response.url().slice(engine.bundlePath.length + 1).replace(/\.js$/, '')
             effectReads.push(response.body().then(bytes => ({ id, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
-                error => ({ id, error: error.message })))
+                error => ({ id, error: error?.message || formatVal(error) })))
         }
     })
     try {
         if (mode === 'bundles') {
-            assert.ok(bundles, 'Externally built bundles are required')
             const roots = { core: fs.realpathSync(coreBundles), effects: fs.realpathSync(bundles) }
             assert.ok(fs.existsSync(path.join(roots.core, 'shaders/noisemaker-shaders-core.esm.js')), 'The bundle core is missing')
             const prefix = '/__catalog_bundles__/'
             await page.route(`${baseUrl}${prefix}**`, async route => {
-                const relative = decodeURIComponent(new URL(route.request().url()).pathname.slice(prefix.length))
+                let relative
+                try {
+                    relative = decodeURIComponent(new URL(route.request().url()).pathname.slice(prefix.length))
+                } catch {
+                    await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
+                    return
+                }
+                if (relative.includes('\0') || relative.includes('\\')) {
+                    await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
+                    return
+                }
                 const [kind, ...parts] = relative.split('/')
                 const bundleRoot = Object.hasOwn(roots, kind) ? roots[kind] : undefined
                 const file = bundleRoot && path.resolve(bundleRoot, ...parts)
@@ -347,7 +380,7 @@ export async function renderCatalogCase(options) {
                 }
             }
         }, { baseUrl, backend, effectId, renderCase, packages, mode, plan, engine, expectedRefusal, extensionNamespace,
-            notes: (renderCase.midiInputs || []).flatMap(input => midiNoteOnMessages([input])) })
+            notes: (rawMidiInputs || []).flatMap(input => midiNoteOnMessages([input])) })
         assert.deepEqual(errors, [], `${mode}/${backend}/${effectId}: browser errors`)
         if (mode === 'native') assert.deepEqual(moduleRequests, [], 'native loading fetched a generated effect module')
         let coreSha256
