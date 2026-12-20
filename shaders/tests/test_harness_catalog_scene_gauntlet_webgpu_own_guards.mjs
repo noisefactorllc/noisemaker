@@ -130,11 +130,26 @@ test('gauntlet rejects negative compile durations and malformed or unsafe writeC
         assert.throws(() => writeCsv(csvPath, [{ ...baseRow, effectId: 'synth/a,b' }], 'glsl'), TypeError)
         assert.throws(() => writeCsv(csvPath, [{ ...baseRow, status: 'ok\ninjected' }], 'glsl'), TypeError)
         assert.throws(() => writeCsv(csvPath, [{ ...baseRow, pipelineMs: -1 }], 'glsl'), RangeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, worstProgramMs: -0.5 }], 'glsl'), RangeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, sumProgramMs: -0.5 }], 'glsl'), RangeError)
         assert.throws(() => writeCsv(csvPath, [{ ...baseRow, programCount: 1.5 }], 'glsl'), RangeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, programCount: -1 }], 'glsl'), RangeError)
         assert.throws(() => writeCsv(csvPath, [{ ...baseRow, errorCount: -1 }], 'glsl'), RangeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, errorCount: 1.5 }], 'glsl'), RangeError)
         assert.throws(() => writeCsv(csvPath, [{ ...baseRow, compileLines: 'not-array' }], 'glsl'), TypeError)
+        assert.throws(() => writeCsv(csvPath, [{ ...baseRow, compileLines: ['ok\0bad'] }], 'glsl'), TypeError)
 
-        writeCsv(csvPath, [baseRow], 'glsl')
+        let pipelineReads = 0
+        const singleReadRow = {
+            ...baseRow,
+            compileLines: undefined,
+            get pipelineMs() {
+                pipelineReads++
+                return pipelineReads === 1 ? 10 : 999
+            },
+        }
+        writeCsv(csvPath, [singleReadRow], 'glsl')
+        assert.equal(pipelineReads, 1)
         const text = fs.readFileSync(csvPath, 'utf8')
         assert.match(text, /glsl,synth\/noise,ok,10,5\.0,5\.0,1,0,""/)
     } finally {
