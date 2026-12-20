@@ -266,6 +266,53 @@ test('HandfishControlFactory guards inherited options, sparse choices/vector hol
             assert.equal(sel.element._options.length, 1)
             assert.equal(sel.getValue(), 'ok')
         })
+
+        // Strict bounded choice index: reject Symbol, null-proto, trailing garbage, and out-of-bounds Array.prototype indices
+        withPrototypePollution(Array.prototype, {
+            5: { value: 'leaked', data: { bad: true } },
+        }, () => {
+            const sel = factory.createSelect({
+                choices: [{ value: 'first', label: 'First', data: { tag: 'a' } }],
+                value: 'first',
+            })
+            sel.element.value = Symbol('bad')
+            assert.equal(sel.getValue(), undefined)
+            assert.deepEqual(sel.getSelectedData(), {})
+            sel.element.value = Object.create(null)
+            assert.equal(sel.getValue(), undefined)
+            sel.element.value = '0bogus'
+            assert.equal(sel.getValue(), undefined)
+            assert.deepEqual(sel.getSelectedData(), {})
+            sel.element.value = '5'
+            assert.equal(sel.getValue(), undefined)
+            assert.deepEqual(sel.getSelectedData(), {})
+            sel.element.value = '0'
+            assert.equal(sel.getValue(), 'first')
+            assert.deepEqual(sel.getSelectedData(), { tag: 'a' })
+        })
+
+        // Slider getValue handles Symbol and null-prototype values without throwing TypeError
+        const slider = factory.createSlider({ value: 0.5 })
+        slider.element.value = Symbol('bad')
+        assert.equal(Number.isNaN(slider.getValue()), true)
+        slider.element.value = Object.create(null)
+        assert.equal(Number.isNaN(slider.getValue()), true)
+        slider.element.value = '0.25'
+        assert.equal(slider.getValue(), 0.25)
+
+        // createButton tolerates missing dataset and classList on minimal elements
+        const prevCreate = globalThis.document.createElement
+        globalThis.document.createElement = (tag) => {
+            const el = prevCreate(tag)
+            delete el.dataset
+            delete el.classList
+            return el
+        }
+        try {
+            assert.doesNotThrow(() => factory.createButton({ label: 'Go', tooltip: 'Run' }))
+        } finally {
+            globalThis.document.createElement = prevCreate
+        }
     } finally {
         if (prevDoc !== undefined) globalThis.document = prevDoc
         else delete globalThis.document

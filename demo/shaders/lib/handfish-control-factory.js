@@ -87,6 +87,17 @@ function setScalarAttribute(el, name, value) {
     }
 }
 
+function parseChoiceIndex(raw, length) {
+    if (typeof raw === 'number') {
+        return Number.isInteger(raw) && raw >= 0 && raw < length ? raw : -1
+    }
+    if (typeof raw !== 'string') return -1
+    const trimmed = raw.trim()
+    if (!/^\d+$/.test(trimmed)) return -1
+    const idx = Number(trimmed)
+    return Number.isInteger(idx) && idx >= 0 && idx < length ? idx : -1
+}
+
 function readVectorValue(raw, dims) {
     let parsed = raw
     if (typeof parsed === 'string') {
@@ -122,7 +133,12 @@ export class HandfishControlFactory extends ControlFactory {
 
         return {
             element: slider,
-            getValue: () => parseFloat(slider.value),
+            getValue: () => {
+                const raw = slider.value
+                if (typeof raw === 'number') return raw
+                if (typeof raw === 'string') return parseFloat(raw)
+                return Number.NaN
+            },
             setValue: (v) => { slider.value = v }
         }
     }
@@ -163,8 +179,8 @@ export class HandfishControlFactory extends ControlFactory {
         return {
             element: dropdown,
             getValue: () => {
-                const idx = parseInt(dropdown.value, 10)
-                return Number.isInteger(idx) && idx >= 0 ? ownProp(currentChoices[idx], 'value') : undefined
+                const idx = parseChoiceIndex(dropdown.value, currentChoices.length)
+                return idx >= 0 ? ownProp(currentChoices[idx], 'value') : undefined
             },
             setValue: (v) => {
                 for (let i = 0; i < currentChoices.length; i++) {
@@ -176,8 +192,8 @@ export class HandfishControlFactory extends ControlFactory {
                 }
             },
             getSelectedData: () => {
-                const idx = parseInt(dropdown.value, 10)
-                const choice = Number.isInteger(idx) && idx >= 0 ? currentChoices[idx] : null
+                const idx = parseChoiceIndex(dropdown.value, currentChoices.length)
+                const choice = idx >= 0 ? currentChoices[idx] : null
                 const data = ownProp(choice, 'data')
                 return isRecord(data) ? data : {}
             },
@@ -320,8 +336,8 @@ export class HandfishControlFactory extends ControlFactory {
         button.className = 'hf-action-btn'
         const tooltip = ownProp(opts, 'tooltip')
         if (tooltip) {
-            button.classList.add('tooltip')
-            button.dataset.title = safeText(tooltip)
+            button.classList?.add('tooltip')
+            if (button.dataset) button.dataset.title = safeText(tooltip)
         }
 
         return {
