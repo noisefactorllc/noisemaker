@@ -70,6 +70,22 @@ const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !
 const hasOwn = (obj, key) => Boolean(obj && Object.prototype.hasOwnProperty.call(obj, key))
 const ownProp = (obj, key) => (isPlainObject(obj) && hasOwn(obj, key) ? obj[key] : undefined)
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 function formatDiagnosticValue(value) {
     if (typeof value === 'string') return value
     if (value === null) return 'null'
@@ -222,6 +238,9 @@ export function checkDownstreamParticleStateSize(id, def) {
 async function registerCatalogEffect(repoRoot, id, starter = false) {
     const [namespace, name] = id.split('/')
     const modPath = path.join(repoRoot, 'shaders/effects', namespace, name, 'definition.js')
+    if (!isRegularFile(modPath)) {
+        throw new Error(`registerCatalogEffect requires a regular effect module file: ${modPath}`)
+    }
     const exported = (await import(pathToFileURL(modPath).href)).default
     const effect = typeof exported === 'function' ? new exported() : exported
     for (const key of [effect.func, `${namespace}.${effect.func}`, `${namespace}/${name}`]) {
@@ -263,6 +282,9 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('checkCatalogParticles requires a non-empty repoRoot path without NUL bytes')
     }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkCatalogParticles requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const failingById = new Map()
     const addFailure = (id, reason) => {
         if (!failingById.has(id)) failingById.set(id, [])
@@ -270,6 +292,9 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     }
 
     const emitDefPath = path.join(repoRoot, 'shaders/effects/render/pointsEmit/definition.json')
+    if (!isRegularFile(emitDefPath)) {
+        throw new Error(`checkCatalogParticles requires a regular pointsEmit definition file: ${emitDefPath}`)
+    }
     const emitDef = JSON.parse(fs.readFileSync(emitDefPath, 'utf8'))
     for (const problem of checkPointsEmitDefinition(emitDef)) {
         addFailure('render/pointsEmit', problem)
@@ -278,6 +303,9 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     for (const id of [...PARTICLE_ALL_BEHAVIORS, ...PARTICLE_RENDERERS]) {
         const [ns, name] = id.split('/')
         const defPath = path.join(repoRoot, 'shaders/effects', ns, name, 'definition.json')
+        if (!isRegularFile(defPath)) {
+            throw new Error(`checkCatalogParticles requires a regular effect definition file: ${defPath}`)
+        }
         const def = JSON.parse(fs.readFileSync(defPath, 'utf8'))
         for (const problem of checkDownstreamParticleStateSize(id, def)) {
             addFailure(id, problem)
@@ -416,6 +444,10 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
                 : `.${func}().pointsRender()`
             const g = compileGraph(`search synth, render, points, flows\n${pragmaLine}noise(seed: 2).pointsEmit(stateSize: x64)${tail}.write(o0)\nrender(o0)`)
             const emitPass = g.passes.find((p) => p.effectFunc === 'pointsEmit')
+            if (!emitPass) {
+                addFailure('render/pointsEmit', `${editionLabel}: missing compiled pointsEmit pass for ${id}`)
+                continue
+            }
             const scoped = `stateSize_${emitPass.nodeId}`
             const targetPasses = g.passes.filter((p) => p.effectFunc === func)
             if (targetPasses.length === 0) {
@@ -481,12 +513,17 @@ async function main() {
     try {
         ;({ fixture } = parseParticleArgs(process.argv.slice(2)))
     } catch (err) {
-        console.error(err?.message || String(err))
+        console.error(typeof err?.message === 'string' && err.message ? err.message : formatDiagnosticValue(err))
         process.exit(2)
     }
 
     if (fixture) {
-        const def = JSON.parse(fs.readFileSync(path.resolve(fixture), 'utf8'))
+        const fixturePath = path.resolve(fixture)
+        if (!isRegularFile(fixturePath)) {
+            console.error(`FAIL: --fixture path is not a regular file: ${fixture}`)
+            process.exit(1)
+        }
+        const def = JSON.parse(fs.readFileSync(fixturePath, 'utf8'))
         const problems = checkPointsEmitDefinition(def)
         if (problems.length) {
             for (const p of problems) console.error(`FAIL: ${p}`)

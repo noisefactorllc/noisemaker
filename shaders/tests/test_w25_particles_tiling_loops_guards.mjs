@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import {
     checkCatalogParticles,
@@ -144,4 +149,39 @@ test('check-w25-particles formats BigInt, cyclic, Symbol, null-prototype, and th
     assert.ok(downstreamProblems.some((p) => p.includes('1n')), downstreamProblems.join('\n'))
     assert.ok(downstreamProblems.some((p) => p.includes('Symbol(u)')), downstreamProblems.join('\n'))
     assert.ok(downstreamProblems.some((p) => p.includes('256n')), downstreamProblems.join('\n'))
+})
+
+test('check-w25-particles requires existing repoRoot directories and regular definition/fixture files', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-particles-guards-'))
+    const fileRoot = path.join(tmpRoot, 'not-a-dir')
+    const missingRoot = path.join(tmpRoot, 'missing-root')
+    const emptyRepo = path.join(tmpRoot, 'empty-repo')
+    const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../scripts/check-w25-particles.mjs')
+
+    try {
+        fs.writeFileSync(fileRoot, 'not a directory\n')
+        fs.mkdirSync(emptyRepo, { recursive: true })
+
+        await assert.rejects(
+            () => checkCatalogParticles(fileRoot),
+            /requires an existing repoRoot directory/,
+        )
+        await assert.rejects(
+            () => checkCatalogParticles(missingRoot),
+            /requires an existing repoRoot directory/,
+        )
+        await assert.rejects(
+            () => checkCatalogParticles(emptyRepo),
+            /requires a regular pointsEmit definition file/,
+        )
+
+        const dirFixtureRes = spawnSync(process.execPath, [scriptPath, '--fixture', emptyRepo], {
+            encoding: 'utf8',
+            timeout: 15000,
+        })
+        assert.equal(dirFixtureRes.status, 1)
+        assert.match(dirFixtureRes.stderr, /--fixture path is not a regular file/)
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })
