@@ -393,3 +393,46 @@ test('delivery coverage enforces zero-density particle deposit controls while ke
     // Unknown particle deposit ID is refused.
     assert.throws(() => coverage.validateDeliveryCoverage(r, r.expectedEffectIds, refusals, { particleDepositIds: ['points/unknown'] }), /unknown ID/)
 })
+
+test('portable-delivery-cases rejects duplicate IDs, sparse/inherited collection differences, and sparse rename arrays or shaders', () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const read = name => JSON.parse(fs.readFileSync(new URL('./fixtures/portable/' + name + '.json', import.meta.url), 'utf8'))
+
+    assert.throws(() => pairMovedIds(['vj/foo', 'vj/foo'], ['synth/foo']), /duplicate catalog ID/)
+    assert.throws(() => pairMovedIds(['vj/foo'], ['synth/foo', 'synth/foo']), /duplicate 1\.x reference ID/)
+
+    const [commit] = read('delivery-migrations').collectionCommits
+    const changes = read('catalog-baseline').explainedDifferences.filter(item => item.commit === commit)
+    const [first, ...others] = changes
+
+    const sparseDiffs = new Array(1)
+    Object.setPrototypeOf(sparseDiffs, Object.assign(Object.create(Array.prototype), { 0: first }))
+    assert.throws(() => collectionAdditions(root, commit, sparseDiffs), TypeError)
+    assert.throws(() => collectionAdditions(root, commit, [null]), TypeError)
+    assert.throws(() => collectionAdditions(root, commit, [[]]), TypeError)
+    assert.throws(() => collectionAdditions(root, commit, [...others, Object.create(first)]), /recorded additions/)
+
+    const sparseIntroduced = new Array(1)
+    Object.setPrototypeOf(sparseIntroduced, Object.assign(Object.create(Array.prototype), { 0: 'vj/a' }))
+    const memberA = { id: 'vj/a', name: 'Alpha', shaders: ['glsl:1'] }
+    const memberB = { id: 'vj/b', name: 'Alpha', shaders: ['glsl:1'] }
+    assert.throws(() => renamedCollectionIds(sparseIntroduced, [memberA], [memberB]), TypeError)
+    assert.throws(() => renamedCollectionIds([123], [memberA], [memberB]), TypeError)
+    assert.throws(() => renamedCollectionIds(['malformed'], [memberA], [memberB]), RangeError)
+
+    const sparseRemoved = new Array(1)
+    Object.setPrototypeOf(sparseRemoved, Object.assign(Object.create(Array.prototype), { 0: memberA }))
+    assert.throws(() => renamedCollectionIds(['vj/a'], sparseRemoved, [memberB]), TypeError)
+
+    const sparseAdded = new Array(1)
+    Object.setPrototypeOf(sparseAdded, Object.assign(Object.create(Array.prototype), { 0: memberB }))
+    assert.throws(() => renamedCollectionIds(['vj/a'], [memberA], sparseAdded), TypeError)
+
+    const sparseShaders = new Array(1)
+    Object.setPrototypeOf(sparseShaders, Object.assign(Object.create(Array.prototype), { 0: 'glsl:1' }))
+    assert.throws(() => renamedCollectionIds(['vj/a'], [{ id: 'vj/a', name: 'Alpha', shaders: sparseShaders }], [memberB]), /missing collection shaders/)
+    assert.throws(() => renamedCollectionIds(['vj/a'], [{ id: 'vj/a', name: 'Alpha', shaders: [123] }], [memberB]), /missing collection shaders/)
+    assert.throws(() => renamedCollectionIds(['vj/a'], [{ id: 'vj/a', name: 'Alpha', shaders: [''] }], [memberB]), /missing collection shaders/)
+    assert.throws(() => renamedCollectionIds(['vj/a'], [{ id: 'vj/a', name: 'Alpha', shaders: [Symbol('s')] }], [memberB]), /missing collection shaders/)
+    assert.deepEqual(renamedCollectionIds(['vj/a'], [memberA], [memberB]), ['vj/b'])
+})

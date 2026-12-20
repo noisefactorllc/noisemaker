@@ -15,17 +15,17 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
-function assertEffectIdList(list, label) {
+function assertEffectIdList(list, label, caller = 'pairMovedIds') {
     if (!Array.isArray(list)) {
-        throw new TypeError(`pairMovedIds requires an array of ${label}`)
+        throw new TypeError(`${caller} requires an array of ${label}`)
     }
     for (let i = 0; i < list.length; i++) {
         if (!Object.hasOwn(list, i) || typeof list[i] !== 'string') {
-            throw new TypeError(`pairMovedIds ${label} entries must be strings`)
+            throw new TypeError(`${caller} ${label} entries must be strings`)
         }
         const id = list[i]
         if (!EFFECT_ID_RE.test(id)) {
-            throw new RangeError(`pairMovedIds ${label} entry must match namespace/name (got ${id})`)
+            throw new RangeError(`${caller} ${label} entry must match namespace/name (got ${id})`)
         }
     }
 }
@@ -40,6 +40,8 @@ export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
     assertEffectIdList(retiredIds, 'retiredIds')
     const catalog = new Set(catalogIds)
     const reference = new Set(referenceIds)
+    assert.equal(catalog.size, catalogIds.length, 'duplicate catalog ID')
+    assert.equal(reference.size, referenceIds.length, 'duplicate 1.x reference ID')
     assert.equal(new Set(retiredIds).size, retiredIds.length, 'duplicate retired 1.x ID')
     for (const id of retiredIds) {
         assert.ok(reference.has(id), `${id}: retired ID is not in the 1.x delivery`)
@@ -67,6 +69,11 @@ export function collectionAdditions(root, commit, differences) {
     if (!Array.isArray(differences)) {
         throw new TypeError('collectionAdditions requires an array of differences')
     }
+    for (let i = 0; i < differences.length; i++) {
+        if (!Object.hasOwn(differences, i) || !isPlainRecord(differences[i])) {
+            throw new TypeError('collectionAdditions difference entries must be plain objects')
+        }
+    }
     assert.match(commit, /^[0-9a-f]{40}$/)
     execFileSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: root, stdio: 'pipe' })
     const before = new Set(treeEffectIds(root, commit + '^'))
@@ -74,7 +81,13 @@ export function collectionAdditions(root, commit, differences) {
     const added = after.filter(id => !before.has(id))
     assert.deepEqual(after.filter(id => before.has(id)), [...before], 'the collection commit removed effects')
     assert.ok(added.length && added.every(id => /^(abstract|clouds|flows|fractals|materials|nano|retro|tiles|vj)\//.test(id)), 'expected only collection additions')
-    const recorded = differences.filter(item => item.commit === commit && item.change === 'added').map(item => item.effectId)
+    const recorded = []
+    for (let i = 0; i < differences.length; i++) {
+        const item = differences[i]
+        if (ownProp(item, 'commit') === commit && ownProp(item, 'change') === 'added') {
+            recorded.push(ownProp(item, 'effectId'))
+        }
+    }
     assert.deepEqual(recorded.sort(), added, 'recorded additions differ from the introducing commit')
     return added
 }
@@ -117,19 +130,24 @@ export function renamedCollectionIds(introduced, removed, added) {
     if (!Array.isArray(introduced) || !Array.isArray(removed) || !Array.isArray(added)) {
         throw new TypeError('renamedCollectionIds requires introduced, removed, and added arrays')
     }
+    assertEffectIdList(introduced, 'introduced', 'renamedCollectionIds')
     assert.ok(removed.length && removed.length === added.length, 'expected only collection renames')
     const byTitle = members => {
         const titles = new Map()
-        for (const member of members) {
-            if (!isPlainRecord(member)) {
+        for (let i = 0; i < members.length; i++) {
+            if (!Object.hasOwn(members, i) || !isPlainRecord(members[i])) {
                 throw new TypeError('renamedCollectionIds member must be a plain object')
             }
+            const member = members[i]
             const id = ownProp(member, 'id')
             const name = ownProp(member, 'name')
             const shaders = ownProp(member, 'shaders')
             assert.ok(typeof id === 'string' && EFFECT_ID_RE.test(id), `${String(id)}: missing collection ID`)
             assert.ok(typeof name === 'string' && name.trim(), `${id}: missing collection title`)
             assert.ok(Array.isArray(shaders) && shaders.length, `${id}: missing collection shaders`)
+            for (let j = 0; j < shaders.length; j++) {
+                assert.ok(Object.hasOwn(shaders, j) && typeof shaders[j] === 'string' && shaders[j].length > 0, `${id}: missing collection shaders`)
+            }
             const key = id.split('/')[0] + '/' + name
             assert.ok(!titles.has(key), `${key}: ambiguous collection title`)
             titles.set(key, { id, name, shaders })
