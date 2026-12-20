@@ -38,15 +38,17 @@ function ownProp(obj, key) {
 /** The step at a top-level index, and its plan's index. */
 export function stepAt(compiled, stepIndex) {
     let index = 0
-    const plans = Array.isArray(compiled?.plans) ? compiled.plans : []
+    const rawPlans = ownProp(compiled, 'plans')
+    const plans = Array.isArray(rawPlans) ? rawPlans : []
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
         if (!Object.hasOwn(plans, planIndex)) continue
         const plan = plans[planIndex]
-        if (!plan || typeof plan !== 'object' || !Array.isArray(plan.chain)) continue
-        for (let stepPos = 0; stepPos < plan.chain.length; stepPos++) {
-            if (!Object.hasOwn(plan.chain, stepPos)) continue
-            const step = plan.chain[stepPos]
-            if (!step || typeof step !== 'object') continue
+        const chain = ownProp(plan, 'chain')
+        if (!Array.isArray(chain)) continue
+        for (let stepPos = 0; stepPos < chain.length; stepPos++) {
+            if (!Object.hasOwn(chain, stepPos)) continue
+            const step = chain[stepPos]
+            if (!step || typeof step !== 'object' || Array.isArray(step)) continue
             if (index === stepIndex) return { step, planIndex }
             index++
         }
@@ -78,18 +80,21 @@ export function bindingOf(compiled, stepIndex, param) {
     const found = stepAt(compiled, stepIndex)
     if (!found) return null
     const { step, planIndex } = found
-    const source = ownProp(step.randomSources, param)
+    const source = ownProp(ownProp(step, 'randomSources'), param)
     if (source) {
-        if (source.type === 'Ident' && letBindingFor(compiled, step, source.name, planIndex)) {
-            return { kind: 'random', let: source.name, source }
+        const sourceType = ownProp(source, 'type')
+        const sourceName = ownProp(source, 'name')
+        if (sourceType === 'Ident' && letBindingFor(compiled, step, sourceName, planIndex)) {
+            return { kind: 'random', let: sourceName, source }
         }
         return { kind: 'random', source }
     }
-    const value = ownProp(step.args, param)
-    if (value && typeof value === 'object' && value._varRef && letBindingFor(compiled, step, value._varRef, planIndex)) {
-        return { kind: 'random', let: value._varRef }
+    const value = ownProp(ownProp(step, 'args'), param)
+    const varRef = ownProp(value, '_varRef')
+    if (varRef && letBindingFor(compiled, step, varRef, planIndex)) {
+        return { kind: 'random', let: varRef }
     }
-    if (ownProp(step.inheritedSeeds, param)) return { kind: 'inherited-seed' }
+    if (ownProp(ownProp(step, 'inheritedSeeds'), param)) return { kind: 'inherited-seed' }
     return null
 }
 
@@ -118,7 +123,7 @@ function letBindingFor(compiled, step, name, planIndex, scope = null) {
     }
     const v = letFor(compiled, name, planIndex)
     if (!v) return null
-    return { decl: v, written: v.expr, drawn: compiled.letSources.get(v), useKey: null, scope: null }
+    return { decl: v, written: ownProp(v, 'expr'), drawn: compiled.letSources.get(v), useKey: null, scope: null }
 }
 
 // Pairs of (node to write, node that drew) for every random call a value
@@ -127,36 +132,46 @@ function randomCalls(compiled, step, written, drawn, planIndex, pairs, seenLets,
     if (!written || typeof written !== 'object' || seenNodes.has(written)) return
     seenNodes.add(written)
     if (Array.isArray(written)) {
-        written.forEach((w, i) => randomCalls(compiled, step, w, drawn?.[i], planIndex, pairs, seenLets, scope, useKey, seenNodes))
+        for (let i = 0; i < written.length; i++) {
+            if (!Object.hasOwn(written, i)) continue
+            const drawnItem = Array.isArray(drawn) && Object.hasOwn(drawn, i) ? drawn[i] : undefined
+            randomCalls(compiled, step, written[i], drawnItem, planIndex, pairs, seenLets, scope, useKey, seenNodes)
+        }
         return
     }
-    const letName = written.type === 'Ident' ? written.name : drawn?._varRef
-    if (letName && (written.type === 'Ident' || drawn?._varRef)) {
+    const writtenType = ownProp(written, 'type')
+    const drawnVarRef = ownProp(drawn, '_varRef')
+    const letName = writtenType === 'Ident' ? ownProp(written, 'name') : drawnVarRef
+    if (letName && (writtenType === 'Ident' || drawnVarRef)) {
         const binding = letBindingFor(compiled, step, letName, planIndex, scope)
         if (binding && !seenLets.has(binding)) {
             seenLets.add(binding)
             randomCalls(compiled, step, binding.written, binding.drawn, planIndex, pairs, seenLets, binding.scope, binding.useKey, seenNodes)
         }
-        if (written.type === 'Ident') return
+        if (writtenType === 'Ident') return
     }
-    if (written.type === 'Random') pairs.push({ written, drawn: drawn || written, origin: written._origin || written, useKey })
+    if (writtenType === 'Random') {
+        pairs.push({ written, drawn: drawn || written, origin: ownProp(written, '_origin') || written, useKey })
+    }
     for (const key of Object.keys(written)) {
         if (key === 'loc' || key === '_varRef') continue
         const child = written[key]
-        if (child && typeof child === 'object') randomCalls(compiled, step, child, drawn?.[key], planIndex, pairs, seenLets, scope, useKey, seenNodes)
+        const drawnChild = drawn && typeof drawn === 'object' && Object.hasOwn(drawn, key) ? drawn[key] : undefined
+        if (child && typeof child === 'object') randomCalls(compiled, step, child, drawnChild, planIndex, pairs, seenLets, scope, useKey, seenNodes)
     }
 }
 
 function stepCallsOf(compiled, step, planIndex, param) {
     const pairs = []
-    const stepUseKey = step.partUseKey ?? null
-    const source = ownProp(step.randomSources, param)
+    const stepUseKey = ownProp(step, 'partUseKey') ?? null
+    const source = ownProp(ownProp(step, 'randomSources'), param)
     if (source) {
         randomCalls(compiled, step, source, source, planIndex, pairs, new Set(), null, stepUseKey)
     } else {
-        const value = ownProp(step.args, param)
-        if (value && typeof value === 'object' && value._varRef) {
-            randomCalls(compiled, step, { type: 'Ident', name: value._varRef }, null, planIndex, pairs, new Set(), null, stepUseKey)
+        const value = ownProp(ownProp(step, 'args'), param)
+        const varRef = ownProp(value, '_varRef')
+        if (varRef) {
+            randomCalls(compiled, step, { type: 'Ident', name: varRef }, null, planIndex, pairs, new Set(), null, stepUseKey)
         }
     }
     return pairs
@@ -229,8 +244,9 @@ function collectReferencedPartNames(node, partNames, out, seen = new Set()) {
         }
         return
     }
-    if (node.type === 'Ident' && partNames.has(node.name)) {
-        out.add(node.name)
+    const nodeName = ownProp(node, 'name')
+    if (ownProp(node, 'type') === 'Ident' && partNames.has(nodeName)) {
+        out.add(nodeName)
         return
     }
     for (const key of Object.keys(node)) {
@@ -248,10 +264,11 @@ function collectUseCounts(node, partNames, counts, seen = new Set()) {
         }
         return
     }
-    if (node.type === 'PartDecl') return
-    if (node.type === 'Use') {
+    const nodeType = ownProp(node, 'type')
+    if (nodeType === 'PartDecl') return
+    if (nodeType === 'Use') {
         const targets = new Set()
-        collectReferencedPartNames(node.target, partNames, targets)
+        collectReferencedPartNames(ownProp(node, 'target'), partNames, targets)
         for (const name of targets) counts.set(name, (counts.get(name) || 0) + 1)
     }
     for (const key of Object.keys(node)) {
@@ -280,25 +297,28 @@ export function owningPart(compiled, target) {
  * and through conditional (`maybe` / `if`) branches in the program source.
  */
 export function partInstanceCount(compiled, partName) {
-    const rawParts = Array.isArray(compiled?.parts) ? compiled.parts : []
+    const maybeParts = ownProp(compiled, 'parts')
+    const rawParts = Array.isArray(maybeParts) ? maybeParts : []
     const parts = []
     for (let i = 0; i < rawParts.length; i++) {
         if (!Object.hasOwn(rawParts, i)) continue
         const p = rawParts[i]
-        if (p && typeof p === 'object' && typeof p.name === 'string') parts.push(p)
+        if (typeof ownProp(p, 'name') === 'string') parts.push(p)
     }
     if (!parts.length) return 0
-    const partNames = new Set(parts.map(p => p.name))
+    const partNames = new Set(parts.map(p => ownProp(p, 'name')))
     if (!partNames.has(partName)) return 0
 
     const topCounts = new Map()
-    const planList = Array.isArray(compiled.planOrder)
-        ? compiled.planOrder
-        : (Array.isArray(compiled.plans) ? compiled.plans : [])
+    const planOrder = ownProp(compiled, 'planOrder')
+    const plans = ownProp(compiled, 'plans')
+    const planList = Array.isArray(planOrder)
+        ? planOrder
+        : (Array.isArray(plans) ? plans : [])
     const sources = []
     for (let i = 0; i < planList.length; i++) {
         if (!Object.hasOwn(planList, i)) continue
-        const src = planList[i]?.source
+        const src = ownProp(planList[i], 'source')
         if (src) sources.push(src)
     }
     collectUseCounts(sources, partNames, topCounts)
@@ -306,8 +326,8 @@ export function partInstanceCount(compiled, partName) {
     const partCounts = new Map()
     for (const part of parts) {
         const counts = new Map()
-        collectUseCounts(part.body, partNames, counts)
-        partCounts.set(part.name, counts)
+        collectUseCounts(ownProp(part, 'body'), partNames, counts)
+        partCounts.set(ownProp(part, 'name'), counts)
     }
 
     const memo = new Map()
@@ -334,21 +354,24 @@ function sharedByUses(compiled, origin) {
     if (!part) return false
     if (partInstanceCount(compiled, part.name) > 1) return true
     const uses = new Set()
-    visitPlanSteps(compiled.plans, null, (step, planIndex) => {
-        const stepUseKey = step.partUseKey ?? null
-        if (step.sourceCall === origin) uses.add(stepUseKey ?? '')
-        for (const source of Object.values(step.randomSources || {})) {
+    visitPlanSteps(ownProp(compiled, 'plans'), null, (step, planIndex) => {
+        const stepUseKey = ownProp(step, 'partUseKey') ?? null
+        if (ownProp(step, 'sourceCall') === origin) uses.add(stepUseKey ?? '')
+        const randomSources = ownProp(step, 'randomSources')
+        const stepArgs = ownProp(step, 'args')
+        for (const source of Object.values(randomSources && typeof randomSources === 'object' && !Array.isArray(randomSources) ? randomSources : {})) {
             const found = []
             randomCalls(compiled, step, source, source, planIndex, found, new Set(), null, stepUseKey)
             for (const pair of found) {
                 if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
             }
         }
-        for (const [param, value] of Object.entries(step.args || {})) {
-            if (ownProp(step.randomSources, param)) continue
-            if (value && typeof value === 'object' && value._varRef) {
+        for (const [param, value] of Object.entries(stepArgs && typeof stepArgs === 'object' && !Array.isArray(stepArgs) ? stepArgs : {})) {
+            if (ownProp(randomSources, param)) continue
+            const varRef = ownProp(value, '_varRef')
+            if (varRef) {
                 const found = []
-                randomCalls(compiled, step, { type: 'Ident', name: value._varRef }, null, planIndex, found, new Set(), null, stepUseKey)
+                randomCalls(compiled, step, { type: 'Ident', name: varRef }, null, planIndex, found, new Set(), null, stepUseKey)
                 for (const pair of found) {
                     if (pair.origin === origin) uses.add(pair.useKey ?? stepUseKey ?? '')
                 }
@@ -367,20 +390,24 @@ function sharedByUses(compiled, origin) {
 export function pinParameter(compiled, stepIndex, param) {
     const { step, pairs } = callsOf(compiled, stepIndex, param)
     if (pairs.length === 0) {
-        if (!ownProp(step.inheritedSeeds, param)) return false
-        const sourceCall = step.sourceCall
+        const inheritedSeeds = ownProp(step, 'inheritedSeeds')
+        if (!ownProp(inheritedSeeds, param)) return false
+        const sourceCall = ownProp(step, 'sourceCall')
         if (sourceCall && sharedByUses(compiled, sourceCall)) {
             throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
-        delete step.inheritedSeeds[param]
-        step.authoredSeeds = [...(Array.isArray(step.authoredSeeds) ? step.authoredSeeds : []), param]
+        delete inheritedSeeds[param]
+        const authoredSeeds = ownProp(step, 'authoredSeeds')
+        const pinnedSeeds = ownProp(step, 'pinnedSeeds')
+        step.authoredSeeds = [...(Array.isArray(authoredSeeds) ? authoredSeeds : []), param]
         // Pinned here, on this element: a save writes it where a let is called.
-        step.pinnedSeeds = [...(Array.isArray(step.pinnedSeeds) ? step.pinnedSeeds : []), param]
-        if (sourceCall && typeof sourceCall === 'object') {
-            const existingKwargs = sourceCall.kwargs && typeof sourceCall.kwargs === 'object' && !Array.isArray(sourceCall.kwargs)
-                ? sourceCall.kwargs
+        step.pinnedSeeds = [...(Array.isArray(pinnedSeeds) ? pinnedSeeds : []), param]
+        if (sourceCall && typeof sourceCall === 'object' && !Array.isArray(sourceCall)) {
+            const rawKwargs = ownProp(sourceCall, 'kwargs')
+            const existingKwargs = rawKwargs && typeof rawKwargs === 'object' && !Array.isArray(rawKwargs)
+                ? rawKwargs
                 : {}
-            sourceCall.kwargs = { ...existingKwargs, [param]: { type: 'Number', value: ownProp(step.args, param) } }
+            sourceCall.kwargs = { ...existingKwargs, [param]: { type: 'Number', value: ownProp(ownProp(step, 'args'), param) } }
         }
         return true
     }
@@ -393,17 +420,19 @@ export function pinParameter(compiled, stepIndex, param) {
     // failed pin leaves the compiled program untouched.
     const updates = []
     for (const { written, drawn, origin } of pairs) {
-        if (ownProp(written.kwargs, 'seed') !== undefined) continue
-        if (drawn._draw === undefined) throw new Error(`'${formatValue(param)}' has a random call that has not drawn`)
-        updates.push({ written, origin, seed: pinSeed(drawn._draw) })
+        if (ownProp(ownProp(written, 'kwargs'), 'seed') !== undefined) continue
+        const draw = ownProp(drawn, '_draw')
+        if (draw === undefined) throw new Error(`'${formatValue(param)}' has a random call that has not drawn`)
+        updates.push({ written, origin, seed: pinSeed(draw) })
     }
     for (const { written, origin, seed } of updates) {
         // Written both where the compiled step keeps it and in the source
         // statement, which the unparser writes for parts and maybes.
         for (const node of new Set([written, origin])) {
-            if (!node || typeof node !== 'object') continue
-            const existingKwargs = node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs)
-                ? node.kwargs
+            if (!node || typeof node !== 'object' || Array.isArray(node)) continue
+            const rawKwargs = ownProp(node, 'kwargs')
+            const existingKwargs = rawKwargs && typeof rawKwargs === 'object' && !Array.isArray(rawKwargs)
+                ? rawKwargs
                 : {}
             node.kwargs = { ...existingKwargs, seed: { type: 'Number', value: seed } }
         }
@@ -436,8 +465,9 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
     for (const { written, origin } of pairs) {
         if (kept.has(origin)) continue
         for (const node of new Set([written, origin])) {
-            if (!node || typeof node !== 'object' || ownProp(node.kwargs, 'seed') === undefined) continue
-            const rest = { ...node.kwargs }
+            const kwargs = ownProp(node, 'kwargs')
+            if (!node || typeof node !== 'object' || Array.isArray(node) || ownProp(kwargs, 'seed') === undefined) continue
+            const rest = { ...kwargs }
             delete rest.seed
             if (Object.keys(rest).length) node.kwargs = rest
             else delete node.kwargs
