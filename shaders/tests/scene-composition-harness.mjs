@@ -11,9 +11,13 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 export const REPO_ROOT = resolve(__dirname, '../..')
 
+function formatVal(value) {
+    return typeof value === 'symbol' ? value.toString() : String(value)
+}
+
 // Rejections are exercised by the language tests and surface check.
 export function isRenderableFixture(name) {
-    return name.endsWith('.dsl') && !name.includes('-invalid') && !name.includes('-errors') && name !== 'replicate-volume-error.dsl'
+    return typeof name === 'string' && name.endsWith('.dsl') && !name.includes('-invalid') && !name.includes('-errors') && name !== 'replicate-volume-error.dsl'
 }
 
 // The two polished faces catch a directional highlight at equal angles.
@@ -37,7 +41,7 @@ scene(
 ).write(o0)
 render(o0)`
 
-const MIME = {
+const MIME = Object.freeze(Object.assign(Object.create(null), {
     '.html': 'text/html',
     '.js': 'application/javascript',
     '.mjs': 'application/javascript',
@@ -47,15 +51,15 @@ const MIME = {
     '.dsl': 'text/plain',
     '.glsl': 'text/plain',
     '.wgsl': 'text/plain',
-}
+}))
 
 function parseIntOption(raw, flag, minValue) {
     if (typeof raw !== 'string' || !/^\d+$/.test(raw.trim())) {
-        throw new RangeError(`${flag} must be a ${minValue > 0 ? 'positive' : 'non-negative'} integer (got ${String(raw)})`)
+        throw new RangeError(`${flag} must be a ${minValue > 0 ? 'positive' : 'non-negative'} integer (got ${formatVal(raw)})`)
     }
     const parsed = Number(raw.trim())
     if (!Number.isSafeInteger(parsed) || parsed < minValue) {
-        throw new RangeError(`${flag} must be a ${minValue > 0 ? 'positive' : 'non-negative'} integer (got ${String(raw)})`)
+        throw new RangeError(`${flag} must be a ${minValue > 0 ? 'positive' : 'non-negative'} integer (got ${formatVal(raw)})`)
     }
     return parsed
 }
@@ -64,8 +68,8 @@ export function parseRunnerArgs(argv) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseRunnerArgs requires an argument array')
     }
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseRunnerArgs entries must be strings')
         }
     }
@@ -80,6 +84,9 @@ export function parseRunnerArgs(argv) {
     const requireValue = (flag, raw) => {
         if (raw === undefined || raw.trim() === '' || /^-[A-Za-z-]/.test(raw)) {
             throw new Error(`${flag} requires a value`)
+        }
+        if (raw.includes('\0')) {
+            throw new Error(`${flag} value must be without NUL bytes`)
         }
         return raw
     }
@@ -114,7 +121,7 @@ export function parseRunnerArgs(argv) {
         }
     }
     if (out.backend !== 'webgl2' && out.backend !== 'webgpu') {
-        throw new Error(`--backend must be webgl2 or webgpu (got ${String(out.backend)})`)
+        throw new Error(`--backend must be webgl2 or webgpu (got ${formatVal(out.backend)})`)
     }
     return out
 }
@@ -151,7 +158,8 @@ export function startStaticServer() {
             try {
                 const data = await readFile(filePath)
                 const ext = extname(filePath)
-                res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' })
+                const contentType = Object.hasOwn(MIME, ext) ? MIME[ext] : 'application/octet-stream'
+                res.writeHead(200, { 'Content-Type': contentType })
                 res.end(data)
             } catch {
                 res.writeHead(404)
@@ -187,11 +195,11 @@ export async function withSceneBrowser(fn) {
 }
 
 export async function openCleanPage(browser, port) {
-    if (!browser || typeof browser !== 'object' || typeof browser.newContext !== 'function') {
+    if (!browser || typeof browser !== 'object' || Array.isArray(browser) || typeof browser.newContext !== 'function') {
         throw new TypeError('openCleanPage requires a Playwright browser instance')
     }
     if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
-        throw new RangeError(`openCleanPage requires a valid TCP port (got ${String(port)})`)
+        throw new RangeError(`openCleanPage requires a valid TCP port (got ${formatVal(port)})`)
     }
     const context = await browser.newContext({ viewport: { width: 320, height: 240 } })
     const page = await context.newPage()

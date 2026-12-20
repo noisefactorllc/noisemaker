@@ -15,6 +15,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PROJECT_ROOT = path.resolve(__dirname, '../..')
 const EFFECTS_DIR = path.join(PROJECT_ROOT, 'shaders', 'effects')
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatVal(value) {
+    return typeof value === 'symbol' ? value.toString() : String(value)
+}
+
 function isRgbaBuffer(value) {
     return Array.isArray(value) || (
         ArrayBuffer.isView(value) &&
@@ -38,18 +55,22 @@ export function summarizeReadbackData(data, width, height) {
         throw new TypeError('summarizeReadbackData requires an array or typed-array RGBA buffer')
     }
     if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
-        throw new RangeError(`summarizeReadbackData requires positive safe-integer dimensions (got ${width}x${height})`)
+        throw new RangeError(`summarizeReadbackData requires positive safe-integer dimensions (got ${formatVal(width)}x${formatVal(height)})`)
     }
     const expectedLen = width * height * 4
-    if (data.length !== expectedLen) {
+    if (!Number.isSafeInteger(expectedLen) || data.length !== expectedLen) {
         throw new RangeError(`summarizeReadbackData buffer length ${data.length} !== ${expectedLen}`)
     }
     const step = Math.max(1, Math.floor((width * height) / 4096))
+    const isArr = Array.isArray(data)
     let nonZero = 0
     let nonTransparent = 0
     const distinct = new Set()
     let samples = 0
     for (let i = 0; i < data.length; i += step * 4) {
+        if (isArr && (!Object.hasOwn(data, i) || !Object.hasOwn(data, i + 1) || !Object.hasOwn(data, i + 2) || !Object.hasOwn(data, i + 3))) {
+            throw new RangeError(`Sparse RGBA sample at index ${i}`)
+        }
         const r = data[i]
         const g = data[i + 1]
         const b = data[i + 2]
@@ -76,40 +97,67 @@ export function summarizeReadbackData(data, width, height) {
 }
 
 export function classifyValidationResult(input) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    if (!isPlainRecord(input)) {
         throw new TypeError('classifyValidationResult requires a result object')
     }
-    const { compileResult, readback, errors = [] } = input
-    const errorList = Array.isArray(errors) ? errors : []
-    const pageErr = errorList.some(e => e?.type === 'pageerror')
+    const compileResult = ownProp(input, 'compileResult')
+    const readback = ownProp(input, 'readback')
+    const rawErrors = ownOr(input, 'errors', [])
+    const errorList = []
+    if (Array.isArray(rawErrors)) {
+        for (let i = 0; i < rawErrors.length; i++) {
+            if (Object.hasOwn(rawErrors, i)) errorList.push(rawErrors[i])
+        }
+    }
+    const pageErr = errorList.some(e => ownProp(e, 'type') === 'pageerror')
     const wgslErr = errorList.some(e => {
-        const text = typeof e?.text === 'string' ? e.text : ''
-        return text.includes('compilation failed') ||
+        const text = ownProp(e, 'text')
+        return typeof text === 'string' && (
+            text.includes('compilation failed') ||
             text.includes('reserved keyword') ||
             (text.includes('uncaptured') && text.includes('WebGPU'))
+        )
     })
-    const compileOk = compileResult?.status === 'ok'
-    const readbackMissing = compileOk && (!readback || readback.ok !== true || Boolean(readback.err))
-    const readbackNonFinite = compileOk && readback?.ok === true && (
-        typeof readback.nonZeroFrac !== 'number' || !Number.isFinite(readback.nonZeroFrac) ||
-        typeof readback.nonTransparentFrac !== 'number' || !Number.isFinite(readback.nonTransparentFrac)
+    const compileOk = ownProp(compileResult, 'status') === 'ok'
+    const readbackOk = ownProp(readback, 'ok') === true
+    const readbackErr = ownProp(readback, 'err')
+    const nonZeroFrac = ownProp(readback, 'nonZeroFrac')
+    const nonTransparentFrac = ownProp(readback, 'nonTransparentFrac')
+    const readbackMissing = compileOk && (!isPlainRecord(readback) || !readbackOk || Boolean(readbackErr))
+    const readbackNonFinite = compileOk && readbackOk && (
+        typeof nonZeroFrac !== 'number' || !Number.isFinite(nonZeroFrac) ||
+        typeof nonTransparentFrac !== 'number' || !Number.isFinite(nonTransparentFrac)
     )
-    const renderFailed = compileOk && readback?.ok === true && !readbackNonFinite &&
-        readback.nonZeroFrac < 0.001 && readback.nonTransparentFrac < 0.001
+    const renderFailed = compileOk && readbackOk && !readbackNonFinite &&
+        nonZeroFrac < 0.001 && nonTransparentFrac < 0.001
     const failed = !compileOk || pageErr || wgslErr || readbackMissing || readbackNonFinite || renderFailed
     return { failed, pageErr, wgslErr, readbackMissing, readbackNonFinite, renderFailed }
 }
 
 export function isIosurfaceRetryable(result) {
-    if (!result || !result.failed) return false
-    const errors = Array.isArray(result.errors) ? result.errors : []
-    const onlyIosurface = errors.length > 0 &&
-        errors.every(e =>
-            e?.type !== 'pageerror' &&
-            typeof e?.text === 'string' &&
-            (e.text.includes('IOSurface') || e.text.includes('Invalid CommandBuffer'))
-        )
-    return onlyIosurface || Boolean(result.readback?.err)
+    if (!isPlainRecord(result) || !ownProp(result, 'failed')) return false
+    const rawErrors = ownProp(result, 'errors')
+    let onlyIosurface = false
+    if (Array.isArray(rawErrors) && rawErrors.length > 0) {
+        onlyIosurface = true
+        for (let i = 0; i < rawErrors.length; i++) {
+            if (!Object.hasOwn(rawErrors, i)) {
+                onlyIosurface = false
+                break
+            }
+            const e = rawErrors[i]
+            const text = ownProp(e, 'text')
+            if (
+                ownProp(e, 'type') === 'pageerror' ||
+                typeof text !== 'string' ||
+                (!text.includes('IOSurface') && !text.includes('Invalid CommandBuffer'))
+            ) {
+                onlyIosurface = false
+                break
+            }
+        }
+    }
+    return onlyIosurface || Boolean(ownProp(ownProp(result, 'readback'), 'err'))
 }
 
 function listEffects() {

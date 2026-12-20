@@ -7,34 +7,80 @@ import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import { isReadbackPerformanceWarning, matchesTargetEffectPass, midiNoteOnMessages } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { presentedFramePlan, validatePresentedFrame, validateExecutionRefusal } from './portable-presented-frames.mjs'
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatVal(value) {
+    return typeof value === 'symbol' ? value.toString() : String(value)
+}
+
+const BUNDLE_CONTENT_TYPES = Object.freeze(Object.assign(Object.create(null), {
+    '.js': 'text/javascript',
+    '.json': 'application/json',
+    '.wgsl': 'text/plain',
+    '.glsl': 'text/plain',
+}))
+
 /** Render one frozen catalog case, observing the actual presentation calls. */
 export async function renderCatalogCase(options) {
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainRecord(options)) {
         throw new TypeError('renderCatalogCase requires a plain options object')
     }
-    const { browser, baseUrl, repoRoot, mode, backend, effectId, renderCase, bundles, coreBundles = bundles, artifactDir, timeoutMs = 60000, expectedRefusal, extensionNamespace, allowEmpty = false, returnPixels = false } = options
-    assert.ok(['native', 'modules', 'bundles'].includes(mode), `unsupported loading mode ${mode}`)
-    assert.ok(['webgl2', 'webgpu'].includes(backend), `unsupported backend ${backend}`)
+    const browser = ownProp(options, 'browser')
+    const baseUrl = ownProp(options, 'baseUrl')
+    const repoRoot = ownProp(options, 'repoRoot')
+    const mode = ownProp(options, 'mode')
+    const backend = ownProp(options, 'backend')
+    const effectId = ownProp(options, 'effectId')
+    const renderCase = ownProp(options, 'renderCase')
+    const bundles = ownProp(options, 'bundles')
+    const rawCoreBundles = ownProp(options, 'coreBundles')
+    const coreBundles = rawCoreBundles === undefined ? bundles : rawCoreBundles
+    const artifactDir = ownProp(options, 'artifactDir')
+    const timeoutMs = ownOr(options, 'timeoutMs', 60000)
+    const expectedRefusal = ownProp(options, 'expectedRefusal')
+    const extensionNamespace = ownProp(options, 'extensionNamespace')
+    const allowEmpty = ownOr(options, 'allowEmpty', false)
+    const returnPixels = ownOr(options, 'returnPixels', false)
+    assert.ok(['native', 'modules', 'bundles'].includes(mode), `unsupported loading mode ${formatVal(mode)}`)
+    assert.ok(['webgl2', 'webgpu'].includes(backend), `unsupported backend ${formatVal(backend)}`)
     if (repoRoot !== undefined && (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0'))) {
         throw new TypeError('renderCatalogCase repoRoot must be a non-empty path without NUL bytes')
     }
     if (mode === 'native' && !repoRoot) {
         throw new TypeError('renderCatalogCase native mode requires repoRoot')
     }
-    if (!renderCase || typeof renderCase !== 'object' || Array.isArray(renderCase) || !Array.isArray(renderCase.effects)) {
+    const caseEffects = ownProp(renderCase, 'effects')
+    if (!isPlainRecord(renderCase) || !Array.isArray(caseEffects)) {
         throw new TypeError('renderCatalogCase requires a renderCase object with an effects array')
     }
-    assert.ok(renderCase.effects.includes(effectId), `${effectId}: absent from the case`)
-    if (!Array.isArray(renderCase.resolution) || renderCase.resolution.length !== 2 || !renderCase.resolution.every(n => Number.isSafeInteger(n) && n > 0)) {
+    assert.ok(caseEffects.includes(effectId), `${formatVal(effectId)}: absent from the case`)
+    const caseResolution = ownProp(renderCase, 'resolution')
+    if (
+        !Array.isArray(caseResolution) || caseResolution.length !== 2 ||
+        !Object.hasOwn(caseResolution, 0) || !Object.hasOwn(caseResolution, 1) ||
+        !Number.isSafeInteger(caseResolution[0]) || caseResolution[0] <= 0 ||
+        !Number.isSafeInteger(caseResolution[1]) || caseResolution[1] <= 0
+    ) {
         throw new RangeError('renderCatalogCase requires a positive safe integer [width, height] resolution')
     }
     const plan = presentedFramePlan(renderCase)
-    const packages = mode === 'native' ? renderCase.effects.map(id => {
+    const packages = mode === 'native' ? caseEffects.map(id => {
         const loaded = readDefinitionJson(path.join(repoRoot, 'shaders/effects', id), { catalog: true })
         assert.deepEqual(loaded.diagnostics, [], `${id}: native package was refused`)
         return { id, definition: loaded.definition, shaders: loaded.shaders }
     }) : []
-    const [width, height] = renderCase.resolution
+    const [width, height] = caseResolution
     assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0, 'A bounded render timeout is required')
     const page = await browser.newPage({ viewport: { width, height } })
     let timedOut = false
@@ -78,14 +124,15 @@ export async function renderCatalogCase(options) {
             await page.route(`${baseUrl}${prefix}**`, async route => {
                 const relative = decodeURIComponent(new URL(route.request().url()).pathname.slice(prefix.length))
                 const [kind, ...parts] = relative.split('/')
-                const bundleRoot = roots[kind]
+                const bundleRoot = Object.hasOwn(roots, kind) ? roots[kind] : undefined
                 const file = bundleRoot && path.resolve(bundleRoot, ...parts)
                 if (!bundleRoot || !file.startsWith(`${bundleRoot}${path.sep}`) || !fs.existsSync(file) ||
                     !fs.realpathSync(file).startsWith(`${bundleRoot}${path.sep}`) || !fs.statSync(file).isFile()) {
                     await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
                     return
                 }
-                const contentType = { '.js': 'text/javascript', '.json': 'application/json', '.wgsl': 'text/plain', '.glsl': 'text/plain' }[path.extname(file)] ?? 'application/octet-stream'
+                const ext = path.extname(file)
+                const contentType = Object.hasOwn(BUNDLE_CONTENT_TYPES, ext) ? BUNDLE_CONTENT_TYPES[ext] : 'application/octet-stream'
                 await route.fulfill({ path: file, contentType })
             })
             engine.core = `${baseUrl}${prefix}core/shaders/noisemaker-shaders-core.esm.js`

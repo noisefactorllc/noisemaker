@@ -1,6 +1,18 @@
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 // import { Effect } from '../src/runtime/effect.js';
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function formatVal(value) {
+    return typeof value === 'symbol' ? value.toString() : String(value)
+}
+
 /**
  * Test Harness for individual Effects.
  * Simulates the runtime environment for an effect.
@@ -54,9 +66,10 @@ export class EffectHarness {
         }
 
         // Initialize default uniforms from globals
-        if (this.instance.globals && typeof this.instance.globals === 'object' && !Array.isArray(this.instance.globals)) {
-            Object.entries(this.instance.globals).forEach(([key, spec]) => {
-                if (spec && typeof spec === 'object') {
+        const globals = ownProp(this.instance, 'globals')
+        if (isPlainRecord(globals)) {
+            Object.entries(globals).forEach(([key, spec]) => {
+                if (isPlainRecord(spec) && Object.hasOwn(spec, 'default')) {
                     this.context.uniforms[key] = spec.default
                 }
             })
@@ -69,7 +82,7 @@ export class EffectHarness {
 
     update(dt = 0.016) {
         if (typeof dt !== 'number' || !Number.isFinite(dt) || dt < 0) {
-            throw new RangeError(`EffectHarness.update requires a non-negative finite dt (got ${String(dt)})`)
+            throw new RangeError(`EffectHarness.update requires a non-negative finite dt (got ${formatVal(dt)})`)
         }
         if (!this.instance || typeof this.instance !== 'object') {
             throw new TypeError('EffectHarness requires an effect instance before update()')
@@ -79,7 +92,10 @@ export class EffectHarness {
 
         let runtimeUniforms = {}
         if (typeof this.instance.onUpdate === 'function') {
-            runtimeUniforms = this.instance.onUpdate(this.context) || {}
+            const updated = this.instance.onUpdate(this.context)
+            if (isPlainRecord(updated)) {
+                runtimeUniforms = updated
+            }
         }
 
         // Merge runtime uniforms with global uniforms

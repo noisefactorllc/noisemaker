@@ -24,6 +24,10 @@ const VALID_BACKENDS = new Set(['glsl', 'wgsl'])
 
 const WARM_DIR = join(tmpdir(), 'noisemaker-repro-warm')
 
+function formatVal(value) {
+    return typeof value === 'symbol' ? value.toString() : String(value)
+}
+
 export function isDirectEntry(argv1 = process.argv[1]) {
     if (!argv1) return false
     try {
@@ -37,8 +41,8 @@ export function parseReproArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseReproArgs requires an argument array')
     }
-    for (const item of argv) {
-        if (typeof item !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }
@@ -75,7 +79,7 @@ export function parseReproArgs(argv = process.argv.slice(2)) {
 
 export function buildReproUrl(backend) {
     if (typeof backend !== 'string' || !VALID_BACKENDS.has(backend)) {
-        throw new RangeError(`Invalid backend "${String(backend)}": expected glsl or wgsl`)
+        throw new RangeError(`Invalid backend "${formatVal(backend)}": expected glsl or wgsl`)
     }
     return `${VIEWER_BASE}?backend=${backend}&effect=${EFFECT}`
 }
@@ -85,10 +89,11 @@ export function summarizeCompileLines(lines) {
         throw new TypeError('summarizeCompileLines requires an array of strings')
     }
     const parsed = []
-    for (const line of lines) {
-        if (typeof line !== 'string') {
+    for (let i = 0; i < lines.length; i++) {
+        if (!Object.hasOwn(lines, i) || typeof lines[i] !== 'string') {
             throw new TypeError('summarizeCompileLines entries must be strings')
         }
+        const line = lines[i]
         const match = /\btotal=([^\s]+?)(?:ms\b|$)/.exec(line)
         let total = 0
         if (match) {
