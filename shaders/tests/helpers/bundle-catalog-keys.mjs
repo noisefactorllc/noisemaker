@@ -193,8 +193,8 @@ export function assertManifestCompatibility(candidate, reference, options) {
             assert.deepEqual(overlap, [], `${context}: overlapping ${backend} migration keys`)
             const expectedBackend = ownProp(ownProp(expected, effectId), backend)
             const actualBackend = ownProp(ownProp(actual, effectId), backend)
-            assert.ok(expectedBackend && typeof expectedBackend === 'object', `${context}: reference lacks ${backend} entries`)
-            assert.ok(actualBackend && typeof actualBackend === 'object', `${context}: candidate lacks ${backend} entries`)
+            assert.ok(isRecord(expectedBackend), `${context}: reference lacks ${backend} entries`)
+            assert.ok(isRecord(actualBackend), `${context}: candidate lacks ${backend} entries`)
             for (const [program, value] of Object.entries(removedEntries)) {
                 assert.ok(Object.prototype.hasOwnProperty.call(expectedBackend, program),
                     `${context}: stale removal ${backend}.${program} is absent from the reference`)
@@ -211,16 +211,21 @@ export function assertManifestCompatibility(candidate, reference, options) {
                     `${context}: migrated entry ${backend}.${program} is missing`)
                 assert.deepEqual(actualBackend[program], value,
                     `${context}: migrated entry ${backend}.${program} value differs from migration record`)
-                expectedBackend[program] = value
+                Object.defineProperty(expectedBackend, program, {
+                    value: structuredClone(value),
+                    enumerable: true,
+                    writable: true,
+                    configurable: true,
+                })
             }
             expected[effectId][backend] = sortObjectKeys(expectedBackend)
         }
         const fieldEntries = Object.entries(fields)
         if (fieldEntries.length > 0) {
-            const expectedEntry = expected[effectId]
-            const actualEntry = actual[effectId]
-            assert.ok(expectedEntry && typeof expectedEntry === 'object', `${context}: reference lacks manifest entry`)
-            assert.ok(actualEntry && typeof actualEntry === 'object', `${context}: candidate lacks manifest entry`)
+            const expectedEntry = ownProp(expected, effectId)
+            const actualEntry = ownProp(actual, effectId)
+            assert.ok(isRecord(expectedEntry), `${context}: reference lacks manifest entry`)
+            assert.ok(isRecord(actualEntry), `${context}: candidate lacks manifest entry`)
             for (const [field, { from, to }] of fieldEntries) {
                 changeCount += 1
                 assert.ok(Object.prototype.hasOwnProperty.call(expectedEntry, field),
@@ -231,7 +236,12 @@ export function assertManifestCompatibility(candidate, reference, options) {
                     `${context}: migrated field ${field} is absent from the candidate`)
                 assert.deepEqual(actualEntry[field], to,
                     `${context}: migrated field ${field} candidate value differs from migration record`)
-                expectedEntry[field] = structuredClone(to)
+                Object.defineProperty(expectedEntry, field, {
+                    value: structuredClone(to),
+                    enumerable: true,
+                    writable: true,
+                    configurable: true,
+                })
             }
         }
         assert.ok(changeCount > 0, `${context}: migration needs at least one removed, added, or field change`)

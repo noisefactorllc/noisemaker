@@ -287,3 +287,64 @@ test('bundle-catalog-keys formats Symbol/null-proto effectId safely and rejects 
     catSparseAdded.options.migrations[0].added = sparseAdded
     assert.throws(() => assertCatalogKeys(catSparseAdded.candidate, catSparseAdded.reference, catSparseAdded.options), TypeError)
 })
+
+test('assertManifestCompatibility rejects array manifest/backend entries and avoids prototype mutation on __proto__ keys', () => {
+    const arrBackend = manifestFieldFixture()
+    arrBackend.reference['points/example'].glsl = []
+    assert.throws(
+        () => assertManifestCompatibility(arrBackend.candidate, arrBackend.reference, arrBackend.options),
+        /reference lacks glsl entries/,
+    )
+
+    const arrCandBackend = manifestFieldFixture()
+    arrCandBackend.candidate['points/example'].glsl = []
+    assert.throws(
+        () => assertManifestCompatibility(arrCandBackend.candidate, arrCandBackend.reference, arrCandBackend.options),
+        /candidate lacks glsl entries/,
+    )
+
+    const arrEntry = manifestFieldFixture()
+    arrEntry.reference['points/example'] = []
+    assert.throws(
+        () => assertManifestCompatibility(arrEntry.candidate, arrEntry.reference, arrEntry.options),
+        /reference lacks glsl entries/,
+    )
+
+    const protoKey = '__proto__'
+    const protoAdded = manifestFieldFixture()
+    protoAdded.options.migrations[0].added = { glsl: {} }
+    Object.defineProperty(protoAdded.candidate['points/example'].glsl, protoKey, {
+        value: { stage: 'frag' },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+    Object.defineProperty(protoAdded.options.migrations[0].added.glsl, protoKey, {
+        value: { stage: 'frag' },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+    assert.doesNotThrow(() => assertManifestCompatibility(protoAdded.candidate, protoAdded.reference, protoAdded.options))
+
+    const protoField = manifestFieldFixture()
+    Object.defineProperty(protoField.reference['points/example'], protoKey, {
+        value: { a: 1 },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+    Object.defineProperty(protoField.candidate['points/example'], protoKey, {
+        value: { a: 2 },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+    Object.defineProperty(protoField.options.migrations[0].fields, protoKey, {
+        value: { from: { a: 1 }, to: { a: 2 } },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+    assert.doesNotThrow(() => assertManifestCompatibility(protoField.candidate, protoField.reference, protoField.options))
+})
