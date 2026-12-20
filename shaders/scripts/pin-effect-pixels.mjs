@@ -113,7 +113,11 @@ function formatErr(error) {
     try {
         return String(error)
     } catch {
-        return Object.prototype.toString.call(error)
+        try {
+            return Object.prototype.toString.call(error)
+        } catch {
+            return '[object]'
+        }
     }
 }
 
@@ -309,8 +313,10 @@ export async function verifyPinReplacement(repo, name, rawCase, options = {}) {
 /** A case of the file, checked, with what the page renders it from. */
 export function prepareCase(file, name, casePath) {
     const casesObj = ownProp(file, 'cases')
-    const rawCase = name === null ? file : (isPlainRecord(casesObj) && Object.hasOwn(casesObj, name) ? casesObj[name] : undefined)
-    if (!isPlainRecord(rawCase)) throw new Error(`${casePath} has no case ${name}`)
+    const rawCase = name === null
+        ? file
+        : (typeof name === 'string' && isPlainRecord(casesObj) && Object.hasOwn(casesObj, name) ? casesObj[name] : undefined)
+    if (!isPlainRecord(rawCase)) throw new Error(`${formatErr(casePath)} has no case ${formatErr(name)}`)
     const pinCase = migrateHistoricalCase(rawCase)
     // The file the case comes from defines its other fields.
     const rawEffects = ownProp(pinCase, 'effects')
@@ -342,7 +348,12 @@ export function prepareCase(file, name, casePath) {
             if (typeof id !== 'string' || !id.trim() || typeof directory !== 'string' || !directory.trim() || directory.includes('\0')) {
                 throw new Error('pin case portablePackages entries are { id, path }')
             }
-            portablePackages.push({ id, entries: packageEntries(path.join(repoRoot, directory)) })
+            const resolvedDir = path.resolve(repoRoot, directory)
+            const relDir = path.relative(repoRoot, resolvedDir)
+            if (!relDir || relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir)) {
+                throw new Error('pin case portablePackages path must stay within repository')
+            }
+            portablePackages.push({ id, entries: packageEntries(resolvedDir) })
         }
     }
     return { name, pinCase, timelinePlan, width, height, portablePackages }
@@ -647,7 +658,7 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
             if (Object.hasOwn(flags, arg)) {
                 throw new Error(`Duplicate flag: ${arg}\n${PIN_USAGE}`)
             }
-            const next = argv[i + 1]
+            const next = i + 1 < argv.length && Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
             if (typeof next !== 'string' || !next.trim() || next.startsWith('-')) {
                 missingValues.push(arg)
                 continue

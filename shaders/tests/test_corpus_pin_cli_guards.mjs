@@ -156,3 +156,51 @@ test('shaders/scripts/pin-effect-pixels.mjs validates CLI args (rejecting --out 
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('shaders/scripts/pin-effect-pixels.mjs guards out-of-bounds CLI lookahead, throwing toStringTag formatting, and prepareCase key/path confinement', async () => {
+    const mod = await import('../scripts/pin-effect-pixels.mjs')
+
+    // 1. Trailing value flag must not read Array.prototype[argv.length] out of bounds
+    Object.defineProperty(Array.prototype, 3, { value: 'polluted.pin.json', configurable: true, writable: true })
+    try {
+        assert.throws(() => mod.parsePinCliArgs(['--case', 'a.json', '--check']), /--check: no value given/)
+    } finally {
+        delete Array.prototype[3]
+    }
+
+    // 2. Throwing Symbol.toStringTag in checkPinBatch entry or thrown error must not crash catch/log
+    const nullProto = Object.create(null)
+    const throwingTag = Object.create(null)
+    Object.defineProperty(throwingTag, Symbol.toStringTag, {
+        get() {
+            throw new Error('tag boom')
+        },
+    })
+    const logged = []
+    const ok = await mod.checkPinBatch(
+        [throwingTag, 'synth/noise'],
+        async () => { throw throwingTag },
+        async () => {},
+        (line) => logged.push(line),
+    )
+    assert.equal(ok, false)
+    assert.ok(logged.some((l) => l.includes('FAILED [object]:')), logged.join('\n'))
+    assert.ok(logged.some((l) => l.includes('FAILED synth/noise: [object]')), logged.join('\n'))
+
+    // 3. prepareCase handles non-string name and Symbol casePath safely without raw TypeError
+    assert.throws(
+        () => mod.prepareCase({ cases: {} }, nullProto, Symbol('caseFile')),
+        err => err instanceof Error && !(err instanceof TypeError) && err.message.includes('Symbol(caseFile) has no case [object Object]'),
+    )
+
+    // 4. prepareCase confines portablePackages[].path inside repoRoot (no .. traversal)
+    const sampleCase = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/effects/synth/noise/parity-case.json'), 'utf8'))
+    assert.throws(
+        () => mod.prepareCase(
+            { ...sampleCase, portablePackages: [{ id: 'user/escape', path: '../../outside' }] },
+            null,
+            'inline-case.json',
+        ),
+        /within repository|stay within/i,
+    )
+})
