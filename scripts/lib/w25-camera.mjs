@@ -91,6 +91,32 @@ const ownOrDefault = (obj, key, fallback) => {
     const value = ownProp(obj, key)
     return value === undefined ? fallback : value
 }
+const ownArrayElements = (arr) => {
+    if (!Array.isArray(arr)) return []
+    const out = []
+    for (let i = 0; i < arr.length; i++) {
+        if (Object.hasOwn(arr, i)) out.push(arr[i])
+    }
+    return out
+}
+const formatValue = (value) => {
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        return Object.prototype.toString.call(value)
+    }
+}
+const formatControl = (value) => {
+    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return JSON.stringify(value)
+    } catch {
+        return formatValue(value)
+    }
+}
 
 /**
  * Audit a single camera renderer definition and its GLSL/WGSL shaders against
@@ -132,11 +158,11 @@ export function auditCameraRenderer(effectId, input = {}) {
             problems.push(`${effectId}: spec.${name} must be an array`)
             return []
         }
-        return value
+        return ownArrayElements(value)
     }
 
     const rawCaps = ownProp(definition, 'capabilities')
-    const caps = Array.isArray(rawCaps) ? rawCaps : []
+    const caps = ownArrayElements(rawCaps)
     const hasCameraCap = caps.some(c => isPlainObject(c) && ownProp(c, 'id') === PROGRAM_CAMERA_CAPABILITY.id && ownProp(c, 'version') === PROGRAM_CAMERA_CAPABILITY.version)
     if (!hasCameraCap) {
         problems.push(`${effectId}: missing capability ${PROGRAM_CAMERA_CAPABILITY.id}@${PROGRAM_CAMERA_CAPABILITY.version}`)
@@ -145,12 +171,20 @@ export function auditCameraRenderer(effectId, input = {}) {
     const rawGlobals = ownProp(definition, 'globals')
     const globals = isPlainObject(rawGlobals) ? rawGlobals : {}
     for (const key of listRule('forbiddenLegacy')) {
+        if (typeof key !== 'string' || !key) {
+            problems.push(`${effectId}: spec.forbiddenLegacy entries must be non-empty strings`)
+            continue
+        }
         if (Object.hasOwn(globals, key)) {
             problems.push(`${effectId}: legacy camera control '${key}' must be removed`)
         }
     }
 
     for (const key of listRule('requiredVec3')) {
+        if (typeof key !== 'string' || !key) {
+            problems.push(`${effectId}: spec.requiredVec3 entries must be non-empty strings`)
+            continue
+        }
         const g = ownProp(globals, key)
         if (!isPlainObject(g) || ownProp(g, 'type') !== 'vec3') {
             problems.push(`${effectId}: missing vec3 parameter '${key}'`)
@@ -159,11 +193,15 @@ export function auditCameraRenderer(effectId, input = {}) {
         const ui = ownProp(g, 'ui')
         const control = isPlainObject(ui) ? ownProp(ui, 'control') : undefined
         if (control !== 'vector3') {
-            problems.push(`${effectId}: vec3 parameter '${key}' must use ui.control "vector3" (got ${JSON.stringify(control)})`)
+            problems.push(`${effectId}: vec3 parameter '${key}' must use ui.control "vector3" (got ${formatControl(control)})`)
         }
     }
 
     for (const key of listRule('requiredFloats')) {
+        if (typeof key !== 'string' || !key) {
+            problems.push(`${effectId}: spec.requiredFloats entries must be non-empty strings`)
+            continue
+        }
         const g = ownProp(globals, key)
         if (!isPlainObject(g) || ownProp(g, 'type') !== 'float') {
             problems.push(`${effectId}: missing float parameter '${key}'`)
@@ -171,6 +209,10 @@ export function auditCameraRenderer(effectId, input = {}) {
     }
 
     for (const key of listRule('requiredInts')) {
+        if (typeof key !== 'string' || !key) {
+            problems.push(`${effectId}: spec.requiredInts entries must be non-empty strings`)
+            continue
+        }
         const g = ownProp(globals, key)
         if (!isPlainObject(g) || ownProp(g, 'type') !== 'int') {
             problems.push(`${effectId}: missing int parameter '${key}'`)
@@ -181,6 +223,8 @@ export function auditCameraRenderer(effectId, input = {}) {
     if (rotationRange !== undefined && rotationRange !== null) {
         const validRange = Array.isArray(rotationRange) &&
             rotationRange.length === 2 &&
+            Object.hasOwn(rotationRange, 0) &&
+            Object.hasOwn(rotationRange, 1) &&
             typeof rotationRange[0] === 'number' &&
             typeof rotationRange[1] === 'number' &&
             Number.isFinite(rotationRange[0]) &&
@@ -195,7 +239,7 @@ export function auditCameraRenderer(effectId, input = {}) {
                 const rotMin = ownProp(rotGlobal, 'min')
                 const rotMax = ownProp(rotGlobal, 'max')
                 if (rotMin !== min || rotMax !== max) {
-                    problems.push(`${effectId}: rotation range must be [${min}, ${max}] (got [${rotMin}, ${rotMax}])`)
+                    problems.push(`${effectId}: rotation range must be [${min}, ${max}] (got [${formatValue(rotMin)}, ${formatValue(rotMax)}])`)
                 }
             }
         }
@@ -259,17 +303,26 @@ export function evaluateCameraFailures(failingIds, repoRoot = REPO_ROOT, waveFil
         throw new TypeError('waveFileOverride must be a plain object')
     }
     const collected = []
-    for (const id of failingIds ?? []) {
-        if (typeof id !== 'string' || !id.trim()) {
-            throw new TypeError('failingIds entries must be non-empty strings')
+    if (Array.isArray(failingIds)) {
+        for (let i = 0; i < failingIds.length; i++) {
+            if (!Object.hasOwn(failingIds, i) || typeof failingIds[i] !== 'string' || !failingIds[i].trim()) {
+                throw new TypeError('failingIds entries must be non-empty strings')
+            }
+            collected.push(failingIds[i])
         }
-        collected.push(id)
+    } else {
+        for (const id of failingIds ?? []) {
+            if (typeof id !== 'string' || !id.trim()) {
+                throw new TypeError('failingIds entries must be non-empty strings')
+            }
+            collected.push(id)
+        }
     }
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, W25_WAVES_RELATIVE)
     const sorted = [...new Set(collected)].sort()
     const expectedFailures = ownProp(waveFile, 'expectedFailures')
     const rawExpectedCamera = ownProp(expectedFailures, 'camera')
-    const expectedList = Array.isArray(rawExpectedCamera) ? rawExpectedCamera : []
+    const expectedList = Array.isArray(rawExpectedCamera) ? ownArrayElements(rawExpectedCamera) : []
     const expectedSet = new Set(expectedList)
     const unexpected = sorted.filter(id => !expectedSet.has(id))
     const expected = sorted.filter(id => expectedSet.has(id))
@@ -802,7 +855,8 @@ fn fragmentMain(input: VertexOutput) -> FragmentOutput {
 }
 `
 
-    const globals = { ...currentDef.globals }
+    const rawGlobals = ownProp(currentDef, 'globals')
+    const globals = isPlainObject(rawGlobals) ? { ...rawGlobals } : {}
     delete globals.rotation
     delete globals.translation
     delete globals.zoom
@@ -814,8 +868,9 @@ fn fragmentMain(input: VertexOutput) -> FragmentOutput {
         uniform: 'cameraPosition',
         ui: { label: 'camera pos', control: 'vector3' },
     }
+    const rawLightDirection = ownProp(globals, 'lightDirection')
     globals.lightDirection = {
-        ...globals.lightDirection,
+        ...(isPlainObject(rawLightDirection) ? rawLightDirection : {}),
         default: [0.5, 0.5, 1],
     }
 
@@ -827,10 +882,10 @@ fn fragmentMain(input: VertexOutput) -> FragmentOutput {
         func: 'legacyLitRef',
         description: 'Reference 1.x renderLit3d math for migration equivalence verification',
         globals,
-        passes: currentDef.passes,
-        textures: currentDef.textures,
-        outputTex3d: currentDef.outputTex3d,
-        outputGeo: currentDef.outputGeo,
+        passes: ownProp(currentDef, 'passes'),
+        textures: ownProp(currentDef, 'textures'),
+        outputTex3d: ownProp(currentDef, 'outputTex3d'),
+        outputGeo: ownProp(currentDef, 'outputGeo'),
         shaders: {
             renderLit3d: { glsl, wgsl },
         },

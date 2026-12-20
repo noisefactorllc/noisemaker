@@ -21,6 +21,7 @@ import {
 import {
     PROGRAM_CAMERA_CAPABILITY,
     auditCameraRenderer,
+    createLegacy1xRenderLit3dEffect,
     evaluateCameraFailures,
 } from '../scripts/lib/w25-camera.mjs'
 
@@ -58,6 +59,25 @@ async function withProtoPropsAsync(props, fn) {
     } finally {
         for (const key of keys) {
             delete Object.prototype[key]
+        }
+    }
+}
+
+function withArrayProtoProps(props, fn) {
+    const keys = Object.keys(props)
+    try {
+        for (const key of keys) {
+            Object.defineProperty(Array.prototype, key, {
+                value: props[key],
+                configurable: true,
+                writable: true,
+                enumerable: false,
+            })
+        }
+        return fn()
+    } finally {
+        for (const key of keys) {
+            delete Array.prototype[key]
         }
     }
 }
@@ -338,4 +358,172 @@ test('w25-camera ignores inherited Object.prototype properties in auditCameraRen
             assert.deepEqual(evalResNested.expected, [])
         },
     )
+})
+
+test('w25-camera guards sparse arrays, non-string rule entries, non-JSON control values, and legacy fixture own props', () => {
+    const validShaders = {
+        main: {
+            glsl: 'uniform mat4 viewMatrix; void main() {}',
+            wgsl: 'fn main() { let m = viewMatrix; }',
+        },
+    }
+    const validDef = {
+        capabilities: [PROGRAM_CAMERA_CAPABILITY],
+        globals: {
+            rotation: { type: 'vec3', min: 0, max: 360, ui: { control: 'vector3' } },
+            translation: { type: 'vec3', ui: { control: 'vector3' } },
+            zoom: { type: 'float' },
+            rotateX: { type: 'float' },
+        },
+    }
+
+    withArrayProtoProps({ 0: 'rotateX', 1: 360 }, () => {
+        const sparseLegacy = new Array(1)
+        const sparseVec3 = new Array(1)
+        const sparseFloats = new Array(1)
+        const sparseInts = new Array(1)
+        const sparseViewGlobals = new Array(1)
+        const res = auditCameraRenderer('user/customCam', {
+            definition: validDef,
+            shaders: validShaders,
+            spec: {
+                forbiddenLegacy: sparseLegacy,
+                requiredVec3: sparseVec3,
+                requiredFloats: sparseFloats,
+                requiredInts: sparseInts,
+                requiredViewGlobals: sparseViewGlobals,
+                rotationRange: null,
+            },
+        })
+        assert.equal(res.ok, true, `unexpected sparse-rule failures: ${res.problems.join('; ')}`)
+    })
+
+    withArrayProtoProps({ 0: 0, 1: 360 }, () => {
+        const sparseRange = new Array(2)
+        const res = auditCameraRenderer('user/customCam', {
+            definition: validDef,
+            shaders: validShaders,
+            spec: {
+                forbiddenLegacy: [],
+                requiredVec3: ['rotation'],
+                requiredFloats: [],
+                requiredInts: [],
+                requiredViewGlobals: ['viewMatrix'],
+                rotationRange: sparseRange,
+            },
+        })
+        assert.equal(res.ok, false)
+        assert.ok(res.problems.some((p) => p.includes('spec.rotationRange must be a [min, max] pair')))
+    })
+
+    withArrayProtoProps({ 0: PROGRAM_CAMERA_CAPABILITY }, () => {
+        const res = auditCameraRenderer('user/customCam', {
+            definition: {
+                capabilities: new Array(1),
+                globals: validDef.globals,
+            },
+            shaders: validShaders,
+            spec: {
+                forbiddenLegacy: [],
+                requiredVec3: ['rotation'],
+                requiredFloats: [],
+                requiredInts: [],
+                requiredViewGlobals: ['viewMatrix'],
+                rotationRange: [0, 360],
+            },
+        })
+        assert.equal(res.ok, false)
+        assert.ok(res.problems.some((p) => p.includes('missing capability')))
+    })
+
+    const cyclicControl = {}
+    cyclicControl.self = cyclicControl
+    for (const badControl of [1n, Symbol('ctrl'), cyclicControl]) {
+        const res = auditCameraRenderer('user/customCam', {
+            definition: {
+                capabilities: [PROGRAM_CAMERA_CAPABILITY],
+                globals: {
+                    rotation: {
+                        type: 'vec3',
+                        min: Symbol('min'),
+                        max: Symbol('max'),
+                        ui: { control: badControl },
+                    },
+                },
+            },
+            shaders: validShaders,
+            spec: {
+                forbiddenLegacy: [Symbol('badLegacy'), ''],
+                requiredVec3: ['rotation', Symbol('badVec3'), 123],
+                requiredFloats: [Symbol('badFloat')],
+                requiredInts: [Symbol('badInt')],
+                requiredViewGlobals: ['viewMatrix'],
+                rotationRange: [0, 360],
+            },
+        })
+        assert.equal(res.ok, false)
+        assert.ok(res.problems.some((p) => p.includes('spec.forbiddenLegacy entries must be non-empty strings')))
+        assert.ok(res.problems.some((p) => p.includes('spec.requiredVec3 entries must be non-empty strings')))
+        assert.ok(res.problems.some((p) => p.includes('spec.requiredFloats entries must be non-empty strings')))
+        assert.ok(res.problems.some((p) => p.includes('spec.requiredInts entries must be non-empty strings')))
+        assert.ok(res.problems.some((p) => p.includes('must use ui.control "vector3"')))
+        assert.ok(res.problems.some((p) => p.includes('rotation range must be [0, 360]')))
+    }
+
+    withArrayProtoProps({ 0: 'render/meshRender' }, () => {
+        const sparseFailing = new Array(1)
+        assert.throws(
+            () => evaluateCameraFailures(sparseFailing, undefined, { expectedFailures: { camera: [] } }),
+            TypeError,
+        )
+
+        const sparseExpected = new Array(1)
+        const res = evaluateCameraFailures(
+            ['render/meshRender'],
+            undefined,
+            { expectedFailures: { camera: sparseExpected } },
+        )
+        assert.equal(res.ok, false)
+        assert.deepEqual(res.unexpected, ['render/meshRender'])
+        assert.deepEqual(res.expected, [])
+    })
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-camera-legacy-own-'))
+    try {
+        const effectDir = path.join(tmpRoot, 'shaders/effects/render/renderLit3d')
+        fs.mkdirSync(path.join(effectDir, 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(effectDir, 'wgsl'), { recursive: true })
+        fs.writeFileSync(path.join(effectDir, 'definition.json'), '{}\n')
+        fs.writeFileSync(
+            path.join(effectDir, 'glsl/renderLit3d.glsl'),
+            'const float TAU = 6.2831853;\n// Prevent FMA contraction\n',
+        )
+        fs.writeFileSync(
+            path.join(effectDir, 'wgsl/renderLit3d.wgsl'),
+            'const TAU: f32 = 6.2831853;\n// Prevent FMA contraction\n',
+        )
+
+        withProtoProps(
+            {
+                globals: { leakedGlobal: { type: 'float' } },
+                passes: { leakedPass: {} },
+                textures: { leakedTex: {} },
+                outputTex3d: 'leaked3d',
+                outputGeo: 'leakedGeo',
+                lightDirection: { leakedField: true },
+            },
+            () => {
+                const legacy = createLegacy1xRenderLit3dEffect(tmpRoot)
+                assert.equal(Object.hasOwn(legacy.globals, 'leakedGlobal'), false)
+                assert.equal(Object.hasOwn(legacy.globals.lightDirection, 'leakedField'), false)
+                assert.deepEqual(legacy.globals.lightDirection.default, [0.5, 0.5, 1])
+                assert.equal(legacy.passes, undefined)
+                assert.equal(legacy.textures, undefined)
+                assert.equal(legacy.outputTex3d, undefined)
+                assert.equal(legacy.outputGeo, undefined)
+            },
+        )
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })
