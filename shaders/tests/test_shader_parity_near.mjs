@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -104,4 +105,17 @@ test('capture checks every actual channel with the backend row orientation', () 
     assert.deepEqual(validateRecordedParityAttestation(attestation, expected, policy), [])
     webgl.data[(1 * 64) * 4]++
     assert.throws(() => recordNearParityEvidence(webgl, webgpu, comparePixelFrames(webgl, webgpu), policy), /outside/)
+})
+
+test('readNearParityPolicy rejects NUL bytes in repoRoot and directory-backed parity-near.json', () => {
+    assert.throws(() => readNearParityPolicy('/tmp/repo\0bad', 'filter/rotate', rotate), /Invalid repository root/)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-near-dir-'))
+    try {
+        const dirPolicy = path.join(tmp, 'shaders/effects/filter/rotate/parity-near.json')
+        fs.mkdirSync(dirPolicy, { recursive: true })
+        assert.throws(() => readNearParityPolicy(tmp, 'filter/rotate', rotate), /not a regular file/i)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })

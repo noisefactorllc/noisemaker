@@ -59,9 +59,20 @@ function validatePolicy(policy, effectId) {
 }
 
 export function readNearParityPolicy(repoRoot, effectId, parityCase) {
-    if (typeof repoRoot !== 'string' || !repoRoot.trim()) throw new Error('Invalid repository root')
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new Error('Invalid repository root')
+    }
     const file = path.join(effectDirectory(repoRoot, effectId), 'parity-near.json')
-    if (!fs.existsSync(file)) return null
+    let fileStat = null
+    try {
+        fileStat = fs.statSync(file)
+    } catch (error) {
+        if (error?.code === 'ENOENT') return null
+        throw error
+    }
+    if (typeof fileStat?.isFile === 'function' && !fileStat.isFile()) {
+        throw new Error(`Near policy path is not a regular file: ${file}`)
+    }
     const bytes = fs.readFileSync(file)
     const policy = JSON.parse(bytes)
     validatePolicy(policy, effectId)
