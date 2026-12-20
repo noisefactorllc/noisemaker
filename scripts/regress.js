@@ -6,15 +6,29 @@ import { spawnSync } from 'child_process'
 
 const USAGE = 'Usage: node scripts/regress.js [--help]'
 
+function formatValue(value) {
+  if (typeof value === 'symbol') return value.toString()
+  try {
+    return String(value)
+  } catch {
+    try {
+      return Object.prototype.toString.call(value)
+    } catch {
+      return '[unformattable]'
+    }
+  }
+}
+
 export function parseArgs(argv = process.argv.slice(2)) {
   if (!Array.isArray(argv)) {
     throw new TypeError('argv must be an array')
   }
   let help = false
-  for (const arg of argv) {
-    if (typeof arg !== 'string') {
+  for (let i = 0; i < argv.length; i++) {
+    if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
       throw new TypeError('CLI arguments must be strings')
     }
+    const arg = argv[i]
     if (arg === '--help' || arg === '-h') {
       help = true
     } else {
@@ -25,7 +39,12 @@ export function parseArgs(argv = process.argv.slice(2)) {
 }
 
 function isNumericBuffer(value) {
-  return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+  return Array.isArray(value) || (
+    ArrayBuffer.isView(value) &&
+    !(value instanceof DataView) &&
+    !(value instanceof BigInt64Array) &&
+    !(value instanceof BigUint64Array)
+  )
 }
 
 export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
@@ -45,17 +64,19 @@ export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
     throw new Error(`Simplex output length mismatch: js=${jsVals.length} vs py=${pyVals.length}`)
   }
   if (typeof tolerance !== 'number' || !Number.isFinite(tolerance) || tolerance < 0) {
-    throw new Error(`Invalid tolerance: ${tolerance}`)
+    throw new Error(`Invalid tolerance: ${formatValue(tolerance)}`)
   }
+  const jsIsArray = Array.isArray(jsVals)
+  const pyIsArray = Array.isArray(pyVals)
   let diff = 0
   for (let i = 0; i < jsVals.length; i++) {
-    const jsVal = jsVals[i]
-    const pyVal = pyVals[i]
+    const jsVal = jsIsArray && !Object.hasOwn(jsVals, i) ? undefined : jsVals[i]
+    const pyVal = pyIsArray && !Object.hasOwn(pyVals, i) ? undefined : pyVals[i]
     if (typeof jsVal !== 'number' || !Number.isFinite(jsVal)) {
-      throw new Error(`Non-finite JS simplex sample at index ${i}: ${jsVal}`)
+      throw new Error(`Non-finite JS simplex sample at index ${i}: ${formatValue(jsVal)}`)
     }
     if (typeof pyVal !== 'number' || !Number.isFinite(pyVal)) {
-      throw new Error(`Non-finite Python simplex sample at index ${i}: ${pyVal}`)
+      throw new Error(`Non-finite Python simplex sample at index ${i}: ${formatValue(pyVal)}`)
     }
     diff += Math.abs(jsVal - pyVal)
   }
@@ -94,8 +115,10 @@ export function runRegression(options = {}) {
   if (!Array.isArray(shape) || shape.length !== 2) {
     throw new TypeError('runRegression shape must be a 2-element array')
   }
-  if (!Number.isSafeInteger(shape[0]) || shape[0] < 1 || !Number.isSafeInteger(shape[1]) || shape[1] < 1) {
-    throw new RangeError(`runRegression shape dimensions must be positive safe integers: [${shape[0]}, ${shape[1]}]`)
+  const shape0 = Object.hasOwn(shape, 0) ? shape[0] : undefined
+  const shape1 = Object.hasOwn(shape, 1) ? shape[1] : undefined
+  if (!Number.isSafeInteger(shape0) || shape0 < 1 || !Number.isSafeInteger(shape1) || shape1 < 1) {
+    throw new RangeError(`runRegression shape dimensions must be positive safe integers: [${formatValue(shape0)}, ${formatValue(shape1)}]`)
   }
   for (const [name, value] of [['time', time], ['seed', seed], ['speed', speed]]) {
     if (typeof value !== 'number') {
@@ -113,16 +136,19 @@ export function runRegression(options = {}) {
   }
   // 16 by 16 reaches every 3D gradient, so a change to any entry of the
   // JavaScript gradient table fails the comparison.
-  const js = simplex([...shape], { time, seed, speed })
-  const jsVals = Array.from(js.read()).slice(0, shape[0] * shape[1])
+  const js = simplex([shape0, shape1], { time, seed, speed })
+  const jsVals = Array.from(js.read()).slice(0, shape0 * shape1)
 
   const pyCode = `
 from noisemaker.simplex import simplex
 import json
-data=simplex([${shape[0]}, ${shape[1]}], time=${time}, seed=${seed}, speed=${speed}, as_np=True)
+data=simplex([${shape0}, ${shape1}], time=${time}, seed=${seed}, speed=${speed}, as_np=True)
 print(json.dumps(data[:, :, 0].tolist()))
 `
   const py = spawn(python, ['-'], { input: pyCode, encoding: 'utf8' })
+  if (!py || typeof py !== 'object') {
+    throw new Error('Python simplex subprocess returned no result')
+  }
   if (py.error || py.status !== 0) {
     const exitCode = typeof py.status === 'number' && py.status !== 0 ? py.status : 1
     const detail = py.error
