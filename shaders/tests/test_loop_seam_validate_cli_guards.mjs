@@ -17,12 +17,13 @@ import {
     measureLoopSeam,
     renderSeamFrames,
 } from '../../scripts/lib/loop-seam.mjs'
-import {
+import * as validatePortableMod from '../../scripts/validate-portable.mjs'
+const {
     DEFAULT_PACKAGE,
     parseValidatePortableArgs,
     readPackageDirectory,
     validatePortable,
-} from '../../scripts/validate-portable.mjs'
+} = validatePortableMod
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const LOOP_SEAM_SCRIPT = path.join(REPO_ROOT, 'scripts/loop-seam.mjs')
@@ -215,4 +216,15 @@ test('validate-portable guards trailing --backend lookahead, throwing toStringTa
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true })
     }
+})
+
+test('validate-portable exports isDirectEntry and guards non-string argv1', () => {
+    assert.equal(typeof validatePortableMod.isDirectEntry, 'function')
+    assert.equal(validatePortableMod.isDirectEntry(VALIDATE_SCRIPT), true)
+    assert.equal(validatePortableMod.isDirectEntry(''), false)
+    assert.equal(validatePortableMod.isDirectEntry(null), false)
+    assert.equal(validatePortableMod.isDirectEntry(123), false)
+    assert.equal(validatePortableMod.isDirectEntry(Buffer.from(VALIDATE_SCRIPT)), false)
+    assert.equal(validatePortableMod.isDirectEntry(pathToFileURL(VALIDATE_SCRIPT)), false)
+    assert.equal(validatePortableMod.isDirectEntry(path.join(path.dirname(VALIDATE_SCRIPT), 'does-not-exist.mjs')), false)
 })
