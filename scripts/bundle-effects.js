@@ -149,9 +149,10 @@ export function getVolGeoParams(effectDef) {
 export function buildDslSource(effectDef) {
     if (!isRecord(effectDef)) return ''
 
-    const namespace = readDefProp(effectDef, 'namespace')
+    const rawNamespace = readDefProp(effectDef, 'namespace')
+    const namespace = typeof rawNamespace === 'string' && rawNamespace.trim() ? rawNamespace.trim() : ''
     const defaultProgram = readDefProp(effectDef, 'defaultProgram')
-    if (namespace === 'flows' && typeof defaultProgram === 'string' && defaultProgram) return defaultProgram
+    if (namespace === 'flows' && typeof defaultProgram === 'string' && defaultProgram.trim()) return defaultProgram
     const funcName = readDefProp(effectDef, 'func')
     if (typeof funcName !== 'string' || !funcName.trim()) return ''
 
@@ -245,20 +246,20 @@ function discoverNamespaces() {
         .sort()
 }
 
-function isRegularFile(filePath) {
+function statOrNull(targetPath) {
     try {
-        return fs.statSync(filePath).isFile()
+        return fs.statSync(targetPath)
     } catch {
-        return false
+        return null
     }
 }
 
+function isRegularFile(filePath) {
+    return statOrNull(filePath)?.isFile() ?? false
+}
+
 function isDirectory(dirPath) {
-    try {
-        return fs.statSync(dirPath).isDirectory()
-    } catch {
-        return false
-    }
+    return statOrNull(dirPath)?.isDirectory() ?? false
 }
 
 function formatDiagValue(value) {
@@ -452,7 +453,7 @@ export function loadEffectShaders(
             : path.resolve(sharedBase)
         for (let i = 0; i < declaredIncludes.length; i++) {
             const inc = Object.hasOwn(declaredIncludes, i) ? declaredIncludes[i] : undefined
-            if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) {
+            if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0') || inc.includes('\\')) {
                 throw new Error(`${effectId}: invalid shared shader include path: ${formatDiagValue(inc)}`)
             }
             const fullPath = path.resolve(resolvedSharedRoot, inc.slice('shared/'.length))
@@ -634,27 +635,43 @@ export async function buildEffectBundle(
     if (typeof outRoot !== 'string' || !outRoot.trim() || outRoot.includes('\0')) {
         throw new TypeError('buildEffectBundle requires a non-empty outRoot path without NUL bytes')
     }
-    assertNativeCatalogIfRetired(path.join(effectsRoot, namespace, effectName), {
+    const effectDir = path.join(effectsRoot, namespace, effectName)
+    assertNativeCatalogIfRetired(effectDir, {
         effectId: `${namespace}/${effectName}`,
     })
-    const tempDir = path.join(outRoot, '.temp', namespace)
-    fs.mkdirSync(tempDir, { recursive: true })
-
-    const moduleCode = await generateEffectModule(namespace, effectName, manifest, tempDir, minifyShaders, {
-        effectsRoot,
-        sharedRoot,
-    })
-    const tempFile = path.join(tempDir, `${effectName}.entry.js`)
-    fs.writeFileSync(tempFile, moduleCode)
-
+    if (!isDirectory(effectsRoot)) {
+        throw new Error(`buildEffectBundle requires an existing effectsRoot directory (missing: ${effectsRoot})`)
+    }
+    if (!isRegularFile(path.join(effectDir, 'definition.js'))) {
+        throw new Error(`${namespace}/${effectName}: missing effect definition file`)
+    }
+    const outRootStat = statOrNull(outRoot)
+    if (outRootStat && !outRootStat.isDirectory()) {
+        throw new Error(`buildEffectBundle outRoot exists and is not a directory: ${outRoot}`)
+    }
     const outDir = path.join(outRoot, namespace)
-    fs.mkdirSync(outDir, { recursive: true })
+    const outDirStat = statOrNull(outDir)
+    if (outDirStat && !outDirStat.isDirectory()) {
+        throw new Error(`buildEffectBundle output directory path exists and is not a directory: ${outDir}`)
+    }
 
+    const tempDir = path.join(outRoot, '.temp', namespace)
     const banner = `/* ${namespace}/${effectName} */`
     const outfile = path.join(outDir, `${effectName}.js`)
 
     // ESM build, minified (for dynamic import)
     try {
+        fs.mkdirSync(tempDir, { recursive: true })
+
+        const moduleCode = await generateEffectModule(namespace, effectName, manifest, tempDir, minifyShaders, {
+            effectsRoot,
+            sharedRoot,
+        })
+        const tempFile = path.join(tempDir, `${effectName}.entry.js`)
+        fs.writeFileSync(tempFile, moduleCode)
+
+        fs.mkdirSync(outDir, { recursive: true })
+
         await build({
             entryPoints: [tempFile],
             bundle: true,
@@ -680,9 +697,7 @@ export async function buildEffectBundle(
  */
 function cleanup(outRoot = distDir) {
     const tempDir = path.join(outRoot, '.temp')
-    if (fs.existsSync(tempDir)) {
-        fs.rmSync(tempDir, { recursive: true })
-    }
+    fs.rmSync(tempDir, { recursive: true, force: true })
 }
 
 export function parseBundleEffectsArgs(argv = []) {

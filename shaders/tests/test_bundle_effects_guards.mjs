@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } from '../../scripts/bundle-effects.js'
+import { buildDslSource, buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } from '../../scripts/bundle-effects.js'
 
 test('loadEffectShaders rejects path traversal and non-shared include paths', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-effects-'))
@@ -159,6 +159,104 @@ test('buildEffectBundle tolerates a directory-named help.md without EISDIR', asy
         const built = await import(`${pathToFileURL(outfile).href}?t=${Date.now()}`)
         assert.equal(built.help, null)
         assert.equal(built.effectId, 'synth/probe')
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
+test('buildDslSource normalizes non-string/whitespace namespaces and rejects blank flows defaultProgram', () => {
+    for (const badNamespace of [Symbol('ns'), Object.create(null), 123, {}, '   ']) {
+        assert.equal(
+            buildDslSource({ namespace: badNamespace, func: 'probe', tags: ['starter'] }),
+            'probe()\n  .write(o0)\n\nrender(o0)',
+        )
+    }
+    assert.equal(
+        buildDslSource({ namespace: 'flows', defaultProgram: '   ', func: 'flowDemo', tags: ['starter'] }),
+        'search flows\n\nflowDemo()\n  .write(o0)\n\nrender(o0)',
+    )
+})
+
+test('loadEffectShaders rejects backslash shared includes and buildEffectBundle guards roots, definition files, and temp cleanup', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-strict-'))
+    try {
+        const effectsRoot = path.join(tmp, 'effects')
+        const sharedRoot = path.join(tmp, 'shaders')
+        const outRoot = path.join(tmp, 'out')
+        const missingEffectsRoot = path.join(tmp, 'missing-effects')
+        const fileEffectsRoot = path.join(tmp, 'effects-as-file')
+        const fileOutRoot = path.join(tmp, 'out-as-file')
+
+        fs.mkdirSync(path.join(effectsRoot, 'synth', 'probe', 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(sharedRoot, 'shared'), { recursive: true })
+        fs.writeFileSync(path.join(effectsRoot, 'synth', 'probe', 'glsl', 'main.glsl'), 'void main() {}\n')
+        fs.writeFileSync(fileEffectsRoot, 'not a directory\n')
+        fs.writeFileSync(fileOutRoot, 'not a directory\n')
+
+        assert.throws(
+            () => loadEffectShaders(
+                'synth',
+                'probe',
+                { 'synth/probe': { glsl: { main: 'combined' }, includes: ['shared/..\\secret.glsl'] } },
+                false,
+                { effectsRoot, sharedRoot },
+            ),
+            /invalid shared shader include path/,
+        )
+
+        // Missing or file-backed effectsRoot rejects before creating output/temp directories
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', {}, false, { effectsRoot: missingEffectsRoot, sharedRoot, outRoot }),
+            /buildEffectBundle requires an existing effectsRoot directory \(missing:/,
+        )
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', {}, false, { effectsRoot: fileEffectsRoot, sharedRoot, outRoot }),
+            /buildEffectBundle requires an existing effectsRoot directory \(missing:/,
+        )
+        assert.equal(fs.existsSync(outRoot), false)
+
+        // Missing or directory-backed definition.js rejects before creating output/temp directories
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', {}, false, { effectsRoot, sharedRoot, outRoot }),
+            /synth\/probe: missing effect definition file/,
+        )
+        const defPath = path.join(effectsRoot, 'synth', 'probe', 'definition.js')
+        fs.mkdirSync(defPath, { recursive: true })
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', {}, false, { effectsRoot, sharedRoot, outRoot }),
+            /synth\/probe: missing effect definition file/,
+        )
+        assert.equal(fs.existsSync(outRoot), false)
+
+        fs.rmSync(defPath, { recursive: true, force: true })
+        fs.writeFileSync(
+            defPath,
+            'export default { name: "Probe", namespace: "synth", func: "probe", tags: ["starter"], globals: {}, passes: [] }\n',
+        )
+
+        // File-backed outRoot or outRoot/<namespace> rejects cleanly before mkdirSync
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', {}, false, { effectsRoot, sharedRoot, outRoot: fileOutRoot }),
+            /buildEffectBundle outRoot exists and is not a directory/,
+        )
+        const badNsOutRoot = path.join(tmp, 'out-bad-ns')
+        fs.mkdirSync(badNsOutRoot, { recursive: true })
+        fs.writeFileSync(path.join(badNsOutRoot, 'synth'), 'not a directory\n')
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', {}, false, { effectsRoot, sharedRoot, outRoot: badNsOutRoot }),
+            /buildEffectBundle output directory path exists and is not a directory/,
+        )
+
+        // Failure inside generateEffectModule must clean up outRoot/.temp via finally
+        await assert.rejects(
+            () => buildEffectBundle('synth', 'probe', { 'synth/probe': { glsl: 'not-a-map' } }, false, {
+                effectsRoot,
+                sharedRoot,
+                outRoot,
+            }),
+            TypeError,
+        )
+        assert.equal(fs.existsSync(path.join(outRoot, '.temp')), false)
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
