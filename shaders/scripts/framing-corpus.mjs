@@ -63,7 +63,34 @@ const isDenseArray = value => {
     }
     return true
 }
-const formatValue = value => (typeof value === 'symbol' ? value.toString() : String(value))
+const formatValue = value => {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[object]'
+        }
+    }
+}
+
+function ownArrayOrIterable(collection) {
+    if (!collection) return []
+    if (Array.isArray(collection)) {
+        const out = []
+        for (let i = 0; i < collection.length; i++) {
+            if (Object.hasOwn(collection, i)) out.push(collection[i])
+        }
+        return out
+    }
+    if (typeof collection !== 'string' && typeof collection[Symbol.iterator] === 'function') {
+        return [...collection]
+    }
+    return []
+}
 
 function firstCaseId(entry, caller) {
     if (!isPlainObject(entry)) {
@@ -102,12 +129,22 @@ function globalCoreMatches(spec1, spec2, effectId, key2x) {
     return false
 }
 
-function canonicalizeInterfaceValue(value) {
-    if (Array.isArray(value)) return value.map(canonicalizeInterfaceValue)
+function canonicalizeInterfaceValue(value, seen = new Map()) {
+    if (Array.isArray(value)) {
+        if (seen.has(value)) return seen.get(value)
+        const out = []
+        seen.set(value, out)
+        for (let i = 0; i < value.length; i++) {
+            out.push(Object.hasOwn(value, i) ? canonicalizeInterfaceValue(value[i], seen) : undefined)
+        }
+        return out
+    }
     if (value && typeof value === 'object') {
+        if (seen.has(value)) return seen.get(value)
         const sorted = {}
+        seen.set(value, sorted)
         for (const key of Object.keys(value).sort()) {
-            if (value[key] !== undefined) sorted[key] = canonicalizeInterfaceValue(value[key])
+            if (value[key] !== undefined) sorted[key] = canonicalizeInterfaceValue(value[key], seen)
         }
         return sorted
     }
@@ -124,7 +161,7 @@ function normalizeInterfaceGlobalCore(spec) {
 }
 
 function normalizeInterfacePasses(passes, aliasTo1x = null) {
-    return (Array.isArray(passes) ? passes : []).map(pass => {
+    return (Array.isArray(passes) ? ownArrayOrIterable(passes) : []).map(pass => {
         const rawInputs = ownProp(pass, 'inputs') || {}
         let inputs = rawInputs
         if (aliasTo1x && aliasTo1x.size > 0 && isPlainObject(rawInputs)) {
@@ -150,7 +187,7 @@ export function isCameraOrRendererEffect(effectId, cameraEffects = null) {
     if (typeof effectId !== 'string' || !effectId) return true
     if (PROTECTED_CAMERA_RENDERER_IDS.has(effectId)) return true
     if (cameraEffects) {
-        for (const id of cameraEffects) {
+        for (const id of ownArrayOrIterable(cameraEffects)) {
             if (id === effectId) return true
         }
     }
@@ -260,7 +297,7 @@ function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '', ef
     const addedGlobals = new Set(keys2x.filter(k => !matched2x.has(k)))
     return {
         compatible: true,
-        func: def2x.func || def1x.func || fallbackName || null,
+        func: ownProp(def2x, 'func') || ownProp(def1x, 'func') || fallbackName || null,
         globals1xOrder: keys1x,
         globals2xOrder: keys2x,
         addedGlobals,
@@ -274,6 +311,7 @@ function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '', ef
 function collectAstBindingsAndCalls(ast) {
     const vars = new Map()
     const calls = []
+    const seen = new Set()
     const recordVar = (name, expr) => {
         if (typeof name !== 'string' || !expr) return
         const list = vars.get(name) || []
@@ -281,13 +319,17 @@ function collectAstBindingsAndCalls(ast) {
         vars.set(name, list)
     }
     const visit = node => {
-        if (!node || typeof node !== 'object') return
+        if (!node || typeof node !== 'object' || seen.has(node)) return
+        seen.add(node)
         if (Array.isArray(node)) {
-            for (const item of node) visit(item)
+            for (let i = 0; i < node.length; i++) {
+                if (Object.hasOwn(node, i)) visit(node[i])
+            }
             return
         }
-        if (node.type === 'VarAssign') recordVar(node.name, node.expr)
-        if (node.type === 'Call') calls.push(node)
+        const nodeType = ownProp(node, 'type')
+        if (nodeType === 'VarAssign') recordVar(ownProp(node, 'name'), ownProp(node, 'expr'))
+        if (nodeType === 'Call') calls.push(node)
         for (const [key, val] of Object.entries(node)) {
             if (key === 'loc' || key === 'position') continue
             visit(val)
@@ -342,12 +384,15 @@ function choiceNodeUsesOnly1x(node, spec, vars, seen = new Set()) {
 function callContextFits1xInterface(callContext, compat) {
     if (compat.addedGlobals.size === 0 && compat.choiceSpecs.size === 0) return true
     if (callContext === null || callContext === undefined) return false
+    const rawAst = ownProp(callContext, 'ast')
+    const rawDsl = ownProp(callContext, 'dsl')
+    const rawEffectId = ownProp(callContext, 'effectId')
     const ast = typeof callContext === 'string'
         ? parse(lex(callContext))
-        : (callContext?.ast || (typeof callContext?.dsl === 'string' ? parse(lex(callContext.dsl)) : null))
+        : (rawAst || (typeof rawDsl === 'string' ? parse(lex(rawDsl)) : null))
     if (!ast || typeof ast !== 'object') return false
-    const expectedNs = typeof callContext?.effectId === 'string' && callContext.effectId.includes('/')
-        ? callContext.effectId.split('/', 2)[0]
+    const expectedNs = typeof rawEffectId === 'string' && rawEffectId.includes('/')
+        ? rawEffectId.split('/', 2)[0]
         : null
     const { vars, calls } = collectAstBindingsAndCalls(ast)
     for (const call of calls) {
@@ -402,7 +447,7 @@ export function substitutedParamAliases(def1x, def2x, fallbackName = '', effectI
 export function applySubstitutedParamAliases(dsl, substitutedSpecs) {
     if (typeof dsl !== 'string' || !substitutedSpecs) return dsl
     const specs = []
-    for (const raw of substitutedSpecs) {
+    for (const raw of ownArrayOrIterable(substitutedSpecs)) {
         const rawAliases = ownProp(raw, 'aliases')
         if (!isPlainObject(rawAliases)) continue
         const entries = Object.entries(rawAliases).filter(([k, v]) => typeof k === 'string' && k && typeof v === 'string' && v && k !== v)
@@ -486,7 +531,8 @@ export function applySubstitutedParamAliases(dsl, substitutedSpecs) {
  * must use no added global and no added choice value.
  */
 export function effectInterfacesMatch(def1x, def2x, fallbackName = '', callContext = null) {
-    const effectId = typeof callContext?.effectId === 'string' ? callContext.effectId : null
+    const rawEffectId = ownProp(callContext, 'effectId')
+    const effectId = typeof rawEffectId === 'string' ? rawEffectId : null
     const compat = analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName, effectId)
     if (!compat.compatible) return false
     return callContextFits1xInterface(callContext, compat)
@@ -500,12 +546,12 @@ export function effectInterfacesMatch(def1x, def2x, fallbackName = '', callConte
 export function w25SubstitutionCandidates(waveFile) {
     const candidates = new Set()
     const rawAwaiting = ownProp(waveFile, 'awaiting')
-    for (const id of Array.isArray(rawAwaiting) ? rawAwaiting : []) candidates.add(id)
+    for (const id of Array.isArray(rawAwaiting) ? ownArrayOrIterable(rawAwaiting) : []) candidates.add(id)
     const rawWaves = ownProp(waveFile, 'waves')
     if (isPlainObject(rawWaves)) {
         for (const ids of Object.values(rawWaves)) {
             if (!Array.isArray(ids)) continue
-            for (const id of ids) candidates.add(id)
+            for (const id of ownArrayOrIterable(ids)) candidates.add(id)
         }
     }
     return candidates
@@ -532,12 +578,12 @@ export function resolveAwaitingSubstitutions(options) {
         for (const id of w25SubstitutionCandidates(waveFile)) eligible.add(id)
     }
     if (awaiting) {
-        for (const id of awaiting) eligible.add(id)
+        for (const id of ownArrayOrIterable(awaiting)) eligible.add(id)
     }
     if (isPlainObject(waves)) {
         for (const ids of Object.values(waves)) {
             if (!Array.isArray(ids)) continue
-            for (const id of ids) eligible.add(id)
+            for (const id of ownArrayOrIterable(ids)) eligible.add(id)
         }
     }
     const scopeSets = ownProp(waveFile, 'scopeSets')
@@ -546,7 +592,7 @@ export function resolveAwaitingSubstitutions(options) {
         ? interfacesMatch
         : id => Boolean(interfacesMatch && interfacesMatch.has(id))
     const substituted = new Set()
-    for (const effectId of caseEffects || []) {
+    for (const effectId of ownArrayOrIterable(caseEffects)) {
         if (!eligible.has(effectId)) continue
         if (isCameraOrRendererEffect(effectId, effectiveCameraEffects)) continue
         if (!matches(effectId)) continue
