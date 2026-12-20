@@ -157,7 +157,7 @@ export function featureEntry(file, id, prose) {
             throw new TypeError(`${file}: experimental prose entry for '${id}' requires a non-empty string page.label`)
         }
         const lines = [title, '-'.repeat(title.length), '', `\`\`${id}\`\``, '', rstInline(does)]
-        if (limits) lines.push('', `Current limits: ${rstInline(limits)}`)
+        if (limits && limits.trim()) lines.push('', `Current limits: ${rstInline(limits)}`)
         lines.push('', `See :ref:\`${title} <${pageLabel}>\`.`)
         return lines
     }
@@ -174,7 +174,7 @@ export function featureEntry(file, id, prose) {
     // feature may state one guide-specific sentence; the site page keeps the
     // page prose.
     const effectiveLimits = guideLimits ?? limits
-    if (effectiveLimits) parts.push(`Current limits: ${effectiveLimits}`)
+    if (effectiveLimits && effectiveLimits.trim()) parts.push(`Current limits: ${effectiveLimits}`)
     parts.push(`[Documentation](${pageUrl})`)
     return [parts.join(' ')]
 }
@@ -362,6 +362,14 @@ export function readProse(root = repoRoot) {
         for (const key of PROSE_KEYS.filter((name) => name !== 'page')) {
             if (Object.hasOwn(entry, key) && entry[key] !== undefined && typeof entry[key] !== 'string') throw new Error(`${PROSE_FILE}: '${id}.${key}' must be a string`)
         }
+        const title = ownProp(entry, 'title')
+        const does = ownProp(entry, 'does')
+        if (typeof title !== 'string' || !title.trim()) {
+            throw new Error(`${PROSE_FILE}: '${id}.title' must be a non-empty string`)
+        }
+        if (typeof does !== 'string' || !does.trim()) {
+            throw new Error(`${PROSE_FILE}: '${id}.does' must be a non-empty string`)
+        }
         const page = ownProp(entry, 'page')
         if (!isRecord(page)) {
             throw new Error(`${PROSE_FILE}: '${id}.page' must be a JSON object`)
@@ -400,8 +408,8 @@ export function parseGenerateStabilityDocsArgs(args = []) {
     return { check }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {

@@ -3,8 +3,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
-import {
+import * as stabilityDocsMod from '../scripts/generate-stability-docs.mjs'
+
+const {
     documentationFiles,
     experimentalPage,
     featureEntry,
@@ -14,7 +17,7 @@ import {
     readDocumentation,
     readProse,
     regionBody,
-} from '../scripts/generate-stability-docs.mjs'
+} = stabilityDocsMod
 import {
     findAllEffects,
     formatLayouts,
@@ -202,4 +205,55 @@ test('check-w25-integer-math validates repoRoot and discreteIntProblems options'
     await assert.rejects(() => scanCatalogFloatHashes(null), TypeError)
     await assert.rejects(() => discreteIntProblems(''), TypeError)
     await assert.rejects(() => discreteIntProblems('/example/repo', []), TypeError)
+})
+
+test('generate-stability-docs omits whitespace-only limits, validates readProse title/does, and guards isDirectEntry argv1', () => {
+    const baseEntry = {
+        title: 'Feature',
+        does: 'Does something.',
+        page: { label: 'feat-label', url: 'https://example.invalid/feat' },
+    }
+    const rstWsLimits = featureEntry('docs/shaders/experimental.rst', 'feat', {
+        feat: { ...baseEntry, limits: '   ' },
+    })
+    assert.equal(rstWsLimits.some((line) => line.includes('Current limits:')), false)
+
+    const mdWsLimits = featureEntry('README.md', 'feat', {
+        feat: { ...baseEntry, limits: '   ' },
+    })
+    assert.equal(mdWsLimits.some((line) => line.includes('Current limits:')), false)
+
+    const mdWsGuideLimits = featureEntry('README.md', 'feat', {
+        feat: { ...baseEntry, limits: 'Real limit.', guideLimits: '   ' },
+    })
+    assert.equal(mdWsGuideLimits.some((line) => line.includes('Current limits:')), false)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-stability-prose-fields-'))
+    try {
+        const docsDir = path.join(tmp, 'docs', 'shaders')
+        fs.mkdirSync(docsDir, { recursive: true })
+        const prosePath = path.join(docsDir, 'experimental-features.json')
+
+        for (const bad of [
+            { does: 'Does.', page: baseEntry.page },
+            { title: '   ', does: 'Does.', page: baseEntry.page },
+            { title: 'Feat', page: baseEntry.page },
+            { title: 'Feat', does: '   ', page: baseEntry.page },
+        ]) {
+            fs.writeFileSync(prosePath, `${JSON.stringify({ feat: bad })}
+`)
+            assert.throws(() => readProse(tmp), /must be a non-empty string/)
+        }
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    assert.equal(typeof stabilityDocsMod.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../scripts/generate-stability-docs.mjs', import.meta.url))
+    assert.equal(stabilityDocsMod.isDirectEntry(scriptPath), true)
+    assert.equal(stabilityDocsMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(stabilityDocsMod.isDirectEntry(''), false)
+    assert.equal(stabilityDocsMod.isDirectEntry(null), false)
+    assert.equal(stabilityDocsMod.isDirectEntry({}), false)
+    assert.equal(stabilityDocsMod.isDirectEntry(123), false)
 })
