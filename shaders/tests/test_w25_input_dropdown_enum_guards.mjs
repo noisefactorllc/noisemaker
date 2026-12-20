@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import * as inputTexMod from '../../scripts/check-w25-input-textures.mjs'
 import * as dropdownMod from '../../scripts/check-w25-dropdowns.mjs'
@@ -69,4 +72,56 @@ test('checkEnums validates CLI flags, rejects array maps, and validates enum ide
     assert.throws(() => enumsMod.generateEnums({ Good: { a: Number.NaN } }), /finite number/)
     const valid = enumsMod.generateEnums({ DemoEnum: { zero: 0, one: 1 } })
     assert.match(valid, /export const DemoEnum = Object\.freeze/)
+})
+
+test('check-w25-dropdowns guards trailing --fixture Array.prototype lookahead, effectsRoot wiring, and baseline file shape', async () => {
+    Object.defineProperty(Array.prototype, 1, { value: 'def.json', configurable: true, writable: true })
+    Object.defineProperty(Array.prototype, 2, { value: '--bogus', configurable: true, writable: true })
+    try {
+        assert.throws(
+            () => dropdownMod.parseDropdownArgs(['--fixture']),
+            /--fixture requires a path to a definition JSON file/,
+        )
+        assert.deepEqual(dropdownMod.parseDropdownArgs(['--fixture', 'def.json']), {
+            writeExpected: false,
+            skipGitCheck: false,
+            fixture: 'def.json',
+        })
+    } finally {
+        delete Array.prototype[1]
+        delete Array.prototype[2]
+    }
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-dropdowns-guards-'))
+    const effectsDir = path.join(tmpRoot, 'shaders', 'effects')
+    const baselineDir = path.join(tmpRoot, 'shaders', 'tests', 'fixtures', 'portable')
+    const baselinePath = path.join(baselineDir, 'catalog-baseline.json')
+    try {
+        await assert.rejects(() => dropdownMod.checkCatalogDropdowns(tmpRoot), { code: 'ENOENT' })
+
+        fs.mkdirSync(effectsDir, { recursive: true })
+        fs.mkdirSync(baselinePath, { recursive: true })
+        const dirRes = await dropdownMod.checkCatalogDropdowns(tmpRoot)
+        assert.deepEqual(dirRes, {
+            checkedParams: 0,
+            checkedEffects: [],
+            failingEffects: [],
+            failuresByEffect: {},
+        })
+
+        fs.rmSync(baselinePath, { recursive: true, force: true })
+        fs.writeFileSync(baselinePath, '[]\n')
+        await assert.rejects(() => dropdownMod.checkCatalogDropdowns(tmpRoot), TypeError)
+
+        fs.writeFileSync(baselinePath, '{}\n')
+        const okRes = await dropdownMod.checkCatalogDropdowns(tmpRoot)
+        assert.deepEqual(okRes, {
+            checkedParams: 0,
+            checkedEffects: [],
+            failingEffects: [],
+            failuresByEffect: {},
+        })
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })

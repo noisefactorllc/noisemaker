@@ -352,12 +352,16 @@ export async function checkCatalogDropdowns(repoRoot = REPO_ROOT, options = {}) 
     if (baseline !== null && baseline !== undefined && (typeof baseline !== 'object' || Array.isArray(baseline))) {
         throw new TypeError('checkCatalogDropdowns baseline must be a plain object')
     }
-    const catalog = await readPortableCatalog({ root: repoRoot })
+    const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     let baselineDoc = baseline
     if (baselineDoc === null) {
         const baselinePath = path.join(repoRoot, BASELINE_RELATIVE)
-        if (fs.existsSync(baselinePath)) {
-            baselineDoc = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+        if (fs.existsSync(baselinePath) && fs.statSync(baselinePath).isFile()) {
+            const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+            if (!isRecord(parsed)) {
+                throw new TypeError(`Baseline file ${baselinePath} must contain a JSON object`)
+            }
+            baselineDoc = parsed
         }
     }
 
@@ -425,7 +429,9 @@ export function parseDropdownArgs(argv = []) {
             if (out.fixture !== null) {
                 throw new Error('--fixture may only be passed once')
             }
-            const value = arg === '--fixture' ? argv[++i] : arg.slice('--fixture='.length)
+            const value = arg === '--fixture'
+                ? (i + 1 < argv.length ? argv[++i] : undefined)
+                : arg.slice('--fixture='.length)
             if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
                 throw new Error('--fixture requires a path to a definition JSON file')
             }
@@ -448,7 +454,7 @@ async function main() {
     try {
         parsed = parseDropdownArgs(process.argv.slice(2))
     } catch (error) {
-        console.error(error?.message || String(error))
+        console.error(typeof error?.message === 'string' && error.message ? error.message : formatLabelPart(error))
         process.exit(2)
     }
     const { writeExpected, skipGitCheck, fixture } = parsed
@@ -479,12 +485,13 @@ async function main() {
     if (writeExpected) {
         const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const waveFile = readW25Waves(REPO_ROOT)
-        if (!waveFile) {
-            console.error(`Missing wave file: ${W25_WAVES_RELATIVE}`)
+        if (!isRecord(waveFile)) {
+            console.error(`Missing or invalid wave file: ${W25_WAVES_RELATIVE}`)
             process.exit(1)
         }
+        const existingExpected = ownProp(waveFile, 'expectedFailures')
         waveFile.expectedFailures = {
-            ...(waveFile.expectedFailures || {}),
+            ...(isRecord(existingExpected) ? existingExpected : {}),
             dropdowns: report.failingEffects,
         }
         fs.writeFileSync(wavePath, `${JSON.stringify(waveFile, null, 2)}\n`)
@@ -524,7 +531,7 @@ function isDirectEntry() {
 
 if (isDirectEntry()) {
     main().catch((error) => {
-        console.error(error?.stack || error?.message || String(error))
+        console.error(error?.stack || (typeof error?.message === 'string' && error.message ? error.message : formatLabelPart(error)))
         process.exit(1)
     })
 }
