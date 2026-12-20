@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/tetraCosine",
-  "sourceHash": "1a076c557c633c4f8552eac38b10f6a90973c082dfa30bd33bb61aa0485ebe01",
+  "sourceHash": "e031bdcdbd4f8ed79d8df236fa5081dfd6fa0d5961817cb698e57900a7102d99",
   "caseHash": "6c3be57f2e5181d1ee03ede722919104ab75336d4854adee2e1dc2af6cb60bdc",
   "resolution": [
     64,
