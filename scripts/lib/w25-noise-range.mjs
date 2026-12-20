@@ -112,9 +112,10 @@ export function percentile(values, p) {
     }
     if (values.length === 0) throw new Error('Cannot compute percentile of empty array')
     if (!(p >= 0 && p <= 1)) throw new Error(`Percentile must be in [0, 1], got ${p}`)
+    const isArr = Array.isArray(values)
     const copy = new Float64Array(values.length)
     for (let i = 0; i < values.length; i++) {
-        const v = values[i]
+        const v = isArr && !Object.hasOwn(values, i) ? undefined : values[i]
         if (typeof v !== 'number' || !Number.isFinite(v)) {
             throw new Error(`Non-finite value (${v}) at index ${i} in percentile`)
         }
@@ -157,14 +158,17 @@ export function measureChannelPercentiles(rgbaValues, options = {}) {
         throw new Error(`Invalid percentile bounds: low=${low}, high=${high}`)
     }
     const pixelCount = rgbaValues.length / 4
+    const rgbaIsArr = Array.isArray(rgbaValues)
     const result = {}
-    for (const channel of channels) {
-        const offset = Object.hasOwn(CHANNEL_INDEX, channel) ? CHANNEL_INDEX[channel] : undefined
+    for (let chIdx = 0; chIdx < channels.length; chIdx++) {
+        const channel = Object.hasOwn(channels, chIdx) ? channels[chIdx] : undefined
+        const offset = typeof channel === 'string' && Object.hasOwn(CHANNEL_INDEX, channel) ? CHANNEL_INDEX[channel] : undefined
         if (offset === undefined) throw new Error(`Unknown channel ${channel}`)
         const samples = new Float64Array(pixelCount)
         for (let i = 0; i < pixelCount; i++) {
-            const v = rgbaValues[i * 4 + offset]
-            if (!Number.isFinite(v)) throw new Error(`Non-finite sample ${v} on channel ${channel}`)
+            const idx = i * 4 + offset
+            const v = rgbaIsArr && !Object.hasOwn(rgbaValues, idx) ? undefined : rgbaValues[idx]
+            if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`Non-finite sample ${v} on channel ${channel}`)
             samples[i] = v
         }
         const sorted = samples.sort()
@@ -194,14 +198,16 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
     }
     const reference = {}
     const tolerances = {}
-    for (const channel of channels) {
+    for (let chIdx = 0; chIdx < channels.length; chIdx++) {
+        const channel = Object.hasOwn(channels, chIdx) ? channels[chIdx] : undefined
         let min005 = Infinity
         let max005 = -Infinity
         let sum005 = 0
         let min995 = Infinity
         let max995 = -Infinity
         let sum995 = 0
-        for (const m of seedMeasurements) {
+        for (let mIdx = 0; mIdx < seedMeasurements.length; mIdx++) {
+            const m = Object.hasOwn(seedMeasurements, mIdx) ? seedMeasurements[mIdx] : undefined
             const c = ownProp(m, channel)
             const p005 = ownProp(c, 'p005')
             const p995 = ownProp(c, 'p995')
@@ -252,10 +258,12 @@ export function evaluateNoiseRangeGrid(options = {}) {
     }
     if (!Array.isArray(gridMeasurements)) throw new Error('gridMeasurements must be an array')
     const violations = []
-    for (const entry of gridMeasurements) {
+    for (let gIdx = 0; gIdx < gridMeasurements.length; gIdx++) {
+        const entry = Object.hasOwn(gridMeasurements, gIdx) ? gridMeasurements[gIdx] : undefined
         const entryPercentiles = ownProp(entry, 'percentiles')
         const setting = ownProp(entry, 'setting')
-        for (const channel of channels) {
+        for (let chIdx = 0; chIdx < channels.length; chIdx++) {
+            const channel = Object.hasOwn(channels, chIdx) ? channels[chIdx] : undefined
             const ref = ownProp(reference, channel)
             const tol = ownProp(tolerances, channel)
             const obs = ownProp(entryPercentiles, channel)
@@ -530,10 +538,11 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
     if (!requested.every((b) => BACKENDS.includes(b))) {
         throw new Error(`backend must be webgl2, webgpu or both, not ${backend}`)
     }
-    const [width, height] = doc.resolution
-    const time = doc.time
-    const seeds = doc.seeds
-    const channels = doc.channels
+    const [width, height] = ownProp(doc, 'resolution')
+    const time = ownProp(doc, 'time')
+    const seeds = ownProp(doc, 'seeds')
+    const channels = ownProp(doc, 'channels')
+    const docPercentiles = ownProp(doc, 'percentiles')
     const octavesList = ownProp(caseSpec, 'octaves') ?? [1, 2, 4]
     const ridgesList = ownProp(caseSpec, 'ridges') ?? [false]
     const measureTarget = measureTargetOverride ?? ownProp(caseSpec, 'measureTarget') ?? 'o0'
@@ -608,8 +617,8 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
                     height,
                     time,
                     channels,
-                    low: doc.percentiles.low,
-                    high: doc.percentiles.high,
+                    low: ownProp(docPercentiles, 'low'),
+                    high: ownProp(docPercentiles, 'high'),
                     placeholderBindings,
                     settings,
                 })
@@ -714,12 +723,13 @@ export async function measureCatalogNoiseRange(options = {}) {
     const requireRecordedTolerance = ownOrDefault(opts, 'requireRecordedTolerance', false)
     const log = ownOrDefault(opts, 'log', () => {})
     const doc = casesDoc ?? readNoiseRangeCases(repoRoot)
-    const targets = ids ?? Object.keys(doc.cases).sort()
+    const docCases = ownProp(doc, 'cases')
+    const targets = ids ?? Object.keys(isPlainObject(docCases) ? docCases : {}).sort()
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((b) => BACKENDS.includes(b))) {
         throw new Error(`backend must be webgl2, webgpu or both, not ${backend}`)
     }
-    const [width, height] = doc.resolution
+    const [width, height] = ownProp(doc, 'resolution')
     const [
         { launchShaderTestBrowser },
         { isReadbackPerformanceWarning },

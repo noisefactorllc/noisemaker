@@ -7,6 +7,7 @@ import {
     encodeFloat16,
     evaluateNoiseRangeGrid,
     measureChannelPercentiles,
+    percentile,
     resolveActiveTolerances,
 } from '../../scripts/lib/w25-noise-range.mjs'
 
@@ -63,4 +64,43 @@ test('evaluateNoiseRangeGrid fails closed on NaN observations/tolerances and res
 
     const nullOpts = resolveActiveTolerances('synth/noise', 'webgl2', null)
     assert.equal(nullOpts.ok, true)
+})
+
+test('percentile, measureChannelPercentiles, computeReferenceTolerance, and evaluateNoiseRangeGrid reject sparse array holes', () => {
+    const withProto = (key, value, fn) => {
+        Object.defineProperty(Object.prototype, key, { value, configurable: true, writable: true })
+        try {
+            return fn()
+        } finally {
+            delete Object.prototype[key]
+        }
+    }
+
+    const sparseNums = new Array(2)
+    sparseNums[1] = 1
+    assert.throws(() => withProto(0, 0.25, () => percentile(sparseNums, 0.5)), /Non-finite value/)
+
+    const sparseRgba = new Array(4)
+    sparseRgba[1] = 0.25
+    sparseRgba[2] = 0.5
+    sparseRgba[3] = 1
+    assert.throws(() => withProto(0, 0.25, () => measureChannelPercentiles(sparseRgba, { channels: ['r'] })), /Non-finite sample/)
+
+    const sparseChannels = new Array(1)
+    assert.throws(() => withProto(0, 'r', () => measureChannelPercentiles(new Float64Array([0, 0.25, 0.5, 1]), { channels: sparseChannels })), /Unknown channel/)
+
+    const sparseSeeds = new Array(1)
+    assert.throws(() => withProto(0, { r: { p005: 0, p995: 1 } }, () => computeReferenceTolerance(sparseSeeds, ['r'])), /Missing or non-finite channel r/)
+
+    const sparseGrid = new Array(1)
+    assert.throws(() => withProto(
+        0,
+        { setting: { octaves: 1, ridges: false }, percentiles: { r: { p005: 0.1, p995: 0.9 } } },
+        () => evaluateNoiseRangeGrid({
+            reference: { r: { p005: 0.1, p995: 0.9 } },
+            tolerances: { r: { p005Spread: 0.05, p995Spread: 0.05 } },
+            gridMeasurements: sparseGrid,
+            channels: ['r'],
+        }),
+    ), /Missing reference, tolerance, or observation/)
 })
