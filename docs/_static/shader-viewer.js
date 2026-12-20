@@ -170,9 +170,13 @@
             });
             input.addEventListener('change', () => {
                 const raw = input.value;
-                const idx = typeof raw === 'number'
-                    ? Math.trunc(raw)
-                    : (typeof raw === 'string' ? parseInt(raw, 10) : NaN);
+                let idx = NaN;
+                if (typeof raw === 'number') {
+                    if (Number.isInteger(raw)) idx = raw;
+                } else if (typeof raw === 'string') {
+                    const trimmed = raw.trim();
+                    if (/^\d+$/.test(trimmed)) idx = Number(trimmed);
+                }
                 if (Number.isInteger(idx) && idx >= 0 && idx < choiceEntries.length && typeof onChange === 'function') {
                     onChange(key, choiceEntries[idx][1]);
                 }
@@ -224,12 +228,15 @@
 
             input.addEventListener('input', () => {
                 const raw = input.value;
-                const val = typeof raw === 'number'
-                    ? (type === 'int' ? Math.trunc(raw) : raw)
-                    : (typeof raw === 'string'
-                        ? (type === 'int' ? parseInt(raw, 10) : parseFloat(raw))
-                        : NaN);
+                let val = NaN;
+                if (typeof raw === 'number') {
+                    val = raw;
+                } else if (typeof raw === 'string') {
+                    const trimmed = raw.trim();
+                    if (trimmed !== '') val = Number(trimmed);
+                }
                 if (!Number.isFinite(val)) return;
+                if (type === 'int' && !Number.isInteger(val)) return;
                 valueDisplay.textContent = type === 'int' ? val : val.toFixed(2);
                 if (typeof onChange === 'function') onChange(key, val);
             });
@@ -249,7 +256,7 @@
         if (!container) return { values: Object.create(null), uniformMap: Object.create(null) };
         container.innerHTML = '';
 
-        if (!effect || !effect.globals || typeof effect.globals !== 'object' || Array.isArray(effect.globals)) {
+        if (!effect || !Object.hasOwn(effect, 'globals') || !effect.globals || typeof effect.globals !== 'object' || Array.isArray(effect.globals)) {
             const msg = document.createElement('div');
             msg.className = 'no-params-message';
             msg.textContent = 'No adjustable parameters';
@@ -372,7 +379,9 @@
                 ? renderer.getEffectsFromManifest(dir.namespace)
                 : [];
             if (!Array.isArray(effectNames)) continue;
-            for (const effectName of effectNames) {
+            for (let i = 0; i < effectNames.length; i++) {
+                if (!Object.hasOwn(effectNames, i)) continue;
+                const effectName = effectNames[i];
                 if (typeof effectName !== 'string' || !effectName) continue;
                 const effectId = `${dir.namespace}/${effectName}`;
                 const rawDescription = typeof renderer.getEffectDescription === 'function'
@@ -552,10 +561,10 @@
                     
                     // Build controls for points renderer without mutating the
                     // shared effect definition's default viewMode.
-                    const behaviorGlobals = currentEffect.instance.globals;
+                    const behaviorGlobals = ownProp(currentEffect.instance, 'globals');
                     const behaviorViewMode = isPlainRecord(behaviorGlobals) ? ownProp(behaviorGlobals, 'viewMode') : null;
                     let pointsRenderInstance = rawPointsRenderInstance;
-                    const renderGlobals = pointsRenderInstance.globals;
+                    const renderGlobals = ownProp(pointsRenderInstance, 'globals');
                     const renderViewMode = isPlainRecord(renderGlobals) ? ownProp(renderGlobals, 'viewMode') : null;
                     if (isPlainRecord(behaviorViewMode) && Object.hasOwn(behaviorViewMode, 'default') && isPlainRecord(renderViewMode)) {
                         pointsRenderInstance = {
@@ -620,9 +629,15 @@
                 // Load any dependencies in the DSL - matches demo exactly
                 const loadedSet = renderer.loadedEffects;
                 const manifest = isPlainRecord(renderer.manifest) ? renderer.manifest : null;
-                const effectIdsToLoad = effectsInDsl
-                    .map(e => (isPlainRecord(e) ? ownProp(e, 'effectId') : null))
-                    .filter(id => typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]);
+                const effectIdsToLoad = [];
+                for (let i = 0; i < effectsInDsl.length; i++) {
+                    if (!Object.hasOwn(effectsInDsl, i)) continue;
+                    const entry = effectsInDsl[i];
+                    const id = isPlainRecord(entry) ? ownProp(entry, 'effectId') : null;
+                    if (typeof id === 'string' && !(loadedSet && typeof loadedSet.has === 'function' && loadedSet.has(id)) && manifest && Object.hasOwn(manifest, id) && manifest[id]) {
+                        effectIdsToLoad.push(id);
+                    }
+                }
                 
                 if (effectIdsToLoad.length > 0 && typeof renderer.loadEffects === 'function') {
                     if (loadingIndicator) {

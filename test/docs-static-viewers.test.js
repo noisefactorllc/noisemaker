@@ -579,6 +579,121 @@ test('scene-viewer guards throwing error getters, missing documentElement.style,
   assert.equal(container.dataset.ready, 'true')
 })
 
+test('shader-viewer enforces strict choice/slider parsing, own globals, and sparse array guards', async () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/shader-viewer.js'), 'utf8')
+  const container = new MockElement('div')
+  const canvas = new MockElement('canvas')
+  const select = new MockElement('select')
+  const params = new MockElement('div')
+  container.querySelector = (sel) => {
+    if (sel === '.shader-viewer-canvas') return canvas
+    if (sel === '.shader-viewer-select') return select
+    if (sel === '.shader-viewer-params') return params
+    return null
+  }
+  const uniformCalls = []
+  const loadedDeps = []
+  let loadMode = 'strictControls'
+
+  const strictInstance = {
+    globals: {
+      mode: { type: 'int', choices: { First: 10, Second: 20 }, default: 10 },
+      steps: { type: 'int', min: 0, max: 10, default: 2 },
+      amount: { type: 'float', min: 0, max: 1, default: 0.5 },
+    },
+  }
+  const inheritedGlobalsInstance = Object.create({
+    globals: { leaked: { type: 'float', min: 0, max: 1, default: 0.5 } },
+  })
+
+  const sandbox = {
+    window: {
+      location: { pathname: '/shaders/demo/' },
+      NoisemakerShadersCore: {
+        UIController: class { buildDslSource() { return 'search synth\nnoise().write(o0)\nrender(o0)' } },
+        extractEffectNamesFromDsl: () => vm.runInContext('[, { effectId: "synth/realDep" }]', vmCtx),
+        CanvasRenderer: class {
+          constructor() {
+            this.manifest = { 'synth/noise': {}, 'synth/realDep': {}, 'synth/pollutedDep': {}, 'synth/pollutedEff': {} }
+            this.loadedEffects = new Set()
+            this._pipeline = { setUniform: (k, v) => uniformCalls.push([k, v]) }
+          }
+          async loadManifest() {}
+          getEffectsFromManifest(ns) {
+            return ns === 'synth' ? vm.runInContext('[, , "noise"]', vmCtx) : []
+          }
+          getEffectDescription() { return 'desc' }
+          async loadEffect() {
+            return { instance: loadMode === 'strictControls' ? strictInstance : inheritedGlobalsInstance }
+          }
+          async dispose() {}
+          async loadEffects(ids) { loadedDeps.push(...ids) }
+          async compile() {}
+          start() {}
+        },
+      },
+    },
+    document: {
+      readyState: 'complete',
+      querySelectorAll: (sel) => (sel === '.shader-viewer-container' ? [container] : []),
+      createElement: (tag) => new MockElement(tag),
+    },
+    console: { error() {}, log() {}, warn() {} },
+    setTimeout,
+  }
+  const vmCtx = vm.createContext(sandbox)
+  vm.runInContext('Object.defineProperty(Array.prototype, 0, { value: { effectId: "synth/pollutedDep" }, configurable: true, writable: true })', vmCtx)
+  vm.runInContext('Object.defineProperty(Array.prototype, 1, { value: "pollutedEff", configurable: true, writable: true })', vmCtx)
+
+  vm.runInContext(src, vmCtx)
+  for (let i = 0; i < 8; i++) await flushMicrotasks()
+
+  // 1. Sparse effectsInDsl and getEffectsFromManifest skipped polluted indices
+  assert.deepEqual(loadedDeps, ['synth/realDep'])
+  const optValues = select.children.flatMap((g) => g.children.map((o) => o.value))
+  assert.deepEqual(optValues, ['synth/noise'])
+
+  // 2. Strict choice select rejects trailing garbage ('1abc') and fractional numbers (1.9) while accepting '1'
+  const modeSelect = params.children[0].children[1]
+  uniformCalls.length = 0
+  modeSelect.value = '1abc'
+  modeSelect.dispatch('change')
+  modeSelect.value = 1.9
+  modeSelect.dispatch('change')
+  assert.equal(uniformCalls.length, 0)
+  modeSelect.value = '1'
+  modeSelect.dispatch('change')
+  assert.ok(uniformCalls.some(([k, v]) => k === 'mode' && v === 20))
+
+  // 3. Strict int/float sliders reject trailing garbage ('4abc', '0.7px') and non-integer int values ('2.9', 2.9)
+  const stepsInput = params.children[1].children[1].children[0]
+  const amountInput = params.children[2].children[1].children[0]
+  uniformCalls.length = 0
+  stepsInput.value = '4abc'
+  stepsInput.dispatch('input')
+  stepsInput.value = '2.9'
+  stepsInput.dispatch('input')
+  stepsInput.value = 2.9
+  stepsInput.dispatch('input')
+  amountInput.value = '0.7px'
+  amountInput.dispatch('input')
+  assert.equal(uniformCalls.length, 0)
+  stepsInput.value = '4'
+  stepsInput.dispatch('input')
+  amountInput.value = '0.75'
+  amountInput.dispatch('input')
+  assert.ok(uniformCalls.some(([k, v]) => k === 'steps' && v === 4))
+  assert.ok(uniformCalls.some(([k, v]) => k === 'amount' && v === 0.75))
+
+  // 4. Inherited effect.globals must be ignored by buildControlsForEffect
+  loadMode = 'inheritedGlobals'
+  select.value = 'synth/noise'
+  select.dispatch('change')
+  for (let i = 0; i < 8; i++) await flushMicrotasks()
+  assert.equal(params.children.length, 1)
+  assert.equal(params.children[0].className, 'no-params-message')
+})
+
 test('effect-reference and shader-viewer initialize range slider labels from the snapped input.value', async () => {
   class SnappingInput extends MockElement {
     constructor() {
