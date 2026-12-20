@@ -129,7 +129,7 @@ export function parseRunnerArgs(argv) {
 export function resolveStaticFilePath(rawUrl, root = REPO_ROOT) {
     if (typeof rawUrl !== 'string' || rawUrl.includes('\0')) return null
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) return null
-    const pathname = rawUrl.split('?')[0]
+    const pathname = rawUrl.split(/[?#]/)[0]
     let decoded
     try {
         decoded = decodeURIComponent(pathname)
@@ -140,7 +140,8 @@ export function resolveStaticFilePath(rawUrl, root = REPO_ROOT) {
     const rel = decoded.startsWith('/') ? decoded : `/${decoded}`
     const rootResolved = resolve(root)
     const filePath = resolve(rootResolved, `.${rel}`)
-    if (filePath !== rootResolved && !filePath.startsWith(`${rootResolved}${sep}`)) {
+    const rootPrefix = rootResolved.endsWith(sep) ? rootResolved : `${rootResolved}${sep}`
+    if (filePath !== rootResolved && !filePath.startsWith(rootPrefix)) {
         return null
     }
     return filePath
@@ -202,15 +203,20 @@ export async function openCleanPage(browser, port) {
         throw new RangeError(`openCleanPage requires a valid TCP port (got ${formatVal(port)})`)
     }
     const context = await browser.newContext({ viewport: { width: 320, height: 240 } })
-    const page = await context.newPage()
-    const errors = []
-    page.on('pageerror', err => errors.push(`pageerror: ${err.message || String(err)}`))
-    page.on('console', msg => {
-        if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`)
-    })
-    await page.goto(`http://127.0.0.1:${port}/shaders/tests/blank.html`, {
-        waitUntil: 'domcontentloaded',
-        timeout: 30000
-    })
-    return { context, page, errors }
+    try {
+        const page = await context.newPage()
+        const errors = []
+        page.on('pageerror', err => errors.push(`pageerror: ${err?.message || formatVal(err)}`))
+        page.on('console', msg => {
+            if (msg.type() === 'error') errors.push(`console.error: ${msg.text()}`)
+        })
+        await page.goto(`http://127.0.0.1:${port}/shaders/tests/blank.html`, {
+            waitUntil: 'domcontentloaded',
+            timeout: 30000
+        })
+        return { context, page, errors }
+    } catch (err) {
+        try { await context.close() } catch { /* ignore */ }
+        throw err
+    }
 }
