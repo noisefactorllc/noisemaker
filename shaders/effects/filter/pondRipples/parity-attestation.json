@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "filter/pondRipples",
-  "sourceHash": "ea23b9bcf0f4840837e65cd78556c47e10386895304b6bd901e0f9198841d628",
+  "sourceHash": "243d52178f7f447b0d05a93215ee36cd5af8301b216ef70254172278cf71162b",
   "caseHash": "2f57c46182b52cc4f9c63033f6315a3e4d82f1f24203e3e9b755186ad1e552c3",
   "resolution": [
     64,
