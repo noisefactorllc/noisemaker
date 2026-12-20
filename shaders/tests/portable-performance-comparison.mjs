@@ -14,6 +14,37 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function isDenseArray(value) {
+    if (!Array.isArray(value)) return false
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i)) return false
+    }
+    return true
+}
+
+function collectEffectIds(effectIds) {
+    if (typeof effectIds === 'string' || !effectIds || typeof effectIds[Symbol.iterator] !== 'function') {
+        throw new TypeError('comparePerformanceReference requires effectIds to be a non-string iterable')
+    }
+    const collected = []
+    if (Array.isArray(effectIds)) {
+        for (let i = 0; i < effectIds.length; i++) {
+            if (!Object.hasOwn(effectIds, i) || typeof effectIds[i] !== 'string' || !effectIds[i].trim()) {
+                throw new TypeError('comparePerformanceReference requires effectIds entries to be non-empty strings')
+            }
+            collected.push(effectIds[i])
+        }
+    } else {
+        for (const id of effectIds) {
+            if (typeof id !== 'string' || !id.trim()) {
+                throw new TypeError('comparePerformanceReference requires effectIds entries to be non-empty strings')
+            }
+            collected.push(id)
+        }
+    }
+    return collected.sort()
+}
+
 function measurementFingerprints(recording) {
     const rawInstrumentation = ownProp(recording, 'instrumentation')
     if (rawInstrumentation !== undefined && !isPlainRecord(rawInstrumentation)) {
@@ -49,17 +80,14 @@ export function comparePerformanceReference(reference, candidate, options) {
     if (!isPlainRecord(options)) {
         throw new TypeError('comparePerformanceReference requires a plain options object')
     }
-    const effectIds = ownProp(options, 'effectIds')
-    if (typeof effectIds === 'string' || !effectIds || typeof effectIds[Symbol.iterator] !== 'function') {
-        throw new TypeError('comparePerformanceReference requires effectIds to be a non-string iterable')
-    }
+    const ids = collectEffectIds(ownProp(options, 'effectIds'))
     assert.equal(ownProp(reference, 'source'), '15c60822f6c234c994028f668e2b1e4e57909de9', 'Historical reference source changed')
     assert.deepEqual(measurementFingerprints(candidate), measurementFingerprints(reference), 'Measurement fingerprints changed')
-    const ids = [...effectIds].sort()
     assert.ok(ids.length && new Set(ids).size === ids.length, 'Expected a nonempty unique catalog')
     const recordingBatches = ownProp(reference, 'recordingBatches')
-    assert.ok(Array.isArray(recordingBatches) && recordingBatches.length > 0 &&
-        recordingBatches.every(batch => Array.isArray(batch) && batch.length > 0), 'Historical recording batches are missing')
+    assert.ok(isDenseArray(recordingBatches) && recordingBatches.length > 0 &&
+        recordingBatches.every(batch => isDenseArray(batch) && batch.length > 0 && batch.every(id => typeof id === 'string' && id.length > 0)),
+    'Historical recording batches are missing')
     assert.deepEqual(recordingBatches.flat().sort(), ids, 'Historical recording batches must cover the catalog exactly once')
     for (const recording of [reference, candidate]) {
         assert.equal(ownProp(recording, 'schemaVersion'), 1)
@@ -87,31 +115,49 @@ export function comparePerformanceReference(reference, candidate, options) {
                 assert.ok(isPlainRecord(recording), 'Performance backend record must be a plain object')
                 assert.deepEqual(Object.keys(recording).sort(), [...metrics].sort(), 'Performance metric coverage changed')
                 const loadReg = ownProp(recording, 'loadRegisterMs')
-                assert.ok(Array.isArray(loadReg) && loadReg.every(value => value > 0), 'Loading/registration cannot have a zero-cost reference')
+                assert.ok(isDenseArray(loadReg) && loadReg.length > 0 &&
+                    loadReg.every(value => typeof value === 'number' && Number.isFinite(value) && value > 0),
+                'Loading/registration cannot have a zero-cost reference')
             }
             result[backend] = {}
             for (const metric of metrics) {
                 const previous = ownProp(beforeBackend, metric), current = ownProp(afterBackend, metric)
                 let comparison
                 if (metric === 'overlayInitMs' && (previous === null || current === null)) {
+                    if (previous !== null) assert.ok(isDenseArray(previous), 'Expected five finite nonnegative measurements')
+                    if (current !== null) assert.ok(isDenseArray(current), 'Expected five finite nonnegative measurements')
                     comparison = { reference: previous === null ? null : summarizeFive(previous),
                         candidate: current === null ? null : summarizeFive(current),
                         flag: previous === null && current !== null, regression: false }
                     if (comparison.flag) flags.push({ effectId, backend, metric, candidate: comparison.candidate,
                         reason: 'No equivalent historical custom initialization; absolute candidate cost requires explicit acceptance' })
-                } else comparison = compareMetric(previous, current, { higherIsBetter: metric === 'framesPerSecond' })
+                } else {
+                    assert.ok(isDenseArray(previous) && isDenseArray(current), 'Expected five finite nonnegative measurements')
+                    comparison = compareMetric(previous, current, { higherIsBetter: metric === 'framesPerSecond' })
+                }
                 result[backend][metric] = comparison
                 if (comparison.regression) regressions.push({ effectId, backend, metric, comparison })
             }
         }
-        result.transfer = compareTransfer(ownProp(before, 'transfer'), ownProp(after, 'transfer'))
+        const beforeTransfer = ownProp(before, 'transfer')
+        const afterTransfer = ownProp(after, 'transfer')
+        for (const transfer of [beforeTransfer, afterTransfer]) {
+            assert.ok(isPlainRecord(transfer) && ['coreBytes', 'effectsBytes', 'totalBytes'].every(name => Object.hasOwn(transfer, name)),
+                'Transfer sizes must be positive integer byte counts')
+        }
+        result.transfer = compareTransfer(beforeTransfer, afterTransfer)
         for (const component of ['coreBytes', 'effectsBytes', 'totalBytes']) {
             const comparison = result.transfer[component]
             const finding = { effectId, backend: null, metric: 'transfer.' + component, comparison }
             if (comparison.growth) transferGrowth.push(finding)
             if (comparison.regression) regressions.push(finding)
         }
-        cases[effectId] = result
+        Object.defineProperty(cases, effectId, {
+            value: result,
+            enumerable: true,
+            writable: true,
+            configurable: true,
+        })
     }
     return { referenceSource: ownProp(reference, 'source'), candidateSource: ownProp(candidate, 'source'), effectIds: ids,
         pass: regressions.length === 0 && flags.length === 0, cases, regressions, flags, transferGrowth }

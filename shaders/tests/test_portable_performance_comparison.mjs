@@ -150,3 +150,72 @@ test('comparison requires assembled recording batches to cover the historical ca
         assert.throws(() => comparePerformanceReference(before, reference(), { effectIds }), /recording batch/i)
     }
 })
+
+test('comparison rejects sparse or non-string effectIds/batches, sparse metrics, inherited transfer fields, and __proto__ mutation', async () => {
+    const { comparePerformanceReference } = await import('./portable-performance-comparison.mjs')
+    const baseRef = reference()
+
+    const sparseIds = new Array(2)
+    sparseIds[1] = effectIds[1]
+    assert.throws(() => comparePerformanceReference(baseRef, structuredClone(baseRef), { effectIds: sparseIds }), TypeError)
+    assert.throws(() => comparePerformanceReference(baseRef, structuredClone(baseRef), { effectIds: ['', effectIds[1]] }), TypeError)
+    assert.throws(() => comparePerformanceReference(baseRef, structuredClone(baseRef), { effectIds: [123] }), TypeError)
+    assert.throws(() => comparePerformanceReference(baseRef, structuredClone(baseRef), { effectIds: [Symbol('id')] }), TypeError)
+    assert.throws(() => comparePerformanceReference(baseRef, structuredClone(baseRef), { effectIds: new Set([123]) }), TypeError)
+
+    const sparseOuterBatches = new Array(2)
+    sparseOuterBatches[1] = [...effectIds]
+    const withSparseOuter = reference()
+    withSparseOuter.recordingBatches = sparseOuterBatches
+    assert.throws(() => comparePerformanceReference(withSparseOuter, reference(), { effectIds }), /recording batch/i)
+
+    const sparseInnerBatch = new Array(3)
+    sparseInnerBatch[1] = effectIds[0]
+    sparseInnerBatch[2] = effectIds[1]
+    const withSparseInner = reference()
+    withSparseInner.recordingBatches = [sparseInnerBatch]
+    assert.throws(() => comparePerformanceReference(withSparseInner, reference(), { effectIds }), /recording batch/i)
+
+    const withSparseLoad = reference()
+    const sparseLoad = [10, 10, 10, 10, 10]
+    delete sparseLoad[0]
+    withSparseLoad.cases[effectIds[0]].webgl2.loadRegisterMs = sparseLoad
+    assert.throws(() => comparePerformanceReference(withSparseLoad, reference(), { effectIds }), /zero-cost/)
+
+    const withStringLoad = reference()
+    withStringLoad.cases[effectIds[0]].webgl2.loadRegisterMs = ['10', '10', '10', '10', '10']
+    assert.throws(() => comparePerformanceReference(withStringLoad, reference(), { effectIds }), /zero-cost/)
+
+    const withSparseStartup = reference()
+    const sparseStartup = [100, 100, 100, 100, 100]
+    delete sparseStartup[0]
+    withSparseStartup.cases[effectIds[0]].webgl2.startupMs = sparseStartup
+    assert.throws(() => comparePerformanceReference(withSparseStartup, reference(), { effectIds }), /five finite nonnegative|sparse/i)
+    assert.throws(() => comparePerformanceReference(reference(), withSparseStartup, { effectIds }), /five finite nonnegative|sparse/i)
+
+    const withSparseOverlay = reference()
+    const sparseOverlay = [1, 1, 1, 1, 1]
+    delete sparseOverlay[0]
+    withSparseOverlay.cases[effectIds[0]].webgl2.overlayInitMs = sparseOverlay
+    assert.throws(() => comparePerformanceReference(withSparseOverlay, reference(), { effectIds }), /five finite nonnegative|sparse/i)
+    assert.throws(() => comparePerformanceReference(reference(), withSparseOverlay, { effectIds }), /five finite nonnegative|sparse/i)
+
+    const withInheritedTransfer = reference()
+    withInheritedTransfer.cases[effectIds[0]].transfer = Object.create({ coreBytes: 1000, effectsBytes: 100, totalBytes: 1100 })
+    assert.throws(() => comparePerformanceReference(withInheritedTransfer, reference(), { effectIds }), /Transfer sizes/)
+
+    const withArrayTransfer = reference()
+    withArrayTransfer.cases[effectIds[0]].transfer = Object.assign([], { coreBytes: 1000, effectsBytes: 100, totalBytes: 1100 })
+    assert.throws(() => comparePerformanceReference(withArrayTransfer, reference(), { effectIds }), /Transfer sizes/)
+
+    const protoRef = reference()
+    const protoCase = structuredClone(protoRef.cases[effectIds[0]])
+    protoRef.recordingBatches = [['__proto__']]
+    protoRef.cases = Object.defineProperty({}, '__proto__', { value: protoCase, enumerable: true, writable: true, configurable: true })
+    const protoCand = structuredClone(protoRef)
+    protoCand.cases = Object.defineProperty({}, '__proto__', { value: structuredClone(protoCase), enumerable: true, writable: true, configurable: true })
+    const protoResult = comparePerformanceReference(protoRef, protoCand, { effectIds: ['__proto__'] })
+    assert.equal(protoResult.pass, true)
+    assert.equal(Object.hasOwn(protoResult.cases, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(protoResult.cases), Object.prototype)
+})
