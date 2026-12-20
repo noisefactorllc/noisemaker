@@ -1078,6 +1078,12 @@ export function referenceFailures(summary) {
     }
     const rawRefs = ownProp(summary, 'references')
     const rawRefIds = ownProp(summary, 'referenceIds')
+    if (rawRefs !== undefined && rawRefs !== null && !Array.isArray(rawRefs)) {
+        throw new TypeError('referenceFailures summary.references must be an array')
+    }
+    if (rawRefIds !== undefined && rawRefIds !== null && !Array.isArray(rawRefIds)) {
+        throw new TypeError('referenceFailures summary.referenceIds must be an array')
+    }
     const checked = new Map()
     if (Array.isArray(rawRefs)) {
         for (let i = 0; i < rawRefs.length; i++) {
@@ -1313,9 +1319,15 @@ export function testCommand(scripts, test) {
         throw new TypeError('testCommand requires a non-empty test.file string without NUL bytes')
     }
     const rawScripts = ownProp(test, 'scripts')
+    if (rawScripts !== undefined && !Array.isArray(rawScripts)) {
+        throw new TypeError('testCommand test.scripts must be an array')
+    }
     const scriptList = Array.isArray(rawScripts)
         ? rawScripts.filter((_, idx) => Object.hasOwn(rawScripts, idx))
         : [ownProp(test, 'script')]
+    if (scriptList.length === 0) {
+        throw new Error(`testCommand requires at least one script for ${testFile}`)
+    }
     const basename = testFile.split('/').at(-1)
     const commands = scriptList.flatMap(script => {
         const rawCmd = typeof script === 'string' ? ownProp(scripts, script) : undefined
@@ -1567,10 +1579,10 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     return { help: false, command, flags, backend }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     const selfPath = fileURLToPath(import.meta.url)
-    const entryPath = path.resolve(process.argv[1])
+    const entryPath = path.resolve(argv1)
     if (entryPath === selfPath) return true
     try {
         return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)

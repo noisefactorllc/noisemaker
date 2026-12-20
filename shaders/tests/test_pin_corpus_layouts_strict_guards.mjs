@@ -1,8 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { parsePinCliArgs } from '../../shaders/scripts/pin-effect-pixels.mjs'
-import { parseCliArgs, pinPath } from '../../shaders/scripts/wide-gamut-corpus.mjs'
+import * as wideGamutMod from '../../shaders/scripts/wide-gamut-corpus.mjs'
+
+const { parseCliArgs, pinPath } = wideGamutMod
 import {
     findAllEffects,
     parseGenerateUniformLayoutsArgs,
@@ -35,4 +38,40 @@ test('generate_uniform_layouts.js rejects blank effect IDs and NUL-byte effectsR
     assert.throws(() => parseGenerateUniformLayoutsArgs(['   ']), /empty|effect/i)
     assert.throws(() => processEffect('synth/noise', '/tmp/effects\0bad'), /without NUL bytes/i)
     assert.throws(() => findAllEffects('/tmp/effects\0bad'), /without NUL bytes/i)
+})
+
+test('wide-gamut-corpus.mjs rejects non-array referenceIds/references, malformed testCommand scripts, and non-string isDirectEntry argv1', () => {
+    assert.deepEqual(wideGamutMod.referenceFailures({}), [])
+    assert.throws(() => wideGamutMod.referenceFailures({ referenceIds: 'ref/a', references: [] }), TypeError)
+    assert.throws(() => wideGamutMod.referenceFailures({ referenceIds: {}, references: [] }), TypeError)
+    assert.throws(() => wideGamutMod.referenceFailures({ referenceIds: ['ref/a'], references: 'bad' }), TypeError)
+    assert.throws(() => wideGamutMod.referenceFailures({ referenceIds: ['ref/a'], references: {} }), TypeError)
+
+    assert.throws(
+        () => wideGamutMod.testCommand({ s: 'node a.js' }, { file: 'a.js', script: 's', scripts: 'bad' }),
+        TypeError,
+    )
+    assert.throws(
+        () => wideGamutMod.testCommand({ s: 'node a.js' }, { file: 'a.js', script: 's', scripts: null }),
+        TypeError,
+    )
+    assert.throws(
+        () => wideGamutMod.testCommand({ s: 'node a.js' }, { file: 'a.js', scripts: [] }),
+        /at least one script/,
+    )
+    assert.throws(
+        () => wideGamutMod.testCommand({ s: 'node a.js' }, { file: 'a.js', scripts: new Array(1) }),
+        /at least one script/,
+    )
+
+    assert.equal(typeof wideGamutMod.isDirectEntry, 'function')
+    const scriptPath = fileURLToPath(new URL('../../shaders/scripts/wide-gamut-corpus.mjs', import.meta.url))
+    assert.equal(wideGamutMod.isDirectEntry(scriptPath), true)
+    assert.equal(wideGamutMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(wideGamutMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(wideGamutMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(wideGamutMod.isDirectEntry(''), false)
+    assert.equal(wideGamutMod.isDirectEntry(null), false)
+    assert.equal(wideGamutMod.isDirectEntry(123), false)
+    assert.equal(wideGamutMod.isDirectEntry({}), false)
 })
