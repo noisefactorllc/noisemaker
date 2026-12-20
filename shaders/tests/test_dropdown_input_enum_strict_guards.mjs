@@ -305,3 +305,11 @@ test('checkEnums rejects non-string CLI args, duplicate --update, and JS reserve
     assert.throws(() => generateEnums(JSON.parse('{"__proto__":{"a":1}}')), /Invalid enum name|__proto__/i)
     assert.throws(() => generateEnums({ Good: JSON.parse('{"__proto__":1}') }), /Invalid enum member|__proto__/i)
 })
+
+test('checkEnums validates dense string CLI entries upfront before parsing flags', () => {
+    assert.throws(() => parseCheckEnumsArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseCheckEnumsArgs(['--update', '--update', 123]), TypeError)
+    const sparse = ['--unknown']
+    sparse.length = 2
+    assert.throws(() => parseCheckEnumsArgs(sparse), TypeError)
+})

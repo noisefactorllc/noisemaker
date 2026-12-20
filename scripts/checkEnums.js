@@ -186,11 +186,13 @@ export function parseCheckEnumsArgs(argv = []) {
   if (!Array.isArray(argv)) {
     throw new TypeError('parseCheckEnumsArgs requires an argument array')
   }
-  let update = false
   for (let i = 0; i < argv.length; i++) {
     if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
       throw new TypeError('CLI arguments must be strings')
     }
+  }
+  let update = false
+  for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--update') {
       if (update) {
