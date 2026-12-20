@@ -3,10 +3,12 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { runRegression } from '../../scripts/regress.js'
 import { buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } from '../../scripts/bundle-effects.js'
-import { buildCatalog, parseGenerateEffectStringsArgs } from '../../shaders/scripts/generate-effect-strings.mjs'
+import * as effectStringsMod from '../../shaders/scripts/generate-effect-strings.mjs'
+const { buildCatalog, parseGenerateEffectStringsArgs } = effectStringsMod
 
 test('regress.js runRegression validates spawn, python, shape, numeric params, and tolerance upfront', () => {
     let called = false
@@ -97,4 +99,66 @@ test('generate-effect-strings.mjs falls back on whitespace name/label and omits 
     } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
+})
+
+test('generate-effect-strings.mjs handles throwing error message getters, validates all CLI entries upfront, and guards isDirectEntry argv1', async () => {
+    // Trailing non-string or sparse hole after an unknown flag must still throw TypeError
+    assert.throws(() => parseGenerateEffectStringsArgs(['--unknown', 123]), TypeError)
+    const trailingHole = ['--unknown', undefined]
+    delete trailingHole[1]
+    Object.defineProperty(Array.prototype, 1, { value: '--extra', configurable: true, writable: true })
+    try {
+        assert.throws(() => parseGenerateEffectStringsArgs(trailingHole), TypeError)
+    } finally {
+        delete Array.prototype[1]
+    }
+    assert.throws(() => parseGenerateEffectStringsArgs(['--unknown']), /Unknown argument: --unknown/)
+
+    // Throwing .message getter on thrown Error or plain object must be skipped cleanly instead of aborting buildCatalog
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'effect-strings-getter-guards-'))
+    const defJsName = ['definition', 'js'].join('.')
+    const defJsonName = ['definition', 'json'].join('.')
+    const origError = console.error
+    const logged = []
+    console.error = (...args) => logged.push(args.join(' '))
+    try {
+        const errGetterDir = path.join(tmpRoot, 'synth', 'badErrGetter')
+        fs.mkdirSync(errGetterDir, { recursive: true })
+        fs.writeFileSync(
+            path.join(errGetterDir, defJsName),
+            'const err = new Error("hidden"); Object.defineProperty(err, "message", { get() { throw new Error("getter boom"); } }); throw err;\n',
+        )
+
+        const objGetterDir = path.join(tmpRoot, 'synth', 'badObjGetter')
+        fs.mkdirSync(objGetterDir, { recursive: true })
+        fs.writeFileSync(
+            path.join(objGetterDir, defJsName),
+            'const err = {}; Object.defineProperty(err, "message", { get() { throw new Error("obj getter boom"); } }); throw err;\n',
+        )
+
+        const goodDir = path.join(tmpRoot, 'synth', 'goodEffect')
+        fs.mkdirSync(goodDir, { recursive: true })
+        fs.writeFileSync(path.join(goodDir, defJsonName), JSON.stringify({ name: 'Good Effect' }))
+
+        const catalog = await buildCatalog(tmpRoot)
+        assert.equal(catalog['synth/goodEffect'], 'Good Effect')
+        assert.equal(Object.hasOwn(catalog, 'synth/badErrGetter'), false)
+        assert.equal(Object.hasOwn(catalog, 'synth/badObjGetter'), false)
+        assert.ok(logged.some((line) => line.includes('skipped synth/badErrGetter')))
+        assert.ok(logged.some((line) => line.includes('skipped synth/badObjGetter')))
+    } finally {
+        console.error = origError
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+
+    // Exported isDirectEntry rejects non-string argv1 including Buffer and URL
+    assert.equal(typeof effectStringsMod.isDirectEntry, 'function')
+    const scriptPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../shaders/scripts/generate-effect-strings.mjs')
+    assert.equal(effectStringsMod.isDirectEntry(scriptPath), true)
+    assert.equal(effectStringsMod.isDirectEntry(''), false)
+    assert.equal(effectStringsMod.isDirectEntry(null), false)
+    assert.equal(effectStringsMod.isDirectEntry(123), false)
+    assert.equal(effectStringsMod.isDirectEntry(Buffer.from(scriptPath)), false)
+    assert.equal(effectStringsMod.isDirectEntry(pathToFileURL(scriptPath)), false)
+    assert.equal(effectStringsMod.isDirectEntry(path.join(path.dirname(scriptPath), 'does-not-exist.mjs')), false)
 })

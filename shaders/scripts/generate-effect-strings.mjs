@@ -58,6 +58,18 @@ function safeString(value) {
     }
 }
 
+function extractErrorMessage(err) {
+    if (err && (typeof err === 'object' || typeof err === 'function')) {
+        try {
+            const rawMsg = err instanceof Error ? err.message : ownProp(err, 'message')
+            if (rawMsg !== undefined && rawMsg !== null) return safeString(rawMsg)
+        } catch {
+            // Fall through to safe formatting of err itself.
+        }
+    }
+    return safeString(err)
+}
+
 function isRegularFile(targetPath) {
     try {
         return statSync(targetPath).isFile()
@@ -171,8 +183,7 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
             try {
                 eff = await loadEffect(effectDir)
             } catch (err) {
-                const rawMsg = err instanceof Error ? err.message : ownProp(err, 'message')
-                const msg = safeString(rawMsg ?? err).split('\n')[0]
+                const msg = extractErrorMessage(err).split('\n')[0]
                 console.error(`[strings] skipped ${effectId}: ${msg}`)
                 continue
             }
@@ -198,7 +209,9 @@ export function parseGenerateEffectStringsArgs(args = []) {
         if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('parseGenerateEffectStringsArgs entries must be strings')
         }
-        throw new Error(`Unknown argument: ${args[i]}`)
+    }
+    if (args.length > 0) {
+        throw new Error(`Unknown argument: ${args[0]}`)
     }
     return {}
 }
@@ -207,7 +220,7 @@ async function main() {
     try {
         parseGenerateEffectStringsArgs(process.argv.slice(2))
     } catch (error) {
-        console.error(error?.message || String(error))
+        console.error(extractErrorMessage(error))
         process.exit(2)
     }
     const catalog = await buildCatalog()
@@ -215,8 +228,8 @@ async function main() {
     console.log(`Generated ${OUTPUT_FILE} (${Object.keys(catalog).length} strings)`)
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url))
     } catch {
@@ -227,7 +240,7 @@ function isDirectEntry(argv1 = process.argv[1]) {
 // Run only when invoked directly (so tests can import buildCatalog without writing).
 if (isDirectEntry()) {
     main().catch((error) => {
-        console.error(error?.stack || error?.message || String(error))
+        console.error(extractErrorMessage(error))
         process.exit(1)
     })
 }
