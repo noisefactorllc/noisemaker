@@ -126,6 +126,9 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
         if (!Array.isArray(enumValues)) {
             throw new TypeError('Schema node.enum must be an array')
         }
+        if (enumValues.length === 0) {
+            throw new RangeError('Schema node.enum must be non-empty')
+        }
         const parts = []
         for (let i = 0; i < enumValues.length; i++) {
             if (!Object.hasOwn(enumValues, i)) {
@@ -140,6 +143,9 @@ export function describeSchemaNode(node, defs = {}, seen = new Set()) {
         const anyOfOptions = node.anyOf
         if (!Array.isArray(anyOfOptions)) {
             throw new TypeError('Schema node.anyOf must be an array')
+        }
+        if (anyOfOptions.length === 0) {
+            throw new RangeError('Schema node.anyOf must be non-empty')
         }
         const parts = []
         for (let i = 0; i < anyOfOptions.length; i++) {
@@ -240,11 +246,13 @@ export function parseGeneratePortableTablesArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseGeneratePortableTablesArgs requires an argument array')
     }
-    let check = false
     for (let i = 0; i < args.length; i++) {
         if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
+    }
+    let check = false
+    for (let i = 0; i < args.length; i++) {
         const arg = args[i]
         if (arg === '--check') {
             if (check) {
@@ -258,8 +266,8 @@ export function parseGeneratePortableTablesArgs(args = []) {
     return { check }
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-    if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
