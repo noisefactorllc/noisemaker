@@ -15,10 +15,21 @@ function isRegularFile(filePath) {
 
 // A dispatch can test a commit behind the branch head recorded in GITHUB_SHA.
 export function assertPresentedSource(source, env = process.env) {
+    if (typeof source !== 'string' || !source.trim() || source.includes('\0')) {
+        throw new TypeError('assertPresentedSource requires a non-empty source string without NUL bytes')
+    }
     if (!isRecord(env)) {
         throw new TypeError('assertPresentedSource requires an environment object')
     }
     const readEnv = key => (env === process.env ? env[key] : ownProp(env, key))
+    for (const key of ['NOISEMAKER_SOURCE_SHA', 'GITHUB_SHA']) {
+        const raw = readEnv(key)
+        if (raw !== undefined && raw !== '') {
+            if (typeof raw !== 'string' || !raw.trim() || raw.includes('\0')) {
+                throw new TypeError(`assertPresentedSource ${key} must be a non-empty string without NUL bytes`)
+            }
+        }
+    }
     const expected = readEnv('NOISEMAKER_SOURCE_SHA') || readEnv('GITHUB_SHA')
     if (expected) assert.equal(source, expected, 'The artifact and checkout must belong to the same CI source')
 }
@@ -46,6 +57,9 @@ export function preparePresentedCatalog(root) {
     const manifest = read('shaders/effects/manifest.json')
     assert.ok(isRecord(manifest), 'manifest must be a JSON object')
     assert.deepEqual(Object.keys(manifest).sort(), expected, 'manifest ID set differs from the baseline')
+    for (const id of ids) {
+        assert.ok(isRecord(ownProp(manifest, id)), `${id}: manifest entry must be an object`)
+    }
     const cases = ownProp(read(`${fixture}/render-cases.json`), 'cases')
     assert.ok(isRecord(cases), 'render-cases.json must provide a cases object')
     assert.deepEqual(Object.keys(cases).sort(), expected, 'render case ID set differs from the baseline')
@@ -57,6 +71,7 @@ export function preparePresentedCatalog(root) {
         assert.ok(Array.isArray(effects) && effects.includes(id), `${id}: render case omits its target`)
         assert.ok(effects.every(dependency => ids.includes(dependency)), `${id}: unknown case dependency`)
         assert.ok(typeof dsl === 'string' && dsl.trim(), `${id}: missing DSL`)
+        assert.ok(!dsl.includes('\0'), `${id}: DSL must not contain NUL bytes`)
         assert.ok(
             Array.isArray(resolution) && resolution.length === 2 &&
             resolution.every(n => Number.isSafeInteger(n) && n > 0) &&
