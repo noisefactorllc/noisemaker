@@ -74,9 +74,25 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 function formatValue(value) {
     if (typeof value === 'string') return value
-    if (typeof value === 'symbol') return value.toString()
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
     if (typeof value === 'bigint') return `${value}n`
     try {
         return String(value)
@@ -90,8 +106,8 @@ function formatValue(value) {
 }
 
 export function auditEffectDiscreteInts(effectId, definition, options = {}) {
-    if (typeof effectId !== 'string' || !effectId.trim()) {
-        throw new TypeError('auditEffectDiscreteInts requires a non-empty effectId string')
+    if (typeof effectId !== 'string' || !effectId.trim() || effectId.includes('\0')) {
+        throw new TypeError('auditEffectDiscreteInts requires a non-empty effectId string without NUL bytes')
     }
     if (options !== undefined && options !== null && !isRecord(options)) {
         throw new TypeError('auditEffectDiscreteInts options must be a plain object')
@@ -101,8 +117,13 @@ export function auditEffectDiscreteInts(effectId, definition, options = {}) {
         throw new TypeError('auditEffectDiscreteInts requiredIntParams must be an array')
     }
     for (let i = 0; i < requiredIntParams.length; i++) {
-        if (!Object.hasOwn(requiredIntParams, i) || typeof requiredIntParams[i] !== 'string' || !requiredIntParams[i].trim()) {
-            throw new TypeError('auditEffectDiscreteInts requiredIntParams entries must be non-empty strings')
+        if (
+            !Object.hasOwn(requiredIntParams, i) ||
+            typeof requiredIntParams[i] !== 'string' ||
+            !requiredIntParams[i].trim() ||
+            requiredIntParams[i].includes('\0')
+        ) {
+            throw new TypeError('auditEffectDiscreteInts requiredIntParams entries must be non-empty strings without NUL bytes')
         }
     }
     const rawGlobals = ownProp(definition, 'globals')
@@ -188,11 +209,16 @@ export async function checkW25DiscreteInts(repoRoot = REPO_ROOT, options = {}) {
             !isRecord(entry)
             || typeof entryEffectId !== 'string'
             || !entryEffectId.trim()
+            || entryEffectId.includes('\0')
             || typeof entryParam !== 'string'
             || !entryParam.trim()
+            || entryParam.includes('\0')
         ) {
-            throw new TypeError('checkW25DiscreteInts approvedParams entries must be objects with non-empty string effectId and param')
+            throw new TypeError('checkW25DiscreteInts approvedParams entries must be objects with non-empty string effectId and param without NUL bytes')
         }
+    }
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`checkW25DiscreteInts requires an existing repoRoot directory: ${repoRoot}`)
     }
     const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     const requiredByEffect = new Map()
@@ -266,6 +292,10 @@ async function main() {
     const args = parseDiscreteIntArgs(process.argv.slice(2))
     if (args.fixture) {
         const fixturePath = path.resolve(args.fixture)
+        if (!isRegularFile(fixturePath)) {
+            console.error(`FAIL: ${fixturePath} must be a regular file`)
+            process.exit(1)
+        }
         const def = JSON.parse(fs.readFileSync(fixturePath, 'utf8'))
         if (!isRecord(def)) {
             console.error(`FAIL: ${fixturePath} must contain a JSON object`)

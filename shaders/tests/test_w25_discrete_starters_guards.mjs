@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
     auditEffectDiscreteInts,
+    checkW25DiscreteInts,
     parseDiscreteIntArgs,
 } from '../../scripts/check-w25-discrete-ints.mjs'
 import {
@@ -91,5 +92,43 @@ test('check-w25-discrete-ints formats Symbol/null-proto/BigInt/throwing spec val
         assert.match(res.stderr, /FAIL:.*JSON object/)
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true })
+    }
+})
+
+test('check-w25-discrete-ints rejects NUL-byte identifiers, non-directory repoRoots, and non-regular --fixture paths', async () => {
+    assert.throws(() => auditEffectDiscreteInts('synth/test\0bad', { globals: {} }), TypeError)
+    assert.throws(() => auditEffectDiscreteInts('synth/test', { globals: {} }, { requiredIntParams: ['rad\0x'] }), TypeError)
+    await assert.rejects(
+        () => checkW25DiscreteInts(REPO_ROOT, { approvedParams: [{ effectId: 'synth/test\0bad', param: 'x' }] }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => checkW25DiscreteInts(REPO_ROOT, { approvedParams: [{ effectId: 'synth/test', param: 'x\0bad' }] }),
+        TypeError,
+    )
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'discrete-int-dir-guards-'))
+    const fileRoot = path.join(tmpRoot, 'not-a-dir')
+    const missingRoot = path.join(tmpRoot, 'missing-root')
+    try {
+        fs.writeFileSync(fileRoot, 'not a directory\n')
+        await assert.rejects(
+            () => checkW25DiscreteInts(fileRoot),
+            /requires an existing repoRoot directory/,
+        )
+        await assert.rejects(
+            () => checkW25DiscreteInts(missingRoot),
+            /requires an existing repoRoot directory/,
+        )
+
+        const dirFixtureRes = spawnSync(process.execPath, ['scripts/check-w25-discrete-ints.mjs', '--fixture', tmpRoot], {
+            cwd: REPO_ROOT,
+            encoding: 'utf8',
+            timeout: 15000,
+        })
+        assert.equal(dirFixtureRes.status, 1)
+        assert.match(dirFixtureRes.stderr, /FAIL:.*must be a regular file/)
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
     }
 })
