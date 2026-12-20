@@ -85,12 +85,12 @@ export async function renderSeamFrames(options) {
         throw new TypeError('renderSeamFrames requires an options object')
     }
     const pipeline = ownProp(options, 'pipeline')
-    const render = options.render
+    const render = ownProp(options, 'render')
     const frames = ownProp(options, 'frames')
     const warmupLoops = ownProp(options, 'warmupLoops')
     const from = ownProp(options, 'from')
     const to = ownProp(options, 'to')
-    const settle = options.settle === undefined ? async () => {} : options.settle
+    const settle = ownOr(options, 'settle', async () => {})
     if (!pipeline || typeof pipeline !== 'object' || Array.isArray(pipeline)) {
         throw new TypeError('renderSeamFrames requires a pipeline object')
     }
@@ -155,43 +155,50 @@ export function irregularSteps(steps, frames) {
  * @returns {{maxDifference: number, pixelsAbove2: number, fractionAbove2: number, meanAbsoluteDifference: number, pixelCount: number}}
  */
 function isPixelBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
 }
 
 export function compareSeamFrames(a, b) {
-    if (
-        !a || typeof a !== 'object' || Array.isArray(a) ||
-        !b || typeof b !== 'object' || Array.isArray(b) ||
-        !a.data || !b.data
-    ) {
+    const aData = ownProp(a, 'data')
+    const bData = ownProp(b, 'data')
+    if (!isPlainRecord(a) || !isPlainRecord(b) || !aData || !bData) {
         throw new Error('Both frames must provide width, height, and data')
     }
-    if (!isPixelBuffer(a.data) || !isPixelBuffer(b.data)) {
+    if (!isPixelBuffer(aData) || !isPixelBuffer(bData)) {
         throw new Error('Frame data must be a typed array or array')
     }
+    const aWidth = ownProp(a, 'width')
+    const aHeight = ownProp(a, 'height')
+    const bWidth = ownProp(b, 'width')
+    const bHeight = ownProp(b, 'height')
     if (
-        !Number.isSafeInteger(a.width) || !Number.isSafeInteger(a.height) ||
-        a.width !== b.width || a.height !== b.height ||
-        !(a.width > 0 && a.height > 0)
+        !Number.isSafeInteger(aWidth) || !Number.isSafeInteger(aHeight) ||
+        aWidth !== bWidth || aHeight !== bHeight ||
+        !(aWidth > 0 && aHeight > 0)
     ) {
         throw new Error('Frame dimensions differ or are empty')
     }
-    const pixelCount = a.width * a.height
-    if (a.data.length !== pixelCount * 4 || b.data.length !== pixelCount * 4) throw new Error('Invalid frame data length')
-    const aIsArray = Array.isArray(a.data)
-    const bIsArray = Array.isArray(b.data)
+    const pixelCount = aWidth * aHeight
+    if (aData.length !== pixelCount * 4 || bData.length !== pixelCount * 4) throw new Error('Invalid frame data length')
+    const aIsArray = Array.isArray(aData)
+    const bIsArray = Array.isArray(bData)
     let pixelsAbove2 = 0
     let maxDifference = 0
     let total = 0
-    for (let i = 0; i < a.data.length; i += 4) {
+    for (let i = 0; i < aData.length; i += 4) {
         let difference = 0
         for (let c = 0; c < 4; c++) {
             const idx = i + c
-            if ((aIsArray && !Object.hasOwn(a.data, idx)) || (bIsArray && !Object.hasOwn(b.data, idx))) {
+            if ((aIsArray && !Object.hasOwn(aData, idx)) || (bIsArray && !Object.hasOwn(bData, idx))) {
                 throw new Error(`Non-finite pixel channel at index ${idx}`)
             }
-            const av = a.data[idx]
-            const bv = b.data[idx]
+            const av = aData[idx]
+            const bv = bData[idx]
             if (!Number.isFinite(av) || !Number.isFinite(bv)) {
                 throw new Error(`Non-finite pixel channel at index ${idx}`)
             }
@@ -216,7 +223,7 @@ function checkOptions({ backend, width, height, frames, warmupLoops }) {
         throw new Error(`--backend must be webgl2, webgpu or both, not ${formatOptionValue(backend)}`)
     }
     for (const [name, value, least] of [['width', width, 1], ['height', height, 1], ['frames', frames, 1], ['warmup loops', warmupLoops, 0]]) {
-        if (!Number.isInteger(value) || value < least) {
+        if (!Number.isSafeInteger(value) || value < least) {
             throw new Error(`The ${name} must be an integer of at least ${least}, not ${formatOptionValue(value)}`)
         }
     }
@@ -255,7 +262,7 @@ export async function measureLoopSeam(dsl, options = {}) {
     const meshInputs = ownOr(opts, 'meshInputs', [])
     const shared = ownOr(opts, 'shared', null)
     const seekFrames = ownOr(opts, 'seekFrames', [])
-    const inspectMotion = opts.inspectMotion === undefined ? null : opts.inspectMotion
+    const inspectMotion = ownOr(opts, 'inspectMotion', null)
     if (inspectMotion !== null && inspectMotion !== undefined && typeof inspectMotion !== 'function') {
         throw new TypeError('measureLoopSeam inspectMotion must be a function')
     }

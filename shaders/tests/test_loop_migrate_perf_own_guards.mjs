@@ -133,6 +133,85 @@ test('loop-seam enforces own-property options, sparse-array guards, and Symbol-s
     )
 })
 
+test('loop-seam guards inherited render/settle/inspectMotion/frame fields, BigInt buffers, and unsafe integer options', async () => {
+    const mkPipeline = () => ({
+        frameIndex: 0,
+        globalUniforms: { deltaTime: 1 / 60 },
+        backend: { waitForIdle: async () => {} },
+    })
+
+    // renderSeamFrames must reject inherited render callback
+    const inheritedRender = Object.assign(
+        Object.create({ render: async () => {} }),
+        { pipeline: mkPipeline(), frames: 60, warmupLoops: 0, from: 0, to: 0 },
+    )
+    await assert.rejects(() => renderSeamFrames(inheritedRender), /requires a render function/)
+
+    // renderSeamFrames must ignore inherited invalid settle
+    const p = mkPipeline()
+    const inheritedSettle = Object.assign(
+        Object.create({ settle: 'not-a-function' }),
+        {
+            pipeline: p,
+            render: async () => { p.frameIndex++ },
+            frames: 60,
+            warmupLoops: 0,
+            from: 0,
+            to: 0,
+        },
+    )
+    const steps = await renderSeamFrames(inheritedSettle)
+    assert.deepEqual(steps, [1 / 60])
+
+    // compareSeamFrames must reject BigInt typed arrays and inherited width/height/data
+    assert.throws(
+        () => compareSeamFrames(
+            { width: 1, height: 1, data: new BigInt64Array(4) },
+            { width: 1, height: 1, data: [0, 0, 0, 255] },
+        ),
+        /Frame data must be a typed array or array/,
+    )
+    assert.throws(
+        () => compareSeamFrames(
+            { width: 1, height: 1, data: [0, 0, 0, 255] },
+            { width: 1, height: 1, data: new BigUint64Array(4) },
+        ),
+        /Frame data must be a typed array or array/,
+    )
+    assert.throws(
+        () => compareSeamFrames(
+            Object.create({ width: 1, height: 1, data: [0, 0, 0, 255] }),
+            { width: 1, height: 1, data: [0, 0, 0, 255] },
+        ),
+        /Both frames must provide width, height, and data/,
+    )
+    assert.throws(
+        () => compareSeamFrames(
+            Object.assign(Object.create({ width: 1, height: 1 }), { data: [0, 0, 0, 255] }),
+            { width: 1, height: 1, data: [0, 0, 0, 255] },
+        ),
+        /Frame dimensions differ or are empty/,
+    )
+
+    // measureLoopSeam ignores inherited invalid inspectMotion and rejects unsafe integer dimensions/counts
+    const inheritedInspect = Object.assign(
+        Object.create({ inspectMotion: 'not-a-function' }),
+        { seekFrames: [Symbol('sf')] },
+    )
+    await assert.rejects(
+        () => measureLoopSeam('search synth\nnoise().write(o0)\nrender(o0)', inheritedInspect),
+        /Invalid seek frame: Symbol\(sf\)/,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('search synth\nnoise().write(o0)\nrender(o0)', { width: Number.MAX_SAFE_INTEGER + 10 }),
+        /width must be an integer/i,
+    )
+    await assert.rejects(
+        () => measureLoopSeam('search synth\nnoise().write(o0)\nrender(o0)', { frames: Number.MAX_SAFE_INTEGER + 10 }),
+        /frames must be an integer/i,
+    )
+})
+
 test('w25-loop-check enforces own-property reviews, options, shader stages, sparse arrays, and Symbol formatting', async () => {
     const validShaders = { main: { glsl: 'sin(time)', wgsl: 'sin(time)' } }
 
