@@ -605,15 +605,17 @@ export function parseTilingArgs(args = []) {
     if (!Array.isArray(args)) {
         throw new TypeError('parseTilingArgs requires an argument array')
     }
+    for (let i = 0; i < args.length; i++) {
+        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
+            throw new TypeError('parseTilingArgs requires string arguments')
+        }
+    }
     let staticOnly = false
     let writeExpected = false
     let skipGitCheck = false
     let effects = null
 
     for (let i = 0; i < args.length; i++) {
-        if (!Object.hasOwn(args, i) || typeof args[i] !== 'string') {
-            throw new TypeError('parseTilingArgs requires string arguments')
-        }
         const arg = args[i]
         if (arg === '--static-only') {
             if (staticOnly) {
@@ -634,10 +636,7 @@ export function parseTilingArgs(args = []) {
             let raw
             if (arg === '--effects') {
                 i += 1
-                if (i < args.length && Object.hasOwn(args, i)) {
-                    if (typeof args[i] !== 'string') {
-                        throw new TypeError('parseTilingArgs requires string arguments')
-                    }
+                if (i < args.length) {
                     raw = args[i]
                 }
             } else {

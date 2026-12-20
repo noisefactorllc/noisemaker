@@ -44,3 +44,14 @@ test('check-w25-tiling.mjs rejects malformed effectId segments, non-string --eff
     assert.equal(tiling.isDirectEntry(null), false)
     assert.equal(tiling.isDirectEntry(123), false)
 })
+
+test('check-w25-tiling.mjs validates dense string CLI entries upfront before parsing flags', () => {
+    assert.throws(() => tiling.parseTilingArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => tiling.parseTilingArgs(['--static-only', '--static-only', 123]), TypeError)
+    const sparseAfterUnknown = ['--unknown']
+    sparseAfterUnknown.length = 2
+    assert.throws(() => tiling.parseTilingArgs(sparseAfterUnknown), TypeError)
+    const sparseAfterEffects = ['--effects']
+    sparseAfterEffects.length = 2
+    assert.throws(() => tiling.parseTilingArgs(sparseAfterEffects), TypeError)
+})
