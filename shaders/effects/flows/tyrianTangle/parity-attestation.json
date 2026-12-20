@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/tyrianTangle",
-  "sourceHash": "7bf603867fd7ea0cbb340519647bc7c8b4a26b0c22a7390f881b61ba6fbafb11",
+  "sourceHash": "3c9dbe00f4aa2e7fa09055fd40a20d4a10d2ef4d75cde403e702087f1f2c5ce1",
   "caseHash": "bd5d4030c832bc97999d062ef314fc4b30c026704d11533e0fc1d7bd0c5722cc",
   "resolution": [
     64,

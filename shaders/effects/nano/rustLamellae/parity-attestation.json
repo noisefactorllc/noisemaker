@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "nano/rustLamellae",
-  "sourceHash": "1c5728d92a7ec4ca6849066ebad1d8119294562bf89dde46c9f96dfbb910ec2b",
+  "sourceHash": "275033faf62a006b10732eaf8cc1b23027938060ae2e60b9a329b9efc1680bb6",
   "caseHash": "f318bb23c8173d4d63c36896b1a24c3aeec7a5fd29810c736681dccbfd9e8f58",
   "resolution": [
     64,
