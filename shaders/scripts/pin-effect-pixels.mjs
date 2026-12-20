@@ -92,6 +92,15 @@ function ownOr(obj, key, fallback) {
     return value === undefined ? fallback : value
 }
 
+function ownElements(list) {
+    if (!Array.isArray(list)) return []
+    const out = []
+    for (let i = 0; i < list.length; i++) {
+        if (Object.hasOwn(list, i)) out.push(list[i])
+    }
+    return out
+}
+
 function formatErr(error) {
     if (error && typeof error === 'object') {
         try {
@@ -268,13 +277,16 @@ export function classifyPinReplacement(name, rawCase, awaitingSet) {
  * `{ replaced: false }` when the entry must be checked against its pixel pin.
  */
 export async function verifyPinReplacement(repo, name, rawCase, options = {}) {
+    if (options !== undefined && options !== null && !isPlainRecord(options)) {
+        throw new TypeError('verifyPinReplacement options must be a plain object')
+    }
     const opts = isPlainRecord(options) ? options : {}
     const rawWaveFile = ownProp(opts, 'waveFile')
     const waveFile = rawWaveFile === undefined ? readW25Waves(repo) : rawWaveFile
     const rawAwaitingSet = ownProp(opts, 'awaitingSet')
     const rawAwaiting = isPlainRecord(waveFile) ? ownProp(waveFile, 'awaiting') : undefined
     const awaitingSet = rawAwaitingSet === undefined
-        ? new Set(Array.isArray(rawAwaiting) ? rawAwaiting : [])
+        ? new Set(ownElements(rawAwaiting))
         : rawAwaitingSet
     const cache = ownOr(opts, 'cache', null)
     const mode = classifyPinReplacement(name, rawCase, awaitingSet)
@@ -284,34 +296,55 @@ export async function verifyPinReplacement(repo, name, rawCase, options = {}) {
     const replacement = mode.kind === 'awaiting'
         ? await verifyAwaitingReplacement(repo, name, { waveFile })
         : await verifyDependentAwaitingReplacement(repo, name, mode.renderCase, { waveFile, cache })
+    const repErrors = ownProp(replacement, 'errors')
     return {
         replaced: true,
         kind: mode.kind,
-        ok: replacement.ok,
-        errors: replacement.errors,
+        ok: ownProp(replacement, 'ok') === true,
+        errors: Array.isArray(repErrors) ? ownElements(repErrors) : [],
         awaitingDeps: mode.awaitingDeps,
     }
 }
 
 /** A case of the file, checked, with what the page renders it from. */
-function prepareCase(file, name, casePath) {
+export function prepareCase(file, name, casePath) {
     const casesObj = ownProp(file, 'cases')
     const rawCase = name === null ? file : (isPlainRecord(casesObj) && Object.hasOwn(casesObj, name) ? casesObj[name] : undefined)
-    if (!rawCase) throw new Error(`${casePath} has no case ${name}`)
+    if (!isPlainRecord(rawCase)) throw new Error(`${casePath} has no case ${name}`)
     const pinCase = migrateHistoricalCase(rawCase)
     // The file the case comes from defines its other fields.
-    const caseErrors = pinCaseErrors(pinCase, name ?? pinCase.effects?.at(-1))
+    const rawEffects = ownProp(pinCase, 'effects')
+    const fallbackEffect = Array.isArray(rawEffects) && rawEffects.length > 0 && Object.hasOwn(rawEffects, rawEffects.length - 1)
+        ? rawEffects[rawEffects.length - 1]
+        : undefined
+    const caseErrors = pinCaseErrors(pinCase, name ?? fallbackEffect)
     if (caseErrors.length) throw new Error(`pin case is not valid: ${caseErrors.join('; ')}`)
-    const timelinePlan = pinCase.timeline ? {
-        loopSeconds: pinCase.timeline.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS,
-        frames: pinCase.timeline.frames,
-        times: timelineTimes(pinCase.timeline),
+    const timeline = ownProp(pinCase, 'timeline')
+    const timelinePlan = isPlainRecord(timeline) ? {
+        loopSeconds: ownProp(timeline, 'loopSeconds') ?? TIMELINE_DEFAULT_LOOP_SECONDS,
+        frames: ownProp(timeline, 'frames'),
+        times: timelineTimes(timeline),
     } : null
-    const [width, height] = pinCase.resolution
-    const portablePackages = (pinCase.portablePackages || []).map(({ id, path: directory }) => {
-        if (typeof id !== 'string' || typeof directory !== 'string') throw new Error('pin case portablePackages entries are { id, path }')
-        return { id, entries: packageEntries(path.join(repoRoot, directory)) }
-    })
+    const [width, height] = ownProp(pinCase, 'resolution')
+    const rawPortablePackages = ownProp(pinCase, 'portablePackages')
+    if (rawPortablePackages !== undefined && !Array.isArray(rawPortablePackages)) {
+        throw new Error('pin case portablePackages must be an array of { id, path }')
+    }
+    const portablePackages = []
+    if (Array.isArray(rawPortablePackages)) {
+        for (let i = 0; i < rawPortablePackages.length; i++) {
+            if (!Object.hasOwn(rawPortablePackages, i)) {
+                throw new Error('pin case portablePackages entries are { id, path }')
+            }
+            const entry = rawPortablePackages[i]
+            const id = ownProp(entry, 'id')
+            const directory = ownProp(entry, 'path')
+            if (typeof id !== 'string' || !id.trim() || typeof directory !== 'string' || !directory.trim() || directory.includes('\0')) {
+                throw new Error('pin case portablePackages entries are { id, path }')
+            }
+            portablePackages.push({ id, entries: packageEntries(path.join(repoRoot, directory)) })
+        }
+    }
     return { name, pinCase, timelinePlan, width, height, portablePackages }
 }
 
@@ -522,6 +555,9 @@ export async function checkPinBatch(entries, verify, compare, log = console.log)
     if (typeof verify !== 'function') {
         throw new TypeError('checkPinBatch requires a verify function')
     }
+    if (compare !== undefined && typeof compare !== 'function') {
+        throw new TypeError('checkPinBatch compare must be a function')
+    }
     if (typeof log !== 'function') {
         throw new TypeError('checkPinBatch requires a log function')
     }
@@ -535,17 +571,34 @@ export async function checkPinBatch(entries, verify, compare, log = console.log)
                 throw new TypeError('checkPinBatch entries must be non-empty strings')
             }
             const result = await verify(name)
-            if (!result.replaced) {
+            if (!isPlainRecord(result)) {
+                throw new TypeError('replacement verification returned an invalid result')
+            }
+            const replaced = ownProp(result, 'replaced') === true
+            if (!replaced) {
+                if (typeof compare !== 'function') {
+                    throw new TypeError('checkPinBatch requires a compare function for non-replaced entries')
+                }
                 await compare(name)
                 rendered++
                 log(`ok ${name}`)
                 continue
             }
-            const label = result.kind === 'dependent' ? 'dependent awaiting replacement' : 'awaiting replacement'
-            if (!result.ok) throw new Error(`${label} failed: ${result.errors.join('; ')}`)
-            if (result.kind === 'dependent') {
+            const kind = ownProp(result, 'kind')
+            const label = kind === 'dependent' ? 'dependent awaiting replacement' : 'awaiting replacement'
+            if (ownProp(result, 'ok') !== true) {
+                const rawErrors = ownProp(result, 'errors')
+                const errParts = ownElements(rawErrors).map(formatErr).filter(Boolean)
+                throw new Error(`${label} failed: ${errParts.length ? errParts.join('; ') : 'replacement check failed'}`)
+            }
+            if (kind === 'dependent') {
+                const rawDeps = ownProp(result, 'awaitingDeps')
+                const deps = ownElements(rawDeps).filter((dep) => typeof dep === 'string' && dep.trim())
+                if (!Array.isArray(rawDeps) || deps.length === 0 || deps.length !== rawDeps.length) {
+                    throw new Error(`${label} missing awaitingDeps`)
+                }
                 dependent++
-                log(`ok ${name} (${label}: ${result.awaitingDeps.join(', ')})`)
+                log(`ok ${name} (${label}: ${deps.join(', ')})`)
             } else {
                 awaiting++
                 log(`ok ${name} (${label})`)
@@ -686,10 +739,11 @@ async function main() {
     const caseFile = JSON.parse(fs.readFileSync(casePath, 'utf8'))
 
     const waveFile = readW25Waves(repoRoot)
-    const awaitingSet = new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : [])
+    const awaitingSet = new Set(ownElements(ownProp(waveFile, 'awaiting')))
     const dependentCache = { awaitingResults: new Map(), nonAwaitingChecks: new Map() }
+    const casesMap = ownProp(caseFile, 'cases')
 
-    const verify = name => verifyPinReplacement(repoRoot, name, caseFile?.cases?.[name], {
+    const verify = name => verifyPinReplacement(repoRoot, name, ownProp(casesMap, name), {
         waveFile, awaitingSet, cache: dependentCache,
     })
     if (!batch && !outPath && entry !== null) {
@@ -707,7 +761,7 @@ async function main() {
     }
 
     const batchOnlyReplaced = batch && entries.length > 0 && entries.every(
-        (name) => classifyPinReplacement(name, caseFile?.cases?.[name], awaitingSet) !== null
+        (name) => classifyPinReplacement(name, ownProp(casesMap, name), awaitingSet) !== null
     )
     if (batchOnlyReplaced) {
         if (!await checkPinBatch(entries, verify)) process.exitCode = 1

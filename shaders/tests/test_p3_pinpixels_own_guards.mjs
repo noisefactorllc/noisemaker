@@ -12,6 +12,7 @@ import {
     checkPinBatch,
     classifyPinReplacement,
     parsePinCliArgs,
+    prepareCase,
     verifyPinReplacement,
 } from '../scripts/pin-effect-pixels.mjs'
 
@@ -179,4 +180,115 @@ test('pin-effect-pixels enforces own-property options/cases, sparse-array guards
         assert.equal(sparseOk, false)
         assert.ok(sparseLogs.some((line) => line.includes('FAILED')))
     })
+
+    // checkPinBatch must not bypass compare() or ok checks via Object.prototype pollution,
+    // must fail cleanly on malformed verify results, and must validate compare
+    await assert.rejects(() => checkPinBatch([], async () => ({ replaced: false }), 'not-fn'), TypeError)
+
+    await withPrototypePollution(
+        [
+            [Object.prototype, 'replaced', true],
+            [Object.prototype, 'ok', true],
+            [Object.prototype, 'kind', 'dependent'],
+            [Object.prototype, 'awaitingDeps', ['filter/polluted']],
+        ],
+        async () => {
+            const compared = []
+            const batchLogs = []
+            const okPolluted = await checkPinBatch(
+                ['synth/noise'],
+                async () => ({}),
+                async (name) => { compared.push(name) },
+                (line) => batchLogs.push(line),
+            )
+            assert.equal(okPolluted, true)
+            assert.deepEqual(compared, ['synth/noise'])
+
+            // Missing own ok on a replaced entry must NOT pass via Object.prototype.ok
+            const missingOkLogs = []
+            const okMissingOk = await checkPinBatch(
+                ['synth/noise'],
+                async () => ({ replaced: true }),
+                async () => {},
+                (line) => missingOkLogs.push(line),
+            )
+            assert.equal(okMissingOk, false)
+            assert.ok(missingOkLogs.some((line) => line.includes('FAILED synth/noise')))
+
+            // Missing own awaitingDeps on dependent replacement must NOT pass via Object.prototype.awaitingDeps
+            const missingDepsLogs = []
+            const okMissingDeps = await checkPinBatch(
+                ['synth/noise'],
+                async () => ({ replaced: true, kind: 'dependent', ok: true }),
+                async () => {},
+                (line) => missingDepsLogs.push(line),
+            )
+            assert.equal(okMissingDeps, false)
+            assert.ok(missingDepsLogs.some((line) => line.includes('FAILED synth/noise')))
+        },
+    )
+
+    // Malformed verify results (null, non-array errors) fail cleanly per entry
+    const malformedLogs = []
+    const malformedOk = await checkPinBatch(
+        ['synth/noise', 'filter/blur'],
+        async (name) => (name === 'synth/noise' ? null : { replaced: true, ok: false, errors: 'not-array' }),
+        async () => {},
+        (line) => malformedLogs.push(line),
+    )
+    assert.equal(malformedOk, false)
+    assert.ok(malformedLogs.some((line) => line.includes('FAILED synth/noise')))
+    assert.ok(malformedLogs.some((line) => line.includes('FAILED filter/blur') && line.includes('replacement check failed')))
+
+    // verifyPinReplacement rejects non-plain options and ignores sparse waveFile.awaiting holes under Array.prototype[0]
+    await assert.rejects(() => verifyPinReplacement(process.cwd(), 'synth/noise', null, 'bad-opts'), TypeError)
+    await assert.rejects(() => verifyPinReplacement(process.cwd(), 'synth/noise', null, []), TypeError)
+    await withPrototypePollution([[Array.prototype, 0, 'synth/noise']], async () => {
+        const sparseAwaiting = new Array(1)
+        const repSparse = await verifyPinReplacement(
+            process.cwd(),
+            'synth/noise',
+            { effects: ['synth/noise'] },
+            { waveFile: { awaiting: sparseAwaiting } },
+        )
+        assert.equal(repSparse.replaced, false)
+    })
+
+    // prepareCase ignores inherited timeline/portablePackages and rejects malformed/inherited portablePackages entries
+    const minimalCase = {
+        effects: ['synth/noise'],
+        dsl: 'search synth\nnoise().write(o0)\nrender(o0)',
+        surface: 'o0',
+        resolution: [64, 64],
+    }
+    withPrototypePollution(
+        [
+            [Object.prototype, 'timeline', { frames: [0, 1] }],
+            [Object.prototype, 'portablePackages', [{ id: 'x', path: 'bad' }]],
+            [Object.prototype, 'id', 'polluted'],
+            [Object.prototype, 'path', 'shaders/portable/examples/gradient-sweep'],
+        ],
+        () => {
+            const prepared = prepareCase({ cases: { 'synth/noise': minimalCase } }, 'synth/noise', 'cases.json')
+            assert.equal(prepared.timelinePlan, null)
+            assert.deepEqual(prepared.portablePackages, [])
+
+            assert.throws(
+                () => prepareCase(
+                    { cases: { 'synth/noise': { ...minimalCase, portablePackages: [{}] } } },
+                    'synth/noise',
+                    'cases.json',
+                ),
+                /portablePackages/,
+            )
+            assert.throws(
+                () => prepareCase(
+                    { cases: { 'synth/noise': { ...minimalCase, portablePackages: new Array(1) } } },
+                    'synth/noise',
+                    'cases.json',
+                ),
+                /portablePackages/,
+            )
+        },
+    )
 })
