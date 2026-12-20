@@ -106,6 +106,27 @@ export function parseNoiseRangeArgs(argv = []) {
     return out
 }
 
+export function resolveNoiseRangeTargets(waveFile, options = {}) {
+    if (!isPlainRecord(options)) {
+        throw new TypeError('resolveNoiseRangeTargets requires an options object')
+    }
+    const recordTolerances = ownProp(options, 'recordTolerances') === true
+    if (recordTolerances && !isPlainRecord(waveFile)) {
+        throw new Error(`${W25_WAVES_RELATIVE} must exist and contain a JSON object`)
+    }
+    const scopeSets = ownProp(waveFile, 'scopeSets')
+    const targets = ownProp(scopeSets, 'noiseRange')
+    if (!Array.isArray(targets)) {
+        throw new Error(`${W25_WAVES_RELATIVE} scopeSets.noiseRange must be an array of effect IDs`)
+    }
+    for (let i = 0; i < targets.length; i++) {
+        if (!Object.hasOwn(targets, i) || typeof targets[i] !== 'string' || !targets[i].trim() || targets[i].includes('\0')) {
+            throw new Error(`${W25_WAVES_RELATIVE} scopeSets.noiseRange entries must be non-empty strings without NUL bytes`)
+        }
+    }
+    return targets
+}
+
 async function main() {
     const { backend, single, recordTolerances, skipGitCheck } = parseNoiseRangeArgs(process.argv.slice(2))
     const casesDoc = readNoiseRangeCases(REPO_ROOT)
@@ -132,8 +153,7 @@ async function main() {
         return
     }
 
-    const scopeSets = ownProp(waveFile, 'scopeSets')
-    const targets = ownProp(scopeSets, 'noiseRange')
+    const targets = resolveNoiseRangeTargets(waveFile, { recordTolerances })
     const run = await measureCatalogNoiseRange({
         repoRoot: REPO_ROOT,
         ids: targets,
@@ -178,12 +198,12 @@ async function main() {
     }
 }
 
-function isDirectEntry() {
-    if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
-        return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {
-        return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+        return path.resolve(argv1) === fileURLToPath(import.meta.url)
     }
 }
 

@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url'
 import * as intMathMod from '../../scripts/check-w25-integer-math.mjs'
 
 const { parseIntegerMathArgs, scanCatalogFloatHashes } = intMathMod
-import { parseLoopCheckArgs } from '../../scripts/check-w25-loops.mjs'
-import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
+import * as loopMod from '../../scripts/check-w25-loops.mjs'
+import * as noiseRangeMod from '../../scripts/check-w25-noise-range.mjs'
+const { parseLoopCheckArgs } = loopMod
+const { parseNoiseRangeArgs } = noiseRangeMod
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -104,4 +106,28 @@ test('check-w25-integer-math rejects missing or file-backed shaders/effects dire
     assert.equal(intMathMod.isDirectEntry(null), false)
     assert.equal(intMathMod.isDirectEntry({}), false)
     assert.equal(intMathMod.isDirectEntry(123), false)
+})
+
+test('check-w25-noise-range validates waveFile/targets upfront and guards isDirectEntry argv1', () => {
+    assert.equal(typeof noiseRangeMod.resolveNoiseRangeTargets, 'function')
+    assert.throws(() => noiseRangeMod.resolveNoiseRangeTargets(null, { recordTolerances: true }), /must exist and contain a JSON object/)
+    assert.throws(() => noiseRangeMod.resolveNoiseRangeTargets([], { recordTolerances: true }), /must exist and contain a JSON object/)
+    assert.throws(() => noiseRangeMod.resolveNoiseRangeTargets({ scopeSets: null }), /scopeSets\.noiseRange/)
+    assert.throws(() => noiseRangeMod.resolveNoiseRangeTargets({ scopeSets: { noiseRange: 'synth/noise' } }), /scopeSets\.noiseRange/)
+    assert.throws(() => noiseRangeMod.resolveNoiseRangeTargets({ scopeSets: { noiseRange: [''] } }), /scopeSets\.noiseRange/)
+    assert.throws(() => noiseRangeMod.resolveNoiseRangeTargets({ scopeSets: { noiseRange: ['synth/noise\0bad'] } }), /scopeSets\.noiseRange/)
+    const sparseTargets = new Array(1)
+    assert.throws(() => noiseRangeMod.resolveNoiseRangeTargets({ scopeSets: { noiseRange: sparseTargets } }), /scopeSets\.noiseRange/)
+    assert.deepEqual(
+        noiseRangeMod.resolveNoiseRangeTargets({ scopeSets: { noiseRange: ['synth/noise'] } }, { recordTolerances: true }),
+        ['synth/noise'],
+    )
+
+    assert.equal(typeof noiseRangeMod.isDirectEntry, 'function')
+    assert.equal(noiseRangeMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'check-w25-noise-range.mjs')), true)
+    assert.equal(noiseRangeMod.isDirectEntry(path.join(REPO_ROOT, 'scripts', 'check-w25-loops.mjs')), false)
+    assert.equal(noiseRangeMod.isDirectEntry(''), false)
+    assert.equal(noiseRangeMod.isDirectEntry(null), false)
+    assert.equal(noiseRangeMod.isDirectEntry(123), false)
+    assert.equal(noiseRangeMod.isDirectEntry('/tmp/noise-range\0.mjs'), false)
 })
