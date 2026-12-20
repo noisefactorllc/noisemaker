@@ -225,13 +225,18 @@ export function prepareDeliveryCases(root, cases) {
     }
     assert.deepEqual(policy.requiredCapability, { capability: 'noisemaker/program-camera', version: 1 })
     assert.deepEqual(policy.renderers, ['render/meshRender', 'render/pointsBillboardRender', 'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d'])
-    for (const id of policy.renderers) {
+    const declaresRequiredCapability = id => {
         const definition = JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects', id, 'definition.json'), 'utf8'))
-        assert.ok(definition.capabilities?.some(entry => entry.id === policy.requiredCapability.capability &&
-            entry.version === policy.requiredCapability.version), `${id}: required camera capability is not declared`)
+        return Boolean(definition.capabilities?.some(entry => entry.id === policy.requiredCapability.capability &&
+            entry.version === policy.requiredCapability.version))
     }
-    const dependentIds = Object.keys(cases).filter(id => cases[id].effects.some(dependency => policy.renderers.includes(dependency))).sort()
-    assert.deepEqual(policy.requiredRefusalCaseIds, dependentIds, 'required refusal IDs must equal the camera renderer dependency closure')
+    const referencedIds = [...new Set([...policy.renderers, ...Object.values(cases).flatMap(entry => entry.effects)])]
+    const capableIds = new Set(referencedIds.filter(declaresRequiredCapability))
+    for (const id of policy.renderers) {
+        assert.ok(capableIds.has(id), `${id}: required camera capability is not declared`)
+    }
+    const dependentIds = Object.keys(cases).filter(id => cases[id].effects.some(dependency => capableIds.has(dependency))).sort()
+    assert.deepEqual(policy.requiredRefusalCaseIds, dependentIds, 'required refusal IDs must equal the required camera capability dependency closure')
     const requiredRefusals = Object.fromEntries(dependentIds.map(id => [id, policy.requiredCapability]))
     const caseFor = (effectLine, effectId) => {
         assert.ok(['1.x', '2.x'].includes(effectLine), 'unknown effect delivery')

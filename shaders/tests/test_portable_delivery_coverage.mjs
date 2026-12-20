@@ -36,12 +36,21 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
     }
     assert.deepEqual(caseIds['2.x'].sort(), Object.keys(cases).sort())
     assert.deepEqual([...caseIds['1.x'].map(id => targetFor('1.x', id)), ...retiredIds].sort(), [...referenceIds].sort())
-    assert.deepEqual(Object.keys(requiredRefusals), [...introducedIds.filter(id => id.startsWith('flows/')),
+    const capableIds = new Set(Object.keys(cases).filter(id => {
+        const definition = JSON.parse(fs.readFileSync(`${root}shaders/effects/${id}/definition.json`, 'utf8'))
+        return definition.capabilities?.some(entry => entry.id === policy.requiredCapability.capability &&
+            entry.version === policy.requiredCapability.version)
+    }))
+    const expectedRefusalIds = Object.keys(cases).filter(id => cases[id].effects.some(dependency => capableIds.has(dependency))).sort()
+    const rendererClosureIds = [...introducedIds.filter(id => id.startsWith('flows/')),
         'points/attractor', 'points/buddhabrot', 'points/dla',
         'points/flock', 'points/flow', 'points/heightGrid', 'points/hydraulic', 'points/lenia', 'points/life',
         'points/physarum', 'points/physical', 'render/meshRender', 'render/pointsBillboardRender', 'render/pointsEmit',
         'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d', 'synth3d/flythrough3d',
-        'synth3d/fractal3d', 'synth3d/heightmap3d'])
+        'synth3d/fractal3d', 'synth3d/heightmap3d']
+    for (const id of rendererClosureIds) assert.ok(expectedRefusalIds.includes(id), `${id}: renderer closure missing`)
+    assert.ok(!expectedRefusalIds.includes('materials/mohair'), 'effect without camera capability must remain supported')
+    assert.deepEqual(Object.keys(requiredRefusals), expectedRefusalIds)
     for (const id of Object.keys(cases)) {
         assert.equal(caseFor('2.x', id), cases[id])
         assert.equal(targetFor('2.x', id), id)
@@ -51,7 +60,7 @@ test('delivery selection preserves frozen 1.x camera programs and current 2.x pr
             for (const core of ['1.x', '2.x']) {
                 assert.throws(() => optionsFor(core, '1.x', id), /unknown/)
                 const selected = optionsFor(core, '2.x', id)
-                if (core === '1.x' && id.startsWith('flows/')) {
+                if (core === '1.x' && Object.hasOwn(requiredRefusals, id)) {
                     assert.deepEqual(selected.expectedRefusal, policy.requiredCapability)
                     assert.doesNotMatch(selected.renderCase.dsl, /^camera\(/m)
                 } else {
@@ -97,6 +106,18 @@ test('the delivery matrix rejects invented, missing, duplicated or misclassified
             [...others, { ...first, commit: '0'.repeat(40) }],
         ]) assert.throws(() => collectionAdditions(root, commit, bad), /recorded additions/)
     }
+})
+
+test('delivery rejects omitting a standalone effect that declares the required camera capability', t => {
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    const policyPath = fileURLToPath(new URL('./fixtures/portable/delivery-migrations.json', import.meta.url))
+    const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'))
+    const { cases } = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8'))
+    const read = fs.readFileSync
+    policy.requiredRefusalCaseIds = policy.requiredRefusalCaseIds.filter(id => id !== 'clouds/apertureAtMidnight')
+    t.mock.method(fs, 'readFileSync', (file, ...args) =>
+        file === policyPath ? JSON.stringify(policy) : read(file, ...args))
+    assert.throws(() => prepareDeliveryCases(root, cases), /required refusal IDs/)
 })
 
 test('delivery rejects an invalid collection rename even when the current cases already match', t => {
