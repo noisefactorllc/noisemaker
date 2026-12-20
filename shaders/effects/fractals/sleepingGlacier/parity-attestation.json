@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "fractals/sleepingGlacier",
-  "sourceHash": "cb426b309eee11a2db075d88452a3e881b2852031f0d71130488b96da7b9c857",
+  "sourceHash": "3d8385ed0107fcfc02feb19965ae35e24004f460fe263214b900f932761a87c9",
   "caseHash": "b41c4f6ae09e7799e87262e9e70ec8ed6e23b1da1068809f634fed4181c86e3f",
   "resolution": [
     64,
