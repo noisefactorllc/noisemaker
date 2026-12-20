@@ -15,6 +15,52 @@ const ownOrDefault = (obj, key, fallback) => {
     return value === undefined ? fallback : value
 }
 
+function defineOwn(target, key, value) {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
+function assertValidResolution(resolution, fnName) {
+    if (
+        !Array.isArray(resolution) ||
+        resolution.length !== 2 ||
+        !Object.hasOwn(resolution, 0) ||
+        !Object.hasOwn(resolution, 1)
+    ) {
+        throw new TypeError(`${fnName} casesDoc.resolution must be a [width, height] pair`)
+    }
+    const [width, height] = resolution
+    if (
+        !Number.isSafeInteger(width) ||
+        width < 1 ||
+        !Number.isSafeInteger(height) ||
+        height < 1 ||
+        width > Math.floor(Number.MAX_SAFE_INTEGER / 4) ||
+        height > Math.floor(Number.MAX_SAFE_INTEGER / (width * 4))
+    ) {
+        throw new RangeError(`${fnName} casesDoc.resolution must have positive safe-integer RGBA dimensions`)
+    }
+    return [width, height]
+}
+
+function assertNonEmptyDenseArray(value, label) {
+    if (!Array.isArray(value) || value.length === 0) {
+        throw new TypeError(`${label} must be a non-empty array`)
+    }
+    const out = new Array(value.length)
+    for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i)) {
+            throw new TypeError(`${label} must not contain sparse holes`)
+        }
+        out[i] = value[i]
+    }
+    return out
+}
+
 function isDirectory(targetPath) {
     try {
         return fs.statSync(targetPath).isDirectory()
@@ -247,6 +293,9 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
     if (!Array.isArray(channels)) {
         throw new TypeError('computeReferenceTolerance channels must be an array')
     }
+    if (channels.length === 0) {
+        throw new RangeError('computeReferenceTolerance requires a non-empty channels array')
+    }
     const reference = {}
     const tolerances = {}
     for (let chIdx = 0; chIdx < channels.length; chIdx++) {
@@ -276,11 +325,11 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
             sum995 += p995
         }
         const n = seedMeasurements.length
-        reference[channel] = { p005: sum005 / n, p995: sum995 / n }
-        tolerances[channel] = {
+        defineOwn(reference, channel, { p005: sum005 / n, p995: sum995 / n })
+        defineOwn(tolerances, channel, {
             p005Spread: max005 - min005,
             p995Spread: max995 - min995,
-        }
+        })
     }
     return { reference, tolerances }
 }
@@ -618,24 +667,109 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
     const measureTargetOverride = ownOrDefault(opts, 'measureTargetOverride', null)
     const packageOverrides = ownOrDefault(opts, 'packageOverrides', null)
     const shared = ownOrDefault(opts, 'shared', null)
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('measureEffectNoiseRange repoRoot must be a non-empty string without NUL bytes')
+    }
+    if (casesDoc !== null && !isPlainObject(casesDoc)) {
+        throw new TypeError('measureEffectNoiseRange casesDoc must be a plain object')
+    }
+    if (dslBuilder !== null && typeof dslBuilder !== 'function') {
+        throw new TypeError('measureEffectNoiseRange dslBuilder must be a function')
+    }
+    let validatedPackageOverrides = null
+    if (packageOverrides !== null) {
+        if (!Array.isArray(packageOverrides)) {
+            throw new TypeError('measureEffectNoiseRange packageOverrides must be an array')
+        }
+        validatedPackageOverrides = new Array(packageOverrides.length)
+        for (let i = 0; i < packageOverrides.length; i++) {
+            if (!Object.hasOwn(packageOverrides, i) || !isPlainObject(packageOverrides[i])) {
+                throw new TypeError('measureEffectNoiseRange packageOverrides entries must be plain objects')
+            }
+            validatedPackageOverrides[i] = packageOverrides[i]
+        }
+    }
+    if (shared !== null && !isPlainObject(shared)) {
+        throw new TypeError('measureEffectNoiseRange shared must be a plain object')
+    }
     const doc = casesDoc ?? readNoiseRangeCases(repoRoot)
     const docCases = ownProp(doc, 'cases')
     const caseSpec = ownProp(docCases, effectId)
     if (!caseSpec && !dslBuilder) {
         throw new Error(`No noise-range case defined for ${effectId}`)
     }
+    if (caseSpec !== undefined && !isPlainObject(caseSpec)) {
+        throw new TypeError(`measureEffectNoiseRange case spec for ${effectId} must be a plain object`)
+    }
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((b) => BACKENDS.includes(b))) {
         throw new Error(`backend must be webgl2, webgpu or both, not ${formatValue(backend)}`)
     }
-    const [width, height] = ownProp(doc, 'resolution')
+    const [width, height] = assertValidResolution(ownProp(doc, 'resolution'), 'measureEffectNoiseRange')
     const time = ownProp(doc, 'time')
-    const seeds = ownProp(doc, 'seeds')
-    const channels = ownProp(doc, 'channels')
+    if (typeof time !== 'number' || !Number.isFinite(time)) {
+        throw new TypeError('measureEffectNoiseRange casesDoc.time must be a finite number')
+    }
+    const seeds = assertNonEmptyDenseArray(ownProp(doc, 'seeds'), 'measureEffectNoiseRange casesDoc.seeds')
+    const channels = assertNonEmptyDenseArray(ownProp(doc, 'channels'), 'measureEffectNoiseRange casesDoc.channels')
+    for (const ch of channels) {
+        if (typeof ch !== 'string' || !Object.hasOwn(CHANNEL_INDEX, ch)) {
+            throw new Error(`measureEffectNoiseRange casesDoc.channels contains unknown channel ${formatValue(ch)}`)
+        }
+    }
     const docPercentiles = ownProp(doc, 'percentiles')
-    const octavesList = ownProp(caseSpec, 'octaves') ?? [1, 2, 4]
-    const ridgesList = ownProp(caseSpec, 'ridges') ?? [false]
+    const low = ownProp(docPercentiles, 'low')
+    const high = ownProp(docPercentiles, 'high')
+    if (
+        typeof low !== 'number' ||
+        typeof high !== 'number' ||
+        !(low >= 0 && low <= 1) ||
+        !(high >= 0 && high <= 1) ||
+        low > high
+    ) {
+        throw new RangeError('measureEffectNoiseRange casesDoc.percentiles must provide 0 <= low <= high <= 1')
+    }
+    const rawOctaves = ownProp(caseSpec, 'octaves')
+    const octavesList = rawOctaves === undefined || rawOctaves === null
+        ? [1, 2, 4]
+        : assertNonEmptyDenseArray(rawOctaves, 'measureEffectNoiseRange case.octaves')
+    const rawRidges = ownProp(caseSpec, 'ridges')
+    const ridgesList = rawRidges === undefined || rawRidges === null
+        ? [false]
+        : assertNonEmptyDenseArray(rawRidges, 'measureEffectNoiseRange case.ridges')
     const measureTarget = measureTargetOverride ?? ownProp(caseSpec, 'measureTarget') ?? 'o0'
+    if (typeof measureTarget !== 'string' || !measureTarget.trim() || measureTarget.includes('\0')) {
+        throw new TypeError('measureEffectNoiseRange measureTarget must be a non-empty string without NUL bytes')
+    }
+    const sharedBaseUrl = ownProp(shared, 'baseUrl')
+    const sharedBrowser = ownProp(shared, 'browser')
+    const sharedPages = ownProp(shared, 'pages')
+    if (sharedPages !== undefined && sharedPages !== null && !isPlainObject(sharedPages)) {
+        throw new TypeError('measureEffectNoiseRange shared.pages must be a plain object')
+    }
+    if (shared !== null) {
+        let needsSharedBrowser = false
+        for (const name of requested) {
+            const pageCtx = ownProp(sharedPages, name)
+            if (pageCtx !== undefined && pageCtx !== null) {
+                if (!isPlainObject(pageCtx) || typeof pageCtx.evaluate !== 'function' || typeof pageCtx.failIfErrors !== 'function') {
+                    throw new TypeError(`measureEffectNoiseRange shared.pages.${name} must provide evaluate() and failIfErrors() methods`)
+                }
+            } else {
+                needsSharedBrowser = true
+            }
+        }
+        if (needsSharedBrowser) {
+            if (typeof sharedBaseUrl !== 'string' || !sharedBaseUrl.trim() || sharedBaseUrl.includes('\0')) {
+                throw new TypeError('measureEffectNoiseRange shared.baseUrl must be a non-empty string without NUL bytes')
+            }
+            if (!isPlainObject(sharedBrowser) || typeof sharedBrowser.newPage !== 'function') {
+                throw new TypeError('measureEffectNoiseRange shared.browser must provide a newPage() method')
+            }
+        }
+    } else if (!isDirectory(repoRoot)) {
+        throw new Error(`measureEffectNoiseRange requires an existing repoRoot directory: ${repoRoot}`)
+    }
 
     const template = ownProp(caseSpec, 'dslTemplate')
         ?? (dslBuilder ? dslBuilder({ seed: '{seed}', octaves: '{octaves}', ridges: '{ridges}' }) : null)
@@ -668,8 +802,8 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
     process.env.SHADE_EFFECTS_DIR ??= path.join(repoRoot, 'shaders/effects')
     const ownsSession = !shared
     let releaseServer = null
-    let baseUrl = shared?.baseUrl ?? null
-    let browser = shared?.browser ?? null
+    let baseUrl = sharedBaseUrl ?? null
+    let browser = sharedBrowser ?? null
     const backends = []
 
     try {
@@ -681,7 +815,7 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
         }
         const effectIdsToLoad = collectRequiredCatalogEffects([effectId], doc)
         for (const name of requested) {
-            const sharedPage = shared?.pages?.[name] ?? null
+            const sharedPage = ownProp(sharedPages, name) ?? null
             const ownsPage = !sharedPage
             const pageCtx = sharedPage ?? await openNoiseRangeBackendPage({
                 browser,
@@ -690,14 +824,14 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
                 width,
                 height,
                 effectIdsToLoad,
-                packageOverrides,
+                packageOverrides: validatedPackageOverrides,
                 isReadbackPerformanceWarning,
                 withPageDeadline,
             })
 
             try {
-                if (sharedPage && Array.isArray(packageOverrides) && packageOverrides.length > 0) {
-                    await pageCtx.evaluate(registerNoiseRangePackagesInPage, { packageOverrides })
+                if (sharedPage && Array.isArray(validatedPackageOverrides) && validatedPackageOverrides.length > 0) {
+                    await pageCtx.evaluate(registerNoiseRangePackagesInPage, { packageOverrides: validatedPackageOverrides })
                     pageCtx.failIfErrors(`registerPackages(${effectId},${name})`)
                 }
                 const batch = await pageCtx.evaluate(runEffectGridInPage, {
@@ -707,8 +841,8 @@ export async function measureEffectNoiseRange(effectId, options = {}) {
                     height,
                     time,
                     channels,
-                    low: ownProp(docPercentiles, 'low'),
-                    high: ownProp(docPercentiles, 'high'),
+                    low,
+                    high,
                     placeholderBindings,
                     settings,
                 })
@@ -815,14 +949,43 @@ export async function measureCatalogNoiseRange(options = {}) {
     const recordedTolerancesMap = ownOrDefault(opts, 'recordedTolerancesMap', null)
     const requireRecordedTolerance = ownOrDefault(opts, 'requireRecordedTolerance', false)
     const log = ownOrDefault(opts, 'log', () => {})
+    if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
+        throw new TypeError('measureCatalogNoiseRange repoRoot must be a non-empty string without NUL bytes')
+    }
+    if (casesDoc !== null && !isPlainObject(casesDoc)) {
+        throw new TypeError('measureCatalogNoiseRange casesDoc must be a plain object')
+    }
+    if (recordedTolerancesMap !== null && !isPlainObject(recordedTolerancesMap)) {
+        throw new TypeError('measureCatalogNoiseRange recordedTolerancesMap must be a plain object')
+    }
+    if (typeof log !== 'function') {
+        throw new TypeError('measureCatalogNoiseRange log must be a function')
+    }
     const doc = casesDoc ?? readNoiseRangeCases(repoRoot)
     const docCases = ownProp(doc, 'cases')
-    const targets = ids ?? Object.keys(isPlainObject(docCases) ? docCases : {}).sort()
+    let targets
+    if (ids !== undefined && ids !== null) {
+        if (!Array.isArray(ids)) {
+            throw new TypeError('measureCatalogNoiseRange ids must be an array of effect IDs')
+        }
+        targets = new Array(ids.length)
+        for (let i = 0; i < ids.length; i++) {
+            if (!Object.hasOwn(ids, i) || typeof ids[i] !== 'string' || !ids[i].trim() || ids[i].includes('\0')) {
+                throw new TypeError('measureCatalogNoiseRange ids entries must be non-empty strings without NUL bytes')
+            }
+            targets[i] = ids[i]
+        }
+    } else {
+        targets = Object.keys(isPlainObject(docCases) ? docCases : {}).sort()
+    }
     const requested = backend === 'both' ? BACKENDS : [backend]
     if (!requested.every((b) => BACKENDS.includes(b))) {
         throw new Error(`backend must be webgl2, webgpu or both, not ${formatValue(backend)}`)
     }
-    const [width, height] = ownProp(doc, 'resolution')
+    const [width, height] = assertValidResolution(ownProp(doc, 'resolution'), 'measureCatalogNoiseRange')
+    if (!isDirectory(repoRoot)) {
+        throw new Error(`measureCatalogNoiseRange requires an existing repoRoot directory: ${repoRoot}`)
+    }
     const [
         { launchShaderTestBrowser },
         { isReadbackPerformanceWarning },

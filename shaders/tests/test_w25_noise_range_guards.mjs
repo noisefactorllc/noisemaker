@@ -320,3 +320,235 @@ test('w25-noise-range rejects detached raw/percentile buffers, non-directory/mis
     assert.throws(() => resolveActiveTolerances('synth/noise\0bad', 'webgl2'), TypeError)
     assert.throws(() => resolveActiveTolerances('synth/noise', 'webgl2\0bad'), TypeError)
 })
+
+test('w25-noise-range guards computeReferenceTolerance empty/proto channels and upfront measure* options, doc config, and shared session', async () => {
+    const withProtoAsync = async (key, value, fn) => {
+        Object.defineProperty(Object.prototype, key, { value, configurable: true, writable: true })
+        try {
+            return await fn()
+        } finally {
+            delete Object.prototype[key]
+        }
+    }
+
+    assert.throws(
+        () => computeReferenceTolerance([{ r: { p005: 0.1, p995: 0.9 } }], []),
+        RangeError,
+    )
+    const protoSeed = JSON.parse('{"__proto__":{"p005":0.1,"p995":0.9}}')
+    const protoTol = computeReferenceTolerance([protoSeed], ['__proto__'])
+    assert.equal(Object.hasOwn(protoTol.reference, '__proto__'), true)
+    assert.equal(Object.hasOwn(protoTol.tolerances, '__proto__'), true)
+    assert.equal(Object.getPrototypeOf(protoTol.reference), Object.prototype)
+    assert.equal(Object.getPrototypeOf(protoTol.tolerances), Object.prototype)
+
+    const baseDoc = {
+        resolution: [8, 8],
+        time: 0,
+        seeds: [1],
+        channels: ['r'],
+        percentiles: { low: 0.005, high: 0.995 },
+        cases: {
+            'synth/noise': {
+                octaves: [1],
+                ridges: [false],
+                measureTarget: 'o0',
+                dslTemplate: 'search synth\nnoise(seed: {seed}, octaves: {octaves}, ridges: {ridges}).write(o0)\nrender(o0)',
+            },
+        },
+    }
+
+    // measureEffectNoiseRange upfront option validation
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, repoRoot: 123 }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, repoRoot: '' }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, repoRoot: 'bad\0root' }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: [] }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: 'bad' }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, dslBuilder: 'bad' }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, packageOverrides: {} }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, packageOverrides: [null] }), TypeError)
+    const sparseOverrides = new Array(1)
+    await assert.rejects(
+        () => withProtoAsync(0, { func: 'polluted' }, () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, packageOverrides: sparseOverrides })),
+        TypeError,
+    )
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, shared: [] }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, shared: 'bad' }), TypeError)
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, cases: { 'synth/noise': 'bad' } } }),
+        TypeError,
+    )
+
+    // casesDoc.resolution guards (type, length, sparse holes, bounds, RGBA byte overflow)
+    for (const badRes of [null, '8x8', [8], [8, 8, 8]]) {
+        await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, resolution: badRes } }), TypeError)
+        await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: { ...baseDoc, resolution: badRes }, ids: ['synth/noise'] }), TypeError)
+    }
+    const sparseRes0 = new Array(2)
+    sparseRes0[1] = 8
+    const sparseRes1 = new Array(2)
+    sparseRes1[0] = 8
+    await assert.rejects(
+        () => withProtoAsync(0, 8, () => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, resolution: sparseRes0 } })),
+        TypeError,
+    )
+    await assert.rejects(
+        () => withProtoAsync(1, 8, () => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, resolution: sparseRes1 } })),
+        TypeError,
+    )
+    const maxSafeWidth = Math.floor(Number.MAX_SAFE_INTEGER / 4) + 1
+    for (const badRange of [[0, 8], [8, -1], [1.5, 8], [8, Number.NaN], [maxSafeWidth, 1], [67108864, 67108864]]) {
+        await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, resolution: badRange } }), RangeError)
+        await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: { ...baseDoc, resolution: badRange }, ids: ['synth/noise'] }), RangeError)
+    }
+
+    // casesDoc time, seeds, channels, percentiles, octaves, ridges, measureTarget
+    for (const badTime of ['0', Number.NaN, Infinity]) {
+        await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, time: badTime } }), TypeError)
+    }
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, seeds: null } }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, seeds: [] } }), TypeError)
+    const sparseSeeds = new Array(1)
+    await assert.rejects(
+        () => withProtoAsync(0, 1, () => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, seeds: sparseSeeds } })),
+        TypeError,
+    )
+
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, channels: [] } }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, channels: ['z'] } }), /unknown channel/i)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, channels: ['toString'] } }), /unknown channel/i)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, channels: [Symbol('c')] } }), /unknown channel/i)
+
+    for (const badPct of [
+        null,
+        { low: '0.1', high: 0.9 },
+        { low: 0.1, high: '0.9' },
+        { low: -0.1, high: 0.9 },
+        { low: 0.9, high: 0.1 },
+        { low: 0.1, high: 1.5 },
+        { low: Number.NaN, high: 0.9 },
+    ]) {
+        await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: { ...baseDoc, percentiles: badPct } }), RangeError)
+    }
+
+    const withCaseField = (patch) => ({
+        ...baseDoc,
+        cases: { 'synth/noise': { ...baseDoc.cases['synth/noise'], ...patch } },
+    })
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: withCaseField({ octaves: [] }) }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: withCaseField({ octaves: 'bad' }) }), TypeError)
+    const sparseOctaves = new Array(1)
+    await assert.rejects(
+        () => withProtoAsync(0, 1, () => measureEffectNoiseRange('synth/noise', { casesDoc: withCaseField({ octaves: sparseOctaves }) })),
+        TypeError,
+    )
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: withCaseField({ ridges: [] }) }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: withCaseField({ ridges: 'bad' }) }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: withCaseField({ measureTarget: 123 }) }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: withCaseField({ measureTarget: '' }) }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, measureTargetOverride: '' }), TypeError)
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, measureTargetOverride: 'o0\0bad' }), TypeError)
+
+    // shared session & pages validation + Object.prototype isolation
+    await assert.rejects(() => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { pages: [] } }), TypeError)
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { pages: { webgl2: 'bad' } } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { pages: { webgl2: { evaluate() {} } } } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { pages: { webgl2: { failIfErrors() {} } } } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: {} }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { baseUrl: '   ', browser: { newPage() {} } } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { baseUrl: 'http://127.0.0.1:1\0', browser: { newPage() {} } } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { baseUrl: 'http://127.0.0.1:1', browser: null } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { baseUrl: 'http://127.0.0.1:1', browser: {} } }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => withProtoAsync('webgl2', { evaluate: async () => ({}), failIfErrors() {} }, () =>
+            measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, backend: 'webgl2', shared: { pages: {} } }),
+        ),
+        TypeError,
+    )
+
+    // Non-directory repoRoot fails upfront before server/session startup
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-noise-range-measure-'))
+    try {
+        const notADir = path.join(tmpRoot, 'not-a-dir')
+        fs.writeFileSync(notADir, 'file\n')
+        await assert.rejects(
+            () => measureEffectNoiseRange('synth/noise', { casesDoc: baseDoc, repoRoot: notADir }),
+            /requires an existing repoRoot directory/,
+        )
+        await assert.rejects(
+            () => measureCatalogNoiseRange({ casesDoc: baseDoc, ids: ['synth/noise'], repoRoot: notADir }),
+            /requires an existing repoRoot directory/,
+        )
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
+
+    // measureCatalogNoiseRange upfront option validation
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, repoRoot: 123 }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, repoRoot: '' }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, repoRoot: 'bad\0root' }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: [] }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, recordedTolerancesMap: [] }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, log: 'bad' }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, log: null }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, ids: 'synth/noise' }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, ids: [123] }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, ids: [''] }), TypeError)
+    await assert.rejects(() => measureCatalogNoiseRange({ casesDoc: baseDoc, ids: ['synth/noise\0bad'] }), TypeError)
+    const sparseIds = new Array(1)
+    await assert.rejects(
+        () => withProtoAsync(0, 'synth/noise', () => measureCatalogNoiseRange({ casesDoc: baseDoc, ids: sparseIds })),
+        TypeError,
+    )
+
+    // Positive in-process verification with a shared mock page context (no live browser launched)
+    const seenArgs = []
+    const mockPage = {
+        async evaluate(_fn, arg) {
+            seenArgs.push(arg)
+            if (arg.packageOverrides) return
+            return {
+                sampleMeta: { width: 8, height: 8, format: 'rgba32f' },
+                results: [{ seed: 1, octaves: 1, ridges: false, percentiles: { r: { p005: 0.1, p995: 0.9, span: 0.8 } } }],
+            }
+        },
+        failIfErrors() {},
+    }
+    const res = await measureEffectNoiseRange('synth/noise', {
+        casesDoc: baseDoc,
+        backend: 'webgl2',
+        packageOverrides: [{ func: 'demoProbe' }],
+        shared: { pages: { webgl2: mockPage } },
+    })
+    assert.equal(res.passed, true)
+    assert.equal(res.measureTarget, 'o0')
+    assert.equal(res.backends.length, 1)
+    assert.equal(seenArgs.length, 2)
+    assert.deepEqual(seenArgs[0].packageOverrides, [{ func: 'demoProbe' }])
+    assert.equal(seenArgs[1].low, 0.005)
+    assert.equal(seenArgs[1].high, 0.995)
+})
