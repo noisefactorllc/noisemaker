@@ -11,11 +11,11 @@ const formatLabel = value => {
 
 /** Inspect the exact texture submitted for presentation before conversion to bytes. */
 export async function checkPresentedTextureFinite(backend, textureId) {
-    if (!backend || typeof backend !== 'object' || typeof backend.textures?.get !== 'function') {
+    if (!isRecord(backend) || typeof backend.textures?.get !== 'function') {
         throw new TypeError('checkPresentedTextureFinite requires a backend with a textures map')
     }
-    if (typeof textureId !== 'string' || !textureId.trim()) {
-        throw new TypeError('checkPresentedTextureFinite requires a non-empty string textureId')
+    if (typeof textureId !== 'string' || !textureId.trim() || textureId.includes('\0')) {
+        throw new TypeError('checkPresentedTextureFinite requires a non-empty string textureId without NUL bytes')
     }
     const texture = backend.textures.get(textureId)
     const handle = ownProp(texture, 'handle')
@@ -29,8 +29,8 @@ export async function checkPresentedTextureFinite(backend, textureId) {
     const rawBackendName = typeof backend.getName === 'function' ? backend.getName() : null
     const backendName = typeof rawBackendName === 'string' ? rawBackendName.toLowerCase() : ''
     if (backendName === 'webgl2') {
-        const gl = backend.gl
-        if (!gl || typeof gl !== 'object') throw new Error('Missing WebGL2 context')
+        const gl = ownProp(backend, 'gl')
+        if (!isRecord(gl)) throw new Error('Missing WebGL2 context')
         const glFormat = ownProp(texture, 'glFormat')
         const format = ownProp(glFormat, 'format')
         const type = ownProp(glFormat, 'type')
@@ -48,6 +48,7 @@ export async function checkPresentedTextureFinite(backend, textureId) {
         const pack = [gl.PACK_ALIGNMENT, gl.PACK_ROW_LENGTH, gl.PACK_SKIP_PIXELS, gl.PACK_SKIP_ROWS]
         const previousPack = pack.map(key => gl.getParameter(key))
         const framebuffer = gl.createFramebuffer()
+        if (!framebuffer) throw new Error(`Failed to create presented texture framebuffer: ${textureId}`)
         try {
             gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer)
             gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
@@ -89,8 +90,8 @@ export async function checkPresentedTextureFinite(backend, textureId) {
     if (!Number.isSafeInteger(rowBytes) || !Number.isSafeInteger(bytesPerRow) || !Number.isSafeInteger(totalBytes)) {
         throw new Error(`Invalid presented texture dimensions: ${textureId}`)
     }
-    const device = backend.device
-    if (!device || typeof device !== 'object') throw new Error('Missing WebGPU device')
+    const device = ownProp(backend, 'device')
+    if (!isRecord(device)) throw new Error('Missing WebGPU device')
     const buffer = device.createBuffer({ size: totalBytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
     try {
         // Submit the copy before yielding, so subsequent renders cannot overwrite it.
@@ -98,7 +99,11 @@ export async function checkPresentedTextureFinite(backend, textureId) {
         encoder.copyTextureToBuffer({ texture: handle }, { buffer, bytesPerRow }, [width, height])
         device.queue.submit([encoder.finish()])
         await buffer.mapAsync(GPUMapMode.READ)
-        const data = new DataView(buffer.getMappedRange())
+        const mapped = buffer.getMappedRange()
+        if (!(mapped instanceof ArrayBuffer) || mapped.byteLength < totalBytes) {
+            throw new RangeError(`Presented texture readback buffer shorter than expected (${totalBytes} bytes): ${textureId}`)
+        }
+        const data = new DataView(mapped)
         for (let y = 0; y < height; y++) for (let x = 0; x < width * channels; x++) {
             const offset = y * bytesPerRow + x * sampleBytes
             if (sampleBytes === 2 ? (data.getUint16(offset, true) & 0x7c00) === 0x7c00 : !Number.isFinite(data.getFloat32(offset, true))) fail()

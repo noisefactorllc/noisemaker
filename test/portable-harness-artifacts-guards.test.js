@@ -78,6 +78,108 @@ test('portable-presented-finite requires own texture fields and own WebGPU forma
     )
 })
 
+test('portable-presented-finite rejects array backend, NUL textureId, array/inherited gl or device, null framebuffer, and short mapped range', async () => {
+    const arrayBackend = Object.assign([], { textures: new Map() })
+    await assert.rejects(
+        () => checkPresentedTextureFinite(arrayBackend, 'o0'),
+        { name: 'TypeError', message: /backend with a textures map/ },
+    )
+    await assert.rejects(
+        () => checkPresentedTextureFinite({ textures: new Map() }, 'tex\0bad'),
+        { name: 'TypeError', message: /textureId without NUL bytes/ },
+    )
+
+    const glTex = { handle: {}, width: 2, height: 2, glFormat: { format: 1, type: 2 } }
+    await assert.rejects(
+        () => checkPresentedTextureFinite({ getName: () => 'webgl2', textures: new Map([['o0', glTex]]), gl: [] }, 'o0'),
+        { name: 'Error', message: /Missing WebGL2 context/ },
+    )
+    const inheritedGlBackend = Object.assign(Object.create({ gl: { RGBA: 1, FLOAT: 2 } }), {
+        getName: () => 'webgl2',
+        textures: new Map([['o0', glTex]]),
+    })
+    await assert.rejects(
+        () => checkPresentedTextureFinite(inheritedGlBackend, 'o0'),
+        { name: 'Error', message: /Missing WebGL2 context/ },
+    )
+
+    const gpuTex = { handle: {}, width: 1, height: 1, gpuFormat: 'rgba32float' }
+    await assert.rejects(
+        () => checkPresentedTextureFinite({ getName: () => 'webgpu', textures: new Map([['o0', gpuTex]]), device: [] }, 'o0'),
+        { name: 'Error', message: /Missing WebGPU device/ },
+    )
+    const inheritedDeviceBackend = Object.assign(Object.create({ device: {} }), {
+        getName: () => 'webgpu',
+        textures: new Map([['o0', gpuTex]]),
+    })
+    await assert.rejects(
+        () => checkPresentedTextureFinite(inheritedDeviceBackend, 'o0'),
+        { name: 'Error', message: /Missing WebGPU device/ },
+    )
+
+    let deletedFb = false
+    const nullFbGl = {
+        RGBA: 1,
+        RED: 9,
+        UNSIGNED_BYTE: 10,
+        HALF_FLOAT: 11,
+        FLOAT: 2,
+        NO_ERROR: 0,
+        READ_FRAMEBUFFER_BINDING: 100,
+        PIXEL_PACK_BUFFER_BINDING: 101,
+        PACK_ALIGNMENT: 102,
+        PACK_ROW_LENGTH: 103,
+        PACK_SKIP_PIXELS: 104,
+        PACK_SKIP_ROWS: 105,
+        getError: () => 0,
+        getParameter: () => null,
+        createFramebuffer: () => null,
+        deleteFramebuffer: () => { deletedFb = true },
+    }
+    await assert.rejects(
+        () => checkPresentedTextureFinite({ getName: () => 'webgl2', textures: new Map([['o0', glTex]]), gl: nullFbGl }, 'o0'),
+        { name: 'Error', message: /Failed to create presented texture framebuffer/ },
+    )
+    assert.equal(deletedFb, false)
+
+    const prevUsage = globalThis.GPUBufferUsage
+    const prevMapMode = globalThis.GPUMapMode
+    globalThis.GPUBufferUsage = { COPY_DST: 8, MAP_READ: 1 }
+    globalThis.GPUMapMode = { READ: 1 }
+    try {
+        for (const badMapped of [null, new ArrayBuffer(4)]) {
+            let destroyed = false
+            let unmapped = false
+            const mockBuffer = {
+                mapState: 'mapped',
+                async mapAsync() {},
+                getMappedRange: () => badMapped,
+                unmap() { unmapped = true },
+                destroy() { destroyed = true },
+            }
+            const mockDevice = {
+                createBuffer: () => mockBuffer,
+                createCommandEncoder: () => ({
+                    copyTextureToBuffer() {},
+                    finish: () => ({}),
+                }),
+                queue: { submit() {} },
+            }
+            await assert.rejects(
+                () => checkPresentedTextureFinite({ getName: () => 'webgpu', textures: new Map([['o0', gpuTex]]), device: mockDevice }, 'o0'),
+                { name: 'RangeError', message: /readback buffer shorter than expected/ },
+            )
+            assert.equal(unmapped, true)
+            assert.equal(destroyed, true)
+        }
+    } finally {
+        if (prevUsage === undefined) delete globalThis.GPUBufferUsage
+        else globalThis.GPUBufferUsage = prevUsage
+        if (prevMapMode === undefined) delete globalThis.GPUMapMode
+        else globalThis.GPUMapMode = prevMapMode
+    }
+})
+
 test('portable-presented-catalog requires own JSON fields across waves, baseline, and render cases', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-uniti-cat-'))
     try {
