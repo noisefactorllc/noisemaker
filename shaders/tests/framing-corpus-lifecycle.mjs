@@ -4,6 +4,23 @@
 
 export const CASES_PER_PAGE = 16
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
+function formatVal(value) {
+    return typeof value === 'symbol' ? value.toString() : String(value)
+}
+
 /**
  * Fully tear down a single case's CanvasRenderer, Pipeline, Backend, and canvas
  * so neither 1.5.0 GL program handles nor WebGPU devices nor renderer/camera
@@ -18,16 +35,18 @@ export async function disposeCaseRenderer(renderer, backend) {
     const gpuDevice = backend === 'webgpu' ? (pipeline?.backend?.device ?? null) : null
     const canvas = renderer.canvas ?? null
     try {
-        await renderer.dispose?.({ loseContext: backend === 'webgl2', resetCanvas: false })
+        if (typeof renderer.dispose === 'function') {
+            await renderer.dispose({ loseContext: backend === 'webgl2', resetCanvas: false })
+        }
     } finally {
         try {
-            gpuDevice?.destroy?.()
+            if (typeof gpuDevice?.destroy === 'function') gpuDevice.destroy()
         } finally {
-            canvas?.remove?.()
+            if (typeof canvas?.remove === 'function') canvas.remove()
         }
     }
     if (renderer.pipeline != null) {
-        throw new Error(`disposeCaseRenderer(${backend}): renderer.pipeline remained attached after dispose`)
+        throw new Error(`disposeCaseRenderer(${formatVal(backend)}): renderer.pipeline remained attached after dispose`)
     }
 }
 
@@ -43,15 +62,18 @@ export async function disposeCaseRenderer(renderer, backend) {
  */
 export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0) {
     if (typeof renderTime !== 'number' || !Number.isFinite(renderTime)) {
-        throw new RangeError(`renderCaseAtFrame requires a finite renderTime (got ${renderTime})`)
+        throw new RangeError(`renderCaseAtFrame requires a finite renderTime (got ${formatVal(renderTime)})`)
     }
     if (typeof expectedFrame !== 'number' || !Number.isSafeInteger(expectedFrame) || expectedFrame < 0) {
-        throw new RangeError(`renderCaseAtFrame requires a non-negative safe integer expectedFrame (got ${expectedFrame})`)
+        throw new RangeError(`renderCaseAtFrame requires a non-negative safe integer expectedFrame (got ${formatVal(expectedFrame)})`)
     }
     const pipeline = renderer?.pipeline
     const backend = pipeline?.backend
     if (!pipeline || !backend) {
         throw new Error('renderCaseAtFrame: renderer has no compiled pipeline/backend')
+    }
+    if (typeof renderer.render !== 'function') {
+        throw new TypeError('renderCaseAtFrame requires a renderer with render()')
     }
     const frameIndexBefore = pipeline.frameIndex
     if (frameIndexBefore !== expectedFrame) {
@@ -142,28 +164,32 @@ export async function runIsolatedCase(createRenderer, options) {
     if (typeof createRenderer !== 'function') {
         throw new TypeError('runIsolatedCase requires a createRenderer function')
     }
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainRecord(options)) {
         throw new TypeError('runIsolatedCase requires a plain options object')
     }
-    const {
-        dsl,
-        backend,
-        renderTime = 0,
-        expectedFrame = 0,
-        prepare = null,
-        afterRender = null,
-    } = options
+    const dsl = ownProp(options, 'dsl')
+    const backend = ownProp(options, 'backend')
+    const renderTime = ownOr(options, 'renderTime', 0)
+    const expectedFrame = ownOr(options, 'expectedFrame', 0)
+    const prepare = ownOr(options, 'prepare', null)
+    const afterRender = ownOr(options, 'afterRender', null)
     if (typeof dsl !== 'string' || !dsl.trim()) {
         throw new TypeError('runIsolatedCase requires a non-empty string dsl')
     }
     if (backend !== 'webgl2' && backend !== 'webgpu') {
-        throw new RangeError(`runIsolatedCase backend must be webgl2 or webgpu (got ${String(backend)})`)
+        throw new RangeError(`runIsolatedCase backend must be webgl2 or webgpu (got ${formatVal(backend)})`)
     }
     if (typeof renderTime !== 'number' || !Number.isFinite(renderTime)) {
-        throw new RangeError(`runIsolatedCase requires a finite renderTime (got ${renderTime})`)
+        throw new RangeError(`runIsolatedCase requires a finite renderTime (got ${formatVal(renderTime)})`)
     }
     if (typeof expectedFrame !== 'number' || !Number.isSafeInteger(expectedFrame) || expectedFrame < 0) {
-        throw new RangeError(`runIsolatedCase requires a non-negative safe integer expectedFrame (got ${expectedFrame})`)
+        throw new RangeError(`runIsolatedCase requires a non-negative safe integer expectedFrame (got ${formatVal(expectedFrame)})`)
+    }
+    if (prepare !== null && typeof prepare !== 'function') {
+        throw new TypeError('runIsolatedCase prepare must be a function or null')
+    }
+    if (afterRender !== null && typeof afterRender !== 'function') {
+        throw new TypeError('runIsolatedCase afterRender must be a function or null')
     }
     const renderer = await createRenderer()
     try {
@@ -171,8 +197,10 @@ export async function runIsolatedCase(createRenderer, options) {
             throw new Error(`runIsolatedCase(${backend}): createRenderer must return a fresh renderer without an active pipeline`)
         }
         await renderer.compile(dsl)
-        renderer.stop?.()
-        await renderer.pipeline?.whenAsyncInitsSettled?.()
+        if (typeof renderer.stop === 'function') renderer.stop()
+        if (typeof renderer.pipeline?.whenAsyncInitsSettled === 'function') {
+            await renderer.pipeline.whenAsyncInitsSettled()
+        }
         if (prepare) await prepare(renderer)
         const frameTrace = await renderCaseAtFrame(renderer, renderTime, expectedFrame)
         if (afterRender) return await afterRender(renderer, frameTrace)

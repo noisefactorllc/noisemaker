@@ -7,6 +7,19 @@ import { REFERENCE_ORIGIN } from '../../scripts/audit-portable-migration.mjs'
 
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 /** Check the reference against the candidate's merged release history. */
 export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', runCreatedAt) {
     if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
@@ -31,9 +44,9 @@ export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', 
         .filter(([tag, date]) => /^v1\.\d+\.\d+$/.test(tag) && (runCreatedAt === undefined || !date || Number(date) <= Number(runCreatedAt)))
         .map(([tag]) => tag)
     assert.ok(tags.length, 'No merged stable 1.x release tag; fetch the complete release history')
-    assert.equal(`v${pinned.version}`, tags[0], 'The delivery reference must equal the newest merged stable 1.x release')
+    assert.equal(`v${ownProp(pinned, 'version')}`, tags[0], 'The delivery reference must equal the newest merged stable 1.x release')
     const source = git(['rev-parse', `${tags[0]}^{commit}`])
-    assert.equal(pinned.source, source, 'The delivery reference must equal the immutable release tag source')
+    assert.equal(ownProp(pinned, 'source'), source, 'The delivery reference must equal the immutable release tag source')
     return { version: tags[0].slice(1), source }
 }
 
@@ -42,12 +55,26 @@ export async function fetchDeliveryReference(destination, options) {
     if (typeof destination !== 'string' || !destination.trim() || destination.includes('\0')) {
         throw new TypeError('fetchDeliveryReference requires a non-empty destination path without NUL bytes')
     }
-    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    if (!isPlainRecord(options)) {
         throw new TypeError('fetchDeliveryReference requires a plain options object')
     }
-    const { expectedIds, version, source, fetcher = fetch } = options
-    assert.match(version ?? '', /^1\.\d+\.\d+$/, 'The delivery reference must be a stable 1.x version')
-    assert.match(source ?? '', /^[0-9a-f]{40}$/, 'The delivery reference has no source identity')
+    const expectedIds = ownProp(options, 'expectedIds')
+    const version = ownProp(options, 'version')
+    const source = ownProp(options, 'source')
+    const fetcher = ownOr(options, 'fetcher', fetch)
+    assert.match(typeof version === 'string' ? version : '', /^1\.\d+\.\d+$/, 'The delivery reference must be a stable 1.x version')
+    assert.match(typeof source === 'string' ? source : '', /^[0-9a-f]{40}$/, 'The delivery reference has no source identity')
+    if (!Array.isArray(expectedIds)) {
+        throw new TypeError('fetchDeliveryReference requires expectedIds to be an array')
+    }
+    for (let i = 0; i < expectedIds.length; i++) {
+        if (!Object.hasOwn(expectedIds, i) || typeof expectedIds[i] !== 'string') {
+            throw new TypeError('fetchDeliveryReference expectedIds entries must be strings')
+        }
+    }
+    if (typeof fetcher !== 'function') {
+        throw new TypeError('fetchDeliveryReference fetcher must be a function')
+    }
     const read = async url => {
         const response = await fetcher(url, { signal: AbortSignal.timeout(60000) })
         assert.equal(response.status, 200, `${url}: HTTP ${response.status}`)

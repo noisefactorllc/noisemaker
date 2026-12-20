@@ -1,3 +1,11 @@
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function formatValue(value) {
     if (typeof value === 'string') return value
     if (typeof value === 'symbol') return value.toString()
@@ -42,22 +50,25 @@ function particleTexture(graph) {
 function matchParticleGraph(graph, stateSize) {
     assertPositiveSafeInt(stateSize, 'stateSize')
     const [, texture] = particleTexture(graph)
-    if (!texture || typeof texture !== 'object') {
+    if (!isPlainRecord(texture)) {
         throw new TypeError('The scoped particle texture metadata must be an object')
     }
-    const scope = texture.width?.param
-    if (typeof scope !== 'string' || !scope.startsWith('stateSize_') || texture.height?.param !== scope) {
+    const scope = ownProp(ownProp(texture, 'width'), 'param')
+    if (typeof scope !== 'string' || !scope.startsWith('stateSize_') || ownProp(ownProp(texture, 'height'), 'param') !== scope) {
         throw new Error('The particle texture must use the same scoped size on both axes')
     }
     if (!Array.isArray(graph.passes)) {
         throw new TypeError('matched particle workload requires a graph.passes array')
     }
-    for (const pass of graph.passes) {
-        if (!pass || typeof pass !== 'object' || Array.isArray(pass)) {
+    for (let i = 0; i < graph.passes.length; i++) {
+        if (!Object.hasOwn(graph.passes, i) || !isPlainRecord(graph.passes[i])) {
             throw new TypeError('matched particle workload graph.passes entries must be objects')
         }
     }
-    const passes = graph.passes.filter(({ uniforms }) => uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, scope))
+    const passes = graph.passes.filter((pass) => {
+        const uniforms = ownProp(pass, 'uniforms')
+        return isPlainRecord(uniforms) && Object.hasOwn(uniforms, scope)
+    })
     if (!passes.some(({ uniforms }) => uniforms[scope] === stateSize)) {
         throw new Error('The compiled graph does not contain the authored particle size')
     }
@@ -68,24 +79,25 @@ function matchParticleGraph(graph, stateSize) {
 }
 
 export function installMatchedParticleWorkload(renderer, stateSize) {
-    if (!renderer || typeof renderer !== 'object' || Array.isArray(renderer) || typeof renderer._createRuntime !== 'function') {
+    if (!isPlainRecord(renderer) || typeof renderer._createRuntime !== 'function') {
         throw new TypeError('installMatchedParticleWorkload requires a renderer with _createRuntime()')
     }
     assertPositiveSafeInt(stateSize, 'stateSize')
     const createRuntime = renderer._createRuntime
     renderer._createRuntime = async function (dsl, options) {
-        if (!options || typeof options !== 'object' || Array.isArray(options) || !options.graph || typeof options.graph !== 'object') {
+        const graph = ownProp(options, 'graph')
+        if (!isPlainRecord(graph)) {
             throw new TypeError('installMatchedParticleWorkload requires options.graph')
         }
-        matchParticleGraph(options.graph, stateSize)
+        matchParticleGraph(graph, stateSize)
         const pipeline = await createRuntime.call(this, dsl, options)
         if (!pipeline || typeof pipeline !== 'object' || typeof pipeline.compilePrograms !== 'function') {
             throw new TypeError('installMatchedParticleWorkload requires pipeline.compilePrograms()')
         }
         const compilePrograms = pipeline.compilePrograms
-        pipeline.compilePrograms = function (graph) {
-            if (graph) matchParticleGraph(graph, stateSize)
-            return compilePrograms.call(this, graph)
+        pipeline.compilePrograms = function (nextGraph) {
+            if (nextGraph) matchParticleGraph(nextGraph, stateSize)
+            return compilePrograms.call(this, nextGraph)
         }
         return pipeline
     }

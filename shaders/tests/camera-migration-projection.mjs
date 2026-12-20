@@ -80,6 +80,14 @@ const MESH_CURRENT = {
 const RENDERERS = new Set(['renderLandscape3d', 'pointsRender', 'pointsBillboardRender', 'meshRender', 'renderLit3d'])
 const MODES = ['flat', 'ortho', 'perspective']
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 // ---------------------------------------------------------------- programs
 
 function walk(node, visit) {
@@ -151,9 +159,12 @@ function vec3At(node, spec, lets, s) {
 }
 
 export function modeOf(call, kind) {
+    if (!isPlainRecord(call)) {
+        throw new TypeError('modeOf requires a call object')
+    }
     if (kind === 'mesh') return 'ortho'
     if (kind === 'lit3d') return 'perspective'
-    const node = call.kwargs?.viewMode
+    const node = ownProp(ownProp(call, 'kwargs'), 'viewMode')
     if (!node) return kind === 'landscape' ? 'ortho' : 'flat'
     if (node.type === 'Ident' || node.type === 'Member') return node.type === 'Ident' ? node.name : node.path.at(-1)
     if (node.type === 'Number') return MODES[node.value]
@@ -365,7 +376,7 @@ const normalize = a => {
         throw new TypeError('normalize requires a non-empty numeric vector')
     }
     for (let i = 0; i < a.length; i++) {
-        if (typeof a[i] !== 'number' || !Number.isFinite(a[i])) {
+        if (!Object.hasOwn(a, i) || typeof a[i] !== 'number' || !Number.isFinite(a[i])) {
             throw new RangeError(`normalize requires finite vector components (index ${i})`)
         }
     }
@@ -468,20 +479,22 @@ export const VOLUME = ATTRACTOR
 // ------------------------------------------------------------- the proof
 
 export const nearOutput = (px, out) => {
-    if (!Array.isArray(px) || px.length < 2 || typeof px[0] !== 'number' || typeof px[1] !== 'number') {
+    if (!Array.isArray(px) || px.length < 2 || !Object.hasOwn(px, 0) || !Object.hasOwn(px, 1) || typeof px[0] !== 'number' || typeof px[1] !== 'number') {
         throw new TypeError('nearOutput requires a numeric [x, y] point array')
     }
     if (!Number.isFinite(px[0]) || !Number.isFinite(px[1])) {
         throw new RangeError('nearOutput requires finite [x, y] pixel coordinates')
     }
-    if (!out || typeof out !== 'object' || Array.isArray(out)) {
+    if (!isPlainRecord(out)) {
         throw new TypeError('nearOutput requires an output dimensions object')
     }
-    if (typeof out.width !== 'number' || !Number.isFinite(out.width) || out.width <= 0 || typeof out.height !== 'number' || !Number.isFinite(out.height) || out.height <= 0) {
+    const width = ownProp(out, 'width')
+    const height = ownProp(out, 'height')
+    if (typeof width !== 'number' || !Number.isFinite(width) || width <= 0 || typeof height !== 'number' || !Number.isFinite(height) || height <= 0) {
         throw new RangeError('nearOutput requires positive finite output width and height')
     }
-    return px[0] >= -out.width / 2 && px[0] <= out.width * 1.5 &&
-        px[1] >= -out.height / 2 && px[1] <= out.height * 1.5
+    return px[0] >= -width / 2 && px[0] <= width * 1.5 &&
+        px[1] >= -height / 2 && px[1] <= height * 1.5
 }
 
 // Which renderers a report allows the proof to check, and on which outputs.
@@ -492,9 +505,14 @@ export function provable(report, line) {
     if (typeof line !== 'number' || !Number.isSafeInteger(line) || line < 1) {
         throw new RangeError('provable requires a positive safe integer line number')
     }
-    const own = report.filter(e => e.line === line)
-    if (own.some(e => e.kind === 'unsupported' || e.kind === 'skipped')) return []
-    const cases = new Set(own.filter(e => e.kind === 'case').map(e => e.case))
+    const own = []
+    for (let i = 0; i < report.length; i++) {
+        if (!Object.hasOwn(report, i)) continue
+        const entry = report[i]
+        if (isPlainRecord(entry) && ownProp(entry, 'line') === line) own.push(entry)
+    }
+    if (own.some(e => ownProp(e, 'kind') === 'unsupported' || ownProp(e, 'kind') === 'skipped')) return []
+    const cases = new Set(own.filter(e => ownProp(e, 'kind') === 'case').map(e => ownProp(e, 'case')))
     if ([3, 4, 5, 6, 9].some(c => cases.has(c))) return []
     return cases.has(1) ? OUTPUTS.filter(o => o.width === o.height) : OUTPUTS
 }

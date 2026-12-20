@@ -371,6 +371,7 @@ const testEntries = [
   { file: 'shaders/tests/test_loop_migrate_perf_own_guards.mjs', parity: false },
   { file: 'shaders/tests/test_near_loopcli_own_guards.mjs', parity: false },
   { file: 'shaders/tests/test_agreement_metrics_baselines_delivery_own_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_camproj_framing_workload_ref_hooks_own_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

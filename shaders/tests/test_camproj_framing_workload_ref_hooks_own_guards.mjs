@@ -1,0 +1,161 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import { currentLightInView, modeOf, nearOutput, OUTPUTS, provable } from './camera-migration-projection.mjs'
+import { disposeCaseRenderer, renderCaseAtFrame, runIsolatedCase } from './framing-corpus-lifecycle.mjs'
+import { installMatchedParticleWorkload } from './matched-particle-workload.js'
+import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
+import { load as seededDrawLogLoad } from './seeded-draw-log-hooks.mjs'
+
+function sparseWithProto(len, entries) {
+    const arr = new Array(len)
+    Object.setPrototypeOf(arr, Object.assign(Object.create(Array.prototype), entries))
+    return arr
+}
+
+test('camera-migration-projection guards sparse vectors, inherited dimensions/report entries, and null/inherited calls', () => {
+    assert.throws(
+        () => nearOutput(sparseWithProto(2, { 0: 100, 1: 100 }), { width: 1024, height: 1024 }),
+        TypeError,
+    )
+    assert.throws(
+        () => nearOutput([100, 100], Object.create({ width: 1024, height: 1024 })),
+        RangeError,
+    )
+
+    assert.deepEqual(
+        provable([null, Object.create({ line: 1, kind: 'unsupported' })], 1),
+        OUTPUTS,
+    )
+
+    assert.throws(() => modeOf(null, 'points'), TypeError)
+    assert.equal(
+        modeOf({ kwargs: Object.create({ viewMode: { type: 'Ident', name: 'perspective' } }) }, 'points'),
+        'flat',
+    )
+
+    const baseCamera = { pos: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 4, near: 0.1, far: 100 }
+    assert.throws(
+        () => currentLightInView({ camera: baseCamera, lightDirection: sparseWithProto(3, { 0: 0, 1: 1, 2: 0 }) }),
+        RangeError,
+    )
+})
+
+test('framing-corpus-lifecycle formats Symbols safely, uses own options, and guards non-function hooks', async () => {
+    await assert.rejects(() => renderCaseAtFrame({}, Symbol('t')), RangeError)
+    await assert.rejects(() => renderCaseAtFrame({}, 0, Symbol('f')), RangeError)
+
+    let created = false
+    const makeRenderer = () => {
+        created = true
+        return {}
+    }
+    await assert.rejects(
+        () => runIsolatedCase(makeRenderer, Object.create({ dsl: 'render(o0)', backend: 'webgl2' })),
+        TypeError,
+    )
+    await assert.rejects(
+        () => runIsolatedCase(makeRenderer, { dsl: 'render(o0)', backend: Symbol('b') }),
+        RangeError,
+    )
+    await assert.rejects(
+        () => runIsolatedCase(makeRenderer, { dsl: 'render(o0)', backend: 'webgl2', prepare: 123 }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => runIsolatedCase(makeRenderer, { dsl: 'render(o0)', backend: 'webgl2', afterRender: 123 }),
+        TypeError,
+    )
+    assert.equal(created, false)
+
+    await disposeCaseRenderer({ pipeline: null, dispose: 123, canvas: { remove: 123 } }, 'webgl2')
+})
+
+test('matched-particle-workload guards own options.graph, sparse passes, and own texture dimension params', async () => {
+    const renderer = {
+        async _createRuntime() {
+            return { compilePrograms() {} }
+        },
+    }
+    installMatchedParticleWorkload(renderer, 1024)
+
+    const validGraph = {
+        textures: new Map([['global_xyz_node_2', { width: { param: 'stateSize_node_2' }, height: { param: 'stateSize_node_2' } }]]),
+        passes: [{ uniforms: { stateSize: 1024, stateSize_node_2: 1024 } }],
+    }
+    await assert.rejects(
+        () => renderer._createRuntime('', Object.create({ graph: validGraph })),
+        TypeError,
+    )
+    await assert.rejects(
+        () => renderer._createRuntime('', {
+            graph: {
+                textures: validGraph.textures,
+                passes: sparseWithProto(1, { 0: { uniforms: { stateSize: 1024, stateSize_node_2: 1024 } } }),
+            },
+        }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => renderer._createRuntime('', {
+            graph: {
+                textures: new Map([[
+                    'global_xyz_node_2',
+                    { width: Object.create({ param: 'stateSize_node_2' }), height: { param: 'stateSize_node_2' } },
+                ]]),
+                passes: validGraph.passes,
+            },
+        }),
+        /scoped size/,
+    )
+})
+
+test('portable-delivery-reference reads own options and validates expectedIds and fetcher upfront', async () => {
+    let fetched = false
+    const badFetcher = () => {
+        fetched = true
+        throw new Error('should not fetch')
+    }
+    await assert.rejects(
+        () => fetchDeliveryReference(
+            'nonexistent-dest',
+            Object.create({ version: '1.5.0', source: '0'.repeat(40), expectedIds: [], fetcher: badFetcher }),
+        ),
+        /stable 1\.x version/,
+    )
+    await assert.rejects(
+        () => fetchDeliveryReference('nonexistent-dest', {
+            version: '1.5.0',
+            source: '0'.repeat(40),
+            expectedIds: 'not-an-array',
+            fetcher: badFetcher,
+        }),
+        TypeError,
+    )
+    await assert.rejects(
+        () => fetchDeliveryReference('nonexistent-dest', {
+            version: '1.5.0',
+            source: '0'.repeat(40),
+            expectedIds: [],
+            fetcher: null,
+        }),
+        /fetcher must be a function/i,
+    )
+    assert.equal(fetched, false)
+})
+
+test('seeded-draw-log-hooks rejects array results, inherited source, and Symbol source', async () => {
+    const url = 'file:///repo/shaders/src/lang/draws.js'
+    await assert.rejects(
+        () => seededDrawLogLoad(url, {}, async () => Object.create({ source: 'export function drawU32(seed, key) {}' })),
+        TypeError,
+    )
+    await assert.rejects(
+        () => seededDrawLogLoad(url, {}, async () => Object.assign([], { source: 'export function drawU32(seed, key) {}' })),
+        TypeError,
+    )
+    await assert.rejects(
+        () => seededDrawLogLoad(url, {}, async () => ({ source: Symbol('src') })),
+        TypeError,
+    )
+})
