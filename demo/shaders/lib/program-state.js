@@ -293,17 +293,15 @@ export class ProgramState extends Emitter {
 
         // Validate and coerce value
         const effectDef = stepState.effectDef
-        const globals = effectDef?.globals
-        const spec = globals && typeof globals === 'object' && Object.hasOwn(globals, paramName)
-            ? globals[paramName]
-            : undefined
+        const globals = ownProp(effectDef, 'globals')
+        const spec = ownProp(globals, paramName)
         if (spec) {
             value = this._validateValue(value, spec)
         }
 
         // Preserve automation binding (_varRef) if present (for oscillator, midi, audio)
         const currentValue = Object.hasOwn(stepState.values, paramName) ? stepState.values[paramName] : undefined
-        const nextValue = currentValue && typeof currentValue === 'object' && currentValue._varRef
+        const nextValue = ownProp(currentValue, '_varRef')
             ? { ...currentValue, value }
             : value
         Object.defineProperty(stepState.values, paramName, {
@@ -318,7 +316,7 @@ export class ProgramState extends Emitter {
         // regenerating the DSL and recompiling the pipeline — a runtime
         // setUniform write does nothing. Flag the recompile (coalesced across
         // a batch) when such a param actually changes value.
-        if (spec?.define && !this._valuesEqual(previousValue, value)) {
+        if (ownProp(spec, 'define') && !this._valuesEqual(previousValue, value)) {
             this._recompilePending = true
         }
 
@@ -340,7 +338,10 @@ export class ProgramState extends Emitter {
         if (Array.isArray(a) && Array.isArray(b)) {
             if (a.length !== b.length) return false
             for (let i = 0; i < a.length; i++) {
-                if (a[i] !== b[i]) return false
+                const hasA = Object.hasOwn(a, i)
+                const hasB = Object.hasOwn(b, i)
+                if (hasA !== hasB) return false
+                if (hasA && a[i] !== b[i]) return false
             }
             return true
         }
@@ -359,11 +360,8 @@ export class ProgramState extends Emitter {
         // Unwrap automation bindings (oscillator, midi, audio)
         const result = {}
         for (const [key, value] of Object.entries(stepState.values)) {
-            if (value && typeof value === 'object' && value._varRef) {
-                result[key] = value.value
-            } else {
-                result[key] = value
-            }
+            const unwrapped = ownProp(value, '_varRef') ? ownProp(value, 'value') : value
+            defineOwn(result, key, unwrapped)
         }
         return result
     }
@@ -841,17 +839,19 @@ export class ProgramState extends Emitter {
         if (!stepState) return
 
         const effectDef = stepState.effectDef
-        if (!effectDef?.globals) return
+        const globals = ownProp(effectDef, 'globals')
+        if (!isPlainRecord(globals)) return
 
         // Preserve skip flag
-        const wasSkipped = stepState.values._skip
+        const wasSkipped = ownProp(stepState.values, '_skip')
         const definesBefore = this._defineValues()
 
         // Reset to defaults
         const newValues = {}
-        for (const [paramName, spec] of Object.entries(effectDef.globals)) {
-            if (spec.default !== undefined) {
-                newValues[paramName] = this._cloneValue(spec.default)
+        for (const [paramName, spec] of Object.entries(globals)) {
+            const specDefault = ownProp(spec, 'default')
+            if (specDefault !== undefined) {
+                defineOwn(newValues, paramName, this._cloneValue(specDefault))
             }
         }
 
@@ -879,7 +879,7 @@ export class ProgramState extends Emitter {
         const stepState = this._stepStates.get(stepKey)
         if (!stepState) return
 
-        const previousValue = stepState.values._skip
+        const previousValue = ownProp(stepState.values, '_skip')
         stepState.values._skip = skip
         this._applyToPipeline()
         this.emit('change', { stepKey, paramName: '_skip', value: skip, previousValue })
@@ -891,7 +891,7 @@ export class ProgramState extends Emitter {
      * @returns {boolean}
      */
     isSkipped(stepKey) {
-        return this._stepStates.get(stepKey)?.values._skip === true
+        return ownProp(this._stepStates.get(stepKey)?.values, '_skip') === true
     }
 
     /**
@@ -1201,7 +1201,7 @@ export class ProgramState extends Emitter {
     getAllStepValues() {
         const result = {}
         for (const [stepKey, stepState] of this._stepStates) {
-            result[stepKey] = { ...stepState.values }
+            defineOwn(result, stepKey, { ...stepState.values })
         }
         return result
     }
@@ -1580,7 +1580,7 @@ export class ProgramState extends Emitter {
         // recreateTextures path covers it without needing a broadcast.)
         if (pipeline.setUniform) {
             for (const [stepKey, stepState] of this._stepStates) {
-                if ('stateSize' in stepState.values) {
+                if (Object.hasOwn(stepState.values, 'stateSize')) {
                     const match = stepKey.match(/^step_(\d+)$/)
                     if (match) {
                         const stepIdx = parseInt(match[1], 10)
@@ -1613,11 +1613,11 @@ export class ProgramState extends Emitter {
     serialize() {
         const stepStates = {}
         for (const [key, state] of this._stepStates) {
-            stepStates[key] = {
+            defineOwn(stepStates, key, {
                 effectKey: state.effectKey,
                 values: { ...state.values },
-                _skip: state.values._skip
-            }
+                _skip: ownProp(state.values, '_skip')
+            })
         }
 
         return {

@@ -316,3 +316,195 @@ test('EffectSelect guards non-integer navigation directions, empty dropdown focu
     sel._moveSelection(1)
     assert.equal(sel._value, 'filter/beta')
 })
+
+test('ProgramState enforces own-property, sparse-array, and __proto__ guards across setValue, _valuesEqual, getStepValues, resetStep, skip, pipeline, and serialize', () => {
+    // 1. setValue: ignore inherited/array globals, inherited _varRef, and inherited define
+    const psSet = new ProgramState({})
+    let recompileCount = 0
+    psSet.on('recompileNeeded', () => { recompileCount++ })
+    psSet._stepStates.set('step_0', {
+        effectKey: 'filter.demo',
+        effectDef: {},
+        stepIndex: 0,
+        values: { gain: { custom: 1 }, oscParam: { _varRef: 'v1', value: 1 } },
+    })
+    psSet._stepStates.set('step_1', {
+        effectKey: 'filter.arr',
+        effectDef: { globals: [{ type: 'float', max: 1 }] },
+        stepIndex: 1,
+        values: { 0: 0.5 },
+    })
+    psSet._stepStates.set('step_2', {
+        effectKey: 'filter.plain',
+        effectDef: { globals: { plain: { type: 'float' }, defParam: { type: 'int', define: 'DEF_PARAM' } } },
+        stepIndex: 2,
+        values: { plain: 0.2, defParam: 1 },
+    })
+
+    withPrototypePollution(Object.prototype, {
+        globals: { gain: { type: 'float', max: 1 } },
+        _varRef: true,
+        define: 'LEAKED_DEF',
+    }, () => {
+        psSet.setValue('step_0', 'gain', 5)
+        assert.equal(psSet._stepStates.get('step_0').values.gain, 5)
+        psSet.setValue('step_0', 'oscParam', 2)
+        assert.deepEqual(psSet._stepStates.get('step_0').values.oscParam, { _varRef: 'v1', value: 2 })
+
+        psSet.setValue('step_1', '0', 5)
+        assert.equal(psSet._stepStates.get('step_1').values['0'], 5)
+
+        psSet.setValue('step_2', 'plain', 0.8)
+        assert.equal(recompileCount, 0)
+        psSet.setValue('step_2', 'defParam', 2)
+        assert.equal(recompileCount, 1)
+    })
+
+    // 2. _valuesEqual: distinguish sparse holes from undefined and inherited Array.prototype elements
+    const sparseA = new Array(2)
+    sparseA[1] = 1
+    const sparseB = new Array(2)
+    sparseB[1] = 1
+    assert.equal(psSet._valuesEqual(sparseA, [undefined, 1]), false)
+    withPrototypePollution(Array.prototype, { 0: 0.5 }, () => {
+        assert.equal(psSet._valuesEqual(sparseA, [0.5, 1]), false)
+    })
+    withPrototypePollution(Array.prototype, { 0: Number.NaN }, () => {
+        assert.equal(psSet._valuesEqual(sparseA, sparseB), true)
+    })
+
+    // 3. getStepValues: ignore inherited _varRef/value and preserve own __proto__ without mutating prototype
+    const psStepVals = new ProgramState({})
+    const rawStepValues = {
+        plainObj: { custom: 1 },
+        bound: { _varRef: 'v1', value: 7 },
+        boundNoOwnVal: { _varRef: 'v2' },
+    }
+    Object.defineProperty(rawStepValues, '__proto__', {
+        value: { marker: 1 },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+    psStepVals._stepStates.set('step_0', {
+        effectKey: 'filter.demo',
+        effectDef: { globals: {} },
+        stepIndex: 0,
+        values: rawStepValues,
+    })
+    withPrototypePollution(Object.prototype, { _varRef: true, value: 'unwrapped-leak' }, () => {
+        const vals = psStepVals.getStepValues('step_0')
+        assert.deepEqual(vals.plainObj, { custom: 1 })
+        assert.equal(vals.bound, 7)
+        assert.equal(vals.boundNoOwnVal, undefined)
+        assert.equal(Object.hasOwn(vals, '__proto__'), true)
+        assert.deepEqual(vals['__proto__'], { marker: 1 })
+        assert.equal(Object.getPrototypeOf(vals), Object.prototype)
+    })
+
+    // 4. resetStep, setSkip, isSkipped: ignore inherited/array globals, null/bare spec defaults, inherited _skip, and __proto__ globals
+    const psReset = new ProgramState({})
+    const resetGlobals = { bad: null, bare: {}, ok: { default: 3 } }
+    Object.defineProperty(resetGlobals, '__proto__', {
+        value: { default: { safe: true } },
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+    psReset._stepStates.set('step_0', {
+        effectKey: 'filter.noGlobals',
+        effectDef: {},
+        stepIndex: 0,
+        values: { keep: 10 },
+    })
+    psReset._stepStates.set('step_1', {
+        effectKey: 'filter.arrGlobals',
+        effectDef: { globals: [{ default: 99 }] },
+        stepIndex: 1,
+        values: { keep: 20 },
+    })
+    psReset._stepStates.set('step_2', {
+        effectKey: 'filter.mixed',
+        effectDef: { globals: resetGlobals },
+        stepIndex: 2,
+        values: { ok: 9 },
+    })
+    const skipChanges = []
+    psReset.on('change', (ev) => skipChanges.push(ev))
+
+    withPrototypePollution(Object.prototype, {
+        globals: { leaked: { default: 99 } },
+        default: 77,
+        _skip: true,
+    }, () => {
+        psReset.resetStep('step_0')
+        assert.deepEqual(psReset._stepStates.get('step_0').values, { keep: 10 })
+
+        psReset.resetStep('step_1')
+        assert.deepEqual(psReset._stepStates.get('step_1').values, { keep: 20 })
+
+        psReset.resetStep('step_2')
+        const resetVals = psReset._stepStates.get('step_2').values
+        assert.equal(resetVals.ok, 3)
+        assert.equal(Object.hasOwn(resetVals, 'bad'), false)
+        assert.equal(Object.hasOwn(resetVals, 'bare'), false)
+        assert.equal(Object.hasOwn(resetVals, '_skip'), false)
+        assert.equal(Object.hasOwn(resetVals, '__proto__'), true)
+        assert.deepEqual(resetVals['__proto__'], { safe: true })
+        assert.equal(Object.getPrototypeOf(resetVals), Object.prototype)
+
+        assert.equal(psReset.isSkipped('step_0'), false)
+        assert.equal(psReset.isSkipped('step_999'), false)
+        psReset.setSkip('step_0', false)
+        assert.equal(skipChanges.length, 1)
+        assert.equal(skipChanges[0].previousValue, undefined)
+        psReset.setSkip('step_0', true)
+        assert.equal(psReset.isSkipped('step_0'), true)
+    })
+
+    // 5. getAllStepValues, _applyToPipeline stateSize, and serialize: own-property and __proto__ safety
+    const uniformCalls = []
+    const psPipe = new ProgramState({
+        renderer: {
+            currentDsl: '',
+            pipeline: {
+                graph: { passes: [] },
+                setUniform(name, value) { uniformCalls.push([name, value]) },
+            },
+        },
+    })
+    psPipe._stepStates.set('step_0', {
+        effectKey: 'filter.demo',
+        effectDef: { globals: {} },
+        stepIndex: 0,
+        values: { gain: 1 },
+    })
+    psPipe._stepStates.set('step_1', {
+        effectKey: 'points.emit',
+        effectDef: { globals: {} },
+        stepIndex: 1,
+        values: { stateSize: 128 },
+    })
+    psPipe._stepStates.set('__proto__', {
+        effectKey: 'filter.proto',
+        effectDef: { globals: {} },
+        stepIndex: 2,
+        values: { x: 4 },
+    })
+
+    withPrototypePollution(Object.prototype, { stateSize: 64, _skip: true }, () => {
+        psPipe._applyToPipeline()
+        assert.deepEqual(uniformCalls, [['stateSize_node_1', 128]])
+
+        const allVals = psPipe.getAllStepValues()
+        assert.equal(Object.hasOwn(allVals, '__proto__'), true)
+        assert.deepEqual(allVals['__proto__'], { x: 4 })
+        assert.equal(Object.getPrototypeOf(allVals), Object.prototype)
+
+        const serialized = psPipe.serialize()
+        assert.equal(serialized.stepStates.step_0._skip, undefined)
+        assert.equal(Object.hasOwn(serialized.stepStates, '__proto__'), true)
+        assert.deepEqual(serialized.stepStates['__proto__'].values, { x: 4 })
+        assert.equal(Object.getPrototypeOf(serialized.stepStates), Object.prototype)
+    })
+})
