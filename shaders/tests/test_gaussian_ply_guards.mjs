@@ -281,3 +281,339 @@ test('GAP-797: gaussian-ply.js option reads require own properties', async () =>
         (err) => err?.code === 'gpu-budget-exceeded'
     )
 })
+
+function createMockWebGpuBackend() {
+    if (!globalThis.GPUBufferUsage) globalThis.GPUBufferUsage = { COPY_DST: 8, MAP_READ: 1 }
+    if (!globalThis.GPUMapMode) globalThis.GPUMapMode = { READ: 1 }
+    const textures = new Map()
+    const formatBpp = (format) => (format === 'rgba32f' || format === 'rgba32float' ? 16 : 4)
+    let nextHandleId = 0
+
+    return {
+        device: {
+            createBuffer({ size }) {
+                const raw = new Uint8Array(size)
+                return {
+                    size,
+                    _raw: raw,
+                    async mapAsync() {},
+                    getMappedRange() { return raw.buffer },
+                    unmap() {},
+                    destroy() {},
+                }
+            },
+            createCommandEncoder() {
+                return {
+                    copyTextureToBuffer() {},
+                    finish() { return { ops: [] } },
+                }
+            },
+        },
+        queue: {
+            writeTexture() {},
+            submit() {},
+            async onSubmittedWorkDone() {},
+        },
+        textures,
+        getName() { return 'webgpu' },
+        createTexture(id, spec) {
+            const format = spec.format === 'rgba32float' ? 'rgba32f' : (spec.format === 'rgba8unorm' ? 'rgba8' : spec.format)
+            const bytes = new Uint8Array(spec.width * spec.height * formatBpp(format))
+            const handle = {
+                _id: ++nextHandleId,
+                width: spec.width,
+                height: spec.height,
+                format,
+                _bytes: bytes,
+                destroy() { this._destroyed = true },
+            }
+            const rec = { id, width: spec.width, height: spec.height, format, gpuFormat: format, handle }
+            textures.set(id, rec)
+            return rec
+        },
+        destroyTexture(id) {
+            const rec = textures.get(id)
+            if (rec) {
+                rec.handle.destroy()
+                textures.delete(id)
+            }
+        },
+    }
+}
+
+function makeMinimalBasePackageFiles() {
+    const definition = {
+        format: 'noisemaker-portable-effect',
+        version: 2,
+        name: 'Gaussian Guard',
+        func: 'gaussianGuard',
+        passes: {
+            main: {
+                program: 'main',
+                inputs: {},
+                outputs: { fragColor: 'outputTex' },
+            },
+        },
+    }
+    const wgsl = '@fragment fn main() -> @location(0) vec4<f32> { return vec4<f32>(0.0); }\n'
+    return new Map([
+        ['definition.json', new TextEncoder().encode(JSON.stringify(definition))],
+        ['wgsl/main.wgsl', new TextEncoder().encode(wgsl)],
+    ])
+}
+
+async function withPrototypeProps(proto, props, fn) {
+    const keys = Object.keys(props)
+    const originals = new Map()
+    for (const key of keys) {
+        originals.set(key, Object.getOwnPropertyDescriptor(proto, key))
+        Object.defineProperty(proto, key, {
+            value: props[key],
+            configurable: true,
+            writable: true,
+            enumerable: false,
+        })
+    }
+    try {
+        return await fn()
+    } finally {
+        for (const key of keys) {
+            const desc = originals.get(key)
+            if (desc) Object.defineProperty(proto, key, desc)
+            else delete proto[key]
+        }
+    }
+}
+
+test('generateProceduralGaussians rejects sparse vector arrays under Array.prototype pollution while preserving dense iterables', async () => {
+    await withPrototypeProps(Array.prototype, { 0: 0.5 }, () => {
+        const sparse3 = new Array(3)
+        sparse3[1] = 0
+        sparse3[2] = -2
+        assert.throws(() => generateProceduralGaussians({ center: sparse3 }), RangeError)
+        assert.throws(() => generateProceduralGaussians({ spread: sparse3 }), RangeError)
+
+        const sparse2 = new Array(2)
+        sparse2[1] = -1
+        assert.throws(() => generateProceduralGaussians({ logScaleRange: sparse2 }), RangeError)
+        assert.throws(() => generateProceduralGaussians({ opacityLogitRange: sparse2 }), RangeError)
+    })
+
+    const dense = generateProceduralGaussians({
+        seed: 3,
+        count: 2,
+        center: new Float32Array([0, 1, -2]),
+        spread: new Set([0.5, 0.25, 0.75]),
+        logScaleRange: [-2, -1],
+        opacityLogitRange: [0, 1],
+    })
+    assert.equal(dense.count, 2)
+    assert.deepEqual(dense.operatorParams.center, [0, 1, -2])
+    assert.deepEqual(dense.operatorParams.spread, [0.5, 0.25, 0.75])
+})
+
+test('exportGaussianSourcePackage and importGaussianSourcePackage reject control, Windows-reserved, and non-NFC sourceAsset paths', async () => {
+    const valid = makeValidRawVertex()
+    const validBytes = encodeGaussianPly([valid])
+    const fakeGaussianResource = {
+        disposed: false,
+        kind: 'gaussians',
+        objectId: 0,
+        localTransform: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    }
+    const fakeBaseLoaded = {
+        definition: {},
+        diagnostics: [],
+        files: new Map(),
+    }
+
+    const badAssetPaths = [
+        'assets/bad\0.ply',
+        'assets/bad\n.ply',
+        'assets/nul.ply',
+        'assets/con.ply',
+        'assets/bad:name.ply',
+        'assets/dir /ok.ply',
+        'assets/cafe\u0301.ply',
+    ]
+    for (const sourceAsset of badAssetPaths) {
+        await expectPlyReject(
+            () => exportGaussianSourcePackage(
+                fakeGaussianResource,
+                fakeBaseLoaded,
+                { kind: 'ply', profile: GAUSSIAN_PLY_PROFILE, plyBytes: validBytes, sourceAsset }
+            ),
+            'invalid-source-asset'
+        )
+        const metaBytes = new TextEncoder().encode(JSON.stringify({
+            version: 1,
+            kind: 'ply',
+            profile: GAUSSIAN_PLY_PROFILE,
+            sourceAsset,
+        }))
+        const loaded = {
+            files: new Map(),
+            diagnostics: [],
+            definition: {},
+            pointAttributeLayout: { kind: 'gaussians' },
+            assets: new Map([
+                ['assets/gaussian-source.json', metaBytes],
+                [sourceAsset, validBytes],
+            ]),
+        }
+        await expectPlyReject(
+            () => importGaussianSourcePackage(null, loaded),
+            'invalid-source-asset'
+        )
+    }
+})
+
+test('gaussian source package helpers require own properties on preloaded packages and parsed metadata', async () => {
+    const valid = makeValidRawVertex()
+    const validBytes = encodeGaussianPly([valid])
+    const fakeGaussianResource = {
+        disposed: false,
+        kind: 'gaussians',
+        objectId: 0,
+        localTransform: new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    }
+
+    const inheritedBaseLoaded = Object.assign(
+        Object.create({ definition: {}, diagnostics: [] }),
+        { files: new Map() }
+    )
+    await expectPlyReject(
+        () => exportGaussianSourcePackage(
+            fakeGaussianResource,
+            inheritedBaseLoaded,
+            { kind: 'procedural', profile: GAUSSIAN_PLY_PROFILE, seed: 1 }
+        ),
+        'invalid-base-package'
+    )
+
+    const validMetaBytes = new TextEncoder().encode(JSON.stringify({
+        version: 1,
+        kind: 'procedural',
+        profile: GAUSSIAN_PLY_PROFILE,
+        seed: 1,
+    }))
+    const inheritedDefLoaded = Object.assign(
+        Object.create({ definition: {} }),
+        {
+            files: new Map(),
+            diagnostics: [],
+            pointAttributeLayout: { kind: 'gaussians' },
+            assets: new Map([['assets/gaussian-source.json', validMetaBytes]]),
+        }
+    )
+    await expectPlyReject(() => importGaussianSourcePackage(null, inheritedDefLoaded), 'invalid-package')
+    await expectPlyReject(
+        () => replacePointResourceFromGaussianSourcePackage(fakeGaussianResource, inheritedDefLoaded),
+        'invalid-package'
+    )
+
+    const inheritedLayoutLoaded = Object.assign(
+        Object.create({ pointAttributeLayout: { kind: 'gaussians' } }),
+        {
+            files: new Map(),
+            diagnostics: [],
+            definition: {},
+            assets: new Map([['assets/gaussian-source.json', validMetaBytes]]),
+        }
+    )
+    await expectPlyReject(() => importGaussianSourcePackage(null, inheritedLayoutLoaded), 'invalid-layout-kind')
+
+    const inheritedLayoutKindLoaded = {
+        files: new Map(),
+        diagnostics: [],
+        definition: {},
+        pointAttributeLayout: Object.create({ kind: 'gaussians' }),
+        assets: new Map([['assets/gaussian-source.json', validMetaBytes]]),
+    }
+    await expectPlyReject(() => importGaussianSourcePackage(null, inheritedLayoutKindLoaded), 'invalid-layout-kind')
+
+    const inheritedAssetsLoaded = Object.assign(
+        Object.create({ assets: new Map([['assets/gaussian-source.json', validMetaBytes]]) }),
+        {
+            files: new Map(),
+            diagnostics: [],
+            definition: {},
+            pointAttributeLayout: { kind: 'gaussians' },
+        }
+    )
+    await expectPlyReject(() => importGaussianSourcePackage(null, inheritedAssetsLoaded), 'missing-source-metadata')
+
+    const makeLoadedWithMeta = (metaObj, extraAssets = []) => ({
+        files: new Map(),
+        diagnostics: [],
+        definition: {},
+        pointAttributeLayout: { kind: 'gaussians' },
+        assets: new Map([
+            ['assets/gaussian-source.json', new TextEncoder().encode(JSON.stringify(metaObj))],
+            ...extraAssets,
+        ]),
+    })
+
+    await withPrototypeProps(Object.prototype, { version: 1 }, async () => {
+        await expectPlyReject(
+            () => importGaussianSourcePackage(null, makeLoadedWithMeta({ kind: 'procedural', profile: GAUSSIAN_PLY_PROFILE, seed: 1 })),
+            'invalid-source-metadata'
+        )
+    })
+    await withPrototypeProps(Object.prototype, { profile: GAUSSIAN_PLY_PROFILE }, async () => {
+        await expectPlyReject(
+            () => importGaussianSourcePackage(null, makeLoadedWithMeta({ version: 1, kind: 'procedural', seed: 1 })),
+            'unsupported-profile'
+        )
+    })
+    await withPrototypeProps(Object.prototype, { kind: 'procedural', seed: 1 }, async () => {
+        await expectPlyReject(
+            () => importGaussianSourcePackage(null, makeLoadedWithMeta({ version: 1, profile: GAUSSIAN_PLY_PROFILE })),
+            'invalid-source-metadata'
+        )
+    })
+    await withPrototypeProps(Object.prototype, { sourceAsset: 'assets/source.ply' }, async () => {
+        await expectPlyReject(
+            () => importGaussianSourcePackage(
+                null,
+                makeLoadedWithMeta({ version: 1, kind: 'ply', profile: GAUSSIAN_PLY_PROFILE }, [['assets/source.ply', validBytes]])
+            ),
+            'invalid-source-asset'
+        )
+    })
+    await withPrototypeProps(Object.prototype, { objectId: 'bad', localTransform: 'bad', operatorParams: 123 }, async () => {
+        await assert.rejects(
+            () => importGaussianSourcePackage(null, makeLoadedWithMeta({ version: 1, kind: 'procedural', profile: GAUSSIAN_PLY_PROFILE, seed: 1 })),
+            /requires a GPU backend/
+        )
+    })
+
+    // End-to-end round-trip: inherited Object.prototype.objectId / localTransform must not leak when omitted from metadata JSON
+    const backend = createMockWebGpuBackend()
+    const generated = generateProceduralGaussians({ seed: 7, count: 2, objectId: 0 })
+    const resource = await createGaussianPointResource(backend, generated.points, { objectId: 0 })
+    const exported = await exportGaussianSourcePackage(
+        resource,
+        makeMinimalBasePackageFiles(),
+        { kind: 'procedural', profile: GAUSSIAN_PLY_PROFILE, seed: 7 },
+        { backendProfile: 'webgpu' }
+    )
+    const strippedFiles = new Map(exported.files)
+    strippedFiles.set(
+        'assets/gaussian-source.json',
+        new TextEncoder().encode(JSON.stringify({
+            version: 1,
+            kind: 'procedural',
+            profile: GAUSSIAN_PLY_PROFILE,
+            seed: 7,
+        }))
+    )
+    const pollutedTransform = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 9, 9, 9, 1]
+    await withPrototypeProps(Object.prototype, { objectId: 777, localTransform: pollutedTransform }, async () => {
+        const imported = await importGaussianSourcePackage(backend, strippedFiles, { backendProfile: 'webgpu' })
+        assert.equal(imported.resource.objectId, 0)
+        assert.deepEqual(Array.from(imported.resource.localTransform), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+        imported.resource.dispose()
+    })
+    resource.dispose()
+})

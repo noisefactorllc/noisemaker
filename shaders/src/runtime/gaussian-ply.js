@@ -27,7 +27,7 @@ import {
     PointResource,
     encodePointIdLimbs,
 } from './point-resource.js'
-import { loadPortablePackage, packageFiles } from '../portable/package.js'
+import { loadPortablePackage, normalizePackagePath, packageFiles } from '../portable/package.js'
 
 export const GAUSSIAN_PLY_PROFILE = 'binary_little_endian-1.0-dc-only'
 export const GAUSSIAN_PLY_MAX_HEADER_BYTES = 4096
@@ -109,6 +109,22 @@ function readFiniteVectorOption(opts, label, defaults) {
         throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
     }
     const arr = []
+    if (Array.isArray(value)) {
+        if (value.length !== defaults.length) {
+            throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
+        }
+        for (let i = 0; i < value.length; i++) {
+            if (!Object.hasOwn(value, i)) {
+                throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
+            }
+            const item = value[i]
+            if (typeof item !== 'number' || !Number.isFinite(item)) {
+                throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
+            }
+            arr.push(item)
+        }
+        return arr
+    }
     for (const item of value) {
         if (arr.length >= defaults.length) {
             throw new RangeError(`generateProceduralGaussians ${label} must be ${defaults.length} finite numbers`)
@@ -157,13 +173,9 @@ function toUint8Array(input) {
 
 function isSafePlyAssetPath(value) {
     if (typeof value !== 'string' || !value.startsWith('assets/') || !value.endsWith('.ply')) return false
-    if (value.includes('\\') || value.startsWith('/')) return false
+    if (normalizePackagePath(value) !== value) return false
     const segments = value.split('/')
-    if (segments.length < 2 || segments[0] !== 'assets') return false
-    for (const seg of segments) {
-        if (!seg || seg === '.' || seg === '..') return false
-    }
-    return segments[segments.length - 1].length > '.ply'.length
+    return segments.length >= 2 && segments[0] === 'assets' && segments[segments.length - 1].length > '.ply'.length
 }
 
 function stableSigmoid(a) {
@@ -863,10 +875,12 @@ export async function replacePointResourceFromGaussianPly(resource, bytes, optio
 }
 
 function validateGaussianSourceMetadata(loaded, options = {}) {
-    if (!loaded.pointAttributeLayout || loaded.pointAttributeLayout.kind !== 'gaussians') {
+    const pointAttributeLayout = ownProp(loaded, 'pointAttributeLayout')
+    if (!pointAttributeLayout || ownProp(pointAttributeLayout, 'kind') !== 'gaussians') {
         throw new GaussianPlyError('invalid-layout-kind', 'package pointAttributeLayout must declare kind "gaussians"')
     }
-    const metaBytes = typeof loaded.assets?.get === 'function' ? loaded.assets.get(GAUSSIAN_SOURCE_METADATA_ASSET) : undefined
+    const assets = ownProp(loaded, 'assets')
+    const metaBytes = typeof assets?.get === 'function' ? assets.get(GAUSSIAN_SOURCE_METADATA_ASSET) : undefined
     if (!(metaBytes instanceof Uint8Array)) {
         throw new GaussianPlyError('missing-source-metadata', `package is missing '${GAUSSIAN_SOURCE_METADATA_ASSET}'`)
     }
@@ -877,48 +891,56 @@ function validateGaussianSourceMetadata(loaded, options = {}) {
         const detail = typeof error?.message === 'string' ? error.message : describeValue(error)
         throw new GaussianPlyError('invalid-source-metadata', `failed to parse '${GAUSSIAN_SOURCE_METADATA_ASSET}': ${detail}`)
     }
-    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || metadata.version !== GAUSSIAN_SOURCE_METADATA_VERSION) {
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata) || ownProp(metadata, 'version') !== GAUSSIAN_SOURCE_METADATA_VERSION) {
         throw new GaussianPlyError('invalid-source-metadata', 'unsupported gaussian-source metadata version')
     }
-    assertValidProfile(metadata.profile)
+    const profile = ownProp(metadata, 'profile')
+    assertValidProfile(profile)
+    const objectId = ownProp(metadata, 'objectId')
     if (
-        metadata.objectId !== undefined &&
-        (!Number.isInteger(metadata.objectId) || metadata.objectId < 0 || metadata.objectId > MAX_OBJECT_ID)
+        objectId !== undefined &&
+        (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID)
     ) {
         throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata objectId must be a uint32 integer')
     }
+    const localTransform = ownProp(metadata, 'localTransform')
     if (
-        metadata.localTransform !== undefined &&
-        (!Array.isArray(metadata.localTransform) || metadata.localTransform.length !== 16 || !metadata.localTransform.every(v => typeof v === 'number' && Number.isFinite(v)))
+        localTransform !== undefined &&
+        (!Array.isArray(localTransform) || localTransform.length !== 16 || !localTransform.every(v => typeof v === 'number' && Number.isFinite(v)))
     ) {
         throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata localTransform must be 16 finite numbers')
     }
+    const operatorParams = ownProp(metadata, 'operatorParams')
     if (
-        metadata.operatorParams !== undefined &&
-        (metadata.operatorParams === null || typeof metadata.operatorParams !== 'object' || Array.isArray(metadata.operatorParams))
+        operatorParams !== undefined &&
+        (operatorParams === null || typeof operatorParams !== 'object' || Array.isArray(operatorParams))
     ) {
         throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata operatorParams must be a plain object')
     }
 
     let plyBytes = null
-    if (metadata.kind === 'ply') {
-        const assetPath = metadata.sourceAsset
+    const kind = ownProp(metadata, 'kind')
+    if (kind === 'ply') {
+        const assetPath = ownProp(metadata, 'sourceAsset')
         if (!isSafePlyAssetPath(assetPath)) {
             throw new GaussianPlyError('invalid-source-asset', `PLY sourceAsset must be a normalized assets/*.ply path, got '${describeValue(assetPath)}'`)
         }
-        const raw = typeof loaded.assets?.get === 'function' ? loaded.assets.get(assetPath) : undefined
+        const raw = typeof assets?.get === 'function' ? assets.get(assetPath) : undefined
         if (!(raw instanceof Uint8Array)) {
             throw new GaussianPlyError('missing-source-ply', `package is missing PLY source asset '${assetPath}'`)
         }
         decodeGaussianPly(raw, {
-            profile: metadata.profile,
+            profile,
             inputBudgetBytes: ownProp(options, 'inputBudgetBytes'),
             remainingGpuBudgetBytes: computeRemainingBudget(ownProp(options, 'budget'), ownProp(options, 'remainingGpuBudgetBytes')),
-            objectId: metadata.objectId ?? 0,
+            objectId: objectId ?? 0,
         })
         plyBytes = new Uint8Array(raw)
-    } else if (metadata.kind !== 'procedural' || !Number.isInteger(metadata.seed) || metadata.seed < 0 || metadata.seed > 0xFFFFFFFF) {
-        throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata must be kind "ply" or "procedural" with uint32 seed')
+    } else {
+        const seed = ownProp(metadata, 'seed')
+        if (kind !== 'procedural' || !Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) {
+            throw new GaussianPlyError('invalid-source-metadata', 'gaussian-source metadata must be kind "ply" or "procedural" with uint32 seed')
+        }
     }
 
     return { metadata, plyBytes }
@@ -952,8 +974,9 @@ export async function exportGaussianSourcePackage(resource, basePackageFiles, so
     const baseLoaded = basePackageFiles && typeof basePackageFiles === 'object' && !Array.isArray(basePackageFiles) && Object.hasOwn(basePackageFiles, 'files')
         ? basePackageFiles
         : loadPortablePackage(basePackageFiles, { backend: ownProp(opts, 'backendProfile') ?? ownProp(opts, 'backend') })
-    if (!baseLoaded.definition || !Array.isArray(baseLoaded.diagnostics) || baseLoaded.diagnostics.length > 0) {
-        throw new GaussianPlyError('invalid-base-package', `base package failed to load: ${formatDiagnosticsSafe(baseLoaded.diagnostics)}`)
+    const baseDiagnostics = ownProp(baseLoaded, 'diagnostics')
+    if (!ownProp(baseLoaded, 'definition') || !Array.isArray(baseDiagnostics) || baseDiagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-base-package', `base package failed to load: ${formatDiagnosticsSafe(baseDiagnostics)}`)
     }
 
     const enrichedFiles = packageFiles(baseLoaded)
@@ -1015,16 +1038,17 @@ export async function importGaussianSourcePackage(backend, packageInput, options
     const loaded = packageInput && typeof packageInput === 'object' && !Array.isArray(packageInput) && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
         ? packageInput
         : loadPortablePackage(packageInput, { backend: ownProp(opts, 'backendProfile'), requirePointPayloads: true })
-    if (!loaded.definition || !Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0) {
-        throw new GaussianPlyError('invalid-package', `package failed to load: ${formatDiagnosticsSafe(loaded.diagnostics)}`)
+    const loadedDiagnostics = ownProp(loaded, 'diagnostics')
+    if (!ownProp(loaded, 'definition') || !Array.isArray(loadedDiagnostics) || loadedDiagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-package', `package failed to load: ${formatDiagnosticsSafe(loadedDiagnostics)}`)
     }
 
     const { metadata, plyBytes } = validateGaussianSourceMetadata(loaded, opts)
     const resource = await PointResource.fromPortablePackage(loaded, {
         ...opts,
         backend,
-        localTransform: ownProp(opts, 'localTransform') ?? metadata.localTransform,
-        objectId: ownProp(opts, 'objectId') ?? metadata.objectId,
+        localTransform: ownProp(opts, 'localTransform') ?? ownProp(metadata, 'localTransform'),
+        objectId: ownProp(opts, 'objectId') ?? ownProp(metadata, 'objectId'),
     })
     return {
         resource,
@@ -1050,8 +1074,9 @@ export async function replacePointResourceFromGaussianSourcePackage(resource, pa
     const loaded = packageInput && typeof packageInput === 'object' && !Array.isArray(packageInput) && Object.hasOwn(packageInput, 'files') && Object.hasOwn(packageInput, 'diagnostics')
         ? packageInput
         : loadPortablePackage(packageInput, { backend: ownProp(opts, 'backendProfile') ?? ownProp(opts, 'backend'), requirePointPayloads: true })
-    if (!loaded.definition || !Array.isArray(loaded.diagnostics) || loaded.diagnostics.length > 0) {
-        throw new GaussianPlyError('invalid-package', `package failed to load: ${formatDiagnosticsSafe(loaded.diagnostics)}`)
+    const loadedDiagnostics = ownProp(loaded, 'diagnostics')
+    if (!ownProp(loaded, 'definition') || !Array.isArray(loadedDiagnostics) || loadedDiagnostics.length > 0) {
+        throw new GaussianPlyError('invalid-package', `package failed to load: ${formatDiagnosticsSafe(loadedDiagnostics)}`)
     }
 
     const { metadata, plyBytes } = validateGaussianSourceMetadata(loaded, {
