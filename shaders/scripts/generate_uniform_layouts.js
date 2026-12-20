@@ -119,7 +119,7 @@ function findWGSLShaders(effectDir) {
 
     return fs.readdirSync(wgslDir)
         .sort()
-        .filter(f => f.endsWith('.wgsl') && fs.statSync(path.join(wgslDir, f)).isFile())
+        .filter(f => f.length > 5 && f.endsWith('.wgsl') && fs.statSync(path.join(wgslDir, f)).isFile())
         .map(f => ({
             name: f.slice(0, -5),  // Program name derived from filename
             path: path.join(wgslDir, f)
@@ -149,7 +149,7 @@ export function processEffect(effectId, effectsRoot = EFFECTS_ROOT) {
         throw new TypeError('processEffect requires a non-empty effectsRoot path without NUL bytes')
     }
     const effectDir = resolveEffectDir(effectId, effectsRoot)
-    if (!effectDir || !fs.existsSync(effectDir)) {
+    if (!effectDir || !fs.existsSync(effectDir) || !fs.statSync(effectDir).isDirectory()) {
         console.error(`Effect not found: ${formatId(effectId)}`)
         return null
     }
@@ -217,7 +217,7 @@ export function findAllEffects(effectsRoot = EFFECTS_ROOT) {
         throw new TypeError('findAllEffects requires a non-empty effectsRoot path without NUL bytes')
     }
     const effects = []
-    if (!fs.existsSync(effectsRoot)) return effects
+    if (!fs.existsSync(effectsRoot) || !fs.statSync(effectsRoot).isDirectory()) return effects
 
     for (const namespace of fs.readdirSync(effectsRoot).sort()) {
         const namespaceDir = path.join(effectsRoot, namespace)
@@ -227,8 +227,12 @@ export function findAllEffects(effectsRoot = EFFECTS_ROOT) {
             const effectDir = path.join(namespaceDir, effectName)
             if (!fs.statSync(effectDir).isDirectory()) continue
 
-            // Check if it has a definition.json or definition.js
-            if (fs.existsSync(path.join(effectDir, 'definition.json')) || fs.existsSync(path.join(effectDir, 'definition.js'))) {
+            // Check if it has a definition.json or definition.js regular file
+            const defJson = path.join(effectDir, 'definition.json')
+            const defJs = path.join(effectDir, 'definition.js')
+            const hasDefJson = fs.existsSync(defJson) && fs.statSync(defJson).isFile()
+            const hasDefJs = fs.existsSync(defJs) && fs.statSync(defJs).isFile()
+            if (hasDefJson || hasDefJs) {
                 effects.push(`${namespace}/${effectName}`)
             }
         }
@@ -256,7 +260,13 @@ function formatLayoutEntries(layout, indent = '        ') {
     for (const [name, spec] of entries) {
         const slot = ownProp(spec, 'slot')
         const components = ownProp(spec, 'components')
-        if (!isRecord(spec) || !Number.isSafeInteger(slot) || slot < 0 || typeof components !== 'string' || !components.length) {
+        if (
+            !isRecord(spec)
+            || !Number.isSafeInteger(slot)
+            || slot < 0
+            || typeof components !== 'string'
+            || !/^[xyzw]{1,4}$/.test(components)
+        ) {
             throw new TypeError(`Invalid uniform layout spec for ${name}`)
         }
     }

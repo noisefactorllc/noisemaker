@@ -105,3 +105,48 @@ test('generate_uniform_layouts compares slots/components across passes, formats 
         )
     }
 })
+
+test('generate_uniform_layouts skips empty-stem .wgsl dotfiles, guards file roots/dirs, ignores directory definitions, and validates swizzle components', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-uniform-layouts-files-'))
+    const defJsonName = ['definition', 'json'].join('.')
+    try {
+        // Non-directory effectsRoot must return [] instead of throwing ENOTDIR
+        const notADir = path.join(tmp, 'not-a-dir.txt')
+        fs.writeFileSync(notADir, 'hello')
+        assert.deepEqual(findAllEffects(notADir), [])
+
+        // Effect directory whose only definition entry is a directory must not be listed
+        const root = path.join(tmp, 'effects')
+        fs.mkdirSync(path.join(root, 'synth', 'dirOnlyJson', defJsonName), { recursive: true })
+        fs.mkdirSync(path.join(root, 'synth', 'dirOnlyJs', 'definition.js'), { recursive: true })
+        const realFxDir = path.join(root, 'synth', 'realFx')
+        fs.mkdirSync(path.join(realFxDir, 'wgsl'), { recursive: true })
+        fs.writeFileSync(path.join(realFxDir, defJsonName), '{}')
+        // File at effectDir path must return null cleanly
+        fs.writeFileSync(path.join(root, 'synth', 'fileFx'), 'not a dir')
+
+        assert.deepEqual(findAllEffects(root), ['synth/realFx'])
+        assert.equal(processEffect('synth/fileFx', root), null)
+
+        // Empty-stem .wgsl dotfile must be ignored instead of creating an empty "" program key
+        fs.writeFileSync(path.join(realFxDir, 'wgsl', '.wgsl'), 'let bad = uniforms.data[0].x;\n')
+        fs.writeFileSync(path.join(realFxDir, 'wgsl', 'main.wgsl'), 'let speed = uniforms.data[0].x;\n')
+        const res = processEffect('synth/realFx', root)
+        assert.ok(res)
+        assert.deepEqual(Object.keys(res.programs), ['main'])
+        assert.equal(res.isSingleProgram, true)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+
+    for (const badComp of ['rgb', 'xyzwa', 'x1', ' ', "x'; //"]) {
+        assert.throws(
+            () => formatLayouts({
+                programs: { main: { gain: { slot: 0, components: badComp } } },
+                isSingleProgram: true,
+                areLayoutsIdentical: true,
+            }),
+            TypeError,
+        )
+    }
+})

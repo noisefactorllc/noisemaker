@@ -408,6 +408,9 @@
         "shaders/tests/test_gaussian_ply_import_render.mjs": {
             "role": "portable-package"
         },
+        "shaders/tests/test_generate_uniform_layouts_guards.mjs": {
+            "role": "fixture"
+        },
         "shaders/tests/test_grain_original_output.mjs": {
             "role": "generated-module"
         },
