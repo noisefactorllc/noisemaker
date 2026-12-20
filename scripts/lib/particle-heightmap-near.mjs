@@ -123,11 +123,21 @@ export function validateParticleHeightmapNearPolicy(policy) {
         }
 
         const totalPixels = entry.measured.resolution[0] * entry.measured.resolution[1]
+        if (!Number.isSafeInteger(totalPixels) || !Number.isSafeInteger(totalPixels * 4)) {
+            throw new Error('Invalid particle heightmap near policy measured envelope')
+        }
         if (entry.measured.changedPixels > totalPixels || entry.bounds.maxChangedPixels > totalPixels) {
             throw new Error('Near policy pixel count exceeds frame resolution')
         }
 
-        const dedupeKey = JSON.stringify([entry.case, entry.mechanism, entry.host])
+        const dedupeKey = JSON.stringify([
+            entry.case,
+            entry.mechanism,
+            entry.host.platform,
+            entry.host.webgpuVendor.trim().toLowerCase(),
+            entry.host.requireHardwareWebgpu,
+            entry.host.webgl2RendererPatterns,
+        ])
         if (seenKeys.has(dedupeKey)) {
             throw new Error(`Duplicate particle heightmap near policy entry: ${entry.case}/${entry.mechanism}`)
         }
@@ -187,7 +197,7 @@ export function matchesNearHost(hostSpec, hostIdentity) {
             ownProp(gpu, 'architecture'),
             ownProp(gpu, 'device'),
             ownProp(gpu, 'description'),
-        ].filter(Boolean).join(' ')
+        ].filter((value) => typeof value === 'string' && value.length > 0).join(' ')
         if (ownProp(gpu, 'fallback') !== false || SOFTWARE_GPU_PATTERN.test(summary)) return false
     }
     return true
@@ -329,7 +339,7 @@ export function evaluateParticleHeightmapComparison(options = {}) {
     if (changedChannels <= strictMaxChannels && maxChannelDelta <= strictMaxDelta) {
         return { ok: true, mode: 'strict', entry: null, message: null }
     }
-    if (nearEntry) {
+    if (nearEntry !== null) {
         const bounds = ownProp(nearEntry, 'bounds')
         if (!isPlainRecord(nearEntry) || !isPlainRecord(bounds)) {
             throw new TypeError('evaluateParticleHeightmapComparison requires nearEntry.bounds object')

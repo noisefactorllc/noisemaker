@@ -289,3 +289,57 @@ test('policy validator rejects malformed entries, missing mechanisms, inconsiste
         assert.throws(() => validateParticleHeightmapNearPolicy(copy), label)
     }
 })
+
+test('policy validator rejects resolution overflow and normalized host duplicates, matchesNearHost tolerates non-string GPU fields, and evaluate rejects falsy non-null nearEntry', () => {
+    const base = readParticleHeightmapNearPolicy().policy
+
+    const overflow = structuredClone(base)
+    overflow.entries[0].measured.resolution = [1_000_000_000, 1_000_000_000]
+    assert.throws(() => validateParticleHeightmapNearPolicy(overflow), /measured envelope/)
+
+    const reorderedDup = structuredClone(base)
+    const origHost = reorderedDup.entries[0].host
+    const clone = structuredClone(reorderedDup.entries[0])
+    clone.host = {
+        requireHardwareWebgpu: origHost.requireHardwareWebgpu,
+        webgpuVendor: `  ${origHost.webgpuVendor.toUpperCase()}  `,
+        webgl2RendererPatterns: [...origHost.webgl2RendererPatterns],
+        platform: origHost.platform,
+    }
+    reorderedDup.entries.push(clone)
+    assert.throws(() => validateParticleHeightmapNearPolicy(reorderedDup), /Duplicate particle heightmap near policy entry/)
+
+    const matched = base.entries[0]
+    const hostWithSymbolField = {
+        platform: matched.host.platform,
+        webgl2Renderer: 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0)',
+        webgpu: {
+            vendor: matched.host.webgpuVendor,
+            architecture: Symbol('arch'),
+            device: { toString() { throw new Error('boom') } },
+            description: 'hardware gpu',
+            fallback: false,
+        },
+    }
+    assert.equal(matchesNearHost(matched.host, hostWithSymbolField), true)
+    assert.equal(
+        matchesNearHost(matched.host, {
+            ...hostWithSymbolField,
+            webgpu: { ...hostWithSymbolField.webgpu, description: 'swiftshader' },
+        }),
+        false
+    )
+
+    for (const badNear of [false, 0, '']) {
+        assert.throws(
+            () => evaluateParticleHeightmapComparison({
+                name: 'bad-near',
+                metrics: { changedChannels: 5, changedPixels: 2, maxChannelDelta: 4 },
+                strictMaxChannels: 0,
+                strictMaxDelta: 0,
+                nearEntry: badNear,
+            }),
+            TypeError
+        )
+    }
+})
