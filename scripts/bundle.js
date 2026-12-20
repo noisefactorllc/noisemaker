@@ -42,16 +42,87 @@ export function parseBundleArgs(args = []) {
   return {}
 }
 
-export async function buildBundle() {
-  if (!fs.existsSync(entryPoint)) {
-    throw new Error(`Bundle entry point not found: ${entryPoint}`)
+function statOrNull(targetPath) {
+  try {
+    return fs.statSync(targetPath)
+  } catch {
+    return null
   }
-  if (!fs.existsSync(presetsDslPath)) {
-    throw new Error(`Preset DSL source not found: ${presetsDslPath}`)
+}
+
+function canonicalPath(targetPath) {
+  try {
+    return fs.realpathSync(targetPath)
+  } catch {
+    return path.resolve(targetPath)
+  }
+}
+
+function assertPathOption(value, label) {
+  if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
+    throw new TypeError(`buildBundle ${label} must be a non-empty string without NUL bytes`)
+  }
+  return value
+}
+
+export async function buildBundle(options = {}) {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new TypeError('buildBundle options must be an object')
+  }
+  const targetEntryPoint = assertPathOption(
+    Object.hasOwn(options, 'entryPoint') ? options.entryPoint : entryPoint,
+    'entryPoint',
+  )
+  const targetDistDir = assertPathOption(
+    Object.hasOwn(options, 'distDir') ? options.distDir : distDir,
+    'distDir',
+  )
+  const targetPresetsDslPath = assertPathOption(
+    Object.hasOwn(options, 'presetsDslPath') ? options.presetsDslPath : presetsDslPath,
+    'presetsDslPath',
+  )
+
+  const entryStat = statOrNull(targetEntryPoint)
+  if (!entryStat) {
+    throw new Error(`Bundle entry point not found: ${targetEntryPoint}`)
+  }
+  if (!entryStat.isFile()) {
+    throw new Error(`Bundle entry point must be a regular file: ${targetEntryPoint}`)
+  }
+  const presetsStat = statOrNull(targetPresetsDslPath)
+  if (!presetsStat) {
+    throw new Error(`Preset DSL source not found: ${targetPresetsDslPath}`)
+  }
+  if (!presetsStat.isFile()) {
+    throw new Error(`Preset DSL source must be a regular file: ${targetPresetsDslPath}`)
+  }
+  const distStat = statOrNull(targetDistDir)
+  if (distStat && !distStat.isDirectory()) {
+    throw new Error(`buildBundle distDir exists and is not a directory: ${targetDistDir}`)
   }
 
-  const presetsSource = fs.readFileSync(presetsDslPath, 'utf8')
-  fs.mkdirSync(distDir, { recursive: true })
+  const outputNames = [
+    'noisemaker.bundle.js',
+    'noisemaker.min.js',
+    'noisemaker.esm.js',
+    'noisemaker.cjs',
+  ]
+  const outputFiles = outputNames.map((name) => path.join(targetDistDir, name))
+  const resolvedEntry = canonicalPath(targetEntryPoint)
+  const resolvedPresets = canonicalPath(targetPresetsDslPath)
+  for (const outPath of outputFiles) {
+    const resolvedOut = canonicalPath(outPath)
+    if (resolvedOut === resolvedEntry || resolvedOut === resolvedPresets) {
+      throw new Error(`buildBundle output path must not match input path: ${outPath}`)
+    }
+    const outStat = statOrNull(outPath)
+    if (outStat && outStat.isDirectory()) {
+      throw new Error(`buildBundle output path must not be a directory: ${outPath}`)
+    }
+  }
+
+  const presetsSource = fs.readFileSync(targetPresetsDslPath, 'utf8')
+  fs.mkdirSync(targetDistDir, { recursive: true })
 
   const banner = `/**
  * Noisemaker.js - Procedural Noise Generation
@@ -62,7 +133,7 @@ export async function buildBundle() {
  */`
 
   const sharedOptions = {
-    entryPoints: [entryPoint],
+    entryPoints: [targetEntryPoint],
     bundle: true,
     platform: 'browser',
     target: ['es2020'],
@@ -86,7 +157,7 @@ export async function buildBundle() {
     ...sharedOptions,
     format: 'iife',
     globalName: 'Noisemaker',
-    outfile: path.join(distDir, 'noisemaker.bundle.js'),
+    outfile: outputFiles[0],
     minify: false,
     banner: { js: banner },
   })
@@ -95,7 +166,7 @@ export async function buildBundle() {
     ...sharedOptions,
     format: 'iife',
     globalName: 'Noisemaker',
-    outfile: path.join(distDir, 'noisemaker.min.js'),
+    outfile: outputFiles[1],
     minify: true,
     banner: { js: banner },
   })
@@ -103,7 +174,7 @@ export async function buildBundle() {
   await build({
     ...sharedOptions,
     format: 'esm',
-    outfile: path.join(distDir, 'noisemaker.esm.js'),
+    outfile: outputFiles[2],
     minify: false,
     banner: { js: banner },
   })
@@ -111,7 +182,7 @@ export async function buildBundle() {
   await build({
     ...sharedOptions,
     format: 'cjs',
-    outfile: path.join(distDir, 'noisemaker.cjs'),
+    outfile: outputFiles[3],
     minify: false,
     banner: { js: banner },
   })
@@ -123,8 +194,8 @@ export async function buildBundle() {
   console.log('  - noisemaker.cjs')
 }
 
-function isDirectEntry(argv1 = process.argv[1]) {
-  if (!argv1) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
   try {
     return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
   } catch {
