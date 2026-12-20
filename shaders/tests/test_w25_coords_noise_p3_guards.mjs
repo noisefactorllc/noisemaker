@@ -102,3 +102,54 @@ test('w25-p3.mjs validates resolveLineRelease options and deployment-meta versio
         fs.rmSync(tmp, { recursive: true, force: true })
     }
 })
+
+test('w25-p3.mjs loadP3Cases ignores inherited Object.prototype config, corpus, and case fields', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-p3-own-'))
+    try {
+        fs.writeFileSync(path.join(tmp, 'case.json'), JSON.stringify({
+            dsl: 'search synth\nsolid().write(o0)\nrender(o0)',
+            effects: ['synth/solid'],
+        }))
+        fs.writeFileSync(path.join(tmp, 'corpus.json'), JSON.stringify({
+            cases: [{ id: 'parity/demo', case: 'case.json' }],
+        }))
+        fs.writeFileSync(path.join(tmp, 'migrated.json'), JSON.stringify({
+            programs: [],
+        }))
+        fs.writeFileSync(path.join(tmp, 'p3.json'), JSON.stringify({
+            corpusPath: 'corpus.json',
+            migratedOriginalsPath: 'migrated.json',
+            pushSubsetIds: ['parity/demo'],
+        }))
+        const protoProps = {
+            pinnedCases: [{ id: 'evil', dsl: 'search synth\nsolid().write(o0)\nrender(o0)', pragmaVersion: '1' }],
+            uniformAllowedIds: [{ id: 'parity/demo', reason: 'inherited' }],
+            gamutCase: { id: 'evil-gamut' },
+            acceptedDifferences: [{ id: 'parity/demo' }],
+            feedbackCaptureFrames: { 'parity/demo': 999 },
+            resolution: [999, 999],
+            surface: 'o9',
+        }
+        const keys = Object.keys(protoProps)
+        for (const k of keys) {
+            Object.defineProperty(Object.prototype, k, {
+                value: protoProps[k],
+                configurable: true,
+                writable: true,
+            })
+        }
+        try {
+            const loaded = loadP3Cases(tmp, 'p3.json')
+            assert.deepEqual(loaded.pinnedCases, [])
+            assert.deepEqual(loaded.uniformAllowedEntries, [])
+            assert.equal(loaded.gamutCase, undefined)
+            assert.equal(loaded.acceptedDifferences.size, 0)
+            assert.deepEqual(loaded.corpusCases[0].resolution, [64, 64])
+            assert.equal(loaded.corpusCases[0].surface, 'o0')
+        } finally {
+            for (const k of keys) delete Object.prototype[k]
+        }
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})

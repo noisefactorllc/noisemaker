@@ -85,6 +85,15 @@ function ownOr(obj, key, fallback) {
     return value === undefined ? fallback : value
 }
 
+function ownArrayElements(arr) {
+    if (!Array.isArray(arr)) return []
+    const out = []
+    for (let i = 0; i < arr.length; i++) {
+        if (Object.hasOwn(arr, i)) out.push(arr[i])
+    }
+    return out
+}
+
 function formatVal(value) {
     if (typeof value === 'symbol') return value.toString()
     try {
@@ -239,14 +248,17 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
 
     const originalDslByFile = new Map()
     const migratedPrograms = ownProp(migratedDoc, 'programs')
-    for (const entry of Array.isArray(migratedPrograms) ? migratedPrograms : []) {
-        if (isPlainRecord(entry) && ownProp(entry, 'pointer') === '/dsl' && typeof ownProp(entry, 'file') === 'string' && typeof ownProp(entry, 'program') === 'string') {
-            originalDslByFile.set(entry.file, entry.program)
+    for (const entry of ownArrayElements(migratedPrograms)) {
+        const file = ownProp(entry, 'file')
+        const program = ownProp(entry, 'program')
+        if (isPlainRecord(entry) && ownProp(entry, 'pointer') === '/dsl' && typeof file === 'string' && typeof program === 'string') {
+            originalDslByFile.set(file, program)
         }
     }
 
-    const allowedGroups = new Set(ownProp(config, 'corpusGroups') || ['parity', 'basics', 'classic', 'curated'])
-    const webgl2OnlySet = new Set(ownProp(config, 'webgl2OnlyIds') || [])
+    const rawCorpusGroups = ownProp(config, 'corpusGroups')
+    const allowedGroups = new Set(Array.isArray(rawCorpusGroups) ? ownArrayElements(rawCorpusGroups) : ['parity', 'basics', 'classic', 'curated'])
+    const webgl2OnlySet = new Set(ownArrayElements(ownProp(config, 'webgl2OnlyIds')))
     const rawOverrides = ownProp(config, 'originalDslOverrides')
     const originalDslOverrides = isPlainRecord(rawOverrides) ? rawOverrides : {}
     const {
@@ -256,79 +268,94 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     const corpusCases = []
 
     const rawCorpusCases = ownProp(corpus, 'cases')
-    for (const entry of Array.isArray(rawCorpusCases) ? rawCorpusCases : []) {
-        const group = String(entry.id || '').split('/')[0]
+    for (const entry of ownArrayElements(rawCorpusCases)) {
+        if (!isPlainRecord(entry)) continue
+        const entryId = ownProp(entry, 'id')
+        const entryCase = ownProp(entry, 'case')
+        const group = String(entryId || '').split('/')[0]
         if (!allowedGroups.has(group)) continue
-        if (!entry.case || !entry.case.endsWith('.json')) continue
-        const caseFile = path.join(repoRoot, entry.case)
+        if (typeof entryCase !== 'string' || !entryCase.endsWith('.json')) continue
+        const caseFile = path.join(repoRoot, entryCase)
         const caseDoc = JSON.parse(fs.readFileSync(caseFile, 'utf8'))
-        const originalDsl = (Object.hasOwn(originalDslOverrides, entry.case) ? originalDslOverrides[entry.case] : null)
-            ?? originalDslByFile.get(entry.case)
-            ?? caseDoc.dsl
+        const originalDsl = (Object.hasOwn(originalDslOverrides, entryCase) ? originalDslOverrides[entryCase] : null)
+            ?? originalDslByFile.get(entryCase)
+            ?? ownProp(caseDoc, 'dsl')
         if (typeof originalDsl !== 'string') continue
         // P3 covers only programs without `gamut` (programs with `gamut` use the Display P3 present step).
         if (/^\s*gamut\b/m.test(originalDsl)) continue
 
-        const renderSettings = entry.record?.renderSettings || {}
-        const backends = webgl2OnlySet.has(entry.id)
+        const entryRecord = ownProp(entry, 'record')
+        const rawRenderSettings = ownProp(entryRecord, 'renderSettings')
+        const renderSettings = isPlainRecord(rawRenderSettings) ? rawRenderSettings : {}
+        const rawBackends = webgl2OnlySet.has(entryId)
             ? ['webgl2']
-            : (entry.backends || renderSettings.backends || caseDoc.backends || ['webgl2', 'webgpu'])
+            : (ownProp(entry, 'backends') ?? ownProp(renderSettings, 'backends') ?? ownProp(caseDoc, 'backends') ?? ['webgl2', 'webgpu'])
+        const backends = ownArrayElements(rawBackends)
 
         let referenceDsl = originalDsl
         let legacyStateSizeRefEdits = []
         let expectedParticleEmitters = null
-        if (legacyStateSizeRefLookup.has(entry.id)) {
+        if (legacyStateSizeRefLookup.has(entryId)) {
             const rewritten = applyLegacy1xReferenceStateSize(originalDsl)
             if (rewritten.edits.length === 0) {
-                throw new Error(`legacyStateSizeRefIds entry "${entry.id}" has no clobbering downstream 1.x behavior to match`)
+                throw new Error(`legacyStateSizeRefIds entry "${entryId}" has no clobbering downstream 1.x behavior to match`)
             }
             const refProblems = validateLegacy1xReferenceStateSize(originalDsl, rewritten.dsl)
             if (refProblems.length > 0) {
-                throw new Error(`legacyStateSizeRefIds entry "${entry.id}" failed reference validation: ${refProblems.join('; ')}`)
+                throw new Error(`legacyStateSizeRefIds entry "${entryId}" failed reference validation: ${refProblems.join('; ')}`)
             }
             referenceDsl = rewritten.dsl
             legacyStateSizeRefEdits = rewritten.edits
             expectedParticleEmitters = rewritten.emitters
         }
 
+        const renderTime = ownProp(renderSettings, 'time')
+        const caseTime = ownProp(caseDoc, 'time')
+        const settleMs = ownProp(renderSettings, 'settleMs')
         corpusCases.push({
-            id: entry.id,
+            id: entryId,
             group,
-            caseFile: entry.case,
+            caseFile: entryCase,
             pragmaVersion: '1',
             originalDsl,
             referenceDsl,
             legacyStateSizeRefEdits,
             expectedParticleEmitters,
             pragmaDsl: injectShadersPragma(originalDsl, '1'),
-            effects: caseDoc.effects || entry.record?.dependencies || [],
-            userEffects: caseDoc.userEffects || [],
-            textureInputs: caseDoc.textureInputs || [],
-            meshInputs: caseDoc.meshInputs || [],
-            resolution: renderSettings.resolution || caseDoc.resolution || [64, 64],
-            surface: renderSettings.surface || caseDoc.surface || 'o0',
-            time: typeof renderSettings.time === 'number' ? renderSettings.time : (typeof caseDoc.time === 'number' ? caseDoc.time : 0),
-            timeline: renderSettings.timeline || caseDoc.timeline || null,
-            settleMs: typeof renderSettings.settleMs === 'number' ? renderSettings.settleMs : 0,
+            effects: ownProp(caseDoc, 'effects') ?? ownProp(entryRecord, 'dependencies') ?? [],
+            userEffects: ownProp(caseDoc, 'userEffects') ?? [],
+            textureInputs: ownProp(caseDoc, 'textureInputs') ?? [],
+            meshInputs: ownProp(caseDoc, 'meshInputs') ?? [],
+            resolution: ownProp(renderSettings, 'resolution') ?? ownProp(caseDoc, 'resolution') ?? [64, 64],
+            surface: ownProp(renderSettings, 'surface') ?? ownProp(caseDoc, 'surface') ?? 'o0',
+            time: typeof renderTime === 'number' ? renderTime : (typeof caseTime === 'number' ? caseTime : 0),
+            timeline: ownProp(renderSettings, 'timeline') ?? ownProp(caseDoc, 'timeline') ?? null,
+            settleMs: typeof settleMs === 'number' ? settleMs : 0,
             backends: [...backends],
             webgl2Only: backends.length === 1 && backends[0] === 'webgl2',
         })
     }
 
-    const pinnedCases = (config.pinnedCases || []).map((entry) => ({
-        ...entry,
-        group: 'pinned',
-        originalDsl: entry.dsl,
-        pragmaDsl: injectShadersPragma(entry.dsl, entry.pragmaVersion),
-        userEffects: entry.userEffects || [],
-        textureInputs: entry.textureInputs || [],
-        meshInputs: entry.meshInputs || [],
-        timeline: entry.timeline || null,
-        settleMs: typeof entry.settleMs === 'number' ? entry.settleMs : 0,
-        webgl2Only: entry.backends?.length === 1 && entry.backends[0] === 'webgl2',
-    }))
+    const pinnedCases = ownArrayElements(ownProp(config, 'pinnedCases')).filter(isPlainRecord).map((entry) => {
+        const entryDsl = ownProp(entry, 'dsl')
+        const entryPragma = ownProp(entry, 'pragmaVersion')
+        const entrySettleMs = ownProp(entry, 'settleMs')
+        const entryBackends = ownProp(entry, 'backends')
+        return {
+            ...entry,
+            group: 'pinned',
+            originalDsl: entryDsl,
+            pragmaDsl: injectShadersPragma(entryDsl, entryPragma),
+            userEffects: ownProp(entry, 'userEffects') ?? [],
+            textureInputs: ownProp(entry, 'textureInputs') ?? [],
+            meshInputs: ownProp(entry, 'meshInputs') ?? [],
+            timeline: ownProp(entry, 'timeline') ?? null,
+            settleMs: typeof entrySettleMs === 'number' ? entrySettleMs : 0,
+            webgl2Only: Array.isArray(entryBackends) && entryBackends.length === 1 && entryBackends[0] === 'webgl2',
+        }
+    })
 
-    const { entries: uniformAllowedEntries, lookup: uniformAllowedLookup } = parseUniformAllowedEntries(config.uniformAllowedIds || [])
+    const { entries: uniformAllowedEntries, lookup: uniformAllowedLookup } = parseUniformAllowedEntries(ownProp(config, 'uniformAllowedIds') || [])
     const corpusIds = new Set(corpusCases.map((c) => c.id))
     for (const refEntry of legacyStateSizeRefEntries) {
         if (!corpusIds.has(refEntry.id)) {
@@ -337,7 +364,8 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
     }
     // Keep the recorded checkpoint intact. Some feedback loops need more
     // simulation steps before any color reaches the display range.
-    for (const [id, frame] of Object.entries(config.feedbackCaptureFrames || {})) {
+    const rawFeedbackFrames = ownProp(config, 'feedbackCaptureFrames')
+    for (const [id, frame] of Object.entries(isPlainRecord(rawFeedbackFrames) ? rawFeedbackFrames : {})) {
         const entry = corpusCases.find(c => c.id === id)
         const last = entry?.timeline?.frames?.at(-1)
         const loopSeconds = entry?.timeline?.loopSeconds
@@ -349,18 +377,21 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
             loopSeconds,
         }
     }
-    const pushSubsetIds = config.pushSubsetIds || []
-    if (!Array.isArray(pushSubsetIds) || pushSubsetIds.length === 0) {
+    const rawPushSubsetIds = ownProp(config, 'pushSubsetIds')
+    if (!Array.isArray(rawPushSubsetIds) || rawPushSubsetIds.length === 0) {
         throw new Error('p3-cases.json must declare a non-empty pushSubsetIds array')
     }
+    const pushSubsetIds = []
     const pushSubsetSet = new Set()
-    for (const id of pushSubsetIds) {
+    for (let i = 0; i < rawPushSubsetIds.length; i++) {
+        const id = Object.hasOwn(rawPushSubsetIds, i) ? rawPushSubsetIds[i] : undefined
         if (typeof id !== 'string' || !corpusIds.has(id)) {
             throw new Error(`Unknown pushSubsetIds entry "${id}" in ${manifestRel}`)
         }
         if (pushSubsetSet.has(id)) {
             throw new Error(`Duplicate pushSubsetIds entry "${id}" in ${manifestRel}`)
         }
+        pushSubsetIds.push(id)
         pushSubsetSet.add(id)
     }
 
@@ -368,8 +399,8 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
         config,
         corpusCases,
         pinnedCases,
-        gamutCase: config.gamutCase,
-        acceptedDifferences: new Map((config.acceptedDifferences || []).map((d) => [d.id, d])),
+        gamutCase: ownProp(config, 'gamutCase'),
+        acceptedDifferences: new Map(ownArrayElements(ownProp(config, 'acceptedDifferences')).filter(isPlainRecord).map((d) => [ownProp(d, 'id'), d])),
         uniformAllowedEntries,
         uniformAllowedLookup,
         uniformAllowedIds: new Set(uniformAllowedEntries.filter((e) => !e.backend).map((e) => e.id)),
