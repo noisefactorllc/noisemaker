@@ -64,6 +64,12 @@ export const LINE_REF = 'origin/2.x'
 
 const CHANGES = ['added', 'removed', 'changed']
 const EFFECT_ID_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
+const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
 
 function git(repo, args, env = process.env) {
     return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env })
@@ -180,17 +186,21 @@ export function metadataSnapshot(options) {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
         throw new TypeError('metadataSnapshot requires an options object')
     }
-    const { id, effect, manifestEntry, files, engine } = options
+    const id = ownProp(options, 'id')
+    const effect = ownProp(options, 'effect')
+    const manifestEntry = ownProp(options, 'manifestEntry')
+    const files = ownProp(options, 'files')
+    const engine = ownProp(options, 'engine')
     if (typeof id !== 'string' || !id.trim()) {
         throw new TypeError('metadataSnapshot requires a non-empty effect id string')
     }
-    if (!effect || typeof effect !== 'object' || Array.isArray(effect) || !effect.instance || typeof effect.instance !== 'object') {
+    const instance = ownProp(effect, 'instance')
+    if (!isPlainObject(effect) || !instance || typeof instance !== 'object') {
         throw new TypeError('metadataSnapshot requires an effect object with an instance')
     }
     if (!engine || typeof engine !== 'object' || Array.isArray(engine)) {
         throw new TypeError('metadataSnapshot requires an engine object')
     }
-    const { instance } = effect
     const [directoryNamespace] = id.split('/')
     const passes = Array.isArray(instance.passes) ? instance.passes : []
     return {
@@ -530,7 +540,7 @@ export function migrationClosed(repo) {
         throw new TypeError('migrationClosed requires a non-empty repository path')
     }
     const file = path.join(repo, WAVES_RELATIVE)
-    return fs.existsSync(file) && readJson(file).closed === true
+    return fs.existsSync(file) && ownProp(readJson(file), 'closed') === true
 }
 
 function difference(a, b) {
@@ -610,50 +620,62 @@ export function compareCatalog(baseline, observed, context) {
     const source = context.commitOn(baseline.sourceSha)
     if (!source.published) problems.push(`sourceSha ${baseline.sourceSha} is not a commit on ${LINE_REF}`)
 
-    const reference = baseline.referenceEffectIds || []
+    const reference = ownProp(baseline, 'referenceEffectIds') || []
     const differences = [
         ...difference(observed.treeIds, reference).map(effectId => ({ effectId, change: 'added' })),
         ...difference(reference, observed.treeIds).map(effectId => ({ effectId, change: 'removed' })),
     ]
-    const entries = baseline.explainedDifferences || []
+    const entries = ownProp(baseline, 'explainedDifferences') || []
+    const isClosed = Boolean(ownProp(context, 'closed'))
     for (const entry of entries) {
-        if (!CHANGES.includes(entry.change)) problems.push(`explainedDifferences entry for ${entry.effectId} has an unknown change ${JSON.stringify(entry.change)}`)
-        if (entry.source !== undefined && !ENTRY_SOURCES.includes(entry.source)) {
-            problems.push(`explainedDifferences entry for ${entry.effectId} has an unknown source ${JSON.stringify(entry.source)}`)
+        const entryChange = ownProp(entry, 'change')
+        const entrySource = ownProp(entry, 'source')
+        const entryEffectId = ownProp(entry, 'effectId')
+        const entryCommit = ownProp(entry, 'commit')
+        const entryReason = ownProp(entry, 'reason')
+        if (!CHANGES.includes(entryChange)) problems.push(`explainedDifferences entry for ${entryEffectId} has an unknown change ${JSON.stringify(entryChange)}`)
+        if (entrySource !== undefined && !ENTRY_SOURCES.includes(entrySource)) {
+            problems.push(`explainedDifferences entry for ${entryEffectId} has an unknown source ${JSON.stringify(entrySource)}`)
         }
-        const on = context.commitOn(entry.commit)
-        const accepted = on.main || (context.closed && on.line && typeof entry.reason === 'string' && entry.reason.trim() !== '')
+        const on = context.commitOn(entryCommit)
+        const accepted = on.main || (isClosed && on.line && typeof entryReason === 'string' && entryReason.trim() !== '')
         if (!accepted) {
-            problems.push(`explainedDifferences entry for ${entry.effectId} names ${entry.commit}, which is not a commit on ${MAIN_REF}`
-                + (context.closed ? ', nor a 2.x commit with a reason' : ''))
+            problems.push(`explainedDifferences entry for ${entryEffectId} names ${entryCommit}, which is not a commit on ${MAIN_REF}`
+                + (isClosed ? ', nor a 2.x commit with a reason' : ''))
         }
     }
+    const baselineRef = ownProp(baseline, 'reference')
     for (const found of differences) {
-        if (!entries.some(entry => entry.effectId === found.effectId && entry.change === found.change)) {
-            problems.push(`${found.effectId} is ${found.change === 'added' ? 'in the tree but not in' : 'in the published list but not in the tree of'} the reference release ${baseline.reference?.version}, and explainedDifferences does not name it`)
+        if (!entries.some(entry => ownProp(entry, 'effectId') === found.effectId && ownProp(entry, 'change') === found.change)) {
+            problems.push(`${found.effectId} is ${found.change === 'added' ? 'in the tree but not in' : 'in the published list but not in the tree of'} the reference release ${ownProp(baselineRef, 'version')}, and explainedDifferences does not name it`)
         }
     }
 
-    if (!context.closed) {
+    if (!isClosed) {
         problems.push(...listProblems(`The definition.js list of the merge base with ${MAIN_REF}`, context.mergeBaseIds, baseline.effectIds))
     }
 
     const kindProblems = listKinds(observed.exportKinds, baseline.exportKinds)
     problems.push(...kindProblems)
 
-    const awaiting = new Set(context.awaiting || [])
-    const awaitingChecks = context.awaitingChecks || {}
+    const rawAwaiting = ownProp(context, 'awaiting')
+    const awaiting = new Set(rawAwaiting || [])
+    const rawAwaitingChecks = ownProp(context, 'awaitingChecks')
+    const awaitingChecks = isPlainObject(rawAwaitingChecks) ? rawAwaitingChecks : {}
+    const obsMetadata = ownProp(observed, 'metadata')
+    const baseMetadata = ownProp(baseline, 'metadata')
     for (const id of baseline.effectIds) {
-        if (!(id in (observed.metadata || {}))) continue
+        if (!isPlainObject(obsMetadata) || !Object.hasOwn(obsMetadata, id)) continue
         if (awaiting.has(id)) {
-            const replacement = awaitingChecks[id]
-            if (!replacement?.ok) {
-                const detail = replacement?.errors?.length ? replacement.errors.join('; ') : 'replacement check did not run'
+            const replacement = ownProp(awaitingChecks, id)
+            if (!ownProp(replacement, 'ok')) {
+                const repErrors = ownProp(replacement, 'errors')
+                const detail = Array.isArray(repErrors) && repErrors.length ? repErrors.join('; ') : 'replacement check did not run'
                 problems.push(`${id}: awaiting replacement failed: ${detail}`)
             }
             continue
         }
-        const found = firstDifference(observed.metadata[id], baseline.metadata?.[id])
+        const found = firstDifference(obsMetadata[id], ownProp(baseMetadata, id))
         if (found) problems.push(`The metadata of ${id} differs from the baseline at ${found}`)
     }
     return problems
@@ -1018,7 +1040,7 @@ export function readPackageDir(dir) {
         throw new TypeError('readPackageDir requires a non-empty directory path without NUL bytes')
     }
     const definition = readJson(path.join(dir, 'definition.json'))
-    if (definition.shaders) return definition
+    if (ownProp(definition, 'shaders')) return definition
     const shaders = {}
     for (const language of ['glsl', 'wgsl']) {
         const folder = path.join(dir, language)
@@ -1026,7 +1048,7 @@ export function readPackageDir(dir) {
         for (const name of fs.readdirSync(folder).sort(compareIds)) {
             const match = name.match(new RegExp(`^(.+)\\.${language}$`))
             if (!match) continue
-            shaders[match[1]] ??= {}
+            if (!Object.hasOwn(shaders, match[1])) shaders[match[1]] = {}
             shaders[match[1]][language] = fs.readFileSync(path.join(folder, name), 'utf8')
         }
     }
@@ -1239,11 +1261,15 @@ function runPinToolBatch(repo, caseFile, ids, pinsDir) {
  * render: an ID of the baseline with no render case (on a whole run), and a
  * listed ID with no render case.
  */
-export function pinTargets({ baselineIds, cases, listed }) {
+export function pinTargets(options) {
+    const baselineIds = ownProp(options, 'baselineIds')
+    const cases = ownProp(options, 'cases')
+    const listed = ownProp(options, 'listed')
+    const hasCase = id => Boolean(ownProp(cases, id))
     const problems = []
-    if (!listed) problems.push(...baselineIds.filter(id => !cases[id]).map(id => `${id} has no render case`))
-    for (const id of listed ?? []) if (!cases[id]) problems.push(`${id} is listed and has no render case`)
-    const targets = (listed ?? Object.keys(cases).sort(compareIds)).filter(id => cases[id])
+    if (!listed) problems.push(...baselineIds.filter(id => !hasCase(id)).map(id => `${id} has no render case`))
+    for (const id of listed ?? []) if (!hasCase(id)) problems.push(`${id} is listed and has no render case`)
+    const targets = (listed ?? Object.keys(cases).sort(compareIds)).filter(id => hasCase(id))
     return { targets, problems }
 }
 
@@ -1329,22 +1355,28 @@ export function caseVariants(id, renderCase) {
     if (!renderCase || typeof renderCase !== 'object' || Array.isArray(renderCase)) {
         throw new TypeError('caseVariants requires a plain renderCase object')
     }
-    if (renderCase.withoutTarget === undefined) return { problem: 'it declares no withoutTarget (its program without the target, or null)' }
+    const withoutTarget = ownProp(renderCase, 'withoutTarget')
+    if (withoutTarget === undefined) return { problem: 'it declares no withoutTarget (its program without the target, or null)' }
     const variants = {}
-    if (renderCase.withoutTarget !== null) {
-        variants.withoutTarget = { ...renderCase, dsl: renderCase.withoutTarget, textureInputs: (renderCase.textureInputs || []).filter(texture => texture.effect !== id) }
+    const textureInputs = ownProp(renderCase, 'textureInputs')
+    if (withoutTarget !== null) {
+        variants.withoutTarget = { ...renderCase, dsl: withoutTarget, textureInputs: (Array.isArray(textureInputs) ? textureInputs : []).filter(texture => ownProp(texture, 'effect') !== id) }
     }
-    if (renderCase.midiMessages?.length || renderCase.midiInputs?.length || renderCase.audio) {
-        const { midiMessages, midiInputs, audio, ...rest } = renderCase
+    const midiMessages = ownProp(renderCase, 'midiMessages')
+    const midiInputs = ownProp(renderCase, 'midiInputs')
+    const audio = ownProp(renderCase, 'audio')
+    if ((Array.isArray(midiMessages) && midiMessages.length) || (Array.isArray(midiInputs) && midiInputs.length) || audio) {
+        const { midiMessages: _mm, midiInputs: _mi, audio: _a, ...rest } = renderCase
         variants.withoutInputs = rest
     }
-    if (renderCase.timeline) {
-        const frames = renderCase.timeline.frames
-        if (frames.length < 3) return { problem: 'a timed render case needs at least three frames, so that its first two can differ from it' }
+    const timeline = ownProp(renderCase, 'timeline')
+    if (timeline) {
+        const frames = ownProp(timeline, 'frames')
+        if (!Array.isArray(frames) || frames.length < 3) return { problem: 'a timed render case needs at least three frames, so that its first two can differ from it' }
         const kept = frames.slice(0, 2)
-        const late = [...(renderCase.textureInputs || []), ...(renderCase.midiMessages || [])].filter(input => !kept.includes(input.afterFrame ?? frames[0]))
+        const late = [...(Array.isArray(textureInputs) ? textureInputs : []), ...(Array.isArray(midiMessages) ? midiMessages : [])].filter(input => !kept.includes(ownProp(input, 'afterFrame') ?? frames[0]))
         if (late.length) return { problem: 'an input of this timed case arrives after its second frame, so its first two frames cannot be compared with it' }
-        variants.firstFrames = { ...renderCase, timeline: { ...renderCase.timeline, frames: kept } }
+        variants.firstFrames = { ...renderCase, timeline: { ...timeline, frames: kept } }
     }
     return { variants }
 }
@@ -1673,10 +1705,12 @@ export function perfBudget(roundMediansMs, policy = PERF_POLICY) {
     if (!policy || typeof policy !== 'object' || Array.isArray(policy)) {
         throw new TypeError('perfBudget requires a plain policy object')
     }
-    if (typeof policy.budgetFactor !== 'number' || !Number.isFinite(policy.budgetFactor) || policy.budgetFactor <= 0) {
+    const budgetFactor = ownProp(policy, 'budgetFactor')
+    const budgetFloorMs = ownProp(policy, 'budgetFloorMs')
+    if (typeof budgetFactor !== 'number' || !Number.isFinite(budgetFactor) || budgetFactor <= 0) {
         throw new RangeError('perfBudget policy.budgetFactor must be a positive finite number')
     }
-    if (typeof policy.budgetFloorMs !== 'number' || !Number.isFinite(policy.budgetFloorMs) || policy.budgetFloorMs < 0) {
+    if (typeof budgetFloorMs !== 'number' || !Number.isFinite(budgetFloorMs) || budgetFloorMs < 0) {
         throw new RangeError('perfBudget policy.budgetFloorMs must be a non-negative finite number')
     }
     for (const ms of roundMediansMs) {
@@ -1688,7 +1722,7 @@ export function perfBudget(roundMediansMs, policy = PERF_POLICY) {
         }
     }
     const worst = Math.max(...roundMediansMs)
-    return Math.round(Math.max(policy.budgetFloorMs, worst * policy.budgetFactor) * 100) / 100
+    return Math.round(Math.max(budgetFloorMs, worst * budgetFactor) * 100) / 100
 }
 
 export function median(values) {
@@ -1714,8 +1748,9 @@ export function evaluatePerfBudgets(id, result, budgets, gpu) {
         problems.push(`${id}: it has no recorded budgets`)
         return problems
     }
-    if (budgets.gpu !== gpu) {
-        problems.push(`${id}: its budgets were measured on ${budgets.gpu}, and this GPU is ${gpu}`)
+    const budgetsGpu = ownProp(budgets, 'gpu')
+    if (budgetsGpu !== gpu) {
+        problems.push(`${id}: its budgets were measured on ${budgetsGpu}, and this GPU is ${gpu}`)
         return problems
     }
     if (!result || typeof result !== 'object' || Array.isArray(result)) {
@@ -1723,7 +1758,8 @@ export function evaluatePerfBudgets(id, result, budgets, gpu) {
         return problems
     }
     for (const [name, medians] of Object.entries(result)) {
-        const budget = budgets[name]?.budgetMs
+        const budgetEntry = ownProp(budgets, name)
+        const budget = ownProp(budgetEntry, 'budgetMs')
         if (budget === undefined) {
             problems.push(`${id}: no ${name} budget is recorded`)
             continue

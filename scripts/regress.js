@@ -66,19 +66,25 @@ export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
   return { meanAbsDiff: diff, count: jsVals.length }
 }
 
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+  const value = ownProp(obj, key)
+  return value === undefined ? fallback : value
+}
+
 export function runRegression(options = {}) {
   if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
     throw new TypeError('runRegression options must be a plain object')
   }
-  const {
-    spawn = spawnSync,
-    python = 'python3',
-    shape = [16, 16],
-    time = 0.25,
-    seed = 12345,
-    speed = 1.0,
-    tolerance = 1e-6,
-  } = options && typeof options === 'object' ? options : {}
+  const opts = isPlainObject(options) ? options : {}
+  const spawn = ownOrDefault(opts, 'spawn', spawnSync)
+  const python = ownOrDefault(opts, 'python', 'python3')
+  const shape = ownOrDefault(opts, 'shape', [16, 16])
+  const time = ownOrDefault(opts, 'time', 0.25)
+  const seed = ownOrDefault(opts, 'seed', 12345)
+  const speed = ownOrDefault(opts, 'speed', 1.0)
+  const tolerance = ownOrDefault(opts, 'tolerance', 1e-6)
   if (typeof spawn !== 'function') {
     throw new TypeError('runRegression spawn must be a function')
   }

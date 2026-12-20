@@ -64,13 +64,22 @@ export const PARTICLE_DOWNSTREAM_EFFECTS = Object.freeze(new Set([
     'pointsBillboardRender',
 ]))
 
+const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 function baseEffectName(name) {
     if (typeof name !== 'string') return ''
     return name.includes('.') ? name.split('.').pop() : name
 }
 
 function isSkippedCall(call) {
-    return call?.kwargs?._skip?.type === 'Boolean' && call.kwargs._skip.value === true
+    const kwargs = ownProp(call, 'kwargs')
+    const skip = ownProp(kwargs, '_skip')
+    return ownProp(skip, 'type') === 'Boolean' && ownProp(skip, 'value') === true
 }
 
 function walkPlanCalls(node, out = []) {
@@ -116,21 +125,24 @@ function parseStateSizeArg(arg) {
  * Enumerate every `pointsEmit` pipeline segment in execution order from `ast`.
  */
 export function findParticleEmitterSegments(ast) {
-    if (!ast || typeof ast !== 'object' || !Array.isArray(ast.plans)) {
+    const plans = ownProp(ast, 'plans')
+    if (!Array.isArray(plans)) {
         return []
     }
     const segments = []
-    for (let planIndex = 0; planIndex < ast.plans.length; planIndex++) {
-        const calls = walkPlanCalls(ast.plans[planIndex])
+    for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+        const calls = walkPlanCalls(plans[planIndex])
         let current = null
         for (const call of calls) {
             if (isSkippedCall(call)) continue
-            const base = baseEffectName(call.name)
+            const base = baseEffectName(ownProp(call, 'name'))
             if (base === 'pointsEmit') {
-                const parsed = parseStateSizeArg(call.kwargs?.stateSize)
+                const kwargs = ownProp(call, 'kwargs')
+                const parsed = parseStateSizeArg(ownProp(kwargs, 'stateSize'))
+                const loc = ownProp(call, 'loc')
                 current = {
                     planIndex,
-                    emitterLine: call.loc?.line ?? null,
+                    emitterLine: ownProp(loc, 'line') ?? null,
                     writtenToken: parsed.token,
                     writtenValue: parsed.value ?? 256,
                     isFunctionSource: parsed.isFunctionSource,
@@ -139,10 +151,11 @@ export function findParticleEmitterSegments(ast) {
                 }
                 segments.push(current)
             } else if (current && PARTICLE_DOWNSTREAM_EFFECTS.has(base)) {
+                const loc = ownProp(call, 'loc')
                 current.downstreamCalls.push({
                     call,
                     base,
-                    line: call.loc?.line ?? null,
+                    line: ownProp(loc, 'line') ?? null,
                 })
             }
         }
@@ -165,7 +178,7 @@ export function applyLegacy1xReferenceStateSize(dsl, options = {}) {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
         throw new TypeError('applyLegacy1xReferenceStateSize options must be a plain object')
     }
-    const { emitterLines = null } = options
+    const emitterLines = ownOrDefault(options, 'emitterLines', null)
     if (emitterLines !== null && emitterLines !== undefined && (typeof emitterLines === 'string' || typeof emitterLines[Symbol.iterator] !== 'function')) {
         throw new TypeError('applyLegacy1xReferenceStateSize emitterLines must be an iterable')
     }
@@ -201,7 +214,8 @@ export function applyLegacy1xReferenceStateSize(dsl, options = {}) {
         for (const step of segment.downstreamCalls) {
             if (!Object.hasOwn(LEGACY_1X_STATE_SIZE_DEFAULTS, step.base)) continue
             if (segment.writtenValue === LEGACY_1X_STATE_SIZE_DEFAULTS[step.base]) continue
-            if (step.call.kwargs?.stateSize !== undefined) continue
+            const stepKwargs = ownProp(step.call, 'kwargs')
+            if (ownProp(stepKwargs, 'stateSize') !== undefined) continue
 
             const callStart = lineColToOffset(dsl, step.call.loc.line, step.call.loc.col)
             let lpIdx = -1
@@ -307,7 +321,7 @@ export function validateLegacy1xReferenceStateSize(originalDsl, candidateRefDsl,
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
         throw new TypeError('validateLegacy1xReferenceStateSize options must be a plain object')
     }
-    const { requireChange = true } = options
+    const requireChange = ownOrDefault(options, 'requireChange', true)
     const problems = []
     let origAst
     let candAst
@@ -494,16 +508,14 @@ export function auditInheritedParticleStateSize(options = {}) {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
         return { ok: false, problems: ['options must be a plain object'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
     }
-    const {
-        passes,
-        textures,
-        backendTextures,
-        surfaces = null,
-        frameReadTextures = null,
-        expectedEmitters,
-        activeDefs,
-        requireInheritsFlag = true,
-    } = options && typeof options === 'object' ? options : {}
+    const passes = ownProp(options, 'passes')
+    const textures = ownProp(options, 'textures')
+    const backendTextures = ownProp(options, 'backendTextures')
+    const surfaces = ownOrDefault(options, 'surfaces', null)
+    const frameReadTextures = ownOrDefault(options, 'frameReadTextures', null)
+    const expectedEmitters = ownProp(options, 'expectedEmitters')
+    const activeDefs = ownProp(options, 'activeDefs')
+    const requireInheritsFlag = ownOrDefault(options, 'requireInheritsFlag', true)
     const problems = []
     if (!Array.isArray(passes) || passes.length === 0) {
         return { ok: false, problems: ['graph has no passes'], auditedEmitters: 0, auditedPasses: 0, auditedTextures: 0 }
@@ -579,20 +591,23 @@ export function auditInheritedParticleStateSize(options = {}) {
             problems.push(`expectedEmitters[${i}] must be an object`)
             continue
         }
-        const expectedSize = expectedEmitter.stateSize
-        const expectedUniform = expectedEmitter.isFunctionSource === true ? '__function__' : expectedSize
+        const expectedSize = ownProp(expectedEmitter, 'stateSize')
+        const expectedUniform = ownProp(expectedEmitter, 'isFunctionSource') === true ? '__function__' : expectedSize
         const scopedParam = `stateSize_${seg.emitterNodeId}`
 
         // Verify emitter owns its authored stateSize
         for (const ep of seg.emitterPasses) {
-            if (ep.inheritsStateSize === true) {
+            const epUniforms = ownProp(ep, 'uniforms')
+            const epStateSize = ownProp(epUniforms, 'stateSize')
+            const epScoped = ownProp(epUniforms, scopedParam)
+            if (ownProp(ep, 'inheritsStateSize') === true) {
                 problems.push(`emitter ${ep.id} (${seg.emitterNodeId}) must not set inheritsStateSize=true`)
             }
-            if (ep.uniforms?.stateSize !== expectedUniform) {
-                problems.push(`emitter ${ep.id}: uniforms.stateSize=${ep.uniforms?.stateSize}, expected ${expectedUniform}`)
+            if (epStateSize !== expectedUniform) {
+                problems.push(`emitter ${ep.id}: uniforms.stateSize=${epStateSize}, expected ${expectedUniform}`)
             }
-            if (ep.uniforms?.[scopedParam] !== expectedUniform) {
-                problems.push(`emitter ${ep.id}: uniforms.${scopedParam}=${ep.uniforms?.[scopedParam]}, expected ${expectedUniform}`)
+            if (epScoped !== expectedUniform) {
+                problems.push(`emitter ${ep.id}: uniforms.${scopedParam}=${epScoped}, expected ${expectedUniform}`)
             }
         }
 
@@ -603,14 +618,18 @@ export function auditInheritedParticleStateSize(options = {}) {
         // 2. Verify EVERY expected downstream pass (independently enumerated by effectFunc)
         for (const dp of seg.downstreamPasses) {
             auditedPasses++
-            if (requireInheritsFlag && dp.inheritsStateSize !== true) {
-                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): inheritsStateSize=${dp.inheritsStateSize}, expected true`)
+            const dpInherits = ownProp(dp, 'inheritsStateSize')
+            const dpUniforms = ownProp(dp, 'uniforms')
+            const dpStateSize = ownProp(dpUniforms, 'stateSize')
+            const dpScoped = ownProp(dpUniforms, scopedParam)
+            if (requireInheritsFlag && dpInherits !== true) {
+                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): inheritsStateSize=${dpInherits}, expected true`)
             }
-            if (dp.uniforms?.stateSize !== expectedUniform) {
-                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.stateSize=${dp.uniforms?.stateSize}, expected ${expectedUniform}`)
+            if (dpStateSize !== expectedUniform) {
+                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.stateSize=${dpStateSize}, expected ${expectedUniform}`)
             }
-            if (dp.uniforms?.[scopedParam] !== expectedUniform) {
-                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.${scopedParam}=${dp.uniforms?.[scopedParam]}, expected ${expectedUniform}`)
+            if (dpScoped !== expectedUniform) {
+                problems.push(`downstream pass ${dp.id} (${dp.effectFunc}): uniforms.${scopedParam}=${dpScoped}, expected ${expectedUniform}`)
             }
         }
 
@@ -621,10 +640,13 @@ export function auditInheritedParticleStateSize(options = {}) {
                 problems.push(`active edition definition missing for ${step.effectKey || step.effectFunc} (${step.nodeId})`)
                 continue
             }
-            const declaredTexes = Object.entries(def.textures || {})
+            const rawDefTextures = ownProp(def, 'textures')
+            const declaredTexes = isPlainObject(rawDefTextures) ? Object.entries(rawDefTextures) : []
             for (const [texName, texSpec] of declaredTexes) {
-                if (!texSpec || typeof texSpec !== 'object') continue
-                const usesStateSize = texSpec.width?.param === 'stateSize' || texSpec.height?.param === 'stateSize'
+                if (!isPlainObject(texSpec)) continue
+                const wSpec = ownProp(texSpec, 'width')
+                const hSpec = ownProp(texSpec, 'height')
+                const usesStateSize = ownProp(wSpec, 'param') === 'stateSize' || ownProp(hSpec, 'param') === 'stateSize'
                 if (!usesStateSize) continue
 
                 auditedTextures++
@@ -670,18 +692,20 @@ export function auditInheritedParticleStateSize(options = {}) {
                     continue
                 }
                 auditedTextureKeys.add(resolvedKey)
-                if (spec.width?.param !== scopedParam) {
-                    problems.push(`texture ${resolvedKey}: width.param=${JSON.stringify(spec.width?.param)}, expected '${scopedParam}'`)
+                const specWidthParam = ownProp(ownProp(spec, 'width'), 'param')
+                const specHeightParam = ownProp(ownProp(spec, 'height'), 'param')
+                if (specWidthParam !== scopedParam) {
+                    problems.push(`texture ${resolvedKey}: width.param=${JSON.stringify(specWidthParam)}, expected '${scopedParam}'`)
                 }
-                if (spec.height?.param !== scopedParam) {
-                    problems.push(`texture ${resolvedKey}: height.param=${JSON.stringify(spec.height?.param)}, expected '${scopedParam}'`)
+                if (specHeightParam !== scopedParam) {
+                    problems.push(`texture ${resolvedKey}: height.param=${JSON.stringify(specHeightParam)}, expected '${scopedParam}'`)
                 }
                 if (backendTextures) {
                     const { resolvedId, gpuTex } = resolveGpuTexture(resolvedKey, backendTextures, surfaces, frameReadTextures)
                     if (!gpuTex) {
                         problems.push(`texture ${resolvedKey} (resolved ${resolvedId}): missing GPU backend allocation`)
-                    } else if (gpuTex.width !== expectedSize || gpuTex.height !== expectedSize) {
-                        problems.push(`texture ${resolvedKey}: GPU allocation ${gpuTex.width}x${gpuTex.height}, expected ${expectedSize}x${expectedSize}`)
+                    } else if (ownProp(gpuTex, 'width') !== expectedSize || ownProp(gpuTex, 'height') !== expectedSize) {
+                        problems.push(`texture ${resolvedKey}: GPU allocation ${ownProp(gpuTex, 'width')}x${ownProp(gpuTex, 'height')}, expected ${expectedSize}x${expectedSize}`)
                     }
                 }
             }
@@ -693,8 +717,8 @@ export function auditInheritedParticleStateSize(options = {}) {
     for (const texId of allTexKeys) {
         if (auditedTextureKeys.has(texId)) continue
         const spec = resolveTextureEntry(textures, texId)
-        const wParam = spec?.width?.param
-        const hParam = spec?.height?.param
+        const wParam = ownProp(ownProp(spec, 'width'), 'param')
+        const hParam = ownProp(ownProp(spec, 'height'), 'param')
         const refsStateSize = (typeof wParam === 'string' && (wParam === 'stateSize' || wParam.startsWith('stateSize_'))) ||
             (typeof hParam === 'string' && (hParam === 'stateSize' || hParam.startsWith('stateSize_')))
         if (refsStateSize) {

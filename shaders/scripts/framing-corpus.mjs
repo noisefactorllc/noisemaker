@@ -50,10 +50,17 @@ const APPROVED_DISCRETE_INT_SET = Object.freeze(new Set(
     APPROVED_DISCRETE_INT_PARAMS.map(({ effectId, param }) => `${effectId}.${param}`),
 ))
 
+const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
+const ownOrDefault = (obj, key, fallback) => {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 function resolveCompatEffectId(def1x, def2x, fallbackName = '', explicitEffectId = null) {
     if (typeof explicitEffectId === 'string' && explicitEffectId.includes('/')) return explicitEffectId
-    const ns = def2x?.namespace || def1x?.namespace || ''
-    const fn = def2x?.func || def1x?.func || fallbackName || ''
+    const ns = ownProp(def2x, 'namespace') || ownProp(def1x, 'namespace') || ''
+    const fn = ownProp(def2x, 'func') || ownProp(def1x, 'func') || fallbackName || ''
     return ns && fn ? `${ns}/${fn}` : null
 }
 
@@ -86,28 +93,28 @@ function canonicalizeInterfaceValue(value) {
 
 function normalizeInterfaceGlobalCore(spec) {
     return canonicalizeInterfaceValue({
-        type: spec.type ?? null,
-        default: spec.default,
-        min: spec.min,
-        max: spec.max,
+        type: ownProp(spec, 'type') ?? null,
+        default: ownProp(spec, 'default'),
+        min: ownProp(spec, 'min'),
+        max: ownProp(spec, 'max'),
     })
 }
 
 function normalizeInterfacePasses(passes, aliasTo1x = null) {
     return (Array.isArray(passes) ? passes : []).map(pass => {
-        const rawInputs = pass?.inputs || {}
+        const rawInputs = ownProp(pass, 'inputs') || {}
         let inputs = rawInputs
-        if (aliasTo1x && aliasTo1x.size > 0 && rawInputs && typeof rawInputs === 'object') {
+        if (aliasTo1x && aliasTo1x.size > 0 && isPlainObject(rawInputs)) {
             inputs = {}
             for (const [key, val] of Object.entries(rawInputs)) {
                 inputs[key] = typeof val === 'string' && aliasTo1x.has(val) ? aliasTo1x.get(val) : val
             }
         }
         return canonicalizeInterfaceValue({
-            name: pass?.name ?? null,
-            drawBuffers: pass?.drawBuffers ?? null,
+            name: ownProp(pass, 'name') ?? null,
+            drawBuffers: ownProp(pass, 'drawBuffers') ?? null,
             inputs,
-            outputs: pass?.outputs || {},
+            outputs: ownProp(pass, 'outputs') || {},
         })
     })
 }
@@ -133,17 +140,20 @@ export function isCameraOrRendererEffect(effectId, cameraEffects = null) {
 }
 
 function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '', effectId = null) {
-    if (!def1x || !def2x || typeof def1x !== 'object' || typeof def2x !== 'object') {
+    if (!isPlainObject(def1x) || !isPlainObject(def2x)) {
         return { compatible: false }
     }
     const resolvedEffectId = resolveCompatEffectId(def1x, def2x, fallbackName, effectId)
-    const globals1x = def1x.globals && typeof def1x.globals === 'object' ? def1x.globals : {}
-    const globals2x = def2x.globals && typeof def2x.globals === 'object' ? def2x.globals : {}
-    const keys1x = Object.keys(globals1x).filter(k => globals1x[k] && typeof globals1x[k] === 'object')
-    const keys2x = Object.keys(globals2x).filter(k => globals2x[k] && typeof globals2x[k] === 'object')
+    const rawGlobals1x = ownProp(def1x, 'globals')
+    const rawGlobals2x = ownProp(def2x, 'globals')
+    const globals1x = isPlainObject(rawGlobals1x) ? rawGlobals1x : {}
+    const globals2x = isPlainObject(rawGlobals2x) ? rawGlobals2x : {}
+    const keys1x = Object.keys(globals1x).filter(k => isPlainObject(globals1x[k]))
+    const keys2x = Object.keys(globals2x).filter(k => isPlainObject(globals2x[k]))
     const keySet1x = new Set(keys1x)
-    const paramAliases = def2x.paramAliases && typeof def2x.paramAliases === 'object' && !Array.isArray(def2x.paramAliases)
-        ? def2x.paramAliases
+    const rawParamAliases = ownProp(def2x, 'paramAliases')
+    const paramAliases = isPlainObject(rawParamAliases)
+        ? rawParamAliases
         : null
     const to2x = new Map()
     const aliasTo1x = new Map()
@@ -151,13 +161,13 @@ function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '', ef
 
     for (const key1x of keys1x) {
         let key2x = null
-        if (Object.prototype.hasOwnProperty.call(globals2x, key1x) && globals2x[key1x] && typeof globals2x[key1x] === 'object') {
+        if (Object.prototype.hasOwnProperty.call(globals2x, key1x) && isPlainObject(globals2x[key1x])) {
             if (matched2x.has(key1x)) return { compatible: false }
             key2x = key1x
         } else if (paramAliases && Object.prototype.hasOwnProperty.call(paramAliases, key1x)) {
             const target = paramAliases[key1x]
             if (typeof target !== 'string' || !target) return { compatible: false }
-            if (!Object.prototype.hasOwnProperty.call(globals2x, target) || !globals2x[target] || typeof globals2x[target] !== 'object') {
+            if (!Object.prototype.hasOwnProperty.call(globals2x, target) || !isPlainObject(globals2x[target])) {
                 return { compatible: false }
             }
             if (keySet1x.has(target) || matched2x.has(target)) return { compatible: false }
@@ -171,14 +181,14 @@ function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '', ef
     }
 
     const summarizeNonGlobals = (def, passAliases = null) => ({
-        func: def.func || fallbackName || null,
-        textures: canonicalizeInterfaceValue(def.textures || {}),
-        textures3d: canonicalizeInterfaceValue(def.textures3d || {}),
-        passes: normalizeInterfacePasses(def.passes, passAliases),
-        cooperatingGroups: canonicalizeInterfaceValue(def.cooperatingGroups || []),
-        externalTexture: def.externalTexture ?? null,
-        outputTex3d: Boolean(def.outputTex3d),
-        outputGeo: Boolean(def.outputGeo),
+        func: ownProp(def, 'func') || fallbackName || null,
+        textures: canonicalizeInterfaceValue(ownProp(def, 'textures') || {}),
+        textures3d: canonicalizeInterfaceValue(ownProp(def, 'textures3d') || {}),
+        passes: normalizeInterfacePasses(ownProp(def, 'passes'), passAliases),
+        cooperatingGroups: canonicalizeInterfaceValue(ownProp(def, 'cooperatingGroups') || []),
+        externalTexture: ownProp(def, 'externalTexture') ?? null,
+        outputTex3d: Boolean(ownProp(def, 'outputTex3d')),
+        outputGeo: Boolean(ownProp(def, 'outputGeo')),
     })
     if (!isDeepStrictEqual(summarizeNonGlobals(def1x), summarizeNonGlobals(def2x, aliasTo1x))) {
         return { compatible: false }
@@ -189,12 +199,12 @@ function analyzeEffectInterfaceCompatibility(def1x, def2x, fallbackName = '', ef
         const key2x = to2x.get(key1x)
         const spec1 = globals1x[key1x]
         const spec2 = globals2x[key2x]
-        if (!spec2 || typeof spec2 !== 'object') return { compatible: false }
+        if (!isPlainObject(spec2)) return { compatible: false }
         if (!globalCoreMatches(spec1, spec2, resolvedEffectId, key2x)) {
             return { compatible: false }
         }
-        const choices1 = spec1.choices
-        const choices2 = spec2.choices
+        const choices1 = ownProp(spec1, 'choices')
+        const choices2 = ownProp(spec2, 'choices')
         if (choices1 === undefined) {
             if (choices2 !== undefined) return { compatible: false }
             continue
@@ -370,16 +380,20 @@ export function applySubstitutedParamAliases(dsl, substitutedSpecs) {
     if (typeof dsl !== 'string' || !substitutedSpecs) return dsl
     const specs = []
     for (const raw of substitutedSpecs) {
-        if (!raw || !raw.aliases || typeof raw.aliases !== 'object') continue
-        const entries = Object.entries(raw.aliases).filter(([k, v]) => typeof k === 'string' && k && typeof v === 'string' && v && k !== v)
+        const rawAliases = ownProp(raw, 'aliases')
+        if (!isPlainObject(rawAliases)) continue
+        const entries = Object.entries(rawAliases).filter(([k, v]) => typeof k === 'string' && k && typeof v === 'string' && v && k !== v)
         if (entries.length === 0) continue
-        const effectId = typeof raw.effectId === 'string' ? raw.effectId : ''
+        const rawEffectId = ownProp(raw, 'effectId')
+        const effectId = typeof rawEffectId === 'string' ? rawEffectId : ''
         const [nsFromId, nameFromId] = effectId.includes('/') ? effectId.split('/', 2) : [null, effectId || null]
-        const func = typeof raw.func === 'string' && raw.func ? raw.func : nameFromId
+        const rawFunc = ownProp(raw, 'func')
+        const func = typeof rawFunc === 'string' && rawFunc ? rawFunc : nameFromId
         if (!func) continue
+        const rawNamespace = ownProp(raw, 'namespace')
         specs.push({
             effectId: effectId || func,
-            namespace: typeof raw.namespace === 'string' && raw.namespace ? raw.namespace : nsFromId,
+            namespace: typeof rawNamespace === 'string' && rawNamespace ? rawNamespace : nsFromId,
             func,
             aliases: Object.fromEntries(entries),
         })
@@ -462,9 +476,11 @@ export function effectInterfacesMatch(def1x, def2x, fallbackName = '', callConte
  */
 export function w25SubstitutionCandidates(waveFile) {
     const candidates = new Set()
-    for (const id of waveFile?.awaiting || []) candidates.add(id)
-    if (waveFile?.waves && typeof waveFile.waves === 'object') {
-        for (const ids of Object.values(waveFile.waves)) {
+    const rawAwaiting = ownProp(waveFile, 'awaiting')
+    for (const id of Array.isArray(rawAwaiting) ? rawAwaiting : []) candidates.add(id)
+    const rawWaves = ownProp(waveFile, 'waves')
+    if (isPlainObject(rawWaves)) {
+        for (const ids of Object.values(rawWaves)) {
             if (!Array.isArray(ids)) continue
             for (const id of ids) candidates.add(id)
         }
@@ -482,14 +498,12 @@ export function resolveAwaitingSubstitutions(options) {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
         throw new TypeError('resolveAwaitingSubstitutions requires a plain options object')
     }
-    const {
-        caseEffects,
-        awaiting = null,
-        waves = null,
-        waveFile = null,
-        cameraEffects = null,
-        interfacesMatch,
-    } = options
+    const caseEffects = ownProp(options, 'caseEffects')
+    const awaiting = ownOrDefault(options, 'awaiting', null)
+    const waves = ownOrDefault(options, 'waves', null)
+    const waveFile = ownOrDefault(options, 'waveFile', null)
+    const cameraEffects = ownOrDefault(options, 'cameraEffects', null)
+    const interfacesMatch = ownProp(options, 'interfacesMatch')
     const eligible = new Set()
     if (waveFile) {
         for (const id of w25SubstitutionCandidates(waveFile)) eligible.add(id)
@@ -497,13 +511,14 @@ export function resolveAwaitingSubstitutions(options) {
     if (awaiting) {
         for (const id of awaiting) eligible.add(id)
     }
-    if (waves && typeof waves === 'object') {
+    if (isPlainObject(waves)) {
         for (const ids of Object.values(waves)) {
             if (!Array.isArray(ids)) continue
             for (const id of ids) eligible.add(id)
         }
     }
-    const effectiveCameraEffects = cameraEffects ?? waveFile?.scopeSets?.camera ?? null
+    const scopeSets = ownProp(waveFile, 'scopeSets')
+    const effectiveCameraEffects = cameraEffects ?? ownProp(scopeSets, 'camera') ?? null
     const matches = typeof interfacesMatch === 'function'
         ? interfacesMatch
         : id => Boolean(interfacesMatch && interfacesMatch.has(id))
@@ -1935,42 +1950,49 @@ export function checkFixture(fixture, readCase, listCaseDir) {
         throw new TypeError('checkFixture requires readCase and listCaseDir functions')
     }
     const problems = []
-    const inventory = fixture.inventory?.ids && typeof fixture.inventory.ids === 'object' && !Array.isArray(fixture.inventory.ids)
-        ? fixture.inventory.ids
+    const rawInventory = ownProp(fixture, 'inventory')
+    const rawInventoryIds = ownProp(rawInventory, 'ids')
+    const inventory = isPlainObject(rawInventoryIds)
+        ? rawInventoryIds
         : {}
     const placed = new Map()
-    const cases = Array.isArray(fixture.cases) ? fixture.cases : []
+    const rawCases = ownProp(fixture, 'cases')
+    const cases = Array.isArray(rawCases) ? rawCases : []
     for (const entry of cases) {
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry) || typeof entry.file !== 'string' || !entry.file.trim()) {
-            problems.push(`${String(entry?.file)} is missing`)
+        const entryFile = ownProp(entry, 'file')
+        if (!isPlainObject(entry) || typeof entryFile !== 'string' || !entryFile.trim()) {
+            problems.push(`${String(entryFile)} is missing`)
             continue
         }
-        const text = readCase(entry.file)
-        if (text === null) { problems.push(`${entry.file} is missing`); continue }
-        if (sha256(text) !== entry.sha256) problems.push(`${entry.file} does not hash to ${entry.sha256}`)
-        if (!Array.isArray(entry.renderers)) {
-            problems.push(`${entry.file} has invalid renderers list`)
-        } else if (JSON.stringify(renderersOf(text)) !== JSON.stringify(entry.renderers)) {
-            problems.push(`${entry.file} calls ${renderersOf(text).join(', ')}, not ${entry.renderers.join(', ')}`)
+        const text = readCase(entryFile)
+        if (text === null) { problems.push(`${entryFile} is missing`); continue }
+        const entrySha = ownProp(entry, 'sha256')
+        if (sha256(text) !== entrySha) problems.push(`${entryFile} does not hash to ${entrySha}`)
+        const entryRenderers = ownProp(entry, 'renderers')
+        if (!Array.isArray(entryRenderers)) {
+            problems.push(`${entryFile} has invalid renderers list`)
+        } else if (JSON.stringify(renderersOf(text)) !== JSON.stringify(entryRenderers)) {
+            problems.push(`${entryFile} calls ${renderersOf(text).join(', ')}, not ${entryRenderers.join(', ')}`)
         }
-        if (!Array.isArray(entry.ids) || !entry.ids.length) {
-            problems.push(`${entry.file} has no ID`)
+        const entryIds = ownProp(entry, 'ids')
+        if (!Array.isArray(entryIds) || !entryIds.length) {
+            problems.push(`${entryFile} has no ID`)
             continue
         }
-        for (const item of entry.ids) {
-            if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id.trim()) {
-                problems.push(`${entry.file} has an invalid ID entry`)
+        for (const item of entryIds) {
+            const id = ownProp(item, 'id')
+            if (!isPlainObject(item) || typeof id !== 'string' || !id.trim()) {
+                problems.push(`${entryFile} has an invalid ID entry`)
                 continue
             }
-            const { id } = item
             if (placed.has(id)) problems.push(`${id} is listed twice`)
-            placed.set(id, entry.sha256)
+            placed.set(id, entrySha)
             if (!Object.hasOwn(inventory, id)) problems.push(`${id} is not in the inventory`)
-            else if (inventory[id] !== entry.sha256) problems.push(`${id} is listed under ${entry.file}, but its source holds the program ${inventory[id]}`)
+            else if (inventory[id] !== entrySha) problems.push(`${id} is listed under ${entryFile}, but its source holds the program ${inventory[id]}`)
         }
     }
     for (const id of Object.keys(inventory)) if (!placed.has(id)) problems.push(`${id} is in the inventory but no case lists it`)
-    const listed = new Set(cases.filter(entry => typeof entry?.file === 'string').map(entry => path.basename(entry.file)))
+    const listed = new Set(cases.map(entry => ownProp(entry, 'file')).filter(file => typeof file === 'string').map(file => path.basename(file)))
     const dirEntries = listCaseDir()
     if (!dirEntries || typeof dirEntries === 'string' || typeof dirEntries[Symbol.iterator] !== 'function') {
         throw new TypeError('listCaseDir must return an iterable of filenames')

@@ -76,6 +76,8 @@ export const listFile = path.join(corpusDir, 'corpus.json')
 export const PROGRAM_RESOLUTION = [64, 64]
 
 const rel = file => path.relative(repoRoot, file).split(path.sep).join('/')
+const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 const writeJson = (file, value) => {
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -101,34 +103,40 @@ export function listPrograms(source, json) {
     if (!json || typeof json !== 'object' || Array.isArray(json)) {
         throw new TypeError(`listPrograms requires an object for ${source}`)
     }
-    const programs = source === 'curated' ? json.programs : json
+    const programs = source === 'curated' ? ownProp(json, 'programs') : json
     if (!programs || typeof programs !== 'object' || Array.isArray(programs)) {
         throw new TypeError(`listPrograms requires a programs object for ${source}`)
     }
     return Object.entries(programs)
-        .filter(([, program]) => program && typeof program === 'object' && typeof program.dsl === 'string')
+        .filter(([, program]) => isPlainObject(program) && typeof ownProp(program, 'dsl') === 'string')
         .map(([key, program]) => ({ key, program }))
         .sort((a, b) => a.key.localeCompare(b.key))
 }
 
 /** The case file for one program, in the parity-case.json shape. */
 export function programCase(source, key, program, manifest) {
-    if (!program || typeof program !== 'object' || typeof program.dsl !== 'string') {
+    const dsl = ownProp(program, 'dsl')
+    if (typeof dsl !== 'string') {
         throw new TypeError(`programCase requires a program object with a string dsl for ${source}/${key}`)
     }
+    const dslFile = ownProp(program, 'dslFile')
     const pinCase = {
         schemaVersion: 1,
-        source: { list: source, key, ...(source === 'curated' && typeof program.dslFile === 'string' ? { dslFile: program.dslFile } : {}) },
-        effects: [...new Set(extractEffectNamesFromDsl(program.dsl, manifest).map(effect => effect.effectId))],
-        dsl: program.dsl,
-        surface: renderSurface(program.dsl),
+        source: { list: source, key, ...(source === 'curated' && typeof dslFile === 'string' ? { dslFile } : {}) },
+        effects: [...new Set(extractEffectNamesFromDsl(dsl, manifest).map(effect => effect.effectId))],
+        dsl,
+        surface: renderSurface(dsl),
         resolution: PROGRAM_RESOLUTION,
     }
-    if (Array.isArray(program.effects) && program.effects.length) {
+    const effects = ownProp(program, 'effects')
+    if (Array.isArray(effects) && effects.length) {
         // Inline user effects: the pin tool loads only catalog effects, so the
         // case is compared by canvas bytes, with its definitions registered.
-        pinCase.userEffects = program.effects
-        const glslOnly = program.effects.some(effect => Object.values(effect.shaders ?? {}).some(shader => !shader?.wgsl))
+        pinCase.userEffects = effects
+        const glslOnly = effects.some(effect => {
+            const shaders = ownProp(effect, 'shaders')
+            return Object.values(isPlainObject(shaders) ? shaders : {}).some(shader => !ownProp(shader, 'wgsl'))
+        })
         if (glslOnly) pinCase.backends = ['webgl2']
     }
     return pinCase
@@ -215,7 +223,7 @@ export function canvasCases() {
 }
 
 /** The backends a case runs on. */
-export const caseBackends = pinCase => pinCase.backends ?? ['webgl2', 'webgpu']
+export const caseBackends = pinCase => ownProp(pinCase, 'backends') ?? ['webgl2', 'webgpu']
 
 const EFFECT_RENAMES = new Map(
     MIGRATION_ENTRIES
@@ -232,9 +240,11 @@ function currentEffectId(id) {
     return current
 }
 function migrateHistoricalCase(rawCase) {
-    const effects = Array.isArray(rawCase?.effects) ? rawCase.effects : []
+    const rawEffects = ownProp(rawCase, 'effects')
+    const effects = Array.isArray(rawEffects) ? rawEffects : []
     if (!effects.some((id) => EFFECT_RENAMES.has(id))) return rawCase
-    const dsl = typeof rawCase.dsl === 'string' ? migrate(rawCase.dsl).source : rawCase.dsl
+    const rawDsl = ownProp(rawCase, 'dsl')
+    const dsl = typeof rawDsl === 'string' ? migrate(rawDsl).source : rawDsl
     const nextEffects = new Set(effects.map(currentEffectId))
     if (typeof dsl === 'string') {
         if (/\brefract\s*\(/.test(dsl)) nextEffects.add('filter/refract')
@@ -653,7 +663,11 @@ export function compareP3Frame(options) {
     if (!options || typeof options !== 'object' || Array.isArray(options)) {
         throw new TypeError('compareP3Frame requires a plain options object')
     }
-    const { srgb, p3, backend, width, height } = options
+    const srgb = ownProp(options, 'srgb')
+    const p3 = ownProp(options, 'p3')
+    const backend = ownProp(options, 'backend')
+    const width = ownProp(options, 'width')
+    const height = ownProp(options, 'height')
     if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
         throw new RangeError(`compareP3Frame requires positive safe integer dimensions (got ${width}x${height})`)
     }
@@ -741,20 +755,27 @@ export function roundTripExcesses(summary) {
     if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
         throw new TypeError('roundTripExcesses requires a summary object')
     }
-    if (!Object.hasOwn(ROUND_TRIP_BOUNDS, summary.backend)) {
-        throw new Error(`Unknown backend: ${summary.backend}`)
+    const backend = ownProp(summary, 'backend')
+    if (!Object.hasOwn(ROUND_TRIP_BOUNDS, backend)) {
+        throw new Error(`Unknown backend: ${backend}`)
     }
-    const bounds = ROUND_TRIP_BOUNDS[summary.backend]
+    const bounds = ROUND_TRIP_BOUNDS[backend]
     const excesses = []
-    const check = (name, value, bound) => { if (!(value <= bound)) excesses.push(`${summary.backend} ${name}: ${value} > ${bound}`) }
-    check('opaque', summary.opaque.maxError, bounds.opaque)
-    check('translucent', summary.translucent.maxError, bounds.translucent)
-    check('translucent premultiplied', summary.translucent.maxPremultipliedError, bounds.translucentPremultiplied)
-    check('over-alpha', summary.overAlpha.maxError, bounds.overAlpha)
-    check('zero-alpha', summary.zeroAlpha.maxError, bounds.zeroAlpha)
-    check('alpha', summary.alphaMaxError, bounds.alpha)
-    if (summary.failed) excesses.push(`${summary.backend}: ${summary.failed} cases failed to render`)
-    if (!(summary.frames > 0)) excesses.push(`${summary.backend}: no frame was compared`)
+    const check = (name, value, bound) => { if (!(value <= bound)) excesses.push(`${backend} ${name}: ${value} > ${bound}`) }
+    const opaque = ownProp(summary, 'opaque')
+    const translucent = ownProp(summary, 'translucent')
+    const overAlpha = ownProp(summary, 'overAlpha')
+    const zeroAlpha = ownProp(summary, 'zeroAlpha')
+    check('opaque', ownProp(opaque, 'maxError'), bounds.opaque)
+    check('translucent', ownProp(translucent, 'maxError'), bounds.translucent)
+    check('translucent premultiplied', ownProp(translucent, 'maxPremultipliedError'), bounds.translucentPremultiplied)
+    check('over-alpha', ownProp(overAlpha, 'maxError'), bounds.overAlpha)
+    check('zero-alpha', ownProp(zeroAlpha, 'maxError'), bounds.zeroAlpha)
+    check('alpha', ownProp(summary, 'alphaMaxError'), bounds.alpha)
+    const failed = ownProp(summary, 'failed')
+    if (failed) excesses.push(`${backend}: ${failed} cases failed to render`)
+    const frames = ownProp(summary, 'frames')
+    if (!(frames > 0)) excesses.push(`${backend}: no frame was compared`)
     return excesses
 }
 
@@ -802,13 +823,17 @@ export const REFERENCE_BOUNDS = Object.freeze({ canvasCopy: 0.01, displaySpace: 
  * @returns {{ id: string, ok: boolean, canvasCopyMaxError: number, displaySpaceMaxError: number, outsideSrgb: boolean }}
  */
 export function checkReference(reference, capture) {
-    if (!reference || typeof reference !== 'object' || Array.isArray(reference) || !Array.isArray(reference.expected) || reference.expected.length === 0) {
+    const refExpected = ownProp(reference, 'expected')
+    if (!Array.isArray(refExpected) || refExpected.length === 0) {
         throw new TypeError('checkReference requires a reference object with a non-empty expected array')
     }
     if (!capture || typeof capture !== 'object' || Array.isArray(capture)) {
         throw new TypeError('checkReference requires a capture object')
     }
-    const { floats, displaySpace, width, height } = capture
+    const floats = ownProp(capture, 'floats')
+    const displaySpace = ownProp(capture, 'displaySpace')
+    const width = ownProp(capture, 'width')
+    const height = ownProp(capture, 'height')
     if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
         throw new RangeError(`checkReference requires positive safe integer dimensions (got ${width}x${height})`)
     }
@@ -833,7 +858,7 @@ export function checkReference(reference, capture) {
     for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
             const i = (y * width + x) * 4
-            const expected = reference.expected[reference.expected.length === 1 ? 0 : x]
+            const expected = refExpected[refExpected.length === 1 ? 0 : x]
             const alpha = floats[i + 3]
             const rgb = [0, 1, 2].map(c => (alpha > 0 ? floats[i + c] / alpha : floats[i + c]))
             const errors = [...rgb.map((v, c) => Math.abs(v - expected[c])), Math.abs(alpha - 1)]
@@ -848,8 +873,8 @@ export function checkReference(reference, capture) {
         }
     }
     const ok = canvasCopyMaxError <= REFERENCE_BOUNDS.canvasCopy && displaySpaceMaxError <= REFERENCE_BOUNDS.displaySpace &&
-        outsideSrgb === reference.outsideSrgb
-    return { id: reference.id, ok, canvasCopyMaxError, displaySpaceMaxError, outsideSrgb }
+        outsideSrgb === ownProp(reference, 'outsideSrgb')
+    return { id: ownProp(reference, 'id'), ok, canvasCopyMaxError, displaySpaceMaxError, outsideSrgb }
 }
 
 /** One line for each reference program of a summary that failed its check, or did not render. */
@@ -857,11 +882,13 @@ export function referenceFailures(summary) {
     if (!summary || typeof summary !== 'object' || Array.isArray(summary)) {
         throw new TypeError('referenceFailures requires a summary object')
     }
-    const checked = new Map((summary.references ?? []).map(result => [result.id, result]))
-    return (summary.referenceIds ?? []).flatMap(id => {
+    const rawRefs = ownProp(summary, 'references')
+    const rawRefIds = ownProp(summary, 'referenceIds')
+    const checked = new Map((Array.isArray(rawRefs) ? rawRefs : []).map(result => [ownProp(result, 'id'), result]))
+    return (Array.isArray(rawRefIds) ? rawRefIds : []).flatMap(id => {
         const result = checked.get(id)
         if (!result) return [`Reference program did not render: ${id}`]
-        return result.ok ? [] : [`Reference program failed: ${id} (canvas copy ${result.canvasCopyMaxError}, display space ${result.displaySpaceMaxError}, outside sRGB ${result.outsideSrgb})`]
+        return ownProp(result, 'ok') ? [] : [`Reference program failed: ${id} (canvas copy ${ownProp(result, 'canvasCopyMaxError')}, display space ${ownProp(result, 'displaySpaceMaxError')}, outside sRGB ${ownProp(result, 'outsideSrgb')})`]
     })
 }
 
