@@ -318,6 +318,9 @@
         "shaders/tests/test-unparser.mjs": {
             "role": "generated-module"
         },
+        "shaders/tests/test_agreement_manifest_pin_strict_guards.mjs": {
+            "role": "fixture"
+        },
         "shaders/tests/test_array_literal_additive.mjs": {
             "role": "catalog-reader"
         },

@@ -74,19 +74,22 @@ function scanEffect(effectDir) {
     const result = { glsl: {}, wgsl: {} };
 
     const glslDir = join(effectDir, 'glsl');
-    if (existsSync(glslDir)) {
+    if (existsSync(glslDir) && statSync(glslDir).isDirectory()) {
         for (const name of readdirSync(glslDir)) {
             const fullPath = join(glslDir, name);
             if (!statSync(fullPath).isFile()) continue;
             if (name.endsWith('.glsl')) {
                 const stem = name.slice(0, -5);
+                if (!stem) continue;
                 defineOwn(result.glsl, stem, 'combined');
             } else if (name.endsWith('.vert')) {
                 const stem = name.slice(0, -5);
+                if (!stem) continue;
                 if (!Object.hasOwn(result.glsl, stem)) defineOwn(result.glsl, stem, {});
                 if (result.glsl[stem] && typeof result.glsl[stem] === 'object') result.glsl[stem].v = 1;
             } else if (name.endsWith('.frag')) {
                 const stem = name.slice(0, -5);
+                if (!stem) continue;
                 if (!Object.hasOwn(result.glsl, stem)) defineOwn(result.glsl, stem, {});
                 if (result.glsl[stem] && typeof result.glsl[stem] === 'object') result.glsl[stem].f = 1;
             }
@@ -94,12 +97,13 @@ function scanEffect(effectDir) {
     }
 
     const wgslDir = join(effectDir, 'wgsl');
-    if (existsSync(wgslDir)) {
+    if (existsSync(wgslDir) && statSync(wgslDir).isDirectory()) {
         for (const name of readdirSync(wgslDir)) {
             const fullPath = join(wgslDir, name);
             if (!statSync(fullPath).isFile()) continue;
             if (name.endsWith('.wgsl')) {
                 const stem = name.slice(0, -5);
+                if (!stem) continue;
                 defineOwn(result.wgsl, stem, 1);
             }
         }
@@ -166,13 +170,17 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
 
     for (const namespace of namespaces) {
         const nsDir = join(effectsRoot, namespace);
-        if (!existsSync(nsDir)) continue;
+        if (!existsSync(nsDir) || !statSync(nsDir).isDirectory()) continue;
 
         const entries = readdirSync(nsDir).sort();
         for (const entry of entries) {
             const effectDir = join(nsDir, entry);
             if (!statSync(effectDir).isDirectory()) continue;
-            if (!existsSync(join(effectDir, 'definition.js')) && !existsSync(join(effectDir, 'definition.json'))) continue;
+            const defJsPath = join(effectDir, 'definition.js');
+            const defJsonPath = join(effectDir, 'definition.json');
+            const hasDefJs = existsSync(defJsPath) && statSync(defJsPath).isFile();
+            const hasDefJson = existsSync(defJsonPath) && statSync(defJsonPath).isFile();
+            if (!hasDefJs && !hasDefJson) continue;
 
             const effectId = `${namespace}/${entry}`;
             const effectManifest = scanEffect(effectDir);
@@ -217,8 +225,7 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
                 if (deprecatedBy) effectManifest.deprecatedBy = deprecatedBy;
             }
 
-            const defJsonPath = join(effectDir, 'definition.json');
-            if (existsSync(defJsonPath)) {
+            if (hasDefJson) {
                 try {
                     const rawDef = JSON.parse(readFileSync(defJsonPath, 'utf8'));
                     const rawIncludes = ownProp(rawDef, 'includes');
