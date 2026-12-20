@@ -18,6 +18,7 @@ const testEntries = [
   { file: 'test/constants.test.js', parity: false },
   { file: 'shaders/tests/test_portable_cli_guards.mjs', parity: false },
   { file: 'shaders/tests/test_portable_workspace_manifest_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_composition_packages.mjs', parity: false },
   { file: 'shaders/tests/test_w25_noise_range_guards.mjs', parity: false },
   { file: 'shaders/tests/test_loop_seam_guards.mjs', parity: false },
   { file: 'shaders/tests/test_site_serve_guards.mjs', parity: false },

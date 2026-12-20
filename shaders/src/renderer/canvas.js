@@ -19,23 +19,24 @@
  * renderer.start();
  */
 
-import { registerOp } from '../lang/ops.js'
+import { ops, registerOp, withOpsMap } from '../lang/ops.js'
 import { lex } from '../lang/lexer.js'
 import { parse } from '../lang/parser.js'
 import { unparse } from '../lang/unparser.js'
 import { setProgramSeed } from '../lang/seeding.js'
 import { registerParamAliases } from '../lang/paramAliases.js'
 import { registerEffectAlias } from '../lang/effectAliases.js'
-import { registerStarterOps, validate } from '../lang/validator.js'
+import { getStarterOps, registerStarterOps, validate, withStarterOps } from '../lang/validator.js'
+import { listSteps } from '../lang/transform.js'
 import { createRuntime, compileGraph, compileGraphFor, swapGraph } from '../runtime/compiler.js'
 import { isRuntimeIntegerFunction } from '../runtime/pipeline.js'
 import { createPointView } from './point-view.js'
 import { createGaussianEditor, createGaussianView, gaussianEdit } from './gaussian-editor.js'
 import { WebGPUBackend } from '../runtime/backends/webgpu.js'
 import { resolveSoftwareRendering } from './software-rendering.js'
-import { registerEffect, getEffect, unregisterEffect } from '../runtime/registry.js'
+import { getAllEffects, registerEffect, getEffect, unregisterEffect, withEffectsMap } from '../runtime/registry.js'
 import { Effect } from '../runtime/effect.js'
-import { mergeIntoEnums } from '../lang/enums.js'
+import globalEnums, { createIsolatedEnumStore, mergeIntoEnums, mergeIntoIsolatedEnumStore, withEnumsStore } from '../lang/enums.js'
 import { DISCRETE_INT_LIMIT, coerceDiscreteInt } from '../lang/discrete-int.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager } from '../runtime/external-input.js'
@@ -50,6 +51,7 @@ import { defaultCapabilityRegistry } from '../portable/capabilities.js'
 import { abortPortableEffect, instantiatePortableEffect } from '../portable/instantiate.js'
 import { loadPortablePackage } from '../portable/package.js'
 import { resolvePackageIncludes, scanIncludeDirectives } from '../portable/includes.js'
+import { checkComposition, compareEngineVersion, compositionDigest, effectFileMap, isImageBytes } from '../portable/workspace.js'
 import {
     createLegacyEdition,
     extractShadersPragma,
@@ -463,6 +465,10 @@ export class CanvasRenderer {
         this._legacyShadersProvider = ownProp(opts, 'legacyShadersProvider') || null
         this._legacyEditions = new Map()
 
+        // Isolated composition scope support (workspace v2 packages).
+        this._compositionScopes = new WeakMap()
+        this._currentScope = null
+
         // Callbacks
         this._onFrame = ownProp(opts, 'onFrame') || null
         this._onFPS = ownProp(opts, 'onFPS') || null
@@ -718,7 +724,7 @@ export class CanvasRenderer {
             // Recompile current DSL if we had one
             if (this._rebuildsAfterContextLoss()) {
                 try {
-                    const restoredPipeline = await this.compile(this._currentDsl)
+                    const restoredPipeline = await this.compile(this._currentDsl, this._currentScope ? { scope: this._currentScope } : {})
                     if (!this._isLifecycleCurrent(restorationGeneration) ||
                         !restoredPipeline || this._pipeline !== restoredPipeline) {
                         return
@@ -825,7 +831,7 @@ export class CanvasRenderer {
                 if (this._isDisposed || !this._isLifecycleCurrent(generation) ||
                     !this._isContextLost || canvas !== this._canvas || !this._rebuildsAfterContextLoss()) return null
                 try {
-                    return await this._compile(this._currentDsl)
+                    return await this._compile(this._currentDsl, this._currentScope ? { scope: this._currentScope } : {})
                 } catch (err) {
                     console.error(`[Canvas] Failed to rebuild pipeline after context loss: ${formatRecoveryError(err)}`)
                     if (this._onError) {
@@ -1172,6 +1178,8 @@ export class CanvasRenderer {
      * @returns {Promise<object|null>} The compile result
      */
     async setSeed(seed) {
+        const scope = this._currentScope
+        const scopeRecord = scope ? this._compositionScopes.get(scope) : null
         const pragmaVersion = extractShadersPragma(this._currentDsl)
         const legacyEdition = pragmaVersion
             ? await this._ensureLegacyEditionForDsl(pragmaVersion, this._currentDsl)
@@ -1184,10 +1192,11 @@ export class CanvasRenderer {
                     (namespace ? getEffect(`${namespace}/${name}`) || getEffect(`${namespace}.${name}`) : null)
             })
         }
+        const buildWithScope = () => this._withCompositionScope(scopeRecord, buildSeededDsl)
         const dsl = legacyEdition
-            ? withLegacyEdition(legacyEdition, buildSeededDsl, { userEffects: this._loadedEffects })
-            : buildSeededDsl()
-        return this.compile(dsl)
+            ? withLegacyEdition(legacyEdition, buildWithScope, { userEffects: this._loadedEffects })
+            : buildWithScope()
+        return this.compile(dsl, scope ? { scope } : {})
     }
 
     // =========================================================================
@@ -2488,6 +2497,7 @@ export class CanvasRenderer {
         this._cameraRefusing = false
 
         if (!this._pipeline) {
+            this._commitCurrentScope(null, null)
             if (resetCanvas) {
                 this.resetCanvas()
             }
@@ -2503,6 +2513,8 @@ export class CanvasRenderer {
             oldPipeline.dispose({ loseContext })
         } catch (err) {
             console.warn('Failed to dispose pipeline', err)
+        } finally {
+            this._commitCurrentScope(null, null)
         }
 
         if (resetCanvas) {
@@ -2523,19 +2535,31 @@ export class CanvasRenderer {
      * @returns {Promise<object>} The created pipeline
      */
     async compile(dsl, options = {}) {
+        const opts = (options && typeof options === 'object') ? options : {}
+        const scope = ownProp(opts, 'scope')
+        const scopeRecord = scope ? this._resolveCompositionScope(scope) : null
+        if (scopeRecord) {
+            scopeRecord.refCount += 1
+        }
         const generation = this._lifecycleGeneration ?? 0
         return this._queueCompile(async () => {
-            if (!this._isLifecycleCurrent(generation)) return null
-            const wasDisposed = this._isDisposed
-            this._isDisposed = false
             try {
-                return await this._compile(dsl, options)
-            } catch (error) {
-                if (wasDisposed && this._isLifecycleCurrent(generation) && !this._pipeline) {
-                    this._isDisposed = true
-                    this._clearContextRecovery()
+                if (!this._isLifecycleCurrent(generation)) return null
+                const wasDisposed = this._isDisposed
+                this._isDisposed = false
+                try {
+                    return await this._compile(dsl, options)
+                } catch (error) {
+                    if (wasDisposed && this._isLifecycleCurrent(generation) && !this._pipeline) {
+                        this._isDisposed = true
+                        this._clearContextRecovery()
+                    }
+                    throw error
                 }
-                throw error
+            } finally {
+                if (scopeRecord) {
+                    scopeRecord.refCount = Math.max(0, scopeRecord.refCount - 1)
+                }
             }
         })
     }
@@ -2598,6 +2622,8 @@ export class CanvasRenderer {
     async _compileSource(dsl, options = {}) {
         const opts = (options && typeof options === 'object') ? options : {}
         const shaderOverrides = ownProp(opts, 'shaderOverrides')
+        const scope = ownProp(opts, 'scope') || null
+        const scopeRecord = scope ? this._resolveCompositionScope(scope) : null
         const lifecycleGeneration = this._lifecycleGeneration ?? 0
 
         // A lost context that the browser has not restored cannot compile;
@@ -2626,9 +2652,10 @@ export class CanvasRenderer {
         // Compile once, here: the graph tells us whether this is a scene
         // program, and is then handed to createRuntime so the pipeline is built
         // from it rather than from a second compile of the same source.
+        const compileInitialGraph = () => this._withCompositionScope(scopeRecord, () => compileGraph(dsl, { shaderOverrides }))
         const graph = legacyEdition
-            ? withLegacyEdition(legacyEdition, () => compileGraph(dsl, { shaderOverrides }), { userEffects: this._loadedEffects })
-            : compileGraph(dsl, { shaderOverrides })
+            ? withLegacyEdition(legacyEdition, compileInitialGraph, { userEffects: this._loadedEffects })
+            : compileInitialGraph()
         if (legacyEdition) {
             // Snapshot the edition's effect lookup (plus any user.* portable effects)
             // onto the graph so runtime resize/regen/recovery never hits 2.x globals.
@@ -2639,7 +2666,16 @@ export class CanvasRenderer {
                 editionLookup.set(`user.${func}`, eff.instance)
                 editionLookup.set(`user/${func}`, eff.instance)
             }
+            if (scopeRecord) {
+                for (const [key, value] of scopeRecord.effects) editionLookup.set(key, value)
+                graph.scopedInstances = new Set(scopeRecord.instances)
+            }
             graph.effectRegistry = editionLookup
+        } else if (scopeRecord) {
+            const scopedLookup = new Map(getAllEffects())
+            for (const [key, value] of scopeRecord.effects) scopedLookup.set(key, value)
+            graph.effectRegistry = scopedLookup
+            graph.scopedInstances = new Set(scopeRecord.instances)
         }
 
         // Prepare scene state without replacing the active scene. Compilation
@@ -2677,6 +2713,7 @@ export class CanvasRenderer {
                 return null
             }
             this._pipeline = initialPipeline
+            this._commitCurrentScope(scope, scopeRecord)
             this._pipeline.setLoopDuration?.(this._loopDuration)
             this._pipeline.setLoopRunning?.(this._isRunning)
             if (this._tileRegion) {
@@ -2700,11 +2737,15 @@ export class CanvasRenderer {
                 // running graph. A rejected shader throws here and leaves the
                 // accepted graph, its programs and its surfaces in place, so
                 // the next frames render the accepted program.
+                const compileCandidateGraph = () => this._withCompositionScope(scopeRecord, () => compileGraphFor(compilationPipeline, dsl, { shaderOverrides, graph }))
                 const newGraph = legacyEdition
-                    ? withLegacyEdition(legacyEdition, () => compileGraphFor(compilationPipeline, dsl, { shaderOverrides, graph }), { userEffects: this._loadedEffects })
-                    : compileGraphFor(compilationPipeline, dsl, { shaderOverrides, graph })
+                    ? withLegacyEdition(legacyEdition, compileCandidateGraph, { userEffects: this._loadedEffects })
+                    : compileCandidateGraph()
                 if (newGraph && graph?.effectRegistry) {
                     newGraph.effectRegistry = graph.effectRegistry
+                }
+                if (newGraph && graph?.scopedInstances) {
+                    newGraph.scopedInstances = graph.scopedInstances
                 }
                 // The accepted graph's programs, which a refused candidate gives back:
                 // the candidate's programs can share their ids.
@@ -2746,6 +2787,7 @@ export class CanvasRenderer {
                         }
                     } else if (newGraph) {
                         releaseReplacedAccepted({ recycle: true })
+                        this._commitCurrentScope(scope, scopeRecord)
                     }
                 } finally {
                     if (retainedPrograms && backend._retainedPrograms === retainedPrograms) {
@@ -2809,6 +2851,7 @@ export class CanvasRenderer {
                         return null
                     }
                     this._pipeline = replacementPipeline
+                    this._commitCurrentScope(scope, scopeRecord)
                     this._pipeline.setLoopDuration?.(this._loopDuration)
                     this._pipeline.setLoopRunning?.(this._isRunning)
                     if (this._tileRegion) {
@@ -3475,11 +3518,136 @@ export class CanvasRenderer {
      * @param {object} [options.host] - Host services that providers may use
      * @returns {Promise<object>} Cached user effect with an Effect instance
      */
+    _createCompositionStore() {
+        return {
+            effects: new Map(),
+            ops: Object.create(null),
+            starterOps: new Set(),
+            enumStore: createIsolatedEnumStore({}),
+            _cachedEnumBase: null,
+            _cachedEnumStore: null,
+            instances: new Set(),
+            functions: [],
+            byFunc: new Map(),
+            refCount: 0,
+            disposed: false,
+        }
+    }
+
+    /** @private Resolve and verify a composition scope handle belongs to this renderer and is live. */
+    _resolveCompositionScope(handle) {
+        const store = this._compositionScopes.get(handle)
+        if (!store || store.disposed) {
+            const error = new Error(store?.disposed
+                ? `Composition scope "${handle?.id ?? ''}" has been disposed`
+                : 'Unknown composition scope handle for this renderer')
+            error.code = store?.disposed ? 'scope-disposed' : 'unknown-scope'
+            throw error
+        }
+        return store
+    }
+
+    /** @private Swap the renderer's accepted composition scope refcount. */
+    _commitCurrentScope(nextHandle, nextStore) {
+        const prevHandle = this._currentScope
+        const prevStore = prevHandle ? this._compositionScopes.get(prevHandle) : null
+        if (prevStore === nextStore) {
+            this._currentScope = nextStore ? nextHandle : null
+            return
+        }
+        if (nextStore) {
+            nextStore.refCount += 1
+        }
+        this._currentScope = nextStore ? nextHandle : null
+        if (prevStore) {
+            prevStore.refCount = Math.max(0, prevStore.refCount - 1)
+        }
+    }
+
+    /** @private Run `fn` synchronously with an isolated composition scope layered over active registries. */
+    _withCompositionScope(store, fn) {
+        if (!store) return fn()
+        if (store.disposed) {
+            const error = new Error('Composition scope has been disposed')
+            error.code = 'scope-disposed'
+            throw error
+        }
+        const mergedEffects = new Map(getAllEffects())
+        for (const [key, value] of store.effects) mergedEffects.set(key, value)
+        const mergedOps = Object.create(null)
+        for (const key of Reflect.ownKeys(ops)) mergedOps[key] = ops[key]
+        for (const key of Object.keys(store.ops)) mergedOps[key] = store.ops[key]
+        const mergedStarterOps = new Set([...getStarterOps(), ...store.starterOps])
+        const hasScopedEnums = Object.keys(store.enumStore.mutable).length > 0
+        let activeEnumStore = null
+        if (hasScopedEnums) {
+            if (store._cachedEnumBase !== globalEnums || !store._cachedEnumStore) {
+                const merged = createIsolatedEnumStore(globalEnums)
+                mergeIntoIsolatedEnumStore(merged, store.enumStore.mutable)
+                store._cachedEnumBase = globalEnums
+                store._cachedEnumStore = merged
+            }
+            activeEnumStore = store._cachedEnumStore
+        }
+        const run = () => withEffectsMap(mergedEffects, () =>
+            withOpsMap(mergedOps, () =>
+                withStarterOps(mergedStarterOps, fn)
+            )
+        )
+        return activeEnumStore ? withEnumsStore(activeEnumStore, run) : run()
+    }
+
+    /** @private Normalize an explicit backend selector to `'glsl'` or `'wgsl'`. */
+    _normalizeBackendLanguage(backend) {
+        if (backend === 'glsl' || backend === 'webgl2') return 'glsl'
+        if (backend === 'wgsl' || backend === 'webgpu') return 'wgsl'
+        return null
+    }
+
+    /** @private Map an Error from effect validation/registration to diagnostic entries under a prefix. */
+    _diagnosticsWithPrefix(error, prefix) {
+        if (Array.isArray(error?.diagnostics) && error.diagnostics.length > 0) {
+            return error.diagnostics.map(entry => ({
+                code: entry.code || 'invalid-effect',
+                path: entry.path ? `${prefix}/${entry.path}` : prefix,
+                message: entry.message || String(error),
+            }))
+        }
+        return [{
+            code: error?.code || 'invalid-effect',
+            path: prefix,
+            message: error?.message || String(error),
+        }]
+    }
+
+    /** @private Build manifest lookup map `ns/func -> ns/id`. */
+    _manifestFuncMap(manifest) {
+        const byNsFunc = new Map()
+        for (const [id, entry] of Object.entries(manifest || {})) {
+            const slash = id.indexOf('/')
+            if (slash < 0) continue
+            const ns = id.slice(0, slash)
+            const funcName = typeof entry?.func === 'string' && entry.func ? entry.func : id.slice(slash + 1)
+            byNsFunc.set(`${ns}/${funcName}`, id)
+        }
+        return byNsFunc
+    }
+
     async registerPortableEffect(definition, options) {
+        return this._validateAndRegisterEffect(definition, options, null, { instantiate: true })
+    }
+
+    /**
+     * Validate and register a portable effect either globally (`targetStore === null`)
+     * or into an isolated composition store.
+     * @private
+     */
+    async _validateAndRegisterEffect(definition, options, targetStore, { instantiate = true } = {}) {
         const opts = (options && typeof options === 'object') ? options : {}
         const capabilities = ownProp(opts, 'capabilities')
         const host = ownProp(opts, 'host')
         const files = ownProp(opts, 'files')
+        const explicitBackend = ownProp(opts, 'backend')
         const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
         const fail = message => { throw new Error(`Portable effect: ${message}`) }
         if (!isRecord(definition)) fail('expected a definition object')
@@ -3497,7 +3665,7 @@ export class CanvasRenderer {
         definition = normalized.definition
         // A declared capability is behavior the effect needs from the host's
         // providers. A legacy package has no capabilities, and registers as before.
-        const declaresCapabilities = normalized.profile === 'v2' &&
+        const declaresCapabilities = instantiate && normalized.profile === 'v2' &&
             Array.isArray(definition.capabilities) && definition.capabilities.length > 0
         const { namespace, passes, shaders, globals, starter } = definition
         const func = definition.func ?? definition.name
@@ -3646,8 +3814,9 @@ export class CanvasRenderer {
         // The backend is certain once a pipeline runs, and before that when
         // WebGL2 is preferred, which has no fallback. A preferred WebGPU may
         // still fall back to WebGL2, so it is judged at compile time.
+        const explicitLang = this._normalizeBackendLanguage(explicitBackend)
         const pipelineBackend = this._pipeline?.backend?.getName?.()
-        const running = pipelineBackend ? this.backend : (this.preferredBackend === 'glsl' ? 'glsl' : null)
+        const running = explicitLang ?? (pipelineBackend ? this.backend : (this.preferredBackend === 'glsl' ? 'glsl' : null))
         const uncovered = running ? passes.find(pass => !covers[running](stagesOf(pass.program))) : undefined
         if (uncovered) {
             refuse('missing-backend', `shaders/${uncovered.program}`,
@@ -3668,7 +3837,13 @@ export class CanvasRenderer {
         for (const field of ['outputTex', 'outputXyz', 'outputVel', 'outputRgba']) {
             if (definition[field] !== undefined && !hasSource(definition[field])) fail(`${field} must be a nonempty texture name`)
         }
-        if (getEffect(`user.${func}`) || getEffect(`user/${func}`)) fail(`user.${func} is already registered`)
+        if (targetStore) {
+            if (targetStore.effects.has(`user.${func}`) || targetStore.effects.has(`user/${func}`)) {
+                fail(`user.${func} is already registered`)
+            }
+        } else if (getEffect(`user.${func}`) || getEffect(`user/${func}`)) {
+            fail(`user.${func} is already registered`)
+        }
 
         // A package that declares capabilities is composed from its providers,
         // which are all resolved, and its declarations checked against their
@@ -3684,6 +3859,34 @@ export class CanvasRenderer {
         instance.starter = starter ?? !passes.some(pass =>
             Object.values(pass.inputs || {}).some(input => pipelineInputs.includes(input)))
         const effect = { namespace: 'user', name: func, instance }
+        if (targetStore) {
+            let choices
+            try {
+                withEffectsMap(targetStore.effects, () => {
+                    withOpsMap(targetStore.ops, () => {
+                        const previousBare = getEffect(func)
+                        try {
+                            choices = this.registerEffectWithRuntime(effect)
+                        } finally {
+                            if (previousBare === undefined) unregisterEffect(func)
+                            else registerEffect(func, previousBare)
+                        }
+                    })
+                })
+                if (choices && Object.keys(choices).length > 0) {
+                    mergeIntoIsolatedEnumStore(targetStore.enumStore, choices)
+                    targetStore._cachedEnumBase = null
+                    targetStore._cachedEnumStore = null
+                }
+            } catch (error) {
+                if (declaresCapabilities) abortPortableEffect(instance)
+                throw error
+            }
+            if (instance.starter) targetStore.starterOps.add(`user.${func}`)
+            targetStore.instances.add(instance)
+            targetStore.functions.push(func)
+            return effect
+        }
         // Portable effects belong to user.*; preserve a built-in's bare lookup.
         const previousBare = getEffect(func)
         let choices
@@ -3703,6 +3906,372 @@ export class CanvasRenderer {
         if (instance.starter) registerStarterOps([`user.${func}`])
         this._loadedEffects.set(`user/${func}`, effect)
         return effect
+    }
+
+    /**
+     * Validate a composition workspace (v1 or v2) without mutating global registries
+     * or instantiating capability providers.
+     *
+     * @param {object} workspace - Parsed workspace object
+     * @param {object} [options]
+     * @param {string} [options.engineVersion] - Host release version (required for v2)
+     * @param {string} [options.backend] - Target backend language ('glsl'|'webgl2'|'wgsl'|'webgpu')
+     * @returns {Promise<Array<{code: string, path: string, message: string}>>}
+     */
+    async validateComposition(workspace, options = {}) {
+        const opts = (options && typeof options === 'object') ? options : {}
+        const engineVersion = ownProp(opts, 'engineVersion')
+        const backend = ownProp(opts, 'backend')
+        const skipEngineCheck = Boolean(ownProp(opts, 'skipEngineCheck'))
+
+        if (!skipEngineCheck && workspace?.version === 2) {
+            if (typeof engineVersion !== 'string' || !engineVersion) {
+                return [{
+                    code: 'engine-mismatch',
+                    path: 'engine.noisemaker',
+                    message: 'host engineVersion is required to validate a version 2 workspace',
+                }]
+            }
+            const comparison = compareEngineVersion(engineVersion, workspace.engine?.noisemaker)
+            if (!comparison.ok) {
+                return [{
+                    code: 'engine-mismatch',
+                    path: 'engine.noisemaker',
+                    message: comparison.reason,
+                }]
+            }
+        }
+
+        const offlineDiagnostics = checkComposition(workspace, backend !== undefined ? { backend } : {})
+        if (offlineDiagnostics.length > 0) return offlineDiagnostics
+
+        const dsl = workspace.composition.dsl
+        let ast
+        try {
+            ast = parse(lex(dsl))
+        } catch (error) {
+            return [{
+                code: 'compile-error',
+                path: 'composition.dsl',
+                message: error?.message || String(error),
+            }]
+        }
+
+        const manifest = this._manifest || {}
+        const byNsFunc = this._manifestFuncMap(manifest)
+        const searchNamespaces = ast.namespace?.searchOrder || []
+        const refNames = new Set()
+        const visitRefs = (node) => {
+            if (!node || typeof node !== 'object') return
+            if (node.type === 'Call' && typeof node.name === 'string') {
+                if (node.namespace?.name && !node.name.includes('.')) {
+                    refNames.add(`${node.namespace.name}.${node.name}`)
+                } else {
+                    refNames.add(node.name)
+                }
+            } else if (node.type === 'Ident' && typeof node.name === 'string') {
+                refNames.add(node.name)
+            }
+            for (const val of Object.values(node)) {
+                if (Array.isArray(val)) val.forEach(visitRefs)
+                else if (val && typeof val === 'object') visitRefs(val)
+            }
+        }
+        visitRefs(ast)
+
+        const toLoad = new Set()
+        for (const refName of refNames) {
+            if (refName.startsWith('user.')) continue
+            if (refName.includes('.')) {
+                const [ns, name] = refName.split('.')
+                const candidate = `${ns}/${name}`
+                if (Object.hasOwn(manifest, candidate)) toLoad.add(candidate)
+                else if (byNsFunc.has(candidate)) toLoad.add(byNsFunc.get(candidate))
+                continue
+            }
+            for (const ns of searchNamespaces) {
+                const candidate = `${ns}/${refName}`
+                if (Object.hasOwn(manifest, candidate)) {
+                    toLoad.add(candidate)
+                    break
+                }
+                if (byNsFunc.has(candidate)) {
+                    toLoad.add(byNsFunc.get(candidate))
+                    break
+                }
+            }
+        }
+        if (toLoad.size > 0) {
+            await this.loadEffects([...toLoad])
+        }
+
+        const tempStore = this._createCompositionStore()
+        const funcToEffectId = new Map()
+        for (const member of workspace.effects) {
+            const files = effectFileMap(member)
+            const loaded = loadPortablePackage(files, backend !== undefined ? { backend } : {})
+            if (loaded.diagnostics.length > 0) {
+                return loaded.diagnostics.map(entry => ({
+                    code: entry.code,
+                    path: entry.path ? `effects/${member.id}/${entry.path}` : `effects/${member.id}`,
+                    message: entry.message,
+                }))
+            }
+            let registered
+            try {
+                registered = await this._validateAndRegisterEffect(
+                    { ...loaded.definition, shaders: loaded.shaders },
+                    { files, backend },
+                    tempStore,
+                    { instantiate: false }
+                )
+            } catch (error) {
+                return this._diagnosticsWithPrefix(error, `effects/${member.id}`)
+            }
+            funcToEffectId.set(registered.instance.func, member.id)
+        }
+
+        let compiled
+        try {
+            compiled = this._withCompositionScope(tempStore, () => validate(parse(lex(dsl))))
+        } catch (error) {
+            return [{
+                code: 'compile-error',
+                path: 'composition.dsl',
+                message: error?.message || String(error),
+            }]
+        }
+        const compileErrors = Array.isArray(compiled?.diagnostics)
+            ? compiled.diagnostics.filter(d => !d.severity || d.severity === 'error')
+            : []
+        if (compileErrors.length > 0) {
+            return compileErrors.map(entry => ({
+                code: 'compile-error',
+                path: 'composition.dsl',
+                message: entry.message || String(entry),
+            }))
+        }
+
+        const diagnostics = []
+        const declaredIds = new Set(workspace.composition.effectIds)
+        const usedIds = new Set()
+        const steps = listSteps(compiled)
+        for (const step of steps) {
+            if (step.kind === 'builtin') continue
+            const opName = step.effectName
+            if (typeof opName !== 'string' || !opName) continue
+            if (opName.startsWith('user.') || opName.startsWith('user/')) {
+                const func = opName.slice(5)
+                const memberId = funcToEffectId.get(func)
+                if (!memberId || !declaredIds.has(memberId)) {
+                    diagnostics.push({
+                        code: 'undeclared-dependency',
+                        path: 'composition.effectIds',
+                        message: `composition step uses ${opName} without declaring it in composition.effectIds`,
+                    })
+                } else {
+                    usedIds.add(memberId)
+                }
+                continue
+            }
+            const slashOp = opName.replace('.', '/')
+            const knownInManifest = Object.hasOwn(manifest, slashOp) || byNsFunc.has(slashOp)
+            const knownRegistered = Boolean(getEffect(opName) || getEffect(slashOp))
+            if (!knownInManifest && !knownRegistered) {
+                diagnostics.push({
+                    code: 'unknown-effect',
+                    path: 'composition.dsl',
+                    message: `composition step references unknown effect ${opName}`,
+                })
+            }
+        }
+        for (const effectId of declaredIds) {
+            if (!usedIds.has(effectId)) {
+                diagnostics.push({
+                    code: 'unused-dependency',
+                    path: 'composition.effectIds',
+                    message: `declared effect ${effectId} is not used by composition.dsl`,
+                })
+            }
+        }
+
+        if (workspace.version === 2 && Object.hasOwn(workspace.composition, 'media')) {
+            for (const entry of workspace.composition.media) {
+                const matchingStep = steps.find(step =>
+                    step.kind !== 'builtin' && typeof step.args?._id === 'string' && step.args._id === entry.id
+                )
+                const effectDef = matchingStep
+                    ? this._withCompositionScope(tempStore, () =>
+                        getEffect(matchingStep.effectName) || getEffect(matchingStep.effectName.replace('.', '/'))
+                    )
+                    : null
+                if (!matchingStep || !effectDef || typeof effectDef.externalTexture !== 'string' || !effectDef.externalTexture) {
+                    diagnostics.push({
+                        code: 'unbound-media',
+                        path: `composition.media/${entry.id}`,
+                        message: `media binding "${entry.id}" does not match a step with an externalTexture effect`,
+                    })
+                }
+            }
+        }
+
+        return diagnostics
+    }
+
+    /**
+     * Register all member effects of a workspace into an isolated composition scope.
+     * Global registries are not mutated. Returns a handle with `{ id, digest, functions, dispose() }`.
+     *
+     * @param {object} workspace - Parsed workspace object
+     * @param {object} [options]
+     * @param {object} [options.capabilities] - Capability provider registry
+     * @param {object} [options.host] - Host services passed to providers
+     * @param {string} [options.engineVersion] - Host release version (required for v2)
+     * @param {string} [options.backend] - Target backend language override
+     */
+    async registerComposition(workspace, options = {}) {
+        const opts = (options && typeof options === 'object') ? options : {}
+        const capabilities = ownProp(opts, 'capabilities')
+        const host = ownProp(opts, 'host')
+        const engineVersion = ownProp(opts, 'engineVersion')
+        const backend = ownProp(opts, 'backend')
+
+        if (workspace?.version === 2) {
+            if (typeof engineVersion !== 'string' || !engineVersion) {
+                const error = new Error('Composition: host engineVersion is required for version 2 workspace')
+                error.code = 'engine-mismatch'
+                error.diagnostics = [{
+                    code: 'engine-mismatch',
+                    path: 'engine.noisemaker',
+                    message: 'host engineVersion is required to register a version 2 workspace',
+                }]
+                throw error
+            }
+            const comparison = compareEngineVersion(engineVersion, workspace.engine?.noisemaker)
+            if (!comparison.ok) {
+                const error = new Error(`Composition: ${comparison.reason}`)
+                error.code = 'engine-mismatch'
+                error.diagnostics = [{
+                    code: 'engine-mismatch',
+                    path: 'engine.noisemaker',
+                    message: comparison.reason,
+                }]
+                throw error
+            }
+        }
+
+        const offlineDiagnostics = checkComposition(workspace, backend !== undefined ? { backend } : {})
+        if (offlineDiagnostics.length > 0) {
+            const error = new Error(`Composition: ${offlineDiagnostics.map(d => `${d.message} (${d.path})`).join('; ')}`)
+            error.diagnostics = offlineDiagnostics
+            throw error
+        }
+
+        const store = this._createCompositionStore()
+        const instantiated = []
+        try {
+            for (const member of workspace.effects) {
+                const files = effectFileMap(member)
+                const loaded = loadPortablePackage(files, backend !== undefined ? { backend } : {})
+                if (loaded.diagnostics.length > 0) {
+                    const error = new Error(`Composition: ${loaded.diagnostics.map(d => `${d.message} (${d.path})`).join('; ')}`)
+                    error.diagnostics = loaded.diagnostics.map(d => ({
+                        code: d.code,
+                        path: d.path ? `effects/${member.id}/${d.path}` : `effects/${member.id}`,
+                        message: d.message,
+                    }))
+                    throw error
+                }
+                const registered = await this._validateAndRegisterEffect(
+                    { ...loaded.definition, shaders: loaded.shaders },
+                    { capabilities, host, files, backend },
+                    store,
+                    { instantiate: true }
+                )
+                instantiated.push(registered.instance)
+            }
+        } catch (error) {
+            for (const instance of instantiated) {
+                try {
+                    abortPortableEffect(instance)
+                } catch (abortError) {
+                    console.warn('Failed to abort portable effect during composition rollback', abortError)
+                }
+            }
+            store.disposed = true
+            store.effects.clear()
+            store.instances.clear()
+            throw error
+        }
+
+        const digest = compositionDigest(workspace)
+        const functions = Object.freeze([...store.functions])
+        const handle = {
+            id: workspace.id,
+            digest,
+            functions,
+            dispose: () => {
+                if (store.disposed) return
+                if (store.refCount > 0) {
+                    const error = new Error(`Composition scope "${workspace.id}" is in use and cannot be disposed`)
+                    error.code = 'scope-in-use'
+                    throw error
+                }
+                store.disposed = true
+                store.effects.clear()
+                store.instances.clear()
+                this._compositionScopes.delete(handle)
+            },
+        }
+        this._compositionScopes.set(handle, store)
+        return handle
+    }
+
+    /**
+     * Upload all `composition.media` binary image assets into the active pipeline.
+     * Pre-validates every binding and image magic header before decoding or uploading any asset.
+     *
+     * @param {object} workspace - Parsed version 2 workspace object
+     */
+    async applyCompositionMedia(workspace) {
+        if (!workspace || workspace.version !== 2 || !Object.hasOwn(workspace.composition || {}, 'media')) {
+            return
+        }
+        const mediaEntries = workspace.composition.media
+        if (!Array.isArray(mediaEntries) || mediaEntries.length === 0) return
+
+        const mediaSteps = this.getMediaSteps()
+        const resolved = []
+        for (const entry of mediaEntries) {
+            const asset = Object.hasOwn(workspace.assets || {}, entry.asset) ? workspace.assets[entry.asset] : null
+            if (!asset || asset.encoding !== 'binary' || !isImageBytes(asset.data)) {
+                const error = new Error(`Composition media asset "${entry.asset}" for "${entry.id}" must be PNG, JPEG, GIF, or WebP binary bytes`)
+                error.code = 'invalid-media-asset'
+                throw error
+            }
+            const step = mediaSteps.find(candidate => this.keyOf(entry.id, candidate.uniform) === candidate.textureId)
+            if (!step) {
+                const error = new Error(`Composition media binding "${entry.id}" does not match any media step in the current program`)
+                error.code = 'unbound-media'
+                throw error
+            }
+            resolved.push({ entry, asset, step })
+        }
+
+        const decoded = []
+        for (const item of resolved) {
+            const bitmap = await createImageBitmap(new Blob([item.asset.data]))
+            decoded.push({ ...item, bitmap })
+        }
+
+        const stepParameterValues = {}
+        for (const { bitmap, step } of decoded) {
+            this.updateTextureFromSource(step.textureId, bitmap)
+            stepParameterValues[`step_${step.stepIndex}`] = { imageSize: [bitmap.width, bitmap.height] }
+        }
+        if (Object.keys(stepParameterValues).length > 0) {
+            this.applyStepParameterValues(stepParameterValues)
+        }
     }
 
     /**

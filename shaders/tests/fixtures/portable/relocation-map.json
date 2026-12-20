@@ -240,9 +240,6 @@
         "shaders/portable/fixtures/two-effect-workspace.json": {
             "role": "portable-package"
         },
-        "shaders/portable/workspace.mjs": {
-            "role": "portable-package"
-        },
         "shaders/scripts/generate-effect-strings.mjs": {
             "role": "generated-module"
         },
@@ -274,6 +271,9 @@
             "role": "engine-module"
         },
         "shaders/src/portable/package.js": {
+            "role": "portable-package"
+        },
+        "shaders/src/portable/workspace.js": {
             "role": "portable-package"
         },
         "shaders/src/renderer/canvas.js": {
@@ -341,6 +341,9 @@
         },
         "shaders/tests/test_classic_filter_invariants.mjs": {
             "role": "generated-module"
+        },
+        "shaders/tests/test_composition_packages.mjs": {
+            "role": "portable-package"
         },
         "shaders/tests/test_contract_graph_shape.mjs": {
             "role": "generated-module"

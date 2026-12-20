@@ -513,13 +513,15 @@ searched:
 Multi-Effect Workspaces
 -----------------------
 
-The workspace module at ``shaders/portable/workspace.mjs`` (originating in
-`workspace.mjs
-<https://github.com/noisefactorllc/portable/blob/486543b4a993f56f1f57d691dc11124c70c3db12/workspace.mjs>`_)
-defines workspace version 1: an enclosing JSON format, independent of the
-effect format version. Individual effect packages keep their original files
-and definitions. This is a data contract; consumers still need compiler and
-renderer validation before accepting an edited composition.
+The workspace module lives at ``shaders/src/portable/workspace.js`` and is
+re-exported from ``shaders/portable/workspace.mjs`` and ``shaders/src/index.js``
+(originating in `workspace.mjs
+<https://github.com/noisefactorllc/portable/blob/486543b4a993f56f1f57d691dc11124c70c3db12/workspace.mjs>`_).
+It defines workspace version 1 and composition package version 2: an enclosing
+format, independent of the effect format version. Individual effect packages
+keep their original files and definitions. This is a data contract; consumers
+still need compiler and renderer validation before accepting an edited
+composition.
 
 .. list-table::
    :header-rows: 1
@@ -530,17 +532,19 @@ renderer validation before accepting an edited composition.
    * - ``format``
      - ``"noisefactor-workspace"``
    * - ``version``
-     - ``1``
+     - ``1`` or ``2``
    * - ``id``
      - Stable workspace identity
    * - ``revision``
      - Nonnegative safe integer; starts at 0
+   * - ``engine`` (v2)
+     - ``{ noisemaker }``: pinned release version ``MAJOR.MINOR.PATCH[-prerelease]``
    * - ``effects``
      - Array of ``{ id, files }`` portable packages
    * - ``assets``
      - Workspace-level encoded file map
    * - ``composition``
-     - ``{ dsl, effectIds }``: program and authored dependencies
+     - ``{ dsl, effectIds, media? }``: program, authored dependencies, and (v2, optional) media bindings ``[{ id, asset }]``
 
 Each effect carries ``definition.json`` and at least one GLSL or WGSL shader.
 A complete two-effect fixture is
@@ -584,11 +588,33 @@ The browser-compatible module exports:
   assets. ``serializeWorkspace`` refuses a workspace with binary files.
 - ``packWorkspace(workspace)`` and ``unpackWorkspace(bytes)``: validate and
   round-trip any workspace, binary files included, as a packed workspace: a
-  ZIP archive of stored entries holding ``workspace.json`` (the envelope with
-  each file's encoding but not its data) and every file as raw bytes at
-  ``effects/<effect id>/<path>`` or ``assets/<path>``. Equal workspaces pack
-  to equal bytes. Unpacking rejects compressed, damaged, missing and unlisted
-  entries.
+  ZIP archive of stored entries holding ``workspace.json`` (for version 2,
+  canonical key order and UTF-8-byte-sorted entries with each file's
+  ``{ encoding, length, sha256 }``; for version 1, ``{ encoding }``) and every
+  file as raw bytes at ``effects/<effect id>/<path>`` or ``assets/<path>``.
+  Equal workspaces pack to equal bytes regardless of key insertion order.
+  Unpacking rejects compressed, damaged, missing, unlisted, mismatched-length,
+  mismatched-hash, and non-canonical version 2 archives.
+- ``upgradeWorkspace(v1, { engine: { noisemaker } })``: upgrade a version 1
+  workspace to version 2 with an explicit engine pin while preserving raw file
+  bytes.
+- ``readPortable(bytes)``: inspect a ZIP archive and return
+  ``{ kind: "workspace", workspace }`` or ``{ kind: "effect", loaded }`` without
+  implicitly wrapping single effects. Archives carrying both ``workspace.json``
+  and ``definition.json`` are refused with ``ambiguous-package``.
+- ``workspaceFromEffect(loaded, { id, effectId, engine, dsl? })``: explicitly
+  wrap a loaded single-effect package into a version 2 workspace while
+  preserving original bytes (including UTF-8 BOM).
+- ``effectFileMap(effect)``: return a ``Map<path, Uint8Array>`` for passing a
+  workspace member directly to ``loadPortablePackage()``.
+- ``compositionDigest(workspace)``: return the SHA-256 hex digest of the
+  workspace's canonical manifest.
+- ``checkComposition(workspace, { backend? })``: run offline envelope,
+  per-member ``loadPortablePackage()`` (forwarding ``backend``), and binary
+  image-magic checks for ``composition.media`` assets.
+- ``compareEngineVersion(hostVersion, pinVersion)``: return ``{ ok: true }``
+  when the host shares the pin's major version and is greater than or equal to
+  the pin, or ``{ ok: false, reason }`` otherwise.
 - ``importSingleEffect(files, { workspaceId, effectId, dsl? })``: wrap a
   legacy map of UTF-8 file contents at revision 0. It uses ``defaultProgram``
   when no DSL is supplied; packages without a default require explicit DSL.
@@ -601,6 +627,15 @@ The browser-compatible module exports:
   produce a detached candidate at the next revision. It preserves the other
   effects, assets, and composition, rejects a stale revision or changed DSL
   function identity, and never mutates the original workspace.
+
+``scripts/package-portable.mjs`` packs a composition directory containing
+``workspace.json`` into a canonical workspace ZIP (allowing ``length`` and
+``sha256`` to be omitted in an unpacked version 2 directory, and verifying them
+when present). ``scripts/validate-portable.mjs`` validates composition
+directories and archives with ``checkComposition()`` and host validation
+(forwarding ``--backend``), printing a notice when skipping the version 2
+engine pin check because no host version is supplied. Directories or archives
+containing both ``workspace.json`` and ``definition.json`` are refused.
 
 The consumer compiles and renders a candidate before committing it to
 history. After asynchronous validation, it compares the current revision

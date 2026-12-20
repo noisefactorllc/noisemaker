@@ -1,0 +1,974 @@
+// Versioned workspace and composition package envelope (versions 1 and 2).
+// Relocated from shaders/portable/workspace.mjs (originating in
+// https://github.com/noisefactorllc/portable at
+// 6f211e44a0f2eb4baff1b9ae68893fa3b3554085), MIT License,
+// Copyright (c) 2026 Noise Factor.
+//
+// A valid envelope does not prove that a composition compiles or renders on a
+// host engine; call validateComposition or checkComposition for those checks.
+
+import { compareUtf8Bytes, sha256Hex, SHARED_DIRECTORY } from './includes.js'
+import { fileMapFromZip, loadPortablePackage, packageFiles } from './package.js'
+
+const FORMAT = 'noisefactor-workspace'
+const MANIFEST = 'workspace.json'
+const EFFECT_MANIFEST = 'definition.json'
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
+const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
+const SHA256_HEX = /^[0-9a-f]{64}$/
+const SEMVER_PART = '(?:0|[1-9]\\d*|\\d*[A-Za-z-][0-9A-Za-z-]*)'
+const SEMVER = new RegExp(`^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-(${SEMVER_PART}(?:\\.${SEMVER_PART})*))?$`)
+const ENCODER = new TextEncoder()
+const BOM_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+const V1_WORKSPACE_FIELDS = ['format', 'version', 'id', 'revision', 'effects', 'assets', 'composition']
+const V2_WORKSPACE_FIELDS = ['format', 'version', 'id', 'revision', 'engine', 'effects', 'assets', 'composition']
+const V2_ENGINE_FIELDS = ['noisemaker']
+const V1_COMPOSITION_FIELDS = ['dsl', 'effectIds']
+const V2_COMPOSITION_REQUIRED_FIELDS = ['dsl', 'effectIds']
+const V2_COMPOSITION_ALLOWED_FIELDS = ['dsl', 'effectIds', 'media']
+const V2_MEDIA_FIELDS = ['id', 'asset']
+const V1_MANIFEST_FILE_FIELDS = ['encoding']
+const V2_MANIFEST_FILE_FIELDS = ['encoding', 'length', 'sha256']
+
+const isRecord = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
+const isSharedBuffer = buffer => typeof SharedArrayBuffer === 'function' && buffer instanceof SharedArrayBuffer
+
+function fail(condition, message, code) {
+    if (!condition) {
+        const error = new TypeError(message)
+        if (code) error.code = code
+        throw error
+    }
+}
+
+function record(value, label) {
+    fail(value !== null && typeof value === 'object' && !Array.isArray(value)
+        && [Object.prototype, null].includes(Object.getPrototypeOf(value)), `${label} must be an object`)
+}
+
+function shape(value, fields, label) {
+    record(value, label)
+    fail(Object.keys(value).every(key => fields.includes(key)), `${label} has an unsupported field`)
+    fail(fields.every(key => Object.hasOwn(value, key)), `${label} is missing a required field`)
+}
+
+function shapeWithOptional(value, required, allowed, label) {
+    record(value, label)
+    fail(Object.keys(value).every(key => allowed.includes(key)), `${label} has an unsupported field`)
+    fail(required.every(key => Object.hasOwn(value, key)), `${label} is missing a required field`)
+}
+
+function validId(value, label) {
+    fail(typeof value === 'string' && ID.test(value), `${label} must be a stable identifier`)
+}
+
+function formatLabel(value) {
+    if (typeof value === 'string') return value
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable value]'
+        }
+    }
+}
+
+function copyBytes(bytes) {
+    const copy = new Uint8Array(bytes.byteLength)
+    copy.set(bytes)
+    return copy
+}
+
+function utf8(text) {
+    return ENCODER.encode(text)
+}
+
+function decodeUtf8PreserveBom(bytes) {
+    return BOM_DECODER.decode(bytes)
+}
+
+function stripLeadingBom(text) {
+    return typeof text === 'string' && text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+}
+
+function defineOwn(target, key, value) {
+    Object.defineProperty(target, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
+function toInputBytes(packed, label = 'packed workspace') {
+    let bytes
+    if (packed instanceof ArrayBuffer) {
+        fail(!packed.detached, `${label} buffer is detached`)
+        bytes = new Uint8Array(packed)
+    } else if (ArrayBuffer.isView(packed)) {
+        fail(!packed.buffer?.detached, `${label} buffer is detached`)
+        bytes = new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength)
+    } else {
+        throw new TypeError(`${label} must be binary data`)
+    }
+    return isSharedBuffer(bytes.buffer) ? copyBytes(bytes) : bytes
+}
+
+function parseSemver(version) {
+    if (typeof version !== 'string') return null
+    const match = SEMVER.exec(version)
+    if (!match) return null
+    return {
+        major: Number(match[1]),
+        minor: Number(match[2]),
+        patch: Number(match[3]),
+        prerelease: match[4] ? match[4].split('.') : null,
+    }
+}
+
+function compareSemverCore(a, b) {
+    if (a.major !== b.major) return a.major - b.major
+    if (a.minor !== b.minor) return a.minor - b.minor
+    if (a.patch !== b.patch) return a.patch - b.patch
+    if (!a.prerelease && !b.prerelease) return 0
+    if (!a.prerelease) return 1
+    if (!b.prerelease) return -1
+    const len = Math.max(a.prerelease.length, b.prerelease.length)
+    for (let i = 0; i < len; i++) {
+        if (i >= a.prerelease.length) return -1
+        if (i >= b.prerelease.length) return 1
+        const pa = a.prerelease[i]
+        const pb = b.prerelease[i]
+        if (pa === pb) continue
+        const na = /^\d+$/.test(pa)
+        const nb = /^\d+$/.test(pb)
+        if (na && nb) return Number(pa) - Number(pb)
+        if (na) return -1
+        if (nb) return 1
+        return pa < pb ? -1 : 1
+    }
+    return 0
+}
+
+/**
+ * Compare a host release version against a workspace engine pin.
+ * Returns `{ ok: true }` when same major version and host >= pin.
+ */
+export function compareEngineVersion(hostVersion, pinVersion) {
+    const pin = parseSemver(pinVersion)
+    if (!pin) return { ok: false, reason: `invalid engine pin version: ${formatLabel(pinVersion)}` }
+    const host = parseSemver(hostVersion)
+    if (!host) return { ok: false, reason: `invalid host engine version: ${formatLabel(hostVersion)}` }
+    if (host.major !== pin.major) {
+        return { ok: false, reason: `host engine ${hostVersion} has incompatible major version for pin ${pinVersion}` }
+    }
+    if (compareSemverCore(host, pin) < 0) {
+        return { ok: false, reason: `host engine ${hostVersion} is older than required pin ${pinVersion}` }
+    }
+    return { ok: true }
+}
+
+function validateEngine(engine, label = 'workspace.engine') {
+    shape(engine, V2_ENGINE_FIELDS, label)
+    fail(parseSemver(engine.noisemaker) !== null,
+        `${label}.noisemaker must be a release version MAJOR.MINOR.PATCH[-prerelease]`)
+}
+
+function hasUnsafePathChar(path) {
+    for (let i = 0; i < path.length; i++) {
+        const code = path.charCodeAt(i)
+        if (code <= 0x1f || code === 0x7f || code === 0x5c || code === 0x3a) return true
+    }
+    return false
+}
+
+function safeFilePath(path, label) {
+    fail(path.length > 0 && !hasUnsafePathChar(path)
+        && path.split('/').every(part => part && !['.', '..', '__proto__', 'prototype', 'constructor'].includes(part)),
+    `${label} has an unsafe path`)
+}
+
+function fileMap(files, label) {
+    record(files, label)
+    for (const [path, file] of Object.entries(files)) {
+        safeFilePath(path, label)
+        shape(file, ['encoding', 'data'], `${label}/${path}`)
+        // Binary files, images included, stay raw bytes.
+        fail(file.encoding === 'utf8' || file.encoding === 'binary', `${label}/${path} encoding must be utf8 or binary`)
+        fail(file.encoding === 'utf8' ? typeof file.data === 'string' : file.data instanceof Uint8Array,
+            `${label}/${path} data must be ${file.encoding === 'utf8' ? 'a string' : 'a Uint8Array'}`)
+        if (file.encoding === 'binary') {
+            fail(!file.data.buffer?.detached, `${label}/${path} data buffer is detached`)
+        }
+    }
+}
+
+function rawFileBytes(file) {
+    return file.encoding === 'utf8'
+        ? utf8(file.data)
+        : (isSharedBuffer(file.data.buffer) ? copyBytes(file.data) : file.data)
+}
+
+function stripFileMapDataV1(fileMapValue) {
+    const stripped = {}
+    for (const [path, file] of Object.entries(fileMapValue)) {
+        defineOwn(stripped, path, { encoding: file.encoding })
+    }
+    return stripped
+}
+
+function canonicalFileMapManifestV2(fileMapValue) {
+    const stripped = {}
+    const sortedPaths = Object.keys(fileMapValue).sort(compareUtf8Bytes)
+    for (const path of sortedPaths) {
+        const file = fileMapValue[path]
+        const raw = rawFileBytes(file)
+        defineOwn(stripped, path, {
+            encoding: file.encoding,
+            length: raw.byteLength,
+            sha256: sha256Hex([raw]),
+        })
+    }
+    return stripped
+}
+
+function pickInOrder(source, mapped) {
+    const out = {}
+    for (const key of Object.keys(source)) {
+        defineOwn(out, key, mapped[key])
+    }
+    return out
+}
+
+function cloneFileMap(fileMapValue) {
+    const cloned = {}
+    for (const [path, file] of Object.entries(fileMapValue)) {
+        defineOwn(cloned, path, {
+            encoding: file.encoding,
+            data: file.encoding === 'binary' ? copyBytes(file.data) : file.data,
+        })
+    }
+    return cloned
+}
+
+function cloneWorkspace(workspace) {
+    const base = {
+        format: workspace.format,
+        version: workspace.version,
+        id: workspace.id,
+        revision: workspace.revision,
+    }
+    if (workspace.version === 2) {
+        base.engine = { noisemaker: workspace.engine.noisemaker }
+    }
+    base.effects = workspace.effects.map(effect => ({
+        id: effect.id,
+        files: cloneFileMap(effect.files),
+    }))
+    base.assets = cloneFileMap(workspace.assets)
+    base.composition = {
+        dsl: workspace.composition.dsl,
+        effectIds: [...workspace.composition.effectIds],
+    }
+    if (workspace.version === 2 && Object.hasOwn(workspace.composition, 'media')) {
+        base.composition.media = workspace.composition.media.map(entry => ({
+            id: entry.id,
+            asset: entry.asset,
+        }))
+    }
+    return base
+}
+
+/**
+ * Turn a workspace effect entry (or its `files` record) into the Map shape
+ * accepted by `loadPortablePackage`. Preserves leading UTF-8 BOM bytes.
+ */
+export function effectFileMap(effect) {
+    const filesObj = isRecord(effect) && Object.hasOwn(effect, 'files') && !Object.hasOwn(effect, 'encoding')
+        ? effect.files
+        : effect
+    fileMap(filesObj, 'effect')
+    const out = new Map()
+    for (const [path, file] of Object.entries(filesObj)) {
+        if (file.encoding === 'utf8') {
+            out.set(path, file.data)
+        } else {
+            out.set(path, copyBytes(file.data))
+        }
+    }
+    return out
+}
+
+function functionNameV1(files) {
+    const file = Object.hasOwn(files, EFFECT_MANIFEST) ? files[EFFECT_MANIFEST] : undefined
+    fail(file?.encoding === 'utf8', 'definition.json must be a UTF-8 file')
+    let definition
+    try { definition = JSON.parse(stripLeadingBom(file.data)) } catch {
+        throw new TypeError('definition.json must contain valid JSON')
+    }
+    record(definition, 'definition.json')
+    const func = ownProp(definition, 'func') ?? ownProp(definition, 'name')
+    fail(typeof func === 'string' && IDENTIFIER.test(func), 'definition.json needs a valid function identity')
+    const namespace = ownProp(definition, 'namespace')
+    fail(namespace === undefined || namespace === 'user', 'portable effects register in the user namespace')
+    fail(Object.entries(files).some(([path, entry]) =>
+        /^(glsl\/.+\.glsl|wgsl\/.+\.wgsl)$/.test(path) && entry.encoding === 'utf8' && entry.data.trim()),
+    'effect needs at least one nonempty UTF-8 shader file')
+    return func
+}
+
+function functionNameV2(files, label) {
+    const loaded = loadPortablePackage(effectFileMap({ files }))
+    if (loaded.diagnostics.length > 0) {
+        const first = loaded.diagnostics[0]
+        const error = new TypeError(`${label}: ${first.message}`)
+        error.diagnostics = loaded.diagnostics.map(d => ({
+            code: d.code,
+            path: d.path ? `${label}/${d.path}` : label,
+            message: d.message,
+        }))
+        throw error
+    }
+    const func = ownProp(loaded.definition, 'func') ?? ownProp(loaded.definition, 'name')
+    fail(typeof func === 'string' && IDENTIFIER.test(func), 'definition.json needs a valid function identity')
+    const namespace = ownProp(loaded.definition, 'namespace')
+    fail(namespace === undefined || namespace === 'user', 'portable effects register in the user namespace')
+    return func
+}
+
+function validateMedia(media, assets) {
+    fail(Array.isArray(media), 'composition.media must be an array')
+    const seenIds = new Set()
+    for (let i = 0; i < media.length; i++) {
+        fail(Object.hasOwn(media, i), 'composition.media entry must be an object')
+        const entry = media[i]
+        shape(entry, V2_MEDIA_FIELDS, `composition.media[${i}]`)
+        fail(typeof entry.id === 'string' && entry.id.trim().length > 0 && !entry.id.includes('\0'),
+            `composition.media[${i}].id must be a nonempty string`)
+        fail(!seenIds.has(entry.id), `duplicate composition.media id: ${entry.id}`)
+        seenIds.add(entry.id)
+        fail(typeof entry.asset === 'string' && Object.hasOwn(assets, entry.asset),
+            `composition.media[${i}].asset references missing asset: ${formatLabel(entry.asset)}`)
+        fail(assets[entry.asset].encoding === 'binary',
+            `composition.media[${i}].asset must reference a binary asset: ${entry.asset}`)
+    }
+}
+
+function validate(workspace) {
+    record(workspace, 'workspace')
+    const version = ownProp(workspace, 'version')
+    fail(ownProp(workspace, 'format') === FORMAT && (version === 1 || version === 2),
+        'unsupported workspace format or version')
+    if (version === 1) {
+        shape(workspace, V1_WORKSPACE_FIELDS, 'workspace')
+    } else {
+        shape(workspace, V2_WORKSPACE_FIELDS, 'workspace')
+        validateEngine(workspace.engine, 'workspace.engine')
+    }
+    validId(workspace.id, 'workspace.id')
+    fail(Number.isSafeInteger(workspace.revision) && workspace.revision >= 0,
+        'workspace.revision must be a nonnegative safe integer')
+    fail(Array.isArray(workspace.effects), 'workspace.effects must be an array')
+    const ids = new Set()
+    const functions = new Set()
+    for (let i = 0; i < workspace.effects.length; i++) {
+        fail(Object.hasOwn(workspace.effects, i), 'effect must be an object')
+        const effect = workspace.effects[i]
+        shape(effect, ['id', 'files'], 'effect')
+        validId(effect.id, 'effect.id')
+        fail(!ids.has(effect.id), 'duplicate effect.id')
+        ids.add(effect.id)
+        fileMap(effect.files, `effect ${effect.id}`)
+        const func = version === 1
+            ? functionNameV1(effect.files)
+            : functionNameV2(effect.files, `effects/${effect.id}`)
+        fail(!functions.has(func), 'duplicate effect function identity')
+        functions.add(func)
+    }
+    fileMap(workspace.assets, 'assets')
+    if (version === 1) {
+        shape(workspace.composition, V1_COMPOSITION_FIELDS, 'composition')
+    } else {
+        shapeWithOptional(workspace.composition, V2_COMPOSITION_REQUIRED_FIELDS, V2_COMPOSITION_ALLOWED_FIELDS, 'composition')
+        if (Object.hasOwn(workspace.composition, 'media')) {
+            validateMedia(workspace.composition.media, workspace.assets)
+        }
+    }
+    fail(typeof workspace.composition.dsl === 'string' && workspace.composition.dsl.trim(),
+        'composition.dsl must be nonempty')
+    const dependencies = workspace.composition.effectIds
+    fail(Array.isArray(dependencies), 'composition.effectIds must reference unique existing effects')
+    for (let i = 0; i < dependencies.length; i++) {
+        fail(Object.hasOwn(dependencies, i) && ids.has(dependencies[i]),
+            'composition.effectIds must reference unique existing effects')
+    }
+    fail(new Set(dependencies).size === dependencies.length,
+        'composition.effectIds must reference unique existing effects')
+    return workspace
+}
+
+export function parseWorkspace(json) {
+    fail(typeof json === 'string', 'workspace input must be JSON text')
+    return validate(JSON.parse(json))
+}
+
+function* workspaceEntries(workspace) {
+    for (const effect of workspace.effects) {
+        const keys = workspace.version === 2
+            ? Object.keys(effect.files).sort(compareUtf8Bytes)
+            : Object.keys(effect.files)
+        for (const path of keys) yield [`effects/${effect.id}/${path}`, effect.files[path]]
+    }
+    const assetKeys = workspace.version === 2
+        ? Object.keys(workspace.assets).sort(compareUtf8Bytes)
+        : Object.keys(workspace.assets)
+    for (const path of assetKeys) yield [`assets/${path}`, workspace.assets[path]]
+}
+
+function buildManifest(workspace) {
+    if (workspace.version === 1) {
+        return pickInOrder(workspace, {
+            format: workspace.format,
+            version: workspace.version,
+            id: workspace.id,
+            revision: workspace.revision,
+            effects: workspace.effects.map(effect => pickInOrder(effect, {
+                id: effect.id,
+                files: stripFileMapDataV1(effect.files),
+            })),
+            assets: stripFileMapDataV1(workspace.assets),
+            composition: pickInOrder(workspace.composition, {
+                dsl: workspace.composition.dsl,
+                effectIds: [...workspace.composition.effectIds],
+            }),
+        })
+    }
+    const composition = {
+        dsl: workspace.composition.dsl,
+        effectIds: [...workspace.composition.effectIds],
+    }
+    if (Object.hasOwn(workspace.composition, 'media')) {
+        composition.media = workspace.composition.media.map(entry => ({
+            id: entry.id,
+            asset: entry.asset,
+        }))
+    }
+    return {
+        format: workspace.format,
+        version: workspace.version,
+        id: workspace.id,
+        revision: workspace.revision,
+        engine: { noisemaker: workspace.engine.noisemaker },
+        effects: workspace.effects.map(effect => ({
+            id: effect.id,
+            files: canonicalFileMapManifestV2(effect.files),
+        })),
+        assets: canonicalFileMapManifestV2(workspace.assets),
+        composition,
+    }
+}
+
+/**
+ * Deterministic SHA-256 content identity of a workspace's canonical manifest
+ * (covers every member file's length and SHA-256).
+ */
+export function compositionDigest(workspace) {
+    validate(workspace)
+    const manifestBytes = utf8(JSON.stringify(buildManifest(workspace), null, 2) + '\n')
+    return sha256Hex([manifestBytes])
+}
+
+/**
+ * Upgrade a validated version 1 workspace to version 2 with caller-supplied
+ * engine pin (`{ noisemaker }`).
+ */
+export function upgradeWorkspace(v1, options = {}) {
+    validate(v1)
+    fail(v1.version === 1, 'upgradeWorkspace expects a version 1 workspace')
+    record(options, 'upgradeWorkspace options')
+    const engine = ownProp(options, 'engine')
+    validateEngine(engine, 'engine')
+    const upgraded = {
+        format: FORMAT,
+        version: 2,
+        id: v1.id,
+        revision: v1.revision,
+        engine: { noisemaker: engine.noisemaker },
+        effects: v1.effects.map(effect => ({
+            id: effect.id,
+            files: cloneFileMap(effect.files),
+        })),
+        assets: cloneFileMap(v1.assets),
+        composition: {
+            dsl: v1.composition.dsl,
+            effectIds: [...v1.composition.effectIds],
+        },
+    }
+    return validate(upgraded)
+}
+
+function isUtf8CandidatePath(path) {
+    if (path === EFFECT_MANIFEST || path === 'help.md') return true
+    if (path.startsWith(SHARED_DIRECTORY) || path.startsWith('capabilities/')) return true
+    return /^(glsl\/[^/]+\.(glsl|vert|frag)|wgsl\/[^/]+\.wgsl)$/.test(path)
+}
+
+/**
+ * Explicitly convert a loaded bare single-effect package into a version 2
+ * workspace, preserving exact original bytes (including UTF-8 BOM).
+ */
+export function workspaceFromEffect(loaded, options = {}) {
+    record(options, 'workspaceFromEffect options')
+    const id = ownProp(options, 'id')
+    const effectId = ownProp(options, 'effectId')
+    const engine = ownProp(options, 'engine')
+    const explicitDsl = ownProp(options, 'dsl')
+    validId(id, 'id')
+    validId(effectId, 'effectId')
+    validateEngine(engine, 'engine')
+    const filesMap = packageFiles(loaded)
+    const definition = ownProp(loaded, 'definition')
+    const dsl = explicitDsl !== undefined ? explicitDsl : ownProp(definition, 'defaultProgram')
+    fail(typeof dsl === 'string' && dsl.trim().length > 0,
+        'workspaceFromEffect requires a nonempty dsl when definition has no defaultProgram')
+    const files = {}
+    for (const path of [...filesMap.keys()].sort(compareUtf8Bytes)) {
+        const bytes = filesMap.get(path)
+        if (isUtf8CandidatePath(path)) {
+            let text = null
+            try { text = decodeUtf8PreserveBom(bytes) } catch { text = null }
+            if (text !== null) {
+                defineOwn(files, path, { encoding: 'utf8', data: text })
+                continue
+            }
+        }
+        defineOwn(files, path, { encoding: 'binary', data: copyBytes(bytes) })
+    }
+    return validate({
+        format: FORMAT,
+        version: 2,
+        id,
+        revision: 0,
+        engine: { noisemaker: engine.noisemaker },
+        effects: [{ id: effectId, files }],
+        assets: {},
+        composition: { dsl, effectIds: [effectId] },
+    })
+}
+
+// JSON text carries UTF-8 files only. A workspace with binary files is saved
+// and shared with packWorkspace.
+export function serializeWorkspace(workspace) {
+    validate(workspace)
+    for (const [entry, file] of workspaceEntries(workspace)) {
+        fail(file.encoding === 'utf8', `${entry} is binary: save this workspace with packWorkspace`)
+    }
+    return JSON.stringify(workspace, null, 2) + '\n'
+}
+
+// Stored ZIP32 archive writer/reader.
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    return c >>> 0
+})
+
+function crc32(bytes) {
+    let c = 0xffffffff
+    for (const byte of bytes) c = CRC_TABLE[(c ^ byte) & 0xff] ^ (c >>> 8)
+    return (c ^ 0xffffffff) >>> 0
+}
+
+export function packWorkspace(workspace) {
+    validate(workspace)
+    const manifest = buildManifest(workspace)
+    const entries = [[MANIFEST, utf8(JSON.stringify(manifest, null, 2) + '\n')]]
+    for (const [entry, file] of workspaceEntries(workspace)) {
+        entries.push([entry, rawFileBytes(file)])
+    }
+
+    const locals = []
+    const centrals = []
+    let offset = 0
+    fail(entries.length <= 0xffff, 'workspace has too many entries for a ZIP32 archive')
+    for (const [entry, data] of entries) {
+        const name = utf8(entry)
+        fail(name.length <= 0xffff, `workspace entry name ${entry} exceeds ZIP32 limit`)
+        fail(data.length <= 0xffffffff, `workspace entry ${entry} exceeds ZIP32 size limit`)
+        fail(offset <= 0xffffffff, `workspace entry ${entry} exceeds ZIP32 offset limit`)
+        const crc = crc32(data)
+        const local = new DataView(new ArrayBuffer(30))
+        local.setUint32(0, 0x04034b50, true)
+        local.setUint16(4, 20, true)
+        local.setUint16(6, 0x0800, true) // UTF-8 names
+        local.setUint16(12, 0x21, true) // 1980-01-01, deterministic bytes
+        local.setUint32(14, crc, true)
+        local.setUint32(18, data.length, true)
+        local.setUint32(22, data.length, true)
+        local.setUint16(26, name.length, true)
+        locals.push(new Uint8Array(local.buffer), name, data)
+        const central = new DataView(new ArrayBuffer(46))
+        central.setUint32(0, 0x02014b50, true)
+        central.setUint16(4, 20, true)
+        central.setUint16(6, 20, true)
+        central.setUint16(8, 0x0800, true)
+        central.setUint16(14, 0x21, true)
+        central.setUint32(16, crc, true)
+        central.setUint32(20, data.length, true)
+        central.setUint32(24, data.length, true)
+        central.setUint16(28, name.length, true)
+        central.setUint32(42, offset, true)
+        centrals.push(new Uint8Array(central.buffer), name)
+        offset += 30 + name.length + data.length
+    }
+    const directorySize = centrals.reduce((size, part) => size + part.length, 0)
+    fail(offset <= 0xffffffff && directorySize <= 0xffffffff, 'workspace archive exceeds ZIP32 size limit')
+    const end = new DataView(new ArrayBuffer(22))
+    end.setUint32(0, 0x06054b50, true)
+    end.setUint16(8, entries.length, true)
+    end.setUint16(10, entries.length, true)
+    end.setUint32(12, directorySize, true)
+    end.setUint32(16, offset, true)
+
+    const parts = [...locals, ...centrals, new Uint8Array(end.buffer)]
+    const packed = new Uint8Array(parts.reduce((size, part) => size + part.length, 0))
+    let at = 0
+    for (const part of parts) {
+        packed.set(part, at)
+        at += part.length
+    }
+    return packed
+}
+
+function bytesEqual(a, b) {
+    if (a.byteLength !== b.byteLength) return false
+    for (let i = 0; i < a.byteLength; i++) {
+        if (a[i] !== b[i]) return false
+    }
+    return true
+}
+
+export function unpackWorkspace(packed) {
+    const bytes = toInputBytes(packed)
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const endAt = bytes.length - 22
+    fail(endAt >= 0 && view.getUint32(endAt, true) === 0x06054b50, 'packed workspace must be a ZIP archive without a comment')
+    fail(view.getUint16(endAt + 20, true) === 0, 'packed workspace must be a ZIP archive without a comment')
+    const diskNumber = view.getUint16(endAt + 4, true)
+    const startDisk = view.getUint16(endAt + 6, true)
+    fail(diskNumber === 0 && startDisk === 0, 'packed workspace must be a single-disk ZIP archive')
+    const diskCount = view.getUint16(endAt + 8, true)
+    const count = view.getUint16(endAt + 10, true)
+    fail(diskCount === count, 'packed workspace has mismatched directory entry counts')
+    const directorySize = view.getUint32(endAt + 12, true)
+    const directoryStart = view.getUint32(endAt + 16, true)
+    fail(directoryStart + directorySize === endAt, 'packed workspace has out-of-bounds directory')
+    let at = directoryStart
+    const directoryEnd = directoryStart + directorySize
+    const entries = new Map()
+    for (let n = 0; n < count; n++) {
+        fail(at + 46 <= directoryEnd, 'packed workspace has a damaged directory')
+        fail(view.getUint32(at, true) === 0x02014b50, 'packed workspace has a damaged directory')
+        const centralFlags = view.getUint16(at + 8, true)
+        fail((centralFlags & 0x09) === 0, 'packed workspace entries must not be encrypted or use data descriptors')
+        fail(view.getUint16(at + 10, true) === 0, 'packed workspace entries must be stored, not compressed')
+        const crc = view.getUint32(at + 16, true)
+        const size = view.getUint32(at + 20, true)
+        const uncompressedSize = view.getUint32(at + 24, true)
+        fail(uncompressedSize === size, 'packed workspace entry has mismatched sizes')
+        const nameLength = view.getUint16(at + 28, true)
+        const extraLength = view.getUint16(at + 30, true)
+        const commentLength = view.getUint16(at + 32, true)
+        fail(view.getUint16(at + 34, true) === 0, 'packed workspace must be a single-disk ZIP archive')
+        const local = view.getUint32(at + 42, true)
+        const nextAt = at + 46 + nameLength + extraLength + commentLength
+        fail(nextAt <= directoryEnd, 'packed workspace has a damaged directory')
+        const entry = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(at + 46, at + 46 + nameLength))
+        at = nextAt
+        fail(local + 30 <= directoryStart, `packed workspace entry ${entry} is damaged`)
+        fail(view.getUint32(local, true) === 0x04034b50, `packed workspace entry ${entry} is damaged`)
+        const localFlags = view.getUint16(local + 6, true)
+        fail((localFlags & 0x09) === 0, `packed workspace entry ${entry} must not be encrypted or use data descriptors`)
+        fail(view.getUint16(local + 8, true) === 0, `packed workspace entry ${entry} must be stored, not compressed`)
+        fail(view.getUint32(local + 14, true) === crc, `packed workspace entry ${entry} has mismatched header checksum`)
+        fail(view.getUint32(local + 18, true) === size && view.getUint32(local + 22, true) === size,
+            `packed workspace entry ${entry} has mismatched header sizes`)
+        const localNameLength = view.getUint16(local + 26, true)
+        const localExtraLength = view.getUint16(local + 28, true)
+        const start = local + 30 + localNameLength + localExtraLength
+        fail(start + size <= directoryStart, `packed workspace entry ${entry} is damaged`)
+        const localName = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(local + 30, local + 30 + localNameLength))
+        fail(localName === entry, `packed workspace entry ${entry} has mismatched local filename`)
+        const data = bytes.slice(start, start + size)
+        fail(data.length === size && crc32(data) === crc, `packed workspace entry ${entry} fails its checksum`)
+        fail(!entries.has(entry), `packed workspace repeats ${entry}`)
+        entries.set(entry, data)
+    }
+    fail(at === directoryEnd, 'packed workspace has a damaged directory')
+    fail(entries.has(MANIFEST), `packed workspace has no ${MANIFEST}`)
+    let workspace
+    try {
+        workspace = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(entries.get(MANIFEST)))
+    } catch {
+        throw new TypeError(`${MANIFEST} must contain valid JSON`)
+    }
+    entries.delete(MANIFEST)
+    record(workspace, 'workspace')
+    const version = ownProp(workspace, 'version')
+    fail(ownProp(workspace, 'format') === FORMAT && (version === 1 || version === 2),
+        'unsupported workspace format or version')
+    if (version === 1) {
+        shape(workspace, V1_WORKSPACE_FIELDS, 'workspace')
+    } else {
+        shape(workspace, V2_WORKSPACE_FIELDS, 'workspace')
+    }
+    fail(Array.isArray(workspace.effects), 'workspace.effects must be an array')
+    const fill = (fileMapValue, prefix, label) => {
+        record(fileMapValue, label)
+        for (const [path, file] of Object.entries(fileMapValue)) {
+            shape(file, version === 1 ? V1_MANIFEST_FILE_FIELDS : V2_MANIFEST_FILE_FIELDS, `${label}/${path}`)
+            const entry = `${prefix}${path}`
+            fail(entries.has(entry), `packed workspace is missing ${entry}`)
+            const data = entries.get(entry)
+            entries.delete(entry)
+            if (version === 2) {
+                fail(Number.isSafeInteger(file.length) && file.length >= 0, `${label}/${path} length must be a nonnegative safe integer`)
+                fail(typeof file.sha256 === 'string' && SHA256_HEX.test(file.sha256), `${label}/${path} sha256 must be 64 lowercase hex characters`)
+                fail(data.byteLength === file.length, `${label}/${path} length mismatch`, 'length-mismatch')
+                fail(sha256Hex([data]) === file.sha256, `${label}/${path} sha256 mismatch`, 'digest-mismatch')
+                delete file.length
+                delete file.sha256
+            }
+            file.data = file.encoding === 'utf8' ? decodeUtf8PreserveBom(data) : data
+        }
+    }
+    for (let i = 0; i < workspace.effects.length; i++) {
+        fail(Object.hasOwn(workspace.effects, i), 'effect must be an object')
+        const effect = workspace.effects[i]
+        shape(effect, ['id', 'files'], 'effect')
+        validId(effect.id, 'effect.id')
+        fill(effect.files, `effects/${effect.id}/`, `effect ${effect.id}`)
+    }
+    fill(workspace.assets, 'assets/', 'assets')
+    fail(entries.size === 0, `packed workspace has unlisted entries: ${[...entries.keys()].join(', ')}`)
+    const validated = validate(workspace)
+    if (version === 2) {
+        const canonical = packWorkspace(validated)
+        fail(bytesEqual(bytes, canonical), 'packed workspace is not canonical', 'non-canonical-archive')
+    }
+    return validated
+}
+
+function listZipRootEntries(bytes) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    let end = bytes.length
+    while (end > 0 && bytes[end - 1] === 0) end--
+    let eocd = -1
+    for (let offset = bytes.length - 22; offset >= 0 && offset >= end - 22 - 0xffff; offset--) {
+        if (view.getUint32(offset, true) !== 0x06054b50) continue
+        const recordEnd = offset + 22 + view.getUint16(offset + 20, true)
+        if (recordEnd <= bytes.length && recordEnd >= end) {
+            eocd = offset
+            break
+        }
+    }
+    if (eocd < 0) return { ok: false }
+    const count = view.getUint16(eocd + 10, true)
+    const centralSize = view.getUint32(eocd + 12, true)
+    const centralOffset = view.getUint32(eocd + 16, true)
+    const centralEnd = centralOffset + centralSize
+    if (centralEnd > eocd) return { ok: false }
+    const names = new Set()
+    const decoder = new TextDecoder('utf-8', { fatal: true })
+    let offset = centralOffset
+    for (let i = 0; i < count; i++) {
+        if (offset + 46 > centralEnd || view.getUint32(offset, true) !== 0x02014b50) return { ok: false }
+        const nameLength = view.getUint16(offset + 28, true)
+        const extraLength = view.getUint16(offset + 30, true)
+        const commentLength = view.getUint16(offset + 32, true)
+        const nextOffset = offset + 46 + nameLength + extraLength + commentLength
+        if (nextOffset > centralEnd) return { ok: false }
+        try {
+            names.add(decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)))
+        } catch {
+            return { ok: false }
+        }
+        offset = nextOffset
+    }
+    return { ok: true, names }
+}
+
+/**
+ * Read a packed archive as either a workspace (versions 1 or 2) or a bare
+ * single-effect package (never wrapping implicitly).
+ */
+export async function readPortable(packed) {
+    const bytes = toInputBytes(packed)
+    const root = listZipRootEntries(bytes)
+    if (!root.ok) {
+        // Defer to unpackWorkspace so its diagnostic message matches existing behavior.
+        unpackWorkspace(bytes)
+    }
+    const hasWorkspace = root.names.has(MANIFEST)
+    const hasEffect = root.names.has(EFFECT_MANIFEST)
+    if (hasWorkspace && hasEffect) {
+        const error = new TypeError('archive contains both workspace.json and definition.json')
+        error.code = 'ambiguous-package'
+        error.diagnostics = [{
+            code: 'ambiguous-package',
+            path: '',
+            message: 'archive contains both workspace.json and definition.json',
+        }]
+        throw error
+    }
+    if (hasWorkspace) {
+        return { kind: 'workspace', workspace: unpackWorkspace(bytes) }
+    }
+    if (hasEffect) {
+        const zip = await fileMapFromZip(bytes)
+        if (!zip.files) {
+            const first = zip.diagnostics[0]
+            const error = new TypeError(first ? first.message : 'failed to read single-effect archive')
+            error.code = first?.code
+            error.diagnostics = zip.diagnostics
+            throw error
+        }
+        const loaded = loadPortablePackage(zip.files)
+        return { kind: 'effect', loaded }
+    }
+    const error = new TypeError('archive contains neither workspace.json nor definition.json')
+    error.code = 'missing-file'
+    error.diagnostics = [{
+        code: 'missing-file',
+        path: '',
+        message: 'archive contains neither workspace.json nor definition.json',
+    }]
+    throw error
+}
+
+export function isImageBytes(bytes) {
+    if (!(bytes instanceof Uint8Array)) return false
+    // PNG
+    if (bytes.length >= 8
+        && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+        && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+        return true
+    }
+    // JPEG
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+        return true
+    }
+    // GIF87a / GIF89a
+    if (bytes.length >= 6
+        && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38
+        && (bytes[4] === 0x37 || bytes[4] === 0x39) && bytes[5] === 0x61) {
+        return true
+    }
+    // WebP (RIFF....WEBP)
+    if (bytes.length >= 12
+        && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+        && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+        return true
+    }
+    return false
+}
+
+/**
+ * Offline composition check (no compiler, renderer, or host release version
+ * required). Forwards `backend` to every member's `loadPortablePackage`.
+ */
+export function checkComposition(workspace, options = {}) {
+    const backend = ownProp(options, 'backend')
+    const diagnostics = []
+    try {
+        validate(workspace)
+    } catch (error) {
+        if (Array.isArray(error?.diagnostics) && error.diagnostics.length > 0) {
+            return error.diagnostics
+        }
+        return [{
+            code: error?.code || 'invalid-workspace',
+            path: '',
+            message: error?.message || String(error),
+        }]
+    }
+    for (const effect of workspace.effects) {
+        const loaded = loadPortablePackage(effectFileMap(effect), backend !== undefined ? { backend } : {})
+        for (const d of loaded.diagnostics) {
+            diagnostics.push({
+                code: d.code,
+                path: d.path ? `effects/${effect.id}/${d.path}` : `effects/${effect.id}`,
+                message: d.message,
+            })
+        }
+    }
+    if (workspace.version === 2 && Object.hasOwn(workspace.composition, 'media')) {
+        for (const entry of workspace.composition.media) {
+            const asset = ownProp(workspace.assets, entry.asset)
+            if (!asset || asset.encoding !== 'binary' || !isImageBytes(asset.data)) {
+                diagnostics.push({
+                    code: 'invalid-media-asset',
+                    path: `assets/${entry.asset}`,
+                    message: `media binding "${entry.id}" asset ${entry.asset} must be a PNG, JPEG, GIF, or WebP binary image`,
+                })
+            }
+        }
+    }
+    return diagnostics
+}
+
+export function importSingleEffect(files, options = {}) {
+    const workspaceId = ownProp(options, 'workspaceId')
+    const effectId = ownProp(options, 'effectId')
+    const dsl = ownProp(options, 'dsl')
+    record(files, 'legacy files')
+    const encoded = Object.fromEntries(Object.entries(files).map(([path, data]) => {
+        fail(typeof data === 'string', 'legacy files must contain UTF-8 strings')
+        return [path, { encoding: 'utf8', data }]
+    }))
+    fileMap(encoded, 'legacy files')
+    functionNameV1(encoded)
+    const definition = JSON.parse(stripLeadingBom(encoded[EFFECT_MANIFEST].data))
+    return validate({
+        format: FORMAT, version: 1, id: workspaceId, revision: 0,
+        effects: [{ id: effectId, files: encoded }], assets: {},
+        composition: { dsl: dsl ?? ownProp(definition, 'defaultProgram'), effectIds: [effectId] },
+    })
+}
+
+function findEffect(workspace, id) {
+    const effect = workspace.effects.find(effect => effect.id === id)
+    fail(effect, `unknown effect: ${formatLabel(id)}`)
+    return effect
+}
+
+export function exportEffect(workspace, effectId) {
+    validate(workspace)
+    return cloneFileMap(findEffect(workspace, effectId).files)
+}
+
+// Produces a detached candidate. Consumers compile/render it before committing
+// it to history, then compare the current revision again after asynchronous work.
+export function replaceEffect(workspace, effectId, files, options = {}) {
+    const expectedRevision = ownProp(options, 'expectedRevision')
+    validate(workspace)
+    fail(workspace.revision === expectedRevision, 'workspace revision conflict')
+    const effect = findEffect(workspace, effectId)
+    fileMap(files, `effect ${effectId}`)
+    const prevFunc = workspace.version === 1
+        ? functionNameV1(effect.files)
+        : functionNameV2(effect.files, `effects/${effectId}`)
+    const nextFunc = workspace.version === 1
+        ? functionNameV1(files)
+        : functionNameV2(files, `effects/${effectId}`)
+    fail(prevFunc === nextFunc, 'replacement changes function identity')
+    const candidate = cloneWorkspace(workspace)
+    findEffect(candidate, effectId).files = cloneFileMap(files)
+    candidate.revision += 1
+    return validate(candidate)
+}

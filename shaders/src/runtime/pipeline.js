@@ -908,6 +908,8 @@ export class Pipeline {
         // whenever the graph is (re)compiled; onInit fires once per pipeline.
         this._lifecycleEffects = new Map()
         this._initLifecycleDone = new Set()
+        this._scopedInstances = new Set()
+        this._acceptedScopedInstances = new Set()
         // Per-frame uniforms returned by onUpdate hooks, bound only for keys
         // the pass does not already resolve (shipped effects such as
         // synth/media define onUpdate hooks; their returned defaults must
@@ -1368,16 +1370,24 @@ export class Pipeline {
      * as they were. An effect whose onInit ran is not initialized again.
      * @param {object} graph - The candidate graph
      */
+    _isScopedInstance(effectDef, graph = this.graph) {
+        return Boolean(effectDef && graph?.scopedInstances instanceof Set && graph.scopedInstances.has(effectDef))
+    }
+
     runPendingLifecycleInits(graph) {
         const seen = new Set()
         for (const pass of graph?.passes ?? []) {
-            if (!pass.effectKey || seen.has(pass.effectKey)) continue
-            seen.add(pass.effectKey)
-            if (this._initLifecycleDone.has(pass.effectKey)) continue
+            if (!pass.effectKey) continue
             const effectDef = this._getEffect(pass.effectKey, graph)
+            if (!effectDef || seen.has(effectDef)) continue
+            seen.add(effectDef)
+            if (this._initLifecycleDone.has(effectDef)) continue
             if (!hasLifecycleHook(effectDef, 'onInit')) continue
             effectDef.onInit()
-            this._initLifecycleDone.add(pass.effectKey)
+            this._initLifecycleDone.add(effectDef)
+            if (this._isScopedInstance(effectDef, graph)) {
+                this._scopedInstances.add(effectDef)
+            }
         }
     }
 
@@ -1394,23 +1404,45 @@ export class Pipeline {
 
         this._lifecycleEffects.clear()
         const seen = new Set()
+        const acceptedScoped = new Set()
         for (const pass of this.graph.passes) {
             if (!pass.effectKey || seen.has(pass.effectKey)) continue
             seen.add(pass.effectKey)
 
             const effectDef = this._getEffect(pass.effectKey)
             if (!effectDef) continue
+            if (this._isScopedInstance(effectDef, this.graph)) {
+                acceptedScoped.add(effectDef)
+                this._scopedInstances.add(effectDef)
+            }
             if (!hasLifecycleHook(effectDef, 'onInit')
                 && !hasLifecycleHook(effectDef, 'onUpdate')
                 && !hasLifecycleHook(effectDef, 'onDestroy')) continue
 
             this._lifecycleEffects.set(pass.effectKey, effectDef)
 
-            if (hasLifecycleHook(effectDef, 'onInit') && !this._initLifecycleDone.has(pass.effectKey)) {
+            if (hasLifecycleHook(effectDef, 'onInit') && !this._initLifecycleDone.has(effectDef)) {
                 effectDef.onInit()
-                this._initLifecycleDone.add(pass.effectKey)
+                this._initLifecycleDone.add(effectDef)
             }
         }
+
+        // Scoped instances from the previous accepted graph that the new
+        // accepted graph leaves out receive onDestroy once and leave the set.
+        // Instances initialized on a refused candidate stay in _scopedInstances
+        // until pipeline dispose (or a later accepted graph adopts them).
+        for (const prevInst of this._acceptedScopedInstances) {
+            if (acceptedScoped.has(prevInst)) continue
+            this._scopedInstances.delete(prevInst)
+            this._initLifecycleDone.delete(prevInst)
+            if (!hasLifecycleHook(prevInst, 'onDestroy')) continue
+            try {
+                prevInst.onDestroy()
+            } catch (error) {
+                console.warn('Scoped effect onDestroy failed during swap', error)
+            }
+        }
+        this._acceptedScopedInstances = acceptedScoped
     }
 
     /**
@@ -5474,8 +5506,11 @@ export class Pipeline {
         // Production lifecycle hooks: every managed effect's
         // onDestroy runs before backend teardown; hook errors join the
         // existing dispose error path instead of masking cleanup.
+        const destroyedInstances = new Set()
         if (this._lifecycleEffects && this._lifecycleEffects.size > 0) {
             for (const effectDef of this._lifecycleEffects.values()) {
+                if (destroyedInstances.has(effectDef)) continue
+                destroyedInstances.add(effectDef)
                 if (!hasLifecycleHook(effectDef, 'onDestroy')) continue
                 try {
                     effectDef.onDestroy()
@@ -5485,6 +5520,21 @@ export class Pipeline {
             }
             this._lifecycleEffects.clear()
         }
+        if (this._scopedInstances && this._scopedInstances.size > 0) {
+            for (const scopedInst of this._scopedInstances) {
+                if (destroyedInstances.has(scopedInst)) continue
+                destroyedInstances.add(scopedInst)
+                if (!hasLifecycleHook(scopedInst, 'onDestroy')) continue
+                try {
+                    scopedInst.onDestroy()
+                } catch (error) {
+                    captureError(error)
+                }
+            }
+            this._scopedInstances.clear()
+        }
+        this._acceptedScopedInstances?.clear?.()
+        this._initLifecycleDone?.clear?.()
 
         // Cancel all async renders, and end every node's lifetime
         for (const cancel of this._asyncRenders.values()) {

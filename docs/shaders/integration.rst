@@ -989,6 +989,38 @@ and nothing else: it fetches nothing and runs no code from the package
     );
     if (!meshUpload.success) throw new Error(meshUpload.error || 'Mesh upload failed');
 
+For multi-effect composition packages (workspace version 2), use the isolated
+composition scope APIs on ``CanvasRenderer`` so member effects never mutate
+global registries:
+
+.. code-block:: javascript
+
+    const diagnostics = await renderer.validateComposition(workspace, {
+      engineVersion: '2.0.0',
+      backend: 'webgl2'
+    });
+    if (diagnostics.length) throw new Error(report(diagnostics));
+
+    const scope = await renderer.registerComposition(workspace, {
+      engineVersion: '2.0.0'
+    });
+    await renderer.compile(workspace.composition.dsl, { scope });
+    await renderer.applyCompositionMedia(workspace);
+    // Later, after compiling another program or calling renderer.dispose():
+    scope.dispose();
+
+``validateComposition()`` checks the engine pin, member packages (without
+instantiating capability providers), DSL compilation, dependency declarations,
+and ``composition.media`` bindings. ``registerComposition()`` instantiates
+members into an isolated scope and aborts every created provider signal if any
+member fails. ``compile(dsl, { scope })`` layers the scope over active
+registries, retains the scope from queue time until replacement or
+``renderer.dispose()``, and runs scoped lifecycle hooks per instance.
+``setSeed()`` and context restore retain the active scope. ``scope.dispose()``
+refuses while the scope is queued, in flight, or accepted.
+``applyCompositionMedia()`` validates every media binding and image byte header
+before decoding or uploading any asset.
+
 When the DSL program uses only registered ``user`` effects, the host does not
 need to call ``loadManifest()`` or bundle Noisemaker's built-in effect catalog.
 

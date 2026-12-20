@@ -21,6 +21,8 @@ import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
+import { sha256Hex } from '../shaders/src/portable/includes.js'
+import { packWorkspace } from '../shaders/src/portable/workspace.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const DEFAULT_EFFECT = path.join(REPO_ROOT, 'shaders/portable/examples/gradient-sweep')
@@ -56,6 +58,124 @@ const collections = new Map([
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 const UNSAFE_ZIP_SEGMENTS = new Set(['.', '..', '', '__proto__', 'prototype', 'constructor'])
+const STRICT_UTF8_BOM = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+/**
+ * Parse a composition workspace from a directory/archive file map (`Map<path, Uint8Array>`).
+ * In an unpacked v2 directory, `length` and `sha256` may be omitted in `workspace.json`;
+ * when present they are checked against the file bytes.
+ */
+export function readWorkspaceFromFileMap(fileMap) {
+    if (!(fileMap instanceof Map) || !fileMap.has('workspace.json')) {
+        throw new Error('Workspace is missing workspace.json')
+    }
+    if (fileMap.has('definition.json')) {
+        const error = new Error('Ambiguous package: contains both workspace.json and definition.json')
+        error.code = 'ambiguous-package'
+        throw error
+    }
+    const manifestBytes = fileMap.get('workspace.json')
+    let manifest
+    try {
+        manifest = JSON.parse(STRICT_UTF8_BOM.decode(manifestBytes))
+    } catch (error) {
+        throw new Error(`Invalid workspace.json: ${extractErrorMessage(error)}`)
+    }
+    if (!isPlainObject(manifest) || (manifest.version !== 1 && manifest.version !== 2)) {
+        throw new Error('workspace.json must declare version 1 or 2')
+    }
+    const isV2 = manifest.version === 2
+    const seen = new Set(['workspace.json'])
+    const readEntry = (archivePath, meta) => {
+        if (!isPlainObject(meta)) throw new Error(`Invalid manifest entry for ${archivePath}`)
+        const encoding = ownProp(meta, 'encoding')
+        if (encoding !== 'utf8' && encoding !== 'binary') {
+            throw new Error(`Unsupported encoding for ${archivePath}: ${formatDiagnostic(encoding)}`)
+        }
+        if (!fileMap.has(archivePath)) {
+            throw new Error(`Missing workspace file: ${archivePath}`)
+        }
+        if (seen.has(archivePath)) {
+            throw new Error(`Duplicate workspace file reference: ${archivePath}`)
+        }
+        seen.add(archivePath)
+        const raw = fileMap.get(archivePath)
+        if (isV2) {
+            if (Object.hasOwn(meta, 'length')) {
+                if (typeof meta.length !== 'number' || meta.length !== raw.byteLength) {
+                    throw new Error(`Byte length mismatch for ${archivePath}: expected ${formatDiagnostic(meta.length)}, got ${raw.byteLength}`)
+                }
+            }
+            if (Object.hasOwn(meta, 'sha256')) {
+                const actual = sha256Hex([raw])
+                if (meta.sha256 !== actual) {
+                    throw new Error(`SHA-256 mismatch for ${archivePath}: expected ${formatDiagnostic(meta.sha256)}, got ${actual}`)
+                }
+            }
+        }
+        if (encoding === 'utf8') {
+            return { encoding: 'utf8', data: STRICT_UTF8_BOM.decode(raw) }
+        }
+        const copy = new Uint8Array(raw.byteLength)
+        copy.set(raw)
+        return { encoding: 'binary', data: copy }
+    }
+    if (!Array.isArray(manifest.effects)) {
+        throw new Error('workspace.json effects must be an array')
+    }
+    const effects = manifest.effects.map(effect => {
+        if (!isPlainObject(effect) || typeof effect.id !== 'string' || !isPlainObject(effect.files)) {
+            throw new Error('workspace.json effect entry must have string id and files object')
+        }
+        const files = {}
+        for (const [relPath, meta] of Object.entries(effect.files)) {
+            files[relPath] = readEntry(`effects/${effect.id}/${relPath}`, meta)
+        }
+        return { id: effect.id, files }
+    })
+    if (!isPlainObject(manifest.assets)) {
+        throw new Error('workspace.json assets must be an object')
+    }
+    const assets = {}
+    for (const [relPath, meta] of Object.entries(manifest.assets)) {
+        assets[relPath] = readEntry(`assets/${relPath}`, meta)
+    }
+    for (const key of fileMap.keys()) {
+        if (!seen.has(key)) {
+            throw new Error(`Unexpected file in workspace directory: ${key}`)
+        }
+    }
+    const workspace = isV2
+        ? {
+            format: manifest.format,
+            version: manifest.version,
+            id: manifest.id,
+            revision: manifest.revision,
+            engine: manifest.engine,
+            effects,
+            assets,
+            composition: manifest.composition,
+        }
+        : {
+            format: manifest.format,
+            version: manifest.version,
+            id: manifest.id,
+            revision: manifest.revision,
+            effects,
+            assets,
+            composition: manifest.composition,
+        }
+    return workspace
+}
+
+function readWorkspaceDirectory(dir) {
+    const entries = packageEntries(dir)
+    const fileMap = new Map()
+    for (const [name, fullPath] of entries) {
+        fileMap.set(name, new Uint8Array(fs.readFileSync(fullPath)))
+    }
+    return readWorkspaceFromFileMap(fileMap)
+}
 
 function isDirectory(targetPath) {
     try {
@@ -387,19 +507,29 @@ export function packagePortable(effectDir, outputPath) {
         throw new Error(`Output path must not be a directory: ${outputPath}`)
     }
     let archive
-    const dir = fs.realpathSync(effectDir)
-    const parent = path.dirname(dir)
-    const effectsRoot = path.join(REPO_ROOT, 'shaders', 'effects')
-    const resolvedEffectsRoot = fs.existsSync(effectsRoot) ? fs.realpathSync(effectsRoot) : path.resolve(effectsRoot)
-    if (path.dirname(parent) === resolvedEffectsRoot && collections.has(path.basename(parent))) {
-        const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-collection-'))
-        try {
-            archive = zipEntries(packageEntries(collectionPackage(dir, temp)))
-        } finally {
-            fs.rmSync(temp, { recursive: true, force: true })
-        }
+    const hasWorkspace = isRegularFile(path.join(effectDir, 'workspace.json'))
+    const hasDefinition = isRegularFile(path.join(effectDir, 'definition.json'))
+    if (hasWorkspace && hasDefinition) {
+        throw new Error('Ambiguous package directory: contains both workspace.json and definition.json')
+    }
+    if (hasWorkspace) {
+        const workspace = readWorkspaceDirectory(effectDir)
+        archive = Buffer.from(packWorkspace(workspace))
     } else {
-        archive = zipEntries(packageEntries(effectDir))
+        const dir = fs.realpathSync(effectDir)
+        const parent = path.dirname(dir)
+        const effectsRoot = path.join(REPO_ROOT, 'shaders', 'effects')
+        const resolvedEffectsRoot = fs.existsSync(effectsRoot) ? fs.realpathSync(effectsRoot) : path.resolve(effectsRoot)
+        if (path.dirname(parent) === resolvedEffectsRoot && collections.has(path.basename(parent))) {
+            const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-collection-'))
+            try {
+                archive = zipEntries(packageEntries(collectionPackage(dir, temp)))
+            } finally {
+                fs.rmSync(temp, { recursive: true, force: true })
+            }
+        } else {
+            archive = zipEntries(packageEntries(effectDir))
+        }
     }
     const fd = fs.openSync(outputPath, 'w')
     try {

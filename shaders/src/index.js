@@ -193,6 +193,21 @@ export {
 } from './portable/capabilities.js'
 export { instantiatePortableEffect } from './portable/instantiate.js'
 export { wormOverlayProvider, mediaDimensionsProvider } from './portable/providers/index.js'
+export {
+    compareEngineVersion,
+    effectFileMap,
+    parseWorkspace,
+    compositionDigest,
+    upgradeWorkspace,
+    workspaceFromEffect,
+    serializeWorkspace,
+    packWorkspace,
+    unpackWorkspace,
+    readPortable,
+    checkComposition,
+    importSingleEffect,
+    exportEffect,
+} from './portable/workspace.js'
 
 // ProgramState & UI Utilities
 // Re-export for downstream use (noisedeck, shade, etc.)

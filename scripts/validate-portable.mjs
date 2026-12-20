@@ -18,8 +18,10 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { pathToFileURL, fileURLToPath } from 'node:url'
 import { fileMapFromZip, loadPortablePackage } from '../shaders/src/portable/package.js'
+import { checkComposition, unpackWorkspace } from '../shaders/src/portable/workspace.js'
+import { readWorkspaceFromFileMap } from './package-portable.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const DEFAULT_PACKAGE = path.join(REPO_ROOT, 'shaders/portable/examples/gradient-sweep')
@@ -75,6 +77,40 @@ function safeErrorMessage(error, fallback) {
     return fallback
 }
 
+async function loadLocalEffectForValidation(renderer, effectId) {
+    if (renderer._loadedEffects.has(effectId)) return renderer._loadedEffects.get(effectId)
+    const [namespace, effectName] = effectId.split('/')
+    const defUrl = pathToFileURL(path.join(REPO_ROOT, 'shaders', 'effects', namespace, effectName, 'definition.js')).href
+    const mod = await import(defUrl)
+    const EffectClass = mod.default
+    const instance = new EffectClass()
+    const effect = { namespace, name: effectName, instance }
+    const choices = renderer.registerEffectWithRuntime(effect)
+    if (choices && Object.keys(choices).length > 0) {
+        const { mergeIntoEnums } = await import('../shaders/src/lang/enums.js')
+        renderer._enums = await mergeIntoEnums(choices)
+    }
+    renderer.registerStarterOpForEffect(effect)
+    renderer._loadedEffects.set(effectId, effect)
+    return effect
+}
+
+async function validateCompositionPackage(workspace, { backend, onNotice } = {}) {
+    if (workspace?.version === 2 && typeof onNotice === 'function') {
+        onNotice('Skipping engine version check (host version not specified)')
+    }
+    const offline = checkComposition(workspace, backend === undefined ? {} : { backend })
+    if (offline.length > 0) return offline
+    const { CanvasRenderer } = await import('../shaders/src/renderer/canvas.js')
+    const renderer = new CanvasRenderer({ basePath: path.join(REPO_ROOT, 'shaders') })
+    const manifestPath = path.join(REPO_ROOT, 'shaders', 'effects', 'manifest.json')
+    if (fs.existsSync(manifestPath)) {
+        renderer._manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    }
+    renderer.loadEffect = (effectId) => loadLocalEffectForValidation(renderer, effectId)
+    return renderer.validateComposition(workspace, { skipEngineCheck: true, backend })
+}
+
 /**
  * The problems of the package at `location`, as { code, path, message }.
  * An empty list means that the engine loads and registers it.
@@ -84,6 +120,7 @@ export async function validatePortable(location, options = {}) {
         throw new TypeError('validatePortable options must be a plain object')
     }
     const backend = options != null ? ownProp(options, 'backend') : undefined
+    const onNotice = options != null ? ownProp(options, 'onNotice') : undefined
     if (backend !== undefined && !VALID_BACKENDS.has(backend)) {
         throw new Error(`--backend must be webgl2 or webgpu, not ${formatOptionValue(backend)}`)
     }
@@ -97,18 +134,34 @@ export async function validatePortable(location, options = {}) {
         return [{ code: 'missing-package', path: '', message: `no package at ${location}` }]
     }
     let files
+    let rawBytes = null
     try {
         if (stat.isDirectory()) {
             files = readPackageDirectory(location)
         } else if (typeof stat.isFile === 'function' && !stat.isFile()) {
             return [{ code: 'unreadable-package', path: '', message: `package at ${location} is not a regular file or directory` }]
         } else {
-            const read = await fileMapFromZip(new Uint8Array(fs.readFileSync(location)))
+            rawBytes = new Uint8Array(fs.readFileSync(location))
+            const read = await fileMapFromZip(rawBytes)
             if (!read.files) return read.diagnostics
             files = read.files
         }
     } catch (error) {
         return [{ code: 'unreadable-package', path: '', message: safeErrorMessage(error, `could not read package at ${location}`) }]
+    }
+    const hasWorkspace = files.has('workspace.json')
+    const hasDefinition = files.has('definition.json')
+    if (hasWorkspace && hasDefinition) {
+        return [{ code: 'ambiguous-package', path: '', message: 'package contains both workspace.json and definition.json' }]
+    }
+    if (hasWorkspace) {
+        let workspace
+        try {
+            workspace = rawBytes ? unpackWorkspace(rawBytes) : readWorkspaceFromFileMap(files)
+        } catch (error) {
+            return [{ code: error?.code || 'invalid-workspace', path: 'workspace.json', message: safeErrorMessage(error, 'invalid workspace package') }]
+        }
+        return validateCompositionPackage(workspace, { backend, onNotice })
     }
     const loaded = loadPortablePackage(files, backend === undefined ? {} : { backend })
     const problems = [...loaded.diagnostics]
@@ -181,7 +234,10 @@ export function parseValidatePortableArgs(argv = []) {
 async function main(argv) {
     const { location, backend } = parseValidatePortableArgs(argv)
     console.log(`Checking ${location}...`)
-    const problems = await validatePortable(location, { backend })
+    const problems = await validatePortable(location, {
+        backend,
+        onNotice: message => console.log(`  NOTE: ${message}`),
+    })
     for (const problem of problems) {
         console.error(`  FAIL: ${problem.message} (${problem.code}${problem.path ? ` at ${problem.path}` : ''})`)
     }

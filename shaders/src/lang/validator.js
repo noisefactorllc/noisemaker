@@ -48,6 +48,10 @@ const stateSurfaces = new Set(['time','frame','mouse','resolution','seed','a'])
 const stateValues = new Set(['time','frame','mouse','resolution','seed','a','u1','u2','u3','u4','s1','s2','b1','b2','a1','a2','deltaTime'])
 let STARTER_OPS = new Set()
 
+export function getStarterOps() {
+    return new Set(STARTER_OPS)
+}
+
 export function withStarterOps(nextStarterOps, fn) {
     if (!(nextStarterOps instanceof Set)) throw new TypeError('Starter ops must be a Set')
     if (typeof fn !== 'function') throw new TypeError('Callback must be a function')
