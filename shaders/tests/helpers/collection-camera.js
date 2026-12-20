@@ -2,10 +2,18 @@ const isRecord = value => Boolean(value && typeof value === 'object' && !Array.i
 const ownProp = (obj, key) => (isRecord(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 
 function isNumericBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
 }
 
 function assertFiniteFrame(frame, label, expectedLength = null) {
+    if (ArrayBuffer.isView(frame) && frame.buffer?.detached) {
+        throw new TypeError(`${label} must not use a detached ArrayBuffer`)
+    }
     if (!isNumericBuffer(frame) || frame.length === 0) {
         throw new TypeError(`${label} must be a non-empty pixel buffer`)
     }
@@ -22,7 +30,7 @@ function assertFiniteFrame(frame, label, expectedLength = null) {
 
 /** Keep the phase (and the audio bands, if present) fixed while moving the view. */
 export async function checkCollectionCamera(renderer, data, reference, draw) {
-    if (!renderer || typeof renderer !== 'object' || !renderer.camera || typeof renderer.camera.toJSON !== 'function') {
+    if (!isRecord(renderer) || !renderer.camera || typeof renderer.camera.toJSON !== 'function') {
         throw new TypeError('checkCollectionCamera requires a renderer with camera.toJSON()')
     }
     const definition = ownProp(data, 'definition')
@@ -34,11 +42,21 @@ export async function checkCollectionCamera(renderer, data, reference, draw) {
         throw new TypeError('checkCollectionCamera requires a draw function')
     }
     const capabilities = ownProp(definition, 'capabilities')
-    const declared = Array.isArray(capabilities) && capabilities.some(
-        (c, i) => Object.prototype.hasOwnProperty.call(capabilities, i) &&
-            ownProp(c, 'id') === 'noisemaker/program-camera' &&
-            ownProp(c, 'version') === 1
-    )
+    if (capabilities !== undefined && !Array.isArray(capabilities)) {
+        throw new TypeError('checkCollectionCamera definition.capabilities must be an array')
+    }
+    let declared = false
+    if (Array.isArray(capabilities)) {
+        for (let i = 0; i < capabilities.length; i++) {
+            if (!Object.prototype.hasOwnProperty.call(capabilities, i)) {
+                throw new TypeError('checkCollectionCamera definition.capabilities must not contain sparse holes')
+            }
+            const c = capabilities[i]
+            if (ownProp(c, 'id') === 'noisemaker/program-camera' && ownProp(c, 'version') === 1) {
+                declared = true
+            }
+        }
+    }
     const spatial = Object.values(shaders).some(stage => {
         const glsl = ownProp(stage, 'glsl')
         return typeof glsl === 'string' && glsl.includes('viewMatrix')
@@ -48,6 +66,9 @@ export async function checkCollectionCamera(renderer, data, reference, draw) {
     assertFiniteFrame(reference, 'reference')
 
     const original = renderer.camera.toJSON()
+    if (!isRecord(original)) {
+        throw new TypeError('checkCollectionCamera renderer.camera.toJSON() must return an object')
+    }
     try {
         for (const pose of [{ pos: [1.02, 0.58, 4.62], up: [0.12, 1, -0.07] }, { fov: 48 }]) {
             renderer.camera = { ...original, ...pose }

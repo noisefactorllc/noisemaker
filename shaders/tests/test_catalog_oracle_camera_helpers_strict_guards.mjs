@@ -85,3 +85,51 @@ test('collection-camera strict guards reject malformed inputs and empty, truncat
         /finite/i
     )
 })
+
+test('collection-camera guards BigInt/detached pixel buffers, array renderer, invalid toJSON(), and malformed capabilities', async () => {
+    const spatialData = {
+        definition: { capabilities: [{ id: 'noisemaker/program-camera', version: 1 }] },
+        shaders: { main: { glsl: 'uniform mat4 viewMatrix;' } },
+    }
+    const makeRenderer = (toJSON = () => ({ pos: [0, 0, 5] })) => ({ camera: { toJSON } })
+
+    const arrayRenderer = Object.assign([], makeRenderer())
+    await assert.rejects(() => checkCollectionCamera(arrayRenderer, spatialData, new Uint8Array(4), async () => new Uint8Array(4)), TypeError)
+
+    await assert.rejects(
+        () => checkCollectionCamera(makeRenderer(), spatialData, new BigInt64Array([1n, 2n, 3n, 4n]), async () => new Uint8Array(4)),
+        TypeError
+    )
+    await assert.rejects(
+        () => checkCollectionCamera(makeRenderer(), spatialData, new BigUint64Array([1n, 2n, 3n, 4n]), async () => new Uint8Array(4)),
+        TypeError
+    )
+
+    const ab = new ArrayBuffer(4)
+    const detached = new Uint8Array(ab)
+    structuredClone(ab, { transfer: [ab] })
+    await assert.rejects(
+        () => checkCollectionCamera(makeRenderer(), spatialData, detached, async () => new Uint8Array(4)),
+        { name: 'TypeError', message: /detached/i }
+    )
+
+    await assert.rejects(
+        () => checkCollectionCamera(makeRenderer(() => null), spatialData, new Uint8Array([1, 2, 3, 4]), async () => new Uint8Array([9, 2, 3, 4])),
+        TypeError
+    )
+    await assert.rejects(
+        () => checkCollectionCamera(makeRenderer(() => []), spatialData, new Uint8Array([1, 2, 3, 4]), async () => new Uint8Array([9, 2, 3, 4])),
+        TypeError
+    )
+
+    await assert.rejects(
+        () => checkCollectionCamera(makeRenderer(), { definition: { capabilities: 'bad' }, shaders: spatialData.shaders }, new Uint8Array(4), async () => new Uint8Array(4)),
+        TypeError
+    )
+    const sparseCaps = new Array(1)
+    Object.setPrototypeOf(sparseCaps, Object.assign(Object.create(Array.prototype), { 0: { id: 'noisemaker/program-camera', version: 1 } }))
+    await assert.rejects(
+        () => checkCollectionCamera(makeRenderer(), { definition: { capabilities: sparseCaps }, shaders: spatialData.shaders }, new Uint8Array(4), async () => new Uint8Array(4)),
+        TypeError
+    )
+})
