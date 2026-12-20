@@ -365,6 +365,7 @@ const testEntries = [
   { file: 'test/scripts-bundlers-schema-guards.test.js', parity: false },
   { file: 'test/shaders-scripts-guards.test.js', parity: false },
   { file: 'test/shaders-scripts-part2-guards.test.js', parity: false },
+  { file: 'shaders/tests/test_intmath_bench_attest_verify_agree_own_guards.mjs', parity: false },
 ]
 
 export function parseRunnerFlags(argv = process.argv.slice(2)) {

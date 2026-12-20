@@ -17,16 +17,25 @@ import { readNearParityPolicy, validateRecordedParityAttestation } from './lib/s
 const baselineRelative = 'shaders/tests/fixtures/portable/catalog-baseline.json'
 const USAGE = 'Usage: node scripts/attest-portable-catalog.mjs --write [--help]'
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function parseCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
     }
     let help = false
     let write = false
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
+        const arg = argv[i]
         if (arg === '--help' || arg === '-h') {
             help = true
         } else if (arg === '--write') {
@@ -64,9 +73,12 @@ function prepareCatalog(repoRoot) {
     }
     const baselinePath = path.join(repoRoot, baselineRelative)
     const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
-    assert.ok(baseline && typeof baseline === 'object' && !Array.isArray(baseline), 'catalog baseline must be a JSON object')
-    const ids = baseline.effectIds
+    assert.ok(isPlainRecord(baseline), 'catalog baseline must be a JSON object')
+    const ids = ownProp(baseline, 'effectIds')
     assert.ok(Array.isArray(ids) && ids.length > 0, 'baseline effectIds must be non-empty')
+    for (let i = 0; i < ids.length; i++) {
+        assert.ok(Object.hasOwn(ids, i) && typeof ids[i] === 'string', 'baseline effectIds entries must be strings')
+    }
     assert.equal(new Set(ids).size, ids.length, 'baseline effectIds must not contain duplicates')
     for (const id of ids) effectDirectory(repoRoot, id)
     assert.deepEqual(catalogIds(repoRoot), [...ids].sort(), 'catalog ID set differs from the migration baseline')
@@ -76,11 +88,15 @@ function prepareCatalog(repoRoot) {
         assert.ok(fs.existsSync(path.join(dir, 'definition.json')), `${effectId}: native catalog definition.json is missing`)
         const casePath = path.join(dir, 'parity-case.json')
         const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
-        assert.ok(parityCase && typeof parityCase === 'object' && !Array.isArray(parityCase), `${effectId}: parity case must be a JSON object`)
+        assert.ok(isPlainRecord(parityCase), `${effectId}: parity case must be a JSON object`)
         const errors = validateParityCase(parityCase, effectId)
         assert.equal(errors.length, 0, `${effectId}: ${errors.join('; ')}`)
-        for (const dependency of Array.isArray(parityCase.effects) ? parityCase.effects : []) {
-            assert.ok(ids.includes(dependency), `${effectId}: case dependency ${dependency} is outside the baseline`)
+        const caseEffects = ownProp(parityCase, 'effects')
+        if (Array.isArray(caseEffects)) {
+            for (let i = 0; i < caseEffects.length; i++) {
+                const dependency = Object.hasOwn(caseEffects, i) ? caseEffects[i] : undefined
+                assert.ok(ids.includes(dependency), `${effectId}: case dependency ${String(dependency)} is outside the baseline`)
+            }
         }
         return {
             effectId, parityCase, casePath,
@@ -123,16 +139,17 @@ export function attestPortableCatalog(repoRoot) {
         assertUnchanged()
         const attestationPath = path.join(repoRoot, relative)
         const attestation = JSON.parse(fs.readFileSync(attestationPath, 'utf8'))
+        assert.ok(isPlainRecord(attestation), `${entry.effectId}: parity attestation must be a JSON object`)
         const c = entry.parityCase
         const nearPolicy = readNearParityPolicy(repoRoot, entry.effectId, c)
         const errors = validateRecordedParityAttestation(attestation, {
             effectId: entry.effectId, sourceHash: entry.sourceHash, caseHash: entry.caseHash,
-            resolution: c.resolution, epsilon: c.epsilon,
-            requireColorVariation: c.requireColorVariation, timeline: c.timeline, control: c.control,
+            resolution: ownProp(c, 'resolution'), epsilon: ownProp(c, 'epsilon'),
+            requireColorVariation: ownProp(c, 'requireColorVariation'), timeline: ownProp(c, 'timeline'), control: ownProp(c, 'control'),
             parityCase: c,
         }, nearPolicy)
         assert.equal(errors.length, 0, `${entry.effectId}: ${errors.join('; ')}`)
-        if (attestation.near) nearEffectIds.push(entry.effectId)
+        if (ownProp(attestation, 'near')) nearEffectIds.push(entry.effectId)
         completed.push(entry.effectId)
         artifacts.push({ effectId: entry.effectId, sourceHash: entry.sourceHash, caseHash: entry.caseHash,
             path: relative, sha256: computeFileHash(attestationPath) })

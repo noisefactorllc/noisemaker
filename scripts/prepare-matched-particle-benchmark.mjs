@@ -16,6 +16,14 @@ const toolHashes = {
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function replaceOnce(source, anchor, replacement) {
     if (typeof source !== 'string') {
         throw new TypeError('replaceOnce requires a string source')
@@ -64,8 +72,8 @@ export function parseBenchmarkArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseBenchmarkArgs requires an argument array')
     }
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseBenchmarkArgs arguments must be strings')
         }
     }
@@ -100,17 +108,39 @@ export function isDirectEntry(argv1 = process.argv[1]) {
 export function runPrepareMatchedParticleBenchmark(argv = process.argv.slice(2)) {
     const { configPath, outputPath } = parseBenchmarkArgs(argv)
     const config = JSON.parse(readFileSync(configPath, 'utf8'))
-    assert.equal(config.revisions?.A, baselineRevision, 'Expected the pinned particle baseline')
-    const corpus = readFileSync(config.programs)
+    assert.ok(isPlainRecord(config), 'Benchmark config must be a JSON object')
+    const revisions = ownProp(config, 'revisions')
+    assert.equal(isPlainRecord(revisions) ? ownProp(revisions, 'A') : undefined, baselineRevision, 'Expected the pinned particle baseline')
+    const programsPath = ownProp(config, 'programs')
+    assert.ok(
+        typeof programsPath === 'string' && programsPath.trim() && !programsPath.includes('\0'),
+        'Benchmark config programs must be a non-empty string without NUL bytes',
+    )
+    const toolDir = ownProp(config, 'tool')
+    assert.ok(
+        typeof toolDir === 'string' && toolDir.trim() && !toolDir.includes('\0'),
+        'Benchmark config tool must be a non-empty string without NUL bytes',
+    )
+    const corpus = readFileSync(programsPath)
     assert.equal(sha256(corpus), corpusHash, 'Expected the pinned curated corpus')
-    const originalPrograms = JSON.parse(corpus).programs
+    const parsedCorpus = JSON.parse(corpus)
+    const originalPrograms = isPlainRecord(parsedCorpus) ? ownProp(parsedCorpus, 'programs') : null
+    assert.ok(isPlainRecord(originalPrograms), 'Benchmark corpus must contain a programs object')
     const fixture = new URL('../shaders/tests/fixtures/w25/matched-particle-programs.json', import.meta.url)
-    const { programs: fixturePrograms } = JSON.parse(readFileSync(fixture, 'utf8'))
-    const copies = Object.fromEntries(Object.entries(fixturePrograms).map(([id, { dslSha256, matchedParticleStateSize }]) => {
-        const original = originalPrograms[id]
-        assert.equal(typeof original?.dsl, 'string', `Expected the original DSL for ${id}`)
-        const { title, author, license } = original
-        const dsl = original.dsl.replaceAll('\r\n', '\n')
+    const parsedFixture = JSON.parse(readFileSync(fixture, 'utf8'))
+    const fixturePrograms = isPlainRecord(parsedFixture) ? ownProp(parsedFixture, 'programs') : null
+    assert.ok(isPlainRecord(fixturePrograms), 'Matched particle fixture must contain a programs object')
+    const copies = Object.fromEntries(Object.entries(fixturePrograms).map(([id, spec]) => {
+        assert.ok(isPlainRecord(spec), `Expected a fixture object for ${id}`)
+        const dslSha256 = ownProp(spec, 'dslSha256')
+        const matchedParticleStateSize = ownProp(spec, 'matchedParticleStateSize')
+        const original = ownProp(originalPrograms, id)
+        const rawDsl = ownProp(original, 'dsl')
+        assert.equal(typeof rawDsl, 'string', `Expected the original DSL for ${id}`)
+        const title = ownProp(original, 'title')
+        const author = ownProp(original, 'author')
+        const license = ownProp(original, 'license')
+        const dsl = rawDsl.replaceAll('\r\n', '\n')
         assert.equal(sha256(dsl), dslSha256, `Unexpected DSL hash for ${id}`)
         const sizes = Array.from(dsl.matchAll(/\.pointsEmit\(stateSize:\s*x(\d+)\)/g), ([, size]) => Number(size))
         assert.deepEqual(sizes, [matchedParticleStateSize], `Unexpected authored particle size for ${id}`)
@@ -118,7 +148,7 @@ export function runPrepareMatchedParticleBenchmark(argv = process.argv.slice(2))
     }))
 
     const tools = Object.fromEntries(Object.entries(toolHashes).map(([file, hash]) => {
-        const source = readFileSync(join(config.tool, file), 'utf8')
+        const source = readFileSync(join(toolDir, file), 'utf8')
         assert.equal(sha256(source), hash, `Expected the pinned benchmark source for ${file}`)
         return [file, source]
     }))

@@ -20,12 +20,20 @@ const repoRoot = path.resolve(__dirname, '..')
 
 const USAGE = 'Usage: node scripts/verify-shader-parity-attestations.mjs [--files <comma-separated-paths>] [--help]'
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function parseVerifierArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseVerifierArgs requires an argument array')
     }
-    for (const item of argv) {
-        if (typeof item !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('CLI arguments must be strings')
         }
     }
@@ -138,6 +146,8 @@ export async function main(argv = process.argv.slice(2)) {
         try {
             const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
             const attestation = JSON.parse(fs.readFileSync(attestationPath, 'utf8'))
+            if (!isPlainRecord(parityCase)) throw new Error('parity-case.json must be a JSON object')
+            if (!isPlainRecord(attestation)) throw new Error('parity-attestation.json must be a JSON object')
             const caseErrors = validateParityCase(parityCase, effectId)
             if (caseErrors.length > 0) throw new Error(caseErrors.join('; '))
             const sourceHash = computeParitySourceHash(repoRoot, parityCase)
@@ -146,11 +156,11 @@ export async function main(argv = process.argv.slice(2)) {
                 effectId,
                 sourceHash,
                 caseHash: computeFileHash(casePath),
-                resolution: parityCase.resolution,
-                epsilon: parityCase.epsilon,
-                requireColorVariation: parityCase.requireColorVariation === true,
-                timeline: parityCase.timeline,
-                control: parityCase.control,
+                resolution: ownProp(parityCase, 'resolution'),
+                epsilon: ownProp(parityCase, 'epsilon'),
+                requireColorVariation: ownProp(parityCase, 'requireColorVariation') === true,
+                timeline: ownProp(parityCase, 'timeline'),
+                control: ownProp(parityCase, 'control'),
                 parityCase,
             }, nearPolicy)
             const definitionUrl = pathToFileURL(path.join(dir, 'definition.js'))
@@ -161,11 +171,11 @@ export async function main(argv = process.argv.slice(2)) {
                 failed = true
                 console.error(`${effectId}: ${errors.join('; ')}`)
             } else {
-                console.log(`${effectId}: ${attestation.near ? 'NEAR evidence is current (reviewed channel exception, not exact parity)' : 'parity evidence is current'}`)
+                console.log(`${effectId}: ${ownProp(attestation, 'near') ? 'NEAR evidence is current (reviewed channel exception, not exact parity)' : 'parity evidence is current'}`)
             }
         } catch (error) {
             failed = true
-            console.error(`${effectId}: ${error.message}`)
+            console.error(`${effectId}: ${typeof error?.message === 'string' && error.message ? error.message : String(error)}`)
         }
     }
 

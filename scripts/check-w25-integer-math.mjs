@@ -26,13 +26,27 @@ import {
     validateW25Ratchet,
 } from './lib/w25-waves.mjs'
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function ownOr(obj, key, fallback) {
+    const value = ownProp(obj, key)
+    return value === undefined ? fallback : value
+}
+
 function collectShaderEntries(shaders, prefix = '') {
     const out = []
-    for (const [key, value] of Object.entries(shaders || {})) {
+    if (!isPlainRecord(shaders)) return out
+    for (const [key, value] of Object.entries(shaders)) {
         const label = prefix ? `${prefix}/${key}` : key
         if (typeof value === 'string') {
             out.push({ file: label, source: value })
-        } else if (value && typeof value === 'object') {
+        } else if (isPlainRecord(value)) {
             out.push(...collectShaderEntries(value, label))
         }
     }
@@ -77,7 +91,8 @@ export async function discreteIntProblems(repoRoot = REPO_ROOT, options = {}) {
     if (options !== undefined && options !== null && (typeof options !== 'object' || Array.isArray(options))) {
         throw new TypeError('discreteIntProblems options must be a plain object')
     }
-    const { approvedParams = APPROVED_DISCRETE_INT_PARAMS } = options && typeof options === 'object' ? options : {}
+    const opts = isPlainRecord(options) ? options : {}
+    const approvedParams = ownOr(opts, 'approvedParams', APPROVED_DISCRETE_INT_PARAMS)
     const result = await checkW25DiscreteInts(repoRoot, { approvedParams })
     return result.violations.map((v) => `discrete int ${v.effectId}.${v.param}: ${v.reason}`)
 }
@@ -87,10 +102,11 @@ export function parseIntegerMathArgs(argv = []) {
         throw new TypeError('parseIntegerMathArgs requires an argument array')
     }
     let writeExpected = false
-    for (const arg of argv) {
-        if (typeof arg !== 'string') {
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
             throw new TypeError('parseIntegerMathArgs entries must be strings')
         }
+        const arg = argv[i]
         if (arg === '--write-expected') {
             if (writeExpected) {
                 throw new Error('Duplicate argument: --write-expected')

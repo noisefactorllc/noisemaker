@@ -13,6 +13,14 @@ import { agreementFingerprint } from './lib/agreement-source.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const USAGE = 'Usage: node scripts/cross-backend-agreement.mjs [--effects <patterns>] [--cases <names>] [--list] [--help]'
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 export function parseCommaList(raw, flagName) {
     if (typeof flagName !== 'string' || !flagName.trim()) {
         throw new TypeError('flagName must be a non-empty string')
@@ -36,6 +44,11 @@ export function parseCommaList(raw, flagName) {
 export function parseCliArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
         throw new TypeError('argv must be an array')
+    }
+    for (let i = 0; i < argv.length; i++) {
+        if (!Object.hasOwn(argv, i) || typeof argv[i] !== 'string') {
+            throw new TypeError('CLI arguments must be strings')
+        }
     }
     const { values } = parseArgs({
         args: argv,
@@ -79,6 +92,9 @@ export async function main(argv = process.argv.slice(2)) {
     process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
     const { acquireServer, releaseServer, matchEffects } = await import('../vendor/shade-mcp/harness/index.js')
     const manifest = JSON.parse(await fs.readFile(path.join(root, 'shaders/effects/manifest.json'), 'utf8'))
+    if (!isPlainRecord(manifest)) {
+        throw new Error('shaders/effects/manifest.json must be a JSON object')
+    }
     const ids = Object.keys(manifest).sort()
     const selected = options.effects ? [...new Set(options.effects.flatMap(pattern => {
         const matches = matchEffects(ids, pattern)
@@ -92,8 +108,10 @@ export async function main(argv = process.argv.slice(2)) {
         if (typeof definition === 'function') definition = new definition()
         const planned = effectCases({ namespace: id.split('/')[0], instance: definition })
         const sampled = new Set(planned.flatMap(c => Object.keys(c.params)))
-        for (const [name, spec] of Object.entries(definition.globals || {})) {
-            if ((['int', 'float'].includes(spec.type) || /^vec[234]$/.test(spec.type)) && !sampled.has(name)) unbounded.push(`${id}/${name}`)
+        const globals = isPlainRecord(definition?.globals) ? definition.globals : {}
+        for (const [name, spec] of Object.entries(globals)) {
+            const specType = ownProp(spec, 'type')
+            if (typeof specType === 'string' && (['int', 'float'].includes(specType) || /^vec[234]$/.test(specType)) && !sampled.has(name)) unbounded.push(`${id}/${name}`)
         }
         for (const c of planned) {
             if (options.cases && !options.cases.includes(c.name)) continue
