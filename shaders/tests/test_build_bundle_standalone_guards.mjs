@@ -28,6 +28,26 @@ test('build-standalone-cli validates CLI flags and createSEAConfig string paths'
         const cfg = JSON.parse(await fs.readFile(nestedCfg, 'utf8'))
         assert.equal(cfg.main, entry)
         assert.equal(await fs.readFile(entry, 'utf8'), 'console.log(1)\n')
+
+        // Directory paths for entryPath, blobPath, or configPath must fail with clear regular-file errors
+        const entryDir = path.join(tmp, 'entry-dir')
+        const blobDir = path.join(tmp, 'blob-dir')
+        const cfgDir = path.join(tmp, 'cfg-dir')
+        await fs.mkdir(entryDir)
+        await fs.mkdir(blobDir)
+        await fs.mkdir(cfgDir)
+        await assert.rejects(
+            () => standaloneMod.createSEAConfig(entryDir, path.join(tmp, 'out.blob'), path.join(tmp, 'out.json')),
+            /entryPath.*regular file/i,
+        )
+        await assert.rejects(
+            () => standaloneMod.createSEAConfig(entry, blobDir, path.join(tmp, 'out.json')),
+            /blobPath.*regular file/i,
+        )
+        await assert.rejects(
+            () => standaloneMod.createSEAConfig(entry, path.join(tmp, 'out.blob'), cfgDir),
+            /configPath.*regular file/i,
+        )
     } finally {
         await fs.rm(tmp, { recursive: true, force: true })
     }

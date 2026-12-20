@@ -4,10 +4,10 @@
  * Produces true native binaries for the current platform.
  */
 
-import { readFile, writeFile, mkdir, chmod } from 'node:fs/promises'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { readFile, writeFile, mkdir, chmod, stat } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
@@ -32,8 +32,11 @@ export function resolvePostjectCliPath() {
   }
   const resolved = resolve(pkgDir, binRel)
   const rel = relative(pkgDir, resolved)
-  if (!rel || rel === '..' || rel.startsWith(`..${sep}`)) {
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
     throw new Error('postject CLI entry escapes package directory')
+  }
+  if (!existsSync(resolved) || !statSync(resolved).isFile()) {
+    throw new Error(`postject CLI entry is not a regular file: ${resolved}`)
   }
   return resolved
 }
@@ -78,6 +81,21 @@ export async function createSEAConfig(entryPath, blobPath, configPath = join(rep
   }
   if (typeof configPath !== 'string' || !configPath.trim() || configPath.includes('\0')) {
     throw new TypeError('createSEAConfig requires a non-empty configPath string without NUL bytes')
+  }
+  const entryStat = await stat(entryPath)
+  if (typeof entryStat?.isFile === 'function' && !entryStat.isFile()) {
+    throw new Error(`createSEAConfig entryPath must be a regular file: ${entryPath}`)
+  }
+  for (const [label, targetPath] of [['blobPath', blobPath], ['configPath', configPath]]) {
+    let targetStat = null
+    try {
+      targetStat = await stat(targetPath)
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error
+    }
+    if (targetStat && typeof targetStat.isFile === 'function' && !targetStat.isFile()) {
+      throw new Error(`createSEAConfig ${label} must be a regular file: ${targetPath}`)
+    }
   }
   // Strip shebang from bundle - it's invalid in SEA context
   const originalCode = await readFile(entryPath, 'utf-8')
@@ -187,7 +205,7 @@ async function buildStandalone() {
   const distDir = join(repoRoot, 'dist', 'cli')
   const bundlePath = join(distDir, 'noisemaker-bundle.cjs')
 
-  if (!existsSync(bundlePath)) {
+  if (!existsSync(bundlePath) || !statSync(bundlePath).isFile()) {
     throw new Error('Run npm run build:cli first to generate the bundle')
   }
 
