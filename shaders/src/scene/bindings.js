@@ -45,17 +45,22 @@ function formatNodeScope(id) {
  * the pipeline honours for an effect uniform with no MidiState/AudioState set.
  * There is no path here that yields NaN.
  */
+function ownBindingProp(obj, key) {
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
-    if (isSceneSignal(binding.descriptor)) {
+    const descriptor = ownBindingProp(binding, 'descriptor')
+    if (isSceneSignal(descriptor)) {
         try {
-            return evaluateSignal(binding.descriptor, normalizedTime, cache)
+            return evaluateSignal(descriptor, normalizedTime, cache)
         } catch (error) {
-            error.message = `${binding.scope}.${binding.field}: ${error.message}`
+            error.message = `${formatNodeScope(ownBindingProp(binding, 'scope'))}.${formatNodeScope(ownBindingProp(binding, 'field'))}: ${error.message}`
             throw error
         }
     }
     let percentage
-    const descriptorType = Object.hasOwn(binding.descriptor, 'type') ? binding.descriptor.type : undefined
+    const descriptorType = descriptor && typeof descriptor === 'object' && Object.hasOwn(descriptor, 'type') ? descriptor.type : undefined
     switch (descriptorType) {
         case 'Midi':
             {
@@ -63,9 +68,9 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
                     ? (externalState.midi ?? null)
                     : null
                 const selectedState = (aggregateState && typeof aggregateState.getPortState === 'function')
-                    ? aggregateState.getPortState(binding.descriptor)
+                    ? aggregateState.getPortState(descriptor)
                     : aggregateState
-                percentage = evaluateMidi(binding.descriptor, selectedState, nowMs)
+                percentage = evaluateMidi(descriptor, selectedState, nowMs)
             }
             break
         case 'Audio':
@@ -73,30 +78,32 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
                 const audioState = (externalState && typeof externalState === 'object' && !Array.isArray(externalState) && Object.hasOwn(externalState, 'audio'))
                     ? (externalState.audio ?? null)
                     : null
-                percentage = evaluateAudio(binding.descriptor, audioState)
+                percentage = evaluateAudio(descriptor, audioState)
             }
             break
         default:
-            percentage = evaluateOscillator(binding.descriptor, normalizedTime)
+            percentage = evaluateOscillator(descriptor, normalizedTime)
     }
+    const range = ownBindingProp(binding, 'range')
     const hasRange = Boolean(
-        binding.range &&
-        typeof binding.range === 'object' &&
-        Object.hasOwn(binding.range, 'min') &&
-        Object.hasOwn(binding.range, 'max') &&
-        typeof binding.range.min === 'number' &&
-        typeof binding.range.max === 'number' &&
-        Number.isFinite(binding.range.min) &&
-        Number.isFinite(binding.range.max)
+        range &&
+        typeof range === 'object' &&
+        !Array.isArray(range) &&
+        Object.hasOwn(range, 'min') &&
+        Object.hasOwn(range, 'max') &&
+        typeof range.min === 'number' &&
+        typeof range.max === 'number' &&
+        Number.isFinite(range.min) &&
+        Number.isFinite(range.max)
     )
     if (!hasRange) {
         return percentage
     }
-    const span = binding.range.max - binding.range.min
+    const span = range.max - range.min
     if (!Number.isFinite(span)) {
-        return binding.range.min * (1 - percentage) + binding.range.max * percentage
+        return range.min * (1 - percentage) + range.max * percentage
     }
-    return binding.range.min + percentage * span
+    return range.min + percentage * span
 }
 
 function hoistScalar(bindings, target, channel, range, meta, now) {
@@ -351,34 +358,40 @@ export function collectBindings(tree) {
 }
 
 function applyBinding(b, normalizedTime, externalState, now, cache) {
-    if (!b || typeof b !== 'object' || !b.target || typeof b.target !== 'object' || !b.descriptor || typeof b.descriptor !== 'object') {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return
+    const target = ownBindingProp(b, 'target')
+    const descriptor = ownBindingProp(b, 'descriptor')
+    if (!target || typeof target !== 'object' || !descriptor || typeof descriptor !== 'object') {
         return
     }
-    if (typeof b.channel !== 'string' || !b.channel || UNSAFE_CHANNEL_KEYS.has(b.channel)) return
-    if (b.kind === 'transform' || (b.kind === undefined && TRANSFORM_CHANNELS.includes(b.channel))) {
-        const arrKey = `_${b.channel}`
-        const arr = Object.hasOwn(b.target, arrKey) ? b.target[arrKey] : null
-        if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
-        arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
-        if (typeof b.target._markDirty === 'function') b.target._markDirty()
+    const channel = ownBindingProp(b, 'channel')
+    if (typeof channel !== 'string' || !channel || UNSAFE_CHANNEL_KEYS.has(channel)) return
+    const kind = ownBindingProp(b, 'kind')
+    const index = ownBindingProp(b, 'index')
+    if (kind === 'transform' || (kind === undefined && TRANSFORM_CHANNELS.includes(channel))) {
+        const arrKey = `_${channel}`
+        const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
+        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return
+        arr[index] = bindingValue(b, normalizedTime, externalState, now, cache)
+        if (typeof target._markDirty === 'function') target._markDirty()
         return
     }
-    if (b.kind === 'light-vector') {
-        const arrKey = b.channel === 'position' ? '_position' : b.channel
-        const arr = Object.hasOwn(b.target, arrKey) ? b.target[arrKey] : null
-        if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
-        arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
-        if (b.channel === 'position' && typeof b.target._markDirty === 'function') b.target._markDirty()
+    if (kind === 'light-vector') {
+        const arrKey = channel === 'position' ? '_position' : channel
+        const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
+        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return
+        arr[index] = bindingValue(b, normalizedTime, externalState, now, cache)
+        if (channel === 'position' && typeof target._markDirty === 'function') target._markDirty()
         return
     }
-    if (b.kind === 'vector' || b.channel === 'color') {
-        const arr = Object.hasOwn(b.target, b.channel) ? b.target[b.channel] : null
-        if (!Array.isArray(arr) || !Number.isInteger(b.index) || b.index < 0 || b.index >= arr.length) return
-        arr[b.index] = bindingValue(b, normalizedTime, externalState, now, cache)
+    if (kind === 'vector' || channel === 'color') {
+        const arr = Object.hasOwn(target, channel) ? target[channel] : null
+        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return
+        arr[index] = bindingValue(b, normalizedTime, externalState, now, cache)
         return
     }
-    if (!Object.hasOwn(b.target, b.channel)) return
-    b.target[b.channel] = bindingValue(b, normalizedTime, externalState, now, cache)
+    if (!Object.hasOwn(target, channel)) return
+    target[channel] = bindingValue(b, normalizedTime, externalState, now, cache)
 }
 
 /**

@@ -191,6 +191,7 @@ const testEntries = [
   { file: 'test/lang-enum-paths-guards.test.js', parity: false },
   { file: 'test/lang-randomize-guards.test.js', parity: false },
   { file: 'test/portable-catalog-marcher-guards.test.js', parity: false },
+  { file: 'test/scene-bindings-own-guards.test.js', parity: false },
   { file: 'test/emitter.test.js', parity: false },
   { file: 'test/program-state.test.js', parity: false },
   { file: 'test/demo-ui.test.js', parity: false },
