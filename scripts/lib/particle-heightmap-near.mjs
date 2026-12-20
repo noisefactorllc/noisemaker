@@ -24,7 +24,20 @@ const ownOr = (obj, key, fallback) => {
 }
 
 const nonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0
-const positiveInt = (value) => Number.isInteger(value) && value > 0
+const positiveInt = (value) => Number.isSafeInteger(value) && value > 0
+
+function formatValue(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
 
 function validateHostSpec(host) {
     if (!exactKeys(host, ['platform', 'webgl2RendererPatterns', 'webgpuVendor', 'requireHardwareWebgpu'])) {
@@ -194,13 +207,18 @@ export function selectParticleHeightmapNearPolicy(policyRecord, caseName, hostId
         }
     }
     if (matches.length > 1) {
-        throw new Error(`Ambiguous near policy for ${caseName}: matched ${matches.length} entries`)
+        throw new Error(`Ambiguous near policy for ${formatValue(caseName)}: matched ${matches.length} entries`)
     }
     return matches[0] || null
 }
 
 function isPixelBuffer(value) {
-    return Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView))
+    return Array.isArray(value) || (
+        ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array)
+    )
 }
 
 export function measureParticleHeightmapFrameDiff(
@@ -332,20 +350,20 @@ export function evaluateParticleHeightmapComparison(options = {}) {
                 ok: true,
                 mode: 'near',
                 entry: nearEntry,
-                message: `${name}: NEAR (${mechanism}): ${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta} (policy <= ${maxChangedChannels} channels, <= ${maxChangedPixels} px, max <= ${maxAllowedDelta})`,
+                message: `${formatValue(name)}: NEAR (${formatValue(mechanism)}): ${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta} (policy <= ${maxChangedChannels} channels, <= ${maxChangedPixels} px, max <= ${maxAllowedDelta})`,
             }
         }
         return {
             ok: false,
             mode: 'near',
             entry: nearEntry,
-            message: `${name}: backend pixel mismatch exceeds NEAR (${mechanism}) bounds (${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta}; policy <= ${maxChangedChannels} channels, <= ${maxChangedPixels} px, max <= ${maxAllowedDelta})`,
+            message: `${formatValue(name)}: backend pixel mismatch exceeds NEAR (${formatValue(mechanism)}) bounds (${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta}; policy <= ${maxChangedChannels} channels, <= ${maxChangedPixels} px, max <= ${maxAllowedDelta})`,
         }
     }
     return {
         ok: false,
         mode: 'strict',
         entry: null,
-        message: `${name}: backend pixel mismatch (${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta}; strict limit <= ${strictMaxChannels} channels, max <= ${strictMaxDelta})`,
+        message: `${formatValue(name)}: backend pixel mismatch (${changedChannels} channels in ${changedPixels} px; max ${maxChannelDelta}; strict limit <= ${strictMaxChannels} channels, max <= ${strictMaxDelta})`,
     }
 }

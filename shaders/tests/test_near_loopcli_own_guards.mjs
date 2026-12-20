@@ -145,6 +145,92 @@ test('particle-heightmap-near enforces own-property host/policy/options reads an
     )
 })
 
+test('particle-heightmap-near rejects BigInt buffers, unsafe policy integers, and formats Symbol/null-proto/throwing values safely', () => {
+    assert.throws(
+        () => measureParticleHeightmapFrameDiff(new BigInt64Array(4), new Uint8Array(4)),
+        TypeError,
+    )
+    assert.throws(
+        () => measureParticleHeightmapFrameDiff(new Uint8Array(4), new BigUint64Array(4)),
+        TypeError,
+    )
+
+    const validHostSpec = {
+        platform: 'darwin',
+        webgl2RendererPatterns: ['Apple'],
+        webgpuVendor: 'apple',
+        requireHardwareWebgpu: true,
+    }
+    const unsafePolicy = {
+        schemaVersion: 1,
+        test: 'shaders/tests/test_particle_heightmap.mjs',
+        entries: [{
+            case: 'caseA',
+            mechanism: 'edge-tie',
+            cause: 'cause',
+            review: 'rev',
+            host: validHostSpec,
+            measured: { resolution: [Number.MAX_SAFE_INTEGER + 10, 64], changedChannels: 1, changedPixels: 1, maxChannelDelta: 1 },
+            bounds: { maxChangedChannels: 1, maxChangedPixels: 1, maxChannelDelta: 1 },
+        }],
+    }
+    assert.throws(() => validateParticleHeightmapNearPolicy(unsafePolicy), /measured envelope/)
+
+    const validHostIdentity = {
+        platform: 'darwin',
+        webgl2Renderer: 'Apple M4',
+        webgpu: { vendor: 'apple', architecture: 'metal-4', device: '', description: '', fallback: false },
+    }
+    const dupSym = Symbol('dupCase')
+    const dupPolicy = {
+        entries: [
+            { case: dupSym, host: validHostSpec },
+            { case: dupSym, host: validHostSpec },
+        ],
+    }
+    assert.throws(
+        () => selectParticleHeightmapNearPolicy(dupPolicy, dupSym, validHostIdentity),
+        /Ambiguous near policy for Symbol\(dupCase\)/,
+    )
+
+    for (const toxic of [Symbol('s'), Object.create(null), { toString() { throw new Error('boom') } }]) {
+        const resStrict = evaluateParticleHeightmapComparison({
+            name: toxic,
+            metrics: { changedChannels: 2, changedPixels: 1, maxChannelDelta: 5 },
+            strictMaxChannels: 0,
+            strictMaxDelta: 0,
+        })
+        assert.equal(resStrict.ok, false)
+        assert.equal(typeof resStrict.message, 'string')
+
+        const resNearPass = evaluateParticleHeightmapComparison({
+            name: toxic,
+            metrics: { changedChannels: 1, changedPixels: 1, maxChannelDelta: 1 },
+            strictMaxChannels: 0,
+            strictMaxDelta: 0,
+            nearEntry: {
+                mechanism: toxic,
+                bounds: { maxChangedChannels: 2, maxChangedPixels: 2, maxChannelDelta: 5 },
+            },
+        })
+        assert.equal(resNearPass.ok, true)
+        assert.equal(typeof resNearPass.message, 'string')
+
+        const resNearFail = evaluateParticleHeightmapComparison({
+            name: toxic,
+            metrics: { changedChannels: 5, changedPixels: 2, maxChannelDelta: 10 },
+            strictMaxChannels: 0,
+            strictMaxDelta: 0,
+            nearEntry: {
+                mechanism: toxic,
+                bounds: { maxChangedChannels: 2, maxChangedPixels: 2, maxChannelDelta: 5 },
+            },
+        })
+        assert.equal(resNearFail.ok, false)
+        assert.equal(typeof resNearFail.message, 'string')
+    }
+})
+
 test('check-w25-loops and loop-seam CLI enforce sparse-array guards under Array.prototype pollution', () => {
     withPrototypePollution([[Array.prototype, 0, '--scan']], () => {
         assert.throws(() => parseLoopCheckArgs(new Array(1)), TypeError)
