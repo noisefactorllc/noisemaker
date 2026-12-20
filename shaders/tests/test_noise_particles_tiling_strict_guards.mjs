@@ -175,6 +175,9 @@ test('check-w25-particles.mjs rejects non-string --fixture values as TypeError a
     assert.throws(() => parseParticleArgs(['--fixture', {}]), TypeError)
     assert.throws(() => parseParticleArgs(['--fixture']), /--fixture requires a path/)
     assert.throws(() => parseParticleArgs(['--fixture', '   ']), /--fixture requires a path/)
+    assert.throws(() => parseParticleArgs(['--unknown', 123]), TypeError)
+    assert.throws(() => parseParticleArgs(['--fixture', 'a.json', '--fixture', 'b.json', 123]), TypeError)
+    assert.throws(() => parseParticleArgs(['--unknown\0flag']), /without NUL bytes|NUL/i)
 
     assert.equal(typeof particlesMod.isDirectEntry, 'function')
     const scriptPath = fileURLToPath(new URL('../../scripts/check-w25-particles.mjs', import.meta.url))
@@ -185,4 +188,5 @@ test('check-w25-particles.mjs rejects non-string --fixture values as TypeError a
     assert.equal(particlesMod.isDirectEntry(''), false)
     assert.equal(particlesMod.isDirectEntry(null), false)
     assert.equal(particlesMod.isDirectEntry(123), false)
+    assert.equal(particlesMod.isDirectEntry(`${scriptPath}\0`), false)
 })
