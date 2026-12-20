@@ -32,6 +32,16 @@ function extractErrorMessage(error) {
   return formatValue(error)
 }
 
+function extractSpawnErrorMessage(pyError) {
+  try {
+    const rawErrMsg = pyError instanceof Error ? pyError.message : ownProp(pyError, 'message')
+    if (typeof rawErrMsg === 'string' && rawErrMsg) return rawErrMsg
+  } catch {
+    // Fall through to safe formatting.
+  }
+  return formatValue(pyError)
+}
+
 export function parseArgs(argv = process.argv.slice(2)) {
   if (!Array.isArray(argv)) {
     throw new TypeError('argv must be an array')
@@ -184,8 +194,7 @@ print(json.dumps(data[:, :, 0].tolist()))
     const exitCode = typeof pyStatus === 'number' && Number.isSafeInteger(pyStatus) && pyStatus !== 0 ? pyStatus : 1
     let detail
     if (pyError) {
-      const rawErrMsg = pyError instanceof Error ? pyError.message : ownProp(pyError, 'message')
-      detail = typeof rawErrMsg === 'string' && rawErrMsg ? rawErrMsg : formatValue(pyError)
+      detail = extractSpawnErrorMessage(pyError)
     } else {
       detail = (pyStderr || '').trim() || (pySignal ? `terminated by signal ${formatValue(pySignal)}` : `exited with status ${formatValue(pyStatus)}`)
     }
@@ -204,10 +213,10 @@ print(json.dumps(data[:, :, 0].tolist()))
   return compareSimplexValues(jsVals, pyVals, tolerance)
 }
 
-function isDirectEntry() {
-  if (!process.argv[1]) return false
+export function isDirectEntry(argv1 = process.argv[1]) {
+  if (typeof argv1 !== 'string' || !argv1) return false
   const selfPath = fileURLToPath(import.meta.url)
-  const entryPath = path.resolve(process.argv[1])
+  const entryPath = path.resolve(argv1)
   if (entryPath === selfPath) return true
   try {
     return fs.realpathSync(entryPath) === fs.realpathSync(selfPath)

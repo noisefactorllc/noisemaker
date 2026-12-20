@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 
-import {
+import * as regressMod from '../../scripts/regress.js'
+
+const {
     compareSimplexValues,
     parseArgs,
     runRegression,
-} from '../../scripts/regress.js'
+} = regressMod
 import {
     featureSimilarity,
     generateBlackReference,
@@ -87,4 +90,39 @@ test('w25-p3 rejects string/DataView RGBA buffers, array options, and blank load
     assert.throws(() => loadP3Cases(''), TypeError)
     assert.throws(() => loadP3Cases(null), TypeError)
     assert.throws(() => loadP3Cases('/example/repo', ''), TypeError)
+})
+
+test('regress.js safely handles throwing pyError.message getters, preserves own-message checks, and guards isDirectEntry argv1', () => {
+    const throwingErr = new Error('hidden')
+    Object.defineProperty(throwingErr, 'message', {
+        get() { throw new Error('getter-boom') },
+        configurable: true,
+    })
+    assert.throws(
+        () => runRegression({ shape: [1, 1], spawn: () => ({ status: 3, error: throwingErr, stdout: '', stderr: '' }) }),
+        (err) => err instanceof Error && err.exitCode === 3 && err.message !== 'getter-boom' && err.message.length > 0,
+    )
+
+    const throwingPlain = {
+        get message() { throw new Error('plain-getter-boom') },
+    }
+    assert.throws(
+        () => runRegression({ shape: [1, 1], spawn: () => ({ status: 4, error: throwingPlain, stdout: '', stderr: '' }) }),
+        (err) => err instanceof Error && err.exitCode === 4 && err.message === '[object Object]',
+    )
+
+    const inheritedPlain = Object.create({ message: 'inherited-should-be-ignored' })
+    assert.throws(
+        () => runRegression({ shape: [1, 1], spawn: () => ({ status: 5, error: inheritedPlain, stdout: '', stderr: '' }) }),
+        (err) => err instanceof Error && err.exitCode === 5 && !err.message.includes('inherited-should-be-ignored'),
+    )
+
+    assert.equal(typeof regressMod.isDirectEntry, 'function')
+    const regressPath = fileURLToPath(new URL('../../scripts/regress.js', import.meta.url))
+    assert.equal(regressMod.isDirectEntry(regressPath), true)
+    assert.equal(regressMod.isDirectEntry(fileURLToPath(import.meta.url)), false)
+    assert.equal(regressMod.isDirectEntry(''), false)
+    assert.equal(regressMod.isDirectEntry(null), false)
+    assert.equal(regressMod.isDirectEntry({}), false)
+    assert.equal(regressMod.isDirectEntry(123), false)
 })
