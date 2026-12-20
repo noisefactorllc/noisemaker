@@ -56,7 +56,7 @@ test('w25-waves validateNoiseRangeTolerances, evaluateCheckResults, hasFloatHash
     assert.ok(evalProblems.some(p => p.includes('toString: synth/noise failed')), evalProblems.join('\n'))
 })
 
-test('w25-waves effectSharedShaderFiles ignores inherited includes on definition.json', () => {
+test('w25-waves effectSharedShaderFiles ignores inherited includes on effect metadata', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-w25-waves-inc-'))
     try {
         const fxDir = path.join(tmp, 'shaders', 'effects', 'synth', 'probe')
