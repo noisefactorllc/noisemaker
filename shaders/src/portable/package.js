@@ -200,7 +200,8 @@ function stageOf(path) {
     for (const [language, { directory: expected, extensions }] of Object.entries(STAGE_FILES)) {
         if (directory !== expected) continue
         const dot = file.lastIndexOf('.')
-        const key = dot > 0 ? extensions[file.slice(dot)] : undefined
+        const ext = dot > 0 ? file.slice(dot) : ''
+        const key = dot > 0 && Object.hasOwn(extensions, ext) ? extensions[ext] : undefined
         if (key) return [language, file.slice(0, dot), key]
     }
     return null
@@ -213,7 +214,9 @@ function stagesOf(shaders, program) {
 
 function complete(language, stages) {
     if (!stages) return false
-    return language === 'glsl' ? Boolean(stages.glsl || stages.fragment) : Boolean(stages.wgsl)
+    return language === 'glsl'
+        ? Boolean(ownProp(stages, 'glsl') || ownProp(stages, 'fragment'))
+        : Boolean(ownProp(stages, 'wgsl'))
 }
 
 /**
@@ -273,7 +276,7 @@ export function loadPortablePackage(files, options = {}) {
     // A version 2 package (one with a format marker) carries its capability
     // descriptors under capabilities/. A legacy package has no capabilities,
     // and keeps every file there as an asset, as before.
-    const versioned = declared !== null && typeof declared === 'object' && !Array.isArray(declared) && declared.format !== undefined
+    const versioned = ownProp(declared, 'format') !== undefined
     const shaders = {}
     const stageEntries = []
     const assets = new Map()
@@ -321,7 +324,8 @@ export function loadPortablePackage(files, options = {}) {
     const normalized = normalizePortableDefinition(declared)
     if (normalized.diagnostics.length > 0) return failed([...normalized.diagnostics, ...descriptorDiagnostics], normalized.profile)
     if (descriptorDiagnostics.length > 0) return failed(descriptorDiagnostics, normalized.profile)
-    const passes = Array.isArray(normalized.definition.passes) ? normalized.definition.passes : null
+    const rawPasses = ownProp(normalized.definition, 'passes')
+    const passes = Array.isArray(rawPasses) ? rawPasses : null
     if (!passes || passes.length === 0) {
         return failed([diagnostic('missing-field', 'passes', 'a package declares its passes; each names the program it runs')], normalized.profile)
     }
@@ -341,8 +345,9 @@ export function loadPortablePackage(files, options = {}) {
     if (checked.diagnostics.length > 0) return failed(checked.diagnostics, normalized.profile)
 
     let pointAttributeLayout = null
-    if (normalized.profile === 'v2' && declared.pointAttributeLayout !== undefined) {
-        const normalizedLayout = normalizePointAttributeLayout(declared.pointAttributeLayout)
+    const declaredPointLayout = ownProp(declared, 'pointAttributeLayout')
+    if (normalized.profile === 'v2' && declaredPointLayout !== undefined) {
+        const normalizedLayout = normalizePointAttributeLayout(declaredPointLayout)
         if (normalizedLayout.diagnostics.length > 0) {
             return failed(normalizedLayout.diagnostics, normalized.profile)
         }
@@ -368,7 +373,8 @@ export function loadPortablePackage(files, options = {}) {
     // before any backend filter so unused/missing checks see every language.
     const includeDigests = {}
     if (normalized.profile === 'v2') {
-        const declaredIncludes = Array.isArray(declared.includes) ? declared.includes : []
+        const rawDeclaredIncludes = ownProp(declared, 'includes')
+        const declaredIncludes = Array.isArray(rawDeclaredIncludes) ? rawDeclaredIncludes : []
         const resolved = resolvePackageIncludes({
             stageEntries,
             declaredIncludes,
@@ -387,26 +393,30 @@ export function loadPortablePackage(files, options = {}) {
     }
 
     for (const [program, stages] of Object.entries(shaders)) {
-        if (stages.glsl && (stages.vertex || stages.fragment)) {
+        const hasGlsl = Boolean(ownProp(stages, 'glsl'))
+        const hasVertex = Boolean(ownProp(stages, 'vertex'))
+        const hasFragment = Boolean(ownProp(stages, 'fragment'))
+        if (hasGlsl && (hasVertex || hasFragment)) {
             diagnostics.push(diagnostic('duplicate-stage', `shaders/${program}`,
                 `glsl/${program}.glsl is one fragment stage; it cannot stand beside glsl/${program}.vert or glsl/${program}.frag`))
         }
-        if (stages.vertex && !stages.fragment) {
+        if (hasVertex && !hasFragment) {
             diagnostics.push(diagnostic('missing-stage', `shaders/${program}`, `glsl/${program}.vert needs glsl/${program}.frag`))
         }
     }
     const programSet = new Set()
     for (let index = 0; index < passes.length; index++) {
-        const pass = passes[index]
+        const pass = Object.hasOwn(passes, index) ? passes[index] : undefined
         if (!pass || typeof pass !== 'object' || Array.isArray(pass)) {
             diagnostics.push(diagnostic('invalid-value', `passes.${index}`, `passes.${index} must be a pass object`))
             continue
         }
-        if (typeof pass.program !== 'string' || pass.program.trim().length === 0) {
+        const passProgram = ownProp(pass, 'program')
+        if (typeof passProgram !== 'string' || passProgram.trim().length === 0) {
             diagnostics.push(diagnostic('missing-field', `passes.${index}.program`, `passes.${index}.program must name a shader program`))
             continue
         }
-        programSet.add(pass.program)
+        programSet.add(passProgram)
     }
     const programs = [...programSet]
     for (const program of programs) {
@@ -434,7 +444,9 @@ export function loadPortablePackage(files, options = {}) {
     for (const language of Object.keys(STAGE_FILES).filter(name => !covering.includes(name))) {
         const present = programs.filter(program => {
             const stages = stagesOf(shaders, program)
-            return language === 'glsl' ? Boolean(stages?.glsl || stages?.vertex || stages?.fragment) : Boolean(stages?.wgsl)
+            return language === 'glsl'
+                ? Boolean(ownProp(stages, 'glsl') || ownProp(stages, 'vertex') || ownProp(stages, 'fragment'))
+                : Boolean(ownProp(stages, 'wgsl'))
         })
         if (present.length === 0) continue
         for (const program of programs.filter(name => !complete(language, stagesOf(shaders, name)))) {
