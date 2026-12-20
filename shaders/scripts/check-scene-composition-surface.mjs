@@ -216,7 +216,7 @@ export function parseSurfaceCheckArgs(argv = []) {
             throw new Error(`Duplicate flag: ${flag}`)
         }
         seen.add(flag)
-        const value = argv[index + 1]
+        const value = index + 1 < argv.length ? argv[index + 1] : undefined
         if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
             throw new Error(`Unknown or incomplete argument: ${flag}`)
         }
@@ -249,14 +249,16 @@ export function runSceneCompositionSurfaceCheck(args) {
     if (typeof feature !== 'string' || !feature.trim() || feature.includes('\0')) {
         throw new TypeError('runSceneCompositionSurfaceCheck requires an options object with a non-empty string feature without NUL bytes')
     }
-    const ports = ownProp(args, 'ports')
-    if (ports !== undefined && (typeof ports !== 'string' || !ports.trim() || ports.includes('\0'))) {
+    const rawPorts = ownProp(args, 'ports')
+    if (rawPorts !== undefined && (typeof rawPorts !== 'string' || !rawPorts.trim() || rawPorts.includes('\0'))) {
         throw new TypeError('runSceneCompositionSurfaceCheck ports must be a non-empty string without NUL bytes')
     }
-    const kits = ownProp(args, 'kits')
-    if (kits !== undefined && (typeof kits !== 'string' || !kits.trim() || kits.includes('\0'))) {
+    const rawKits = ownProp(args, 'kits')
+    if (rawKits !== undefined && (typeof rawKits !== 'string' || !rawKits.trim() || rawKits.includes('\0'))) {
         throw new TypeError('runSceneCompositionSurfaceCheck kits must be a non-empty string without NUL bytes')
     }
+    const ports = rawPorts ?? 'maintained'
+    const kits = rawKits ?? 'universal'
     const selected = feature === 'all' ? Object.keys(FEATURE_SPECS) : [feature]
 
     const errors = []
@@ -276,11 +278,12 @@ export function runSceneCompositionSurfaceCheck(args) {
             continue
         }
 
-        if (FEATURES[spec.stabilityId] !== 'experimental' && FEATURES[spec.stabilityId] !== 'stable') {
+        const stability = Object.hasOwn(FEATURES, spec.stabilityId) ? FEATURES[spec.stabilityId] : undefined
+        if (stability !== 'experimental' && stability !== 'stable') {
             errors.push(`FEATURES['${spec.stabilityId}'] is missing in shaders/src/stability.js`)
         }
         for (const call of spec.sceneCalls) {
-            if (SURFACE.sceneCalls[call] !== spec.stabilityId) {
+            if (!Object.hasOwn(SURFACE.sceneCalls, call) || SURFACE.sceneCalls[call] !== spec.stabilityId) {
                 errors.push(`SURFACE.sceneCalls.${call} must map to '${spec.stabilityId}'`)
             }
             if (!Object.hasOwn(SCENE_CALL_KINDS, call)) {
@@ -288,26 +291,26 @@ export function runSceneCompositionSurfaceCheck(args) {
             }
         }
         for (const val of spec.sceneValues ?? []) {
-            if (SURFACE.sceneValues[val] !== spec.stabilityId) {
+            if (!Object.hasOwn(SURFACE.sceneValues, val) || SURFACE.sceneValues[val] !== spec.stabilityId) {
                 errors.push(`SURFACE.sceneValues.${val} must map to '${spec.stabilityId}'`)
             }
         }
         for (const prod of spec.grammar ?? []) {
-            if (SURFACE.grammar[prod] !== spec.stabilityId) {
+            if (!Object.hasOwn(SURFACE.grammar, prod) || SURFACE.grammar[prod] !== spec.stabilityId) {
                 errors.push(`SURFACE.grammar.${prod} must map to '${spec.stabilityId}'`)
             }
         }
         for (const nodeType of spec.nodeTypes) {
-            if (SURFACE.nodeTypes[nodeType] !== spec.stabilityId) {
+            if (!Object.hasOwn(SURFACE.nodeTypes, nodeType) || SURFACE.nodeTypes[nodeType] !== spec.stabilityId) {
                 errors.push(`SURFACE.nodeTypes.${nodeType} must map to '${spec.stabilityId}'`)
             }
         }
         for (const mod of spec.modules) {
-            if (SURFACE.modules[mod] !== spec.stabilityId) {
+            if (!Object.hasOwn(SURFACE.modules, mod) || SURFACE.modules[mod] !== spec.stabilityId) {
                 errors.push(`SURFACE.modules['${mod}'] must map to '${spec.stabilityId}'`)
             }
             const full = path.join(ROOT, 'shaders/src', mod)
-            if (!fs.existsSync(full)) {
+            if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
                 errors.push(`Declared module missing on disk: shaders/src/${mod}`)
             }
         }
@@ -315,7 +318,7 @@ export function runSceneCompositionSurfaceCheck(args) {
         const fixtureResults = []
         for (const fixture of spec.fixtures) {
             const fixturePath = path.join(FIXTURES_DIR, fixture)
-            if (!fs.existsSync(fixturePath)) {
+            if (!fs.existsSync(fixturePath) || !fs.statSync(fixturePath).isFile()) {
                 errors.push(`Missing required fixture: shaders/tests/fixtures/scene-composition/${fixture}`)
                 continue
             }
@@ -384,7 +387,7 @@ export function runSceneCompositionSurfaceCheck(args) {
         }
         for (const badFixture of spec.invalidFixtures ?? []) {
             const fixturePath = path.join(FIXTURES_DIR, badFixture)
-            if (!fs.existsSync(fixturePath)) {
+            if (!fs.existsSync(fixturePath) || !fs.statSync(fixturePath).isFile()) {
                 errors.push(`Missing required invalid fixture: shaders/tests/fixtures/scene-composition/${badFixture}`)
                 continue
             }
@@ -409,7 +412,7 @@ export function runSceneCompositionSurfaceCheck(args) {
 
         report.features[name] = {
             stabilityId: spec.stabilityId,
-            stability: FEATURES[spec.stabilityId],
+            stability,
             sceneCalls: spec.sceneCalls,
             nodeTypes: spec.nodeTypes,
             modules: spec.modules.map(m => `shaders/src/${m}`),
