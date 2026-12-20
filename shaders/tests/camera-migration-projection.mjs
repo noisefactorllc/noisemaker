@@ -88,6 +88,18 @@ function ownProp(obj, key) {
     return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function assertFiniteVec3(vec, fnName, fieldName) {
+    if (!Array.isArray(vec) || vec.length !== 3) {
+        throw new TypeError(`${fnName} requires a 3-element ${fieldName} array`)
+    }
+    for (let i = 0; i < 3; i++) {
+        if (!Object.hasOwn(vec, i) || typeof vec[i] !== 'number' || !Number.isFinite(vec[i])) {
+            throw new RangeError(`${fnName} requires finite ${fieldName} components`)
+        }
+    }
+    return vec
+}
+
 // ---------------------------------------------------------------- programs
 
 function walk(node, visit) {
@@ -99,8 +111,8 @@ function walk(node, visit) {
 
 // A program's renderers in text order, its lets, and its camera.
 export function readProgram(src) {
-    if (typeof src !== 'string') {
-        throw new TypeError('readProgram requires a string source')
+    if (typeof src !== 'string' || src.includes('\0')) {
+        throw new TypeError('readProgram requires a string source without NUL bytes')
     }
     const ast = parse(lex(src))
     const lets = new Map()
@@ -178,55 +190,90 @@ export const kindOf = name => name === 'renderLandscape3d' ? 'landscape'
                 : 'lit3d'
 
 export function legacyValues(call, lets, s) {
-    const kind = kindOf(call.name)
+    if (!isPlainRecord(call)) {
+        throw new TypeError('legacyValues requires a call object')
+    }
+    if (!(lets instanceof Map)) {
+        throw new TypeError('legacyValues requires a lets Map')
+    }
+    if (typeof s !== 'number' || !Number.isFinite(s)) {
+        throw new RangeError('legacyValues requires a finite sample s')
+    }
+    const rawKw = ownProp(call, 'kwargs')
+    if (rawKw !== undefined && !isPlainRecord(rawKw)) {
+        throw new TypeError('legacyValues requires a call kwargs object')
+    }
+    const kw = rawKw ?? {}
+    const kind = kindOf(ownProp(call, 'name'))
     if (kind === 'mesh') {
         const v = { mode: 'ortho' }
-        for (const [name, spec] of Object.entries(MESH_LEGACY)) v[name] = floatAt(call.kwargs?.[name], spec, lets, s)
+        for (const [name, spec] of Object.entries(MESH_LEGACY)) v[name] = floatAt(ownProp(kw, name), spec, lets, s)
         return v
     }
     if (kind === 'lit3d') {
-        const camNode = resolved(call.kwargs?.cameraPosition, lets)
+        const camNode = resolved(ownProp(kw, 'cameraPosition'), lets)
         const cam = camNode ? vec3At(camNode, { min: -1, max: 1 }, lets, s) : [0, 0.1425, 1]
-        const lightNode = resolved(call.kwargs?.lightDirection, lets)
+        const lightNode = resolved(ownProp(kw, 'lightDirection'), lets)
         const lightDirection = lightNode ? vec3At(lightNode, {}, lets, s) : [0.5, 0.5, 1]
         return { mode: 'perspective', cameraPosition: cam, lightDirection }
     }
     const v = {}
-    for (const [name, spec] of Object.entries(LEGACY)) v[name] = floatAt(call.kwargs?.[name], spec, lets, s)
-    const light = resolved(call.kwargs?.lightDirection, lets)
+    for (const [name, spec] of Object.entries(LEGACY)) v[name] = floatAt(ownProp(kw, name), spec, lets, s)
+    const light = resolved(ownProp(kw, 'lightDirection'), lets)
     v.lightDirection = light ? vec3At(light, {}, lets, s) : [-0.4, 0.85, 0.6]
     v.mode = modeOf(call, kind)
     return v
 }
 
 export function currentValues(call, camera, lets, s) {
-    const kw = call.kwargs ?? {}
-    const kind = kindOf(call.name)
-    for (const name of ['rotation', 'translation', 'zoom']) assert.ok(kw[name], `${call.name} writes ${name}`)
+    if (!isPlainRecord(call)) {
+        throw new TypeError('currentValues requires a call object')
+    }
+    if (camera !== null && camera !== undefined && !isPlainRecord(camera)) {
+        throw new TypeError('currentValues requires a camera object when provided')
+    }
+    if (!(lets instanceof Map)) {
+        throw new TypeError('currentValues requires a lets Map')
+    }
+    if (typeof s !== 'number' || !Number.isFinite(s)) {
+        throw new RangeError('currentValues requires a finite sample s')
+    }
+    const rawKw = ownProp(call, 'kwargs')
+    if (rawKw !== undefined && !isPlainRecord(rawKw)) {
+        throw new TypeError('currentValues requires a call kwargs object')
+    }
+    const kw = rawKw ?? {}
+    const callName = ownProp(call, 'name')
+    const kind = kindOf(callName)
+    for (const name of ['rotation', 'translation', 'zoom']) assert.ok(ownProp(kw, name), `${callName} writes ${name}`)
     const v = {
-        rotation: vec3At(kw.rotation, kind === 'mesh' ? MESH_CURRENT.rotation : CURRENT.rotation, lets, s),
-        translation: vec3At(kw.translation, CURRENT.translation, lets, s),
-        zoom: floatAt(kw.zoom, CURRENT.zoom, lets, s),
+        rotation: vec3At(ownProp(kw, 'rotation'), kind === 'mesh' ? MESH_CURRENT.rotation : CURRENT.rotation, lets, s),
+        translation: vec3At(ownProp(kw, 'translation'), CURRENT.translation, lets, s),
+        zoom: floatAt(ownProp(kw, 'zoom'), CURRENT.zoom, lets, s),
         mode: modeOf(call, kind)
     }
     if (kind === 'mesh') {
-        assert.ok(kw.offset, 'meshRender writes offset')
-        v.offset = vec3At(kw.offset, MESH_CURRENT.offset, lets, s)
-        v.scale = floatAt(kw.scale, MESH_CURRENT.scale, lets, s)
+        assert.ok(ownProp(kw, 'offset'), 'meshRender writes offset')
+        v.offset = vec3At(ownProp(kw, 'offset'), MESH_CURRENT.offset, lets, s)
+        v.scale = floatAt(ownProp(kw, 'scale'), MESH_CURRENT.scale, lets, s)
     } else {
-        for (const name of ['panX', 'panY', 'aperture']) v[name] = floatAt(kw[name], { default: 0, ...CURRENT[name] }, lets, s)
+        for (const name of ['panX', 'panY', 'aperture']) v[name] = floatAt(ownProp(kw, name), { default: 0, ...CURRENT[name] }, lets, s)
         for (const name of ['focalDistance', 'sizeDistance', 'brightnessDistance']) {
-            if (kind === 'billboard') assert.ok(kw[name], `${call.name} writes ${name}`)
-            v[name] = kw[name] ? floatAt(kw[name], CURRENT[name], lets, s) : 0
+            if (kind === 'billboard') assert.ok(ownProp(kw, name), `${callName} writes ${name}`)
+            v[name] = ownProp(kw, name) ? floatAt(ownProp(kw, name), CURRENT[name], lets, s) : 0
         }
-        if (kind === 'landscape' || kind === 'lit3d') v.lightDirection = vec3At(kw.lightDirection, {}, lets, s)
+        if (kind === 'landscape' || kind === 'lit3d') v.lightDirection = vec3At(ownProp(kw, 'lightDirection'), {}, lets, s)
     }
-    const ckw = camera?.kwargs ?? {}
-    const vector = (name) => ckw[name] ? vec3At(ckw[name], {}, lets, s) : [...CAMERA_FIELDS[name].default]
+    const rawCkw = camera ? ownProp(camera, 'kwargs') : undefined
+    if (rawCkw !== undefined && !isPlainRecord(rawCkw)) {
+        throw new TypeError('currentValues requires a camera kwargs object')
+    }
+    const ckw = rawCkw ?? {}
+    const vector = (name) => ownProp(ckw, name) ? vec3At(ownProp(ckw, name), {}, lets, s) : [...CAMERA_FIELDS[name].default]
     v.camera = {
         pos: vector('pos'), target: vector('target'), up: vector('up'),
-        fov: ckw.fov ? floatAt(ckw.fov, CURRENT.fov, lets, s) : CAMERA_FIELDS.fov.default,
-        height: ckw.height ? floatAt(ckw.height, CURRENT.height, lets, s) : CAMERA_FIELDS.height.default,
+        fov: ownProp(ckw, 'fov') ? floatAt(ownProp(ckw, 'fov'), CURRENT.fov, lets, s) : CAMERA_FIELDS.fov.default,
+        height: ownProp(ckw, 'height') ? floatAt(ownProp(ckw, 'height'), CURRENT.height, lets, s) : CAMERA_FIELDS.height.default,
         near: CAMERA_FIELDS.near.default, far: CAMERA_FIELDS.far.default
     }
     return v
@@ -339,17 +386,25 @@ export function legacyLit3d(p, v, out) {
 }
 
 export function legacyLit3dLightInView(v) {
-    const ro = v.cameraPosition.map(c => c * 3.5)
+    if (!isPlainRecord(v)) {
+        throw new TypeError('legacyLit3dLightInView requires a values object')
+    }
+    const cameraPosition = assertFiniteVec3(ownProp(v, 'cameraPosition'), 'legacyLit3dLightInView', 'cameraPosition')
+    const lightDirection = assertFiniteVec3(ownProp(v, 'lightDirection'), 'legacyLit3dLightInView', 'lightDirection')
+    const ro = cameraPosition.map(c => c * 3.5)
     const d = Math.hypot(...ro)
+    if (!Number.isFinite(d) || d === 0) {
+        throw new RangeError('legacyLit3dLightInView requires a non-zero finite cameraPosition')
+    }
     const forward = ro.map(c => -c / d)
     const worldUp = Math.abs(forward[1]) > 0.999 ? [0, 0, Math.sign(forward[1])] : [0, 1, 0]
     const right = normalize(cross(forward, worldUp))
     const up = cross(right, forward)
     const back = forward.map(c => -c)
     const f = Math.fround
-    const L = v.lightDirection.map(f)
+    const L = lightDirection.map(f)
     const squared = f(f(f(L[0] * L[0]) + f(L[1] * L[1])) + f(L[2] * L[2]))
-    const light = squared > f(0.000001) ? normalize(v.lightDirection) : [0, 1, 0]
+    const light = squared > f(0.000001) ? normalize(lightDirection) : [0, 1, 0]
     return [right, up, back].map(axis => axis[0] * light[0] + axis[1] * light[1] + axis[2] * light[2])
 }
 
@@ -358,11 +413,15 @@ export function legacyLit3dLightInView(v) {
 // view frame; in the isometric view, in the content frame, viewed along
 // (1, 1, 1) with up (-1, 2, -1).
 export function legacyLightInView(v) {
+    if (!isPlainRecord(v)) {
+        throw new TypeError('legacyLightInView requires a values object')
+    }
+    const lightDirection = assertFiniteVec3(ownProp(v, 'lightDirection'), 'legacyLightInView', 'lightDirection')
     const f = Math.fround
-    const L = v.lightDirection.map(f)
+    const L = lightDirection.map(f)
     const squared = f(f(f(L[0] * L[0]) + f(L[1] * L[1])) + f(L[2] * L[2]))
-    const light = squared > f(0.000001) ? normalize(v.lightDirection) : [0, 1, 0]
-    if (v.mode === 'perspective') return light
+    const light = squared > f(0.000001) ? normalize(lightDirection) : [0, 1, 0]
+    if (ownProp(v, 'mode') === 'perspective') return light
     const back = normalize([1, 1, 1])
     const up = normalize([-1, 2, -1])
     const right = cross(up, back)
@@ -463,8 +522,15 @@ for (const x of [-0.8, 0, 0.8]) for (const y of [-0.8, 0, 0.8]) for (const z of 
 
 // The written light in the camera's view frame.
 export function currentLightInView(v) {
-    const view = viewMatrix(new Float32Array(16), v.camera)
-    const L = normalize(v.lightDirection)
+    if (!isPlainRecord(v)) {
+        throw new TypeError('currentLightInView requires a values object')
+    }
+    const cam = ownProp(v, 'camera')
+    if (!isPlainRecord(cam)) {
+        throw new TypeError('currentLightInView requires an own camera object')
+    }
+    const view = viewMatrix(new Float32Array(16), cam)
+    const L = normalize(ownProp(v, 'lightDirection'))
     return [0, 1, 2].map(r => view[r] * L[0] + view[4 + r] * L[1] + view[8 + r] * L[2])
 }
 
@@ -518,11 +584,11 @@ export function provable(report, line) {
 }
 
 export function proveProgram(name, src) {
-    if (typeof name !== 'string' || !name.trim()) {
-        throw new TypeError('proveProgram requires a non-empty string name')
+    if (typeof name !== 'string' || !name.trim() || name.includes('\0')) {
+        throw new TypeError('proveProgram requires a non-empty string name without NUL bytes')
     }
-    if (typeof src !== 'string') {
-        throw new TypeError('proveProgram requires a string source')
+    if (typeof src !== 'string' || src.includes('\0')) {
+        throw new TypeError('proveProgram requires a string source without NUL bytes')
     }
     const result = migrate(src)
     const before = readProgram(src)
