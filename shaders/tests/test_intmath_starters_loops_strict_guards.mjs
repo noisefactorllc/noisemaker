@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 import {
     discreteIntProblems,
@@ -38,4 +41,71 @@ test('check-w25-loops.mjs rejects non-string CLI entries and duplicate flags', (
     assert.throws(() => parseLoopCheckArgs(['--dsl', 'a', '--dsl', 'b']), /Duplicate|--dsl/i)
     assert.throws(() => parseLoopCheckArgs(['--frames', '10', '--frames', '20']), /Duplicate|--frames/i)
     assert.throws(() => parseLoopCheckArgs(['--warmup-steps', '1', '--warmup-steps', '2']), /Duplicate|--warmup-steps/i)
+})
+
+test('check-w25-starters.mjs uses repoRoot effectsRoot, guards waves.scopeSets.starters, and defines own failuresByEffect keys', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-starters-guards-'))
+    const wavesDir = path.join(tmpRoot, 'shaders', 'tests', 'fixtures', 'w25')
+    const wavesPath = path.join(wavesDir, 'waves.json')
+    const effectsDir = path.join(tmpRoot, 'shaders', 'effects')
+    try {
+        await assert.rejects(() => checkCatalogStarters(tmpRoot), /Missing or invalid wave file/)
+
+        fs.mkdirSync(wavesDir, { recursive: true })
+        fs.writeFileSync(wavesPath, '[]\n')
+        await assert.rejects(() => checkCatalogStarters(tmpRoot), /Missing or invalid wave file/)
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { starters: [] } }))
+        await assert.rejects(() => checkCatalogStarters(tmpRoot), { code: 'ENOENT' })
+
+        fs.mkdirSync(effectsDir, { recursive: true })
+
+        fs.writeFileSync(wavesPath, '{}\n')
+        const prevScopeSets = Object.getOwnPropertyDescriptor(Object.prototype, 'scopeSets')
+        Object.defineProperty(Object.prototype, 'scopeSets', {
+            value: { starters: ['forged/starter'] },
+            configurable: true,
+            writable: true,
+        })
+        try {
+            const res = await checkCatalogStarters(tmpRoot)
+            assert.deepEqual(res.checkedEffects, [])
+            assert.deepEqual(res.failingEffects, [])
+            assert.deepEqual(res.failuresByEffect, {})
+        } finally {
+            if (prevScopeSets) Object.defineProperty(Object.prototype, 'scopeSets', prevScopeSets)
+            else delete Object.prototype.scopeSets
+        }
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: {} }))
+        const prevStarters = Object.getOwnPropertyDescriptor(Object.prototype, 'starters')
+        Object.defineProperty(Object.prototype, 'starters', {
+            value: ['forged/starter'],
+            configurable: true,
+            writable: true,
+        })
+        try {
+            const res = await checkCatalogStarters(tmpRoot)
+            assert.deepEqual(res.checkedEffects, [])
+            assert.deepEqual(res.failingEffects, [])
+            assert.deepEqual(res.failuresByEffect, {})
+        } finally {
+            if (prevStarters) Object.defineProperty(Object.prototype, 'starters', prevStarters)
+            else delete Object.prototype.starters
+        }
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { starters: 'abc' } }))
+        await assert.rejects(() => checkCatalogStarters(tmpRoot), TypeError)
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { starters: [123] } }))
+        await assert.rejects(() => checkCatalogStarters(tmpRoot), TypeError)
+
+        fs.writeFileSync(wavesPath, JSON.stringify({ scopeSets: { starters: ['__proto__'] } }))
+        const protoRes = await checkCatalogStarters(tmpRoot)
+        assert.deepEqual(protoRes.failingEffects, ['__proto__'])
+        assert.equal(Object.hasOwn(protoRes.failuresByEffect, '__proto__'), true)
+        assert.equal(Object.getPrototypeOf(protoRes.failuresByEffect), Object.prototype)
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })

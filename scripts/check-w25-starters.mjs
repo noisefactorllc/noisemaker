@@ -30,6 +30,28 @@ const compareIds = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
 
+function formatDiagnostic(value) {
+    if (typeof value === 'symbol') return value.toString()
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function setOwnProperty(obj, key, value) {
+    Object.defineProperty(obj, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    })
+}
+
 function is3dStarter(def) {
     return Boolean(ownProp(def, 'outputTex3d') || ownProp(def, 'outputGeo') || ownProp(def, 'textures3d'))
 }
@@ -57,14 +79,14 @@ export function isStatefulStarter(def) {
 }
 
 async function registerCatalogForCheck(repoRoot) {
-    const catalog = await readPortableCatalog({ root: repoRoot })
+    const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
     const renderer = new CanvasRenderer()
     const starterOps = []
     const byId = new Map()
 
     for (const entry of catalog) {
         const modPath = path.join(repoRoot, 'shaders/effects', entry.effectId, 'definition.js')
-        if (!fs.existsSync(modPath)) continue
+        if (!fs.existsSync(modPath) || !fs.statSync(modPath).isFile()) continue
         const { default: exported } = await import(pathToFileURL(modPath).href)
         const instance = typeof exported === 'function' ? new exported() : exported
         const [namespace] = entry.effectId.split('/')
@@ -88,7 +110,10 @@ function compileAndExpand(dsl) {
     }
     const graph = expand(compiled)
     if (graph.errors.length > 0) {
-        return { ok: false, errors: graph.errors.map(e => e.message || String(e)) }
+        return {
+            ok: false,
+            errors: graph.errors.map(e => (typeof e?.message === 'string' && e.message) ? e.message : formatDiagnostic(e)),
+        }
     }
     return { ok: true, compiled, graph }
 }
@@ -102,7 +127,24 @@ export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
         throw new TypeError('checkCatalogStarters requires a non-empty repoRoot path without NUL bytes')
     }
     const waves = readW25Waves(repoRoot)
-    const starterIds = [...(waves.scopeSets?.starters || [])].sort(compareIds)
+    if (!isRecord(waves)) {
+        throw new Error(`Missing or invalid wave file at ${path.join(repoRoot, W25_WAVES_RELATIVE)}`)
+    }
+    const scopeSets = ownProp(waves, 'scopeSets')
+    const rawStarters = ownProp(scopeSets, 'starters')
+    if (rawStarters !== undefined && !Array.isArray(rawStarters)) {
+        throw new TypeError('waves.scopeSets.starters must be an array')
+    }
+    const starterIds = []
+    if (Array.isArray(rawStarters)) {
+        for (let i = 0; i < rawStarters.length; i++) {
+            if (!Object.hasOwn(rawStarters, i) || typeof rawStarters[i] !== 'string' || !rawStarters[i].trim()) {
+                throw new TypeError('waves.scopeSets.starters entries must be non-empty strings')
+            }
+            starterIds.push(rawStarters[i])
+        }
+    }
+    starterIds.sort(compareIds)
     const { byId } = await registerCatalogForCheck(repoRoot)
 
     const failuresByEffect = {}
@@ -111,7 +153,7 @@ export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
     for (const id of starterIds) {
         const entry = byId.get(id)
         if (!entry) {
-            failuresByEffect[id] = [`starter '${id}' missing from catalog`]
+            setOwnProperty(failuresByEffect, id, [`starter '${id}' missing from catalog`])
             continue
         }
         checkedEffects.push(id)
@@ -147,19 +189,22 @@ export async function checkCatalogStarters(repoRoot = REPO_ROOT) {
             if (!dupRes.ok) {
                 problems.push(`repeated stateful inline failed: ${dupRes.errors.join('; ')}`)
             } else {
-                const stateA = dupRes.graph.elementKeys.first?.state || {}
-                const stateB = dupRes.graph.elementKeys.second?.state || {}
+                const elementKeys = ownProp(dupRes.graph, 'elementKeys')
+                const rawStateA = ownProp(ownProp(elementKeys, 'first'), 'state')
+                const rawStateB = ownProp(ownProp(elementKeys, 'second'), 'state')
+                const stateA = isRecord(rawStateA) ? rawStateA : {}
+                const stateB = isRecord(rawStateB) ? rawStateB : {}
                 const valuesA = new Set(Object.values(stateA))
                 for (const [k, v] of Object.entries(stateB)) {
                     if (valuesA.has(v)) {
-                        problems.push(`repeated stateful starter shares '${k}' (${v}) across two instances`)
+                        problems.push(`repeated stateful starter shares '${k}' (${formatDiagnostic(v)}) across two instances`)
                     }
                 }
             }
         }
 
         if (problems.length > 0) {
-            failuresByEffect[id] = problems
+            setOwnProperty(failuresByEffect, id, problems)
         }
     }
 
@@ -205,7 +250,11 @@ async function main() {
     if (args.writeExpected) {
         const wavePath = path.join(REPO_ROOT, W25_WAVES_RELATIVE)
         const waveFile = readW25Waves(REPO_ROOT)
-        waveFile.expectedFailures = waveFile.expectedFailures || {}
+        if (!isRecord(waveFile)) {
+            throw new Error(`Missing or invalid wave file at ${wavePath}`)
+        }
+        const existingExpected = ownProp(waveFile, 'expectedFailures')
+        waveFile.expectedFailures = isRecord(existingExpected) ? existingExpected : {}
         waveFile.expectedFailures.starters = report.failingEffects
         fs.writeFileSync(wavePath, JSON.stringify(waveFile, null, 2) + '\n')
         console.log(`Wrote expectedFailures.starters (${report.failingEffects.length} IDs) to ${W25_WAVES_RELATIVE}`)
@@ -238,7 +287,7 @@ function isDirectEntry() {
 
 if (isDirectEntry()) {
     main().catch(err => {
-        console.error(err?.stack || err)
+        console.error(err?.stack || formatDiagnostic(err))
         process.exit(1)
     })
 }
