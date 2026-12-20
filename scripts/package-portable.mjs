@@ -56,6 +56,47 @@ const collections = new Map([
 const isPlainObject = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))
 const ownProp = (obj, key) => (isPlainObject(obj) && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined)
 const UNSAFE_ZIP_SEGMENTS = new Set(['.', '..', '', '__proto__', 'prototype', 'constructor'])
+
+function isDirectory(targetPath) {
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isRegularFile(targetPath) {
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
+function formatDiagnostic(value) {
+    if (typeof value === 'symbol') return Symbol.prototype.toString.call(value)
+    if (typeof value === 'bigint') return `${value}n`
+    try {
+        return String(value)
+    } catch {
+        try {
+            return Object.prototype.toString.call(value)
+        } catch {
+            return '[unformattable]'
+        }
+    }
+}
+
+function extractErrorMessage(error) {
+    if (error && (typeof error === 'object' || typeof error === 'function')) {
+        try {
+            if (typeof error.message === 'string' && error.message) return error.message
+        } catch {
+            // Fall through to safe formatting.
+        }
+    }
+    return formatDiagnostic(error)
+}
 function hasControlChar(text) {
     for (let i = 0; i < text.length; i++) {
         const code = text.charCodeAt(i)
@@ -75,8 +116,14 @@ export function collectionPackage(dir, output) {
     if (typeof output !== 'string' || !output.trim() || output.includes('\0')) {
         throw new TypeError('collectionPackage requires a non-empty output string without NUL bytes')
     }
+    if (!isDirectory(dir)) {
+        throw new Error(`Effect directory not found: ${dir}`)
+    }
+    if (fs.existsSync(output) && !isDirectory(output)) {
+        throw new Error(`Collection output path must be a directory: ${output}`)
+    }
     const defPath = path.join(dir, 'definition.json')
-    if (!fs.existsSync(defPath) || !fs.statSync(defPath).isFile()) {
+    if (!isRegularFile(defPath)) {
         throw new Error(`Catalog definition.json must be a regular file: ${defPath}`)
     }
     const def = JSON.parse(fs.readFileSync(defPath, 'utf8'))
@@ -105,6 +152,12 @@ export function collectionPackage(dir, output) {
     if (!folder.startsWith(`${outputRoot}${path.sep}`)) {
         throw new Error('Catalog definition is missing a valid func name')
     }
+    for (const language of ['glsl', 'wgsl']) {
+        const shaderDir = path.join(dir, language)
+        if (!isDirectory(shaderDir)) {
+            throw new Error(`Missing required shader directory: ${shaderDir}`)
+        }
+    }
     def.defaultProgram = defaultProgram
         .replace(/^search [^\n]+/, line => line.replace(new RegExp('\\b' + namespace + '\\b'), 'user'))
         .replace(func + '(', portableFunc + '(')
@@ -125,7 +178,7 @@ export function packageEntries(dir) {
     if (typeof dir !== 'string' || !dir.trim() || dir.includes('\0')) {
         throw new TypeError('packageEntries requires a non-empty directory path without NUL bytes')
     }
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+    if (!isDirectory(dir)) {
         throw new Error(`Effect directory not found: ${dir}`)
     }
     const entries = []
@@ -148,7 +201,7 @@ export function packageEntries(dir) {
     const resolvedCatalog = fs.existsSync(catalogRoot) ? fs.realpathSync(catalogRoot) : path.resolve(catalogRoot)
     const isCatalogEffect = resolvedDir.startsWith(`${resolvedCatalog}${path.sep}`)
     const defPath = path.join(dir, 'definition.json')
-    if (isCatalogEffect && fs.existsSync(defPath)) {
+    if (isCatalogEffect && isRegularFile(defPath)) {
         const raw = JSON.parse(fs.readFileSync(defPath, 'utf8'))
         const rawIncludes = ownProp(raw, 'includes')
         if (Array.isArray(rawIncludes) && rawIncludes.length > 0) {
@@ -161,13 +214,13 @@ export function packageEntries(dir) {
                 }
                 const inc = rawIncludes[i]
                 if (typeof inc !== 'string' || !inc.startsWith('shared/') || inc.includes('\0')) {
-                    throw new Error(`Invalid catalog include path: ${inc}`)
+                    throw new Error(`Invalid catalog include path: ${formatDiagnostic(inc)}`)
                 }
                 const sharedFile = path.resolve(resolvedSharedRoot, inc.slice('shared/'.length))
                 if (!sharedFile.startsWith(`${resolvedSharedRoot}${path.sep}`)) {
                     throw new Error(`Invalid catalog include path: ${inc}`)
                 }
-                if (!fs.existsSync(sharedFile) || !fs.statSync(sharedFile).isFile()) {
+                if (!isRegularFile(sharedFile)) {
                     throw new Error(`Missing catalog shared shader: shaders/${inc}`)
                 }
                 const realSharedFile = fs.realpathSync(sharedFile)
@@ -327,10 +380,10 @@ export function packagePortable(effectDir, outputPath) {
     if (typeof outputPath !== 'string' || !outputPath.trim() || outputPath.includes('\0')) {
         throw new TypeError('packagePortable requires a non-empty outputPath string without NUL bytes')
     }
-    if (!fs.existsSync(effectDir) || !fs.statSync(effectDir).isDirectory()) {
+    if (!isDirectory(effectDir)) {
         throw new Error(`Effect directory not found: ${effectDir}`)
     }
-    if (fs.existsSync(outputPath) && fs.statSync(outputPath).isDirectory()) {
+    if (isDirectory(outputPath)) {
         throw new Error(`Output path must not be a directory: ${outputPath}`)
     }
     let archive
@@ -416,7 +469,7 @@ if (isDirectEntry()) {
     try {
         main(process.argv.slice(2))
     } catch (error) {
-        console.error('Error:', error.message)
+        console.error('Error:', extractErrorMessage(error))
         process.exit(1)
     }
 }

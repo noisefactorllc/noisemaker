@@ -23,6 +23,20 @@ test('package-portable.mjs explicitly rejects NUL bytes in dir and output paths'
     assert.throws(() => collectionPackage('/tmp/dir\0bad', '/tmp/out'), /without NUL bytes/i)
     assert.throws(() => collectionPackage('/tmp/dir', '/tmp/out\0bad'), /without NUL bytes/i)
     assert.throws(() => packageEntries('/tmp/dir\0bad'), /without NUL bytes/i)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-coll-dir-guards-'))
+    const filePath = path.join(tmp, 'regular-file')
+    const missingDir = path.join(tmp, 'missing-dir')
+    const validDir = path.join(tmp, 'valid-dir')
+    try {
+        fs.writeFileSync(filePath, 'not a dir\n')
+        fs.mkdirSync(validDir, { recursive: true })
+        assert.throws(() => collectionPackage(filePath, path.join(tmp, 'out')), /Effect directory not found/)
+        assert.throws(() => collectionPackage(missingDir, path.join(tmp, 'out')), /Effect directory not found/)
+        assert.throws(() => collectionPackage(validDir, filePath), /Collection output path must be a directory/)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
 })
 
 test('package-portable.mjs guards sparse arrays, NUL paths, and non-canonical ZIP entry names', () => {
