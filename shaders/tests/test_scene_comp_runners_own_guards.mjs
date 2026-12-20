@@ -319,3 +319,42 @@ test('run_scene_composition_resources guards isDirectEntry, own backend/texture 
     assert.equal(validSnap.programs, 2)
     assert.equal(validSnap.fbos, 3)
 })
+
+test('run_scene_composition_exports rejects RGBA delta overflow, cubemap dot overflow, and negative marker colors', async () => {
+    const mod = await import(EXPORTS_URL)
+    assert.throws(
+        () => mod.computeTiledDeltas([1e308, 0, 0, 255], [-1e308, 0, 0, 255], 1, 1, 1, 1),
+        { name: 'RangeError', message: /Non-finite RGBA delta at index 0/ },
+    )
+
+    const markers = mod.edgeFixture().markers
+    const validFaces = makeMatchingCubemapFaces(markers, 64)
+
+    const negColorMarkers = [{ delta: [2, 0, 0], color: [-2, 0.5, 0.5] }]
+    assert.throws(
+        () => mod.checkCubemapEdges(negColorMarkers, validFaces, CUBE_FACES, faceRight, 64),
+        { name: 'RangeError', message: /color\[0\] must be non-negative/ },
+    )
+
+    const forwardOverflowMarkers = [{ delta: [1e308, 1e308, 0], color: [0.5, 0.5, 0.5] }]
+    const overflowFaces = CUBE_FACES.map((f, i) => (i === 0 ? { forward: [1e308, -1e308, 0], up: [0, 1, 0] } : f))
+    assert.throws(
+        () => mod.checkCubemapEdges(forwardOverflowMarkers, validFaces, overflowFaces, faceRight, 64),
+        { name: 'RangeError', message: /dot product overflowed finite range/ },
+    )
+
+    const rightOverflowMarkers = [{ delta: [2, 1e308, 0], color: [0.5, 0.5, 0.5] }]
+    assert.throws(
+        () => mod.checkCubemapEdges(rightOverflowMarkers, validFaces, CUBE_FACES, () => [0, 1e308, 0], 64),
+        { name: 'RangeError', message: /dot product overflowed finite range/ },
+    )
+
+    const upOverflowMarkers = [{ delta: [2, 1e308, 0], color: [0.5, 0.5, 0.5] }]
+    const upOverflowFaces = CUBE_FACES.map((f, i) => (i === 0 ? { forward: [1, 0, 0], up: [0, 1e308, 0] } : f))
+    assert.throws(
+        () => mod.checkCubemapEdges(upOverflowMarkers, validFaces, upOverflowFaces, () => [0, 0, 1], 64),
+        { name: 'RangeError', message: /dot product overflowed finite range/ },
+    )
+
+    assert.equal(mod.checkCubemapEdges(markers, validFaces, CUBE_FACES, faceRight, 64), 24)
+})

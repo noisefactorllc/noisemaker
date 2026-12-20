@@ -114,6 +114,9 @@ export function computeTiledDeltas(direct, stitched, width, height, tileW, tileH
                     throw new RangeError(`Non-finite RGBA sample at index ${idx + k}`)
                 }
                 const delta = Math.abs(a - b)
+                if (!Number.isFinite(delta)) {
+                    throw new RangeError(`Non-finite RGBA delta at index ${idx + k}`)
+                }
                 if (delta > d) d = delta
             }
             if (d > fullMaxDelta) fullMaxDelta = d
@@ -167,7 +170,13 @@ export function checkCubemapEdges(markers, faces, cubeFaces, faceRightFn, size =
         assertVec3(up, `checkCubemapEdges cubeFaces[${fi}].up`)
         faceSpecs[fi] = { forward, up }
     }
-    const dot = (v, w) => v[0] * w[0] + v[1] * w[1] + v[2] * w[2]
+    const dot = (v, w, label) => {
+        const sum = v[0] * w[0] + v[1] * w[1] + v[2] * w[2]
+        if (!Number.isFinite(sum)) {
+            throw new RangeError(`checkCubemapEdges ${label} dot product overflowed finite range`)
+        }
+        return sum
+    }
     const pixel = c => Math.max(0, Math.min(size - 1, Math.floor((1 + c / 2) * (size / 2))))
     let samples = 0
     for (let mi = 0; mi < markers.length; mi++) {
@@ -178,13 +187,18 @@ export function checkCubemapEdges(markers, faces, cubeFaces, faceRightFn, size =
         const color = ownProp(markers[mi], 'color')
         assertVec3(delta, `checkCubemapEdges markers[${mi}].delta`)
         assertVec3(color, `checkCubemapEdges markers[${mi}].color`)
+        for (let k = 0; k < 3; k++) {
+            if (color[k] < 0) {
+                throw new RangeError(`checkCubemapEdges markers[${mi}].color[${k}] must be non-negative`)
+            }
+        }
         for (let fi = 0; fi < faceSpecs.length; fi++) {
             const { forward, up } = faceSpecs[fi]
-            if (dot(delta, forward) !== 2) continue
+            if (dot(delta, forward, `markers[${mi}].delta with cubeFaces[${fi}].forward`) !== 2) continue
             const right = faceRightFn(fi)
             assertVec3(right, `checkCubemapEdges faceRightFn(${fi})`)
-            const x = pixel(dot(delta, right))
-            const y = pixel(dot(delta, up))
+            const x = pixel(dot(delta, right, `markers[${mi}].delta with faceRight(${fi})`))
+            const y = pixel(dot(delta, up, `markers[${mi}].delta with cubeFaces[${fi}].up`))
             const offset = (y * size + x) * 4
             const face = faces[fi]
             const faceIsArr = Array.isArray(face)
@@ -197,7 +211,11 @@ export function checkCubemapEdges(markers, faces, cubeFaces, faceRightFn, size =
                 if (typeof actual !== 'number' || !Number.isFinite(actual) || !Number.isFinite(expected)) {
                     throw new RangeError(`Non-finite cubemap edge sample at face ${fi} (${x},${y}) channel ${k}`)
                 }
-                if (Math.abs(actual - expected) > 2) {
+                const channelDelta = Math.abs(actual - expected)
+                if (!Number.isFinite(channelDelta)) {
+                    throw new RangeError(`Non-finite cubemap edge delta at face ${fi} (${x},${y}) channel ${k}`)
+                }
+                if (channelDelta > 2) {
                     throw new Error(`Face ${fi} edge (${x},${y}) channel ${k} got ${actual}, expected ${expected}`)
                 }
             }
