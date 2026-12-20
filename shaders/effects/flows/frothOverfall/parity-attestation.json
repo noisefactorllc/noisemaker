@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/frothOverfall",
-  "sourceHash": "a823fe3b8d5408e9185384fe8aea2647e86120bb844b0633d55ffff9def434a6",
+  "sourceHash": "ea9231d9209995f7462d59b731b038f3498bf9db38cebb669a7208fcbd5afc7e",
   "caseHash": "14b838368587e9630e0543a0b2f313f36b56ddd092084c00b58dc86af90e6ba3",
   "resolution": [
     64,
