@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 
 import { currentLightInView, modeOf, nearOutput, OUTPUTS, provable } from './camera-migration-projection.mjs'
 import { disposeCaseRenderer, renderCaseAtFrame, runIsolatedCase } from './framing-corpus-lifecycle.mjs'
-import { installMatchedParticleWorkload } from './matched-particle-workload.js'
+import { installMatchedParticleWorkload, readMatchedParticleCount } from './matched-particle-workload.js'
 import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
 import { load as seededDrawLogLoad } from './seeded-draw-log-hooks.mjs'
 
@@ -107,6 +107,78 @@ test('matched-particle-workload guards own options.graph, sparse passes, and own
             },
         }),
         /scoped size/,
+    )
+
+    // Overflowing stateSize * stateSize rejected before allocation or multiplication
+    assert.throws(
+        () => installMatchedParticleWorkload(renderer, 2 ** 30),
+        { name: 'RangeError', message: /stateSize\*stateSize exceeds safe integer/i },
+    )
+    assert.throws(
+        () => readMatchedParticleCount({
+            graph: validGraph,
+            surfaces: new Map([['xyz_node_2', { read: 'p' }]]),
+            backend: { textures: new Map([['p', { width: 1024, height: 1024 }]]) },
+        }, 2 ** 30),
+        { name: 'RangeError', message: /stateSize\*stateSize exceeds safe integer/i },
+    )
+
+    // Array pipeline returned by _createRuntime rejected, and non-undefined falsy nextGraph validated
+    const arrPipelineRenderer = {
+        async _createRuntime() {
+            return Object.assign([], { compilePrograms() {} })
+        },
+    }
+    installMatchedParticleWorkload(arrPipelineRenderer, 1024)
+    await assert.rejects(
+        () => arrPipelineRenderer._createRuntime('', { graph: validGraph }),
+        { name: 'TypeError', message: /installMatchedParticleWorkload requires pipeline\.compilePrograms\(\)/ },
+    )
+    const okPipeline = await renderer._createRuntime('', { graph: validGraph })
+    assert.doesNotThrow(() => okPipeline.compilePrograms(undefined))
+    assert.throws(() => okPipeline.compilePrograms(null), { name: 'TypeError', message: /matched particle workload requires a graph object/ })
+    assert.throws(() => okPipeline.compilePrograms(0), { name: 'TypeError', message: /matched particle workload requires a graph object/ })
+
+    // Sparse graph.textures array cannot spoof scoped texture from Array.prototype
+    const spoofedEntry = ['global_xyz_node_2', { width: { param: 'stateSize_node_2' }, height: { param: 'stateSize_node_2' } }]
+    const sparseTextures = sparseWithProto(1, { 0: spoofedEntry })
+    await assert.rejects(
+        () => renderer._createRuntime('', { graph: { textures: sparseTextures, passes: validGraph.passes } }),
+        /one scoped particle texture/,
+    )
+
+    // readMatchedParticleCount rejects array backend and inherited surface.read / texture.width / texture.height
+    assert.throws(
+        () => readMatchedParticleCount({
+            graph: validGraph,
+            surfaces: new Map([['xyz_node_2', { read: 'p' }]]),
+            backend: Object.assign([], { textures: new Map([['p', { width: 1024, height: 1024 }]]) }),
+        }, 1024),
+        { name: 'TypeError', message: /readMatchedParticleCount requires a pipeline with graph, surfaces, and backend\.textures/ },
+    )
+    assert.throws(
+        () => readMatchedParticleCount({
+            graph: validGraph,
+            surfaces: new Map([['xyz_node_2', Object.create({ read: 'p' })]]),
+            backend: { textures: new Map([['p', { width: 1024, height: 1024 }]]) },
+        }, 1024),
+        /Expected a 1024x1024 particle texture/,
+    )
+    assert.throws(
+        () => readMatchedParticleCount({
+            graph: validGraph,
+            surfaces: new Map([['xyz_node_2', { read: 'p' }]]),
+            backend: { textures: new Map([['p', Object.create({ width: 1024, height: 1024 })]]) },
+        }, 1024),
+        /Expected a 1024x1024 particle texture/,
+    )
+    assert.throws(
+        () => readMatchedParticleCount({
+            graph: validGraph,
+            surfaces: new Map([['xyz_node_2', { read: 'p' }]]),
+            backend: { textures: new Map([['p', Object.assign([], { width: 1024, height: 1024 })]]) },
+        }, 1024),
+        /Expected a 1024x1024 particle texture/,
     )
 })
 

@@ -24,6 +24,9 @@ function assertPositiveSafeInt(value, name) {
     if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
         throw new RangeError(`${name} must be a positive safe integer (got ${formatValue(value)})`)
     }
+    if (!Number.isSafeInteger(value * value)) {
+        throw new RangeError(`${name}*${name} exceeds safe integer range (got ${formatValue(value)})`)
+    }
 }
 
 function particleTexture(graph) {
@@ -34,12 +37,19 @@ function particleTexture(graph) {
         throw new TypeError('matched particle workload requires an iterable graph.textures collection')
     }
     const textures = []
-    for (const entry of graph.textures) {
-        if (!Array.isArray(entry) || entry.length < 2) continue
+    const collect = (entry) => {
+        if (!Array.isArray(entry) || entry.length < 2 || !Object.hasOwn(entry, 0) || !Object.hasOwn(entry, 1)) return
         const [id, texture] = entry
         if (typeof id === 'string' && /^global_xyz_(node|id)_/.test(id)) {
             textures.push([id, texture])
         }
+    }
+    if (Array.isArray(graph.textures)) {
+        for (let i = 0; i < graph.textures.length; i++) {
+            if (Object.hasOwn(graph.textures, i)) collect(graph.textures[i])
+        }
+    } else {
+        for (const entry of graph.textures) collect(entry)
     }
     if (textures.length !== 1) {
         throw new Error('A matched workload must have one scoped particle texture')
@@ -91,12 +101,12 @@ export function installMatchedParticleWorkload(renderer, stateSize) {
         }
         matchParticleGraph(graph, stateSize)
         const pipeline = await createRuntime.call(this, dsl, options)
-        if (!pipeline || typeof pipeline !== 'object' || typeof pipeline.compilePrograms !== 'function') {
+        if (!isPlainRecord(pipeline) || typeof pipeline.compilePrograms !== 'function') {
             throw new TypeError('installMatchedParticleWorkload requires pipeline.compilePrograms()')
         }
         const compilePrograms = pipeline.compilePrograms
         pipeline.compilePrograms = function (nextGraph) {
-            if (nextGraph) matchParticleGraph(nextGraph, stateSize)
+            if (nextGraph !== undefined) matchParticleGraph(nextGraph, stateSize)
             return compilePrograms.call(this, nextGraph)
         }
         return pipeline
@@ -106,13 +116,10 @@ export function installMatchedParticleWorkload(renderer, stateSize) {
 export function readMatchedParticleCount(pipeline, stateSize) {
     assertPositiveSafeInt(stateSize, 'stateSize')
     if (
-        !pipeline ||
-        typeof pipeline !== 'object' ||
-        Array.isArray(pipeline) ||
+        !isPlainRecord(pipeline) ||
         !pipeline.surfaces ||
         typeof pipeline.surfaces.get !== 'function' ||
-        !pipeline.backend ||
-        typeof pipeline.backend !== 'object' ||
+        !isPlainRecord(pipeline.backend) ||
         !pipeline.backend.textures ||
         typeof pipeline.backend.textures.get !== 'function'
     ) {
@@ -120,9 +127,12 @@ export function readMatchedParticleCount(pipeline, stateSize) {
     }
     const [id] = particleTexture(pipeline.graph)
     const surface = pipeline.surfaces.get(id.slice('global_'.length))
-    const texture = pipeline.backend.textures.get(surface?.read)
-    if (!texture || texture.width !== stateSize || texture.height !== stateSize) {
-        throw new Error(`Expected a ${stateSize}x${stateSize} particle texture, got ${formatValue(texture?.width)}x${formatValue(texture?.height)}`)
+    const readId = ownProp(surface, 'read')
+    const texture = typeof readId === 'string' ? pipeline.backend.textures.get(readId) : undefined
+    const texWidth = ownProp(texture, 'width')
+    const texHeight = ownProp(texture, 'height')
+    if (!isPlainRecord(texture) || texWidth !== stateSize || texHeight !== stateSize) {
+        throw new Error(`Expected a ${stateSize}x${stateSize} particle texture, got ${formatValue(texWidth)}x${formatValue(texHeight)}`)
     }
-    return texture.width * texture.height
+    return texWidth * texHeight
 }
