@@ -14,7 +14,13 @@ import {
     buildDslSource,
 } from '../scripts/bundle-effects.js'
 import { parseBundleShadersArgs } from '../scripts/bundle-shaders.js'
-import { findReferencedPrograms, parseFindUnusedShadersArgs } from '../scripts/find-unused-shaders.js'
+import {
+    analyzeUnusedShaders,
+    findDefinitionDirs,
+    findReferencedPrograms,
+    findWgslFiles,
+    parseFindUnusedShadersArgs,
+} from '../scripts/find-unused-shaders.js'
 import { copyShaderManifest, parseBundleSiteArgs } from '../scripts/bundle-site.js'
 import { parseGeneratePortableSchemaArgs } from '../shaders/scripts/generate-portable-schema.mjs'
 
@@ -226,4 +232,47 @@ test('bundle-effects definition helpers guard null specs, sparse/string tags, an
     const inst = new CustomEffect()
     assert.equal(isStarterEffect(inst), true)
     assert.equal(buildDslSource(inst), 'search synth\n\nmyGen()\n  .write(o0)\n\nrender(o0)')
+})
+
+test('find-unused-shaders handles regular file roots, NUL-byte dir inputs, and directory-named wgsl targets', async () => {
+    assert.deepEqual(findWgslFiles('shaders/effects\0bad'), [])
+    assert.deepEqual(findDefinitionDirs('shaders/effects\0bad'), [])
+
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-unused-types-'))
+    try {
+        const regularFile = path.join(tmpRoot, 'not-a-dir.wgsl')
+        fs.writeFileSync(regularFile, '// not a directory\n')
+        assert.deepEqual(findWgslFiles(regularFile), [])
+        assert.deepEqual(findDefinitionDirs(regularFile), [])
+        const fileAnalysis = await analyzeUnusedShaders(regularFile)
+        assert.deepEqual(fileAnalysis.wgslFiles, [])
+        assert.equal(fileAnalysis.usedWgslFiles.size, 0)
+        assert.deepEqual(fileAnalysis.unused, [])
+        assert.deepEqual(fileAnalysis.missingPrograms, [])
+
+        // A directory named like a .wgsl program must not be counted as a used shader file
+        const effDir = path.join(tmpRoot, 'filter', 'dirTarget')
+        fs.mkdirSync(path.join(effDir, 'glsl'), { recursive: true })
+        fs.writeFileSync(path.join(effDir, 'glsl', 'dirProg.glsl'), 'void main() {}\n')
+        fs.mkdirSync(path.join(effDir, 'wgsl', 'dirProg.wgsl'), { recursive: true })
+        const defJsonPath = path.join(effDir, 'definition.json')
+        fs.writeFileSync(
+            defJsonPath,
+            JSON.stringify({
+                format: 'noisemaker-portable-effect',
+                version: 2,
+                name: 'dirTarget',
+                func: 'dirTarget',
+                namespace: 'filter',
+                passes: {
+                    p1: { program: 'dirProg' },
+                },
+            }),
+        )
+        const dirAnalysis = await analyzeUnusedShaders(tmpRoot)
+        assert.equal(dirAnalysis.usedWgslFiles.size, 0)
+        assert.deepEqual(dirAnalysis.missingPrograms.map((m) => m.prog), ['dirProg'])
+    } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true })
+    }
 })

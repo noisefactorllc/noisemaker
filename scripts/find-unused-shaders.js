@@ -8,10 +8,28 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 export const DEFAULT_EFFECTS_DIR = path.resolve(__dirname, '..', 'shaders', 'effects')
 
+function isExistingDirectory(targetPath) {
+    if (typeof targetPath !== 'string' || !targetPath || targetPath.includes('\0')) return false
+    try {
+        return fs.statSync(targetPath).isDirectory()
+    } catch {
+        return false
+    }
+}
+
+function isExistingFile(targetPath) {
+    if (typeof targetPath !== 'string' || !targetPath || targetPath.includes('\0')) return false
+    try {
+        return fs.statSync(targetPath).isFile()
+    } catch {
+        return false
+    }
+}
+
 // Find all WGSL files
 export function findWgslFiles(dir) {
     const files = []
-    if (typeof dir !== 'string' || !dir || !fs.existsSync(dir)) return files
+    if (!isExistingDirectory(dir)) return files
     function walk(d) {
         const entries = fs.readdirSync(d, { withFileTypes: true })
         for (const e of entries) {
@@ -49,7 +67,7 @@ export async function findReferencedPrograms(definitionPath) {
 
 export function findDefinitionDirs(dir) {
     const dirs = []
-    if (typeof dir !== 'string' || !dir || !fs.existsSync(dir)) return dirs
+    if (!isExistingDirectory(dir)) return dirs
     function walk(d) {
         const entries = fs.readdirSync(d, { withFileTypes: true })
         const hasDef = entries.some(e => e.isFile() && (e.name === 'definition.json' || e.name === 'definition.js'))
@@ -77,8 +95,9 @@ export async function analyzeUnusedShaders(effectsDir = DEFAULT_EFFECTS_DIR) {
 
     for (const defDir of defDirs) {
         const wgslDir = path.resolve(defDir, 'wgsl')
-        const defMarker = fs.existsSync(path.join(defDir, 'definition.json'))
-            ? path.join(defDir, 'definition.json')
+        const defJsonPath = path.join(defDir, 'definition.json')
+        const defMarker = isExistingFile(defJsonPath)
+            ? defJsonPath
             : path.join(defDir, 'definition.js')
         const programs = await findReferencedPrograms(defMarker)
 
@@ -93,7 +112,7 @@ export async function analyzeUnusedShaders(effectsDir = DEFAULT_EFFECTS_DIR) {
                 prog !== '..'
             const wgslFile = path.resolve(wgslDir, `${prog}.wgsl`)
             const insideWgslDir = safeProg && wgslFile.startsWith(`${wgslDir}${path.sep}`)
-            if (insideWgslDir && fs.existsSync(wgslFile) && fs.statSync(wgslFile).isFile()) {
+            if (insideWgslDir && isExistingFile(wgslFile)) {
                 usedWgslFiles.add(wgslFile)
             } else {
                 missingPrograms.push({ def: defMarker, prog, expected: wgslFile })
