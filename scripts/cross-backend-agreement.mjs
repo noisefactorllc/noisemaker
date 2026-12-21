@@ -9,6 +9,7 @@ import { launchShaderTestBrowser } from './lib/shader-test-browser.mjs'
 import { createAgreementPage, agreementSize } from './lib/agreement-browser.mjs'
 import { effectCases, compareFrames } from '../shaders/tests/agreement-cases.mjs'
 import { agreementFingerprint } from './lib/agreement-source.mjs'
+import { prepareHubEffects } from './prepare-hub-effects.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const USAGE = 'Usage: node scripts/cross-backend-agreement.mjs [--effects <patterns>] [--cases <names>] [--list] [--help]'
@@ -99,6 +100,13 @@ export function parseCliArgs(argv = process.argv.slice(2)) {
     return { help: false, effects, cases, list: Boolean(values.list?.length) }
 }
 
+export async function observeAgreementSource(repoRoot, { effectsRoot, effectsTreeId }) {
+    if (!effectsRoot || !effectsTreeId) throw new Error('Agreement requires a verified Hub catalog')
+    const fingerprint = () => agreementFingerprint(repoRoot, { effectsRoot, effectsTreeId })
+    const candidateHash = await fingerprint()
+    return { candidateHash, sourceUnchanged: async () => candidateHash === await fingerprint() }
+}
+
 export async function main(argv = process.argv.slice(2)) {
     let options
     try {
@@ -113,10 +121,13 @@ export async function main(argv = process.argv.slice(2)) {
         console.log(USAGE)
         return
     }
+    // Keep stdout reserved for the agreement JSONL stream.
+    const catalog = await prepareHubEffects(null, [], { log: console.error })
+    const observation = await observeAgreementSource(root, catalog)
     process.env.SHADE_PROJECT_ROOT = root
-    process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+    process.env.SHADE_EFFECTS_DIR = catalog.effectsRoot
     const { acquireServer, releaseServer, matchEffects } = await import('../vendor/shade-mcp/harness/index.js')
-    const manifest = JSON.parse(await fs.readFile(path.join(root, 'shaders/effects/manifest.json'), 'utf8'))
+    const manifest = JSON.parse(await fs.readFile(path.join(catalog.effectsRoot, 'manifest.json'), 'utf8'))
     if (!isPlainRecord(manifest)) {
         throw new Error('shaders/effects/manifest.json must be a JSON object')
     }
@@ -129,7 +140,7 @@ export async function main(argv = process.argv.slice(2)) {
     const cases = []
     const unbounded = []
     for (const id of selected) {
-        let definition = (await import(pathToFileURL(path.join(root, `shaders/effects/${id}/definition.js`)))).default
+        let definition = (await import(pathToFileURL(path.join(catalog.effectsRoot, id, 'definition.js')))).default
         if (typeof definition === 'function') definition = new definition()
         const planned = effectCases({ namespace: id.split('/')[0], instance: definition })
         const sampled = new Set(planned.flatMap(c => {
@@ -154,7 +165,7 @@ export async function main(argv = process.argv.slice(2)) {
     const emit = value => process.stdout.write(JSON.stringify(value) + '\n')
     const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
     const dirty = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim() !== ''
-    const candidateHash = await agreementFingerprint(root)
+    const { candidateHash } = observation
     const started = Date.now()
     emit({ type: 'run', source, dirty, candidateHash, size: agreementSize, time: 0, frames: 3, channelTolerance: 2, effects: selected.length, cases: cases.length, unbounded })
     if (options.list) {
@@ -191,7 +202,12 @@ export async function main(argv = process.argv.slice(2)) {
                 completed++
                 if (reference.page.isClosed() || candidate.page.isClosed()) break
             }
-            const sourceUnchanged = candidateHash === await agreementFingerprint(root)
+            let sourceUnchanged = false
+            try {
+                sourceUnchanged = await observation.sourceUnchanged()
+            } catch (error) {
+                console.error(formatErrorMessage(error))
+            }
             const complete = completed === cases.length && !stopped && sourceUnchanged
             const pass = complete && failed + errors === 0
             emit({ type: 'summary', cases: cases.length, completed, complete, sourceUnchanged, divergent: failed, errors, elapsedSeconds: (Date.now() - started) / 1000, pass })

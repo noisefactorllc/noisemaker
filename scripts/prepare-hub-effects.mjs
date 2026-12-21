@@ -159,7 +159,7 @@ function checkParity(stage, temp, attest) {
     run('scripts/verify-shader-parity-attestations.mjs')
 }
 
-export async function prepareHubEffects(mode = null, ids = [], { parityDirectory } = {}) {
+export async function prepareHubEffects(mode = null, ids = [], { parityDirectory, log = console.log } = {}) {
     if (![null, '--check', '--parity', '--pins', '--attest'].includes(mode)) throw new Error('Unexpected catalog command')
     if (mode === '--attest' ? !ids.length || ids.some(id => !/^\w+\/\w+$/.test(id)) : ids.length) {
         throw new Error('Only --attest takes a list of catalog IDs')
@@ -177,7 +177,7 @@ export async function prepareHubEffects(mode = null, ids = [], { parityDirectory
         installInputs(stage, root, ['shaders/shared'])
         await generateCatalog(stage)
         installInputs(stage, root)
-        console.log(`Prepared effects from Hub ${commit}`)
+        log(`Prepared effects from Hub ${commit}`)
         const effectsRoot = path.join(root, effects)
         const { treeId: effectsTreeId } = computeDirectoryGitTreeId(path.join(stage, effects))
         verifyEffectsTree(effectsRoot, effectsTreeId)

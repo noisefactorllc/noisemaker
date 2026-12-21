@@ -7,7 +7,43 @@ import { compileGraph } from '../src/runtime/compiler.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import * as runner from '../../scripts/cross-backend-agreement.mjs'
+import { prepareHubEffects } from '../../scripts/prepare-hub-effects.mjs'
+import { computeDirectoryGitTreeId } from '../../scripts/lib/effects-tree.mjs'
 import { agreementFingerprint } from '../../scripts/lib/agreement-source.mjs'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+const catalog = await prepareHubEffects()
+const list = ['scripts/cross-backend-agreement.mjs', '--list', '--effects', 'synth3d/noise3d', '--cases', 'default']
+const plan = spawnSync(process.execPath, list, { cwd: root, encoding: 'utf8' })
+assert.equal(plan.status, 0, plan.stderr)
+const [run, planned] = plan.stdout.trim().split('\n').map(line => JSON.parse(line))
+assert.equal(run.type, 'run')
+assert.equal(run.candidateHash, await agreementFingerprint(root, catalog), 'agreement must fingerprint the verified Hub catalog')
+assert.equal(run.effects, 1)
+assert.equal(run.cases, 1)
+assert.equal(planned.effect, 'synth3d/noise3d')
+
+const effectsRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'agreement-hub-'))
+try {
+    const missing = spawnSync(process.execPath, list, {
+        cwd: root, encoding: 'utf8', env: { ...process.env, NOISEMAKER_HUB_REPO: effectsRoot },
+    })
+    assert.notEqual(missing.status, 0, 'unavailable Hub inputs must fail even with a previously prepared catalog')
+    assert.equal(missing.stdout, '')
+
+    const id = 'synth3d/noise3d'
+    await fs.cp(path.join(catalog.effectsRoot, id), path.join(effectsRoot, id), { recursive: true })
+    const { treeId: effectsTreeId } = computeDirectoryGitTreeId(effectsRoot)
+    const observation = await runner.observeAgreementSource(root, { effectsRoot, effectsTreeId })
+    assert.equal(await observation.sourceUnchanged(), true)
+    await fs.appendFile(path.join(effectsRoot, id, 'definition.json'), '\n')
+    await assert.rejects(observation.sourceUnchanged, /does not match Git tree/, 'a changed Hub effect must invalidate the run')
+} finally {
+    await fs.rm(effectsRoot, { recursive: true, force: true })
+}
+console.log('PASS agreement observes verified Hub effects and rejects changes and missing inputs')
 
 const definition = { globals: {
     seed: { type: 'int', default: 0, min: 0, max: 100 },
