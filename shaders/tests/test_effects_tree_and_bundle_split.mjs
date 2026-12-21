@@ -112,12 +112,22 @@ test('effects-tree computes the exact Git tree ID of HEAD:shaders/effects and re
     })
 })
 
-test('effects-tree rejects symbolic links', async () => {
+test('effects-tree rejects symbolic links', async (t) => {
     await withTempCopy((tmp) => {
         const { dir, treeId } = makeMiniEffectsDir(tmp)
-        const target = path.join(dir, 'manifest.json')
-        const link = path.join(dir, 'link.json')
-        fs.symlinkSync(target, link)
+        const fakeLink = fs.realpathSync(path.join(dir, 'manifest.json'))
+        const realLstatSync = fs.lstatSync.bind(fs)
+        t.mock.method(fs, 'lstatSync', (targetPath, options) => {
+            const stat = realLstatSync(targetPath, options)
+            if (path.resolve(String(targetPath)) === fakeLink) {
+                return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, {
+                    isSymbolicLink: () => true,
+                    isDirectory: () => false,
+                    isFile: () => false,
+                })
+            }
+            return stat
+        })
         assert.throws(() => verifyEffectsTree(dir, treeId), /symbolic links/)
     })
 })
