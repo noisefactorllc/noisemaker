@@ -2,6 +2,7 @@
 /**
  * Dual-backend regression test for ridge continuity across positive and
  * negative cell boundaries in synth/curl and synth/perlin (2D and 3D).
+ * Check both axes for accidental reflections, including filter/reverb.
  *
  *   node shaders/tests/test_ridge_boundary_continuity_render.mjs [--backend webgl2|webgpu|both]
  */
@@ -214,50 +215,22 @@ function compareAgainstReference(bytes, width, height, refBytes, flipY) {
     return { maxDiff, diffPixels, totalPixels: width * height, worst }
 }
 
-function assertContinuousFoldFormulaInShaders() {
-    const shaderPaths = [
-        'shaders/effects/synth/curl/glsl/curl.glsl',
-        'shaders/effects/synth/curl/wgsl/curl.wgsl',
-        'shaders/effects/synth/perlin/glsl/perlin.glsl',
-        'shaders/effects/synth/perlin/wgsl/perlin.wgsl',
-    ]
-    const brokenPattern = /floor\([^)]+\)\s*\+\s*\(1\.0\s*-\s*abs\(2\.0\s*\*/
-    for (const rel of shaderPaths) {
-        const src = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8')
-        assert.ok(
-            !brokenPattern.test(src),
-            `${rel} still contains discontinuous floor(p) + (1.0 - abs(2.0 * fract(p) - 1.0)) ridge expression`,
-        )
-        assert.ok(
-            /return\s+floor\(q\)\s*\+\s*abs\(abs\(3\.0\s*\*\s*fract\(q\)\s*-\s*1\.0\)\s*-\s*1\.0\)\s*-\s*0\.5\s*;/.test(src),
-            `${rel} must define continuous ridgeFold(p) = floor(q) + abs(abs(3.0 * fract(q) - 1.0) - 1.0) - 0.5 with q = p + 0.5`,
-        )
-    }
-
-    // Float32 limit check of ridgeFold(p) across positive, zero, and negative
-    // integer and half-integer boundaries (including -1e-8 float32 fract rounding).
-    const ridgeFoldF32 = (x) => {
-        const p = Math.fround(x)
-        const q = Math.fround(p + 0.5)
-        const fl = Math.fround(Math.floor(q))
-        const fr = Math.fround(q - fl)
-        const inner = Math.fround(Math.abs(Math.fround(Math.fround(3.0 * fr) - 1.0)))
-        const folded = Math.fround(Math.abs(Math.fround(inner - 1.0)))
-        return Math.fround(Math.fround(fl + folded) - 0.5)
-    }
-    for (let i = -10; i <= 10; i++) {
-        const boundary = i * 0.5
-        for (const eps of [1e-4, 1e-6, 1e-8]) {
-            const left = ridgeFoldF32(boundary - eps)
-            const at = ridgeFoldF32(boundary)
-            const right = ridgeFoldF32(boundary + eps)
-            const tol = Math.max(1e-3, 4 * eps)
-            assert.ok(
-                Math.abs(left - at) <= tol && Math.abs(right - at) <= tol,
-                `ridgeFold discontinuous at boundary=${boundary}, eps=${eps}: left=${left}, at=${at}, right=${right}`,
-            )
+// The old domain fold reflected adjacent thirds of each noise cell.
+// A whole-frame reflection test misses that local symmetry. Reverb used
+// a half-frame reflection, including on its scaled echoes.
+function meanReflectionDiff({ bytes, width, height }, span, vertical) {
+    const across = vertical ? width : height
+    const step = vertical ? width : 1
+    const stride = vertical ? 1 : width
+    let sum = 0
+    for (let i = 0; i < across; i++) {
+        for (let j = 0; j < span / 2; j++) {
+            const a = (i * stride + j * step) * 4
+            const b = (i * stride + (span - 1 - j) * step) * 4
+            for (let c = 0; c < 3; c++) sum += Math.abs(bytes[a + c] - bytes[b + c])
         }
     }
+    return sum / (across * (span / 2) * 3)
 }
 
 async function main() {
@@ -278,6 +251,21 @@ async function main() {
         { id: 'perlin3d-320-off', width: 320, ridges: false, dsl: 'search synth\nperlin(seed: 3, dimensions: 3, ridges: false).write(o0)\nrender(o0)', cols: [80, 160, 240] },
     ]
 
+    // Frame a single noise cell with pixel-aligned thirds. Repeat wrapping
+    // keeps Reverb's intentional mirror mode out of the measurement.
+    const probes = [
+        { id: 'curl', source: 'curl(seed: 3, scale: 20' },
+        { id: 'perlin2d', source: 'perlin(seed: 3, dimensions: 2, scale: 100' },
+        { id: 'perlin3d', source: 'perlin(seed: 3, dimensions: 3, scale: 100' },
+        { id: 'reverb', source: 'perlin(seed: 3, dimensions: 2).reverb(wrap: repeat, alpha: 1' },
+    ]
+    const reflectionSpecs = probes.flatMap(({ id, source }) => [false, true].map(ridges => ({
+        id: `${id}-240-${ridges ? 'on' : 'off'}`,
+        width: 240,
+        time: 0.19,
+        dsl: `search synth, filter\n${source}, ridges: ${ridges}).write(o0)\nrender(o0)`,
+    })))
+    const allSpecs = [...specs, ...reflectionSpecs]
     const backends = backend === 'both' ? ['webgl2', 'webgpu'] : [backend]
     const frames = new Map()
     const defaultSpecs = [
@@ -304,10 +292,10 @@ async function main() {
             await page.goto(`${baseUrl}/shaders/effects/manifest.json`, { waitUntil: 'load' })
             await page.setContent('<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style>')
 
-            const widths = [...new Set(specs.map((spec) => spec.width))]
+            const widths = [...new Set(allSpecs.map((spec) => spec.width))]
             for (const b of backends) {
                 for (const width of widths) {
-                    const widthSpecs = specs.filter((spec) => spec.width === width)
+                    const widthSpecs = allSpecs.filter((spec) => spec.width === width)
                     const setupStart = performance.now()
                     const initInfo = await withPageDeadline(page, () => page.evaluate(async ({ base, useGpu, size }) => {
                         const { CanvasRenderer } = await import(`${base}/shaders/src/index.js`)
@@ -326,7 +314,7 @@ async function main() {
                             onError: (e) => localErrors.push(e?.message || String(e)),
                         })
                         await renderer.loadManifest()
-                        await renderer.loadEffects(['synth/curl', 'synth/perlin'])
+                        await renderer.loadEffects(['synth/curl', 'synth/perlin', 'filter/reverb'])
                         window.__ridgeState = { canvas, renderer, localErrors, size }
                         return { errors: localErrors.splice(0) }
                     }, {
@@ -341,7 +329,7 @@ async function main() {
                         let widthRenderer = null
                         const renderSpec = async (spec) => {
                             const caseStart = performance.now()
-                            const item = await withPageDeadline(page, () => page.evaluate(async ({ dsl, size }) => {
+                            const item = await withPageDeadline(page, () => page.evaluate(async ({ dsl, size, time }) => {
                                 const state = window.__ridgeState
                                 const { canvas, renderer, localErrors } = state
                                 const toBase64 = (uint8) => {
@@ -361,11 +349,11 @@ async function main() {
 
                                     phase = 'warmup'
                                     const t1 = performance.now()
-                                    await renderer.render(0)
+                                    await renderer.render(time)
 
                                     phase = 'render'
-                                    await renderer.render(0)
-                                    await renderer.render(0)
+                                    await renderer.render(time)
+                                    await renderer.render(time)
                                     const activeBackend = renderer.pipeline.backend
                                     await activeBackend.device?.queue?.onSubmittedWorkDone?.()
                                     const renderMs = performance.now() - t1
@@ -420,6 +408,7 @@ async function main() {
                                 }
                             }, {
                                 dsl: spec.dsl,
+                                time: spec.time ?? 0,
                                 size: width,
                             }), CASE_DEADLINE_MS)
                             const totalMs = performance.now() - caseStart
@@ -616,8 +605,23 @@ async function main() {
         }
     }
 
+    for (const { id } of probes) {
+        const span = id === 'reverb' ? 240 : 160
+        for (const b of backends) {
+            for (const mode of ['off', 'on']) {
+                const key = `${id}-240-${mode}:${b}`
+                const frame = frames.get(key)
+                const x = meanReflectionDiff(frame, span, false)
+                const y = meanReflectionDiff(frame, span, true)
+                console.log(`${key} reflected RGB difference x=${x.toFixed(3)} y=${y.toFixed(3)}`)
+                // Interpolated echoes can differ by more than one code value even when mirrored.
+                if (!(x > 5 && y > 5)) failures.push(`${key} repeated a reflected band: x=${x}, y=${y}`)
+            }
+        }
+    }
+
     // Ridges on must visibly differ from ridges off
-    for (const prefix of ['curl-160', 'curl-320', 'perlin2d-160', 'perlin2d-320', 'perlin3d-160', 'perlin3d-320']) {
+    for (const prefix of ['curl-160', 'curl-320', 'perlin2d-160', 'perlin2d-320', 'perlin3d-160', 'perlin3d-320', ...probes.map(p => `${p.id}-240`)]) {
         for (const b of backends) {
             const onFrame = frames.get(`${prefix}-on:${b}`)
             const offFrame = frames.get(`${prefix}-off:${b}`)
@@ -629,8 +633,7 @@ async function main() {
     }
 
     assert.equal(failures.length, 0, `Ridge boundary continuity failures:\n  - ${failures.join('\n  - ')}`)
-    assertContinuousFoldFormulaInShaders()
-    console.log(`PASS: test_ridge_boundary_continuity_render (${backend}, ${specs.length} cases)`)
+    console.log(`PASS: test_ridge_boundary_continuity_render (${backend}, ${allSpecs.length} cases)`)
 }
 
 main().catch((err) => {
