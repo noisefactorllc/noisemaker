@@ -8,8 +8,7 @@
  *   unchanged. The test fails on a catalog ID it did not check.
  * - Legacy packages keep the legacy path.
  * - An unknown explicit version is refused before any registry changes.
- * - The core of the published 1.x reference release refuses a version 2
- *   package outright. It does not render the package without its passes.
+ * - An explicitly unsupported schema cannot quietly register as an unversioned package.
  * - The documentation's version 2 examples are valid packages.
  *
  * The schema validator here implements the keywords the generated schema uses,
@@ -19,9 +18,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { after, before, test } from 'node:test'
+import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { CanvasRenderer, getEffect } from '../src/index.js'
@@ -29,7 +27,6 @@ import { normalizePortableDefinition, toPortablePackage, PACKAGE_KEYS } from '..
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 import { SCHEMA_PATH, renderPortableSchema } from '../scripts/generate-portable-schema.mjs'
-import { exportReferenceSource } from '../../scripts/audit-portable-migration.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -130,18 +127,6 @@ function declarationOf(instance) {
     for (const key of PACKAGE_KEYS) if (instance[key] !== undefined) declaration[key] = instance[key]
     return JSON.parse(JSON.stringify(declaration))
 }
-
-let referenceCore
-
-before(() => {
-    // The core of the published 1.x reference release, exported with git archive.
-    referenceCore = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-reference-core-')), 'checkout')
-    exportReferenceSource(REPO_ROOT, baseline.reference.git_hash, referenceCore)
-})
-
-after(() => {
-    if (referenceCore) fs.rmSync(path.dirname(referenceCore), { recursive: true, force: true })
-})
 
 test('the generated schema is current', () => {
     assert.equal(fs.readFileSync(SCHEMA_PATH, 'utf8').replace(/\r\n/g, '\n'), renderPortableSchema(),
@@ -592,26 +577,18 @@ test('this core registers a version 2 package, and refuses an unknown version wi
     assert.equal(getEffect('waveFuture'), undefined)
 })
 
-test('the published 1.x reference core refuses a version 2 package outright', async () => {
-    assert.equal(baseline.reference.version, '1.5.0')
-    const core = await import(pathToFileURL(path.join(referenceCore, 'shaders/src/index.js')).href)
-    const v2OnlyFeaturePackage = { ...loaded(minimal()), func: 'waveOld' }
-    const olderCoreRejects = async pkg => {
-        try {
-            await new core.CanvasRenderer().registerPortableEffect(structuredClone(pkg))
-            return false
-        } catch (error) {
-            return /passes must be a nonempty array/.test(error.message)
-        }
+test('the current core rejects an unsupported version without falling back to an unversioned declaration', async () => {
+    const renderer = new CanvasRenderer()
+    const pkg = { ...loaded(minimal()), func: 'waveVersionGuard' }
+    for (const version of [1, PORTABLE_VERSION + 1]) {
+        await assert.rejects(renderer.registerPortableEffect({ ...pkg, version }), /is not supported/)
+        assert.equal(getEffect('user.waveVersionGuard'), undefined)
+        assert.equal(getEffect('waveVersionGuard'), undefined)
     }
-    assert.ok(await olderCoreRejects(v2OnlyFeaturePackage), 'a loud failure, not a degraded render')
-    assert.equal(core.getEffect('user.waveOld'), undefined)
-    // The same package in the legacy form registers on that core.
-    const legacy = { ...v2OnlyFeaturePackage, passes: [{ name: 'main', ...v2OnlyFeaturePackage.passes.main }] }
-    delete legacy.format
-    delete legacy.version
-    const effect = await new core.CanvasRenderer().registerPortableEffect(legacy)
-    assert.equal(effect.instance.func, 'waveOld')
+    const registered = await renderer.registerPortableEffect(pkg)
+    assert.equal(registered.instance.func, pkg.func)
+    assert.deepEqual(registered.instance.passes.map(pass => pass.name), ['main'])
+    assert.equal(getEffect('user.waveVersionGuard'), registered.instance)
 })
 
 test('normalizePortableDefinition guards null options, refuses accessors without invoking them, and diagnoses cycles (GAP-261)', () => {

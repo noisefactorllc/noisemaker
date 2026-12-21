@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import { assertPresentedSource } from './portable-presented-catalog.mjs'
 import { PNG } from 'pngjs'
 import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
 import { isReadbackPerformanceWarning, matchesTargetEffectPass, midiNoteOnMessages } from '../../scripts/lib/shader-parity-attestation.mjs'
@@ -70,6 +72,69 @@ export function isCatalogMetadataResponse(bundlePath, responseUrl) {
     return relative === 'manifest.json' || /^strings\.[\w-]+\.json$/.test(relative)
 }
 
+export function matchedCatalogBundles(repoRoot) {
+    const source = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim()
+    assertPresentedSource(source)
+    const bundles = fs.realpathSync(process.env.NOISEMAKER_BUNDLES || path.join(repoRoot, 'dist'))
+    const core = fs.readFileSync(path.join(bundles, 'shaders/noisemaker-shaders-core.esm.js'), 'utf8')
+    assert.equal(core.match(/^ \* Build: (.+)$/m)?.[1], source.slice(0, 8), 'Comparison requires a clean bundle from the named checkout')
+    const read = file => JSON.parse(fs.readFileSync(file, 'utf8'))
+    const manifest = read(path.join(repoRoot, 'shaders/effects/manifest.json'))
+    // Bundling inlines shared includes and removes their source paths.
+    const delivered = structuredClone(manifest)
+    for (const entry of Object.values(delivered)) delete entry.includes
+    assert.deepEqual(read(path.join(bundles, 'effects/manifest.json')), delivered, 'Bundle manifest differs from source')
+    assert.ok(!fs.existsSync(path.join(bundles, 'shaders/effects/manifest.json')), 'Duplicate effect manifest')
+    return { source, bundles, manifest }
+}
+
+export async function mountCatalogBundles(page, baseUrl, coreBundles, bundles) {
+    const roots = {}
+    if (coreBundles) {
+        roots.core = fs.realpathSync(coreBundles)
+        assert.ok(fs.existsSync(path.join(roots.core, 'shaders/noisemaker-shaders-core.esm.js')), 'The bundle core is missing')
+    }
+    if (bundles) roots.effects = fs.realpathSync(bundles)
+    const prefix = '/__catalog_bundles__/'
+    await page.route(`${baseUrl}${prefix}**`, async route => {
+        let relative
+        try {
+            relative = decodeURIComponent(new URL(route.request().url()).pathname.slice(prefix.length))
+        } catch {
+            await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
+            return
+        }
+        if (relative.includes('\0') || relative.includes('\\')) {
+            await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
+            return
+        }
+        const [kind, ...parts] = relative.split('/')
+        const bundleRoot = Object.hasOwn(roots, kind) ? roots[kind] : undefined
+        const file = bundleRoot && path.resolve(bundleRoot, ...parts)
+        if (!bundleRoot || !file.startsWith(`${bundleRoot}${path.sep}`) || !fs.existsSync(file) ||
+            !fs.realpathSync(file).startsWith(`${bundleRoot}${path.sep}`) || !fs.statSync(file).isFile()) {
+            await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
+            return
+        }
+        const ext = path.extname(file)
+        const contentType = Object.hasOwn(BUNDLE_CONTENT_TYPES, ext) ? BUNDLE_CONTENT_TYPES[ext] : 'application/octet-stream'
+        await route.fulfill({ path: file, contentType })
+    })
+    const engine = {}
+    if (roots.core) engine.core = `${baseUrl}${prefix}core/shaders/noisemaker-shaders-core.esm.js`
+    if (roots.effects) {
+        engine.basePath = resolveEffectsBundleBasePath(roots.effects, `${baseUrl}${prefix}effects`)
+        engine.bundlePath = `${baseUrl}${prefix}effects/effects`
+    }
+    return engine
+}
+
+export function nativeCatalogPackage(repoRoot, id) {
+    const loaded = readDefinitionJson(path.join(repoRoot, 'shaders/effects', id), { catalog: true })
+    assert.deepEqual(loaded.diagnostics, [], `${id}: native package was refused`)
+    return { id, definition: loaded.definition, shaders: loaded.shaders }
+}
+
 /** Render one frozen catalog case, observing the actual presentation calls. */
 export async function renderCatalogCase(options) {
     if (!isPlainRecord(options)) {
@@ -79,6 +144,13 @@ export async function renderCatalogCase(options) {
     const baseUrl = ownProp(options, 'baseUrl')
     const repoRoot = ownProp(options, 'repoRoot')
     const mode = ownProp(options, 'mode')
+    const coreMode = ownProp(options, 'coreMode')
+    const paired = coreMode !== undefined
+    if (paired) {
+        assert.ok(['native', 'bundles'].includes(coreMode) && ['native', 'bundles'].includes(mode), 'Invalid delivery pairing')
+        assert.ok(repoRoot, 'Delivery pairing requires the named checkout')
+    }
+    const bundledCore = paired ? coreMode === 'bundles' : mode === 'bundles'
     const backend = ownProp(options, 'backend')
     const effectId = ownProp(options, 'effectId')
     const renderCase = ownProp(options, 'renderCase')
@@ -131,11 +203,7 @@ export async function renderCatalogCase(options) {
         throw new RangeError('renderCatalogCase requires a positive safe integer [width, height] resolution')
     }
     const plan = presentedFramePlan(renderCase)
-    const packages = mode === 'native' ? caseEffects.map(id => {
-        const loaded = readDefinitionJson(path.join(repoRoot, 'shaders/effects', id), { catalog: true })
-        assert.deepEqual(loaded.diagnostics, [], `${id}: native package was refused`)
-        return { id, definition: loaded.definition, shaders: loaded.shaders }
-    }) : []
+    const packages = mode === 'native' ? caseEffects.map(id => nativeCatalogPackage(repoRoot, id)) : []
     const [width, height] = caseResolution
     assert.ok(Number.isFinite(timeoutMs) && timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS, 'A bounded render timeout is required')
     if (artifactDir !== undefined && artifactDir !== null && (typeof artifactDir !== 'string' || !artifactDir.trim() || artifactDir.includes('\0'))) {
@@ -145,6 +213,8 @@ export async function renderCatalogCase(options) {
         if (typeof bundles !== 'string' || !bundles.trim() || bundles.includes('\0')) {
             throw new TypeError('renderCatalogCase bundles mode requires a non-empty bundles path without NUL bytes')
         }
+    }
+    if (bundledCore) {
         if (typeof coreBundles !== 'string' || !coreBundles.trim() || coreBundles.includes('\0')) {
             throw new TypeError('renderCatalogCase bundles mode requires a non-empty coreBundles path without NUL bytes')
         }
@@ -178,7 +248,7 @@ export async function renderCatalogCase(options) {
         if (request.url().startsWith(`${baseUrl}/__catalog_bundles__/`)) bundleRequests.push(request.url())
     })
     page.on('response', response => {
-        if (mode === 'bundles' && response.url() === engine.core) {
+        if ((bundledCore || paired) && response.url() === engine.core) {
             coreReads.push(response.body().then(bytes => ({ sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
                 error => ({ error: error?.message || formatVal(error) })))
         }
@@ -189,43 +259,15 @@ export async function renderCatalogCase(options) {
         }
     })
     try {
-        if (mode === 'bundles') {
-            const roots = { core: fs.realpathSync(coreBundles), effects: fs.realpathSync(bundles) }
-            assert.ok(fs.existsSync(path.join(roots.core, 'shaders/noisemaker-shaders-core.esm.js')), 'The bundle core is missing')
-            const prefix = '/__catalog_bundles__/'
-            await page.route(`${baseUrl}${prefix}**`, async route => {
-                let relative
-                try {
-                    relative = decodeURIComponent(new URL(route.request().url()).pathname.slice(prefix.length))
-                } catch {
-                    await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
-                    return
-                }
-                if (relative.includes('\0') || relative.includes('\\')) {
-                    await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
-                    return
-                }
-                const [kind, ...parts] = relative.split('/')
-                const bundleRoot = Object.hasOwn(roots, kind) ? roots[kind] : undefined
-                const file = bundleRoot && path.resolve(bundleRoot, ...parts)
-                if (!bundleRoot || !file.startsWith(`${bundleRoot}${path.sep}`) || !fs.existsSync(file) ||
-                    !fs.realpathSync(file).startsWith(`${bundleRoot}${path.sep}`) || !fs.statSync(file).isFile()) {
-                    await route.fulfill({ status: 404, body: 'Bundle resource is missing' })
-                    return
-                }
-                const ext = path.extname(file)
-                const contentType = Object.hasOwn(BUNDLE_CONTENT_TYPES, ext) ? BUNDLE_CONTENT_TYPES[ext] : 'application/octet-stream'
-                await route.fulfill({ path: file, contentType })
-            })
-            engine.core = `${baseUrl}${prefix}core/shaders/noisemaker-shaders-core.esm.js`
-            engine.basePath = resolveEffectsBundleBasePath(roots.effects, `${baseUrl}${prefix}effects`)
-            engine.bundlePath = `${baseUrl}${prefix}effects/effects`
+        if (mode === 'bundles' || bundledCore) {
+            Object.assign(engine, await mountCatalogBundles(page, baseUrl, bundledCore ? coreBundles : null, mode === 'bundles' ? bundles : null))
         }
         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
         // The recorder's identity predicate is shared, not reimplemented here.
         await page.addScriptTag({ content: `window.matchesCatalogTarget = ${matchesTargetEffectPass.toString()}` })
-        const result = await page.evaluate(async ({ baseUrl, backend, effectId, renderCase, packages, mode, plan, notes, engine, expectedRefusal, extensionNamespace }) => {
-            const { CanvasRenderer, registerNamespace } = await import(engine.core)
+        const result = await page.evaluate(async ({ baseUrl, backend, effectId, renderCase, packages, mode, paired, plan, notes, engine, expectedRefusal, extensionNamespace }) => {
+            const { CanvasRenderer, registerNamespace, defaultCapabilityRegistry } = await import(engine.core)
+            const nativeDigests = {}
             const registration = extensionNamespace
                 ? registerNamespace(extensionNamespace, { description: extensionNamespace }) : null
             const { readPresentedCanvas } = await import(`${baseUrl}/shaders/tests/portable-presented-canvas.js`)
@@ -244,7 +286,14 @@ export async function renderCatalogCase(options) {
                     const { instantiatePortableEffect, CATALOG_CONTEXT } = await import(`${baseUrl}/shaders/src/portable/instantiate.js`)
                     for (const data of packages) {
                         const [namespace, name] = data.id.split('/')
-                        const instance = instantiatePortableEffect(data, { registrationContext: CATALOG_CONTEXT })
+                        if (paired) {
+                            const bytes = new TextEncoder().encode(JSON.stringify(data))
+                            const digest = await crypto.subtle.digest('SHA-256', bytes)
+                            nativeDigests[data.id] = [...new Uint8Array(digest)].map(x => x.toString(16).padStart(2, '0')).join('')
+                        }
+                        const instance = instantiatePortableEffect(data, {
+                            registrationContext: CATALOG_CONTEXT, capabilities: defaultCapabilityRegistry,
+                        })
                         if (renderer.registerEffectsFromBundle({ namespace, effects: { [name]: instance } }) !== 1) {
                             throw new Error(`${data.id}: native registration did not occur`)
                         }
@@ -401,7 +450,7 @@ export async function renderCatalogCase(options) {
                         presentCount: presentations - beforePresentations, targetPassCount: targetPasses - beforePasses })
                 }
                 await deviceBackend.device?.queue?.onSubmittedWorkDone?.()
-                return { captures, gpu, targetPasses, registeredNamespace: registration?.id }
+                return { captures, gpu, targetPasses, nativeDigests, registeredNamespace: registration?.id }
             } finally {
                 if (deviceBackend && executePass) deviceBackend.executePass = executePass
                 if (deviceBackend && present) deviceBackend.present = present
@@ -411,21 +460,35 @@ export async function renderCatalogCase(options) {
                     canvas.remove()
                 }
             }
-        }, { baseUrl, backend, effectId, renderCase, packages, mode, plan, engine, expectedRefusal, extensionNamespace,
+        }, { baseUrl, backend, effectId, renderCase, packages, mode, paired, plan, engine, expectedRefusal, extensionNamespace,
             notes: (rawMidiInputs || []).flatMap(input => midiNoteOnMessages([input])) })
         assert.deepEqual(errors, [], `${mode}/${backend}/${effectId}: browser errors`)
         if (mode === 'native') assert.deepEqual(moduleRequests, [], 'native loading fetched a generated effect module')
         let coreSha256
         const effectSha256 = {}
-        if (mode === 'bundles') {
+        if (paired || bundledCore) {
             const observedCores = await Promise.all(coreReads)
             assert.equal(observedCores.length, 1, 'Exactly one delivered core must be observed')
             assert.ok(!observedCores[0].error, observedCores[0].error)
             coreSha256 = observedCores[0].sha256
-            assert.equal(coreSha256, crypto.createHash('sha256').update(fs.readFileSync(path.join(coreBundles, 'shaders/noisemaker-shaders-core.esm.js'))).digest('hex'),
+            const expectedCore = bundledCore ? path.join(coreBundles, 'shaders/noisemaker-shaders-core.esm.js')
+                : path.join(repoRoot, 'shaders/src/index.js')
+            assert.equal(coreSha256, crypto.createHash('sha256').update(fs.readFileSync(expectedCore)).digest('hex'),
                 'The observed core differs from the requested artifact')
-            assert.deepEqual(moduleRequests, [], 'bundle loading fetched a generated effect module')
-            assert.deepEqual(sourceRequests, [], 'bundle loading fetched checkout runtime source')
+            assert.deepEqual(moduleRequests, [], 'catalog loading fetched a generated effect module')
+            if (bundledCore) {
+                assert.ok(!sourceRequests.includes(baseUrl + '/shaders/src/index.js'), 'bundle core fetched checkout entry')
+                if (mode === 'bundles') assert.deepEqual(sourceRequests, [], 'bundle loading fetched checkout runtime source')
+            }
+            if (mode === 'native') {
+                assert.ok(!bundleRequests.some(url => url.includes('/__catalog_bundles__/effects/')), 'native effect fetched a bundle')
+                for (const data of packages) {
+                    effectSha256[data.id] = crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex')
+                    assert.equal(result.nativeDigests[data.id], effectSha256[data.id], data.id + ': native payload changed in transit')
+                }
+            }
+        }
+        if (mode === 'bundles') {
             for (const loaded of await Promise.all(effectReads)) {
                 assert.ok(!loaded.error, loaded.error)
                 assert.ok(renderCase.effects.includes(loaded.id), `${loaded.id}: unexpected effect bundle`)

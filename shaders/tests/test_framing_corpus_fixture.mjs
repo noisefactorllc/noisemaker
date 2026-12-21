@@ -1,14 +1,6 @@
-// The framing corpus fixture (shaders/tests/fixtures/camera/framing-corpus.json):
-// its sources are pinned, the case list holds exactly the pinned inventory of
-// source IDs and programs, the legacy cases are bound to the 1.x camera tests and
-// their hash fixtures, and the check's parameters are the ones its rendered test
-// applies. Where 1.5.0 ran split-brain (downstream particle effects forced
-// 256x256 textures while pointsEmit init kept uniform stateSize = N),
-// `stateSizeInputs` writes `x256` on both sides of check (b) so 1.5.0 runs with
-// one consistent stateSize and framing compares identical scenes, while check (c)
-// verifies the original written sizes under `shaders 1` against 1.5.0. The cases
-// are regenerated from the sources with `shaders/scripts/framing-corpus.mjs cases`,
-// and checked against them with `verify`.
+// The pinned fixture records the provenance and projection of each input program.
+// Rendering compares the verified 2.x distribution to source, both with aligned
+// inputs and with the original authored state sizes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -941,7 +933,7 @@ test('stateSizeInputs aligns only 1.5.0-split-brain pointsEmit stateSize to x256
     assert.throws(() => addShaders1Pragma('search synth\nshaders 1\nnoise().write(o0)\n'), /already declares/)
 })
 
-test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, referenceInputs on 1.x, stateSizeInputs on 1.x and 2.x, shaders 1 legacy verification, and bounded page recycling', () => {
+test('framing compares the native source and bundle with isolated cases, aligned inputs, written emitter sizes and bounded page recycling', () => {
     const harness = fs.readFileSync(path.join(root, 'shaders/tests/test_framing_corpus.mjs'), 'utf8')
     assert.ok(CASES_PER_PAGE > 0 && CASES_PER_PAGE <= 32, 'bounded page recycling cadence')
     assert.match(harness, /framing-corpus-lifecycle\.mjs/)
@@ -950,27 +942,27 @@ test('test_framing_corpus.mjs wires the shared isolated per-case lifecycle, refe
     assert.match(harness, /fixture\.check\.frame/)
     assert.match(harness, /fixture\.check\.time/)
     assert.match(harness, /referenceInputProblems\(/)
-    assert.match(harness, /applyReferenceInputs\(dsl1xRaw,\s*entry\.referenceInputs,\s*fixture\.check\)/)
+    assert.match(harness, /matchedCatalogBundles\(root\)/)
+    assert.match(harness, /mountCatalogBundles\(page, baseUrl, bundles, bundles\)/)
+    assert.match(harness, /openLinePage\('bundle'/)
+    assert.match(harness, /openLinePage\('source'/)
+    assert.doesNotMatch(harness, /legacyShadersProvider|fetchDeliveryReference|addShaders1Pragma/)
+    assert.match(harness, /!extractShadersPragma\(result\.source\)/)
+    assert.match(harness, /applyReferenceInputs\(raw,\s*entry\.referenceInputs,\s*fixture\.check\)/)
     assert.match(harness, /applySubstitutedReferenceInputs\(/)
-    assert.match(harness, /applySubstitutedParamAliases\(/)
     assert.match(harness, /stateSizeInputProblems\(/)
-    assert.match(harness, /applyStateSizeInputs\(dsl1x,\s*entry\.stateSizeInputs\)/)
-    assert.match(harness, /applyStateSizeInputs\(dsl2xMigrated,\s*entry\.stateSizeInputs/)
-    assert.match(harness, /addShaders1Pragma\(/)
-    assert.match(harness, /applyLegacy1xReferenceStateSize\(/)
-    assert.match(harness, /validateLegacy1xReferenceStateSize\(/)
-    assert.match(harness, /auditInheritedParticleStateSize\(/)
-    assert.match(harness, /legacyShadersProvider/)
-    assert.match(harness, /openLinePage\('2\.x-legacy'/)
-    assert.match(harness, /1\.x reference path not permitted on 2\.x-legacy leg/)
-    assert.match(harness, /migrate\(dsl1xRaw\)\.source/)
+    assert.match(harness, /nativeProgram\(applyStateSizeInputs\(aligned,\s*entry\.stateSizeInputs\)/)
+    assert.match(harness, /applyStateSizeInputs\(migrated,\s*entry\.stateSizeInputs/)
+    assert.match(harness, /assert\.equal\(bundleDsl, sourceDsl/)
+    assert.match(harness, /emitterSizes\(raw\)/)
+    assert.match(harness, /emitterSizes\(authoredDsl\)/)
+    assert.match(harness, /runAuthored\(p1\.page\)/)
+    assert.match(harness, /runAuthored\(p2\.page\)/)
+    assert.equal(harness.match(/auditInheritedParticleStateSize\(/g)?.length, 2)
+    assert.equal(harness.match(/requireInheritsFlag: true/g)?.length, 2)
+    assert.match(harness, /p1\.verify\(entry\.effects\)/)
+    assert.match(harness, /p2\.verify\(entry\.effects\)/)
     assert.match(harness, /readW25Waves\(root\)/)
-    assert.match(harness, /waves\.awaiting/)
-    assert.match(harness, /waves\.waves/)
-    assert.match(harness, /w25SubstitutionCandidates\(/)
-    assert.match(harness, /effectInterfacesMatch\(/)
-    assert.match(harness, /resolveAwaitingSubstitutions\(/)
-    assert.match(harness, /SUBSTITUTE \$\{entry\.id\}:/)
     assert.doesNotMatch(harness, /pipeline\.reset\?\.\(\)/, 'broken no-op pipeline.reset?.() must be gone')
     assert.doesNotMatch(harness, /globalFrameCount\s*=\s*0/, 'unused globalFrameCount pseudo-reset must be gone')
     assert.doesNotMatch(harness, /pipeline\.frameCount\s*=\s*0/, 'unused pipeline.frameCount pseudo-reset must be gone')

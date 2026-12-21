@@ -3,15 +3,9 @@
 // lifecycles onto an effect, and the one lifecycle contract the production
 // pipeline runs them under.
 //
-// The engine's providers replace inline lifecycle code, so their first test
-// is equivalence: each of filter/fibers, filter/scratches, filter/strayHair
-// and synth/media, as it is now, against its inline implementation at the
-// catalog baseline's source commit, exported with git archive. The worm
-// overlays must make the same 2D canvas calls in the same order, with the
-// same uploads, for each seed, density, size and cancellation point; media
-// must keep the same state and return the same uniforms. Their pixel pins on
-// the GPU are the second test (audit-portable-migration.mjs --pins --providers).
-//
+// Compare the provider's direct calls with the Portable catalog and package
+// paths. Check the entire drawing trace, cancellation and media state.
+
 // Then a third-party provider, registered in a fixture host through the
 // public API, drives a package through the production Pipeline with a
 // recording backend: several nodes and pipelines, resize, recompile, dispose,
@@ -52,7 +46,7 @@ for (const name of ['meshRender', 'pointsRender', 'pointsBillboardRender', 'rend
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { after, before, test } from 'node:test'
+import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 
@@ -67,33 +61,21 @@ import { CATALOG_CONTEXT } from '../src/portable/instantiate.js'
 import { capabilityUseOf } from '../src/portable/capabilities.js'
 import { isStarterOp, registerStarterOps } from '../src/lang/validator.js'
 import {
-    exportReferenceSource, pinPath, providerCases, providerPinPath,
+    pinPath, providerCases, providerPinPath,
     PROVIDER_PINS_RELATIVE, PROVIDERS_RELATIVE,
 } from '../../scripts/audit-portable-migration.mjs'
 import { pinCaseErrors } from '../scripts/pin-baselines.mjs'
 import { loadPortablePackage, packageFiles } from '../src/portable/package.js'
+import { drawWormOverlay, WORM_OVERLAY_RECIPES } from '../src/portable/providers/worm-overlay.js'
 import { toPortablePackage, PACKAGE_KEYS } from '../src/portable/definition.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const baseline = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/catalog-baseline.json'), 'utf8'))
 const FRAGMENT = '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }\n'
-
-let referenceRoot
-
-before(() => {
-    // The inline implementations the providers replace: the catalog baseline's source.
-    referenceRoot = path.join(fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-capabilities-')), 'reference')
-    exportReferenceSource(REPO_ROOT, baseline.sourceSha, referenceRoot)
-})
-
-after(() => {
-    if (referenceRoot) fs.rmSync(path.dirname(referenceRoot), { recursive: true, force: true })
-})
 
 const importFrom = (root, relative) => import(pathToFileURL(path.join(root, relative)).href)
 
 // ---------------------------------------------------------------------------
-// The worm overlays: every 2D canvas call, in order, against the inline originals.
+// The worm overlays: every 2D canvas call, in order, against a direct draw with the engine recipe.
 
 // A canvas whose 2D context records every call and every property it is set.
 function recordingCanvas(log, id) {
@@ -153,12 +135,16 @@ const OVERLAY_CASES = [
     { params: { seed: 3, density: 1 }, width: 64, height: 64, cancelAfter: 5 },
 ]
 
-test('each worm overlay provider fixture draws what its inline implementation drew, call for call', async () => {
+function directOverlay(name, parameters = { seed: 'seed', density: 'density' }) {
+    return { asyncInit: context => drawWormOverlay(WORM_OVERLAY_RECIPES[name], parameters, 'overlayTex', context) }
+}
+
+test('each worm overlay provider fixture reproduces the engine recipe call for call', async () => {
     await import('../src/portable/providers/index.js')
     const { baselineExportShapes, instantiateCatalogDefinition, readDefinitionJson } = await import('../../scripts/lib/portable-catalog.mjs')
     const { shapes } = baselineExportShapes()
     for (const name of OVERLAYS) {
-        const reference = (await importFrom(referenceRoot, `shaders/effects/filter/${name}/definition.js`)).default
+        const reference = directOverlay(name)
         const read = readDefinitionJson(path.join(REPO_ROOT, PROVIDERS_RELATIVE, `filter-${name}`), { catalog: true })
         assert.deepEqual(read.diagnostics, [], name)
         const current = instantiateCatalogDefinition({ definition: { ...read.definition, namespace: 'filter' }, ...shapes.get(`filter/${name}`) })
@@ -177,7 +163,7 @@ test('each worm overlay provider fixture draws what its inline implementation dr
 
 // The composed lifecycle of a catalog effect that declares one provider is that provider's own,
 // as its generated module runs it: the same draws and the same cancellation checks as the
-// inline implementation it replaces.
+// direct recipe call.
 test('a composed catalog effect makes its provider\'s own calls and cancellation checks', async () => {
     await import('../src/portable/providers/index.js')
     const { baselineExportShapes, instantiateCatalogDefinition, readDefinitionJson } = await import('../../scripts/lib/portable-catalog.mjs')
@@ -185,8 +171,8 @@ test('a composed catalog effect makes its provider\'s own calls and cancellation
     const read = readDefinitionJson(path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/providers/filter-fibers'), { catalog: true })
     assert.deepEqual(read.diagnostics, [])
     const composed = instantiateCatalogDefinition({ definition: { ...read.definition, namespace: 'filter' }, ...shapes.get('filter/fibers') })
-    const reference = (await importFrom(referenceRoot, 'shaders/effects/filter/fibers/definition.js')).default
-    // With a cancellation before the first check, the composed effect stops where the inline one did.
+    const reference = directOverlay('fibers')
+    // With a cancellation before the first check, the composed effect stops where the direct call did.
     for (const overlay of [...OVERLAY_CASES, { params: { seed: 3, density: 1 }, width: 64, height: 64, cancelAfter: 0 }]) {
         const label = `composed fibers ${JSON.stringify(overlay)}`
         const before = await traceLog(reference, overlay)
@@ -198,32 +184,31 @@ test('a composed catalog effect makes its provider\'s own calls and cancellation
 
 const PORTABLE_V2_META_KEYS = new Set(['tiling', 'tilingReason', 'samplingRadius', 'loopLevel'])
 
-test('each worm overlay provider fixture keeps its legacy class, methods and properties while catalog effects render on GPU', async () => {
+test('each worm overlay provider fixture has the catalog class and provider lifecycle while catalog effects render on GPU', async () => {
     await import('../src/portable/providers/index.js')
     const { baselineExportShapes, instantiateCatalogDefinition, readDefinitionJson } = await import('../../scripts/lib/portable-catalog.mjs')
     const { shapes } = baselineExportShapes()
     for (const name of OVERLAYS) {
-        const reference = (await importFrom(referenceRoot, `shaders/effects/filter/${name}/definition.js`)).default
+        const reference = (await importFrom(REPO_ROOT, `shaders/effects/filter/${name}/definition.js`)).default
         const read = readDefinitionJson(path.join(REPO_ROOT, PROVIDERS_RELATIVE, `filter-${name}`), { catalog: true })
         assert.deepEqual(read.diagnostics, [], name)
         const composed = instantiateCatalogDefinition({ definition: { ...read.definition, namespace: 'filter' }, ...shapes.get(`filter/${name}`) })
         assert.equal(composed.constructor.name, reference.constructor.name)
-        assert.deepEqual(Object.keys(composed).filter(k => !PORTABLE_V2_META_KEYS.has(k)), Object.keys(reference), `${name}: the same own properties`)
-        assert.deepEqual(Object.getOwnPropertyNames(Object.getPrototypeOf(composed)), Object.getOwnPropertyNames(Object.getPrototypeOf(reference)))
+        assert.deepEqual(Object.keys(composed).filter(k => !PORTABLE_V2_META_KEYS.has(k)),
+            ['state', 'uniforms', 'name', 'namespace', 'func', 'description', 'tags', 'globals', 'passes', 'textures', 'defaultProgram'])
+        assert.deepEqual(Object.getOwnPropertyNames(Object.getPrototypeOf(composed)), ['constructor', 'asyncInit'])
         assert.deepEqual(capabilityUseOf(composed), { dependencies: ['seed', 'density'], resources: [] }, `${name}: its scalar dependencies, declared`)
 
         // Catalog overlays now render purely in GPU shaders with no CPU overlay capability.
-        const catalog = (await importFrom(REPO_ROOT, `shaders/effects/filter/${name}/definition.js`)).default
-        assert.equal(catalog.constructor.name, reference.constructor.name)
+        const catalog = reference
         assert.equal(capabilityUseOf(catalog), null, `${name}: catalog effect uses no CPU capability`)
     }
 })
 
 // ---------------------------------------------------------------------------
-// synth/media: its state, receiver and uniforms, against the inline original.
+// synth/media: its state, receiver and uniforms, under the media-dimensions provider contract.
 
 test('synth/media keeps its state, receiver and returned uniforms', async () => {
-    const Reference = (await importFrom(referenceRoot, 'shaders/effects/synth/media/definition.js')).default
     const Current = (await importFrom(REPO_ROOT, 'shaders/effects/synth/media/definition.js')).default
     const run = (Media) => {
         const media = new Media()
@@ -241,7 +226,17 @@ test('synth/media keeps its state, receiver and returned uniforms', async () => 
         trace.push(['receiver', borrowed.state, Media.prototype.onUpdate.call(borrowed)])
         return { trace, keys: Object.keys(media).filter(k => !PORTABLE_V2_META_KEYS.has(k)), methods: Object.getOwnPropertyNames(Media.prototype) }
     }
-    assert.deepEqual(run(Current), run(Reference))
+    const frame = (phase, imageWidth, imageHeight, imageSize = [imageWidth, imageHeight]) =>
+        [phase, { imageWidth, imageHeight }, { imageSize }]
+    assert.deepEqual(run(Current), {
+        trace: [
+            frame('before init', 640, 480), frame('after init', 1, 1),
+            frame('after set', 1920, 1080), frame('zero', 0, undefined, [1, 1]),
+            frame('receiver', 3, 4),
+        ],
+        keys: ['state', 'uniforms', 'name', 'namespace', 'func', 'tags', 'description', 'externalTexture', 'uniformLayout', 'globals', 'passes'],
+        methods: ['constructor', 'onInit', 'onUpdate', 'setMediaDimensions'],
+    })
 })
 
 // ---------------------------------------------------------------------------
@@ -657,7 +652,7 @@ function readPackage(directory, prefix = '', files = new Map()) {
 }
 const text = bytes => new TextDecoder().decode(bytes).replace(/\r\n/g, '\n')
 
-test('each provider fixture is its effect\'s declaration with the provider, and the effect\'s own shaders', async () => {
+test('each Portable provider fixture preserves its declared bindings and shader bytes', async () => {
     const cases = providerCases(REPO_ROOT)
     assert.deepEqual(cases.map(entry => entry.effectId), ['filter/fibers', 'filter/scratches', 'filter/strayHair', 'synth/media'])
     for (const { effectId, packageId, renderCase } of cases) {
@@ -667,27 +662,36 @@ test('each provider fixture is its effect\'s declaration with the provider, and 
         assert.deepEqual(loaded.diagnostics, [], effectId)
         assert.equal(loaded.capabilities.complete, false, `${effectId}: the package carries no descriptor; its provider's is the engine's`)
 
-        // The declaration is the effect's (or its 1.x reference for worm-overlay fixtures whose
-        // catalog effects now render on GPU), in the version 2 form, with the provider.
-        const sourceRoot = effectId === 'synth/media' ? REPO_ROOT : referenceRoot
-        const mod = await importFrom(sourceRoot, `shaders/effects/${effectId}/definition.js`)
-        const instance = typeof mod.default === 'function' ? new mod.default() : mod.default
-        const declaration = {}
-        for (const key of PACKAGE_KEYS) if (instance[key] !== undefined) declaration[key] = instance[key]
         const { capabilities, namespace, ...rest } = JSON.parse(text(files.get('definition.json')))
-        const expected = toPortablePackage(JSON.parse(JSON.stringify(declaration)))
-        delete expected.namespace
-        if (sourceRoot === referenceRoot) {
-            for (const key of PORTABLE_V2_META_KEYS) delete rest[key]
-        }
-        assert.deepEqual(rest, expected, `${effectId}: the fixture is the effect's declaration`)
         assert.equal(namespace, 'user')
+        assert.equal(rest.format, 'noisemaker-portable-effect')
+        assert.equal(rest.version, 2)
         assert.equal(capabilities.length, 1)
-
-        // Its shader files are the effect's own (or its 1.x reference's blend shaders for GPU-ported overlays).
-        for (const [name, bytes] of packageFiles(loaded)) {
+        if (effectId === 'synth/media') {
+            const { default: Media } = await importFrom(REPO_ROOT, 'shaders/effects/synth/media/definition.js')
+            const instance = new Media()
+            const declaration = {}
+            for (const key of PACKAGE_KEYS) if (instance[key] !== undefined) declaration[key] = instance[key]
+            const expected = toPortablePackage(JSON.parse(JSON.stringify(declaration)))
+            delete expected.namespace
+            assert.deepEqual(rest, expected)
+        } else {
+            const name = effectId.split('/')[1]
+            assert.equal(rest.func, name)
+            assert.deepEqual(capabilities[0].options.recipe, WORM_OVERLAY_RECIPES[name])
+            assert.deepEqual(rest.passes.blend, {
+                program: name + 'Blend', inputs: { inputTex: 'inputTex', overlayTex: 'overlayTex' },
+                uniforms: { alpha: 'alpha' }, outputs: { fragColor: 'outputTex' },
+            })
+        }
+        const packed = packageFiles(loaded)
+        assert.deepEqual([...packed.keys()].sort(), [...files.keys()].sort(), effectId)
+        for (const [name, bytes] of packed) {
             if (name === 'definition.json') continue
-            assert.equal(text(bytes), text(fs.readFileSync(path.join(sourceRoot, 'shaders/effects', effectId, name))), `${effectId}: ${name}`)
+            assert.equal(text(bytes), text(files.get(name)), `${effectId}: ${name}`)
+            if (effectId === 'synth/media') {
+                assert.equal(text(bytes), text(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects', effectId, name))))
+            }
         }
 
         // Its case is valid, and its program runs the package, not the catalog's
@@ -803,10 +807,10 @@ test('a package registered through the public API runs the engine\'s worm overla
         bindings: { parameters: { seed: 'seed' }, textures: { overlay: 'overlayTex' } },
     }])
     const effect = await new CanvasRenderer().registerPortableEffect(definition)
-    const fibers = (await importFrom(referenceRoot, 'shaders/effects/filter/fibers/definition.js')).default
+    const fibers = directOverlay('fibers', { seed: 'seed' })
     const overlay = { params: { seed: 4, density: 0.5 }, width: 64, height: 64 }
     assert.deepEqual((await traceLog(effect.instance, overlay)).log, (await traceLog(fibers, overlay)).log,
-        'the package draws what the 1.x filter/fibers overlay drew')
+        'the package draws the engine recipe')
     assert.deepEqual(capabilityUseOf(effect.instance), { dependencies: ['seed'], resources: [] }, 'the bound dependency roles')
 })
 

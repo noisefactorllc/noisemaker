@@ -1,29 +1,10 @@
-// The framing corpus rendered check:
-//
-// For every program listed in shaders/tests/fixtures/camera/framing-corpus.json,
-// on both WebGL2 and WebGPU, at 1024x1024 and 1920x1080:
-//   (a) the analytic projection check keeps fixed points within 0.5 px and
-//       matches each program's recorded proof plan;
-//   (b) rendering the 1.x program with the pinned 1.5.0 release from
-//       shaders.noisedeck.app (verified against its recorded SHA256SUMS and core
-//       digest) — with declared `referenceInputs` aligning non-camera discrete
-//       integer parameters on the 1.x side only, and declared `stateSizeInputs`
-//       aligning `pointsEmit(stateSize: ...)` to `x256` on both 1.x and 2.x
-//       where 1.5.0 otherwise runs split-brain (256x256 textures with uniform
-//       `stateSize = N`) so check (b) measures camera framing on identical
-//       scenes — and rendering the migrated 2.x program must cover the same
-//       3D pixels per renderer call with IoU >= 0.98. For particles, check
-//       native coverage and zero density separately, then project the same
-//       captured positions with neutral markers on both renderers;
-//   (c) for every case carrying `stateSizeInputs`, also rendering the original
-//       written `stateSize` program on pinned 1.5.0 (with matching explicit
-//       downstream `stateSize` supplied ONLY on the isolated 1.5.0 reference
-//       so 1.5.0 renders at the authored emitter size instead of split-brain
-//       256x256) and unmodified under the `shaders 1` edition on the 2.x
-//       runtime (using the same verified pinned 1.5.0 delivery via
-//       `legacyShadersProvider`) matches 1.5.0 coverage with IoU >= 0.98 and
-//       passes independent expected-membership GPU dimension and inheritance
-//       audits across all backends and resolutions.
+// The analytic projection proof checks migration independently of rendering.
+// Compare the verified 2.x distribution against the source checkout on both
+// backends at every fixture resolution. Align discrete inputs and state sizes
+// on opposite sides of migration and require the same program on both paths.
+// Check native coverage, then isolate projection with shared particle positions
+// and height surfaces. Separately audit authored particle sizes and inheritance
+// with no alignment overrides on either path.
 //
 // Coverage is extracted directly from each 3D renderer's own GPU surface before
 // downstream 2D filters:
@@ -37,55 +18,42 @@
 // Particle programs render at fixed frame 0 (time = 0, no time advance) using a
 // fresh CanvasRenderer, canvas, Pipeline, and GPU context/device per case with
 // explicit frame-0 boundary assertions and bounded page recycling, so neither
-// frameIndex/SimulationClock/ProgramCamera state nor 1.5.0 GL program handles
+// frameIndex/SimulationClock/ProgramCamera state nor GL program handles
 // can survive across cases. Section 8.4 exemptions (case 1: orthographic
 // particles on non-square outputs) are enforced strictly by case number and
 // resolution.
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { readDefinitionJson } from '../../scripts/lib/portable-catalog.mjs'
+import { fileURLToPath } from 'node:url'
+import { extractEffectNamesFromDsl } from '../../demo/shaders/lib/demo-ui.js'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
-import {
-    applyLegacy1xReferenceStateSize,
-    auditInheritedParticleStateSize,
-    validateLegacy1xReferenceStateSize,
-} from '../../scripts/lib/legacy-statesize-ref.mjs'
+import { auditInheritedParticleStateSize, findParticleEmitterSegments } from '../../scripts/lib/legacy-statesize-ref.mjs'
 import { readW25Waves } from '../../scripts/lib/w25-waves.mjs'
+import { extractShadersPragma } from '../src/runtime/shaders-pragma.js'
 import { lex } from '../src/lang/lexer.js'
 import { parse } from '../src/lang/parser.js'
 import { migrate } from '../src/lang/migration.js'
 import {
     FIXTURE,
-    addShaders1Pragma,
     applyReferenceInputs,
     applyStateSizeInputs,
-    applySubstitutedParamAliases,
     applySubstitutedReferenceInputs,
-    effectInterfacesMatch,
-    isCameraOrRendererEffect,
     migratedLineOffset,
     proofProblems,
     referenceInputProblems,
     renderProblems,
-    resolveAwaitingSubstitutions,
     stateSizeInputProblems,
-    substitutedParamAliases,
     surfaceInputProblems,
     validateSurfaceCaptureAndBinding,
-    w25SubstitutionCandidates,
 } from '../scripts/framing-corpus.mjs'
 import { OUTPUTS, TOLERANCE_PX, proveProgram, readProgram } from './camera-migration-projection.mjs'
 import { CASES_PER_PAGE } from './framing-corpus-lifecycle.mjs'
-import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
+import { matchedCatalogBundles, mountCatalogBundles } from './portable-catalog-render.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const fixture = JSON.parse(fs.readFileSync(path.join(root, FIXTURE), 'utf8'))
-const baseline = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/catalog-baseline.json'), 'utf8'))
-
 const POPCOUNT = new Uint8Array(256)
 for (let i = 0; i < 256; i++) POPCOUNT[i] = POPCOUNT[i >> 1] + (i & 1)
 
@@ -129,158 +97,70 @@ assert.deepEqual(
     'framing corpus surfaceInputs validation failed',
 )
 
-// Fetch and verify the pinned 1.x reference delivery once into a fresh temp directory.
-const refDir = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-framing-ref-'))
+const { bundles, source, manifest } = matchedCatalogBundles(root)
+const digest = file => crypto.createHash('sha256').update(fs.readFileSync(path.join(bundles, file))).digest('hex')
+const ref = {
+    version: JSON.parse(fs.readFileSync(path.join(root, 'package.json'))).version,
+    source,
+    hub: JSON.parse(fs.readFileSync(path.join(root, 'hub.json'))).commit,
+    manifestSha256: digest('effects/manifest.json'),
+    coreSha256: digest('shaders/noisemaker-shaders-core.esm.js'),
+}
+assert.match(ref.version, /^2\./)
+assert.match(ref.hub, /^[0-9a-f]{40}$/)
+
+function nativeProgram(raw, id) {
+    const result = migrate(raw)
+    assert.deepEqual(result.report.filter(item => item.kind === 'failed'), [], id + ': unresolved migration')
+    assert.ok(!extractShadersPragma(result.source), id + ': expected a native program')
+    return result.source
+}
+
+function emitterSizes(program) {
+    return findParticleEmitterSegments(parse(lex(program))).map(segment => ({
+        stateSize: segment.writtenValue,
+        isFunctionSource: segment.isFunctionSource,
+    }))
+}
+
+const cases = fixture.cases.map(entry => {
+    const id = entry.ids[0].id
+    const raw = fs.readFileSync(path.join(root, entry.file), 'utf8')
+    const aligned = applyReferenceInputs(raw, entry.referenceInputs, fixture.check)
+    const bundleDsl = nativeProgram(applyStateSizeInputs(aligned, entry.stateSizeInputs), id)
+    const migrated = nativeProgram(raw, id)
+    const sized = applyStateSizeInputs(migrated, entry.stateSizeInputs, {
+        lineOffset: migratedLineOffset(raw, migrated),
+    })
+    const inputIds = entry.referenceInputs?.map(item => item.effect) || []
+    const sourceDsl = applySubstitutedReferenceInputs(sized, entry.referenceInputs, inputIds, fixture.check, { raw1x: raw })
+    assert.equal(bundleDsl, sourceDsl, id + ': alignment changed the migrated scene')
+    const authoredDsl = entry.stateSizeInputs?.length ? migrated : null
+    const expectedEmitters = authoredDsl ? emitterSizes(raw) : []
+    if (authoredDsl) {
+        assert.ok(expectedEmitters.length, id + ': missing written emitter')
+        assert.deepEqual(emitterSizes(authoredDsl), expectedEmitters, id + ': migration changed particle sizes')
+    }
+    const effects = extractEffectNamesFromDsl(sourceDsl, manifest).map(effect => effect.effectId)
+    assert.ok(effects.length, id + ': no native effects')
+    if (authoredDsl) {
+        assert.deepEqual(extractEffectNamesFromDsl(authoredDsl, manifest).map(effect => effect.effectId), effects,
+            id + ': alignment changed the effect inventory')
+    }
+    return {
+        id, bundleDsl, sourceDsl, authoredDsl, expectedEmitters, effects,
+        exempt: entry.exempt,
+        coverage: entry.coverage,
+        zeroDensity: readProgram(raw).renderers.map(call =>
+            call.kwargs?.density?.type === 'Number' && call.kwargs.density.value === 0),
+        surfaceInputs: entry.surfaceInputs || [],
+    }
+})
+const authoredFixtureCases = fixture.cases.filter(entry => entry.stateSizeInputs?.length)
+
 let browser
 let releaseServer
 try {
-    const ref = await fetchDeliveryReference(refDir, {
-        expectedIds: baseline.referenceEffectIds,
-        version: fixture.reference.version,
-        source: fixture.reference.gitHash,
-    })
-    assert.equal(ref.manifestSha256, fixture.reference.sha256sums, '1.x SHA256SUMS digest differs from pinned fixture')
-    const coreEntry = ref.files.find(file => file.path === fixture.reference.core)
-    assert.ok(coreEntry, `1.x delivery lacks ${fixture.reference.core}`)
-    assert.equal(coreEntry.sha256, fixture.reference.coreSha256, '1.x core bundle digest differs from pinned fixture')
-
-    // An effect that 2.x moved to another namespace has a different ID on each
-    // line, so each line loads the IDs that its own manifest gives for the
-    // functions a case calls.
-    const funcIndex = manifest => {
-        const byFunc = new Map()
-        for (const [id, meta] of Object.entries(manifest)) {
-            const fn = meta.func || id.split('/')[1]
-            if (!byFunc.has(fn)) byFunc.set(fn, [])
-            byFunc.get(fn).push(id)
-        }
-        return byFunc
-    }
-    const manifest1x = JSON.parse(fs.readFileSync(path.join(refDir, 'shaders/effects/manifest.json'), 'utf8'))
-    const byFunc1x = funcIndex(manifest1x)
-    const byFunc2x = funcIndex(JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects/manifest.json'), 'utf8')))
-
-    // On the 2.x leg, non-camera upstream effects listed in W25 waves.json
-    // `awaiting` or `waves` whose interface still matches 1.5.0's are supplied
-    // from the pinned 1.5.0 reference so check (b) measures 2.x camera and
-    // renderer framing on identical upstream scenes even after a boundary
-    // empties `awaiting`. 2.x core, the camera, and every renderer always stay
-    // live.
-    const waves = readW25Waves(root)
-    assert.ok(waves && Array.isArray(waves.awaiting), 'W25 waves fixture must provide an awaiting list')
-    assert.ok(waves.waves && typeof waves.waves === 'object', 'W25 waves fixture must provide wave lists')
-    const substitutionCandidates = w25SubstitutionCandidates(waves)
-    const cameraEffects = new Set(waves.scopeSets?.camera || [])
-    const awaitingDefinitions = new Map()
-    for (const effectId of substitutionCandidates) {
-        if (isCameraOrRendererEffect(effectId, cameraEffects)) continue
-        if (!manifest1x[effectId]) continue
-        const [ns, name] = effectId.split('/')
-        const bundlePath = path.join(refDir, 'effects', ns, `${name}.js`)
-        const liveEffectDir = path.join(root, 'shaders/effects', effectId)
-        if (!fs.existsSync(bundlePath) || !fs.existsSync(liveEffectDir)) continue
-        const mod = await import(pathToFileURL(bundlePath).href)
-        const exported = mod.default
-        if (!exported) continue
-        const def1x = typeof exported === 'function' ? new exported() : exported
-        const { definition: def2x, diagnostics } = readDefinitionJson(liveEffectDir, { catalog: true })
-        if (diagnostics.length === 0) {
-            awaitingDefinitions.set(effectId, { name, def1x, def2x })
-        }
-    }
-
-    const allowedSubstitutedIds = new Set()
-    const cases = fixture.cases.map(entry => {
-        const dsl1xRaw = fs.readFileSync(path.join(root, entry.file), 'utf8')
-        const dsl1x = applyReferenceInputs(dsl1xRaw, entry.referenceInputs, fixture.check)
-        const dsl1xFraming = applyStateSizeInputs(dsl1x, entry.stateSizeInputs)
-        const dsl2xMigrated = migrate(dsl1xRaw).source
-        const dsl2x = applyStateSizeInputs(dsl2xMigrated, entry.stateSizeInputs, {
-            lineOffset: migratedLineOffset(dsl1xRaw, dsl2xMigrated),
-        })
-        const dsl2xAst = parse(lex(dsl2x))
-        const dsl1xLegacy = entry.stateSizeInputs?.length ? addShaders1Pragma(dsl1x) : null
-        let dsl1xLegacyRef = null
-        let legacyExpectedEmitters = null
-        if (entry.stateSizeInputs?.length) {
-            const rewritten = applyLegacy1xReferenceStateSize(dsl1x, {
-                emitterLines: entry.stateSizeInputs.map(item => item.line),
-            })
-            assert.deepEqual(
-                validateLegacy1xReferenceStateSize(dsl1x, rewritten.dsl, {
-                    requireChange: rewritten.edits.length > 0 || !rewritten.emitters.some(item => item.isFunctionSource),
-                }),
-                [],
-                `${entry.ids[0].id}: invalid isolated 1.5.0 reference stateSize rewrite`,
-            )
-            dsl1xLegacyRef = rewritten.dsl
-            legacyExpectedEmitters = rewritten.emitters
-        }
-        const effectsFor = byFunc => {
-            const caseEffects = new Set()
-            for (const source of [dsl1xRaw, dsl2x]) {
-                const tokens = lex(source)
-                for (let i = 0; i + 1 < tokens.length; i++) {
-                    if (tokens[i].type === 'IDENT' && tokens[i + 1].type === 'LPAREN') {
-                        for (const effectId of byFunc.get(tokens[i].lexeme) || []) caseEffects.add(effectId)
-                    }
-                }
-            }
-            return [...caseEffects].sort()
-        }
-        const effects2x = effectsFor(byFunc2x)
-        const substituted2x = resolveAwaitingSubstitutions({
-            caseEffects: effects2x,
-            waveFile: waves,
-            cameraEffects,
-            interfacesMatch: effectId => {
-                const defs = awaitingDefinitions.get(effectId)
-                if (!defs) return false
-                return effectInterfacesMatch(defs.def1x, defs.def2x, defs.name, { ast: dsl2xAst, effectId })
-            },
-        })
-        for (const id of substituted2x) allowedSubstitutedIds.add(id)
-        const substitutedAliases = substituted2x
-            .map(effectId => {
-                const defs = awaitingDefinitions.get(effectId)
-                if (!defs) return null
-                const aliases = substitutedParamAliases(defs.def1x, defs.def2x, defs.name, effectId)
-                if (!aliases || Object.keys(aliases).length === 0) return null
-                return {
-                    effectId,
-                    func: defs.def2x.func || defs.def1x.func || defs.name,
-                    aliases,
-                }
-            })
-            .filter(Boolean)
-        const dsl2xAligned = applySubstitutedReferenceInputs(dsl2x, entry.referenceInputs, substituted2x, fixture.check, {
-            raw1x: dsl1xRaw,
-        })
-        const dsl2xSubstituted = applySubstitutedParamAliases(dsl2xAligned, substitutedAliases)
-        return {
-            id: entry.ids[0].id,
-            exempt: entry.exempt,
-            coverage: entry.coverage,
-            zeroDensity: readProgram(dsl1xRaw).renderers.map(call =>
-                call.kwargs?.density?.type === 'Number' && call.kwargs.density.value === 0),
-            surfaceInputs: entry.surfaceInputs || [],
-            effects1x: effectsFor(byFunc1x),
-            effects2x,
-            substituted2x,
-            dsl1x,
-            dsl1xFraming,
-            dsl2x: dsl2xSubstituted,
-            dsl1xLegacy,
-            dsl1xLegacyRef,
-            legacyExpectedEmitters,
-        }
-    })
-    for (const entry of cases) {
-        const list = entry.substituted2x.length ? entry.substituted2x.join(', ') : 'none (fully live)'
-        console.log(`SUBSTITUTE ${entry.id}: ${list}`)
-    }
-    const legacyFixtureCases = fixture.cases.filter(entry => entry.stateSizeInputs?.length)
-
     process.env.SHADE_PROJECT_ROOT = root
     process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
     const harness = await import('../../vendor/shade-mcp/harness/index.js')
@@ -288,7 +168,6 @@ try {
     const baseUrl = await harness.acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
     browser = await launchShaderTestBrowser()
 
-    const refCoreRelative = `shaders/${fixture.reference.core}`
     const surfacePrefix = '/__framing_aligned_surface__/'
     const alignedSurfaceBlobs = new Map()
     const surfaceAlignmentReceipts = []
@@ -302,7 +181,10 @@ try {
         page.on('console', message => {
             if (message.type() === 'error') errors.push(`console.error: ${message.text()}`)
         })
-        const prefix = '/__framing_ref_1x__/'
+        const isBundle = line === 'bundle'
+        const engine = isBundle ? await mountCatalogBundles(page, baseUrl, bundles, bundles)
+            : { core: baseUrl + '/shaders/src/index.js', basePath: baseUrl + '/shaders' }
+        const requests = new Set()
         await page.route('**/*', async route => {
             const url = route.request().url()
             if (url.startsWith(`${baseUrl}${surfacePrefix}`)) {
@@ -310,8 +192,8 @@ try {
                 const token = decodeURIComponent(parsedUrl.pathname.slice(surfacePrefix.length))
                 const method = route.request().method()
                 if (method === 'PUT') {
-                    if (line !== '1.x') {
-                        await route.fulfill({ status: 403, body: 'Aligned surface capture is only permitted on the 1.x reference leg' })
+                    if (line !== 'bundle') {
+                        await route.fulfill({ status: 403, body: 'Aligned surface capture is only permitted on the bundle reference leg' })
                         return
                     }
                     const buf = route.request().postDataBuffer()
@@ -347,8 +229,8 @@ try {
                     return
                 }
                 if (method === 'GET') {
-                    if (line !== '1.x' && line !== '2.x') {
-                        await route.fulfill({ status: 403, body: 'Aligned surface read is only permitted on 1.x/2.x comparison legs' })
+                    if (line !== 'bundle' && line !== 'source') {
+                        await route.fulfill({ status: 403, body: 'Aligned surface read is only permitted on bundle/source comparison legs' })
                         return
                     }
                     const rec = alignedSurfaceBlobs.get(token)
@@ -366,65 +248,21 @@ try {
                 await route.fulfill({ status: 405, body: 'Method not allowed' })
                 return
             }
-            if (url.startsWith(`${baseUrl}${prefix}`)) {
-                const rel = decodeURIComponent(new URL(url).pathname.slice(prefix.length))
-                if (line === '2.x') {
-                    const match = /^effects\/([^/]+)\/([^/]+)\.js$/.exec(rel)
-                    const requestedId = match ? `${match[1]}/${match[2]}` : null
-                    if (!requestedId || !allowedSubstitutedIds.has(requestedId) || isCameraOrRendererEffect(requestedId, cameraEffects)) {
-                        await route.fulfill({ status: 403, body: '1.x reference path not permitted on 2.x leg' })
-                        return
-                    }
-                } else if (line === '2.x-legacy') {
-                    const isLegacyManifest = rel === 'shaders/effects/manifest.json'
-                    const isLegacyBundle = /^effects\/([^/]+)\/([^/]+)\.js$/.test(rel)
-                    if (!isLegacyManifest && !isLegacyBundle) {
-                        await route.fulfill({ status: 403, body: '1.x reference path not permitted on 2.x-legacy leg' })
-                        return
-                    }
-                } else if (line !== '1.x') {
-                    await route.fulfill({ status: 403, body: 'Unexpected framing corpus line' })
-                    return
-                }
-                const full = path.resolve(refDir, rel)
-                if (!full.startsWith(`${refDir}${path.sep}`) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
-                    await route.fulfill({ status: 404, body: 'Reference file missing' })
-                    return
-                }
-                const contentType = { '.js': 'text/javascript', '.json': 'application/json' }[path.extname(full)] || 'application/octet-stream'
-                await route.fulfill({ path: full, contentType })
+            if (url.startsWith(baseUrl + '/') &&
+                !(isBundle && (url.startsWith(baseUrl + '/shaders/src/') || url.startsWith(baseUrl + '/shaders/effects/'))) &&
+                !(!isBundle && url.startsWith(baseUrl + '/__catalog_bundles__/'))) {
+                requests.add(url)
+                await route.fallback()
                 return
             }
-            if (url.startsWith(`${baseUrl}/`) || url === baseUrl || url === 'about:blank' || url.startsWith('data:') || url.startsWith('blob:')) {
-                await route.continue()
-                return
-            }
+            errors.push('Unexpected dependency: ' + url)
             await route.abort('blockedbyclient')
         })
         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
         await page.setContent('<div id="framing-stage"></div>')
-        await page.evaluate(async ({ baseUrl, prefix, surfacePrefix, refCoreRelative, line, backend, width, height }) => {
-            // In 1.5.0 WebGL2, CPU overlay progress callbacks (filter/fibers) can
-            // invoke thousands of full-resolution Canvas2D texImage2D uploads in a
-            // single un-flushed Metal command buffer at 1920x1080, exhausting staging
-            // memory without affecting output pixels. Flushing periodically keeps the
-            // command buffer bounded while executing 1.5.0's shaders unmodified.
-            if (line === '1.x' && backend === 'webgl2') {
-                const origTexImage2D = WebGL2RenderingContext.prototype.texImage2D
-                let canvasUploads = 0
-                WebGL2RenderingContext.prototype.texImage2D = function (...args) {
-                    const result = origTexImage2D.apply(this, args)
-                    if (args.length === 6 && args[5] instanceof HTMLCanvasElement && (++canvasUploads % 16 === 0)) {
-                        this.finish()
-                    }
-                    return result
-                }
-            }
-            const coreUrl = line === '1.x'
-                ? `${baseUrl}${prefix}${refCoreRelative}`
-                : `${baseUrl}/shaders/src/index.js`
-            const [{ CanvasRenderer, getEffect }, lifecycle] = await Promise.all([
-                import(coreUrl),
+        await page.evaluate(async ({ baseUrl, engine, surfacePrefix, line, backend, width, height }) => {
+            const [{ CanvasRenderer, getEffect, readRawRgbaTexture, writeRawRgbaTexture }, lifecycle] = await Promise.all([
+                import(engine.core),
                 import(`${baseUrl}/shaders/tests/framing-corpus-lifecycle.mjs`),
             ])
             const stage = document.getElementById('framing-stage')
@@ -479,12 +317,12 @@ try {
                         },
                     )
                     if (!putResp.ok) {
-                        throw new Error(`1.x ${backend}: aligned surface PUT chunk ${chunk}/${totalChunks} failed (${putResp.status})`)
+                        throw new Error(`bundle ${backend}: aligned surface PUT chunk ${chunk}/${totalChunks} failed (${putResp.status})`)
                     }
                     putAck = await putResp.json()
                 }
                 if (!putAck || putAck.sha256 !== digest || putAck.byteLength !== bytes.byteLength) {
-                    throw new Error(`1.x ${backend}: aligned surface transfer digest mismatch (${putAck?.sha256} vs ${digest})`)
+                    throw new Error(`bundle ${backend}: aligned surface transfer digest mismatch (${putAck?.sha256} vs ${digest})`)
                 }
                 return digest
             }
@@ -620,16 +458,13 @@ try {
                 baseUrl,
                 surfacePrefix,
                 lifecycle,
-                getEffect,
+                getEffect, readRawRgbaTexture, writeRawRgbaTexture,
                 sha256Hex,
                 putCapture,
                 inspectRgba16fRange,
                 readRawRgba16f,
                 uploadRawRgba16f,
-                async createCaseRenderer(caseEffects, { substitutedEffects = [], useLegacyShaders = false } = {}) {
-                    if (useLegacyShaders && line !== '2.x-legacy') {
-                        throw new Error(`${line} ${backend}: useLegacyShaders requires dedicated 2.x-legacy page`)
-                    }
+                async createCaseRenderer(caseEffects) {
                     const canvas = document.createElement('canvas')
                     canvas.width = width
                     canvas.height = height
@@ -639,68 +474,36 @@ try {
                         canvasContainer: stage,
                         width,
                         height,
-                        basePath: line === '1.x' ? `${baseUrl}${prefix}shaders` : `${baseUrl}/shaders`,
-                        ...(line === '1.x'
-                            ? { useBundles: true, bundlePath: `${baseUrl}${prefix}effects` }
-                            : (useLegacyShaders
-                                ? {
-                                    legacyShadersProvider: {
-                                        '1': {
-                                            manifestUrl: `${baseUrl}${prefix}shaders/effects/manifest.json`,
-                                            effectBundleUrl: (ns, name) => `${baseUrl}${prefix}effects/${ns}/${name}.js`,
-                                        },
-                                    },
-                                }
-                                : {})),
+                        basePath: engine.basePath,
+                        ...(engine.bundlePath ? { useBundles: true, bundlePath: engine.bundlePath } : {}),
                         preferWebGPU: backend === 'webgpu',
                     })
                     await renderer.loadManifest()
-                    if (!useLegacyShaders) {
-                        if (line === '2.x' && substitutedEffects.length > 0) {
-                            const subSet = new Set(substitutedEffects)
-                            const liveEffects = caseEffects.filter(id => !subSet.has(id))
-                            const prevUseBundles = renderer._useBundles
-                            const prevBundlePath = renderer._bundlePath
-                            let loadedSub
-                            try {
-                                renderer._useBundles = true
-                                renderer._bundlePath = `${baseUrl}${prefix}effects`
-                                loadedSub = await renderer.loadEffects(substitutedEffects)
-                            } finally {
-                                renderer._useBundles = prevUseBundles
-                                renderer._bundlePath = prevBundlePath
-                            }
-                            if (loadedSub.failed?.length) {
-                                await lifecycle.disposeCaseRenderer(renderer, backend)
-                                throw new Error(`${line} ${backend}: loadEffects (1.5.0 substitution) failed for ${loadedSub.failed.map(item => item.effectId).join(', ')}`)
-                            }
-                            const loadedLive = await renderer.loadEffects(liveEffects)
-                            if (loadedLive.failed?.length) {
-                                await lifecycle.disposeCaseRenderer(renderer, backend)
-                                throw new Error(`${line} ${backend}: loadEffects failed for ${loadedLive.failed.map(item => item.effectId).join(', ')}`)
-                            }
-                        } else {
-                            const loaded = await renderer.loadEffects(caseEffects)
-                            if (loaded.failed?.length) {
-                                await lifecycle.disposeCaseRenderer(renderer, backend)
-                                throw new Error(`${line} ${backend}: loadEffects failed for ${loaded.failed.map(item => item.effectId).join(', ')}`)
-                            }
-                        }
+                    const loaded = await renderer.loadEffects(caseEffects)
+                    if (loaded.failed?.length) {
+                        await lifecycle.disposeCaseRenderer(renderer, backend)
+                        throw new Error(`${line} ${backend}: loadEffects failed for ${loaded.failed.map(item => item.effectId).join(', ')}`)
                     }
                     await Promise.resolve()
                     await Promise.resolve()
                     return renderer
                 },
             }
-        }, { baseUrl, prefix, surfacePrefix, refCoreRelative, line, backend, width, height })
-        return { page, errors }
+        }, { baseUrl, engine, surfacePrefix, line, backend, width, height })
+        return { page, errors, verify(effects) {
+            assert.ok(requests.has(engine.core), line + ': missing engine')
+            for (const id of effects) {
+                const expected = isBundle ? engine.bundlePath + '/' + id + '.js' : engine.basePath + '/effects/' + id + '/definition.js'
+                assert.ok(requests.has(expected), line + ': missing ' + id)
+            }
+        } }
     }
 
     async function captureReferenceSurfaces(page, dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta) {
         return page.evaluate(async ({ dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta }) => {
             const { line, backend, width, height, lifecycle, createCaseRenderer, readRawRgba16f, inspectRgba16fRange, putCapture } = window.__framingHost
-            if (line !== '1.x') throw new Error(`captureReferenceSurfaces requires 1.x line, got ${line}`)
-            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, {}), {
+            if (line !== 'bundle') throw new Error(`captureReferenceSurfaces requires bundle line, got ${line}`)
+            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects), {
                 dsl,
                 backend,
                 renderTime,
@@ -722,16 +525,16 @@ try {
                         const expectedInput = `global_${spec.surface}`
                         const matched = passes.filter(p => p.effectFunc === effectFunc && p.inputs?.[spec.param] === expectedInput)
                         if (matched.length !== 1) {
-                            throw new Error(`1.x ${backend}: expected 1 ${spec.effect} pass reading ${expectedInput} on ${spec.param}, found ${matched.length}`)
+                            throw new Error(`bundle ${backend}: expected 1 ${spec.effect} pass reading ${expectedInput} on ${spec.param}, found ${matched.length}`)
                         }
                         const surf = renderer.pipeline.surfaces?.get(spec.surface)
                         const resolvedId = renderer.pipeline.frameReadTextures?.get(spec.surface) ?? surf?.read
                         if (!resolvedId || !b.textures.has(resolvedId)) {
-                            throw new Error(`1.x ${backend}: missing rendered surface ${spec.surface} (${resolvedId})`)
+                            throw new Error(`bundle ${backend}: missing rendered surface ${spec.surface} (${resolvedId})`)
                         }
                         const raw = await readRawRgba16f(b, resolvedId)
                         if (raw.width !== width || raw.height !== height) {
-                            throw new Error(`1.x ${backend}: captured ${spec.surface} dimensions ${raw.width}x${raw.height} != ${width}x${height}`)
+                            throw new Error(`bundle ${backend}: captured ${spec.surface} dimensions ${raw.width}x${raw.height} != ${width}x${height}`)
                         }
                         const stats = inspectRgba16fRange(raw.bytes)
                         const token = `${tokenPrefix}_${i}`
@@ -759,13 +562,13 @@ try {
         }, { dsl, caseEffects, surfaceInputs, renderTime, expectedFrame, tokenPrefix, refMeta })
     }
 
-    async function renderCaseMasks(page, dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, { useLegacyShaders = false, alignedSurfaces = [], captureParticleAudit = false, captureParticles = false, particleInputs = null } = {}) {
-        return page.evaluate(async ({ dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces, captureParticleAudit, captureParticles, particleInputs }) => {
-            const { line, backend, baseUrl, surfacePrefix, lifecycle, getEffect, createCaseRenderer, sha256Hex, uploadRawRgba16f } = window.__framingHost
+    async function renderCaseMasks(page, dsl, caseEffects, renderTime, expectedFrame, { alignedSurfaces = [], captureParticleAudit = false, captureParticles = false, particleInputs = null } = {}) {
+        return page.evaluate(async ({ dsl, caseEffects, renderTime, expectedFrame, alignedSurfaces, captureParticleAudit, captureParticles, particleInputs }) => {
+            const { line, backend, baseUrl, surfacePrefix, lifecycle, getEffect, readRawRgbaTexture, writeRawRgbaTexture, createCaseRenderer, sha256Hex, uploadRawRgba16f } = window.__framingHost
             let targetSteps = null
             const surfaceBindings = []
             const boundPasses = []
-            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects, { substitutedEffects, useLegacyShaders }), {
+            return lifecycle.runIsolatedCase(() => createCaseRenderer(caseEffects), {
                 dsl,
                 backend,
                 renderTime,
@@ -823,7 +626,6 @@ try {
                         if (info.func === 'renderLandscape3d') overrides[`step_${stepIndex}`] = { bgAlpha: 0 }
                     }
                     if (particleInputs) {
-                        const { readRawRgbaTexture, writeRawRgbaTexture } = await import('/shaders/src/runtime/point-resource.js')
                         const targets = [...targetSteps]
                         if (targets.length !== particleInputs.length) throw new Error('Particle input count mismatch')
                         for (const [index, [step, info]] of targets.entries()) {
@@ -873,9 +675,6 @@ try {
                             throw new Error(`${line} ${backend}: aligned surface binding ${bp.texId} did not remain attached on ${bp.param}`)
                         }
                     }
-                    // 1.5.0 WebGPUBackend.readPixels returned bottom-up rows before the 2.x
-                    // readbackOrder contract unified both backends to top-row-first.
-                    const flipY = line === '1.x' && backend === 'webgpu' && !b.readbackOrder
                     const steps = []
                     for (const [, info] of targetSteps) {
                         const lastPass = info.passes[info.passes.length - 1]
@@ -898,8 +697,7 @@ try {
                         const bits = new Uint8Array(((w * h) + 7) >> 3)
                         let lit = 0
                         for (let y = 0; y < h; y++) {
-                            const srcY = flipY ? (h - 1 - y) : y
-                            const rowOff = srcY * w * 4
+                            const rowOff = y * w * 4
                             const dstRow = y * w
                             if (info.func === 'renderLandscape3d') {
                                 for (let x = 0; x < w; x++) {
@@ -1024,7 +822,6 @@ try {
                     }
                     const captures = []
                     if (captureParticles) {
-                        const { readRawRgbaTexture } = await import('/shaders/src/runtime/point-resource.js')
                         for (const info of targetSteps.values()) {
                             if (info.func === 'renderLandscape3d') {
                                 captures.push(null)
@@ -1047,7 +844,7 @@ try {
                     return { steps, surfaceBindings, particleSnapshot, captures }
                 },
             })
-        }, { dsl, caseEffects, substitutedEffects, renderTime, expectedFrame, useLegacyShaders, alignedSurfaces, captureParticleAudit, captureParticles, particleInputs })
+        }, { dsl, caseEffects, renderTime, expectedFrame, alignedSurfaces, captureParticleAudit, captureParticles, particleInputs })
     }
 
     async function verifySurfaceAlignmentMutations(p2Page, entry, s1Steps, alignedSurfaces, key) {
@@ -1057,22 +854,22 @@ try {
             ? { ...s, sha256: (s.sha256[0] === '0' ? '1' : '0') + s.sha256.slice(1) }
             : s)
         await assert.rejects(
-            () => renderCaseMasks(p2Page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces: corrupted }),
+            () => renderCaseMasks(p2Page, entry.sourceDsl, entry.effects, fixture.check.time, fixture.check.frame, { alignedSurfaces: corrupted }),
             /uploadedSha256 mismatch|sha256 mismatch/i,
             `${entry.id} (${key}): corrupted aligned surface digest must fail closed`,
         )
 
-        // 2. Deliberate 2.x-only camera mutation must still fail coverage (IoU < 0.98).
-        const camMutatedDsl = entry.dsl2x.replace(/\bfov:\s*21\b/, 'fov: 45')
-        assert.notEqual(camMutatedDsl, entry.dsl2x, `${entry.id} (${key}): camera mutation must alter 2.x DSL`)
-        const camRes = await renderCaseMasks(p2Page, camMutatedDsl, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces })
+        // 2. Deliberate source-only camera mutation must still fail coverage (IoU < 0.98).
+        const camMutatedDsl = entry.sourceDsl.replace(/\bfov:\s*21\b/, 'fov: 45')
+        assert.notEqual(camMutatedDsl, entry.sourceDsl, `${entry.id} (${key}): camera mutation must alter 2.x DSL`)
+        const camRes = await renderCaseMasks(p2Page, camMutatedDsl, entry.effects, fixture.check.time, fixture.check.frame, { alignedSurfaces })
         const camIou = maskIoU(s1Steps[0].b64, camRes.steps[0].b64).iou
         assert.ok(camIou < minIou, `${entry.id} (${key}): 2.x camera mutation unexpectedly passed coverage (IoU=${camIou.toFixed(6)})`)
 
-        // 3. Deliberate 2.x-only height/position mutation must still fail coverage (IoU < 0.98).
-        const heightMutatedDsl = entry.dsl2x.replace(/\bheightScale:\s*100\b/, 'heightScale: 20')
-        assert.notEqual(heightMutatedDsl, entry.dsl2x, `${entry.id} (${key}): heightScale mutation must alter 2.x DSL`)
-        const heightRes = await renderCaseMasks(p2Page, heightMutatedDsl, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces })
+        // 3. Deliberate source-only height/position mutation must still fail coverage (IoU < 0.98).
+        const heightMutatedDsl = entry.sourceDsl.replace(/\bheightScale:\s*100\b/, 'heightScale: 20')
+        assert.notEqual(heightMutatedDsl, entry.sourceDsl, `${entry.id} (${key}): heightScale mutation must alter 2.x DSL`)
+        const heightRes = await renderCaseMasks(p2Page, heightMutatedDsl, entry.effects, fixture.check.time, fixture.check.frame, { alignedSurfaces })
         const heightIou = maskIoU(s1Steps[0].b64, heightRes.steps[0].b64).iou
         assert.ok(heightIou < minIou, `${entry.id} (${key}): 2.x heightScale mutation unexpectedly passed coverage (IoU=${heightIou.toFixed(6)})`)
 
@@ -1103,16 +900,16 @@ try {
     }
 
     async function verifyParticleMutations(page, entry, reference, particleInputs, key) {
-        const draw = (dsl, inputs) => renderCaseMasks(page, dsl, entry.effects2x, entry.substituted2x,
+        const draw = (dsl, inputs) => renderCaseMasks(page, dsl, entry.effects,
             fixture.check.time, fixture.check.frame, { particleInputs: inputs })
         const corrupted = particleInputs.map(input => ({ ...input, sha256: '0'.repeat(64) }))
-        await assert.rejects(() => draw(entry.dsl2x, corrupted), /Particle input digest mismatch/)
+        await assert.rejects(() => draw(entry.sourceDsl, corrupted), /Particle input digest mismatch/)
         const mutations = {
-            camera: entry.dsl2x.replace(/\bfov:\s*\d+/, 'fov: 42'),
-            translation: entry.dsl2x.replace('translation: vec3(0,', 'translation: vec3(0.5,'),
+            camera: entry.sourceDsl.replace(/\bfov:\s*\d+/, 'fov: 42'),
+            translation: entry.sourceDsl.replace('translation: vec3(0,', 'translation: vec3(0.5,'),
         }
         for (const [field, dsl] of Object.entries(mutations)) {
-            assert.notEqual(dsl, entry.dsl2x, field + ' mutation must change the migrated program')
+            assert.notEqual(dsl, entry.sourceDsl, field + ' mutation must change the migrated program')
             const changed = await draw(dsl, particleInputs)
             const { iou } = maskIoU(reference[0].b64, changed.steps[0].b64)
             assert.ok(iou < fixture.check.coverageIntersectionOverUnion, field + ' mutation passed for ' + entry.id)
@@ -1121,7 +918,7 @@ try {
     }
 
     const renderResults = new Map(cases.map(entry => [entry.id, {}]))
-    const legacyResults = new Map(legacyFixtureCases.map(entry => [entry.ids[0].id, {}]))
+    const authoredResults = new Map(authoredFixtureCases.map(entry => [entry.ids[0].id, {}]))
     const summaries = []
     for (const backend of fixture.check.backends) {
         for (const [width, height] of fixture.check.resolutions) {
@@ -1130,40 +927,23 @@ try {
             let exemptCase1 = 0
             let emptyExpected = 0
             let minNonExemptIou = 1
-            let legacyCasesCompared = 0
-            let legacyNonEmptyCompared = 0
-            let legacyMinIou = 1
+            let authoredCasesCompared = 0
+            let authoredNonEmptyCompared = 0
+            let authoredMinIou = 1
             for (let offset = 0; offset < cases.length; offset += CASES_PER_PAGE) {
                 const chunk = cases.slice(offset, offset + CASES_PER_PAGE)
-                const hasLegacy = chunk.some(entry => entry.dsl1xLegacy)
-                const p1 = await openLinePage('1.x', backend, width, height)
-                let p2 = await openLinePage('2.x', backend, width, height)
-                const p2LiveEffects = new Set()
-                const p2SubEffects = new Set()
-                const p2Legacy = hasLegacy ? await openLinePage('2.x-legacy', backend, width, height) : null
+                const p1 = await openLinePage('bundle', backend, width, height)
+                const p2 = await openLinePage('source', backend, width, height)
                 try {
                     for (const entry of chunk) {
                         let alignedSurfaces = []
                         try {
-                            const subSet = new Set(entry.substituted2x)
-                            const liveSet = entry.effects2x.filter(id => !subSet.has(id))
-                            const registryConflict = entry.substituted2x.some(id => p2LiveEffects.has(id))
-                                || liveSet.some(id => p2SubEffects.has(id))
-                            if (registryConflict) {
-                                assert.deepEqual(p2.errors, [], `2.x page errors (${key}): ${p2.errors.join('; ')}`)
-                                await p2.page.close()
-                                p2 = await openLinePage('2.x', backend, width, height)
-                                p2LiveEffects.clear()
-                                p2SubEffects.clear()
-                            }
-                            for (const id of entry.substituted2x) p2SubEffects.add(id)
-                            for (const id of liveSet) p2LiveEffects.add(id)
                             if (entry.surfaceInputs.length > 0) {
                                 const tokenPrefix = `${backend}_${width}x${height}_${entry.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
                                 alignedSurfaces = await captureReferenceSurfaces(
                                     p1.page,
-                                    entry.dsl1xFraming,
-                                    entry.effects1x,
+                                    entry.bundleDsl,
+                                    entry.effects,
                                     entry.surfaceInputs,
                                     fixture.check.time,
                                     fixture.check.frame,
@@ -1174,19 +954,19 @@ try {
                             // Native passes exercise the authored density and optics before
                             // the projection comparison isolates each renderer from motion.
                             const hasParticles = entry.coverage.some(plan => plan.renderer !== 'renderLandscape3d')
-                            const native1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame, { alignedSurfaces, captureParticles: hasParticles })
-                            const native2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, { alignedSurfaces })
+                            const native1 = await renderCaseMasks(p1.page, entry.bundleDsl, entry.effects, fixture.check.time, fixture.check.frame, { alignedSurfaces, captureParticles: hasParticles })
+                            const native2 = await renderCaseMasks(p2.page, entry.sourceDsl, entry.effects, fixture.check.time, fixture.check.frame, { alignedSurfaces })
                             let r1 = native1
                             let r2 = native2
                             if (hasParticles) {
                                 checkParticleCoverage(entry, native1.steps, native2.steps, key)
                                 const particleInputs = native1.captures
                                 const options = { alignedSurfaces, particleInputs }
-                                r1 = await renderCaseMasks(p1.page, entry.dsl1xFraming, entry.effects1x, [], fixture.check.time, fixture.check.frame, options)
-                                r2 = await renderCaseMasks(p2.page, entry.dsl2x, entry.effects2x, entry.substituted2x, fixture.check.time, fixture.check.frame, options)
+                                r1 = await renderCaseMasks(p1.page, entry.bundleDsl, entry.effects, fixture.check.time, fixture.check.frame, options)
+                                r2 = await renderCaseMasks(p2.page, entry.sourceDsl, entry.effects, fixture.check.time, fixture.check.frame, options)
                                 const plan = entry.coverage[0]
                                 if (width === height && entry.coverage.length === 1 && plan.mode === 'perspective' &&
-                                    entry.dsl2x.includes('.heightGrid(') && !alignedSurfaces.length &&
+                                    entry.sourceDsl.includes('.heightGrid(') && !alignedSurfaces.length &&
                                     !particleMutations.some(m => m.key === key && m.renderer === plan.renderer)) {
                                     await verifyParticleMutations(p2.page, entry, r1.steps, particleInputs, key)
                                 }
@@ -1194,8 +974,8 @@ try {
                             const s1 = r1.steps
                             const s2 = r2.steps
                             if (alignedSurfaces.length > 0) {
-                                assert.equal(r1.surfaceBindings.length, alignedSurfaces.length, `${entry.id} (${key}): 1.x surface binding count mismatch`)
-                                assert.equal(r2.surfaceBindings.length, alignedSurfaces.length, `${entry.id} (${key}): 2.x surface binding count mismatch`)
+                                assert.equal(r1.surfaceBindings.length, alignedSurfaces.length, `${entry.id} (${key}): bundle surface binding count mismatch`)
+                                assert.equal(r2.surfaceBindings.length, alignedSurfaces.length, `${entry.id} (${key}): source surface binding count mismatch`)
                                 for (let i = 0; i < alignedSurfaces.length; i++) {
                                     const cap = alignedSurfaces[i]
                                     const expected = {
@@ -1210,12 +990,12 @@ try {
                                     assert.deepEqual(
                                         validateSurfaceCaptureAndBinding(cap, r1.surfaceBindings[i], expected),
                                         [],
-                                        `${entry.id} (${key}) 1.x aligned surface validation failed`,
+                                        `${entry.id} (${key}) bundle aligned surface validation failed`,
                                     )
                                     assert.deepEqual(
                                         validateSurfaceCaptureAndBinding(cap, r2.surfaceBindings[i], expected),
                                         [],
-                                        `${entry.id} (${key}) 2.x aligned surface validation failed`,
+                                        `${entry.id} (${key}) source aligned surface validation failed`,
                                     )
                                     const receipt = {
                                         id: entry.id,
@@ -1237,13 +1017,13 @@ try {
                                         nonZeroTexels: cap.nonZeroTexels,
                                     }
                                     surfaceAlignmentReceipts.push(receipt)
-                                    console.log(`SURFACE-ALIGN ${entry.id} (${key}): ${cap.effect}.${cap.param}<-${cap.surface} ${cap.width}x${cap.height} ${cap.format} bytes=${cap.byteLength} sha256=${cap.sha256} (1x=2x exact, range=[${receipt.minValue},${receipt.maxValue}], nz=${cap.nonZeroTexels})`)
+                                    console.log(`SURFACE-ALIGN ${entry.id} (${key}): ${cap.effect}.${cap.param}<-${cap.surface} ${cap.width}x${cap.height} ${cap.format} bytes=${cap.byteLength} sha256=${cap.sha256} (bundle=source exact, range=[${receipt.minValue},${receipt.maxValue}], nz=${cap.nonZeroTexels})`)
                                 }
                                 if (width === 1024 && height === 1024) {
                                     await verifySurfaceAlignmentMutations(p2.page, entry, s1, alignedSurfaces, key)
                                 }
                             }
-                            assert.equal(s1.length, s2.length, `${entry.id} (${key}): 1.x/2.x step count mismatch (${s1.length} vs ${s2.length})`)
+                            assert.equal(s1.length, s2.length, `${entry.id} (${key}): bundle/source step count mismatch (${s1.length} vs ${s2.length})`)
                             const stepRows = []
                             for (let i = 0; i < s1.length; i++) {
                                 assert.equal(s1[i].renderer, s2[i].renderer, `${entry.id} (${key}) step ${i}: renderer mismatch`)
@@ -1267,82 +1047,68 @@ try {
                             }
                             renderResults.get(entry.id)[key] = stepRows
 
-                            if (entry.dsl1xLegacy) {
-                                const r1Legacy = await renderCaseMasks(
-                                    p1.page,
-                                    entry.dsl1xLegacyRef,
-                                    entry.effects1x,
-                                    [],
-                                    fixture.check.time,
-                                    fixture.check.frame,
-                                    { captureParticleAudit: true },
-                                )
-                                const r2Legacy = await renderCaseMasks(
-                                    p2Legacy.page,
-                                    entry.dsl1xLegacy,
-                                    [],
-                                    [],
-                                    fixture.check.time,
-                                    fixture.check.frame,
-                                    { useLegacyShaders: true, captureParticleAudit: true },
-                                )
+                            if (entry.authoredDsl) {
+                                const runAuthored = page => renderCaseMasks(page, entry.authoredDsl, entry.effects,
+                                    fixture.check.time, fixture.check.frame, { captureParticleAudit: true })
+                                const r1Authored = await runAuthored(p1.page)
+                                const r2Authored = await runAuthored(p2.page)
                                 const refAudit = auditInheritedParticleStateSize({
-                                    ...r1Legacy.particleSnapshot,
-                                    expectedEmitters: entry.legacyExpectedEmitters,
-                                    requireInheritsFlag: false,
+                                    ...r1Authored.particleSnapshot,
+                                    expectedEmitters: entry.expectedEmitters,
+                                    requireInheritsFlag: true,
                                 })
                                 assert.equal(
                                     refAudit.ok,
                                     true,
-                                    `${entry.id} (${key}) [1.5.0 ref stateSize audit]: ${refAudit.problems.join('; ')}`,
+                                    `${entry.id} (${key}) [bundle stateSize audit]: ${refAudit.problems.join('; ')}`,
                                 )
                                 const candAudit = auditInheritedParticleStateSize({
-                                    ...r2Legacy.particleSnapshot,
-                                    expectedEmitters: entry.legacyExpectedEmitters,
+                                    ...r2Authored.particleSnapshot,
+                                    expectedEmitters: entry.expectedEmitters,
                                     requireInheritsFlag: true,
                                 })
                                 assert.equal(
                                     candAudit.ok,
                                     true,
-                                    `${entry.id} (${key}) [shaders 1 stateSize audit]: ${candAudit.problems.join('; ')}`,
+                                    `${entry.id} (${key}) [source stateSize audit]: ${candAudit.problems.join('; ')}`,
                                 )
-                                const s1Legacy = r1Legacy.steps
-                                const s2Legacy = r2Legacy.steps
+                                const s1Authored = r1Authored.steps
+                                const s2Authored = r2Authored.steps
                                 assert.equal(
-                                    s1Legacy.length,
-                                    s2Legacy.length,
-                                    `${entry.id} (${key}) [shaders 1]: step count mismatch (${s1Legacy.length} vs ${s2Legacy.length})`,
+                                    s1Authored.length,
+                                    s2Authored.length,
+                                    `${entry.id} (${key}) [authored size]: step count mismatch (${s1Authored.length} vs ${s2Authored.length})`,
                                 )
-                                const legacyRows = []
-                                for (let i = 0; i < s1Legacy.length; i++) {
+                                const authoredRows = []
+                                for (let i = 0; i < s1Authored.length; i++) {
                                     assert.equal(
-                                        s1Legacy[i].renderer,
-                                        s2Legacy[i].renderer,
-                                        `${entry.id} (${key}) [shaders 1] step ${i}: renderer mismatch`,
+                                        s1Authored[i].renderer,
+                                        s2Authored[i].renderer,
+                                        `${entry.id} (${key}) [authored size] step ${i}: renderer mismatch`,
                                     )
-                                    const { inter, uni, iou } = maskIoU(s1Legacy[i].b64, s2Legacy[i].b64)
-                                    legacyRows.push({ renderer: s1Legacy[i].renderer, lit1: s1Legacy[i].lit, lit2: s2Legacy[i].lit, inter, uni, iou })
-                                    if (s1Legacy[i].lit > 0 || s2Legacy[i].lit > 0) {
-                                        legacyNonEmptyCompared++
-                                        if (iou < legacyMinIou) legacyMinIou = iou
+                                    const { inter, uni, iou } = maskIoU(s1Authored[i].b64, s2Authored[i].b64)
+                                    authoredRows.push({ renderer: s1Authored[i].renderer, lit1: s1Authored[i].lit, lit2: s2Authored[i].lit, inter, uni, iou })
+                                    if (s1Authored[i].lit > 0 || s2Authored[i].lit > 0) {
+                                        authoredNonEmptyCompared++
+                                        if (iou < authoredMinIou) authoredMinIou = iou
                                     }
                                 }
-                                legacyResults.get(entry.id)[key] = legacyRows
-                                legacyCasesCompared++
+                                authoredResults.get(entry.id)[key] = authoredRows
+                                authoredCasesCompared++
                             }
                         } finally {
                             alignedSurfaceBlobs.clear()
                         }
                     }
-                    assert.deepEqual(p1.errors, [], `${key} 1.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
-                    assert.deepEqual(p2.errors, [], `${key} 2.x browser errors (cases ${offset}-${offset + chunk.length - 1})`)
-                    if (p2Legacy) {
-                        assert.deepEqual(p2Legacy.errors, [], `${key} 2.x-legacy browser errors (cases ${offset}-${offset + chunk.length - 1})`)
+                    assert.deepEqual(p1.errors, [], `${key} bundle browser errors (cases ${offset}-${offset + chunk.length - 1})`)
+                    assert.deepEqual(p2.errors, [], `${key} source browser errors (cases ${offset}-${offset + chunk.length - 1})`)
+                    for (const entry of chunk) {
+                        p1.verify(entry.effects)
+                        p2.verify(entry.effects)
                     }
                 } finally {
                     await p1.page.close()
                     await p2.page.close()
-                    if (p2Legacy) await p2Legacy.page.close()
                 }
             }
             const summary = {
@@ -1352,12 +1118,12 @@ try {
                 exemptCase1,
                 emptyExpected,
                 minNonExemptIou: +minNonExemptIou.toFixed(6),
-                legacyCases: legacyCasesCompared,
-                legacyNonEmptyCompared,
-                legacyMinIou: +legacyMinIou.toFixed(6),
+                authoredCases: authoredCasesCompared,
+                authoredNonEmptyCompared,
+                authoredMinIou: +authoredMinIou.toFixed(6),
             }
             summaries.push(summary)
-            console.log(`PASS ${key}: cases=${summary.cases}, compared=${summary.nonEmptyCompared}, exemptCase1=${summary.exemptCase1}, empty=${summary.emptyExpected}, minIoU=${summary.minNonExemptIou}, shaders1Cases=${summary.legacyCases}, shaders1Compared=${summary.legacyNonEmptyCompared}, shaders1MinIoU=${summary.legacyMinIou}`)
+            console.log(`PASS ${key}: cases=${summary.cases}, compared=${summary.nonEmptyCompared}, exemptCase1=${summary.exemptCase1}, empty=${summary.emptyExpected}, minIoU=${summary.minNonExemptIou}, authoredCases=${summary.authoredCases}, authoredCompared=${summary.authoredNonEmptyCompared}, authoredMinIoU=${summary.authoredMinIou}`)
         }
     }
 
@@ -1367,41 +1133,35 @@ try {
             assert.deepEqual(controls.map(m => m.field), ['camera', 'translation'], backend + ' missing controls for ' + renderer)
         }
     }
+    const waves = readW25Waves(root)
     const expectedFramingFailures = Array.isArray(waves.expectedFailures?.framing) ? waves.expectedFailures.framing : []
     const problems = renderProblems(fixture.cases, renderResults, fixture.check, expectedFramingFailures)
-    const legacyProblems = renderProblems(
-        legacyFixtureCases.map(entry => ({ ...entry, exempt: [] })),
-        legacyResults,
+    const authoredProblems = renderProblems(
+        authoredFixtureCases.map(entry => ({ ...entry, exempt: [] })),
+        authoredResults,
         fixture.check,
     )
     if (process.env.FRAMING_CORPUS_REPORT) {
         fs.writeFileSync(process.env.FRAMING_CORPUS_REPORT, JSON.stringify({
-            reference: {
-                version: ref.version,
-                source: ref.source,
-                manifestSha256: ref.manifestSha256,
-                coreSha256: coreEntry.sha256,
-            },
+            reference: ref,
             check: fixture.check,
             proofCases: proofResults.size,
             proofPoints: [...proofResults.values()].reduce((sum, n) => sum + n, 0),
-            substitutions: Object.fromEntries(cases.map(entry => [entry.id, entry.substituted2x])),
             surfaceAlignments: surfaceAlignmentReceipts,
             surfaceMutations: surfaceMutationReceipts,
             particleMutations,
             summaries,
             problems,
-            legacyProblems,
+            authoredProblems,
             results: Object.fromEntries(renderResults),
-            legacyResults: Object.fromEntries(legacyResults),
+            authoredResults: Object.fromEntries(authoredResults),
         }, null, 2) + '\n')
     }
     assert.deepEqual(problems, [], `check (b) rendered coverage check failed:\n${problems.join('\n')}`)
-    assert.deepEqual(legacyProblems, [], `check (c) shaders 1 legacy coverage check failed:\n${legacyProblems.join('\n')}`)
-    console.log(`All ${cases.length} framing corpus cases (${legacyFixtureCases.length} also verified under shaders 1) passed checks (a), (b), and (c) across ${summaries.length} backend/resolution pairs.`)
+    assert.deepEqual(authoredProblems, [], `check (c) authored state size coverage check failed:\n${authoredProblems.join('\n')}`)
+    console.log(`All ${cases.length} framing corpus cases (${authoredFixtureCases.length} also verified at authored sizes) passed checks (a), (b), and (c) across ${summaries.length} backend/resolution pairs.`)
 } finally {
     try { await browser?.close() } finally {
         if (releaseServer) releaseServer()
-        fs.rmSync(refDir, { recursive: true, force: true })
     }
 }

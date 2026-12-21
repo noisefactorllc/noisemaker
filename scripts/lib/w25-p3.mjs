@@ -12,6 +12,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { lex } from '../../shaders/src/lang/lexer.js'
+import { parse } from '../../shaders/src/lang/parser.js'
+import { migrate } from '../../shaders/src/lang/migration.js'
+import { extractEffectNamesFromDsl } from '../../demo/shaders/lib/demo-ui.js'
 import { stepsPerLoop } from '../../shaders/src/runtime/simulation-clock.js'
 
 import {
@@ -21,11 +25,44 @@ import {
 } from '../../shaders/src/runtime/shaders-pragma.js'
 import {
     applyLegacy1xReferenceStateSize,
+    findParticleEmitterSegments,
     validateLegacy1xReferenceStateSize,
 } from './legacy-statesize-ref.mjs'
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const P3_CASES_RELATIVE = 'shaders/tests/fixtures/w25/p3-cases.json'
+
+// Preserve the case identity and its capture schedule. The GPU harness only
+// sees the native program, never an edition fallback or a retired module.
+export function nativeP3Case(spec, manifest, courses, root = REPO_ROOT) {
+    const program = spec.caseFile ? readRepoJsonFile(root, spec.caseFile, spec.id).dsl : spec.dsl
+    if (!program?.trim()) throw new Error(spec.id + ': missing program')
+    if (spec.userEffects?.some(d => d.format !== 'noisemaker-portable-effect' || d.version !== 2)) {
+        throw new Error(spec.id + ': missing native custom effect')
+    }
+    const dsl = migrate(program).source
+    if (extractShadersPragma(dsl)) throw new Error(spec.id + ': no native program for this edition')
+    const effects = [...new Set(extractEffectNamesFromDsl(dsl, manifest).map(effect => effect.effectId))]
+    for (const id of effects) {
+        if (courses.offload.includes(id) || courses.retire.includes(id) || !Object.hasOwn(manifest, id)) {
+            throw new Error(spec.id + ': unresolved native dependency ' + id)
+        }
+    }
+    if (!effects.length && !spec.userEffects?.length) throw new Error(spec.id + ': no native inputs')
+    const expectedParticleEmitters = spec.expectedParticleEmitters
+    if (spec.legacyStateSizeRefEdits?.length) {
+        const emitters = findParticleEmitterSegments(parse(lex(dsl)))
+        if (!emitters.length || emitters.length !== expectedParticleEmitters?.length ||
+            emitters.some(({ writtenValue, isFunctionSource }, i) =>
+                writtenValue !== expectedParticleEmitters[i].stateSize ||
+                isFunctionSource !== (expectedParticleEmitters[i].isFunctionSource === true))) {
+            throw new Error(spec.id + ': native emitter differs from the authored particle chain')
+        }
+    }
+    return { id: spec.id, dsl, effects, expectedParticleEmitters, userEffects: spec.userEffects, resolution: spec.resolution,
+        textureInputs: spec.textureInputs, meshInputs: spec.meshInputs, timeline: spec.timeline, settleMs: spec.settleMs,
+        surface: spec.surface }
+}
 
 /**
  * Insert `shaders <version>` on its own line immediately after the `search`

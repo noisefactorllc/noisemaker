@@ -12,6 +12,7 @@ on:
       - 'test/**'
       - 'shaders/src/**'
       - 'shaders/effects/**'
+      - 'hub.json'
       - 'shaders/tests/**'
       - '!shaders/**/*.md'
       - 'vendor/shade-mcp/**'

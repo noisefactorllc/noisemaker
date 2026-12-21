@@ -31,6 +31,7 @@ on:
       - 'scripts/**'
       - 'demo/**'
       - 'docs/**'
+      - 'hub.json'
       - 'package.json'
       - 'package-lock.json'
       - 'playwright.config.js'
@@ -119,6 +120,9 @@ jobs:
     - name: Install dependencies
       run: npm install --include=dev
 
+    - name: Prepare the pinned Hub catalog
+      run: npm run prepare:effects
+
     - name: Verify the workflow contract of the 2.x line
       run: node --test test/scene-graph-ci.test.js
 
@@ -187,6 +191,8 @@ jobs:
     needs: named-sha
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    env:
+      NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -201,6 +207,9 @@ jobs:
 
     - name: Install dependencies
       run: npm install --include=dev
+
+    - name: Build the pinned Hub catalog for source and bundle comparison
+      run: npm run bundle:shaders
 
     - name: Install Playwright browsers
       run: npx playwright install chromium
@@ -219,6 +228,8 @@ jobs:
     timeout-minutes: 75
     permissions:
       contents: read
+    env:
+      NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -236,6 +247,9 @@ jobs:
     # Install scripts would run dependency code on the self-hosted machine.
     - name: Install dependencies
       run: npm ci --ignore-scripts
+
+    - name: Build the pinned Hub catalog for source and bundle comparison
+      run: npm run bundle:shaders
 
     - name: Install Playwright browsers
       run: npx playwright install chromium
@@ -266,11 +280,11 @@ jobs:
     - name: Verify the Portable migration's pins on both GPU backends
       run: npm run test:shaders:portable:gpu
 
-  # Full 1.x shaders pragma parity corpus across both GPU backends. Runs on a
+  # Full 2.x source and bundle P3 parity corpus across both GPU backends. Runs on a
   # prerelease dispatch (the prerelease exit gate) with its own timeout, so
   # deep runs stay within the bounded GPU budget.
   gpu-pragma-p3:
-    name: Full 1.x shaders pragma parity
+    name: Full 2.x source and bundle P3 parity
     needs: named-sha
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     runs-on:
@@ -280,6 +294,7 @@ jobs:
     permissions:
       contents: read
     env:
+      NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
       NOISEMAKER_TEST_GPU: nvidia
 
     steps:
@@ -299,7 +314,7 @@ jobs:
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
 
-    - name: Verify full 1.x shaders pragma parity corpus on both GPU backends
+    - name: Verify full 2.x source and bundle P3 corpus on both GPU backends
       run: npm run test:shaders:pragma:gpu
 
   # W25 merge proofs and long GPU checks. Runs on a prerelease dispatch (the
@@ -331,6 +346,9 @@ jobs:
 
     - name: Install dependencies
       run: npm ci --ignore-scripts --no-bin-links
+
+    - name: Prepare the pinned Hub catalog
+      run: npm run prepare:effects
 
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
@@ -377,6 +395,9 @@ jobs:
     - name: Install dependencies
       run: npm ci --ignore-scripts --no-bin-links
 
+    - name: Prepare the pinned Hub catalog
+      run: npm run prepare:effects
+
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
 
@@ -401,13 +422,14 @@ jobs:
       matrix:
         include:
           - suite: pragma:gpu:push
-            name: Verify 1.x shaders pragma parity on both GPU backends
+            name: Verify 2.x source and bundle P3 parity on both GPU backends
           - suite: frame-export-orientation
             name: Verify WebGPU frame export matches canvas presentation
     timeout-minutes: 25
     permissions:
       contents: read
     env:
+      NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
       NOISEMAKER_TEST_GPU: nvidia
 
     steps:
@@ -423,6 +445,9 @@ jobs:
 
     - name: Install dependencies
       run: npm ci --ignore-scripts --no-bin-links
+
+    - name: Prepare the pinned Hub catalog
+      run: npm run prepare:effects
 
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
@@ -456,9 +481,7 @@ jobs:
     - name: Check string key migration rules
       run: node --test shaders/tests/test_portable_bundle_catalog_keys.mjs
 
-    # The delivered bundle contract, on the dist/ just built, against the
-    # release the catalog baseline records, read from its delivery URL.
-    - name: Check the bundles against the reference release
+    - name: Check the bundles against the native catalog
       run: node --test shaders/tests/test_portable_bundle_compat.mjs
 
     - name: Package shader bundle
@@ -504,6 +527,9 @@ jobs:
     # Install scripts would run dependency code on the self-hosted machine.
     - name: Install dependencies
       run: npm ci --ignore-scripts
+
+    - name: Prepare the pinned Hub catalog
+      run: npm run prepare:effects
 
     - name: Install Playwright browsers
       run: npx playwright install chromium

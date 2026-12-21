@@ -22,6 +22,8 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 const fileHash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 
 test('each delivered catalog renders with both cores on both backends', { timeout: 45 * 60 * 1000 }, async t => {
+    const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
+    assert.match(pinned.version, /^2\./, 'A 2.x delivery reference is required before loading comparison effects')
     const { ids, cases } = preparePresentedCatalog(root)
     const { optionsFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
     const depositIds = particleDepositCaseIds(cases)
@@ -39,7 +41,6 @@ test('each delivered catalog renders with both cores on both backends', { timeou
     const abort = () => { void browser?.close().catch(() => {}) }
     t.signal.addEventListener('abort', abort, { once: true })
     try {
-        const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
         verifyMergedDeliveryReference(root, pinned, source, process.env.NOISEMAKER_RUN_CREATED_AT)
         const reference = await fetchDeliveryReference(referenceDirectory, { expectedIds: referenceIds, ...pinned })
         execFileSync('git', ['merge-base', '--is-ancestor', reference.source, 'origin/main'], { cwd: root, stdio: 'pipe' })

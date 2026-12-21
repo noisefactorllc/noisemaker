@@ -47,14 +47,6 @@ export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url
 export const BASELINE_RELATIVE = 'shaders/tests/fixtures/portable/catalog-baseline.json'
 export const WAVES_RELATIVE = 'shaders/tests/fixtures/portable/waves.json'
 export const SHADE_PROJECTION_RELATIVE = 'shaders/tests/fixtures/portable/consumers/shade-projection.json'
-// Effects whose Shade projection stays pinned to the 1.x legacy JS reader
-// fixture so tooling tests continue to verify legacy definition.js reading.
-export const PINNED_LEGACY_SHADE_PROJECTION_IDS = Object.freeze([
-    'synth/noise',
-    'render/meshLoader',
-    'synth3d/noise3d',
-])
-const PINNED_LEGACY_SHADE_PROJECTION_SET = new Set(PINNED_LEGACY_SHADE_PROJECTION_IDS)
 export const LAYERS_SOURCE_RELATIVE = 'shaders/tests/fixtures/portable/consumers/layers-source.json'
 export const RENDER_CASES_RELATIVE = 'shaders/tests/fixtures/portable/render-cases.json'
 export const PINS_RELATIVE = 'shaders/tests/fixtures/portable/pins'
@@ -1007,10 +999,6 @@ export async function record(repo, referenceVersion, options = {}) {
     return baseline
 }
 
-function unpinnedShadeProjectionIds(ids, existing) {
-    return ids.filter(id => !PINNED_LEGACY_SHADE_PROJECTION_SET.has(id) || !(isPlainObject(existing) && Object.hasOwn(existing, id)))
-}
-
 /**
  * `--record --consumers`: rewrite the recorded consumer projections alone
  * (Shade's projection and what the Layers override reads) for every
@@ -1027,11 +1015,7 @@ export async function recordConsumers(repo, ids) {
         if (!changed) throw new Error(`vendor/shade-mcp is unchanged since ${last || 'the projection was written'}; --record --consumers is for a vendored Shade update`)
     }
     const list = ids ?? readJson(path.join(repo, BASELINE_RELATIVE)).effectIds
-    const previous = fs.existsSync(projectionFile) ? readJson(projectionFile) : {}
-    const fresh = await loadShadeProjections(repo, unpinnedShadeProjectionIds(list, previous))
-    const merged = {}
-    for (const id of list) defineOwnProp(merged, id, Object.hasOwn(fresh, id) ? fresh[id] : ownProp(previous, id))
-    writeJson(projectionFile, merged)
+    writeJson(projectionFile, await loadShadeProjections(repo, list))
     writeJson(path.join(repo, LAYERS_SOURCE_RELATIVE), await loadLayersSource(repo, list))
     return list
 }
@@ -1264,7 +1248,7 @@ export async function recordEffects(repo, options) {
     writeJson(file, next)
     const projectionsFile = path.join(repo, SHADE_PROJECTION_RELATIVE)
     const projections = fs.existsSync(projectionsFile) ? readJson(projectionsFile) : {}
-    const fresh = await loadShadeProjections(repo, unpinnedShadeProjectionIds(loadable, projections))
+    const fresh = await loadShadeProjections(repo, loadable)
     const merged = {}
     for (const id of next.effectIds) defineOwnProp(merged, id, Object.hasOwn(fresh, id) ? fresh[id] : ownProp(projections, id))
     writeJson(projectionsFile, merged)

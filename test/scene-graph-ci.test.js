@@ -62,6 +62,18 @@ test('the image, downstream, kit and site workflows take pushes from main only, 
   assert.deepEqual(docs, ['2.x', 'main'], 'docs-site takes pushes only from main and 2.x')
 })
 
+test('the 2.x downstream notice sends only the engine push range', () => {
+  const text = workflow('downstream-2x')
+  assert.deepEqual(pushBlock(text).trim().split('\n').map(line => line.trim()),
+    ['branches: [2.x]', 'paths:', "- 'shaders/src/**'", "- '!**.md'"])
+  assert.deepEqual(jobNames(text), ['notify'])
+  assert.equal(text.match(/event_type=push/g)?.length, 1)
+  assert.doesNotMatch(text, /workflow_dispatch|workflow run|release\.json/)
+  for (const [field, value] of Object.entries({ repo: 'repository', ref: 'ref', before: 'event.before', after: 'event.after', forced: 'event.forced' })) {
+    assert.ok(text.includes('client_payload[' + field + ']=${{ github.' + value + ' }}'))
+  }
+})
+
 test('every job that dispatches a release requires main, except the manual prerelease of 2.x, the manual 2.x export kits, and the 2.x docs', () => {
   const dispatching = []
   for (const file of workflowFiles()) {
@@ -275,12 +287,15 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
   assert.match(matrix, /\n {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}include:\n/)
   assert.doesNotMatch(matrix, /\n +(?:exclude|max-parallel):/)
   assert.match(matrix, /^ {4}- name: \$\{\{ matrix\.name \}\}\n {6}run: npm run test:shaders:\$\{\{ matrix\.suite \}\}$/m)
+  for (const job of [matrix, jobBlock(line, 'gpu-pragma-p3')]) {
+    assert.match(job, /^ {6}NOISEMAKER_SOURCE_SHA: \$\{\{ inputs\.sha \}\}$/m)
+  }
   const entries = gpuMatrix(matrix)
   assert.deepEqual(entries.map(entry => entry.suite).sort(), ['frame-export-orientation', 'pragma:gpu:push'])
   const main = jobBlock(workflow('shaders'), 'gpu')
   for (const { suite, name } of entries) {
     if (suite === 'pragma:gpu:push') {
-      assert.equal(name, 'Verify 1.x shaders pragma parity on both GPU backends')
+      assert.equal(name, 'Verify 2.x source and bundle P3 parity on both GPU backends')
     } else {
       assert.ok(main.includes(`    - name: ${name}\n      run: npm run test:shaders:${suite}\n`), `${suite} keeps its main command`)
     }
@@ -292,6 +307,8 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
     assert.doesNotMatch(apple, command, `${suite} runs once per workflow`)
   }
   const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts
+  assert.equal(scripts['test:shaders:pragma:gpu'], 'npm run bundle:shaders && node shaders/tests/test_shaders_pragma_p3_render.mjs')
+  assert.equal(scripts['test:shaders:pragma:gpu:push'], 'npm run test:shaders:pragma:gpu -- --subset push')
   assert.match(linux, /\n {4}timeout-minutes: 40\n/)
   assert.ok(linux.includes('\n      run: node shaders/tests/test_simulation_reproducibility_render.mjs --backend webgl2\n'), 'gpu-linux runs WebGL2 simulation reproducibility directly')
   assert.doesNotMatch(scripts['test:shaders:render:webgl2'], /test_simulation_reproducibility_render\.mjs/, 'software WebGL2 omits simulation reproducibility')
@@ -993,4 +1010,78 @@ test('the branch-isolation assertions fail on a renamed, dropped or weakened sec
     ['a removed worktree and pull request ban', text.replace(/, a worktree or a pull request/, '')],
     ['a dropped section', text.replace(/\n## Branches\n[\s\S]*$/, '\n')],
   ]) assert.throws(() => assertBranchesContract(branchesSection(mutated)), name)
+})
+
+test('2.x jobs and development commands prepare the pinned Hub catalog before using effects', async () => {
+  const { inputs } = await import('../scripts/prepare-hub-effects.mjs')
+  const text = workflow('shaders-2x')
+  const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const ignored = readFileSync(new URL('../.gitignore', import.meta.url), 'utf8').split('\n')
+  for (const name of inputs) assert.ok(ignored.includes('/' + name), name)
+  for (const job of [text, workflow('js')]) assert.ok(pushBlock(job).includes("      - 'hub.json'"))
+  assert.equal(scripts['prepare:effects'], 'node scripts/prepare-hub-effects.mjs')
+  for (const command of ['dev', 'bundle:shaders', 'bundle:effects', 'test', 'test:non-parity', 'test:shaders', 'lint']) {
+    assert.equal(scripts['pre' + command], 'npm run prepare:effects')
+  }
+  for (const name of ['test', 'gpu-prerelease-w25', 'gpu-linux', 'gpu-linux-suites', 'gpu-bundles']) {
+    const job = jobBlock(text, name)
+    assert.match(job, /run: npm (?:install|ci)[^\n]*\n\n {4}- name: Prepare the pinned Hub catalog\n {6}run: npm run prepare:effects\n/, name)
+  }
+  for (const name of ['gpu', 'render']) {
+    assert.match(jobBlock(text, name), /NOISEMAKER_SOURCE_SHA: \$\{\{ inputs\.sha \}\}/)
+  }
+  for (const name of ['bundle', 'docs', 'render', 'gpu']) assert.match(jobBlock(text, name), /npm run bundle:shaders\b/)
+  assert.match(jobBlock(text, 'gpu-pragma-p3'), /npm run test:shaders:pragma:gpu\b/)
+  assert.match(scripts['test:shaders:pragma:gpu'], /^npm run bundle:shaders && /)
+})
+
+test('Hub inputs reject a floating pin and generate wrappers only from Portable 2.x', async t => {
+  const { pinnedCommit, generateCatalog } = await import('../scripts/prepare-hub-effects.mjs')
+  for (const commit of [null, 'main', 'latest', 'abcd', '0'.repeat(40)]) {
+    assert.throws(() => pinnedCommit({ commit }), /single full Hub commit/)
+  }
+  const stage = mkdtempSync(join(tmpdir(), 'hub-inputs-'))
+  t.after(() => rmSync(stage, { recursive: true, force: true }))
+  const catalog = join(stage, 'shaders/tests/fixtures/portable')
+  mkdirSync(catalog, { recursive: true })
+  const id = 'synth/trial'
+  writeFileSync(join(catalog, 'catalog-baseline.json'), JSON.stringify({ effectIds: [id], exportKinds: [[id, 'instance']] }))
+  const dir = join(stage, 'shaders/effects', id)
+  mkdirSync(join(dir, 'glsl'), { recursive: true })
+  writeFileSync(join(dir, 'glsl/trial.glsl'), '#version 300 es\nvoid main() {}\n')
+  const file = join(dir, 'definition.json')
+  const definition = { format: 'noisemaker-portable-effect', namespace: 'synth', func: 'trial', name: 'Trial',
+    passes: { scene: { program: 'trial', inputs: {}, outputs: { fragColor: 'outputTex' } } } }
+  writeFileSync(file, JSON.stringify(definition))
+  await assert.rejects(generateCatalog(stage), /Expected a catalogued 2.x/)
+  writeFileSync(file, JSON.stringify({ ...definition, version: 2 }))
+  await generateCatalog(stage)
+  assert.match(readFileSync(join(dir, 'definition.js'), 'utf8'), /Generated from definition.json/)
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(stage, 'shaders/effects/manifest.json'), 'utf8'))), [id])
+  await assert.rejects(generateCatalog(stage), /Unexpected generated Hub input/)
+})
+
+test('Hub preparation reuses identical files and refuses to overwrite changed files', async t => {
+  const { installInputs } = await import('../scripts/prepare-hub-effects.mjs')
+  const temp = mkdtempSync(join(tmpdir(), 'hub-install-'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const stage = join(temp, 'stage'), target = join(temp, 'target')
+  const names = ['shaders/effects', 'shaders/tests/fixtures/portable/waves.json']
+  mkdirSync(join(stage, names[0]), { recursive: true })
+  mkdirSync(join(stage, 'shaders/tests/fixtures/portable'), { recursive: true })
+  writeFileSync(join(stage, names[0], 'manifest.json'), '{}')
+  writeFileSync(join(stage, names[1]), '{}')
+  installInputs(stage, target, names)
+  const manifest = join(target, names[0], 'manifest.json')
+  const ino = lstatSync(manifest).ino
+  installInputs(stage, target, names)
+  assert.equal(lstatSync(manifest).ino, ino)
+  writeFileSync(manifest, 'local')
+  assert.throws(() => installInputs(stage, target, names))
+  assert.equal(readFileSync(manifest, 'utf8'), 'local')
+  rmSync(join(target, names[0]), { recursive: true })
+  writeFileSync(join(target, names[1]), 'local')
+  assert.throws(() => installInputs(stage, target, names), /Refusing to overwrite/)
+  assert.throws(() => lstatSync(manifest), { code: 'ENOENT' })
+  assert.equal(readFileSync(join(target, names[1]), 'utf8'), 'local')
 })

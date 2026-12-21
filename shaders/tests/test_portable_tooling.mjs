@@ -14,6 +14,7 @@
 // generated definition.js is compared as text and never imported, because its
 // relative import resolves only at shaders/effects/<namespace>/<name>/.
 import test from 'node:test'
+import { inputs, prepareHubEffects } from '../../scripts/prepare-hub-effects.mjs'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -28,7 +29,7 @@ import {
 } from '../../scripts/lib/portable-catalog.mjs'
 import { buildManifest } from '../scripts/generate-shader-manifest.mjs'
 import {
-    PINNED_LEGACY_SHADE_PROJECTION_IDS, SHADE_PROJECTION_RELATIVE, exportReferenceSource, extractTarArchive,
+    SHADE_PROJECTION_RELATIVE, exportReferenceSource, extractTarArchive,
     isolatedGitEnv, recordConsumers, recordEffects,
 } from '../../scripts/audit-portable-migration.mjs'
 import { convertEffects, wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
@@ -56,14 +57,19 @@ function copyEffect(root, id, from) {
     return to
 }
 
-// A catalog effect's legacy directory, as the baseline's source holds it,
-// under a temporary catalog root as <root>/<id>/.
-function legacyEffect(root, id) {
-    const archive = spawnSync('git', ['-C', ROOT, 'archive', '--format=tar', BASELINE.sourceSha, `shaders/effects/${id}`], { maxBuffer: 1 << 28 })
-    assert.equal(archive.status, 0, `git archive of ${id}: ${archive.stderr}`)
-    const extracted = fs.mkdtempSync(path.join(path.dirname(root), 'legacy-'))
-    extractTarArchive(archive.stdout, extracted)
-    return copyEffect(root, id, path.join(extracted, 'shaders/effects', ...id.split('/')))
+// Exercise JS-to-JSON conversion with the generated module of the current
+// Portable definition. Leave the input JSON out of the isolated directory.
+function conversionInput(root, id) {
+    const dir = path.join(root, id)
+    fs.mkdirSync(dir, { recursive: true })
+    const file = path.join(EFFECTS_ROOT, id, 'definition.js')
+    const wrapper = fs.readFileSync(file, 'utf8')
+    assert.ok(wrapper.startsWith(GENERATED_HEADER), id)
+    fs.writeFileSync(path.join(dir, 'definition.js'), wrapper)
+    for (const lang of ['glsl', 'wgsl']) {
+        fs.cpSync(path.join(EFFECTS_ROOT, id, lang), path.join(dir, lang), { recursive: true })
+    }
+    return dir
 }
 
 // Import a generated module as the runtime would, with its imports of the
@@ -247,7 +253,7 @@ test('the particle effects convert with their deprecated parameter names, which 
         const ids = ['points/dla', 'points/flow', 'points/physarum']
         const before = {}
         for (const id of ids) {
-            const dir = legacyEffect(effectsRoot, id)
+            const dir = conversionInput(effectsRoot, id)
             const exported = (await import(`${pathToFileURL(path.join(dir, 'definition.js')).href}?${process.hrtime.bigint()}`)).default
             before[id] = definitionSchema(typeof exported === 'function' ? new exported() : exported)
             assert.deepEqual(before[id].paramAliases, { fieldTex: 'heightTex' }, `${id} keeps saved programs that name fieldTex working`)
@@ -430,53 +436,36 @@ test('generated capability shims preserve pre-registered providers and the engin
     }
 })
 
-test('channelCombine keeps starter: false from either form, without a new key, and --convert writes it', async () => {
-    const { root, effectsRoot } = engineTree('portable-starter-')
-    try {
-        const id = 'mixer/channelCombine'
-        const dir = legacyEffect(effectsRoot, id)
-        const { shapes } = baselineExportShapes()
-        const {
-            tiling: _tiling,
-            tilingReason: _tilingReason,
-            samplingRadius: _samplingRadius,
-            loopLevel: _loopLevel,
-            globals: recordedGlobals,
-            ...recordedRest
-        } = BASELINE.metadata[id].definition
-        // Strip Portable v2 input-texture metadata added after the pinned 1.x legacy snapshot.
-        const recorded = {
-            ...recordedRest,
-            globals: Object.fromEntries(Object.entries(recordedGlobals).map(([k, spec]) => {
-                if (spec.type !== 'surface') return [k, spec]
-                const { unset: _unset, ui, ...rest } = spec
-                if (!ui) return [k, rest]
-                const { category: _cat, control: _ctrl, ...restUi } = ui
-                return [k, { ...rest, ui: restUi }]
-            })),
-        }
-        const load = async () => {
-            const exported = (await import(`${pathToFileURL(path.join(dir, 'definition.js')).href}?${process.hrtime.bigint()}`)).default
-            return typeof exported === 'function' ? new exported() : exported
-        }
-        for (const form of ['legacy', 'generated']) {
-            if (form === 'generated') {
-                assert.deepEqual(await convertEffects([id], { effectsRoot, shapes }), [id])
-                const json = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
-                assert.equal(json.starter, false, '--convert writes the declared starter')
+for (const [id, starter] of [['mixer/channelCombine', true], ['vj/endlessPrint', false]]) {
+    test(`${id} preserves starter: ${starter} in both forms and --convert`, async () => {
+        const { root, effectsRoot } = engineTree('portable-starter-')
+        try {
+            const dir = conversionInput(effectsRoot, id)
+            const { shapes } = baselineExportShapes()
+            const recorded = BASELINE.metadata[id].definition
+            const load = async () => {
+                const exported = (await import(`${pathToFileURL(path.join(dir, 'definition.js')).href}?${process.hrtime.bigint()}`)).default
+                return typeof exported === 'function' ? new exported() : exported
             }
-            const instance = await load()
-            assert.equal(instance.starter, false, `${form}: the effect declares it is not a starter`)
-            assert.ok(!Object.keys(instance).includes('starter'), `${form}: starter is not one of its own keys`)
-            assert.deepEqual(definitionSchema(instance), recorded, `${form}: its schema is the baseline's`)
-            assert.deepEqual(structuredClone(instance).starter, undefined, `${form}: a clone of it carries no starter`)
-            assert.equal((await readCatalogMetadata(dir, { exportShapes: shapes })).starter, false, `${form}: its metadata holds starter`)
-            assert.equal((await buildManifest(effectsRoot, { exportShapes: shapes }))[id].starter, false, `${form}: the manifest lists it as no starter`)
+            for (const form of ['module', 'generated']) {
+                if (form === 'generated') {
+                    assert.deepEqual(await convertEffects([id], { effectsRoot, shapes }), [id])
+                    const json = JSON.parse(fs.readFileSync(path.join(dir, 'definition.json'), 'utf8'))
+                    assert.equal(json.starter, starter, '--convert writes the declared starter')
+                }
+                const instance = await load()
+                assert.equal(instance.starter, starter, `${form}: the declared starter`)
+                assert.ok(!Object.keys(instance).includes('starter'), `${form}: starter is not one of its own keys`)
+                assert.deepEqual(definitionSchema(instance), recorded, `${form}: its schema is the baseline's`)
+                assert.deepEqual(structuredClone(instance).starter, undefined, `${form}: a clone of it carries no starter`)
+                assert.equal((await readCatalogMetadata(dir, { exportShapes: shapes })).starter, starter, `${form}: its metadata holds starter`)
+                assert.equal((await buildManifest(effectsRoot, { exportShapes: shapes }))[id].starter, starter, `${form}: the manifest preserves starter`)
+            }
+        } finally {
+            fs.rmSync(root, { recursive: true, force: true })
         }
-    } finally {
-        fs.rmSync(root, { recursive: true, force: true })
-    }
-})
+    })
+}
 
 test('--convert refuses an effect whose Effect config holds a key that the effect does not keep, and names it', async () => {
     const { root, effectsRoot } = engineTree('portable-dropped-')
@@ -753,19 +742,23 @@ test('a conversion writes a version 2 definition.json and its module, and refuse
     } finally {
         fs.rmSync(root, { recursive: true, force: true })
     }
-    // In a copy, so that a regression of the refusal cannot write to the checkout. The legacy
-    // modules come from the baseline's source, so that the check holds once the catalog holds
-    // their definition.json.
+    // Exercise the method refusal on isolated 2.x classes. Provider hooks
+    // now live on the capability, so add a class method to the test input.
     for (const [id, reason] of Object.entries(CONVERSION_REFUSED)) {
-        const legacy = engineTree('portable-refused-')
+        const { root, effectsRoot } = engineTree('portable-refused-')
         try {
-            const dir = legacyEffect(legacy.effectsRoot, id)
-            const before = fs.readFileSync(path.join(dir, 'definition.js'), 'utf8')
-            await assert.rejects(() => convertEffects([id], { effectsRoot: legacy.effectsRoot }), reason, id)
+            const dir = conversionInput(effectsRoot, id)
+            const file = path.join(dir, 'definition.js')
+            if (id.startsWith('filter/')) {
+                const text = fs.readFileSync(file, 'utf8')
+                fs.writeFileSync(file, text.replace(' extends Effect {', ' extends Effect {\n    asyncInit() {}'))
+            }
+            const before = fs.readFileSync(file, 'utf8')
+            await assert.rejects(() => convertEffects([id], { effectsRoot }), reason, id)
             assert.equal(fs.existsSync(path.join(dir, 'definition.json')), false, `${id}: nothing is written for a refused effect`)
-            assert.equal(fs.readFileSync(path.join(dir, 'definition.js'), 'utf8'), before, id)
+            assert.equal(fs.readFileSync(file, 'utf8'), before, id)
         } finally {
-            fs.rmSync(legacy.root, { recursive: true, force: true })
+            fs.rmSync(root, { recursive: true, force: true })
         }
     }
 })
@@ -784,7 +777,7 @@ test('the complete reader keeps what the Shade projection loses, and the loss au
     assert.deepEqual(audit.truncatedPasses, [{ index: 0, droppedFields: ['viewport'] }])
 })
 
-test('Shade\'s vendored reader keeps every field of a version 2 catalog definition, and reads a 1.x definition.js as before', async () => {
+test('Shade\'s vendored reader keeps every field of a version 2 catalog definition, from the fixture and the live catalog', async () => {
     const { loadEffectDefinition } = await import('../../vendor/shade-mcp/formats/index.js')
     const declared = JSON.parse(fs.readFileSync(path.join(FIXTURE_VOLUME, 'definition.json'), 'utf8'))
     const read = await loadEffectDefinition(FIXTURE_VOLUME)
@@ -798,52 +791,16 @@ test('Shade\'s vendored reader keeps every field of a version 2 catalog definiti
         }
     }
     const projections = JSON.parse(fs.readFileSync(path.join(ROOT, SHADE_PROJECTION_RELATIVE), 'utf8'))
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-shade-legacy-'))
-    const legacyRoot = path.join(scratch, 'effects')
-    try {
-        for (const id of PINNED_LEGACY_SHADE_PROJECTION_IDS) {
-            const dir = legacyEffect(legacyRoot, id)
-            assert.equal(fs.existsSync(path.join(dir, 'definition.json')), false, `${id}: pinned legacy baseline has no definition.json`)
-            const legacy = await loadEffectDefinition(dir)
-            const { effectDir, ...projection } = legacy
-            assert.ok(effectDir, `${id} reads from its directory`)
-            assert.deepEqual(JSON.parse(JSON.stringify(projection)), projections[id], `${id}: the 1.x definition.js reads as Task 1's fixture recorded it`)
-        }
-    } finally {
-        fs.rmSync(scratch, { recursive: true, force: true })
+    for (const id of ['synth/noise', 'render/meshLoader', 'synth3d/noise3d']) {
+        const dir = path.join(EFFECTS_ROOT, id)
+        const { effectDir, ...projection } = await loadEffectDefinition(dir)
+        assert.equal(effectDir, dir)
+        assert.equal(projection.format, 'json', id)
+        assert.deepEqual(JSON.parse(JSON.stringify(projection)), projections[id], id)
     }
 })
 
-test('Shade\'s 1.x legacy-reader fixture stays pinned to the baseline after a named effect is converted', async () => {
-    const { loadEffectDefinition } = await import('../../vendor/shade-mcp/formats/index.js')
-    const projections = JSON.parse(fs.readFileSync(path.join(ROOT, SHADE_PROJECTION_RELATIVE), 'utf8'))
-    const { shapes } = baselineExportShapes()
-    const { root, effectsRoot } = engineTree('portable-shade-converted-')
-    try {
-        const id = PINNED_LEGACY_SHADE_PROJECTION_IDS[0]
-        const convertedDir = copyEffect(effectsRoot, id, path.join(EFFECTS_ROOT, ...id.split('/')))
-        if (!fs.existsSync(path.join(convertedDir, 'definition.json'))) {
-            assert.deepEqual(await convertEffects([id], { effectsRoot, shapes }), [id])
-        }
-        const converted = await loadEffectDefinition(convertedDir)
-        const { effectDir: convertedEffectDir, ...convertedProjection } = converted
-        assert.ok(convertedEffectDir, `${id}: converted directory reads from its directory`)
-        assert.equal(convertedProjection.format, 'json', `${id}: converted directory reads as native definition.json`)
-        assert.notDeepEqual(JSON.parse(JSON.stringify(convertedProjection)), projections[id],
-            `${id}: converted definition.json differs from the 1.x JS projection fixture`)
-
-        const pinnedDir = legacyEffect(path.join(root, 'pinned-legacy'), id)
-        assert.equal(fs.existsSync(path.join(pinnedDir, 'definition.json')), false, `${id}: pinned legacy copy has no definition.json`)
-        const { effectDir, ...projection } = await loadEffectDefinition(pinnedDir)
-        assert.ok(effectDir, `${id} reads from its pinned legacy directory`)
-        assert.deepEqual(JSON.parse(JSON.stringify(projection)), projections[id],
-            `${id}: pinned 1.x legacy definition.js still matches Task 1's fixture after conversion`)
-    } finally {
-        fs.rmSync(root, { recursive: true, force: true })
-    }
-})
-
-test('recordEffects and recordConsumers keep pinned 1.x Shade projections while updating unpinned effects', async () => {
+test('recordEffects and recordConsumers refresh native Shade projections', async () => {
     const scratch = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'portable-shade-pins-'))
     const home = path.join(scratch, 'home')
     fs.mkdirSync(home)
@@ -856,11 +813,15 @@ test('recordEffects and recordConsumers keep pinned 1.x Shade projections while 
         const mainHead = execFileSync('git', ['-C', ROOT, 'rev-parse', 'origin/main'], { env, encoding: 'utf8' }).trim()
         git('update-ref', 'refs/remotes/origin/main', mainHead)
 
+        // The recorder needs a catalog history in its isolated fixture.
+        for (const name of inputs) fs.cpSync(path.join(ROOT, name), path.join(clone, name), { recursive: true })
+        git('add', '-f', '--', ...inputs)
+        if (git('diff', '--cached', '--name-only')) git('commit', '-q', '-m', 'Seed the Hub fixture')
         const projectionPath = path.join(clone, SHADE_PROJECTION_RELATIVE)
         const before = JSON.parse(fs.readFileSync(projectionPath, 'utf8'))
-        const pinnedId = PINNED_LEGACY_SHADE_PROJECTION_IDS[0]
-        const unpinnedId = 'filter/invert'
-        assert.equal(before[pinnedId].format, 'js', `${pinnedId}: fixture starts as 1.x JS projection`)
+        const noiseId = 'synth/noise'
+        const invertId = 'filter/invert'
+        assert.equal(before[noiseId].format, 'json', `${noiseId}: native projection`)
 
         const touchDescription = (id, suffix) => {
             const defPath = path.join(clone, 'shaders/effects', ...id.split('/'), 'definition.json')
@@ -869,16 +830,16 @@ test('recordEffects and recordConsumers keep pinned 1.x Shade projections while 
             fs.writeFileSync(defPath, `${JSON.stringify(def, null, 2)}\n`)
             return def.description
         }
-        touchDescription(pinnedId, ' (pinned probe)')
-        const updatedDescription = touchDescription(unpinnedId, ' (unpinned probe)')
-        git('commit', '-q', '-a', '-m', 'touch pinned and unpinned definitions')
+        const noiseDescription = touchDescription(noiseId, ' (noise probe)')
+        const updatedDescription = touchDescription(invertId, ' (invert probe)')
+        git('commit', '-q', '-a', '-m', 'change both definitions')
         const effectCommit = git('rev-parse', 'HEAD')
 
-        await recordEffects(clone, { ids: [pinnedId, unpinnedId], commit: effectCommit, reason: 'probe pinned shade projections' })
+        await recordEffects(clone, { ids: [noiseId, invertId], commit: effectCommit, reason: 'probe native Shade projections' })
         const afterEffects = JSON.parse(fs.readFileSync(projectionPath, 'utf8'))
-        assert.deepEqual(afterEffects[pinnedId], before[pinnedId], `${pinnedId}: --record --effects preserves pinned 1.x JS projection`)
-        assert.equal(afterEffects[unpinnedId].format, 'json', `${unpinnedId}: --record --effects writes fresh native projection`)
-        assert.equal(afterEffects[unpinnedId].description, updatedDescription, `${unpinnedId}: fresh projection reflects updated definition`)
+        assert.equal(afterEffects[noiseId].description, noiseDescription, `${noiseId}: --record --effects updates noise`)
+        assert.equal(afterEffects[invertId].format, 'json', `${invertId}: --record --effects writes fresh native projection`)
+        assert.equal(afterEffects[invertId].description, updatedDescription, `${invertId}: fresh projection reflects updated definition`)
 
         git('commit', '-q', '-a', '-m', 'record effect baseline')
         const shadeIndex = path.join(clone, 'vendor/shade-mcp/formats/index.js')
@@ -887,12 +848,10 @@ test('recordEffects and recordConsumers keep pinned 1.x Shade projections while 
 
         await recordConsumers(clone)
         const afterConsumers = JSON.parse(fs.readFileSync(projectionPath, 'utf8'))
-        for (const id of PINNED_LEGACY_SHADE_PROJECTION_IDS) {
-            assert.deepEqual(afterConsumers[id], before[id], `${id}: --record --consumers preserves pinned 1.x JS projection`)
-        }
-        assert.equal(afterConsumers[unpinnedId].format, 'json', `${unpinnedId}: --record --consumers writes native projection`)
-        assert.equal(afterConsumers[unpinnedId].description, updatedDescription, `${unpinnedId}: consumer projection reflects updated definition`)
-        assert.equal(afterConsumers['filter/adjust'].format, 'json', 'filter/adjust: --record --consumers updates unpinned entries')
+        assert.deepEqual(afterConsumers[noiseId], afterEffects[noiseId], 'the full and incremental projections agree')
+        assert.equal(afterConsumers[invertId].format, 'json', `${invertId}: --record --consumers writes native projection`)
+        assert.equal(afterConsumers[invertId].description, updatedDescription, `${invertId}: consumer projection reflects updated definition`)
+        assert.equal(afterConsumers['filter/adjust'].format, 'json', 'filter/adjust: --record --consumers updates native entries')
     } finally {
         fs.rmSync(scratch, { recursive: true, force: true })
     }
@@ -1436,12 +1395,13 @@ test('pin-effect-pixels checks dependent awaiting cases by replacement and keeps
         git(['config', 'user.email', 'test@example.com'])
         fs.writeFileSync(path.join(dir, '.gitattributes'), '* -text\n')
 
+        const catalog = await prepareHubEffects()
         const copyEffectWithSources = (id) => {
             const srcDir = path.join(ROOT, 'shaders/effects', id)
             const dstDir = path.join(dir, 'shaders/effects', id)
             fs.cpSync(srcDir, dstDir, { recursive: true })
             const parityCase = JSON.parse(fs.readFileSync(path.join(srcDir, 'parity-case.json'), 'utf8'))
-            for (const absFile of paritySourceFiles(ROOT, parityCase)) {
+            for (const absFile of paritySourceFiles(ROOT, parityCase, catalog)) {
                 const rel = path.relative(ROOT, absFile)
                 const dst = path.join(dir, rel)
                 if (!fs.existsSync(dst)) {

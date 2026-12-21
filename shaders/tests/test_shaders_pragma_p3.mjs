@@ -10,6 +10,7 @@ import {
     injectShadersPragma,
     isUniformAllowed,
     loadP3Cases,
+    nativeP3Case,
     parseLegacyStateSizeRefEntries,
     parseUniformAllowedEntries,
     resolveLineRelease,
@@ -27,6 +28,28 @@ import {
     migrate,
     withLegacyEdition,
 } from '../src/index.js'
+
+test('native P3 preserves the authored emitter size and rejects unavailable inputs before rendering', () => {
+    const manifest = { 'render/pointsEmit': {}, 'points/flow': {}, 'render/pointsRender': {} }
+    const courses = { offload: [], retire: [] }
+    const spec = {
+        id: 'emitter',
+        dsl: 'search render, points\npointsEmit(stateSize: 64).flow().pointsRender().write(o0)\nrender(o0)',
+        legacyStateSizeRefEdits: [{ stateSize: 64 }],
+        expectedParticleEmitters: [{ stateSize: 64 }],
+        timeline: { frames: [0, 1] },
+    }
+    const native = nativeP3Case(spec, manifest, courses)
+    assert.deepEqual(native.effects, Object.keys(manifest))
+    assert.deepEqual(native.timeline, spec.timeline)
+    assert.deepEqual(native.expectedParticleEmitters, spec.expectedParticleEmitters)
+    assert.throws(() => nativeP3Case({ ...spec, dsl: spec.dsl.replace('64', '128') }, manifest, courses), /authored particle chain/)
+    for (const key of ['retire', 'offload']) {
+        assert.throws(() => nativeP3Case(spec, manifest, { ...courses, [key]: ['points/flow'] }), /unresolved native dependency/)
+    }
+    assert.throws(() => nativeP3Case({ ...spec, userEffects: [{}] }, manifest, courses), /missing native custom effect/)
+    assert.throws(() => nativeP3Case({ ...spec, dsl: '' }, manifest, courses), /missing program/)
+})
 
 test('loadP3Cases covers all original 1.x regression-corpus records without gamut, enforces 5 WebGL2-only custom-effect cases, and includes pinned + gamut cases', () => {
     const p3 = loadP3Cases(REPO_ROOT)

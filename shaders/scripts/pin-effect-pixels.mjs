@@ -297,9 +297,10 @@ export async function verifyPinReplacement(repo, name, rawCase, options = {}) {
     if (!mode) {
         return { replaced: false, kind: null, ok: true, errors: [], awaitingDeps: [] }
     }
+    const catalog = ownOr(opts, 'catalog', {})
     const replacement = mode.kind === 'awaiting'
-        ? await verifyAwaitingReplacement(repo, name, { waveFile })
-        : await verifyDependentAwaitingReplacement(repo, name, mode.renderCase, { waveFile, cache })
+        ? await verifyAwaitingReplacement(repo, name, { ...catalog, waveFile, cache })
+        : await verifyDependentAwaitingReplacement(repo, name, mode.renderCase, { ...catalog, waveFile, cache })
     const repErrors = ownProp(replacement, 'errors')
     return {
         replaced: true,
@@ -754,9 +755,17 @@ async function main() {
     const dependentCache = { awaitingResults: new Map(), nonAwaitingChecks: new Map() }
     const casesMap = ownProp(caseFile, 'cases')
 
-    const verify = name => verifyPinReplacement(repoRoot, name, ownProp(casesMap, name), {
-        waveFile, awaitingSet, cache: dependentCache,
-    })
+    let catalog
+    const verify = async name => {
+        const raw = ownProp(casesMap, name)
+        if (!catalog && classifyPinReplacement(name, raw, awaitingSet) && fs.existsSync(path.join(repoRoot, 'hub.json'))) {
+            const { prepareHubEffects } = await import('../../scripts/prepare-hub-effects.mjs')
+            catalog = await prepareHubEffects()
+        }
+        return verifyPinReplacement(repoRoot, name, raw, {
+            waveFile, awaitingSet, cache: dependentCache, catalog,
+        })
+    }
     if (!batch && !outPath && entry !== null) {
         const replacement = await verify(entry)
         if (replacement.replaced) {

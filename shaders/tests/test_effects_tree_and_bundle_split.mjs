@@ -82,11 +82,12 @@ function makeMiniEffectsDir(dir) {
     return { dir, treeId }
 }
 
-test('effects-tree computes the exact Git tree ID of HEAD:shaders/effects and rejects mutations', async () => {
-    const expected = execFileSync('git', ['rev-parse', 'HEAD:shaders/effects'], {
-        cwd: REPO_ROOT,
-        encoding: 'utf8',
-    }).trim()
+import { prepareHubEffects, installInputs } from '../../scripts/prepare-hub-effects.mjs'
+
+const catalog = await prepareHubEffects()
+
+test('effects-tree computes the exact Git tree ID of the prepared Hub catalog and rejects mutations', async () => {
+    const expected = catalog.effectsTreeId
     const verified = verifyEffectsTree(EFFECTS_DIR, expected, { gitCwd: REPO_ROOT })
     assert.equal(verified.effectsTreeId, expected)
     assert.ok(verified.files.has('manifest.json'))
@@ -485,19 +486,15 @@ test('split-checkout dependent awaiting replacement uses engine historyRepo and 
         // in an assembled layout (shaders/effects beside shaders/src) using REPO_ROOT as historyRepo.
         const assembled = path.join(tmp, 'assembled')
         const realFx = path.join(assembled, 'shaders/effects')
-        fs.mkdirSync(realFx, { recursive: true })
-        const tarPath = path.join(tmp, 'fx.tar')
-        execFileSync('git', ['-C', REPO_ROOT, 'archive', '--format=tar', '-o', tarPath, 'HEAD:shaders/effects'])
-        execFileSync('tar', ['-xf', tarPath, '-C', realFx])
-        fs.unlinkSync(tarPath)
+        installInputs(REPO_ROOT, assembled, ['shaders/effects', 'shaders/shared'])
         fs.cpSync(path.join(REPO_ROOT, 'shaders/src'), path.join(assembled, 'shaders/src'), { recursive: true })
-        const realTree = execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD:shaders/effects'], { encoding: 'utf8' }).trim()
+        const realTree = catalog.effectsTreeId
 
         // Explicit effectsRoot outside REPO_ROOT still computes the identical canonical parity source hash.
         const render3dCase = JSON.parse(fs.readFileSync(path.join(realFx, 'render/render3d/parity-case.json'), 'utf8'))
         assert.equal(
             computeParitySourceHash(REPO_ROOT, render3dCase, { effectsRoot: realFx, effectsTreeId: realTree }),
-            computeParitySourceHash(REPO_ROOT, render3dCase),
+            computeParitySourceHash(REPO_ROOT, render3dCase, catalog),
         )
 
         const awaitingReal = await verifyAwaitingReplacement(REPO_ROOT, 'render/render3d', {

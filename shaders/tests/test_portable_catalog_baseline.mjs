@@ -3,7 +3,7 @@
  * The catalog baseline of the Portable migration
  * (shaders/tests/fixtures/portable/catalog-baseline.json).
  *
- * The catalog at HEAD must equal the baseline: the same effect IDs in the
+ * The pinned Hub catalog must equal the baseline: the same effect IDs in the
  * same order, the same export kinds, and metadata equal key for key, in key
  * order. Each deliberate mutation below must fail the comparison: an ID
  * deleted and another inserted so that the number of entries stays the same,
@@ -54,7 +54,10 @@ import {
     treeEffectIds,
 } from '../../scripts/audit-portable-migration.mjs'
 import { readW25AwaitingSet, verifyAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
+import { installInputs, prepareHubEffects } from '../../scripts/prepare-hub-effects.mjs'
+import { verifyEffectsTree } from '../../scripts/lib/effects-tree.mjs'
 
+const catalog = await prepareHubEffects()
 const baseline = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, BASELINE_RELATIVE), 'utf8'))
 // Removal and modification fixtures need an ID that the reference release also shipped.
 const sharedEffectId = baseline.effectIds.find(id => baseline.referenceEffectIds.includes(id))
@@ -113,17 +116,18 @@ function choicesOf(metadata) {
 }
 
 before(async () => {
-    const treeIds = treeEffectIds(REPO_ROOT)
-    const { exportKinds, metadata } = await loadCatalog(REPO_ROOT, treeIds)
-    observed = { treeIds, manifestIds: manifestEffectIds(REPO_ROOT), exportKinds, metadata }
+    const treeIds = treeEffectIds(REPO_ROOT, 'HEAD', catalog)
+    const { exportKinds, metadata } = await loadCatalog(REPO_ROOT, treeIds, catalog)
+    observed = { treeIds, manifestIds: manifestEffectIds(REPO_ROOT, catalog.effectsRoot), exportKinds, metadata }
     awaiting = readW25AwaitingSet(REPO_ROOT)
     awaitingChecks = {}
+    const cache = {}
     for (const id of awaiting) {
-        awaitingChecks[id] = await verifyAwaitingReplacement(REPO_ROOT, id)
+        awaitingChecks[id] = await verifyAwaitingReplacement(REPO_ROOT, id, { ...catalog, cache })
     }
 })
 
-test('the catalog at HEAD is the baseline: IDs, export kinds, metadata and choices, in order', () => {
+test('the pinned Hub catalog is the baseline: IDs, export kinds, metadata and choices, in order', () => {
     assert.deepEqual(observed.treeIds, baseline.effectIds)
     assert.deepEqual(observed.manifestIds, baseline.effectIds)
     assert.deepEqual(observed.exportKinds.map(([id]) => id), baseline.effectIds)
@@ -145,15 +149,17 @@ test('tracking the native definition preserves the attachment inventory, while a
     const id = 'synth/solid'
     const directory = `shaders/effects/${id}`
     const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-attachments-'))
-    const gitEnv = { ...process.env, GIT_INDEX_FILE: path.join(scratch, 'index') }
+    const gitEnv = { ...process.env, GIT_INDEX_FILE: path.join(scratch, 'index'), GIT_OBJECT_DIRECTORY: scratch }
     const git = args => execFileSync('git', ['-C', REPO_ROOT, ...args], { env: gitEnv, encoding: 'utf8' }).trim()
     try {
-        git(['read-tree', 'HEAD'])
-        const blob = git(['rev-parse', `HEAD:${directory}/definition.js`])
-        git(['update-index', '--add', '--cacheinfo', `100644,${blob},${directory}/definition.json`])
+        git(['add', '-f', '--', directory, `:(exclude)${directory}/definition.json`])
+        const original = (await loadCatalog(REPO_ROOT, [id], { gitEnv })).metadata[id]
+        assert.deepEqual(original.attachments, baseline.metadata[id].attachments)
+        git(['add', '-f', '--', `${directory}/definition.json`])
         const canonical = (await loadCatalog(REPO_ROOT, [id], { gitEnv })).metadata[id]
         assert.deepEqual(canonical.attachments, baseline.metadata[id].attachments)
 
+        const blob = git(['rev-parse', `:${directory}/definition.js`])
         git(['update-index', '--add', '--cacheinfo', `100644,${blob},${directory}/unexpected.png`])
         const extra = (await loadCatalog(REPO_ROOT, [id], { gitEnv })).metadata[id]
         assert.deepEqual(extra.attachments, [...baseline.metadata[id].attachments, 'unexpected.png'].sort())
@@ -204,10 +210,11 @@ test('every baseline ID has a render case, and every render case is a baseline I
 })
 
 function parityLists(root = REPO_ROOT, rev = 'HEAD') {
+    const options = root === REPO_ROOT ? catalog : {}
     return {
-        cases: treeEffectFileIds(root, 'parity-case.json', rev),
-        attestations: treeEffectFileIds(root, 'parity-attestation.json', rev),
-        registered: registeredParityEffectIds(root),
+        cases: treeEffectFileIds(root, 'parity-case.json', rev, options),
+        attestations: treeEffectFileIds(root, 'parity-attestation.json', rev, options),
+        registered: registeredParityEffectIds(root, options),
     }
 }
 
@@ -250,7 +257,7 @@ test('the parity lists are read from the tree: a missing case and a missing atte
             if (id !== noCase) fs.writeFileSync(path.join(dir, 'parity-case.json'), '{}')
             if (id !== noAttestation) fs.writeFileSync(path.join(dir, 'parity-attestation.json'), '{}')
         }
-        execFileSync('git', ['-C', root, 'init', '-q'])
+        execFileSync('git', ['-C', root, 'init', '-q', '--initial-branch=2.x'])
         execFileSync('git', ['-C', root, 'add', '-A'])
         const tree = execFileSync('git', ['-C', root, 'write-tree'], { encoding: 'utf8' }).trim()
         assert.deepEqual(treeEffectIds(root, tree), baseline.effectIds)
@@ -426,7 +433,7 @@ test('git runs in the isolated environment on this platform, and reads no config
         assert.ok(fs.statSync(env.GIT_CONFIG_GLOBAL).isFile(), 'the global configuration is a regular file')
         assert.equal(env.GIT_DIR, undefined, 'a GIT_* variable of the caller does not reach git')
         const repo = path.join(home, 'repo')
-        execFileSync('git', ['init', '-q', '--template=', repo], { env })
+        execFileSync('git', ['init', '-q', '--initial-branch=2.x', '--template=', repo], { env })
         // Every scope: only the new repository's own configuration is read.
         const origins = execFileSync('git', ['config', '--list', '--show-origin'], { cwd: repo, env, encoding: 'utf8' })
             .split('\n').filter(Boolean).map(line => line.split('\t')[0])
@@ -446,7 +453,7 @@ test('the record refuses a commit that changes neither the effect nor the defini
         { message: `${unrelated} changes nothing under shaders/effects/points/attractor/ nor in the definition runtime (shaders/src/runtime/effect.js, shaders/src/renderer/canvas.js)` })
 })
 
-// The runtime path, on commits this test makes in a clone of HEAD: one that
+// The runtime path, on commits this test makes in an export of HEAD: one that
 // changes only a comment in the definition runtime, and one after it that
 // rewrites the first one's context, so the first no longer applies in reverse.
 test('the record refuses a runtime commit that leaves the effect alone, and one that does not apply in reverse to HEAD', async () => {
@@ -458,7 +465,14 @@ test('the record refuses a runtime commit that leaves the effect alone, and one 
     const git = (...args) => execFileSync('git', ['-c', 'user.name=catalog test', '-c', 'user.email=catalog-test@example.invalid', '-c', 'commit.gpgsign=false', ...args],
         { cwd: clone, env, encoding: 'utf8' }).trim()
     try {
-        execFileSync('git', ['clone', '-q', '--shared', REPO_ROOT, clone], { env })
+        const head = execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], { env, encoding: 'utf8' }).trim()
+        exportReferenceSource(REPO_ROOT, head, clone)
+        const inputs = [BASELINE_RELATIVE, 'shaders/effects/manifest.json', 'shaders/effects/points/attractor']
+        installInputs(REPO_ROOT, clone, inputs)
+        git('init', '-q', '--initial-branch=2.x')
+        git('add', '-A')
+        git('add', '-f', '--', ...inputs)
+        git('commit', '-q', '-m', 'Seed the runtime fixture with the pinned effect')
         const effect = path.join(clone, 'shaders/src/runtime/effect.js')
         const commit = (text, message) => {
             fs.writeFileSync(effect, text)
@@ -518,7 +532,7 @@ test('--check reads no network', async () => {
     const saved = globalThis.fetch
     globalThis.fetch = () => { throw new Error('--check must not use the network') }
     try {
-        assert.deepEqual(await check(REPO_ROOT), [])
+        assert.deepEqual(await check(REPO_ROOT, catalog), [])
     } finally {
         globalThis.fetch = saved
     }
@@ -544,22 +558,29 @@ test('state and uniforms: each class export load is a fresh instance with its ow
     }
 })
 
-test('the test reference is the baseline\'s source, exported with git archive and never a stored copy', () => {
+test('baseline membership follows the recorded changes and the native export contains every definition', () => {
+    const expected = new Set(treeEffectIds(REPO_ROOT, baseline.sourceSha))
+    for (const { effectId, change } of baseline.explainedDifferences) {
+        if (change === 'added') expected.add(effectId)
+        if (change === 'removed') expected.delete(effectId)
+    }
+    assert.deepEqual([...expected].sort(), baseline.effectIds)
+    const head = execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
     const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-reference-')), 'source')
     try {
-        exportReferenceSource(REPO_ROOT, baseline.sourceSha, dir)
-        assert.equal(fs.existsSync(path.join(dir, '.git')), false, 'the export is not a checkout or a worktree')
-        const ids = execFileSync('git', ['-C', REPO_ROOT, 'ls-tree', '-r', '--name-only', baseline.sourceSha, '--', 'shaders/effects'], { encoding: 'utf8' })
-            .split('\n').map(line => line.match(/^shaders\/effects\/([^/]+\/[^/]+)\/definition\.js$/)?.[1]).filter(Boolean).sort()
-        const exported = ids.filter(id => fs.existsSync(path.join(dir, 'shaders/effects', id, 'definition.js')))
-        assert.deepEqual(exported, ids)
-        const expected = new Set(ids)
-        for (const { effectId, change } of baseline.explainedDifferences) {
-            if (change === 'added') expected.add(effectId)
-            if (change === 'removed') expected.delete(effectId)
+        exportReferenceSource(REPO_ROOT, head, dir)
+        assert.equal(fs.existsSync(path.join(dir, '.git')), false, 'the export is a plain directory')
+        installInputs(REPO_ROOT, dir, ['shaders/effects', 'shaders/shared'])
+        const exported = verifyEffectsTree(path.join(dir, 'shaders/effects'), catalog.effectsTreeId)
+        assert.deepEqual(treeEffectFileIds(REPO_ROOT, 'definition.json', head, exported), baseline.effectIds)
+        for (const id of baseline.effectIds) {
+            const file = path.join(dir, 'shaders/effects', id, 'definition.json')
+            const definition = JSON.parse(fs.readFileSync(file, 'utf8'))
+            assert.equal(definition.format, 'noisemaker-portable-effect', id)
+            assert.equal(definition.version, 2, id)
+            assert.ok(fs.existsSync(path.join(path.dirname(file), 'definition.js')), id)
         }
-        assert.deepEqual([...expected].sort(), baseline.effectIds)
-        assert.throws(() => exportReferenceSource(REPO_ROOT, baseline.sourceSha, dir), /already exists/)
+        assert.throws(() => exportReferenceSource(REPO_ROOT, head, dir), /already exists/)
     } finally {
         fs.rmSync(path.dirname(dir), { recursive: true, force: true })
     }

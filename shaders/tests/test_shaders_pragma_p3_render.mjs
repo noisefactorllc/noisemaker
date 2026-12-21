@@ -1,17 +1,8 @@
 #!/usr/bin/env node
 /**
- * Dual-backend GPU P3 verification for the 1.x `shaders` pragma:
- *   1. Resolves floating `/1/` and `/1.0/` lines ONCE via `deployment-meta.json`
- *      so reference 1.x captures and 2.x pragma captures pin the exact same
- *      immutable release (and records `{ resolvedVersion, gitHash }`).
- *   2. Renders every original 1.x record of the regression corpus with
- *      `shaders 1` (WebGL2-only for the 5 GLSL-only custom-effect programs),
- *      plus the explicit `shaders 1.0` and `shaders 1.0.353` cases, on both
- *      the pinned 1.x release and `2.x` via the pragma, asserting epsilon-0
- *      equality on presented RGBA bytes.
- *   3. Renders `shaders 1` + `gamut p3` on a Display P3 canvas on both
- *      backends, verifying out-of-sRGB Display P3 red survives the unclamped
- *      present step while omitting `gamut p3` clamps to sRGB.
+ * Compare the 2.x source checkout to the matching built distribution on
+ * each backend. Preserve the corpus schedule, particle audits, feedback
+ * checkpoints and Display P3 presentation checks on both loading paths.
  *
  * Usage:
  *   node shaders/tests/test_shaders_pragma_p3_render.mjs
@@ -24,9 +15,11 @@
  */
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { matchedCatalogBundles, mountCatalogBundles } from './portable-catalog-render.mjs'
 import path from 'node:path'
 
 import { PNG } from 'pngjs'
+import { displayP3ToSrgb } from '../src/runtime/display-p3-conversion.js'
 
 import { withPageDeadline } from '../../scripts/lib/agreement-browser.mjs'
 import { isReadbackPerformanceWarning, matchesTargetEffectPass, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
@@ -37,7 +30,7 @@ import {
     compareExactRgbaFrames,
     isUniformAllowed,
     loadP3Cases,
-    resolveLineRelease,
+    nativeP3Case,
 } from '../../scripts/lib/w25-p3.mjs'
 
 function flagValue(name) {
@@ -57,24 +50,9 @@ const limitFlag = flagValue('--limit') ? Number(flagValue('--limit')) : null
 const outPath = flagValue('--out')
 
 const p3 = loadP3Cases(REPO_ROOT)
-const origin = p3.config.cdnOrigin
-
-// Pin floating `/1/` and `/1.0/` and verify `/1.0.353/` ONCE for the entire run.
-const releases = {}
-for (const ver of ['1', '1.0', '1.0.353']) {
-    releases[ver] = await resolveLineRelease(ver, { origin })
-}
-const pinned10353Case = p3.pinnedCases.find((c) => c.pragmaVersion === '1.0.353')
-if (pinned10353Case?.expectedGitHash && releases['1.0.353'].gitHash) {
-    assert.equal(
-        releases['1.0.353'].gitHash,
-        pinned10353Case.expectedGitHash,
-        '1.0.353 deployment-meta.json git_hash mismatch',
-    )
-}
-console.log('P3 pinned releases:', JSON.stringify(
-    Object.fromEntries(Object.entries(releases).map(([k, v]) => [k, { version: v.resolvedVersion, gitHash: v.gitHash }])),
-))
+const { source, bundles, manifest } = matchedCatalogBundles(REPO_ROOT)
+const { classicNoisedeckCourses: courses } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/tests/fixtures/w25/waves.json')))
+const lines = ['source', 'bundle']
 
 const baseCorpusCases = subsetFlag === 'push'
     ? p3.corpusCases.filter((c) => p3.pushSubsetSet.has(c.id))
@@ -99,11 +77,33 @@ process.env.SHADE_EFFECTS_DIR ??= path.join(REPO_ROOT, 'shaders/effects')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(0, REPO_ROOT, process.env.SHADE_EFFECTS_DIR)
 
+async function preparePage(page, line, effects) {
+    const isBundle = line === 'bundle'
+    const engine = isBundle ? await mountCatalogBundles(page, baseUrl, bundles, bundles)
+        : { core: baseUrl + '/shaders/src/index.js', basePath: baseUrl + '/shaders' }
+    const requests = []
+    const invalid = []
+    page.on('request', request => {
+        const url = request.url()
+        requests.push(url)
+        if (url.startsWith(baseUrl + '/shaders/tests/')) return
+        if (!url.startsWith(baseUrl + '/') ||
+            (isBundle && (url.startsWith(baseUrl + '/shaders/src/') || url.startsWith(baseUrl + '/shaders/effects/'))) ||
+            (!isBundle && url.startsWith(baseUrl + '/__catalog_bundles__/'))) invalid.push(url)
+    })
+    return { engine, verify() {
+        assert.deepEqual(invalid, [], line + ': unexpected dependency')
+        assert.equal(requests.filter(url => url === engine.core).length, 1, line + ': wrong engine')
+        for (const id of effects) {
+            const expected = isBundle ? engine.bundlePath + '/' + id + '.js' : engine.basePath + '/effects/' + id + '/definition.js'
+            assert.ok(requests.includes(expected), line + ': missing ' + id)
+        }
+    } }
+}
+
 async function renderCaseInPage({
     baseUrl: url,
-    line,
-    pinnedBaseUrl,
-    pragmaVersion,
+    engine,
     backend,
     caseSpec,
     captureTimes,
@@ -117,48 +117,21 @@ async function renderCaseInPage({
     canvas.width = width
     canvas.height = height
 
-    let renderer
-    let coreModule
-    if (line === '1.x') {
-        coreModule = await import(`${pinnedBaseUrl}/noisemaker-shaders-core.esm.min.js`)
-        renderer = new coreModule.CanvasRenderer({
-            canvas,
-            width,
-            height,
-            basePath: pinnedBaseUrl,
-            useBundles: true,
-            bundlePath: `${pinnedBaseUrl}/effects`,
-            preferWebGPU: backend === 'webgpu',
-            onError: (e) => errors.push(e?.message || String(e)),
-        })
-        await renderer.loadManifest()
-        for (const def of caseSpec.userEffects || []) {
-            await renderer.registerPortableEffect(structuredClone(def))
-        }
-        if (caseSpec.effects?.length) {
-            await renderer.loadEffects(caseSpec.effects)
-        }
-    } else {
-        coreModule = await import(`${url}/shaders/src/index.js`)
-        renderer = new coreModule.CanvasRenderer({
-            canvas,
-            width,
-            height,
-            basePath: `${url}/shaders`,
-            preferWebGPU: backend === 'webgpu',
-            legacyShadersProvider: { [pragmaVersion]: pinnedBaseUrl },
-            onError: (e) => errors.push(e?.message || String(e)),
-        })
-        await renderer.loadManifest()
-        for (const def of caseSpec.userEffects || []) {
-            await renderer.registerPortableEffect(structuredClone(def))
-        }
-    }
-
+    const coreModule = await import(engine.core)
+    const renderer = new coreModule.CanvasRenderer({
+        canvas, width, height, basePath: engine.basePath,
+        ...(engine.bundlePath ? { useBundles: true, bundlePath: engine.bundlePath } : {}),
+        preferWebGPU: backend === 'webgpu',
+        onError: (e) => errors.push(e?.message || String(e)),
+    })
+    await renderer.loadManifest()
+    for (const def of caseSpec.userEffects || []) await renderer.registerPortableEffect(structuredClone(def))
+    const loaded = await renderer.loadEffects(caseSpec.effects)
+    if (loaded.failed?.length) throw new Error('Missing native effects: ' + JSON.stringify(loaded.failed))
     if (caseSpec.timeline) {
         renderer.setLoopDuration?.(loopSeconds)
     }
-    const dsl = line === '1.x' ? (caseSpec.referenceDsl || caseSpec.originalDsl) : caseSpec.pragmaDsl
+    const dsl = caseSpec.dsl
     try {
         await renderer.compile(dsl)
     } catch (err) {
@@ -208,7 +181,7 @@ async function renderCaseInPage({
     if (errors.length) throw new Error(errors.join('; '))
 
     let particleSnapshot = null
-    if (caseSpec.legacyStateSizeRefEdits?.length > 0) {
+    if (caseSpec.expectedParticleEmitters?.length > 0) {
         const graph = renderer.pipeline.graph
         const b = renderer.pipeline.backend
         const cloneDim = (d) => (d && typeof d === 'object' ? { param: d.param ?? null, default: d.default ?? null } : d ?? null)
@@ -321,7 +294,7 @@ async function renderCaseInPage({
     }
 }
 
-async function renderGamutPresentInPage({ baseUrl: url, pinnedBaseUrl, backend, dsl, resolution }) {
+async function renderGamutPresentInPage({ engine, backend, dsl, resolution }) {
     const [width, height] = resolution
     const p3Query = new EventTarget()
     p3Query.media = '(color-gamut: p3)'
@@ -329,8 +302,7 @@ async function renderGamutPresentInPage({ baseUrl: url, pinnedBaseUrl, backend, 
     const origMatchMedia = window.matchMedia.bind(window)
     window.matchMedia = (media) => (media === '(color-gamut: p3)' ? p3Query : origMatchMedia(media))
 
-    const { CanvasRenderer } = await import(`${url}/shaders/src/index.js`)
-    const { displayP3ToSrgb } = await import(`${url}/shaders/src/runtime/display-p3-conversion.js`)
+    const { CanvasRenderer } = await import(engine.core)
     const errors = []
     const canvas = document.querySelector('canvas')
     canvas.width = width
@@ -339,13 +311,14 @@ async function renderGamutPresentInPage({ baseUrl: url, pinnedBaseUrl, backend, 
         canvas,
         width,
         height,
-        basePath: `${url}/shaders`,
+        basePath: engine.basePath,
+        ...(engine.bundlePath ? { useBundles: true, bundlePath: engine.bundlePath } : {}),
         preferWebGPU: backend === 'webgpu',
         colorOutput: 'display-p3',
-        legacyShadersProvider: { '1': pinnedBaseUrl },
         onError: (e) => errors.push(e?.message || String(e)),
     })
     await r.loadManifest()
+    await r.loadEffects(['synth/solid'])
     await r.compile(dsl)
     r.stop()
     if (errors.length) throw new Error(errors.join('; '))
@@ -372,7 +345,7 @@ async function renderGamutPresentInPage({ baseUrl: url, pinnedBaseUrl, backend, 
         })
         : Array.from(new Float32Array(frame.data.buffer, frame.data.byteOffset, 4))
     r.dispose?.()
-    return { p3: floats, srgb: displayP3ToSrgb(floats.slice(0, 3)) }
+    return floats
 }
 
 let browser
@@ -383,7 +356,6 @@ try {
     browser = await launchShaderTestBrowser()
 
     for (const caseSpec of selectedCases) {
-        const rel = releases[caseSpec.pragmaVersion]
         const times = caseSpec.timeline ? timelineTimes(caseSpec.timeline) : [caseSpec.time]
         const feedbackTimes = caseSpec.feedbackTimeline ? timelineTimes(caseSpec.feedbackTimeline) : []
         const loopSeconds = caseSpec.timeline?.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS
@@ -391,10 +363,11 @@ try {
 
         for (const backend of backends) {
             try {
+                const native = nativeP3Case(caseSpec, manifest, courses)
                 const captures = {}
                 const checkpoints = {}
                 const snapshots = {}
-                for (const line of ['1.x', '2.x']) {
+                for (const line of lines) {
                     const page = await browser.newPage({
                         viewport: { width: caseSpec.resolution[0], height: caseSpec.resolution[1] },
                         deviceScaleFactor: 1,
@@ -406,17 +379,16 @@ try {
                         if (msg.type() === 'error') errors.push(msg.text())
                     })
                     try {
+                        const { engine, verify } = await preparePage(page, line, native.effects)
                         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
                         await page.setContent(`<canvas width="${caseSpec.resolution[0]}" height="${caseSpec.resolution[1]}"></canvas>`)
                         const out = await withPageDeadline(
                             page,
                             () => page.evaluate(renderCaseInPage, {
                                 baseUrl,
-                                line,
-                                pinnedBaseUrl: rel.pinnedBaseUrl,
-                                pragmaVersion: caseSpec.pragmaVersion,
+                                engine,
                                 backend,
-                                caseSpec,
+                                caseSpec: native,
                                 captureTimes: times,
                                 feedbackTimes,
                                 loopSeconds,
@@ -424,6 +396,7 @@ try {
                             }),
                             60_000,
                         )
+                        verify()
                         assert.deepEqual(errors, [], `${caseSpec.id}/${backend}/${line} errors: ${errors.join('; ')}`)
                         captures[line] = PNG.sync.read(Buffer.from(out.pngB64, 'base64')).data
                         if (feedbackTimes.length) checkpoints[line] = PNG.sync.read(Buffer.from(out.checkpoint, 'base64')).data
@@ -436,25 +409,25 @@ try {
                 if (feedbackTimes.length) {
                     // Compare even a black startup frame exactly. The later
                     // capture below must also contain spatial variation.
-                    assert.ok(checkpoints['1.x'].equals(checkpoints['2.x']),
+                    assert.ok(checkpoints['source'].equals(checkpoints['bundle']),
                         `${caseSpec.id}/${backend}: feedback startup frame differs`)
                 }
-                if (caseSpec.legacyStateSizeRefEdits?.length > 0) {
+                if (native.expectedParticleEmitters?.length > 0) {
                     const refAudit = auditInheritedParticleStateSize({
-                        ...snapshots['1.x'],
-                        expectedEmitters: caseSpec.expectedParticleEmitters,
-                        requireInheritsFlag: false,
-                    })
-                    assert.equal(refAudit.ok, true, `${caseSpec.id} (${backend}) 1.x reference stateSize audit failed: ${refAudit.problems.join('; ')}`)
-                    const candAudit = auditInheritedParticleStateSize({
-                        ...snapshots['2.x'],
-                        expectedEmitters: caseSpec.expectedParticleEmitters,
+                        ...snapshots['source'],
+                        expectedEmitters: native.expectedParticleEmitters,
                         requireInheritsFlag: true,
                     })
-                    assert.equal(candAudit.ok, true, `${caseSpec.id} (${backend}) 2.x shaders 1 stateSize audit failed: ${candAudit.problems.join('; ')}`)
+                    assert.equal(refAudit.ok, true, `${caseSpec.id} (${backend}) source stateSize audit failed: ${refAudit.problems.join('; ')}`)
+                    const candAudit = auditInheritedParticleStateSize({
+                        ...snapshots['bundle'],
+                        expectedEmitters: native.expectedParticleEmitters,
+                        requireInheritsFlag: true,
+                    })
+                    assert.equal(candAudit.ok, true, `${caseSpec.id} (${backend}) bundle stateSize audit failed: ${candAudit.problems.join('; ')}`)
                 }
 
-                const cmp = compareExactRgbaFrames(captures['1.x'], captures['2.x'], {
+                const cmp = compareExactRgbaFrames(captures['source'], captures['bundle'], {
                     width: caseSpec.resolution[0],
                     height: caseSpec.resolution[1],
                     caseId: caseSpec.id,
@@ -463,31 +436,29 @@ try {
                 })
                 results.push({
                     id: caseSpec.id,
-                    pragmaVersion: caseSpec.pragmaVersion,
-                    resolvedVersion: rel.resolvedVersion,
+                    source,
                     backend,
                     ...cmp,
                 })
                 if (!cmp.passed) {
                     const reason = cmp.uniformRejected
-                        ? `reference frame is uniform (${Array.from(captures['1.x'].subarray(0, 4)).join(',')}; exact=${cmp.exact}, diffPixels=${cmp.diffPixels}, maxDelta=${cmp.maxChannelDelta}) and case is not listed in uniformAllowedIds`
+                        ? `reference frame is uniform (${Array.from(captures['source'].subarray(0, 4)).join(',')}; exact=${cmp.exact}, diffPixels=${cmp.diffPixels}, maxDelta=${cmp.maxChannelDelta}) and case is not listed in uniformAllowedIds`
                         : `${cmp.diffPixels}/${cmp.totalPixels} pixels differ (maxDelta=${cmp.maxChannelDelta})`
-                    failures.push(`${caseSpec.id} (${backend}, shaders ${caseSpec.pragmaVersion} -> ${rel.resolvedVersion}): ${reason}`)
+                    failures.push(`${caseSpec.id} (${backend}, source vs bundle): ${reason}`)
                     console.error(`FAIL ${caseSpec.id} [${backend}] ${reason}`)
                 } else {
-                    console.log(`PASS ${caseSpec.id} [${backend}] shaders ${caseSpec.pragmaVersion} (${rel.resolvedVersion}) exact=${cmp.exact}`)
+                    console.log(`PASS ${caseSpec.id} [${backend}] source vs bundle exact=${cmp.exact}`)
                 }
             } catch (err) {
                 const detail = err instanceof Error ? err.message : JSON.stringify(err)
                 results.push({
                     id: caseSpec.id,
-                    pragmaVersion: caseSpec.pragmaVersion,
-                    resolvedVersion: rel.resolvedVersion,
+                    source,
                     backend,
                     passed: false,
                     error: detail,
                 })
-                failures.push(`${caseSpec.id} (${backend}, shaders ${caseSpec.pragmaVersion} -> ${rel.resolvedVersion}): error: ${detail}`)
+                failures.push(`${caseSpec.id} (${backend}, source vs bundle): error: ${detail}`)
                 console.error(`FAIL ${caseSpec.id} [${backend}] error: ${detail}`)
             }
         }
@@ -496,26 +467,27 @@ try {
     let gamutExecuted = 0
     if (runGamutCheck) {
         const g = p3.gamutCase
-        const rel = releases[g.pragmaVersion]
-        for (const backend of g.backends.filter((b) => allowedBackends.has(b))) {
+        for (const backend of g.backends.filter((b) => allowedBackends.has(b))) for (const line of lines) {
             gamutExecuted++
             try {
                 const readOne = async (dsl) => {
                     const page = await browser.newPage({ viewport: { width: g.resolution[0], height: g.resolution[1] }, deviceScaleFactor: 1 })
                     try {
+                        const { engine, verify } = await preparePage(page, line, g.effects)
                         await page.goto(`${baseUrl}/shaders/tests/blank.html`)
                         await page.setContent(`<canvas width="${g.resolution[0]}" height="${g.resolution[1]}"></canvas>`)
-                        return await withPageDeadline(
+                        const sample = await withPageDeadline(
                             page,
                             () => page.evaluate(renderGamutPresentInPage, {
-                                baseUrl,
-                                pinnedBaseUrl: rel.pinnedBaseUrl,
+                                engine,
                                 backend,
-                                dsl,
+                                dsl: nativeP3Case({ id: g.id, dsl: dsl.replace(/^shaders 1\n/m, '') }, manifest, courses).dsl,
                                 resolution: g.resolution,
                             }),
                             60_000,
                         )
+                        verify()
+                        return { p3: sample, srgb: displayP3ToSrgb(sample.slice(0, 3)) }
                     } finally {
                         await page.close()
                     }
@@ -525,27 +497,27 @@ try {
                 assert.ok(withGamut.p3[0] > 0.99 && Math.max(withGamut.p3[1], withGamut.p3[2]) < 0.01, `${g.id}/${backend}: expected Display P3 red on canvas, got ${JSON.stringify(withGamut)}`)
                 assert.ok(withGamut.srgb[0] > 1.05 && withGamut.srgb[1] < -0.15 && withGamut.srgb[2] < -0.1, `${g.id}/${backend}: expected unclamped Display P3 red with gamut p3, got ${JSON.stringify(withGamut)}`)
                 assert.ok(Math.abs(withoutGamut.srgb[0] - 1) < 0.01 && Math.abs(withoutGamut.srgb[1]) < 0.01 && Math.abs(withoutGamut.srgb[2]) < 0.01, `${g.id}/${backend}: expected sRGB-clamped red without gamut p3, got ${JSON.stringify(withoutGamut)}`)
-                console.log(`PASS ${g.id} [${backend}] shaders 1 + gamut p3: with=${JSON.stringify(withGamut)} without=${JSON.stringify(withoutGamut)}`)
+                console.log(`PASS ${g.id} [${backend}] ${line} + gamut p3: with=${JSON.stringify(withGamut)} without=${JSON.stringify(withoutGamut)}`)
             } catch (err) {
                 const detail = err instanceof Error ? err.message : JSON.stringify(err)
-                failures.push(`${g.id} (${backend}, shaders ${g.pragmaVersion} + gamut p3): error: ${detail}`)
+                failures.push(`${g.id} (${backend}, ${line} + gamut p3): error: ${detail}`)
                 console.error(`FAIL ${g.id} [${backend}] error: ${detail}`)
             }
         }
     }
 
+    const expected = selectedCases.flatMap(c => c.backends.filter(b => allowedBackends.has(b)).map(b => c.id + '/' + b))
+    assert.deepEqual(results.map(r => r.id + '/' + r.backend), expected, 'Incomplete P3 observations')
     if (outPath) {
-        fs.writeFileSync(outPath, `${JSON.stringify({ subset: subsetFlag, releases, results, failures }, null, 2)}\n`)
+        fs.writeFileSync(outPath, `${JSON.stringify({ subset: subsetFlag, source, results, failures }, null, 2)}\n`)
     }
     if (failures.length > 0) {
         console.error(`P3 FAILED (${failures.length} failures)`)
-        process.exit(1)
-    }
-    if (results.length === 0 && gamutExecuted === 0) {
+        process.exitCode = 1
+    } else if (results.length === 0 && gamutExecuted === 0) {
         console.error('P3 FAILED: selection matched 0 case-backend pairs')
-        process.exit(1)
-    }
-    console.log(`P3 PASS (${subsetFlag}): ${results.length} case-backend pairs verified at epsilon 0${gamutExecuted ? `, ${gamutExecuted} gamut checks` : ''}`)
+        process.exitCode = 1
+    } else console.log(`P3 PASS (${subsetFlag}): ${results.length} case-backend pairs verified at epsilon 0${gamutExecuted ? `, ${gamutExecuted} gamut checks` : ''}`)
 } finally {
     try {
         await browser?.close()

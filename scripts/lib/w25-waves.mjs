@@ -484,7 +484,11 @@ export function effectSharedShaderFiles(repoRoot, effectId, options = {}) {
     }
     const resolvedRepo = fs.realpathSync(repoRoot)
     const effectsSpec = resolveEffectsRootOptions(options, path.resolve(resolvedRepo, 'shaders/effects'), { gitCwd: resolvedRepo })
-    const effectsBase = effectsSpec.effectsRoot
+    return sharedShaderFiles(resolvedRepo, effectId, effectsSpec)
+}
+
+function sharedShaderFiles(resolvedRepo, effectId, effectsSpec) {
+    const effectsBase = effectsSpec.explicit ? effectsSpec.effectsRoot : path.join(resolvedRepo, 'shaders/effects')
     const dir = path.resolve(effectsBase, effectId)
     const relDir = path.relative(effectsBase, dir)
     if (relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir) || !isDirectory(dir)) {
@@ -588,14 +592,21 @@ export function findLastBoundaryCommit(repoRoot, waveRelativePath = W25_WAVES_RE
     if (ref.startsWith('-')) {
         throw new Error(`Invalid git ref: ${ref} (must not start with flag prefix)`)
     }
+    // Skip removal of the document and edits that preserve its wave marker.
     const result = runGit(
         repoRoot,
-        ['log', '-1', '--first-parent', '-m', '--format=%H', '-G"through"', ref, '--', waveRelativePath],
+        ['log', '--first-parent', '-m', '--diff-filter=AM', '--format=%H', '-G"through"', ref, '--', waveRelativePath],
         { allowFailure: true },
     )
     if (result.status !== 0) return null
-    const sha = result.stdout.trim()
-    return /^[0-9a-f]{40}$/.test(sha) ? sha : null
+    for (const sha of result.stdout.trim().split('\n')) {
+        if (!/^[0-9a-f]{40}$/.test(sha)) continue
+        const marker = ownProp(readJsonAtCommit(repoRoot, sha, waveRelativePath), 'through')
+        if (marker === undefined) continue
+        const previous = readJsonAtCommit(repoRoot, `${sha}^`, waveRelativePath)
+        if (marker !== ownProp(previous, 'through')) return sha
+    }
+    return null
 }
 
 function readJsonAtCommit(repoRoot, sha, relativePath) {
@@ -807,7 +818,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
 
     // 0. Scope sets, classicNoisedeck courses, and waves match live 2.x sources.
     if (!skipScopeCheck) {
-        const computed = await computeW25ScopeAndWaves(repoRoot)
+        const computed = await computeW25ScopeAndWaves(repoRoot, options)
         if (!isDeepStrictEqual(waveScopeSets, computed.scopeSets)) {
             problems.push('scopeSets differs from recomputed 2.x sources (run node shaders/scripts/generate-w25-waves.mjs --write)')
         }
@@ -899,7 +910,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                         sha,
                         doc: readJsonAtCommit(repoRoot, sha, waveRelativePath),
                         isWorkingTree: false,
-                    })),
+                    })).filter(step => step.doc !== null),
                     { sha: null, doc: waveFile, isWorkingTree: true },
                 ]
                 const stepParents = new Map()
@@ -1044,12 +1055,27 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                 if (!diffBase) {
                     problems.push('awaiting is non-empty but no boundary commit ("through") exists in git history')
                 } else {
+                    const splitCatalog = effectsSpec.explicit || isRegularFile(path.join(repoRoot, 'hub.json'))
                     for (const id of awaiting) {
                         if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(id)) {
                             problems.push(`awaiting contains invalid effect ID ${formatVal(id)}`)
                             continue
                         }
-                        const trackedPaths = [`shaders/effects/${id}/`, ...effectSharedShaderFiles(repoRoot, id, effectsSpec.explicit ? { effectsRoot: effectsSpec.effectsRoot, effectsTreeId: effectsSpec.effectsTreeId } : {})]
+                        const sharedFiles = sharedShaderFiles(fs.realpathSync(repoRoot), id, effectsSpec)
+                        const trackedPaths = [`shaders/effects/${id}/`, ...sharedFiles]
+                        if (splitCatalog) {
+                            if (!isDirectory(path.join(effectsSpec.effectsRoot, id))) {
+                                problems.push(`awaiting effect ${id} is missing from the catalog`)
+                                continue
+                            }
+                            const tree = listGitTreeAtCommit(repoRoot, diffBase, trackedPaths)
+                            if (!tree.ok) {
+                                problems.push(`awaiting effect ${id}: git ls-tree ${diffBase.slice(0, 8)} failed: ${tree.error}`)
+                            } else if (!catalogChanges(repoRoot, id, effectsSpec, sharedFiles, tree.entries).length) {
+                                problems.push(`awaiting contains ${id}, but none of its files or shared shader includes changed since boundary ${diffBase.slice(0, 8)}`)
+                            }
+                            continue
+                        }
                         const committedDiff = runGit(
                             repoRoot,
                             ['diff', '--name-only', `${diffBase}..HEAD`, '--', ...trackedPaths],
@@ -1373,6 +1399,53 @@ function collectEffectWorkingBlobs(effectDir, effectPrefix) {
     return blobs
 }
 
+// Compare the catalog with the last wave boundary by path, mode and blob.
+// An engine-side deletion during migration says nothing about the Hub bytes.
+function catalogChanges(resolvedRepo, effectId, effectsSpec, sharedFiles, boundaryEntries) {
+    const prefix = `shaders/effects/${effectId}/`
+    const explicitEffectsRoot = effectsSpec.explicit ? effectsSpec.effectsRoot : null
+    const effectDir = effectDirectory(resolvedRepo, effectId, explicitEffectsRoot)
+    const currentEffectBlobs = new Map()
+    if (effectsSpec.explicit && effectsSpec.blobs) {
+        const subPrefix = `${effectId}/`
+        for (const [fxRel, blobEntry] of effectsSpec.blobs) {
+            if (fxRel.startsWith(subPrefix)) {
+                currentEffectBlobs.set(`shaders/effects/${fxRel}`, blobEntry)
+            }
+        }
+    } else {
+        for (const [rel, blobEntry] of collectEffectWorkingBlobs(effectDir, prefix)) {
+            currentEffectBlobs.set(rel, blobEntry)
+        }
+    }
+    const allEffectPaths = new Set([...currentEffectBlobs.keys()])
+    for (const rel of boundaryEntries.keys()) {
+        if (rel.startsWith(prefix)) allEffectPaths.add(rel)
+    }
+    const changedSet = new Set()
+    for (const rel of allEffectPaths) {
+        const current = currentEffectBlobs.get(rel)
+        const expected = boundaryEntries.get(rel)
+        if (current === undefined || expected === undefined || current !== expected) {
+            changedSet.add(rel)
+        }
+    }
+    for (const rel of sharedFiles) {
+        const expected = boundaryEntries.get(rel)
+        const absPath = path.join(resolvedRepo, rel)
+        let current
+        try {
+            current = hashGitBlobEntry(absPath)
+        } catch {
+            current = undefined
+        }
+        if (current === undefined || expected === undefined || current !== expected) {
+            changedSet.add(rel)
+        }
+    }
+    return sortedUnique([...changedSet])
+}
+
 function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha, {
     baselineRelativePath = BASELINE_RELATIVE,
     cache = null,
@@ -1414,47 +1487,7 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
             cache?.nonAwaitingChecks?.set(effectId, failed)
             return failed
         }
-        const boundaryEntries = treeRes.entries
-        const effectDir = effectDirectory(resolvedRepo, effectId, explicitEffectsRoot)
-        const currentEffectBlobs = new Map()
-        if (effectsSpec.explicit && effectsSpec.blobs) {
-            const subPrefix = `${effectId}/`
-            for (const [fxRel, blobEntry] of effectsSpec.blobs) {
-                if (fxRel.startsWith(subPrefix)) {
-                    currentEffectBlobs.set(`shaders/effects/${fxRel}`, blobEntry)
-                }
-            }
-        } else {
-            for (const [rel, blobEntry] of collectEffectWorkingBlobs(effectDir, prefix)) {
-                currentEffectBlobs.set(rel, blobEntry)
-            }
-        }
-        const allEffectPaths = new Set([...currentEffectBlobs.keys()])
-        for (const rel of boundaryEntries.keys()) {
-            if (rel.startsWith(prefix)) allEffectPaths.add(rel)
-        }
-        const changedSet = new Set()
-        for (const rel of allEffectPaths) {
-            const current = currentEffectBlobs.get(rel)
-            const expected = boundaryEntries.get(rel)
-            if (current === undefined || expected === undefined || current !== expected) {
-                changedSet.add(rel)
-            }
-        }
-        for (const rel of sharedFiles) {
-            const expected = boundaryEntries.get(rel)
-            const absPath = path.join(resolvedRepo, rel)
-            let current
-            try {
-                current = hashGitBlobEntry(absPath)
-            } catch {
-                current = undefined
-            }
-            if (current === undefined || expected === undefined || current !== expected) {
-                changedSet.add(rel)
-            }
-        }
-        changedFiles = sortedUnique([...changedSet])
+        changedFiles = catalogChanges(resolvedRepo, effectId, effectsSpec, sharedFiles, treeRes.entries)
     } else {
         const trackedPaths = [prefix, ...sharedFiles]
         const committedRes = runGit(

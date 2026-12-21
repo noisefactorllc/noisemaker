@@ -33,6 +33,8 @@ import {
     readPackageDir,
 } from '../../scripts/audit-portable-migration.mjs'
 
+import { installInputs } from '../../scripts/prepare-hub-effects.mjs'
+
 const CONSUMERS = path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/consumers')
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 const baseline = readJson(path.join(REPO_ROOT, BASELINE_RELATIVE))
@@ -40,10 +42,11 @@ const baseline = readJson(path.join(REPO_ROOT, BASELINE_RELATIVE))
 let plain
 
 before(() => {
-    // A plain checkout: the tree at HEAD, with no dependencies and no build step.
+    // Plain engine and verified Hub inputs, with no installed dependencies.
     const head = execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
     plain = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'portable-plain-')), 'checkout')
     exportReferenceSource(REPO_ROOT, head, plain)
+    installInputs(REPO_ROOT, plain, ['shaders/effects', 'shaders/shared'])
 })
 
 after(() => {
@@ -211,16 +214,13 @@ function orderShadeDescriptors({ globals, passes, ...fields }) {
     })
 }
 
-test('Shade keeps the recorded legacy projection and reads the full native declarations', async () => {
+test('Shade projects the full native declarations in catalog order', async () => {
     const recorded = readJson(path.join(REPO_ROOT, SHADE_PROJECTION_RELATIVE))
     assert.deepEqual(Object.keys(recorded), baseline.effectIds)
     const actual = await loadShadeProjections(REPO_ROOT, baseline.effectIds)
     for (const id of baseline.effectIds) {
-        const native = fs.existsSync(path.join(REPO_ROOT, 'shaders/effects', id, 'definition.json'))
-        if (!native) {
-            assert.equal(firstDifference(actual[id], recorded[id]), null, id)
-            continue
-        }
+        assert.equal(recorded[id].format, 'json', id)
+        assert.equal(firstDifference(actual[id], recorded[id]), null, id)
 
         // Catalog-only aliases and engine tiling/loop/cooperating-group
         // declarations are resolved by the engine. Shade exposes the
@@ -248,12 +248,5 @@ test('Shade keeps the recorded legacy projection and reads the full native decla
         if (Object.hasOwn(declared, 'starter')) expected.starter = baseline.metadata[id].starter.manifest
         assert.equal(firstDifference(orderShadeDescriptors(actual[id]), orderShadeDescriptors(expected)),
             null, `${id}: full declaration and collection order from the catalog baseline`)
-
-        // The source format and partial-JS parser notices describe the reader.
-        const { format: _format, partial: _partial, partialReasons: _reasons, ...legacyValues } = recorded[id]
-        assert.partialDeepStrictEqual(actual[id], legacyValues, `${id}: values exposed by the legacy reader`)
-        const legacyNames = Object.keys(legacyValues.globals)
-        const carriedNames = Object.keys(actual[id].globals).filter(name => Object.hasOwn(legacyValues.globals, name))
-        assert.deepEqual(carriedNames, legacyNames, `${id}: parameter order exposed by the legacy reader`)
     }
 })

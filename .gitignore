@@ -18,3 +18,20 @@ test-results/
 .anthropic
 **/.superpowers/
 shaders/tests/.artifacts/
+
+# Inputs restored from the pinned Hub catalog by npm run prepare:effects
+/shaders/effects
+/shaders/shared
+/shaders/tests/fixtures/portable/catalog-baseline.json
+/shaders/tests/fixtures/portable/render-cases.json
+/shaders/tests/fixtures/portable/consumers/layers-source.json
+/shaders/tests/fixtures/portable/consumers/shade-projection.json
+/shaders/tests/fixtures/portable/pins
+/shaders/tests/fixtures/portable/provider-pins
+/shaders/tests/fixtures/portable/waves.json
+/shaders/tests/fixtures/w25/waves.json
+/shaders/tests/pin-baselines
+/shaders/tests/pin-cases
+/shaders/tests/test_effect_help_params.mjs
+/shaders/tests/test_effect_strings.mjs
+/shaders/tests/test_portable_catalog_source_render.mjs

@@ -151,9 +151,10 @@ export async function main(argv = process.argv.slice(2)) {
     }
 
     const verifyAll = /^(1|true)$/i.test(process.env.SHADER_PARITY_ALL || '')
-    const effectIds = verifyAll
+    const files = verifyAll ? [] : changedFiles(parsed.files)
+    const effectIds = verifyAll || files.includes('hub.json')
         ? registeredParityEffectIds(repoRoot)
-        : affectedParityEffectIds(repoRoot, changedFiles(parsed.files))
+        : affectedParityEffectIds(repoRoot, files)
     if (effectIds.length === 0) {
         console.log('No changed dual-language shader sources require parity evidence')
         return 0

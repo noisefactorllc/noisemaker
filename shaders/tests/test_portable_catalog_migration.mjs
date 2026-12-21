@@ -14,6 +14,9 @@ import { readW25AwaitingSet, verifyAwaitingReplacement } from '../../scripts/lib
 import { EFFECTS_ROOT, readPortableCatalog } from '../../scripts/lib/portable-catalog.mjs'
 import { wrapperDrift } from '../../scripts/migrate-portable-effects.mjs'
 
+import { prepareHubEffects } from '../../scripts/prepare-hub-effects.mjs'
+
+const catalog = await prepareHubEffects()
 const ORDER = ['A', 'B', 'C', 'D', 'E']
 const A1 = [
     'classicNoisedeck/noise3d', 'filter/adjust', 'filter/feedback', 'filter/text',
@@ -334,13 +337,14 @@ test('converted definitions keep the source loader metadata, export kind and ren
     const baseline = readJson(BASELINE_RELATIVE)
     const { cases } = readJson(RENDER_CASES_RELATIVE)
     const awaiting = readW25AwaitingSet(REPO_ROOT)
+    const cache = {}
     const ids = [...convertedEffects()].sort()
-    const { exportKinds, metadata } = await loadCatalog(REPO_ROOT, ids)
+    const { exportKinds, metadata } = await loadCatalog(REPO_ROOT, ids, catalog)
     const expectedKinds = new Map(baseline.exportKinds)
     assert.deepEqual(exportKinds, ids.map(id => [id, expectedKinds.get(id)]))
     for (const id of ids) {
         if (awaiting.has(id)) {
-            const replacement = await verifyAwaitingReplacement(REPO_ROOT, id)
+            const replacement = await verifyAwaitingReplacement(REPO_ROOT, id, { ...catalog, cache })
             assert.equal(replacement.ok, true, `${id}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
             continue
         }
@@ -488,12 +492,13 @@ test('earlier waves (A through D) keep legacy catalog discovery, manifest genera
 
 test('the introduction of a native definition preserves its shaders and assets', async () => {
     const awaiting = readW25AwaitingSet(REPO_ROOT)
+    const cache = {}
     for (const id of convertedEffects()) {
         const directory = `shaders/effects/${id}`
         const run = args => execFileSync('git', args, { cwd: REPO_ROOT, encoding: 'utf8' }).trim()
         const introduction = run(['log', '-1', '--first-parent', '--diff-filter=A', '--format=%H', '--', `${directory}/definition.json`])
         if (awaiting.has(id)) {
-            const replacement = await verifyAwaitingReplacement(REPO_ROOT, id)
+            const replacement = await verifyAwaitingReplacement(REPO_ROOT, id, { ...catalog, cache })
             assert.equal(replacement.ok, true, `${id}: awaiting replacement failed: ${replacement.errors.join('; ')}`)
         }
         if (introduction) {
