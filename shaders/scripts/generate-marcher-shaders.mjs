@@ -37,9 +37,8 @@
  * `validateWgslTextureBindings`, the gauntlet, the shade MCP source tools and
  * the browser's lazy per-program fetch all read them from there.
  *
- *   node shaders/scripts/generate-marcher-shaders.mjs              # write in place
  *   node shaders/scripts/generate-marcher-shaders.mjs --check      # fail on drift
- *   node shaders/scripts/generate-marcher-shaders.mjs --out-dir X  # write elsewhere
+ *   node shaders/scripts/generate-marcher-shaders.mjs --out-dir X  # write to Hub
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -701,6 +700,9 @@ export function parseMarcherArgs(argv = []) {
       throw new Error(`Unknown argument: ${arg}`)
     }
   }
+  if (!checkOnly && (!outDir || outDir === repoRoot)) {
+    throw new Error('Specify the Hub checkout with --out-dir to write shader sources')
+  }
   return { checkOnly, outDir: outDir ?? repoRoot }
 }
 
@@ -769,7 +771,7 @@ if (isDirectEntry()) {
 
   if (checkOnly) {
     if (drift > 0) {
-      console.error(`${drift} generated shader file(s) are out of date. Run: node shaders/scripts/generate-marcher-shaders.mjs`)
+      console.error(`${drift} generated shader file(s) are out of date. Specify the Hub checkout with --out-dir to regenerate them.`)
       process.exit(1)
     }
     console.log('All generated marcher shaders match the fragments.')

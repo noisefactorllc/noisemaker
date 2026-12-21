@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
+import { hubRepository, pinnedCommit } from '../../scripts/prepare-hub-effects.mjs'
 import { execFileSync } from 'node:child_process'
-import { isAncestor, treeEffectIds } from '../../scripts/audit-portable-migration.mjs'
+import { isAncestor, treeEffectFileIds, treeEffectIds } from '../../scripts/audit-portable-migration.mjs'
 
 const EFFECT_ID_RE = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
 
@@ -52,7 +54,7 @@ function assertEffectIdList(list, label, caller = 'pairMovedIds') {
 }
 
 /**
- * Pair each catalog ID that the 1.x delivery lacks with the 1.x ID of the same
+ * Pair each catalog ID that the reference delivery lacks with the reference ID of the same
  * effect function. Every ID that only one line has must be part of a pair.
  */
 export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
@@ -62,11 +64,11 @@ export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
     const catalog = new Set(catalogIds)
     const reference = new Set(referenceIds)
     assert.equal(catalog.size, catalogIds.length, 'duplicate catalog ID')
-    assert.equal(reference.size, referenceIds.length, 'duplicate 1.x reference ID')
-    assert.equal(new Set(retiredIds).size, retiredIds.length, 'duplicate retired 1.x ID')
+    assert.equal(reference.size, referenceIds.length, 'duplicate reference ID')
+    assert.equal(new Set(retiredIds).size, retiredIds.length, 'duplicate retired reference ID')
     for (const id of retiredIds) {
-        assert.ok(reference.has(id), `${id}: retired ID is not in the 1.x delivery`)
-        assert.ok(!catalog.has(id), `${id}: retired 1.x ID is still in the 2.x catalog`)
+        assert.ok(reference.has(id), `${id}: retired ID is not in the reference delivery`)
+        assert.ok(!catalog.has(id), `${id}: retired reference ID is still in the 2.x catalog`)
     }
     const retired = new Set(retiredIds)
     const added = catalogIds.filter(id => !reference.has(id)).sort()
@@ -75,10 +77,10 @@ export function pairMovedIds(catalogIds, referenceIds, retiredIds = []) {
     const moved = {}
     for (const id of added) {
         const matches = removed.filter(referenceId => name(referenceId) === name(id))
-        assert.equal(matches.length, 1, `${id}: no single 1.x ID of the same effect`)
+        assert.equal(matches.length, 1, `${id}: no single reference ID of the same effect`)
         moved[id] = matches[0]
     }
-    assert.deepEqual(Object.values(moved).sort(), removed, '1.x IDs without a catalog counterpart')
+    assert.deepEqual(Object.values(moved).sort(), removed, 'reference IDs without a catalog counterpart')
     return moved
 }
 
@@ -149,6 +151,11 @@ function collectionMembers(root, rev, ids) {
 
 /** Only introductions may change identity. Unchanged IDs retain their original provenance. */
 export function renamedCollectionIds(introduced, removed, added) {
+    const renamed = collectionMoves(introduced, removed, added)
+    return introduced.map(id => renamed.get(id) ?? id).sort()
+}
+
+function collectionMoves(introduced, removed, added) {
     if (!Array.isArray(introduced) || !Array.isArray(removed) || !Array.isArray(added)) {
         throw new TypeError('renamedCollectionIds requires introduced, removed, and added arrays')
     }
@@ -187,11 +194,11 @@ export function renamedCollectionIds(introduced, removed, added) {
         assert.deepEqual([...current.shaders].sort(), [...old.shaders].sort(), `${old.id}: renamed shader contents changed`)
         renamed.set(old.id, current.id)
     }
-    return introduced.map(id => renamed.get(id) ?? id).sort()
+    return renamed
 }
 
 function liveCollectionIds(root, policy, introduced) {
-    if (!Object.hasOwn(policy, 'collectionRenameCommit')) return introduced
+    if (!Object.hasOwn(policy, 'collectionRenameCommit')) return new Map()
     const commit = policy.collectionRenameCommit
     assert.match(commit, /^[0-9a-f]{40}$/, 'collectionRenameCommit must be a full commit ID')
     assert.equal(execFileSync('git', ['cat-file', '-t', commit], { cwd: root, encoding: 'utf8' }).trim(),
@@ -205,11 +212,11 @@ function liveCollectionIds(root, policy, introduced) {
     const after = new Set(treeEffectIds(root, commit))
     const removed = [...before].filter(id => !after.has(id))
     const added = [...after].filter(id => !before.has(id))
-    return renamedCollectionIds(introduced, collectionMembers(root, parent, removed), collectionMembers(root, commit, added))
+    return collectionMoves(introduced, collectionMembers(root, parent, removed), collectionMembers(root, commit, added))
 }
 
 /** Historical programs are read from their immutable source, never reverse-migrated. */
-export function prepareDeliveryCases(root, cases) {
+export async function prepareDeliveryCases(root, cases) {
     if (typeof root !== 'string' || !root.trim() || root.includes('\0')) {
         throw new TypeError('prepareDeliveryCases requires a non-empty root path without NUL bytes')
     }
@@ -224,95 +231,76 @@ export function prepareDeliveryCases(root, cases) {
     assertExistingDirectory(root, 'prepareDeliveryCases')
     const policy = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-migrations.json'), 'utf8'))
     assert.equal(policy.schemaVersion, 1)
-    assert.match(policy.historicalSource.commit, /^[0-9a-f]{40}$/)
+    const pin = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
+    assert.match(pin.source, /^[0-9a-f]{40}$/)
+    assert.ok(isAncestor(root, pin.source, 'HEAD'), 'reference must be in the candidate history')
+    policy.historicalSource.commit = pin.source
     assert.equal(policy.historicalSource.path, 'shaders/tests/fixtures/portable/render-cases.json')
-    const original = execFileSync('git', ['show', `${policy.historicalSource.commit}:${policy.historicalSource.path}`],
-        { cwd: root, maxBuffer: 16 * 1024 * 1024 })
-    assert.equal(crypto.createHash('sha256').update(original).digest('hex'), policy.historicalSource.sha256, 'historical case source changed')
-    for (const commit of policy.cameraChanges) {
-        assert.match(commit, /^[0-9a-f]{40}$/)
-        execFileSync('git', ['merge-base', '--is-ancestor', commit, 'HEAD'], { cwd: root, stdio: 'pipe' })
+    const git = (cwd, ...args) => execFileSync('git', ['--no-replace-objects', ...args],
+        { cwd, maxBuffer: 16 * 1024 * 1024, encoding: 'utf8' })
+    const split = git(root, 'ls-tree', '--name-only', pin.source, '--', 'hub.json').trim() === 'hub.json'
+    const temp = split && fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-reference-'))
+    let historical, referenceIds
+    try {
+        const revision = split ? pinnedCommit(JSON.parse(git(root, 'show', pin.source + ':hub.json'))) : pin.source
+        const repo = split ? await hubRepository(temp, revision) : root
+        if (split) policy.historicalSource.hub = revision
+        const original = git(repo, 'show', revision + ':' + policy.historicalSource.path)
+        assert.equal(crypto.createHash('sha256').update(original).digest('hex'), policy.historicalSource.sha256, 'historical case source changed')
+        historical = JSON.parse(original).cases
+        referenceIds = Object.keys(historical).sort()
+        const sourceIds = split ? treeEffectFileIds(repo, 'definition.json', revision) : treeEffectIds(repo, revision)
+        assert.deepEqual(referenceIds, sourceIds, 'reference cases differ from the published catalog')
+    } finally {
+        if (temp) fs.rmSync(temp, { recursive: true, force: true })
     }
-    const historical = JSON.parse(original).cases
-    assert.equal(new Set(policy.historicalCaseIds).size, policy.historicalCaseIds.length, 'duplicate historical case ID')
-    for (const id of policy.historicalCaseIds) {
-        assert.ok(Object.hasOwn(cases, id) && Object.hasOwn(historical, id) && cases[id] && historical[id], `${id}: missing delivery case`)
-        assert.deepEqual(historical[id].effects, cases[id].effects, `${id}: migrated dependency set changed`)
-        assert.deepEqual(historical[id].resolution, cases[id].resolution, `${id}: migrated dimensions changed`)
-        assert.deepEqual(historical[id].timeline, cases[id].timeline, `${id}: migrated timeline changed`)
-    }
-    // An effect that 2.x moved to another namespace has its 1.x ID in the 1.x
-    // delivery, so its 1.x effects line renders the frozen 1.x case of that ID.
     const baseline = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/catalog-baseline.json'), 'utf8'))
-    const referenceIds = [...baseline.referenceEffectIds]
-    const retiredIds = [...(policy.retiredReferenceIds ?? [])].sort()
-    // Only recorded additions in new namespaces can lack a counterpart.
-    // Keep the one-to-one move check for the entire shared catalog.
+    const ids = Object.keys(cases).sort()
+    assert.deepEqual(ids, baseline.effectIds, 'delivery cases differ from the catalog')
     const originalIds = policy.collectionCommits.flatMap(commit =>
         collectionAdditions(root, commit, baseline.explainedDifferences)).sort()
-    const introducedIds = liveCollectionIds(root, policy, originalIds)
+    const moves = liveCollectionIds(root, policy, originalIds)
+    const introducedIds = originalIds.filter(id => !Object.hasOwn(historical, id) && !Object.hasOwn(historical, moves.get(id) ?? id))
+        .map(id => moves.get(id) ?? id).sort()
     assert.equal(new Set(introducedIds).size, introducedIds.length, 'duplicate catalog additions')
-    assert.deepEqual(Object.keys(cases).sort(), baseline.effectIds, 'delivery cases differ from the catalog')
-    for (const id of introducedIds) {
-        assert.ok(Object.hasOwn(cases, id) && cases[id], `${id}: missing introduced delivery case`)
-        assert.ok(!referenceIds.includes(id) && !Object.hasOwn(historical, id), `${id}: introduced effect has a historical delivery`)
+    const introduced = new Set(introducedIds)
+    for (const id of introduced) {
+        assert.ok(Object.hasOwn(cases, id) && !Object.hasOwn(historical, id), id + ': invalid introduction')
     }
-    const caseIds = { '1.x': Object.keys(cases).filter(id => !introducedIds.includes(id)), '2.x': Object.keys(cases) }
-    const movedIds = pairMovedIds(caseIds['1.x'], referenceIds, retiredIds)
-    const catalogIdOf = Object.fromEntries(Object.entries(movedIds).map(([id, referenceId]) => [referenceId, id]))
-    for (const [id, referenceId] of Object.entries(movedIds)) {
-        const frozen = Object.hasOwn(historical, referenceId) ? historical[referenceId] : undefined
-        assert.ok(frozen, `${referenceId}: missing frozen 1.x case`)
-        assert.ok(frozen.effects.includes(referenceId), `${referenceId}: the frozen 1.x case omits its target`)
-        assert.ok(frozen.effects.every(dependency => referenceIds.includes(dependency)), `${referenceId}: unknown 1.x dependency`)
-        assert.deepEqual(frozen.effects.map(dependency => (Object.hasOwn(catalogIdOf, dependency) ? catalogIdOf[dependency] : dependency)).sort(), [...cases[id].effects].sort(),
-            `${id}: moved dependency set changed`)
-        assert.deepEqual(frozen.resolution, cases[id].resolution, `${id}: moved dimensions changed`)
-        assert.deepEqual(frozen.timeline, cases[id].timeline, `${id}: moved timeline changed`)
+    const caseIds = { reference: ids.filter(id => !introduced.has(id)), candidate: ids }
+    const retiredIds = []
+    const fromTitle = Object.fromEntries([...moves].filter(([id]) => Object.hasOwn(historical, id))
+        .map(([before, after]) => [after, before]))
+    const prior = id => fromTitle[id] ?? id
+    const movedIds = { ...fromTitle, ...pairMovedIds(caseIds.reference.map(prior), referenceIds, retiredIds) }
+    const referenceTarget = id => movedIds[id] ?? id
+    assert.deepEqual(caseIds.reference.map(referenceTarget).sort(), referenceIds, 'incomplete reference mapping')
+    for (const id of caseIds.reference) {
+        const entry = historical[referenceTarget(id)]
+        assert.ok(entry.effects.includes(referenceTarget(id)), id + ': missing reference target')
+        assert.deepEqual([...entry.effects].sort(), cases[id].effects.map(referenceTarget).sort(), id + ': migrated dependency set changed')
+        assert.deepEqual(entry.resolution, cases[id].resolution, id + ': migrated dimensions changed')
+        assert.deepEqual(entry.timeline, cases[id].timeline, id + ': migrated timeline changed')
     }
-    assert.deepEqual(policy.requiredCapability, { capability: 'noisemaker/program-camera', version: 1 })
-    assert.deepEqual(policy.renderers, ['render/meshRender', 'render/pointsBillboardRender', 'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d'])
-    const declaresRequiredCapability = id => {
-        const definition = JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects', id, 'definition.json'), 'utf8'))
-        return Boolean(definition.capabilities?.some(entry => entry.id === policy.requiredCapability.capability &&
-            entry.version === policy.requiredCapability.version))
-    }
-    const referencedIds = [...new Set([...policy.renderers, ...Object.values(cases).flatMap(entry => entry.effects)])]
-    const capableIds = new Set(referencedIds.filter(declaresRequiredCapability))
+    // Both 2.x cores implement the program camera provider. Require a real
+    // presentation for each pairing, including the new namespaces.
     for (const id of policy.renderers) {
-        assert.ok(capableIds.has(id), `${id}: required camera capability is not declared`)
+        const def = JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects', id, 'definition.json')))
+        assert.ok(def.capabilities?.some(entry => entry.id === policy.requiredCapability.capability &&
+            entry.version === policy.requiredCapability.version), id + ': required camera capability is not declared')
     }
-    const dependentIds = Object.keys(cases).filter(id => cases[id].effects.some(dependency => capableIds.has(dependency))).sort()
-    assert.deepEqual(policy.requiredRefusalCaseIds, dependentIds, 'required refusal IDs must equal the required camera capability dependency closure')
-    const requiredRefusals = Object.fromEntries(dependentIds.map(id => [id, policy.requiredCapability]))
-    const caseFor = (effectLine, effectId) => {
-        assert.ok(['1.x', '2.x'].includes(effectLine), 'unknown effect delivery')
-        assert.ok(caseIds[effectLine].includes(effectId), 'unknown delivery case')
-        if (effectLine === '1.x' && Object.hasOwn(movedIds, effectId)) return historical[movedIds[effectId]]
-        return effectLine === '1.x' && policy.historicalCaseIds.includes(effectId) ? historical[effectId] : cases[effectId]
+    const targetFor = (line, id) => {
+        assert.ok(Object.hasOwn(caseIds, line), 'unknown effect delivery')
+        assert.ok(caseIds[line].includes(id), 'unknown delivery case')
+        return line === 'reference' ? referenceTarget(id) : id
     }
-    // The ID of the case's target in the given effect delivery.
-    const targetFor = (effectLine, effectId) => {
-        assert.ok(['1.x', '2.x'].includes(effectLine), 'unknown effect delivery')
-        assert.ok(caseIds[effectLine].includes(effectId), 'unknown delivery case')
-        return effectLine === '1.x' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
-    }
+    const caseFor = (line, id) => (line === 'reference' ? historical : cases)[targetFor(line, id)]
     return {
-        policy, caseFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, requiredRefusals,
+        policy, caseFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, requiredRefusals: {},
         optionsFor(coreLine, effectLine, effectId) {
-            assert.ok(['1.x', '2.x'].includes(coreLine), 'unknown core delivery')
-            const selected = caseFor(effectLine, effectId)
-            const expectedRefusal = coreLine === '1.x' && effectLine === '2.x' && Object.hasOwn(requiredRefusals, effectId) ? requiredRefusals[effectId] : undefined
-            // Reach execution-capability negotiation on a parser that predates
-            // the camera syntax. This is a refusal probe only: it must never
-            // render successfully or stand in for a supported program.
-            const renderCase = expectedRefusal ? { ...selected, dsl: selected.dsl
-                .replace(/^migration [0-9]+\n/gm, '').replace(/^camera\([^\n]*\)\n/gm, '') } : selected
-            // The original core supports host-registered namespaces. Exercise
-            // the published API with the unmodified 2.x program and bundle.
-            const extensionNamespace = coreLine === '1.x' && introducedIds.includes(effectId)
-                ? effectId.split('/')[0] : undefined
-            return { renderCase, expectedRefusal, extensionNamespace }
+            assert.ok(Object.hasOwn(caseIds, coreLine), 'unknown core delivery')
+            const extensionNamespace = coreLine === 'reference' && introduced.has(effectId) ? effectId.split('/')[0] : undefined
+            return { renderCase: caseFor(effectLine, effectId), extensionNamespace }
         },
     }
 }

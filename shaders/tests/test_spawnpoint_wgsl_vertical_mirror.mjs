@@ -70,6 +70,8 @@ export function defaultReferencePath(backend) {
     return path.join(referenceDir, `spawnpoint-${normalized}-3600f.png`)
 }
 
+// The orientation references predate emitter fades and use full coverage.
+// The particle texture tests exercise the time-varying fade envelope.
 const BASE_DSL = `search filter, mixer, points, render, synth
 
 camera(pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2)
@@ -79,7 +81,9 @@ solid()
       stateSize: x256,
       layout: center,
       seed: 11,
-      attrition: 2.26
+      attrition: 2.26,
+      fadeIn: 0,
+      fadeOut: 0
     )
     .life(
       typeCount: 8,

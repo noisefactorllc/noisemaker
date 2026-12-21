@@ -152,9 +152,17 @@ export async function main(argv = process.argv.slice(2)) {
 
     const verifyAll = /^(1|true)$/i.test(process.env.SHADER_PARITY_ALL || '')
     const files = verifyAll ? [] : changedFiles(parsed.files)
-    const effectIds = verifyAll || files.includes('hub.json')
+    const fullCatalog = verifyAll || files.includes('hub.json')
+    const effectIds = fullCatalog
         ? registeredParityEffectIds(repoRoot)
         : affectedParityEffectIds(repoRoot, files)
+    if (fullCatalog) {
+        const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/effects/manifest.json'), 'utf8'))
+        const expected = Object.keys(manifest).sort()
+        if (!expected.length || expected.length !== effectIds.length || expected.some((id, i) => id !== effectIds[i])) {
+            throw new Error('Full parity verification requires the complete prepared Hub catalog and every parity case')
+        }
+    }
     if (effectIds.length === 0) {
         console.log('No changed dual-language shader sources require parity evidence')
         return 0

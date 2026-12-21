@@ -7,88 +7,34 @@ import * as coverage from './portable-presented-frames.mjs'
 
 const ids = ['filter/example', 'synth/example']
 
-test('delivery selection preserves frozen 1.x camera programs and current 2.x programs independently of the core', () => {
+test('both cores exercise the pinned 2.x programs and the current Hub programs', async () => {
     const root = fileURLToPath(new URL('../../', import.meta.url))
-    const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8')).cases
-    const { caseFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, optionsFor, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
-    assert.deepEqual(policy.historicalCaseIds, [
-        'filter/adjust', 'filter/grade', 'filter/invert', 'filter/parallax', 'filter/tint',
-        'mixer/alphaMask', 'mixer/applyMode', 'mixer/blendMode', 'mixer/cellSplit', 'mixer/centerMask',
-        'mixer/distortion', 'mixer/focusBlur', 'mixer/mashup', 'mixer/patternMix', 'mixer/shadow',
-        'mixer/shapeMask', 'mixer/split', 'mixer/thresholdMix', 'mixer/uvRemap',
-        'points/heightGrid', 'render/meshRender', 'render/pointsBillboardRender',
-        'render/pointsRender', 'render/renderLandscape3d',
-        'synth/navierStokes', 'synth/reactionDiffusion', 'synth/remap', 'synth/solid',
-        'synth3d/heightmap3d',
-    ])
-    assert.deepEqual(retiredIds, [
-        'classicNoisedeck/caustic', 'classicNoisedeck/cellNoise', 'classicNoisedeck/moodscape',
-        'classicNoisedeck/noise', 'classicNoisedeck/noise3d', 'classicNoisedeck/shapes', 'classicNoisedeck/splat',
-    ])
-    assert.deepEqual(movedIds, {
-        'filter/cellRefract': 'classicNoisedeck/cellRefract', 'filter/kaleido': 'classicNoisedeck/kaleido',
-        'filter/refract': 'classicNoisedeck/refract', 'mixer/coalesce': 'classicNoisedeck/coalesce',
-        'mixer/composite': 'classicNoisedeck/composite',
+    const cases = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url))).cases
+    const { caseFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, optionsFor, requiredRefusals } = await prepareDeliveryCases(root, cases)
+    assert.deepEqual(retiredIds, [])
+    assert.deepEqual(requiredRefusals, {})
+    assert.deepEqual(movedIds, referenceIds.includes('tiles/facetedHexagons') ? {} : {
+        'tiles/facetedHexagons': 'tiles/hexagonalCrystals',
+        'tiles/staggeredSpheres': 'tiles/sphereStrings',
     })
-    assert.deepEqual(introducedIds, Object.keys(cases).filter(id => /^(abstract|clouds|flows|fractals|materials|nano|retro|tiles|vj)\//.test(id)).sort())
-    for (const ns of ['abstract', 'clouds', 'flows', 'fractals', 'materials', 'nano', 'retro', 'tiles', 'vj']) {
-        assert.equal(introducedIds.filter(id => id.startsWith(ns + '/')).length, 100, ns)
-    }
-    assert.deepEqual(caseIds['2.x'].sort(), Object.keys(cases).sort())
-    assert.deepEqual([...caseIds['1.x'].map(id => targetFor('1.x', id)), ...retiredIds].sort(), [...referenceIds].sort())
-    const capableIds = new Set(Object.keys(cases).filter(id => {
-        const definition = JSON.parse(fs.readFileSync(`${root}shaders/effects/${id}/definition.json`, 'utf8'))
-        return definition.capabilities?.some(entry => entry.id === policy.requiredCapability.capability &&
-            entry.version === policy.requiredCapability.version)
-    }))
-    const expectedRefusalIds = Object.keys(cases).filter(id => cases[id].effects.some(dependency => capableIds.has(dependency))).sort()
-    const rendererClosureIds = [...introducedIds.filter(id => id.startsWith('flows/')),
-        'points/attractor', 'points/buddhabrot', 'points/dla',
-        'points/flock', 'points/flow', 'points/heightGrid', 'points/hydraulic', 'points/lenia', 'points/life',
-        'points/physarum', 'points/physical', 'render/meshRender', 'render/pointsBillboardRender', 'render/pointsEmit',
-        'render/pointsRender', 'render/renderLandscape3d', 'render/renderLit3d', 'synth3d/flythrough3d',
-        'synth3d/fractal3d', 'synth3d/heightmap3d']
-    for (const id of rendererClosureIds) assert.ok(expectedRefusalIds.includes(id), `${id}: renderer closure missing`)
-    assert.ok(!expectedRefusalIds.includes('materials/mohair'), 'effect without camera capability must remain supported')
-    assert.deepEqual(Object.keys(requiredRefusals), expectedRefusalIds)
-    for (const id of Object.keys(cases)) {
-        assert.equal(caseFor('2.x', id), cases[id])
-        assert.equal(targetFor('2.x', id), id)
-        if (introducedIds.includes(id)) {
-            assert.throws(() => caseFor('1.x', id), /unknown/)
-            assert.throws(() => targetFor('1.x', id), /unknown/)
-            for (const core of ['1.x', '2.x']) {
-                assert.throws(() => optionsFor(core, '1.x', id), /unknown/)
-                const selected = optionsFor(core, '2.x', id)
-                if (core === '1.x' && Object.hasOwn(requiredRefusals, id)) {
-                    assert.deepEqual(selected.expectedRefusal, policy.requiredCapability)
-                    assert.doesNotMatch(selected.renderCase.dsl, /^camera\(/m)
-                } else {
-                    assert.equal(selected.renderCase, cases[id])
-                    assert.equal(selected.expectedRefusal, undefined)
-                }
-                assert.equal(selected.extensionNamespace, core === '1.x' ? id.split('/')[0] : undefined)
-            }
-        } else if (Object.hasOwn(movedIds, id)) {
-            assert.equal(targetFor('1.x', id), movedIds[id])
-            assert.ok(caseFor('1.x', id).effects.includes(movedIds[id]))
-            assert.ok(!caseFor('1.x', id).effects.includes(id))
-            assert.notEqual(caseFor('1.x', id).dsl, cases[id].dsl)
-        } else if (policy.historicalCaseIds.includes(id)) {
-            assert.notEqual(caseFor('1.x', id).dsl, cases[id].dsl)
-            assert.doesNotMatch(caseFor('1.x', id).dsl, /^migration |^camera\(/m)
-        } else assert.equal(caseFor('1.x', id), cases[id])
-        for (const core of ['1.x', '2.x']) for (const effects of ['1.x', '2.x'].filter(line => caseIds[line].includes(id))) {
-            const selected = optionsFor(core, effects, id)
-            const refuses = core === '1.x' && effects === '2.x' && Object.hasOwn(requiredRefusals, id)
-            assert.equal(Boolean(selected.expectedRefusal), refuses)
-            if (refuses) {
-                assert.equal(selected.renderCase.dsl, cases[id].dsl.replace(/^migration [0-9]+\n/gm, '').replace(/^camera\([^\n]*\)\n/gm, ''))
-            } else assert.equal(selected.renderCase, caseFor(effects, id))
+    assert.deepEqual(introducedIds, Object.keys(cases).filter(id => !referenceIds.includes(id) && /^(abstract|clouds|flows|fractals|materials|nano|retro)\//.test(id)).sort())
+    assert.deepEqual(caseIds.reference.map(id => targetFor('reference', id)).sort(), referenceIds)
+    assert.deepEqual(caseIds.candidate, Object.keys(cases).sort())
+    for (const id of introducedIds) assert.throws(() => caseFor('reference', id), /unknown/)
+    for (const line of coverage.DELIVERY_LINES) for (const id of caseIds[line]) {
+        const program = caseFor(line, id)
+        assert.ok(program.effects.includes(targetFor(line, id)))
+        if (line === 'candidate') assert.equal(program, cases[id])
+        else assert.notEqual(program, cases[id])
+        for (const core of coverage.DELIVERY_LINES) {
+            const selection = optionsFor(core, line, id)
+            assert.equal(selection.renderCase, program)
+            assert.equal(selection.expectedRefusal, undefined)
+            assert.equal(selection.extensionNamespace, core === 'reference' && introducedIds.includes(id) ? id.split('/')[0] : undefined)
         }
     }
     assert.throws(() => caseFor('future', ids[0]), /unknown/)
-    assert.throws(() => caseFor('1.x', 'unknown/effect'), /unknown/)
+    assert.throws(() => caseFor('reference', 'unknown/effect'), /unknown/)
     assert.throws(() => targetFor('future', ids[0]), /unknown/)
 })
 
@@ -108,19 +54,19 @@ test('the delivery matrix rejects invented, missing, duplicated or misclassified
     }
 })
 
-test('delivery rejects omitting a standalone effect that declares the required camera capability', t => {
+test('delivery rejects a missing camera provider on the native renderers', async t => {
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const policyPath = fileURLToPath(new URL('./fixtures/portable/delivery-migrations.json', import.meta.url))
     const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'))
     const { cases } = JSON.parse(fs.readFileSync(new URL('./fixtures/portable/render-cases.json', import.meta.url), 'utf8'))
     const read = fs.readFileSync
-    policy.requiredRefusalCaseIds = policy.requiredRefusalCaseIds.filter(id => id !== 'clouds/apertureAtMidnight')
+    policy.requiredCapability.version += 1
     t.mock.method(fs, 'readFileSync', (file, ...args) =>
         file === policyPath ? JSON.stringify(policy) : read(file, ...args))
-    assert.throws(() => prepareDeliveryCases(root, cases), /required refusal IDs/)
+    await assert.rejects(() => prepareDeliveryCases(root, cases), /required camera capability/)
 })
 
-test('delivery rejects an invalid collection rename even when the current cases already match', t => {
+test('delivery rejects an invalid collection rename even when the current cases already match', async t => {
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const policyPath = fileURLToPath(new URL('./fixtures/portable/delivery-migrations.json', import.meta.url))
     const policy = JSON.parse(fs.readFileSync(policyPath, 'utf8'))
@@ -129,7 +75,7 @@ test('delivery rejects an invalid collection rename even when the current cases 
     t.mock.method(fs, 'readFileSync', (file, ...args) =>
         file === policyPath ? JSON.stringify(policy) : read(file, ...args))
     policy.collectionRenameCommit = 'HEAD'
-    assert.throws(() => prepareDeliveryCases(root, cases), /collectionRenameCommit/)
+    await assert.rejects(() => prepareDeliveryCases(root, cases), /collectionRenameCommit/)
 })
 
 test('collection renames preserve exactly one title and shader set in each namespace', () => {
@@ -155,24 +101,24 @@ test('collection renames preserve exactly one title and shader set in each names
     ]) assert.throws(() => renamedCollectionIds(ids, removed, added), reason)
 })
 
-test('moved effects pair one to one with the 1.x ID of the same effect', () => {
+test('moved effects pair one to one with the reference ID of the same effect', () => {
     assert.deepEqual(pairMovedIds(['filter/a', 'synth/b'], ['classic/a', 'synth/b']), { 'filter/a': 'classic/a' })
     assert.deepEqual(pairMovedIds(['synth/b'], ['synth/b']), {})
-    assert.throws(() => pairMovedIds(['filter/new', 'synth/b'], ['synth/b']), /no single 1\.x ID/)
-    assert.throws(() => pairMovedIds(['filter/a'], ['classic/a', 'other/a']), /no single 1\.x ID/)
+    assert.throws(() => pairMovedIds(['filter/new', 'synth/b'], ['synth/b']), /no single reference ID/)
+    assert.throws(() => pairMovedIds(['filter/a'], ['classic/a', 'other/a']), /no single reference ID/)
     assert.throws(() => pairMovedIds(['synth/b'], ['classic/gone', 'synth/b']), /without a catalog counterpart/)
     assert.deepEqual(pairMovedIds(['synth/b'], ['classic/gone', 'synth/b'], ['classic/gone']), {})
-    assert.throws(() => pairMovedIds(['synth/b'], ['synth/b'], ['classic/gone']), /not in the 1\.x delivery/)
+    assert.throws(() => pairMovedIds(['synth/b'], ['synth/b'], ['classic/gone']), /not in the reference delivery/)
     assert.throws(() => pairMovedIds(['synth/b'], ['synth/b'], ['synth/b']), /still in the 2\.x catalog/)
 })
 function report() {
-    const deliveries = Object.fromEntries(['1.x', '2.x'].map((line, index) => [line, {
+    const deliveries = Object.fromEntries(['reference', 'candidate'].map((line, index) => [line, {
         source: String(index + 1).repeat(40), coreSha256: String(index + 1).repeat(64),
         effectSha256: Object.fromEntries(ids.map(id => [id, String(index + 3).repeat(64)])),
     }]))
-    deliveries['1.x'].version = '1.5.37'
+    deliveries['reference'].version = '2.0.0-pre.37'
     return { expectedEffectIds: ids, deliveries, skipped: [], failed: [],
-        observations: ['1.x', '2.x'].flatMap(coreLine => ['1.x', '2.x'].flatMap(effectLine =>
+        observations: ['reference', 'candidate'].flatMap(coreLine => ['reference', 'candidate'].flatMap(effectLine =>
             ['webgl2', 'webgpu'].flatMap(backend => ids.map(effectId => ({
                 mode: 'bundles', scenario: 'catalog', coreLine, effectLine, backend, effectId, status: 'passed',
                 coreSha256: deliveries[coreLine].coreSha256,
@@ -180,7 +126,7 @@ function report() {
                 gpu: 'qualified GPU', frames: [0, 1], presentedFrames: 2, targetPasses: 2,
                 captures: [0, 1].map(frame => ({ frame, time: frame / 600, width: 2, height: 1,
                     finiteSamples: 8, presentCount: 1, targetPassCount: 1, nonzeroRgbPixels: 2,
-                    sha256: ({ '1.x/1.x': 'a', '1.x/2.x': 'b', '2.x/1.x': 'c', '2.x/2.x': 'd' })[`${coreLine}/${effectLine}`].repeat(64) })),
+                    sha256: ({ 'reference/reference': 'a', 'reference/candidate': 'b', 'candidate/reference': 'c', 'candidate/candidate': 'd' })[`${coreLine}/${effectLine}`].repeat(64) })),
             }))))),
     }
 }
@@ -193,10 +139,10 @@ test('delivery coverage independently qualifies pairings with different effect a
 test('a new effect must render with both cores on both backends from its actual delivery', () => {
     const r = report()
     const options = { introducedEffectIds: [ids[0]] }
-    delete r.deliveries['1.x'].effectSha256[ids[0]]
-    r.observations = r.observations.filter(o => o.effectLine === '2.x' || o.effectId !== ids[0])
+    delete r.deliveries['reference'].effectSha256[ids[0]]
+    r.observations = r.observations.filter(o => o.effectLine === 'candidate' || o.effectId !== ids[0])
     for (const o of r.observations) {
-        if (o.effectId === ids[0] && o.coreLine === '1.x') o.registeredNamespace = 'filter'
+        if (o.effectId === ids[0] && o.coreLine === 'reference') o.registeredNamespace = 'filter'
     }
     assert.doesNotThrow(() => coverage.validateDeliveryCoverage(r, ids, {}, options))
     assert.throws(() => coverage.validateDeliveryCoverage(r, ids), /ID set/)
@@ -204,7 +150,7 @@ test('a new effect must render with both cores on both backends from its actual 
         const missing = { ...r, observations: r.observations.filter(item => item !== o) }
         assert.throws(() => coverage.validateDeliveryCoverage(missing, ids, {}, options), /ID set/)
     }
-    const legacy = r.observations.find(o => o.coreLine === '1.x' && o.effectId === ids[0])
+    const legacy = r.observations.find(o => o.coreLine === 'reference' && o.effectId === ids[0])
     delete legacy.registeredNamespace
     assert.throws(() => coverage.validateDeliveryCoverage(r, ids, {}, options), /extension namespace/)
 })
@@ -212,7 +158,7 @@ test('a new effect must render with both cores on both backends from its actual 
 function refusalReport() {
     const r = report()
     for (const observation of r.observations) {
-        if (observation.coreLine !== '1.x' || observation.effectLine !== '2.x' || observation.effectId !== ids[0]) continue
+        if (observation.coreLine !== 'reference' || observation.effectLine !== 'candidate' || observation.effectId !== ids[0]) continue
         Object.assign(observation, { status: 'refused', frames: [], captures: [], presentedFrames: 0,
             targetPasses: 0, executedPasses: 0, presentations: 0, renderAttempts: 1,
             refusal: { code: 'ERR_PORTABLE_EXECUTION_CAPABILITY', capability: 'noisemaker/program-camera', version: 1, uniform: 'viewMatrix' } })
@@ -248,7 +194,7 @@ test('delivery coverage rejects an undeclared refusal and unexpected success', (
 })
 
 for (const [name, mutate, pattern] of [
-    ['a missing pairing', r => { r.observations = r.observations.filter(o => o.coreLine !== '1.x' || o.effectLine !== '2.x') }, /ID set/],
+    ['a missing pairing', r => { r.observations = r.observations.filter(o => o.coreLine !== 'reference' || o.effectLine !== 'candidate') }, /ID set/],
     ['a missing backend observation', r => { r.observations.pop() }, /ID set/],
     ['a duplicated identity at the same total', r => { r.observations[1] = r.observations[0] }, /duplicate/],
     ['an unknown core line', r => { r.observations[0].coreLine = 'future' }, /line/],
@@ -257,13 +203,13 @@ for (const [name, mutate, pattern] of [
     ['a target from the wrong effect delivery', r => { r.observations[0].effectSha256[ids[0]] = 'f'.repeat(64) }, /effect.*digest/i],
     ['an unobserved target bundle', r => { r.observations[0].effectSha256 = {} }, /target bundle/],
     ['a dependency from the wrong delivery', r => { r.observations[0].effectSha256[ids[1]] = 'f'.repeat(64) }, /effect.*digest/i],
-    ['a skipped supported pairing', r => { r.skipped.push('1.x/2.x') }, /skipped/],
-    ['a failed supported pairing', r => { r.failed.push('2.x/1.x') }, /failed/],
+    ['a skipped supported pairing', r => { r.skipped.push('reference/candidate') }, /skipped/],
+    ['a failed supported pairing', r => { r.failed.push('candidate/reference') }, /failed/],
     ['counts without raw finite samples', r => { r.observations[0].captures[0].finiteSamples = 0 }, /finite/],
     ['a pairing using different capture times', r => { r.observations[0].captures[1].time = 2 }, /timeline/],
     ['GPU substitution', r => { r.observations[0].gpu = 'other GPU' }, /GPU/],
-    ['a changed delivery identity set', r => { delete r.deliveries['1.x'].effectSha256[ids[1]] }, /ID set/],
-    ['an unidentified source', r => { delete r.deliveries['2.x'].source }, /source/],
+    ['a changed delivery identity set', r => { delete r.deliveries['reference'].effectSha256[ids[1]] }, /ID set/],
+    ['an unidentified source', r => { delete r.deliveries['candidate'].source }, /source/],
 ]) {
     test(`delivery coverage refuses ${name}`, () => {
         assert.equal(typeof coverage.validateDeliveryCoverage, 'function', 'delivery coverage validator must exist')
@@ -272,20 +218,20 @@ for (const [name, mutate, pattern] of [
     })
 }
 
-// ids[0] moved to its catalog namespace in 2.x. The 1.x delivery and the
-// 1.x effects line keep its 1.x ID.
+// ids[0] moved to its catalog namespace in 2.x. The reference delivery and the
+// reference effects line keep its reference ID.
 const moved = { [ids[0]]: 'classic/example' }
 function movedReport() {
     const r = report()
     const toLine = (line, digests) => Object.fromEntries(Object.entries(digests).map(([id, digest]) =>
-        [line === '1.x' && Object.hasOwn(moved, id) ? moved[id] : id, digest]))
+        [line === 'reference' && Object.hasOwn(moved, id) ? moved[id] : id, digest]))
     r.casePolicy = { movedEffectIds: moved }
-    r.deliveries['1.x'].effectSha256 = toLine('1.x', r.deliveries['1.x'].effectSha256)
+    r.deliveries['reference'].effectSha256 = toLine('reference', r.deliveries['reference'].effectSha256)
     for (const observation of r.observations) observation.effectSha256 = toLine(observation.effectLine, observation.effectSha256)
     return r
 }
 
-test('delivery coverage takes a moved effect from its 1.x ID in the 1.x effect delivery', () => {
+test('delivery coverage takes a moved effect from its reference ID in the reference effect delivery', () => {
     assert.doesNotThrow(() => coverage.validateDeliveryCoverage(movedReport(), ids))
     const r = movedReport(); delete r.casePolicy
     assert.doesNotThrow(() => coverage.validateDeliveryCoverage(r, ids, {}, { movedEffectIds: moved }))
@@ -293,16 +239,16 @@ test('delivery coverage takes a moved effect from its 1.x ID in the 1.x effect d
 
 for (const [name, mutate, pattern, options] of [
     ['a moved effect without its move policy', r => { delete r.casePolicy }, /ID set/],
-    ['a 1.x delivery under the catalog ID', r => {
-        const digests = r.deliveries['1.x'].effectSha256
+    ['a reference delivery under the catalog ID', r => {
+        const digests = r.deliveries['reference'].effectSha256
         digests[ids[0]] = digests[moved[ids[0]]]; delete digests[moved[ids[0]]]
     }, /ID set/],
-    ['a 1.x observation without the 1.x target', r => {
-        const o = r.observations.find(item => item.effectLine === '1.x' && item.effectId === ids[0])
+    ['a reference observation without the reference target', r => {
+        const o = r.observations.find(item => item.effectLine === 'reference' && item.effectId === ids[0])
         o.effectSha256 = { [ids[0]]: o.effectSha256[moved[ids[0]]] }
     }, /target bundle/],
     ['a move of an unknown ID', () => {}, /unknown ID/, { movedEffectIds: { ...moved, 'filter/unknown': 'classic/unknown' } }],
-    ['a 1.x ID that is also a catalog ID', () => {}, /also a catalog ID/, { movedEffectIds: { [ids[0]]: ids[1] } }],
+    ['a reference ID that is also a catalog ID', () => {}, /also a catalog ID/, { movedEffectIds: { [ids[0]]: ids[1] } }],
 ]) {
     test(`delivery coverage refuses ${name}`, () => {
         const r = movedReport(); mutate(r)
@@ -312,20 +258,20 @@ for (const [name, mutate, pattern, options] of [
 
 function particleDeliveryReport() {
     const pIds = ['points/dla', 'synth/solid']
-    const deliveries = Object.fromEntries(['1.x', '2.x'].map((line, index) => [line, {
+    const deliveries = Object.fromEntries(['reference', 'candidate'].map((line, index) => [line, {
         source: String(index + 1).repeat(40), coreSha256: String(index + 1).repeat(64),
         effectSha256: Object.fromEntries(pIds.map(id => [id, String(index + 3).repeat(64)])),
     }]))
-    deliveries['1.x'].version = '1.5.39'
+    deliveries['reference'].version = '2.0.0-pre.39'
     const frames = [0, 1, 2, 12]
     return {
         expectedEffectIds: pIds,
         casePolicy: { particleDepositCaseIds: ['points/dla'] },
         deliveries, skipped: [], failed: [],
-        observations: ['1.x', '2.x'].flatMap(coreLine => ['1.x', '2.x'].flatMap(effectLine =>
+        observations: ['reference', 'candidate'].flatMap(coreLine => ['reference', 'candidate'].flatMap(effectLine =>
             ['webgl2', 'webgpu'].flatMap(backend => pIds.map(effectId => {
                 const isParticle = effectId === 'points/dla'
-                const isRefused = coreLine === '1.x' && effectLine === '2.x' && isParticle
+                const isRefused = coreLine === 'reference' && effectLine === 'candidate' && isParticle
                 if (isRefused) {
                     return {
                         mode: 'bundles', scenario: 'catalog', coreLine, effectLine, backend, effectId, status: 'refused',
@@ -336,7 +282,7 @@ function particleDeliveryReport() {
                         refusal: { code: 'ERR_PORTABLE_EXECUTION_CAPABILITY', capability: 'noisemaker/program-camera', version: 1, uniform: 'projectionMatrix' },
                     }
                 }
-                const digestChar = ({ '1.x/1.x': 'a', '1.x/2.x': 'b', '2.x/1.x': 'c', '2.x/2.x': 'd' })[`${coreLine}/${effectLine}`]
+                const digestChar = ({ 'reference/reference': 'a', 'reference/candidate': 'b', 'candidate/reference': 'c', 'candidate/candidate': 'd' })[`${coreLine}/${effectLine}`]
                 const base = {
                     mode: 'bundles', scenario: 'catalog', coreLine, effectLine, backend, effectId, status: 'passed',
                     coreSha256: deliveries[coreLine].coreSha256,
@@ -399,7 +345,7 @@ test('portable-delivery-cases rejects duplicate IDs, sparse/inherited collection
     const read = name => JSON.parse(fs.readFileSync(new URL('./fixtures/portable/' + name + '.json', import.meta.url), 'utf8'))
 
     assert.throws(() => pairMovedIds(['vj/foo', 'vj/foo'], ['synth/foo']), /duplicate catalog ID/)
-    assert.throws(() => pairMovedIds(['vj/foo'], ['synth/foo', 'synth/foo']), /duplicate 1\.x reference ID/)
+    assert.throws(() => pairMovedIds(['vj/foo'], ['synth/foo', 'synth/foo']), /duplicate reference ID/)
 
     const [commit] = read('delivery-migrations').collectionCommits
     const changes = read('catalog-baseline').explainedDifferences.filter(item => item.commit === commit)

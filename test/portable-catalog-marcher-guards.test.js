@@ -189,6 +189,9 @@ test('generate-marcher-shaders rejects inherited recipe fields, sparse sections,
     assert.throws(() => marcher.parseMarcherArgs(['--out-dir', 'bad\0dir']), /NUL/)
     assert.throws(() => marcher.parseMarcherArgs(['--bogus']), /Unknown/)
 
+    assert.throws(() => marcher.parseMarcherArgs([]), /--out-dir/)
+    assert.throws(() => marcher.parseMarcherArgs(['--out-dir', new URL('../', import.meta.url).pathname]), /--out-dir/)
+    assert.equal(marcher.parseMarcherArgs(['--check']).checkOnly, true)
     const parsed = marcher.parseMarcherArgs(['--check', '--out-dir=tmp-out'])
     assert.equal(parsed.checkOnly, true)
     assert.equal(parsed.outDir, path.resolve('tmp-out'))

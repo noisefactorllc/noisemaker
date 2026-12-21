@@ -25,7 +25,7 @@ test('each delivered catalog renders with both cores on both backends', { timeou
     const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
     assert.match(pinned.version, /^2\./, 'A 2.x delivery reference is required before loading comparison effects')
     const { ids, cases } = preparePresentedCatalog(root)
-    const { optionsFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, requiredRefusals, policy } = prepareDeliveryCases(root, cases)
+    const { optionsFor, targetFor, movedIds, retiredIds, referenceIds, introducedIds, caseIds, requiredRefusals, policy } = await prepareDeliveryCases(root, cases)
     const depositIds = particleDepositCaseIds(cases)
     assert.ok(process.env.NOISEMAKER_BUNDLES, 'NOISEMAKER_BUNDLES must name the candidate CI artifact')
     assert.ok(process.env.NOISEMAKER_PORTABLE_REPORT_DIR, 'NOISEMAKER_PORTABLE_REPORT_DIR must name the evidence directory')
@@ -43,18 +43,17 @@ test('each delivered catalog renders with both cores on both backends', { timeou
     try {
         verifyMergedDeliveryReference(root, pinned, source, process.env.NOISEMAKER_RUN_CREATED_AT)
         const reference = await fetchDeliveryReference(referenceDirectory, { expectedIds: referenceIds, ...pinned })
-        execFileSync('git', ['merge-base', '--is-ancestor', reference.source, 'origin/main'], { cwd: root, stdio: 'pipe' })
-        const directories = { '1.x': referenceDirectory, '2.x': candidate }
-        const lineIds = { '1.x': referenceIds, '2.x': ids }
+        const directories = { 'reference': referenceDirectory, 'candidate': candidate }
+        const lineIds = { 'reference': referenceIds, 'candidate': ids }
         for (const line of DELIVERY_LINES) {
             const directory = directories[line]
-            const manifestRel = line === '2.x' ? 'effects/manifest.json' : 'shaders/effects/manifest.json'
-            const unexpectedRel = line === '2.x' ? 'shaders/effects/manifest.json' : 'effects/manifest.json'
+            const manifestRel = 'effects/manifest.json'
+            const unexpectedRel = 'shaders/effects/manifest.json'
             assert.ok(!fs.existsSync(path.join(directory, unexpectedRel)), `${line}: unexpected duplicate manifest at ${unexpectedRel}`)
             const manifest = JSON.parse(fs.readFileSync(path.join(directory, manifestRel), 'utf8'))
             assert.deepEqual(Object.keys(manifest).sort(), [...lineIds[line]].sort(), `${line}: delivered manifest ID set differs from the catalog`)
             report.deliveries[line] = {
-                ...(line === '1.x' ? reference : { source }),
+                ...(line === 'reference' ? reference : { source }),
                 coreSha256: fileHash(path.join(directory, 'shaders/noisemaker-shaders-core.esm.js')),
                 effectSha256: Object.fromEntries(lineIds[line].map(id => [id, fileHash(path.join(directory, 'effects', `${id}.js`))])),
             }
@@ -92,7 +91,7 @@ test('each delivered catalog renders with both cores on both backends', { timeou
                             }
                             particleDepositControl = buildParticleDepositControl({ dsl: controlDsl, control, rawCaptures, controlPixels })
                         }
-                        const frozen = effectLine === '1.x' && (policy.historicalCaseIds.includes(effectId) || Object.hasOwn(movedIds, effectId))
+                        const frozen = effectLine === 'reference'
                         const observation = { ...rendered, effectId, coreLine, effectLine,
                             caseSource: frozen ? policy.historicalSource.commit : source,
                             inputDsl: selected.renderCase.dsl, refusalProbe: Boolean(selected.expectedRefusal),

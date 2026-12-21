@@ -100,6 +100,28 @@ test('source hashes use the same case-sensitive POSIX order on Windows and POSIX
     assert.equal(results[1].effectHash, results[0].effectHash, 'effect-only hashes must use the same source ordering')
 })
 
+test('shared shaders invalidate the declaring effect and all dependent parity cases', t => {
+    const { root, write, ids, c } = fixture(t)
+    const file = 'shaders/shared/hash.glsl'
+    const definition = 'shaders/effects/synth/other/definition.json'
+    write(definition, { includes: ['shared/hash.glsl'] })
+    write(file, 'float seed = 1.;')
+    write('shaders/effects/filter/example/parity-case.json', { effects: ids.slice(0, 2) })
+    const both = { effects: ids.slice(0, 2) }
+    const parent = computeParitySourceHash(root, both)
+    const single = computeEffectSourceHash(root, ids[1])
+    const unrelated = computeParitySourceHash(root, c)
+    write(file, 'float seed = 2.;')
+    assert.notEqual(computeParitySourceHash(root, both), parent)
+    assert.notEqual(computeEffectSourceHash(root, ids[1]), single)
+    assert.equal(computeParitySourceHash(root, c), unrelated)
+    assert.deepEqual(affectedParityEffectIds(root, [file]), ids.slice(0, 2))
+    fs.unlinkSync(path.join(root, file))
+    assert.throws(() => computeParitySourceHash(root, both), /hash.glsl/)
+    write(definition, { includes: ['shared/../outside.glsl'] })
+    assert.throws(() => computeParitySourceHash(root, both), /includes/)
+})
+
 test('canonical JSON ignores formatting but preserves ordered declarations', t => {
     const f = fixture(t)
     const file = 'shaders/effects/filter/example/definition.json'

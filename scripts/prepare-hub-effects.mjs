@@ -62,6 +62,13 @@ async function fetchCommit(repo, commit) {
     }
 }
 
+export async function hubRepository(temp, commit) {
+    if (process.env.NOISEMAKER_HUB_REPO) return process.env.NOISEMAKER_HUB_REPO
+    const repo = path.join(temp, 'objects.git')
+    await fetchCommit(repo, commit)
+    return repo
+}
+
 function extractInputs(repo, commit, stage) {
     if (git(repo, 'rev-parse', '--verify', `${commit}^{commit}`).toString().trim() !== commit) {
         throw new Error('The Hub pin must identify a commit')
@@ -148,13 +155,15 @@ function verifyInstalled(stage, destination, names) {
     }
 }
 
-function previousPin(commit) {
+function* previousPins(commit) {
+    const seen = new Set([commit])
     const history = git(root, 'log', '--first-parent', '--format=%H', '--', 'hub.json').toString().trim()
     for (const revision of history.split('\n').filter(Boolean)) {
         const pin = pinnedCommit(JSON.parse(git(root, 'show', `${revision}:hub.json`)))
-        if (pin !== commit) return pin
+        if (seen.has(pin)) continue
+        seen.add(pin)
+        yield pin
     }
-    return null
 }
 
 function placeInput(source, target) {
@@ -191,11 +200,19 @@ export async function installCatalog(stage, destination, loadPrevious) {
         }
     }
 
-    const previous = await loadPrevious()
-    if (!previous) throw new Error('Refusing to overwrite Hub inputs without a previous Hub pin')
-    verifyInstalled(previous, destination, shared)
-    await generateCatalog(previous)
-    verifyInstalled(previous, destination)
+    // A developer may have skipped several pins. Only replace a complete
+    // catalog that matches one revision, including its generated wrappers.
+    let previous
+    for await (const candidate of loadPrevious()) {
+        const includes = planInputs(candidate, destination, shared)
+        if (includes.changed.length || includes.missing.length) continue
+        await generateCatalog(candidate)
+        const plan = planInputs(candidate, destination)
+        if (plan.changed.length || plan.missing.length) continue
+        previous = candidate
+        break
+    }
+    if (!previous) throw new Error('Refusing to overwrite Hub inputs without a matching previous Hub pin')
 
     // Keep the originals on the same filesystem until every replacement verifies.
     const temp = fs.mkdtempSync(path.join(destination, 'shaders', '.hub-refresh-'))
@@ -285,18 +302,17 @@ export async function prepareHubEffects(mode = null, ids = [], { parityDirectory
     if (git(root, 'ls-files', '--', ...inputs).length) throw new Error('Hub inputs must not be tracked by the engine')
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-hub-'))
     try {
-        const local = process.env.NOISEMAKER_HUB_REPO
-        const repo = local || path.join(temp, 'objects.git')
-        if (!local) await fetchCommit(repo, commit)
+        const repo = await hubRepository(temp, commit)
         const stage = path.join(temp, 'catalog')
         extractInputs(repo, commit, stage)
-        await installCatalog(stage, root, async () => {
-            const prior = previousPin(commit)
-            if (!prior) return null
-            if (!local) await fetchCommit(repo, prior)
-            const previous = path.join(temp, 'previous')
-            extractInputs(repo, prior, previous)
-            return previous
+        await installCatalog(stage, root, async function* () {
+            for (const prior of previousPins(commit)) {
+                await hubRepository(temp, prior)
+                const previous = path.join(temp, prior)
+                extractInputs(repo, prior, previous)
+                yield previous
+                fs.rmSync(previous, { recursive: true })
+            }
         })
         log(`Prepared effects from Hub ${commit}`)
         const effectsRoot = path.join(root, effects)

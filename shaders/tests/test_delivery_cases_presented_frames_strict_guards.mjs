@@ -12,11 +12,11 @@ import {
     validateExecutionRefusal,
 } from './portable-presented-frames.mjs'
 
-test('portable-delivery-cases validates root path, cases object, and namespace/name IDs', () => {
-    assert.throws(() => prepareDeliveryCases('', {}), TypeError)
-    assert.throws(() => prepareDeliveryCases('/tmp/bad\0root', {}), TypeError)
-    assert.throws(() => prepareDeliveryCases('/tmp/valid', null), TypeError)
-    assert.throws(() => prepareDeliveryCases('/tmp/valid', []), TypeError)
+test('portable-delivery-cases validates root path, cases object, and namespace/name IDs', async () => {
+    await assert.rejects(() => prepareDeliveryCases('', {}), TypeError)
+    await assert.rejects(() => prepareDeliveryCases('/tmp/bad\0root', {}), TypeError)
+    await assert.rejects(() => prepareDeliveryCases('/tmp/valid', null), TypeError)
+    await assert.rejects(() => prepareDeliveryCases('/tmp/valid', []), TypeError)
 
     assert.throws(() => pairMovedIds([123], ['synth/noise']), TypeError)
     assert.throws(() => pairMovedIds(['malformed'], ['synth/noise']), RangeError)
@@ -27,10 +27,10 @@ test('portable-delivery-cases validates root path, cases object, and namespace/n
     const thisFile = fileURLToPath(import.meta.url)
     assert.throws(() => collectionAdditions('/tmp/does-not-exist-delivery-cases', '0'.repeat(40), []), /root path does not exist/)
     assert.throws(() => collectionAdditions(thisFile, '0'.repeat(40), []), /root path must be a directory/)
-    assert.throws(() => prepareDeliveryCases('/tmp/does-not-exist-delivery-cases', {}), /root path does not exist/)
-    assert.throws(() => prepareDeliveryCases(thisFile, {}), /root path must be a directory/)
-    assert.throws(() => prepareDeliveryCases(thisFile, { 'synth/noise': null }), TypeError)
-    assert.throws(() => prepareDeliveryCases(thisFile, { 'synth/noise': [] }), TypeError)
+    await assert.rejects(() => prepareDeliveryCases('/tmp/does-not-exist-delivery-cases', {}), /root path does not exist/)
+    await assert.rejects(() => prepareDeliveryCases(thisFile, {}), /root path must be a directory/)
+    await assert.rejects(() => prepareDeliveryCases(thisFile, { 'synth/noise': null }), TypeError)
+    await assert.rejects(() => prepareDeliveryCases(thisFile, { 'synth/noise': [] }), TypeError)
 
     const memberA = { id: 'vj/a', name: 'Alpha', shaders: ['glsl:1'] }
     const memberB = { id: 'vj/b', name: 'Alpha', shaders: ['glsl:1'] }

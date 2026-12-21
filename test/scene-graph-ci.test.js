@@ -202,7 +202,7 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
     assert.match(gpuBundles, new RegExp(`run: node --test --test-concurrency=1 shaders/tests/test_portable_${suite}\\.mjs`))
   }
   assert.match(gpuBundles, /NOISEMAKER_BUNDLES: \$\{\{ runner\.temp \}\}\/bundles/)
-  assert.match(gpuBundles, /fetch-depth: 0/, 'the delivery reference must be checked against main ancestry')
+  assert.match(gpuBundles, /fetch-depth: 0/, 'the delivery reference must be checked against 2.x ancestry')
   assert.match(gpuBundles, /NOISEMAKER_PORTABLE_REPORT_DIR: \$\{\{ runner\.temp \}\}\/portable-evidence/)
   assert.match(gpuBundles, /name: portable-rendering-evidence/)
   assert.match(gpuBundles, /path: \$\{\{ runner\.temp \}\}\/portable-evidence/)
@@ -225,8 +225,8 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.match(prerelease, /GH_TOKEN: \$\{\{ github\.token \}\}/)
   assert.match(prerelease, /NAMED: \$\{\{ inputs\.sha \}\}/)
   assert.match(prerelease, /ref: \$\{\{ inputs\.sha \}\}\n +fetch-depth: 0/)
-  assert.match(prerelease, /git tag --merged "\$NAMED" --list 'v1\.\*' --sort=-v:refname/)
-  assert.match(prerelease, /\.version == \$version and \.source == \$source' shaders\/tests\/fixtures\/portable\/delivery-reference\.json/)
+  assert.match(prerelease, /verifyMergedDeliveryReference\(process\.cwd\(\), pin, process\.env\.NAMED, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
+  assert.match(prerelease, /shaders\/tests\/fixtures\/portable\/delivery-reference\.json/)
   assert.doesNotMatch(prerelease, /github\.sha/)
   assert.match(prerelease, /-f "sha=\$NAMED"/, 'the prerelease dispatches the tested commit')
   assert.match(prerelease, /-f line=prerelease/)
@@ -417,29 +417,27 @@ test('the CPU, delivery matrix and prerelease gates use the same workflow creati
   assert.notEqual(read('null').status, 0)
 })
 
-test('the release gate considers only stable merged tags present at run creation', t => {
+test('the release gate considers only merged 2.x prereleases present at run creation', t => {
   const release = jobBlock(workflow('shaders-2x'), 'prerelease')
-  const gate = stepScript(release, 'Check the delivery reference against the newest stable release merged into the tested commit')
+  const gate = stepScript(release, 'Check the delivery reference against the newest merged 2.x prerelease')
   assert.ok(gate)
-  const script = [
-    'git() {',
-    '  case "$1" in',
-    '    tag) printf "%s\\n" "v1.6.0-pre.1 100" "v1.5.11 101" "v1.5.10 100" "v1.5.9 " ;;',
-    '    rev-parse) echo "$2" ;;',
-    '    *) return 2 ;;',
-    '  esac',
-    '}',
-    'jq() { [[ "$4" == "$PIN" && "$7" == "v$PIN^{commit}" ]]; }',
-    gate,
-  ].join('\n')
-  const run = (cutoff, pin) => runDispatchScript(t, script, { head: 'a'.repeat(40),
-    env: { NAMED: 'b'.repeat(40), NOISEMAKER_RUN_CREATED_AT: cutoff, PIN: pin } })
-  const current = run('100', '1.5.10')
+  const pin = JSON.parse(readFileSync(new URL('../shaders/tests/fixtures/portable/delivery-reference.json', import.meta.url)))
+  const dir = stubDir(t)
+  writeFileSync(join(dir, 'git'), [
+    '#!/bin/sh',
+    'case "$*" in',
+    '  "tag --merged $NAMED --list v2.*-pre.* --sort=-v:refname"*) echo "v2.99.0-pre.1 101"; echo "v$PIN 100" ;;',
+    '  "rev-parse v$PIN^{commit}") echo "$SOURCE" ;;',
+    '  *) exit 2 ;;',
+    'esac'].join('\n'))
+  const run = (cutoff, source = pin.source) => runDispatchScript(t, gate, { dir, head: 'a'.repeat(40),
+    env: { NAMED: 'b'.repeat(40), NOISEMAKER_RUN_CREATED_AT: cutoff, PIN: pin.version, SOURCE: source } })
+  const current = run('100')
   assert.equal(current.status, 0, current.why)
-  assert.notEqual(run('100', '1.5.9').status, 0)
-  assert.notEqual(run('101', '1.5.10').status, 0)
-  assert.equal(run('99', '1.5.9').status, 0)
-  assert.notEqual(run('', '1.5.11').status, 0)
+  assert.notEqual(run('100', 'c'.repeat(40)).status, 0)
+  assert.notEqual(run('101').status, 0)
+  assert.notEqual(run('99').status, 0)
+  assert.notEqual(run('').status, 0)
 })
 
 test('Portable evidence checks the named checkout even when the dispatch head has advanced', async () => {
@@ -1023,6 +1021,10 @@ test('2.x jobs and development commands prepare the pinned Hub catalog before us
   for (const command of ['dev', 'bundle', 'bundle:shaders', 'bundle:effects', 'test', 'test:non-parity', 'test:shaders', 'lint']) {
     assert.equal(scripts['pre' + command], 'npm run prepare:effects')
   }
+  assert.equal(scripts['attest:shader-parity'], 'node scripts/prepare-hub-effects.mjs --attest')
+  for (const command of ['manifest', 'strings', 'test:shaders:i18n', 'test:shaders:particles', 'test:shaders:structure', 'test:shaders:pins']) {
+    assert.equal(scripts['pre' + command], 'npm run prepare:effects')
+  }
   for (const name of ['test', 'gpu-prerelease-w25', 'gpu-linux', 'gpu-linux-suites', 'gpu-bundles']) {
     const job = jobBlock(text, name)
     assert.match(job, /run: npm (?:install|ci)[^\n]*\n\n {4}- name: Prepare the pinned Hub catalog\n {6}run: npm run prepare:effects\n/, name)
@@ -1031,6 +1033,8 @@ test('2.x jobs and development commands prepare the pinned Hub catalog before us
     assert.match(jobBlock(text, name), /NOISEMAKER_SOURCE_SHA: \$\{\{ inputs\.sha \}\}/)
   }
   for (const name of ['bundle', 'docs', 'render', 'gpu']) assert.match(jobBlock(text, name), /npm run bundle:shaders\b/)
+  assert.match(jobBlock(text, 'docs'), /cp -r dist\/effects docs\/_static\//)
+  assert.doesNotMatch(jobBlock(text, 'docs'), /cp shaders\/effects\/manifest\.json/)
   assert.match(jobBlock(text, 'gpu-pragma-p3'), /npm run test:shaders:pragma:gpu\b/)
   assert.match(scripts['test:shaders:pragma:gpu'], /^npm run bundle:shaders && /)
 })
@@ -1120,15 +1124,15 @@ test('Hub pin refresh replaces only a complete verified predecessor and restores
   const wrapper = 'shaders/effects/synth/trial/definition.js'
   const fixture = 'shaders/tests/fixtures/w25/waves.json'
   const stage = hubStage(temp, inputs)
-  const previous = () => stage('Old')
+  const previous = () => [stage('Old')]
   const unexpected = () => assert.fail('matching inputs must not need the previous pin')
-  await installCatalog(previous(), target, unexpected)
+  await installCatalog(stage('Old'), target, unexpected)
   const before = state()
   const ino = lstatSync(join(target, wrapper)).ino
-  await installCatalog(previous(), target, unexpected)
+  await installCatalog(stage('Old'), target, unexpected)
   assert.equal(lstatSync(join(target, wrapper)).ino, ino)
 
-  await assert.rejects(installCatalog(stage('New'), target, () => null), /previous Hub pin/)
+  await assert.rejects(installCatalog(stage('New'), target, () => []), /previous Hub pin/)
   assert.equal(state(), before)
   for (const name of [wrapper, shared, fixture]) {
     const file = join(target, name)
@@ -1155,7 +1159,7 @@ test('Hub pin refresh replaces only a complete verified predecessor and restores
   await assert.rejects(installCatalog(stage('New'), target, previous), /Refusing to overwrite/)
   assert.equal(state(), incomplete)
   assert.throws(() => lstatSync(sharedDir), { code: 'ENOENT' })
-  await installCatalog(previous(), target, unexpected)
+  await installCatalog(stage('Old'), target, unexpected)
   assert.equal(state(), before)
 
   const invalid = stage('Broken')
@@ -1180,7 +1184,12 @@ test('Hub pin refresh replaces only a complete verified predecessor and restores
   await installCatalog(stage('New', 'Old'), target, previous)
   assert.equal(readFileSync(join(target, fixture), 'utf8'), 'New')
   assert.match(readFileSync(join(target, wrapper), 'utf8'), /New/)
-  await installCatalog(stage('Next'), target, () => stage('New', 'Old'))
+  await installCatalog(stage('Next'), target, async function* () {
+    yield stage('Intermediate')
+    yield stage('Another', 'Old')
+    yield stage('New', 'Old')
+    assert.fail('matching a complete revision must finish the search')
+  })
   assert.equal(readFileSync(join(target, shared), 'utf8'), 'Next')
   assert.equal(readFileSync(join(target, fixture), 'utf8'), 'Next')
   assert.match(readFileSync(join(target, wrapper), 'utf8'), /Next/)
@@ -1195,7 +1204,7 @@ test('Hub refresh preserves a concurrently recreated file and its predecessor ba
   const fixture = 'shaders/tests/fixtures/w25/waves.json'
   const wrapper = 'shaders/effects/synth/trial/definition.js'
   const { default: fs } = await import('node:fs')
-  await installCatalog(stage('Old'), target, () => null)
+  await installCatalog(stage('Old'), target, () => [])
   const rename = fs.renameSync
   const file = join(target, fixture)
   let backup
@@ -1206,7 +1215,7 @@ test('Hub refresh preserves a concurrently recreated file and its predecessor ba
       writeFileSync(file, 'local edit')
     }
   })
-  await assert.rejects(installCatalog(stage('New'), target, () => stage('Old')), /backup/)
+  await assert.rejects(installCatalog(stage('New'), target, () => [stage('Old')]), /backup/)
   assert.equal(readFileSync(file, 'utf8'), 'local edit')
   assert.equal(readFileSync(backup, 'utf8'), 'Old')
   assert.match(readFileSync(join(target, wrapper), 'utf8'), /Old/)

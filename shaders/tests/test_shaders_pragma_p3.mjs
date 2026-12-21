@@ -3,6 +3,8 @@
 // floating-line release pinning, and epsilon-0 frame comparison.
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import fs from 'node:fs'
+import { normalizePortableDefinition } from '../src/portable/definition.js'
 
 import {
     REPO_ROOT,
@@ -44,11 +46,35 @@ test('native P3 preserves the authored emitter size and rejects unavailable inpu
     assert.deepEqual(native.timeline, spec.timeline)
     assert.deepEqual(native.expectedParticleEmitters, spec.expectedParticleEmitters)
     assert.throws(() => nativeP3Case({ ...spec, dsl: spec.dsl.replace('64', '128') }, manifest, courses), /authored particle chain/)
-    for (const key of ['retire', 'offload']) {
-        assert.throws(() => nativeP3Case(spec, manifest, { ...courses, [key]: ['points/flow'] }), /unresolved native dependency/)
-    }
+    const offloaded = { ...courses, offload: ['points/flow'] }
+    assert.deepEqual(nativeP3Case(spec, manifest, offloaded), native)
+    assert.throws(() => nativeP3Case(spec, {}, offloaded), /unresolved native dependency/)
+    assert.throws(() => nativeP3Case(spec, manifest, { ...courses, retire: ['points/flow'] }), /unresolved native dependency/)
+    const remaining = { 'render/pointsEmit': {}, 'render/pointsRender': {} }
+    assert.throws(() => nativeP3Case(spec, remaining, { ...courses, retire: ['points/flow'] }), /unresolved native dependency points\/flow/)
     assert.throws(() => nativeP3Case({ ...spec, userEffects: [{}] }, manifest, courses), /missing native custom effect/)
     assert.throws(() => nativeP3Case({ ...spec, dsl: '' }, manifest, courses), /missing program/)
+})
+
+test('native P3 resolves every case against the installed Hub catalog before rendering', () => {
+    const read = file => JSON.parse(fs.readFileSync(new URL(file, import.meta.url)))
+    const manifest = read('../effects/manifest.json')
+    const { classicNoisedeckCourses: courses } = read('./fixtures/w25/waves.json')
+    const { corpusCases, pinnedCases, config } = loadP3Cases()
+    const replacements = new Set(Object.keys(config.nativePrograms))
+    for (const spec of [...corpusCases, ...pinnedCases]) {
+        const native = nativeP3Case(spec, manifest, courses)
+        assert.equal(extractShadersPragma(native.dsl), null, spec.id)
+        if (spec.nativeDsl) {
+            assert.ok(spec.effects.some(id => courses.retire.includes(id) || courses.offload.includes(id)), spec.id)
+            assert.ok(replacements.delete(spec.id), spec.id)
+        }
+        for (const def of native.userEffects) {
+            assert.deepEqual(normalizePortableDefinition(def, { loadedShaders: true }).diagnostics, [], spec.id)
+            assert.ok(Object.keys(def.shaders).length, spec.id)
+        }
+    }
+    assert.equal(replacements.size, 0)
 })
 
 test('loadP3Cases covers all original 1.x regression-corpus records without gamut, enforces 5 WebGL2-only custom-effect cases, and includes pinned + gamut cases', () => {
@@ -277,10 +303,11 @@ test('uniformAllowedIds enforces per-backend scope for classic/edgy-fractal and 
         assert.ok(p3.uniformAllowedReasons.get(id)?.length > 0, `${id} reason`)
     }
 
-    // classic/edgy-fractal is allowed ONLY on WebGPU; WebGL2 stays strict.
-    assert.equal(isUniformAllowed(p3, 'classic/edgy-fractal', 'webgpu'), true)
+    assert.equal(isUniformAllowed(p3, 'classic/edgy-fractal', 'webgpu'), false)
     assert.equal(isUniformAllowed(p3, 'classic/edgy-fractal', 'webgl2'), false)
-    assert.ok(p3.uniformAllowedReasons.get('classic/edgy-fractal:webgpu')?.length > 0)
+    const { lookup } = parseUniformAllowedEntries([{ id: 'fixture', backend: 'webgpu', reason: 'uniform fixture' }])
+    assert.equal(isUniformAllowed({ uniformAllowedLookup: lookup }, 'fixture', 'webgpu'), true)
+    assert.equal(isUniformAllowed({ uniformAllowedLookup: lookup }, 'fixture', 'webgl2'), false)
 
     const blackUniform = new Uint8Array([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255])
     const webgpuCmp = compareExactRgbaFrames(blackUniform, new Uint8Array(blackUniform), {
@@ -289,8 +316,8 @@ test('uniformAllowedIds enforces per-backend scope for classic/edgy-fractal and 
         caseId: 'classic/edgy-fractal',
         allowUniform: isUniformAllowed(p3, 'classic/edgy-fractal', 'webgpu'),
     })
-    assert.equal(webgpuCmp.passed, true)
-    assert.equal(webgpuCmp.uniformRejected, false)
+    assert.equal(webgpuCmp.passed, false)
+    assert.equal(webgpuCmp.uniformRejected, true)
 
     const webgl2Cmp = compareExactRgbaFrames(blackUniform, new Uint8Array(blackUniform), {
         width: 2,

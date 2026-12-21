@@ -3,7 +3,6 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { REFERENCE_ORIGIN } from '../../scripts/audit-portable-migration.mjs'
 
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 
@@ -56,20 +55,20 @@ export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', 
     }
     const git = args => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
     // A lightweight tag has no tagger date, so it cannot be excluded as a later release.
-    const tags = git(['tag', '--merged', candidate, '--list', 'v1.*', '--sort=-v:refname', '--format=%(refname:strip=2) %(taggerdate:unix)'])
+    const tags = git(['tag', '--merged', candidate, '--list', 'v2.*-pre.*', '--sort=-v:refname', '--format=%(refname:strip=2) %(taggerdate:unix)'])
         .split('\n').map(line => line.split(' '))
-        .filter(([tag, date]) => /^v1\.\d+\.\d+$/.test(tag) && (runCreatedAt === undefined || !date || Number(date) <= Number(runCreatedAt)))
+        .filter(([tag, date]) => /^v2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-pre\.(?:0|[1-9]\d*)$/.test(tag) && (runCreatedAt === undefined || !date || Number(date) <= Number(runCreatedAt)))
         .map(([tag]) => tag)
-    assert.ok(tags.length, 'No merged stable 1.x release tag; fetch the complete release history')
+    assert.ok(tags.length, 'No merged 2.x prerelease tag; fetch the complete release history')
     const pinnedVersion = ownProp(pinned, 'version')
-    assert.ok(typeof pinnedVersion === 'string', 'The delivery reference must equal the newest merged stable 1.x release')
-    assert.equal(`v${pinnedVersion}`, tags[0], 'The delivery reference must equal the newest merged stable 1.x release')
+    assert.ok(typeof pinnedVersion === 'string', 'The delivery reference must equal the newest merged 2.x prerelease')
+    assert.equal(`v${pinnedVersion}`, tags[0], 'The delivery reference must equal the newest merged 2.x prerelease')
     const source = git(['rev-parse', `${tags[0]}^{commit}`])
     assert.equal(ownProp(pinned, 'source'), source, 'The delivery reference must equal the immutable release tag source')
     return { version: tags[0].slice(1), source }
 }
 
-/** Verify the immutable 1.x release pinned by the last main integration. */
+/** Verify the immutable 2.x prerelease. */
 export async function fetchDeliveryReference(destination, options) {
     if (typeof destination !== 'string' || !destination.trim() || destination.includes('\0')) {
         throw new TypeError('fetchDeliveryReference requires a non-empty destination path without NUL bytes')
@@ -81,7 +80,7 @@ export async function fetchDeliveryReference(destination, options) {
     const version = ownProp(options, 'version')
     const source = ownProp(options, 'source')
     const fetcher = ownOr(options, 'fetcher', fetch)
-    assert.match(typeof version === 'string' ? version : '', /^1\.\d+\.\d+$/, 'The delivery reference must be a stable 1.x version')
+    assert.match(typeof version === 'string' ? version : '', /^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-pre\.(?:0|[1-9]\d*)$/, 'The delivery reference must be a 2.x prerelease')
     assert.match(typeof source === 'string' ? source : '', /^[0-9a-f]{40}$/, 'The delivery reference has no source identity')
     if (!Array.isArray(expectedIds)) {
         throw new TypeError('fetchDeliveryReference requires expectedIds to be an array')
@@ -107,6 +106,7 @@ export async function fetchDeliveryReference(destination, options) {
         }
         return Buffer.from(rawBuf)
     }
+    const { REFERENCE_ORIGIN } = await import('../../scripts/audit-portable-migration.mjs')
     const base = `${REFERENCE_ORIGIN}/${version}/`
     const manifest = await read(`${base}SHA256SUMS`)
     const sums = new Map()
@@ -145,7 +145,7 @@ export async function fetchDeliveryReference(destination, options) {
                 const [name, sha256] = entries[next++]
                 const bytes = await read(`${base}${name}`)
                 assert.equal(digest(bytes), sha256, `Delivery digest mismatch: ${name}`)
-                const relative = /^effects\/[^/]+\/[^/]+\.js$/.test(name) ? name : path.join('shaders', name)
+                const relative = name.startsWith('effects/') ? name : path.join('shaders', name)
                 const file = path.join(destination, relative)
                 fs.mkdirSync(path.dirname(file), { recursive: true })
                 fs.writeFileSync(file, bytes)
@@ -162,7 +162,7 @@ export async function fetchDeliveryReference(destination, options) {
     assert.ok(isPlainRecord(metadata), 'Versioned metadata must be a JSON object')
     assert.equal(ownProp(metadata, 'version'), version, 'Versioned metadata differs from the pinned release')
     assert.equal(ownProp(metadata, 'git_hash'), source, 'Versioned source differs from the pinned release')
-    const catalog = JSON.parse(fs.readFileSync(path.join(destination, 'shaders/effects/manifest.json'), 'utf8'))
+    const catalog = JSON.parse(fs.readFileSync(path.join(destination, 'effects/manifest.json'), 'utf8'))
     assert.ok(isPlainRecord(catalog), 'The delivered manifest must be a JSON object')
     assert.deepEqual(Object.keys(catalog).sort(), ids, 'The delivered manifest ID set differs from its effect bundles')
     return { version, source, effectIds: ids, manifestSha256: digest(manifest),

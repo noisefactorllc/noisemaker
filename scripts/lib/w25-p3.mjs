@@ -35,16 +35,21 @@ export const P3_CASES_RELATIVE = 'shaders/tests/fixtures/w25/p3-cases.json'
 // Preserve the case identity and its capture schedule. The GPU harness only
 // sees the native program, never an edition fallback or a retired module.
 export function nativeP3Case(spec, manifest, courses, root = REPO_ROOT) {
-    const program = spec.caseFile ? readRepoJsonFile(root, spec.caseFile, spec.id).dsl : spec.dsl
+    const program = spec.nativeDsl ?? (spec.caseFile ? readRepoJsonFile(root, spec.caseFile, spec.id).dsl : spec.dsl)
     if (!program?.trim()) throw new Error(spec.id + ': missing program')
     if (spec.userEffects?.some(d => d.format !== 'noisemaker-portable-effect' || d.version !== 2)) {
         throw new Error(spec.id + ': missing native custom effect')
     }
     const dsl = migrate(program).source
     if (extractShadersPragma(dsl)) throw new Error(spec.id + ': no native program for this edition')
-    const effects = [...new Set(extractEffectNamesFromDsl(dsl, manifest).map(effect => effect.effectId))]
+    // Keep missing dependencies visible to the resolver, which otherwise skips
+    // names absent from the manifest.
+    const missing = [...courses.offload, ...courses.retire].filter(id => !Object.hasOwn(manifest, id))
+    const candidates = missing.length ? { ...manifest, ...Object.fromEntries(missing.map(id => [id, {}])) } : manifest
+    const effects = [...new Set(extractEffectNamesFromDsl(dsl, candidates).map(effect => effect.effectId))]
     for (const id of effects) {
-        if (courses.offload.includes(id) || courses.retire.includes(id) || !Object.hasOwn(manifest, id)) {
+        // Offloaded classic programs are supplied by the pinned Hub catalog.
+        if (courses.retire.includes(id) || !Object.hasOwn(manifest, id)) {
             throw new Error(spec.id + ': unresolved native dependency ' + id)
         }
     }
@@ -453,6 +458,7 @@ export function loadP3Cases(repoRoot = REPO_ROOT, manifestRel = P3_CASES_RELATIV
             id: entryId,
             group,
             caseFile: entryCase,
+            nativeDsl: ownProp(ownProp(config, 'nativePrograms'), entryId),
             pragmaVersion: '1',
             originalDsl,
             referenceDsl,

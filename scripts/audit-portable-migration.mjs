@@ -1541,7 +1541,7 @@ async function prepareCompiler(repo) {
         const manifest = readManifest(repo)
         const starters = []
         const quiet = console.error
-        for (const id of treeEffectIds(repo)) {
+        for (const id of Object.keys(manifest).sort(compareIds)) {
             const [namespace, name] = id.split('/')
             console.error = () => {}
             let effect

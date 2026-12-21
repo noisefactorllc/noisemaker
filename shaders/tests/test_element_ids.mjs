@@ -306,7 +306,7 @@ test('compile, unparse and recompile are lossless for every _id:', () => {
 })
 
 const corpus = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/wide-gamut/corpus.json'), 'utf8'))
-const deliveryMigrations = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/portable/delivery-migrations.json'), 'utf8'))
+const { classicNoisedeckCourses } = JSON.parse(fs.readFileSync(path.join(repoRoot, 'shaders/tests/fixtures/w25/waves.json'), 'utf8'))
 const { MIGRATION_ENTRIES, migrate } = await import('../src/lang/migration.js')
 const { extractShadersPragma } = await import('../src/runtime/shaders-pragma.js')
 const EFFECT_RENAMES = new Map(
@@ -315,7 +315,7 @@ const EFFECT_RENAMES = new Map(
         .map(entry => [entry.from.replace('.', '/'), entry.to.replace('.', '/')])
 )
 const RETIRED_TO_PRAGMA = new Set(
-    (deliveryMigrations.retiredReferenceIds || []).filter(id => !EFFECT_RENAMES.has(id))
+    classicNoisedeckCourses.retire.filter(id => !EFFECT_RENAMES.has(id))
 )
 const currentEffectId = id => {
     let current = id

@@ -4,7 +4,7 @@ import { timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/
 
 export const CATALOG_LOADING_MODES = ['native', 'modules', 'bundles']
 export const CATALOG_BACKENDS = ['webgl2', 'webgpu']
-export const DELIVERY_LINES = ['1.x', '2.x']
+export const DELIVERY_LINES = ['reference', 'candidate']
 export const PARTICLE_DEPOSIT_RENDERERS = ['render/pointsRender', 'render/pointsBillboardRender']
 
 function isPlainRecord(value) {
@@ -445,19 +445,19 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
     assert.equal(new Set(particleDepositIds).size, particleDepositIds.length, 'particle deposit IDs contain duplicates')
     const particleDepositSet = new Set(particleDepositIds)
     assert.equal(new Set(ids).size, ids.length, 'expected IDs contain duplicates')
-    // A moved effect has its 1.x ID in the 1.x effect delivery.
+    // A moved effect has its reference ID in the reference effect delivery.
     const movedIds = options.movedEffectIds ?? report.casePolicy?.movedEffectIds ?? {}
     for (const [id, referenceId] of Object.entries(movedIds)) {
         assert.ok(ids.includes(id), `${id}: moved-effect policy names an unknown ID`)
-        assert.ok(!ids.includes(referenceId), `${referenceId}: a moved effect's 1.x ID is also a catalog ID`)
+        assert.ok(!ids.includes(referenceId), `${referenceId}: a moved effect's reference ID is also a catalog ID`)
     }
     const retiredIds = options.retiredReferenceIds ?? report.casePolicy?.retiredReferenceIds ?? []
     assert.ok(Array.isArray(retiredIds), 'retiredReferenceIds must be an array')
-    assert.equal(new Set(retiredIds).size, retiredIds.length, 'retired 1.x IDs contain duplicates')
+    assert.equal(new Set(retiredIds).size, retiredIds.length, 'retired reference IDs contain duplicates')
     const movedTargets = new Set(Object.values(movedIds))
     for (const id of retiredIds) {
-        assert.ok(!ids.includes(id), `${id}: a retired 1.x ID is also a catalog ID`)
-        assert.ok(!movedTargets.has(id), `${id}: a retired 1.x ID is also a moved effect target`)
+        assert.ok(!ids.includes(id), `${id}: a retired reference ID is also a catalog ID`)
+        assert.ok(!movedTargets.has(id), `${id}: a retired reference ID is also a moved effect target`)
     }
     const introduced = options.introducedEffectIds ?? report.casePolicy?.introducedEffectIds ?? []
     assert.ok(Array.isArray(introduced), 'introducedEffectIds must be an array')
@@ -465,13 +465,13 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
     for (const id of introduced) {
         assert.ok(ids.includes(id) && !Object.hasOwn(movedIds, id), `${id}: invalid introduced effect`)
     }
-    const caseIds = { '1.x': ids.filter(id => !introduced.includes(id)), '2.x': ids }
-    const targetFor = (effectLine, effectId) => effectLine === '1.x' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
+    const caseIds = { 'reference': ids.filter(id => !introduced.includes(id)), 'candidate': ids }
+    const targetFor = (effectLine, effectId) => effectLine === 'reference' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
     const lineIds = {
-        '1.x': [...caseIds['1.x'].map(id => targetFor('1.x', id)), ...retiredIds].sort(),
-        '2.x': [...ids].sort(),
+        'reference': [...caseIds['reference'].map(id => targetFor('reference', id)), ...retiredIds].sort(),
+        'candidate': [...ids].sort(),
     }
-    assert.equal(new Set(lineIds['1.x']).size, caseIds['1.x'].length + retiredIds.length, 'moved effects share a 1.x ID')
+    assert.equal(new Set(lineIds['reference']).size, caseIds['reference'].length + retiredIds.length, 'moved effects share a reference ID')
     assert.deepEqual(report.expectedEffectIds, expectedIds, 'the report names a different expected ID set')
     assert.deepEqual(report.skipped, [], 'the report contains skipped cases')
     assert.deepEqual(report.failed, [], 'the report contains failed cases')
@@ -482,7 +482,7 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         assert.deepEqual(Object.keys(delivery.effectSha256 ?? {}).sort(), lineIds[line], `${line}: effect ID set differs from baseline`)
         for (const digest of Object.values(delivery.effectSha256)) assert.match(digest, /^[0-9a-f]{64}$/, `${line}: effect digest is invalid`)
     }
-    assert.match(report.deliveries['1.x'].version ?? '', /^1\.\d+\.\d+$/, 'the reference must be a stable 1.x delivery')
+    assert.match(report.deliveries['reference'].version ?? '', /^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-pre\.(?:0|[1-9]\d*)$/, 'the reference must be a 2.x prerelease')
     assert.ok(isDenseArray(report.observations), 'observations are missing')
     const groups = new Map(), gpus = new Map(), timelines = new Map()
     for (const observation of report.observations) {
@@ -492,9 +492,9 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         assert.ok(CATALOG_BACKENDS.includes(backend), `unknown backend ${backend}`)
         assert.equal(observation.mode, 'bundles', 'delivery observations must use bundles')
         assert.equal(observation.scenario, 'catalog', 'unexpected delivery scenario')
-        const extension = coreLine === '1.x' && introduced.includes(effectId) ? effectId.split('/')[0] : undefined
+        const extension = coreLine === 'reference' && introduced.includes(effectId) ? effectId.split('/')[0] : undefined
         assert.equal(observation.registeredNamespace, extension, `${effectId}: wrong extension namespace`)
-        const requiredRefusal = coreLine === '1.x' && effectLine === '2.x' ? requiredRefusals[effectId] : null
+        const requiredRefusal = coreLine === 'reference' && effectLine === 'candidate' ? requiredRefusals[effectId] : null
         assert.equal(observation.status, requiredRefusal ? 'refused' : 'passed', `${effectId}: delivery case did not match its required outcome`)
         assert.equal(observation.coreSha256, report.deliveries[coreLine].coreSha256, `${effectId}: observed core digest differs from the delivery`)
         assert.ok(ownProp(observation.effectSha256, targetFor(effectLine, effectId)), `${effectId}: target bundle was not observed`)

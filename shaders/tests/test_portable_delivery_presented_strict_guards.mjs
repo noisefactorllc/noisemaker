@@ -20,13 +20,13 @@ import {
 } from './portable-presented-frames.mjs'
 
 test('portable-delivery-reference.mjs rejects NUL-byte paths, flag-prefixed refs, and malformed pinned/options', async () => {
-    assert.throws(() => verifyMergedDeliveryReference('/tmp/repo\0bad', { version: '1.5.0', source: '0'.repeat(40) }), /without NUL bytes/i)
-    assert.throws(() => verifyMergedDeliveryReference('/tmp/repo', { version: '1.5.0', source: '0'.repeat(40) }, '--all'), /flag prefix|must not start with/i)
-    assert.throws(() => verifyMergedDeliveryReference('/tmp/repo', { version: '1.5.0', source: '0'.repeat(40) }, 'HEAD\0bad'), /without NUL bytes/i)
+    assert.throws(() => verifyMergedDeliveryReference('/tmp/repo\0bad', { version: '2.0.0-pre.1', source: '0'.repeat(40) }), /without NUL bytes/i)
+    assert.throws(() => verifyMergedDeliveryReference('/tmp/repo', { version: '2.0.0-pre.1', source: '0'.repeat(40) }, '--all'), /flag prefix|must not start with/i)
+    assert.throws(() => verifyMergedDeliveryReference('/tmp/repo', { version: '2.0.0-pre.1', source: '0'.repeat(40) }, 'HEAD\0bad'), /without NUL bytes/i)
     assert.throws(() => verifyMergedDeliveryReference('/tmp/repo', null), /plain object|pinned/i)
     assert.throws(() => verifyMergedDeliveryReference('/tmp/repo', []), /plain object|pinned/i)
     await assert.rejects(
-        () => fetchDeliveryReference('/tmp/dest\0bad', { expectedIds: [], version: '1.5.0', source: '0'.repeat(40) }),
+        () => fetchDeliveryReference('/tmp/dest\0bad', { expectedIds: [], version: '2.0.0-pre.1', source: '0'.repeat(40) }),
         /without NUL bytes/i,
     )
     await assert.rejects(
