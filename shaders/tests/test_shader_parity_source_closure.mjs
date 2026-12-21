@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
+import { prepareHubEffects } from '../../scripts/prepare-hub-effects.mjs'
 
 import {
     affectedParityEffectIds, computeEffectSourceHash, computeParitySourceHash,
@@ -209,7 +210,16 @@ test('filesystem aliases do not change hashes or hide affected consumers', t => 
     assert.deepEqual(affectedParityEffectIds(alias, ['adapters/data.bin']), [...f.ids].sort())
 })
 
-test('the real runtime, provider and marcher module graphs resolve to stable source identities', () => {
+test('the real runtime, provider and marcher module graphs resolve to stable source identities', async t => {
+    const parityDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-catalog-'))
+    t.after(() => fs.rmSync(parityDirectory, { recursive: true, force: true }))
+    const env = await prepareHubEffects(null, [], { parityDirectory })
+    const previous = process.env.GIT_INDEX_FILE
+    t.after(() => {
+        if (previous === undefined) delete process.env.GIT_INDEX_FILE
+        else process.env.GIT_INDEX_FILE = previous
+    })
+    process.env.GIT_INDEX_FILE = env.GIT_INDEX_FILE
     const root = fileURLToPath(new URL('../../', import.meta.url))
     for (const id of ['filter/fibers', 'synth/media', 'render/render3d']) {
         const c = JSON.parse(fs.readFileSync(path.join(root, 'shaders/effects', id, 'parity-case.json'), 'utf8'))

@@ -876,8 +876,11 @@ const CONSUMER_ROLES = new Set([
     'portable-package', 'engine-module', 'comment', 'fixture',
 ])
 
-test('the relocation map gives a role to every file that names definition.js or definition.json', () => {
-    const named = spawnSync('git', ['-C', ROOT, 'grep', '-lE', 'definition\\.js|definition\\.json', '--', 'scripts', 'shaders', 'demo', ':!shaders/effects/**'], { encoding: 'utf8' })
+test('the relocation map gives a role to every file that names definition.js or definition.json', async t => {
+    const parityDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-consumers-'))
+    t.after(() => fs.rmSync(parityDirectory, { recursive: true, force: true }))
+    const env = await prepareHubEffects(null, [], { parityDirectory })
+    const named = spawnSync('git', ['-C', ROOT, 'grep', '-lE', 'definition\\.js|definition\\.json', '--', 'scripts', 'shaders', 'demo', ':!shaders/effects/**'], { encoding: 'utf8', env })
     assert.equal(named.status, 0, named.stderr)
     const files = named.stdout.split('\n').filter(Boolean).sort()
     const consumers = MAP.definitionConsumers ?? {}

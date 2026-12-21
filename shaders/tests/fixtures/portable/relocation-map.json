@@ -231,6 +231,10 @@
             "role": "writer",
             "note": "writes definition.json on --convert and generates each definition.js from it; --check fails on drift"
         },
+        "scripts/prepare-hub-effects.mjs": {
+            "role": "writer",
+            "note": "generates the engine wrappers from verified Hub definitions"
+        },
         "scripts/validate-portable.mjs": {
             "role": "portable-package"
         },
@@ -370,6 +374,9 @@
             "role": "generated-module"
         },
         "shaders/tests/test_effect_definition_validation.js": {
+            "role": "generated-module"
+        },
+        "shaders/tests/test_classic_noise_colormode5_migration_render.mjs": {
             "role": "generated-module"
         },
         "shaders/tests/test_effect_help_params.mjs": {
@@ -518,6 +525,9 @@
             "role": "discovery",
             "note": "tests complete catalog attestation and rejects missing native definitions"
         },
+        "shaders/tests/test_framing_corpus.mjs": {
+            "role": "generated-module"
+        },
         "shaders/tests/test_portable_catalog_baseline.mjs": {
             "role": "discovery",
             "note": "the catalog baseline check"
@@ -636,6 +646,9 @@
         "shaders/tests/test_shader_parity_attestation.mjs": {
             "role": "source-hash",
             "note": "tests the parity source hash"
+        },
+        "shaders/tests/test_shaders_pragma_p3_render.mjs": {
+            "role": "generated-module"
         },
         "shaders/tests/test_simulation_reproducibility_render.mjs": {
             "role": "generated-module"
