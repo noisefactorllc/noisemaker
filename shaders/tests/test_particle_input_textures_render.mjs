@@ -31,7 +31,7 @@ try {
             window.renderer = renderer
             await renderer.loadManifest()
             await renderer.loadEffects(['synth/solid', 'synth/noise', 'synth/gradient', 'render/pointsEmit', 'render/pointsRender',
-                'render/pointsBillboardRender', 'points/heightGrid',
+                'render/pointsBillboardRender', 'points/heightGrid', 'flows/apertureInk',
                 'points/flow', 'points/hydraulic', 'points/dla', 'points/physarum', 'points/life',
                 'points/flock', 'points/physical', 'points/attractor', 'points/buddhabrot', 'points/lenia'])
             window.frame = async (dsl, effect, output) => {
@@ -73,72 +73,98 @@ try {
             }
         }, { baseUrl, backend })
 
-        // A warning must survive the loop wrap and predict a birth on exactly
-        // the tick when the outgoing particle finishes fading. Check the raw
-        // marker because canvas readback clamps the birth flag to one.
+        // Observe actual births independently of the shader's hash. The
+        // warning, rise and stored pigment must survive the simulation wrap.
         const warnings = await page.evaluate(async baseUrl => {
             const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
             const r = window.renderer
             const results = []
+            const probes = [
+                { behavior: '', rise: 0, fall: 8 },
+                { behavior: '.apertureInk(motion: 0, sourceMix: 0, diffuseTex: read(o1))', rise: 6, fall: 12 },
+                { behavior: '.heightGrid(heightTex: read(o1), diffuseTex: read(o1), gridScale: 80, heightScale: 0)', rise: 6, fall: 0, grid: true },
+            ]
             for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
-                const sprite = renderer === 'pointsBillboardRender' ? ', pointSize: 1, shapeMode: circle' : ''
-                const scene = `search synth, render
-solid(color: #ffffff).pointsEmit(stateSize: x64, layout: grid, seed: 21, attrition: 10)
- .${renderer}(density: 100, inputIntensity: 0, intensity: 0${sprite}).write(o0)
+                const output = renderer === 'pointsBillboardRender'
+                    ? 'pointSize: 1, shapeMode: circle, blendMode: alpha' : 'matteOpacity: 0'
+                for (const { behavior, rise, fall, grid } of probes) {
+                    const view = grid ? ', viewMode: ortho, rotation: vec3(90, 0, 0)' : ''
+                    const scene = `search synth, render, points, flows
+solid(color: #ffffff).write(o1)
+solid(color: #ffffff).pointsEmit(stateSize: x64, layout: grid, seed: 21, depth: ${grid ? 1 : 0},
+    attrition: 10, fadeIn: ${rise / 60}, fadeOut: ${fall / 60})${behavior}
+ .${renderer}(density: 100, inputIntensity: 0, intensity: 0, ${output}${view}).write(o0)
 render(o0)`
-                await r.compile(scene)
-                r.stop()
-                const p = r.pipeline
-                p.resetSimulation()
-                const owner = p.graph.passes.find(pass => pass.effectFunc === 'pointsEmit' && pass.outputs.outXYZ)
-                const read = async key => {
-                    const id = p.surfaces.get(owner.outputs[key].slice(7)).read
-                    return (await readRawRgbaTexture(p.backend, id)).data
-                }
-                const frames = []
-                for (let step = -10; step <= 12; step++) {
-                    await r.render(((step + 600) % 600) / 600)
-                    const positions = await read('outXYZ')
-                    frames.push(positions.filter((_, i) => i % 4 === 3))
-                }
-                // Compare each notice to the next observed birth, including
-                // consecutive births. The test never predicts the random draw.
-                const fadeTicks = 8
-                let births = 0, warnings = 0, missed = 0
-                for (let t = 0; t <= frames.length - fadeTicks; t++) {
-                    for (let i = 0; i < frames[t].length; i++) {
-                        let lead = 1
-                        while (lead < fadeTicks && frames[t + lead][i] <= 1.5) lead++
-                        const marker = frames[t][i]
-                        const born = marker > 1.5
-                        if (born && t > 0) births++
-                        if (lead < fadeTicks) warnings++
-                        const x = lead / fadeTicks
-                        const expected = 0.5 + 0.5 * x * x * (3 - 2 * x)
-                        if (marker !== expected + Number(born)) missed++
+                    await r.compile(scene)
+                    r.stop()
+                    const p = r.pipeline
+                    p.resetSimulation()
+                    const owner = p.graph.passes.find(pass => pass.effectFunc === 'pointsEmit' && pass.outputs.outXYZ)
+                    const read = async key => {
+                        const id = p.surfaces.get(owner.outputs[key].slice(7)).read
+                        return (await readRawRgbaTexture(p.backend, id)).data
                     }
+                    const frames = []
+                    for (let step = -12; step <= 20; step++) {
+                        await r.render(((step + 600) % 600) / 600)
+                        const positions = await read('outXYZ')
+                        frames.push(positions.filter((_, i) => i % 4 === 3))
+                    }
+                    let births = 0, warnings = 0, rising = 0, overlaps = 0, missed = 0
+                    const ages = new Uint32Array(frames[0].length).fill(rise)
+                    for (let t = 0; t <= frames.length - Math.max(1, fall); t++) {
+                        for (let i = 0; i < frames[t].length; i++) {
+                            const marker = frames[t][i]
+                            const born = marker > 1.5
+                            if (born && t > 0) {
+                                births++
+                                ages[i] = 0
+                            }
+                            let lead = 1
+                            while (lead < fall && frames[t + lead][i] <= 1.5) lead++
+                            const x = fall ? lead / fall : 1
+                            const y = rise ? Math.min(1, ++ages[i] / rise) : 1
+                            const incoming = y < 0.5 ? 2 * y * y : 1 - 2 * (1 - y) ** 2
+                            const outgoing = x * x * (3 - 2 * x)
+                            if (lead < fall) warnings++
+                            if (y < 1) rising++
+                            if (lead < fall && y < 1) overlaps++
+                            const expected = 0.5 + 0.5 * Math.min(incoming, outgoing) + Number(born)
+                            if (Math.abs(marker - expected) > 0.000002 || !Number.isFinite(marker)) missed++
+                        }
+                    }
+                    const light = async () => {
+                        const { data } = await p.backend.readPixels(p.surfaces.get('o0').read)
+                        let red = 0, alpha = 0
+                        for (let i = 0; i < data.length; i += 4) {
+                            red += data[i]
+                            alpha += data[i + 3]
+                        }
+                        return { red, alpha }
+                    }
+                    const fading = await light()
+                    const pigment = await read('outRGBA')
+                    const step = 'step_' + owner.stepIndex
+                    r.applyStepParameterValues({ [step]: { attrition: 0, fadeIn: 0, fadeOut: 0 } })
+                    await r.render(21 / 600)
+                    const steady = await read('outXYZ')
+                    results.push({ renderer, behavior, rise, fall, births, warnings, rising, overlaps, missed, fading,
+                        full: await light(), intact: pigment.every(value => value === (pigment instanceof Uint8Array ? 255 : 1)),
+                        cleared: steady.every((v, i) => i % 4 !== 3 || v === 1) })
                 }
-                const light = async () => {
-                    const pixels = await p.backend.readPixels(p.surfaces.get('o0').read)
-                    return pixels.data.reduce((sum, v, i) => sum + (i % 4 === 0 ? v : 0), 0)
-                }
-                const fading = await light()
-                const pigment = await read('outRGBA')
-                const step = 'step_' + owner.stepIndex
-                r.applyStepParameterValues({ [step]: { attrition: 0 } })
-                await r.render(13 / 600)
-                const steady = await read('outXYZ')
-                results.push({ renderer, births, warnings, missed, fading, full: await light(),
-                    intact: pigment.every(value => value === (pigment instanceof Uint8Array ? 255 : 1)),
-                    cleared: steady.every((v, i) => i % 4 !== 3 || v === 1) })
             }
             return results
         }, baseUrl)
         for (const row of warnings) {
             const context = backend + ' ' + JSON.stringify(row)
-            assert.ok(row.births > 0 && row.warnings > row.births, context)
+            assert.ok(row.births > 0, context)
+            assert.equal(row.warnings > row.births, row.fall > 0, context)
+            assert.equal(row.rising > 0, row.rise > 0, context)
+            assert.equal(row.overlaps > 0, Boolean(row.rise && row.fall), context)
             assert.equal(row.missed, 0, context)
-            assert.ok(row.fading > 0 && row.fading < row.full, context)
+            assert.ok(row.fading.red > 0 && row.fading.red < row.full.red, context)
+            assert.equal(row.fading.red, row.fading.alpha, context)
+            assert.equal(row.full.red, row.full.alpha, context)
             assert.ok(row.intact && row.cleared, context)
         }
 
@@ -475,7 +501,7 @@ render(o0)`
         const mismatch = await page.evaluate(async ({ baseUrl, backend }) => {
             const { CanvasRenderer } = await import(baseUrl + '/shaders/src/renderer/canvas.js')
             const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
-            const capture = async (behavior, renderer, everyTick) => {
+            const capture = async (behavior, renderer, everyTick, releaseAttrition) => {
                 const canvas = document.createElement('canvas')
                 canvas.width = 128
                 canvas.height = 96
@@ -486,7 +512,7 @@ render(o0)`
                     await r.loadEffects(['synth/noise', 'render/pointsEmit', 'render/' + renderer, 'points/' + behavior])
                     const args = renderer === 'pointsRender' ? '' : ', blendMode: alpha, aperture: 8'
                     await r.compile(`search synth, points, render
-noise(seed: 7, speed: 1).pointsEmit(stateSize: x64, depth: 0.8, layout: ring).${behavior}()
+noise(seed: 7, speed: 1).pointsEmit(stateSize: x64, depth: 0.8, layout: ring${releaseAttrition ? ', attrition: 10, fadeIn: 0.1' : ''}).${behavior}()
   .${renderer}(viewMode: perspective, intensity: 0${args}).write(o0)
 render(o0)`)
                     r.stop()
@@ -496,6 +522,9 @@ render(o0)`)
                     const frames = []
                     await r.render(0)
                     for (let i = 1; i <= 12; i++) {
+                        if (i === 1 && releaseAttrition) {
+                            r.applyStepParameterValues({ ['step_' + owner.stepIndex]: { attrition: 0 } })
+                        }
                         if (i === 7) r.applyStepParameterValues({ ['step_' + step]: { intensity: 65 } })
                         if (everyTick || i % 6 === 0) await r.render(i / 600)
                         if (i % 6) continue
@@ -512,11 +541,11 @@ render(o0)`)
             }
             const issues = []
             for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
-                for (const behavior of ['heightGrid', 'flow']) {
-                    const ref = await capture(behavior, renderer, true)
-                    const fast = await capture(behavior, renderer, false)
+                for (const [behavior, releaseAttrition] of [['heightGrid', false], ['heightGrid', true], ['flow', false]]) {
+                    const ref = await capture(behavior, renderer, true, releaseAttrition)
+                    const fast = await capture(behavior, renderer, false, releaseAttrition)
                     for (let i = 0; i < ref.length; i++) {
-                        if (ref[i].some((v, j) => v !== fast[i][j])) issues.push({ renderer, behavior, buffer: i })
+                        if (ref[i].some((v, j) => v !== fast[i][j])) issues.push({ renderer, behavior, releaseAttrition, buffer: i })
                     }
                 }
             }

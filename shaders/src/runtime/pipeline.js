@@ -15,7 +15,7 @@ import { CanvasSink, SinkManager } from './sink.js'
 import { preflightEffect, mrtFormatBytes } from './preflight.js'
 import { DiagnosticCollector } from './backends/diagnostics.js'
 import { SRGB, configureWebGL2Canvas, configureWebGPUCanvas } from './color-output.js'
-import { SimulationClock } from './simulation-clock.js'
+import { SimulationClock, STEPS_PER_SECOND } from './simulation-clock.js'
 import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { capabilityUseOf } from '../portable/capabilities.js'
 import { coerceDiscreteInt } from '../lang/discrete-int.js'
@@ -2641,7 +2641,7 @@ export class Pipeline {
      * Find a terminal particle draw whose intermediate images are private.
      * At zero persistence its diffuse pass replaces history. Every other
      * simulation still advances at every tick. A height grid also replaces
-     * all spatial state from its inputs, carrying only the emitter seed.
+     * spatial state from its inputs but carries the emitter seed and opacity.
      */
     particleCatchUp(passes, stepPasses, stateKeys, reads, writes, definite) {
         let end = passes.length - 1
@@ -2673,7 +2673,12 @@ export class Pipeline {
         const replacesState = pureSources && stateWriters.length === 2 &&
             emit.effectKey === 'render.pointsEmit' && grid.effectKey === 'points.heightGrid' &&
             emit.outputs.outXYZ === grid.outputs.outXYZ && emit.outputs.outVel === grid.outputs.outVel
-        return { first, decay, gridEmitter: replacesState ? emit : null, pinnedDecay: { ...decay, uniforms: Object.create(null) } }
+        const maxFade = replacesState ? this._getEffect(emit.effectKey)?.globals?.fadeIn?.max : 0
+        return {
+            first, decay, gridEmitter: replacesState ? emit : null,
+            gridFadeSteps: 0, maxGridFadeSteps: Math.ceil((maxFade ?? 0) * STEPS_PER_SECOND),
+            pinnedDecay: { ...decay, uniforms: Object.create(null) }
+        }
     }
 
     /**
@@ -4595,11 +4600,12 @@ export class Pipeline {
         return { simulation, result, passes, stepSize, firstFrame, time }
     }
 
-    /** Only the initial and final grid samples can affect this frame. */
+    /** A steady grid only needs its initial and final samples. */
     _rebuildsParticleGrid(plan) {
         const draw = plan.simulation.particleDraw
         const emitter = draw?.gridEmitter?.uniforms
-        return emitter?.attrition === 0 && !emitter.resetState && draw.decay.uniforms.intensity === 0
+        return emitter?.attrition === 0 && !emitter.resetState && draw.gridFadeSteps === 0 &&
+            draw.decay.uniforms.intensity === 0
     }
 
     /** @private Execute one simulation step's passes. */
@@ -4623,6 +4629,14 @@ export class Pipeline {
             // Live, automated and nonzero attrition require every emitter tick.
             if (index > 0 && plan.rebuildGrid) return
             end = draw.first
+        }
+        // After attrition stops, dim slots still need each tick to recover.
+        // Bound the tail by the emitter's range so live fade edits stay valid.
+        if (draw?.gridEmitter) {
+            const emitter = draw.gridEmitter.uniforms
+            if (emitter.attrition !== 0) draw.gridFadeSteps = draw.maxGridFadeSteps
+            else if (emitter.fadeIn === 0 || emitter.resetState) draw.gridFadeSteps = 0
+            else if (draw.gridFadeSteps > 0) draw.gridFadeSteps--
         }
         for (let i = 0; i < end; i++) {
             if (!plan.simulation.stepPasses.has(i)) continue

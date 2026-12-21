@@ -181,8 +181,9 @@ render(o0)`
                 const [x, y, z, alive] = state.values.slice(i, i + 4)
                 xs.add(x); zs.add(z)
                 assert.ok(Math.abs(y - 0.126) < 0.00001, 'red luminance must set elevation independently of the diffuse surface')
-                assert.equal(alive, 1, 'all slots must be alive despite center layout and attrition')
+                assert.ok(alive > 1.5 && alive <= 2, 'the initial grid must preserve each live birth marker')
             }
+            assert.ok(state.values.some((v, i) => i % 4 === 3 && v < 2), 'the grid preserves upcoming replacement warnings')
             assert.equal(xs.size, 64); assert.equal(zs.size, 64)
             assert.equal(Math.min(...xs), -39.375); assert.equal(Math.max(...xs), 39.375)
             assert.equal(Math.min(...zs), -39.375); assert.equal(Math.max(...zs), 39.375)
@@ -207,8 +208,13 @@ render(o0)`
                 await r.render(0.5)
                 window.gridStep = grid.stepIndex
             })
-            assert.deepEqual(await page.evaluate(() => window.readState('outXYZ')), animated,
+            // XYZ stays fixed while the emitter advances the fade in W.
+            const afterDiffuse = await page.evaluate(() => window.readState('outXYZ'))
+            const positions = state => state.values.filter((_, i) => i % 4 !== 3)
+            assert.deepEqual(positions(afterDiffuse), positions(animated),
                 'changing diffuse must leave every particle position unchanged')
+            assert.ok(afterDiffuse.values.some((v, i) => i % 4 === 3 && v !== animated.values[i]),
+                'attrition must keep advancing on a stationary grid')
             const recolored = await page.evaluate(() => window.readState('outRGBA'))
             for (let i = 0; i < recolored.values.length; i += 4) assert.deepEqual(recolored.values.slice(i, i + 4), [255, 0, 0, 255])
             await page.evaluate(async () => {
