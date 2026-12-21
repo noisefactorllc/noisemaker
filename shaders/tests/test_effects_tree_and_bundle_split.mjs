@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,10 +24,13 @@ import {
     computeW25ScopeAndWaves,
     effectSharedShaderFiles,
     validateW25Ratchet,
+    verifyAwaitingReplacement,
+    verifyDependentAwaitingReplacement,
 } from '../../scripts/lib/w25-waves.mjs'
 import {
     check as auditCheck,
     parseArgs as auditParseArgs,
+    pins as auditPins,
     treeEffectIds,
 } from '../../scripts/audit-portable-migration.mjs'
 import {
@@ -222,6 +226,23 @@ test('CLI flags and bundler split enforce paired effects-root/tree and emit V/ef
     const parsedAudit = auditParseArgs(['--check', '--effects-root', EFFECTS_DIR, '--effects-tree', 'a'.repeat(40)])
     assert.equal(parsedAudit.effectsRoot, EFFECTS_DIR)
     assert.equal(parsedAudit.effectsTree, 'a'.repeat(40))
+    const parsedPins = auditParseArgs([
+        '--pins', '--check',
+        '--effects', 'filter3d/flow3d',
+        '--effects-root', EFFECTS_DIR,
+        '--effects-tree', 'a'.repeat(40),
+        '--history-repo', REPO_ROOT,
+    ])
+    assert.equal(parsedPins.effectsRoot, EFFECTS_DIR)
+    assert.equal(parsedPins.effectsTree, 'a'.repeat(40))
+    assert.equal(parsedPins.historyRepo, REPO_ROOT)
+    assert.throws(() => auditParseArgs(['--pins', '--check', '--effects-root', EFFECTS_DIR]), /must be provided together/)
+    assert.throws(() => auditParseArgs(['--pins', '--check', '--effects-tree', 'a'.repeat(40)]), /must be provided together/)
+    assert.throws(() => auditParseArgs(['--pins', '--record', '--effects-root', EFFECTS_DIR, '--effects-tree', 'a'.repeat(40)]), /only with --check or --pins --check/)
+    assert.throws(() => auditParseArgs(['--perf', '--check', '--effects-root', EFFECTS_DIR, '--effects-tree', 'a'.repeat(40)]), /only with --check or --pins --check/)
+    assert.throws(() => auditParseArgs(['--pins', '--check', '--providers', '--effects-root', EFFECTS_DIR, '--effects-tree', 'a'.repeat(40)]), /only with --check or --pins --check/)
+    assert.throws(() => auditParseArgs(['--pins', '--record', '--history-repo', REPO_ROOT]), /only with --check or --pins --check/)
+    assert.throws(() => auditParseArgs(['--perf', '--check', '--history-repo', REPO_ROOT]), /only with --check or --pins --check/)
 
     assert.throws(() => parseBundleEffectsArgs(['--effects-root', EFFECTS_DIR]), /must be provided together/)
     assert.throws(() => parseBundleEffectsArgs(['--effects-tree', 'a'.repeat(40)]), /must be provided together/)
@@ -248,6 +269,286 @@ test('CLI flags and bundler split enforce paired effects-root/tree and emit V/ef
         assert.deepEqual(
             JSON.parse(fs.readFileSync(path.join(out, 'strings.en.json'), 'utf8')),
             { 'synth/sample.label': 'Sample' },
+        )
+    })
+})
+
+function gitIn(cwd, args) {
+    return execFileSync('git', ['-C', cwd, ...args], {
+        encoding: 'utf8',
+        env: {
+            ...process.env,
+            GIT_AUTHOR_NAME: 'Test',
+            GIT_AUTHOR_EMAIL: 'test@example.com',
+            GIT_COMMITTER_NAME: 'Test',
+            GIT_COMMITTER_EMAIL: 'test@example.com',
+        },
+    }).trim()
+}
+
+function makeSignedAttestation(repoRoot, effectId, parityCase) {
+    const casePath = path.join(repoRoot, 'shaders/effects', effectId, 'parity-case.json')
+    const sourceHash = computeParitySourceHash(repoRoot, parityCase)
+    const caseHash = crypto.createHash('sha256').update(fs.readFileSync(casePath)).digest('hex')
+    const makeFrame = () => ({
+        width: 4,
+        height: 4,
+        nonzeroRgbPixels: 16,
+        nonzeroAlphaPixels: 16,
+        uniqueColors: 4,
+    })
+    return {
+        schemaVersion: 2,
+        effect: effectId,
+        sourceHash,
+        caseHash,
+        resolution: parityCase.resolution,
+        frames: {
+            webgl2: makeFrame(),
+            webgpu: makeFrame(),
+        },
+        execution: {
+            webgl2TargetPasses: 1,
+            webgpuTargetPasses: 1,
+        },
+        parity: {
+            epsilon: 0,
+            maxDiff: 0,
+            meanDiff: 0,
+            mismatchCount: 0,
+            mismatchPercent: 0,
+        },
+    }
+}
+
+test('split-checkout dependent awaiting replacement uses engine historyRepo and validates Hub effectsRoot', async () => {
+    await withTempCopy(async (tmp) => {
+        const historyRepo = path.join(tmp, 'engine-history')
+        const cleanRepo = path.join(tmp, 'clean-hub')
+        fs.mkdirSync(historyRepo, { recursive: true })
+        fs.mkdirSync(cleanRepo, { recursive: true })
+
+        gitIn(historyRepo, ['init', '-b', '2.x'])
+        gitIn(cleanRepo, ['init', '-b', 'main'])
+
+        const waveRel = 'shaders/tests/fixtures/w25/waves.json'
+        const waveFile = {
+            schemaVersion: 1,
+            through: 'A',
+            awaiting: ['synth/awaiting'],
+            waves: {
+                A: ['synth/dep'],
+                B: ['synth/awaiting', 'synth/caller'],
+                C: [],
+                D: [],
+                E: [],
+            },
+        }
+        const writeEffect = (base, id, { glsl, wgsl, def, parityCase }) => {
+            const dir = path.join(base, 'shaders/effects', id)
+            fs.mkdirSync(path.join(dir, 'glsl'), { recursive: true })
+            fs.mkdirSync(path.join(dir, 'wgsl'), { recursive: true })
+            fs.writeFileSync(path.join(dir, 'definition.js'), `export default ${JSON.stringify(def)}\n`)
+            fs.writeFileSync(path.join(dir, 'definition.json'), JSON.stringify(def))
+            fs.writeFileSync(path.join(dir, 'glsl/main.glsl'), glsl)
+            fs.writeFileSync(path.join(dir, 'wgsl/main.wgsl'), wgsl)
+            fs.writeFileSync(path.join(dir, 'parity-case.json'), JSON.stringify(parityCase))
+        }
+        const mkCase = (id, effects) => ({
+            schemaVersion: 1,
+            effects,
+            dsl: 'search synth\nmain()',
+            surface: 'o0',
+            resolution: [4, 4],
+            epsilon: 0,
+            requireColorVariation: true,
+        })
+        const mkDef = (func, includes = []) => ({
+            namespace: 'synth',
+            func,
+            ...(includes.length ? { includes } : {}),
+            passes: [{ name: 'main', program: 'main', inputs: {}, outputs: { color: 'o0' } }],
+        })
+
+        fs.mkdirSync(path.dirname(path.join(historyRepo, waveRel)), { recursive: true })
+        fs.writeFileSync(path.join(historyRepo, waveRel), JSON.stringify(waveFile, null, 2))
+        fs.mkdirSync(path.join(historyRepo, 'shaders/shared'), { recursive: true })
+        fs.writeFileSync(path.join(historyRepo, 'shaders/shared/common.glsl'), '// shared v1\n')
+
+        const depCase = mkCase('synth/dep', ['synth/dep'])
+        const awaitingCase = mkCase('synth/awaiting', ['synth/awaiting'])
+        const callerCase = mkCase('synth/caller', ['synth/caller', 'synth/awaiting', 'synth/dep'])
+        writeEffect(historyRepo, 'synth/dep', {
+            glsl: '#include "../shared/common.glsl"\n// dep\n',
+            wgsl: '// dep wgsl\n',
+            def: mkDef('dep', ['shared/common.glsl']),
+            parityCase: depCase,
+        })
+        writeEffect(historyRepo, 'synth/awaiting', {
+            glsl: '// awaiting\n',
+            wgsl: '// awaiting wgsl\n',
+            def: mkDef('awaiting'),
+            parityCase: awaitingCase,
+        })
+        writeEffect(historyRepo, 'synth/caller', {
+            glsl: '// caller\n',
+            wgsl: '// caller wgsl\n',
+            def: mkDef('caller'),
+            parityCase: callerCase,
+        })
+        gitIn(historyRepo, ['add', '.'])
+        gitIn(historyRepo, ['commit', '-m', 'boundary through A'])
+
+        // Write attestations after tracking so paritySourceFiles sees tracked files.
+        for (const [id, pCase] of [['synth/awaiting', awaitingCase], ['synth/caller', callerCase]]) {
+            const att = makeSignedAttestation(historyRepo, id, pCase)
+            fs.writeFileSync(path.join(historyRepo, 'shaders/effects', id, 'parity-attestation.json'), JSON.stringify(att, null, 2))
+        }
+        gitIn(historyRepo, ['add', '.'])
+        gitIn(historyRepo, ['commit', '-m', 'record attestations'])
+
+        // Populate cleanRepo with unrelated git history (no "through" boundary commit),
+        // matching Hub's assembled .build/engine/ layout where waves.json is unpacked, not committed.
+        fs.writeFileSync(path.join(cleanRepo, 'README.md'), 'hub\n')
+        gitIn(cleanRepo, ['add', 'README.md'])
+        gitIn(cleanRepo, ['commit', '-m', 'hub initial import'])
+        fs.mkdirSync(path.dirname(path.join(cleanRepo, waveRel)), { recursive: true })
+        fs.writeFileSync(path.join(cleanRepo, waveRel), JSON.stringify(waveFile, null, 2))
+        fs.mkdirSync(path.join(cleanRepo, 'shaders/shared'), { recursive: true })
+        fs.writeFileSync(path.join(cleanRepo, 'shaders/shared/common.glsl'), '// shared v1\n')
+        fs.cpSync(path.join(historyRepo, 'shaders/effects'), path.join(cleanRepo, 'shaders/effects'), { recursive: true })
+
+        const fxRoot = path.join(cleanRepo, 'shaders/effects')
+        const { treeId } = computeDirectoryGitTreeId(fxRoot)
+
+        // Without historyRepo, cleanRepo fails with no boundary commit.
+        const noHistory = await verifyDependentAwaitingReplacement(cleanRepo, 'synth/caller', callerCase)
+        assert.equal(noHistory.ok, false)
+        assert.match(noHistory.errors[0], /found no boundary commit/)
+
+        // With historyRepo + exact effectsRoot/effectsTreeId, split checkout passes.
+        const okRes = await verifyDependentAwaitingReplacement(cleanRepo, 'synth/caller', callerCase, {
+            historyRepo,
+            effectsRoot: fxRoot,
+            effectsTreeId: treeId,
+        })
+        assert.equal(okRes.ok, true, okRes.errors.join('; '))
+
+        // Extra untracked file in effectsRoot is rejected.
+        const extra = path.join(fxRoot, 'untracked.txt')
+        fs.writeFileSync(extra, 'nope\n')
+        assert.throws(
+            () => computeDirectoryGitTreeId(fxRoot) && verifyEffectsTree(fxRoot, treeId),
+            /does not match Git tree/,
+        )
+        await assert.rejects(
+            () => verifyDependentAwaitingReplacement(cleanRepo, 'synth/caller', callerCase, {
+                historyRepo,
+                effectsRoot: fxRoot,
+                effectsTreeId: treeId,
+            }),
+            /does not match Git tree/,
+        )
+        fs.unlinkSync(extra)
+
+        // Changed non-awaiting effect shader (even with updated treeId) is rejected against boundary.
+        const depGlsl = path.join(fxRoot, 'synth/dep/glsl/main.glsl')
+        const origGlsl = fs.readFileSync(depGlsl, 'utf8')
+        fs.writeFileSync(depGlsl, '#include "../shared/common.glsl"\n// changed dep\n')
+        const mutatedTree = computeDirectoryGitTreeId(fxRoot).treeId
+        const mutatedRes = await verifyDependentAwaitingReplacement(cleanRepo, 'synth/caller', callerCase, {
+            historyRepo,
+            effectsRoot: fxRoot,
+            effectsTreeId: mutatedTree,
+        })
+        assert.equal(mutatedRes.ok, false)
+        assert.ok(mutatedRes.errors.some(err => err.includes('non-awaiting effect synth/dep modified shaders/effects/synth/dep/glsl/main.glsl')))
+        fs.writeFileSync(depGlsl, origGlsl)
+
+        // Changed shared shader include in cleanRepo is rejected against boundary.
+        const sharedFile = path.join(cleanRepo, 'shaders/shared/common.glsl')
+        fs.writeFileSync(sharedFile, '// shared v2\n')
+        const sharedRes = await verifyDependentAwaitingReplacement(cleanRepo, 'synth/caller', callerCase, {
+            historyRepo,
+            effectsRoot: fxRoot,
+            effectsTreeId: treeId,
+        })
+        assert.equal(sharedRes.ok, false)
+        assert.ok(sharedRes.errors.some(err => err.includes('changed shared shader include shaders/shared/common.glsl')))
+        fs.writeFileSync(sharedFile, '// shared v1\n')
+
+        // Real engine smoke: verify awaiting & dependent checks accept extracted Hub tree
+        // in an assembled layout (shaders/effects beside shaders/src) using REPO_ROOT as historyRepo.
+        const assembled = path.join(tmp, 'assembled')
+        const realFx = path.join(assembled, 'shaders/effects')
+        fs.mkdirSync(realFx, { recursive: true })
+        const tarPath = path.join(tmp, 'fx.tar')
+        execFileSync('git', ['-C', REPO_ROOT, 'archive', '--format=tar', '-o', tarPath, 'HEAD:shaders/effects'])
+        execFileSync('tar', ['-xf', tarPath, '-C', realFx])
+        fs.unlinkSync(tarPath)
+        fs.cpSync(path.join(REPO_ROOT, 'shaders/src'), path.join(assembled, 'shaders/src'), { recursive: true })
+        const realTree = execFileSync('git', ['-C', REPO_ROOT, 'rev-parse', 'HEAD:shaders/effects'], { encoding: 'utf8' }).trim()
+
+        // Explicit effectsRoot outside REPO_ROOT still computes the identical canonical parity source hash.
+        const render3dCase = JSON.parse(fs.readFileSync(path.join(realFx, 'render/render3d/parity-case.json'), 'utf8'))
+        assert.equal(
+            computeParitySourceHash(REPO_ROOT, render3dCase, { effectsRoot: realFx, effectsTreeId: realTree }),
+            computeParitySourceHash(REPO_ROOT, render3dCase),
+        )
+
+        const awaitingReal = await verifyAwaitingReplacement(REPO_ROOT, 'render/render3d', {
+            effectsRoot: realFx,
+            effectsTreeId: realTree,
+            historyRepo: REPO_ROOT,
+        })
+        assert.equal(awaitingReal.ok, true, awaitingReal.errors.join('; '))
+
+        const pinRes = await auditPins(REPO_ROOT, {
+            mode: 'check',
+            listed: ['filter3d/flow3d', 'filter3d/palette3d', 'synth3d/fractal3d', 'synth3d/shape3d'],
+            effectsRoot: realFx,
+            effectsTreeId: realTree,
+            historyRepo: REPO_ROOT,
+        })
+        assert.deepEqual(pinRes.problems, [])
+        assert.deepEqual(pinRes.dependentReplaced, ['filter3d/flow3d', 'filter3d/palette3d', 'synth3d/fractal3d', 'synth3d/shape3d'])
+
+        // Exercise mismatched input directly through the --pins --check CLI (ensuring flags are not dropped after parseArgs).
+        const cliBadTree = spawnSync(process.execPath, [
+            path.join(REPO_ROOT, 'scripts/audit-portable-migration.mjs'),
+            '--pins', '--check',
+            '--effects', 'filter3d/flow3d',
+            '--effects-root', realFx,
+            '--effects-tree', '0'.repeat(40),
+            '--history-repo', REPO_ROOT,
+        ], { cwd: REPO_ROOT, encoding: 'utf8' })
+        assert.notEqual(cliBadTree.status, 0)
+        assert.match(cliBadTree.stderr, /does not match Git tree/)
+
+        const cliExtra = path.join(realFx, 'extra.txt')
+        fs.writeFileSync(cliExtra, 'unexpected\n')
+        const cliExtraRun = spawnSync(process.execPath, [
+            path.join(REPO_ROOT, 'scripts/audit-portable-migration.mjs'),
+            '--pins', '--check',
+            '--effects', 'filter3d/flow3d',
+            '--effects-root', realFx,
+            '--effects-tree', realTree,
+            '--history-repo', REPO_ROOT,
+        ], { cwd: REPO_ROOT, encoding: 'utf8' })
+        fs.unlinkSync(cliExtra)
+        assert.notEqual(cliExtraRun.status, 0)
+        assert.match(cliExtraRun.stderr, /does not match Git tree/)
+
+        // Non-replaced effect pin with mismatched effectsRoot fails closed instead of rendering engine effects.
+        await assert.rejects(
+            () => auditPins(REPO_ROOT, {
+                mode: 'check',
+                listed: ['synth/noise'],
+                effectsRoot: realFx,
+                effectsTreeId: realTree,
+                historyRepo: REPO_ROOT,
+            }),
+            /requires effectsRoot to match/,
         )
     })
 })

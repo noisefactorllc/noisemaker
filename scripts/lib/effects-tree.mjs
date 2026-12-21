@@ -149,6 +149,20 @@ function formatTreeMismatch(expectedTreeId, actualTreeId, expectedMap, actualBlo
  * Verify that `effectsRoot` matches the exact Git tree object `expectedTreeId`.
  * Rejects any extra, missing, modified, symlink, or non-regular entry.
  */
+export function hashGitBlobEntry(filePath) {
+    const stat = fs.lstatSync(filePath)
+    if (stat.isSymbolicLink()) {
+        throw new Error(`Expected regular file, found symbolic link: ${filePath}`)
+    }
+    if (!stat.isFile()) {
+        throw new Error(`Expected regular file: ${filePath}`)
+    }
+    const bytes = fs.readFileSync(filePath)
+    const mode = (stat.mode & 0o100) !== 0 ? '100755' : '100644'
+    const oid = hashGitObject('blob', bytes).toString('hex')
+    return `${mode} ${oid}`
+}
+
 export function verifyEffectsTree(effectsRoot, expectedTreeId, { gitCwd = null } = {}) {
     const expected = assertGitTreeId(expectedTreeId)
     const computed = computeDirectoryGitTreeId(effectsRoot)
@@ -161,6 +175,7 @@ export function verifyEffectsTree(effectsRoot, expectedTreeId, { gitCwd = null }
         effectsTreeId: expected,
         files: new Set(computed.files),
         fileList: computed.files,
+        blobs: computed.blobs,
     }
 }
 
@@ -185,6 +200,7 @@ export function resolveEffectsRootOptions(options, defaultEffectsRoot, { gitCwd 
             effectsTreeId: null,
             files: null,
             fileList: null,
+            blobs: null,
         }
     }
     if (!hasRoot || !hasTree) {
@@ -197,6 +213,7 @@ export function resolveEffectsRootOptions(options, defaultEffectsRoot, { gitCwd 
         effectsTreeId: verified.effectsTreeId,
         files: verified.files,
         fileList: verified.fileList,
+        blobs: verified.blobs,
     }
 }
 

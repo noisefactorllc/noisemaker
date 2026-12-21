@@ -161,11 +161,22 @@ export function paritySourceFiles(repoRoot, parityCase, options = {}) {
         if (files.has(resolved)) return
         files.add(resolved)
         if (/\.[cm]?js$/.test(resolved)) {
-            for (const dependency of moduleDependencies(resolved)) visit(path.resolve(path.dirname(resolved), dependency))
+            for (const dependency of moduleDependencies(resolved)) {
+                let target = path.resolve(path.dirname(resolved), dependency)
+                if (effectsPrefix && resolved.startsWith(effectsPrefix) && !target.startsWith(effectsPrefix)) {
+                    const key = canonicalSourceKey(root, resolved, effectsSpec)
+                    target = path.resolve(path.dirname(path.join(root, key)), dependency)
+                }
+                visit(target)
+            }
         }
     }
     for (const file of seeds) visit(file)
-    return [...files].sort()
+    return [...files].sort((a, b) => {
+        const keyA = canonicalSourceKey(root, a, effectsSpec)
+        const keyB = canonicalSourceKey(root, b, effectsSpec)
+        return keyA < keyB ? -1 : keyA > keyB ? 1 : 0
+    })
 }
 
 export function isReadbackPerformanceWarning(type, message) {
@@ -715,8 +726,8 @@ function sampledTextureBindings(source) {
     return bindings
 }
 
-export function validateWgslTextureBindings(repoRoot, effectId, effect) {
-    const dir = effectDirectory(repoRoot, effectId)
+export function validateWgslTextureBindings(repoRoot, effectId, effect, effectsRoot = null) {
+    const dir = effectDirectory(repoRoot, effectId, effectsRoot)
     const errors = []
 
     const passes = ownProp(effect, 'passes')

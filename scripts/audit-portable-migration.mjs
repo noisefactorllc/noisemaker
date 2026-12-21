@@ -39,7 +39,7 @@ import {
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { resolveEffectsRootOptions } from './lib/effects-tree.mjs'
+import { assertDirectoryPath, resolveEffectsRootOptions } from './lib/effects-tree.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -901,7 +901,10 @@ function commitOnFor(repo) {
 /** `--check`: every way the tree fails the stored baseline. Reads no network. */
 export async function check(repo = REPO_ROOT, options = {}) {
     const baseline = readJson(path.join(repo, BASELINE_RELATIVE))
-    const effectsSpec = resolveEffectsRootOptions(options, path.join(repo, 'shaders/effects'), { gitCwd: repo })
+    const rawHistoryRepo = ownProp(options, 'historyRepo')
+    const hasHistoryRepo = rawHistoryRepo !== undefined && rawHistoryRepo !== null
+    const historyRepo = hasHistoryRepo ? assertDirectoryPath(rawHistoryRepo, 'historyRepo') : repo
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repo, 'shaders/effects'), { gitCwd: historyRepo })
     if (!effectsSpec.explicit) {
         // The ID list is the committed tree's, and the definitions are read from
         // the working tree, so the two must agree before the comparison means anything.
@@ -913,16 +916,23 @@ export async function check(repo = REPO_ROOT, options = {}) {
         : {}
     const treeIds = treeEffectIds(repo, 'HEAD', explicitOpts)
     const { exportKinds, metadata } = await loadCatalog(repo, treeIds, explicitOpts)
-    const mergeBase = git(repo, ['merge-base', 'HEAD', MAIN_REF]).trim()
+    const mergeBase = git(historyRepo, ['merge-base', 'HEAD', MAIN_REF]).trim()
     const awaiting = readW25AwaitingSet(repo)
+    const awaitingCache = effectsSpec.explicit
+        ? { effectsSpec: { rawRoot: effectsSpec.effectsRoot, rawTree: effectsSpec.effectsTreeId, spec: effectsSpec } }
+        : {}
     const awaitingChecks = {}
     for (const id of awaiting) {
-        awaitingChecks[id] = await verifyAwaitingReplacement(repo, id)
+        awaitingChecks[id] = await verifyAwaitingReplacement(repo, id, {
+            cache: awaitingCache,
+            ...(hasHistoryRepo ? { historyRepo } : {}),
+            ...explicitOpts,
+        })
     }
     return compareCatalog(baseline, { treeIds, manifestIds: manifestEffectIds(repo, effectsSpec.explicit ? effectsSpec.effectsRoot : null), exportKinds, metadata }, {
-        mergeBaseIds: treeEffectIds(repo, mergeBase),
+        mergeBaseIds: treeEffectIds(historyRepo, mergeBase),
         closed: migrationClosed(repo),
-        commitOn: commitOnFor(repo),
+        commitOn: commitOnFor(historyRepo),
         awaiting,
         awaitingChecks,
     })
@@ -1674,7 +1684,18 @@ function sameFrames(a, b) {
  * seeds and parameters from the compiled program, its times from its
  * timeline, and its expected alpha from the pin.
  */
-export async function pins(repo, { mode, listed, log = () => {} }) {
+export async function pins(repo, { mode, listed, log = () => {}, effectsRoot = null, effectsTreeId = null, historyRepo = null }) {
+    if (mode !== 'check' && (effectsRoot !== null || effectsTreeId !== null || historyRepo !== null)) {
+        throw new Error('--effects-root, --effects-tree and --history-repo go only with --check or --pins --check')
+    }
+    const hasHistoryRepo = historyRepo !== undefined && historyRepo !== null
+    const resolvedHistoryRepo = hasHistoryRepo ? assertDirectoryPath(historyRepo, 'historyRepo') : repo
+    const effectsSpec = mode === 'check'
+        ? resolveEffectsRootOptions({ effectsRoot, effectsTreeId }, path.join(repo, 'shaders/effects'), { gitCwd: resolvedHistoryRepo })
+        : { explicit: false, effectsRoot: path.join(repo, 'shaders/effects'), effectsTreeId: null }
+    const explicitOpts = effectsSpec.explicit
+        ? { effectsRoot: effectsSpec.effectsRoot, effectsTreeId: effectsSpec.effectsTreeId }
+        : {}
     const casesFile = path.join(repo, RENDER_CASES_RELATIVE)
     const baseline = readJson(path.join(repo, BASELINE_RELATIVE))
     const doc = readJson(casesFile)
@@ -1687,13 +1708,22 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
         const waveFile = readW25Waves(repo)
         const awaiting = new Set(Array.isArray(waveFile?.awaiting) ? waveFile.awaiting : [])
         const dependentCache = { awaitingResults: new Map(), nonAwaitingChecks: new Map() }
+        if (effectsSpec.explicit) {
+            dependentCache.effectsSpec = { rawRoot: effectsSpec.effectsRoot, rawTree: effectsSpec.effectsTreeId, spec: effectsSpec }
+        }
+        const replacementOpts = {
+            waveFile,
+            cache: dependentCache,
+            ...(hasHistoryRepo ? { historyRepo: resolvedHistoryRepo } : {}),
+            ...explicitOpts,
+        }
         const checkable = []
         const seen = new Set()
         for (const id of targets) {
             if (seen.has(id)) continue
             seen.add(id)
             if (awaiting.has(id)) {
-                const replacement = await verifyAwaitingReplacement(repo, id, { waveFile })
+                const replacement = await verifyAwaitingReplacement(repo, id, replacementOpts)
                 if (replacement.ok) {
                     awaitingReplaced.push(id)
                     log(`ok ${id} (awaiting replacement)`)
@@ -1706,10 +1736,7 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
             const renderCase = cases[id]
             const awaitingDeps = [...new Set((renderCase?.effects || []).filter(dep => awaiting.has(dep)))].sort(compareIds)
             if (awaitingDeps.length) {
-                const replacement = await verifyDependentAwaitingReplacement(repo, id, renderCase, {
-                    waveFile,
-                    cache: dependentCache,
-                })
+                const replacement = await verifyDependentAwaitingReplacement(repo, id, renderCase, replacementOpts)
                 if (replacement.ok) {
                     dependentReplaced.push(id)
                     log(`ok ${id} (dependent awaiting replacement: ${awaitingDeps.join(', ')})`)
@@ -1728,6 +1755,12 @@ export async function pins(repo, { mode, listed, log = () => {} }) {
             checkable.push(id)
         }
         if (checkable.length) {
+            if (effectsSpec.explicit) {
+                const repoEffects = fs.realpathSync(path.join(repo, 'shaders/effects'))
+                if (effectsSpec.effectsRoot !== repoEffects) {
+                    throw new Error(`--pins --check with --effects-root for non-replaced effects requires effectsRoot to match ${repoEffects} (run from the assembled workspace)`)
+                }
+            }
             const expected = new Set(checkable)
             const okCounts = new Map()
             const failedCounts = new Map()
@@ -2205,9 +2238,9 @@ const CLI_USAGE = [
     'Usage: node scripts/audit-portable-migration.mjs --record --reference <1.x version> [--replace-baseline]',
     '       node scripts/audit-portable-migration.mjs --record --effects <IDs> --commit <sha> [--reason <text>]',
     '       node scripts/audit-portable-migration.mjs --record --consumers',
-    '       node scripts/audit-portable-migration.mjs --check',
+    '       node scripts/audit-portable-migration.mjs --check [--effects-root <dir> --effects-tree <treeId>] [--history-repo <dir>]',
     '       node scripts/audit-portable-migration.mjs --realms --versions <published versions>',
-    '       node scripts/audit-portable-migration.mjs --pins (--record | --check) [--effects <IDs>] [--providers]',
+    '       node scripts/audit-portable-migration.mjs --pins (--record | --check) [--effects <IDs>] [--providers] [--effects-root <dir> --effects-tree <treeId>] [--history-repo <dir>]',
     '       node scripts/audit-portable-migration.mjs --perf (--record [--replace-budgets] | --check) [--effects <IDs>]',
 ].join('\n')
 
@@ -2226,7 +2259,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     if (argv.includes('--help') || argv.includes('-h')) {
         return { help: true }
     }
-    const args = { mode: null, effects: [], commit: null, reason: null, reference: null, versions: [], replace: false, consumers: false, pins: false, perf: false, replaceBudgets: false, effectsGiven: false, providers: false, effectsRoot: null, effectsTree: null }
+    const args = { mode: null, effects: [], commit: null, reason: null, reference: null, versions: [], replace: false, consumers: false, pins: false, perf: false, replaceBudgets: false, effectsGiven: false, providers: false, effectsRoot: null, effectsTree: null, historyRepo: null }
     const seenBooleanFlags = new Set()
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
@@ -2272,8 +2305,8 @@ export function parseArgs(argv = process.argv.slice(2)) {
                 if (parts.length === 0 || parts.some(part => part.startsWith('-'))) throw new Error('--effects needs at least one effect ID')
                 args.effects.push(...parts)
             }
-        } else if (arg === '--effects-root' || arg === '--effects-tree') {
-            const key = arg === '--effects-root' ? 'effectsRoot' : 'effectsTree'
+        } else if (arg === '--effects-root' || arg === '--effects-tree' || arg === '--history-repo') {
+            const key = arg === '--effects-root' ? 'effectsRoot' : arg === '--effects-tree' ? 'effectsTree' : 'historyRepo'
             if (args[key] !== null) throw new Error(`Duplicate flag ${arg}`)
             const next = argv[i + 1]
             if (next === undefined || !next.trim() || next.startsWith('-')) throw new Error(`${arg} needs a value`)
@@ -2294,17 +2327,21 @@ export function parseArgs(argv = process.argv.slice(2)) {
     if (args.pins && args.perf) throw new Error('Give one of --pins and --perf')
     // A provider is checked against the pins its effect's inline implementation recorded; it never records one.
     if (args.providers && !(args.pins && args.mode === 'check' && !args.effects.length)) throw new Error('--providers goes with --pins --check, and takes no --effects')
+    if ((args.effectsRoot !== null) !== (args.effectsTree !== null)) {
+        throw new Error('--effects-root and --effects-tree must be provided together')
+    }
+    const explicitAllowed = args.mode === 'check' && !args.perf && !args.providers
+    if ((args.effectsRoot !== null) && !explicitAllowed) {
+        throw new Error('--effects-root and --effects-tree go only with --check or --pins --check')
+    }
+    if ((args.historyRepo !== null) && !explicitAllowed) {
+        throw new Error('--history-repo goes only with --check or --pins --check')
+    }
     if (args.pins || args.perf) {
         if (args.mode === 'realms' || args.commit || args.reason || args.reference || args.versions.length || args.replace || args.consumers) {
             throw new Error('--pins and --perf go with --record or --check, and take only --effects')
         }
         return args
-    }
-    if ((args.effectsRoot !== null) !== (args.effectsTree !== null)) {
-        throw new Error('--effects-root and --effects-tree must be provided together')
-    }
-    if ((args.effectsRoot !== null) && (args.mode !== 'check' || args.pins || args.perf || args.providers)) {
-        throw new Error('--effects-root and --effects-tree go only with --check')
     }
     if (args.mode === 'check' && (args.effects.length || args.commit || args.reason || args.reference || args.versions.length)) throw new Error('--check takes no other argument')
     if (args.mode === 'realms' && (args.effects.length || args.commit || args.reason || args.reference)) throw new Error('--realms takes only --versions')
@@ -2349,7 +2386,14 @@ async function main() {
             }
             console.log(`Checked the pins of ${rendered.length} effects through their capability providers on both backends`)
         } else if (args.pins) {
-            const { rendered, awaitingReplaced = [], dependentReplaced = [], problems } = await pins(REPO_ROOT, { mode: args.mode, listed: args.effects.length ? args.effects : null, log: line => console.log(line) })
+            const { rendered, awaitingReplaced = [], dependentReplaced = [], problems } = await pins(REPO_ROOT, {
+                mode: args.mode,
+                listed: args.effects.length ? args.effects : null,
+                log: line => console.log(line),
+                effectsRoot: args.effectsRoot,
+                effectsTreeId: args.effectsTree,
+                historyRepo: args.historyRepo,
+            })
             if (problems.length) {
                 console.error(`The pins ${args.mode === 'record' ? 'were not all recorded' : 'do not hold'} (${problems.length} of the run's IDs):`)
                 for (const problem of problems) console.error(`  - ${problem}`)
@@ -2361,9 +2405,10 @@ async function main() {
             const replacedNote = notes.length ? ` (${notes.join(', ')})` : ''
             console.log(`${args.mode === 'record' ? 'Recorded and repeated' : 'Checked'} the pins of ${rendered.length} render cases on both backends${replacedNote}`)
         } else if (args.mode === 'check') {
-            const checkOpts = args.effectsRoot !== null
-                ? { effectsRoot: args.effectsRoot, effectsTreeId: args.effectsTree }
-                : {}
+            const checkOpts = {
+                ...(args.effectsRoot !== null ? { effectsRoot: args.effectsRoot, effectsTreeId: args.effectsTree } : {}),
+                ...(args.historyRepo !== null ? { historyRepo: args.historyRepo } : {}),
+            }
             const problems = await check(REPO_ROOT, checkOpts)
             if (problems.length) {
                 console.error(`The catalog fails its baseline (${BASELINE_RELATIVE}):`)

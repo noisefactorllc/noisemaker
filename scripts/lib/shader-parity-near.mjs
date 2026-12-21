@@ -58,11 +58,11 @@ function validatePolicy(policy, effectId) {
     }
 }
 
-export function readNearParityPolicy(repoRoot, effectId, parityCase) {
+export function readNearParityPolicy(repoRoot, effectId, parityCase, effectsRoot = null) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new Error('Invalid repository root')
     }
-    const file = path.join(effectDirectory(repoRoot, effectId), 'parity-near.json')
+    const file = path.join(effectDirectory(repoRoot, effectId, effectsRoot), 'parity-near.json')
     let fileStat = null
     try {
         fileStat = fs.statSync(file)

@@ -11,15 +11,17 @@ import {
     readPortableCatalog,
     readShaderFiles,
 } from './portable-catalog.mjs'
-import { resolveEffectsRootOptions } from './effects-tree.mjs'
+import { assertDirectoryPath, hashGitBlobEntry, resolveEffectsRootOptions } from './effects-tree.mjs'
 import { stdEnums } from '../../shaders/src/lang/std_enums.js'
 import {
     computeFileHash,
+    validateParityCase,
+} from './shader-parity.mjs'
+import {
     computeParitySourceHash,
     effectDirectory,
-    validateParityCase,
     validateWgslTextureBindings,
-} from './shader-parity.mjs'
+} from './shader-parity-attestation.mjs'
 import { readNearParityPolicy, validateRecordedParityAttestation } from './shader-parity-near.mjs'
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -1105,8 +1107,21 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
     if (typeof allowFinishedWave !== 'boolean') {
         throw new TypeError('verifyAwaitingReplacement allowFinishedWave must be a boolean')
     }
+    const cache = ownOr(options, 'cache', null)
+    if (cache !== null && !isPlainRecord(cache)) {
+        throw new TypeError('verifyAwaitingReplacement cache must be a plain object or null')
+    }
+    const rawHistoryRepo = ownOr(options, 'historyRepo', null)
+    const resolvedHistoryRepo = rawHistoryRepo !== null
+        ? assertDirectoryPath(rawHistoryRepo, 'historyRepo')
+        : repoRoot
+    const effectsSpec = resolveEffectsSpecCached(options, repoRoot, resolvedHistoryRepo, cache)
+    const explicitEffectsRoot = effectsSpec.explicit ? effectsSpec.effectsRoot : null
+    const parityOpts = effectsSpec.explicit
+        ? { effectsRoot: effectsSpec.effectsRoot, effectsTreeId: effectsSpec.effectsTreeId }
+        : undefined
     const errors = []
-    const dir = effectDirectory(repoRoot, effectId)
+    const dir = effectDirectory(repoRoot, effectId, explicitEffectsRoot)
     const casePath = path.join(dir, 'parity-case.json')
     const attestationPath = path.join(dir, 'parity-attestation.json')
 
@@ -1125,8 +1140,8 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
             if (caseErrors.length > 0) {
                 errors.push(...caseErrors)
             } else {
-                const sourceHash = computeParitySourceHash(repoRoot, parityCase)
-                const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase)
+                const sourceHash = computeParitySourceHash(repoRoot, parityCase, parityOpts)
+                const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase, explicitEffectsRoot)
                 const attestationErrors = validateRecordedParityAttestation(attestation, {
                     effectId,
                     sourceHash,
@@ -1144,7 +1159,7 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
                     const definitionUrl = pathToFileURL(definitionPath)
                     definitionUrl.searchParams.set('awaitingSource', sourceHash)
                     const definition = (await import(definitionUrl.href)).default
-                    errors.push(...validateWgslTextureBindings(repoRoot, effectId, definition))
+                    errors.push(...validateWgslTextureBindings(repoRoot, effectId, definition, explicitEffectsRoot))
                 }
             }
         } catch (error) {
@@ -1286,60 +1301,207 @@ function loadExportShapesCached(repoRoot, baselineRelativePath, cache) {
     return shapes
 }
 
+function resolveEffectsSpecCached(options, repoRoot, gitCwd, cache) {
+    const rawRoot = ownProp(options, 'effectsRoot')
+    const rawTree = ownProp(options, 'effectsTreeId')
+    const hasRoot = rawRoot !== undefined && rawRoot !== null
+    const hasTree = rawTree !== undefined && rawTree !== null
+    const defaultRoot = path.join(repoRoot, 'shaders/effects')
+    if (!hasRoot && !hasTree) {
+        return {
+            explicit: false,
+            effectsRoot: defaultRoot,
+            effectsTreeId: null,
+            files: null,
+            fileList: null,
+            blobs: null,
+        }
+    }
+    if (!hasRoot || !hasTree) {
+        return resolveEffectsRootOptions(options, defaultRoot, { gitCwd })
+    }
+    if (cache && Object.prototype.hasOwnProperty.call(cache, 'effectsSpec')) {
+        const cached = cache.effectsSpec
+        if (cached && cached.rawRoot === rawRoot && cached.rawTree === rawTree) {
+            return cached.spec
+        }
+    }
+    const spec = resolveEffectsRootOptions(options, defaultRoot, { gitCwd })
+    if (cache) cache.effectsSpec = { rawRoot, rawTree, spec }
+    return spec
+}
+
+function listGitTreeAtCommit(gitRepo, sha, pathspecs) {
+    const result = spawnSync('git', ['-C', gitRepo, '--no-replace-objects', 'ls-tree', '-r', '-z', sha, '--', ...pathspecs], {
+        encoding: 'utf8',
+        maxBuffer: 32 * 1024 * 1024,
+    })
+    if (result.status !== 0) {
+        return { ok: false, error: (result.stderr || result.stdout || '').trim() }
+    }
+    const entries = new Map()
+    for (const row of result.stdout.split('\0').filter(Boolean)) {
+        const tab = row.indexOf('\t')
+        if (tab === -1) continue
+        const meta = row.slice(0, tab).split(' ')
+        const relPath = row.slice(tab + 1)
+        if (meta.length >= 3) entries.set(relPath, `${meta[0]} ${meta[2]}`)
+    }
+    return { ok: true, entries }
+}
+
+function collectEffectWorkingBlobs(effectDir, effectPrefix) {
+    const blobs = new Map()
+    if (!isDirectory(effectDir)) return blobs
+    function walk(absDir, relPrefix) {
+        for (const name of fs.readdirSync(absDir)) {
+            const fullPath = path.join(absDir, name)
+            const rel = relPrefix ? `${relPrefix}/${name}` : name
+            const stat = fs.lstatSync(fullPath)
+            if (stat.isSymbolicLink()) {
+                blobs.set(`${effectPrefix}${rel}`, '120000 symlink')
+            } else if (stat.isDirectory()) {
+                walk(fullPath, rel)
+            } else if (stat.isFile()) {
+                blobs.set(`${effectPrefix}${rel}`, hashGitBlobEntry(fullPath))
+            } else {
+                blobs.set(`${effectPrefix}${rel}`, '000000 non-regular')
+            }
+        }
+    }
+    walk(effectDir, '')
+    return blobs
+}
+
 function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha, {
     baselineRelativePath = BASELINE_RELATIVE,
     cache = null,
+    historyRepo = null,
+    effectsRoot = null,
+    effectsTreeId = null,
 } = {}) {
     if (cache?.nonAwaitingChecks?.has(effectId)) {
         return cache.nonAwaitingChecks.get(effectId)
     }
     const errors = []
-    const trackedPaths = [`shaders/effects/${effectId}/`, ...effectSharedShaderFiles(repoRoot, effectId)]
-    const committedRes = runGit(
-        repoRoot,
-        ['diff', '--name-only', `${boundarySha}..HEAD`, '--', ...trackedPaths],
-        { allowFailure: true },
+    const resolvedRepo = isDirectory(repoRoot) ? fs.realpathSync(repoRoot) : path.resolve(repoRoot)
+    const resolvedHistoryRepo = historyRepo !== null
+        ? assertDirectoryPath(historyRepo, 'historyRepo')
+        : resolvedRepo
+    const effectsSpec = resolveEffectsSpecCached(
+        { effectsRoot, effectsTreeId },
+        resolvedRepo,
+        resolvedHistoryRepo,
+        cache,
     )
-    if (committedRes.status !== 0) {
-        errors.push(`non-awaiting effect ${effectId}: git diff ${boundarySha.slice(0, 8)}..HEAD failed: ${(committedRes.stderr || '').trim()}`)
-        const failed = { ok: false, errors }
-        cache?.nonAwaitingChecks?.set(effectId, failed)
-        return failed
-    }
-    const workingRes = runGit(
-        repoRoot,
-        ['diff', '--name-only', boundarySha, '--', ...trackedPaths],
-        { allowFailure: true },
+    const explicitEffectsRoot = effectsSpec.explicit ? effectsSpec.effectsRoot : null
+    const sharedFiles = effectSharedShaderFiles(
+        resolvedRepo,
+        effectId,
+        effectsSpec.explicit
+            ? { effectsRoot: effectsSpec.effectsRoot, effectsTreeId: effectsSpec.effectsTreeId }
+            : {},
     )
-    if (workingRes.status !== 0) {
-        errors.push(`non-awaiting effect ${effectId}: git diff ${boundarySha.slice(0, 8)} failed: ${(workingRes.stderr || '').trim()}`)
-        const failed = { ok: false, errors }
-        cache?.nonAwaitingChecks?.set(effectId, failed)
-        return failed
-    }
-    const untrackedRes = runGit(
-        repoRoot,
-        ['ls-files', '--others', '--exclude-standard', '--', ...trackedPaths],
-        { allowFailure: true },
-    )
-    if (untrackedRes.status !== 0) {
-        errors.push(`non-awaiting effect ${effectId}: git ls-files failed: ${(untrackedRes.stderr || '').trim()}`)
-        const failed = { ok: false, errors }
-        cache?.nonAwaitingChecks?.set(effectId, failed)
-        return failed
-    }
-    const committed = committedRes.stdout.trim().split('\n').filter(Boolean)
-    const working = workingRes.stdout.trim().split('\n').filter(Boolean)
-    const untracked = untrackedRes.stdout.trim().split('\n').filter(Boolean)
-
-    if (untracked.length > 0) {
-        errors.push(
-            `non-awaiting effect ${effectId} has untracked file(s) since boundary ${boundarySha.slice(0, 8)}: ${untracked.join(', ')}`,
-        )
-    }
-
-    const changedFiles = sortedUnique([...committed, ...working])
     const prefix = `shaders/effects/${effectId}/`
+    const isSplitMode = effectsSpec.explicit || resolvedHistoryRepo !== resolvedRepo
+    let changedFiles = []
+
+    if (isSplitMode) {
+        const treeRes = listGitTreeAtCommit(resolvedHistoryRepo, boundarySha, [prefix, ...sharedFiles])
+        if (!treeRes.ok) {
+            errors.push(`non-awaiting effect ${effectId}: git ls-tree ${boundarySha.slice(0, 8)} failed: ${treeRes.error}`)
+            const failed = { ok: false, errors }
+            cache?.nonAwaitingChecks?.set(effectId, failed)
+            return failed
+        }
+        const boundaryEntries = treeRes.entries
+        const effectDir = effectDirectory(resolvedRepo, effectId, explicitEffectsRoot)
+        const currentEffectBlobs = new Map()
+        if (effectsSpec.explicit && effectsSpec.blobs) {
+            const subPrefix = `${effectId}/`
+            for (const [fxRel, blobEntry] of effectsSpec.blobs) {
+                if (fxRel.startsWith(subPrefix)) {
+                    currentEffectBlobs.set(`shaders/effects/${fxRel}`, blobEntry)
+                }
+            }
+        } else {
+            for (const [rel, blobEntry] of collectEffectWorkingBlobs(effectDir, prefix)) {
+                currentEffectBlobs.set(rel, blobEntry)
+            }
+        }
+        const allEffectPaths = new Set([...currentEffectBlobs.keys()])
+        for (const rel of boundaryEntries.keys()) {
+            if (rel.startsWith(prefix)) allEffectPaths.add(rel)
+        }
+        const changedSet = new Set()
+        for (const rel of allEffectPaths) {
+            const current = currentEffectBlobs.get(rel)
+            const expected = boundaryEntries.get(rel)
+            if (current === undefined || expected === undefined || current !== expected) {
+                changedSet.add(rel)
+            }
+        }
+        for (const rel of sharedFiles) {
+            const expected = boundaryEntries.get(rel)
+            const absPath = path.join(resolvedRepo, rel)
+            let current
+            try {
+                current = hashGitBlobEntry(absPath)
+            } catch {
+                current = undefined
+            }
+            if (current === undefined || expected === undefined || current !== expected) {
+                changedSet.add(rel)
+            }
+        }
+        changedFiles = sortedUnique([...changedSet])
+    } else {
+        const trackedPaths = [prefix, ...sharedFiles]
+        const committedRes = runGit(
+            resolvedRepo,
+            ['diff', '--name-only', `${boundarySha}..HEAD`, '--', ...trackedPaths],
+            { allowFailure: true },
+        )
+        if (committedRes.status !== 0) {
+            errors.push(`non-awaiting effect ${effectId}: git diff ${boundarySha.slice(0, 8)}..HEAD failed: ${(committedRes.stderr || '').trim()}`)
+            const failed = { ok: false, errors }
+            cache?.nonAwaitingChecks?.set(effectId, failed)
+            return failed
+        }
+        const workingRes = runGit(
+            resolvedRepo,
+            ['diff', '--name-only', boundarySha, '--', ...trackedPaths],
+            { allowFailure: true },
+        )
+        if (workingRes.status !== 0) {
+            errors.push(`non-awaiting effect ${effectId}: git diff ${boundarySha.slice(0, 8)} failed: ${(workingRes.stderr || '').trim()}`)
+            const failed = { ok: false, errors }
+            cache?.nonAwaitingChecks?.set(effectId, failed)
+            return failed
+        }
+        const untrackedRes = runGit(
+            resolvedRepo,
+            ['ls-files', '--others', '--exclude-standard', '--', ...trackedPaths],
+            { allowFailure: true },
+        )
+        if (untrackedRes.status !== 0) {
+            errors.push(`non-awaiting effect ${effectId}: git ls-files failed: ${(untrackedRes.stderr || '').trim()}`)
+            const failed = { ok: false, errors }
+            cache?.nonAwaitingChecks?.set(effectId, failed)
+            return failed
+        }
+        const committed = committedRes.stdout.trim().split('\n').filter(Boolean)
+        const working = workingRes.stdout.trim().split('\n').filter(Boolean)
+        const untracked = untrackedRes.stdout.trim().split('\n').filter(Boolean)
+
+        if (untracked.length > 0) {
+            errors.push(
+                `non-awaiting effect ${effectId} has untracked file(s) since boundary ${boundarySha.slice(0, 8)}: ${untracked.join(', ')}`,
+            )
+        }
+        changedFiles = sortedUnique([...committed, ...working])
+    }
+
     let attestationChanged = false
 
     for (const relPath of changedFiles) {
@@ -1350,9 +1512,10 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
             continue
         }
         const sub = relPath.slice(prefix.length)
-        const fullPath = path.join(repoRoot, relPath)
+        const dir = effectDirectory(resolvedRepo, effectId, explicitEffectsRoot)
+        const fullPath = path.join(dir, sub)
         if (sub === 'definition.json') {
-            const oldDef = readJsonAtCommit(repoRoot, boundarySha, relPath)
+            const oldDef = readJsonAtCommit(resolvedHistoryRepo, boundarySha, relPath)
             if (!oldDef || !isRegularFile(fullPath)) {
                 errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
                 continue
@@ -1370,9 +1533,8 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
                 )
             }
         } else if (sub === 'definition.js') {
-            const shapes = loadExportShapesCached(repoRoot, baselineRelativePath, cache)
+            const shapes = loadExportShapesCached(resolvedRepo, baselineRelativePath, cache)
             const shape = shapes?.get(effectId)
-            const dir = effectDirectory(repoRoot, effectId)
             if (!shape || !isRegularFile(path.join(dir, 'definition.json')) || !isRegularFile(fullPath)) {
                 errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
                 continue
@@ -1390,7 +1552,7 @@ function verifyNonAwaitingUnchangedSinceBoundary(repoRoot, effectId, boundarySha
                 )
             }
         } else if (sub === 'parity-case.json') {
-            const oldCase = readJsonAtCommit(repoRoot, boundarySha, relPath)
+            const oldCase = readJsonAtCommit(resolvedHistoryRepo, boundarySha, relPath)
             if (!oldCase || !isRegularFile(fullPath)) {
                 errors.push(`non-awaiting effect ${effectId} modified ${relPath} since boundary ${boundarySha.slice(0, 8)}`)
                 continue
@@ -1455,6 +1617,14 @@ export async function verifyDependentAwaitingReplacement(repoRoot, effectId, ren
     if (cache !== null && !isPlainRecord(cache)) {
         throw new TypeError('verifyDependentAwaitingReplacement cache must be a plain object or null')
     }
+    const rawHistoryRepo = ownOr(options, 'historyRepo', null)
+    const resolvedHistoryRepo = rawHistoryRepo !== null
+        ? assertDirectoryPath(rawHistoryRepo, 'historyRepo')
+        : repoRoot
+    const effectsSpec = resolveEffectsSpecCached(options, repoRoot, resolvedHistoryRepo, cache)
+    const explicitEffectsOpts = effectsSpec.explicit
+        ? { effectsRoot: effectsSpec.effectsRoot, effectsTreeId: effectsSpec.effectsTreeId }
+        : {}
     const errors = []
     const waveFile = waveFileOverride ?? readW25Waves(repoRoot, waveRelativePath)
     const awaiting = new Set(ownArrayElements(ownProp(waveFile, 'awaiting')))
@@ -1471,7 +1641,7 @@ export async function verifyDependentAwaitingReplacement(repoRoot, effectId, ren
         }
     }
 
-    const boundaryCheck = resolveBoundaryForInvariance(repoRoot, waveRelativePath, cache)
+    const boundaryCheck = resolveBoundaryForInvariance(resolvedHistoryRepo, waveRelativePath, cache)
     if (!boundaryCheck.ok) {
         return { ok: false, errors: [boundaryCheck.error], awaitingDeps }
     }
@@ -1484,6 +1654,9 @@ export async function verifyDependentAwaitingReplacement(repoRoot, effectId, ren
             waveFile,
             checkFailures,
             allowFinishedWave,
+            historyRepo: rawHistoryRepo,
+            cache,
+            ...explicitEffectsOpts,
         })
         if (cache?.awaitingResults) cache.awaitingResults.set(key, result)
         return result
@@ -1506,6 +1679,8 @@ export async function verifyDependentAwaitingReplacement(repoRoot, effectId, ren
         const invariance = verifyNonAwaitingUnchangedSinceBoundary(repoRoot, nid, boundaryCheck.boundary, {
             baselineRelativePath,
             cache,
+            historyRepo: rawHistoryRepo,
+            ...explicitEffectsOpts,
         })
         if (!invariance.ok) {
             errors.push(...invariance.errors)
