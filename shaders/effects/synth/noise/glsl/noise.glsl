@@ -90,8 +90,10 @@ float periodicFunction(float p) {
 
 int positiveModulo(int value, int modulus) {
     if (modulus == 0) return 0;
-    int r = value % modulus;
-    return (r < 0) ? r + modulus : r;
+    // GLSL ES leaves % undefined for negative inputs. Reflect -1 to 0, -2 to 1, and so on.
+    int index = value < 0 ? ~value : value;
+    int r = index % modulus;
+    return value < 0 ? modulus - 1 - r : r;
 }
 
 float constantFromLatticeWithOffset(vec2 lattice, vec2 freq, float s, float blend, ivec2 offset) {

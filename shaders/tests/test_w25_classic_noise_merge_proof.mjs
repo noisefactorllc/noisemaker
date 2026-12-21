@@ -16,6 +16,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PNG } from 'pngjs'
@@ -358,6 +359,24 @@ try {
             console.log(`PASS ${c.id}: WebGL2~WebGPU (${agreement}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
         }
     }
+    // GLSL ES leaves % undefined for negative operands. Exercise an unsigned
+    // lowering even on drivers that happen to return a signed remainder.
+    const wrapped = migratedItems.find(item => item.id === 'blaster-qozv9q')
+    const shader = '/shaders/effects/synth/noise/glsl/noise.glsl'
+    const source = readFileSync(path.join(root, shader), 'utf8')
+    const unsigned = source.replace(/\b(\w+) % modulus;/, 'int(uint($1) % uint(modulus));')
+    assert.notEqual(unsigned, source, 'expected the lattice remainder in the noise shader')
+    let served = false
+    const [probe] = await renderBatch(baseUrl, 'webgl2', allMigratedEffects, [wrapped], {
+        get(name) {
+            if (name !== shader) return
+            served = true
+            return unsigned
+        },
+    })
+    assert.ok(served, 'expected the unsigned remainder probe to load')
+    const delta = diffPngs(glById.get(wrapped.id).png, analyzePng(probe.png).png)
+    assert.equal(delta.mismatch, 0, `${wrapped.id}: unsigned lattice remainder changed ${delta.mismatch} pixels, maxDiff=${delta.maxDiff}`)
     console.log(`All ${migratedCases.length} classic noise merge proof cases passed on WebGL2 and WebGPU.`)
 } finally {
     await browser.close()

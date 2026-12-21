@@ -109,9 +109,10 @@ fn blendLinearOrCosine(a: f32, b: f32, amount: f32, nType: i32) -> f32 {
 
 fn positiveModulo(value: i32, modulus: i32) -> i32 {
     if (modulus == 0) { return 0; }
-    var r = value % modulus;
-    if (r < 0) { r = r + modulus; }
-    return r;
+    // Match the GLSL reflection so both remainder operands stay nonnegative.
+    let index = select(value, ~value, value < 0);
+    let r = index % modulus;
+    return select(r, modulus - 1 - r, value < 0);
 }
 
 fn constantFromLatticeWithOffset(lattice: vec2<f32>, freq: vec2<f32>, s: f32, blend: f32, offset: vec2<i32>) -> f32 {
