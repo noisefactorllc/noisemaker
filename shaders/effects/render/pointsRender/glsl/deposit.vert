@@ -134,5 +134,7 @@ void main() {
 
     gl_Position = imageToClip(ndc);
     gl_PointSize = 1.0;
-    vColor = vec4(col.rgb, col.a);
+    // Decode pointsEmit's warning once, after all behaviors and diffuse overrides.
+    float alive = pos.w > 1.5 ? pos.w - 1.0 : pos.w;
+    vColor = col * (2.0 * alive - 1.0);
 }

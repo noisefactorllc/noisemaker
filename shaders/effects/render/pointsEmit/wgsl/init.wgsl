@@ -1,6 +1,7 @@
 struct Uniforms {
     particleDepth: f32,
     time: f32,
+    frame: i32,
     resolution: vec2<f32>,
     seed: i32,
     stateSize: i32,
@@ -101,27 +102,28 @@ fn main(@builtin(position) coord: vec4<f32>) -> Outputs {
     let pVel = textureLoad(velTex, stateCoord, 0);
     let pCol = textureLoad(rgbaTex, stateCoord, 0);
     
-    // Check if agent needs respawn
-    // w component of xyz holds the "alive" flag, resetState forces respawn
-    var needsRespawn = (u.resetState != 0u) || (pPos.w < 0.5) || (u.time < 0.01 && pPos.w == 0.0);
-    
-    // Attrition: per-frame random respawn chance
-    // Use continuous time mixed with agent seed to decorrelate respawns
-    if (!needsRespawn && u.attrition > 0.0) {
-        // Mix time continuously into hash to avoid burst patterns
-        // bitcast gives us full precision of time value
-        let timeBits = bitcast<u32>(u.time);
-        var check_seed = agentSeed * 1664525u + timeBits;
-        check_seed = hash_uint(check_seed); // Extra mixing
-        let respawnRand = f32(check_seed) / 4294967295.0;
-        let attritionRate = u.attrition * 0.01; // 0-10% per frame
-        if (respawnRand < attritionRate) {
-            needsRespawn = true;
+    var needsRespawn = u.resetState != 0u || pPos.w < 0.5;
+    var alive = 1.0;
+    // Look ahead on the fixed simulation clock. Offset zero is the same
+    // draw that warned this slot on earlier ticks, even across a time wrap.
+    if (u.attrition > 0.0) {
+        const fadeTicks = 8u;
+        let threshold = u32(u.attrition * (16777216.0 / 100.0));
+        let draw = agentSeed * 1664525u + u32(u.frame);
+        for (var offset = 0u; offset < fadeTicks; offset++) {
+            if ((hash_uint(draw + offset) >> 8u) >= threshold) { continue; }
+            if (offset == 0u) {
+                needsRespawn = true;
+                continue; // The replacement may itself have a short run.
+            }
+            // Stay in the live half of the marker until the actual event.
+            alive = 0.5 + 0.5 * smoothstep(0.0, f32(fadeTicks), f32(offset));
+            break;
         }
     }
-    
+
     if (!needsRespawn) {
-        return Outputs(vec4f(pPos.xyz, 1.0), pVel, pCol);
+        return Outputs(vec4f(pPos.xyz, alive), pVel, pCol);
     }
 
     let cycle = select(u32(fract(u.time) * 16777216.0), 0u, u.resetState != 0u || u.particleDepth <= 0.0);
@@ -177,8 +179,7 @@ fn main(@builtin(position) coord: vec4<f32>) -> Outputs {
     // Use sampled color when diffuseTex is active or chained input has content (alpha > 0), otherwise white
     let newCol = select(vec4<f32>(1.0), sampledCol, u.diffuseActive > 0.5 || sampledCol.a > 0.0);
     
-    // xyz.w is the emitter's birth marker for the whole step. The velocity
-    // starts at rest, with a signed variation seed in w for this lifetime.
+    // Adding one preserves the warning and marks a birth for the whole tick.
     let variation = hash((agentSeed + 101u) ^ cycle) - 0.5;
-    return Outputs(vec4f(newPos, 2.0), vec4f(0.0, 0.0, 0.0, variation), newCol);
+    return Outputs(vec4f(newPos, alive + 1.0), vec4f(0.0, 0.0, 0.0, variation), newCol);
 }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "flows/plasmaOrbit",
-  "sourceHash": "584d881ee559bbc558cdaf60ac6c5fdc6ebf7acad6baad3cd3deb5faff01754c",
+  "sourceHash": "b4d5c727594c0b547ee5893579ca1e5af83a703c4de2c515bdb733f4710c480d",
   "caseHash": "995395b551e34a83e160a2d1a7595600b916a6059127e85ddfb58216c530f204",
   "resolution": [
     64,
@@ -13,14 +13,14 @@
       "height": 64,
       "nonzeroRgbPixels": 4082,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3342
+      "uniqueColors": 3341
     },
     "webgpu": {
       "width": 64,
       "height": 64,
       "nonzeroRgbPixels": 4082,
       "nonzeroAlphaPixels": 4096,
-      "uniqueColors": 3342
+      "uniqueColors": 3341
     }
   },
   "execution": {

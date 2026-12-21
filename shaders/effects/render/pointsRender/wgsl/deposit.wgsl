@@ -127,7 +127,9 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     }
 
     out.position = imageToClip(ndc);
-    out.color = vec4<f32>(col.rgb, col.a);
+    // Decode pointsEmit's warning once, after all behaviors and diffuse overrides.
+    let alive = select(pos.w, pos.w - 1.0, pos.w > 1.5);
+    out.color = col * (2.0 * alive - 1.0);
     return out;
 }
 

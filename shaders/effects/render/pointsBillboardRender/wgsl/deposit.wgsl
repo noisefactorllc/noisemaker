@@ -266,7 +266,9 @@ fn vertexMain(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
     } else {
         out.position = imageToClip(ndc + rotatedOffset * sizeNdc);
     }
-    out.color = col * brightnessFade * layerWeight;
+    // Decode pointsEmit's warning once, after all behaviors and diffuse overrides.
+    let alive = select(pos.w, pos.w - 1.0, pos.w > 1.5);
+    out.color = col * (2.0 * alive - 1.0) * brightnessFade * layerWeight;
     
     out.spriteUV = offset * support + 0.5;
 

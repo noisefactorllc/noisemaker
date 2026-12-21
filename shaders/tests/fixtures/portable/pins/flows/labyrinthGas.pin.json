@@ -11,43 +11,30 @@
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3422,
+        "uniqueColors": 3421,
         "alpha": [
           255,
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "17e8e98b1fa69dcc141cf71ae8c7b7b6ad8af5c3698bb7e6fba8e5fbf012c5f4"
+        "sha256": "0dbe32fdd8d5983efca7cca014daaf626e303cfa9af971c4de228add0589f341"
       },
       "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
         "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3422,
+        "uniqueColors": 3421,
         "alpha": [
           255,
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "17e8e98b1fa69dcc141cf71ae8c7b7b6ad8af5c3698bb7e6fba8e5fbf012c5f4"
+        "sha256": "0dbe32fdd8d5983efca7cca014daaf626e303cfa9af971c4de228add0589f341"
       }
     },
     "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)": {
       "webgl2": {
-        "surface": "global_o0_write",
-        "width": 64,
-        "height": 64,
-        "nonzeroRgbPixels": 4096,
-        "uniqueColors": 3424,
-        "alpha": [
-          255,
-          255
-        ],
-        "readbackOrder": "top-down",
-        "sha256": "41b686ba821c34241913d79dff66fc1720713a967bc022b9380f04b64dae7966"
-      },
-      "webgpu": {
         "surface": "global_o0_write",
         "width": 64,
         "height": 64,
@@ -58,7 +45,20 @@
           255
         ],
         "readbackOrder": "top-down",
-        "sha256": "f1c51a9896ba77b8beff8a675c991ebf3e8ad78341d585c2e72a1fb4795dfe82"
+        "sha256": "135eba342e0a94e1cc42da1dfdb0d2b8745c3198378b0f8d215eed2f9f94720a"
+      },
+      "webgpu": {
+        "surface": "global_o0_write",
+        "width": 64,
+        "height": 64,
+        "nonzeroRgbPixels": 4096,
+        "uniqueColors": 3421,
+        "alpha": [
+          255,
+          255
+        ],
+        "readbackOrder": "top-down",
+        "sha256": "4155b830f6a0440017dad1d4ba1d6ec3ab8459219be57fa9040dc8ec1f4b5ea3"
       }
     }
   }

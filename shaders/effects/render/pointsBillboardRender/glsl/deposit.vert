@@ -269,7 +269,9 @@ void main() {
     } else {
         gl_Position = imageToClip(corner);
     }
-    vColor = col * brightnessFade * layerWeight;
+    // Decode pointsEmit's warning once, after all behaviors and diffuse overrides.
+    float alive = pos.w > 1.5 ? pos.w - 1.0 : pos.w;
+    vColor = col * (2.0 * alive - 1.0) * brightnessFade * layerWeight;
     
     vSpriteUV = offset * support + 0.5;
 }

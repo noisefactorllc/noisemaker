@@ -73,6 +73,75 @@ try {
             }
         }, { baseUrl, backend })
 
+        // A warning must survive the loop wrap and predict a birth on exactly
+        // the tick when the outgoing particle finishes fading. Check the raw
+        // marker because canvas readback clamps the birth flag to one.
+        const warnings = await page.evaluate(async baseUrl => {
+            const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
+            const r = window.renderer
+            const results = []
+            for (const renderer of ['pointsRender', 'pointsBillboardRender']) {
+                const sprite = renderer === 'pointsBillboardRender' ? ', pointSize: 1, shapeMode: circle' : ''
+                const scene = `search synth, render
+solid(color: #ffffff).pointsEmit(stateSize: x64, layout: grid, seed: 21, attrition: 10)
+ .${renderer}(density: 100, inputIntensity: 0, intensity: 0${sprite}).write(o0)
+render(o0)`
+                await r.compile(scene)
+                r.stop()
+                const p = r.pipeline
+                p.resetSimulation()
+                const owner = p.graph.passes.find(pass => pass.effectFunc === 'pointsEmit' && pass.outputs.outXYZ)
+                const read = async key => {
+                    const id = p.surfaces.get(owner.outputs[key].slice(7)).read
+                    return (await readRawRgbaTexture(p.backend, id)).data
+                }
+                const frames = []
+                for (let step = -10; step <= 12; step++) {
+                    await r.render(((step + 600) % 600) / 600)
+                    const positions = await read('outXYZ')
+                    frames.push(positions.filter((_, i) => i % 4 === 3))
+                }
+                // Compare each notice to the next observed birth, including
+                // consecutive births. The test never predicts the random draw.
+                const fadeTicks = 8
+                let births = 0, warnings = 0, missed = 0
+                for (let t = 0; t <= frames.length - fadeTicks; t++) {
+                    for (let i = 0; i < frames[t].length; i++) {
+                        let lead = 1
+                        while (lead < fadeTicks && frames[t + lead][i] <= 1.5) lead++
+                        const marker = frames[t][i]
+                        const born = marker > 1.5
+                        if (born && t > 0) births++
+                        if (lead < fadeTicks) warnings++
+                        const x = lead / fadeTicks
+                        const expected = 0.5 + 0.5 * x * x * (3 - 2 * x)
+                        if (marker !== expected + Number(born)) missed++
+                    }
+                }
+                const light = async () => {
+                    const pixels = await p.backend.readPixels(p.surfaces.get('o0').read)
+                    return pixels.data.reduce((sum, v, i) => sum + (i % 4 === 0 ? v : 0), 0)
+                }
+                const fading = await light()
+                const pigment = await read('outRGBA')
+                const step = 'step_' + owner.stepIndex
+                r.applyStepParameterValues({ [step]: { attrition: 0 } })
+                await r.render(13 / 600)
+                const steady = await read('outXYZ')
+                results.push({ renderer, births, warnings, missed, fading, full: await light(),
+                    intact: pigment.every(value => value === (pigment instanceof Uint8Array ? 255 : 1)),
+                    cleared: steady.every((v, i) => i % 4 !== 3 || v === 1) })
+            }
+            return results
+        }, baseUrl)
+        for (const row of warnings) {
+            const context = backend + ' ' + JSON.stringify(row)
+            assert.ok(row.births > 0 && row.warnings > row.births, context)
+            assert.equal(row.missed, 0, context)
+            assert.ok(row.fading > 0 && row.fading < row.full, context)
+            assert.ok(row.intact && row.cleared, context)
+        }
+
         const dsl = ({ effect = '', params = '', render = false,
             source = 'solid(color: #ff0000)', chainSource = 'solid(color: #00ff00)' } = {}) => `search synth, render, points\n${source}.write(o1)\n${chainSource}.pointsEmit(stateSize: x64, layout: grid, resetState: true)${effect ? `.${effect}(${params})` : ''}${render ? '.pointsRender(density: 100, intensity: 0, inputIntensity: 0)' : ''}.write(o0)\nrender(o0)`
         const read = (program, effect, output) => page.evaluate(
