@@ -20,17 +20,10 @@ DEFAULT_SHAPE = [1024, 1024, 3]
 
 SETTINGS_KEY = "settings"
 
-ALLOWED_KEYS = ["layers", SETTINGS_KEY, "generator", "octaves", "post", "final", "ai", "unique"]
-
-# These correspond to https://platform.stability.ai/docs/api-reference#tag/v1generation/operation/textToImage
-ALLOWED_AI_KEYS = ["prompt", "image_strength", "cfg_scale", "style_preset", "model"]
-
-# v1 models: stable-diffusion-v1-6, stable-diffusion-xl-1024-v1-0
-# v2 models: sd3, core, ultra
-AI_MODEL = "core"
+ALLOWED_KEYS = ["layers", SETTINGS_KEY, "generator", "octaves", "post", "final", "unique"]
 
 # Don't raise an exception if the following keys are unused in settings
-UNUSED_OKAY = ["ai", "angle", "palette_alpha", "palette_name", "palette_on", "speed"]
+UNUSED_OKAY = ["angle", "palette_alpha", "palette_name", "palette_on", "speed"]
 
 # Populated by reload_presets() after setting random seed
 GENERATOR_PRESETS: dict[str, Any] = {}
@@ -80,7 +73,7 @@ class Preset:
         self.flattened_layers: list[str] = []
         _flatten_ancestors(self.name, presets, {}, self.flattened_layers, layer_cache)
 
-        # self.settings provides overridable args which can be consumed by generator, octaves, post, ai, and final.
+        # self.settings provides overridable args which can be consumed by generator, octaves, post, and final.
         # SettingsDict is a custom dict class that enforces no unused extra keys, to minimize human error.
         self.settings = SettingsDict(_flatten_ancestor_metadata(self, None, SETTINGS_KEY, {}, presets))
 
@@ -113,25 +106,6 @@ class Preset:
         except Exception as e:
             raise ValueError(f'Preset "{preset_name}": {e}')
 
-        # AI post-processing settings are not currently inherited, but are specified on a per-preset basis.
-        _ai_settings = prototype.get("ai", {})
-        for k in _ai_settings:
-            if k not in ALLOWED_AI_KEYS:
-                raise ValueError(f'Preset "{preset_name}": Disallowed key in "ai" section: ' f'"{k}"')
-
-        self.ai_settings: dict[str, Any] = {
-            "prompt": _ai_settings.get("prompt", self.name.replace("-", " ") + ", abstract art"),
-            "image_strength": _ai_settings.get("image_strength", 0.5),
-            "cfg_scale": _ai_settings.get("cfg_scale", 15),
-            "style_preset": _ai_settings.get("style_preset", "digital-art"),
-            "model": _ai_settings.get("model", AI_MODEL),
-        }
-
-        self.ai_settings.update(prototype.get("ai_settings", {}))
-
-        # This will be set to True if the call to Stable Diffusion succeeds
-        self.ai_success: bool = False
-
     def __str__(self) -> str:
         return f'<Preset "{self.name}">'
 
@@ -154,7 +128,6 @@ class Preset:
         with_alpha: bool = False,
         with_supersample: bool = False,
         with_fxaa: bool = False,
-        with_upscale: bool = False,
         debug: bool = False,
     ) -> tf.Tensor | dict[str, Any]:
         """
@@ -170,7 +143,6 @@ class Preset:
             with_alpha: Include alpha channel
             with_supersample: Use 2x supersampling
             with_fxaa: Apply FXAA antialiasing
-            with_upscale: Use AI upscaling
             debug: Return execution graph instead of rendering
 
         Returns:
@@ -191,7 +163,6 @@ class Preset:
                 with_fxaa=with_fxaa,
                 final_effects=self.final_effects,
                 with_alpha=with_alpha,
-                with_upscale=with_upscale,
                 time=time,
                 speed=speed,
                 **self.generator_kwargs,

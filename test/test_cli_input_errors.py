@@ -48,3 +48,9 @@ def test_generate_still_names_an_unknown_preset(tmp_path):
 
     assert result.exit_code == 2
     assert "Error: Invalid value: Unknown preset: nosuch" in result.output
+
+
+def test_retired_options_are_rejected():
+    for command, flag in (("generate", "--with-upscale"), ("generate", "--with-alt-text"), ("animate", "--with-alt-text")):
+        output = _run([command, flag, "basic"])
+        assert "No such option" in output and flag in output

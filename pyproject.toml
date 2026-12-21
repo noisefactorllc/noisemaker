@@ -27,13 +27,11 @@ classifiers = [
 dependencies = [
     "absl-py>=2.5.1,<2.6",
     "click>=8.5.1,<9",
-    "colorthief>=0.2.1,<0.3",
     "h5py>=3.11.0,<3.15.0",
     "loguru>=0.8.0,<0.9",
     "opensimplex>=0.3,<0.4",
     "pillow>=13.0.0,<14",
     "protobuf>=7.37.0,<8",
-    "requests>=2.34.2,<3",
     "tensorflow>=2.22.0,<3",
 ]
 
@@ -43,7 +41,6 @@ dev = [
     "black>=26.12.0",
     "ruff>=0.17.7",
     "mypy>=2.4.1",
-    "types-requests>=2.33.0.20261030",
     "pre-commit>=4.7.0",
 ]
 docs = [
@@ -148,7 +145,6 @@ strict_equality = true
 module = [
     "tensorflow.*",
     "opensimplex.*",
-    "colorthief.*",
 ]
 ignore_missing_imports = true
 
