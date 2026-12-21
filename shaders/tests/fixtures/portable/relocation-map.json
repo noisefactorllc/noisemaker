@@ -378,6 +378,9 @@
         "shaders/tests/test_effect_tags.js": {
             "role": "catalog-reader"
         },
+        "shaders/tests/test_effects_tree_and_bundle_split.mjs": {
+            "role": "fixture"
+        },
         "shaders/tests/test_element_ids.mjs": {
             "role": "generated-module"
         },
