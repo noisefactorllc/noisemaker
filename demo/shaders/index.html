@@ -169,15 +169,17 @@
         // =====================================================================
         
         // Compute absolute basePath for shader assets
-        // When using bundles, point at dist for effects/manifest.json and share/meshes,
-        // while core scripts load from dist/shaders and effect bundles from dist/effects.
+        // When using bundles, point at dist for effects/manifest.json and strings.<locale>.json,
+        // while core scripts and built-in meshes load from dist/shaders and effect bundles from dist/effects.
         const shaderBasePath = useBundles
             ? new URL('../../dist', import.meta.url).href
             : new URL('../../shaders', import.meta.url).href;
         const bundleBasePath = new URL('../../dist/effects', import.meta.url).href;
-        // Built-in meshes ("share/meshes/x.obj") live at the repo root in the source tree.
-        // Like shaderBasePath, the base has no trailing slash.
-        const meshBasePath = useBundles ? shaderBasePath : new URL('../..', import.meta.url).href.replace(/\/$/, '');
+        // Built-in meshes ("share/meshes/x.obj") live at dist/shaders/share/meshes/ in bundle mode
+        // and at the repo root in the source tree. Like shaderBasePath, the base has no trailing slash.
+        const meshBasePath = useBundles
+            ? new URL('../../dist/shaders', import.meta.url).href
+            : new URL('../..', import.meta.url).href.replace(/\/$/, '');
         
         /**
          * Compute optimal canvas size based on container dimensions.

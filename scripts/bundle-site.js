@@ -151,15 +151,16 @@ function transformShadersDemoHtml() {
         const useBundles = params.get('bundles') !== '0' && params.get('bundles') !== 'false';`
     )
 
-    // Update basePath references to use bundled paths
-    // Handle the conditional shaderBasePath
+    // Update basePath references to use bundled paths.
+    // The site serves manifest.json and strings.<locale>.json under /effects/,
+    // while core bundles and built-in meshes live under /lib/shaders/.
     const shaderBasePathPattern = /const shaderBasePath = useBundles\s*\n?\s*\? new URL\('\.\.\/\.\.\/dist', import\.meta\.url\)\.href\s*\n?\s*: new URL\('\.\.\/\.\.\/shaders', import\.meta\.url\)\.href;/
     if (!shaderBasePathPattern.test(html)) {
         throw new Error('demo/shaders/index.html: shaderBasePath declaration not found')
     }
     html = html.replace(
         shaderBasePathPattern,
-        `const shaderBasePath = new URL('../../lib/shaders', import.meta.url).href;`
+        `const shaderBasePath = new URL('../..', import.meta.url).href.replace(/\\/$/, '');`
     )
 
     // Handle bundleBasePath
@@ -169,13 +170,13 @@ function transformShadersDemoHtml() {
     )
 
     // Built-in meshes are copied under lib/shaders/share/meshes, so they
-    // resolve against shaderBasePath in every site mode. A missed rewrite
-    // would point them at the site root, where no meshes exist.
-    const meshBasePathPattern = /const meshBasePath = useBundles \? shaderBasePath : new URL\('\.\.\/\.\.', import\.meta\.url\)\.href\.replace\(\/\\\/\$\/, ''\);/
+    // resolve there in every site mode. A missed rewrite would point them
+    // at dist/shaders or the site root, where no meshes exist.
+    const meshBasePathPattern = /const meshBasePath = useBundles\s*\n?\s*\? new URL\('\.\.\/\.\.\/dist\/shaders', import\.meta\.url\)\.href\s*\n?\s*: new URL\('\.\.\/\.\.', import\.meta\.url\)\.href\.replace\(\/\\\/\$\/, ''\);/
     if (!meshBasePathPattern.test(html)) {
         throw new Error('demo/shaders/index.html: meshBasePath declaration not found')
     }
-    html = html.replace(meshBasePathPattern, 'const meshBasePath = shaderBasePath;')
+    html = html.replace(meshBasePathPattern, `const meshBasePath = new URL('../../lib/shaders', import.meta.url).href;`)
 
     fs.mkdirSync(path.dirname(destPath), { recursive: true })
     fs.writeFileSync(destPath, html)
