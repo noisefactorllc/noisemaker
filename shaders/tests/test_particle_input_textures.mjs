@@ -626,6 +626,27 @@ test('shaders 1 also always inherits pointsEmit stateSize across downstream part
     assert.ok(checkDownstreamParticleStateSize('points/life', missingGlobal).some((p) => p.includes("missing hidden global 'stateSize'")))
 })
 
+test('flows default programs delegate particle turnover to pointsEmit', async () => {
+    await load('synth', 'gradient', true)
+    const directory = path.join(REPO_ROOT, 'shaders/effects/flows')
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue
+        const name = entry.name
+        await load('flows', name)
+        const effect = getEffect(`flows/${name}`)
+        const graph = compileGraph(effect.defaultProgram)
+        const emit = graph.passes.filter(p => p.effectFunc === 'pointsEmit' && p.outputs.outXYZ)
+        assert.equal(emit.length, 1, name)
+        assert.ok(emit[0].uniforms.attrition > 0, name)
+        const advect = graph.passes.find(p => p.effectFunc === name && p.program.endsWith('_advect'))
+        assert.equal(advect.inputs.xyzTex, emit[0].outputs.outXYZ, name)
+        for (const key of ['life', 'lifetime', 'attrition']) {
+            assert.ok(!Object.hasOwn(effect.globals, key), name)
+            if (key !== 'attrition') assert.ok(!Object.hasOwn(advect.uniforms, key), name)
+        }
+    }
+})
+
 test('flows share particle attributes with both renderers and keep local surfaces private', async () => {
     await load('flows', 'filamentBreaker')
     await load('flows', 'apertureInk')
