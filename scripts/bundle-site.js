@@ -153,8 +153,12 @@ function transformShadersDemoHtml() {
 
     // Update basePath references to use bundled paths
     // Handle the conditional shaderBasePath
+    const shaderBasePathPattern = /const shaderBasePath = useBundles\s*\n?\s*\? new URL\('\.\.\/\.\.\/dist', import\.meta\.url\)\.href\s*\n?\s*: new URL\('\.\.\/\.\.\/shaders', import\.meta\.url\)\.href;/
+    if (!shaderBasePathPattern.test(html)) {
+        throw new Error('demo/shaders/index.html: shaderBasePath declaration not found')
+    }
     html = html.replace(
-        /const shaderBasePath = useBundles\s*\n?\s*\? new URL\('\.\.\/\.\.\/dist\/shaders', import\.meta\.url\)\.href\s*\n?\s*: new URL\('\.\.\/\.\.\/shaders', import\.meta\.url\)\.href;/,
+        shaderBasePathPattern,
         `const shaderBasePath = new URL('../../lib/shaders', import.meta.url).href;`
     )
 
