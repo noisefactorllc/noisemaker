@@ -13,6 +13,13 @@ Use the **shade** MCP server for all shader development tasks: compiling, render
 - One way only: do not add aliases, alternatives or "also supports" options. If a pattern exists, use it.
 - Do not produce documentation unless requested.
 - Never commit hard-coded dev-environment paths or hacks: no absolute paths to a user home, no `localhost`/`127.0.0.1` URLs, no machine-specific config in any checked-in file (`.mcp.json`, `package.json`, configs, scripts, etc.). Committed files must work for any contributor who clones the repo.
+- Hard, inviolable, permanent bans (operator):
+  1. "banned from unrequested changes" and "no unrequested changes". Act only on what the operator, the task or the role protocol names. Never cancel, rerun, resume, close, admit, dispatch, edit or delete something you were not asked to touch, and never change a state you did not create. Report what you find, with evidence, to its owner or to the coordinating session.
+  2. "banned from unapproved work". No agent starts work the operator, an approved card or the role protocol has not named.
+  3. "banned from unapproved 2.x backports of features to 1.x". No 2.x feature moves into 1.x code, effects, releases or launch plans without the operator's explicit approval for that feature.
+  4. "banned from unapproved plans". No agent adopts, publishes or acts on a plan the operator or the approved card has not accepted.
+  5. "banned from touching 1.x for 2.x work". 2.x work changes 2.x code, branches and releases only. It never edits, merges into or releases from 1.x.
+  6. "banned from applying 2.x plans to 1.x". A plan, card, design or schedule made for 2.x never governs, changes or schedules 1.x work.
 
 ## Project Structure
 
