@@ -3150,7 +3150,8 @@ export class CanvasRenderer {
      *   status) or read as JSON.
      */
     async loadManifest() {
-        const manifestUrl = `${this._basePath}/effects/manifest.json`
+        const effectsBase = this._useBundles ? this._bundlePath : `${this._basePath}/effects`
+        const manifestUrl = `${effectsBase}/manifest.json`
         let manifestRes
         try {
             manifestRes = await fetch(manifestUrl)
@@ -3241,8 +3242,10 @@ export class CanvasRenderer {
      * Set the active locale for effect-facing strings (display names,
      * descriptions, parameter labels, enum option labels). Opt-in: until this is
      * called, all strings stay English and no catalog is fetched. Lazily fetches
-     * `${basePath}/effects/strings.<locale>.json` (plus the English base) and
-     * caches it. Pass a falsy value to return to the default (English) behavior.
+     * `${basePath}/effects/strings.<locale>.json` in source mode, or
+     * `${bundlePath}/strings.<locale>.json` when `useBundles` is enabled
+     * (plus the English base), and caches it. Pass a falsy value to return
+     * to the default (English) behavior.
      * @param {string|null} locale
      * @returns {Promise<string|null>} the active locale
      */
@@ -3299,7 +3302,8 @@ export class CanvasRenderer {
      */
     async _fetchStrings(locale) {
         try {
-            const res = await fetch(`${this._basePath}/effects/strings.${locale}.json`)
+            const effectsBase = this._useBundles ? this._bundlePath : `${this._basePath}/effects`
+            const res = await fetch(`${effectsBase}/strings.${locale}.json`)
             if (res.ok) {
                 const parsed = await res.json()
                 if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {

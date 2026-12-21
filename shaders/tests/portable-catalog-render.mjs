@@ -150,7 +150,7 @@ export async function renderCatalogCase(options) {
             coreReads.push(response.body().then(bytes => ({ sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
                 error => ({ error: error?.message || formatVal(error) })))
         }
-        if (mode === 'bundles' && response.url().startsWith(`${engine.bundlePath}/`)) {
+        if (mode === 'bundles' && response.url().startsWith(`${engine.bundlePath}/`) && response.url().endsWith('.js')) {
             const id = response.url().slice(engine.bundlePath.length + 1).replace(/\.js$/, '')
             effectReads.push(response.body().then(bytes => ({ id, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
                 error => ({ id, error: error?.message || formatVal(error) })))

@@ -37,6 +37,7 @@ import {
     copyEffectCatalogAssets,
     parseBundleEffectsArgs,
 } from '../../scripts/bundle-effects.js'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const EFFECTS_DIR = path.join(REPO_ROOT, 'shaders/effects')
@@ -552,4 +553,59 @@ test('split-checkout dependent awaiting replacement uses engine historyRepo and 
             /requires effectsRoot to match/,
         )
     })
+})
+
+test('CanvasRenderer loads manifest and string catalogs from bundlePath in bundle mode and basePath/effects in source mode', async () => {
+    const requested = []
+    const origFetch = globalThis.fetch
+    globalThis.fetch = async (url) => {
+        requested.push(String(url))
+        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    try {
+        // 1. Split dist/ bundle mode (pin-effect-pixels.mjs, demo/shaders/index.html, portable-catalog-render.mjs)
+        const distRenderer = new CanvasRenderer({
+            basePath: 'http://127.0.0.1/__bundles/shaders',
+            useBundles: true,
+            bundlePath: 'http://127.0.0.1/__bundles/effects',
+        })
+        await distRenderer.loadManifest()
+        await distRenderer.setLocale('es')
+        assert.deepEqual(requested, [
+            'http://127.0.0.1/__bundles/effects/manifest.json',
+            'http://127.0.0.1/__bundles/effects/strings.en.json',
+            'http://127.0.0.1/__bundles/effects/strings.es.json',
+        ])
+
+        // 2. CDN bundle mode (unchanged production URLs)
+        requested.length = 0
+        const cdnRenderer = new CanvasRenderer({
+            basePath: 'https://shaders.noisedeck.app/2.0.0-pre.27',
+            useBundles: true,
+            bundlePath: 'https://shaders.noisedeck.app/2.0.0-pre.27/effects',
+        })
+        await cdnRenderer.loadManifest()
+        await cdnRenderer.setLocale('es')
+        assert.deepEqual(requested, [
+            'https://shaders.noisedeck.app/2.0.0-pre.27/effects/manifest.json',
+            'https://shaders.noisedeck.app/2.0.0-pre.27/effects/strings.en.json',
+            'https://shaders.noisedeck.app/2.0.0-pre.27/effects/strings.es.json',
+        ])
+
+        // 3. Source / non-bundle mode (unchanged URLs)
+        requested.length = 0
+        const srcRenderer = new CanvasRenderer({
+            basePath: '/local/shaders',
+            useBundles: false,
+        })
+        await srcRenderer.loadManifest()
+        await srcRenderer.setLocale('es')
+        assert.deepEqual(requested, [
+            '/local/shaders/effects/manifest.json',
+            '/local/shaders/effects/strings.en.json',
+            '/local/shaders/effects/strings.es.json',
+        ])
+    } finally {
+        globalThis.fetch = origFetch
+    }
 })

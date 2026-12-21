@@ -269,6 +269,8 @@ await buildEffectBundle('synth', 'bitExactHashProbe', generatedManifest, false, 
     sharedRoot: fixtureShadersRoot,
     outRoot: fixtureDistRoot,
 })
+fs.mkdirSync(fixtureDistRoot, { recursive: true })
+fs.writeFileSync(path.join(fixtureDistRoot, 'manifest.json'), JSON.stringify(generatedManifest))
 
 const MIME = {
     '.js': 'application/javascript; charset=utf-8',
