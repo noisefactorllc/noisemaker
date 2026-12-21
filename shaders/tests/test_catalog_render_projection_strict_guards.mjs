@@ -202,6 +202,8 @@ test('portable-catalog-render.mjs enforces NUL-free paths/effects, 32-bit timeou
     try {
         fs.mkdirSync(path.join(tmpRoot, 'shaders'), { recursive: true })
         fs.writeFileSync(path.join(tmpRoot, 'shaders', 'noisemaker-shaders-core.esm.js'), 'export {}\n')
+        fs.mkdirSync(path.join(tmpRoot, 'effects'), { recursive: true })
+        fs.writeFileSync(path.join(tmpRoot, 'effects', 'manifest.json'), '{}\n')
         const fulfilled = []
         let routeHandler = null
         let responseHandler = null
