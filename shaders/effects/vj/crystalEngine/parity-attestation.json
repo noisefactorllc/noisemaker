@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "effect": "vj/crystalEngine",
-  "sourceHash": "c3adcd7711225b37cc5c6a99407e057176c54a2dd7f08ba954f58712fd67e3ed",
+  "sourceHash": "b0ffa4f487d9372dbfbff9be7ba8f7a0a88bf3377eab3385deb0d73ecd10ee8a",
   "caseHash": "57d17e904d1aa5b5f61605caaaac0473934136da3369250d5541d7a143a9ecc3",
   "resolution": [
     64,
@@ -29,9 +29,23 @@
   },
   "parity": {
     "epsilon": 0,
-    "maxDiff": 0,
-    "meanDiff": 0,
-    "mismatchCount": 0,
-    "mismatchPercent": 0
+    "maxDiff": 1,
+    "meanDiff": 0.00006103515625,
+    "mismatchCount": 1,
+    "mismatchPercent": 0.006103515625
+  },
+  "near": {
+    "status": "near",
+    "policyHash": "7d8083cb2d6e1db8f7c212ca04f61216e419b1a3e8133d50cc6a06384861b61c",
+    "differences": [
+      {
+        "x": 24,
+        "y": 36,
+        "channel": 1,
+        "webgl2": 154,
+        "webgpu": 155,
+        "difference": 1
+      }
+    ]
   }
 }
