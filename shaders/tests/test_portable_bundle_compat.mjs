@@ -59,7 +59,7 @@ export function parseSums(text) {
 
 /** Where a file of the release layout is in dist/. */
 export function distPath(releasePath) {
-    if (releasePath.startsWith('effects/') && /^effects\/[^/]+\/[^/]+\.js$/.test(releasePath)) return path.join('effects', releasePath.slice('effects/'.length))
+    if (releasePath.startsWith('effects/')) return path.join('effects', releasePath.slice('effects/'.length))
     return path.join('shaders', releasePath)
 }
 
@@ -150,7 +150,7 @@ test('the comparison reports a changed export, default type, runtime load and st
     assert.match(moduleProblems('a/b', { module: reference.module, text: 'import x from "./helper.js"' }, reference)[0], /form from/)
     assert.deepEqual(catalogKeys({ 'a/b.x': 1, 'c/d.y': 1 }, new Set(['a/b'])), ['a/b.x'])
     assert.deepEqual(distPath('effects/synth/noise.js'), path.join('effects', 'synth/noise.js'))
-    assert.deepEqual(distPath('effects/manifest.json'), path.join('shaders', 'effects/manifest.json'))
+    assert.deepEqual(distPath('effects/manifest.json'), path.join('effects', 'manifest.json'))
     assert.deepEqual(distPath('noisemaker-shaders-core.esm.js'), path.join('shaders', 'noisemaker-shaders-core.esm.js'))
 })
 

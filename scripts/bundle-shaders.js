@@ -8,8 +8,12 @@
  * Output structure:
  *   dist/shaders/
  *     noisemaker-shaders-core.esm.js       - Core runtime + UI libraries (ESM)
+ *     noisemaker-shaders-core.esm.min.js   - Core runtime + UI libraries (minified ESM)
  *     noisemaker-shaders-core.min.js       - Core runtime + UI libraries (minified IIFE)
- *   dist/effects/{namespace}/{effectName}.js - Per-effect mini-bundles
+ *     share/meshes/*.obj                   - Shared mesh assets
+ *
+ * Effect bundles, manifest.json, and string catalogs are built by
+ * scripts/bundle-effects.js into dist/effects/.
  *
  * Usage:
  *   node scripts/bundle-shaders.js [--minify-shaders]
@@ -20,11 +24,11 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { build } from 'esbuild'
 import { execFileSync } from 'child_process'
+export { assertManifestCopyPaths } from './lib/effects-tree.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
-const shadersDir = path.join(repoRoot, 'shaders')
-const srcDir = path.join(shadersDir, 'src')
+const srcDir = path.join(repoRoot, 'shaders', 'src')
 const demoDir = path.join(repoRoot, 'demo', 'shaders', 'lib')
 const distDir = path.join(repoRoot, 'dist', 'shaders')
 
@@ -192,57 +196,18 @@ export function parseBundleShadersArgs(args = []) {
     return { minifyShaders }
 }
 
-function statOrNull(targetPath) {
-    try {
-        return fs.statSync(targetPath)
-    } catch {
-        return null
-    }
-}
-
-function canonicalPath(targetPath) {
-    try {
-        return fs.realpathSync(targetPath)
-    } catch {
-        return path.resolve(targetPath)
-    }
-}
-
-export function assertManifestCopyPaths(manifestSrc, manifestDest) {
-    if (typeof manifestSrc !== 'string' || !manifestSrc.trim() || manifestSrc.includes('\0')) {
-        throw new TypeError('manifest source must be a non-empty string without NUL bytes')
-    }
-    if (typeof manifestDest !== 'string' || !manifestDest.trim() || manifestDest.includes('\0')) {
-        throw new TypeError('manifest destination must be a non-empty string without NUL bytes')
-    }
-    const srcStat = statOrNull(manifestSrc)
-    if (!srcStat) return false
-    if (!srcStat.isFile()) {
-        throw new Error(`manifest source must be a regular file: ${manifestSrc}`)
-    }
-    if (canonicalPath(manifestSrc) === canonicalPath(manifestDest)) {
-        throw new Error(`manifest destination must not match source: ${manifestDest}`)
-    }
-    const destStat = statOrNull(manifestDest)
-    if (destStat && destStat.isDirectory()) {
-        throw new Error(`manifest destination must not be a directory: ${manifestDest}`)
-    }
-    return true
-}
-
 /**
  * Main entry point
  */
 async function main() {
-    let minifyShaders
     try {
-        ;({ minifyShaders } = parseBundleShadersArgs(process.argv.slice(2)))
+        parseBundleShadersArgs(process.argv.slice(2))
     } catch (err) {
         console.error(err?.message || String(err))
         process.exit(2)
     }
 
-    console.log('Bundling Noisemaker Shaders with esbuild...')
+    console.log('Bundling Noisemaker Shaders engine runtime with esbuild...')
 
     // Ensure output directory exists
     fs.mkdirSync(distDir, { recursive: true })
@@ -251,36 +216,6 @@ async function main() {
         // Build core runtime (includes all UI libraries)
         console.log('\nBuilding core runtime...')
         await buildCoreBundle()
-
-        // Copy manifest to dist/shaders/effects/ for bundle mode, omitting build-time
-        // `includes` because effect mini-bundles already inline expanded shared shaders.
-        const manifestSrc = path.join(shadersDir, 'effects', 'manifest.json')
-        const manifestDestDir = path.join(distDir, 'effects')
-        const manifestDest = path.join(manifestDestDir, 'manifest.json')
-        if (assertManifestCopyPaths(manifestSrc, manifestDest)) {
-            fs.mkdirSync(manifestDestDir, { recursive: true })
-            const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
-            if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
-                throw new Error('manifest.json root must be a JSON object')
-            }
-            for (const entry of Object.values(manifest)) {
-                if (entry && typeof entry === 'object' && !Array.isArray(entry)) delete entry.includes
-            }
-            fs.writeFileSync(manifestDest, `${JSON.stringify(manifest, null, 2)}\n`)
-            console.log('  ✓ manifest.json copied to dist/shaders/effects/')
-        }
-
-        // Copy effect-string catalogs (strings.<locale>.json) alongside the manifest
-        // so consumers can fetch them from the same CDN path via renderer.setLocale().
-        const stringCatalogs = fs.readdirSync(path.join(shadersDir, 'effects'))
-            .filter(f => /^strings\.[\w-]+\.json$/.test(f))
-        if (stringCatalogs.length) {
-            fs.mkdirSync(manifestDestDir, { recursive: true })
-            for (const f of stringCatalogs) {
-                fs.copyFileSync(path.join(shadersDir, 'effects', f), path.join(manifestDestDir, f))
-            }
-            console.log(`  ✓ ${stringCatalogs.length} effect-string catalog(s) copied to dist/shaders/effects/`)
-        }
 
         // Copy mesh OBJ files into dist/shaders/ so they deploy with the existing rsync
         const meshSrcDir = path.join(repoRoot, 'share', 'meshes')
@@ -294,7 +229,7 @@ async function main() {
             console.log(`  ✓ ${objFiles.length} mesh OBJ files copied to dist/share/meshes/`)
         }
 
-        console.log('\n✓ Shader bundle written to dist/shaders/')
+        console.log('\n✓ Shader engine bundle written to dist/shaders/')
 
         // List output files
         const outputs = fs.readdirSync(distDir)
@@ -305,16 +240,6 @@ async function main() {
             const sizeKb = (stats.size / 1024).toFixed(1)
             console.log(`  - ${f} (${sizeKb} KB)`)
         }
-
-        // Build effect mini-bundles
-        console.log('\nBuilding effect mini-bundles...')
-        const bundleEffectsPath = path.join(__dirname, 'bundle-effects.js')
-        execFileSync(
-            process.execPath,
-            [bundleEffectsPath, ...(minifyShaders ? ['--minify-shaders'] : [])],
-            { stdio: 'inherit' }
-        )
-
     } finally {
         cleanup()
     }

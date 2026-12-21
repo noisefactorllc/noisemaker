@@ -39,6 +39,7 @@ import {
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { resolveEffectsRootOptions } from './lib/effects-tree.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -131,18 +132,27 @@ function compareIds(a, b) {
     return a < b ? -1 : a > b ? 1 : 0
 }
 
-/** The `definition.js` IDs of a commit's tree, in JavaScript's default sort order. */
-export function treeEffectIds(repo, rev = 'HEAD') {
-    return treeEffectFileIds(repo, 'definition.js', rev)
+/** The `definition.js` IDs of a commit's tree (or verified explicit effects tree), in JavaScript's default sort order. */
+export function treeEffectIds(repo, rev = 'HEAD', options = {}) {
+    return treeEffectFileIds(repo, 'definition.js', rev, options)
 }
 
-/** The IDs of the effects whose directory holds `file` in a commit's tree, sorted as treeEffectIds sorts. */
-export function treeEffectFileIds(repo, file, rev = 'HEAD') {
+/** The IDs of the effects whose directory holds `file` in a commit's tree (or verified explicit effects tree), sorted as treeEffectIds sorts. */
+export function treeEffectFileIds(repo, file, rev = 'HEAD', options = {}) {
     if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
         throw new TypeError('treeEffectFileIds requires a non-empty repository path without NUL bytes')
     }
     if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
         throw new TypeError('treeEffectFileIds requires a non-empty file name without NUL bytes')
+    }
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repo, 'shaders/effects'), { gitCwd: repo })
+    const suffix = `/${file}`
+    if (effectsSpec.explicit) {
+        return effectsSpec.fileList
+            .filter(line => line.endsWith(suffix))
+            .map(line => line.slice(0, -suffix.length).match(/^([^/]+\/[^/]+)$/)?.[1])
+            .filter(Boolean)
+            .sort(compareIds)
     }
     if (typeof rev !== 'string' || !rev.trim() || rev.includes('\0')) {
         throw new TypeError('treeEffectFileIds requires a non-empty git ref without NUL bytes')
@@ -150,7 +160,6 @@ export function treeEffectFileIds(repo, file, rev = 'HEAD') {
     if (rev.startsWith('-')) {
         throw new Error(`Invalid git ref: ${rev} (must not start with flag prefix)`)
     }
-    const suffix = `/${file}`
     return git(repo, ['ls-tree', '-r', '--name-only', rev, '--', 'shaders/effects'])
         .split('\n')
         .filter(line => line.endsWith(suffix))
@@ -159,16 +168,16 @@ export function treeEffectFileIds(repo, file, rev = 'HEAD') {
         .sort(compareIds)
 }
 
-/** The keys of the tracked manifest, sorted. */
-export function manifestEffectIds(repo) {
+/** The keys of the tracked manifest (or manifest under an explicit effectsRoot), sorted. */
+export function manifestEffectIds(repo, effectsRoot = null) {
     if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
         throw new TypeError('manifestEffectIds requires a non-empty repository path without NUL bytes')
     }
-    return Object.keys(readManifest(repo)).sort(compareIds)
+    return Object.keys(readManifest(repo, effectsRoot)).sort(compareIds)
 }
 
-function readManifest(repo) {
-    const manifestPath = path.join(repo, 'shaders/effects/manifest.json')
+function readManifest(repo, effectsRoot = null) {
+    const manifestPath = path.join(effectsRoot ?? path.join(repo, 'shaders/effects'), 'manifest.json')
     if (!isRegularFile(manifestPath)) {
         throw new Error(`Missing or invalid manifest file: ${manifestPath}`)
     }
@@ -308,8 +317,16 @@ function asStored(value) {
     return JSON.parse(JSON.stringify(value))
 }
 
-/** Where an effect's definition, shaders and help are attached: its tracked files. */
-function effectFiles(repo, id, env) {
+/** Where an effect's definition, shaders and help are attached: its tracked files or verified effects tree files. */
+function effectFiles(repo, id, env, effectsSpec = null) {
+    if (effectsSpec?.explicit) {
+        const prefix = `${id}/`
+        return effectsSpec.fileList
+            .filter(file => file.startsWith(prefix))
+            .map(file => file.slice(prefix.length))
+            .filter(file => file !== 'definition.json' && !PARITY_FILES.has(file))
+            .sort(compareIds)
+    }
     const prefix = `shaders/effects/${id}/`
     return git(repo, ['ls-files', '--', prefix], env).split('\n').filter(Boolean)
         .map(file => file.slice(prefix.length))
@@ -328,9 +345,12 @@ export async function loadCatalog(repo, ids, options = {}) {
         throw new TypeError('loadCatalog options must be a plain object')
     }
     const gitEnv = ownProp(options, 'gitEnv')
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repo, 'shaders/effects'), { gitCwd: repo })
     const engine = await loadEngine(repo)
-    const renderer = new engine.CanvasRenderer({ basePath: pathToFileURL(path.join(repo, 'shaders')).href })
-    const manifest = readManifest(repo)
+    const renderer = new engine.CanvasRenderer({
+        basePath: pathToFileURL(effectsSpec.explicit ? path.dirname(effectsSpec.effectsRoot) : path.join(repo, 'shaders')).href,
+    })
+    const manifest = readManifest(repo, effectsSpec.explicit ? effectsSpec.effectsRoot : null)
     const exportKinds = []
     const metadata = {}
     const failures = []
@@ -338,7 +358,7 @@ export async function loadCatalog(repo, ids, options = {}) {
     for (const id of ids) {
         const [namespace, name] = id.split('/')
         try {
-            const mod = await import(pathToFileURL(path.join(repo, 'shaders/effects', namespace, name, 'definition.js')).href)
+            const mod = await import(pathToFileURL(path.join(effectsSpec.effectsRoot, namespace, name, 'definition.js')).href)
             if (!mod.default) throw new Error('no default export')
             const kind = typeof mod.default === 'function' ? 'class' : 'instance'
             console.error = () => {}
@@ -348,7 +368,7 @@ export async function loadCatalog(repo, ids, options = {}) {
             } finally {
                 console.error = quiet
             }
-            defineOwnProp(metadata, id, asStored(metadataSnapshot({ id, effect, manifestEntry: ownProp(manifest, id), files: effectFiles(repo, id, gitEnv), engine })))
+            defineOwnProp(metadata, id, asStored(metadataSnapshot({ id, effect, manifestEntry: ownProp(manifest, id), files: effectFiles(repo, id, gitEnv, effectsSpec), engine })))
             renderer.registerEffectWithRuntime(effect)
             if (engine.getEffect(id) !== effect.instance) throw new Error('the loader did not register it under its ID')
             exportKinds.push([id, kind])
@@ -879,21 +899,27 @@ function commitOnFor(repo) {
 }
 
 /** `--check`: every way the tree fails the stored baseline. Reads no network. */
-export async function check(repo = REPO_ROOT) {
+export async function check(repo = REPO_ROOT, options = {}) {
     const baseline = readJson(path.join(repo, BASELINE_RELATIVE))
-    // The ID list is the committed tree's, and the definitions are read from
-    // the working tree, so the two must agree before the comparison means anything.
-    const status = git(repo, ['status', '--porcelain', '--', 'shaders/effects']).trim()
-    if (status) return [`shaders/effects differs from HEAD; commit or restore it before the check:\n${status}`]
-    const treeIds = treeEffectIds(repo)
-    const { exportKinds, metadata } = await loadCatalog(repo, treeIds)
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repo, 'shaders/effects'), { gitCwd: repo })
+    if (!effectsSpec.explicit) {
+        // The ID list is the committed tree's, and the definitions are read from
+        // the working tree, so the two must agree before the comparison means anything.
+        const status = git(repo, ['status', '--porcelain', '--', 'shaders/effects']).trim()
+        if (status) return [`shaders/effects differs from HEAD; commit or restore it before the check:\n${status}`]
+    }
+    const explicitOpts = effectsSpec.explicit
+        ? { effectsRoot: effectsSpec.effectsRoot, effectsTreeId: effectsSpec.effectsTreeId }
+        : {}
+    const treeIds = treeEffectIds(repo, 'HEAD', explicitOpts)
+    const { exportKinds, metadata } = await loadCatalog(repo, treeIds, explicitOpts)
     const mergeBase = git(repo, ['merge-base', 'HEAD', MAIN_REF]).trim()
     const awaiting = readW25AwaitingSet(repo)
     const awaitingChecks = {}
     for (const id of awaiting) {
         awaitingChecks[id] = await verifyAwaitingReplacement(repo, id)
     }
-    return compareCatalog(baseline, { treeIds, manifestIds: manifestEffectIds(repo), exportKinds, metadata }, {
+    return compareCatalog(baseline, { treeIds, manifestIds: manifestEffectIds(repo, effectsSpec.explicit ? effectsSpec.effectsRoot : null), exportKinds, metadata }, {
         mergeBaseIds: treeEffectIds(repo, mergeBase),
         closed: migrationClosed(repo),
         commitOn: commitOnFor(repo),
@@ -2200,7 +2226,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     if (argv.includes('--help') || argv.includes('-h')) {
         return { help: true }
     }
-    const args = { mode: null, effects: [], commit: null, reason: null, reference: null, versions: [], replace: false, consumers: false, pins: false, perf: false, replaceBudgets: false, effectsGiven: false, providers: false }
+    const args = { mode: null, effects: [], commit: null, reason: null, reference: null, versions: [], replace: false, consumers: false, pins: false, perf: false, replaceBudgets: false, effectsGiven: false, providers: false, effectsRoot: null, effectsTree: null }
     const seenBooleanFlags = new Set()
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
@@ -2246,6 +2272,12 @@ export function parseArgs(argv = process.argv.slice(2)) {
                 if (parts.length === 0 || parts.some(part => part.startsWith('-'))) throw new Error('--effects needs at least one effect ID')
                 args.effects.push(...parts)
             }
+        } else if (arg === '--effects-root' || arg === '--effects-tree') {
+            const key = arg === '--effects-root' ? 'effectsRoot' : 'effectsTree'
+            if (args[key] !== null) throw new Error(`Duplicate flag ${arg}`)
+            const next = argv[i + 1]
+            if (next === undefined || !next.trim() || next.startsWith('-')) throw new Error(`${arg} needs a value`)
+            args[key] = argv[++i]
         } else if (arg === '--commit' || arg === '--reason' || arg === '--reference') {
             const key = arg.slice(2)
             if (args[key] !== null) throw new Error(`Duplicate flag ${arg}`)
@@ -2267,6 +2299,12 @@ export function parseArgs(argv = process.argv.slice(2)) {
             throw new Error('--pins and --perf go with --record or --check, and take only --effects')
         }
         return args
+    }
+    if ((args.effectsRoot !== null) !== (args.effectsTree !== null)) {
+        throw new Error('--effects-root and --effects-tree must be provided together')
+    }
+    if ((args.effectsRoot !== null) && (args.mode !== 'check' || args.pins || args.perf || args.providers)) {
+        throw new Error('--effects-root and --effects-tree go only with --check')
     }
     if (args.mode === 'check' && (args.effects.length || args.commit || args.reason || args.reference || args.versions.length)) throw new Error('--check takes no other argument')
     if (args.mode === 'realms' && (args.effects.length || args.commit || args.reason || args.reference)) throw new Error('--realms takes only --versions')
@@ -2323,7 +2361,10 @@ async function main() {
             const replacedNote = notes.length ? ` (${notes.join(', ')})` : ''
             console.log(`${args.mode === 'record' ? 'Recorded and repeated' : 'Checked'} the pins of ${rendered.length} render cases on both backends${replacedNote}`)
         } else if (args.mode === 'check') {
-            const problems = await check(REPO_ROOT)
+            const checkOpts = args.effectsRoot !== null
+                ? { effectsRoot: args.effectsRoot, effectsTreeId: args.effectsTree }
+                : {}
+            const problems = await check(REPO_ROOT, checkOpts)
             if (problems.length) {
                 console.error(`The catalog fails its baseline (${BASELINE_RELATIVE}):`)
                 for (const problem of problems) console.error(`  - ${problem}`)

@@ -7,6 +7,7 @@ import { Linter } from 'eslint'
 import { jumpLimit, stepsPerLoop } from '../../shaders/src/runtime/simulation-clock.js'
 import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
 import { MARCHER_RECIPES } from '../../shaders/scripts/generate-marcher-shaders.mjs'
+import { resolveEffectsRootOptions } from './effects-tree.mjs'
 
 export const PARITY_ATTESTATION_SCHEMA_VERSION = 2
 
@@ -112,13 +113,24 @@ function moduleDependencies(file) {
     return result
 }
 
+function canonicalSourceKey(repoRoot, file, effects) {
+    if (effects?.explicit) {
+        const prefix = `${effects.effectsRoot}${path.sep}`
+        if (file.startsWith(prefix)) {
+            return `shaders/effects/${path.relative(effects.effectsRoot, file).split(path.sep).join('/')}`
+        }
+    }
+    return path.relative(repoRoot, file).split(path.sep).join('/')
+}
+
 /** Static module/resource closure, plus the catalog's explicit runtime entry points. */
-export function paritySourceFiles(repoRoot, parityCase) {
+export function paritySourceFiles(repoRoot, parityCase, options = {}) {
     const effects = ownProp(parityCase, 'effects')
     if (!isDenseArray(effects) || effects.length === 0) throw new Error('parity case must list at least one effect')
     const root = fs.realpathSync(repoRoot)
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(root, 'shaders/effects'), { gitCwd: root })
     const tracked = trackedSourceFiles(root)
-    const seeds = effects.flatMap(id => effectSourceFiles(root, id))
+    const seeds = effects.flatMap(id => effectSourceFilesResolved(root, id, effectsSpec, tracked))
     for (const entry of sharedEntrypoints) {
         const file = path.join(root, entry)
         if (fs.existsSync(file)) seeds.push(file)
@@ -134,10 +146,18 @@ export function paritySourceFiles(repoRoot, parityCase) {
         }
     }
     const files = new Set()
+    const effectsPrefix = effectsSpec.explicit ? `${effectsSpec.effectsRoot}${path.sep}` : null
     function visit(file) {
         const resolved = fs.realpathSync(file)
-        if (!resolved.startsWith(`${root}${path.sep}`)) throw new Error(`Source dependency escapes repository: ${file}`)
-        requireTrackedSource(root, resolved, tracked)
+        if (effectsPrefix && resolved.startsWith(effectsPrefix)) {
+            const rel = path.relative(effectsSpec.effectsRoot, resolved).split(path.sep).join('/')
+            if (!effectsSpec.files.has(rel)) {
+                throw new Error(`Effects file not present in Git tree ${effectsSpec.effectsTreeId}: ${rel}`)
+            }
+        } else {
+            if (!resolved.startsWith(`${root}${path.sep}`)) throw new Error(`Source dependency escapes repository: ${file}`)
+            requireTrackedSource(root, resolved, tracked)
+        }
         if (files.has(resolved)) return
         files.add(resolved)
         if (/\.[cm]?js$/.test(resolved)) {
@@ -168,18 +188,31 @@ function filesRecursively(dir) {
     })
 }
 
-export function effectDirectory(repoRoot, effectId) {
+export function effectDirectory(repoRoot, effectId, effectsRoot = null) {
     assertEffectId(effectId)
-    return path.join(repoRoot, 'shaders/effects', ...effectId.split('/'))
+    const base = effectsRoot && typeof effectsRoot === 'string'
+        ? effectsRoot
+        : isRecord(effectsRoot) && typeof ownProp(effectsRoot, 'effectsRoot') === 'string'
+            ? ownProp(effectsRoot, 'effectsRoot')
+            : path.join(repoRoot, 'shaders/effects')
+    return path.join(base, ...effectId.split('/'))
 }
 
-export function effectSourceFiles(repoRoot, effectId) {
-    repoRoot = fs.realpathSync(repoRoot)
-    const dir = effectDirectory(repoRoot, effectId)
+function effectSourceFilesResolved(repoRoot, effectId, effectsSpec, tracked = null) {
+    const dir = effectDirectory(repoRoot, effectId, effectsSpec.effectsRoot)
     const evidence = new Set(['parity-case.json', 'parity-attestation.json', 'help.md'])
     const files = filesRecursively(dir).filter(file => !evidence.has(path.relative(dir, file)))
-    const tracked = trackedSourceFiles(repoRoot)
-    for (const file of files) requireTrackedSource(repoRoot, file, tracked)
+    if (effectsSpec.explicit) {
+        for (const file of files) {
+            const rel = path.relative(effectsSpec.effectsRoot, file).split(path.sep).join('/')
+            if (!effectsSpec.files.has(rel)) {
+                throw new Error(`Effects file not present in Git tree ${effectsSpec.effectsTreeId}: ${rel}`)
+            }
+        }
+    } else {
+        const index = tracked ?? trackedSourceFiles(repoRoot)
+        for (const file of files) requireTrackedSource(repoRoot, file, index)
+    }
 
     if (!fs.existsSync(path.join(dir, 'definition.js')) ||
         !fs.existsSync(path.join(dir, 'glsl')) ||
@@ -189,28 +222,35 @@ export function effectSourceFiles(repoRoot, effectId) {
     return files.sort()
 }
 
-export function computeEffectSourceHash(repoRoot, effectId) {
+export function effectSourceFiles(repoRoot, effectId, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repoRoot, 'shaders/effects'), { gitCwd: repoRoot })
+    return effectSourceFilesResolved(repoRoot, effectId, effectsSpec)
+}
+
+export function computeEffectSourceHash(repoRoot, effectId, options = {}) {
+    repoRoot = fs.realpathSync(repoRoot)
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repoRoot, 'shaders/effects'), { gitCwd: repoRoot })
     const hash = crypto.createHash('sha256')
     hashEntry(hash, 'schema', Buffer.from(String(PARITY_ATTESTATION_SCHEMA_VERSION)))
-    for (const file of effectSourceFiles(repoRoot, effectId)) {
-        const relative = path.relative(repoRoot, file).split(path.sep).join('/')
-        hashEntry(hash, relative, sourceBytes(file))
+    for (const file of effectSourceFilesResolved(repoRoot, effectId, effectsSpec)) {
+        hashEntry(hash, canonicalSourceKey(repoRoot, file, effectsSpec), sourceBytes(file))
     }
     return hash.digest('hex')
 }
 
-export function computeParitySourceHash(repoRoot, parityCase) {
+export function computeParitySourceHash(repoRoot, parityCase, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repoRoot, 'shaders/effects'), { gitCwd: repoRoot })
     const hash = crypto.createHash('sha256')
-    const files = paritySourceFiles(repoRoot, parityCase)
+    const files = paritySourceFiles(repoRoot, parityCase, options)
     hashEntry(hash, 'schema', Buffer.from(String(PARITY_ATTESTATION_SCHEMA_VERSION)))
     for (const file of files) {
-        hashEntry(hash, path.relative(repoRoot, file).split(path.sep).join('/'), sourceBytes(file))
+        hashEntry(hash, canonicalSourceKey(repoRoot, file, effectsSpec), sourceBytes(file))
     }
     hashEntry(hash, 'parity-case', Buffer.from(JSON.stringify(parityCase)))
     for (const effectId of [...new Set(parityCase.effects)].sort()) {
-        const definitionPath = path.join(effectDirectory(repoRoot, effectId), 'definition.json')
+        const definitionPath = path.join(effectDirectory(repoRoot, effectId, effectsSpec.effectsRoot), 'definition.json')
         if (fs.existsSync(definitionPath)) {
             const definition = JSON.parse(fs.readFileSync(definitionPath, 'utf8'))
             const normalized = normalizePortableDefinition(definition)
@@ -286,20 +326,21 @@ export function changedEffectIds(files) {
     return [...ids].sort()
 }
 
-export function affectedParityEffectIds(repoRoot, files) {
+export function affectedParityEffectIds(repoRoot, files, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repoRoot, 'shaders/effects'), { gitCwd: repoRoot })
     const changed = changedEffectIds(files)
     const affected = new Set(changed)
     const changedPaths = new Set(files.map(file => file.split(path.sep).join('/')))
 
-    const effectsRoot = path.join(repoRoot, 'shaders/effects')
+    const effectsRoot = effectsSpec.effectsRoot
     for (const casePath of filesRecursively(effectsRoot).filter((file) => path.basename(file) === 'parity-case.json')) {
         const parityCase = JSON.parse(fs.readFileSync(casePath, 'utf8'))
         const caseEffects = ownProp(parityCase, 'effects')
         const directlyChanged = isDenseArray(caseEffects) && caseEffects.some(effectId => changed.includes(effectId))
         const sharedChanged = changedPaths.has(renderCasesPath) || sharedEntrypoints.some(file => changedPaths.has(file))
-        if (!directlyChanged && !sharedChanged && !paritySourceFiles(repoRoot, parityCase)
-            .some(file => changedPaths.has(path.relative(repoRoot, file).split(path.sep).join('/')))) continue
+        if (!directlyChanged && !sharedChanged && !paritySourceFiles(repoRoot, parityCase, options)
+            .some(file => changedPaths.has(canonicalSourceKey(repoRoot, file, effectsSpec)))) continue
 
         const relative = path.relative(effectsRoot, casePath).split(path.sep)
         if (relative.length === 3) affected.add(`${relative[0]}/${relative[1]}`)
@@ -307,8 +348,10 @@ export function affectedParityEffectIds(repoRoot, files) {
     return [...affected].sort()
 }
 
-export function registeredParityEffectIds(repoRoot) {
-    const effectsRoot = path.join(repoRoot, 'shaders/effects')
+export function registeredParityEffectIds(repoRoot, options = {}) {
+    const resolvedRepo = fs.realpathSync(repoRoot)
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(resolvedRepo, 'shaders/effects'), { gitCwd: resolvedRepo })
+    const effectsRoot = effectsSpec.effectsRoot
     const effectIds = []
     for (const casePath of filesRecursively(effectsRoot).filter((file) => path.basename(file) === 'parity-case.json')) {
         const relative = path.relative(effectsRoot, casePath).split(path.sep)

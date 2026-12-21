@@ -8,10 +8,13 @@
  * - Help documentation (help.md) with auto-generated Usage section
  *
  * Output structure:
- *   dist/effects/{namespace}/{effectName}.js
+ *   dist/effects/
+ *     manifest.json
+ *     strings.<locale>.json
+ *     {namespace}/{effectName}.js
  *
  * Usage:
- *   node scripts/bundle-effects.js [--namespace <name>] [--effect <name>] [--minify-shaders]
+ *   node scripts/bundle-effects.js [--namespace <name>] [--effect <name>] [--minify-shaders] [--effects-root <dir> --effects-tree <sha>] [--shared-root <dir>] [--out <dir>]
  */
 
 import fs from 'fs'
@@ -20,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'url'
 import { build } from 'esbuild'
 import { minifyShader } from './shader-minifier.js'
 import { assertNativeCatalogIfRetired } from './lib/portable-catalog.mjs'
+import { assertManifestCopyPaths, resolveEffectsRootOptions } from './lib/effects-tree.mjs'
 import { resolvePackageIncludes } from '../shaders/src/portable/includes.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -27,8 +31,6 @@ const repoRoot = path.resolve(__dirname, '..')
 const shadersDir = path.join(repoRoot, 'shaders')
 const effectsDir = path.join(shadersDir, 'effects')
 const distDir = path.join(repoRoot, 'dist', 'effects')
-
-const manifestPath = path.join(effectsDir, 'manifest.json')
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const ownProp = (obj, key) => (isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined)
@@ -238,8 +240,8 @@ export function buildDslSource(effectDef) {
 /**
  * Discover all effect namespaces from the effects directory
  */
-function discoverNamespaces() {
-    const entries = fs.readdirSync(effectsDir, { withFileTypes: true })
+function discoverNamespaces(effectsRoot = effectsDir) {
+    const entries = fs.readdirSync(effectsRoot, { withFileTypes: true })
     return entries
         .filter(e => e.isDirectory())
         .map(e => e.name)
@@ -287,8 +289,8 @@ function hasControlCharsOrLineTerminators(value) {
 /**
  * Discover all effects within a namespace
  */
-function discoverEffects(namespace) {
-    const nsDir = path.join(effectsDir, namespace)
+function discoverEffects(namespace, effectsRoot = effectsDir) {
+    const nsDir = path.join(effectsRoot, namespace)
     if (!isDirectory(nsDir)) return []
 
     const entries = fs.readdirSync(nsDir, { withFileTypes: true })
@@ -709,6 +711,35 @@ function cleanup(outRoot = distDir) {
     fs.rmSync(tempDir, { recursive: true, force: true })
 }
 
+export function copyEffectCatalogAssets(effectsRoot = effectsDir, outRoot = distDir) {
+    const manifestSrc = path.join(effectsRoot, 'manifest.json')
+    const manifestDest = path.join(outRoot, 'manifest.json')
+    if (assertManifestCopyPaths(manifestSrc, manifestDest)) {
+        fs.mkdirSync(outRoot, { recursive: true })
+        const manifest = JSON.parse(fs.readFileSync(manifestSrc, 'utf8'))
+        if (!isRecord(manifest)) {
+            throw new Error('manifest.json root must be a JSON object')
+        }
+        for (const entry of Object.values(manifest)) {
+            if (isRecord(entry)) delete entry.includes
+        }
+        fs.writeFileSync(manifestDest, `${JSON.stringify(manifest, null, 2)}\n`)
+        console.log('  ✓ manifest.json written to effects bundle')
+    }
+
+    const stringCatalogs = fs.readdirSync(effectsRoot)
+        .filter(f => /^strings\.[\w-]+\.json$/.test(f))
+        .sort()
+    if (stringCatalogs.length) {
+        fs.mkdirSync(outRoot, { recursive: true })
+        for (const f of stringCatalogs) {
+            fs.copyFileSync(path.join(effectsRoot, f), path.join(outRoot, f))
+        }
+        console.log(`  ✓ ${stringCatalogs.length} effect-string catalog(s) copied to effects bundle`)
+    }
+    return { stringCatalogs }
+}
+
 export function parseBundleEffectsArgs(argv = []) {
     if (!Array.isArray(argv)) {
         throw new TypeError('parseBundleEffectsArgs requires an argument array')
@@ -721,19 +752,27 @@ export function parseBundleEffectsArgs(argv = []) {
     let specificNamespace = null
     let specificEffect = null
     let minifyShaders = false
+    let effectsRoot = null
+    let effectsTreeId = null
+    let sharedRoot = null
+    let outRoot = null
+    const readFlagValue = (flag, i) => {
+        const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
+        if (value !== undefined && typeof value !== 'string') {
+            throw new TypeError('parseBundleEffectsArgs entries must be strings')
+        }
+        if (typeof value !== 'string' || !value.trim() || value.startsWith('-') || value.includes('\0')) {
+            throw new Error(`${flag} requires a value`)
+        }
+        return value
+    }
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i]
         if (arg === '--namespace') {
             if (specificNamespace !== null) {
                 throw new Error('Duplicate option: --namespace')
             }
-            const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
-            if (value !== undefined && typeof value !== 'string') {
-                throw new TypeError('parseBundleEffectsArgs entries must be strings')
-            }
-            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
-                throw new Error('--namespace requires a value')
-            }
+            const value = readFlagValue('--namespace', i)
             if (!isSafeEffectSegment(value)) {
                 throw new Error(`Invalid --namespace value: ${value}`)
             }
@@ -743,17 +782,27 @@ export function parseBundleEffectsArgs(argv = []) {
             if (specificEffect !== null) {
                 throw new Error('Duplicate option: --effect')
             }
-            const value = Object.hasOwn(argv, i + 1) ? argv[i + 1] : undefined
-            if (value !== undefined && typeof value !== 'string') {
-                throw new TypeError('parseBundleEffectsArgs entries must be strings')
-            }
-            if (typeof value !== 'string' || !value.trim() || value.startsWith('-')) {
-                throw new Error('--effect requires a value')
-            }
+            const value = readFlagValue('--effect', i)
             if (!isSafeEffectSegment(value)) {
                 throw new Error(`Invalid --effect value: ${value}`)
             }
             specificEffect = value
+            i++
+        } else if (arg === '--effects-root') {
+            if (effectsRoot !== null) throw new Error('Duplicate option: --effects-root')
+            effectsRoot = readFlagValue('--effects-root', i)
+            i++
+        } else if (arg === '--effects-tree') {
+            if (effectsTreeId !== null) throw new Error('Duplicate option: --effects-tree')
+            effectsTreeId = readFlagValue('--effects-tree', i)
+            i++
+        } else if (arg === '--shared-root') {
+            if (sharedRoot !== null) throw new Error('Duplicate option: --shared-root')
+            sharedRoot = readFlagValue('--shared-root', i)
+            i++
+        } else if (arg === '--out') {
+            if (outRoot !== null) throw new Error('Duplicate option: --out')
+            outRoot = readFlagValue('--out', i)
             i++
         } else if (arg === '--minify-shaders') {
             if (minifyShaders) {
@@ -764,41 +813,59 @@ export function parseBundleEffectsArgs(argv = []) {
             throw new Error(`Unknown option: ${arg}`)
         }
     }
-    return { specificNamespace, specificEffect, minifyShaders }
+    if ((effectsRoot !== null) !== (effectsTreeId !== null)) {
+        throw new Error('--effects-root and --effects-tree must be provided together')
+    }
+    const result = { specificNamespace, specificEffect, minifyShaders }
+    if (effectsRoot !== null) result.effectsRoot = effectsRoot
+    if (effectsTreeId !== null) result.effectsTreeId = effectsTreeId
+    if (sharedRoot !== null) result.sharedRoot = sharedRoot
+    if (outRoot !== null) result.outRoot = outRoot
+    return result
 }
 
 /**
  * Main entry point
  */
 async function main() {
-    const { specificNamespace, specificEffect, minifyShaders } = parseBundleEffectsArgs(process.argv.slice(2))
+    const parsed = parseBundleEffectsArgs(process.argv.slice(2))
+    const { specificNamespace, specificEffect, minifyShaders } = parsed
+    const effectsSpec = resolveEffectsRootOptions(
+        parsed.effectsRoot !== undefined ? { effectsRoot: parsed.effectsRoot, effectsTreeId: parsed.effectsTreeId } : {},
+        effectsDir,
+        { gitCwd: repoRoot }
+    )
+    const activeEffectsRoot = effectsSpec.effectsRoot
+    const activeSharedRoot = parsed.sharedRoot ?? shadersDir
+    const activeOutRoot = parsed.outRoot ?? distDir
+    const activeManifestPath = path.join(activeEffectsRoot, 'manifest.json')
 
     console.log('Building effect mini-bundles with esbuild...')
     console.log(`  - inlined shader minification: ${minifyShaders ? 'on' : 'off'}`)
 
     // Read manifest
-    if (!isRegularFile(manifestPath)) {
-        console.error(`Manifest not found: ${manifestPath}`)
+    if (!isRegularFile(activeManifestPath)) {
+        console.error(`Manifest not found: ${activeManifestPath}`)
         console.error('Run: node shaders/scripts/generate-manifest.js')
         process.exit(1)
     }
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+    const manifest = JSON.parse(fs.readFileSync(activeManifestPath, 'utf8'))
     if (!isRecord(manifest)) {
         throw new Error('manifest.json root must be a JSON object')
     }
 
     // Ensure output directory exists
-    fs.mkdirSync(distDir, { recursive: true })
+    fs.mkdirSync(activeOutRoot, { recursive: true })
 
     // Discover namespaces and effects
-    const allNamespaces = discoverNamespaces()
+    const allNamespaces = discoverNamespaces(activeEffectsRoot)
     const namespacesToBuild = specificNamespace ? [specificNamespace] : allNamespaces
 
     let builtEffects = 0
 
     try {
         for (const ns of namespacesToBuild) {
-            const effects = discoverEffects(ns)
+            const effects = discoverEffects(ns, activeEffectsRoot)
             const effectsToBuild = specificEffect
                 ? effects.filter(e => e === specificEffect)
                 : effects
@@ -807,17 +874,25 @@ async function main() {
             console.log(`\nBuilding ${ns}/ (${effectsToBuild.length} effects)...`)
 
             for (const effectName of effectsToBuild) {
-                await buildEffectBundle(ns, effectName, manifest, minifyShaders)
+                await buildEffectBundle(ns, effectName, manifest, minifyShaders, {
+                    effectsRoot: activeEffectsRoot,
+                    sharedRoot: activeSharedRoot,
+                    outRoot: activeOutRoot,
+                })
                 builtEffects++
                 process.stdout.write(`  ✓ ${effectName}\n`)
             }
         }
 
-        console.log(`\n✓ Built ${builtEffects} effect bundles in dist/effects/`)
+        if (!specificNamespace && !specificEffect) {
+            copyEffectCatalogAssets(activeEffectsRoot, activeOutRoot)
+        }
+
+        console.log(`\n✓ Built ${builtEffects} effect bundles in ${activeOutRoot}`)
 
         // Summary by namespace
         for (const ns of namespacesToBuild) {
-            const outDir = path.join(distDir, ns)
+            const outDir = path.join(activeOutRoot, ns)
             if (!isDirectory(outDir)) continue
 
             const files = fs.readdirSync(outDir)
@@ -829,7 +904,7 @@ async function main() {
         }
 
     } finally {
-        cleanup()
+        cleanup(activeOutRoot)
     }
 }
 

@@ -521,9 +521,14 @@ async function main() {
         execFileSync(process.execPath, [path.join(__dirname, 'bundle.js')], { cwd: repoRoot, stdio: 'inherit' })
     }
 
-    if (!fs.existsSync(shaderBundle) || !fs.existsSync(effectsBundle)) {
-        console.log('Building shader bundles...')
+    if (!fs.existsSync(shaderBundle)) {
+        console.log('Building shader engine bundle...')
         execFileSync(process.execPath, [path.join(__dirname, 'bundle-shaders.js')], { cwd: repoRoot, stdio: 'inherit' })
+    }
+
+    if (!fs.existsSync(effectsBundle)) {
+        console.log('Building effect bundles...')
+        execFileSync(process.execPath, [path.join(__dirname, 'bundle-effects.js')], { cwd: repoRoot, stdio: 'inherit' })
     }
 
     // Clean and create site directory

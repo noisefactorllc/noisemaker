@@ -11,6 +11,7 @@ import {
     readPortableCatalog,
     readShaderFiles,
 } from './portable-catalog.mjs'
+import { resolveEffectsRootOptions } from './effects-tree.mjs'
 import { stdEnums } from '../../shaders/src/lang/std_enums.js'
 import {
     computeFileHash,
@@ -258,19 +259,20 @@ function resolveStdEnumKeys(enumPath) {
  * Recompute W25's scope sets, classicNoisedeck courses, and wave membership directly from
  * the 2.x JSON-sourced catalog and manifest.json.
  */
-export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
+export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT, options = {}) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0')) {
         throw new TypeError('repoRoot must be a non-empty string without NUL bytes')
     }
-    const manifestPath = path.join(repoRoot, MANIFEST_RELATIVE)
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repoRoot, 'shaders/effects'), { gitCwd: repoRoot })
+    const manifestPath = path.join(effectsSpec.effectsRoot, 'manifest.json')
     if (!isRegularFile(manifestPath)) {
-        throw new Error(`Missing or invalid manifest file: ${MANIFEST_RELATIVE}`)
+        throw new Error(`Missing or invalid manifest file: ${effectsSpec.explicit ? manifestPath : MANIFEST_RELATIVE}`)
     }
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
     if (!isPlainRecord(manifest)) {
         throw new Error(`${MANIFEST_RELATIVE} must be a JSON object`)
     }
-    const catalog = await readPortableCatalog({ effectsRoot: path.join(repoRoot, 'shaders/effects') })
+    const catalog = await readPortableCatalog({ effectsRoot: effectsSpec.effectsRoot })
     const allIds = catalog.map((entry) => entry.effectId).sort(compareNames)
     const idSet = new Set(allIds)
 
@@ -289,7 +291,7 @@ export async function computeW25ScopeAndWaves(repoRoot = REPO_ROOT) {
         const def = isPlainRecord(rawDef) ? rawDef : {}
         const rawGlobals = ownProp(def, 'globals')
         const globals = isPlainRecord(rawGlobals) ? rawGlobals : {}
-        const dir = path.join(repoRoot, 'shaders/effects', id)
+        const dir = path.join(effectsSpec.effectsRoot, id)
         const code = collectShaderTexts(readShaderFiles(dir)).join('\n')
 
         const hasNoiseRange = Object.keys(globals).some((key) => {
@@ -471,7 +473,7 @@ export function finishedWavesFor(through) {
  * Resolve any shared shader files included by an effect's GLSL/WGSL sources.
  * Supports `#include "..."` directives (relative to the shader file or repo root).
  */
-export function effectSharedShaderFiles(repoRoot, effectId) {
+export function effectSharedShaderFiles(repoRoot, effectId, options = {}) {
     if (typeof repoRoot !== 'string' || !repoRoot.trim() || repoRoot.includes('\0') || typeof effectId !== 'string' || !/^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(effectId)) {
         return []
     }
@@ -479,7 +481,8 @@ export function effectSharedShaderFiles(repoRoot, effectId) {
         return []
     }
     const resolvedRepo = fs.realpathSync(repoRoot)
-    const effectsBase = path.resolve(resolvedRepo, 'shaders/effects')
+    const effectsSpec = resolveEffectsRootOptions(options, path.resolve(resolvedRepo, 'shaders/effects'), { gitCwd: resolvedRepo })
+    const effectsBase = effectsSpec.effectsRoot
     const dir = path.resolve(effectsBase, effectId)
     const relDir = path.relative(effectsBase, dir)
     if (relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir) || !isDirectory(dir)) {
@@ -764,6 +767,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
     if (typeof skipGitCheck !== 'boolean') {
         throw new TypeError('validateW25Ratchet skipGitCheck must be a boolean')
     }
+    const effectsSpec = resolveEffectsRootOptions(options, path.join(repoRoot, 'shaders/effects'), { gitCwd: repoRoot })
     const mainRef = ownOr(options, 'mainRef', 'origin/main')
     if (!skipGitCheck) {
         if (typeof mainRef !== 'string' || !mainRef.trim() || mainRef.includes('\0')) {
@@ -1043,7 +1047,7 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
                             problems.push(`awaiting contains invalid effect ID ${formatVal(id)}`)
                             continue
                         }
-                        const trackedPaths = [`shaders/effects/${id}/`, ...effectSharedShaderFiles(repoRoot, id)]
+                        const trackedPaths = [`shaders/effects/${id}/`, ...effectSharedShaderFiles(repoRoot, id, effectsSpec.explicit ? { effectsRoot: effectsSpec.effectsRoot, effectsTreeId: effectsSpec.effectsTreeId } : {})]
                         const committedDiff = runGit(
                             repoRoot,
                             ['diff', '--name-only', `${diffBase}..HEAD`, '--', ...trackedPaths],
