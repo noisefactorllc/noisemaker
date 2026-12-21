@@ -1085,3 +1085,129 @@ test('Hub preparation reuses identical files and refuses to overwrite changed fi
   assert.throws(() => lstatSync(manifest), { code: 'ENOENT' })
   assert.equal(readFileSync(join(target, names[1]), 'utf8'), 'local')
 })
+
+function hubStage(temp, inputs) {
+  return (value, include = value) => {
+    const dir = mkdtempSync(join(temp, 'input-'))
+    const write = (name, bytes) => {
+      mkdirSync(join(dir, name, '..'), { recursive: true })
+      writeFileSync(join(dir, name), bytes)
+    }
+    for (const name of inputs) {
+      if (name === 'shaders/effects' || name === 'shaders/shared') continue
+      write(name.includes('.') ? name : name + '/item.json', value)
+    }
+    const id = 'synth/trial'
+    write('shaders/tests/fixtures/portable/catalog-baseline.json', JSON.stringify({ effectIds: [id], exportKinds: [[id, 'instance']] }))
+    write('shaders/shared/example.glsl', include)
+    write('shaders/effects/synth/trial/glsl/trial.glsl', '#version 300 es\nvoid main() {}\n')
+    write('shaders/effects/synth/trial/definition.json', JSON.stringify({
+      format: 'noisemaker-portable-effect', version: 2, namespace: 'synth', func: 'trial', name: value,
+      passes: { scene: { program: 'trial', inputs: {}, outputs: { fragColor: 'outputTex' } } }
+    }))
+    return dir
+  }
+}
+
+test('Hub pin refresh replaces only a complete verified predecessor and restores it on failure', async t => {
+  const { inputs, installCatalog } = await import('../scripts/prepare-hub-effects.mjs')
+  const { computeDirectoryGitTreeId } = await import('../scripts/lib/effects-tree.mjs')
+  const temp = mkdtempSync(join(tmpdir(), 'hub-refresh-'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const target = join(temp, 'target')
+  const state = () => computeDirectoryGitTreeId(target).treeId
+  const shared = 'shaders/shared/example.glsl'
+  const wrapper = 'shaders/effects/synth/trial/definition.js'
+  const fixture = 'shaders/tests/fixtures/w25/waves.json'
+  const stage = hubStage(temp, inputs)
+  const previous = () => stage('Old')
+  const unexpected = () => assert.fail('matching inputs must not need the previous pin')
+  await installCatalog(previous(), target, unexpected)
+  const before = state()
+  const ino = lstatSync(join(target, wrapper)).ino
+  await installCatalog(previous(), target, unexpected)
+  assert.equal(lstatSync(join(target, wrapper)).ino, ino)
+
+  await assert.rejects(installCatalog(stage('New'), target, () => null), /previous Hub pin/)
+  assert.equal(state(), before)
+  for (const name of [wrapper, shared, fixture]) {
+    const file = join(target, name)
+    const original = readFileSync(file)
+    writeFileSync(file, 'local edit')
+    const dirty = state()
+    await assert.rejects(installCatalog(stage('New'), target, previous), /Refusing to overwrite/)
+    assert.equal(state(), dirty)
+    writeFileSync(file, original)
+  }
+
+  const mixed = join(target, fixture)
+  writeFileSync(mixed, 'New')
+  await assert.rejects(installCatalog(stage('New'), target, previous), /Refusing to overwrite/)
+  assert.equal(readFileSync(mixed, 'utf8'), 'New')
+  rmSync(mixed)
+  await assert.rejects(installCatalog(stage('New'), target, previous), /Refusing to overwrite/)
+  assert.throws(() => lstatSync(mixed), { code: 'ENOENT' })
+  writeFileSync(mixed, 'Old')
+
+  const sharedDir = join(target, 'shaders/shared')
+  rmSync(sharedDir, { recursive: true })
+  const incomplete = state()
+  await assert.rejects(installCatalog(stage('New'), target, previous), /Refusing to overwrite/)
+  assert.equal(state(), incomplete)
+  assert.throws(() => lstatSync(sharedDir), { code: 'ENOENT' })
+  await installCatalog(previous(), target, unexpected)
+  assert.equal(state(), before)
+
+  const invalid = stage('Broken')
+  writeFileSync(join(invalid, 'shaders/effects/synth/trial/definition.json'), '{}')
+  await assert.rejects(installCatalog(invalid, target, previous), /Expected a catalogued 2.x/)
+  assert.equal(state(), before)
+
+  const { default: fs } = await import('node:fs')
+  const copy = fs.copyFileSync
+  const interrupted = t.mock.method(fs, 'copyFileSync', (from, to, flags) => {
+    if (to === join(target, fixture) && from.endsWith(join('next', fixture))) throw new Error('interrupted install')
+    return copy(from, to, flags)
+  })
+  try {
+    await assert.rejects(installCatalog(stage('New'), target, previous), /interrupted install/)
+  } finally {
+    interrupted.mock.restore()
+  }
+  assert.equal(state(), before)
+  assert.equal(lstatSync(join(target, wrapper)).ino, ino)
+
+  await installCatalog(stage('New', 'Old'), target, previous)
+  assert.equal(readFileSync(join(target, fixture), 'utf8'), 'New')
+  assert.match(readFileSync(join(target, wrapper), 'utf8'), /New/)
+  await installCatalog(stage('Next'), target, () => stage('New', 'Old'))
+  assert.equal(readFileSync(join(target, shared), 'utf8'), 'Next')
+  assert.equal(readFileSync(join(target, fixture), 'utf8'), 'Next')
+  assert.match(readFileSync(join(target, wrapper), 'utf8'), /Next/)
+})
+
+test('Hub refresh preserves a concurrently recreated file and its predecessor backup', async t => {
+  const { inputs, installCatalog } = await import('../scripts/prepare-hub-effects.mjs')
+  const temp = mkdtempSync(join(tmpdir(), 'hub-refresh-race-'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  const target = join(temp, 'target')
+  const stage = hubStage(temp, inputs)
+  const fixture = 'shaders/tests/fixtures/w25/waves.json'
+  const wrapper = 'shaders/effects/synth/trial/definition.js'
+  const { default: fs } = await import('node:fs')
+  await installCatalog(stage('Old'), target, () => null)
+  const rename = fs.renameSync
+  const file = join(target, fixture)
+  let backup
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename(from, to)
+    if (from === file && to.endsWith(join('saved', fixture))) {
+      backup = to
+      writeFileSync(file, 'local edit')
+    }
+  })
+  await assert.rejects(installCatalog(stage('New'), target, () => stage('Old')), /backup/)
+  assert.equal(readFileSync(file, 'utf8'), 'local edit')
+  assert.equal(readFileSync(backup, 'utf8'), 'Old')
+  assert.match(readFileSync(join(target, wrapper), 'utf8'), /Old/)
+})

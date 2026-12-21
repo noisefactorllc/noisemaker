@@ -49,7 +49,7 @@ function git(cwd, ...args) {
 }
 
 async function fetchCommit(repo, commit) {
-    git(root, 'init', '--quiet', '--bare', repo)
+    if (!fs.existsSync(repo)) git(root, 'init', '--quiet', '--bare', repo)
     // The engine and catalog pushes can reach CI in either order.
     for (let attempt = 1; ; attempt++) {
         try {
@@ -106,10 +106,9 @@ export async function generateCatalog(stage) {
     fs.writeFileSync(path.join(effectsRoot, 'manifest.json'), JSON.stringify(manifest), { flag: 'wx' })
 }
 
-export function installInputs(stage, destination, names = inputs) {
-    // Check every destination before installing anything. Even a previous
-    // generated catalog must reproduce byte for byte to be reused.
+function planInputs(stage, destination, names = inputs) {
     const missing = []
+    const changed = []
     for (const name of names) {
         const source = path.join(stage, name)
         const target = path.join(destination, name)
@@ -121,14 +120,132 @@ export function installInputs(stage, destination, names = inputs) {
         }
         if (!fs.lstatSync(target, { throwIfNoEntry: false })) {
             missing.push({ source, target })
-        } else if (fs.lstatSync(source).isDirectory()) {
-            verifyEffectsTree(target, computeDirectoryGitTreeId(source).treeId)
-        } else if (hashGitBlobEntry(target) !== hashGitBlobEntry(source)) {
-            throw new Error(`Refusing to overwrite a different Hub input: ${name}`)
+        } else {
+            const identity = fs.lstatSync(source).isDirectory()
+                ? file => computeDirectoryGitTreeId(file).treeId
+                : hashGitBlobEntry
+            if (identity(target) !== identity(source)) changed.push(name)
         }
     }
+    return { missing, changed }
+}
+
+function installMissing({ missing, changed }) {
+    if (changed.length) throw new Error(`Refusing to overwrite a different Hub input: ${changed[0]}`)
     for (const { source, target } of missing) {
-        fs.cpSync(source, target, { recursive: true, force: false, errorOnExist: true })
+        fs.cpSync(source, target, { recursive: true, force: false, errorOnExist: true, mode: fs.constants.COPYFILE_EXCL })
+    }
+}
+
+export function installInputs(stage, destination, names = inputs) {
+    installMissing(planInputs(stage, destination, names))
+}
+
+function verifyInstalled(stage, destination, names) {
+    const { missing, changed } = planInputs(stage, destination, names)
+    if (missing.length || changed.length) {
+        throw new Error(`Refusing to overwrite an unverified Hub input: ${changed[0] ?? missing[0].target}`)
+    }
+}
+
+function previousPin(commit) {
+    const history = git(root, 'log', '--first-parent', '--format=%H', '--', 'hub.json').toString().trim()
+    for (const revision of history.split('\n').filter(Boolean)) {
+        const pin = pinnedCommit(JSON.parse(git(root, 'show', `${revision}:hub.json`)))
+        if (pin !== commit) return pin
+    }
+    return null
+}
+
+function placeInput(source, target) {
+    if (fs.lstatSync(source).isFile()) {
+        fs.copyFileSync(source, target, fs.constants.COPYFILE_EXCL)
+        fs.unlinkSync(source)
+    } else {
+        if (fs.lstatSync(target, { throwIfNoEntry: false })) throw new Error(`Hub input already exists: ${target}`)
+        fs.renameSync(source, target)
+    }
+}
+
+export async function installCatalog(stage, destination, loadPrevious) {
+    // The Portable loader resolves shared includes from the engine directory.
+    const shared = ['shaders/shared']
+    const sharedPlan = planInputs(stage, destination, shared)
+    if (!sharedPlan.changed.length) {
+        installMissing(sharedPlan)
+        try {
+            await generateCatalog(stage)
+            const plan = planInputs(stage, destination)
+            if (!plan.changed.length || sharedPlan.missing.length) return installMissing(plan)
+        } catch (error) {
+            // Shared includes are provisional until the rest of the catalog matches.
+            if (sharedPlan.missing.length) {
+                verifyInstalled(stage, destination, shared)
+                const temp = fs.mkdtempSync(path.join(destination, 'shaders', '.hub-refresh-'))
+                fs.mkdirSync(path.join(temp, 'shaders'))
+                fs.renameSync(sharedPlan.missing[0].target, path.join(temp, shared[0]))
+                verifyInstalled(stage, temp, shared)
+                fs.rmSync(temp, { recursive: true, force: true })
+            }
+            throw error
+        }
+    }
+
+    const previous = await loadPrevious()
+    if (!previous) throw new Error('Refusing to overwrite Hub inputs without a previous Hub pin')
+    verifyInstalled(previous, destination, shared)
+    await generateCatalog(previous)
+    verifyInstalled(previous, destination)
+
+    // Keep the originals on the same filesystem until every replacement verifies.
+    const temp = fs.mkdtempSync(path.join(destination, 'shaders', '.hub-refresh-'))
+    const saved = path.join(temp, 'saved')
+    const swaps = []
+    function replace(name) {
+        const target = path.join(destination, name)
+        const backup = path.join(saved, name)
+        const next = path.join(temp, 'next', name)
+        fs.cpSync(path.join(stage, name), next, { recursive: true, force: false, errorOnExist: true })
+        fs.mkdirSync(path.dirname(backup), { recursive: true })
+        fs.renameSync(target, backup)
+        const swap = { name, target, backup, next, installed: null }
+        swaps.push(swap)
+        placeInput(next, target)
+        swap.installed = fs.lstatSync(target)
+    }
+    let done = false
+    try {
+        if (sharedPlan.changed.length) {
+            replace(shared[0])
+            await generateCatalog(stage)
+        }
+        for (const name of planInputs(stage, destination).changed) replace(name)
+        verifyInstalled(previous, saved, swaps.map(swap => swap.name))
+        verifyInstalled(stage, destination)
+        done = true
+    } finally {
+        if (!done) {
+            const conflicts = []
+            for (const { name, target, backup, next, installed } of swaps.reverse()) {
+                try {
+                    const current = fs.lstatSync(target, { throwIfNoEntry: false })
+                    if (current) {
+                        if (!installed || current.dev !== installed.dev || current.ino !== installed.ino) {
+                            throw new Error(`Hub input was recreated during refresh: ${name}`)
+                        }
+                        verifyInstalled(stage, destination, [name])
+                        fs.renameSync(target, next)
+                    }
+                    placeInput(backup, target)
+                } catch (error) {
+                    conflicts.push(error)
+                }
+            }
+            if (conflicts.length) throw new AggregateError(conflicts, `Hub refresh retained a backup at ${saved}`)
+            // Never discard a concurrent edit to a freshly installed input.
+            verifyInstalled(stage, path.join(temp, 'next'), swaps.map(swap => swap.name))
+        }
+        fs.rmSync(temp, { recursive: true, force: true })
     }
 }
 
@@ -173,10 +290,14 @@ export async function prepareHubEffects(mode = null, ids = [], { parityDirectory
         if (!local) await fetchCommit(repo, commit)
         const stage = path.join(temp, 'catalog')
         extractInputs(repo, commit, stage)
-        // The Portable loader resolves declared shared includes from the engine.
-        installInputs(stage, root, ['shaders/shared'])
-        await generateCatalog(stage)
-        installInputs(stage, root)
+        await installCatalog(stage, root, async () => {
+            const prior = previousPin(commit)
+            if (!prior) return null
+            if (!local) await fetchCommit(repo, prior)
+            const previous = path.join(temp, 'previous')
+            extractInputs(repo, prior, previous)
+            return previous
+        })
         log(`Prepared effects from Hub ${commit}`)
         const effectsRoot = path.join(root, effects)
         const { treeId: effectsTreeId } = computeDirectoryGitTreeId(path.join(stage, effects))
