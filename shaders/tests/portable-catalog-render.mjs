@@ -52,6 +52,24 @@ export function resolveEffectsBundleBasePath(effectsRoot, effectsMountUrl) {
     return hasSplit ? effectsMountUrl : `${effectsMountUrl}/shaders`
 }
 
+/**
+ * Return true iff `responseUrl` is an exact catalog metadata JSON response
+ * (`manifest.json` or `strings.<locale>.json`) directly under `bundlePath`
+ * with no query string or fragment. All other responses, including
+ * query-bearing module URLs like `.js?v=2`, stay subject to the strict
+ * unexpected/duplicate effect bundle checks.
+ */
+export function isCatalogMetadataResponse(bundlePath, responseUrl) {
+    if (!responseUrl.startsWith(`${bundlePath}/`)) return false
+    const parsed = new URL(responseUrl)
+    const baseParsed = new URL(bundlePath)
+    if (parsed.origin !== baseParsed.origin || parsed.search || parsed.hash) return false
+    const prefix = `${baseParsed.pathname}/`
+    if (!parsed.pathname.startsWith(prefix)) return false
+    const relative = parsed.pathname.slice(prefix.length)
+    return relative === 'manifest.json' || /^strings\.[\w-]+\.json$/.test(relative)
+}
+
 /** Render one frozen catalog case, observing the actual presentation calls. */
 export async function renderCatalogCase(options) {
     if (!isPlainRecord(options)) {
@@ -164,7 +182,7 @@ export async function renderCatalogCase(options) {
             coreReads.push(response.body().then(bytes => ({ sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
                 error => ({ error: error?.message || formatVal(error) })))
         }
-        if (mode === 'bundles' && response.url().startsWith(`${engine.bundlePath}/`) && response.url().endsWith('.js')) {
+        if (mode === 'bundles' && response.url().startsWith(`${engine.bundlePath}/`) && !isCatalogMetadataResponse(engine.bundlePath, response.url())) {
             const id = response.url().slice(engine.bundlePath.length + 1).replace(/\.js$/, '')
             effectReads.push(response.body().then(bytes => ({ id, sha256: crypto.createHash('sha256').update(bytes).digest('hex') }),
                 error => ({ id, error: error?.message || formatVal(error) })))

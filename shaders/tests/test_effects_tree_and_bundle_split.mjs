@@ -38,7 +38,7 @@ import {
     parseBundleEffectsArgs,
 } from '../../scripts/bundle-effects.js'
 import { bundleSources } from '../scripts/pin-effect-pixels.mjs'
-import { resolveEffectsBundleBasePath } from './portable-catalog-render.mjs'
+import { isCatalogMetadataResponse, resolveEffectsBundleBasePath } from './portable-catalog-render.mjs'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -655,6 +655,20 @@ test('local dist wrappers resolve split and legacy manifest layouts without chan
         fs.writeFileSync(path.join(dupRoot, 'effects/manifest.json'), '{}')
         fs.writeFileSync(path.join(dupRoot, 'shaders/effects/manifest.json'), '{}')
         assert.throws(() => resolveEffectsBundleBasePath(dupRoot, 'http://127.0.0.1/__catalog_bundles__/effects'), /exactly one manifest layout/)
+
+        // 4. portable-catalog-render.mjs excludes only exact catalog JSON, keeping .js?v=2 and other URLs strict
+        const bp = 'http://127.0.0.1/__catalog_bundles__/effects/effects'
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/manifest.json`), true)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/strings.en.json`), true)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/strings.pt-BR.json`), true)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/manifest.json?v=2`), false)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/manifest.json#frag`), false)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/%6danifest.json`), false)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/extra.json`), false)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/synth/noise.js`), false)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/synth/noise.js?v=2`), false)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/synth/manifest.json`), false)
+        assert.equal(isCatalogMetadataResponse(bp, `${bp}/../manifest.json`), false)
     } finally {
         fs.rmSync(tempRoot, { recursive: true, force: true })
     }
