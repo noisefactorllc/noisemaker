@@ -1018,9 +1018,9 @@ test('2.x jobs and development commands prepare the pinned Hub catalog before us
   const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const ignored = readFileSync(new URL('../.gitignore', import.meta.url), 'utf8').split('\n')
   for (const name of inputs) assert.ok(ignored.includes('/' + name), name)
-  for (const job of [text, workflow('js')]) assert.ok(pushBlock(job).includes("      - 'hub.json'"))
+  for (const job of [text, workflow('js'), workflow('docs-site')]) assert.ok(pushBlock(job).includes("      - 'hub.json'"))
   assert.equal(scripts['prepare:effects'], 'node scripts/prepare-hub-effects.mjs')
-  for (const command of ['dev', 'bundle:shaders', 'bundle:effects', 'test', 'test:non-parity', 'test:shaders', 'lint']) {
+  for (const command of ['dev', 'bundle', 'bundle:shaders', 'bundle:effects', 'test', 'test:non-parity', 'test:shaders', 'lint']) {
     assert.equal(scripts['pre' + command], 'npm run prepare:effects')
   }
   for (const name of ['test', 'gpu-prerelease-w25', 'gpu-linux', 'gpu-linux-suites', 'gpu-bundles']) {

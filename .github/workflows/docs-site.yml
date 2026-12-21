@@ -28,6 +28,7 @@ on:
       - '!docs/**/*.md'
       - 'noisemaker/**'
       - 'pyproject.toml'
+      - 'hub.json'
       - 'package.json'
       - 'package-lock.json'
       - 'scripts/bundle.js'

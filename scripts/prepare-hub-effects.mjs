@@ -135,7 +135,7 @@ export function installInputs(stage, destination, names = inputs) {
 // The parity source collector checks Git membership, including imports outside
 // the catalog. Give only this gate a private index with the engine's entries
 // and the independently verified Hub files. No working files are staged.
-function checkParity(stage, temp, attest) {
+function parityEnvironment(stage, temp) {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(temp, 'index') }
     const { files, blobs } = computeDirectoryGitTreeId(path.join(stage, 'shaders'))
     const records = files.map(name => `${blobs.get(name)} 0\tshaders/${name}\0`).join('')
@@ -145,17 +145,21 @@ function checkParity(stage, temp, attest) {
         cwd: root, env, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
     })
     if (restored !== records) throw new Error('Private parity index differs from the verified catalog')
+    return env
+}
+
+function checkParity(stage, temp, attest) {
+    const env = parityEnvironment(stage, temp)
     const run = (...args) => execFileSync(process.execPath, args, { cwd: root, env, stdio: 'inherit' })
     if (attest) {
         for (const id of attest) run('scripts/attest-shader-parity.mjs', id)
         return
     }
-    run('shaders/tests/test_shader_parity_attestation.mjs')
     run('--test', '--test-concurrency=1', 'shaders/tests/test_timed_parity_case.mjs', 'shaders/tests/test_shader_parity_near.mjs')
     run('scripts/verify-shader-parity-attestations.mjs')
 }
 
-export async function prepareHubEffects(mode = null, ids = []) {
+export async function prepareHubEffects(mode = null, ids = [], { parityDirectory } = {}) {
     if (![null, '--check', '--parity', '--pins', '--attest'].includes(mode)) throw new Error('Unexpected catalog command')
     if (mode === '--attest' ? !ids.length || ids.some(id => !/^\w+\/\w+$/.test(id)) : ids.length) {
         throw new Error('Only --attest takes a list of catalog IDs')
@@ -177,6 +181,7 @@ export async function prepareHubEffects(mode = null, ids = []) {
         const effectsRoot = path.join(root, effects)
         const { treeId: effectsTreeId } = computeDirectoryGitTreeId(path.join(stage, effects))
         verifyEffectsTree(effectsRoot, effectsTreeId)
+        if (parityDirectory) return parityEnvironment(stage, parityDirectory)
         if (mode === '--check' || mode === '--pins') {
             const command = mode === '--pins' ? ['--pins', '--check'] : ['--check']
             execFileSync(process.execPath, ['scripts/audit-portable-migration.mjs', ...command,

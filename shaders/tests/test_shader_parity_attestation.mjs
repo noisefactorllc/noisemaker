@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { prepareHubEffects } from '../../scripts/prepare-hub-effects.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -33,18 +34,21 @@ assert.equal(isReadbackPerformanceWarning('warning', 'GPU stall due to ReadPixel
 assert.equal(isReadbackPerformanceWarning('warning', readbackWarning.replace('Performance', 'Error')), false)
 assert.equal(isReadbackPerformanceWarning('warning', 'Texture binding failed'), false)
 
-const brightestSource = fs.readFileSync(path.join(
-    repoRoot,
-    'shaders/effects/filter/pixelSort/wgsl/findBrightest.wgsl',
-), 'utf8')
-const sampleBudget = brightestSource.match(/const\s+NUM_SAMPLES\s*:\s*i32\s*=\s*(\d+)\s*;/)
-assert.ok(sampleBudget, 'PixelSort WGSL must declare a fixed brightest-row sample budget')
-assert.equal(Number(sampleBudget[1]), 32,
-    'PixelSort WGSL must cap the brightest-row search at 32 samples per output pixel')
-assert.match(brightestSource, /for\s*\([^;]+;\s*[^;]+<\s*NUM_SAMPLES\s*;/,
-    'PixelSort WGSL must bound the brightest-row loop by NUM_SAMPLES')
-
 try {
+    // Both the JS runner and the shader suite run these probes directly.
+    const parityDirectory = fs.mkdtempSync(path.join(tempRoot, 'index-'))
+    const parityEnv = await prepareHubEffects(null, [], { parityDirectory })
+    const brightestSource = fs.readFileSync(path.join(
+        repoRoot,
+        'shaders/effects/filter/pixelSort/wgsl/findBrightest.wgsl',
+    ), 'utf8')
+    const sampleBudget = brightestSource.match(/const\s+NUM_SAMPLES\s*:\s*i32\s*=\s*(\d+)\s*;/)
+    assert.ok(sampleBudget, 'PixelSort WGSL must declare a fixed brightest-row sample budget')
+    assert.equal(Number(sampleBudget[1]), 32,
+        'PixelSort WGSL must cap the brightest-row search at 32 samples per output pixel')
+    assert.match(brightestSource, /for\s*\([^;]+;\s*[^;]+<\s*NUM_SAMPLES\s*;/,
+        'PixelSort WGSL must bound the brightest-row loop by NUM_SAMPLES')
+
     const effectDir = path.join(tempRoot, 'shaders/effects/filter/example')
     fs.mkdirSync(path.join(effectDir, 'glsl'), { recursive: true })
     fs.mkdirSync(path.join(effectDir, 'wgsl'), { recursive: true })
@@ -240,7 +244,7 @@ try {
         } catch (error) {
             if (error?.message !== 'PORT_PROBE_STOP') throw error
         }
-    `, harnessUrl, recorderScript], { cwd: repoRoot, encoding: 'utf8' })
+    `, harnessUrl, recorderScript], { cwd: repoRoot, env: parityEnv, encoding: 'utf8' })
     assert.equal(portProbe.status, 0,
         `attest-shader-parity port probe failed:\n${portProbe.stdout}${portProbe.stderr}`)
     const portMatch = portProbe.stdout.match(/^ACQUIRE_PORT=(.+)$/m)
@@ -450,7 +454,7 @@ void main() {}
         path.join(repoRoot, 'scripts/verify-shader-parity-attestations.mjs'),
         '--files',
         'shaders/effects/filter/pixelSort/wgsl/finalize.wgsl',
-    ], { cwd: repoRoot, encoding: 'utf8' })
+    ], { cwd: repoRoot, env: parityEnv, encoding: 'utf8' })
     assert.equal(verifier.status, 0,
         `current PixelSort evidence must pass the CPU-only verifier:\n${verifier.stdout}${verifier.stderr}`)
     assert.match(verifier.stdout, /filter\/pixelSort: parity evidence is current/)
@@ -461,7 +465,7 @@ void main() {}
         cwd: repoRoot,
         encoding: 'utf8',
         env: {
-            ...process.env,
+            ...parityEnv,
             CI: '1',
             SHADER_PARITY_ALL: '1',
             SHADER_PARITY_BASE: '',
