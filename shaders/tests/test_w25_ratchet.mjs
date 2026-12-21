@@ -4,9 +4,10 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 
 import { compareCatalog, pins } from '../../scripts/audit-portable-migration.mjs'
+import { prepareHubEffects } from '../../scripts/prepare-hub-effects.mjs'
 import { computeFileHash, computeParitySourceHash, paritySourceFiles } from '../../scripts/lib/shader-parity.mjs'
 import {
     BASELINE_RELATIVE,
@@ -387,25 +388,53 @@ test('mutation fixture 4: fails when a finished wave ID remains in expectedFailu
     )
 })
 
+let parityDirectory
+let preparedCatalog
+after(() => {
+    if (parityDirectory) fs.rmSync(parityDirectory, { recursive: true, force: true })
+})
+
+async function copyCatalogEffects(dir, ids) {
+    if (!preparedCatalog) {
+        parityDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-catalog-'))
+        preparedCatalog = prepareHubEffects(null, [], { parityDirectory })
+    }
+    const env = await preparedCatalog
+    const realRoot = fs.realpathSync(REPO_ROOT)
+    // Only source discovery uses the verified Hub index. Fixture mutations
+    // and attestation checks must use the fixture's own Git history.
+    const previous = process.env.GIT_INDEX_FILE
+    try {
+        process.env.GIT_INDEX_FILE = env.GIT_INDEX_FILE
+        for (const id of ids) {
+            const srcDir = path.join(realRoot, 'shaders/effects', id)
+            const dstDir = path.join(dir, 'shaders/effects', id)
+            fs.cpSync(srcDir, dstDir, { recursive: true })
+            const parityCase = JSON.parse(fs.readFileSync(path.join(srcDir, 'parity-case.json'), 'utf8'))
+            for (const absFile of paritySourceFiles(realRoot, parityCase)) {
+                const rel = path.relative(realRoot, absFile)
+                const dst = path.join(dir, rel)
+                if (!fs.existsSync(dst)) {
+                    fs.mkdirSync(path.dirname(dst), { recursive: true })
+                    fs.copyFileSync(absFile, dst)
+                }
+            }
+        }
+    } finally {
+        if (previous === undefined) delete process.env.GIT_INDEX_FILE
+        else process.env.GIT_INDEX_FILE = previous
+    }
+}
+
 test('awaiting replacement check runs attestation and ratchet checks and reports explicit pass or fail', async () => {
     // Self-contained fixture dir so awaiting-replacement checks work independently
     // of live shared-runtime attestation refreshes, and verify passing awaiting
     // replacement is reported separately from rendered pins.
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-awaiting-stale-'))
     try {
-        const realRoot = fs.realpathSync(REPO_ROOT)
-        const srcDir = path.join(realRoot, 'shaders/effects/synth/noise')
+        await copyCatalogEffects(dir, ['synth/noise'])
         const dstDir = path.join(dir, 'shaders/effects/synth/noise')
-        fs.cpSync(srcDir, dstDir, { recursive: true })
-        const parityCase = JSON.parse(fs.readFileSync(path.join(srcDir, 'parity-case.json'), 'utf8'))
-        for (const absFile of paritySourceFiles(realRoot, parityCase)) {
-            const rel = path.relative(realRoot, absFile)
-            const dst = path.join(dir, rel)
-            if (!fs.existsSync(dst)) {
-                fs.mkdirSync(path.dirname(dst), { recursive: true })
-                fs.copyFileSync(absFile, dst)
-            }
-        }
+        const parityCase = JSON.parse(fs.readFileSync(path.join(dstDir, 'parity-case.json'), 'utf8'))
         writeJson(path.join(dir, BASELINE_RELATIVE), { effectIds: ['synth/noise'] })
         writeJson(path.join(dir, 'shaders/tests/fixtures/portable/render-cases.json'), { cases: { 'synth/noise': {} } })
         // synth/noise is in Wave A. The fixture stays at the foundations
@@ -496,21 +525,6 @@ test('mutation fixture 5: dependent awaiting replacement grades unchanged produc
     const dir = initTempGitRepo('w25-dependent-awaiting-')
     try {
         const realRoot = fs.realpathSync(REPO_ROOT)
-        const copyEffectWithSources = (id) => {
-            const srcDir = path.join(realRoot, 'shaders/effects', id)
-            const dstDir = path.join(dir, 'shaders/effects', id)
-            fs.cpSync(srcDir, dstDir, { recursive: true })
-            const parityCase = JSON.parse(fs.readFileSync(path.join(srcDir, 'parity-case.json'), 'utf8'))
-            for (const absFile of paritySourceFiles(realRoot, parityCase)) {
-                const rel = path.relative(realRoot, absFile)
-                const dst = path.join(dir, rel)
-                if (!fs.existsSync(dst)) {
-                    fs.mkdirSync(path.dirname(dst), { recursive: true })
-                    fs.copyFileSync(absFile, dst)
-                }
-            }
-            return parityCase
-        }
         const rehashAttestation = (id) => {
             const effectDir = path.join(dir, 'shaders/effects', id)
             const casePath = path.join(effectDir, 'parity-case.json')
@@ -522,9 +536,7 @@ test('mutation fixture 5: dependent awaiting replacement grades unchanged produc
             writeJson(attPath, att)
         }
 
-        copyEffectWithSources('synth3d/flythrough3d')
-        copyEffectWithSources('synth3d/noise3d')
-        copyEffectWithSources('render/renderLit3d')
+        await copyCatalogEffects(dir, ['synth3d/flythrough3d', 'synth3d/noise3d', 'render/renderLit3d'])
 
         const renderCases = JSON.parse(
             fs.readFileSync(path.join(realRoot, 'shaders/tests/fixtures/portable/render-cases.json'), 'utf8'),
