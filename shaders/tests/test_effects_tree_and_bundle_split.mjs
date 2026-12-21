@@ -274,16 +274,17 @@ test('CLI flags and bundler split enforce paired effects-root/tree and emit V/ef
 })
 
 function gitIn(cwd, args) {
-    return execFileSync('git', ['-C', cwd, ...args], {
-        encoding: 'utf8',
-        env: {
-            ...process.env,
-            GIT_AUTHOR_NAME: 'Test',
-            GIT_AUTHOR_EMAIL: 'test@example.com',
-            GIT_COMMITTER_NAME: 'Test',
-            GIT_COMMITTER_EMAIL: 'test@example.com',
-        },
-    }).trim()
+    return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim()
+}
+
+function initTempFixtureRepo(cwd, branch) {
+    gitIn(cwd, ['init', '-b', branch])
+    let name = ''
+    let email = ''
+    try { name = execFileSync('git', ['config', '--global', 'user.name'], { encoding: 'utf8' }).trim() } catch {}
+    try { email = execFileSync('git', ['config', '--global', 'user.email'], { encoding: 'utf8' }).trim() } catch {}
+    if (!name) gitIn(cwd, ['config', 'user.name', 'Test Author'])
+    if (!email) gitIn(cwd, ['config', 'user.email', 'test@example.com'])
 }
 
 function makeSignedAttestation(repoRoot, effectId, parityCase) {
@@ -328,8 +329,8 @@ test('split-checkout dependent awaiting replacement uses engine historyRepo and 
         fs.mkdirSync(historyRepo, { recursive: true })
         fs.mkdirSync(cleanRepo, { recursive: true })
 
-        gitIn(historyRepo, ['init', '-b', '2.x'])
-        gitIn(cleanRepo, ['init', '-b', 'main'])
+        initTempFixtureRepo(historyRepo, '2.x')
+        initTempFixtureRepo(cleanRepo, 'main')
 
         const waveRel = 'shaders/tests/fixtures/w25/waves.json'
         const waveFile = {
@@ -409,8 +410,8 @@ test('split-checkout dependent awaiting replacement uses engine historyRepo and 
 
         // Populate cleanRepo with unrelated git history (no "through" boundary commit),
         // matching Hub's assembled .build/engine/ layout where waves.json is unpacked, not committed.
-        fs.writeFileSync(path.join(cleanRepo, 'README.md'), 'hub\n')
-        gitIn(cleanRepo, ['add', 'README.md'])
+        fs.writeFileSync(path.join(cleanRepo, 'engine.json'), `${JSON.stringify({ commit: '0'.repeat(40) })}\n`)
+        gitIn(cleanRepo, ['add', 'engine.json'])
         gitIn(cleanRepo, ['commit', '-m', 'hub initial import'])
         fs.mkdirSync(path.dirname(path.join(cleanRepo, waveRel)), { recursive: true })
         fs.writeFileSync(path.join(cleanRepo, waveRel), JSON.stringify(waveFile, null, 2))
