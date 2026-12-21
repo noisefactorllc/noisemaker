@@ -37,6 +37,8 @@ import {
     copyEffectCatalogAssets,
     parseBundleEffectsArgs,
 } from '../../scripts/bundle-effects.js'
+import { bundleSources } from '../scripts/pin-effect-pixels.mjs'
+import { resolveEffectsBundleBasePath } from './portable-catalog-render.mjs'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -555,57 +557,105 @@ test('split-checkout dependent awaiting replacement uses engine historyRepo and 
     })
 })
 
-test('CanvasRenderer loads manifest and string catalogs from bundlePath in bundle mode and basePath/effects in source mode', async () => {
-    const requested = []
-    const origFetch = globalThis.fetch
-    globalThis.fetch = async (url) => {
-        requested.push(String(url))
-        return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
-    }
+test('local dist wrappers resolve split and legacy manifest layouts without changing CanvasRenderer basePath contract', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-layout-wrappers-'))
     try {
-        // 1. Split dist/ bundle mode (pin-effect-pixels.mjs, demo/shaders/index.html, portable-catalog-render.mjs)
-        const distRenderer = new CanvasRenderer({
-            basePath: 'http://127.0.0.1/__bundles/shaders',
-            useBundles: true,
+        // 1. pin-effect-pixels.mjs bundleSources keeps basePath at dist root and core under /shaders
+        const splitRoot = path.join(tempRoot, 'split-dist')
+        fs.mkdirSync(path.join(splitRoot, 'shaders'), { recursive: true })
+        fs.mkdirSync(path.join(splitRoot, 'effects'), { recursive: true })
+        fs.writeFileSync(path.join(splitRoot, 'shaders/noisemaker-shaders-core.esm.js'), '')
+        fs.writeFileSync(path.join(splitRoot, 'effects/manifest.json'), '{}')
+        assert.deepEqual(bundleSources('http://127.0.0.1/__bundles', splitRoot), {
+            core: 'http://127.0.0.1/__bundles/shaders/noisemaker-shaders-core.esm.js',
+            basePath: 'http://127.0.0.1/__bundles',
             bundlePath: 'http://127.0.0.1/__bundles/effects',
         })
-        await distRenderer.loadManifest()
-        await distRenderer.setLocale('es')
-        assert.deepEqual(requested, [
-            'http://127.0.0.1/__bundles/effects/manifest.json',
-            'http://127.0.0.1/__bundles/effects/strings.en.json',
-            'http://127.0.0.1/__bundles/effects/strings.es.json',
-        ])
+        // CDN URL unchanged
+        assert.deepEqual(
+            bundleSources('https://shaders.noisedeck.app/2.0.0-pre.27', 'https://shaders.noisedeck.app/2.0.0-pre.27'),
+            {
+                core: 'https://shaders.noisedeck.app/2.0.0-pre.27/noisemaker-shaders-core.esm.js',
+                basePath: 'https://shaders.noisedeck.app/2.0.0-pre.27',
+                bundlePath: 'https://shaders.noisedeck.app/2.0.0-pre.27/effects',
+            },
+        )
 
-        // 2. CDN bundle mode (unchanged production URLs)
-        requested.length = 0
-        const cdnRenderer = new CanvasRenderer({
-            basePath: 'https://shaders.noisedeck.app/2.0.0-pre.27',
-            useBundles: true,
-            bundlePath: 'https://shaders.noisedeck.app/2.0.0-pre.27/effects',
-        })
-        await cdnRenderer.loadManifest()
-        await cdnRenderer.setLocale('es')
-        assert.deepEqual(requested, [
-            'https://shaders.noisedeck.app/2.0.0-pre.27/effects/manifest.json',
-            'https://shaders.noisedeck.app/2.0.0-pre.27/effects/strings.en.json',
-            'https://shaders.noisedeck.app/2.0.0-pre.27/effects/strings.es.json',
-        ])
+        // 2. CanvasRenderer keeps ${basePath}/effects/... contract across split dist, CDN, and source mode
+        const requested = []
+        const origFetch = globalThis.fetch
+        globalThis.fetch = async (url) => {
+            requested.push(String(url))
+            return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        try {
+            const distSrc = bundleSources('http://127.0.0.1/__bundles', splitRoot)
+            const distRenderer = new CanvasRenderer({
+                basePath: distSrc.basePath,
+                useBundles: true,
+                bundlePath: distSrc.bundlePath,
+            })
+            await distRenderer.loadManifest()
+            await distRenderer.setLocale('es')
+            assert.deepEqual(requested, [
+                'http://127.0.0.1/__bundles/effects/manifest.json',
+                'http://127.0.0.1/__bundles/effects/strings.en.json',
+                'http://127.0.0.1/__bundles/effects/strings.es.json',
+            ])
 
-        // 3. Source / non-bundle mode (unchanged URLs)
-        requested.length = 0
-        const srcRenderer = new CanvasRenderer({
-            basePath: '/local/shaders',
-            useBundles: false,
-        })
-        await srcRenderer.loadManifest()
-        await srcRenderer.setLocale('es')
-        assert.deepEqual(requested, [
-            '/local/shaders/effects/manifest.json',
-            '/local/shaders/effects/strings.en.json',
-            '/local/shaders/effects/strings.es.json',
-        ])
+            requested.length = 0
+            const cdnSrc = bundleSources('https://shaders.noisedeck.app/2.0.0-pre.27', 'https://shaders.noisedeck.app/2.0.0-pre.27')
+            const cdnRenderer = new CanvasRenderer({
+                basePath: cdnSrc.basePath,
+                useBundles: true,
+                bundlePath: cdnSrc.bundlePath,
+            })
+            await cdnRenderer.loadManifest()
+            await cdnRenderer.setLocale('es')
+            assert.deepEqual(requested, [
+                'https://shaders.noisedeck.app/2.0.0-pre.27/effects/manifest.json',
+                'https://shaders.noisedeck.app/2.0.0-pre.27/effects/strings.en.json',
+                'https://shaders.noisedeck.app/2.0.0-pre.27/effects/strings.es.json',
+            ])
+
+            requested.length = 0
+            const srcRenderer = new CanvasRenderer({
+                basePath: '/local/shaders',
+                useBundles: false,
+            })
+            await srcRenderer.loadManifest()
+            await srcRenderer.setLocale('es')
+            assert.deepEqual(requested, [
+                '/local/shaders/effects/manifest.json',
+                '/local/shaders/effects/strings.en.json',
+                '/local/shaders/effects/strings.es.json',
+            ])
+        } finally {
+            globalThis.fetch = origFetch
+        }
+
+        // 3. portable-catalog-render.mjs accepts split OR legacy layout and rejects duplicated/missing catalogs
+        assert.equal(
+            resolveEffectsBundleBasePath(splitRoot, 'http://127.0.0.1/__catalog_bundles__/effects'),
+            'http://127.0.0.1/__catalog_bundles__/effects',
+        )
+        const legacyRoot = path.join(tempRoot, 'legacy-ref')
+        fs.mkdirSync(path.join(legacyRoot, 'shaders/effects'), { recursive: true })
+        fs.writeFileSync(path.join(legacyRoot, 'shaders/effects/manifest.json'), '{}')
+        assert.equal(
+            resolveEffectsBundleBasePath(legacyRoot, 'http://127.0.0.1/__catalog_bundles__/effects'),
+            'http://127.0.0.1/__catalog_bundles__/effects/shaders',
+        )
+        const emptyRoot = path.join(tempRoot, 'empty')
+        fs.mkdirSync(emptyRoot, { recursive: true })
+        assert.throws(() => resolveEffectsBundleBasePath(emptyRoot, 'http://127.0.0.1/__catalog_bundles__/effects'), /exactly one manifest layout/)
+        const dupRoot = path.join(tempRoot, 'dup')
+        fs.mkdirSync(path.join(dupRoot, 'effects'), { recursive: true })
+        fs.mkdirSync(path.join(dupRoot, 'shaders/effects'), { recursive: true })
+        fs.writeFileSync(path.join(dupRoot, 'effects/manifest.json'), '{}')
+        fs.writeFileSync(path.join(dupRoot, 'shaders/effects/manifest.json'), '{}')
+        assert.throws(() => resolveEffectsBundleBasePath(dupRoot, 'http://127.0.0.1/__catalog_bundles__/effects'), /exactly one manifest layout/)
     } finally {
-        globalThis.fetch = origFetch
+        fs.rmSync(tempRoot, { recursive: true, force: true })
     }
 })

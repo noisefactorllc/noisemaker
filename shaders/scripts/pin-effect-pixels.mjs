@@ -204,10 +204,10 @@ export function serveCheckoutAndBundles(checkout, bundleRoot) {
  * Where the page loads the engine and the effects from: the source, or the
  * core, manifest and effect bundles of a dist/ directory or published version.
  */
-function bundleSources(base, bundles) {
+export function bundleSources(base, bundles) {
     const dist = !/^https?:/.test(bundles) && fs.existsSync(path.join(bundles, 'shaders', 'noisemaker-shaders-core.esm.js'))
     const engineBase = dist ? `${base}/shaders` : base
-    return { core: `${engineBase}/noisemaker-shaders-core.esm.js`, basePath: engineBase, bundlePath: `${base}/effects` }
+    return { core: `${engineBase}/noisemaker-shaders-core.esm.js`, basePath: base, bundlePath: `${base}/effects` }
 }
 
 // A package directory as [path, text] entries, for the page to load.

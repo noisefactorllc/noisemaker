@@ -38,6 +38,20 @@ const BUNDLE_CONTENT_TYPES = Object.freeze(Object.assign(Object.create(null), {
     '.glsl': 'text/plain',
 }))
 
+/**
+ * Resolve the basePath passed to CanvasRenderer for an effects bundle root.
+ * Accepts exactly one manifest layout: split (`effects/manifest.json`) or legacy
+ * (`shaders/effects/manifest.json`), failing closed on missing or duplicated catalogs.
+ */
+export function resolveEffectsBundleBasePath(effectsRoot, effectsMountUrl) {
+    const hasSplit = fs.existsSync(path.join(effectsRoot, 'effects', 'manifest.json'))
+    const hasLegacy = fs.existsSync(path.join(effectsRoot, 'shaders', 'effects', 'manifest.json'))
+    if (hasSplit === hasLegacy) {
+        throw new Error(`Effects bundle at ${effectsRoot} must contain exactly one manifest layout (effects/manifest.json or shaders/effects/manifest.json)`)
+    }
+    return hasSplit ? effectsMountUrl : `${effectsMountUrl}/shaders`
+}
+
 /** Render one frozen catalog case, observing the actual presentation calls. */
 export async function renderCatalogCase(options) {
     if (!isPlainRecord(options)) {
@@ -186,7 +200,7 @@ export async function renderCatalogCase(options) {
                 await route.fulfill({ path: file, contentType })
             })
             engine.core = `${baseUrl}${prefix}core/shaders/noisemaker-shaders-core.esm.js`
-            engine.basePath = `${baseUrl}${prefix}effects/shaders`
+            engine.basePath = resolveEffectsBundleBasePath(roots.effects, `${baseUrl}${prefix}effects`)
             engine.bundlePath = `${baseUrl}${prefix}effects/effects`
         }
         await page.goto(`${baseUrl}/shaders/tests/blank.html`)

@@ -47,7 +47,10 @@ test('each delivered catalog renders with both cores on both backends', { timeou
         const lineIds = { '1.x': referenceIds, '2.x': ids }
         for (const line of DELIVERY_LINES) {
             const directory = directories[line]
-            const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'shaders/effects/manifest.json'), 'utf8'))
+            const manifestRel = line === '2.x' ? 'effects/manifest.json' : 'shaders/effects/manifest.json'
+            const unexpectedRel = line === '2.x' ? 'shaders/effects/manifest.json' : 'effects/manifest.json'
+            assert.ok(!fs.existsSync(path.join(directory, unexpectedRel)), `${line}: unexpected duplicate manifest at ${unexpectedRel}`)
+            const manifest = JSON.parse(fs.readFileSync(path.join(directory, manifestRel), 'utf8'))
             assert.deepEqual(Object.keys(manifest).sort(), [...lineIds[line]].sort(), `${line}: delivered manifest ID set differs from the catalog`)
             report.deliveries[line] = {
                 ...(line === '1.x' ? reference : { source }),
