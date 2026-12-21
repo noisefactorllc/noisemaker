@@ -500,7 +500,9 @@ export function loadEffectShaders(
  * Calculate relative path from temp dir to target
  */
 function relPath(tempDir, target) {
-    return path.relative(tempDir, target).replace(/\\/g, '/')
+    const resolvedTemp = fs.existsSync(tempDir) ? fs.realpathSync(tempDir) : path.resolve(tempDir)
+    const resolvedTarget = fs.existsSync(target) ? fs.realpathSync(target) : path.resolve(target)
+    return path.relative(resolvedTemp, resolvedTarget).replace(/\\/g, '/')
 }
 
 /**
