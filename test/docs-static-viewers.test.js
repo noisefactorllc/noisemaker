@@ -246,12 +246,12 @@ test('effect-reference escapes init errors, guards stale async selections, and p
         extractEffectNamesFromDsl: () => [],
         CanvasRenderer: class {
           constructor() {
-            this.manifest = { 'synth/noise': {}, 'synth/wave': {} }
+            this.manifest = { 'synth/noise': {}, 'synth/wave': {}, 'nano/abaloneFault': {} }
             this.loadedEffects = new Set()
             this._pipeline = { setUniform: (k, v) => uniformWrites.push([k, v]) }
           }
           async loadManifest() {}
-          getEffectsFromManifest(ns) { return ns === 'synth' ? ['noise', 'wave'] : [] }
+          getEffectsFromManifest(ns) { return ns === 'synth' ? ['noise', 'wave'] : ns === 'nano' ? ['abaloneFault'] : [] }
           getEffectDescription(id) { return `desc:${id}` }
           loadEffect(id) {
             return new Promise((resolve) => {
@@ -281,6 +281,7 @@ test('effect-reference escapes init errors, guards stale async selections, and p
 
     // Initial load asked for synth/noise; immediately switch to synth/wave before synth/noise resolves
     const select = els.get('effect-ref-select')
+    assert.ok(select.children.some(group => group.children.some(option => option.value === 'nano/abaloneFault')))
     select.value = 'synth/wave'
     select.dispatch('change')
     await flushMicrotasks()
@@ -289,6 +290,7 @@ test('effect-reference escapes init errors, guards stale async selections, and p
     pendingLoads.get('synth/wave')({
       instance: {
         description: 'Wave',
+        defaultProgram: 'wave() // <sample>',
         globals: {
           broken: null,
           mode: { type: 'string', default: 'sine', choices: { Sine: 'sine', Saw: 'saw' } },
@@ -305,6 +307,7 @@ test('effect-reference escapes init errors, guards stale async selections, and p
     await flushMicrotasks()
 
     assert.equal(els.get('effect-ref-title').textContent, 'Wave')
+    assert.match(els.get('effect-ref-help-content').innerHTML, /wave\(\) \/\/ &lt;sample&gt;/)
     assert.deepEqual(compiledDsls, ['search synth\nwave().write(o0)\nrender(o0)'])
 
     // Verify string choice preserves 'saw' instead of NaN
@@ -338,11 +341,11 @@ test('shader-viewer escapes init errors, formats cyclic/BigInt errors safely, an
       extractEffectNamesFromDsl: () => [],
       CanvasRenderer: class {
         constructor() {
-          this.manifest = { 'synth/noise': {} }
+          this.manifest = { 'synth/noise': {}, 'flows/apertureInk': {} }
           this.loadedEffects = new Set()
         }
         async loadManifest() {}
-        getEffectsFromManifest(ns) { return ns === 'synth' ? ['noise'] : [] }
+        getEffectsFromManifest(ns) { return ns === 'synth' ? ['noise'] : ns === 'flows' ? ['apertureInk'] : [] }
         getEffectDescription() { return 'Noise' }
         loadEffect() {
           return new Promise((_resolve, reject) => { rejectLoad = reject })
@@ -363,6 +366,8 @@ test('shader-viewer escapes init errors, formats cyclic/BigInt errors safely, an
   vm.runInNewContext(src, ctx)
   await flushMicrotasks()
   await flushMicrotasks()
+
+  assert.ok(select.children.some(group => group.children.some(option => option.value === 'flows/apertureInk')))
 
   // Rejecting with a cyclic + BigInt object must format cleanly without throwing inside catch
   rejectLoad(cyclicErr)
@@ -1490,9 +1495,9 @@ test('docs/_static viewers enforce own-property, non-array, and constructor guar
     }
 
     // 3b. Points namespace ignores inherited effectId for billboard selection and inherited viewMode/default
-    {
+    for (const namespace of ['points', 'flows']) {
       const container = new MockElement('div')
-      container.dataset.namespaces = 'points'
+      container.dataset.namespaces = namespace
       const canvas = new MockElement('canvas'); canvas.className = 'shader-viewer-canvas'
       const select = new MockElement('select'); select.className = 'shader-viewer-select'
       const params = new MockElement('div'); params.className = 'shader-viewer-params'
@@ -1515,23 +1520,23 @@ test('docs/_static viewers enforce own-property, non-array, and constructor guar
         window: {
           location: { pathname: '/shaders/' },
           NoisemakerShadersCore: {
-            UIController: class { buildDslSource() { return 'search points, render\npointsEmit().swarm().pointsRender().write(o0)\nrender(o0)' } },
+            UIController: class { buildDslSource() { return `search ${namespace}, render\npointsEmit().swarm().pointsRender().write(o0)\nrender(o0)` } },
             extractEffectNamesFromDsl: () => [
               Object.create({ effectId: 'render/pointsBillboardRender' }),
               Object.create({ effectId: 'synth/dep' }),
             ],
             CanvasRenderer: class {
               constructor() {
-                this.manifest = { 'points/swarm': {}, 'synth/dep': {} }
+                this.manifest = { [`${namespace}/swarm`]: {}, 'synth/dep': {} }
                 this.loadedEffects = new Set()
                 this._pipeline = { setUniform: (k, v) => uniformCalls.push([k, v]) }
               }
               async loadManifest() {}
-              getEffectsFromManifest(ns) { return ns === 'points' ? ['swarm'] : [] }
+              getEffectsFromManifest(ns) { return ns === namespace ? ['swarm'] : [] }
               getEffectDescription() { return 'Swarm' }
               async loadEffect(id) {
                 loadedEffects.push(id)
-                if (id === 'points/swarm') return { instance: { globals: behaviorGlobals } }
+                if (id === `${namespace}/swarm`) return { instance: { globals: behaviorGlobals } }
                 if (id === 'render/pointsEmit') return { instance: { globals: [{ type: 'float', default: 1 }] } }
                 return {
                   instance: {
@@ -1559,6 +1564,7 @@ test('docs/_static viewers enforce own-property, non-array, and constructor guar
       vm.runInNewContext(src, ctx)
       for (let i = 0; i < 12; i++) await flushMicrotasks()
 
+      assert.ok(loadedEffects.includes('render/pointsEmit'))
       assert.ok(loadedEffects.includes('render/pointsRender'))
       assert.ok(!loadedEffects.includes('render/pointsBillboardRender'))
       assert.deepEqual(loadedDeps, [])

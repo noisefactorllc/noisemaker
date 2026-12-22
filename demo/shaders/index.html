@@ -531,12 +531,16 @@
             await renderer.loadManifest();
             
             const effects = [];
-            for (const dir of effectDirs) {
-                const effectNames = renderer.getEffectsFromManifest(dir.namespace);
+            const namespaces = new Set(effectDirs.map(dir => dir.namespace));
+            for (const id of Object.keys(renderer.manifest || {})) {
+                if (id.includes('/')) namespaces.add(id.split('/')[0]);
+            }
+            for (const namespace of namespaces) {
+                const effectNames = renderer.getEffectsFromManifest(namespace);
                 for (const effectName of effectNames) {
-                    const effectId = `${dir.namespace}/${effectName}`;
+                    const effectId = `${namespace}/${effectName}`;
                     effects.push({
-                        namespace: dir.namespace,
+                        namespace,
                         name: effectName,
                         description: renderer.getEffectDescription(effectId),
                         instance: null,

@@ -1191,15 +1191,20 @@ change the pinned MCP snapshot documented above.
 After loading, call `getEffect(name)`/`getAllEffects()` to obtain the live class
 instance. `analyzeEffect` returns a JSON projection of the definition plus
 combined `.glsl`/`.wgsl` sources. `checkEffectStructure` returns filesystem and
-cross-language structure signals. Before loading, inspect
-`shaders/effects/<namespace>/<effect>/definition.js` and the generated
-`shaders/effects/manifest.json` entry.
+cross-language structure signals. Before loading, inspect the Portable definition and the generated manifest.
 
-An effect directory has this consumed layout:
+Noisemaker Hub owns the 2.x sources under `shaders/effects/<namespace>/<effect>/`
+and the includes under `shaders/shared/`. Use the exact commit in the engine's
+`hub.json`. Run `npm run prepare:effects` in the engine to generate wrappers
+and `shaders/effects/manifest.json`. A local `NOISEMAKER_HUB_REPO` supplies
+committed objects. Author changes in Hub. Reserve `user` for local experiments.
+
+The prepared directory has this layout:
 
 ```text
 <namespace>/<effect>/
-  definition.js             required by Noisemaker catalog
+  definition.json           authored Portable v2 definition in Hub
+  definition.js             generated runtime wrapper
   glsl/<program>.glsl       combined WebGL2 source, or .vert + .frag
   wgsl/<program>.wgsl       WebGPU source
   help.md                    optional UI/help content

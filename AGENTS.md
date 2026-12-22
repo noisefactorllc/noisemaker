@@ -23,7 +23,9 @@ Use the **shade** MCP server for all shader development tasks: compiling, render
 
 ## Project Structure
 
-- Effects: authored `shaders/effects/{namespace}/{effectName}/definition.json`; generated compatibility module `definition.js`
+- Author built-in Portable definitions, shaders, shared includes and effect evidence in Noisemaker Hub. In that repository, edit `shaders/effects/{namespace}/{effectName}/definition.json` and the paired GLSL and WGSL programs. Use `user` only for local experiments.
+- The engine's `hub.json` selects a full Hub commit. Run `npm run prepare:effects` to extract it and generate `definition.js` and the manifest. `NOISEMAKER_HUB_REPO` can point to local Git objects. Working files in that checkout are never inputs. Keep the prepared catalog read-only.
+- Check an existing pin with `npm run attest:shader-parity -- namespace/effect`. Record new evidence against the matching Hub build. Write generated marcher sources with `node shaders/scripts/generate-marcher-shaders.mjs --out-dir <Hub checkout>`.
 - Backends: `shaders/src/runtime/backends/webgl2.js` and `webgpu.js`
 - Canvas orchestrator: `shaders/src/renderer/canvas.js`
 - Presets: `share/dsl/presets.dsl` (shared by Python and JS — do not move or duplicate)

@@ -8,7 +8,11 @@ An "Effect" is a self-contained unit that transforms inputs to outputs using one
 1. Schema
 ---------
 
-Create effect definitions with the ``Effect`` constructor and a configuration object. This is the primary and recommended approach.
+Author catalog effects in **Noisemaker Hub** as Portable version 2
+``definition.json`` files. See :doc:`portable-packages` for the declarative
+format and :doc:`../shaders` for the engine's pinned catalog workflow.
+The JavaScript examples below describe the engine's in-memory representation.
+Do not edit generated ``definition.js`` files.
 
 .. code-block:: javascript
 
@@ -123,8 +127,26 @@ Namespace is the primary categorization and acts as an implicit tag. Each effect
      - 3D volumetric generators (e.g. noise3d, cellularAutomata3d, reactionDiffusion3d, fractal3d, shape3d)
    * - ``filter3d``
      - 3D volumetric processors (flow3d, palette3d)
+   * - ``abstract``
+     - Abstract backgrounds
+   * - ``clouds``
+     - Clouds and atmospheres
+   * - ``flows``
+     - Particle behaviors used between an emitter and a renderer
+   * - ``fractals``
+     - Fractal environments
+   * - ``materials``
+     - Procedural materials and surfaces
+   * - ``nano``
+     - Microscopic structures
+   * - ``retro``
+     - Retro CGI scenes
+   * - ``tiles``
+     - Geometric tiling
+   * - ``vj``
+     - Performance visuals
    * - ``user``
-     - User-defined effects
+     - Local development and scratch effects
 
 **Tags**
 
@@ -230,12 +252,14 @@ The demo UI renders tags to the right of the namespace badge. It emphasizes the 
 3. On-Disk Layout
 -----------------
 
-Effects are typically authored as a directory containing a definition file, shader sources, and documentation.
+Each catalog effect lives under ``shaders/effects/<namespace>/<func>/`` in Hub.
 
 .. code-block:: text
 
-   my-effect/
-   ├── definition.js       # Exports new Effect({...}) or Effect subclass
+   myEffect/
+   ├── definition.json     # Portable effect definition
+   ├── parity-case.json    # Render case
+   ├── parity-attestation.json
    ├── glsl/
    │   └── my-shader.glsl  # WebGL implementation
    ├── wgsl/
@@ -500,7 +524,7 @@ type or its uniform name.
 5. Lifecycle Methods (Class-Based Effects)
 -------------------------------------------
 
-Most effects are purely declarative and use the ``new Effect({...})`` pattern above. Some effects require CPU-side state, such as simulation steps, complex time-keeping, or audio analysis. For these effects, choose one of these approaches:
+The following lifecycle hooks are specific to the engine’s JavaScript API. Portable catalog definitions cannot carry executable callbacks.
 
 1. **Pass lifecycle functions in the config** (simpler):
 

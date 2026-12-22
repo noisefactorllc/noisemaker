@@ -864,7 +864,7 @@ operation.
 New Namespaces
 ^^^^^^^^^^^^^^
 
-These namespaces are actively developed and maintained:
+See :ref:`shader-effects` for the complete namespace list, including Hub collections. Common pipeline namespaces include the following.
 
 * ``synth``: 2D generator effects that create patterns from scratch (noise, shapes, fractals)
 * ``filter``: 2D single-input effects that transform images (blur, color adjustment, distortion)

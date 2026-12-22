@@ -75,7 +75,7 @@ Timeline, start from the [platform guide](https://noisefactor.io/llms.txt).
 
 Start with the "Portable effect authoring" section of [llms-full.txt](https://noisemaker.graphics/llms-full.txt) for host-independent discovery, typed bindings, paired shaders, looping, rendered checks and export round trips.
 
-The [effect manifest](https://shaders.noisedeck.app/1/effects/manifest.json) lists every effect as `namespace/name`. Each effect's `help.md` gives its parameters with their types, defaults and ranges, as plain text: `https://raw.githubusercontent.com/noisefactorllc/noisemaker/v<version>/shaders/effects/<namespace>/<name>/help.md`, where `<version>` is the `version` in https://shaders.noisedeck.app/1/deployment-meta.json, the engine that the apps run.
+For 2.x, read `effects/manifest.json` from the exact release selected by the host. In a source checkout, run `npm run prepare:effects` to build the catalog for [the engine's Hub pin](https://github.com/noisefactorllc/noisemaker/blob/2.x/hub.json). Inspect `shaders/effects/<namespace>/<name>/definition.json` at that revision in [Noisemaker Hub](https://github.com/noisefactorllc/hub). It supplies parameter types, defaults and ranges. Read `help.md` where provided and `defaultProgram` for the authored example.
 
 For app control, read the hosting application's own guide. Its guide adds
 shader-craft and reference-video workflows.

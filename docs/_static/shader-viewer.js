@@ -374,21 +374,27 @@
 
         // Build effects list - matches demo/shaders/index.html loadEffects() exactly
         const effects = [];
-        for (const dir of EFFECT_DIRS) {
+        const namespaces = new Set(EFFECT_DIRS.map(dir => dir.namespace));
+        if (EFFECT_DIRS === DEFAULT_EFFECT_DIRS) {
+            for (const id of Object.keys(renderer.manifest || {})) {
+                if (id.includes('/')) namespaces.add(id.split('/')[0]);
+            }
+        }
+        for (const namespace of namespaces) {
             const effectNames = typeof renderer.getEffectsFromManifest === 'function'
-                ? renderer.getEffectsFromManifest(dir.namespace)
+                ? renderer.getEffectsFromManifest(namespace)
                 : [];
             if (!Array.isArray(effectNames)) continue;
             for (let i = 0; i < effectNames.length; i++) {
                 if (!Object.hasOwn(effectNames, i)) continue;
                 const effectName = effectNames[i];
                 if (typeof effectName !== 'string' || !effectName) continue;
-                const effectId = `${dir.namespace}/${effectName}`;
+                const effectId = `${namespace}/${effectName}`;
                 const rawDescription = typeof renderer.getEffectDescription === 'function'
                     ? renderer.getEffectDescription(effectId)
                     : '';
                 effects.push({
-                    namespace: dir.namespace,
+                    namespace,
                     name: effectName,
                     description: typeof rawDescription === 'string' ? rawDescription : '',
                     instance: null,
@@ -494,12 +500,12 @@
                 const dsl = buildDslSource(currentEffect);
                 const effectsInDsl = extractEffectNamesFromDsl(dsl, renderer.manifest);
 
-                // Build controls - for points namespace, show controls for entire chain
+                // Build controls - show the entire chain for particle behaviors
                 paramsContainer.innerHTML = '';
                 const allUniforms = Object.create(null);
                 const allUniformMaps = Object.create(null);
                 
-                if (namespace === 'points') {
+                if (namespace === 'points' || namespace === 'flows') {
                     // Load pointsEmit and the active points renderer effect
                     const pointsRenderId = effectsInDsl.some(e => isPlainRecord(e) && ownProp(e, 'effectId') === 'render/pointsBillboardRender')
                         ? 'render/pointsBillboardRender'

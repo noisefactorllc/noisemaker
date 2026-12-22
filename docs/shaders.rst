@@ -95,7 +95,10 @@ Shader development lives under ``shaders/``:
    demo/
    └── shaders/                  # Interactive development UI and Portable package viewer (package.html)
 
-Each effect is a directory:
+The engine prepares these directories from the revision in ``hub.json``.
+The `Hub source catalog <https://github.com/noisefactorllc/hub/tree/main/shaders/effects>`_
+owns the Portable definitions, backend programs and optional help.
+A prepared effect directory contains the following files.
 
 .. code-block:: text
 
@@ -181,26 +184,25 @@ Running Tests
 Development Workflow
 --------------------
 
-.. code-block:: bash
-
-   npx http-server -p 8000
-   open http://localhost:8000/demo/shaders/
-
-Regenerate manifest after adding/removing effects or changing texture definitions:
+Install the engine dependencies and prepare the exact Hub revision before using
+the demo, the shader harness or Shade against a source checkout.
 
 .. code-block:: bash
 
-   python shaders/scripts/generate_shader_manifest.py
+   npm ci
+   npm run prepare:effects
+   npm run dev
 
-**When to regenerate:** Regenerate the manifest after any of these changes:
+Open ``/demo/shaders/`` on the development server. The preparation command
+generates wrappers and a manifest from the selected Portable definitions.
+Set ``NOISEMAKER_HUB_REPO`` to a local Hub checkout to read the same Git
+objects offline. Uncommitted edits in that checkout remain private.
 
-- Adding effect files
-- Removing effect files
-- Changing texture definitions in ``definition.js``
-
-The manifest tracks all effects and their texture requirements for the runtime.
-
-Bundle for distribution:
+Edit ``definition.json``, GLSL, WGSL and shared includes in Hub. Use the
+``user`` namespace for scratch work only. For a catalog update, select the
+reviewed Hub commit in the engine's ``hub.json`` and run the preparation
+command again. It preserves local edits by refusing to replace a modified
+catalog.
 
 .. code-block:: bash
 
@@ -209,6 +211,7 @@ Bundle for distribution:
 Downstream Integration
 ----------------------
 
-Consumer projects vendor the built bundles from ``dist/``.
-
-Effect bugs and new effects belong in this repository. UI customization belongs downstream.
+Use the core, manifest and effect bundles from the same qualified 2.x
+release. For a source build, the engine's Hub pin selects the catalog.
+The distribution contains inlined shared shader code and its own manifest
+in ``dist/effects/``. Keep that manifest with its bundles.
