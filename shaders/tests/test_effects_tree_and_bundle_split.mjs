@@ -19,6 +19,7 @@ import {
     paritySourceFiles,
     registeredParityEffectIds,
 } from '../../scripts/lib/shader-parity-attestation.mjs'
+import { computeParitySourceHash as currentParitySourceHash } from '../../scripts/lib/shader-parity.mjs'
 import { agreementFingerprint } from '../../scripts/lib/agreement-source.mjs'
 import {
     computeW25ScopeAndWaves,
@@ -293,7 +294,7 @@ function initTempFixtureRepo(cwd, branch) {
 
 function makeSignedAttestation(repoRoot, effectId, parityCase) {
     const casePath = path.join(repoRoot, 'shaders/effects', effectId, 'parity-case.json')
-    const sourceHash = computeParitySourceHash(repoRoot, parityCase)
+    const sourceHash = currentParitySourceHash(repoRoot, parityCase)
     const caseHash = crypto.createHash('sha256').update(fs.readFileSync(casePath)).digest('hex')
     const makeFrame = () => ({
         width: 4,

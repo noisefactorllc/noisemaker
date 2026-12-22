@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -15,10 +16,11 @@ import { assertDirectoryPath, hashGitBlobEntry, resolveEffectsRootOptions } from
 import { stdEnums } from '../../shaders/src/lang/std_enums.js'
 import {
     computeFileHash,
+    computeParitySourceHash,
     validateParityCase,
 } from './shader-parity.mjs'
 import {
-    computeParitySourceHash,
+    paritySourceFiles as explicitParitySources,
     effectDirectory,
     validateWgslTextureBindings,
 } from './shader-parity-attestation.mjs'
@@ -1105,6 +1107,40 @@ export async function validateW25Ratchet(repoRoot = REPO_ROOT, options = {}) {
     return problems
 }
 
+// The current collector hashes canonical paths. For a detached effects tree,
+// assemble only the verified dependency closure under those paths. The
+// engine and shared includes still come from the selected engine root.
+function replacementSourceHash(repoRoot, parityCase, effectsSpec) {
+    const root = fs.realpathSync(repoRoot)
+    if (!effectsSpec.explicit) return computeParitySourceHash(root, parityCase)
+    const { effectsRoot, effectsTreeId } = effectsSpec
+    const files = new Set(explicitParitySources(root, parityCase, { effectsRoot, effectsTreeId }))
+    for (const id of parityCase.effects) {
+        for (const name of sharedShaderFiles(root, id, effectsSpec)) {
+            if (name.startsWith('shaders/shared/')) files.add(path.join(root, name))
+        }
+    }
+    const cases = path.join(root, 'shaders/tests/fixtures/portable/render-cases.json')
+    if (fs.existsSync(cases)) files.add(cases)
+    const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-parity-'))
+    try {
+        for (const file of files) {
+            const name = file.startsWith(effectsRoot + path.sep)
+                ? path.join('shaders/effects', path.relative(effectsRoot, file))
+                : path.relative(root, file)
+            const target = path.join(stage, name)
+            if (!target.startsWith(stage + path.sep) || fs.realpathSync(file) !== file) {
+                throw new Error('Invalid parity input: ' + name)
+            }
+            fs.mkdirSync(path.dirname(target), { recursive: true })
+            fs.copyFileSync(file, target, fs.constants.COPYFILE_EXCL)
+        }
+        return computeParitySourceHash(stage, parityCase)
+    } finally {
+        fs.rmSync(stage, { recursive: true, force: true })
+    }
+}
+
 /**
  * Replacement verification for an effect ID in W25's awaiting set.
  * Runs the effect's parity attestation check and checks its Section 5 ratchet
@@ -1143,9 +1179,6 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
         : repoRoot
     const effectsSpec = resolveEffectsSpecCached(options, repoRoot, resolvedHistoryRepo, cache)
     const explicitEffectsRoot = effectsSpec.explicit ? effectsSpec.effectsRoot : null
-    const parityOpts = effectsSpec.explicit
-        ? { effectsRoot: effectsSpec.effectsRoot, effectsTreeId: effectsSpec.effectsTreeId }
-        : undefined
     const errors = []
     const dir = effectDirectory(repoRoot, effectId, explicitEffectsRoot)
     const casePath = path.join(dir, 'parity-case.json')
@@ -1166,7 +1199,7 @@ export async function verifyAwaitingReplacement(repoRoot, effectId, options = {}
             if (caseErrors.length > 0) {
                 errors.push(...caseErrors)
             } else {
-                const sourceHash = computeParitySourceHash(repoRoot, parityCase, parityOpts)
+                const sourceHash = replacementSourceHash(repoRoot, parityCase, effectsSpec)
                 const nearPolicy = readNearParityPolicy(repoRoot, effectId, parityCase, explicitEffectsRoot)
                 const attestationErrors = validateRecordedParityAttestation(attestation, {
                     effectId,

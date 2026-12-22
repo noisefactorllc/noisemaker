@@ -7,6 +7,7 @@ import path from 'node:path'
 import { after, test } from 'node:test'
 
 import { compareCatalog, pins } from '../../scripts/audit-portable-migration.mjs'
+import { computeDirectoryGitTreeId } from '../../scripts/lib/effects-tree.mjs'
 import { prepareHubEffects } from '../../scripts/prepare-hub-effects.mjs'
 import { computeFileHash, computeParitySourceHash, paritySourceFiles } from '../../scripts/lib/shader-parity.mjs'
 import {
@@ -468,12 +469,35 @@ test('awaiting replacement check runs attestation and ratchet checks and reports
         assert.deepEqual(pinPass.awaitingReplaced, ['synth/noise'])
         assert.ok(passLogs.includes('ok synth/noise (awaiting replacement)'))
 
+        const effectsRoot = path.join(dir, 'shaders/alternate')
+        fs.cpSync(path.join(dir, 'shaders/effects'), effectsRoot, { recursive: true })
+        const external = { waveFile: fixtureWaves, effectsRoot, effectsTreeId: computeDirectoryGitTreeId(effectsRoot).treeId }
+        const shared = path.join(dir, 'shaders/shared/hash.glsl')
+        const original = fs.readFileSync(shared)
+        fs.appendFileSync(shared, '\n// shared shader changed\n')
+        for (const options of [{ waveFile: fixtureWaves }, external]) {
+            const changed = await verifyAwaitingReplacement(dir, 'synth/noise', options)
+            assert.equal(changed.ok, false)
+            assert.ok(changed.errors.includes('source hash is stale'))
+        }
+        fs.writeFileSync(shared, original)
+
         // Tampering with the shader makes the awaiting replacement check fail explicitly.
         const glslFile = path.join(dstDir, 'glsl/noise.glsl')
         fs.appendFileSync(glslFile, '\n// tampered shader\n')
         const stale = await verifyAwaitingReplacement(dir, 'synth/noise', { waveFile: fixtureWaves })
         assert.equal(stale.ok, false, 'stale attestation must fail awaiting replacement check')
         assert.ok(stale.errors.length > 0)
+
+        // The verified external copy is independent of the modified local shader.
+        const intact = await verifyAwaitingReplacement(dir, 'synth/noise', external)
+        assert.equal(intact.ok, true, intact.errors.join('; '))
+        fs.appendFileSync(path.join(effectsRoot, 'synth/noise/wgsl/noise.wgsl'), '\n// external shader changed\n')
+        const modified = await verifyAwaitingReplacement(dir, 'synth/noise', {
+            ...external, effectsTreeId: computeDirectoryGitTreeId(effectsRoot).treeId,
+        })
+        assert.equal(modified.ok, false)
+        assert.ok(modified.errors.includes('source hash is stale'))
 
         const failLogs = []
         const pinFail = await pins(dir, { mode: 'check', listed: ['synth/noise'], log: (line) => failLogs.push(line) })
