@@ -20,7 +20,8 @@ import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const SHARED_DIR = path.join(repoRoot, 'shaders', 'shared')
-export const KERNEL_PATH = path.join(repoRoot, 'shaders', 'src', 'rendering', 'light-kernel.js')
+export const LIGHT_KERNEL = 'shaders/src/rendering/light-kernel.js'
+export const KERNEL_PATH = path.join(repoRoot, LIGHT_KERNEL)
 
 const MODULES = Object.freeze([
     ['GI_GLSL', 'gi.glsl'],

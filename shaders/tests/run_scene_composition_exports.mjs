@@ -783,9 +783,7 @@ async function main() {
             }
             assert.equal(s.seekMaxDelta, 0, `${name}: seekMaxDelta must be 0`)
             if (s.canTile && !s.screenSpaceEffectsActive) {
-                // §2.3: a smooth volume stitches within 8 levels, everything else within 1.
-                const ceiling = name === 'gi-volume.dsl' ? 8 : 1
-                assert.ok(s.tileFullMaxDelta <= ceiling, `${name}: tileFullMaxDelta=${s.tileFullMaxDelta} (expected <= ${ceiling} with ssao=0, reflections=0)`)
+                assert.ok(s.tileFullMaxDelta <= 1, `${name}: tileFullMaxDelta=${s.tileFullMaxDelta} (expected <= 1 with ssao=0, reflections=0)`)
             } else if (!s.canTile) {
                 assert.ok(Array.isArray(s.tileBlockers) && s.tileBlockers.length > 0, `${name}: non-tileable fixture must report tiling blockers`)
             }

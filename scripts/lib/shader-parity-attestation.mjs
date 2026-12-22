@@ -6,6 +6,7 @@ import { Linter } from 'eslint'
 
 import { jumpLimit, stepsPerLoop } from '../../shaders/src/runtime/simulation-clock.js'
 import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
+import { LIGHT_KERNEL, renderLightKernel } from '../../shaders/scripts/generate-light-kernel.mjs'
 import { MARCHER_RECIPES } from '../../shaders/scripts/generate-marcher-shaders.mjs'
 import { resolveEffectsRootOptions } from './effects-tree.mjs'
 
@@ -68,6 +69,11 @@ function trackedSourceFiles(repoRoot) {
 function requireTrackedSource(repoRoot, file, tracked = trackedSourceFiles(repoRoot)) {
     const relative = path.relative(repoRoot, file).split(path.sep).join('/')
     if (tracked && !tracked.has(relative)) {
+        // Git ignores this module. It is source while it is what the shared shaders generate.
+        if (relative === LIGHT_KERNEL) {
+            if (fs.readFileSync(file, 'utf8') === renderLightKernel(path.join(repoRoot, 'shaders/shared'))) return
+            throw new Error(`stale generated source ${relative}: run npm run prepare:effects before collecting evidence`)
+        }
         throw new Error(`untracked source ${relative}: stage intended source files or remove incidental files before collecting evidence`)
     }
 }

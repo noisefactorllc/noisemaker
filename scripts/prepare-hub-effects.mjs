@@ -10,15 +10,13 @@ import { extractTarArchive } from './audit-portable-migration.mjs'
 import { computeDirectoryGitTreeId, hashGitBlobEntry, verifyEffectsTree } from './lib/effects-tree.mjs'
 import { baselineExportShapes } from './lib/portable-catalog.mjs'
 import { writeWrappers } from './migrate-portable-effects.mjs'
-import { KERNEL_PATH, writeLightKernel } from '../shaders/scripts/generate-light-kernel.mjs'
+import { KERNEL_PATH, LIGHT_KERNEL, writeLightKernel } from '../shaders/scripts/generate-light-kernel.mjs'
 import { buildManifest } from '../shaders/scripts/generate-shader-manifest.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const hub = 'https://github.com/noisefactorllc/hub.git'
 const effects = 'shaders/effects'
 const sharedShaders = 'shaders/shared'
-// Generated from the shared shaders for the engine core, which loads no shader files.
-const kernel = path.relative(root, KERNEL_PATH).split(path.sep).join('/')
 const baseline = 'shaders/tests/fixtures/portable/catalog-baseline.json'
 export const inputs = [
     effects,
@@ -268,9 +266,8 @@ export async function installCatalog(stage, destination, loadPrevious) {
 }
 
 // The parity source collector checks Git membership, including imports outside
-// the catalog. Give only this gate a private index with the engine's entries,
-// the independently verified Hub files and the module generated from them. No
-// working files are staged.
+// the catalog. Give only this gate a private index with the engine's entries
+// and the independently verified Hub files. No working files are staged.
 function parityEnvironment(stage, temp) {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(temp, 'index') }
     const { files, blobs } = computeDirectoryGitTreeId(path.join(stage, 'shaders'))
@@ -281,10 +278,6 @@ function parityEnvironment(stage, temp) {
         cwd: root, env, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
     })
     if (restored !== records) throw new Error('Private parity index differs from the verified catalog')
-    writeLightKernel(path.join(stage, sharedShaders), KERNEL_PATH)
-    execFileSync('git', ['-c', 'core.splitIndex=false', 'update-index', '-z', '--index-info'], {
-        cwd: root, env, input: `${hashGitBlobEntry(KERNEL_PATH)} 0\t${kernel}\0`,
-    })
     return env
 }
 
@@ -304,7 +297,7 @@ export async function prepareHubEffects(mode = null, ids = [], { parityDirectory
         throw new Error('Only --attest takes a list of catalog IDs')
     }
     const commit = pinnedCommit(JSON.parse(fs.readFileSync(path.join(root, 'hub.json'), 'utf8')))
-    const tracked = git(root, 'ls-files', '--', ...inputs, kernel).toString().split('\n')[0]
+    const tracked = git(root, 'ls-files', '--', ...inputs, LIGHT_KERNEL).toString().split('\n')[0]
     if (tracked) throw new Error(`Hub inputs must not be tracked by the engine. Remove ${tracked} from the index with git rm --cached`)
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-hub-'))
     try {
