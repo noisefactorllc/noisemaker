@@ -140,7 +140,7 @@ function hoistVector(bindings, target, channel, arr, range, meta, now) {
 }
 
 /**
- * Walk the tree's nodes, lights, materials, environment, settings, and fog for
+ * Walk the tree's nodes, lights, materials, environment, settings, fog and gi for
  * animation descriptors, sanitize them to their loop-start values in place, and
  * return binding records.
  *
@@ -352,6 +352,19 @@ export function collectBindings(tree) {
             field: 'color',
             nonNegative: true
         }, now)
+    }
+
+    const gi = Object.hasOwn(tree, 'gi') ? tree.gi : null
+    if (gi && typeof gi === 'object') {
+        for (const field of ['intensity', 'radius']) {
+            hoistScalar(bindings, gi, field, SCENE_BINDING_RANGES.gi[field], {
+                kind: 'gi',
+                scope: 'gi',
+                field,
+                min: SCENE_BINDING_RANGES.gi[field].min,
+                max: SCENE_BINDING_RANGES.gi[field].max
+            }, now)
+        }
     }
 
     return bindings

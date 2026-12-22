@@ -3,6 +3,7 @@ import { SceneNode, isVectorLike } from './node.js'
 import { ProgramCamera, defaultProgramCamera } from './camera-contract.js'
 import { LightNode } from './light.js'
 import { FogNode } from './fog.js'
+import { GiNode, strengthVaries } from './gi.js'
 import { MeshNode } from './mesh-node.js'
 import { createReplicationPlan, REPLICATE_VECTORS } from './replicate.js'
 import { VolumeNode } from './volume-node.js'
@@ -116,6 +117,7 @@ export class SceneTree {
     this.materials = {}
     this.environment = null
     this.fog = null
+    this.gi = null
     this.signalPhase = 0
   }
 
@@ -189,6 +191,14 @@ export class SceneTree {
     if (irFog) {
       assertNodeType('fog')
       tree.fog = new FogNode(irFog)
+    }
+    const irGi = ownProp(ir, 'gi')
+    if (irGi) {
+      assertNodeType('gi')
+      tree.gi = new GiNode(irGi)
+      for (const material of Object.values(tree.materials)) {
+        if (isPlainRecord(material)) material.emissionVaries = strengthVaries(ownProp(material, 'emission'))
+      }
     }
 
     // Build scene nodes from flat IR node array

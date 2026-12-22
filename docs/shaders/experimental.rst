@@ -52,6 +52,17 @@ Current limits: Zero or one ``fog()`` child directly inside ``scene()``; linear 
 
 See :ref:`Scene fog <shader-scene-fog>`.
 
+Scene global illumination
+-------------------------
+
+``scene.gi``
+
+``gi()`` makes glowing meshes light the scene as area lights and gathers one bounce of diffuse light in screen space, on both backends, with the same result in every tile of an export.
+
+Current limits: Zero or one ``gi()`` child directly inside ``scene()``; ``mode`` is ``"screen"``; at most 64 area lights; no shadows; bounced light comes from surfaces in or just outside the view.
+
+See :ref:`Scene global illumination <shader-scene-gi>`.
+
 Orthographic and parented cameras and lights
 --------------------------------------------
 

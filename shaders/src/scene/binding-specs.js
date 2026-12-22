@@ -49,11 +49,16 @@ export const SCENE_BINDING_RANGES = Object.freeze({
         near: range(0, 10000),
         far: range(0.001, 10000),
         density: range(0, 10)
+    }),
+    gi: Object.freeze({
+        intensity: range(0, 4),
+        radius: range(0.01, 100)
     })
 })
 
 export const NON_BINDABLE_SCENE_FIELDS = Object.freeze({
     scene: Object.freeze(['reflectionProbe', 'reflectionProbeSize']),
+    gi: Object.freeze(['mode']),
     light: Object.freeze(['falloff', 'angle', 'penumbra'])
 })
 

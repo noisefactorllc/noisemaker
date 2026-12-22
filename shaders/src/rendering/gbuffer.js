@@ -13,6 +13,7 @@
  *   RT3  R32F     depth
  */
 
+import { GI_LIGHTING_GLSL, GI_LIGHTING_WGSL } from './gi-shaders.js'
 import { SCENE_SURFACE_GLSL, SCENE_SURFACE_WGSL } from './post-shaders.js'
 
 function formatDiagnosticArg(value) {
@@ -114,12 +115,13 @@ export class GBufferConfig {
    * Return the deferred lighting fullscreen-quad fragment shader.
    * @param {'glsl'|'wgsl'} backend
    * @param {number} numLights - number of point lights to unroll
+   * @param {boolean} [gi=false] - the variant for a scene with gi()
    * @returns {string}
    */
-  getDeferredLightingShader(backend, numLights) {
+  getDeferredLightingShader(backend, numLights, gi = false) {
     assertPositiveLightCount(numLights)
-    if (backend === 'wgsl') return deferredLightingWGSL(numLights)
-    return deferredLightingGLSL(numLights)
+    if (backend === 'wgsl') return deferredLightingWGSL(numLights, gi ? GI_LIGHTING_WGSL : NO_PARTS)
+    return deferredLightingGLSL(numLights, gi ? GI_LIGHTING_GLSL : NO_PARTS)
   }
 
   /**
@@ -158,6 +160,11 @@ const SSAO_KERNEL_WGSL = SSAO_KERNEL.map(v => `vec3f(${v.join(', ')})`).join(',\
 // ---------------------------------------------------------------------------
 // GLSL shaders
 // ---------------------------------------------------------------------------
+
+/** The lighting shader without the parts of gi(). */
+const NO_PARTS = Object.freeze({
+  declarations: '', miss: '', emission: '', diffuse: '', accumulate: '', light: '', sum: ''
+})
 
 function meshVertexGLSL() {
   return `#version 300 es
@@ -358,7 +365,7 @@ void main() {
 `
 }
 
-function deferredLightingGLSL(numLights) {
+function deferredLightingGLSL(numLights, gi) {
   return `#version 300 es
 precision highp float;
 
@@ -407,7 +414,7 @@ uniform Light u_lights[NUM_LIGHTS];
 in vec2 v_texCoord;
 
 out vec4 fragColor;
-
+${gi.declarations}
 // GGX / Trowbridge-Reitz normal distribution
 float distributionGGX(vec3 N, vec3 H, float roughness) {
   float a = roughness * roughness;
@@ -533,7 +540,7 @@ vec4 sampleReflectionProbe(vec3 direction, float roughness) {
 void main() {
   // Sample G-buffer
   float depth = texture(u_depth, v_texCoord).r;
-  if (depth <= 0.0) {
+  if (depth <= 0.0) {${gi.miss}
     fragColor = u_probeCapture > 0.5 ? vec4(0.0) : vec4(u_backgroundColor, 1.0);
     return;
   }
@@ -546,14 +553,14 @@ void main() {
   vec3 normal = normalize(normalRoughness.rgb * 2.0 - 1.0);
   float roughness = clamp(normalRoughness.a, 0.045, 1.0);
   vec3 worldPos = positionEmission.rgb;
-  float emission = positionEmission.a;
+  float emission = positionEmission.a;${gi.emission}
 
   vec3 V = (dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - worldPos));
 
   // Dielectric base reflectance; blend toward albedo for metals
   vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
-  vec3 Lo = vec3(0.0);
+  vec3 Lo = vec3(0.0);${gi.diffuse}
 
   for (int i = 0; i < NUM_LIGHTS; i++) {
     if (u_lights[i].intensity <= 0.0) continue;
@@ -602,7 +609,7 @@ void main() {
     vec3 kD = (1.0 - kS) * (1.0 - metallic);
 
     float NdotL = max(dot(normal, L), 0.0);
-    Lo += (kD * albedo / PI + specular) * radiance * NdotL;
+    Lo += (kD * albedo / PI + specular) * radiance * NdotL;${gi.accumulate}
   }
 
   // Ambient: a DSL-surface environment sampled at the normal when present,
@@ -616,7 +623,7 @@ void main() {
   }
   vec3 ambientF = fresnelSchlick(max(dot(normal, V), 0.0), F0);
   vec3 ambientKD = (1.0 - ambientF) * (1.0 - metallic);
-  vec3 ambient = ambientLight * albedo * ambientKD * ao;
+  vec3 ambient = ambientLight * albedo * ambientKD * ao;${gi.light}
   vec3 ambientSpecular = vec3(0.0);
   vec3 R = reflect(-V, normal);
   if (u_probeEnabled > 0.5) {
@@ -633,7 +640,7 @@ void main() {
     ambientSpecular = sampleEnvironmentSpecular(R, roughness)
       * u_envIntensity * ambientF * ao;
   }
-  vec3 color = ambient + ambientSpecular + Lo + albedo * emission;
+  vec3 color = ambient + ambientSpecular + Lo + albedo * emission${gi.sum};
 
   if (u_fogMode > 0.5 && u_probeCapture <= 0.5) {
     vec3 viewPos = (u_viewMatrix * vec4(worldPos, 1.0)).xyz;
@@ -1446,7 +1453,7 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBuffer
 `
 }
 
-function deferredLightingWGSL(numLights) {
+function deferredLightingWGSL(numLights, gi) {
   return `const NUM_LIGHTS: u32 = ${numLights}u;
 const PI: f32 = 3.14159265359;
 
@@ -1496,7 +1503,7 @@ struct SceneUniforms {
 // The probe has its own sampler because WebGL2 filters a cube texture
 // linearly and every other input of this pass with nearest.
 @group(0) @binding(9) var u_probeSampler: sampler;
-
+${gi.declarations}
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) v_texCoord: vec2f,
@@ -1622,7 +1629,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     gbufferUV.y = 1.0 - gbufferUV.y;
   }
   let depth = textureSampleLevel(u_depth, u_sampler, gbufferUV, 0.0).r;
-  if (depth <= 0.0) {
+  if (depth <= 0.0) {${gi.miss}
     if (scene.u_probeCapture > 0.5) { return vec4f(0.0); }
     return vec4f(scene.u_backgroundColor, 1.0);
   }
@@ -1635,12 +1642,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   let normal = normalize(normalRoughness.rgb * 2.0 - 1.0);
   let roughness = clamp(normalRoughness.a, 0.045, 1.0);
   let worldPos = positionEmission.rgb;
-  let emission = positionEmission.a;
+  ${gi.emission ? 'var' : 'let'} emission = positionEmission.a;${gi.emission}
 
   let V = select(normalize(scene.u_cameraPos - worldPos), scene.u_orthoView, dot(scene.u_orthoView, scene.u_orthoView) > 0.5);
   let F0 = mix(vec3f(0.04), albedo, metallic);
 
-  var Lo = vec3f(0.0);
+  var Lo = vec3f(0.0);${gi.diffuse}
 
   for (var i: u32 = 0u; i < NUM_LIGHTS; i++) {
     let light = scene.u_lights[i];
@@ -1692,7 +1699,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     let kD = (1.0 - kS) * (1.0 - metallic);
 
     let NdotL = max(dot(normal, L), 0.0);
-    Lo += (kD * albedo / PI + specular) * radiance * NdotL;
+    Lo += (kD * albedo / PI + specular) * radiance * NdotL;${gi.accumulate}
   }
 
   // Ambient: a DSL-surface environment sampled at the normal when present,
@@ -1712,7 +1719,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   }
   let ambientF = fresnelSchlick(max(dot(normal, V), 0.0), F0);
   let ambientKD = (1.0 - ambientF) * (1.0 - metallic);
-  let ambient = ambientLight * albedo * ambientKD * ao;
+  let ambient = ambientLight * albedo * ambientKD * ao;${gi.light}
   var ambientSpecular = vec3f(0.0);
   let R = reflect(-V, normal);
   if (scene.u_probeEnabled > 0.5) {
@@ -1727,7 +1734,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     ambientSpecular = sampleEnvironmentSpecular(R, roughness)
       * scene.u_envIntensity * ambientF * ao;
   }
-  var color = ambient + ambientSpecular + Lo + albedo * emission;
+  var color = ambient + ambientSpecular + Lo + albedo * emission${gi.sum};
 
   if (scene.u_fogMode > 0.5 && scene.u_probeCapture <= 0.5) {
     let viewPos = (scene.u_viewMatrix * vec4f(worldPos, 1.0)).xyz;

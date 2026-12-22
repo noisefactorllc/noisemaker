@@ -505,14 +505,63 @@ Declare at most one ``fog()`` directly inside ``scene()``; a second raises
 - ``density``: non-negative falloff factor for ``"exp"`` and ``"exp2"``
   (default ``0.01``).
 
+.. _shader-scene-gi:
+
+Global illumination
+-------------------
+
+.. stability:begin scene.gi
+
+.. stability:end scene.gi
+
+With ``gi()``, meshes that ``.emit()`` light the scene, and lit surfaces light
+each other.
+
+.. code-block:: none
+
+   scene(
+     gi(mode: "screen", intensity: 1, radius: 10),
+     mesh("torus", radius: 0.5, tube: 0.04)
+       .material(solid(color: [0.3, 0.6, 1]).emit(strength: 5)),
+     ...
+   ).write(o0)
+
+Declare at most one ``gi()`` directly inside ``scene()``; a second raises
+``Only one gi() per scene is supported``. ``gi()`` takes keyword arguments only:
+
+- ``mode``: ``"screen"``, the default and the only mode.
+- ``intensity``: scales all light that ``gi()`` adds, from 0 to 4 (default
+  ``1``). At ``0`` the scene draws as it does without ``gi()``.
+- ``radius``: how far bounced light travels in world units, from 0.01 to 100
+  (default ``10``). It does not limit the light of glowing meshes.
+
+A glowing mesh is an area light. A box, plane, grid, evenly scaled sphere or
+icosphere, and a torus light with their own shape, and a plane or grid from its
+visible side. A capsule, cylinder, cone or stretched sphere lights as a box of
+about the same surface area. A textured mesh lights with the mean colour of its
+texture.
+
+Limits:
+
+- The first 64 glowing meshes and copies in scene order are area lights (S017
+  reports more). The others, loaded meshes and volumes light only what a
+  screen-space gather finds, and their glow counts there as at most ``1``.
+- Nothing blocks the light of an area light, and it gives no highlight.
+- Light bounces once, from surfaces that the camera sees or that lie just
+  outside the frame. It can change as a surface leaves the view.
+- A ``.reflector()`` and the reflection probe show area lights and no bounced
+  light.
+- Each face of a cubemap export gathers bounced light from its own view, so that
+  light can change at the edge between two faces.
+
 Groups and transforms
 ---------------------
 
 ``group()`` nests nodes. Its positional arguments are child ``mesh()``,
 ``volume()``, ``replicate()``, ``iterate()`` or ``group()`` chains, and its transform applies to the whole
 subtree. Its only keywords are the four transform keywords below. Anything
-else raises ``Unknown keyword '<name>' for group()``. An ``environment()``
-or ``fog()`` inside a group is an error.
+else raises ``Unknown keyword '<name>' for group()``. An ``environment()``,
+``fog()`` or ``gi()`` inside a group is an error.
 
 ``group(...children)`` additionally accepts camera and light children.
 Parent composition treats camera ``pos``/``target`` and light ``pos`` as points
@@ -1038,6 +1087,9 @@ are validated deterministically before upload.
    * - ``fog.near``, ``fog.far``, ``fog.density``
      - ``0``, ``100``, ``0.01``
      - ``[0, 10000]``, ``[0.001, 10000]``, ``[0, 10]``
+   * - ``gi.intensity``, ``gi.radius``
+     - ``1``, ``10``
+     - ``[0, 4]``, ``[0.01, 100]``
 
 Each call means what it means in an effect uniform — same arguments, same
 enums, same defaults. Descriptors are hoisted out of the tree at compile time
@@ -1299,7 +1351,7 @@ Rules and diagnostics:
   diagnostics at their source positions.
 - ``iterate()`` accepts only mesh-only subtrees (``mesh()``, ``group()``,
   ``replicate()``, and nested ``iterate()``). ``volume()``, ``camera()``,
-  ``light()``, ``environment()``, ``fog()``, and ``.reflector()`` are rejected
+  ``light()``, ``environment()``, ``fog()``, ``gi()``, and ``.reflector()`` are rejected
   anywhere inside ``iterate()``, including through nested groups or parts.
 - ``iterate()`` and ``replicate()`` share the scene instancing pipeline and
   limits (65,535 instances per scene, 4 nested instancing scopes, 256 batch

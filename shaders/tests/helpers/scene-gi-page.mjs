@@ -1,0 +1,174 @@
+/**
+ * Renders scene programs in a page and returns their targets as linear numbers.
+ *
+ * Every target comes back with its bottom row first, four numbers for each
+ * pixel, on both backends.
+ */
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { launchShaderTestBrowser } from '../../../scripts/lib/shader-test-browser.mjs'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.html': 'text/html' }
+
+/** Runs in the page. */
+function install() {
+    const renderers = new Map()
+    const half = h => {
+        const [sign, exponent, fraction] = [h & 0x8000 ? -1 : 1, (h >> 10) & 31, h & 1023]
+        if (exponent === 0) return sign * fraction * 2 ** -24
+        if (exponent === 31) return fraction ? NaN : sign * Infinity
+        return sign * (1 + fraction / 1024) * 2 ** (exponent - 15)
+    }
+    async function read(backend, id) {
+        const texture = backend.textures.get(id)
+        if (!texture) return null
+        const { width, height } = texture
+        const pixels = new Float32Array(width * height * 4)
+        if (backend.gl) {
+            const { gl } = backend
+            const single = texture.glFormat?.format === gl.RED
+            const frame = gl.createFramebuffer()
+            gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0)
+            if (texture.format === 'rgba8') {
+                const bytes = new Uint8Array(pixels.length)
+                gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
+                bytes.forEach((v, i) => { pixels[i] = v / 255 })
+            } else if (single) {
+                const values = new Float32Array(width * height)
+                gl.readPixels(0, 0, width, height, gl.RED, gl.FLOAT, values)
+                values.forEach((v, i) => { pixels[i * 4] = v })
+            } else gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, pixels)
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+            gl.deleteFramebuffer(frame)
+            return { width, height, pixels }
+        }
+        const { device } = backend
+        const format = texture.gpuFormat ?? texture.handle.format
+        const size = { rgba32float: 16, rgba16float: 8, r32float: 4, rgba8unorm: 4 }[format]
+        if (!size) throw new Error(`Cannot read ${id} as ${format}`)
+        const stride = Math.ceil(width * size / 256) * 256
+        const buffer = device.createBuffer({ size: stride * height, usage: 9 })
+        const encoder = device.createCommandEncoder()
+        encoder.copyTextureToBuffer({ texture: texture.handle }, { buffer, bytesPerRow: stride }, [width, height])
+        device.queue.submit([encoder.finish()])
+        await buffer.mapAsync(1)
+        const data = buffer.getMappedRange()
+        // A pass of the scene writes its top row first. A G-buffer, an uploaded
+        // texture and a surface of the program hold their bottom row first.
+        const fullscreen = id.startsWith('scene_') && !/gbuf|emitters/.test(id)
+        for (let y = 0; y < height; y++) {
+            const row = (fullscreen ? height - 1 - y : y) * stride
+            if (format === 'rgba32float') pixels.set(new Float32Array(data, row, width * 4), y * width * 4)
+            else if (format === 'rgba8unorm') new Uint8Array(data, row, width * 4).forEach((v, i) => { pixels[y * width * 4 + i] = v / 255 })
+            else if (format === 'r32float') new Float32Array(data, row, width).forEach((v, x) => { pixels[(y * width + x) * 4] = v })
+            else new Uint16Array(data, row, width * 4).forEach((v, i) => { pixels[y * width * 4 + i] = half(v) })
+        }
+        buffer.destroy()
+        return { width, height, pixels }
+    }
+    window.sceneGi = {
+        async open(backend, width, height) {
+            const key = `${backend} ${width}x${height}`
+            if (!renderers.has(key)) {
+                const { CanvasRenderer } = await import('/shaders/src/renderer/canvas.js')
+                const canvas = Object.assign(document.createElement('canvas'), { width, height })
+                const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/shaders', useBundles: false, preferWebGPU: backend === 'webgpu' })
+                await renderer.loadManifest()
+                renderers.set(key, renderer)
+            }
+            return renderers.get(key)
+        },
+        async render({ backend, width, height, effects = [], dsl, times = [0], targets, tile = null }) {
+            const renderer = await this.open(backend, width, height)
+            if (effects.length) await renderer.loadEffects(effects)
+            if (dsl !== renderer.sceneGiProgram) {
+                try {
+                    await renderer.compile(dsl)
+                } catch (error) {
+                    throw new Error(error.message ?? JSON.stringify(error))
+                }
+                renderer.sceneGiProgram = dsl
+            }
+            renderer.stop()
+            renderer.setTileRegion(tile)
+            for (const time of times) await renderer.render(time)
+            const active = renderer.pipeline.backend
+            await active.device?.queue.onSubmittedWorkDone()
+            const name = active.getName().toLowerCase()
+            if (name !== backend) throw new Error(`${backend} was asked for, ${name} ran`)
+            const sizes = []
+            for (const target of targets) {
+                const surface = target === 'screen' ? 'o0' : target.startsWith('surface:') ? target.slice(8) : null
+                const id = surface ? renderer.pipeline.surfaces.get(surface).read : target
+                const image = await read(active, id)
+                sizes.push(image && [image.width, image.height])
+                if (image) await fetch(`/image?${sizes.length - 1}`, { method: 'POST', body: image.pixels })
+            }
+            return sizes
+        },
+        textures(backend, width, height) {
+            const renderer = renderers.get(`${backend} ${width}x${height}`)
+            return { textures: [...renderer.pipeline.backend.textures.keys()], programs: [...renderer.pipeline.backend.programs.keys()] }
+        },
+        close() {
+            for (const renderer of renderers.values()) renderer.dispose?.()
+            renderers.clear()
+        }
+    }
+}
+
+/**
+ * Opens the page and calls work with { render, textures, page }.
+ * @param {(tools: object) => Promise<void>} work
+ */
+export async function withScenePage(work) {
+    let images = []
+    const server = http.createServer((request, response) => {
+        const url = new URL(request.url, 'http://localhost')
+        if (request.method === 'POST') {
+            const chunks = []
+            request.on('data', chunk => chunks.push(chunk))
+            request.on('end', () => {
+                images[Number(url.search.slice(1))] = new Float32Array(new Uint8Array(Buffer.concat(chunks)).buffer)
+                response.end()
+            })
+            return
+        }
+        const file = path.resolve(root, `.${decodeURIComponent(url.pathname)}`)
+        if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+            response.writeHead(404).end()
+            return
+        }
+        response.setHeader('content-type', TYPES[path.extname(file)] ?? 'text/plain')
+        fs.createReadStream(file).pipe(response)
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    let browser
+    const problems = []
+    try {
+        browser = await launchShaderTestBrowser()
+        const page = await browser.newPage()
+        page.on('pageerror', error => problems.push(error.message))
+        page.on('console', message => { if (['error', 'warning'].includes(message.type())) problems.push(message.text()) })
+        await page.goto(`http://127.0.0.1:${server.address().port}/shaders/tests/blank.html`)
+        await page.evaluate(install)
+        await work({
+            page,
+            problems,
+            async render(options) {
+                images = []
+                const sizes = await page.evaluate(options => window.sceneGi.render(options), options)
+                return sizes.map((size, i) => size && { width: size[0], height: size[1], pixels: images[i] })
+            },
+            textures: (backend, width, height) => page.evaluate(args => window.sceneGi.textures(...args), [backend, width, height])
+        })
+        await page.evaluate(() => window.sceneGi.close())
+    } finally {
+        await browser?.close()
+        server.close()
+    }
+}

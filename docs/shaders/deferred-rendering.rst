@@ -94,18 +94,23 @@ unconditionally.
      - ``scene_ssao``
      - ``ssao > 0``
    * - 5
+     - Guide of ``gi()``: G-buffer fill from meshes then volumes, lighting, a
+       gather and two filter passes
+     - ``scene_gi_*``
+     - ``gi()`` with ``intensity > 0``
+   * - 6
      - Mirrored deferred lighting
      - ``scene_planar_lit``
      - planar active
-   * - 6
+   * - 7
      - Deferred lighting
      - ``scene_lit_color``
      - always
-   * - 7
+   * - 8
      - Screen-space reflections and planar composite
      - ``scene_reflect_color``
      - ``reflections > 0``
-   * - 8
+   * - 9
      - Reinhard tonemap, exposure and gamma
      - ``scene_color``
      - always
@@ -143,7 +148,8 @@ Four render targets, filled by the mesh fragment shader in a single MRT pass.
    * - RT2
      - ``scene_gbuf_position_emission``
      - ``rgba16f``
-     - ``rgb`` world position, ``a`` emission strength
+     - ``rgb`` world position, ``a`` emission strength, written below 0 for an
+       area light of ``gi()``
    * - RT3
      - ``scene_gbuf_depth``
      - ``r32f``
@@ -171,6 +177,11 @@ and is allocated lazily; and the work textures ``scene_lit_color``,
 intermediate results. A fifth, ``scene_albedo_fallback``, exists only so every
 declared binding has something bound: it stands in for the SSAO input when
 SSAO is off, where the lighting pass reads it at a weight of zero.
+
+A scene with ``gi()`` also holds a G-buffer and two ``rgba32f`` light targets for
+its guide, a view a quarter wider and higher than the frame with at most 450
+pixels along the frame's short side. A tile of an export reads the guide of the
+whole frame. The targets are created with the first frame that needs them.
 
 Lighting
 --------

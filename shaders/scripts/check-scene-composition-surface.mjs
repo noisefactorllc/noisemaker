@@ -103,6 +103,24 @@ const FEATURE_SPECS = Object.freeze({
             'Universal kits consuming scene DSL / deferred renderer: forward `fog` IR and fog uniforms to lighting pass; no Portable v2 schema expansion (scene-only experimental feature under `scene.fog`).'
         ]
     },
+    gi: {
+        stabilityId: 'scene.gi',
+        sceneCalls: ['gi'],
+        grammar: ['GiCall'],
+        nodeTypes: ['gi'],
+        modules: ['scene/gi.js', 'rendering/gi-emitters.js', 'rendering/gi-renderer.js', 'rendering/gi-shaders.js', 'rendering/light-kernel.js'],
+        fixtures: ['gi-lamps.dsl', 'gi-bounce.dsl', 'gi-views.dsl', 'gi-bound.dsl', 'gi-volume.dsl'],
+        invalidFixtures: ['gi-errors.dsl'],
+        portAdaptations: [
+            'Scene compiler / IR: add an optional scene-level `gi` object ({ mode, intensity, radius }), absent without gi(), and `SCENE_CALL_KINDS.gi = sceneLevel`. Count its guide as one view in the instanced vertex budget unless intensity is a literal 0.',
+            'Renderer: choose the area lights in scene order and copies in index order, up to MAX_EMITTERS, and write their emission below 0 into the G-buffer. Draw the guide view, light it without specular light, fog and SSAO, gather, filter twice, and merge in the lighting pass before fog.',
+            'Shaders: take shared/gi and shared/emitter from the pinned Hub tree without change. Keep the depth of the light targets in 32 bits.',
+            'Scene bindings: hoist and evaluate osc/midi/audio descriptors on gi intensity and radius.'
+        ],
+        kitAdaptations: [
+            'Universal kits consuming scene DSL / deferred renderer: forward `gi` IR; no Portable v2 schema expansion (scene-only experimental feature under `scene.gi`).'
+        ]
+    },
     bindings2: {
         stabilityId: 'scene.bindings2',
         sceneCalls: [],
@@ -378,9 +396,11 @@ export function runSceneCompositionSurfaceCheck(args) {
                 })
                 continue
             }
+            if (name === 'gi' && !ir.gi) errors.push(`Fixture ${fixture} lost its gi()`)
             fixtureResults.push({
                 fixture,
                 ok: true,
+                ...(name === 'gi' && { gi: ir.gi ?? null }),
                 fogMode: ir.fog?.mode ?? null,
                 fogDistance: ir.fog?.distance ?? null
             })

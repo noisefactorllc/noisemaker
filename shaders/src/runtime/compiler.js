@@ -48,7 +48,11 @@ export function compileGraph(source, options = {}) {
 
     // Stage 1b: Compile any scene() program into scene IR. Null for ordinary
     // effect programs, which are unaffected.
+    const known = compilationResult.diagnostics?.length ?? 0
     const sceneIR = compileScene(compilationResult)
+    for (const w of compilationResult.diagnostics?.slice(known) ?? []) {
+        console.warn(`[noisemaker] ${w.code}: ${w.message}`)
+    }
     // Stage 1c: The program's one camera: its camera
     // statement, its scene's camera() node, or the default. Literal fields are
     // checked here; bound fields are evaluated each frame by the renderer.

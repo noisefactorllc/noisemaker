@@ -502,7 +502,7 @@ function readScalars(value, nodeId, indexPath) {
   return out
 }
 
-function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
+export function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
   if (record.worldMatrix !== undefined && record.worldMatrix !== null) {
     const wm = record.worldMatrix
     if (!isNumericVectorLike(wm) || wm.length !== 16) {
@@ -687,6 +687,7 @@ export function planInstancedBatches(entries, options = {}) {
     const handle = ownProp(entry, 'handle')
     const material = ownProp(entry, 'material')
     const instances = ownProp(entry, 'instances')
+    const areaLights = ownProp(entry, 'areaLights')
     if (!Array.isArray(instances) || instances.length === 0) continue
     if (!node || typeof node !== 'object' || Array.isArray(node) || typeof node.getWorldMatrix !== 'function') {
       throw new SceneInstancingError(
@@ -846,7 +847,8 @@ export function planInstancedBatches(entries, options = {}) {
       packedRecord[32] = baseColor[0]
       packedRecord[33] = baseColor[1]
       packedRecord[34] = baseColor[2]
-      packedRecord[35] = emission
+      // Emission below 0 marks an area light of gi().
+      packedRecord[35] = areaLights && areaLights[k] ? -emission : emission
       packedRecord[36] = metallic
       packedRecord[37] = roughness
       packedRecord[38] = 0

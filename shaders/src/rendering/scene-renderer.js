@@ -6,6 +6,8 @@
 import { GBufferConfig } from './gbuffer.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
 import { INSTANCED_MESH_PROGRAM } from './mesh-instancing.js'
+import { GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
+import { GI_MODE } from './gi-shaders.js'
 import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
 import { presentShader, tonemapPresentShader } from './post-shaders.js'
@@ -432,6 +434,11 @@ export class SceneRenderer {
     this._lifecycleEpoch = 0
     this._disposedAtEpoch = -1
     this._frameIndex = 0
+    // What gi() adds, and its lighting passes. Null in a scene without gi().
+    this._gi = null
+    this._giLighting = null
+    // Settles when the frame that is being drawn ends. Null between frames.
+    this._frameTurn = null
     // The caller owns the optional Gaussian view and its point resources.
     this.gaussianView = null
     this._probeSize = 0
@@ -441,6 +448,7 @@ export class SceneRenderer {
     this._filteredEnvReady = false
     this._probeInitialized = false
     this._probeNextFace = 0
+    this._probeHasGi = false
     this._probePosition = new Float32Array(3)
     // Pre-allocated per-frame view-projection (render loops must not allocate)
     this._viewProj = mat4.create()
@@ -795,7 +803,33 @@ export class SceneRenderer {
    *   main view. Cubemap export passes one camera per cube face; the scene
    *   tree is left untouched so the live view survives a capture.
    */
-  async render(sceneTree, clock, target = 'screen', tileRegion = null, cameraOverride = null) {
+  render(sceneTree, clock, target = 'screen', tileRegion = null, cameraOverride = null) {
+    return this._inTurn(() => this._renderFrame(sceneTree, clock, target, tileRegion, cameraOverride))
+  }
+
+  /**
+   * Draw one frame after the frames that were asked for before it. A frame waits
+   * for its programs, and those, the view and the state of gi() belong to the
+   * renderer. Disposal drops the frames that still wait.
+   * @param {() => Promise<void>} draw
+   */
+  async _inTurn(draw) {
+    const epoch = this._lifecycleEpoch
+    while (this._frameTurn) {
+      await this._frameTurn
+      if (epoch !== this._lifecycleEpoch) return
+    }
+    let end
+    const turn = this._frameTurn = new Promise(resolve => { end = resolve })
+    try {
+      await draw()
+    } finally {
+      if (this._frameTurn === turn) this._frameTurn = null
+      end()
+    }
+  }
+
+  async _renderFrame(sceneTree, clock, target, tileRegion, cameraOverride) {
     if (!this._initialized || !this.backend) return
     if (!sceneTree || typeof sceneTree !== 'object' || Array.isArray(sceneTree) ||
         typeof sceneTree.getMeshNodes !== 'function' ||
@@ -812,8 +846,8 @@ export class SceneRenderer {
     const lights = Array.isArray(sceneTree.lights) ? sceneTree.lights : []
     const settings = sceneTree.settings || {}
     const materials = sceneTree.materials || {}
-    const width = this._width
-    const height = this._height
+    let width = this._width
+    let height = this._height
     const time = clock?.elapsed || 0
 
     // The frame's view. A renderer that holds the view context has latched it
@@ -842,6 +876,15 @@ export class SceneRenderer {
     // encoder mid-flight on WebGPU.
     const epoch = this._lifecycleEpoch
     await this._ensureLightingShader(lights.length)
+    if (epoch !== this._lifecycleEpoch) return
+    const giNode = sceneTree.gi ?? null
+    if (!giNode) this._releaseGi()
+    // At intensity 0 the frame draws as it does without gi().
+    const giActive = giNode !== null && giNode.intensity > 0
+    if (giActive) {
+      await this._ensureGi(lights.length)
+      if (epoch !== this._lifecycleEpoch) return
+    }
     let hasInstancedMesh = false
     for (let i = 0; i < meshNodes.length; i++) {
       if (Object.hasOwn(meshNodes, i) && HAS_INSTANCES(meshNodes[i])) {
@@ -853,6 +896,19 @@ export class SceneRenderer {
       await this._ensureInstancedMeshShader()
     }
     if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
+    if (width !== this._width || height !== this._height) {
+      // A resize while the programs compiled replaced every target.
+      width = this._width
+      height = this._height
+      view.latch(width, height, tileRegion, view.camera)
+      if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
+      else this._mainView.readFrom(view, sceneTree)
+    }
+    const gi = giActive ? this._gi : null
+    if (gi) {
+      gi.prepare(giNode, meshNodes, materials, camera, width, height)
+      gi.allocate()
+    }
 
     // Rewritten in place: one frame state for the life of the renderer. See
     // the constructor.
@@ -866,6 +922,12 @@ export class SceneRenderer {
       this._probeInitialized = false
       this._probeNextFace = 0
       frameState.globalUniforms.u_extendedColor = Number(extended)
+    }
+    // Nor may the probe keep faces from before gi() started or ended.
+    if (this._probeHasGi !== giActive) {
+      this._probeInitialized = false
+      this._probeNextFace = 0
+      this._probeHasGi = giActive
     }
     frameState.globalUniforms.u_time = time
     frameState.globalUniforms.u_resolution[0] = width
@@ -969,7 +1031,8 @@ export class SceneRenderer {
         target,
         width,
         height,
-        probeActive
+        probeActive,
+        gi
       )
       this.backend.endFrame()
     } catch (error) {
@@ -992,7 +1055,7 @@ export class SceneRenderer {
    * is built once (in the constructor, or by the mesh and volume renderers)
    * and rewritten in place here.
    */
-  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive) {
+  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive, gi = null) {
     const reflStrength = settings.reflections ?? 1
     const aspect = width / height
     const reflector = reflStrength > 0
@@ -1018,7 +1081,11 @@ export class SceneRenderer {
 
     const activeViewCount = 1 +
       (planarActive ? 1 : 0) +
+      (gi ? 1 : 0) +
       (probeActive && !this._probeFrozen ? (this._probeInitialized ? 1 : CUBE_FACES.length) : 0)
+
+    const emitters = gi ? gi.emitters : null
+    if (gi) gi.drawMeans(frameState)
 
     // A frozen probe is still sampled by lighting below; it is only the
     // capture that is skipped. See beginCubemapExport().
@@ -1034,7 +1101,8 @@ export class SceneRenderer {
         background,
         sky,
         ground,
-        activeViewCount
+        activeViewCount,
+        gi
       )
     }
 
@@ -1048,7 +1116,8 @@ export class SceneRenderer {
     // deterministic.
     const meshPasses = this.meshRenderer.buildMeshPasses(meshNodes, materials, camera, width, height, {
       albedoFallbackTexture: 'scene_albedo_fallback',
-      viewCount: activeViewCount
+      viewCount: activeViewCount,
+      emitters
     })
     for (const pass of meshPasses) {
       this.backend.executePass(pass, frameState)
@@ -1094,7 +1163,8 @@ export class SceneRenderer {
           excludeNode: reflector,
           clipPlane: this._clipPlane,
           cullMode: 'none',
-          viewCount: activeViewCount
+          viewCount: activeViewCount,
+          emitters
         }
       )
       for (const pass of planarMeshPasses) {
@@ -1165,12 +1235,30 @@ export class SceneRenderer {
       this.backend.executePass(this._ssaoPass, frameState)
     }
 
+    if (gi) {
+      this._renderGuide(
+        frameState,
+        gi,
+        meshNodes,
+        volumeNodes,
+        materials,
+        lights,
+        envTexture,
+        envIntensity,
+        background,
+        sky,
+        ground,
+        orthoView,
+        activeViewCount
+      )
+    }
+
     // --- 2. Deferred lighting pass ---
     // (shader ensured before the frame opened — see render())
     const probeTexture = probeActive ? REFLECTION_PROBE_TEXTURE : REFLECTION_PROBE_FALLBACK
 
     if (planarActive) {
-      const planar = this._planarLightingPassState
+      const planar = gi ? this._giLighting.planar : this._planarLightingPassState
       planar.pass.inputs.u_envTexture = envTexture
       planar.pass.inputs.u_reflectionProbe = probeTexture
       const planarView = typeof this._reflectionCamera?.getViewMatrix === 'function'
@@ -1192,10 +1280,11 @@ export class SceneRenderer {
         this._planarLightingViewMatrix,
         parallelView(this._reflectionCamera, this._orthoMirror)
       )
+      if (gi) gi.bind(planar.pass, GI_MODE.area)
       this.backend.executePass(planar.pass, frameState)
     }
 
-    const lighting = this._lightingPassState
+    const lighting = gi ? this._giLighting.main : this._lightingPassState
     // With SSAO off, u_ssaoStrength is 0 so the shader ignores the sample —
     // any bindable texture satisfies the declaration. Same contract for the
     // environment at intensity 0.
@@ -1221,6 +1310,7 @@ export class SceneRenderer {
       this._lightingViewMatrix,
       orthoView
     )
+    if (gi) gi.bind(lighting.pass, GI_MODE.view)
     this.backend.executePass(lighting.pass, frameState)
     if (this.gaussianView) {
       if (this.gaussianView.backend !== this.backend) throw new Error('Gaussian view belongs to a different backend')
@@ -1264,6 +1354,74 @@ export class SceneRenderer {
     present.outputs.color = target
     present.uniforms.u_exposure = settings.exposure ?? 1
     this.backend.executePass(present, frameState)
+  }
+
+  /**
+   * Draw the guide of gi() and leave the light that bounces between its surfaces.
+   *
+   * The lighting pass writes what each surface sends on: no specular light, no
+   * fog, no SSAO, and no glow of a mesh that is an area light.
+   */
+  _renderGuide(frameState, gi, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, orthoView, viewCount) {
+    const { camera, width, height } = gi
+    const meshPasses = this.meshRenderer.buildMeshPasses(meshNodes, materials, camera, width, height, {
+      albedoFallbackTexture: 'scene_albedo_fallback',
+      outputs: GUIDE_GBUF_OUTPUTS,
+      passId: GUIDE_GBUFFER_PASS_ID,
+      viewCount,
+      emitters: gi.emitters
+    })
+    for (const pass of meshPasses) this.backend.executePass(pass, frameState)
+    const volumePasses = this.volumeRenderer.buildVolumePasses(volumeNodes, materials, camera, width, height, {
+      outputs: GUIDE_GBUF_OUTPUTS,
+      passId: GUIDE_GBUFFER_PASS_ID,
+      firstClear: meshPasses.length === 0
+    })
+    for (const pass of volumePasses) this.backend.executePass(pass, frameState)
+    if (meshPasses.length === 0 && volumePasses.length === 0) clearGBuffer(this.backend, GUIDE_GBUF_OUTPUTS)
+
+    const source = this._giLighting.source
+    source.pass.inputs.u_envTexture = envTexture
+    this._buildLightingUniforms(source, camera._position, lights, background, sky, ground, 0, envIntensity, 0, 0, null, null, orthoView)
+    gi.bind(source.pass, GI_MODE.source)
+    this.backend.executePass(source.pass, frameState)
+    gi.drawBounce(frameState)
+  }
+
+  /** The lighting passes of a scene with gi(): the usual ones with its program, and the guide's. */
+  _createGiLighting() {
+    const state = (id, gbuf, target, cubeFace) => {
+      const entry = lightingPassState(id, gbuf, target, cubeFace)
+      entry.pass.program = this._gi.lightingProgram
+      return entry
+    }
+    return {
+      main: state('scene_lighting', GBUF_OUTPUTS, 'scene_lit_color'),
+      planar: state('scene_planar_lighting', PLANAR_GBUF_OUTPUTS, 'scene_planar_lit'),
+      probes: CUBE_FACES.map((_, face) => state(
+        `scene_probe_lighting_face_${face}`, PROBE_GBUF_OUTPUTS, REFLECTION_PROBE_TEXTURE, face)),
+      source: state('scene_gi_source', GUIDE_GBUF_OUTPUTS, this._gi.source)
+    }
+  }
+
+  async _ensureGi(numLights) {
+    if (!this._gi) {
+      this._gi = new GiRenderer(this.backend, this._shaderLang)
+      this._giLighting = this._createGiLighting()
+    }
+    const gi = this._gi
+    const epoch = this._lifecycleEpoch
+    await gi.compile(this.gbufferConfig, Math.max(numLights, 1), () => epoch === this._lifecycleEpoch)
+    // Disposal in the meantime let go of this object, but not of what it compiled last.
+    if (gi !== this._gi) gi.release(id => this._releaseProgram(id))
+  }
+
+  _releaseGi() {
+    if (!this._gi) return
+    const gi = this._gi
+    this._gi = null
+    this._giLighting = null
+    gi.release(id => this._releaseProgram(id))
   }
 
   _prepareReflectionProbe(settings) {
@@ -1333,7 +1491,7 @@ export class SceneRenderer {
    * six full faces per tile is both correct and the same cost it always was.
    * @private
    */
-  _renderReflectionProbe(frameState, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, viewCount = 1) {
+  _renderReflectionProbe(frameState, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, viewCount = 1, gi = null) {
     const camera = this._probeCamera
     const position = this._probePosition
 
@@ -1355,7 +1513,8 @@ export class SceneRenderer {
           albedoFallbackTexture: 'scene_albedo_fallback',
           outputs: PROBE_GBUF_OUTPUTS,
           passId,
-          viewCount
+          viewCount,
+          emitters: gi ? gi.emitters : null
         }
       )
       for (const pass of meshPasses) this.backend.executePass(pass, frameState)
@@ -1381,7 +1540,7 @@ export class SceneRenderer {
 
       // One descriptor per face, built with the constructor. Only the
       // environment binding and the uniform block move between frames.
-      const probeLighting = this._probeLightingPassStates[face]
+      const probeLighting = (gi ? this._giLighting.probes : this._probeLightingPassStates)[face]
       probeLighting.pass.inputs.u_envTexture = envTexture
       this._buildLightingUniforms(
         probeLighting,
@@ -1397,6 +1556,7 @@ export class SceneRenderer {
         null,
         this._identityMatrix
       )
+      if (gi) gi.bind(probeLighting.pass, GI_MODE.area)
       this.backend.executePass(probeLighting.pass, frameState)
     }
 
@@ -1432,9 +1592,14 @@ export class SceneRenderer {
     if (!this._probeStateBeforeExport) {
       this._probeStateBeforeExport = {
         initialized: this._probeInitialized,
-        nextFace: this._probeNextFace
+        nextFace: this._probeNextFace,
+        started: false
       }
     }
+    this._primeProbeForExport()
+  }
+
+  _primeProbeForExport() {
     this._probeFrozen = false
     this._probeInitialized = false
     this._probeNextFace = 0
@@ -1461,20 +1626,29 @@ export class SceneRenderer {
     if (!sceneTree || typeof sceneTree !== 'object' || Array.isArray(sceneTree)) {
       throw new TypeError('SceneRenderer.renderCubemapFace requires a SceneTree')
     }
-    // The camera as it is now, latched into the frame view: the export takes
-    // no view from the context, and changes none there.
-    const view = this._frameView.latch(this._width, this._height, null, sceneTree.camera)
-    const camera = this._cubeExportCamera
-    camera.near = view.near
-    camera.far = view.far
-    // -1: the face is read back as an image, not sampled as a cube texture.
-    const position = sceneTree.cameraParent
-      ? worldPoint(camera._position, sceneTree.cameraParent.getWorldMatrix(), view.position)
-      : view.position
-    aimCameraAtCubeFace(camera, position, face, -1)
+    const thisExport = this._probeStateBeforeExport
+    await this._inTurn(async () => {
+      // The camera as it is now, latched into the frame view: the export takes
+      // no view from the context, and changes none there.
+      const view = this._frameView.latch(this._width, this._height, null, sceneTree.camera)
+      const camera = this._cubeExportCamera
+      camera.near = view.near
+      camera.far = view.far
+      // -1: the face is read back as an image, not sampled as a cube texture.
+      const position = sceneTree.cameraParent
+        ? worldPoint(camera._position, sceneTree.cameraParent.getWorldMatrix(), view.position)
+        : view.position
+      aimCameraAtCubeFace(camera, position, face, -1)
 
-    await this.render(sceneTree, clock, target, null, camera)
-    this._probeFrozen = true
+      if (thisExport && !thisExport.started) {
+        // A late face of an export that failed can have drawn the probe since.
+        thisExport.started = true
+        this._primeProbeForExport()
+      }
+      await this._renderFrame(sceneTree, clock, target, null, camera)
+      // An export that failed can end before its last face does.
+      if (thisExport === this._probeStateBeforeExport) this._probeFrozen = thisExport !== null
+    })
   }
 
   /** Close a cubemap export, restoring the live probe's amortization state. */
@@ -1783,6 +1957,9 @@ export class SceneRenderer {
     this._lifecycleEpoch++
     this._disposedAtEpoch = this._lifecycleEpoch
     this._initialized = false
+    this._frameTurn = null
+    this._probeFrozen = false
+    this._probeStateBeforeExport = null
     this._instancedMeshProgramCompiled = false
     this._probeSize = 0
     this._probeInitialized = false
@@ -1793,6 +1970,7 @@ export class SceneRenderer {
     this._filteredEnvFormat = null
     this._filteredEnvReady = false
     if (!this.backend) return
+    try { this._releaseGi() } catch { /* best-effort cleanup */ }
     const destroySafe = (id) => {
       try {
         this.backend.destroyTexture(id)

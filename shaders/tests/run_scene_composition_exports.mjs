@@ -512,10 +512,14 @@ async function main() {
             // Data-driven lists so follow-on Phase 1 cards (#422, #418, #421, ...)
             // can add fixtures without duplicating tiled or cubemap harness code.
             const SCREEN_SPACE_ACTIVE_FIXTURES = new Set([
-                'bindings-volume-scene.dsl'
+                'bindings-volume-scene.dsl',
+                'gi-views.dsl'
             ])
             const CUBEMAP_REF_CASES = [
                 { fixture: 'fog-linear.dsl', time: 0 },
+                { fixture: 'gi-lamps.dsl', time: 0.25 },
+                { fixture: 'gi-bounce.dsl', time: 0.25 },
+                { fixture: 'gi-bound.dsl', time: 0.25 },
                 { fixture: 'bindings-light.dsl', time: 0.25 },
                 { fixture: 'instancing-basic.dsl', time: 0.25 },
                 { fixture: 'iterate-nested.dsl', time: 0.25 }
@@ -590,7 +594,7 @@ async function main() {
                     await replaceDuringExport(renderer, fix.dsl, prepare, faces1)
                 }
                 const isHierarchyFixture = fix.name === 'iterate-print.dsl' ||
-                    !/^(fog|bindings|instancing|iterate)-/.test(fix.name)
+                    !/^(fog|gi|bindings|instancing|iterate)-/.test(fix.name)
                 const refs = isHierarchyFixture ? await checkHierarchyCubemapRefs(fix, 0.25, faces1) : {}
                 if (renderer.pipeline.backend.gl?.getError()) throw new Error('GL error after ' + fix.name)
                 const hasActiveScreenSpace = SCREEN_SPACE_ACTIVE_FIXTURES.has(fix.name)
@@ -764,7 +768,9 @@ async function main() {
             }
             assert.equal(s.seekMaxDelta, 0, `${name}: seekMaxDelta must be 0`)
             if (s.canTile && !s.screenSpaceEffectsActive) {
-                assert.ok(s.tileFullMaxDelta <= 1, `${name}: tileFullMaxDelta=${s.tileFullMaxDelta} (expected <= 1 with ssao=0, reflections=0)`)
+                // §2.3: a smooth volume stitches within 8 levels, everything else within 1.
+                const ceiling = name === 'gi-volume.dsl' ? 8 : 1
+                assert.ok(s.tileFullMaxDelta <= ceiling, `${name}: tileFullMaxDelta=${s.tileFullMaxDelta} (expected <= ${ceiling} with ssao=0, reflections=0)`)
             } else if (!s.canTile) {
                 assert.ok(Array.isArray(s.tileBlockers) && s.tileBlockers.length > 0, `${name}: non-tileable fixture must report tiling blockers`)
             }

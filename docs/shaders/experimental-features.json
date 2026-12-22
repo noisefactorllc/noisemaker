@@ -44,6 +44,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-fog"
     }
   },
+  "scene.gi": {
+    "title": "Scene global illumination",
+    "does": "`gi()` makes glowing meshes light the scene as area lights and gathers one bounce of diffuse light in screen space, on both backends, with the same result in every tile of an export.",
+    "limits": "Zero or one `gi()` child directly inside `scene()`; `mode` is `\"screen\"`; at most 64 area lights; no shadows; bounced light comes from surfaces in or just outside the view.",
+    "page": {
+      "label": "shader-scene-gi",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-gi"
+    }
+  },
   "scene.bindings2": {
     "title": "Expanded scene bindings",
     "does": "`osc()`, `midi()` and `audio()` descriptors bind light (`pos`, `dir`, `color`), material (`solid.color`, `surface.tint`, `surface.uvScale`, `surface.uvOffset`, `pbr.metallic`, `pbr.roughness`, `emit.strength`), `environment.intensity`, `volume.threshold`, scene settings (`ambient`, `exposure`, `reflections`, `background`, `sky`, `ground`, `ssao`, `ssaoRadius`) and `fog` fields through the shared resolver, with `vec2(...)` and `vec3(...)` component bindings and evaluated-tuple validation.",

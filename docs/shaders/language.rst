@@ -58,7 +58,7 @@ Grammar
    Array          ::= '[' ( Expr ( ',' Expr )* )? ']'
    Member         ::= Ident ( '.' Segment )+
    SceneCall      ::= 'scene' '(' SceneArg ( ',' SceneArg )* ')'  (experimental)
-   SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | FogCall | NodeChain
+   SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | FogCall | GiCall | NodeChain
    SceneSignal    ::= 'time' | ( 'map' | 'snoise' | 'sin' | 'cos' | 'tan' | 'abs' | 'min' | 'max' | 'pow' | 'sqrt' | 'floor' | 'ceil' | 'round' | 'fract' ) '(' ArgList ')'  (experimental)
    SceneColor     ::= 'hsl' '(' ArgList? ')' | 'colorMix' '(' ArgList ')'  (experimental)
    CameraCall     ::= 'camera' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'
@@ -67,6 +67,7 @@ Grammar
    GroupArg       ::= Kwarg | NodeChain | GroupView
    GroupView      ::= CameraCall | LightCall  (experimental)
    FogCall        ::= 'fog' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
+   GiCall         ::= 'gi' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
    NodeChain      ::= ( MeshCall | VolumeCall | GroupCall | ReplicateCall | IterateCall ) ( '.' NodeLink )*
    ReplicateCall  ::= 'replicate' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'  (experimental)
    IterateCall    ::= 'iterate' '(' IterateBinder ( ',' NodeChain )* ','? ')'  (experimental)
@@ -1528,6 +1529,10 @@ Diagnostics
      - Semantic
      - Info
      - Scene reads the previous frame of a surface
+   * - S017
+     - Semantic
+     - Warning
+     - More glowing meshes than area lights
    * - R001
      - Runtime
      - Error
@@ -1548,3 +1553,4 @@ Common Errors
 * **S013 (Random call not allowed here):** A random call stands where its value must be fixed: in ``_seed:``, ``_skip:`` or a call-level ``seed:``, as a surface, in an arrow function evaluated at run time, or in an effect held by a ``let``.
 * **S014 (Key name taken by an _id):** An element's occurrence name, such as ``noise_2``, is another element's ``_id:``. The element draws under the name with a ``'`` suffix, such as ``noise_2'``. Give the element an ``_id:`` of its own, or pick a different id, to keep its draws under a name you chose.
 * **S015 (Scene reads the previous frame of a surface), info:** A ``scene()`` reads a surface through ``surface()``, ``environment()`` or ``volume()`` that no chain before the scene writes, and the scene's own chain or a later chain does. The scene renders at its chain's place in the program, so it reads that surface's previous frame. Write the surface in a chain before the scene to read this frame's. A part's ``use()`` stands where it is used. A surface that a chain reads before the program writes it is simulation state, which every render steps before the scene, so S015 does not name it.
+* **S017 (More glowing meshes than area lights):** A scene with ``gi()`` holds more than 64 meshes and copies that can glow. The first 64 in scene order are area lights. The others light only what a screen-space gather finds.

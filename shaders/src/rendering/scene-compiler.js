@@ -11,7 +11,7 @@
  * trailing .write(oN) blits it into the pipeline like any other source.
  */
 
-import { diagnosticLocation } from '../lang/diagnostics.js'
+import diagnostics, { diagnosticLocation } from '../lang/diagnostics.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { resolveDescriptorEnum, enumAlternatives } from '../lang/descriptorEnums.js'
 import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
@@ -28,6 +28,9 @@ import {
     createReplicationPlan
 } from '../scene/replicate.js'
 import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
+import { GI_DEFAULTS, GI_KEYWORD_ORDER, GI_MODES, countGlowing } from '../scene/gi.js'
+import { MAX_EMITTERS, isAreaLight } from './gi-emitters.js'
+import { SCENE_BINDING_RANGES } from '../scene/binding-specs.js'
 import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
 
 /** Texture the scene renderer presents into. */
@@ -58,6 +61,7 @@ export const SCENE_CALL_KINDS = Object.freeze({
     light: 'placement',
     environment: 'sceneLevel',
     fog: 'sceneLevel',
+    gi: 'sceneLevel',
     mesh: 'node',
     volume: 'node',
     group: 'node',
@@ -126,6 +130,8 @@ const ENVIRONMENT_KEYS = new Set(['intensity'])
 const FOG_KEYS = new Set(FOG_KEYWORD_ORDER)
 const FOG_MODE_SET = new Set(FOG_MODES)
 const FOG_DISTANCE_SET = new Set(FOG_DISTANCE_MODES)
+const GI_KEYS = new Set(GI_KEYWORD_ORDER)
+const GI_MODE_SET = new Set(GI_MODES)
 const SOLID_KEYS = new Set(['color'])
 const PBR_KEYS = new Set(['metallic', 'roughness'])
 const EMIT_KEYS = new Set(['strength'])
@@ -268,11 +274,13 @@ function located(node, fallback) {
 
 const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
 const RESERVED_BINDER_NAMES = new Set([
-    ...Object.keys(SURFACE.sceneCalls),
+    // Programs could name a binder gi before the call existed. gi.index and gi()
+    // cannot be confused, so they still can.
+    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi'),
     ...Object.keys(SURFACE.sceneValues),
     'vec3', 'Math', 'time', 'true', 'false', 'null'
 ])
-const ITERATE_FORBIDDEN_CALLS = new Set(['volume', 'camera', 'light', 'environment', 'fog'])
+const ITERATE_FORBIDDEN_CALLS = new Set(['volume', 'camera', 'light', 'environment', 'fog', 'gi'])
 
 /**
  * Active lexical binder evaluation state during compileScene().
@@ -1054,6 +1062,23 @@ function buildFog(call) {
     return { mode, distance, color, near, far, density }
 }
 
+function buildGi(call) {
+    assertKeywordsOnly(call, GI_KEYS)
+    assertKnownKeywords(call, GI_KEYS)
+    const mode = kw(call, 'mode') ?? GI_DEFAULTS.mode
+    if (typeof mode !== 'string' || !GI_MODE_SET.has(mode)) {
+        throw sceneError(
+            `Unknown gi mode '${formatValueSafely(mode)}'${expected(GI_MODE_SET)}`,
+            located(call.kwargs?.mode, call)
+        )
+    }
+    return {
+        mode,
+        intensity: bindableScalarKw(call, 'intensity', GI_DEFAULTS.intensity, SCENE_BINDING_RANGES.gi.intensity),
+        radius: bindableScalarKw(call, 'radius', GI_DEFAULTS.radius, SCENE_BINDING_RANGES.gi.radius)
+    }
+}
+
 function buildEnvironment(call) {
     const arg = call.args?.[0]
     if (!arg || arg.type !== 'OutputRef') {
@@ -1658,7 +1683,7 @@ function walkNode(
     return index
 }
 
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'mesh', 'volume', 'group', 'replicate', 'iterate']
+const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate']
 
 /**
  * Compile a validated program into scene IR.
@@ -1801,6 +1826,7 @@ export function compileScene(compilationResult) {
             fog: null
         }
         const reflectorState = { seen: false }
+        let giCall = null
 
         const sceneArgs = Array.isArray(sceneAst.args) ? sceneAst.args : []
         for (let argIdx = 0; argIdx < sceneArgs.length; argIdx++) {
@@ -1857,6 +1883,16 @@ export function compileScene(compilationResult) {
                     }
                     ir.fog = buildFog(resolved.head)
                     break
+                case 'gi':
+                    if (ir.gi) {
+                        throw sceneError(
+                            'Only one gi() per scene is supported',
+                            resolved.head
+                        )
+                    }
+                    ir.gi = buildGi(resolved.head)
+                    giCall = resolved.head
+                    break
                 case 'mesh':
                 case 'volume':
                 case 'group':
@@ -1883,6 +1919,19 @@ export function compileScene(compilationResult) {
                 createReplicationPlan(ir)
             } catch (error) {
                 throw sceneError(error.message, error?.location ? { loc: error.location } : sceneAst)
+            }
+        }
+        if (giCall && Array.isArray(compilationResult.diagnostics)) {
+            const glowing = countGlowing(ir, isAreaLight)
+            if (glowing > MAX_EMITTERS) {
+                const { line, col } = locOf(giCall)
+                compilationResult.diagnostics.push({
+                    code: 'S017',
+                    message: `gi() at line ${line} col ${col} has ${MAX_EMITTERS} area lights, but ${glowing} meshes can glow. ` +
+                        `The last ${glowing - MAX_EMITTERS} light only what a screen-space gather finds`,
+                    severity: diagnostics.S017.severity,
+                    location: { line, column: col }
+                })
             }
         }
 

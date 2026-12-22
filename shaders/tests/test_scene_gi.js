@@ -1,0 +1,446 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { compile } from '../src/lang/index.js'
+import { unparse } from '../src/lang/unparser.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileGraph } from '../src/runtime/compiler.js'
+import { createMeshGeometry } from '../src/geometry/primitives.js'
+import { EmitterSet, EMITTER_ROWS, isAreaLight, MAX_EMITTERS } from '../src/rendering/gi-emitters.js'
+import { GiRenderer, guideSize } from '../src/rendering/gi-renderer.js'
+import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
+import { CameraNode } from '../src/scene/camera.js'
+import { countGlowing } from '../src/scene/gi.js'
+import { SceneTree } from '../src/scene/tree.js'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const program = children => `search synth, render\nscene(\n  ${children}\n).write(o0)\nrender(o0)\n`
+const ir = children => compileScene(compile(program(children)))
+const BOX = 'mesh("box").material(solid(color: [1, 1, 1]))'
+
+function refusal(children) {
+    try {
+        ir(children)
+    } catch (error) {
+        return error
+    }
+    assert.fail(`compiled: ${children}`)
+}
+
+test('the renderer holds the shared light shaders of the pinned Hub tree', () => {
+    const run = spawnSync(process.execPath, ['shaders/scripts/generate-light-kernel.mjs', '--check'], { cwd: root, encoding: 'utf8' })
+    assert.equal(run.status, 0, run.stderr)
+})
+
+test('gi() compiles to its fields, with a default for each', () => {
+    assert.deepEqual(ir(`gi(), ${BOX}`).gi, { mode: 'screen', intensity: 1, radius: 10 })
+    assert.deepEqual(ir(`gi(mode: "screen", intensity: 0.5, radius: 3), ${BOX}`).gi, { mode: 'screen', intensity: 0.5, radius: 3 })
+    assert.deepEqual(ir(`gi(radius: 0.01, intensity: 0), ${BOX}`).gi, { mode: 'screen', intensity: 0, radius: 0.01 })
+    assert.deepEqual(ir(`gi(radius: 100, intensity: 4), ${BOX}`).gi, { mode: 'screen', intensity: 4, radius: 100 })
+})
+
+test('a scene without gi() compiles to what it did before', () => {
+    assert.equal(Object.hasOwn(ir(BOX), 'gi'), false)
+    assert.equal(SceneTree.fromIR(ir(BOX)).gi, null)
+})
+
+test('a binder can still have the name gi', () => {
+    for (const before of ['', 'gi(), ']) {
+        const { nodes, gi } = ir(`${before}iterate(gi: 2, mesh("box", pos: [gi.index, 0, 0]))`)
+        assert.deepEqual([nodes[0].binder, gi !== undefined], ['gi', before !== ''])
+    }
+})
+
+test('gi() refuses each invalid program at its own place', () => {
+    const cases = [
+        [`gi(), ${BOX}, gi()`, /Only one gi\(\) per scene is supported/, 'gi()', 1],
+        [`gi(mode: "world"), ${BOX}`, /Unknown gi mode 'world' \(expected.*screen/, '"world"'],
+        [`gi(mode: "full"), ${BOX}`, /Unknown gi mode 'full'/, '"full"'],
+        [`gi(intensity: 4.1), ${BOX}`, /intensity must be between 0 and 4/, '4.1'],
+        [`gi(intensity: -0.1), ${BOX}`, /intensity must be between 0 and 4/, '0.1'],
+        [`gi(radius: 0), ${BOX}`, /radius must be between 0.01 and 100/, '0)'],
+        [`gi(radius: 101), ${BOX}`, /radius must be between 0.01 and 100/, '101'],
+        [`gi(radius: "far"), ${BOX}`, /radius must be a finite number/, '"far"'],
+        [`gi(strength: 1), ${BOX}`, /Unknown keyword 'strength'/, '1)'],
+        [`gi("screen"), ${BOX}`, /keyword/, '"screen"'],
+        [`gi().material(solid(color: [1, 1, 1])), ${BOX}`, /gi\(\) takes no links/, 'material'],
+        [`group(gi(), ${BOX})`, /gi/, 'gi()'],
+        [`replicate(copies: 2, gi(), ${BOX})`, /gi/, 'gi()'],
+        [`iterate(i: 2, gi())`, /gi/, 'gi()']
+    ]
+    const wrong = []
+    for (const [children, message, where, occurrence = 0] of cases) {
+        const error = refusal(children)
+        assert.match(error.message, message, children)
+        const source = program(children)
+        let at = -1
+        for (let i = 0; i <= occurrence; i++) at = source.indexOf(where, at + 1)
+        const before = source.slice(0, at).split('\n')
+        const place = `at line ${before.length} col ${before.at(-1).length + 1}`
+        if (!error.message.endsWith(place)) wrong.push(`${children}: ${error.message}, expected ${place}`)
+    }
+    assert.deepEqual(wrong, [])
+})
+
+test('osc(), midi() and audio() drive intensity and radius over their ranges', () => {
+    const tree = SceneTree.fromIR(ir(`gi(intensity: osc(type: oscKind.saw), radius: osc(type: oscKind.saw)), ${BOX}`))
+    const bindings = collectBindings(tree)
+    assert.deepEqual(bindings.map(({ scope, field, range }) => [scope, field, range.min, range.max]), [['gi', 'intensity', 0, 4], ['gi', 'radius', 0.01, 100]])
+    for (const phase of [0, 0.5, 0.999]) {
+        evaluateBindings(bindings, phase)
+        assert.ok(Math.abs(tree.gi.intensity - phase * 4) < 0.02, `intensity ${tree.gi.intensity} at ${phase}`)
+        assert.ok(Math.abs(tree.gi.radius - (0.01 + phase * 99.99)) < 0.4, `radius ${tree.gi.radius} at ${phase}`)
+    }
+    // A signal has no range of its own. Values outside the range of gi() are refused.
+    const signals = collectBindings(SceneTree.fromIR(ir(`gi(intensity: 8 * time, radius: 200 * time + 0.01), ${BOX}`)))
+    evaluateBindings(signals, 0.4)
+    assert.throws(() => evaluateBindings(signals.slice(0, 1), 0.75), /gi\.intensity evaluated above maximum 4/)
+    assert.throws(() => evaluateBindings(signals.slice(1), 0.75), /gi\.radius evaluated above maximum 100/)
+    for (const source of ['midi(channel: 1)', 'audio(band: audioBand.low)']) {
+        assert.equal(collectBindings(SceneTree.fromIR(ir(`gi(intensity: ${source}, radius: ${source}), ${BOX}`))).length, 2, source)
+    }
+})
+
+test('gi() prints its written fields in one order and adds none', () => {
+    const print = children => unparse(compile(program(children)))
+    const text = print(`gi(radius: 3, mode: "screen", intensity: 0.5), ${BOX}`)
+    assert.match(text, /gi\(mode: "screen", intensity: 0\.5, radius: 3\)/)
+    assert.match(print(`gi(radius: 3), ${BOX}`), /gi\(radius: 3\)/)
+    assert.match(print(`gi(), ${BOX}`), /gi\(\)/)
+    assert.deepEqual(compileScene(compile(text)).gi, { mode: 'screen', intensity: 0.5, radius: 3 })
+})
+
+const add = (a, b, k = 1) => a.map((v, i) => v + b[i] * k)
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0)
+const close = (actual, expected, tolerance, message) => assert.ok(Math.abs(actual - expected) <= tolerance, `${message}: ${actual} is not ${expected}`)
+
+/** The emitters of a scene at a moment of its loop, as plain objects. */
+function emitters(children, { phase = 0, origin = [0, 0, 0] } = {}) {
+    const tree = SceneTree.fromIR(ir(`gi(), ${children}`))
+    evaluateBindings(collectBindings(tree), phase)
+    tree.signalPhase = phase
+    if (tree.hasReplicateNodes) tree.expandReplicatedInstances(phase)
+    const set = new EmitterSet().collect(tree.getMeshNodes(), tree.materials, origin)
+    const row = (slot, r) => Array.from(set.data.subarray((r * MAX_EMITTERS + slot) * 4, (r * MAX_EMITTERS + slot) * 4 + 4))
+    return {
+        set,
+        tree,
+        list: Array.from({ length: set.count }, (_, slot) => {
+            const rows = Array.from({ length: EMITTER_ROWS }, (_, r) => row(slot, r))
+            return {
+                id: set.owners[slot].node.id,
+                copy: set.owners[slot].index,
+                kind: ['sphere', 'box', 'panel', 'ring'][rows[0][3] % 4],
+                textured: rows[0][3] >= 4,
+                center: rows[0].slice(0, 3),
+                radius: rows[1][3],
+                axes: rows.slice(2).map(r => r.slice(0, 3)),
+                radiance: rows[1].slice(0, 3)
+            }
+        })
+    }
+}
+
+const lamp = (mesh, { color = '[1, 0.5, 0.25]', strength = 2 } = {}) => `mesh(${mesh}).material(solid(color: ${color}).emit(strength: ${strength}))`
+
+test('a box lights as its own faces under any transform', () => {
+    const { list } = emitters(`group(${lamp('"box", id: "lamp", size: [2, 4, 6], pos: [1, 2, 3], rot: [0, 90, 0]')}, pos: [0, 10, 0], scale: [2, 1, 1])`, { origin: [0, 1, 0] })
+    assert.equal(list.length, 1)
+    const [{ kind, center, axes, radiance, copy }] = list
+    assert.deepEqual([kind, copy, radiance], ['box', -1, [2, 1, 0.5]])
+    ;[2, 11, 3].forEach((v, i) => close(center[i], v, 1e-5, 'centre'))
+    // The turn puts the depth of 6 along x, where the group doubles it.
+    const sides = [[0, 0, -1], [0, 2, 0], [6, 0, 0]]
+    sides.forEach((side, a) => side.forEach((v, i) => close(axes[a][i], v, 1e-5, `axis ${a}`)))
+})
+
+test('stand-in boxes keep about the surface area of the mesh', () => {
+    const boxArea = axes => 8 * (Math.hypot(...cross(axes[0], axes[1])) + Math.hypot(...cross(axes[1], axes[2])) + Math.hypot(...cross(axes[2], axes[0])))
+    const shapes = [
+        ['cylinder', '"cylinder", radius: 0.7, height: 3, segments: 128', { radius: 0.7, height: 3, segments: 128 }, [1, 1, 1], 0.002],
+        ['cylinder', '"cylinder", radius: 0.7, height: 3, segments: 128', { radius: 0.7, height: 3, segments: 128 }, [2, 0.5, 1], 0.05],
+        ['capsule', '"capsule", radius: 0.4, height: 3, segments: 128, rings: 64', { radius: 0.4, height: 3, segments: 128, rings: 64 }, [1, 1, 1], 0.002],
+        ['cone', '"cone", radius: 1, height: 2, segments: 128', { radius: 1, height: 2, segments: 128 }, [1, 1, 1], 0.002],
+        ['sphere', '"sphere", radius: 1, segments: 128', { radius: 1, segments: 128 }, [3, 1, 1], 0.012],
+        ['sphere', '"sphere", radius: 1, segments: 128', { radius: 1, segments: 128 }, [10, 10, 0.1], 0.012]
+    ]
+    for (const [type, mesh, params, size, tolerance] of shapes) {
+        const { positions, indices } = createMeshGeometry(type, params).geo
+        const at = i => [0, 1, 2].map(k => positions[i * 3 + k] * size[k])
+        let area = 0
+        for (let i = 0; i < indices.length; i += 3) {
+            const [a, b, c] = [at(indices[i]), at(indices[i + 1]), at(indices[i + 2])]
+            area += Math.hypot(...cross(add(b, a, -1), add(c, a, -1))) / 2
+        }
+        const [{ kind, axes }] = emitters(lamp(`${mesh}, scale: [${size}]`)).list
+        assert.equal(kind, 'box')
+        close(boxArea(axes) / area, 1, tolerance, `${type} at scale ${size}`)
+    }
+})
+
+test('an evenly scaled sphere stays a sphere', () => {
+    for (const type of ['sphere', 'icosphere']) {
+        const [{ kind, radius, center }] = emitters(lamp(`"${type}", radius: 0.5, pos: [0, 3, 0], rot: [10, 20, 30], scale: [2, 2, 2]`)).list
+        assert.equal(kind, 'sphere')
+        close(radius, 1, 1e-5, 'radius')
+        close(center[1], 3, 1e-6, 'centre')
+    }
+    assert.equal(emitters(lamp('"sphere", scale: [1, 1, 1.01]')).list[0].kind, 'box')
+})
+
+test('a plane and a grid light the side that is drawn', () => {
+    // [mesh, the direction that its front faces]
+    for (const [mesh, front] of [['"plane", width: 2, height: 4', [0, 1, 0]], ['"grid", width: 2, height: 4', [0, 0, 1]]]) {
+        for (const mirror of [1, -1]) {
+            const placed = `${mesh}, scale: [${mirror}, 1, 1]`
+            const [single] = emitters(lamp(placed)).list
+            const [copy] = emitters(`replicate(copies: 1, ${lamp(placed)})`).list
+            for (const [entry, side] of [[single, mirror], [copy, 1]]) {
+                const [u, v, face] = entry.axes
+                assert.equal(entry.kind, 'panel')
+                close(Math.hypot(...cross(u, v)) * 4, 8, 1e-5, 'area')
+                close(dot(face, front) / Math.hypot(...face), side, 1e-6, `${placed} ${entry.copy}`)
+            }
+        }
+    }
+})
+
+test('a torus lights as a ring', () => {
+    const [{ kind, axes }] = emitters(lamp('"torus", radius: 2, tube: 0.1, scale: [3, 1, 3]')).list
+    assert.equal(kind, 'ring')
+    ;[[6, 0, 0], [0, 0, 6]].forEach((side, a) => side.forEach((v, i) => close(axes[a][i], v, 1e-5, `radius ${a}`)))
+    // The outline of the scaled tube is an ellipse, 0.3 by 0.1.
+    close(axes[2][0], 0.2127, 0.003, 'tube')
+    close(emitters(lamp('"torus", radius: 2, tube: 0.1, scale: [3, 3, 3]')).list[0].axes[2][0], 0.3, 1e-6, 'tube at an even scale')
+})
+
+test('a ring is never thicker than the torus that is drawn', () => {
+    // A small generator, so that a failure can be repeated.
+    let state = 7
+    const random = () => (state = (state * 48271) % 2147483647) / 2147483647
+    const pick = list => list[Math.floor(random() * list.length)]
+    const vec = make => `[${[make(), make(), make()].join(', ')}]`
+    const size = () => pick([0, 0, 1, 1, 0.3, 50, 1000])
+    const turn = () => pick([0, 0, 90, Math.round(random() * 360)])
+    const { positions } = createMeshGeometry('torus', { radius: 1, tube: 0.1, segments: 48, tubeSegments: 12 }).geo
+    let lines = 0
+    for (let i = 0; i < 400; i++) {
+        const mesh = `mesh("torus", radius: 1, tube: 0.1, segments: 48, tubeSegments: 12, rot: ${vec(turn)}, scale: ${vec(size)}).material(solid().emit(strength: 3))`
+        const children = `group(scale: ${vec(size)}, rot: ${vec(turn)}, group(scale: ${vec(size)}, rot: ${vec(turn)}, ${mesh}))`
+        const { list: [{ axes: [u, v, [tube]], radiance }], tree } = emitters(children)
+        if (radiance[0] === 0) continue
+        const world = tree.getMeshNodes()[0].getWorldMatrix()
+        // The most that a drawn corner lies beside the direction of its ring.
+        let thick = 0
+        for (let k = 0; k < positions.length; k += 3) {
+            const [x, y, z] = positions.slice(k, k + 3)
+            const [cos, sin] = [x, z].map(c => c / Math.hypot(x, z))
+            const local = [x - cos, y, z - sin]
+            const out = [0, 1, 2].map(r => world[r] * local[0] + world[4 + r] * local[1] + world[8 + r] * local[2])
+            const along = add(v.map(c => c * cos), u, -sin)
+            const length = Math.hypot(...along)
+            thick = Math.max(thick, length > 0 ? Math.hypot(...cross(out, along)) / length : Math.hypot(...out))
+        }
+        assert.ok(tube <= thick * 1.01, `${children}: ${tube} is more than ${thick}`)
+        if (thick < 1e-4 * Math.hypot(...u, ...v)) lines++
+    }
+    assert.ok(lines > 10, `${lines} tori were pressed to a line`)
+    // A thin ring keeps its light, however large it is.
+    const [giant] = emitters(lamp('"torus", radius: 128, tube: 0.001, segments: 512')).list
+    assert.equal(giant.radiance[0], 2)
+    close(giant.axes[2][0], 0.001, 1e-5, 'the tube of a giant ring')
+    // The corners of this one lie on one circle, so it has no surface to light with.
+    const flat = (radius, tube) => emitters(lamp(`"torus", radius: ${radius}, tube: ${tube}, scale: [1, 0, 1]`)).list[0].radiance[0]
+    assert.deepEqual([flat(84, 0.000001), flat(84, 0.001)], [0, 2])
+    // Only the inner edge of this one lies apart from its ring.
+    assert.equal(flat(32768, 0.001), 2)
+})
+
+test('a stretched torus keeps about its surface area', () => {
+    for (const size of [[2, 1, 1], [3, 1, 1], [1, 1, 0.4], [1, 3, 1], [1, 0.1, 1], [1, 0, 1]]) {
+        const { positions, indices } = createMeshGeometry('torus', { radius: 1, tube: 0.1, segments: 256, tubeSegments: 48 }).geo
+        const at = i => [0, 1, 2].map(k => positions[i * 3 + k] * size[k])
+        let area = 0
+        for (let i = 0; i < indices.length; i += 3) {
+            const [a, b, c] = [at(indices[i]), at(indices[i + 1]), at(indices[i + 2])]
+            area += Math.hypot(...cross(add(b, a, -1), add(c, a, -1))) / 2
+        }
+        const [{ axes: [u, v, [tube]], radiance }] = emitters(lamp(`"torus", radius: 1, tube: 0.1, scale: [${size}]`)).list
+        let around = 0
+        const ring = t => add(u.map(x => x * Math.cos(t)), v, Math.sin(t))
+        for (let i = 0; i < 720; i++) around += Math.hypot(...add(ring((i + 1) * Math.PI / 360), ring(i * Math.PI / 360), -1))
+        close(2 * Math.PI * tube * around / area, 1, 0.05, `scale ${size}`)
+        assert.equal(radiance[0], 2)
+    }
+})
+
+test('the flags of copies follow the copies that light in each frame', () => {
+    const scene = n => `iterate(i: 3, ${lamp('"box"', { strength: `max(${n} - i.index, 0)` })}), iterate(j: 2, ${lamp('"sphere"')})`
+    const { set, tree } = emitters(scene(2))
+    const [boxes, spheres] = tree.getMeshNodes()
+    const flags = () => [boxes, spheres].map(node => Array.from(set.copies(node) ?? []))
+    assert.deepEqual(flags(), [[1, 1, 0], [1, 1]])
+    const arrays = [set.copies(boxes), set.copies(spheres)]
+    boxes.instances[0].emission = 0
+    boxes.instances[2].emission = 5
+    set.collect([boxes, spheres], tree.materials, [0, 0, 0])
+    assert.deepEqual(flags(), [[0, 1, 1], [1, 1]])
+    assert.deepEqual([set.copies(boxes), set.copies(spheres)].map((array, i) => array === arrays[i]), [true, true], 'a frame allocates none')
+    set.collect([spheres], tree.materials, [0, 0, 0])
+    assert.deepEqual(flags(), [[], [1, 1]])
+})
+
+test('a dark mesh is not an area light, and a flat box is', () => {
+    assert.equal(emitters(lamp('"box"', { strength: 0 })).list.length, 0)
+    assert.equal(emitters(BOX).list.length, 0)
+    const [{ axes }] = emitters(lamp('"box", size: [2, 2, 0]')).list
+    assert.ok(Math.hypot(...axes[2]) > 0 && Math.hypot(...axes[2]) < 0.001)
+})
+
+test('a thin bar sends the light of its own surface, and a mesh without a surface none', () => {
+    const boxArea = axes => 8 * (Math.hypot(...cross(axes[0], axes[1])) + Math.hypot(...cross(axes[1], axes[2])) + Math.hypot(...cross(axes[2], axes[0])))
+    for (const size of [[1, 0.00005, 0.00005], [0.00003, 2, 0.00001], [0.00005, 0, 3], [1, 0.01, 0.00001], [1, 1, 0]]) {
+        const [{ axes, radiance }] = emitters(lamp(`"box", size: [${size}], rot: [10, 20, 30]`)).list
+        const area = 2 * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0])
+        close(boxArea(axes) * radiance[0] / (2 * area), 1, 1e-4, `size ${size}`)
+        for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) close(dot(axes[a], axes[b]), 0, 1e-6, `size ${size}, corners`)
+    }
+    // A parent that turns and presses its children to a line leaves rounding errors.
+    const pressed = (type, turn) => `group(scale: [1, 0, 0], rot: [0, ${turn}, 0], mesh("${type}", rot: [0, ${turn}, 0]).material(solid().emit(strength: 3)))`
+    for (const type of ['torus', 'plane', 'grid', 'box', 'sphere', 'cone']) {
+        for (const turn of [0, 10, 30, 45, 77]) {
+            const [{ kind, radiance, axes }] = emitters(pressed(type, turn)).list
+            if (kind !== 'ring' && radiance[0] > 0) close(boxArea(axes), 0, 1e-3, `${type} turned by ${turn}`)
+        }
+    }
+    const empty = ['"box", size: [2, 0, 0]', '"box", size: [0, 0, 0]', '"box", scale: [0, 0, 1]', '"sphere", scale: [0, 0, 0]', '"plane", scale: [0, 1, 1]', '"torus", scale: [0, 0, 0]', '"torus", scale: [1, 0, 0]', '"torus", scale: [0, 1, 0]', '"cone", scale: [1, 0, 0]']
+    for (const mesh of empty) {
+        const { list } = emitters(`${lamp(mesh)}, ${lamp('"box", id: "next"')}`)
+        assert.deepEqual([list.length, list[0].radiance, list[1].id], [2, [0, 0, 0], 'next'], mesh)
+    }
+})
+
+test('a copy lights with the material and the side that it is drawn with', () => {
+    const tree = SceneTree.fromIR(ir(`replicate(copies: 4, ${lamp('"plane", width: 2, height: 2')})`))
+    tree.expandReplicatedInstances(0)
+    const [node] = tree.getMeshNodes()
+    Object.assign(node.instances[0], { baseColor: new Float32Array([1, 0, 0]), emission: 3, albedoSurface: 'o2', uvScale: new Float64Array([2, 3]), uvOffset: new Float32Array([0.5, 0.25]) })
+    node.instances[1].cullMode = 'front'
+    node.instances[2].cullMode = 'none'
+    const set = new EmitterSet().collect([node], tree.materials, [0, 0, 0])
+    const row = (slot, r) => Array.from(set.data.subarray((r * MAX_EMITTERS + slot) * 4, (r * MAX_EMITTERS + slot) * 4 + 4))
+    assert.deepEqual(row(0, 1).slice(0, 3), [3, 0, 0])
+    const [{ slot, surface, uvScale, uvOffset }] = set.textures
+    assert.deepEqual([slot, surface, [...uvScale], [...uvOffset]], [0, 'o2', [2, 3], [0.5, 0.25]])
+    assert.deepEqual([0, 1, 3].map(k => Math.sign(row(k, 4)[1])), [1, -1, 1], 'the lit side')
+    assert.deepEqual([0, 1, 2, 3].map(k => row(k, 0)[3]), [6, 2, 1, 2], 'a panel with a texture, a panel, both sides, a panel')
+})
+
+test('emitters take their places in scene order and copies in index order', () => {
+    const row = n => `replicate(copies: ${n}, translation: [1, 0, 0], ${lamp('"box", id: "copy"')})`
+    const ids = children => emitters(children).list.map(({ id, copy }) => (copy < 0 ? id : `${id}${copy}`))
+    assert.deepEqual(ids(`${lamp('"box", id: "a"')}, ${row(3)}, ${BOX}, ${lamp('"sphere", id: "b"')}`), ['a', 'copy0', 'copy1', 'copy2', 'b'])
+    const below = emitters(`${lamp('"box", id: "a"')}, ${row(MAX_EMITTERS - 2)}`)
+    assert.deepEqual([below.set.count, below.set.overflow], [MAX_EMITTERS - 1, false])
+    const full = emitters(`${lamp('"box", id: "a"')}, ${row(MAX_EMITTERS - 1)}`)
+    assert.deepEqual([full.set.count, full.set.overflow], [MAX_EMITTERS, false])
+    const over = emitters(`${row(MAX_EMITTERS - 1)}, ${lamp('"box", id: "a"')}, ${lamp('"sphere", id: "b"')}`)
+    assert.deepEqual([over.set.count, over.set.overflow, over.list.at(-1).id], [MAX_EMITTERS, true, 'a'])
+    const [copies, a, b] = over.tree.getMeshNodes()
+    assert.deepEqual([Array.from(over.set.copies(copies)).filter(Boolean).length, over.set.has(a), over.set.has(b)], [MAX_EMITTERS - 1, true, false])
+})
+
+test('an animated strength keeps its place while it is 0', () => {
+    const strength = 'osc(type: oscKind.saw)'
+    const scene = `${lamp('"box", id: "a"', { strength })}, ${lamp('"box", id: "b"')}`
+    for (const phase of [0, 0.5]) assert.deepEqual(emitters(scene, { phase }).list.map(({ id }) => id), ['a', 'b'])
+    assert.deepEqual(emitters(scene).list[0].radiance, [0, 0, 0])
+    close(emitters(scene, { phase: 0.5 }).list[0].radiance[0], 8, 0.05, 'strength at half of the range')
+    // The strength of a copy can depend on its index. Copies that are never lit take no place.
+    const some = emitters(`iterate(i: 4, ${lamp('"box", id: "c"', { strength: 'i.index * 2' })})`).list
+    assert.deepEqual(some.map(({ copy, radiance }) => [copy, radiance[0]]), [[1, 2], [2, 4], [3, 6]])
+})
+
+test('the guide counts in the instanced vertex budget', () => {
+    // 65,535 copies of 2,304 vertices are 151 million vertices. The limit is 268 million.
+    const copies = 'iterate(i: 255, iterate(j: 257, mesh("sphere", segments: 28, pos: [i.index, j.index, 0]).material(solid(color: [1, 1, 1]))))'
+    const vertices = createMeshGeometry('sphere', { segments: 28 }).vertexCount
+    assert.ok(vertices * 65535 < 268435456 && vertices * 65535 * 2 > 268435456, `${vertices} vertices`)
+    ir(copies)
+    ir(`gi(intensity: 0), ${copies}`)
+    assert.match(refusal(`gi(), ${copies}`).message, /budget/)
+    assert.match(refusal(`gi(intensity: osc()), ${copies}`).message, /budget/)
+})
+
+test('the compiler counts the meshes that take a place', () => {
+    const scenes = [
+        `iterate(i: 9, ${lamp('"box", size: [0, 0, 1]')}), ${lamp('"sphere"')}`,
+        `iterate(i: 9, ${lamp('"box"', { strength: 'i.index' })})`,
+        `iterate(i: 9, ${lamp('"box"', { strength: 'i.index * time' })})`,
+        `iterate(i: 9, ${lamp('"box"', { strength: 'max(i.index - 4, 0)' })})`,
+        `iterate(i: 3, iterate(j: 4, ${lamp('"plane"', { strength: 'i.index * j.index' })}))`,
+        `replicate(copies: 5, ${lamp('"torus"')}), ${lamp('"cone"', { strength: 'osc(type: oscKind.saw)' })}, ${BOX}`,
+        `group(${lamp('"sphere", scale: [0, 0, 0]')}, ${lamp('"box"')}, scale: [1, 0, 1]), ${lamp('"capsule"')}`
+    ]
+    const counts = scenes.map(children => countGlowing(ir(children), isAreaLight))
+    assert.deepEqual(counts, [10, 8, 9, 4, 6, 6, 3])
+    for (const phase of [0, 0.3]) assert.deepEqual(scenes.map(children => emitters(children, { phase }).set.count), counts, `at ${phase}`)
+})
+
+test('the compiler warns of a scene with more glowing meshes than area lights', () => {
+    const warnings = children => {
+        const seen = []
+        const { warn } = console
+        console.warn = text => seen.push(text)
+        try {
+            compileGraph(program(children))
+        } finally {
+            console.warn = warn
+        }
+        return seen
+    }
+    const row = (n, mesh = '"box"') => `iterate(i: ${n}, ${lamp(mesh)})`
+    assert.deepEqual(warnings(`gi(), ${row(MAX_EMITTERS)}`), [])
+    assert.deepEqual(warnings(row(MAX_EMITTERS + 1)), [])
+    const [text, ...others] = warnings(`gi(), group(replicate(copies: 9, translation: [1, 0, 0], ${row(8)})), ${BOX}`)
+    assert.deepEqual(others, [])
+    assert.match(text, /S017: gi\(\) at line 3 col 3 has 64 area lights, but 72 meshes can glow\. The last 8 /)
+})
+
+test('the guide keeps up to 360 pixels of the short side, with a margin, and stays bounded', () => {
+    const sizes = [[1920, 1080, 800, 450], [1080, 1920, 450, 800], [3840, 2160, 800, 450], [300, 200, 375, 250], [8000, 500, 2048, 128], [1, 1, 1, 1]]
+    for (const [width, height, ...expected] of sizes) assert.deepEqual(guideSize(width, height), expected, `${width}x${height}`)
+})
+
+test('the guide holds the whole frame and its margin, for any size and tile', () => {
+    const size = [[1920, 1080], [4096, 3], [3, 4096], [8000, 500], [333, 777], [640, 361], [1, 1]]
+    for (const projection of ['perspective', 'orthographic']) {
+        for (const [width, height] of size) {
+            const camera = new CameraNode({ position: [1, 2, 3], target: [0, 0, 0], fov: 70, height: 3, projection })
+            const gi = new GiRenderer({}, 'glsl')
+            const frame = () => {
+                gi.prepare({ intensity: 1, radius: 1 }, [], {}, camera, camera.tile?.width ?? width, camera.tile?.height ?? height)
+                return [...gi._frame]
+            }
+            const [scaleX, scaleY, left, bottom] = frame()
+            for (const [low, extent] of [[left, scaleX], [bottom, scaleY]]) {
+                assert.ok(low > 0.0999 && low + extent < 0.9001, `${projection} ${width}x${height}: from ${low} over ${extent}`)
+            }
+            // The guide's pixels are square, and its camera draws what the frame's mapping says.
+            const [w, h] = guideSize(width, height)
+            const matrix = gi.camera.getProjectionMatrix(w / h)
+            const own = camera.getProjectionMatrix(width / height)
+            close(matrix[0] / own[0], scaleX, 1e-5, 'width of the frame in the guide')
+            close(matrix[5] / own[5], scaleY, 1e-5, 'height of the frame in the guide')
+            close(Math.hypot(...gi._right.slice(0, 3)) / w, Math.hypot(...gi._up.slice(0, 3)) / h, 1e-6, 'pixel size')
+            // A tile reads its own part of the same guide.
+            camera.tile = { x: 0, y: 0, width: width / 2, height, fullWidth: width, fullHeight: height }
+            const tile = frame()
+            assert.deepEqual([tile[0] * 2, ...tile.slice(1)].map(v => v.toFixed(9)), [scaleX, scaleY, left, bottom].map(v => v.toFixed(9)))
+        }
+    }
+})

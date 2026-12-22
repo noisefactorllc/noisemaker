@@ -531,6 +531,8 @@ export class MeshRenderer {
    *   albedo when a material has no surface source. WGSL declares the
    *   binding unconditionally, so WebGPU must always receive one; GLSL
    *   passes null and omits the input (the shader branch never samples it).
+   * @param {EmitterSet|null} [opts.emitters] - The area lights of gi(). Their
+   *   emission is written below 0, which only the lighting pass of gi() reads.
    */
   buildMeshPasses(meshNodes, materials, camera, width, height, opts = {}) {
     const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
@@ -572,6 +574,7 @@ export class MeshRenderer {
     const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
     const excludeNode = ownProp(safeOpts, 'excludeNode')
     const viewCount = ownProp(safeOpts, 'viewCount') ?? 1
+    const emitters = ownProp(safeOpts, 'emitters') ?? null
     const maxSubmittedVertices = ownProp(safeOpts, 'maxSubmittedVertices')
     const viewMatrix = mat4.copy(variant.viewMatrix, camera.getViewMatrix())
     const projMatrix = mat4.copy(variant.projMatrix, camera.getProjectionMatrix(aspect))
@@ -646,7 +649,7 @@ export class MeshRenderer {
         uniforms.u_uvOffset = uvOffset
         uniforms.u_metallic = metallic
         uniforms.u_roughness = roughness
-        uniforms.u_emissionStrength = emission
+        uniforms.u_emissionStrength = emitters !== null && emitters.has(node) ? -emission : emission
         uniforms.u_hasAlbedoTexture = hasAlbedoTexture
         uniforms.u_clipPlane = clipPlane
         uniforms.u_clipEnabled = clipEnabled
@@ -680,7 +683,8 @@ export class MeshRenderer {
           handle: canonicalPrepared.handle,
           prepared: canonicalPrepared,
           material: this._resolveMaterial(node, materials),
-          instances: node.instances
+          instances: node.instances,
+          areaLights: emitters !== null ? emitters.copies(node) : undefined
         })
       } else {
         ordinaryNodes.push(node)
@@ -754,7 +758,7 @@ export class MeshRenderer {
       uniforms.u_uvOffset = resolvedMat.uvOffset
       uniforms.u_metallic = resolvedMat.metallic
       uniforms.u_roughness = resolvedMat.roughness
-      uniforms.u_emissionStrength = resolvedMat.emission
+      uniforms.u_emissionStrength = emitters !== null && emitters.has(node) ? -resolvedMat.emission : resolvedMat.emission
       uniforms.u_hasAlbedoTexture = hasAlbedoTexture
       uniforms.u_clipPlane = clipPlane
       uniforms.u_clipEnabled = clipEnabled
