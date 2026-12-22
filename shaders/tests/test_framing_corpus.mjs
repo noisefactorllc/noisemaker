@@ -29,17 +29,16 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractEffectNamesFromDsl } from '../../demo/shaders/lib/demo-ui.js'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
-import { auditInheritedParticleStateSize, findParticleEmitterSegments } from '../../scripts/lib/legacy-statesize-ref.mjs'
+import { auditInheritedParticleStateSize } from '../../scripts/lib/legacy-statesize-ref.mjs'
 import { readW25Waves } from '../../scripts/lib/w25-waves.mjs'
 import { extractShadersPragma } from '../src/runtime/shaders-pragma.js'
-import { lex } from '../src/lang/lexer.js'
-import { parse } from '../src/lang/parser.js'
 import { migrate } from '../src/lang/migration.js'
 import {
     FIXTURE,
     applyReferenceInputs,
     applyStateSizeInputs,
     applySubstitutedReferenceInputs,
+    emitterSizes,
     migratedLineOffset,
     proofProblems,
     referenceInputProblems,
@@ -116,13 +115,6 @@ function nativeProgram(raw, id) {
     return result.source
 }
 
-function emitterSizes(program) {
-    return findParticleEmitterSegments(parse(lex(program))).map(segment => ({
-        stateSize: segment.writtenValue,
-        isFunctionSource: segment.isFunctionSource,
-    }))
-}
-
 const cases = fixture.cases.map(entry => {
     const id = entry.ids[0].id
     const raw = fs.readFileSync(path.join(root, entry.file), 'utf8')
@@ -136,10 +128,10 @@ const cases = fixture.cases.map(entry => {
     const sourceDsl = applySubstitutedReferenceInputs(sized, entry.referenceInputs, inputIds, fixture.check, { raw1x: raw })
     assert.equal(bundleDsl, sourceDsl, id + ': alignment changed the migrated scene')
     const authoredDsl = entry.stateSizeInputs?.length ? migrated : null
-    const expectedEmitters = authoredDsl ? emitterSizes(raw) : []
+    const authoredEmitters = authoredDsl ? emitterSizes(raw) : []
     if (authoredDsl) {
-        assert.ok(expectedEmitters.length, id + ': missing written emitter')
-        assert.deepEqual(emitterSizes(authoredDsl), expectedEmitters, id + ': migration changed particle sizes')
+        assert.ok(authoredEmitters.length, id + ': missing written emitter')
+        assert.deepEqual(emitterSizes(authoredDsl), authoredEmitters, id + ': migration changed particle sizes')
     }
     const effects = extractEffectNamesFromDsl(sourceDsl, manifest).map(effect => effect.effectId)
     assert.ok(effects.length, id + ': no native effects')
@@ -148,7 +140,8 @@ const cases = fixture.cases.map(entry => {
             id + ': alignment changed the effect inventory')
     }
     return {
-        id, bundleDsl, sourceDsl, authoredDsl, expectedEmitters, effects,
+        id, bundleDsl, sourceDsl, authoredDsl, effects,
+        expectedEmitters: authoredEmitters.map(({ stateSize }) => ({ stateSize })),
         exempt: entry.exempt,
         coverage: entry.coverage,
         zeroDensity: readProgram(raw).renderers.map(call =>
@@ -891,12 +884,17 @@ try {
             assert.equal(reference[i]?.renderer, plan.renderer, label)
             assert.equal(current[i]?.renderer, plan.renderer, label)
             if (entry.zeroDensity[i]) {
-                // The pinned shader admitted slot zero at density zero.
-                assert.equal(current[i].lit, 0, label + ' drew at zero density')
+                assert.equal(reference[i].lit, 0, label + ' bundle drew at zero density')
+                assert.equal(current[i].lit, 0, label + ' source drew at zero density')
             } else {
                 assert.ok(reference[i].lit > 0 && current[i].lit > 0, label + ' has empty native coverage')
             }
         }
+    }
+
+    async function renderMarkers(page, dsl, entry, particleInputs, alignedSurfaces = []) {
+        return renderCaseMasks(page, dsl, entry.effects, fixture.check.time, fixture.check.frame,
+            { alignedSurfaces, particleInputs })
     }
 
     async function verifyParticleMutations(page, entry, reference, particleInputs, key) {
@@ -961,9 +959,8 @@ try {
                             if (hasParticles) {
                                 checkParticleCoverage(entry, native1.steps, native2.steps, key)
                                 const particleInputs = native1.captures
-                                const options = { alignedSurfaces, particleInputs }
-                                r1 = await renderCaseMasks(p1.page, entry.bundleDsl, entry.effects, fixture.check.time, fixture.check.frame, options)
-                                r2 = await renderCaseMasks(p2.page, entry.sourceDsl, entry.effects, fixture.check.time, fixture.check.frame, options)
+                                r1 = await renderMarkers(p1.page, entry.bundleDsl, entry, particleInputs, alignedSurfaces)
+                                r2 = await renderMarkers(p2.page, entry.sourceDsl, entry, particleInputs, alignedSurfaces)
                                 const plan = entry.coverage[0]
                                 if (width === height && entry.coverage.length === 1 && plan.mode === 'perspective' &&
                                     entry.sourceDsl.includes('.heightGrid(') && !alignedSurfaces.length &&
@@ -1048,8 +1045,12 @@ try {
                             renderResults.get(entry.id)[key] = stepRows
 
                             if (entry.authoredDsl) {
+                                const needsMarkers = entry.zeroDensity.some(Boolean)
                                 const runAuthored = page => renderCaseMasks(page, entry.authoredDsl, entry.effects,
-                                    fixture.check.time, fixture.check.frame, { captureParticleAudit: true })
+                                    fixture.check.time, fixture.check.frame, {
+                                        captureParticleAudit: true,
+                                        captureParticles: needsMarkers && page === p1.page,
+                                    })
                                 const r1Authored = await runAuthored(p1.page)
                                 const r2Authored = await runAuthored(p2.page)
                                 const refAudit = auditInheritedParticleStateSize({
@@ -1079,6 +1080,15 @@ try {
                                     s2Authored.length,
                                     `${entry.id} (${key}) [authored size]: step count mismatch (${s1Authored.length} vs ${s2Authored.length})`,
                                 )
+                                // Native zero-density steps must be empty. Measure their projection
+                                // separately with positions captured at the authored allocation.
+                                checkParticleCoverage(entry, s1Authored, s2Authored, key)
+                                const markers = []
+                                if (needsMarkers) {
+                                    for (const page of [p1.page, p2.page]) {
+                                        markers.push(await renderMarkers(page, entry.authoredDsl, entry, r1Authored.captures))
+                                    }
+                                }
                                 const authoredRows = []
                                 for (let i = 0; i < s1Authored.length; i++) {
                                     assert.equal(
@@ -1086,9 +1096,18 @@ try {
                                         s2Authored[i].renderer,
                                         `${entry.id} (${key}) [authored size] step ${i}: renderer mismatch`,
                                     )
-                                    const { inter, uni, iou } = maskIoU(s1Authored[i].b64, s2Authored[i].b64)
-                                    authoredRows.push({ renderer: s1Authored[i].renderer, lit1: s1Authored[i].lit, lit2: s2Authored[i].lit, inter, uni, iou })
-                                    if (s1Authored[i].lit > 0 || s2Authored[i].lit > 0) {
+                                    const a = entry.zeroDensity[i] ? markers[0].steps[i] : s1Authored[i]
+                                    const b = entry.zeroDensity[i] ? markers[1].steps[i] : s2Authored[i]
+                                    const { inter, uni, iou } = maskIoU(a.b64, b.b64)
+                                    const row = { renderer: a.renderer, lit1: a.lit, lit2: b.lit, inter, uni, iou }
+                                    if (entry.zeroDensity[i]) {
+                                        assert.equal(a.renderer, b.renderer)
+                                        assert.ok(a.lit && b.lit, entry.id + ' has empty authored marker coverage')
+                                        row.input = r1Authored.captures[i]
+                                        row.native = { lit1: s1Authored[i].lit, lit2: s2Authored[i].lit, zeroDensity: true }
+                                    }
+                                    authoredRows.push(row)
+                                    if (a.lit > 0 || b.lit > 0) {
                                         authoredNonEmptyCompared++
                                         if (iou < authoredMinIou) authoredMinIou = iou
                                     }

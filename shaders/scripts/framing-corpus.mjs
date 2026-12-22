@@ -32,6 +32,7 @@ import { migrate } from '../src/lang/migration.js'
 import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
 import { evaluateOscillator } from '../src/runtime/pipeline.js'
 import { APPROVED_DISCRETE_INT_PARAMS } from '../../scripts/check-w25-discrete-ints.mjs'
+import { findParticleEmitterSegments, STATE_SIZE_VALUE_BY_TOKEN } from '../../scripts/lib/legacy-statesize-ref.mjs'
 import { CAMERA_RENDERER_IDS } from '../../scripts/lib/w25-waves.mjs'
 import { ATTRACTOR, PLANE, SAMPLES, VOLUME, kindOf, legacyLandscape, legacyParticle, legacyValues, modeOf, nearOutput, provable, readProgram }
     from '../tests/camera-migration-projection.mjs'
@@ -633,20 +634,6 @@ const STATE_SIZE_ENUM_BY_VALUE = Object.freeze({
     1024: 'x1024',
     2048: 'x2048',
 })
-const STATE_SIZE_VALUE_BY_TOKEN = Object.freeze({
-    x64: 64,
-    x128: 128,
-    x256: 256,
-    x512: 512,
-    x1024: 1024,
-    x2048: 2048,
-    64: 64,
-    128: 128,
-    256: 256,
-    512: 512,
-    1024: 1024,
-    2048: 2048,
-})
 const OSC_TYPE_MAP = Object.freeze({ sine: 0, tri: 1, saw: 2, sawInv: 3, square: 4, noise: 5, noise2d: 6 })
 const DISCRETE_INT_BY_EFFECT = (() => {
     const byEffect = new Map()
@@ -1088,6 +1075,20 @@ export function applySubstitutedReferenceInputs(program2x, referenceInputs, subs
     }
     parse(lex(out))
     return out
+}
+
+// The native renderer resolves the fixture's constant function before allocation.
+// Read only a literal from the parsed program, independently of the runtime.
+export function emitterSizes(program) {
+    return findParticleEmitterSegments(parse(lex(program))).map(segment => {
+        const { isFunctionSource, writtenValue } = segment
+        if (!isFunctionSource) return { stateSize: writtenValue, isFunctionSource }
+        const literal = segment.call.kwargs.stateSize.src.trim()
+        if (!/^\d+$/.test(literal) || !Object.hasOwn(STATE_SIZE_VALUE_BY_TOKEN, literal)) {
+            throw new Error('Expected a supported constant stateSize in the framing corpus')
+        }
+        return { stateSize: STATE_SIZE_VALUE_BY_TOKEN[literal], isFunctionSource }
+    })
 }
 
 /** Walk a plan chain in execution order, descending into subchains but skipping call arguments. */

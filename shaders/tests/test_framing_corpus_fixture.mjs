@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, addShaders1Pragma, applyReferenceInputs, applyStateSizeInputs, applySubstitutedParamAliases, applySubstitutedReferenceInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, exemptionsOf, f16ToF32, f32ToF16, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, migratedLineOffset, proofPlan, proofProblems,
+import { CAMERA_PARAMETERS, CASE_DIR, FIXTURE, LEGACY_DIR, RENDERERS, addShaders1Pragma, applyReferenceInputs, applyStateSizeInputs, applySubstitutedParamAliases, applySubstitutedReferenceInputs, checkCases, checkFixture, coveragePlan, effectInterfacesMatch, emitterSizes, exemptionsOf, f16ToF32, f32ToF16, inventoryDigest, isCameraOrRendererEffect, legacyCopy, legacyPrograms, migratedLineOffset, proofPlan, proofProblems,
     referenceInputProblems, renderProblems, renderersOf, resolveAwaitingSubstitutions, sha256, stateSizeInputProblems, stripDerivedCaseFields, substitutedParamAliases, surfaceInputProblems, validateSurfaceCaptureAndBinding, w25SubstitutionCandidates } from '../scripts/framing-corpus.mjs'
 import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
@@ -931,6 +931,16 @@ test('stateSizeInputs aligns only 1.5.0-split-brain pointsEmit stateSize to x256
 
     assert.throws(() => addShaders1Pragma('noise().write(o0)\nrender(o0)\n'), /search directive/)
     assert.throws(() => addShaders1Pragma('search synth\nshaders 1\nnoise().write(o0)\n'), /already declares/)
+})
+
+test('framing checks the authored size of constant emitter functions on the native runtime', () => {
+    const program = size => `search render\npointsEmit(stateSize: ${size}).pointsRender().write(o0)\nrender(o0)`
+    assert.deepEqual(emitterSizes(program('() => 128')), [{ stateSize: 128, isFunctionSource: true }])
+    assert.deepEqual(emitterSizes(program('() => 512')), [{ stateSize: 512, isFunctionSource: true }])
+    assert.deepEqual(emitterSizes(program('x128')), [{ stateSize: 128, isFunctionSource: false }])
+    for (const expression of ['() => 0', '() => 129', '() => 128 + 128', '() => state.time']) {
+        assert.throws(() => emitterSizes(program(expression)), /constant stateSize/)
+    }
 })
 
 test('framing compares the native source and bundle with isolated cases, aligned inputs, written emitter sizes and bounded page recycling', () => {

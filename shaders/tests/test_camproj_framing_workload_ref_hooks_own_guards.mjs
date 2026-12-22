@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 
 import { SimulationClock } from '../src/runtime/simulation-clock.js'
@@ -184,6 +185,7 @@ test('matched-particle-workload guards own options.graph, sparse passes, and own
 })
 
 test('portable-delivery-reference reads own options and validates expectedIds and fetcher upfront', async () => {
+    const reference = JSON.parse(readFileSync(new URL('./fixtures/portable/delivery-reference.json', import.meta.url), 'utf8'))
     let fetched = false
     const badFetcher = () => {
         fetched = true
@@ -192,14 +194,13 @@ test('portable-delivery-reference reads own options and validates expectedIds an
     await assert.rejects(
         () => fetchDeliveryReference(
             'nonexistent-dest',
-            Object.create({ version: '1.5.0', source: '0'.repeat(40), expectedIds: [], fetcher: badFetcher }),
+            Object.create({ ...reference, expectedIds: [], fetcher: badFetcher }),
         ),
-        /stable 1\.x version/,
+        /2\.x prerelease/,
     )
     await assert.rejects(
         () => fetchDeliveryReference('nonexistent-dest', {
-            version: '1.5.0',
-            source: '0'.repeat(40),
+            ...reference,
             expectedIds: 'not-an-array',
             fetcher: badFetcher,
         }),
@@ -207,8 +208,7 @@ test('portable-delivery-reference reads own options and validates expectedIds an
     )
     await assert.rejects(
         () => fetchDeliveryReference('nonexistent-dest', {
-            version: '1.5.0',
-            source: '0'.repeat(40),
+            ...reference,
             expectedIds: [],
             fetcher: null,
         }),
