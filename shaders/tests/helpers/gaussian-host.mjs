@@ -52,7 +52,7 @@ export async function openProgram(files, backend, size, onError) {
     if (!saved.definition || saved.diagnostics.length) throw new Error(JSON.stringify(saved.diagnostics))
     const renderer = new CanvasRenderer({
         canvas: document.createElement('canvas'), ...size, preferWebGPU: backend === 'webgpu',
-        basePath: location.origin + '/shaders', onError,
+        basePath: location.origin, useBundles: true, bundlePath: location.origin + '/effects', onError,
     })
     try {
         await renderer.registerPortableEffect({ ...saved.definition, shaders: saved.shaders }, { files: saved.files })

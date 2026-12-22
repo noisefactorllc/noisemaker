@@ -123,9 +123,10 @@ function assertOpaqueBlueFrame(pixels, label) {
 
 test('resource-free Portable fragment shaders render opaque blue on WebGL2 and WebGPU without validation diagnostics', { timeout: 120000 }, async t => {
     process.env.SHADE_PROJECT_ROOT = root
-    process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+    const effectsDir = process.env.SHADE_EFFECTS_DIR
+    if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
     const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-    const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+    const baseUrl = await acquireServer(undefined, root, effectsDir)
     let browser
     try {
         browser = await launchShaderTestBrowser({ timeout: 30000 })
@@ -142,7 +143,7 @@ test('resource-free Portable fragment shaders render opaque blue on WebGL2 and W
                         else if (message.type() === 'warning' && !isReadbackPerformanceWarning(text)) warnings.push(text)
                     })
                     try {
-                        await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+                        await page.goto(`${baseUrl}/effects/manifest.json`)
                         await page.setContent(`<canvas width="${SIZE}" height="${SIZE}"></canvas>`)
                         const result = await page.evaluate(async ({ baseUrl, testCase, backend, size }) => {
                             const { CanvasRenderer, loadPortablePackage, packageFiles } = await import(`${baseUrl}/shaders/src/index.js`)
@@ -150,7 +151,7 @@ test('resource-free Portable fragment shaders render opaque blue on WebGL2 and W
                                 canvas: document.querySelector('canvas'),
                                 width: size,
                                 height: size,
-                                basePath: `${baseUrl}/shaders`,
+                                basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`,
                                 preferWebGPU: backend === 'webgpu'
                             })
                             try {

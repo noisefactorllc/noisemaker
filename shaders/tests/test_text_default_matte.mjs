@@ -23,8 +23,8 @@ import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effects = path.join(root, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effects
+const effects = process.env.SHADE_EFFECTS_DIR
+if (!effects) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
@@ -41,12 +41,12 @@ const frames = {}
 try {
     for (const gpu of [false, true]) {
         const page = await browser.newPage()
-        await page.goto(`${base}/shaders/effects/manifest.json`)
+        await page.goto(`${base}/effects/manifest.json`)
         await page.setContent(String.raw`<canvas id="canvas" width="${SIZE}" height="${SIZE}"></canvas>
 <script type="module">
 import { CanvasRenderer } from '${base}/shaders/src/index.js';
 const S = ${SIZE};
-const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:S,height:S,basePath:'${base}/shaders',preferWebGPU:${gpu}});
+const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:S,height:S,basePath:'${base}',useBundles:true,bundlePath:'${base}/effects',preferWebGPU:${gpu}});
 await renderer.loadManifest(); await renderer.loadEffects(['synth/media','filter/text']);
 // An opaque image that differs left to right and top to bottom.
 const image = document.createElement('canvas'); image.width = S; image.height = S;

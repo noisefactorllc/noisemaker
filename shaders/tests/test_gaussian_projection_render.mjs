@@ -218,9 +218,10 @@ function compareOracle(fixture, backend, image) {
 test('Gaussian projection, ordering and bounded residency on WebGL2 and WebGPU', async () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
     process.env.SHADE_PROJECT_ROOT = root
-    process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+    const effectsDir = process.env.SHADE_EFFECTS_DIR
+    if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
     const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-    const url = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+    const url = await acquireServer(0, root, effectsDir)
     const cases = fixtures()
     let browser
     try {

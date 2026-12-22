@@ -16,9 +16,8 @@ import { chromium } from 'playwright'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')
-const effectsDir = path.join(repoRoot, 'shaders', 'effects')
-
-process.env.SHADE_EFFECTS_DIR = effectsDir
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = repoRoot
 
 const { acquireServer, releaseServer } = await import(pathToFileURL(path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')).href)
@@ -50,7 +49,7 @@ const renderer = new CanvasRenderer({
     canvas: document.getElementById('canvas'),
     width: 64,
     height: 64,
-    basePath: '${baseUrl}/shaders',
+    basePath: '${baseUrl}', useBundles: true, bundlePath: '${baseUrl}/effects',
     preferWebGPU: false
 });
 await renderer.loadManifest();

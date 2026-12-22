@@ -32,8 +32,8 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effectsDir = path.join(root, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
@@ -140,7 +140,7 @@ try {
         })
 
         try {
-            await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+            await page.goto(`${baseUrl}/effects/manifest.json`)
             await page.setContent(`<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style><canvas id="canvas" width="${SIZE}" height="${SIZE}"></canvas>`)
 
             const compileAndStripDualSynth = async () => page.evaluate(async ({ base, dsl }) => {
@@ -148,7 +148,7 @@ try {
                 const canvas = document.createElement('canvas')
                 canvas.width = 64
                 canvas.height = 64
-                const renderer = new CanvasRenderer({ canvas, width: 64, height: 64, basePath: `${base}/shaders`, preferWebGPU: false })
+                const renderer = new CanvasRenderer({ canvas, width: 64, height: 64, basePath: `${base}`, useBundles: true, bundlePath: `${base}/effects`, preferWebGPU: false })
                 await renderer.loadManifest()
                 await renderer.loadEffects([
                     'synth/noise', 'filter/refract', 'mixer/coalesce',
@@ -198,7 +198,7 @@ try {
                         canvas: freshCanvas,
                         width: size,
                         height: size,
-                        basePath: `${base}/shaders`,
+                        basePath: `${base}`, useBundles: true, bundlePath: `${base}/effects`,
                         preferWebGPU: useGpu,
                         onError: (e) => localErrors.push(e?.message || String(e)),
                     })

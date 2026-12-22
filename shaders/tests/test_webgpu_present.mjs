@@ -6,9 +6,10 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(undefined, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 try {
     const page = await browser.newPage()
@@ -19,7 +20,7 @@ try {
     // harmless local JSON page: the repo root would run the demo page and
     // couple this GPU test to its live remote assets (site CDN bundle, fonts,
     // tokens.css), which fails on runners whose egress denies those hosts.
-    await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+    await page.goto(`${baseUrl}/effects/manifest.json`)
     await page.setContent('<style>body{margin:0}canvas{display:block}</style><canvas></canvas>')
     await page.evaluate(async baseUrl => {
         const { WebGPUBackend } = await import(`${baseUrl}/shaders/src/runtime/backends/webgpu.js`)

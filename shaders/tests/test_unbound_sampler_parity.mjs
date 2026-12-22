@@ -29,8 +29,8 @@ import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effects = path.join(root, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effects
+const effects = process.env.SHADE_EFFECTS_DIR
+if (!effects) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
@@ -88,7 +88,7 @@ try {
             messages.push(m.text())
         })
         page.on('pageerror', (e) => messages.push(e.message))
-        await page.goto(`${base}/shaders/effects/manifest.json`)
+        await page.goto(`${base}/effects/manifest.json`)
         await page.setContent(String.raw`<canvas id="canvas" width="${SIZE}" height="${SIZE}"></canvas>
 <script type="module">
 import { CanvasRenderer } from '${base}/shaders/src/index.js';
@@ -96,7 +96,7 @@ import { Effect } from '${base}/shaders/src/runtime/effect.js';
 const fixture = new Effect({ name:'Unbound Sampler Fixture', namespace:'filter', func:'unboundSamplerFixture', tags:['util'], globals:{},
   passes:[{name:'render',program:'fixture',inputs:{inputTex:'inputTex'},outputs:{fragColor:'outputTex'}}] });
 fixture.shaders = { fixture: { glsl:${JSON.stringify(fixtureGlsl)}, wgsl:${JSON.stringify(fixtureWgsl)} } };
-const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:${SIZE},height:${SIZE},basePath:'${base}/shaders',preferWebGPU:${gpu}});
+const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:${SIZE},height:${SIZE},basePath:'${base}',useBundles:true,bundlePath:'${base}/effects',preferWebGPU:${gpu}});
 await renderer.loadManifest();
 renderer.registerEffectsFromBundle({namespace:'filter',effects:{unboundSamplerFixture:fixture}});
 await renderer.loadEffects(['synth/solid','synth3d/noise3d','synth3d/cellularAutomata3d','synth3d/reactionDiffusion3d','render/render3d']);

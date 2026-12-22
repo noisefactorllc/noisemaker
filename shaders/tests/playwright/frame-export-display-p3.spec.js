@@ -48,7 +48,7 @@ const RUN = async ({ dsl, preferWebGPU, width, height, photo, colorOutput, toneM
     const canvas = document.getElementById('c')
     canvas.width = width
     canvas.height = height
-    const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/shaders', preferWebGPU, colorOutput, toneMapping })
+    const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/dist', useBundles: true, bundlePath: '/dist/effects', preferWebGPU, colorOutput, toneMapping })
     await renderer.loadManifest()
     await renderer.loadEffects(['synth/solid', 'synth/media', ...effects])
     await renderer.compile(dsl, shaderOverrides ? { shaderOverrides } : {})

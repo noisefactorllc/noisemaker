@@ -18,8 +18,8 @@ import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effectsDir = path.join(repoRoot, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = repoRoot
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 // SHADE_VIEWER_PORT pins the loopback port (the vendored harness reads the
@@ -46,12 +46,12 @@ async function install(preferWebGPU) {
     await page.route('**/favicon.ico', route => route.fulfill({ status: 204 }))
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
-    await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+    await page.goto(`${baseUrl}/effects/manifest.json`)
     await page.setContent(`<canvas id="canvas" width="${WIDTH}" height="${HEIGHT}"></canvas>
 <script type="module">
 import { CanvasRenderer } from '${baseUrl}/shaders/src/index.js';
 const canvas = document.getElementById('canvas');
-const renderer = new CanvasRenderer({canvas,width:${WIDTH},height:${HEIGHT},basePath:'${baseUrl}/shaders',preferWebGPU:${preferWebGPU}});
+const renderer = new CanvasRenderer({canvas,width:${WIDTH},height:${HEIGHT},basePath:'${baseUrl}',useBundles:true,bundlePath:'${baseUrl}/effects',preferWebGPU:${preferWebGPU}});
 await renderer.loadManifest();
 await renderer.loadEffects(['synth/noise','filter/octaveWarp']);
 window.renderDsl = async dsl => {

@@ -62,7 +62,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PROJECT_ROOT = path.resolve(__dirname, '../..')
 const EFFECTS_DIR = path.join(PROJECT_ROOT, 'shaders', 'effects')
 
-process.env.SHADE_EFFECTS_DIR = EFFECTS_DIR
+if (!process.env.SHADE_EFFECTS_DIR) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = PROJECT_ROOT
 process.env.SHADE_GLOBALS_PREFIX = '__noisemaker'
 
@@ -141,7 +141,7 @@ async function openDocumentedRenderer(browser, baseUrl, { preferWebGPU }) {
     page.on('pageerror', err => pageErrors.push(`pageerror: ${err.message}`))
     // WebGPU needs a secure context, so the page takes the server's origin
     // before its content is replaced.
-    await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+    await page.goto(`${baseUrl}/effects/manifest.json`)
     await page.setContent('<!doctype html><meta charset="utf-8"><div id="wrap"><canvas id="c"></canvas></div>')
     await page.evaluate(async ({ baseUrl, preferWebGPU }) => {
         const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
@@ -151,7 +151,7 @@ async function openDocumentedRenderer(browser, baseUrl, { preferWebGPU }) {
             canvas: document.getElementById('c'),
             width: 256,
             height: 256,
-            basePath: `${baseUrl}/shaders`,
+            basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`,
             preferWebGPU,
             onError: (err) => errors.push(err?.code || err?.message || String(err)),
             onContextRestored: () => onRestored?.()
@@ -330,7 +330,7 @@ async function documentedBackendSwitchChecks(browser, baseUrl, check, { from, to
 }
 
 async function main() {
-    const baseUrl = await acquireServer(undefined, PROJECT_ROOT, EFFECTS_DIR)
+    const baseUrl = await acquireServer(undefined, PROJECT_ROOT, process.env.SHADE_EFFECTS_DIR)
     const args = [
         '--disable-gpu-sandbox',
         '--enable-unsafe-webgpu',
@@ -358,9 +358,18 @@ async function main() {
         await rejectedCompileRestoreChecks(browser, baseUrl, check)
 
         console.log('-- demo: context loss across backend switches')
-        await page.goto(`${baseUrl}/demo/shaders/?effect=synth/noise`, { waitUntil: 'domcontentloaded' })
+        let distEffectsHits = 0
+        await page.route('**/dist/effects/**', async route => {
+            const rel = new URL(route.request().url()).pathname.slice('/dist/effects/'.length)
+            distEffectsHits++
+            await route.continue({ url: `${baseUrl}/effects/${rel}` })
+        })
+        await page.goto(`${baseUrl}/demo/shaders/?effect=synth/noise&bundles=1`, { waitUntil: 'domcontentloaded' })
         await page.waitForFunction(() => window.__noisemakerRenderingPipeline != null, { polling: 50 })
         await page.waitForTimeout(RENDER_SETTLE_MS)
+        const viewerSearch = await page.evaluate(() => location.search)
+        check(new URLSearchParams(viewerSearch).get('bundles') === '1', 'demo page sees bundles=1 in location.search')
+        check(distEffectsHits > 0, `demo /dist/effects/** interception exercised (hits=${distEffectsHits})`)
 
         const gpu = await page.evaluate(async () => {
             if (!navigator.gpu) return false

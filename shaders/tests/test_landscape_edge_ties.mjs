@@ -13,9 +13,10 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(undefined, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 
 // The default heightmap3d program at volume size x128 on a 257 by 129 frame, as
@@ -94,7 +95,7 @@ async function openRenderer(backend, { width, height }) {
     await page.evaluate(async ({ baseUrl, backend, width, height }) => {
         const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
         window.tieRenderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width, height,
-            basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+            basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
         await tieRenderer.loadManifest()
         await tieRenderer.loadEffects(['synth/noise', 'synth/gradient', 'synth/solid', 'synth3d/heightmap3d', 'synth3d/shape3d', 'render/renderLandscape3d'])
     }, { baseUrl, backend, width, height })

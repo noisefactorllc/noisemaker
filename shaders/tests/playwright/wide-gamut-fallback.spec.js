@@ -70,7 +70,7 @@ const RUN = async ({ dsl, width, height, photo, preferWebGPU }) => {
     const canvas = document.getElementById('c')
     canvas.width = width
     canvas.height = height
-    const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/shaders', preferWebGPU, colorOutput: 'display-p3' })
+    const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/dist', useBundles: true, bundlePath: '/dist/effects', preferWebGPU, colorOutput: 'display-p3' })
     await renderer.loadManifest()
     await renderer.loadEffects(['synth/solid', 'synth/media'])
     await renderer.compile(dsl)
@@ -168,7 +168,7 @@ for (const [name, preferWebGPU] of [['WebGL2', false], ['WebGPU', true]]) {
             const result = await page.evaluate(async ({ dsl, width, height, preferWebGPU }) => {
                 const { CanvasRenderer } = await import('/shaders/src/index.js')
                 const canvas = document.getElementById('c')
-                const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/shaders', preferWebGPU, colorOutput: 'display-p3' })
+                const renderer = new CanvasRenderer({ canvas, width, height, basePath: '/dist', useBundles: true, bundlePath: '/dist/effects', preferWebGPU, colorOutput: 'display-p3' })
                 await renderer.loadManifest()
                 await renderer.loadEffects(['synth/solid'])
                 await renderer.compile(dsl)

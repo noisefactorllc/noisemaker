@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effectsDir = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = effectsDir
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
@@ -27,7 +27,7 @@ try {
             canvas.height = 64
             document.body.append(canvas)
             const renderer = new CanvasRenderer({ canvas, width: 64, height: 64,
-                basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
             await renderer.loadManifest()
             await renderer.loadEffects(['render/meshLoader'])
             await renderer.compile('search render\nmeshLoader().write(o0)\nrender(o0)')

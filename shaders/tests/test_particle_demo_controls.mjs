@@ -8,9 +8,11 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const artifacts = process.env.PARTICLE_ACCEPTANCE_ARTIFACTS
 if (artifacts) fs.mkdirSync(artifacts, { recursive: true })
-process.env.SHADE_PROJECT_ROOT = root; process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
+process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 const results = []
 try {
@@ -20,9 +22,18 @@ try {
         const errors = []
         page.on('pageerror', e => errors.push(e.message))
         page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
-        await page.goto(`${baseUrl}/demo/shaders/?effect=points.heightGrid&backend=${tab}`)
+        let distEffectsHits = 0
+        await page.route('**/dist/effects/**', async route => {
+            const rel = new URL(route.request().url()).pathname.slice('/dist/effects/'.length)
+            distEffectsHits++
+            await route.continue({ url: `${baseUrl}/effects/${rel}` })
+        })
+        await page.goto(`${baseUrl}/demo/shaders/?effect=points.heightGrid&backend=${tab}&bundles=1`)
         await page.waitForFunction(() => window.__noisemakerCanvasRenderer?.pipeline?.graph?.passes.some(p => p.effectFunc === 'heightGrid') &&
             document.querySelector('[data-param-key="viewMode"]'), null, { timeout: 60000 })
+        const viewerSearch = await page.evaluate(() => location.search)
+        assert.equal(new URLSearchParams(viewerSearch).get('bundles'), '1', `${backend} demo page sees bundles=1 in location.search`)
+        assert.ok(distEffectsHits > 0, `${backend} /dist/effects/** interception exercised`)
         await page.locator('#pause-play-btn').click()
         await page.evaluate(async () => { __noisemakerSetPausedTime(0); __noisemakerCanvasRenderer.resize(256, 256); await __noisemakerCanvasRenderer.render(0) })
         const actualBackend = await page.evaluate(() => __noisemakerCanvasRenderer.pipeline.backend.getName().toLowerCase())

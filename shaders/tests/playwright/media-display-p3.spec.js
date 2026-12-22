@@ -61,7 +61,7 @@ const RUN = async ({ dsl, preferWebGPU, fixture, width, upload = 'image' }) => {
     const { displayP3ToSrgb } = await import('/shaders/src/runtime/display-p3-conversion.js')
     let renderer = window.renderer
     if (!renderer) {
-        renderer = new CanvasRenderer({ canvas: document.getElementById('c'), width, height: 1, basePath: '/shaders', preferWebGPU, colorOutput: 'display-p3' })
+        renderer = new CanvasRenderer({ canvas: document.getElementById('c'), width, height: 1, basePath: '/dist', useBundles: true, bundlePath: '/dist/effects', preferWebGPU, colorOutput: 'display-p3' })
         window.renderer = renderer
         await renderer.loadManifest()
         await renderer.loadEffect('synth/media')

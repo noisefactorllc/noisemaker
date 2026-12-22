@@ -121,7 +121,7 @@
                 canvas,
                 width: canvas.width,
                 height: canvas.height,
-                basePath: '/shaders',
+                basePath: '/dist', useBundles: true, bundlePath: '/dist/effects',
                 preferWebGPU,
                 onError: (err) => showError(err.message || err),
                 onFrame: (frame) => {

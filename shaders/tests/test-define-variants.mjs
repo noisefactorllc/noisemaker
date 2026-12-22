@@ -57,7 +57,6 @@ async function shutdownAndExit(code) {
 }
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const effectsDir = join(repoRoot, 'shaders/effects')
 
 export function parseDefineVariantsArgs(argv = process.argv.slice(2)) {
     if (!Array.isArray(argv)) {
@@ -251,11 +250,12 @@ export const SUITES = [
 
 async function main(argv = process.argv.slice(2)) {
     parseDefineVariantsArgs(argv)
-    process.env.SHADE_EFFECTS_DIR = effectsDir
+    const envEffectsDir = process.env.SHADE_EFFECTS_DIR
+    if (!envEffectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
     process.env.SHADE_PROJECT_ROOT = repoRoot
     const { acquireServer, releaseServer } = await import(join(repoRoot, 'vendor/shade-mcp/harness/index.js'))
     activeReleaseServer = releaseServer
-    const baseUrl = await acquireServer(undefined, repoRoot, effectsDir)
+    const baseUrl = await acquireServer(undefined, repoRoot, envEffectsDir)
     const viewerBase = `${baseUrl}/demo/shaders/`
     const userDataDir = mkdtempSync(join(tmpdir(), 'noisemaker-variants-'))
     activeUserDataDir = userDataDir
@@ -276,6 +276,12 @@ async function main(argv = process.argv.slice(2)) {
         })
         activeContext = ctx
         const page = ctx.pages()[0] || (await ctx.newPage())
+        let distEffectsHits = 0
+        await page.route('**/dist/effects/**', async route => {
+            const rel = new URL(route.request().url()).pathname.slice('/dist/effects/'.length)
+            distEffectsHits++
+            await route.continue({ url: `${baseUrl}/effects/${rel}` })
+        })
 
         for (const suite of SUITES) {
             const errors = []
@@ -287,11 +293,19 @@ async function main(argv = process.argv.slice(2)) {
             page.on('console', errorListener)
             page.on('pageerror', pageErrorListener)
 
-            const url = buildVariantViewerUrl(viewerBase, suite.effect)
+            const url = `${buildVariantViewerUrl(viewerBase, suite.effect)}&bundles=1`
+            const hitsBeforeSuite = distEffectsHits
             try {
                 await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 25000 })
                 await page.waitForFunction(() => window.__noisemakerProgramState != null, { timeout: 25000 })
                 await page.waitForFunction(() => window.__noisemakerRenderingPipeline != null, { timeout: 25000 })
+                const viewerSearch = await page.evaluate(() => location.search)
+                if (new URLSearchParams(viewerSearch).get('bundles') !== '1') {
+                    throw new Error(`Expected bundles=1 in location.search, got ${viewerSearch}`)
+                }
+                if (distEffectsHits === hitsBeforeSuite) {
+                    throw new Error('Expected /dist/effects/** route interception to serve split effects')
+                }
             } catch (e) {
                 console.log(`\n[${suite.effect}] FAIL on initial load: ${formatVariantError(e)}`)
                 suiteFailures++
@@ -337,7 +351,7 @@ async function main(argv = process.argv.slice(2)) {
             }
         }
 
-        console.log(`\n=== TOTAL: ${totalChecks - totalFailures}/${totalChecks} variants OK across ${SUITES.length} effects ===`)
+        console.log(`\n=== TOTAL: ${totalChecks - totalFailures}/${totalChecks} variants OK across ${SUITES.length} effects (distEffectsHits=${distEffectsHits}) ===`)
         if (suiteFailures > 0) {
             console.log(`(${suiteFailures} suite(s) failed to load and were skipped)`)
         }

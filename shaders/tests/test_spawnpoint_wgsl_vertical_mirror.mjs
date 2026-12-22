@@ -176,7 +176,7 @@ window.initSpawnpointWgsl = async function initSpawnpointWgsl(dsl, preferWebGPU)
             canvas,
             width: 1024,
             height: 1024,
-            basePath: '/shaders',
+            basePath: '/dist', useBundles: true, bundlePath: '/dist/effects',
             preferWebGPU
         });
         const manifest = await renderer.loadManifest();

@@ -48,6 +48,15 @@ async function openViewer(browser) {
         Object.assign(state, changes)
         state.version++
     }
+    await page.route('**/demo/shaders/index.html?package=1*', async route => {
+        const reqUrl = new URL(route.request().url())
+        if (reqUrl.searchParams.get('bundles') === '1') {
+            await route.continue().catch(() => {})
+            return
+        }
+        reqUrl.searchParams.set('bundles', '1')
+        await route.fulfill({ status: 302, headers: { Location: reqUrl.toString() } }).catch(() => {})
+    })
     return { page, errors, edit, state }
 }
 
@@ -91,7 +100,9 @@ let browser
 let server
 let origin
 test.before(async () => {
-    ({ server, origin } = await startPortableViewerServer())
+    const effectsDir = process.env.SHADE_EFFECTS_DIR
+    if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
+    ;({ server, origin } = await startPortableViewerServer({ effectsDir }))
     browser = await launchShaderTestBrowser()
 })
 test.after(async () => {
@@ -188,7 +199,7 @@ test('a revision still loading when a newer one arrives never replaces it', asyn
             held = true
             await new Promise(resolve => { releaseHeld = resolve })
         }
-        await route.continue().catch(() => {})
+        await route.fallback().catch(() => {})
     })
     edit({ shader: solid([1, 0, 0]) })
     await page.waitForFunction(() => document.querySelectorAll('iframe.portable-realm').length === 2, null, { timeout: 15000 })
@@ -200,6 +211,7 @@ test('a revision still loading when a newer one arrives never replaces it', asyn
     await new Promise(resolve => setTimeout(resolve, 3000))
     assert.equal(await generation(page), start + 1, 'the superseded revision is never accepted')
     assert.deepEqual(await centerPixel(page), [0, 255, 0], 'the newer revision stays visible')
+    assert.equal(held, true, 'the held iframe route fired')
     assert.equal(await realms(page), 1, 'the superseded realm is disposed')
     assert.deepEqual(errors, [])
     await page.close()
@@ -216,7 +228,7 @@ async function holdAdjust(page) {
     const holding = new Promise(resolve => { release = resolve })
     let reached
     const reachedHold = new Promise(resolve => { reached = resolve })
-    await page.route('**/shaders/effects/filter/adjust/definition.js', async route => {
+    await page.route('**/dist/effects/filter/adjust.js', async route => {
         if (!held) {
             held = true
             reached()
@@ -233,6 +245,9 @@ test('a revision held while it compiles never replaces a newer one', async () =>
     const { page, errors, edit } = await openViewer(browser)
     await page.goto(`${origin}${VIEWER_PATH}?package=/effect/`)
     await waitForStatus(page, /^Loaded: user\.gradientSweep/, 'success')
+    const realmSearch = await (await realmOf(page)).evaluate(() => location.search)
+    assert.equal(new URLSearchParams(realmSearch).get('package'), '1', 'iframe preserves package=1')
+    assert.equal(new URLSearchParams(realmSearch).get('bundles'), '1', 'iframe sees bundles=1 in location.search')
     const start = await generation(page)
     const hold = await holdAdjust(page)
     // This revision's realm has received its files and is compiling when the
@@ -284,10 +299,17 @@ test('a realm whose demo does not start is refused at once, and the viewer stays
     await waitForStatus(page, /^Loaded: user\.gradientSweep/, 'success')
     const start = await generation(page)
     let failManifest = true
-    await page.route('**/shaders/effects/manifest.json', route =>
-        (failManifest ? route.fulfill({ status: 500, body: '' }) : route.continue()))
+    let manifest500Hits = 0
+    await page.route('**/dist/effects/manifest.json', route => {
+        if (failManifest) {
+            manifest500Hits++
+            return route.fulfill({ status: 500, body: '' })
+        }
+        return route.continue()
+    })
     edit({ shader: solid([1, 0, 0]) })
     await waitForStatus(page, /did not start/, 'error')
+    assert.ok(manifest500Hits > 0, 'the active manifest 500 intercept fired')
     assert.equal(await generation(page), start, 'the realm that did not start is not shown')
     assert.equal(await realms(page), 1, 'and it is disposed')
     failManifest = false
@@ -306,8 +328,10 @@ test('a realm that never reports is refused after the viewer\'s timeout, and the
     // The realm's own module cannot load, so its start-up never runs.
     let block = true
     await page.route('**/demo/shaders/lib/portable-realm.js', route => (block ? route.abort() : route.continue()))
+    let blockHits = 0
     await page.route('**/demo/shaders/index.html?package=1*', async route => {
-        if (!block) return route.continue()
+        if (!block) return route.fallback()
+        blockHits++
         const response = await route.fetch()
         const body = (await response.text()).replace('<script type="module">', '<script type="module">\nthrow new Error("held");\n')
         await route.fulfill({ response, body })
@@ -317,6 +341,7 @@ test('a realm that never reports is refused after the viewer\'s timeout, and the
         null, { timeout: 90000 })
     assert.equal(await page.evaluate(() => document.getElementById('status').className), 'error')
     assert.equal(await generation(page), start, 'the realm that never reported is not shown')
+    assert.ok(blockHits > 0, 'the timeout iframe route fired')
     assert.equal(await realms(page), 1, 'and it is disposed')
     block = false
     const selected = await page.evaluate(() => window.__portableSelectEffect('effect', { url: '/effect/' }))

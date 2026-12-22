@@ -6,7 +6,8 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
 const dsl = `search synth, render
@@ -19,7 +20,7 @@ async function twoSlotDepth({ backend, program }) {
     const check = (value, detail) => { if (!value) throw new Error(backend + ': ' + detail) }
     const renderer = new nm.CanvasRenderer({
         canvas: document.querySelector('canvas'), width: 64, height: 64,
-        basePath: location.origin + '/shaders', preferWebGPU: backend === 'webgpu',
+        basePath: location.origin, useBundles: true, bundlePath: location.origin + '/effects', preferWebGPU: backend === 'webgpu',
     })
     try {
         await renderer.loadManifest()
@@ -190,7 +191,7 @@ async function twoSlotDepth({ backend, program }) {
 }
 
 test('two-slot-depth shares a committed point revision across camera views', async () => {
-    const url = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+    const url = await acquireServer(0, root, effectsDir)
     let browser
     try {
         browser = await launchShaderTestBrowser()

@@ -29,9 +29,6 @@ export const inputs = [
     'shaders/tests/fixtures/w25/waves.json',
     'shaders/tests/pin-baselines',
     'shaders/tests/pin-cases',
-    'shaders/tests/test_effect_help_params.mjs',
-    'shaders/tests/test_effect_strings.mjs',
-    'shaders/tests/test_portable_catalog_source_render.mjs',
 ]
 
 export function pinnedCommit(pin) {
@@ -289,7 +286,6 @@ function checkParity(stage, temp, attest) {
         for (const id of attest) run('scripts/attest-shader-parity.mjs', id)
         return
     }
-    run('--test', '--test-concurrency=1', 'shaders/tests/test_timed_parity_case.mjs', 'shaders/tests/test_shader_parity_near.mjs')
     run('scripts/verify-shader-parity-attestations.mjs')
 }
 

@@ -6,8 +6,8 @@ import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effects = path.join(root, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effects
+const effects = process.env.SHADE_EFFECTS_DIR
+if (!effects) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const base = await acquireServer(undefined, root, effects)
@@ -16,11 +16,11 @@ const captures = []
 try {
     for (const gpu of [false, true]) {
         const page = await browser.newPage()
-        await page.goto(`${base}/shaders/effects/manifest.json`)
+        await page.goto(`${base}/effects/manifest.json`)
         await page.setContent(String.raw`<canvas id="canvas" width="16" height="16"></canvas>
 <script type="module">
 import { CanvasRenderer } from '${base}/shaders/src/index.js';
-const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:16,height:16,basePath:'${base}/shaders',preferWebGPU:${gpu}});
+const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:16,height:16,basePath:'${base}',useBundles:true,bundlePath:'${base}/effects',preferWebGPU:${gpu}});
 await renderer.loadManifest(); await renderer.loadEffects(['synth/media','synth/solid','mixer/blendMode']);
 window.capture = async (edge, blend) => {
     await renderer.compile(blend ? 'search synth, mixer\nsolid(color: #000000, alpha: 0).write(o0)\nmedia(imageSize: [16,16], bgAlpha: 0).write(o1)\nread(o0).blendMode(tex:read(o1), mode:mix, mix:0).write(o2)\nrender(o2)' : 'search synth\nmedia(imageSize: [16,16], bgAlpha: 0).write(o0)\nrender(o0)');

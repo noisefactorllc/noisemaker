@@ -19,8 +19,8 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effectsDir = path.join(root, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
@@ -139,7 +139,7 @@ async function runBackend(browser, baseUrl, backendName) {
             canvas: document.getElementById('canvas'),
             width: 256,
             height: 256,
-            basePath: `${base}/shaders`,
+            basePath: `${base}`, useBundles: true, bundlePath: `${base}/effects`,
             preferWebGPU: useGpu,
         })
         await renderer.loadManifest()

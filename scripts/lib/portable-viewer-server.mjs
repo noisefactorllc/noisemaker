@@ -87,16 +87,14 @@ export function fileFor(pathname) {
  * Resolve a request pathname to an existing regular file confined within the
  * checkout's canonical realpath (resolving directories to index.html), or null.
  */
-export function resolveServedFile(pathname) {
-    const candidate = fileFor(pathname)
-    if (!candidate) return null
-    let target = candidate
+function resolveConfinedFile(rootReal, relPath) {
+    let target = path.resolve(rootReal, `.${relPath}`)
     try {
         if (fs.statSync(target).isDirectory()) {
             target = path.join(target, 'index.html')
         }
         const real = fs.realpathSync(target)
-        const rel = path.relative(ROOT_REAL, real)
+        const rel = path.relative(rootReal, real)
         if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
             return null
         }
@@ -107,12 +105,42 @@ export function resolveServedFile(pathname) {
     }
 }
 
+export function resolveServedFile(pathname, effectsReal = null) {
+    if (effectsReal && typeof pathname === 'string' && !pathname.includes('\0') && !pathname.includes('\\')) {
+        let decoded
+        try {
+            decoded = decodeURIComponent(pathname)
+        } catch {
+            return null
+        }
+        if (decoded.includes('\0') || decoded.includes('\\')) return null
+        const normalized = decoded.startsWith('/') ? decoded : `/${decoded}`
+        if (normalized.startsWith('/dist/effects/')) {
+            return resolveConfinedFile(effectsReal, normalized.slice('/dist/effects'.length))
+        }
+    }
+    const candidate = fileFor(pathname)
+    if (!candidate) return null
+    const relFromRoot = `/${path.relative(ROOT, candidate)}`
+    return resolveConfinedFile(ROOT_REAL, relFromRoot)
+}
+
 /**
  * Start the server on a free local port. A request for a directory serves
  * its index.html; HEAD answers with the headers alone.
  * @returns {Promise<{ server, port, origin }>}
  */
-export function startPortableViewerServer() {
+export function startPortableViewerServer(options = {}) {
+    let effectsReal = null
+    if (options && Object.hasOwn(options, 'effectsDir')) {
+        if (typeof options.effectsDir !== 'string' || !options.effectsDir.trim()) {
+            throw new Error('effectsDir must be a non-empty directory path')
+        }
+        effectsReal = fs.realpathSync(options.effectsDir)
+        if (!fs.statSync(effectsReal).isDirectory()) {
+            throw new Error(`effectsDir is not a directory: ${options.effectsDir}`)
+        }
+    }
     const server = createServer(async (req, res) => {
         if (req.method !== 'GET' && req.method !== 'HEAD') {
             res.writeHead(405, { 'Content-Type': 'text/plain', Allow: 'GET, HEAD' })
@@ -126,7 +154,7 @@ export function startPortableViewerServer() {
             return
         }
         try {
-            const file = resolveServedFile(new URL(rawUrl, 'http://localhost').pathname)
+            const file = resolveServedFile(new URL(rawUrl, 'http://localhost').pathname, effectsReal)
             if (!file) throw new Error('outside the checkout')
             const body = await readFile(file)
             const ext = path.extname(file).toLowerCase()

@@ -172,12 +172,23 @@ See: ``render/pointsEmit``, ``render/pointsRender``, ``points/physarum``
 Running Tests
 -------------
 
+In the Noisemaker checkout, build the runtime and the effect bundles selected
+by ``hub.json``. Point the renderer tests at that output.
+
 .. code-block:: bash
 
-   npm run test:shaders              # All shader tests
-   npm run test:shaders:render       # Both backends
+   npm run bundle:shaders
+   export SHADE_EFFECTS_DIR="$PWD/dist/effects"
+   npm run test:shaders
 
-   # Test harness for specific effects
+The `Hub workflow <https://github.com/noisefactorllc/hub/blob/main/.github/workflows/deploy.yml>`_
+runs the effect tests. It checks out the compiler named in ``engine.json``
+and runs ``node tools/prepare-tests.mjs`` to assemble the catalog, tests and
+fixtures. In that job's ``engine`` directory, select a specific effect or
+namespace with the test harness.
+
+.. code-block:: bash
+
    node shaders/tests/test-harness.js --effects synth/noise --backend webgl2
    node shaders/tests/test-harness.js --effects "synth/*" --backend webgpu
 
@@ -185,7 +196,7 @@ Development Workflow
 --------------------
 
 Install the engine dependencies and prepare the exact Hub revision before using
-the demo, the shader harness or Shade against a source checkout.
+the demo or Shade against a source checkout.
 
 .. code-block:: bash
 

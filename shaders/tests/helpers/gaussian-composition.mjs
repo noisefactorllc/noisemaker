@@ -156,7 +156,7 @@ async function sceneData(backend, id) {
 function canvasRenderer(name) {
     return new CanvasRenderer({
         canvas: document.createElement('canvas'), ...raster,
-        basePath: location.origin + '/shaders', preferWebGPU: name === 'webgpu',
+        basePath: location.origin, useBundles: true, bundlePath: location.origin + '/effects', preferWebGPU: name === 'webgpu',
     })
 }
 

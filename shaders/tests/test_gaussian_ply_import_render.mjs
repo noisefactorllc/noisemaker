@@ -24,7 +24,8 @@ import { camera, drawOrder, raster, sample } from './helpers/gaussian-oracle.mjs
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const INDEX_MODULE_URL = pathToFileURL(path.join(root, 'shaders/src/index.js')).href
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
@@ -111,7 +112,7 @@ test('procedural Gaussians and equivalent DC-only PLY render identically, round-
 
     let browser
     try {
-        const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+        const baseUrl = await acquireServer(0, root, effectsDir)
         browser = await launchShaderTestBrowser()
 
         const backendResults = {}

@@ -46,7 +46,8 @@ import {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const PACKAGE_MODULE_URL = pathToFileURL(path.join(root, 'shaders/src/portable/package.js')).href
@@ -69,7 +70,7 @@ let baseUrl = null
 let browser = null
 
 test.before(async () => {
-    baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+    baseUrl = await acquireServer(0, root, effectsDir)
     browser = await launchShaderTestBrowser()
 })
 
@@ -137,7 +138,7 @@ async function openBackendPage(backend) {
             canvas: document.querySelector('canvas'),
             width: size,
             height: size,
-            basePath: `${baseUrl}/shaders`,
+            basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`,
             preferWebGPU: backend === 'webgpu',
         })
         await window.renderer.loadManifest()

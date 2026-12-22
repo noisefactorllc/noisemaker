@@ -9,9 +9,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const artifacts = process.env.PARTICLE_ACCEPTANCE_ARTIFACTS
 if (artifacts) fs.mkdirSync(artifacts, { recursive: true })
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 const size = 256, captures = new Map(), results = [], findings = []
 const stats = (pixels, channel = 3) => {
@@ -57,7 +58,7 @@ try {
             for (const id of ['actual', 'reference']) {
                 const canvas = document.getElementById(id)
                 canvas.addEventListener('webglcontextlost', () => gpuErrors.push('WebGL context lost'))
-                const r = new CanvasRenderer({ canvas, width: size, height: size, basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                const r = new CanvasRenderer({ canvas, width: size, height: size, basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                 await r.loadManifest()
                 await r.loadEffects(['synth/solid', 'synth/media', 'render/pointsEmit', 'render/pointsRender', 'render/pointsBillboardRender', 'points/heightGrid'])
                 renderers.push(r)
@@ -388,7 +389,7 @@ render(o0)`)
             const { parse } = await import(`${baseUrl}/shaders/src/lang/parser.js`)
             const { validate } = await import(`${baseUrl}/shaders/src/lang/validator.js`)
             const { getEffect } = await import(`${baseUrl}/shaders/src/runtime/registry.js`)
-            const manifest = await (await fetch(`${baseUrl}/shaders/effects/manifest.json`)).json()
+            const manifest = await (await fetch(`${baseUrl}/effects/manifest.json`)).json()
             const program = name => validate(parse(lex(`search synth, points, render\nsolid().pointsEmit().${name}().pointsRender().write(o0)\nrender(o0)`)))
             return { current: program('heightGrid').diagnostics, old: program('heightmap').diagnostics,
                 func: getEffect('points/heightGrid')?.func, oldRegistered: !!getEffect('points/heightmap'), manifest: JSON.stringify(manifest) }

@@ -8,9 +8,9 @@ import { checkDla } from './helpers/dla-lattice.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effectsDir = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = effectsDir
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
@@ -27,7 +27,7 @@ try {
         await page.evaluate(async ({ baseUrl, backend }) => {
             const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
             const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: 128, height: 128,
-                basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
             window.renderer = renderer
             await renderer.loadManifest()
             await renderer.loadEffects(['synth/solid', 'synth/noise', 'synth/gradient', 'render/pointsEmit', 'render/pointsRender',
@@ -52,7 +52,7 @@ try {
                 canvas.width = 128
                 canvas.height = 128
                 const fresh = new CanvasRenderer({ canvas, width: 128, height: 128,
-                    basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                    basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                 await fresh.loadManifest()
                 await fresh.loadEffects(['synth/solid', 'synth/noise', 'render/pointsEmit', `points/${effect}`])
                 let frame = 0
@@ -393,7 +393,7 @@ render(o0)`
                     canvas,
                     width: 128,
                     height: 128,
-                    basePath: `${baseUrl}/shaders`,
+                    basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`,
                     preferWebGPU: backend === 'webgpu',
                 })
                 await fresh.loadManifest()
@@ -506,7 +506,7 @@ render(o0)`
                 canvas.width = 128
                 canvas.height = 96
                 const r = new CanvasRenderer({ canvas, width: canvas.width, height: canvas.height,
-                    basePath: baseUrl + '/shaders', preferWebGPU: backend === 'webgpu' })
+                    basePath: baseUrl, useBundles: true, bundlePath: baseUrl + '/effects', preferWebGPU: backend === 'webgpu' })
                 try {
                     await r.loadManifest()
                     await r.loadEffects(['synth/noise', 'render/pointsEmit', 'render/' + renderer, 'points/' + behavior])
@@ -609,7 +609,7 @@ render(o0)`)
                 canvas.width = width
                 canvas.height = 96
                 const r = new CanvasRenderer({ canvas, width, height: 96,
-                    basePath: baseUrl + '/shaders', preferWebGPU: backend === 'webgpu' })
+                    basePath: baseUrl, useBundles: true, bundlePath: baseUrl + '/effects', preferWebGPU: backend === 'webgpu' })
                 try {
                     await r.loadManifest()
                     await r.loadEffects(['synth/noise', 'render/pointsEmit', 'points/flock', 'render/pointsRender'])

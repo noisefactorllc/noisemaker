@@ -5,9 +5,8 @@
 // from this checkout's source in place of a released build.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, statSync } from 'node:fs';
-import { createServer } from 'node:http';
-import { extname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { acquireServer, releaseServer } from '../../vendor/shade-mcp/harness/index.js';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import {
@@ -199,30 +198,14 @@ test('replacement candidates detach both unchanged assets and supplied binary fi
 test('the saved two-effect fixture renders identically after browser import and reload', { timeout: 30000 }, async () => {
     // The page imports the codec and the engine from this checkout's source tree.
     const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-    const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json' };
-    const server = createServer((req, res) => {
-        const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-        if (pathname === '/') {
-            res.setHeader('Content-Type', 'text/html');
-            res.end('<!doctype html><body></body>');
-            return;
-        }
-        const file = pathname.includes('..') ? null : repoRoot + pathname.slice(1);
-        try {
-            if (!file || !statSync(file).isFile()) throw new Error('not a file');
-            res.setHeader('Content-Type', types[extname(file)] || 'text/plain');
-            res.end(readFileSync(file));
-        } catch {
-            res.statusCode = 404;
-            res.end('Not found');
-        }
-    });
+    const effects = process.env.SHADE_EFFECTS_DIR;
+    if (!effects) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout');
+    const base = await acquireServer(0, repoRoot, effects);
     let browser;
     try {
-        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
         browser = await chromium.launch({ headless: true });
         const page = await browser.newPage();
-        await page.goto(`http://127.0.0.1:${server.address().port}/`);
+        await page.goto(`${base}/shaders/tests/blank.html`);
         const result = await page.evaluate(async json => {
             const codec = await import('/shaders/portable/workspace.mjs');
             const { CanvasRenderer, Effect, mergeIntoEnums, registerStarterOps } = await import(
@@ -233,7 +216,7 @@ test('the saved two-effect fixture renders identically after browser import and 
                 canvas.width = 64; canvas.height = 64;
                 document.body.appendChild(canvas);
                 const renderer = new CanvasRenderer({ canvas, width: 64, height: 64,
-                    basePath: `${location.origin}/shaders`, preferWebGPU: false });
+                    basePath: location.origin, useBundles: true, bundlePath: `${location.origin}/effects`, preferWebGPU: false });
                 try {
                     await renderer.loadManifest();
                     for (const effect of workspace.effects) {
@@ -266,6 +249,6 @@ test('the saved two-effect fixture renders identically after browser import and 
         assert.notDeepEqual(result.noTint, result.before, 'the second authored effect contributes to the composition');
     } finally {
         try { await browser?.close(); }
-        finally { await new Promise(resolve => server.close(resolve)); }
+        finally { await releaseServer(); }
     }
 });

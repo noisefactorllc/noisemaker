@@ -15,9 +15,10 @@ const forms = [
 
 test('color constructors render the supplied components like array literals', { timeout: 120000 }, async t => {
     process.env.SHADE_PROJECT_ROOT = root
-    process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+    const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
     const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-    const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+    const baseUrl = await acquireServer(undefined, root, effectsDir)
     let browser
     try {
         browser = await launchShaderTestBrowser()
@@ -33,7 +34,7 @@ test('color constructors render the supplied components like array literals', { 
                     const frames = await page.evaluate(async ({ baseUrl, backend, effect, constructor, array }) => {
                         const { CanvasRenderer, compile } = await import(`${baseUrl}/shaders/src/index.js`)
                         const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: 8, height: 8,
-                            basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                            basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                         try {
                             await renderer.loadManifest()
                             await renderer.loadEffects(['synth/solid', 'filter/tint'])

@@ -33,9 +33,13 @@ definition's explicit casing (for example ``Adjust``).
 Generating the base catalog
 ---------------------------
 
+Run the generator in the engine directory assembled by Hub from the
+candidate definitions and its selected compiler. Review the resulting
+``shaders/effects/strings.en.json`` and update the catalog in Hub.
+
 .. code-block:: bash
 
-   npm run strings
+   node shaders/scripts/generate-effect-strings.mjs
 
 Run this command after any of these changes:
 
@@ -43,9 +47,8 @@ Run this command after any of these changes:
 - Changing a ``name``, ``description``, or ``ui.label``
 - Changing a ``choices`` key
 
-The test
-``npm run test:shaders:i18n`` fails if the committed ``strings.en.json`` is out
-of date.
+Hub checks the committed ``strings.en.json`` against the definitions.
+Run ``npm run test:shaders:i18n`` in Hub after its test assembly step.
 
 Consuming translations
 ----------------------

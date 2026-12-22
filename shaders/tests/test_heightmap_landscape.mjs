@@ -7,9 +7,10 @@ import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-at
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(undefined, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 
 const height = {
@@ -38,12 +39,12 @@ async function runBackend(preferWebGPU) {
         if (['error', 'warning'].includes(message.type())) errors.push(message.text())
     })
     try {
-        await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+        await page.goto(`${baseUrl}/effects/manifest.json`)
         await page.setContent('<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style><canvas id="canvas" width="128" height="128"></canvas>')
         await page.evaluate(async ({ baseUrl, preferWebGPU }) => {
             const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
             window.renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: 128, height: 128,
-                basePath: `${baseUrl}/shaders`, preferWebGPU })
+                basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU })
             await renderer.loadManifest()
             await renderer.loadEffects(['synth3d/heightmap3d', 'render/renderLandscape3d', 'synth3d/shape3d', 'synth3d/noise3d', 'filter3d/palette3d', 'synth/solid', 'synth/testPattern', 'render/pointsEmit'])
         }, { baseUrl, preferWebGPU })
@@ -274,12 +275,12 @@ async function runFrameShapes(preferWebGPU) {
             if (['error', 'warning'].includes(message.type())) errors.push(message.text())
         })
         try {
-            await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+            await page.goto(`${baseUrl}/effects/manifest.json`)
             await page.setContent(`<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style><canvas width="${width}" height="${height}"></canvas>`)
             await page.evaluate(async ({ baseUrl, preferWebGPU, width, height }) => {
                 const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
                 window.renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width, height,
-                    basePath: `${baseUrl}/shaders`, preferWebGPU })
+                    basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU })
                 await renderer.loadManifest()
                 await renderer.loadEffects(['synth3d/heightmap3d', 'render/renderLandscape3d', 'synth/solid', 'synth/testPattern'])
             }, { baseUrl, preferWebGPU, width, height })

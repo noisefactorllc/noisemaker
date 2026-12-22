@@ -16,7 +16,8 @@ import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-at
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const backendArg = process.argv.indexOf('--backend')
 const backends = backendArg >= 0 ? [process.argv[backendArg + 1]] : ['webgl2', 'webgpu']
 // Large enough that roll's scroll moves at least a pixel a step.
@@ -31,7 +32,7 @@ const PROGRAMS = [
 ]
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(undefined, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 
 // One second of loop at `fps` renders a second. Returns the sha256 of the
@@ -73,7 +74,7 @@ try {
             const actual = await page.evaluate(async ({ baseUrl, backend, size }) => {
                 const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
                 window.renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
-                    basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                    basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                 const manifest = await renderer.loadManifest()
                 await renderer.loadEffects(Object.keys(manifest))
                 // Held notes, so roll draws and scrolls them.

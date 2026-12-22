@@ -58,10 +58,11 @@ solid(color: #ff8000).write(o2)
 render(o0)`
 
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const { compile } = await import('../src/lang/index.js')
-const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 let failures = 0
 const check = async (name, fn) => {
@@ -91,7 +92,7 @@ try {
                     canvas.height = size
                     document.body.appendChild(canvas)
                     const r = new CanvasRenderer({ canvas, width: size, height: size,
-                        basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                        basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                     await r.loadManifest()
                     await r.loadEffects(effects)
                     return r

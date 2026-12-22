@@ -11,7 +11,7 @@ test('renderCube exports 6 distinct cube faces (readback works on this backend)'
   const projectName = test.info().project.name || ''
   const useWGSL = process.env.BACKEND === 'wgsl' || projectName.includes('webgpu')
 
-  await page.goto(useWGSL ? '/demo/shaders/?backend=wgsl' : '/demo/shaders/')
+  await page.goto(useWGSL ? '/demo/shaders/?bundles=1&backend=wgsl' : '/demo/shaders/?bundles=1')
   await page.waitForFunction(
     () => !!window.__noisemakerCanvasRenderer && !!window.__noisemakerCanvasRenderer.manifest,
     null, { timeout: 30000 })

@@ -17,9 +17,8 @@ import { PNG } from 'pngjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')
-const effectsDir = path.join(repoRoot, 'shaders', 'effects')
-
-process.env.SHADE_EFFECTS_DIR = effectsDir
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = repoRoot
 
 const { acquireServer, releaseServer } = await import(
@@ -186,7 +185,7 @@ const renderer = new CanvasRenderer({
     canvas,
     width: ${width},
     height: ${height},
-    basePath: '${baseUrl}/shaders',
+    basePath: '${baseUrl}', useBundles: true, bundlePath: '${baseUrl}/effects',
     preferWebGPU: false
 })
 await renderer.loadManifest()
@@ -296,7 +295,7 @@ const renderer = new CanvasRenderer({
     canvas,
     width: ${width},
     height: ${height},
-    basePath: '${baseUrl}/shaders',
+    basePath: '${baseUrl}', useBundles: true, bundlePath: '${baseUrl}/effects',
     preferWebGPU: false
 })
 await renderer.loadManifest()

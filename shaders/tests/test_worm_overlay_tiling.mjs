@@ -13,8 +13,8 @@ import { chromium } from 'playwright'
 import { PNG } from 'pngjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effectsDir = path.join(repoRoot, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = repoRoot
 
 const { acquireServer, releaseServer } = await import(pathToFileURL(path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')).href)
@@ -36,7 +36,7 @@ const cubemapDslFor = name => `search synth3d, render, filter\n\nnoise3d(volumeS
 
 async function install(preferWebGPU, width, height) {
     const page = await browser.newPage({ viewport: { width, height } })
-    if (preferWebGPU) await page.goto(`${baseUrl}/shaders/effects/manifest.json`, { waitUntil: 'load' })
+    if (preferWebGPU) await page.goto(`${baseUrl}/effects/manifest.json`, { waitUntil: 'load' })
     const errors = []
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
     page.on('pageerror', e => errors.push(e.message))
@@ -52,7 +52,7 @@ HTMLCanvasElement.prototype.getContext = function(type, ...args) {
     return origGetContext.call(this, type, ...args);
 };
 
-const r = new CanvasRenderer({canvas:document.getElementById('c'),width:${width},height:${height},basePath:'${baseUrl}/shaders',preferWebGPU:${preferWebGPU}});
+const r = new CanvasRenderer({canvas:document.getElementById('c'),width:${width},height:${height},basePath:'${baseUrl}',useBundles:true,bundlePath:'${baseUrl}/effects',preferWebGPU:${preferWebGPU}});
 await r.loadManifest(); await r.loadEffects(${JSON.stringify(LOAD)});
 window.setup = async (d) => {
     canvas2dCalls = 0;

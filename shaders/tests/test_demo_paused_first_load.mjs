@@ -4,6 +4,9 @@ import test from 'node:test'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { startPortableViewerServer } from '../../scripts/lib/portable-viewer-server.mjs'
 
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
+
 const PROGRAM = [
     'search synth, filter',
     'migration 9',
@@ -21,7 +24,8 @@ async function runDemoSession(browser, origin, { minPhaseDeltaFrom = null, seekB
     page.on('pageerror', error => errors.push(error.message))
 
     try {
-        await page.goto(`${origin}/demo/shaders/index.html?backend=glsl`)
+        await page.goto(`${origin}/demo/shaders/index.html?backend=glsl&bundles=1`)
+        assert.equal(new URLSearchParams(await page.evaluate(() => location.search)).get('bundles'), '1', 'demo page sees bundles=1')
         await page.waitForFunction(
             () => document.getElementById('app-container')?.style.display === 'block'
                 && Boolean(window.__noisemakerRenderingPipeline),
@@ -133,7 +137,7 @@ function isNonUniformRgb(buffer) {
 }
 
 test('paused shader demo initializes motionBlur feedback at the requested time across independent sessions', async () => {
-    const { server, origin } = await startPortableViewerServer()
+    const { server, origin } = await startPortableViewerServer({ effectsDir })
     const browser = await launchShaderTestBrowser()
 
     try {

@@ -30,7 +30,39 @@ import { join } from 'node:path';
 import { captureCanvas, fileFor, VIEWER_PATH } from '../../scripts/lib/portable-viewer-server.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname } from 'node:path';
+import { realpathSync, statSync } from 'node:fs';
+import { extname, isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
+
+const effectsDir = process.env.SHADE_EFFECTS_DIR;
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout');
+const effectsReal = realpathSync(effectsDir);
+if (!statSync(effectsReal).isDirectory()) throw new Error(`SHADE_EFFECTS_DIR is not a directory: ${effectsDir}`);
+let distEffectsHits = 0;
+function resolveEffectAsset(rel) {
+    if (rel.includes('\0') || rel.includes('\\')) return null;
+    const candidate = resolvePath(effectsReal, rel.replace(/^\/+/, ''));
+    try {
+        const real = realpathSync(candidate);
+        const r = relative(effectsReal, real);
+        if (r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r)) return null;
+        return real;
+    } catch { return null; }
+}
+async function routePackageIframeBundles(page) {
+    let hits = 0
+    await page.route('**/demo/shaders/index.html?package=1*', async route => {
+        const reqUrl = new URL(route.request().url())
+        if (reqUrl.searchParams.get('bundles') === '1') {
+            await route.continue().catch(() => {})
+            return
+        }
+        hits++
+        reqUrl.searchParams.set('bundles', '1')
+        await route.fulfill({ status: 302, headers: { Location: reqUrl.toString() } }).catch(() => {})
+    })
+    return () => hits
+}
+
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs';
 
 // Catches lost texture sizes, ignored defaultProgram, missing 3D outputs,
@@ -50,6 +82,13 @@ const server = createServer(async (req, res) => {
         if (path === '/effect/glsl/fill.glsl' || path === '/effect/wgsl/fill.wgsl') {
             res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end(path.endsWith('.glsl') ? glsl : wgsl);
         }
+        if (path.startsWith('/dist/effects/')) {
+            const asset = resolveEffectAsset(decodeURIComponent(path.slice('/dist/effects/'.length)));
+            if (!asset) { res.writeHead(404); return res.end(); }
+            distEffectsHits++;
+            res.writeHead(200, { 'Content-Type': mime[extname(asset)] || 'application/octet-stream' });
+            return res.end(await readFile(asset));
+        }
         const filename = fileFor(path.endsWith('/') ? path + 'index.html' : path);
         if (!filename) throw new Error('Invalid path');
         res.writeHead(200, { 'Content-Type': mime[extname(filename)] || 'application/octet-stream' });
@@ -65,6 +104,7 @@ try {
     // The visible realm of a viewer page.
     const realmOf = async viewer => (await viewer.$('iframe.portable-realm.active')).contentFrame();
     const page = await browser.newPage({ viewport: { width: 384, height: 384 } });
+    const pageRedirectHits = await routePackageIframeBundles(page);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', msg => { if (msg.type() === 'error' && !msg.text().includes('Failed to load resource')) errors.push(msg.text()); });
@@ -136,9 +176,14 @@ try {
     assert(state.displayed.some((v,i) => i % 4 === 0 && v > 60), 'displayed canvas contains colored voxel pixels');
     assert.deepEqual(state.displayed, webgl.displayed, 'displayed block pixels match across backends');
     assert.deepEqual(errors, []);
+    assert.ok(pageRedirectHits() > 0 && distEffectsHits > 0, 'main 3D page used package=1 bundles=1 redirect and /dist/effects/**');
+    const mainRealmSearch = await (await realmOf(page)).evaluate(() => location.search);
+    assert.equal(new URLSearchParams(mainRealmSearch).get('package'), '1');
+    assert.equal(new URLSearchParams(mainRealmSearch).get('bundles'), '1');
     console.log('PASS WebGPU: portable 3D atlas reaches built-in voxel renderer');
 
     const single = await browser.newPage({ viewport: { width: 384, height: 384 } });
+    const singleRedirectHits = await routePackageIframeBundles(single);
     let language = 'wgsl';
     await single.route('**/examples/portableBlock3d/*/fill.*', route =>
         route.request().url().endsWith(`.${language}`) ? route.continue() : route.fulfill({ status: 404, body: '' }));
@@ -150,11 +195,13 @@ try {
     await single.evaluate(() => { window.__portableSelectEffect('portableBlock3d', { url: '/examples/portableBlock3d/' }); });
     await single.waitForFunction(() => window.__portableCurrentBackend?.() === 'glsl' && document.querySelector('#status').className === 'success');
     await single.close();
+    assert.ok(singleRedirectHits() > 0, 'single-language page used package=1 bundles=1 redirect');
     console.log('PASS single-language startup and backend reconciliation after package reload');
 
     // Noisemaker retired parameter aliases. The otherwise valid block package
     // must fail to load, before registration, once it declares the field.
     const retired = await browser.newPage({ viewport: { width: 384, height: 384 } });
+    await routePackageIframeBundles(retired);
     retired.on('pageerror', e => errors.push(e.message));
     let retiredAliases;
     await retired.route('**/examples/portableBlock3d/definition.json', route =>
@@ -175,6 +222,7 @@ try {
     // Editing a Portable parameter must not overwrite a same-named uniform
     // in a built-in effect. A threshold of 1 would hide every block voxel.
     const scoped = await browser.newPage({ viewport: { width: 384, height: 384 } });
+    const scopedRedirectHits = await routePackageIframeBundles(scoped);
     scoped.on('pageerror', e => errors.push(e.message));
     const scopedDef = { ...def,
         globals: { ...def.globals,
@@ -188,6 +236,7 @@ try {
     assert.equal(await scoped.locator('#status').getAttribute('class'), 'success', await scoped.locator('#status').textContent());
     const scopedStep = '.shader-effect[data-effect-name="portableBlock3d"]';
     const scopedControl = async name => (await realmOf(scoped)).locator(`${scopedStep} .control-group[data-param-key="${name}"] slider-value`);
+    assert.ok(scopedRedirectHits() > 0, 'scoped page used package=1 bundles=1 redirect');
     assert.equal(await (await scopedControl('cutoff')).evaluate(slider => String(slider.value)), '0.2', 'the program value of a canonical parameter compiles to its control');
     assert.equal(await (await realmOf(scoped)).locator(`${scopedStep} .control-group[data-param-key="mode"] select-dropdown`).evaluate(select => String(select.value)), '1', 'sanitized choice names compile to their numeric value');
     const editScoped = async (name, value) => (await scopedControl(name)).evaluate((input, next) => {

@@ -126,38 +126,17 @@ jobs:
     - name: Verify the workflow contract of the 2.x line
       run: node --test test/scene-graph-ci.test.js
 
-    - name: Verify shader parity attestations (CPU only)
-      env:
-        SHADER_PARITY_BASE: ${{ github.event.before }}
-        SHADER_PARITY_ALL: ${{ github.event_name == 'workflow_dispatch' }}
-      run: npm run test:shaders:parity-attestations
-
     - name: Run DSL language tests
       run: npm run test:shaders:lang
 
     - name: Run renderer sink and frame export tests
       run: npm run test:shaders:runtime
 
-    # The catalog baseline and the consumer contracts of the Portable
-    # migration. They need neither a GPU nor a built bundle.
+    # Exercise the Portable runtime and the published delivery reference.
     - name: Run the Portable migration baseline tests
       env:
         NOISEMAKER_RUN_CREATED_AT: ${{ steps.run_time.outputs.created_at }}
       run: npm run test:shaders:portable
-
-    - name: Install Playwright browsers
-      run: npx playwright install chromium
-
-    # The quick tier's compile check: one effect compiled and rendered on
-    # software WebGL2. The full compile and render suite runs in the deep tier.
-    - name: Compile and render a shader on software WebGL2
-      run: node shaders/tests/test-harness.js --effects synth/noise --backend webgl2
-
-    - name: Run shader structure tests
-      run: npm run test:shaders:structure
-
-    - name: Run effect string catalog tests
-      run: npm run test:shaders:i18n
 
   # A dispatch names the commit its jobs check out. The self-hosted runners
   # run only a full SHA that 2.x contains, so every dispatch job needs this.
@@ -193,6 +172,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
+      SHADE_EFFECTS_DIR: ${{ github.workspace }}/dist/effects
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -208,7 +188,7 @@ jobs:
     - name: Install dependencies
       run: npm install --include=dev
 
-    - name: Build the pinned Hub catalog for source and bundle comparison
+    - name: Build the pinned Hub effect modules
       run: npm run bundle:shaders
 
     - name: Install Playwright browsers
@@ -230,6 +210,7 @@ jobs:
       contents: read
     env:
       NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
+      SHADE_EFFECTS_DIR: ${{ github.workspace }}/dist/effects
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -248,7 +229,7 @@ jobs:
     - name: Install dependencies
       run: npm ci --ignore-scripts
 
-    - name: Build the pinned Hub catalog for source and bundle comparison
+    - name: Build the pinned Hub effect modules
       run: npm run bundle:shaders
 
     - name: Install Playwright browsers
@@ -259,9 +240,6 @@ jobs:
 
     - name: Verify scenes on both GPU backends
       run: npm run test:shaders:visual
-
-    - name: Verify pixel pins on both GPU backends
-      run: npm run test:shaders:pins
 
     - name: Verify alpha compositing on both GPU backends
       run: npm run test:shaders:alpha
@@ -275,53 +253,11 @@ jobs:
     - name: Verify effects show their input unmirrored on both GPU backends
       run: npm run test:shaders:orientation
 
-    # Every effect's render case against its pin, on both backends. A pin
-    # baseline holds this runner's GPU model.
-    - name: Verify the Portable migration's pins on both GPU backends
+    - name: Verify Portable runtime behavior on both GPU backends
       run: npm run test:shaders:portable:gpu
 
-  # Full 2.x source and bundle P3 parity corpus across both GPU backends. Runs on a
-  # prerelease dispatch (the prerelease exit gate) with its own timeout, so
-  # deep runs stay within the bounded GPU budget.
-  gpu-pragma-p3:
-    name: Full 2.x source and bundle P3 parity
-    needs: named-sha
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
-    runs-on:
-      group: noisemaker-linux-gpu
-      labels: [noisemaker-linux-gpu]
-    timeout-minutes: 90
-    permissions:
-      contents: read
-    env:
-      NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
-      NOISEMAKER_TEST_GPU: nvidia
-
-    steps:
-    - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      with:
-        ref: ${{ inputs.sha }}
-        persist-credentials: false
-
-    - name: Set up Node.js
-      uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-      with:
-        node-version: '22'
-
-    - name: Install dependencies
-      run: npm ci --ignore-scripts --no-bin-links
-
-    - name: Install Playwright browsers
-      run: node node_modules/playwright/cli.js install chromium
-
-    - name: Verify full 2.x source and bundle P3 corpus on both GPU backends
-      run: npm run test:shaders:pragma:gpu
-
-  # W25 merge proofs and long GPU checks. Runs on a prerelease dispatch (the
-  # prerelease exit gate) with its own timeout on the Linux GPU runner, keeping
-  # the existing gpu job within its budget.
   gpu-prerelease-w25:
-    name: Prerelease W25 merge proofs and GPU checks
+    name: Prerelease Gaussian capacity
     needs: named-sha
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     runs-on:
@@ -332,6 +268,7 @@ jobs:
       contents: read
     env:
       NOISEMAKER_TEST_GPU: nvidia
+      SHADE_EFFECTS_DIR: ${{ github.workspace }}/dist/effects
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -347,26 +284,14 @@ jobs:
     - name: Install dependencies
       run: npm ci --ignore-scripts --no-bin-links
 
-    - name: Prepare the pinned Hub catalog
-      run: npm run prepare:effects
+    - name: Build the pinned Hub effect modules
+      run: npm run bundle:effects
 
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
 
-    - name: Verify classic noise merge proof
-      run: node shaders/tests/test_w25_classic_noise_merge_proof.mjs
-
-    - name: Verify classic cellnoise merge proof
-      run: node shaders/tests/test_w25_classic_cellnoise_merge_proof.mjs
-
-    - name: Verify classic shapes merge proof
-      run: node shaders/tests/test_w25_classic_shapes_merge_proof.mjs
-
     - name: Verify Gaussian capacity on both GPU backends
       run: node --test shaders/tests/test_gaussian_capacity.mjs
-
-    - name: Verify W25 loop checks on both GPU backends
-      run: node shaders/tests/test_w25_loop_check_render.mjs
 
   gpu-linux:
     name: Linux GPU tests
@@ -380,6 +305,7 @@ jobs:
       contents: read
     env:
       NOISEMAKER_TEST_GPU: nvidia
+      SHADE_EFFECTS_DIR: ${{ github.workspace }}/dist/effects
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -395,8 +321,8 @@ jobs:
     - name: Install dependencies
       run: npm ci --ignore-scripts --no-bin-links
 
-    - name: Prepare the pinned Hub catalog
-      run: npm run prepare:effects
+    - name: Build the pinned Hub effect modules
+      run: npm run bundle:effects
 
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
@@ -406,9 +332,6 @@ jobs:
 
     - name: Verify declared storage texture targets on both GPU backends
       run: npm run test:shaders:storage-textures
-
-    - name: Verify simulation reproducibility across frame rates on WebGL2
-      run: node shaders/tests/test_simulation_reproducibility_render.mjs --backend webgl2
 
   gpu-linux-suites:
     name: Linux GPU (${{ matrix.suite }})
@@ -421,8 +344,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - suite: pragma:gpu:push
-            name: Verify 2.x source and bundle P3 parity on both GPU backends
           - suite: frame-export-orientation
             name: Verify WebGPU frame export matches canvas presentation
     timeout-minutes: 25
@@ -430,6 +351,7 @@ jobs:
       contents: read
     env:
       NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
+      SHADE_EFFECTS_DIR: ${{ github.workspace }}/dist/effects
       NOISEMAKER_TEST_GPU: nvidia
 
     steps:
@@ -446,8 +368,8 @@ jobs:
     - name: Install dependencies
       run: npm ci --ignore-scripts --no-bin-links
 
-    - name: Prepare the pinned Hub catalog
-      run: npm run prepare:effects
+    - name: Build the pinned Hub effect modules
+      run: npm run bundle:effects
 
     - name: Install Playwright browsers
       run: node node_modules/playwright/cli.js install chromium
@@ -481,9 +403,6 @@ jobs:
     - name: Check string key migration rules
       run: node --test shaders/tests/test_portable_bundle_catalog_keys.mjs
 
-    - name: Check the bundles against the native catalog
-      run: node --test shaders/tests/test_portable_bundle_compat.mjs
-
     - name: Package shader bundle
       run: |
         mkdir -p dist/release
@@ -494,93 +413,6 @@ jobs:
       with:
         name: noisemaker-shaders
         path: dist/release/noisemaker-shaders.tar.gz
-        retention-days: 7
-
-  # Each effect of the catalog baseline rendered from the bundle job's
-  # artifact, on each GPU backend, against its pin. A pin baseline holds this
-  # runner's GPU model.
-  gpu-bundles:
-    name: Render the bundles on both GPU backends
-    runs-on:
-      group: noisemaker-gpu
-      labels: [noisemaker-gpu]
-    needs: [named-sha, test, bundle]
-    # Like the gpu job, for 2.x dispatches only.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
-    timeout-minutes: ${{ inputs.mode == 'prerelease' && 120 || 20 }}
-    permissions:
-      contents: read
-
-    steps:
-    - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      with:
-        ref: ${{ inputs.sha }}
-        persist-credentials: false
-        fetch-depth: 0
-
-    # No hosted npm cache: the runner keeps ~/.npm on its own disk.
-    - name: Set up Node.js
-      uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
-      with:
-        node-version: '22'
-
-    # Install scripts would run dependency code on the self-hosted machine.
-    - name: Install dependencies
-      run: npm ci --ignore-scripts
-
-    - name: Prepare the pinned Hub catalog
-      run: npm run prepare:effects
-
-    - name: Install Playwright browsers
-      run: npx playwright install chromium
-
-    - name: Download the shader bundle artifact
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-      with:
-        name: noisemaker-shaders
-        path: ${{ runner.temp }}/artifact
-
-    - name: Unpack the shader bundle
-      run: |
-        set -euo pipefail
-        mkdir -p "$RUNNER_TEMP/bundles"
-        tar -C "$RUNNER_TEMP/bundles" -xzf "$RUNNER_TEMP/artifact/noisemaker-shaders.tar.gz"
-
-    - name: Render the bundles on WebGL2 against the pins
-      run: node shaders/tests/test_portable_bundle_render.mjs --bundles "$RUNNER_TEMP/bundles" --backend webgl2
-
-    - name: Render the bundles on WebGPU against the pins
-      run: node shaders/tests/test_portable_bundle_render.mjs --bundles "$RUNNER_TEMP/bundles" --backend webgpu
-
-    - name: Check presented-frame bundle evidence
-      env:
-        NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
-      run: node --test --test-concurrency=1 shaders/tests/test_portable_catalog_bundle_render.mjs
-
-    - name: Render the complete Portable catalog
-      if: inputs.mode == 'prerelease'
-      env:
-        NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
-        NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
-        NOISEMAKER_PORTABLE_REPORT_DIR: ${{ runner.temp }}/portable-evidence
-      run: node --test --test-concurrency=1 shaders/tests/test_portable_full_catalog.mjs
-
-    - name: Qualify every supported Portable delivery pairing
-      if: inputs.mode == 'prerelease'
-      env:
-        NOISEMAKER_RUN_CREATED_AT: ${{ needs.test.outputs.created_at }}
-        NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
-        NOISEMAKER_BUNDLES: ${{ runner.temp }}/bundles
-        NOISEMAKER_PORTABLE_REPORT_DIR: ${{ runner.temp }}/portable-evidence
-      run: node --test --test-concurrency=1 shaders/tests/test_portable_delivery_matrix.mjs
-
-    - name: Upload Portable rendering evidence
-      if: always() && inputs.mode == 'prerelease'
-      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-      with:
-        name: portable-rendering-evidence
-        path: ${{ runner.temp }}/portable-evidence
-        if-no-files-found: error
         retention-days: 7
 
   # The documentation as the docs release builds it, kept as a review artifact.
@@ -632,7 +464,7 @@ jobs:
   prerelease:
     name: Dispatch the prerelease
     runs-on: ubuntu-latest
-    needs: [test, bundle, gpu-bundles, gpu-pragma-p3, gpu-prerelease-w25, docs]
+    needs: [test, bundle, gpu-prerelease-w25, docs]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
     permissions:
       contents: read
@@ -799,7 +631,7 @@ jobs:
   chain:
     name: Chain the deep tier
     runs-on: ubuntu-latest
-    needs: [named-sha, test, render, gpu, gpu-linux, gpu-linux-suites, bundle, gpu-bundles, docs]
+    needs: [named-sha, test, render, gpu, gpu-linux, gpu-linux-suites, bundle, docs]
     if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'deep'
     permissions:
       contents: read

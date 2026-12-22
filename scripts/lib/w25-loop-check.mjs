@@ -670,7 +670,6 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
     ])
     const root = REPO_ROOT
     process.env.SHADE_PROJECT_ROOT ??= root
-    process.env.SHADE_EFFECTS_DIR ??= path.join(root, 'shaders/effects')
     const ownsSession = !shared
     let releaseServer = null
     let baseUrl = sharedBaseUrl
@@ -679,6 +678,7 @@ export async function measureNoiseLoopSeam(dsl, options = {}) {
 
     try {
         if (ownsSession) {
+            if (!process.env.SHADE_EFFECTS_DIR) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
             const harness = await import('../../vendor/shade-mcp/harness/index.js')
             releaseServer = harness.releaseServer
             baseUrl = await harness.acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
@@ -789,7 +789,9 @@ async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl, effects, 
         canvas: document.querySelector('canvas'),
         width,
         height,
-        basePath: `${baseUrl}/shaders`,
+        basePath: baseUrl,
+        useBundles: true,
+        bundlePath: `${baseUrl}/effects`,
         preferWebGPU: backend === 'webgpu',
         onError: (error) => errors.push(error.message || String(error)),
     })
@@ -1119,7 +1121,7 @@ export async function checkCatalogLoops(repoRoot = REPO_ROOT, options = {}) {
         import('../../vendor/shade-mcp/harness/index.js'),
     ])
     process.env.SHADE_PROJECT_ROOT ??= repoRoot
-    process.env.SHADE_EFFECTS_DIR ??= path.join(repoRoot, 'shaders/effects')
+    if (!process.env.SHADE_EFFECTS_DIR) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
     const baseUrl = await harness.acquireServer(0, repoRoot, process.env.SHADE_EFFECTS_DIR)
     let browser
     const results = []

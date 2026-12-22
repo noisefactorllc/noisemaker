@@ -8,13 +8,14 @@ import { activeCount, byteLimit, liveLimit, lastVerified, permutation, pixelErro
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const cases = workloads()
 const results = new Map()
 let url, browser
 before(async () => {
-    url = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+    url = await acquireServer(0, root, effectsDir)
     browser = await launchShaderTestBrowser()
     console.log(JSON.stringify({ platform: os.platform(), release: os.release(), cpu: os.cpus()[0].model,
         chromium: browser.version(), byteLimit, liveLimit, raster, resized }))

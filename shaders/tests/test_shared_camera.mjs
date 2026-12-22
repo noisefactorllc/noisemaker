@@ -52,9 +52,10 @@ function expectedPixel(point, camera, [width, height], projection) {
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 let failures = 0
 let checks = 0
@@ -73,7 +74,7 @@ try {
                     const actual = await page.evaluate(async ({ baseUrl, backend, width, height, dsl }) => {
                         const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
                         const r = new CanvasRenderer({ canvas: document.querySelector('canvas'), width, height,
-                            basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                            basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                         window.sharedCamera = r
                         await r.loadManifest()
                         await r.loadEffects(['synth/polygon', 'synth/solid', 'synth3d/heightmap3d', 'render/renderLandscape3d',

@@ -11,7 +11,9 @@ let browser, baseUrl, releaseServer
 before(async () => {
     const harness = await import('../../vendor/shade-mcp/harness/index.js')
     releaseServer = harness.releaseServer
-    baseUrl = await harness.acquireServer(0, root, path.join(root, 'shaders/effects'))
+    const effectsDir = process.env.SHADE_EFFECTS_DIR
+    if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
+    baseUrl = await harness.acquireServer(0, root, effectsDir)
     browser = await launchShaderTestBrowser()
 })
 after(async () => {
@@ -91,7 +93,7 @@ for (const backend of ['webgl2', 'webgpu']) {
                     const canvas = document.createElement('canvas')
                     canvas.width = 16; canvas.height = 16
                     document.body.append(canvas)
-                    const renderer = new CanvasRenderer({ canvas, width: 16, height: 16, basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                    const renderer = new CanvasRenderer({ canvas, width: 16, height: 16, basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                     const entry = { canvas, renderer }
                     renderers.push(entry)
                     if (renderers.length === 1) await renderer.registerPortableEffect(definition, { capabilities: registry })

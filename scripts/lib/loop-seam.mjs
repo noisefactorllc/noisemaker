@@ -392,7 +392,6 @@ export async function measureLoopSeam(dsl, options = {}) {
     }
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
     process.env.SHADE_PROJECT_ROOT ??= root
-    process.env.SHADE_EFFECTS_DIR ??= path.join(root, 'shaders/effects')
     const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
     const run = {
         type: 'run', source: git(['rev-parse', 'HEAD']), dirty: git(['status', '--porcelain']) !== '',
@@ -405,6 +404,7 @@ export async function measureLoopSeam(dsl, options = {}) {
     let browser = sharedBrowser
     try {
         if (ownsSession) {
+            if (!process.env.SHADE_EFFECTS_DIR) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
             const harness = await import('../../vendor/shade-mcp/harness/index.js')
             releaseServer = harness.releaseServer
             baseUrl = await harness.acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
@@ -489,7 +489,8 @@ async function setUpProgram({ baseUrl, backend, width, height, dsl, effects, mes
             return adapter
         }
     }
-    const r = new CanvasRenderer({ canvas: document.querySelector('canvas'), width, height, basePath: `${baseUrl}/shaders`,
+    const r = new CanvasRenderer({ canvas: document.querySelector('canvas'), width, height, basePath: baseUrl,
+        useBundles: true, bundlePath: `${baseUrl}/effects`,
         preferWebGPU: backend === 'webgpu', onError: error => errors.push(error.message || String(error)) })
     const manifest = await r.loadManifest()
     const toLoad = Array.isArray(effects) && effects.length > 0 ? effects : Object.keys(manifest)

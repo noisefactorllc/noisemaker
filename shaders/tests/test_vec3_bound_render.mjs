@@ -23,9 +23,10 @@ const backends = selected ? [selected] : ['webgl2', 'webgpu']
 
 test('a vec3 with bound components renders as its evaluated vector', { timeout: 120000 }, async t => {
     process.env.SHADE_PROJECT_ROOT = root
-    process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+    const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
     const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-    const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+    const baseUrl = await acquireServer(undefined, root, effectsDir)
     let browser
     try {
         browser = await launchShaderTestBrowser()
@@ -41,7 +42,7 @@ test('a vec3 with bound components renders as its evaluated vector', { timeout: 
                     const result = await page.evaluate(async ({ baseUrl, backend }) => {
                         const { CanvasRenderer, compile } = await import(`${baseUrl}/shaders/src/index.js`)
                         const renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: 8, height: 8,
-                            basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                            basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                         const program = (tint) => `search synth, filter\n` +
                             `let sweep = osc(type: oscKind.saw, offset: 0.9)\n` +
                             `solid(color: [0.25, 0.25, 0.25]).grade(${tint}).write(o0)\nrender(o0)`

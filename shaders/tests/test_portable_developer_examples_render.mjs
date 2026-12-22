@@ -33,7 +33,8 @@ import { packagePortable } from '../../scripts/package-portable.mjs'
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const EXAMPLES_DIR = path.join(REPO_ROOT, 'shaders/portable/examples')
 process.env.SHADE_PROJECT_ROOT = REPO_ROOT
-process.env.SHADE_EFFECTS_DIR = path.join(REPO_ROOT, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 
 const SIZE = 64
 const BACKENDS = [
@@ -122,7 +123,7 @@ async function renderPresentedCase(browser, baseUrl, spec, target) {
             canvas.style.display = 'block'
             document.body.appendChild(canvas)
 
-            const renderer = new CanvasRenderer({ canvas, width: size, height: size, basePath: `${baseUrl}/shaders`, preferWebGPU })
+            const renderer = new CanvasRenderer({ canvas, width: size, height: size, basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU })
             window.__disposePresentedCase = () => renderer.dispose()
             const files = new Map(entries.map(([name, bytes]) => [name, new Uint8Array(bytes)]))
             const loaded = loadPortablePackage(files, { backend })
@@ -185,7 +186,7 @@ async function renderInPage({
     canvas.width = size
     canvas.height = size
     document.body.appendChild(canvas)
-    const renderer = new CanvasRenderer({ canvas, width: size, height: size, basePath: `${baseUrl}/shaders`, preferWebGPU })
+    const renderer = new CanvasRenderer({ canvas, width: size, height: size, basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU })
     if (builtinEffects && builtinEffects.length > 0) {
         await renderer.loadManifest()
         await renderer.loadEffects(builtinEffects)
@@ -314,7 +315,7 @@ async function runCase(browser, baseUrl, spec, target) {
 
 test('worked Portable examples and empty-directory author workflow render on WebGL2 and WebGPU', async t => {
     const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-    const baseUrl = await acquireServer(undefined, REPO_ROOT, process.env.SHADE_EFFECTS_DIR)
+    const baseUrl = await acquireServer(undefined, REPO_ROOT, effectsDir)
     let browser
     try {
         browser = await launchShaderTestBrowser()
@@ -688,6 +689,23 @@ test('worked Portable examples and empty-directory author workflow render on Web
             })
 
             const page = await browser.newPage({ viewport: { width: 128, height: 128 } })
+            let iframeRedirectHits = 0
+            let distEffectsHits = 0
+            await page.route('**/demo/shaders/index.html?package=1*', async route => {
+                const reqUrl = new URL(route.request().url())
+                if (reqUrl.searchParams.get('bundles') === '1') {
+                    await route.continue().catch(() => {})
+                    return
+                }
+                iframeRedirectHits++
+                reqUrl.searchParams.set('bundles', '1')
+                await route.fulfill({ status: 302, headers: { Location: reqUrl.toString() } }).catch(() => {})
+            })
+            await page.route('**/dist/effects/**', async route => {
+                const rel = new URL(route.request().url()).pathname.slice('/dist/effects/'.length)
+                distEffectsHits++
+                await route.continue({ url: `${baseUrl}/effects/${rel}` }).catch(() => {})
+            })
             const errors = []
             page.on('pageerror', err => errors.push(err.message))
             page.on('console', msg => {
@@ -703,6 +721,13 @@ test('worked Portable examples and empty-directory author workflow render on Web
                     const el = document.getElementById('status')
                     return el && el.className === 'success' && /Loaded/.test(el.textContent || '')
                 }, null, { timeout: 20000 })
+                const realmHandle = await page.$('iframe.portable-realm.active')
+                assert.ok(realmHandle, 'active portable-realm iframe exists')
+                const realmSearch = await (await realmHandle.contentFrame()).evaluate(() => location.search)
+                assert.equal(new URLSearchParams(realmSearch).get('package'), '1', 'iframe preserves package=1')
+                assert.equal(new URLSearchParams(realmSearch).get('bundles'), '1', 'iframe sees bundles=1 in location.search')
+                assert.ok(iframeRedirectHits > 0, 'package=1 iframe redirect interception exercised')
+                assert.ok(distEffectsHits > 0, '/dist/effects/** interception exercised')
 
                 const sampleCenter = () => page.evaluate(async () => {
                     const renderer = window.__portableCanvasRenderer

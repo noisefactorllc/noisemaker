@@ -22,7 +22,7 @@ async function renderAndMeasure(page, canvasAttrs) {
             canvas,
             width: 640,
             height: 360,
-            basePath: '/shaders'
+            basePath: '/dist', useBundles: true, bundlePath: '/dist/effects'
         })
         await renderer.loadManifest()
         await renderer.loadEffect('synth/noise')

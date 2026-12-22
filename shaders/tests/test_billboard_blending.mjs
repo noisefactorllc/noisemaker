@@ -9,9 +9,10 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 // premultiplied alpha OVER must converge to the original particle color instead.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 const captures = new Map()
 const failures = []
@@ -28,7 +29,7 @@ try {
         await page.evaluate(async ({ baseUrl, backend, size }) => {
             const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
             window.renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
-                basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
             await renderer.loadManifest()
             await renderer.loadEffects(['synth/solid', 'render/pointsEmit', 'render/pointsBillboardRender'])
         }, { baseUrl, backend, size })

@@ -127,7 +127,7 @@ export async function checkDla(page, baseUrl, backend) {
                 const canvas = document.createElement('canvas')
                 canvas.width = canvas.height = size
                 const r = new CanvasRenderer({ canvas, width: size, height: size,
-                    basePath: baseUrl + '/shaders', preferWebGPU: backend === 'webgpu' })
+                    basePath: baseUrl, useBundles: true, bundlePath: baseUrl + '/effects', preferWebGPU: backend === 'webgpu' })
                 try {
                     await r.loadManifest()
                     await r.loadEffects(['synth/noise', 'render/pointsEmit', 'points/dla', 'render/pointsRender', 'render/pointsBillboardRender'])

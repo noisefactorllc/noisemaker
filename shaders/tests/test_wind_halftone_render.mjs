@@ -42,8 +42,8 @@ process.on('exit', () => {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')
-const effectsDir = path.join(repoRoot, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effectsDir
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = repoRoot
 const { acquireServer, releaseServer } = await import(pathToFileURL(path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')).href)
 
@@ -160,7 +160,7 @@ const fixture = new Effect({ name:'Wind Fixture', namespace:'synth', func:'windF
   passes:[{name:'render',program:'fixture',inputs:{},outputs:{fragColor:'outputTex'}}] });
 fixture.shaders = { fixture: { glsl:${JSON.stringify(fixtureGlsl)}, wgsl:${JSON.stringify(fixtureWgsl)} } };
 const renderer = new CanvasRenderer({ canvas:document.getElementById('canvas'), width:${canvasWidth}, height:${canvasHeight},
-  basePath:'${baseUrl}/shaders', preferWebGPU:${preferWebGPU} });
+  basePath:'${baseUrl}', useBundles:true, bundlePath:'${baseUrl}/effects', preferWebGPU:${preferWebGPU} });
 await renderer.loadManifest();
 renderer.registerEffectsFromBundle({namespace:'synth',effects:{windFixture:fixture}});
 await renderer.loadEffects(['synth/solid','filter/wind','filter/halftone']);
@@ -188,7 +188,7 @@ async function backendRenders(browser, baseUrl, preferWebGPU, backend) {
         if (['warning', 'error'].includes(message.type())) messages.push(message.text())
     })
     page.on('pageerror', error => messages.push(error.message))
-    if (preferWebGPU) await page.goto(`${baseUrl}/shaders/effects/manifest.json`, { waitUntil: 'load' })
+    if (preferWebGPU) await page.goto(`${baseUrl}/effects/manifest.json`, { waitUntil: 'load' })
     await installHarness(page, baseUrl, preferWebGPU, width, height)
     messages.length = 0
     const result = {
@@ -289,7 +289,7 @@ async function main() {
     activeBrowser = browser
     try {
         const identityPage = await browser.newPage()
-        await identityPage.goto(`${baseUrl}/shaders/effects/manifest.json`, { waitUntil: 'load' })
+        await identityPage.goto(`${baseUrl}/effects/manifest.json`, { waitUntil: 'load' })
         const identity = await identityPage.evaluate(async () => {
             const gl = document.createElement('canvas').getContext('webgl2')
             const extension = gl?.getExtension('WEBGL_debug_renderer_info')
@@ -320,7 +320,7 @@ async function main() {
         const region = { offset: tileOffset, fullResolution: [width, height] }
         for (const [preferWebGPU, backend, full] of [[false, 'WebGL2', webgl], [true, 'WebGPU', webgpu]]) {
             const page = await browser.newPage({ viewport: { width: tileWidth, height: tileHeight } })
-            if (preferWebGPU) await page.goto(`${baseUrl}/shaders/effects/manifest.json`, { waitUntil: 'load' })
+            if (preferWebGPU) await page.goto(`${baseUrl}/effects/manifest.json`, { waitUntil: 'load' })
             await installHarness(page, baseUrl, preferWebGPU, tileWidth, tileHeight)
             const windTile = await render(page, windDsl('stagger', 'fromLeft'), backend, region)
             const dotTile = await render(page, monoDotDsl('#b0b0b0'), backend, region)

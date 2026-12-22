@@ -34,7 +34,8 @@ import { loadPortablePackage, packageFiles } from '../src/portable/package.js'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const packagesDir = path.join(root, 'shaders/tests/fixtures/portable/packages')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 
 const SIZE = 64
 const BACKENDS = [
@@ -226,7 +227,7 @@ async function renderInPage({ baseUrl, entries, backend, preferWebGPU, dsl, func
     canvas.width = size
     canvas.height = size
     document.body.appendChild(canvas)
-    const renderer = new CanvasRenderer({ canvas, width: size, height: size, basePath: `${baseUrl}/shaders`, preferWebGPU })
+    const renderer = new CanvasRenderer({ canvas, width: size, height: size, basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU })
     await renderer.registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders })
     await renderer.compile(dsl)
     renderer.stop()
@@ -315,7 +316,7 @@ test('the fixture packages load for each backend and keep every file byte for by
 
 test('the fixture packages render on WebGL2 and WebGPU', async t => {
     const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-    const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+    const baseUrl = await acquireServer(undefined, root, effectsDir)
     let browser
     try {
         browser = await launchShaderTestBrowser()

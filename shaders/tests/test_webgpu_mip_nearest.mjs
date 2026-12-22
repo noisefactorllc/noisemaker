@@ -4,17 +4,25 @@ import { resolve } from 'node:path'
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 process.env.SHADE_VIEWER_ROOT = root
-process.env.SHADE_VIEWER_PATH = '/demo/shaders/'
-process.env.SHADE_EFFECTS_DIR = resolve(root, 'shaders/effects')
+process.env.SHADE_VIEWER_PATH = '/demo/shaders/?bundles=1'
+if (!process.env.SHADE_EFFECTS_DIR) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_GLOBALS_PREFIX = '__noisemaker'
 process.env.SHADE_HEADLESS = '1'
 
 const { BrowserSession } = await import('../../vendor/shade-mcp/harness/index.js')
-const session = new BrowserSession({ backend: 'webgpu' })
+const session = new BrowserSession({ backend: 'webgpu', blankPage: true })
 await session.setup()
 try {
-    await session.setBackend('webgpu')
     const page = session.page
+    await page.route('**/dist/effects/**', async route => {
+        const rel = new URL(route.request().url()).pathname.slice('/dist/effects/'.length)
+        await route.continue({ url: `${session.baseUrl}/effects/${rel}` })
+    })
+    await page.goto(`${session.baseUrl}${process.env.SHADE_VIEWER_PATH}`, { waitUntil: 'networkidle' })
+    await page.waitForFunction(() => !!window.__noisemakerCanvasRenderer, null, { timeout: 120000 })
+    const viewerSearch = await page.evaluate(() => location.search)
+    assert.equal(new URLSearchParams(viewerSearch).get('bundles'), '1', 'demo page sees bundles=1 in location.search')
+    await session.setBackend('webgpu')
     await page.evaluate(() => {
         const editor = document.getElementById('dsl-editor')
         editor.value = 'search synth\nsolid(color: [0.2, 0.6, 0.9]).write(o0)\nrender(o0)'

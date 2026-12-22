@@ -1434,7 +1434,8 @@ export function buildList(options) {
     const qualified = new Set(reference?.cases ?? [])
     const canvas = fs.existsSync(canvasFile) ? readJson(canvasFile).baselines?.[gpu] ?? {} : {}
     const canvasSet = new Set(canvasCases())
-    const scripts = readJson(path.join(repoRoot, 'package.json')).scripts
+    const engineScripts = readJson(path.join(repoRoot, 'package.json')).scripts
+    const hub = process.env.NOISEMAKER_HUB_REPO
     const cases = [], skipped = []
     const add = (caseFile, id, source, edition, subject, assets = []) => {
         const pinCase = readJson(path.join(repoRoot, caseFile))
@@ -1485,6 +1486,10 @@ export function buildList(options) {
                 proves: 'the existing scene pin holds against its committed entry for the recording GPU' } })
     }
     for (const test of CORPUS_TESTS) {
+        // Hub suites run in the engine directory, but their commands belong to Hub.
+        const scripts = hub && fs.existsSync(path.join(hub, test.file))
+            ? readJson(path.join(hub, 'package.json')).scripts
+            : engineScripts
         cases.push({ id: test.id, case: test.file, comparison: ['test'], baselines: { test: `passes at ${W}` }, command: testCommand(scripts, test),
             record: { source: test.issue ? `noisemaker ${W} ${test.file}, the regression test of noisemaker issue #${test.issue}` : `noisemaker ${W} ${test.file}, with the migration fixture ${test.fixture}`,
                 edition: 'Noisemaker 1.x regression test, run on the 2.x line', engineBuild: W, dependencies: [], seeds: [], assets: test.fixture ? [test.fixture] : [], inputs: [],

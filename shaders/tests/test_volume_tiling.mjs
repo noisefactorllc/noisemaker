@@ -14,9 +14,10 @@ import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-at
 // must equal the untiled frame, byte for byte.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(undefined, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 const full = 64
 const tile = 32
@@ -46,7 +47,7 @@ try {
             if (['error', 'warning'].includes(message.type())) errors.push(message.text())
         })
         try {
-            await page.goto(`${baseUrl}/shaders/effects/manifest.json`)
+            await page.goto(`${baseUrl}/effects/manifest.json`)
             await page.setContent('<link rel="icon" href="data:,">')
             await page.evaluate(async ({ baseUrl, backend, effects }) => {
                 const { CanvasRenderer, computeProgramOverlap, computeClampedTileLayout } = await import(`${baseUrl}/shaders/src/index.js`)
@@ -58,7 +59,7 @@ try {
                     canvas.height = size
                     document.body.appendChild(canvas)
                     const renderer = new CanvasRenderer({ canvas, width: size, height: size,
-                        basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                        basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                     await renderer.loadManifest()
                     await renderer.loadEffects(effects)
                     return renderer

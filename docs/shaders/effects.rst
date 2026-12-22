@@ -1825,9 +1825,8 @@ parameter type, pass property, resource form, or capability contract must:
    ``shaders/tests/fixtures/portable/package-forms.json`` (and a rendered GPU
    test when the feature changes runtime behavior).
 
-Two permanent automated tests enforce this contract on every push:
-``shaders/tests/test_portable_schema.mjs`` fails if any built-in catalog
-declaration does not validate against the public schema, and
+Hub runs ``shaders/tests/test_portable_schema.mjs`` to check every built-in
+catalog declaration against the public schema. In Noisemaker,
 ``shaders/tests/test_portable_package.mjs`` fails if any public grammar entry
 lacks an independent non-catalog fixture. Breaking format changes require a
 new integer major ``version`` (Section 8.2).

@@ -25,7 +25,6 @@ import { join, resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
-const effectsDir = join(repoRoot, 'shaders/effects')
 
 const NAV_TIMEOUT_MS = 20_000
 const PIPELINE_TIMEOUT_MS = 30_000
@@ -129,7 +128,8 @@ const programKeys = (page) => page.evaluate(() => {
 
 async function main(argv = process.argv.slice(2)) {
     const { backend } = parseDefineRecompileArgs(argv)
-    process.env.SHADE_EFFECTS_DIR = effectsDir
+    const effectsDir = process.env.SHADE_EFFECTS_DIR
+    if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
     process.env.SHADE_PROJECT_ROOT = repoRoot
     let releaseServer = null
     let userDataDir = null
@@ -154,17 +154,31 @@ async function main(argv = process.argv.slice(2)) {
         })
 
         const page = ctx.pages()[0] || (await ctx.newPage())
+        let distEffectsHits = 0
+        await page.route('**/dist/effects/**', async route => {
+            const rel = new URL(route.request().url()).pathname.slice('/dist/effects/'.length)
+            distEffectsHits++
+            await route.continue({ url: `${baseUrl}/effects/${rel}` })
+        })
 
         const errors = []
         page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
         page.on('pageerror', err => errors.push(`pageerror: ${formatVal(err?.message ?? err)}`))
 
-        const url = buildViewerUrl(viewerBase, backend)
+        const url = `${buildViewerUrl(viewerBase, backend)}&bundles=1`
         await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS })
         await page.waitForFunction(
             () => window.__noisemakerRenderingPipeline != null,
             { timeout: PIPELINE_TIMEOUT_MS, polling: 50 }
         )
+        const viewerSearch = await page.evaluate(() => location.search)
+        if (new URLSearchParams(viewerSearch).get('bundles') !== '1') {
+            throw new Error(`Expected bundles=1 in location.search, got ${viewerSearch}`)
+        }
+        if (distEffectsHits === 0) {
+            throw new Error('Expected /dist/effects/** interception to serve split effects')
+        }
+        console.log(`bundles=1 confirmed; distEffectsHits=${distEffectsHits}`)
         await page.waitForFunction(
             () => (window.__noisemakerRenderingPipeline?.backend?.programs?.size ?? 0) > 0,
             { timeout: PIPELINE_TIMEOUT_MS, polling: 50 }

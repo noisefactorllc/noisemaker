@@ -31,7 +31,8 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 
 const opt = (flag, fallback) => {
     const i = process.argv.indexOf(flag)
@@ -173,7 +174,7 @@ const STATEFUL_PROGRAMS = [
 ]
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(undefined, root, effectsDir)
 
 async function runChromiumChecks() {
     console.log('=== Chromium WebGPU pixel-identity and single-step control ===')
@@ -205,7 +206,7 @@ async function runChromiumChecks() {
                 const canvas = document.createElement('canvas')
                 canvas.width = width
                 canvas.height = height
-                const r = new CanvasRenderer({ canvas, width, height, basePath: `${baseUrl}/shaders`, preferWebGPU: true })
+                const r = new CanvasRenderer({ canvas, width, height, basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: true })
                 await r.loadManifest()
                 const ids = extractEffectNamesFromDsl(gap383, r.manifest).map(e => e.effectId)
                 await r.loadEffects(ids)
@@ -261,7 +262,7 @@ async function runChromiumChecks() {
             const canvas = document.createElement('canvas')
             canvas.width = 256
             canvas.height = 256
-            const r = new CanvasRenderer({ canvas, width: 256, height: 256, basePath: `${baseUrl}/shaders`, preferWebGPU: true })
+            const r = new CanvasRenderer({ canvas, width: 256, height: 256, basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: true })
             await r.loadManifest()
             const allIds = [...new Set(stateful.flatMap(p => extractEffectNamesFromDsl(p.dsl, r.manifest).map(e => e.effectId)))]
             await r.loadEffects(allIds)
@@ -355,7 +356,7 @@ async function runWebKitSingleLaunch(kind, runIndex) {
 
             const renderer = new CanvasRenderer({
                 canvas, width: 64, height: 36,
-                basePath: `${baseUrl}/shaders`, preferWebGPU: true,
+                basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: true,
                 onError: err => errors.push(String(err?.message || err)),
             })
             await renderer.loadManifest()

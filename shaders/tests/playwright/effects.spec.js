@@ -243,7 +243,7 @@ test('demo renders all available effects without console errors', async ({ page 
   })
 
   // Navigate with backend query parameter if WGSL is requested
-  const url = useWGSL ? '/demo/shaders/?backend=wgsl' : '/demo/shaders/'
+  const url = useWGSL ? '/demo/shaders/?bundles=1&backend=wgsl' : '/demo/shaders/?bundles=1'
   await page.goto(url)
 
   await page.waitForFunction(() => {

@@ -37,8 +37,8 @@ import { fileURLToPath } from 'node:url'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effects = path.join(root, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effects
+const effects = process.env.SHADE_EFFECTS_DIR
+if (!effects) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
@@ -67,7 +67,7 @@ async function openRenderer(target = browser) {
     const warnings = []
     page.on('pageerror', (err) => pageErrors.push(err.message))
     page.on('console', (message) => { if (message.type() === 'warning') warnings.push(message.text()) })
-    await page.goto(`${base}/shaders/effects/manifest.json`)
+    await page.goto(`${base}/effects/manifest.json`)
     await page.setContent('<!doctype html><meta charset="utf-8"><div id="wrap"><canvas id="c"></canvas></div>')
     await page.evaluate(async ({ base, programs }) => {
         const { CanvasRenderer } = await import(`${base}/shaders/src/index.js`)
@@ -76,7 +76,7 @@ async function openRenderer(target = browser) {
             canvas: document.getElementById('c'),
             width: 64,
             height: 64,
-            basePath: `${base}/shaders`,
+            basePath: `${base}`, useBundles: true, bundlePath: `${base}/effects`,
             preferWebGPU: false,
             onError: (err) => doc.errors.push(err?.message || err?.code || String(err)),
             onContextRestored: () => { doc.restored++ },

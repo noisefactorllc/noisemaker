@@ -6,8 +6,8 @@ import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effects = path.join(root, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effects
+const effects = process.env.SHADE_EFFECTS_DIR
+if (!effects) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const base = await acquireServer(undefined, root, effects)
@@ -92,11 +92,11 @@ try {
         await page.route('**/favicon.ico', route => route.fulfill({ status: 204 }))
         page.on('pageerror', error => errors.push(error.message))
         page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
-        await page.goto(`${base}/shaders/effects/manifest.json`)
+        await page.goto(`${base}/effects/manifest.json`)
         await page.setContent(`<canvas id="canvas" width="8" height="8"></canvas>
 <script type="module">
 import { CanvasRenderer } from '${base}/shaders/src/index.js';
-const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:8,height:8,basePath:'${base}/shaders',preferWebGPU:${gpu}});
+const renderer = new CanvasRenderer({canvas:document.getElementById('canvas'),width:8,height:8,basePath:'${base}',useBundles:true,bundlePath:'${base}/effects',preferWebGPU:${gpu}});
 await renderer.loadManifest(); await renderer.loadEffects(['synth/solid','mixer/alphaMask','mixer/blendMode','filter/invert','filter/tint']);
 window.capture = async ({dsl, textureInputs = []}) => {
     await renderer.compile('search synth, mixer, filter\\n' + dsl + '\\nrender(o0)');

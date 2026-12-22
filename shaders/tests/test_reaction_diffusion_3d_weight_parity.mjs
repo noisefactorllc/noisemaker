@@ -22,8 +22,8 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const effects = path.join(root, 'shaders/effects')
-process.env.SHADE_EFFECTS_DIR = effects
+const effects = process.env.SHADE_EFFECTS_DIR
+if (!effects) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 process.env.SHADE_PROJECT_ROOT = root
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
@@ -147,7 +147,7 @@ try {
                 canvas: document.createElement('canvas'),
                 width: size,
                 height: size,
-                basePath: `${base}/shaders`,
+                basePath: `${base}`, useBundles: true, bundlePath: `${base}/effects`,
                 preferWebGPU: backend === 'webgpu',
                 onError: e => { throw e },
             })

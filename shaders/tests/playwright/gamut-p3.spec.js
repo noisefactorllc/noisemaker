@@ -30,7 +30,7 @@ async function readBack(page, { preferWebGPU, declared }) {
         const { CanvasRenderer } = await import('/shaders/src/index.js')
         const { displayP3ToSrgb } = await import('/shaders/src/runtime/display-p3-conversion.js')
         const canvas = document.getElementById('c')
-        const renderer = new CanvasRenderer({ canvas, width: 8, height: 4, basePath: '/shaders', preferWebGPU, colorOutput: 'display-p3' })
+        const renderer = new CanvasRenderer({ canvas, width: 8, height: 4, basePath: '/dist', useBundles: true, bundlePath: '/dist/effects', preferWebGPU, colorOutput: 'display-p3' })
         await renderer.loadManifest()
         await renderer.loadEffect('synth/solid')
         await renderer.compile(dsl)

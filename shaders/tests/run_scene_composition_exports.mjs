@@ -380,7 +380,7 @@ async function main() {
                 canvas,
                 width: W,
                 height: H,
-                basePath: '/shaders',
+                basePath: '/dist', useBundles: true, bundlePath: '/dist/effects',
                 preferWebGPU: backend === 'webgpu',
                 onError: (err) => gpuErrors.push(err?.message || String(err))
             })

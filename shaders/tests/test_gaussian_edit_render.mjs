@@ -7,7 +7,8 @@ import { camera, drawOrder, sample } from './helpers/gaussian-oracle.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
 const program = `search synth, render
@@ -28,7 +29,7 @@ async function exercise({ backend, program, points, moved, camera }) {
     const { check, checkLive, trackHandles, read } = await import('/shaders/tests/helpers/gaussian-render.mjs')
     const renderer = new nm.CanvasRenderer({
         canvas: document.createElement('canvas'), width: 64, height: 64,
-        basePath: location.origin + '/shaders', preferWebGPU: backend === 'webgpu',
+        basePath: location.origin, useBundles: true, bundlePath: location.origin + '/effects', preferWebGPU: backend === 'webgpu',
         onError: error => console.error(error.message ?? String(error))
     })
     try {
@@ -301,7 +302,7 @@ function checkOracle(images, backend) {
 }
 
 test('Gaussian center-routes, object-covariance, frozen-views and replacement-budget', async () => {
-    const url = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+    const url = await acquireServer(0, root, effectsDir)
     let browser
     try {
         browser = await launchShaderTestBrowser()

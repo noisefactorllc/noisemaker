@@ -6,7 +6,9 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 import { acquireServer, releaseServer } from '../../vendor/shade-mcp/harness/index.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const url = await acquireServer(0, root, path.join(root, 'shaders/effects'))
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
+const url = await acquireServer(0, root, effectsDir)
 
 // Reflect around the outer edges of the first and last pixels.
 function mirror(x, size) {
@@ -18,7 +20,7 @@ async function checkWrap(page, backend, width, height, reflection) {
     const frames = await page.evaluate(async ({ url, backend, width, height, shift }) => {
         const { CanvasRenderer } = await import(url + '/shaders/src/renderer/canvas.js')
         const renderer = new CanvasRenderer({
-            canvas: document.createElement('canvas'), width, height, basePath: url + '/shaders',
+            canvas: document.createElement('canvas'), width, height, basePath: url, useBundles: true, bundlePath: url + '/effects',
             preferWebGPU: backend === 'webgpu', onError: error => { throw error },
         })
         try {

@@ -212,7 +212,7 @@ async function testCase(browser, port, backend, scene) {
 }
 
 async function testMainDemoSceneProgram(browser, port) {
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1`
   console.log('\n--- Testing scene program in main demo ---')
 
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
@@ -275,7 +275,7 @@ async function testMainDemoSceneProgram(browser, port) {
 
 async function testFlatPlanarReflection(browser, port, backendName, shape = 'sphere') {
   const backendQuery = backendName === 'webgpu' ? 'wgsl' : 'glsl'
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`
   const sceneName = `flat planar ${shape} reflection`
   const reflectedMesh = shape === 'box'
     ? '  mesh("box", size: [1.5, 1.5, 1.5], pos: [0, 0.75, 0])'
@@ -484,7 +484,7 @@ render(o0)`)
 
 async function testRoughMaterialReflectionStability(browser, port, backendName) {
   const backendQuery = backendName === 'webgpu' ? 'wgsl' : 'glsl'
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`
   console.log(`\n--- Testing rough material reflection stability on ${backendName.toUpperCase()} ---`)
 
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
@@ -606,7 +606,7 @@ render(o0)`)
 
 async function testRoughMetalEnvironmentLighting(browser, port, backendName) {
   const backendQuery = backendName === 'webgpu' ? 'wgsl' : 'glsl'
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`
   console.log(`\n--- Testing rough-metal environment lighting on ${backendName.toUpperCase()} ---`)
 
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
@@ -756,7 +756,7 @@ render(o0)`)
 }
 
 async function testMaterialsLabOscillatorAnimation(browser, port) {
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=glsl`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=glsl`
   console.log('\n--- Testing Materials Lab osc() animation ---')
 
   const context = await browser.newContext({ viewport: { width: 1024, height: 1024 } })
@@ -916,7 +916,7 @@ async function readLitColor(page) {
 
 async function litColorFor(browser, port, backendName) {
   const backendQuery = backendName === 'webgpu' ? 'wgsl' : 'glsl'
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
   const page = await context.newPage()
   try {
@@ -1062,7 +1062,7 @@ async function loadVolumeScene(page, volumeY, mode = 'smooth') {
 
 async function testVolumeScene(browser, port, backendName) {
   const backendQuery = backendName === 'webgpu' ? 'wgsl' : 'glsl'
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`
   const sceneName = 'volume() in the scene G-buffer'
   console.log(`\n--- Testing ${sceneName} on ${backendName.toUpperCase()} ---`)
 
@@ -1123,7 +1123,7 @@ async function testVolumeScene(browser, port, backendName) {
 
 async function volumeLitColorFor(browser, port, backendName) {
   const backendQuery = backendName === 'webgpu' ? 'wgsl' : 'glsl'
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
   const page = await context.newPage()
   try {
@@ -1285,7 +1285,7 @@ const VOXEL_PARITY_CEILING = 7
  */
 async function testVoxelVolumeScene(browser, port, backendName) {
   const backendQuery = backendName === 'webgpu' ? 'wgsl' : 'glsl'
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`
   const sceneName = 'volume(mode: "voxel") in the scene G-buffer'
   console.log(`\n--- Testing ${sceneName} on ${backendName.toUpperCase()} ---`)
 
@@ -1392,7 +1392,7 @@ async function testVoxelVolumeScene(browser, port, backendName) {
 
 async function voxelLitColorFor(browser, port, backendName) {
   const backendQuery = backendName === 'webgpu' ? 'wgsl' : 'glsl'
-  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`
+  const url = `http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
   const page = await context.newPage()
   try {
@@ -1537,7 +1537,7 @@ async function testVolumeNearPlaneReject(browser, port) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
     const page = await context.newPage()
     try {
-      await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`,
+      await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`,
         { waitUntil: 'domcontentloaded', timeout: 15000 })
       await page.locator('#app-container').waitFor({ state: 'visible', timeout: 30000 })
       await loadSceneSource(page, nearPlaneVolumeScene(0.01))
@@ -1693,7 +1693,7 @@ async function testVolumeInPlanarReflection(browser, port, backendName) {
   const fail = (reason, metrics) => ({ scene: sceneName, backend: backendName, status: 'fail', reason, metrics, errors })
 
   try {
-    await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`,
+    await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`,
       { waitUntil: 'domcontentloaded', timeout: 15000 })
     await page.locator('#app-container').waitFor({ state: 'visible', timeout: 30000 })
 
@@ -1805,7 +1805,7 @@ async function testVolumeInReflectionProbe(browser, port) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
     const page = await context.newPage()
     try {
-      await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`,
+      await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`,
         { waitUntil: 'domcontentloaded', timeout: 15000 })
       await page.locator('#app-container').waitFor({ state: 'visible', timeout: 30000 })
       await loadSceneSource(page, probeVolumeScene(false))
@@ -1940,7 +1940,7 @@ async function testVolumeSamplingConvention(browser, port) {
     const context = await browser.newContext({ viewport: { width: 1200, height: 800 } })
     const page = await context.newPage()
     try {
-      await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`,
+      await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`,
         { waitUntil: 'domcontentloaded', timeout: 15000 })
       await page.locator('#app-container').waitFor({ state: 'visible', timeout: 30000 })
       await loadSceneSource(page, CENTRED_VOLUME_SCENE)
@@ -2308,7 +2308,7 @@ async function testSceneTileStitch(browser, port, backendName) {
   let exact
   let withSSAO
   try {
-    await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`,
+    await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`,
       { waitUntil: 'domcontentloaded', timeout: 15000 })
     await page.locator('#app-container').waitFor({ state: 'visible', timeout: 30000 })
 
@@ -2536,7 +2536,7 @@ async function testSceneCubemapExport(browser, port, backendName) {
 
   let measured
   try {
-    await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?backend=${backendQuery}`,
+    await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`,
       { waitUntil: 'domcontentloaded', timeout: 15000 })
     await page.locator('#app-container').waitFor({ state: 'visible', timeout: 30000 })
     await loadSceneSource(page, CUBE_EXPORT_SCENE)

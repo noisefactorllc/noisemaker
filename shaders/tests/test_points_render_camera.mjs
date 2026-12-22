@@ -18,9 +18,10 @@ const captures = new Map()
 const width = 160, height = 144
 const aspect = width / height
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+const baseUrl = await acquireServer(0, root, effectsDir)
 const browser = await launchShaderTestBrowser()
 
 function occupied(pixels) {
@@ -58,7 +59,7 @@ try {
         await page.evaluate(async ({ baseUrl, backend, width, height }) => {
             const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
             window.pointsCamera = new CanvasRenderer({ canvas: document.querySelector('canvas'), width, height,
-                basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
             await pointsCamera.loadManifest()
             await pointsCamera.loadEffects(['synth/solid', 'synth/testPattern', 'render/pointsEmit',
                 'points/heightGrid', 'render/pointsRender', 'render/pointsBillboardRender'])
@@ -202,7 +203,7 @@ try {
                 const actualBackend = await stitchPage.evaluate(async ({ baseUrl, backend, w, h, offset, dsl, full }) => {
                     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
                     window.stitchRenderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: w, height: h,
-                        basePath: `${baseUrl}/shaders`, preferWebGPU: backend === 'webgpu' })
+                        basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                     const r = window.stitchRenderer
                     await r.loadManifest()
                     await r.loadEffects(['synth/solid', 'render/pointsEmit', 'render/pointsRender', 'render/pointsBillboardRender'])

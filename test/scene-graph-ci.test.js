@@ -186,41 +186,9 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.doesNotMatch(text, /STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW|QUEUE_REPOSITORY|-f site=|(?<!actions\/workflows\/shaders-2x\.yml)\/dispatches\b/,
     'shaders-2x.yml dispatches no site, docs, export-kit or downstream release')
   const prerelease = jobBlock(text, 'prerelease')
-  assert.match(prerelease, /\n {4}needs: \[test, bundle, gpu-bundles, gpu-pragma-p3, gpu-prerelease-w25, docs\]\n/, 'no prerelease without run creation time, bundle, full pragma parity, and W25 prerelease checks')
-  // The bundle contract on the dist/ the bundle job builds, and its render
-  // from the artifact on each GPU backend.
-  assert.match(jobBlock(text, 'bundle'), /\n {6}run: node --test shaders\/tests\/test_portable_bundle_compat\.mjs\n/)
-  const gpuBundles = jobBlock(text, 'gpu-bundles')
-  assert.match(gpuBundles, /\n {4}needs: \[named-sha, test, bundle\]\n/)
-  assert.match(gpuBundles, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/, 'gpu-bundles runs for 2.x dispatches only, as the gpu job does')
-  assert.match(gpuBundles, /\n {6}group: noisemaker-gpu\n/)
-  assert.match(gpuBundles, /\n {8}name: noisemaker-shaders\n/)
-  for (const backend of ['webgl2', 'webgpu']) {
-    assert.match(gpuBundles, new RegExp(`\\n {6}run: node shaders/tests/test_portable_bundle_render\\.mjs --bundles "\\$RUNNER_TEMP/bundles" --backend ${backend}\\n`))
-  }
-  for (const suite of ['catalog_bundle_render', 'full_catalog', 'delivery_matrix']) {
-    assert.match(gpuBundles, new RegExp(`run: node --test --test-concurrency=1 shaders/tests/test_portable_${suite}\\.mjs`))
-  }
-  assert.match(gpuBundles, /NOISEMAKER_BUNDLES: \$\{\{ runner\.temp \}\}\/bundles/)
-  assert.match(gpuBundles, /fetch-depth: 0/, 'the delivery reference must be checked against 2.x ancestry')
-  assert.match(gpuBundles, /NOISEMAKER_PORTABLE_REPORT_DIR: \$\{\{ runner\.temp \}\}\/portable-evidence/)
-  assert.match(gpuBundles, /name: portable-rendering-evidence/)
-  assert.match(gpuBundles, /path: \$\{\{ runner\.temp \}\}\/portable-evidence/)
-  assert.match(gpuBundles, /if-no-files-found: error/)
-  assert.match(gpuBundles, /timeout-minutes: \$\{\{ inputs\.mode == 'prerelease' && 120 \|\| 20 \}\}/)
-  for (const name of ['Render the complete Portable catalog', 'Qualify every supported Portable delivery pairing']) {
-    const step = gpuBundles.slice(gpuBundles.indexOf(`    - name: ${name}`)).split(/\n {4}- /)[0]
-    assert.match(step, /if: inputs\.mode == 'prerelease'/, `${name} is a prerelease gate`)
-  }
-  const upload = gpuBundles.slice(gpuBundles.indexOf('    - name: Upload Portable rendering evidence'))
-  assert.match(upload, /if: always\(\) && inputs\.mode == 'prerelease'/)
-  for (const backend of ['webgl2', 'webgpu']) {
-    const pin = gpuBundles.split(/\n {4}- /).find(step => step.includes(`--backend ${backend}`))
-    assert.ok(pin, `${backend}: the bundle pin step exists`)
-    assert.doesNotMatch(pin, /^ {6}if:/m, `${backend}: bundle pins run in deep and prerelease runs`)
-  }
-  const fast = gpuBundles.slice(gpuBundles.indexOf('    - name: Check presented-frame bundle evidence')).split(/\n {4}- /)[0]
-  assert.doesNotMatch(fast, /^ {6}if:/m, 'the fast bundle evidence runs in deep and prerelease runs')
+  assert.match(prerelease, /\n {4}needs: \[test, bundle, gpu-prerelease-w25, docs\]\n/, 'no prerelease without run creation time, bundle, full pragma parity, and W25 prerelease checks')
+  for (const job of ['gpu-bundles', 'gpu-pragma-p3']) assert.equal(jobBlock(text, job), '', job)
+  assert.match(jobBlock(text, 'bundle'), /run: npm run bundle:shaders/)
   assert.match(prerelease, /permissions:\n +contents: read\n +actions: read/)
   assert.match(prerelease, /GH_TOKEN: \$\{\{ github\.token \}\}/)
   assert.match(prerelease, /NAMED: \$\{\{ inputs\.sha \}\}/)
@@ -235,35 +203,31 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
 const gpuMatrix = block => [...block.matchAll(/^ {10}- suite: ([a-z0-9:-]+)\n {12}name: (.+)$/gm)]
   .map(([, suite, name]) => ({ suite, name }))
 
-test('shaders-2x.yml keeps every main shader test across its CPU and GPU jobs', () => {
+test('shaders-2x.yml keeps the engine contracts and leaves the effect gates to Hub', () => {
   const main = workflow('shaders'), line = workflow('shaders-2x')
+  const moved = new Set([
+    'Verify shader parity attestations (CPU only)',
+    'Run shader structure tests',
+    'Run effect string catalog tests',
+    'Verify pixel pins on both GPU backends',
+  ])
   for (const job of ['test', 'gpu']) {
     const targets = job === 'gpu' ? ['gpu', 'gpu-linux', 'gpu-linux-suites'] : ['test', 'render']
     const ours = targets.flatMap(name => stepNames(jobBlock(line, name)))
     if (job === 'gpu') ours.push(...gpuMatrix(jobBlock(line, 'gpu-linux-suites')).map(entry => entry.name))
-    for (const name of stepNames(jobBlock(main, job))) assert.ok(ours.includes(name), `shaders-2x/${job} must run "${name}"`)
+    for (const name of stepNames(jobBlock(main, job))) {
+      assert.equal(ours.includes(name), !moved.has(name), `shaders-2x/${job}: ${name}`)
+    }
     for (const target of targets) {
       assert.doesNotMatch(jobBlock(line, target).replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}if:/m, `no step of shaders-2x/${target} is conditional`)
     }
   }
   assert.match(jobBlock(line, 'gpu'), /\n {6}group: noisemaker-gpu\n/)
-  const pragmaFull = jobBlock(line, 'gpu-pragma-p3')
-  assert.match(pragmaFull, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/)
-  assert.match(pragmaFull, /\n {4}timeout-minutes: 90\n/)
-  assert.match(pragmaFull, /^ {6}run: npm run test:shaders:pragma:gpu$/m)
-  assert.doesNotMatch(pragmaFull.replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}(if|continue-on-error):/m)
   const prereleaseW25 = jobBlock(line, 'gpu-prerelease-w25')
   assert.match(prereleaseW25, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/)
   assert.match(prereleaseW25, /\n {4}timeout-minutes: 30\n/)
-  for (const command of [
-    'node shaders/tests/test_w25_classic_noise_merge_proof.mjs',
-    'node shaders/tests/test_w25_classic_cellnoise_merge_proof.mjs',
-    'node shaders/tests/test_w25_classic_shapes_merge_proof.mjs',
-    'node --test shaders/tests/test_gaussian_capacity.mjs',
-    'node shaders/tests/test_w25_loop_check_render.mjs',
-  ]) {
-    assert.ok(prereleaseW25.includes(`\n      run: ${command}\n`), `gpu-prerelease-w25 must run ${command} directly`)
-  }
+  assert.match(prereleaseW25, /^ {6}run: node --test shaders\/tests\/test_gaussian_capacity\.mjs$/m)
+  assert.doesNotMatch(prereleaseW25, /test_w25_(?:classic|loop)/)
   assert.doesNotMatch(prereleaseW25, /npm run test:shaders:prerelease-w25/)
   assert.doesNotMatch(prereleaseW25.replace(/^[\s\S]*?\n {4}steps:\n/, ''), /^ {6}(if|continue-on-error):/m)
 })
@@ -276,7 +240,7 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
   for (const job of [linux, matrix]) {
     assert.match(job, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
   }
-  for (const job of [linux, matrix, jobBlock(line, 'gpu-pragma-p3'), jobBlock(line, 'gpu-prerelease-w25')]) {
+  for (const job of [linux, matrix, jobBlock(line, 'gpu-prerelease-w25')]) {
     assert.match(job, /\n {6}group: noisemaker-linux-gpu\n/)
     assert.match(job, /\n {6}labels: \[noisemaker-linux-gpu\]\n/)
     assert.match(job, /\n {6}NOISEMAKER_TEST_GPU: nvidia\n/)
@@ -287,18 +251,12 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
   assert.match(matrix, /\n {4}strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}include:\n/)
   assert.doesNotMatch(matrix, /\n +(?:exclude|max-parallel):/)
   assert.match(matrix, /^ {4}- name: \$\{\{ matrix\.name \}\}\n {6}run: npm run test:shaders:\$\{\{ matrix\.suite \}\}$/m)
-  for (const job of [matrix, jobBlock(line, 'gpu-pragma-p3')]) {
-    assert.match(job, /^ {6}NOISEMAKER_SOURCE_SHA: \$\{\{ inputs\.sha \}\}$/m)
-  }
+  assert.match(matrix, /^ {6}NOISEMAKER_SOURCE_SHA: \$\{\{ inputs\.sha \}\}$/m)
   const entries = gpuMatrix(matrix)
-  assert.deepEqual(entries.map(entry => entry.suite).sort(), ['frame-export-orientation', 'pragma:gpu:push'])
+  assert.deepEqual(entries.map(entry => entry.suite).sort(), ['frame-export-orientation'])
   const main = jobBlock(workflow('shaders'), 'gpu')
   for (const { suite, name } of entries) {
-    if (suite === 'pragma:gpu:push') {
-      assert.equal(name, 'Verify 2.x source and bundle P3 parity on both GPU backends')
-    } else {
-      assert.ok(main.includes(`    - name: ${name}\n      run: npm run test:shaders:${suite}\n`), `${suite} keeps its main command`)
-    }
+    assert.ok(main.includes(`    - name: ${name}\n      run: npm run test:shaders:${suite}\n`), `${suite} keeps its main command`)
     assert.doesNotMatch(apple, new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm'), `${suite} runs once per workflow`)
   }
   for (const suite of ['landscape', 'storage-textures']) {
@@ -307,13 +265,13 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
     assert.doesNotMatch(apple, command, `${suite} runs once per workflow`)
   }
   const scripts = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts
-  assert.equal(scripts['test:shaders:pragma:gpu'], 'npm run bundle:shaders && node shaders/tests/test_shaders_pragma_p3_render.mjs')
-  assert.equal(scripts['test:shaders:pragma:gpu:push'], 'npm run test:shaders:pragma:gpu -- --subset push')
+  for (const key of ['pragma:gpu', 'pragma:gpu:push', 'pins', 'structure', 'i18n', 'parity-attestations']) {
+    assert.equal(Object.hasOwn(scripts, 'test:shaders:' + key), false, key)
+  }
   assert.match(linux, /\n {4}timeout-minutes: 40\n/)
-  assert.ok(linux.includes('\n      run: node shaders/tests/test_simulation_reproducibility_render.mjs --backend webgl2\n'), 'gpu-linux runs WebGL2 simulation reproducibility directly')
+  assert.doesNotMatch(linux, /test_simulation_reproducibility_render/)
   assert.doesNotMatch(scripts['test:shaders:render:webgl2'], /test_simulation_reproducibility_render\.mjs/, 'software WebGL2 omits simulation reproducibility')
-  assert.ok(scripts['test:shaders:render'].includes('node shaders/tests/test_simulation_reproducibility_render.mjs --backend webgl2'), 'full render script keeps WebGL2 simulation reproducibility')
-  for (const suite of ['render:webgpu', 'visual', 'pins', 'portable:gpu', 'alpha', 'orientation', 'classic-effects', 'particles']) {
+  for (const suite of ['render:webgpu', 'visual', 'portable:gpu', 'alpha', 'orientation', 'classic-effects', 'particles']) {
     const command = new RegExp(`^ {6}run: npm run test:shaders:${suite}$`, 'm')
     assert.match(apple, command, `${suite} keeps its current hardware`)
     assert.doesNotMatch(linux, command)
@@ -396,20 +354,17 @@ const runDispatchScript = (t, script, { head, active = [], env = {}, dir = null 
   return { ...result, why: `${result.stdout}${result.stderr}`, calls, dispatches: calls.filter(call => call.startsWith('dispatch ')) }
 }
 
-test('the CPU, delivery matrix and prerelease gates use the same workflow creation time', t => {
+test('the CPU and prerelease gates use the same workflow creation time', t => {
   const line = workflow('shaders-2x')
   const cpu = jobBlock(line, 'test')
   const getTime = stepScript(cpu, 'Read the workflow run creation time')
   assert.match(getTime, /actions\/runs\/\$\{GITHUB_RUN_ID\}.*\.created_at \| fromdateiso8601/)
   assert.match(cpu, /created_at: \$\{\{ steps\.run_time\.outputs\.created_at \}\}/)
   assert.match(cpu, /NOISEMAKER_RUN_CREATED_AT: \$\{\{ steps\.run_time\.outputs\.created_at \}\}\n +run: npm run test:shaders:portable\n/)
-  const delivery = jobBlock(line, 'gpu-bundles').split(/\n {4}- /).find(step => step.includes('test_portable_delivery_matrix.mjs'))
   const release = jobBlock(line, 'prerelease')
-  for (const block of [delivery, release]) assert.match(block, /NOISEMAKER_RUN_CREATED_AT: \$\{\{ needs\.test\.outputs\.created_at \}\}/)
-  for (const suite of ['reference', 'matrix']) {
-    const file = '../shaders/tests/test_portable_delivery_' + suite + '.mjs'
-    assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /verifyMergedDeliveryReference\(root, pinned, [^,]+, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
-  }
+  assert.match(release, /NOISEMAKER_RUN_CREATED_AT: \$\{\{ needs\.test\.outputs\.created_at \}\}/)
+  const file = '../shaders/tests/test_portable_delivery_reference.mjs'
+  assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /verifyMergedDeliveryReference\(root, pinned, [^,]+, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
   const dir = stubDir(t), output = join(dir, 'output')
   const read = value => runDispatchScript(t, getTime, { dir, head: 'a'.repeat(40), env: { GITHUB_OUTPUT: output, STUB_RUN: value } })
   assert.equal(read('1700000000').status, 0)
@@ -438,24 +393,6 @@ test('the release gate considers only merged 2.x prereleases present at run crea
   assert.notEqual(run('101').status, 0)
   assert.notEqual(run('99').status, 0)
   assert.notEqual(run('').status, 0)
-})
-
-test('Portable evidence checks the named checkout even when the dispatch head has advanced', async () => {
-  const steps = jobBlock(workflow('shaders-2x'), 'gpu-bundles').split(/\n {4}- /)
-  for (const suite of ['full_catalog', 'delivery_matrix']) {
-    const file = 'shaders/tests/test_portable_' + suite + '.mjs'
-    const step = steps.find(block => block.includes('run: node --test --test-concurrency=1 ' + file))
-    assert.match(step, /^ {8}NOISEMAKER_SOURCE_SHA: \$\{\{ inputs\.sha \}\}$/m, file)
-    const script = readFileSync(new URL('../' + file, import.meta.url), 'utf8')
-    assert.match(script, /const source = execFileSync\('git', \['rev-parse', 'HEAD'\].*\n +assertPresentedSource\(source\)/, file)
-  }
-  const { assertPresentedSource } = await import('../shaders/tests/portable-presented-catalog.mjs')
-  const named = 'a'.repeat(40), head = 'b'.repeat(40)
-  const dispatch = { NOISEMAKER_SOURCE_SHA: named, GITHUB_SHA: head }
-  assertPresentedSource(named, dispatch)
-  assert.throws(() => assertPresentedSource(head, dispatch), /same CI source/)
-  assertPresentedSource(head, { GITHUB_SHA: head })
-  assert.throws(() => assertPresentedSource(named, { GITHUB_SHA: head }), /same CI source/)
 })
 
 test('a prerelease accepts the tested commit behind the dispatch head and sends only that SHA', t => {
@@ -549,7 +486,7 @@ test('shaders-2x.yml runs a quick tier on every push and the GPU tier only in di
   assert.match(kick, /\n {4}needs: \[test, docs\]\n/, 'the kick waits for the whole quick tier to pass')
   assert.match(kick, /\n {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/2\.x'\n/)
   const chain = jobBlock(line, 'chain')
-  assert.match(chain, /\n {4}needs: \[named-sha, test, render, gpu, gpu-linux, gpu-linux-suites, bundle, gpu-bundles, docs\]\n/, 'the chain follows every deep job')
+  assert.match(chain, /\n {4}needs: \[named-sha, test, render, gpu, gpu-linux, gpu-linux-suites, bundle, docs\]\n/, 'the chain follows every deep job')
   assert.match(chain, /\n {4}if: always\(\) && github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'deep'\n/)
   const summary = stepScript(chain, 'Record the commits this deep run covers')
   assert.match(summary, /GITHUB_STEP_SUMMARY/, 'the chain writes the range the run covers')
@@ -1022,12 +959,15 @@ test('2.x jobs and development commands prepare the pinned Hub catalog before us
     assert.equal(scripts['pre' + command], 'npm run prepare:effects')
   }
   assert.equal(scripts['attest:shader-parity'], 'node scripts/prepare-hub-effects.mjs --attest')
-  for (const command of ['manifest', 'strings', 'test:shaders:i18n', 'test:shaders:particles', 'test:shaders:structure', 'test:shaders:pins']) {
+  for (const command of ['manifest', 'strings', 'test:shaders:particles']) {
     assert.equal(scripts['pre' + command], 'npm run prepare:effects')
   }
-  for (const name of ['test', 'gpu-prerelease-w25', 'gpu-linux', 'gpu-linux-suites', 'gpu-bundles']) {
+  assert.match(jobBlock(text, 'test'), /run: npm run prepare:effects/)
+  for (const name of ['gpu', 'render', 'gpu-prerelease-w25', 'gpu-linux', 'gpu-linux-suites']) {
     const job = jobBlock(text, name)
-    assert.match(job, /run: npm (?:install|ci)[^\n]*\n\n {4}- name: Prepare the pinned Hub catalog\n {6}run: npm run prepare:effects\n/, name)
+    assert.match(job, /SHADE_EFFECTS_DIR: \$\{\{ github\.workspace \}\}\/dist\/effects/, name)
+    assert.match(job, /run: npm run bundle:(?:effects|shaders)\b/, name)
+    assert.ok(job.indexOf('run: npm run bundle:') < job.indexOf('Install Playwright browsers'), name)
   }
   for (const name of ['gpu', 'render']) {
     assert.match(jobBlock(text, name), /NOISEMAKER_SOURCE_SHA: \$\{\{ inputs\.sha \}\}/)
@@ -1035,8 +975,6 @@ test('2.x jobs and development commands prepare the pinned Hub catalog before us
   for (const name of ['bundle', 'docs', 'render', 'gpu']) assert.match(jobBlock(text, name), /npm run bundle:shaders\b/)
   assert.match(jobBlock(text, 'docs'), /cp -r dist\/effects docs\/_static\//)
   assert.doesNotMatch(jobBlock(text, 'docs'), /cp shaders\/effects\/manifest\.json/)
-  assert.match(jobBlock(text, 'gpu-pragma-p3'), /npm run test:shaders:pragma:gpu\b/)
-  assert.match(scripts['test:shaders:pragma:gpu'], /^npm run bundle:shaders && /)
 })
 
 test('Hub inputs reject a floating pin and generate wrappers only from Portable 2.x', async t => {

@@ -143,9 +143,10 @@ for (const backend of ['webgl2', 'webgpu']) {
 test('scene composition on WebGL2 and WebGPU', async t => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
     process.env.SHADE_PROJECT_ROOT = root
-    process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+    const effectsDir = process.env.SHADE_EFFECTS_DIR
+    if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
     const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
-    const url = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+    const url = await acquireServer(0, root, effectsDir)
     let browser
     const captures = []
     try {

@@ -7,6 +7,9 @@ import assert from 'node:assert/strict'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { startPortableViewerServer } from '../../scripts/lib/portable-viewer-server.mjs'
 
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
+
 async function canvasState(page) {
     return page.evaluate(() => {
         const canvas = document.getElementById('canvas')
@@ -24,14 +27,15 @@ async function canvasState(page) {
 }
 
 test('the demo sizes its canvas to its layout on each backend, and follows a resize', async () => {
-    const { server, origin } = await startPortableViewerServer()
+    const { server, origin } = await startPortableViewerServer({ effectsDir })
     const browser = await launchShaderTestBrowser()
     try {
         for (const backend of ['glsl', 'wgsl']) {
             const page = await browser.newPage({ viewport: { width: 900, height: 700 } })
             const errors = []
             page.on('pageerror', error => errors.push(error.message))
-            await page.goto(`${origin}/demo/shaders/index.html?backend=${backend}`)
+            await page.goto(`${origin}/demo/shaders/index.html?backend=${backend}&bundles=1`)
+            assert.equal(new URLSearchParams(await page.evaluate(() => location.search)).get('bundles'), '1', `${backend} demo page sees bundles=1`)
             await page.waitForFunction(() => /pipeline loaded successfully/.test(document.getElementById('status').textContent),
                 null, { timeout: 60000 })
             const loaded = await canvasState(page)

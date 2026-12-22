@@ -7,7 +7,8 @@ import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-at
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
-process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
+const effectsDir = process.env.SHADE_EFFECTS_DIR
+if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running against the engine-only checkout')
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 
@@ -45,7 +46,7 @@ async function captureBackendVolumes(browser, baseUrl, backend) {
                 canvas: document.querySelector('canvas'),
                 width: size,
                 height: size,
-                basePath: `${baseUrl}/shaders`,
+                basePath: `${baseUrl}`, useBundles: true, bundlePath: `${baseUrl}/effects`,
                 preferWebGPU: backend === 'webgpu',
             })
             await window._renderer.loadManifest()
@@ -129,7 +130,7 @@ function compareVolume(ref, cand) {
 
 let browser
 try {
-    const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
+    const baseUrl = await acquireServer(0, root, effectsDir)
     browser = await launchShaderTestBrowser()
     const glVolumes = await captureBackendVolumes(browser, baseUrl, 'webgl2')
     const gpuVolumes = await captureBackendVolumes(browser, baseUrl, 'webgpu')
