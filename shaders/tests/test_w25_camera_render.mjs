@@ -16,10 +16,10 @@
  *      tracking check on both WebGL2 and WebGPU.
  *   3. Measured migration proof for render/meshRender c(x) = -x with non-zero
  *      rotateX, rotateY and rotateZ (plus offset, posX/posY and viewScale)
- *      matches the 1.x reference shader on both backends, and meshRender's
+ *      matches an independently positioned program camera on both backends, and meshRender's
  *      fragment viewDir tracks program camera rotation.
  *   4. Measured migration proof for render/renderLit3d cameraPosition, rotated
- *      lightDirection, and retained orbitSpeed matches 1.x view geometry on
+ *      lightDirection, and retained orbitSpeed matches an explicit world-space camera on
  *      both backends.
  *   5. Evaluates any catalog failures against expectedFailures.camera in
  *      waves.json (supports --record-expected).
@@ -36,8 +36,6 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 import {
     auditCameraCatalog,
-    createLegacy1xMeshRenderEffect,
-    createLegacy1xRenderLit3dEffect,
     createOwnCameraMutationEffect,
     evaluateCameraFailures,
 } from '../../scripts/lib/w25-camera.mjs'
@@ -162,8 +160,6 @@ for (const [id, res] of catalogAudit.results) {
 }
 
 const ownCameraMutation = createOwnCameraMutationEffect()
-const legacyMeshRef = createLegacy1xMeshRenderEffect()
-const legacyLitRef = createLegacy1xRenderLit3dEffect(root)
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(0, root, process.env.SHADE_EFFECTS_DIR)
@@ -227,11 +223,12 @@ try {
                             'render/renderLandscape3d', 'render/pointsEmit', 'points/heightGrid',
                             'render/pointsRender', 'render/pointsBillboardRender',
                         ])
-                        await r.compile(dsl)
+                        const compiled = await r.compile(dsl)
+                        if (!compiled || compiled !== r.pipeline) throw new Error(`Failed to compile DSL:\n${dsl}`)
                         r.stop()
                         if (mesh) {
                             const ok = await r.loadOBJFromURL(`${baseUrl}/${mesh}`, 'mesh0')
-                            if (!ok) throw new Error(`Failed to load ${mesh}`)
+                            if (!ok?.success) throw new Error(`Failed to load ${mesh}`)
                         }
                         return r.pipeline.backend.getName().toLowerCase()
                     }, { baseUrl, backend, width, height, dsl: program.dsl, mesh: program.mesh })
@@ -303,7 +300,8 @@ try {
                     })
                     await r.loadManifest()
                     await r.registerPortableEffect(ownCameraMutation)
-                    await r.compile(dsl)
+                    const compiled = await r.compile(dsl)
+                    if (!compiled || compiled !== r.pipeline) throw new Error(`Failed to compile DSL:\n${dsl}`)
                     r.stop()
                     const results = []
                     for (const camera of poses) {
@@ -345,7 +343,14 @@ try {
             const legacySrc = 'search render\nmeshLoader().meshRender(scale: 0.75, offsetX: 0.25, offsetY: -0.2, offsetZ: 0.3, rotateX: 35, rotateY: -50, rotateZ: 22, posX: 0.15, posY: -0.1, viewScale: 1.35, specularIntensity: 0.6, shininess: 24).write(o0)\nrender(o0)'
             const migrated = migrate(legacySrc)
             assert.equal(migrated.changed, true, 'legacy meshRender program must migrate')
-            const legacyRefDsl = legacySrc.replace('search render', 'search render, user').replace('.meshRender(', '.legacyMeshRef(')
+            // Move the camera opposite the screen offset and use the renderer's
+            // zoom directly. Migration instead moves the model and scales camera height.
+            const referenceDsl = [
+                'search render',
+                'camera(pos: [-0.15, 0.1, 10], target: [-0.15, 0.1, 0], up: [0, 1, 0], fov: 60, height: 2)',
+                'meshLoader().meshRender(scale: 0.75, offset: vec3(0.25, -0.2, 0.3), rotation: vec3(-35, 50, -22), zoom: 1.35, specularIntensity: 0.6, shininess: 24).write(o0)',
+                'render(o0)',
+            ].join('\n')
 
             // Coexisting on-axis camera from pointsRender(viewMode: ortho) + meshRender(offsetZ: 3, viewScale: 2)
             // composes the mesh 10 units in front of the existing camera instead of clipping behind it.
@@ -357,9 +362,12 @@ try {
             ].join('\n')
             const coexistingMigrated = migrate(coexistingSrc)
             assert.equal(coexistingMigrated.changed, true, 'coexisting meshRender program must migrate')
-            const coexistingLegacyRefDsl = coexistingSrc
-                .replace('search synth, points, render', 'search synth, points, render, user')
-                .replace('.meshRender(', '.legacyMeshRef(')
+            const isolatedMeshDsl = [
+                'search render',
+                'camera(pos: [0, 0, 10], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 1)',
+                'meshLoader().meshRender(offset: vec3(0, 0, 3), zoom: 1).write(o1)',
+                'render(o1)',
+            ].join('\n')
 
             const page = await browser.newPage({ viewport: { width, height } })
             const part3Errors = []
@@ -371,7 +379,7 @@ try {
             try {
                 await page.goto(`${baseUrl}/shaders/tests/blank.html`)
                 await page.setContent(`<canvas width="${width}" height="${height}"></canvas>`)
-                const stats = await page.evaluate(async ({ baseUrl, backend, width, height, legacyMeshRef, migratedDsl, legacyRefDsl, coexistingMigratedDsl, coexistingLegacyRefDsl }) => {
+                const stats = await page.evaluate(async ({ baseUrl, backend, width, height, migratedDsl, referenceDsl, coexistingMigratedDsl, isolatedMeshDsl }) => {
                     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
                     const r = new CanvasRenderer({
                         canvas: document.querySelector('canvas'),
@@ -381,25 +389,24 @@ try {
                     })
                     await r.loadManifest()
                     await r.loadEffects(['synth/solid', 'render/pointsEmit', 'render/pointsRender', 'render/meshLoader', 'render/meshRender'])
-                    await r.registerPortableEffect(legacyMeshRef)
 
                     async function renderRead(dsl, cam = null, surface = 'o0') {
                         const compiled = await r.compile(dsl)
-                        if (compiled === false) throw new Error(`Failed to compile DSL:\n${dsl}`)
+                        if (!compiled || compiled !== r.pipeline) throw new Error(`Failed to compile DSL:\n${dsl}`)
                         r.stop()
                         if (cam) {
                             r.camera = cam
                             r.pipeline.markEdit?.()
                         }
                         const ok = await r.loadOBJFromURL(`${baseUrl}/share/meshes/cube.obj`, 'mesh0')
-                        if (!ok) throw new Error('Failed to load cube.obj')
+                        if (!ok?.success) throw new Error('Failed to load cube.obj')
                         await r.render(0)
                         await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
                         return await r.pipeline.backend.readPixels(r.pipeline.surfaces.get(surface).read)
                     }
 
                     const a = await renderRead(migratedDsl)
-                    const b = await renderRead(legacyRefDsl)
+                    const b = await renderRead(referenceDsl)
                     let sumDiff = 0, maxDiff = 0, litA = 0, litB = 0
                     let ax = 0, ay = 0, bx = 0, by = 0
                     for (let row = 0; row < height; row++) {
@@ -419,7 +426,7 @@ try {
                     }
 
                     const ca = await renderRead(coexistingMigratedDsl, null, 'o1')
-                    const cb = await renderRead(coexistingLegacyRefDsl, null, 'o1')
+                    const cb = await renderRead(isolatedMeshDsl, null, 'o1')
                     let coexistingDiffPixels = 0, coexistingMaxDiff = 0
                     for (let i = 0; i < ca.data.length; i += 4) {
                         const d = Math.max(Math.abs(ca.data[i] - cb.data[i]), Math.abs(ca.data[i + 1] - cb.data[i + 1]), Math.abs(ca.data[i + 2] - cb.data[i + 2]))
@@ -446,7 +453,7 @@ try {
                         frontMaxR: maxCh(frontSpec),
                         obliqueMaxR: maxCh(obliqueSpec),
                     }
-                }, { baseUrl, backend, width, height, legacyMeshRef, migratedDsl: migrated.source, legacyRefDsl, coexistingMigratedDsl: coexistingMigrated.source, coexistingLegacyRefDsl })
+                }, { baseUrl, backend, width, height, migratedDsl: migrated.source, referenceDsl, coexistingMigratedDsl: coexistingMigrated.source, isolatedMeshDsl })
 
                 assert.equal(stats.actual, backend)
                 assert.deepEqual(part3Errors, [], `${backend} meshRender migration proof: browser errors`)
@@ -454,7 +461,7 @@ try {
                 assert.ok(stats.litA > 1000 && stats.litB > 1000, `${backend} meshRender migration fixture must render visible mesh`)
                 assert.ok(centroidGap < 0.5, `${backend} meshRender c(x)=-x migration centroid gap ${centroidGap.toFixed(3)} px >= 0.5 px`)
                 assert.ok(stats.meanDiff < 1.5, `${backend} meshRender c(x)=-x migration mean RGB diff ${stats.meanDiff.toFixed(3)} >= 1.5`)
-                assert.equal(stats.coexistingDiffPixels, 0, `${backend} coexisting on-axis camera meshRender migration must match 1.x byte-for-byte (maxDiff ${stats.coexistingMaxDiff})`)
+                assert.equal(stats.coexistingDiffPixels, 0, `${backend} coexisting on-axis camera meshRender migration must match the isolated mesh byte-for-byte (maxDiff ${stats.coexistingMaxDiff})`)
                 assert.ok(
                     stats.obliqueMaxR > stats.frontMaxR + 20,
                     `${backend} meshRender viewDir must track camera (front max ${stats.frontMaxR} vs tilted max ${stats.obliqueMaxR})`,
@@ -478,15 +485,24 @@ try {
             ].join('\n')
             const migratedLit = migrate(legacyLitSrc)
             assert.equal(migratedLit.changed, true, 'legacy renderLit3d program must migrate')
-            const legacyLitRefDsl = legacyLitSrc
-                .replace('search synth, synth3d, render', 'search synth, synth3d, render, user')
-                .replace('.renderLit3d(', '.legacyLitRef(')
+            // View the stationary volume from the original eye in world units.
+            // A quarter orbit turns the eye and the light by -90 degrees about Y.
+            const referenceView = (eye, light) => [
+                'search synth, synth3d, render',
+                `camera(pos: [${eye}], target: [0, 0, 0], up: [0, 1, 0], fov: ${2 * Math.atan(0.5) * 180 / Math.PI}, height: 2)`,
+                'noise(seed: 1, colorMode: mono).write(o1)',
+                'gradient(type: fourCorners).write(o2)',
+                `heightmap3d(heightTex: read(o1), colorTex: read(o2), volumeSize: x32).renderLit3d(rotation: vec3(0, 0, 0), translation: vec3(0, 0, 0), zoom: 1, lightDirection: vec3(${light}), orbitSpeed: 0).write(o0)`,
+                'render(o0)',
+            ].join('\n')
+            const startView = referenceView([1.4, 1.225, 3.85], [0.7, 0.5, 0.4])
+            const quarterView = referenceView([-3.85, 1.225, 1.4], [-0.4, 0.5, 0.7])
 
             const page = await browser.newPage({ viewport: { width, height } })
             try {
                 await page.goto(`${baseUrl}/shaders/tests/blank.html`)
                 await page.setContent(`<canvas width="${width}" height="${height}"></canvas>`)
-                const stats = await page.evaluate(async ({ baseUrl, backend, width, height, legacyLitRef, migratedDsl, legacyRefDsl }) => {
+                const stats = await page.evaluate(async ({ baseUrl, backend, width, height, migratedDsl, startView, quarterView }) => {
                     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/renderer/canvas.js`)
                     const r = new CanvasRenderer({
                         canvas: document.querySelector('canvas'),
@@ -496,10 +512,10 @@ try {
                     })
                     await r.loadManifest()
                     await r.loadEffects(['synth/noise', 'synth/gradient', 'synth3d/heightmap3d', 'render/renderLit3d'])
-                    await r.registerPortableEffect(legacyLitRef)
 
                     async function renderAt(dsl, time) {
-                        await r.compile(dsl)
+                        const compiled = await r.compile(dsl)
+                        if (!compiled || compiled !== r.pipeline) throw new Error(`Failed to compile DSL:\n${dsl}`)
                         r.stop()
                         await r.render(time)
                         await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
@@ -517,16 +533,16 @@ try {
                     }
 
                     const m0 = await renderAt(migratedDsl, 0)
-                    const l0 = await renderAt(legacyRefDsl, 0)
+                    const l0 = await renderAt(startView, 0)
                     const m25 = await renderAt(migratedDsl, 0.25)
-                    const l25 = await renderAt(legacyRefDsl, 0.25)
+                    const l25 = await renderAt(quarterView, 0.25)
                     return {
                         actual: r.pipeline.backend.getName().toLowerCase(),
                         t0: compare(m0, l0),
                         t25: compare(m25, l25),
                         orbitDelta: compare(m0, m25).meanDiff,
                     }
-                }, { baseUrl, backend, width, height, legacyLitRef, migratedDsl: migratedLit.source, legacyRefDsl: legacyLitRefDsl })
+                }, { baseUrl, backend, width, height, migratedDsl: migratedLit.source, startView, quarterView })
 
                 assert.equal(stats.actual, backend)
                 assert.ok(stats.t0.litA > 1000 && stats.t0.litB > 1000, `${backend} renderLit3d t=0 must render visible volume`)

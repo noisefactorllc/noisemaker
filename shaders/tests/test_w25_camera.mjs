@@ -16,7 +16,7 @@ import {
     REPO_ROOT,
     auditCameraCatalog,
     auditCameraRenderer,
-    createLegacy1xMeshRenderEffect,
+    readCameraRenderer,
     createOwnCameraMutationEffect,
     evaluateCameraFailures,
 } from '../../scripts/lib/w25-camera.mjs'
@@ -50,13 +50,14 @@ test('own-camera mutation fixture fails the camera contract audit', () => {
     assert.ok(audit.problems.some(p => p.includes('viewMatrix')), `expected VIEW_GLOBALS failure, got ${JSON.stringify(audit.problems)}`)
 })
 
-test('legacy 1.x meshRender reference fixture fails the camera contract audit', () => {
-    const legacy = createLegacy1xMeshRenderEffect()
-    const audit = auditCameraRenderer('render/meshRender', {
-        definition: legacy,
-        shaders: legacy.shaders,
-    })
-    assert.equal(audit.ok, false, 'legacy 1.x meshRender must fail the 2.x camera check')
+test('the mesh camera audit rejects a missing capability, per-axis control and manual Y flip', () => {
+    const mesh = readCameraRenderer('render/meshRender')
+    assert.equal(auditCameraRenderer('render/meshRender', mesh).ok, true)
+    delete mesh.definition.capabilities
+    mesh.definition.globals.rotateX = { type: 'float', default: 0 }
+    mesh.shaders.render.wgsl += '\nclipPos.y = -clipPos.y;'
+    const audit = auditCameraRenderer('render/meshRender', mesh)
+    assert.equal(audit.ok, false, 'the mutated mesh must fail the camera check')
     assert.ok(audit.problems.some(p => p.includes('noisemaker/program-camera@1')))
     assert.ok(audit.problems.some(p => p.includes('rotateX')))
     assert.ok(audit.problems.some(p => p.includes('clipPos.y flip')))

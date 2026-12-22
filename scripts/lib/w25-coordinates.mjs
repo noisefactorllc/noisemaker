@@ -903,6 +903,29 @@ function irisRelay(x, y) {
     return [x + weight * ((a - 0.72) * 1.14 - x), y + weight * ((b - 0.21) * 1.14 - y)]
 }
 
+function liquidSplice(x, y) {
+    let sx = x
+    let sy = y
+    let warp = 0.46
+    for (let i = 0; i < 4; i++) {
+        const lag = i - 0.51 * sy
+        sx += warp * Math.sin(2.41 * sy + 2 * lag + 0.49 * Math.cos(3.31 * sx))
+        sy += warp * Math.cos(2.73 * sx - 1.74 * i)
+        const nextX = 1.39 * sx + 0.62 * sy
+        sy = 1.39 * sy - 0.62 * sx
+        sx = nextX
+        warp *= 0.631
+    }
+    const seam = 0.32 * Math.sin(sx + 0.42 * Math.cos(sy)) + 0.112 * x
+    const curl = Math.sin(3.2 * sy + 2.1 * Math.sin(1.4 * sx))
+    const veil = Math.abs(seam) - 0.134 - 0.047 * curl
+    const edge = 0.041 / (1 + (21 * veil) ** 2)
+    return [
+        x + 0.072 * sx + 0.16 * Math.sin(4 * seam) + curl * edge,
+        y + 0.072 * sy + 0.16 * Math.cos(1.09 * sy) + 0.71 * Math.cos(1.82 * sy) * edge,
+    ]
+}
+
 function prismSwarm(x, y) {
     const gx = (x + y * 0.57735) * 2.56
     const gy = y * 1.1547 * 2.56
@@ -938,6 +961,7 @@ export const REMAP_ORACLES = Object.freeze({
     'filter/tunnel': remapTunnel,
     'vj/endlessPrint': vjMapping(endlessPrint),
     'vj/irisRelay': vjMapping(irisRelay),
+    'vj/liquidSplice': vjMapping(liquidSplice),
     'vj/prismSwarm': vjMapping(prismSwarm),
     'vj/spectralAccordion': vjMapping(spectralAccordion),
     'vj/timeMosaic': vjMapping(timeMosaic),

@@ -6,7 +6,7 @@ import path from 'node:path'
 
 import {
     auditCameraRenderer,
-    createLegacy1xRenderLit3dEffect,
+    readCameraRenderer,
     evaluateCameraFailures,
 } from '../../scripts/lib/w25-camera.mjs'
 import {
@@ -63,10 +63,10 @@ test('w25-camera validates effectId, rotationRange specs, waveFileOverride, fail
     assert.throws(() => evaluateCameraFailures(['   '], undefined, fakeWave), TypeError)
     assert.throws(() => evaluateCameraFailures([null], undefined, fakeWave), TypeError)
 
-    assert.throws(() => createLegacy1xRenderLit3dEffect(null), TypeError)
-    assert.throws(() => createLegacy1xRenderLit3dEffect(''), TypeError)
-    assert.throws(() => createLegacy1xRenderLit3dEffect('   '), TypeError)
-    assert.throws(() => createLegacy1xRenderLit3dEffect(123), TypeError)
+    assert.throws(() => readCameraRenderer('render/renderLit3d', null), TypeError)
+    assert.throws(() => readCameraRenderer('render/renderLit3d', ''), TypeError)
+    assert.throws(() => readCameraRenderer('render/renderLit3d', '   '), TypeError)
+    assert.throws(() => readCameraRenderer('render/renderLit3d', 123), TypeError)
 })
 
 test('w25-loop-check validates repoRoot, effectId, review, options, levelOverride, and bounds before launching a browser', async () => {

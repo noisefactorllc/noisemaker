@@ -12,15 +12,9 @@
  * - verifies idempotency (second migrate() is byte-identical);
  * - compiles and renders the migrated program on both WebGL2 and WebGPU;
  * - asserts non-blank output, zero browser errors, and cross-backend parity.
- *
- * When invoked with `--compare-ref <git-ref>` (a pre-merge commit that still
- * contains `shaders/effects/classicNoisedeck/shapes`), also renders the built-in
- * classicNoisedeck/shapes form beside each feature case and reports side-by-side
- * comparison statistics.
  */
 
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,9 +28,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
 process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 
-const argv = process.argv.slice(2)
-const refIdx = argv.indexOf('--compare-ref')
-const compareRef = refIdx >= 0 ? argv[refIdx + 1] : null
+assert.equal(process.argv.length, 2, 'The merge proof uses only the prepared Hub catalog')
 
 const WIDTH = 64
 const HEIGHT = 64
@@ -132,19 +124,6 @@ function diffPngs(a, b) {
     }
 }
 
-function loadLegacyOverlay(ref) {
-    const files = execFileSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', ref, 'shaders/effects/classicNoisedeck/shapes'], {
-        encoding: 'utf8',
-    }).trim().split('\n').filter(Boolean)
-    assert.ok(files.length > 0, `${ref} does not contain shaders/effects/classicNoisedeck/shapes`)
-    const overlay = new Map()
-    for (const rel of files) {
-        overlay.set(`/${rel}`, execFileSync('git', ['-C', root, 'show', `${ref}:${rel}`], { encoding: 'utf8' }))
-    }
-    overlay.set('/shaders/effects/manifest.json', execFileSync('git', ['-C', root, 'show', `${ref}:shaders/effects/manifest.json`], { encoding: 'utf8' }))
-    return overlay
-}
-
 function loadShapesCorpusCases() {
     const corpus = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/wide-gamut/corpus.json'), 'utf8'))
     const excludedPaths = new Set((corpus.excluded || []).map(e => e.case))
@@ -191,11 +170,10 @@ const corpusCases = loadShapesCorpusCases()
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
-const legacyOverlay = compareRef ? loadLegacyOverlay(compareRef) : null
 
 const browser = await launchShaderTestBrowser()
 
-async function renderBatch(serverUrl, backend, effectsToLoad, items, routeOverlay = null) {
+async function renderBatch(serverUrl, backend, effectsToLoad, items) {
     const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } })
     const errors = []
     page.on('pageerror', err => errors.push(err.message))
@@ -203,21 +181,6 @@ async function renderBatch(serverUrl, backend, effectsToLoad, items, routeOverla
         if (isReadbackPerformanceWarning(msg.type(), msg.text())) return
         if (msg.type() === 'error') errors.push(msg.text())
     })
-    if (routeOverlay) {
-        await page.route('**/*', route => {
-            const url = new URL(route.request().url())
-            const hit = routeOverlay.get(url.pathname)
-            if (hit !== undefined) {
-                const contentType = url.pathname.endsWith('.js')
-                    ? 'application/javascript; charset=utf-8'
-                    : url.pathname.endsWith('.json')
-                        ? 'application/json; charset=utf-8'
-                        : 'text/plain; charset=utf-8'
-                return route.fulfill({ status: 200, contentType, body: hit })
-            }
-            return route.continue()
-        })
-    }
     await page.goto(`${serverUrl}/shaders/effects/manifest.json`)
     await page.setContent('<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style>')
     const rendered = await page.evaluate(async ({ serverUrl, backend, effectsToLoad, items, width, height }) => {
@@ -278,13 +241,6 @@ try {
     const glById = new Map(glFeatures.map(r => [r.id, analyzePng(r.png)]))
     const gpuById = new Map(gpuFeatures.map(r => [r.id, analyzePng(r.png)]))
 
-    let legacyGlById = null
-    if (legacyOverlay) {
-        const legacyItems = migratedFeatures.map(c => ({ id: c.id, dsl: c.legacyDsl, time: 0 }))
-        const glLegacy = await renderBatch(baseUrl, 'webgl2', ['classicNoisedeck/shapes'], legacyItems, legacyOverlay)
-        legacyGlById = new Map(glLegacy.map(r => [r.id, analyzePng(r.png)]))
-    }
-
     for (const c of migratedFeatures) {
         const gl = glById.get(c.id)
         const gpu = gpuById.get(c.id)
@@ -294,13 +250,7 @@ try {
         const agreement = `${cross.differingPixels}/${cross.pixelCount} outside tolerance, maxDiff=${cross.maxDifference}`
         assert.ok(cross.pass, `${c.id}: WebGL2 vs WebGPU diverged (${agreement})`)
 
-        if (legacyGlById) {
-            const leg = legacyGlById.get(c.id)
-            const cmp = diffPngs(leg.png, gl.png)
-            console.log(`PROOF ${c.id}: migrated gl~gpu(${agreement}) nonZero=${gl.nonZero}/${gl.total} unique=${gl.uniqueColors} mean=${JSON.stringify(gl.meanRgb)} | builtin nonZero=${leg.nonZero}/${leg.total} unique=${leg.uniqueColors} mean=${JSON.stringify(leg.meanRgb)} | builtinVsMigrated diff=${cmp.mismatch}/${cmp.pixels} mae=${cmp.meanRgbAbsDiff} maxDiff=${cmp.maxDiff}`)
-        } else {
-            console.log(`PASS ${c.id}: WebGL2~WebGPU (${agreement}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
-        }
+        console.log(`PASS ${c.id}: WebGL2~WebGPU (${agreement}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
     }
 
     // Verify cyclePalette: off vs forward match at t=0 and diverge at t=0.25 on both backends.

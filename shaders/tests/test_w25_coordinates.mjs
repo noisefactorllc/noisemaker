@@ -174,7 +174,7 @@ test('catalog coordinate plan covers all live catalog effects and resolves all m
         'filter/tile',
         'mixer/split',
     ])
-    for (const name of ['endlessPrint', 'irisRelay', 'prismSwarm', 'spectralAccordion', 'timeMosaic']) {
+    for (const name of ['endlessPrint', 'irisRelay', 'liquidSplice', 'prismSwarm', 'spectralAccordion', 'timeMosaic']) {
         const id = `vj/${name}`
         const mapped = plan.cases.find(c => c.id === id && c.kind === 'remap')
         assert.equal(mapped?.remapId, id, `${id} requires an independent source mapping`)

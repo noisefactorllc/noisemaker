@@ -21,7 +21,7 @@ import {
 import {
     PROGRAM_CAMERA_CAPABILITY,
     auditCameraRenderer,
-    createLegacy1xRenderLit3dEffect,
+    readCameraRenderer,
     evaluateCameraFailures,
 } from '../scripts/lib/w25-camera.mjs'
 
@@ -360,7 +360,7 @@ test('w25-camera ignores inherited Object.prototype properties in auditCameraRen
     )
 })
 
-test('w25-camera guards sparse arrays, non-string rule entries, non-JSON control values, and legacy fixture own props', () => {
+test('w25-camera guards sparse arrays, non-string rule entries, non-JSON control values, and catalog fixture own props', () => {
     const validShaders = {
         main: {
             glsl: 'uniform mat4 viewMatrix; void main() {}',
@@ -488,7 +488,7 @@ test('w25-camera guards sparse arrays, non-string rule entries, non-JSON control
         assert.deepEqual(res.expected, [])
     })
 
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-camera-legacy-own-'))
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'w25-camera-catalog-own-'))
     try {
         const effectDir = path.join(tmpRoot, 'shaders/effects/render/renderLit3d')
         fs.mkdirSync(path.join(effectDir, 'glsl'), { recursive: true })
@@ -513,14 +513,18 @@ test('w25-camera guards sparse arrays, non-string rule entries, non-JSON control
                 lightDirection: { leakedField: true },
             },
             () => {
-                const legacy = createLegacy1xRenderLit3dEffect(tmpRoot)
-                assert.equal(Object.hasOwn(legacy.globals, 'leakedGlobal'), false)
-                assert.equal(Object.hasOwn(legacy.globals.lightDirection, 'leakedField'), false)
-                assert.deepEqual(legacy.globals.lightDirection.default, [0.5, 0.5, 1])
-                assert.equal(legacy.passes, undefined)
-                assert.equal(legacy.textures, undefined)
-                assert.equal(legacy.outputTex3d, undefined)
-                assert.equal(legacy.outputGeo, undefined)
+                const { definition } = readCameraRenderer('render/renderLit3d', tmpRoot)
+                assert.equal(definition.globals, undefined)
+                const globals = { lightDirection: { default: [0.5, 0.5, 1] } }
+                fs.writeFileSync(path.join(effectDir, 'definition.json'), JSON.stringify({ globals }))
+                const { definition: current } = readCameraRenderer('render/renderLit3d', tmpRoot)
+                assert.equal(Object.hasOwn(current.globals, 'leakedGlobal'), false)
+                assert.equal(Object.hasOwn(current.globals.lightDirection, 'leakedField'), false)
+                assert.deepEqual(current.globals.lightDirection.default, [0.5, 0.5, 1])
+                assert.equal(current.passes, undefined)
+                assert.equal(current.textures, undefined)
+                assert.equal(current.outputTex3d, undefined)
+                assert.equal(current.outputGeo, undefined)
             },
         )
     } finally {

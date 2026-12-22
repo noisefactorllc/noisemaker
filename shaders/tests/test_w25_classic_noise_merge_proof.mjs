@@ -7,15 +7,9 @@
  * and combined chains), migrates the 1.x DSL with migrate(), verifies idempotency,
  * renders the migrated chain on both WebGL2 and WebGPU, and asserts non-blank
  * output and cross-backend parity.
- *
- * When invoked with `--compare-ref <git-ref>` (a pre-merge commit that still
- * contains `shaders/effects/classicNoisedeck/noise`), also renders the built-in
- * classicNoisedeck/noise form beside each migrated chain and reports side-by-side
- * comparison statistics (evidence only, not a 1.x pixel-sameness gate).
  */
 
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -29,9 +23,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
 process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 
-const argv = process.argv.slice(2)
-const refIdx = argv.indexOf('--compare-ref')
-const compareRef = refIdx >= 0 ? argv[refIdx + 1] : null
+assert.equal(process.argv.length, 2, 'The merge proof uses only the prepared Hub catalog')
 
 const WIDTH = 64
 const HEIGHT = 64
@@ -219,19 +211,6 @@ function diffPngs(a, b) {
     }
 }
 
-function loadLegacyOverlay(ref) {
-    const files = execFileSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', ref, 'shaders/effects/classicNoisedeck/noise'], {
-        encoding: 'utf8',
-    }).trim().split('\n').filter(Boolean)
-    assert.ok(files.length > 0, `${ref} does not contain shaders/effects/classicNoisedeck/noise`)
-    const overlay = new Map()
-    for (const rel of files) {
-        overlay.set(`/${rel}`, execFileSync('git', ['-C', root, 'show', `${ref}:${rel}`], { encoding: 'utf8' }))
-    }
-    overlay.set('/shaders/effects/manifest.json', execFileSync('git', ['-C', root, 'show', `${ref}:shaders/effects/manifest.json`], { encoding: 'utf8' }))
-    return overlay
-}
-
 const migratedCases = FEATURE_CASES.map(c => {
     const res = migrate(c.legacyDsl)
     assert.equal(res.changed, true, `${c.id}: expected migration to rewrite legacy DSL`)
@@ -244,7 +223,6 @@ const migratedCases = FEATURE_CASES.map(c => {
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
-const legacyOverlay = compareRef ? loadLegacyOverlay(compareRef) : null
 
 const browser = await launchShaderTestBrowser()
 
@@ -328,13 +306,6 @@ try {
     const glById = new Map(glMigrated.map(r => [r.id, analyzePng(r.png)]))
     const gpuById = new Map(gpuMigrated.map(r => [r.id, analyzePng(r.png)]))
 
-    let legacyGlById = null
-    if (legacyOverlay) {
-        const legacyItems = migratedCases.map(c => ({ id: c.id, dsl: c.legacyDsl, time: 0 }))
-        const glLegacy = await renderBatch(baseUrl, 'webgl2', ['classicNoisedeck/noise'], legacyItems, legacyOverlay)
-        legacyGlById = new Map(glLegacy.map(r => [r.id, analyzePng(r.png)]))
-    }
-
     for (const c of migratedCases) {
         const gl = glById.get(c.id)
         const gpu = gpuById.get(c.id)
@@ -351,13 +322,7 @@ try {
             assert.equal(diffPngs(gpu.png, t05Gpu.png).mismatch, 0, `${c.id}: kaleido(speed: 0) must stay static on WebGPU`)
         }
 
-        if (legacyGlById) {
-            const leg = legacyGlById.get(c.id)
-            const cmp = diffPngs(leg.png, gl.png)
-            console.log(`PROOF ${c.id}: migrated gl~gpu(${agreement}) nonZero=${gl.nonZero}/${gl.total} unique=${gl.uniqueColors} mean=${JSON.stringify(gl.meanRgb)} | builtin nonZero=${leg.nonZero}/${leg.total} unique=${leg.uniqueColors} mean=${JSON.stringify(leg.meanRgb)} | builtinVsMigrated diff=${cmp.mismatch}/${cmp.pixels} mae=${cmp.meanRgbAbsDiff} maxDiff=${cmp.maxDiff}`)
-        } else {
-            console.log(`PASS ${c.id}: WebGL2~WebGPU (${agreement}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
-        }
+        console.log(`PASS ${c.id}: WebGL2~WebGPU (${agreement}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
     }
     // GLSL ES leaves % undefined for negative operands. Exercise an unsigned
     // lowering even on drivers that happen to return a signed remainder.

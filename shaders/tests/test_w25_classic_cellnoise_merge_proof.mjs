@@ -11,15 +11,9 @@
  * Migrates each 1.x DSL with migrate(), verifies idempotency, renders the
  * migrated chain on both WebGL2 and WebGPU, and asserts non-blank output and
  * cross-backend parity.
- *
- * When invoked with `--compare-ref <git-ref>` (a pre-merge commit that still
- * contains `shaders/effects/classicNoisedeck/cellNoise`), also renders the
- * built-in classicNoisedeck/cellNoise form beside each feature case and
- * reports side-by-side comparison statistics.
  */
 
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,9 +27,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
 process.env.SHADE_EFFECTS_DIR = path.join(root, 'shaders/effects')
 
-const argv = process.argv.slice(2)
-const refIdx = argv.indexOf('--compare-ref')
-const compareRef = refIdx >= 0 ? argv[refIdx + 1] : null
+assert.equal(process.argv.length, 2, 'The merge proof uses only the prepared Hub catalog')
 
 const WIDTH = 64
 const HEIGHT = 64
@@ -149,52 +141,12 @@ function analyzePng(dataUrl) {
     }
 }
 
-function diffPngs(a, b) {
-    assert.equal(a.width, b.width)
-    assert.equal(a.height, b.height)
-    let mismatch = 0
-    let maxDiff = 0
-    let absSum = 0
-    const pixels = a.width * a.height
-    for (let i = 0; i < a.data.length; i += 4) {
-        let pd = 0
-        for (let c = 0; c < 3; c++) {
-            const d = Math.abs(a.data[i + c] - b.data[i + c])
-            absSum += d
-            if (d > pd) pd = d
-        }
-        const da = Math.abs(a.data[i + 3] - b.data[i + 3])
-        if (da > pd) pd = da
-        if (pd > 0) mismatch++
-        if (pd > maxDiff) maxDiff = pd
-    }
-    return {
-        mismatch,
-        pixels,
-        maxDiff,
-        meanRgbAbsDiff: Number((absSum / (pixels * 3)).toFixed(2)),
-    }
-}
-
-function loadLegacyOverlay(ref) {
-    const files = execFileSync('git', ['-C', root, 'ls-tree', '-r', '--name-only', ref, 'shaders/effects/classicNoisedeck/cellNoise'], {
-        encoding: 'utf8',
-    }).trim().split('\n').filter(Boolean)
-    assert.ok(files.length > 0, `${ref} does not contain shaders/effects/classicNoisedeck/cellNoise`)
-    const overlay = new Map()
-    for (const rel of files) {
-        overlay.set(`/${rel}`, execFileSync('git', ['-C', root, 'show', `${ref}:${rel}`], { encoding: 'utf8' }))
-    }
-    overlay.set('/shaders/effects/manifest.json', execFileSync('git', ['-C', root, 'show', `${ref}:shaders/effects/manifest.json`], { encoding: 'utf8' }))
-    return overlay
-}
-
 const corpusCases = loadCorpusCellNoiseCases()
 assert.equal(corpusCases.length, 34, `expected 34 bundled corpus cellNoise programs, found ${corpusCases.length}`)
 
 const allCases = [
-    ...FEATURE_CASES.map(c => ({ ...c, isFeature: true })),
-    ...corpusCases.map(c => ({ ...c, isFeature: false })),
+    ...FEATURE_CASES,
+    ...corpusCases,
 ].map(c => {
     const res = migrate(c.legacyDsl)
     assert.equal(res.changed, true, `${c.id}: expected migration to rewrite legacy DSL`)
@@ -211,11 +163,10 @@ const allMigratedEffects = [...new Set(allCases.flatMap(c => c.effects))].sort()
 
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const baseUrl = await acquireServer(undefined, root, process.env.SHADE_EFFECTS_DIR)
-const legacyOverlay = compareRef ? loadLegacyOverlay(compareRef) : null
 
 const browser = await launchShaderTestBrowser()
 
-async function renderBatch(serverUrl, backend, effectsToLoad, items, routeOverlay = null) {
+async function renderBatch(serverUrl, backend, effectsToLoad, items) {
     const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } })
     const errors = []
     page.on('pageerror', err => errors.push(err.message))
@@ -223,21 +174,6 @@ async function renderBatch(serverUrl, backend, effectsToLoad, items, routeOverla
         if (isReadbackPerformanceWarning(msg.type(), msg.text())) return
         if (msg.type() === 'error') errors.push(msg.text())
     })
-    if (routeOverlay) {
-        await page.route('**/*', route => {
-            const url = new URL(route.request().url())
-            const hit = routeOverlay.get(url.pathname)
-            if (hit !== undefined) {
-                const contentType = url.pathname.endsWith('.js')
-                    ? 'application/javascript; charset=utf-8'
-                    : url.pathname.endsWith('.json')
-                        ? 'application/json; charset=utf-8'
-                        : 'text/plain; charset=utf-8'
-                return route.fulfill({ status: 200, contentType, body: hit })
-            }
-            return route.continue()
-        })
-    }
     await page.goto(`${serverUrl}/shaders/effects/manifest.json`)
     await page.setContent('<link rel="icon" href="data:,"><style>body{margin:0}canvas{display:block}</style>')
     const rendered = await page.evaluate(async ({ serverUrl, backend, effectsToLoad, items, width, height }) => {
@@ -287,13 +223,6 @@ try {
     const glById = new Map(glMigrated.map(r => [r.id, analyzePng(r.png)]))
     const gpuById = new Map(gpuMigrated.map(r => [r.id, analyzePng(r.png)]))
 
-    let legacyGlById = null
-    if (legacyOverlay) {
-        const featureItems = allCases.filter(c => c.isFeature).map(c => ({ id: c.id, dsl: c.legacyDsl, time: 0 }))
-        const glLegacy = await renderBatch(baseUrl, 'webgl2', ['classicNoisedeck/cellNoise'], featureItems, legacyOverlay)
-        legacyGlById = new Map(glLegacy.map(r => [r.id, analyzePng(r.png)]))
-    }
-
     for (const c of allCases) {
         const gl = glById.get(c.id)
         const gpu = gpuById.get(c.id)
@@ -303,13 +232,7 @@ try {
         const agreement = `${cross.differingPixels}/${cross.pixelCount} outside tolerance, maxDiff=${cross.maxDifference}`
         assert.ok(cross.pass, `${c.id}: WebGL2 vs WebGPU diverged (${agreement})`)
 
-        if (legacyGlById && legacyGlById.has(c.id)) {
-            const leg = legacyGlById.get(c.id)
-            const cmp = diffPngs(leg.png, gl.png)
-            console.log(`PROOF ${c.id}: migrated gl~gpu(${agreement}) nonZero=${gl.nonZero}/${gl.total} unique=${gl.uniqueColors} mean=${JSON.stringify(gl.meanRgb)} | builtinVsMigrated diff=${cmp.mismatch}/${cmp.pixels} mae=${cmp.meanRgbAbsDiff} maxDiff=${cmp.maxDiff}`)
-        } else {
-            console.log(`PASS ${c.id}: WebGL2~WebGPU (${agreement}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
-        }
+        console.log(`PASS ${c.id}: WebGL2~WebGPU (${agreement}, nonZero=${gl.nonZero}/${gl.total}, unique=${gl.uniqueColors}, mean=${JSON.stringify(gl.meanRgb)})`)
     }
     console.log(`All ${allCases.length} classic cellNoise merge proof cases (${FEATURE_CASES.length} feature + ${corpusCases.length} bundled corpus) passed on WebGL2 and WebGPU.`)
 } finally {
