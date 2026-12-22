@@ -313,8 +313,10 @@ export class EmitterSet {
         if (!(dot(row[2], row[2]) > 0)) part = 0
       }
     } else if (kind === RING) {
-      scale(row[0], axes[0], half[0])
-      scale(row[1], axes[2], half[2])
+      // The longer one first. The other can be 0.
+      const first = length(axes[0]) >= length(axes[2]) ? 0 : 2
+      scale(row[0], axes[first], half[0])
+      scale(row[1], axes[2 - first], half[0])
       // The tube is as wide as the surface of the scaled torus asks for. Half of a
       // torus faces along its own axis, in the mean square. A torus that is pressed
       // to a line is drawn as thin as rounding leaves it, and lights as that. So does

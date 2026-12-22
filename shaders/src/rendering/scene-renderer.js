@@ -6,7 +6,7 @@
 import { GBufferConfig } from './gbuffer.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
 import { INSTANCED_MESH_PROGRAM } from './mesh-instancing.js'
-import { GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
+import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
 import { GI_MODE } from './gi-shaders.js'
 import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
@@ -882,7 +882,7 @@ export class SceneRenderer {
     // At intensity 0 the frame draws as it does without gi().
     const giActive = giNode !== null && giNode.intensity > 0
     if (giActive) {
-      await this._ensureGi(lights.length)
+      await this._ensureGi(lights.length, cameraOverride === this._cubeExportCamera)
       if (epoch !== this._lifecycleEpoch) return
     }
     let hasInstancedMesh = false
@@ -906,7 +906,7 @@ export class SceneRenderer {
     }
     const gi = giActive ? this._gi : null
     if (gi) {
-      gi.prepare(giNode, meshNodes, materials, camera, width, height)
+      gi.prepare(giNode, meshNodes, materials, camera, width, height, cameraOverride === this._cubeExportCamera)
       gi.allocate()
     }
 
@@ -1081,7 +1081,7 @@ export class SceneRenderer {
 
     const activeViewCount = 1 +
       (planarActive ? 1 : 0) +
-      (gi ? 1 : 0) +
+      (gi ? (gi.cube ? CUBE_DIRECTIONS : 1) : 0) +
       (probeActive && !this._probeFrozen ? (this._probeInitialized ? 1 : CUBE_FACES.length) : 0)
 
     const emitters = gi ? gi.emitters : null
@@ -1362,7 +1362,18 @@ export class SceneRenderer {
    * The lighting pass writes what each surface sends on: no specular light, no
    * fog, no SSAO, and no glow of a mesh that is an area light.
    */
-  _renderGuide(frameState, gi, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, orthoView, viewCount) {
+  _renderGuide(frameState, gi, ...scene) {
+    if (gi.cube) {
+      for (let i = 0; i < CUBE_DIRECTIONS; i++) {
+        gi.turn(i)
+        this._lightGuide(frameState, gi, ...scene)
+        gi.keep(i, frameState)
+      }
+    } else this._lightGuide(frameState, gi, ...scene)
+    gi.drawBounce(frameState)
+  }
+
+  _lightGuide(frameState, gi, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, orthoView, viewCount) {
     const { camera, width, height } = gi
     const meshPasses = this.meshRenderer.buildMeshPasses(meshNodes, materials, camera, width, height, {
       albedoFallbackTexture: 'scene_albedo_fallback',
@@ -1385,7 +1396,6 @@ export class SceneRenderer {
     this._buildLightingUniforms(source, camera._position, lights, background, sky, ground, 0, envIntensity, 0, 0, null, null, orthoView)
     gi.bind(source.pass, GI_MODE.source)
     this.backend.executePass(source.pass, frameState)
-    gi.drawBounce(frameState)
   }
 
   /** The lighting passes of a scene with gi(): the usual ones with its program, and the guide's. */
@@ -1404,14 +1414,14 @@ export class SceneRenderer {
     }
   }
 
-  async _ensureGi(numLights) {
+  async _ensureGi(numLights, cube) {
     if (!this._gi) {
       this._gi = new GiRenderer(this.backend, this._shaderLang)
       this._giLighting = this._createGiLighting()
     }
     const gi = this._gi
     const epoch = this._lifecycleEpoch
-    await gi.compile(this.gbufferConfig, Math.max(numLights, 1), () => epoch === this._lifecycleEpoch)
+    await gi.compile(this.gbufferConfig, Math.max(numLights, 1), cube, () => epoch === this._lifecycleEpoch)
     // Disposal in the meantime let go of this object, but not of what it compiled last.
     if (gi !== this._gi) gi.release(id => this._releaseProgram(id))
   }
@@ -1645,15 +1655,20 @@ export class SceneRenderer {
         thisExport.started = true
         this._primeProbeForExport()
       }
-      await this._renderFrame(sceneTree, clock, target, null, camera)
-      // An export that failed can end before its last face does.
-      if (thisExport === this._probeStateBeforeExport) this._probeFrozen = thisExport !== null
+      try {
+        await this._renderFrame(sceneTree, clock, target, null, camera)
+        if (thisExport === this._probeStateBeforeExport) this._probeFrozen = thisExport !== null
+      } finally {
+        // An export that failed can end before its last face does.
+        if (thisExport !== this._probeStateBeforeExport) this._gi?.releaseCube()
+      }
     })
   }
 
   /** Close a cubemap export, restoring the live probe's amortization state. */
   endCubemapExport() {
     this._probeFrozen = false
+    this._gi?.releaseCube()
     const saved = this._probeStateBeforeExport
     if (!saved) return
     this._probeInitialized = saved.initialized

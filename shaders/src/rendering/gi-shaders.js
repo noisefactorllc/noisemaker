@@ -73,6 +73,16 @@ fn nm_gi_normal(p: vec2<i32>) -> vec3<f32> {
 }
 `
 
+// The views around a pixel of a cube face: how far each reaches at depth 1, 83
+// degrees to every side, how far it leans away from the pixel's ray, 72 degrees, and
+// to how many sides one leans.
+const CUBE_REACH = '8.0'
+const CUBE_LEAN = '3.0'
+const CUBE_RUNS = 8
+// Such a wide view needs more steps than the kernel takes in the view of a camera.
+const CUBE_STEPS = 24
+const wideKernel = kernel => kernel.replace(/(const (?:int )?NM_GI_STEPS(?:: i32)? = )\d+;/, `$1${CUBE_STEPS};`)
+
 function guidePass(lang, uniform, call) {
   if (lang === 'wgsl') {
     return `struct GiUniforms {
@@ -107,6 +117,264 @@ void main() {
 /** Gathers the light that arrives at each guide pixel. Keeps the depth in alpha. */
 export function giGatherShader(lang) {
   return guidePass(lang, 'u_giRadius', radius => `nm_gi_gather(p, ${radius})`)
+}
+
+/**
+ * Gathers the light that arrives at each pixel of a cube face's guide from the
+ * surfaces that the guides of all six faces show.
+ *
+ * The gather reads one flat view. Here each pixel has views of its own, which lean
+ * from its ray to eight sides in turn, so that together they reach 155 degrees around
+ * it. The gather follows a slice to both of its sides. Only the side that the view
+ * leans to counts, so each side of a slice counts in half of the views. A sample is
+ * looked up in the guide that holds its direction. Pixels on both sides of an edge of
+ * the cube have nearly the same views, so they gather the same light.
+ */
+export function giCubeGatherShader(lang) {
+  if (lang === 'wgsl') {
+    return `struct GiUniforms {
+${VIEW_FIELDS_WGSL}  u_giRadius: f32,
+}
+@group(0) @binding(0) var<uniform> gi: GiUniforms;
+@group(0) @binding(1) var u_giLight: texture_2d<f32>;
+@group(0) @binding(2) var u_giCubeLight: texture_2d<f32>;
+@group(0) @binding(3) var u_giCubeNormal: texture_2d<f32>;
+const GI_REACH = ${CUBE_REACH};
+const GI_LEAN = ${CUBE_LEAN};
+var<private> giAhead: vec3f;
+var<private> giRight: vec3f;
+var<private> giUp: vec3f;
+var<private> giPixels: i32;
+var<private> giHere: vec2i;
+var<private> giSeen: vec2i;
+var<private> giSeenNormal: vec3f;
+
+fn nm_gi_forward() -> vec3<f32> { return giAhead; }
+fn nm_gi_right() -> vec3<f32> { return giRight * GI_REACH; }
+fn nm_gi_up() -> vec3<f32> { return giUp * GI_REACH; }
+fn nm_gi_parallel() -> bool { return false; }
+fn nm_gi_size() -> vec2<i32> { return vec2<i32>(giPixels); }
+
+// What the guides show where the ray of a pixel leads. The guides lie side by side
+// in the order of GiRenderer.turn(), and each has the margin around its face.
+fn nm_gi_texel(p: vec2<i32>) -> vec4<f32> {
+  if (p.x < giHere.x) { return vec4f(0.0); }
+  let size = vec2i(textureDimensions(u_giLight));
+  let margin = length(gi.u_giRight.xyz);
+  let right = gi.u_giRight.xyz / margin;
+  let up = gi.u_giUp.xyz / margin;
+  let at = (vec2f(p) * 2.0 + 1.0) / f32(giPixels) - 1.0;
+  let ray = giAhead + (giRight * at.x + giUp * at.y) * GI_REACH;
+  let way = vec3f(dot(ray, right), dot(ray, up), dot(ray, gi.u_giForward.xyz));
+  let far = abs(way);
+  let ahead = far.z >= far.x && far.z >= far.y;
+  let aside = !ahead && far.x >= far.y;
+  var face = 5;
+  var place = vec2f(way.x * sign(way.z), way.y) / far.z;
+  if (aside) {
+    face = select(1, 0, way.x > 0.0);
+    place = vec2f(-way.z * sign(way.x), way.y) / far.x;
+  } else if (!ahead) {
+    face = select(4, 3, way.y > 0.0);
+    place = vec2f(way.x, -way.z * sign(way.y)) / far.y;
+  } else if (way.z < 0.0) { face = 2; }
+  let q = clamp(vec2i((place / margin * 0.5 + 0.5) * vec2f(size)), vec2i(0), size - 1);
+  let left = face * size.x + q.x;
+  let normal = normalize(textureLoad(u_giCubeNormal, vec2i(left, q.y), 0).xyz * 2.0 - 1.0);
+  giSeen = p;
+  giSeenNormal = normal;
+  let light = textureLoad(u_giCubeLight, vec2i(left, size.y - 1 - q.y), 0);
+  if (light.a <= 0.0) { return vec4f(0.0); }
+  // The middle of the texel, on the plane at depth 1 before its face.
+  let middle = ((vec2f(q) * 2.0 + 1.0) / vec2f(size) - 1.0) * margin;
+  var spot = vec3f(middle.x * sign(way.z), middle.y, sign(way.z));
+  if (aside) { spot = vec3f(sign(way.x), middle.y, -middle.x * sign(way.x)); }
+  else if (!ahead) { spot = vec3f(middle.x, sign(way.y), -middle.y * sign(way.y)); }
+  let surface = (right * spot.x + up * spot.y + gi.u_giForward.xyz * spot.z) * light.a;
+  // The ray meets that surface beside the middle of the texel.
+  let depth = dot(surface, giAhead);
+  let meet = dot(surface, normal) / dot(ray, normal);
+  return vec4f(light.rgb, select(depth, meet, meet > 0.5 * depth && meet < 2.0 * depth));
+}
+fn nm_gi_normal(p: vec2<i32>) -> vec3<f32> {
+  if (any(p != giSeen)) { _ = nm_gi_texel(p); }
+  return giSeenNormal;
+}
+
+${wideKernel(GI_WGSL)}
+// Turn the view so that its ray through at leads along way, and its right side
+// toward a, which is at a right angle to way.
+fn giAim(way: vec3f, at: vec2f, a: vec3f) {
+  let v = normalize(vec3f(at * GI_REACH, 1.0));
+  let e1 = normalize(vec3f(v.z, 0.0, -v.x));
+  let e2 = cross(v, e1);
+  let b = cross(way, a);
+  giRight = a * e1.x + b * e2.x + way * v.x;
+  giUp = a * e1.y + b * e2.y + way * v.y;
+  giAhead = a * e1.z + b * e2.z + way * v.z;
+}
+@fragment
+fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let size = vec2i(textureDimensions(u_giLight));
+  let p = vec2<i32>(i32(position.x), size.y - 1 - i32(position.y));
+  let depth = textureLoad(u_giLight, vec2i(position.xy), 0).a;
+  if (depth <= 0.0) { return vec4f(0.0); }
+  let at = (vec2f(p) * 2.0 + 1.0) / vec2f(size) - 1.0;
+  let way = normalize(gi.u_giForward.xyz + gi.u_giRight.xyz * at.x + gi.u_giUp.xyz * at.y);
+  giPixels = i32(GI_REACH / length(gi.u_giRight.xyz) * f32(size.x));
+  let a = normalize(cross(select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(way.y) > 0.9), way));
+  let b = cross(way, a);
+  let start = vec2i(i32((0.5 - 0.5 * GI_LEAN / GI_REACH) * f32(giPixels)), giPixels / 2) / 12 * 12;
+  var light = vec3f(0.0);
+  for (var i = 0; i < ${CUBE_RUNS}; i++) {
+    // This keeps the gather's pattern over the guide.
+    let q = start + (p + vec2<i32>(i * 5, i * 7)) % 12;
+    let turn = (f32(i) + 0.5) * ${(2 * Math.PI / CUBE_RUNS).toFixed(7)};
+    giAim(way, (vec2f(q) * 2.0 + 1.0) / f32(giPixels) - 1.0, a * cos(turn) + b * sin(turn));
+    giHere = q;
+    giSeen = vec2i(-1);
+    light += nm_gi_gather(q, gi.u_giRadius).rgb;
+  }
+  return vec4f(light * ${(2 / CUBE_RUNS).toFixed(4)}, depth);
+}
+`
+  }
+  return `#version 300 es
+precision highp float;
+precision highp int;
+uniform vec4 u_giForward;
+uniform vec4 u_giRight;
+uniform vec4 u_giUp;
+uniform float u_giRadius;
+uniform highp sampler2D u_giLight;
+uniform highp sampler2D u_giCubeLight;
+uniform highp sampler2D u_giCubeNormal;
+out vec4 fragColor;
+const float GI_REACH = ${CUBE_REACH};
+const float GI_LEAN = ${CUBE_LEAN};
+vec3 giAhead;
+vec3 giRight;
+vec3 giUp;
+int giPixels;
+ivec2 giHere;
+ivec2 giSeen;
+vec3 giSeenNormal;
+
+vec3 nm_gi_forward() { return giAhead; }
+vec3 nm_gi_right() { return giRight * GI_REACH; }
+vec3 nm_gi_up() { return giUp * GI_REACH; }
+bool nm_gi_parallel() { return false; }
+ivec2 nm_gi_size() { return ivec2(giPixels); }
+
+// What the guides show where the ray of a pixel leads. The guides lie side by side
+// in the order of GiRenderer.turn(), and each has the margin around its face.
+vec4 nm_gi_texel(ivec2 p) {
+  if (p.x < giHere.x) return vec4(0.0);
+  ivec2 size = textureSize(u_giLight, 0);
+  float margin = length(u_giRight.xyz);
+  vec3 right = u_giRight.xyz / margin;
+  vec3 up = u_giUp.xyz / margin;
+  vec2 at = (vec2(p) * 2.0 + 1.0) / float(giPixels) - 1.0;
+  vec3 ray = giAhead + (giRight * at.x + giUp * at.y) * GI_REACH;
+  vec3 way = vec3(dot(ray, right), dot(ray, up), dot(ray, u_giForward.xyz));
+  vec3 far = abs(way);
+  bool ahead = far.z >= far.x && far.z >= far.y;
+  bool aside = !ahead && far.x >= far.y;
+  int face = way.z < 0.0 ? 2 : 5;
+  vec2 place = vec2(way.x * sign(way.z), way.y) / far.z;
+  if (aside) {
+    face = way.x > 0.0 ? 0 : 1;
+    place = vec2(-way.z * sign(way.x), way.y) / far.x;
+  } else if (!ahead) {
+    face = way.y > 0.0 ? 3 : 4;
+    place = vec2(way.x, -way.z * sign(way.y)) / far.y;
+  }
+  ivec2 q = clamp(ivec2((place / margin * 0.5 + 0.5) * vec2(size)), ivec2(0), size - 1);
+  ivec2 texel = ivec2(face * size.x + q.x, q.y);
+  giSeen = p;
+  giSeenNormal = normalize(texelFetch(u_giCubeNormal, texel, 0).xyz * 2.0 - 1.0);
+  vec4 light = texelFetch(u_giCubeLight, texel, 0);
+  if (light.a <= 0.0) return vec4(0.0);
+  // The middle of the texel, on the plane at depth 1 before its face.
+  vec2 middle = ((vec2(q) * 2.0 + 1.0) / vec2(size) - 1.0) * margin;
+  vec3 spot = vec3(middle.x * sign(way.z), middle.y, sign(way.z));
+  if (aside) spot = vec3(sign(way.x), middle.y, -middle.x * sign(way.x));
+  else if (!ahead) spot = vec3(middle.x, sign(way.y), -middle.y * sign(way.y));
+  vec3 surface = (right * spot.x + up * spot.y + u_giForward.xyz * spot.z) * light.a;
+  // The ray meets that surface beside the middle of the texel.
+  float depth = dot(surface, giAhead);
+  float meet = dot(surface, giSeenNormal) / dot(ray, giSeenNormal);
+  return vec4(light.rgb, meet > 0.5 * depth && meet < 2.0 * depth ? meet : depth);
+}
+vec3 nm_gi_normal(ivec2 p) {
+  if (p != giSeen) nm_gi_texel(p);
+  return giSeenNormal;
+}
+
+${wideKernel(GI_GLSL)}
+// Turn the view so that its ray through at leads along way, and its right side
+// toward a, which is at a right angle to way.
+void giAim(vec3 way, vec2 at, vec3 a) {
+  vec3 v = normalize(vec3(at * GI_REACH, 1.0));
+  vec3 e1 = normalize(vec3(v.z, 0.0, -v.x));
+  vec3 e2 = cross(v, e1);
+  vec3 b = cross(way, a);
+  giRight = a * e1.x + b * e2.x + way * v.x;
+  giUp = a * e1.y + b * e2.y + way * v.y;
+  giAhead = a * e1.z + b * e2.z + way * v.z;
+}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float depth = texelFetch(u_giLight, p, 0).a;
+  if (depth <= 0.0) {
+    fragColor = vec4(0.0);
+    return;
+  }
+  vec2 size = vec2(textureSize(u_giLight, 0));
+  vec2 at = (vec2(p) * 2.0 + 1.0) / size - 1.0;
+  vec3 way = normalize(u_giForward.xyz + u_giRight.xyz * at.x + u_giUp.xyz * at.y);
+  giPixels = int(GI_REACH / length(u_giRight.xyz) * size.x);
+  vec3 a = normalize(cross(abs(way.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), way));
+  vec3 b = cross(way, a);
+  ivec2 start = ivec2(int((0.5 - 0.5 * GI_LEAN / GI_REACH) * float(giPixels)), giPixels / 2) / 12 * 12;
+  vec3 light = vec3(0.0);
+  for (int i = 0; i < ${CUBE_RUNS}; i++) {
+    // This keeps the gather's pattern over the guide.
+    ivec2 q = start + (p + ivec2(i * 5, i * 7)) % 12;
+    float turn = (float(i) + 0.5) * ${(2 * Math.PI / CUBE_RUNS).toFixed(7)};
+    giAim(way, (vec2(q) * 2.0 + 1.0) / float(giPixels) - 1.0, a * cos(turn) + b * sin(turn));
+    giHere = q;
+    giSeen = ivec2(-1);
+    light += nm_gi_gather(q, u_giRadius).rgb;
+  }
+  fragColor = vec4(light * ${(2 / CUBE_RUNS).toFixed(4)}, depth);
+}
+`
+}
+
+/** Copies a guide target to its place among six. Its rows keep their order. */
+export function giKeepShader(lang) {
+  if (lang === 'wgsl') {
+    return `struct KeepUniforms {
+  u_giLeft: f32,
+}
+@group(0) @binding(0) var<uniform> params: KeepUniforms;
+@group(0) @binding(1) var u_giFrom: texture_2d<f32>;
+@fragment
+fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  return textureLoad(u_giFrom, vec2i(position.xy) - vec2i(i32(params.u_giLeft), 0), 0);
+}
+`
+  }
+  return `#version 300 es
+precision highp float;
+uniform highp sampler2D u_giFrom;
+uniform float u_giLeft;
+out vec4 fragColor;
+void main() {
+  fragColor = texelFetch(u_giFrom, ivec2(gl_FragCoord.xy) - ivec2(int(u_giLeft), 0), 0);
+}
+`
 }
 
 /** Averages the gathered light over pixels of the same surface. */

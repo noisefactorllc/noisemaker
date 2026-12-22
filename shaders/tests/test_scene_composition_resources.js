@@ -8,6 +8,7 @@ import { compile } from '../src/lang/index.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
+import { CameraNode } from '../src/scene/camera.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
@@ -385,11 +386,12 @@ render(o0)
 describe('scene.gi guide, area lights and resources', () => {
     const recording = lang => {
         const backend = createMockBackend(lang)
+        if (lang === 'wgsl') backend.device = {}
         backend.uploadDataTexture = (id, data, width, height) => backend.textures.set(id, { width, height, format: 'rgba32f' })
         // The renderer rewrites its uniforms in place, so keep their values.
         const values = uniforms => Object.fromEntries(Object.entries(uniforms).map(([name, value]) => [name, value?.length ? Array.from(value) : value]))
-        backend.executePass = ({ id, program, uniforms, inputs, outputs }) =>
-            backend.passes.push({ id, program, uniforms: values(uniforms), inputs: { ...inputs }, outputs: { ...outputs } })
+        backend.executePass = ({ id, program, uniforms, inputs, outputs, viewport, clear }) =>
+            backend.passes.push({ id, program, uniforms: values(uniforms), inputs: { ...inputs }, outputs: { ...outputs }, viewport: viewport && { ...viewport }, clear })
         return backend
     }
     const scene = (gi, extra = '') => SceneTree.fromIR(compileScene(compile(`search synth
@@ -534,12 +536,58 @@ render(o0)`)))
             if (overlap) await Promise.all(faces.map(draw => draw()))
             else for (const draw of faces) await draw()
             renderer.endCubemapExport()
-            const ways = backend.passes.filter(pass => pass.id === 'scene_gi_gather_pass').map(pass => pass.uniforms.u_giForward.slice(0, 3).map(v => Math.round(v) + 0))
+            const ways = backend.passes.filter(pass => pass.id === 'scene_gi_cube_gather_pass').map(pass => pass.uniforms.u_giForward.slice(0, 3).map(v => Math.round(v) + 0))
             renderer.dispose()
             return ways
         }
         assert.deepEqual(await forward(false), [[1, 0, 0], [-1, 0, 0], [0, 0, 1]])
         assert.deepEqual(await forward(true), await forward(false))
+    })
+
+    test('a cubemap face lights a guide in all six directions, its own last', async () => {
+        for (const lang of ['glsl', 'wgsl']) {
+            const backend = recording(lang)
+            const renderer = new SceneRenderer(backend, null)
+            assert.equal(renderer._shaderLang, lang)
+            await renderer.initialize(256, 256)
+            const tree = scene('gi(),')
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+            const held = [giTextures(backend), giPrograms(backend)]
+            assert.ok(held[0].length > 0 && !held.flat().some(id => /cube|keep/.test(id)))
+
+            backend.passes.length = 0
+            renderer.beginCubemapExport()
+            await renderer.renderCubemapFace(tree, { elapsed: 0 }, 0, 'scene_color')
+            const guides = backend.passes.filter(pass => pass.id === 'scene_gi_source').map(pass => pass.uniforms.u_giForward.slice(0, 3).map(v => Math.round(v) + 0))
+            assert.deepEqual(guides.at(-1), [1, 0, 0])
+            assert.equal(new Set(guides.map(String)).size, 6)
+            assert.ok(guides.every(way => Math.abs(way[0]) + Math.abs(way[1]) + Math.abs(way[2]) === 1))
+            // Each guide goes to its own place, and the light and the normals to the same one.
+            const kept = backend.passes.filter(pass => pass.id.startsWith('scene_gi_keep')).map(({ uniforms, viewport, clear }) => [uniforms.u_giLeft, viewport, clear])
+            assert.deepEqual(kept, [0, 1, 2, 3, 4, 5].flatMap(i => Array(2).fill([i * 320, { x: i * 320, y: 0, w: 320, h: 320 }, false])))
+            // Each keeps the row order of the target that it is copied from.
+            const rows = ['scene_gi_light_a', 'scene_gi_cube_light', 'scene_gi_gbuf_normal_roughness', 'scene_gi_cube_normal'].map(id => backend.textures.get(id).rowOrder)
+            assert.deepEqual(rows, lang === 'wgsl' ? ['top-down', 'top-down', undefined, undefined] : Array(4).fill(undefined))
+            assert.deepEqual([backend.textures.get('scene_gi_cube_light').width, backend.textures.get('scene_gi_cube_light').height], [1920, 320])
+            const order = backend.passes.map(pass => pass.id)
+            assert.ok(order.indexOf('scene_gi_cube_gather_pass') > order.lastIndexOf('scene_gi_keep_normal_pass'))
+            assert.ok(!order.includes('scene_gi_gather_pass'))
+            renderer.endCubemapExport()
+            assert.deepEqual(giTextures(backend), held[0], 'the end of an export releases its textures')
+            backend.passes.length = 0
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+            assert.equal(backend.passes.filter(pass => pass.id === 'scene_gi_source').length, 1)
+            // Another camera for an ordinary frame does not make it a face.
+            backend.passes.length = 0
+            renderer.resize(640, 360)
+            const camera = new CameraNode({ position: [0, 2, 5], target: [0, 0, 0], fov: 60 })
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color', null, camera)
+            const [source] = backend.passes.filter(pass => pass.id === 'scene_gi_source')
+            assert.ok(backend.passes.some(pass => pass.id === 'scene_gi_gather_pass') && !giTextures(backend).some(id => /cube/.test(id)))
+            assert.ok(Math.abs(Math.hypot(...source.uniforms.u_giRight.slice(0, 3)) / Math.hypot(...source.uniforms.u_giUp.slice(0, 3)) - 16 / 9) < 1e-6)
+            renderer.dispose()
+            assert.deepEqual([backend.textures.size, backend.programs.size], [0, 0])
+        }
     })
 
     test('an export that fails leaves a probe that keeps up', async () => {
@@ -550,7 +598,7 @@ render(o0)`)))
         const executePass = backend.executePass
         let failed = false
         backend.executePass = pass => {
-            if (pass.id === 'scene_gi_gather_pass' && !failed) {
+            if (pass.id === 'scene_gi_cube_gather_pass' && !failed) {
                 failed = true
                 throw new Error('lost')
             }
@@ -562,6 +610,7 @@ render(o0)`)))
         await assert.rejects(Promise.all(faces), /lost/)
         renderer.endCubemapExport()
         await Promise.allSettled(faces)
+        assert.ok(!giTextures(backend).some(id => /cube/.test(id)), 'a late face leaves no texture')
         const before = captures()
         await renderer.render(tree, { elapsed: 0 }, 'scene_color')
         assert.ok(captures() > before, 'the probe must draw again')
@@ -581,7 +630,7 @@ render(o0)`)))
         const [a, b] = [scene('gi(),'), scene('gi(),', ', mesh("sphere").material(solid().emit(strength: 1))')]
         const executePass = backend.executePass
         backend.executePass = pass => {
-            if (pass.id !== 'scene_gi_gather_pass') return executePass(pass)
+            if (pass.id !== 'scene_gi_cube_gather_pass') return executePass(pass)
             backend.executePass = executePass
             throw new Error('lost')
         }

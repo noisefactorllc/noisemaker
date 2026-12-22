@@ -515,11 +515,15 @@ async function main() {
                 'bindings-volume-scene.dsl',
                 'gi-views.dsl'
             ])
+            // Faces of these hold light that no perspective reference shows.
+            const CUBEMAP_ORDER_CASES = ['gi-lamps.dsl', 'gi-bounce.dsl', 'gi-bound.dsl', 'gi-views.dsl', 'gi-volume.dsl'].map(fixture => ({ fixture, time: 0.25 }))
             const CUBEMAP_REF_CASES = [
                 { fixture: 'fog-linear.dsl', time: 0 },
-                { fixture: 'gi-lamps.dsl', time: 0.25 },
-                { fixture: 'gi-bounce.dsl', time: 0.25 },
-                { fixture: 'gi-bound.dsl', time: 0.25 },
+                // A face gathers bounced light from all six directions, and its
+                // reference from one. Here no surface lies within the radius of
+                // another, so that the light of lamps is left, and a trace that
+                // curved surfaces bounce onto themselves.
+                { fixture: 'gi-lamps.dsl', time: 0.25, edit: [['gi()', 'gi(radius: 0.01)'], ['id: "floor"', 'id: "floor", pos: [0, -0.05, 0]']] },
                 { fixture: 'bindings-light.dsl', time: 0.25 },
                 { fixture: 'instancing-basic.dsl', time: 0.25 },
                 { fixture: 'iterate-nested.dsl', time: 0.25 }
@@ -650,7 +654,7 @@ async function main() {
             //    invariance (6 faces compared against standalone square 90-deg
             //    perspective renders at identical position, orientation, and
             //    clipping planes, plus rotated [3,4,5,0,1,2] capture order).
-            const checkCubemapPerspectiveRefs = async (baseDsl, time) => {
+            const checkCubemapPerspectiveRefs = async (baseDsl, time, references = true) => {
                 await prepare(baseDsl)
                 renderer.resize(64, 64)
                 const cubeFaces = (await renderer.renderCubemap({ size: 64, time }))
@@ -684,7 +688,7 @@ async function main() {
                 }
 
                 const perFaceMaxDelta = []
-                for (let fi = 0; fi < CUBE_FACES.length; fi++) {
+                for (let fi = 0; references && fi < CUBE_FACES.length; fi++) {
                     const f = CUBE_FACES[fi]
                     const target = [pos[0] + f.forward[0], pos[1] + f.forward[1], pos[2] + f.forward[2]]
                     const up = [-f.up[0], -f.up[1], -f.up[2]]
@@ -712,10 +716,19 @@ async function main() {
             }
 
             const cubemapPerspectiveRefs = {}
+            const cubemapFaceOrder = {}
+            for (const { fixture, time } of CUBEMAP_ORDER_CASES) {
+                const found = fixtures.find(f => f.name === fixture)
+                if (found) cubemapFaceOrder[fixture] = (await checkCubemapPerspectiveRefs(found.dsl, time, false)).rotatedOrderMaxDelta
+            }
             for (const entry of CUBEMAP_REF_CASES) {
                 const found = fixtures.find(f => f.name === entry.fixture)
                 if (found) {
-                    cubemapPerspectiveRefs[entry.fixture] = await checkCubemapPerspectiveRefs(found.dsl, entry.time)
+                    const dsl = (entry.edit ?? []).reduce((text, [from, to]) => {
+                        if (!text.includes(from)) throw new Error(`${entry.fixture} has no ${from}`)
+                        return text.replace(from, to)
+                    }, found.dsl)
+                    cubemapPerspectiveRefs[entry.fixture] = await checkCubemapPerspectiveRefs(dsl, entry.time)
                 }
             }
 
@@ -743,6 +756,7 @@ async function main() {
                         tileInteriorMaxDelta: volOffTiled.interiorMaxDelta
                     }
                 },
+                cubemapFaceOrder,
                 cubemapPerspectiveRefs
             }
         }, { backend: args.backend, fixtures })
@@ -783,11 +797,15 @@ async function main() {
             volOffCheck.tileFullMaxDelta <= 8,
             `bindings-volume-scene smooth-volume tileable control must stitch within §2.3 smooth-volume ceiling 8 (got ${volOffCheck.tileFullMaxDelta})`
         )
+        for (const [name, delta] of Object.entries(report.cubemapFaceOrder)) {
+            assert.equal(delta, 0, `${name}: rotated cubemap face order must match default order (got ${delta})`)
+        }
         for (const [name, entry] of Object.entries(report.cubemapPerspectiveRefs)) {
             assert.equal(entry.rotatedOrderMaxDelta, 0, `${name}: rotated cubemap face order must match default order (got ${entry.rotatedOrderMaxDelta})`)
             assert.equal(entry.perFaceMaxDelta.length, 6)
+            const ceiling = name === 'gi-lamps.dsl' ? 1 : 0
             for (const f of entry.perFaceMaxDelta) {
-                assert.equal(f.maxDelta, 0, `${name} cubemap face ${f.face} must match its standalone 90-deg square perspective reference (got ${f.maxDelta})`)
+                assert.ok(f.maxDelta <= ceiling, `${name} cubemap face ${f.face} must match its standalone 90-deg square perspective reference (got ${f.maxDelta})`)
             }
         }
 
@@ -797,6 +815,7 @@ async function main() {
             summary: report.summary,
             geometryActive: report.geometryActive,
             effectsActiveTileChecks: report.effectsActiveTileChecks,
+            cubemapFaceOrder: report.cubemapFaceOrder,
             cubemapPerspectiveRefs: report.cubemapPerspectiveRefs
         }, null, 2))
     } finally {

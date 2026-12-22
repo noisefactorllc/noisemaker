@@ -10,8 +10,9 @@
  * and is gone at intensity 0. Fog does not change it. A textured lamp lights with
  * the mean of its drawn colour in the same frame. A lamp past the limit lights
  * through the gather, with a glow of at most 1. The mirror and the probe show the
- * light of lamps and no bounced light. A tile matches the whole frame. A repeated
- * frame is identical. An invalid program is refused, and the next one draws.
+ * light of lamps and no bounced light. A tile matches the whole frame. The faces of a
+ * cubemap agree along all twelve edges. A repeated frame is identical. An invalid
+ * program is refused, and the next one draws.
  *
  *   node shaders/tests/test_scene_gi_render.mjs [--backend webgl2|webgpu]
  */
@@ -25,6 +26,7 @@ import { compileScene } from '../src/rendering/scene-compiler.js'
 import { mat4 } from '../src/scene/linalg.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { withScenePage } from './helpers/scene-gi-page.mjs'
+import { GI_REFUSALS } from './helpers/scene-gi-refusals.mjs'
 
 const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
 const sub = (a, b) => add(a, b, -1)
@@ -156,7 +158,7 @@ function compare(image, points, expected, channel = 0) {
 }
 const percent = ({ ratio, error, count }) => `: ${(ratio * 100).toFixed(1)}% of the exact light, error ${error.toFixed(3)} at ${count} points`
 
-await withScenePage(async ({ render, problems, page }) => {
+await withScenePage(async ({ render, cubemap, problems, page }) => {
     for (const backend of BACKENDS) {
         const draw = async (dsl, targets = ['scene_lit_color'], options = {}) =>
             render({ backend, width: WIDTH, height: HEIGHT, dsl, targets, ...options })
@@ -381,20 +383,21 @@ render(o0)`
             const taken = `iterate(i: ${MAX_EMITTERS}, ${lamp('"box", size: [0, 0, 1]')})`
             const mesh = '"sphere", radius: 0.5, segments: 64, pos: [0.4, 0.9, 0.3]'
             const late = async strength => {
-                const [image, normals, positions] = await draw(program(`${camera(EYE)}, gi(), ${FLOOR}, ${taken}, ${lamp(mesh, { color: '[1, 0.5, 0.25]', strength })}`),
+                const [image, normals, positions] = await draw(program(`${camera(EYE)}, gi(), ${FLOOR}, ${taken}, ${lamp(mesh, { color: '[0.5, 0.25, 0.125]', strength })}`),
                     ['scene_lit_color', 'scene_gbuf_normal_roughness', 'scene_gbuf_position_emission'])
                 // The G-buffer holds the strength of an area light below 0.
                 const strengths = new Set(positions.pixels.filter((v, i) => i % 4 === 3 && v !== 0))
                 assert.deepEqual([...strengths], [strength], 'the lamp must be past the limit')
                 return { image, floor: points.filter(({ index }) => normals.pixels[index + 1] > 0.99 && Math.abs(positions.pixels[index + 1]) < 0.01) }
             }
-            const [bright, one, weak] = [await late(8), await late(1), await late(0.5)]
+            // The glow is the colour times the strength, and its largest part counts.
+            const [bright, one, weak] = [await late(8), await late(2), await late(1)]
             const sum = ({ image, floor }, k) => floor.reduce((total, { index }) => total + image.pixels[index + k], 0)
             const triangles = glowingTriangles(lamp(mesh))
             const result = compare(one.image, one.floor, one.floor.map(({ point }) => shareOf(triangles, point, [0, 1, 0])))
             // The guide shows the front of the lamp and not its back.
             assert.ok(result.ratio > 0.2 && result.ratio < 1.05, percent(result))
-            assert.ok(Math.abs(sum(bright, 0) / sum(one, 0) - 1) < 1e-3, `a glow of 8 gives ${sum(bright, 0) / sum(one, 0)} times the light of 1`)
+            assert.ok(Math.abs(sum(bright, 0) / sum(one, 0) - 1) < 1e-3, `a glow of 4 gives ${sum(bright, 0) / sum(one, 0)} times the light of 1`)
             assert.ok(Math.abs(sum(one, 0) / sum(weak, 0) - 2) < 0.01, `a glow of 1 gives ${sum(one, 0) / sum(weak, 0)} times the light of 0.5`)
             for (const [k, share] of [[1, 0.5], [2, 0.25]]) assert.ok(Math.abs(sum(bright, k) / sum(bright, 0) - share) < 0.005, `the light keeps the colour (${sum(bright, k) / sum(bright, 0)})`)
             return percent(result)
@@ -433,13 +436,83 @@ render(o0)`
             return `: ${count} values are more than one level apart`
         })
 
-        await check(`${backend}: an invalid program is refused, and the next one draws`, async () => {
-            const refused = [['gi(), gi(),', /Only one gi/], ['gi(mode: "world"),', /Unknown gi mode/], ['gi(intensity: 5),', /between 0 and 4/], ['gi(radius: 0),', /between 0.01 and 100/], [`group(gi(), ${FLOOR}),`, /gi/]]
-            for (const [gi, message] of refused) {
-                await assert.rejects(() => draw(program(`${camera(EYE)}, ${gi} ${FLOOR}, ${lamp('"sphere"')}`)), message)
-                const [image] = await draw(program(`${camera(EYE)}, gi(), ${FLOOR}, ${lamp('"sphere"')}`))
-                assert.ok(image.pixels.some((v, i) => i % 4 < 3 && v > 0.1), gi)
+        await check(`${backend}: cubemap faces agree along their edges in bounced light`, async () => {
+            // The sun lights the far wall of a room. All other light has bounced once.
+            const eye = [0.4, 1.1, 0.6]
+            const side = (size, pos, color) => `mesh("box", size: [${size}], pos: [${pos}]).material(solid(color: [${color}]))`
+            const room = gi => program(`camera(pos: [${eye}], target: [0.4, 1.1, -1]), ${SUN}, ${gi} ${[
+                side([6, 0.2, 6], [0, -0.1, 0], [1, 1, 1]), side([6, 0.2, 6], [0, 3.1, 0], [1, 1, 1]),
+                side([0.2, 3, 6], [-3.1, 1.5, 0], [1, 1, 1]), side([0.2, 3, 6], [3.1, 1.5, 0], [1, 1, 1]),
+                side([6, 3, 0.2], [0, 1.5, -3.1], [0.9, 0.5, 0.3]), side([6, 3, 0.2], [0, 1.5, 3.1], [1, 1, 1])
+            ].join(', ')}`)
+            const S = 256
+            const targets = ['scene_lit_color', 'scene_gbuf_position_emission', 'scene_gbuf_normal_roughness']
+            const lit = await cubemap({ backend, size: S, dsl: room('gi(),'), targets })
+            const dark = await cubemap({ backend, size: S, dsl: room(''), targets })
+            const shown = v => (v / (1 + v)) ** (1 / 2.2) * 255
+            const border = []
+            lit.forEach(([image, positions, normals], face) => {
+                for (let i = 0; i < S; i++) {
+                    for (const [x, y] of [[i, 0], [i, S - 1], [0, i], [S - 1, i]]) {
+                        const at = (y * S + x) * 4
+                        if (dark[face][0][at] === 0) border.push({ face, way: unit(sub(Array.from(positions.subarray(at, at + 3)), eye)), normal: Array.from(normals.subarray(at, at + 3)), value: shown(image[at]) })
+                    }
+                }
+            })
+            const edges = new Set()
+            const apart = []
+            for (const p of border) {
+                let best = null
+                let most = Math.cos(3 / S)
+                for (const q of border) {
+                    const near = q.face === p.face ? -1 : dot(p.way, q.way)
+                    // Two pixels in a corner of the room can show different walls.
+                    if (near > most && Math.hypot(...sub(p.normal, q.normal)) < 0.01) [most, best] = [near, q]
+                }
+                if (!best) continue
+                edges.add([p.face, best.face].sort().join('-'))
+                apart.push(Math.abs(p.value - best.value))
             }
+            apart.sort((a, b) => a - b)
+            const [middle, high, worst] = [0.5, 0.99, 1].map(share => apart[Math.min(apart.length - 1, Math.floor(share * apart.length))])
+            const light = border.reduce((sum, { value }) => sum + value, 0) / border.length
+            const text = `: ${apart.length} pixels at ${edges.size} edges, ${light.toFixed(0)} levels bright, are ${middle.toFixed(2)} levels apart, ${high.toFixed(2)} at the 99th percentile and ${worst.toFixed(2)} at most`
+            assert.ok(edges.size === 12 && light > 20 && high < 3 && worst < 12, text)
+            return text
+        })
+
+        await check(`${backend}: cubemap faces hold the light of surfaces that other faces show`, async () => {
+            // Below the camera, the floor's light comes from a wall that this face does not show.
+            const faces = await cubemap({ backend, size: 256, dsl: program(`camera(pos: [0, 2, 0.5], target: [0, 2, -1]), ${SUN}, gi(), ${FLOOR}, ${WALL}`), targets: ['scene_lit_color', 'scene_gbuf_normal_roughness', 'scene_gbuf_position_emission'] })
+            const results = faces.map(([image, normals, positions]) => {
+                const [have, want] = [[], []]
+                for (let i = 0; i < image.length; i += 4 * 97) {
+                    const point = Array.from(positions.subarray(i, i + 3))
+                    if (!(normals[i + 1] > 0.99) || Math.abs(point[1]) > 0.01 || point[2] < -1.9 || point[2] > 3 || Math.abs(point[0]) > 3.5) continue
+                    const way = unit(sub(point, [0, 2, 0.5]))
+                    have.push(image[i])
+                    want.push(fromWall({ pos: [0, 2, 0.5], target: [0, 2, -1] }, [point[0], 0, point[2]]) * 0.96 * (1 - (1 + way[1]) ** 5))
+                }
+                const sum = list => list.reduce((a, b) => a + b, 0)
+                return have.length > 20 ? sum(have) / sum(want) : null
+            })
+            const text = `: ${results.map(v => (v === null ? 'none' : `${(v * 100).toFixed(0)}%`)).join(', ')} of the exact light`
+            // The last but one looks away from the wall.
+            assert.ok(results.filter(v => v !== null).length === 5 && results.every((v, face) => v === null || (v > (face === 4 ? 0.6 : 0.9) && v < 1.05)), text)
+            return text
+        })
+
+        await check(`${backend}: an invalid program is refused, and the next one draws`, async () => {
+            // Two programs in turn, so that each draw after a refusal needs a compile.
+            const valid = ['"sphere", radius: 0.4, pos: [-1, 0.6, 0]', '"box", size: [0.5, 0.5, 0.5], pos: [1, 0.6, 0]'].map(mesh => program(`${camera(EYE)}, gi(), ${FLOOR}, ${lamp(mesh)}`))
+            const expected = [(await draw(valid[0]))[0], (await draw(valid[1]))[0]]
+            assert.ok(expected[0].pixels.some((v, i) => Math.abs(v - expected[1].pixels[i]) > 0.1), 'the two must differ')
+            for (const [n, [children, message, , , before = '']] of GI_REFUSALS.entries()) {
+                await assert.rejects(() => draw(program(`${camera(EYE)}, ${children}`, { before })), message, children)
+                const [image] = await draw(valid[n % 2])
+                assert.ok(image.pixels.every((v, i) => v === expected[n % 2].pixels[i]), `after ${children}`)
+            }
+            return `: ${GI_REFUSALS.length} programs`
         })
 
         await check(`${backend}: a repeated frame is identical`, async () => {

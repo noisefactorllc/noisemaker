@@ -6,12 +6,15 @@
  * The guide is a second, smaller view of the whole frame from the same place,
  * wider than the frame on every side. It ignores the tile, so all tiles of an
  * export read the same light. Nothing here depends on an earlier frame.
+ *
+ * A face of a cubemap export has six guides, one for each direction, so that the
+ * light on both sides of an edge comes from the same surfaces.
  */
 
 import { CameraNode } from '../scene/camera.js'
 import { mat4 } from '../scene/linalg.js'
 import { EmitterSet, EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
-import { GI_MODE, giFilterShader, giGatherShader, giMeanShader } from './gi-shaders.js'
+import { GI_MODE, giCubeGatherShader, giFilterShader, giGatherShader, giKeepShader, giMeanShader } from './gi-shaders.js'
 
 /** How much wider and higher the guide is than the frame. */
 const MARGIN = 1.25
@@ -33,6 +36,14 @@ const LIGHT_A = 'scene_gi_light_a'
 const LIGHT_B = 'scene_gi_light_b'
 const EMITTER_TEXTURE = 'scene_gi_emitters'
 const MEAN_TEXTURE = 'scene_gi_emitter_means'
+
+// The light and the normals of six guides side by side.
+const CUBE_LIGHT = 'scene_gi_cube_light'
+const CUBE_NORMAL = 'scene_gi_cube_normal'
+export const CUBE_DIRECTIONS = 6
+// The way that each guide looks and its upper side, as an axis of the face's own
+// view (0 right, 1 up, 2 forward) and a sign.
+const CUBE_TURNS = Object.freeze([[0, 1, 1, 1], [0, -1, 1, 1], [2, -1, 1, 1], [1, 1, 2, -1], [1, -1, 2, 1], [2, 1, 1, 1]])
 
 const GUIDE_TEXTURES = Object.freeze([
   [GUIDE_GBUF_OUTPUTS.color0, 'rgba16f'],
@@ -68,6 +79,15 @@ class GuideCamera extends CameraNode {
   getViewMatrix() {
     return this._viewMatrix
   }
+
+  /** Look along another direction from the same place. */
+  look(forward, up) {
+    for (let i = 0; i < 3; i++) {
+      this.target[i] = this._position[i] + forward[i]
+      this.up[i] = up[i]
+    }
+    super.getViewMatrix()
+  }
 }
 
 export class GiRenderer {
@@ -80,6 +100,8 @@ export class GiRenderer {
     this._names = {
       gather: `scene_gi_gather@${generation}`,
       filter: `scene_gi_filter@${generation}`,
+      cube: `scene_gi_cube_gather@${generation}`,
+      keep: `scene_gi_keep@${generation}`,
       mean: `scene_gi_mean@${generation}`
     }
     /** The program of a lighting pass in a scene with gi(). */
@@ -89,6 +111,11 @@ export class GiRenderer {
     this.width = 0
     this.height = 0
     this._size = [0, 0]
+    /** Whether the frame is a face of a cubemap export. */
+    this.cube = false
+    this._cubeWidth = 0
+    this._axes = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
+    this._extent = 1
     this._programs = new Map()
     this._hasTables = false
     this._intensity = 0
@@ -115,6 +142,27 @@ export class GiRenderer {
       guidePass('scene_gi_filter_near_pass', this._names.filter, LIGHT_B, LIGHT_A, { u_giSpacing: 1 }),
       guidePass('scene_gi_filter_wide_pass', this._names.filter, LIGHT_A, LIGHT_B, { u_giSpacing: 4 })
     ]
+    this.cubePass = {
+      id: 'scene_gi_cube_gather_pass',
+      program: this._names.cube,
+      inputs: { u_giLight: LIGHT_A, u_giCubeLight: CUBE_LIGHT, u_giCubeNormal: CUBE_NORMAL },
+      outputs: { color: LIGHT_B },
+      clear: true,
+      uniforms: { ...this.gatherPass.uniforms }
+    }
+    const keepPass = (id, from, to) => ({
+      id,
+      program: this._names.keep,
+      inputs: { u_giFrom: from },
+      outputs: { color: to },
+      viewport: { x: 0, y: 0, w: 0, h: 0 },
+      clear: false,
+      uniforms: { u_giLeft: 0 }
+    })
+    this.keepPasses = [
+      keepPass('scene_gi_keep_light_pass', LIGHT_A, CUBE_LIGHT),
+      keepPass('scene_gi_keep_normal_pass', GUIDE_GBUF_OUTPUTS.color1, CUBE_NORMAL)
+    ]
     this._meanPasses = Array.from({ length: MAX_EMITTERS }, (_, slot) => ({
       id: `scene_gi_mean_pass_${slot}`,
       program: this._names.mean,
@@ -132,10 +180,12 @@ export class GiRenderer {
    * @param {CameraNode} camera - The view that the frame draws
    * @param {number} width - Size of the frame, or of its tile
    * @param {number} height
+   * @param {boolean} [cube] - Whether the frame is a face of a cubemap export
    */
-  prepare(gi, meshNodes, materials, camera, width, height) {
+  prepare(gi, meshNodes, materials, camera, width, height, cube = false) {
     this._intensity = gi.intensity
-    this.gatherPass.uniforms.u_giRadius = gi.radius
+    this.cube = cube
+    this.gatherPass.uniforms.u_giRadius = this.cubePass.uniforms.u_giRadius = gi.radius
     this._place(camera, width, height)
     this.emitters.collect(meshNodes, materials, this._origin)
   }
@@ -182,16 +232,49 @@ export class GiRenderer {
   }
 
   /**
+   * Turn the guide of a cube face to one of its six directions: right, left, back,
+   * up, down, and the face's own way last. The shader of the gather finds a
+   * direction by this order and by these upper sides.
+   * @param {number} index
+   */
+  turn(index) {
+    const [right, up, forward] = this._axes
+    if (index === 0) {
+      this._extent = Math.hypot(this._up[0], this._up[1], this._up[2])
+      for (let i = 0; i < 3; i++) {
+        right[i] = this._right[i] / this._extent
+        up[i] = this._up[i] / this._extent
+        forward[i] = this._forward[i]
+      }
+    }
+    const [ahead, way, over, side] = CUBE_TURNS[index]
+    const [f, u] = [this._axes[ahead], this._axes[over]]
+    for (let i = 0; i < 3; i++) {
+      this._forward[i] = way * f[i]
+      this._up[i] = side * u[i] * this._extent
+    }
+    for (let i = 0; i < 3; i++) {
+      const [j, k] = [(i + 1) % 3, (i + 2) % 3]
+      this._right[i] = this._forward[j] * this._up[k] - this._forward[k] * this._up[j]
+    }
+    this.camera.look(this._forward, this._up)
+  }
+
+  /**
    * Compile the programs. Await it before the frame opens.
    * @param {GBufferConfig} config
    * @param {number} lightCount
+   * @param {boolean} cube - Whether the frame is a face of a cubemap export
    * @param {() => boolean} live - Whether the owner still wants them
    */
-  async compile(config, lightCount, live) {
+  async compile(config, lightCount, cube, live) {
     const lang = this._shaderLang
     const programs = [
       [this.lightingProgram, lightCount, () => config.getDeferredLightingShader(lang, lightCount, true)],
-      [this._names.gather, 0, () => giGatherShader(lang)],
+      cube
+        ? [this._names.cube, 0, () => giCubeGatherShader(lang)]
+        : [this._names.gather, 0, () => giGatherShader(lang)],
+      ...(cube ? [[this._names.keep, 0, () => giKeepShader(lang)]] : []),
       [this._names.filter, 0, () => giFilterShader(lang)],
       [this._names.mean, 0, () => giMeanShader(lang)]
     ]
@@ -216,6 +299,17 @@ export class GiRenderer {
         this.backend.createTexture(id, spec)
       }
     }
+    if (this.cube) {
+      if (this._cubeWidth === 0) {
+        this._cubeWidth = width * CUBE_DIRECTIONS
+        for (const [id, format] of [[CUBE_LIGHT, 'rgba32f'], [CUBE_NORMAL, 'rgba16f']]) {
+          const spec = { width: this._cubeWidth, height, format, usage: ['render', 'sample', 'copySrc'] }
+          // Each keeps the row order of the guide's own target.
+          if (this._shaderLang === 'wgsl' && id === CUBE_LIGHT) spec.rowOrder = 'top-down'
+          this.backend.createTexture(id, spec)
+        }
+      }
+    }
     if (!this._hasTables) {
       this._hasTables = true
       this.backend.createTexture(MEAN_TEXTURE, { width: MAX_EMITTERS, height: 1, format: 'rgba16f', usage: ['render', 'sample', 'copySrc'] })
@@ -236,9 +330,19 @@ export class GiRenderer {
     }
   }
 
+  /** Keep what the guide shows in one direction of a cube. */
+  keep(index, frameState) {
+    for (const pass of this.keepPasses) {
+      pass.uniforms.u_giLeft = pass.viewport.x = index * this.width
+      pass.viewport.w = this.width
+      pass.viewport.h = this.height
+      this.backend.executePass(pass, frameState)
+    }
+  }
+
   /** Gather and filter the light that the source pass wrote. */
   drawBounce(frameState) {
-    this.backend.executePass(this.gatherPass, frameState)
+    this.backend.executePass(this.cube ? this.cubePass : this.gatherPass, frameState)
     this.backend.executePass(this.filterPasses[0], frameState)
     this.backend.executePass(this.filterPasses[1], frameState)
   }
@@ -270,9 +374,16 @@ export class GiRenderer {
   }
 
   _releaseGuide() {
+    this.releaseCube()
     if (this.width > 0) for (const [id] of GUIDE_TEXTURES) this.backend.destroyTexture(id)
     this.width = 0
     this.height = 0
+  }
+
+  /** Release what only the faces of a cubemap export need. */
+  releaseCube() {
+    if (this._cubeWidth > 0) for (const id of [CUBE_LIGHT, CUBE_NORMAL]) this.backend.destroyTexture(id)
+    this._cubeWidth = 0
   }
 
   /**

@@ -57,9 +57,9 @@ function install() {
         device.queue.submit([encoder.finish()])
         await buffer.mapAsync(1)
         const data = buffer.getMappedRange()
-        // A pass of the scene writes its top row first. A G-buffer, an uploaded
-        // texture and a surface of the program hold their bottom row first.
-        const fullscreen = id.startsWith('scene_') && !/gbuf|emitters/.test(id)
+        // A pass of the scene writes its top row first. A G-buffer, a copy of one, an
+        // uploaded texture and a surface of the program hold their bottom row first.
+        const fullscreen = id.startsWith('scene_') && !/gbuf|normal|emitters/.test(id)
         for (let y = 0; y < height; y++) {
             const row = (fullscreen ? height - 1 - y : y) * stride
             if (format === 'rgba32float') pixels.set(new Float32Array(data, row, width * 4), y * width * 4)
@@ -110,6 +110,32 @@ function install() {
             }
             return sizes
         },
+        /** The targets of each face of a cubemap export, face after face. */
+        async cubemap({ backend, size, dsl, targets, time = 0 }) {
+            const renderer = await this.open(backend, size, size)
+            await renderer.compile(dsl)
+            renderer.sceneGiProgram = null
+            renderer.stop()
+            const active = renderer.pipeline.backend
+            const name = active.getName().toLowerCase()
+            if (name !== backend) throw new Error(`${backend} was asked for, ${name} ran`)
+            const scene = renderer.sceneRenderer
+            const drawFace = scene.renderCubemapFace.bind(scene)
+            let count = 0
+            scene.renderCubemapFace = async (...args) => {
+                await drawFace(...args)
+                for (const target of targets) {
+                    const image = await read(active, target)
+                    await fetch(`/image?${count++}`, { method: 'POST', body: image.pixels })
+                }
+            }
+            try {
+                await renderer.renderCubemap({ size, time })
+            } finally {
+                delete scene.renderCubemapFace
+            }
+            return count
+        },
         textures(backend, width, height) {
             const renderer = renderers.get(`${backend} ${width}x${height}`)
             return { textures: [...renderer.pipeline.backend.textures.keys()], programs: [...renderer.pipeline.backend.programs.keys()] }
@@ -122,7 +148,7 @@ function install() {
 }
 
 /**
- * Opens the page and calls work with { render, textures, page }.
+ * Opens the page and calls work with { render, cubemap, textures, page }.
  * @param {(tools: object) => Promise<void>} work
  */
 export async function withScenePage(work) {
@@ -163,6 +189,11 @@ export async function withScenePage(work) {
                 images = []
                 const sizes = await page.evaluate(options => window.sceneGi.render(options), options)
                 return sizes.map((size, i) => size && { width: size[0], height: size[1], pixels: images[i] })
+            },
+            async cubemap(options) {
+                images = []
+                const count = await page.evaluate(options => window.sceneGi.cubemap(options), options)
+                return Array.from({ length: count / options.targets.length }, (_, face) => options.targets.map((_, i) => images[face * options.targets.length + i]))
             },
             textures: (backend, width, height) => page.evaluate(args => window.sceneGi.textures(...args), [backend, width, height])
         })

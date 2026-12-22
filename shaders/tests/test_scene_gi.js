@@ -11,19 +11,21 @@ import { compileGraph } from '../src/runtime/compiler.js'
 import { createMeshGeometry } from '../src/geometry/primitives.js'
 import { EmitterSet, EMITTER_ROWS, isAreaLight, MAX_EMITTERS } from '../src/rendering/gi-emitters.js'
 import { GiRenderer, guideSize } from '../src/rendering/gi-renderer.js'
+import { giCubeGatherShader, giGatherShader } from '../src/rendering/gi-shaders.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { CameraNode } from '../src/scene/camera.js'
 import { countGlowing } from '../src/scene/gi.js'
+import { AudioState, MidiState } from '../src/runtime/external-input.js'
 import { SceneTree } from '../src/scene/tree.js'
+import { BOX, GI_REFUSALS } from './helpers/scene-gi-refusals.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const program = children => `search synth, render\nscene(\n  ${children}\n).write(o0)\nrender(o0)\n`
-const ir = children => compileScene(compile(program(children)))
-const BOX = 'mesh("box").material(solid(color: [1, 1, 1]))'
+const program = (children, before = '') => `search synth, render\n${before}scene(\n  ${children}\n).write(o0)\nrender(o0)\n`
+const ir = (children, before) => compileScene(compile(program(children, before)))
 
-function refusal(children) {
+function refusal(children, before) {
     try {
-        ir(children)
+        ir(children, before)
     } catch (error) {
         return error
     }
@@ -55,27 +57,11 @@ test('a binder can still have the name gi', () => {
 })
 
 test('gi() refuses each invalid program at its own place', () => {
-    const cases = [
-        [`gi(), ${BOX}, gi()`, /Only one gi\(\) per scene is supported/, 'gi()', 1],
-        [`gi(mode: "world"), ${BOX}`, /Unknown gi mode 'world' \(expected.*screen/, '"world"'],
-        [`gi(mode: "full"), ${BOX}`, /Unknown gi mode 'full'/, '"full"'],
-        [`gi(intensity: 4.1), ${BOX}`, /intensity must be between 0 and 4/, '4.1'],
-        [`gi(intensity: -0.1), ${BOX}`, /intensity must be between 0 and 4/, '0.1'],
-        [`gi(radius: 0), ${BOX}`, /radius must be between 0.01 and 100/, '0)'],
-        [`gi(radius: 101), ${BOX}`, /radius must be between 0.01 and 100/, '101'],
-        [`gi(radius: "far"), ${BOX}`, /radius must be a finite number/, '"far"'],
-        [`gi(strength: 1), ${BOX}`, /Unknown keyword 'strength'/, '1)'],
-        [`gi("screen"), ${BOX}`, /keyword/, '"screen"'],
-        [`gi().material(solid(color: [1, 1, 1])), ${BOX}`, /gi\(\) takes no links/, 'material'],
-        [`group(gi(), ${BOX})`, /gi/, 'gi()'],
-        [`replicate(copies: 2, gi(), ${BOX})`, /gi/, 'gi()'],
-        [`iterate(i: 2, gi())`, /gi/, 'gi()']
-    ]
     const wrong = []
-    for (const [children, message, where, occurrence = 0] of cases) {
-        const error = refusal(children)
+    for (const [children, message, where, occurrence = 0, start] of GI_REFUSALS) {
+        const error = refusal(children, start)
         assert.match(error.message, message, children)
-        const source = program(children)
+        const source = program(children, start)
         let at = -1
         for (let i = 0; i <= occurrence; i++) at = source.indexOf(where, at + 1)
         const before = source.slice(0, at).split('\n')
@@ -99,8 +85,24 @@ test('osc(), midi() and audio() drive intensity and radius over their ranges', (
     evaluateBindings(signals, 0.4)
     assert.throws(() => evaluateBindings(signals.slice(0, 1), 0.75), /gi\.intensity evaluated above maximum 4/)
     assert.throws(() => evaluateBindings(signals.slice(1), 0.75), /gi\.radius evaluated above maximum 100/)
-    for (const source of ['midi(channel: 1)', 'audio(band: audioBand.low)']) {
-        assert.equal(collectBindings(SceneTree.fromIR(ir(`gi(intensity: ${source}, radius: ${source}), ${BOX}`))).length, 2, source)
+    // [a source, and what the host gives for a level from 0 to 1]
+    const sources = [
+        ['midi(channel: 1, mode: midiMode.gateVelocity)', level => {
+            const midi = new MidiState()
+            midi.handleMessage(new Uint8Array([0x90, 60, Math.round(level * 127)]))
+            return { midi, audio: null }
+        }],
+        ['audio(band: audioBand.low)', level => ({ midi: null, audio: Object.assign(new AudioState(), { low: level }) })]
+    ]
+    for (const [source, host] of sources) {
+        const driven = SceneTree.fromIR(ir(`gi(intensity: ${source}, radius: ${source}), ${BOX}`))
+        const inputs = collectBindings(driven)
+        assert.equal(inputs.length, 2, source)
+        for (const level of [0, 0.5, 1]) {
+            evaluateBindings(inputs, 0, host(level))
+            assert.ok(Math.abs(driven.gi.intensity - level * 4) < 0.02, `${source} at ${level} gives the intensity ${driven.gi.intensity}`)
+            assert.ok(Math.abs(driven.gi.radius - (0.01 + level * 99.99)) < 0.5, `${source} at ${level} gives the radius ${driven.gi.radius}`)
+        }
     }
 })
 
@@ -216,6 +218,11 @@ test('a torus lights as a ring', () => {
     // The outline of the scaled tube is an ellipse, 0.3 by 0.1.
     close(axes[2][0], 0.2127, 0.003, 'tube')
     close(emitters(lamp('"torus", radius: 2, tube: 0.1, scale: [3, 3, 3]')).list[0].axes[2][0], 0.3, 1e-6, 'tube at an even scale')
+    // The shader measures distances by the first of the two radii.
+    for (const size of [[0, 1, 1], [1, 1, 0], [1, 1, 3]]) {
+        const [{ axes: [u, v, [tube]], radiance }] = emitters(lamp(`"torus", scale: [${size}]`)).list
+        assert.ok(Math.hypot(...u) >= Math.hypot(...v) && Math.hypot(...u) > 0 && tube > 0 && radiance[0] === 2, `scale ${size}`)
+    }
 })
 
 test('a ring is never thicker than the torus that is drawn', () => {
@@ -414,6 +421,13 @@ test('the compiler warns of a scene with more glowing meshes than area lights', 
 test('the guide keeps up to 360 pixels of the short side, with a margin, and stays bounded', () => {
     const sizes = [[1920, 1080, 800, 450], [1080, 1920, 450, 800], [3840, 2160, 800, 450], [300, 200, 375, 250], [8000, 500, 2048, 128], [1, 1, 1, 1]]
     for (const [width, height, ...expected] of sizes) assert.deepEqual(guideSize(width, height), expected, `${width}x${height}`)
+})
+
+test('the gather of a cube face takes more steps than the shared kernel', () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        const steps = shader => /NM_GI_STEPS(?:: i32)? = (\d+);/.exec(shader)[1]
+        assert.deepEqual([steps(giGatherShader(lang)), steps(giCubeGatherShader(lang))], ['6', '24'])
+    }
 })
 
 test('the guide holds the whole frame and its margin, for any size and tile', () => {

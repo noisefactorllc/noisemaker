@@ -181,7 +181,9 @@ SSAO is off, where the lighting pass reads it at a weight of zero.
 A scene with ``gi()`` also holds a G-buffer and two ``rgba32f`` light targets for
 its guide, a view a quarter wider and higher than the frame with at most 450
 pixels along the frame's short side. A tile of an export reads the guide of the
-whole frame. The targets are created with the first frame that needs them.
+whole frame. A face of a cubemap export draws a guide in each of the six directions
+and gathers from all of them. The targets are created with the first frame that needs
+them.
 
 Lighting
 --------

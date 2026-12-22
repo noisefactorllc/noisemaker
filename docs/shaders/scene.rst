@@ -548,11 +548,11 @@ Limits:
   screen-space gather finds, and their glow counts there as at most ``1``.
 - Nothing blocks the light of an area light, and it gives no highlight.
 - Light bounces once, from surfaces that the camera sees or that lie just
-  outside the frame. It can change as a surface leaves the view.
+  outside the frame. It can change as a surface leaves the view. The faces of a
+  cubemap export gather it from all six directions, so that hardly any difference
+  shows at their edges.
 - A ``.reflector()`` and the reflection probe show area lights and no bounced
   light.
-- Each face of a cubemap export gathers bounced light from its own view, so that
-  light can change at the edge between two faces.
 
 Groups and transforms
 ---------------------
