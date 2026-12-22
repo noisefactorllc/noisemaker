@@ -22,7 +22,7 @@ shaders/tests/.artifacts/
 # Inputs restored from the pinned Hub catalog by npm run prepare:effects
 /shaders/effects
 /shaders/shared
-/shaders/src/rendering/light-kernel.js
+/shaders/src/rendering/light-kernel.js*
 /shaders/tests/fixtures/portable/catalog-baseline.json
 /shaders/tests/fixtures/portable/render-cases.json
 /shaders/tests/fixtures/portable/consumers/layers-source.json

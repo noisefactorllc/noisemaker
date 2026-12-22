@@ -51,10 +51,13 @@ export function renderLightKernel(sharedDir = SHARED_DIR) {
         `// Do not edit. The comments and the layout are in the source.\n\n${parts.join('\n')}`
 }
 
-/** Write the module where it differs from the shared shaders. */
+/** Write the module where it differs from the shared shaders, whole or not at all. */
 export function writeLightKernel(sharedDir = SHARED_DIR, target = KERNEL_PATH) {
     const text = renderLightKernel(sharedDir)
-    if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== text) fs.writeFileSync(target, text)
+    if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === text) return
+    const next = `${target}.${process.pid}`
+    fs.writeFileSync(next, text)
+    fs.renameSync(next, target)
 }
 
 function isDirectEntry() {

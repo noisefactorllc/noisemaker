@@ -329,7 +329,8 @@ export function runSceneCompositionSurfaceCheck(args) {
             }
             const full = path.join(ROOT, 'shaders/src', mod)
             if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
-                errors.push(`Declared module missing on disk: shaders/src/${mod}`)
+                const hint = mod.endsWith('light-kernel.js') ? '. Run npm run prepare:effects' : ''
+                errors.push(`Declared module missing on disk: shaders/src/${mod}${hint}`)
             }
         }
 

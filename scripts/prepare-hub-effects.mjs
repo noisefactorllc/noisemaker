@@ -304,7 +304,8 @@ export async function prepareHubEffects(mode = null, ids = [], { parityDirectory
         throw new Error('Only --attest takes a list of catalog IDs')
     }
     const commit = pinnedCommit(JSON.parse(fs.readFileSync(path.join(root, 'hub.json'), 'utf8')))
-    if (git(root, 'ls-files', '--', ...inputs, kernel).length) throw new Error('Hub inputs must not be tracked by the engine')
+    const tracked = git(root, 'ls-files', '--', ...inputs, kernel).toString().split('\n')[0]
+    if (tracked) throw new Error(`Hub inputs must not be tracked by the engine. Remove ${tracked} from the index with git rm --cached`)
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-hub-'))
     try {
         const repo = await hubRepository(temp, commit)
