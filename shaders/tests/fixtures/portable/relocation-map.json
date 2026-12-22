@@ -545,10 +545,6 @@
         "shaders/tests/test_portable_definition.mjs": {
             "role": "portable-package"
         },
-        "shaders/tests/test_portable_delivery_coverage.mjs": {
-            "role": "text-reader",
-            "note": "verifies declared camera execution capabilities against the exact delivery-case dependency closure"
-        },
         "shaders/tests/test_portable_developer_examples.mjs": {
             "role": "portable-package"
         },
@@ -646,6 +642,9 @@
         "shaders/tests/test_shader_parity_attestation.mjs": {
             "role": "source-hash",
             "note": "tests the parity source hash"
+        },
+        "shaders/tests/test_shaders_pragma_p3.mjs": {
+            "role": "engine-module"
         },
         "shaders/tests/test_shaders_pragma_p3_render.mjs": {
             "role": "generated-module"
