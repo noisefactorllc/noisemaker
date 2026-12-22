@@ -159,6 +159,7 @@ const _builtinDescriptors = [
     { id: 'fractals',         description: 'Fractal places' },
     { id: 'abstract',         description: 'Abstract backgrounds' },
     { id: 'retro',            description: 'Retro CGI vistas' },
+    { id: 'scenery',          description: 'Scenic landscapes and places' },
     { id: 'user',             description: 'User-defined effects' }
 ]
 

@@ -141,6 +141,8 @@ Namespace is the primary categorization and acts as an implicit tag. Each effect
      - Microscopic structures
    * - ``retro``
      - Retro CGI scenes
+   * - ``scenery``
+     - Scenic landscapes and places
    * - ``tiles``
      - Geometric tiling
    * - ``vj``

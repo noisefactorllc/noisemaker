@@ -134,6 +134,54 @@ test('attest-portable-catalog.mjs explicitly rejects NUL bytes in repoRoot', () 
     assert.throws(() => attestPortableCatalog('/tmp/repo\0bad'), /without NUL bytes/i)
 })
 
+test('collectionPackage exports the passes declared by a scenery effect and checks both languages', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-portable-scenery-'))
+    try {
+        const dir = path.join(tmp, 'effect')
+        const out = path.join(tmp, 'out')
+        fs.cpSync(path.join(DEFAULT_PACKAGE, '..', 'trail-sim'), dir, { recursive: true })
+        const name = ['definition', 'json'].join('.')
+        const def = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'))
+        const shared = path.join(dir, 'shared')
+        fs.mkdirSync(shared)
+        def.includes = ['shared/hash.glsl', 'shared/hash.wgsl']
+        for (const file of def.includes) {
+            const src = fileURLToPath(new URL('../' + file, import.meta.url))
+            fs.copyFileSync(src, path.join(dir, file))
+            const lang = path.extname(file).slice(1)
+            const shader = path.join(dir, lang, 'step.' + lang)
+            const source = fs.readFileSync(shader, 'utf8')
+            const pos = lang === 'glsl' ? source.indexOf('uniform') : 0
+            fs.writeFileSync(shader, source.slice(0, pos) + '#include "' + file + '"\n' + source.slice(pos))
+        }
+        const original = def.defaultProgram
+        def.namespace = 'scenery'
+        def.defaultProgram = original.replace('search user', 'search scenery')
+        fs.writeFileSync(path.join(dir, name), JSON.stringify(def))
+        const folder = collectionPackage(dir, out)
+        const portable = JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8'))
+        assert.equal(portable.namespace, 'user')
+        assert.equal(portable.func, def.func)
+        assert.deepEqual(portable.passes, def.passes)
+        assert.equal(portable.defaultProgram, original)
+        for (const file of def.includes) {
+            assert.deepEqual(fs.readFileSync(path.join(folder, file)), fs.readFileSync(path.join(dir, file)))
+        }
+        const hash = path.join(shared, 'hash.glsl')
+        fs.unlinkSync(hash)
+        const missing = path.join(tmp, 'missing')
+        assert.throws(() => collectionPackage(dir, missing), /hash\.glsl/)
+        assert.equal(fs.existsSync(missing), false)
+        fs.copyFileSync(path.join(folder, 'shared', 'hash.glsl'), hash)
+        fs.unlinkSync(path.join(dir, 'wgsl', 'copy.wgsl'))
+        const bad = path.join(tmp, 'bad')
+        assert.throws(() => collectionPackage(dir, bad), /Invalid scenery.*copy/)
+        assert.equal(fs.existsSync(bad), false)
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
 test('package-portable.mjs guards blank/NUL defaultProgram, file-backed collection target, missing ZIP entry files, and missing output parent dirs', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-portable-preflight-'))
     const defJsonName = ['definition', 'json'].join('.')

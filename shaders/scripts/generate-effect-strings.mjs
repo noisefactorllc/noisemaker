@@ -32,7 +32,7 @@ const OUTPUT_FILE = join(EFFECTS_ROOT, 'strings.en.json')
 
 const NAMESPACES = [
     'abstract', 'classicNoisedeck', 'clouds', 'filter', 'filter3d', 'flows', 'fractals', 'materials',
-    'mixer', 'nano', 'points', 'render', 'retro', 'synth', 'synth3d', 'tiles', 'vj',
+    'mixer', 'nano', 'points', 'render', 'retro', 'scenery', 'synth', 'synth3d', 'tiles', 'vj',
 ]
 
 function isRecord(value) {

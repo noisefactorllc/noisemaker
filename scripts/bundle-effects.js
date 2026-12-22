@@ -154,7 +154,7 @@ export function buildDslSource(effectDef) {
     const rawNamespace = readDefProp(effectDef, 'namespace')
     const namespace = typeof rawNamespace === 'string' && rawNamespace.trim() ? rawNamespace.trim() : ''
     const defaultProgram = readDefProp(effectDef, 'defaultProgram')
-    if (namespace === 'flows' && typeof defaultProgram === 'string' && defaultProgram.trim()) return defaultProgram
+    if ((namespace === 'flows' || namespace === 'scenery') && typeof defaultProgram === 'string' && defaultProgram.trim()) return defaultProgram
     const funcName = readDefProp(effectDef, 'func')
     if (typeof funcName !== 'string' || !funcName.trim()) return ''
 

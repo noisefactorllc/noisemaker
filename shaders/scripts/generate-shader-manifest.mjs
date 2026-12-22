@@ -184,7 +184,7 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
 
     const namespaces = [
         'abstract', 'classicNoisedeck', 'clouds', 'filter', 'filter3d', 'flows', 'fractals', 'materials',
-        'mixer', 'nano', 'points', 'render', 'retro', 'synth', 'synth3d', 'tiles', 'vj',
+        'mixer', 'nano', 'points', 'render', 'retro', 'scenery', 'synth', 'synth3d', 'tiles', 'vj',
     ];
 
     for (const namespace of namespaces) {

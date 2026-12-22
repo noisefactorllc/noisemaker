@@ -166,6 +166,11 @@ test('buildEffectBundle tolerates a directory-named help.md without EISDIR', asy
     }
 })
 
+test('buildDslSource preserves the camera and optics in scenery programs', () => {
+    const defaultProgram = 'search scenery, filter\n\ncamera(fov: 55)\nvista().fxaa().write(o0)\nrender(o0)'
+    assert.equal(buildDslSource({ namespace: 'scenery', func: 'vista', defaultProgram }), defaultProgram)
+})
+
 test('buildDslSource normalizes non-string/whitespace namespaces and rejects blank flows defaultProgram', () => {
     for (const badNamespace of [Symbol('ns'), Object.create(null), 123, {}, '   ']) {
         assert.equal(

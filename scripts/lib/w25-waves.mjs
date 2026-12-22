@@ -88,7 +88,7 @@ export const CLASSIC_NOISEDECK_COURSES = Object.freeze({
     ],
 })
 
-const WAVE_B_NAMESPACES = new Set(['abstract', 'clouds', 'filter', 'fractals', 'materials', 'mixer', 'nano', 'retro', 'synth', 'tiles', 'vj'])
+const WAVE_B_NAMESPACES = new Set(['abstract', 'clouds', 'filter', 'fractals', 'materials', 'mixer', 'nano', 'retro', 'scenery', 'synth', 'tiles', 'vj'])
 const WAVE_C_NAMESPACES = new Set(['filter3d', 'flows', 'points', 'render', 'synth3d'])
 // filter/pondRipples.ridges counts concentric rings, not ridged noise.
 const NON_NOISE_RIDGE_EFFECTS = new Set(['filter/pondRipples'])

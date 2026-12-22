@@ -22,6 +22,7 @@ import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { sha256Hex } from '../shaders/src/portable/includes.js'
+import { loadPortablePackage } from '../shaders/src/portable/package.js'
 import { packWorkspace } from '../shaders/src/portable/workspace.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -50,6 +51,7 @@ const collections = new Map([
     ['fractals', { pass: 'scene' }],
     ['materials', { pass: 'scene' }],
     ['retro', { pass: 'scene' }],
+    ['scenery', {}],
     ['nano', { prefix: 'nano', pass: 'specimen' }],
     ['tiles', { prefix: 'tile', pass: 'render' }],
     ['vj', { prefix: 'vj', pass: 'render' }],
@@ -278,11 +280,13 @@ export function collectionPackage(dir, output) {
     }
     const { prefix, pass } = collection
     const portableFunc = prefix ? prefix + func[0].toUpperCase() + func.slice(1) : func
-    const program = prefix ? portableFunc : namespace === 'flows' ? 'advect' : 'synth' + func[0].toUpperCase() + func.slice(1)
-    const passes = ownProp(def, 'passes')
-    const passSpec = isPlainObject(passes) ? ownProp(passes, pass) : undefined
-    if (!isPlainObject(passSpec) || ownProp(passSpec, 'program') !== program) {
-        throw new Error('Unexpected ' + pass + ' program for ' + namespace + '/' + func)
+    if (pass) {
+        const program = prefix ? portableFunc : namespace === 'flows' ? 'advect' : 'synth' + func[0].toUpperCase() + func.slice(1)
+        const passes = ownProp(def, 'passes')
+        const passSpec = isPlainObject(passes) ? ownProp(passes, pass) : undefined
+        if (!isPlainObject(passSpec) || ownProp(passSpec, 'program') !== program) {
+            throw new Error('Unexpected ' + pass + ' program for ' + namespace + '/' + func)
+        }
     }
     const defaultProgram = ownProp(def, 'defaultProgram')
     if (typeof defaultProgram !== 'string' || !defaultProgram.trim() || defaultProgram.includes('\0')) {
@@ -311,8 +315,31 @@ export function collectionPackage(dir, output) {
     delete def.paramAliases
     def.namespace = 'user'
     def.func = portableFunc
+    const definition = JSON.stringify(def, null, 4) + '\n'
+    if (!pass) {
+        // The definition names its own passes. Check the exported shader
+        // stages against those programs before writing any files.
+        const files = new Map([['definition.json', new TextEncoder().encode(definition)]])
+        const includes = ownProp(def, 'includes')
+        for (const [name, file] of packageEntries(dir)) {
+            if (name.startsWith('glsl/') || name.startsWith('wgsl/') ||
+                (name.startsWith('shared/') && Array.isArray(includes) && includes.includes(name))) {
+                files.set(name, fs.readFileSync(file))
+            }
+        }
+        for (const backend of ['webgl2', 'webgpu']) {
+            const { diagnostics } = loadPortablePackage(files, { backend })
+            if (diagnostics.length) throw new Error(`Invalid ${namespace}/${func} for ${backend}: ${diagnostics[0].message}`)
+        }
+        for (const [name, bytes] of files) {
+            const target = path.join(folder, name)
+            fs.mkdirSync(path.dirname(target), { recursive: true })
+            fs.writeFileSync(target, bytes)
+        }
+        return folder
+    }
     fs.mkdirSync(folder, { recursive: true })
-    fs.writeFileSync(path.join(folder, 'definition.json'), JSON.stringify(def, null, 4) + '\n')
+    fs.writeFileSync(path.join(folder, 'definition.json'), definition)
     for (const language of ['glsl', 'wgsl']) {
         fs.cpSync(path.join(dir, language), path.join(folder, language), { recursive: true })
     }
