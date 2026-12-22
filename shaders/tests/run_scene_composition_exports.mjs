@@ -719,7 +719,8 @@ async function main() {
             const cubemapFaceOrder = {}
             for (const { fixture, time } of CUBEMAP_ORDER_CASES) {
                 const found = fixtures.find(f => f.name === fixture)
-                if (found) cubemapFaceOrder[fixture] = (await checkCubemapPerspectiveRefs(found.dsl, time, false)).rotatedOrderMaxDelta
+                if (!found) throw new Error(`missing fixture ${fixture}`)
+                cubemapFaceOrder[fixture] = (await checkCubemapPerspectiveRefs(found.dsl, time, false)).rotatedOrderMaxDelta
             }
             for (const entry of CUBEMAP_REF_CASES) {
                 const found = fixtures.find(f => f.name === entry.fixture)

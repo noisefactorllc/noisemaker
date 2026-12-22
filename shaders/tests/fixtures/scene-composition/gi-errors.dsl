@@ -1,4 +1,5 @@
 search synth
+migration 12
 
 scene(
   gi(radius: 5),
