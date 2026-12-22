@@ -122,16 +122,22 @@ test('loadP3Cases covers all original 1.x regression-corpus records without gamu
 test('feedback keeps the corpus checkpoint and reaches a nonuniform pragma capture on both backends', () => {
     const p3 = loadP3Cases(REPO_ROOT)
     const extended = p3.corpusCases.filter(c => c.feedbackTimeline)
-    assert.deepEqual(extended.map(c => c.id), ['curated/e2wekg'])
-    const [c] = extended
-    assert.deepEqual(c.timeline, { frames: [0, 1, 2], loopSeconds: 10 })
-    assert.deepEqual(c.feedbackTimeline, {
-        frames: Array.from({ length: 14 }, (_, i) => i + 3),
-        loopSeconds: c.timeline.loopSeconds,
-    })
-    assert.deepEqual(c.backends, ['webgl2', 'webgpu'])
-    for (const backend of c.backends) assert.equal(isUniformAllowed(p3, c.id, backend), false)
-    assert.equal(p3.acceptedDifferences.has(c.id), false)
+    const targets = new Map([
+        ['curated/e2wekg', 16],
+        ['curated/phokdg', 120],
+        ['curated/tlmc4w', 120],
+    ])
+    assert.deepEqual(extended.map(c => c.id).sort(), [...targets.keys()])
+    for (const c of extended) {
+        assert.deepEqual(c.timeline, { frames: [0, 1, 2], loopSeconds: 10 })
+        assert.deepEqual(c.feedbackTimeline, {
+            frames: Array.from({ length: targets.get(c.id) - 2 }, (_, i) => i + 3),
+            loopSeconds: c.timeline.loopSeconds,
+        })
+        assert.deepEqual(c.backends, ['webgl2', 'webgpu'])
+        for (const backend of c.backends) assert.equal(isUniformAllowed(p3, c.id, backend), false)
+        assert.equal(p3.acceptedDifferences.has(c.id), false)
+    }
 })
 
 test('injectShadersPragma strips 2.x migration markers and preserves search/body cleanly', () => {

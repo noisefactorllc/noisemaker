@@ -83,7 +83,9 @@
     ]
   },
   "feedbackCaptureFrames": {
-    "curated/e2wekg": 16
+    "curated/e2wekg": 16,
+    "curated/phokdg": 120,
+    "curated/tlmc4w": 120
   },
   "uniformAllowedIds": [
     {
