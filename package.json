@@ -24,6 +24,7 @@
     "bundle": "node scripts/bundle.js",
     "prebundle:shaders": "npm run prepare:effects",
     "bundle:shaders": "node scripts/bundle-shaders.js && node scripts/bundle-effects.js",
+    "prebundle:shaders:engine": "node scripts/prepare-hub-effects.mjs --kernel",
     "bundle:shaders:engine": "node scripts/bundle-shaders.js",
     "prebundle:effects": "npm run prepare:effects",
     "bundle:effects": "node scripts/bundle-effects.js",

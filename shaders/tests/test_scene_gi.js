@@ -32,9 +32,12 @@ function refusal(children, before) {
     assert.fail(`compiled: ${children}`)
 }
 
-test('the renderer holds the shared light shaders of the pinned Hub tree', () => {
+test('the renderer holds the shared light shaders of the pinned Hub tree, and Git does not', () => {
     const run = spawnSync(process.execPath, ['shaders/scripts/generate-light-kernel.mjs', '--check'], { cwd: root, encoding: 'utf8' })
     assert.equal(run.status, 0, run.stderr)
+    const git = (...args) => spawnSync('git', [...args, 'shaders/src/rendering/light-kernel.js'], { cwd: root, encoding: 'utf8' })
+    assert.equal(git('ls-files', '--').stdout, '')
+    assert.equal(git('check-ignore', '--').status, 0)
 })
 
 test('gi() compiles to its fields, with a default for each', () => {

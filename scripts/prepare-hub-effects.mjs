@@ -10,15 +10,19 @@ import { extractTarArchive } from './audit-portable-migration.mjs'
 import { computeDirectoryGitTreeId, hashGitBlobEntry, verifyEffectsTree } from './lib/effects-tree.mjs'
 import { baselineExportShapes } from './lib/portable-catalog.mjs'
 import { writeWrappers } from './migrate-portable-effects.mjs'
+import { KERNEL_PATH, writeLightKernel } from '../shaders/scripts/generate-light-kernel.mjs'
 import { buildManifest } from '../shaders/scripts/generate-shader-manifest.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const hub = 'https://github.com/noisefactorllc/hub.git'
 const effects = 'shaders/effects'
+const sharedShaders = 'shaders/shared'
+// Generated from the shared shaders for the engine core, which loads no shader files.
+const kernel = path.relative(root, KERNEL_PATH).split(path.sep).join('/')
 const baseline = 'shaders/tests/fixtures/portable/catalog-baseline.json'
 export const inputs = [
     effects,
-    'shaders/shared',
+    sharedShaders,
     baseline,
     'shaders/tests/fixtures/portable/render-cases.json',
     'shaders/tests/fixtures/portable/consumers/layers-source.json',
@@ -66,16 +70,16 @@ export async function hubRepository(temp, commit) {
     return repo
 }
 
-function extractInputs(repo, commit, stage) {
+function extractInputs(repo, commit, stage, names = inputs) {
     if (git(repo, 'rev-parse', '--verify', `${commit}^{commit}`).toString().trim() !== commit) {
         throw new Error('The Hub pin must identify a commit')
     }
-    const objects = new Map(git(repo, 'ls-tree', commit, '--', ...inputs).toString().trimEnd().split('\n').map(line => {
+    const objects = new Map(git(repo, 'ls-tree', commit, '--', ...names).toString().trimEnd().split('\n').map(line => {
         const [entry, name] = line.split('\t')
         return [name, entry]
     }))
-    extractTarArchive(git(repo, 'archive', '--format=tar', commit, '--', ...inputs), stage)
-    for (const name of inputs) {
+    extractTarArchive(git(repo, 'archive', '--format=tar', commit, '--', ...names), stage)
+    for (const name of names) {
         const file = path.join(stage, name)
         const [mode, type, id] = objects.get(name)?.split(' ') ?? []
         if (type === 'tree' && !path.extname(name)) {
@@ -175,7 +179,7 @@ function placeInput(source, target) {
 
 export async function installCatalog(stage, destination, loadPrevious) {
     // The Portable loader resolves shared includes from the engine directory.
-    const shared = ['shaders/shared']
+    const shared = [sharedShaders]
     const sharedPlan = planInputs(stage, destination, shared)
     if (!sharedPlan.changed.length) {
         installMissing(sharedPlan)
@@ -264,8 +268,9 @@ export async function installCatalog(stage, destination, loadPrevious) {
 }
 
 // The parity source collector checks Git membership, including imports outside
-// the catalog. Give only this gate a private index with the engine's entries
-// and the independently verified Hub files. No working files are staged.
+// the catalog. Give only this gate a private index with the engine's entries,
+// the independently verified Hub files and the module generated from them. No
+// working files are staged.
 function parityEnvironment(stage, temp) {
     const env = { ...process.env, GIT_INDEX_FILE: path.join(temp, 'index') }
     const { files, blobs } = computeDirectoryGitTreeId(path.join(stage, 'shaders'))
@@ -276,6 +281,10 @@ function parityEnvironment(stage, temp) {
         cwd: root, env, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8',
     })
     if (restored !== records) throw new Error('Private parity index differs from the verified catalog')
+    writeLightKernel(path.join(stage, sharedShaders), KERNEL_PATH)
+    execFileSync('git', ['-c', 'core.splitIndex=false', 'update-index', '-z', '--index-info'], {
+        cwd: root, env, input: `${hashGitBlobEntry(KERNEL_PATH)} 0\t${kernel}\0`,
+    })
     return env
 }
 
@@ -290,16 +299,23 @@ function checkParity(stage, temp, attest) {
 }
 
 export async function prepareHubEffects(mode = null, ids = [], { parityDirectory, log = console.log } = {}) {
-    if (![null, '--check', '--parity', '--pins', '--attest'].includes(mode)) throw new Error('Unexpected catalog command')
+    if (![null, '--check', '--parity', '--pins', '--attest', '--kernel'].includes(mode)) throw new Error('Unexpected catalog command')
     if (mode === '--attest' ? !ids.length || ids.some(id => !/^\w+\/\w+$/.test(id)) : ids.length) {
         throw new Error('Only --attest takes a list of catalog IDs')
     }
     const commit = pinnedCommit(JSON.parse(fs.readFileSync(path.join(root, 'hub.json'), 'utf8')))
-    if (git(root, 'ls-files', '--', ...inputs).length) throw new Error('Hub inputs must not be tracked by the engine')
+    if (git(root, 'ls-files', '--', ...inputs, kernel).length) throw new Error('Hub inputs must not be tracked by the engine')
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'noisemaker-hub-'))
     try {
         const repo = await hubRepository(temp, commit)
         const stage = path.join(temp, 'catalog')
+        if (mode === '--kernel') {
+            // A build of the engine core alone needs no effects.
+            extractInputs(repo, commit, stage, [sharedShaders])
+            writeLightKernel(path.join(stage, sharedShaders), KERNEL_PATH)
+            log(`Prepared the light kernel from Hub ${commit}`)
+            return null
+        }
         extractInputs(repo, commit, stage)
         await installCatalog(stage, root, async function* () {
             for (const prior of previousPins(commit)) {
@@ -310,6 +326,7 @@ export async function prepareHubEffects(mode = null, ids = [], { parityDirectory
                 fs.rmSync(previous, { recursive: true })
             }
         })
+        writeLightKernel(path.join(stage, sharedShaders), KERNEL_PATH)
         log(`Prepared effects from Hub ${commit}`)
         const effectsRoot = path.join(root, effects)
         const { treeId: effectsTreeId } = computeDirectoryGitTreeId(path.join(stage, effects))

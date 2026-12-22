@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 /**
- * Generate the scene renderer's copy of the shared light shaders.
+ * Generate the scene renderer's module of the shared light shaders.
  *
  * Hub's shaders/shared/ holds the only source: `gi` (gather, filter and
- * upsampling of bounced light) and `emitter` (light from boxes, panels and
- * spheres). `npm run prepare:effects` unpacks it from the Hub commit that
- * hub.json names. This script writes the text without its comments and
- * indentation into shaders/src/rendering/light-kernel.js, because the engine core
- * loads no shader files.
+ * upsampling of bounced light) and `emitter` (light from boxes, panels, spheres
+ * and rings). The engine core loads no shader files, so it takes the text, without
+ * comments and indentation, from shaders/src/rendering/light-kernel.js. Git ignores
+ * that file. `npm run prepare:effects` writes it from the Hub commit that hub.json
+ * names, and so does a build of the engine core alone.
  *
- *   node shaders/scripts/generate-light-kernel.mjs          writes the file
+ *   node shaders/scripts/generate-light-kernel.mjs          writes it from the
+ *                                                           unpacked shaders/shared/
  *   node shaders/scripts/generate-light-kernel.mjs --check  writes nothing, and
- *                                                           fails when the file differs
+ *                                                           fails when it differs
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -50,6 +51,12 @@ export function renderLightKernel(sharedDir = SHARED_DIR) {
         `// Do not edit. The comments and the layout are in the source.\n\n${parts.join('\n')}`
 }
 
+/** Write the module where it differs from the shared shaders. */
+export function writeLightKernel(sharedDir = SHARED_DIR, target = KERNEL_PATH) {
+    const text = renderLightKernel(sharedDir)
+    if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== text) fs.writeFileSync(target, text)
+}
+
 function isDirectEntry() {
     const argv1 = process.argv[1]
     if (typeof argv1 !== 'string' || !argv1) return false
@@ -66,17 +73,17 @@ if (isDirectEntry()) {
         console.error(`Usage: node shaders/scripts/generate-light-kernel.mjs [--check]`)
         process.exit(2)
     }
-    const text = renderLightKernel()
     const shown = path.relative(repoRoot, KERNEL_PATH)
     if (args[0] === '--check') {
+        const text = renderLightKernel()
         const current = fs.existsSync(KERNEL_PATH) ? fs.readFileSync(KERNEL_PATH, 'utf8').replace(/\r\n/g, '\n') : null
         if (current !== text) {
-            console.error(`${shown} is stale: run node shaders/scripts/generate-light-kernel.mjs`)
+            console.error(`${shown} is stale: run npm run prepare:effects`)
             process.exit(1)
         }
         console.log(`${shown} is current`)
     } else {
-        fs.writeFileSync(KERNEL_PATH, text)
+        writeLightKernel()
         console.log(`Wrote ${shown}`)
     }
 }
