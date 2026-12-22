@@ -784,7 +784,6 @@ export async function multires(freq, shape, opts = {}) {
   const withSupersample =
     opts.withSupersample ?? opts.with_supersample ?? false
   const withFxaa = opts.withFxaa ?? opts.with_fxaa ?? false
-  const withUpscale = opts.withUpscale ?? opts.with_upscale ?? false
   const inputTensor = opts.tensor ?? null
   if (inputTensor !== null) {
     if (
@@ -811,10 +810,6 @@ export async function multires(freq, shape, opts = {}) {
   if (numericSeed) {
     setRngSeed(numericSeed)
     setValueSeed(numericSeed)
-  }
-
-  if (withUpscale) {
-    throw new Error('withUpscale is not supported in the JavaScript implementation.')
   }
 
   const originalShape = shape.slice()

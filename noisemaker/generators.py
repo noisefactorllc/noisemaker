@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import tempfile
 from functools import partial
 from typing import TYPE_CHECKING, Any, Callable
 
 import tensorflow as tf
 
-import noisemaker.ai as ai
 import noisemaker.oklab as oklab
 import noisemaker.simplex as simplex
 import noisemaker.util as util
@@ -246,7 +244,6 @@ def multires(
     post_effects: list[Callable] | None = None,
     with_alpha: bool = False,
     final_effects: list[Callable] | None = None,
-    with_upscale: bool = False,
     with_fxaa: bool = False,
     time: float = 0.0,
     speed: float = 1.0,
@@ -293,7 +290,6 @@ def multires(
         post_effects: A list of composer lambdas to invoke after flattening layers
         with_alpha: Include alpha channel
         final_effects: A list of composer lambdas to invoke after everything else
-        with_upscale: AI: x2 upscale final results
         with_fxaa: Apply FXAA to results
         speed: Displacement range for Z/W axis (simplex and periodic only)
         time: Time argument for Z/W axis (simplex and periodic only)
@@ -418,18 +414,6 @@ def multires(
 
     if with_supersample:
         tensor = value.proportional_downsample(tensor, shape, original_shape)
-
-    if with_upscale:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = f"{tmp}/temp.png"
-
-            util.save(tensor, tmp_path)
-
-            try:
-                tensor = ai.x4_upscale(tmp_path)
-
-            except Exception as e:
-                util.logger.error(f"preset.upscale() failed: {e}\nSeed: {seed}")
 
     return tensor
 

@@ -8,7 +8,6 @@ from enum import Enum
 import click
 import tensorflow as tf
 
-import noisemaker.ai as ai
 import noisemaker.cli as cli
 import noisemaker.effects as effects
 import noisemaker.generators as generators
@@ -126,8 +125,6 @@ def _check_watermark_font(watermark: str | None) -> None:
 @click.option("--with-alpha", help="Include alpha channel", is_flag=True, default=False)
 @click.option("--with-supersample", help="Apply x2 supersample anti-aliasing", is_flag=True, default=False)
 @click.option("--with-fxaa", help="Apply FXAA anti-aliasing", is_flag=True, default=False)
-@click.option("--with-upscale", help="AI: Apply x4 upscale (requires stability.ai key)", is_flag=True, default=False)
-@click.option("--with-alt-text", help="AI: Generate alt text (requires OpenAI key)", is_flag=True, default=False)
 @click.option("--debug-print", help="Debug: Print ancestors and settings to STDOUT", is_flag=True, default=False)
 @click.option("--debug-out", help="Debug: Log ancestors and settings to file", type=click.Path(dir_okay=False), default=None)
 @click.argument("preset_name")
@@ -143,8 +140,6 @@ def generate(
     with_alpha,
     with_supersample,
     with_fxaa,
-    with_upscale,
-    with_alt_text,
     debug_print,
     debug_out,
     preset_name,
@@ -172,7 +167,7 @@ def generate(
         preset = Preset(preset_name)
 
     if debug_print or debug_out:
-        debug_text = _debug_print(seed, preset, with_alpha, with_supersample, with_fxaa, with_upscale)
+        debug_text = _debug_print(seed, preset, with_alpha, with_supersample, with_fxaa)
 
         if debug_print:
             for line in debug_text:
@@ -193,29 +188,16 @@ def generate(
             with_alpha=with_alpha,
             with_supersample=with_supersample,
             with_fxaa=with_fxaa,
-            with_upscale=with_upscale,
         )
 
     except Exception as e:
         util.logger.error(f"preset.render() failed: {e}\nSeed: {seed}\nArgs: {preset.__dict__}")
         raise
 
-    if preset.ai_success:
-        if preset.ai_settings["model"] in ("sd3", "core", "ultra"):
-            ai_label = "stable-image ai"
-        else:
-            ai_label = "ai"
-
-        print(f"{preset_name} (procedural) vs. {preset.ai_settings['model']} ({ai_label})")
-
-    else:
-        print(preset_name)
-
-    if with_alt_text:
-        print(ai.describe(preset.name.replace("-", " "), preset.ai_settings.get("prompt", ""), filename))
+    print(preset_name)
 
 
-def _debug_print(seed, preset, with_alpha, with_supersample, with_fxaa, with_upscale):
+def _debug_print(seed, preset, with_alpha, with_supersample, with_fxaa):
     first_column = ["Layers:"]
 
     if preset.flattened_layers:
@@ -272,7 +254,6 @@ def _debug_print(seed, preset, with_alpha, with_supersample, with_fxaa, with_ups
     first_column.append(f"  - with alpha: {with_alpha}")
     first_column.append(f"  - with supersample: {with_supersample}")
     first_column.append(f"  - with fxaa: {with_fxaa}")
-    first_column.append(f"  - with upscale: {with_upscale}")
     first_column.append("")
 
     second_column = ["Settings:"]
@@ -380,7 +361,6 @@ def apply(ctx, seed, filename, no_resize, with_fxaa, time, speed, preset_name, i
 @cli.option("--frame-count", type=int, default=50, help="How many frames total")
 @cli.option("--watermark", type=str)
 @cli.option("--preview-filename", type=click.Path(exists=False))
-@click.option("--with-alt-text", help="Generate alt text (requires OpenAI key)", is_flag=True, default=False)
 @click.option("--with-supersample", help="Apply x2 supersample anti-aliasing", is_flag=True, default=False)
 @click.option("--with-fxaa", help="Apply FXAA anti-aliasing", is_flag=True, default=False)
 @click.option("--target-duration", type=float, default=None, help="Stretch output to this duration (seconds) using motion-compensated interpolation")
@@ -397,7 +377,6 @@ def animate(
     frame_count,
     watermark,
     preview_filename,
-    with_alt_text,
     with_supersample,
     with_fxaa,
     preset_name,
@@ -448,9 +427,6 @@ def animate(
                 util.logger.error(f"Generator render failed: {e}\nSeed: {seed}\nArgs: {generator.__dict__}")
                 raise
 
-            if with_alt_text and i == 0:
-                print(ai.describe(generator.name.replace("-", " "), generator.ai_settings.get("prompt"), frame_path))
-
             if effect:
                 input_shape = util.shape_from_file(frame_path)
                 input_shape[2] = min(input_shape[2], 3)
@@ -484,9 +460,7 @@ def animate(
             if preview_filename and i == 0:
                 shutil.copy(frame_path, preview_filename)
 
-        # WCAG 2.3.1 general flash threshold. Printed after the frame loop so
-        # it lands below the preset and alt-text lines that callers read by
-        # position, and cannot shift them.
+        # Keep the preset on the first line for callers that read it by position.
         print(strobe.verdict_line(luminance_grids, frame_count, target_duration))
 
         if filename.endswith(".mp4"):
@@ -666,9 +640,7 @@ def magic_mashup(ctx, input_dir, width, height, seed, effect_preset, filename, s
             if preview_filename and i == 0:
                 shutil.copy(frame_path, preview_filename)
 
-        # WCAG 2.3.1 general flash threshold. Printed after the frame loop so
-        # it lands below the preset and alt-text lines that callers read by
-        # position, and cannot shift them.
+        # Keep the preset on the first line for callers that read it by position.
         print(strobe.verdict_line(luminance_grids, frame_count, target_duration))
 
         if filename.endswith(".mp4"):

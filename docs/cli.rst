@@ -98,11 +98,6 @@ Generate a .png or .jpg image from a preset.
 - ``--with-supersample`` - Apply 2x supersample anti-aliasing
 - ``--with-fxaa`` - Apply FXAA anti-aliasing
 
-**AI Features (requires API keys):**
-
-- ``--with-upscale`` - Apply 4x upscaling (requires stability.ai key)
-- ``--with-alt-text`` - Generate alt text description (requires OpenAI key)
-
 **Debug Options:**
 
 - ``--debug-print`` - Print preset ancestry and settings to stdout
@@ -120,9 +115,6 @@ Generate a .png or .jpg image from a preset.
 
     # Generate with anti-aliasing
     noisemaker generate voronoi --with-fxaa --filename smooth.png
-
-    # Generate and apply AI upscaling
-    noisemaker generate fractal-smoke --with-upscale --filename hires.png
 
     # Use a custom presets file
     noisemaker generate my-preset --presets ~/my-presets.dsl --filename custom.png
@@ -161,7 +153,6 @@ Generate an animation (MP4 or GIF) from a preset.
 
 - ``--with-supersample`` - Apply 2x supersample anti-aliasing
 - ``--with-fxaa`` - Apply FXAA anti-aliasing
-- ``--with-alt-text`` - Generate alt text description
 
 **Examples:**
 
@@ -383,22 +374,6 @@ Use ``--debug-print`` to see what settings a preset uses:
 .. code-block:: bash
 
     noisemaker generate acid --debug-print --filename test.png
-
-API Keys
---------
-
-Some features require API keys. The CLI reads each key from a file in the Noisemaker directory:
-
-- **Stability AI** (for ``--with-upscale``): ``$NOISEMAKER_DIR/.creds/.stability``
-- **OpenAI** (for ``--with-alt-text``): ``$NOISEMAKER_DIR/.creds/.openai``
-
-The Noisemaker directory is the value of the ``NOISEMAKER_DIR`` environment variable, or ``~/.noisemaker`` when that variable is not set. Each file contains only the key.
-
-.. code-block:: bash
-
-    mkdir -p ~/.noisemaker/.creds
-    echo "your-key-here" > ~/.noisemaker/.creds/.stability
-    echo "your-key-here" > ~/.noisemaker/.creds/.openai
 
 Complete Command Reference
 ---------------------------

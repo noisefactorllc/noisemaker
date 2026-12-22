@@ -11,9 +11,8 @@ import { resetCallCount, getCallCount } from './rng.js'
 import { setSeed as setValueSeed } from './value.js'
 
 const SETTINGS_KEY = 'settings'
-const ALLOWED_KEYS = ['layers', SETTINGS_KEY, 'generator', 'octaves', 'post', 'final', 'ai', 'unique']
+const ALLOWED_KEYS = ['layers', SETTINGS_KEY, 'generator', 'octaves', 'post', 'final', 'unique']
 const UNUSED_OKAY = [
-  'ai',
   'angle',
   'paletteAlpha',
   'paletteName',
@@ -476,10 +475,6 @@ export class Preset {
       withAlpha = false,
       withSupersample = false,
       withFxaa = false,
-      withAi = false,
-      withUpscale = false,
-      stabilityModel = null,
-      styleFilename = null,
       tensor: initialTensor = null,
       debug: debugOpt = this.debug,
       collectDebug: collectDebugOpt = false,
@@ -553,10 +548,6 @@ export class Preset {
         withAlpha,
         withSupersample,
         withFxaa,
-        withAi,
-        withUpscale,
-        stabilityModel,
-        styleFilename,
         tensor: pipelineInitialTensor,
         color_space: colorSpace,
         ctx,
