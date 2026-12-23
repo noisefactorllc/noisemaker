@@ -147,6 +147,7 @@ export const SURFACE = Object.freeze({
         'rendering/light-kernel.js': 'scene.gi',
         'rendering/mesh-instancing.js': 'scene.instancing',
         'rendering/mesh-renderer.js': 'scene.deferred',
+        'rendering/own-programs.js': 'scene',
         'rendering/post-shaders.js': 'scene.deferred',
         'rendering/scene-compiler.js': 'scene',
         'rendering/scene-renderer.js': 'scene.deferred',
