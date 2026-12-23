@@ -1557,7 +1557,6 @@ Limits
   4096 nodes at line N col M``.
 - Loaded models must fit in a mesh slot and be available at scene compilation.
 - Only directional lights cast shadows, at most two in a scene.
-- A light's position and direction cannot be animated from the DSL.
 - Descriptors on a node's ``pos`` and ``scale`` and a light's ``intensity``
   produce ``0..1``.
 - ``volume()`` samples a fixed 64-cube atlas.
