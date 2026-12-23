@@ -519,7 +519,10 @@ test('the chain dispatches the next deep run only when 2.x has moved and no othe
   assert.equal(prerelease.dispatches.length, 1, 'a prerelease run is not a deep run')
 })
 
-test('a prerelease reuses render and GPU checks only for a successful deep run at the named SHA', () => {
+test('a prerelease reuses render and GPU checks only for a successful deep run at the named SHA', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'deep-check-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const output = join(dir, 'output')
   const line = workflow('shaders-2x')
   const named = jobBlock(line, 'named-sha')
   const script = stepScript(named, 'Check for a successful deep run of the named commit')
@@ -531,14 +534,15 @@ test('a prerelease reuses render and GPU checks only for a successful deep run a
     display_title: 'Shaders 2.x deep @ ' + sha, status: 'completed', conclusion: 'success',
   }
   function check(runs, expected, exit = 0) {
+    writeFileSync(output, '')
     const gh = 'gh() { echo "$RESPONSE"; return "$RC"; }\n'
     const result = spawnSync('bash', ['-c', gh + script], {
       encoding: 'utf8',
-      env: { ...process.env, GITHUB_REPOSITORY: 'owner/repo', SHA: sha, GITHUB_OUTPUT: '/dev/stdout',
+      env: { ...process.env, GITHUB_REPOSITORY: 'owner/repo', SHA: sha, GITHUB_OUTPUT: output,
         RESPONSE: JSON.stringify({ workflow_runs: runs }), RC: String(exit) },
     })
     assert.equal(result.status, 0, result.stderr)
-    assert.equal(result.stdout.trim(), 'passed=' + expected, JSON.stringify(runs))
+    assert.equal(readFileSync(output, 'utf8').trim(), 'passed=' + expected, JSON.stringify(runs))
   }
   check([{ ...green, display_title: 'Shaders 2.x prerelease @ ' + sha }, green], true)
   check([], false)

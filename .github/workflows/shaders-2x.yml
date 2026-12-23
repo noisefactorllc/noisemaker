@@ -38,6 +38,7 @@ on:
       - 'playwright.config.js'
       # Every workflow change runs the workflow-contract test below.
       - '.github/workflows/**'
+      - 'test/scene-graph-ci.test.js'
   workflow_dispatch:
     inputs:
       sha:
