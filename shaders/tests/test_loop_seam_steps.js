@@ -14,7 +14,7 @@ class MockBackend extends Backend {
     async init() {}
     createTexture(id, spec) { this.textures.set(id, { id, width: spec.width, height: spec.height }); return this.textures.get(id) }
     destroyTexture(id) { this.textures.delete(id) }
-    async compileProgram(id) { this.programs.set(id, {}); return this.programs.get(id) }
+    async buildProgram(id) { return { handle: id } }
     executePass() {}
     beginFrame() {}
     endFrame() {}

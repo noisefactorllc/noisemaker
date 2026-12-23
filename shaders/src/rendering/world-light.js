@@ -10,7 +10,7 @@
  * make the same ones again.
  */
 
-import { depthFormat } from './gbuffer.js'
+import { depthFormat, gBufferFormats } from './gbuffer.js'
 import { EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
 import { GI_MODE, guideView } from './gi-shaders.js'
 import { OwnPrograms } from './own-programs.js'
@@ -247,18 +247,19 @@ export class WorldLight {
     const lang = this._shaderLang
     const view = guideView(lang)
     const picture = this._picture
+    const join = Object.values(this._joinPasses[picture].outputs).map(() => 'rgba16f')
     const names = this._names
     const programs = [
-      [names.trace, Number(shadowed), () => worldTraceShader(lang, shadowed)],
-      [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, 'hits', shadowed)],
-      [names[picture], 0, () => worldJoinShader(lang, view, picture)],
+      [names.trace, Number(shadowed), () => worldTraceShader(lang, shadowed), gBufferFormats(shadowed)],
+      [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, 'hits', shadowed), ['rgba16f']],
+      [names[picture], 0, () => worldJoinShader(lang, view, picture), join],
       [names.gather, 0, () => worldGatherShader(lang, view, this.withPicture)],
       [names.spread, 0, () => worldSpreadShader(lang, view, this.withPicture)]
     ]
-    for (const [id, version, source] of programs) {
+    for (const [id, version, source, formats = ['rgba32f']] of programs) {
       if (this._programs.has(id, version)) continue
       if (!live()) return
-      await this._programs.compile(id, { fragment: source(), perBindingUniforms: true }, version)
+      await this._programs.compile(id, { fragment: source(), perBindingUniforms: true, targets: [{ formats }] }, version)
       // These two make the hits and their light.
       if (id === names.trace || id === this.lightingProgram) this._holds = false
       if (id === names[picture]) this._joined = false

@@ -115,6 +115,7 @@ const testEntries = [
   { file: 'shaders/tests/test_webgl2_pass_state.js', parity: false },
   { file: 'shaders/tests/test_webgpu_depth_cache.js', parity: false },
   { file: 'shaders/tests/test_webgpu_mrt_pipeline.js', parity: false },
+  { file: 'shaders/tests/test_webgpu_scene_pipelines.js', parity: false },
   { file: 'shaders/tests/test_webgpu_struct_layout.js', parity: false },
   { file: 'shaders/tests/test_portable_registration.js', parity: false },
   { file: 'shaders/tests/test_portable_display_dimension_array_sparse_guards.mjs', parity: false },

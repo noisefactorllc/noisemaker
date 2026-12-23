@@ -174,6 +174,11 @@ export class Backend {
         throw new Error('Backend.destroyTexture() must be implemented')
     }
 
+    /** Build without replacing the program currently drawing under this id. */
+    async buildProgram(id, spec) {
+        throw new Error('Backend.buildProgram() must be implemented')
+    }
+
     /**
      * Compile a shader program
      * @param {string} id - Program ID

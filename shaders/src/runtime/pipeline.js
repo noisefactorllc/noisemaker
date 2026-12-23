@@ -1085,64 +1085,76 @@ export class Pipeline {
     }
 
     /**
-     * Compile all shader programs referenced by a graph.
-     * Sets isCompiling flag to prevent render loop from executing during compilation.
-     * When a program fails, the backend gets back the graph programs it held
-     * before this call, so a rejected candidate never replaces a program that
-     * the current graph renders with.
-     * @param {object} [graph] - The graph to compile; the current graph by default
+     * Build against the candidate graph while the accepted graph keeps drawing.
+     * Only the owner of a hot swap needs to drain frames before registration.
      */
-    async compilePrograms(graph = this.graph) {
-        if (!graph || !graph.passes) return
-
-        this.isCompiling = true
+    async compilePrograms(graph = this.graph, takeover = null) {
+        if (!graph?.passes) return
         const backend = this.backend
-        const programs = backend?.programs
-        const accepted = programs instanceof Map ? graphPrograms(programs) : null
-        const ownsRetention = Boolean(accepted && backend && !backend._retainedPrograms)
-        if (ownsRetention) {
-            backend._retainedPrograms = new Set(accepted.values())
+        this.applyMrtFormatBudget(graph)
+        const specs = new Map()
+        for (const pass of graph.passes) {
+            let spec = specs.get(pass.program)
+            if (!spec) {
+                const source = this.resolveProgramSpec(pass, graph)
+                if (!source) {
+                    throw { code: 'ERR_PROGRAM_SPEC_MISSING', program: pass.program, pass: pass.id }
+                }
+                spec = { ...source, targets: [] }
+                specs.set(pass.program, spec)
+            }
+            const formats = Object.values(pass.outputs || {}).map(id =>
+                graph.textures?.get?.(id)?.format || (id === 'screen' ? backend.canvasFormat : null) || 'rgba16f')
+            spec.targets.push({
+                formats: formats.length ? formats : ['rgba16f'],
+                entryPoint: pass.entryPoint,
+                topology: pass.drawMode === 'points' ? 'point-list' : 'triangle-list',
+                depth: pass.drawMode === 'triangles',
+                cullMode: pass.cullMode,
+                blend: pass.blend
+            })
         }
 
+        const jobs = [...specs]
+        const accepted = new Set(jobs.map(([id]) => backend.programs.get(id)))
+        const batch = backend.beginBuild?.(jobs.length)
+        const results = await Promise.allSettled(jobs.map(async ([id, spec]) => backend.buildProgram(id, spec, batch)))
+        let installed = false
         try {
-            const compiled = new Set()
-
-            for (const pass of graph.passes) {
-                if (compiled.has(pass.program)) continue
-
-                const spec = this.resolveProgramSpec(pass, graph)
-
-                if (!spec) {
-                    throw {
-                        code: 'ERR_PROGRAM_SPEC_MISSING',
-                        program: pass.program,
-                        pass: pass.id
-                    }
+            // allSettled preserves graph order, including when several programs fail.
+            const failure = results.find(result => result.status === 'rejected')
+            if (failure) throw failure.reason
+            if (backend.checkBuildDevice) await backend.checkBuildDevice()
+            if (this._disposed) return
+            const install = () => {
+                backend.assertDeviceAlive?.()
+                for (const [i, [id, spec]] of jobs.entries()) {
+                    const program = results[i].value
+                    backend.prepareProgram?.(program, spec)
+                    backend.programs.set(id, program)
                 }
-
-                await backend.compileProgram(pass.program, spec)
-                compiled.add(pass.program)
+                installed = true
             }
-
-            if (ownsRetention) {
-                for (const [id, program] of accepted) {
-                    if (programs.get(id) !== program) {
-                        if (typeof backend.recycleProgram === 'function') {
-                            backend.recycleProgram(program)
-                        } else {
-                            backend.releaseProgram?.(program)
-                        }
-                    }
+            if (takeover) {
+                await takeover(install)
+            } else {
+                install()
+                for (const program of backend.programs.values()) accepted.delete(program)
+                for (const program of accepted) {
+                    if (!program) continue
+                    if (backend.recycleProgram) backend.recycleProgram(program)
+                    else backend.releaseProgram?.(program)
                 }
             }
-        } catch (error) {
-            if (accepted) this.restorePrograms(accepted)
-            throw error
         } finally {
-            if (ownsRetention && backend._retainedPrograms) {
-                backend._retainedPrograms = null
+            if (!installed) {
+                for (const result of results) {
+                    if (result.status === 'fulfilled' && result.value && !accepted.has(result.value)) {
+                        if (backend.discardBuild && !this._disposed) backend.discardBuild(result.value)
+                        else backend.releaseProgram?.(result.value)
+                    }
+                }
             }
-            this.isCompiling = false
         }
     }
 
@@ -2131,14 +2143,14 @@ export class Pipeline {
      * No-op when the backend reports no maxColorBytesPerSample or every
      * group already fits.
      */
-    applyMrtFormatBudget() {
+    applyMrtFormatBudget(graph = this.graph) {
         const budget = this.backend?.capabilities?.maxColorBytesPerSample
-        if (!budget || !this.graph || !this.graph.passes || !this.graph.textures) return
-        for (const pass of this.graph.passes) {
+        if (!budget || !graph || !graph.passes || !graph.textures) return
+        for (const pass of graph.passes) {
             if (!pass.outputs) continue
             const texIds = Object.values(pass.outputs)
             if (texIds.length <= 1) continue
-            const entries = texIds.map((texId) => ({ texId, spec: this.graph.textures.get(texId) }))
+            const entries = texIds.map((texId) => ({ texId, spec: graph.textures.get(texId) }))
             let total = entries.reduce((sum, entry) => sum + this.mrtFormatBytes(entry.spec?.format), 0)
             if (total <= budget) continue
             for (let i = entries.length - 1; i >= 0 && total > budget; i--) {
@@ -5671,6 +5683,7 @@ export class Pipeline {
 export async function createPipeline(graph, options = {}) {
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const preferWebGPU = Object.hasOwn(opts, 'preferWebGPU') ? opts.preferWebGPU : undefined
+    const buildSignal = Object.hasOwn(opts, 'buildSignal') ? opts.buildSignal : undefined
     const optCanvas = Object.hasOwn(opts, 'canvas') ? opts.canvas : undefined
     const optColorOutput = Object.hasOwn(opts, 'colorOutput') ? opts.colorOutput : undefined
     const optToneMapping = Object.hasOwn(opts, 'toneMapping') ? opts.toneMapping : undefined
@@ -5706,6 +5719,7 @@ export async function createPipeline(graph, options = {}) {
             let context = null
             let canvasConfigured = false
             try {
+                buildSignal?.throwIfAborted()
                 let canvasOptions = {}
                 if (optCanvas) {
                     context = optCanvas.getContext('webgpu')
@@ -5748,6 +5762,7 @@ export async function createPipeline(graph, options = {}) {
         }
     }
     if (!backend) {
+        buildSignal?.throwIfAborted()
         if (optCanvas) {
             const gl = optCanvas.getContext('webgl2', { preserveDrawingBuffer: true })
             if (!gl) {
@@ -5762,8 +5777,11 @@ export async function createPipeline(graph, options = {}) {
     }
 
     const pipeline = new Pipeline(graph, backend, opts)
+    const abandon = () => backend.cancelBuilds?.(buildSignal.reason)
+    buildSignal?.addEventListener('abort', abandon, { once: true })
     try {
         await pipeline.init(optWidth || 800, optHeight || 600)
+        buildSignal?.throwIfAborted()
     } catch (error) {
         // The caller drops a pipeline that fails here: dispose any GPU
         // resources and display listeners allocated during partial init
@@ -5782,7 +5800,10 @@ export async function createPipeline(graph, options = {}) {
                 }
             }
         }
+        if (buildSignal?.aborted) backend.device?.destroy?.()
         throw error
+    } finally {
+        buildSignal?.removeEventListener('abort', abandon)
     }
 
     return pipeline

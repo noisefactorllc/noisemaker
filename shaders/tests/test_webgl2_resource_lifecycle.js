@@ -520,15 +520,16 @@ test('CanvasRenderer.compile leaves a running scene the programs that it compile
         // The scene gets another number of lights and its first copies while the graph waits for its first program.
         const compileProgram = backend.compileProgram.bind(backend)
         let own = null
-        backend.compileProgram = async (id, spec) => {
-            if (!own) {
+        const buildProgram = backend.buildProgram.bind(backend)
+        backend.buildProgram = async (id, spec) => {
+            if (!own && !id.startsWith('scene_')) {
                 own = new Map([
                     ['scene_lighting', await compileProgram('scene_lighting', VALID_SPEC_B)],
                     ['scene_mesh_instanced_gbuf', await compileProgram('scene_mesh_instanced_gbuf', VALID_SPEC)]
                 ])
                 broken = end === 'a broken shader'
             }
-            return compileProgram(id, spec)
+            return buildProgram(id, spec)
         }
         if (end === 'a refused swap') pipeline.runPendingLifecycleInits = () => { throw new Error(end) }
         const renderer = new CanvasRenderer({ width: 8, height: 8 })

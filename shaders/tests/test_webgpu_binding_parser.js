@@ -360,10 +360,10 @@ function createStubBindingBackend() {
         createShaderModule(desc) {
             return { desc, async getCompilationInfo() { return { messages: [] } } }
         },
-        createRenderPipeline(desc) {
+        async createRenderPipelineAsync(desc) {
             return { label: 'default-render-pipeline', desc, getBindGroupLayout: (group) => ({ pipeline: 'default-render', group }) }
         },
-        createComputePipeline(desc) {
+        async createComputePipelineAsync(desc) {
             return { label: 'default-compute-pipeline', desc, getBindGroupLayout: (group) => ({ pipeline: 'default-compute', group }) }
         },
         createBindGroup(desc) {
@@ -478,11 +478,13 @@ await testAsync('legacy program without reflected bindings metadata preserves le
         { pipeline: { getBindGroupLayout: (group) => ({ pipeline: 'legacy-null', group }) }, bindings: null }
     ]) {
         const { backend } = createStubBindingBackend()
-        const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'ignored-selected', group }) }
+        const selectedPipeline = { getBindGroupLayout: (group) => ({ pipeline: 'selected', group }) }
         const pass = { program: 'legacy', inputs: { inputTex: 'tex_in' } }
         const group = backend.createBindGroup(pass, legacyProgram, { globalUniforms: { time: 0 } }, selectedPipeline)
-        if (!group.layout.pipeline.startsWith('legacy-')) {
-            throw new Error(`expected legacy pipeline layout, got ${JSON.stringify(group.layout)}`)
+        if (group.layout.pipeline !== 'selected') throw new Error('legacy bindings must use the selected pipeline')
+        const fallback = backend.createBindGroup(pass, legacyProgram, { globalUniforms: { time: 0 } })
+        if (!fallback.layout.pipeline.startsWith('legacy-')) {
+            throw new Error(`expected legacy pipeline layout, got ${JSON.stringify(fallback.layout)}`)
         }
         if (group.entries.length !== 3) {
             throw new Error(`expected legacy texture + sampler + uniform entries, got ${JSON.stringify(group.entries)}`)
@@ -543,7 +545,7 @@ fn sim_main() {
         createShaderModule: () => ({
             getCompilationInfo: async () => ({ messages: [] })
         }),
-        createComputePipeline: ({ compute }) => {
+        createComputePipelineAsync: async ({ compute }) => {
             createdEntryPoints.push(compute.entryPoint)
             return { entryPoint: compute.entryPoint }
         }
@@ -564,7 +566,7 @@ await testAsync('entry-point scanners handle nested parentheses inside WGSL attr
         createShaderModule: () => ({
             getCompilationInfo: async () => ({ messages: [] })
         }),
-        createComputePipeline: ({ compute }) => ({ entryPoint: compute.entryPoint })
+        createComputePipelineAsync: async ({ compute }) => ({ entryPoint: compute.entryPoint })
     }
 
     const workgroupCases = [
@@ -854,7 +856,7 @@ try {
         createShaderModule: () => ({
             async getCompilationInfo() { return { messages: [] } }
         }),
-        createComputePipeline: ({ compute }) => {
+        createComputePipelineAsync: async ({ compute }) => {
             created.push(compute.entryPoint)
             return { entryPoint: compute.entryPoint }
         }

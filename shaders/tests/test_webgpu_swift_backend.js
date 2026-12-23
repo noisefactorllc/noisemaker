@@ -217,7 +217,8 @@ console.log('PASS: releaseProgram tears down pipelines and modules once and is s
         const dst = backend.textures.get(dstId)
         if (src && dst) dst.contents = src.contents.slice()
     }
-    backend.compileProgram = async (id, spec) => {
+    backend.device = {}
+    backend.buildProgram = async (id, spec) => {
         const record = {
             id,
             type: spec.type || 'render',
@@ -227,7 +228,6 @@ console.log('PASS: releaseProgram tears down pipelines and modules once and is s
             module: null,
             fragmentModule: null
         }
-        backend.programs.set(id, record)
         return record
     }
     const texSpec = { width: 8, height: 8, format: 'rgba16f' }

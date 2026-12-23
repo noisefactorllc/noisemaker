@@ -1754,6 +1754,70 @@ export class WebGPUBackend extends Backend {
     }
 
     async compileProgram(id, spec) {
+        const program = await this.buildProgram(id, spec)
+        await this.checkBuildDevice()
+        this.programs.set(id, program)
+        return program
+    }
+
+    assertDeviceAlive() {
+        if (this._buildLoss) throw this._buildLoss
+    }
+
+    // Some implementations resolve the last pipeline with an unusable handle
+    // just before delivering device.lost. Yield once per batch before handing
+    // its programs to a frame.
+    async checkBuildDevice() {
+        if (this.device.lost) await new Promise(resolve => setTimeout(resolve, 0))
+        this.assertDeviceAlive()
+    }
+
+    cancelBuilds(error) {
+        this._buildLoss = error
+        for (const reject of this._building || []) reject(error)
+        this._building?.clear()
+    }
+
+    // All modules must pass validation before even the fastest program can
+    // ask for a pipeline. Failed sources still report in graph order.
+    beginBuild(count) {
+        let finish
+        const checked = new Promise(resolve => { finish = resolve })
+        return {
+            failed: () => finish(false),
+            ready() {
+                if (--count === 0) finish(true)
+                return checked
+            }
+        }
+    }
+
+    // One device-loss listener covers all in-flight module and pipeline builds.
+    // A settled build must not leave a handler on a long-lived device promise.
+    async buildProgram(id, spec, batch) {
+        this.assertDeviceAlive()
+        if (!this._building) {
+            this._building = new Set()
+            this.device.lost?.then(info => {
+                this.cancelBuilds(new Error(`WebGPU device lost: ${info?.message || info?.reason || 'unknown reason'}`))
+            })
+        }
+        let cancel
+        const lost = new Promise((_, reject) => { cancel = reject })
+        this._building.add(cancel)
+        try {
+            const program = await Promise.race([this._buildProgram(id, spec, batch), lost])
+            this.assertDeviceAlive()
+            return program
+        } catch (error) {
+            batch?.failed()
+            throw error
+        } finally {
+            this._building.delete(cancel)
+        }
+    }
+
+    async _buildProgram(id, spec, batch) {
         const source = this.resolveWGSLSource(spec)
 
         if (!source) {
@@ -1784,16 +1848,16 @@ export class WebGPUBackend extends Backend {
         // IMPORTANT: If shader has @compute but no @fragment, ALWAYS compile as compute
         // This handles cases where definition says "render" but WGSL is a compute shader
         if (hasComputeEntry && !hasFragmentEntry) {
-            return this.compileComputeProgram(id, processedSource, enhancedSpec)
+            return this.compileComputeProgram(id, processedSource, enhancedSpec, batch)
         }
 
         // If shader has @fragment, compile as render (even if it also has @compute)
         if (hasFragmentEntry) {
-            return this.compileRenderProgram(id, processedSource, enhancedSpec)
+            return this.compileRenderProgram(id, processedSource, enhancedSpec, batch)
         }
 
         // Fallback: compile as render
-        return this.compileRenderProgram(id, processedSource, enhancedSpec)
+        return this.compileRenderProgram(id, processedSource, enhancedSpec, batch)
     }
 
     /**
@@ -2002,7 +2066,34 @@ export class WebGPUBackend extends Backend {
         return entryPointBindings
     }
 
-    async compileComputeProgram(id, source, spec) {
+    async _linkPipeline(id, create) {
+        try {
+            return await create()
+        } catch (error) {
+            this.assertDeviceAlive()
+            throw new ShaderDiagnostic({
+                code: 'ERR_SHADER_LINK', backend: 'webgpu', stage: 'link',
+                program: id, detail: error.message
+            })
+        }
+    }
+
+    // During a build the cache also coalesces identical targets across passes.
+    // Only a host changing attachments after compilation needs the synchronous path.
+    _makeRenderPipeline(program, key, descriptor, id) {
+        const cache = program.pipelineCache
+        if (id === undefined) {
+            cache.set(key, this.device.createRenderPipeline(descriptor))
+        } else {
+            const job = this._linkPipeline(id, () => this.device.createRenderPipelineAsync(descriptor))
+            cache.set(key, job.then(pipeline => {
+                cache.set(key, pipeline)
+                return pipeline
+            }))
+        }
+    }
+
+    async compileComputeProgram(id, source, spec, batch) {
         //const _t0 = performance.now()
         const module = this.device.createShaderModule({ code: source })
         //const _tModule = performance.now()
@@ -2040,18 +2131,17 @@ export class WebGPUBackend extends Backend {
         // Create default pipeline for the first/specified entry point
         const defaultEntryPoint = spec.computeEntryPoint || entryPoints[0] || 'main'
         //const _tBeforePipeline = performance.now()
-        const defaultPipeline = this.device.createComputePipeline({
-            layout: 'auto',
-            compute: {
-                module,
-                entryPoint: defaultEntryPoint
-            }
-        })
-        //const _tPipeline = performance.now()
-        pipelines.set(defaultEntryPoint, defaultPipeline)
-
-        // Knob 1: per-phase compile timings (logging only — see HANDOFF-shader-compile.md)
-        //console.log(`[compile-wgsl-compute ${id}] module=${(_tModule - _t0).toFixed(1)}ms info=${(_tInfo - _tModule).toFixed(1)}ms pipeline=${(_tPipeline - _tBeforePipeline).toFixed(1)}ms total=${(_tPipeline - _t0).toFixed(1)}ms src=${source.length}b`)
+        if (batch && !await batch.ready()) return null
+        this.assertDeviceAlive()
+        const entries = new Set(spec.targets?.map(t => t.entryPoint || defaultEntryPoint))
+        if (!entries.size) entries.add(defaultEntryPoint)
+        await Promise.all([...entries].map(async entryPoint => {
+            const pipeline = await this._linkPipeline(id, () => this.device.createComputePipelineAsync({
+                layout: 'auto', compute: { module, entryPoint }
+            }))
+            pipelines.set(entryPoint, pipeline)
+        }))
+        const defaultPipeline = pipelines.get(defaultEntryPoint) || pipelines.values().next().value
 
         const programInfo = {
             module,
@@ -2076,11 +2166,10 @@ export class WebGPUBackend extends Backend {
             declaredUniformBufferSize: this.parseDeclaredUniformBufferSize(source)
         }
 
-        this.programs.set(id, programInfo)
         return programInfo
     }
 
-    async compileRenderProgram(id, source, spec) {
+    async compileRenderProgram(id, source, spec, batch) {
         //const _t0 = performance.now()
         // Parse binding declarations from the shader
         let bindings = this.parseShaderBindings(source)
@@ -2166,70 +2255,16 @@ export class WebGPUBackend extends Backend {
         }
 
         const fragmentEntryPoint = spec.fragmentEntryPoint || spec.entryPoint || DEFAULT_FRAGMENT_ENTRY_POINT
-        const outputFormat = this.resolveFormat(spec?.outputFormat || 'rgba16float')
-
-        // A fragment stage with more than one @location output (the scene
-        // G-buffer pass writes four) cannot be described by the single-target
-        // pipeline below: interface matching fails and the device raises an
-        // uncaptured validation error at every program load. Those passes go
-        // through executeMRTRenderPass, which builds a correctly shaped
-        // pipeline via resolveMRTRenderPipeline on first use, so the eager
-        // build is skipped. Single-output programs — every 2D effect — keep
-        // it: it warms the shader before the first frame. A stage that writes its
-        // own depth needs a pipeline with a depth buffer, which this one is not.
         const fragmentOutputCount = countFragmentOutputs(source, fragmentEntryPoint)
-        const writesDepth = /@builtin\(\s*frag_depth\s*\)/.test(source)
-
-        // Create pipeline cache for different output formats/blend modes
-        const pipelineCache = new Map()
-        let pipeline = null
-
-        if (fragmentOutputCount <= 1 && !writesDepth) {
-            // Create initial pipeline
-            //const _tBeforePipeline = performance.now()
-            pipeline = this.device.createRenderPipeline({
-                layout: 'auto',
-                vertex: {
-                    module: vertexModule,
-                    entryPoint: vertexEntryPoint
-                },
-                fragment: {
-                    module: fragmentModule,
-                    entryPoint: fragmentEntryPoint,
-                    targets: [{
-                        format: outputFormat,
-                        blend: this.resolveBlendState(spec?.blend)
-                    }]
-                },
-                primitive: {
-                    topology: spec?.topology || 'triangle-list'
-                }
-            })
-            //const _tPipeline = performance.now()
-
-            // Knob 1: per-phase compile timings (logging only — see HANDOFF-shader-compile.md)
-            //console.log(`[compile-wgsl-render ${id}] module=${(_tModule - _t0).toFixed(1)}ms info=${(_tInfo - _tModule).toFixed(1)}ms pipeline=${(_tPipeline - _tBeforePipeline).toFixed(1)}ms total=${(_tPipeline - _t0).toFixed(1)}ms src=${source.length}b`)
-
-            const initialKey = this.getPipelineKey({
-                topology: spec?.topology,
-                blend: spec?.blend,
-                format: outputFormat
-            })
-            pipelineCache.set(initialKey, pipeline)
-        }
-
         const programInfo = {
             module: fragmentModule,
-            pipeline,
+            pipeline: null,
             isCompute: false,
             vertexModule,
             fragmentModule,
             vertexEntryPoint,
             fragmentEntryPoint,
-            outputFormat,
-            pipelineCache,
-            // Number of @location outputs the fragment stage declares. > 1
-            // means the program is MRT-only and has no eager `pipeline`.
+            pipelineCache: new Map(),
             fragmentOutputCount,
             bindings, // Store parsed bindings for bind group creation
             // Per-binding uniform packing (opt-in via spec.perBindingUniforms).
@@ -2255,7 +2290,20 @@ export class WebGPUBackend extends Backend {
             declaredUniformBufferSize: this.parseDeclaredUniformBufferSize(source)
         }
 
-        this.programs.set(id, programInfo)
+        if (batch && !await batch.ready()) return null
+        this.assertDeviceAlive()
+        const targets = spec.targets ?? (fragmentOutputCount <= 1 && !/@builtin\(\s*frag_depth\s*\)/.test(source)
+            ? [{ formats: ['rgba16f'], blend: spec.blend, topology: spec.topology }]
+            : [])
+        const pending = targets.map(target => {
+            const formats = target.formats.map(format => this.resolveFormat(format))
+            const options = { ...target, formats, format: formats[0] }
+            if (formats.length > 1) return this.resolveMRTRenderPipeline(programInfo, options, id)
+            if (target.depth) return this.resolve3DRenderPipeline(programInfo, options, id)
+            return this.resolveRenderPipeline(programInfo, options, id)
+        })
+        const ready = await Promise.all(pending)
+        programInfo.pipeline = ready[0] ?? null
         return programInfo
     }
 
@@ -3277,7 +3325,7 @@ export class WebGPUBackend extends Backend {
         }
 
         // Get or create pipeline for this output format - do this BEFORE creating bind group
-        const resolvedFormat = outputTex.gpuFormat || this.resolveFormat(outputTex.format || program.outputFormat || 'rgba16float')
+        const resolvedFormat = outputTex.gpuFormat || this.resolveFormat(outputTex.format || 'rgba16float')
 
         // Check if this is a 3D triangles pass - needs depth buffer and back-face culling
         const is3DPass = pass.drawMode === 'triangles'
@@ -3489,7 +3537,7 @@ export class WebGPUBackend extends Backend {
     /**
      * Get or create a render pipeline with multiple render targets
      */
-    resolveMRTRenderPipeline(program, { blend, topology, formats, depth = false, cullMode }) {
+    resolveMRTRenderPipeline(program, { blend, topology, formats, depth = false, cullMode }, buildId) {
         const cullState = resolveCullState(cullMode, 'none')
         const key = `mrt_${topology || 'triangle-list'}_${formats.join('_')}_${blend ? JSON.stringify(blend) : 'noblend'}_${depth ? 'depth' : 'nodepth'}_${cullState.cullMode}`
 
@@ -3533,9 +3581,7 @@ export class WebGPUBackend extends Backend {
                     depthCompare: 'less'
                 }
             }
-            const pipeline = this.device.createRenderPipeline(descriptor)
-
-            program.pipelineCache.set(key, pipeline)
+            this._makeRenderPipeline(program, key, descriptor, buildId)
         }
 
         return program.pipelineCache.get(key)
@@ -3612,11 +3658,11 @@ export class WebGPUBackend extends Backend {
     /**
      * Get or create a render pipeline for 3D mesh rendering with depth test and back-face culling.
      */
-    resolve3DRenderPipeline(program, { blend, format, cullMode }) {
+    resolve3DRenderPipeline(program, { blend, format, cullMode }, buildId) {
         const key = `3d|${format || 'rgba16float'}|${blend ? JSON.stringify(blend) : 'noblend'}|${cullMode || 'back'}`
 
         if (!program.pipelineCache.has(key)) {
-            const pipeline = this.device.createRenderPipeline({
+            this._makeRenderPipeline(program, key, {
                 layout: 'auto',
                 vertex: {
                     module: program.vertexModule || this.getDefaultVertexModule(),
@@ -3626,7 +3672,7 @@ export class WebGPUBackend extends Backend {
                     module: program.fragmentModule || program.module,
                     entryPoint: program.fragmentEntryPoint || DEFAULT_FRAGMENT_ENTRY_POINT,
                     targets: [{
-                        format: format || program.outputFormat || 'rgba16float',
+                        format: format || 'rgba16float',
                         blend: this.resolveBlendState(blend)
                     }]
                 },
@@ -3641,19 +3687,17 @@ export class WebGPUBackend extends Backend {
                     depthWriteEnabled: true,
                     depthCompare: 'less'
                 }
-            })
-
-            program.pipelineCache.set(key, pipeline)
+            }, buildId)
         }
 
         return program.pipelineCache.get(key)
     }
 
-    resolveRenderPipeline(program, { blend, topology, format }) {
+    resolveRenderPipeline(program, { blend, topology, format }, buildId) {
         const key = this.getPipelineKey({ blend, topology, format })
 
         if (!program.pipelineCache.has(key)) {
-            const pipeline = this.device.createRenderPipeline({
+            this._makeRenderPipeline(program, key, {
                 layout: 'auto',
                 vertex: {
                     module: program.vertexModule || this.getDefaultVertexModule(),
@@ -3663,16 +3707,14 @@ export class WebGPUBackend extends Backend {
                     module: program.fragmentModule || program.module,
                     entryPoint: program.fragmentEntryPoint || DEFAULT_FRAGMENT_ENTRY_POINT,
                     targets: [{
-                        format: format || program.outputFormat || 'rgba16float',
+                        format: format || 'rgba16float',
                         blend: this.resolveBlendState(blend)
                     }]
                 },
                 primitive: {
                     topology: topology || 'triangle-list'
                 }
-            })
-
-            program.pipelineCache.set(key, pipeline)
+            }, buildId)
         }
 
         return program.pipelineCache.get(key)
@@ -4002,7 +4044,7 @@ export class WebGPUBackend extends Backend {
      */
     createBindGroup(pass, program, state, pipeline = null) {
         if (!Array.isArray(program.bindings)) {
-            return this.createLegacyBindGroup(pass, program, state)
+            return this.createLegacyBindGroup(pass, program, state, pipeline)
         }
         let bindings = program.bindings
 
@@ -4681,13 +4723,10 @@ export class WebGPUBackend extends Backend {
     /**
      * Legacy bind group creation for shaders that don't have parsed bindings.
      */
-    createLegacyBindGroup(pass, program, state) {
-        // A multi-output program has no eager `pipeline`: compileRenderProgram
-        // skips it because a single-target descriptor fails interface matching
-        // against a fragment stage with several @location outputs. Its layout
-        // only exists on the pipeline resolveMRTRenderPipeline builds, which
-        // this path cannot reach — and it would build the wrong entries anyway.
-        if (!program.pipeline) {
+    createLegacyBindGroup(pass, program, state, pipeline = null) {
+        const target = pipeline || program.pipeline
+        // A standalone MRT shader without a target layout cannot use this legacy path.
+        if (!target) {
             const outputs = program.fragmentOutputCount ?? 'multiple'
             throw new Error(
                 `Program '${pass.program}' has no eager pipeline to take a bind group layout from: ` +
@@ -4762,7 +4801,7 @@ export class WebGPUBackend extends Backend {
         }
 
         const bindGroup = this.device.createBindGroup({
-            layout: program.pipeline.getBindGroupLayout(0),
+            layout: target.getBindGroupLayout(0),
             entries
         })
 
@@ -5391,6 +5430,7 @@ export class WebGPUBackend extends Backend {
     }
 
     destroy(options = {}) {
+        this.cancelBuilds(new Error('WebGPU backend disposed during program build'))
         // First, so that a teardown step that throws cannot leave the display
         // listener, device error listener, or a copy waiting.
         this.releaseColorOutput('The backend was destroyed before the next present')

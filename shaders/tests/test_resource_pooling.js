@@ -76,7 +76,7 @@ class RecordingBackend extends Backend {
 
     generateMipmaps() {}
 
-    async compileProgram(id, spec) { return { handle: id, type: spec.type } }
+    async buildProgram(id, spec) { return { handle: id, type: spec.type } }
 
     executePass(pass) {
         // Record the backend record identity each pass binds through its

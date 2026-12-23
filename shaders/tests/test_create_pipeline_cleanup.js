@@ -216,6 +216,30 @@ test('createPipeline disposes WebGPU backend and unconfigures canvas when pipeli
         assertEqual(textureDestroyed, 1, 'registered WebGPU textures must be destroyed')
         assertEqual(storageDestroyed, 1, 'WebGPU storage buffers must be destroyed')
         assertEqual(unconfigured, 1, 'WebGPU canvas context must be unconfigured on init failure')
+
+        const controller = new AbortController()
+        let destroyed = 0
+        mockDevice.destroy = () => { destroyed++ }
+        mockDevice.createShaderModule = () => ({
+            getCompilationInfo() {
+                queueMicrotask(() => controller.abort())
+                return new Promise(() => {})
+            }
+        })
+        Pipeline.prototype.init = async function () {
+            await this.backend.buildProgram('pending', { fragment: '@fragment fn fs_main() {}' })
+        }
+        let aborted
+        try {
+            await createPipeline({ passes: [], textures: new Map() }, {
+                canvas: { getContext: () => mockContext }, preferWebGPU: true, buildSignal: controller.signal
+            })
+        } catch (error) {
+            aborted = error
+        }
+        assertEqual(aborted?.name, 'AbortError', 'a pending module must not outlive disposal')
+        assertEqual(destroyed, 1, 'the abandoned device is released')
+        assertEqual(unconfigured, 2, 'the abandoned canvas configuration is released')
     } finally {
         globalThis.navigator.gpu = savedGpu
         if (savedUsage === undefined) delete globalThis.GPUTextureUsage

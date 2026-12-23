@@ -60,12 +60,11 @@ class MockBackend extends Backend {
         this.textures.delete(id)
     }
 
-    async compileProgram(id, spec) {
-        this.programs.set(id, {
+    async buildProgram(id, spec) {
+        return {
             handle: `mock_program_${id}`,
             type: spec.type || 'render'
-        })
-        return this.programs.get(id)
+        }
     }
 
     executePass(pass, state) {
@@ -1551,9 +1550,9 @@ test('Pipeline - A rejected candidate graph leaves the accepted programs in the 
 
     // The candidate reuses the accepted program's id with another source, adds
     // a program that compiles, and then one that the backend rejects.
-    backend.compileProgram = async (id, spec) => {
+    backend.buildProgram = async (id, spec) => {
         if (spec.source === 'invalid') throw { code: 'ERR_SHADER_COMPILE', program: id }
-        backend.programs.set(id, { handle: `candidate_${id}` })
+        return { handle: `candidate_${id}` }
     }
     const candidate = {
         passes: [
@@ -2564,7 +2563,7 @@ test('Pipeline recreates textures when 3D/2D kind, 3D filter, mipmaps, or persis
         },
         copyTexture() {},
         generateMipmaps() {},
-        async compileProgram(id) { return { handle: id } },
+        async buildProgram(id) { return { handle: id } },
         executePass() {},
         beginFrame() {},
         endFrame() {},

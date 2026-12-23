@@ -223,7 +223,7 @@ class RecordingBackend extends Backend {
 
     generateMipmaps(ids) { this.mipRegens.push([...ids]) }
 
-    async compileProgram(id, spec) { return { handle: id, type: spec.type } }
+    async buildProgram(id, spec) { return { handle: id, type: spec.type } }
 
     executePass() {}
 

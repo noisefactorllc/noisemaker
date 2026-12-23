@@ -52,6 +52,17 @@ export function depthFormat(shadows) {
   return shadows ? 'rg32f' : 'r32f'
 }
 
+// The same attachment layout is used by the scene, its reflections and GI.
+export function gBufferFormats(shadowed) {
+  return ['rgba16f', 'rgba16f', 'rgba16f', depthFormat(shadowed)]
+}
+
+export function geometryTargets(shadowed, volume = false) {
+  const formats = gBufferFormats(shadowed)
+  // A mirrored transform reverses winding. Planar reflections turn culling off.
+  return (volume ? ['front'] : ['back', 'front', 'none']).map(cullMode => ({ formats, depth: true, cullMode }))
+}
+
 export class GBufferConfig {
   /**
    * @param {number} width  - framebuffer width in pixels

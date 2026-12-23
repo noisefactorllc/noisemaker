@@ -2145,7 +2145,7 @@ render(o0)`)))
             const compileProgram = backend.compileProgram.bind(backend)
             let refuse
             const candidate = new Promise((_, reject) => { refuse = () => reject(new Error('a broken shader')) })
-            backend.compileProgram = (id, spec) => id === 'candidate' ? candidate : compileProgram(id, spec)
+            backend.buildProgram = (id, spec) => id === 'candidate' ? candidate : compileProgram(id, spec)
             const graph = new Pipeline({ passes: [], textures: new Map() }, backend).compilePrograms({ passes: [{ id: 'pass', program: 'candidate' }], programs: { candidate: { fragment: '' } } })
             const wanted = await draw()
             const programs = new Map(backend.programs)
@@ -2167,7 +2167,7 @@ render(o0)`)))
                 const { backend, renderer } = await render(before[0], { ...before[1], lang })
                 const compileProgram = backend.compileProgram.bind(backend)
                 // The graph fails some turns after the scene has begun to compile, so between two of its programs or within one.
-                backend.compileProgram = async (id, spec) => {
+                backend.buildProgram = async (id, spec) => {
                     if (id !== 'candidate') return compileProgram(id, spec)
                     for (let k = 0; k < late; k++) await null
                     throw new Error('a broken shader')

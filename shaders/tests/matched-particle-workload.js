@@ -107,9 +107,9 @@ export function installMatchedParticleWorkload(renderer, stateSize) {
             throw new TypeError('installMatchedParticleWorkload requires pipeline.compilePrograms()')
         }
         const compilePrograms = pipeline.compilePrograms
-        pipeline.compilePrograms = function (nextGraph) {
+        pipeline.compilePrograms = function (nextGraph, ...args) {
             if (nextGraph !== undefined) matchParticleGraph(nextGraph, stateSize)
-            return compilePrograms.call(this, nextGraph)
+            return compilePrograms.call(this, nextGraph, ...args)
         }
         return pipeline
     }

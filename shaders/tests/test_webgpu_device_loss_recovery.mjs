@@ -121,6 +121,7 @@ function recovery(page) {
         const recovered = await doc.waitFor(() => doc.restored === 1 && r.isRunning && r.frameCount >= 10, bound)
         return {
             recovered,
+            dsl: r.currentDsl,
             ms: Math.round(performance.now() - lostAt),
             replaced: r.canvas !== window.__first && !window.__first.isConnected,
             max: await doc.frame(),
@@ -136,6 +137,7 @@ function checkRecovered(opened, result, pageErrors) {
     check(opened.state.backend === 'WebGPU' && opened.max > 16,
         `the program renders on WebGPU before the loss (${JSON.stringify(opened)})`)
     check(result.lost === 1, `onContextLost is called once (${result.lost})`)
+    check(result.dsl === PROGRAMS[0], 'recovery loads the accepted program even when the host wrote the candidate first')
     check(result.recovered, `the program is rebuilt and running after the loss (${JSON.stringify(result.state)})`)
     check(result.ms < RECOVERY_BOUND_MS, `recovery finishes within ${RECOVERY_BOUND_MS} ms (${result.ms} ms)`)
     check(result.state.backend === 'WebGPU', `it stays on WebGPU (${result.state.backend})`)
@@ -146,11 +148,36 @@ function checkRecovered(opened, result, pageErrors) {
     check(pageErrors.length === 0, `no page errors (${pageErrors.join('; ')})`)
 }
 
+async function loseDuringBuild(page, lose) {
+    await page.evaluate(async candidate => {
+        const { renderer } = window.__doc
+        const device = renderer.pipeline.backend.device
+        let entered
+        const building = new Promise(resolve => { entered = resolve })
+        // Leave the module wait outstanding. Only device loss can finish it.
+        const create = device.createShaderModule.bind(device)
+        device.createShaderModule = descriptor => {
+            const module = create(descriptor)
+            module.getCompilationInfo = () => {
+                entered()
+                return new Promise(() => {})
+            }
+            return module
+        }
+        renderer.currentDsl = candidate
+        window.__build = renderer.compile(candidate).then(() => 'accepted', error => error.message)
+        await building
+    }, PROGRAMS[1])
+    await lose()
+    const outcome = await page.evaluate(() => window.__build)
+    check(/device lost/i.test(outcome), `an interrupted build reports device loss (${outcome})`)
+}
+
 async function destroyedDevice() {
     console.log('-- a destroyed device is rebuilt on a fresh canvas')
     const { page, pageErrors, opened } = await openRenderer()
     try {
-        await page.evaluate(() => window.__doc.renderer.pipeline.backend.device.destroy())
+        await loseDuringBuild(page, () => page.evaluate(() => window.__doc.renderer.pipeline.backend.device.destroy()))
         checkRecovered(opened, await recovery(page), pageErrors)
     } finally {
         await page.close()
@@ -195,7 +222,7 @@ async function realGpuProcessExit() {
     try {
         const { page, pageErrors, opened } = await openRenderer(own)
         const cdp = await own.newBrowserCDPSession()
-        await cdp.send('Browser.crashGpuProcess')
+        await loseDuringBuild(page, () => cdp.send('Browser.crashGpuProcess'))
         checkRecovered(opened, await recovery(page), pageErrors)
     } finally {
         await own.close()

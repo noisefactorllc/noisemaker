@@ -22,7 +22,7 @@ class MockBackend extends Backend {
         return this.textures.get(id)
     }
     destroyTexture(id) { this.textures.delete(id) }
-    async compileProgram(id) { this.programs.set(id, {}); return this.programs.get(id) }
+    async buildProgram(id) { return { handle: id } }
     executePass(pass, state) {
         const g = state.globalUniforms
         const bindings = {}

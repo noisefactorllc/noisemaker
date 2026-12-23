@@ -146,10 +146,10 @@ test('single-output WebGPU meshes load accumulated depth only for clear false', 
     assert.deepEqual(formats, ['rgba16float'])
 })
 
-test('single-output WebGPU pipelines resolve target and program formats in order', () => {
-    const { draw, passes, formats, target, program } = singleOutputFixture()
+test('single-output WebGPU pipelines follow the attachment format', () => {
+    const { draw, passes, formats, target } = singleOutputFixture()
     draw({})
-    program.outputFormat = 'rg16f'
+    target.format = 'rg16f'
     draw({})
     target.format = 'rgba8'
     draw({})

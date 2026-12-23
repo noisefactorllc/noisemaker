@@ -111,7 +111,7 @@ class UploadRecordingBackend extends Backend {
         return rec
     }
     destroyTexture(id) { this.textures.delete(id) }
-    async compileProgram(id, spec) { return { handle: id, type: spec.type } }
+    async buildProgram(id, spec) { return { handle: id, type: spec.type } }
     executePass(pass) { this.events.push({ kind: 'pass', id: pass.id }) }
     beginFrame() { this.events.push({ kind: 'beginFrame' }) }
     endFrame() { this.events.push({ kind: 'endFrame' }) }

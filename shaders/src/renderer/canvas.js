@@ -509,6 +509,7 @@ export class CanvasRenderer {
         // Pipeline state
         this._pipeline = null
         this._currentDsl = ''
+        this._acceptedDsl = null
         this._currentEffect = null
         this._uniformBindings = new Map()
 
@@ -751,7 +752,7 @@ export class CanvasRenderer {
             // Recompile current DSL if we had one
             if (this._rebuildsAfterContextLoss()) {
                 try {
-                    const restoredPipeline = await this.compile(this._currentDsl, this._currentScope ? { scope: this._currentScope } : {})
+                    const restoredPipeline = await this._restoreProgram(false)
                     if (!this._isLifecycleCurrent(restorationGeneration) ||
                         !restoredPipeline || this._pipeline !== restoredPipeline) {
                         return
@@ -858,7 +859,7 @@ export class CanvasRenderer {
                 if (this._isDisposed || !this._isLifecycleCurrent(generation) ||
                     !this._isContextLost || canvas !== this._canvas || !this._rebuildsAfterContextLoss()) return null
                 try {
-                    return await this._compile(this._currentDsl, this._currentScope ? { scope: this._currentScope } : {})
+                    return await this._restoreProgram(true)
                 } catch (err) {
                     console.error(`[Canvas] Failed to rebuild pipeline after context loss: ${formatRecoveryError(err)}`)
                     if (this._onError) {
@@ -868,6 +869,18 @@ export class CanvasRenderer {
                 }
             })
         }, CONTEXT_RESTORE_WAIT_MS)
+    }
+
+    /** Rebuild the accepted source while retaining the host's original text. */
+    async _restoreProgram(queued) {
+        const text = this._currentDsl
+        const source = this._acceptedDsl ?? text
+        const options = this._currentScope ? { scope: this._currentScope } : {}
+        try {
+            return await (queued ? this._compile(source, options) : this.compile(source, options))
+        } finally {
+            if (this._currentDsl === source) this._currentDsl = text
+        }
     }
 
     /** @private */
@@ -1873,6 +1886,7 @@ export class CanvasRenderer {
      * @returns {Promise<void>}
      */
     async render(normalizedTime) {
+        if (this._pipeline?.isCompiling) return
         if (this._gaussianEditPending) await this._gaussianEditPending
         // Scene programs draw into SCENE_COLOR_TEXTURE at the scene chain's
         // place in the program: after the chains before it, and before the
@@ -2120,11 +2134,16 @@ export class CanvasRenderer {
      * @param {number} normalizedTime - Shared animation loop position in [0, 1]
      */
     async _runSceneRender(timeMs, normalizedTime) {
+        const generation = this._lifecycleGeneration ?? 0
+        const target = this._pipeline?.backend?.textures?.get?.(SCENE_COLOR_TEXTURE)
         try {
             this._advanceSceneState(timeMs, normalizedTime)
             await this._sceneRenderer.render(
                 this._sceneTree, this._clock, SCENE_COLOR_TEXTURE, this._tileRegion)
+            // A resize can replace the target while lighting programs build.
+            if (this._isLifecycleCurrent(generation)) this._sceneImage = target
         } catch (err) {
+            if (this._isDisposed || !this._isLifecycleCurrent(generation)) return
             console.error('Scene render error:', err)
             if (this._onError) {
                 this._onError(err)
@@ -2200,7 +2219,7 @@ export class CanvasRenderer {
         // stay phase-locked to vsync instead of missing the compositor commit
         // cutoff while waiting for GPU queue completion.
         this._animationFrameId = requestAnimationFrame(this._boundRenderLoop)
-        if (this._gaussianEditPending) return
+        if (this._gaussianEditPending || this._pipeline?.isCompiling) return
 
         const pacedWebGPU = Boolean(this._pipeline?.usesPacedWebGPUSteps?.())
         if (pacedWebGPU && this._loopSimPending) return
@@ -2297,6 +2316,10 @@ export class CanvasRenderer {
                 // An output sink is behind (for example an encoder backlog). Skip
                 // this draw so the sink's GPU work can complete; time still advances.
                 this._deferredFrameCount++
+            } else if (this._isScene && this._pipeline?.backend?.textures?.get?.(SCENE_COLOR_TEXTURE) !== this._sceneImage) {
+                // Subsequent ticks can reuse a finished scene, but a fresh
+                // target has nothing to composite until its first draw.
+                if (split) pipeline.cancelSceneSplit(split)
             } else if (this._pipeline) {
                 try {
                     const renderStart = performance.now()
@@ -2504,6 +2527,7 @@ export class CanvasRenderer {
     /** @private Clear scene state, optionally disposing the live SceneRenderer. */
     _clearSceneState({ disposeRenderer = false } = {}) {
         const sceneRenderer = this._sceneRenderer
+        this._sceneImage = undefined
         this._isScene = false
         // With no scene, the pipeline latches its view again for each render.
         this._view.release()
@@ -2540,6 +2564,8 @@ export class CanvasRenderer {
         const rawResetCanvas = ownProp(opts, 'resetCanvas')
         const resetCanvas = rawResetCanvas === undefined ? false : rawResetCanvas
         this._isDisposed = true
+        this._compileAbort?.abort()
+        this._acceptedDsl = null
         this._renderLoopGeneration++
         this._loopSimPending = null
         this._loopGpuInFlight = []
@@ -2592,7 +2618,7 @@ export class CanvasRenderer {
 
     /** @private Create a fresh runtime pipeline. */
     _createRuntime(dsl, options) {
-        return createRuntime(dsl, options)
+        return createRuntime(dsl, { ...options, buildSignal: this._compileAbort?.signal })
     }
 
     /**
@@ -2666,13 +2692,33 @@ export class CanvasRenderer {
                 this._gaussianEditPending = null
             }
         }
-        const previousDsl = this._currentDsl
+        // A host can write the proposed text before compile(), or restore
+        // media URLs to the accepted text after compile() strips them.
+        const previousDsl = this._currentDsl === dsl ? this._acceptedDsl ?? this._currentDsl : this._currentDsl
+        const previousPipeline = this._pipeline
+        const controller = new AbortController()
+        this._compileAbort = controller
+        const abandoned = new Promise(resolve => {
+            controller.signal.addEventListener('abort', () => resolve(null), { once: true })
+        })
         this._currentDsl = dsl
         try {
-            return await this._compileSource(dsl, options)
+            const pipeline = await Promise.race([this._compileSource(dsl, options), abandoned])
+            if (controller.signal.aborted) return null
+            if (pipeline) this._acceptedDsl = dsl
+            return pipeline
         } catch (err) {
+            if (controller.signal.aborted) return null
             if (this._currentDsl === dsl) this._currentDsl = previousDsl
             throw err
+        } finally {
+            // Scene initialization also yields. No frame may use the new graph
+            // until its meshes and scene renderer are ready.
+            if (previousPipeline) previousPipeline.isCompiling = false
+            if (this._compileAbort === controller) {
+                this._compileAbort = null
+                if (this._pipeline) this._pipeline.isCompiling = false
+            }
         }
     }
 
@@ -2683,6 +2729,7 @@ export class CanvasRenderer {
         if (this._isContextLost || this._isDisposed) return null
         const pipeline = await apply(compileGraph(dsl))
         this._currentDsl = dsl
+        this._acceptedDsl = dsl
         return pipeline
     }
 
@@ -2701,11 +2748,6 @@ export class CanvasRenderer {
             return null
         }
 
-        if (this._simRenderQueue || this._loopGpuInFlight?.length > 0) {
-            await this._waitForSimRenderQueue()
-            if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
-        }
-
         this._currentDsl = dsl
 
         // When the program declares a 1.x `shaders` pragma (`shaders 1`, `1.0`,
@@ -2720,6 +2762,7 @@ export class CanvasRenderer {
         // Compile once, here: the graph tells us whether this is a scene
         // program, and is then handed to createRuntime so the pipeline is built
         // from it rather than from a second compile of the same source.
+        if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
         const compileInitialGraph = () => this._withCompositionScope(scopeRecord, () => compileGraph(dsl, { shaderOverrides }))
         const graph = legacyEdition
             ? withLegacyEdition(legacyEdition, compileInitialGraph, { userEffects: this._loadedEffects })
@@ -2759,6 +2802,7 @@ export class CanvasRenderer {
             nextClock = new Clock()
         }
 
+        if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
         if (!this._pipeline) {
             let initialPipeline
             try {
@@ -2798,8 +2842,6 @@ export class CanvasRenderer {
             }
         } else {
             const compilationPipeline = this._pipeline
-            // Keep the render loop off the backend while shaders compile
-            compilationPipeline.isCompiling = true
 
             try {
                 // Compile the candidate's shaders before it replaces the
@@ -2835,28 +2877,33 @@ export class CanvasRenderer {
                     }
                 }
                 if (retainedPrograms) backend._retainedPrograms = retainedPrograms
+                const closeForTakeover = async () => {
+                    // Close admission first. A slow simulation might otherwise
+                    // add another frame every time the queue drains.
+                    compilationPipeline.isCompiling = true
+                    await this._waitForSimRenderQueue()
+                    if (this._sceneRenderPending) await this._sceneRenderPending
+                }
                 let swapped = false
                 try {
                     if (newGraph) {
-                        await compilationPipeline.compilePrograms(newGraph)
-                        if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                            this._pipeline !== compilationPipeline) {
-                            releaseReplacedAccepted({ recycle: false })
-                            return null
-                        }
-                    }
-                    swapped = Boolean(newGraph) && swapGraph(compilationPipeline, newGraph)
-                    if (!swapped && newGraph) {
-                        // Keep the accepted programs live until either the
-                        // replacement pipeline takes over or a refusal is returned.
-                        if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
-                        if (compilationPipeline.swapRefusal) {
-                            compilationPipeline.isCompiling = false
-                            throw compilationPipeline.swapRefusal
-                        }
-                    } else if (newGraph) {
-                        releaseReplacedAccepted({ recycle: true })
-                        this._commitCurrentScope(scope, scopeRecord)
+                        const current = () => this._isLifecycleCurrent(lifecycleGeneration) && this._pipeline === compilationPipeline
+                        await compilationPipeline.compilePrograms(newGraph, async install => {
+                            if (!current()) return
+                            await closeForTakeover()
+                            if (!current()) return
+
+                            install()
+                            swapped = swapGraph(compilationPipeline, newGraph)
+                            if (swapped) {
+                                releaseReplacedAccepted({ recycle: true })
+                                this._commitCurrentScope(scope, scopeRecord)
+                            } else {
+                                if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
+                                if (compilationPipeline.swapRefusal) throw compilationPipeline.swapRefusal
+                            }
+                        })
+                        if (!current()) return null
                     }
                 } finally {
                     if (retainedPrograms && backend._retainedPrograms === retainedPrograms) {
@@ -2869,7 +2916,6 @@ export class CanvasRenderer {
                     // already existed, so it takes the same graph handoff — the
                     // source is already compiled, a few lines up. A scene also
                     // takes the same external-input replay as the branch above.
-                    compilationPipeline.isCompiling = false
                     const previousPipeline = compilationPipeline
                     // A WebGPU replacement backend requests its own device and
                     // reconfigures the canvas' shared context before its init
@@ -2895,6 +2941,9 @@ export class CanvasRenderer {
                             }
                         }
                         : null
+                    // A replacement WebGPU device takes over the shared canvas
+                    // immediately. Other contexts can draw during the rebuild.
+                    previousPipeline.isCompiling = Boolean(restoreCanvasContext)
                     let replacementPipeline
                     try {
                         replacementPipeline = await this._createRuntime(dsl, {
@@ -2914,6 +2963,12 @@ export class CanvasRenderer {
                         }
                         throw replacementError
                     }
+                    if (!this._isLifecycleCurrent(lifecycleGeneration) ||
+                        this._pipeline !== previousPipeline) {
+                        this._disposeStalePipeline(replacementPipeline, lifecycleGeneration)
+                        return null
+                    }
+                    await closeForTakeover()
                     if (!this._isLifecycleCurrent(lifecycleGeneration) ||
                         this._pipeline !== previousPipeline) {
                         this._disposeStalePipeline(replacementPipeline, lifecycleGeneration)
@@ -2947,9 +3002,8 @@ export class CanvasRenderer {
                     }
                 }
             } catch (err) {
-                // Ensure flag is cleared on error
-                compilationPipeline.isCompiling = false
                 if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
+                compilationPipeline.backend?.assertDeviceAlive?.()
                 throw err
             }
         }
@@ -2957,6 +3011,10 @@ export class CanvasRenderer {
         const compiledPipeline = this._pipeline
         if (!this._isLifecycleCurrent(lifecycleGeneration) || !compiledPipeline) return null
 
+        compiledPipeline.isCompiling = true
+        if (compiledPipeline.width !== this._width || compiledPipeline.height !== this._height) {
+            compiledPipeline.resize?.(this._width, this._height)
+        }
         // Reset frame count on recompile so simulations restart properly
         this._frameCount = 0
 
@@ -3012,7 +3070,14 @@ export class CanvasRenderer {
                 const nextSceneRenderer = new SceneRenderer(this._pipeline.backend, this._pipeline)
                 nextSceneRenderer.viewContext = this._view
                 try {
-                    await nextSceneRenderer.initialize(this._width, this._height)
+                    const width = this._width
+                    const height = this._height
+                    await nextSceneRenderer.initialize(width, height)
+                    // resize() cannot reach the scene renderer until it is installed.
+                    if (this._isLifecycleCurrent(lifecycleGeneration) && this._pipeline === compiledPipeline &&
+                        this._isScene && (width !== this._width || height !== this._height)) {
+                        nextSceneRenderer.resize(this._width, this._height)
+                    }
                 } catch (err) {
                     const backendLost = (this._lastBackendInvalidationGeneration ?? -1) > lifecycleGeneration
                     if (!backendLost) {
@@ -3057,6 +3122,9 @@ export class CanvasRenderer {
                 this._sceneRenderer.releaseGeometry(this._sceneTree)
             }
         }
+
+        // A paused host may draw synchronously from its recovery callback.
+        compiledPipeline.isCompiling = false
 
         // A context loss stops the render loop. When the loss was resolved by
         // replacing the canvas (backend switch) rather than a restore event,

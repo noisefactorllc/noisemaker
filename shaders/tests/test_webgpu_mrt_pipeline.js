@@ -1,21 +1,5 @@
-/**
- * compileRenderProgram must not eagerly build a single-target pipeline for an
- * MRT fragment shader.
- *
- * scene_mesh_gbuf's fragment stage returns a struct with FOUR @location
- * outputs. The eager pipeline built at compile time always declared exactly
- * one colour target, so interface matching failed and every scene program load
- * emitted an uncaptured WebGPU validation error. The pipeline was then never
- * used — executeMRTRenderPass resolves its own through
- * resolveMRTRenderPipeline — so the work was pure noise.
- *
- * Single-output programs (the 200+ 2D effects) must keep the eager pipeline:
- * it warms the shader before the first frame.
- *
- * Run: node shaders/tests/test_webgpu_mrt_pipeline.js
- */
-
 import assert from 'node:assert'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { WebGPUBackend, countFragmentOutputs } from '../src/runtime/backends/webgpu.js'
 
 let passed = 0
@@ -42,7 +26,7 @@ function stubBackend() {
         createShaderModule(desc) {
             return { desc, async getCompilationInfo() { return { messages: [] } } }
         },
-        createRenderPipeline(desc) {
+        async createRenderPipelineAsync(desc) {
             renderPipelines.push(desc)
             return { desc, getBindGroupLayout() { return {} } }
         }
@@ -165,12 +149,13 @@ await test('the deferred MRT program still registers and carries its modules', a
     assert.ok(info.pipelineCache instanceof Map, 'the pipeline cache must exist for the resolver')
 })
 
-await test('a single-output fragment shader still gets its eager pipeline', async () => {
+await test('a single-output program builds the requested format and reuses it', async () => {
     const { backend, renderPipelines } = stubBackend()
-    const info = await backend.compileProgram('effect_2d', { fragment: SINGLE_OUTPUT_FRAGMENT })
+    const info = await backend.compileProgram('effect_2d', { fragment: SINGLE_OUTPUT_FRAGMENT, targets: [{ formats: ['rgba32f'] }] })
     assert.strictEqual(renderPipelines.length, 1,
         'the 2D effect path relies on the eager pipeline being warm')
-    assert.strictEqual(renderPipelines[0].fragment.targets.length, 1)
+    assert.deepStrictEqual(renderPipelines[0].fragment.targets.map(t => t.format), ['rgba32float'])
+    assert.equal(backend.resolveRenderPipeline(info, { format: 'rgba32float' }), info.pipeline)
     assert.ok(info.pipeline, 'programInfo.pipeline must stay populated for single-output programs')
     assert.strictEqual(info.pipelineCache.size, 1, 'the eager pipeline must be seeded into the cache')
 })
@@ -183,7 +168,7 @@ fn fs_main(@builtin(position) position: vec4f) -> Output { return ${value}; }`
     const COLOR = source('struct Output { @location(0) color: f32 }', 'Output(position.z)')
     for (const [fragment, eager] of [[DEPTH, 0], [COLOR, 1]]) {
         const { backend, renderPipelines } = stubBackend()
-        const info = await backend.compileProgram('caster', { vertexWGSL: MESH_VERTEX, fragment, perBindingUniforms: true, outputFormat: 'r32f' })
+        const info = await backend.compileProgram('caster', { vertexWGSL: MESH_VERTEX, fragment, perBindingUniforms: true, targets: eager ? [{ formats: ['r32f'] }] : [] })
         assert.deepStrictEqual([renderPipelines.length, info.pipelineCache.size], [eager, eager])
     }
 })
@@ -281,6 +266,87 @@ await test('executeRenderPass and executeMRTRenderPass reject unsafe integer and
         () => backend.executeMRTRenderPass({ id: Object.create(null), drawMode: 'triangles', instanceCount: 0, outputs: { c0: 'out0', c1: 'out1' } }, {}, {}, ['c0', 'c1']),
         (e) => e instanceof RangeError && /instanceCount must be a positive integer/.test(e.message)
     )
+})
+
+await test('the graph builds the exact MRT, 3D, point and compute variants once before drawing', async () => {
+    const { backend, renderPipelines } = stubBackend()
+    const computations = []
+    backend.device.createComputePipelineAsync = async ({ compute }) => {
+        computations.push(compute.entryPoint)
+        return compute
+    }
+    const mesh = { program: 'mesh', drawMode: 'triangles', cullMode: 'front', outputs: { a: 'a', b: 'b', c: 'c', d: 'd' } }
+    const graph = {
+        passes: [
+            mesh, { ...mesh }, { ...mesh, cullMode: 'back' },
+            { program: 'color', outputs: { color: 'a' }, drawMode: 'points' },
+            { program: 'color', outputs: { color: 'a' }, drawMode: 'triangles', cullMode: 'none' },
+            ...['second', 'second', 'first'].map(entryPoint => ({ program: 'compute', entryPoint }))
+        ],
+        programs: {
+            mesh: { vertexWGSL: MESH_VERTEX, fragment: MRT_FRAGMENT },
+            color: { fragment: SINGLE_OUTPUT_FRAGMENT },
+            compute: { wgsl: '@compute @workgroup_size(1) fn first() {} @compute @workgroup_size(1) fn second() {}' }
+        },
+        textures: new Map([['d', { format: 'r32f' }]])
+    }
+    await new Pipeline(graph, backend).compilePrograms()
+    const formats = ['rgba16float', 'rgba16float', 'rgba16float', 'r32float']
+    for (const cullMode of ['back', 'front']) {
+        const p = backend.resolveMRTRenderPipeline(backend.programs.get('mesh'), { formats, depth: true, cullMode })
+        assert.deepStrictEqual(p.desc.fragment.targets.map(t => t.format), formats)
+        assert.equal(p.desc.primitive.cullMode, cullMode)
+        assert.ok(p.desc.depthStencil)
+    }
+    const color = backend.programs.get('color')
+    assert.ok(backend.resolveRenderPipeline(color, { format: formats[0], topology: 'point-list' }).desc)
+    assert.ok(backend.resolve3DRenderPipeline(color, { format: formats[0], cullMode: 'none' }).desc)
+    assert.equal(renderPipelines.length, 4)
+    for (const entry of ['first', 'second']) assert.equal(backend.getComputePipeline(backend.programs.get('compute'), entry).entryPoint, entry)
+    assert.deepEqual(computations.sort(), ['first', 'second'])
+})
+
+await test('a source error prevents every link and the first graph error wins', async () => {
+    const { backend, renderPipelines } = stubBackend()
+    const names = ['valid', 'broken', 'other']
+    const graph = {
+        passes: names.map(program => ({ program })),
+        programs: Object.fromEntries(names.map(name => [name, { fragment: SINGLE_OUTPUT_FRAGMENT + '// ' + name }]))
+    }
+    backend.device.createShaderModule = ({ code }) => ({
+        async getCompilationInfo() {
+            if (code.includes('// broken')) await new Promise(resolve => setTimeout(resolve, 2))
+            return { messages: /\/\/ (broken|other)/.test(code) ? [{ type: 'error', lineNum: 2, message: 'bad' }] : [] }
+        }
+    })
+    await assert.rejects(new Pipeline(graph, backend).compilePrograms(), { code: 'ERR_SHADER_COMPILE', program: 'broken' })
+    assert.equal(backend.programs.size, 0)
+    assert.equal(renderPipelines.length, 0)
+})
+
+await test('a rejected asynchronous pipeline names the program and leaves the prior one installed', async () => {
+    const { backend } = stubBackend()
+    const prior = {}
+    backend.programs.set('live', prior)
+    backend.device.createRenderPipelineAsync = async () => { throw new Error('unsupported target') }
+    await assert.rejects(backend.compileProgram('live', { fragment: SINGLE_OUTPUT_FRAGMENT }), { code: 'ERR_SHADER_LINK', program: 'live' })
+    assert.equal(backend.programs.get('live'), prior)
+})
+
+await test('a device lost just before or after a pipeline answer prevents registration', async () => {
+    for (const first of [false, true]) {
+        const { backend } = stubBackend()
+        let lost
+        backend.device.lost = new Promise(resolve => { lost = resolve })
+        backend.device.createRenderPipelineAsync = async () => {
+            if (first) lost({ reason: 'destroyed' })
+            else setTimeout(() => lost({ reason: 'destroyed' }), 0)
+            return {}
+        }
+        await assert.rejects(backend.compileProgram('lost', { fragment: SINGLE_OUTPUT_FRAGMENT }), /device lost/)
+        assert.equal(backend.programs.size, 0)
+        assert.equal(backend._building.size, 0)
+    }
 })
 
 console.log(`\nWebGPU MRT pipeline: ${passed} passed, ${failed} failed`)

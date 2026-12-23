@@ -35,7 +35,7 @@ class RecordingBackend extends Backend {
         return this.textures.get(id)
     }
     destroyTexture(id) { this.textures.delete(id) }
-    async compileProgram(id) { this.programs.set(id, {}); return this.programs.get(id) }
+    async buildProgram() { return {} }
     executePass(pass, state) {
         if (pass.id === this.failPass) throw new Error(`pass ${pass.id} failed`)
         const inputs = {}
@@ -230,8 +230,49 @@ test('overlapping render() calls each present once, and only the first splits', 
     assert.equal(backend.open, 0)
 })
 
+test('the live loop composites a new scene target only after it has an image', async () => {
+    const { renderer, pipeline, backend, release, errors } = await canvasFor()
+    const previousRAF = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = () => 0
+    renderer._isRunning = true
+    renderer._loopStartTime = 0
+    try {
+        const first = renderer._renderLoop(1000)
+        await settle()
+        await renderer._renderLoop(1100)
+        assert.equal(pipeline.frameIndex, 0, 'no empty picture while the first render waits')
+        assert.ok(pipeline._sceneSplit)
+        release()
+        await first
+        assert.equal(pipeline.frameIndex, 1)
+
+        const resizing = renderer._renderLoop(1200)
+        await settle()
+        backend.textures.set(SCENE_COLOR_TEXTURE, { id: SCENE_COLOR_TEXTURE, ...screen })
+        await renderer._renderLoop(1300)
+        release()
+        await resizing
+        assert.equal(pipeline.frameIndex, 1, 'the previous render did not populate the new target')
+        assert.equal(pipeline._sceneSplit, null)
+        const next = renderer._renderLoop(1400)
+        await settle()
+        release()
+        await next
+        assert.equal(pipeline.frameIndex, 2)
+        assert.deepEqual(errors, [])
+        assert.equal(backend.open, 0)
+    } finally {
+        globalThis.requestAnimationFrame = previousRAF
+        renderer._isRunning = false
+    }
+})
+
 test('a live-loop frame that renders whole while a split waits leaves every frame presented once', async () => {
     const { renderer, pipeline, backend, release, errors } = await canvasFor()
+    // This case composites a completed image while the next render waits.
+    const warm = renderer._renderScene(0, 0)
+    release()
+    await warm
     const previousRAF = globalThis.requestAnimationFrame
     globalThis.requestAnimationFrame = () => 0
     renderer._isRunning = true

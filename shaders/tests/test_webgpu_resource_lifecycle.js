@@ -1076,7 +1076,7 @@ test('compileProgram and compileRenderProgram classify comment-stripped entry po
         code,
         async getCompilationInfo() { return { messages: [] } }
     })
-    renderDevice.createRenderPipeline = (desc) => ({ desc })
+    renderDevice.createRenderPipelineAsync = async (desc) => ({ desc })
     const renderBackend = new WebGPUBackend(renderDevice, null)
     const defaultVert = { isDefault: true }
     renderBackend.getDefaultVertexModule = () => {

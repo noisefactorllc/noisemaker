@@ -62,7 +62,7 @@ function harness({ sceneTicks = 1, gate = null, sceneError = null } = {}) {
     // scene, then the scene, then the rest of the frame.
     renderer._pipeline = {
         lastPassCount: 0,
-        async compilePrograms() {},
+        async compilePrograms(graph, takeover) { await takeover?.(() => {}) },
         render() { order.push('pipeline') },
         renderBeforeScene() { order.push('pipeline-before'); return {} },
         renderAfterScene() { order.push('pipeline'); return true },
@@ -306,7 +306,7 @@ await test('a stored tile region replays onto initial, replacement, post-dispose
         clearTileRegion() { this.tileRegion = null },
         setLoopDuration() {},
         setLoopRunning() {},
-        compilePrograms: async () => {},
+        compilePrograms: async (graph, takeover) => takeover?.(() => {}),
         restorePrograms() {},
         dispose() {},
         backend: { programs: new Map(), textures: new Map(), releaseProgram() {} },
@@ -359,7 +359,7 @@ await test('a scene knows what its meshes fill during the loop, whatever a host 
     const midi = new MidiState()
     renderer._createRuntime = async () => ({
         externalState: { midi, audio: null },
-        setTileRegion() {}, clearTileRegion() {}, setLoopDuration() {}, setLoopRunning() {}, compilePrograms: async () => {}, restorePrograms() {}, dispose() {},
+        setTileRegion() {}, clearTileRegion() {}, setLoopDuration() {}, setLoopRunning() {}, compilePrograms: async (graph, takeover) => takeover?.(() => {}), restorePrograms() {}, dispose() {},
         backend: { programs: new Map(), textures: new Map(), getName: () => 'WebGL2', releaseProgram() {}, createTexture() {}, destroyTexture() {}, compileProgram: async () => {} },
         graph: { passes: [], textures: new Map(), mediaSteps: [] }
     })
@@ -493,7 +493,7 @@ await test('a failed recompile carries external state and the graph onto the rep
     renderer._pipeline = {
         isCompiling: false,
         graph: null,
-        async compilePrograms() {},
+        async compilePrograms(graph, takeover) { await takeover?.(() => {}) },
         createSurfaces() { throw new Error('surface allocation failed') },
         collectDefaultUniforms() { return {} },
         recreateTextures() {},
@@ -511,7 +511,7 @@ await test('a failed recompile carries external state and the graph onto the rep
         externalState: {},
         setMidiState(state) { replacement.externalState.midi = state },
         setAudioState(state) { replacement.externalState.audio = state },
-        async compilePrograms() {}
+        async compilePrograms(graph, takeover) { await takeover?.(() => {}) }
     }
     let handedOptions = null
     renderer._createRuntime = async (source, options) => {
@@ -597,7 +597,7 @@ await test('a same-backend scene recompile releases the cached geometry', async 
     const pipeline = Object.assign(recompileTarget(), {
         backend,
         isCompiling: false,
-        async compilePrograms() { this.isCompiling = false },
+        async compilePrograms(graph, takeover) { await takeover?.(() => {}) },
         setMidiState() {},
         setAudioState() {}
     })
@@ -649,6 +649,25 @@ await test('the 2D frame-time telemetry survives the scene work', async () => {
     renderer.resetFrameTimeStats()
     assert.strictEqual(renderer.getFrameTimeStats().count, 0, 'reset clears the buffer')
     assert.strictEqual(renderer.lastRenderTime, 0, 'reset clears lastRenderTime')
+})
+
+await test('a resize during scene initialization also sizes the lighting targets', async () => {
+    const renderer = new CanvasRenderer({ width: 64, height: 36 })
+    const sizes = new Map()
+    const backend = {
+        programs: new Map(), textures: new Map(), getName: () => 'WebGL2',
+        createTexture(id, { width, height }) { sizes.set(id, [width, height]) },
+        destroyTexture(id) { sizes.delete(id) },
+        async compileProgram() {
+            if (sizes.get('scene_lit_color')?.[0] === 64) renderer.resize(80, 45)
+        }
+    }
+    renderer._createRuntime = async () => ({
+        backend, graph: { passes: [], textures: new Map(), mediaSteps: [] },
+        resize() {}, setTileRegion() {}, clearTileRegion() {}
+    })
+    await renderer.compile('search synth\nscene(mesh("box")).write(o0)\nrender(o0)')
+    assert.deepStrictEqual(sizes.get('scene_lit_color'), [80, 45])
 })
 
 console.log(`\nScene integration: ${passed} passed, ${failed} failed`)

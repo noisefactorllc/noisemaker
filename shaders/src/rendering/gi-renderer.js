@@ -317,20 +317,22 @@ export class GiRenderer {
    */
   async compile(config, lightCount, cube, shadowed, live) {
     const lang = this._shaderLang
+    const light = { formats: ['rgba32f'] }
+    const color = { formats: ['rgba16f'] }
     const programs = [
-      [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, true, shadowed)],
+      [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, true, shadowed), this.gathers ? [color, light] : [color]],
       ...(!this.gathers
         ? [[this._names.depth, 0, () => giDepthShader(lang)]]
         : cube
-          ? [[this._names.cube, 0, () => giCubeGatherShader(lang)], [this._names.keep, 0, () => giKeepShader(lang)]]
+          ? [[this._names.cube, 0, () => giCubeGatherShader(lang)], [this._names.keep, 0, () => giKeepShader(lang), [light, color]]]
           : [[this._names.gather, 0, () => giGatherShader(lang)]]),
       [this._names.filter, 0, () => giFilterShader(lang)],
-      [this._names.mean, 0, () => giMeanShader(lang)]
+      [this._names.mean, 0, () => giMeanShader(lang), [color]]
     ]
-    for (const [id, version, source] of programs) {
+    for (const [id, version, source, targets = [light]] of programs) {
       if (this._programs.has(id, version)) continue
       if (!live()) return
-      await this._programs.compile(id, { fragment: source(), perBindingUniforms: true }, version)
+      await this._programs.compile(id, { fragment: source(), perBindingUniforms: true, targets }, version)
     }
     if (this.world) await this.world.compile(config, lightCount, cube, shadowed, this._names.mean, live)
     this.shadowed = shadowed

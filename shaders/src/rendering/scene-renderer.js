@@ -3,7 +3,7 @@
 // Orchestrates the full deferred rendering frame by constructing pass objects
 // and executing them via the existing WebGL2 backend. Never calls gl.* directly.
 
-import { depthFormat, GBufferConfig } from './gbuffer.js'
+import { depthFormat, GBufferConfig, geometryTargets } from './gbuffer.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
 import { DEFAULT_MAX_SUBMITTED_VERTICES, INSTANCED_MESH_PROGRAM, SceneInstancingError } from './mesh-instancing.js'
 import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
@@ -734,7 +734,7 @@ export class SceneRenderer {
       const meshShaderSpec = lang === 'wgsl'
         ? { vertexWGSL: nextConfig.getMeshVertexShader(lang), fragment: nextConfig.getMeshFragmentShader(lang), perBindingUniforms: true }
         : { vertex: nextConfig.getMeshVertexShader(lang), fragment: nextConfig.getMeshFragmentShader(lang) }
-      await this.backend.compileProgram('scene_mesh_gbuf', meshShaderSpec)
+      await this.backend.compileProgram('scene_mesh_gbuf', { ...meshShaderSpec, targets: geometryTargets(false) })
       compiledPrograms.push('scene_mesh_gbuf')
 
       // Volume nodes rasterize their bounding box with the SAME vertex shader and
@@ -743,7 +743,7 @@ export class SceneRenderer {
       const volumeShaderSpec = lang === 'wgsl'
         ? { vertexWGSL: nextConfig.getMeshVertexShader(lang), fragment: volumeFragmentWGSL(), perBindingUniforms: true }
         : { vertex: nextConfig.getMeshVertexShader(lang), fragment: volumeFragmentGLSL() }
-      await this.backend.compileProgram('scene_volume_gbuf', volumeShaderSpec)
+      await this.backend.compileProgram('scene_volume_gbuf', { ...volumeShaderSpec, targets: geometryTargets(false, true) })
       compiledPrograms.push('scene_volume_gbuf')
 
       await this.backend.compileProgram('scene_present', {
@@ -2117,7 +2117,7 @@ export class SceneRenderer {
           vertex: this.gbufferConfig.getInstancedMeshVertexShader(lang),
           fragment: this.gbufferConfig.getInstancedMeshFragmentShader(lang)
         }
-    await this.backend.compileProgram(id, spec)
+    await this.backend.compileProgram(id, { ...spec, targets: geometryTargets(false) })
     if (epoch !== this._lifecycleEpoch) {
       try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
       return

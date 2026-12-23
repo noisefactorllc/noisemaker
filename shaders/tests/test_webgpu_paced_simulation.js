@@ -734,3 +734,180 @@ test('renderCubemap waits for in-flight single-step live-loop WebGPU work before
     assert.equal(renderer._loopGpuInFlight.length, 0)
     assert.equal(workGates.length, 0)
 })
+
+test('a ready candidate closes frame admission before waiting for a slow simulation', async () => {
+    const renderer = new CanvasRenderer({ width: 8, height: 8 })
+    const { pipeline, backend } = createSimPipeline()
+    // There is no GPU allocation in this model. Exercise the real queue and
+    // graph change with a frame that the test completes by hand.
+    backend.textures.clear()
+    pipeline.createSurfaces = () => {}
+    pipeline.recreateTextures = () => {}
+    pipeline.resize = (width, height) => { pipeline.width = width; pipeline.height = height }
+    renderer._pipeline = pipeline
+    const ready = deferred()
+    const admitted = deferred()
+    const draining = deferred()
+    const frame = deferred()
+    const installed = []
+    pipeline.compilePrograms = async (graph, takeover) => {
+        admitted.resolve()
+        await ready.promise
+        await takeover(() => { installed.push(graph) })
+    }
+    renderer._waitForSimRenderQueue = function () {
+        draining.resolve()
+        return CanvasRenderer.prototype._waitForSimRenderQueue.call(this)
+    }
+    renderer._isRunning = true
+    const request = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = () => 1
+    try {
+        const next = renderer.compile('search synth\nread(o0).write(o0)\nrender(o0)')
+        await admitted.promise
+        assert.equal(pipeline.isCompiling, false)
+        renderer._loopGpuInFlight.push(frame.promise)
+        ready.resolve()
+        await draining.promise
+        assert.equal(pipeline.isCompiling, true)
+        const count = renderer.frameCount
+        await renderer._renderLoop(20)
+        assert.equal(renderer.frameCount, count)
+        assert.equal(installed.length, 0)
+        renderer._loopGpuInFlight.length = 0
+        frame.resolve()
+        assert.equal(await next, pipeline)
+        assert.equal(pipeline.isCompiling, false)
+        assert.deepEqual(installed, [pipeline.graph])
+    } finally {
+        renderer._isRunning = false
+        frame.resolve()
+        globalThis.requestAnimationFrame = request
+    }
+})
+
+test('disposal releases the compile queue before the first runtime answers', async () => {
+    const renderer = new CanvasRenderer({ width: 8, height: 8 })
+    const entered = deferred()
+    const abandoned = deferred()
+    const dsl = 'search synth\nread(o0).write(o0)\nrender(o0)'
+    renderer._createRuntime = () => {
+        entered.resolve()
+        return abandoned.promise
+    }
+    const first = renderer.compile(dsl)
+    await entered.promise
+    await renderer.dispose()
+    const next = { width: 8, height: 8 }
+    renderer._createRuntime = async () => next
+    assert.equal(await renderer.compile(dsl), next)
+    assert.equal(await first, null)
+    const released = deferred()
+    abandoned.resolve({ dispose: () => released.resolve() })
+    await released.promise
+    assert.equal(renderer.pipeline, next)
+})
+
+const reloadSource = 'search synth\nread(o0).write(o0)\nrender(o0)'
+
+test('a paused host can draw immediately from onContextRestored', async () => {
+    let frame, draws = 0
+    const renderer = new CanvasRenderer({
+        width: 8, height: 8,
+        onContextRestored() { frame = renderer.render(0.5) }
+    })
+    renderer._isContextLost = true
+    renderer._replaceLostContext = async () => {
+        renderer._isContextLost = false
+        return true
+    }
+    renderer._createRuntime = async () => ({
+        width: 8, height: 8, render() { draws++ }
+    })
+    await renderer.compile(reloadSource)
+    await frame
+    assert.equal(draws, 1)
+})
+
+test('the accepted runtime draws during a rebuild and drains before retirement', async () => {
+    const renderer = new CanvasRenderer({ width: 8, height: 8 })
+    const { pipeline } = createSimPipeline()
+    renderer._pipeline = pipeline
+    pipeline.compilePrograms = (graph, takeover) => takeover(() => {})
+    pipeline.createSurfaces = () => { throw new Error('rebuild required') }
+    const building = deferred()
+    const replacement = deferred()
+    const retired = deferred()
+    pipeline.dispose = () => retired.resolve()
+    renderer._createRuntime = () => {
+        building.resolve()
+        return replacement.promise
+    }
+    const result = renderer.compile(reloadSource)
+    await building.promise
+    assert.equal(pipeline.isCompiling, false)
+    const frame = deferred()
+    renderer._loopGpuInFlight.push(frame.promise)
+    replacement.resolve({ width: 8, height: 8 })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(renderer.pipeline, pipeline)
+    assert.equal(pipeline.isCompiling, true)
+    renderer._loopGpuInFlight.length = 0
+    frame.resolve()
+    assert.equal(await result, await replacement.promise)
+    await retired.promise
+})
+
+test('a scene build cancelled by disposal does not report an error to the host', async () => {
+    const errors = []
+    const renderer = new CanvasRenderer({ onError: err => errors.push(err) })
+    const build = deferred()
+    renderer._isScene = true
+    renderer._sceneTree = {}
+    renderer._advanceSceneState = () => {}
+    renderer._sceneRenderer = { render: () => build.promise, dispose() {} }
+    const pending = renderer._renderScene(0, 0)
+    await renderer.dispose()
+    build.reject(new Error('closed before the first frame'))
+    await pending
+    assert.deepEqual(errors, [])
+})
+
+test('a rejected edit and device recovery preserve the host program with its media address', async () => {
+    const media = ' // url: "picture.png"'
+    const fullText = reloadSource + media
+    class Host extends CanvasRenderer {
+        async compile(text, options) {
+            const pipeline = await super.compile(text.replace(media, ''), options)
+            this.currentDsl = text
+            return pipeline
+        }
+    }
+    const renderer = new Host({ width: 8, height: 8 })
+    const built = []
+    renderer._createRuntime = async source => {
+        built.push(source)
+        return { width: 8, height: 8 }
+    }
+    await renderer.compile(fullText)
+    await assert.rejects(renderer.compile('bad('))
+    assert.equal(renderer.currentDsl, fullText)
+    renderer._isContextLost = true
+    renderer._replaceLostContext = async () => {
+        renderer._pipeline = null
+        renderer._isContextLost = false
+        return true
+    }
+    const schedule = globalThis.setTimeout
+    let recover
+    try {
+        globalThis.setTimeout = callback => { recover = callback; return 1 }
+        renderer._scheduleContextRecovery()
+        recover()
+    } finally {
+        globalThis.setTimeout = schedule
+    }
+    await renderer._compileQueue
+    assert.deepEqual(built, [reloadSource, reloadSource])
+    assert.equal(renderer.currentDsl, fullText)
+})

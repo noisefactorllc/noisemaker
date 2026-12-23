@@ -1,0 +1,144 @@
+/**
+ * A scene() frame on WebGPU makes no pipeline while it is open: the programs of the scene
+ * renderer name the targets that their passes draw to.
+ *
+ * The real SceneRenderer draws with the real WebGPUBackend. A stand-in device notes each
+ * pipeline, and whether a frame was open. The fixed shaders of the engine do not count.
+ *
+ * Run: node shaders/tests/test_webgpu_scene_pipelines.js [--list]
+ */
+
+import assert from 'node:assert/strict'
+
+import { compile } from '../src/lang/index.js'
+import { SceneRenderer } from '../src/rendering/scene-renderer.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
+import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
+import { SceneTree } from '../src/scene/tree.js'
+
+for (const name of ['GPUTextureUsage', 'GPUBufferUsage', 'GPUShaderStage', 'GPUMapMode', 'GPUColorWrite']) {
+    globalThis[name] ??= new Proxy({}, { get: () => 1 })
+}
+
+const box = (id, more = '') => `mesh("box", id: "${id}", size: [1, 1, 1], pos: [0, 0.6, 0.5]${more}).material(solid(color: [0.8, 0.3, 0.1]))`
+const copies = `replicate(copies: 3, translation: [0.9, 0, 0], ${box('copy')})`
+const sun = shadow => `light(type: "directional", dir: [0.6, -1, -0.5], intensity: 1.5${shadow ? ', shadow: true' : ''})`
+const floor = 'mesh("plane", id: "floor", width: 8, height: 8).material(solid(color: [1, 1, 1]))'
+const lamp = 'mesh("sphere", id: "lamp", radius: 0.2, pos: [1.3, 0.5, 0]).material(solid(color: [0.02, 0.02, 0.02]).emit(strength: 20))'
+const cloud = 'volume(vol0, threshold: 0.45, pos: [0, 1.6, 0], scale: [1, 1, 1])'
+const program = (children, settings = '') => `search synth, synth3d
+noise3d(seed: 1).write3d(vol0, geo0)
+scene(${settings}camera(pos: [2, 1.5, 4], target: [0, 0.5, 0]), ${children}).write(o0)
+render(o0)`
+
+const SCENES = {
+    'two lights': program(`${sun()}, ${sun()}, ${floor}, ${box('crate')}`),
+    'a reflection probe': program(`${sun()}, ${floor}, ${box('crate')}`, 'reflectionProbe: [0, 1, 0], ')
+}
+for (const shadow of [false, true]) {
+    const room = `${sun(shadow)}, ${floor}, ${box('crate')}`
+    const kinds = {
+        room,
+        copies: `${room}, ${copies}`,
+        'mirrored models': `${room}, group(scale: [-1, 1, 1], ${box('mirrored')}, ${copies})`,
+        'a model that a signal mirrors': `${room}, ${box('turning', ', scale: [map(time, to: [1, -1]), 1, 1]')}`,
+        'reflector()': `${sun(shadow)}, ${floor}.reflector(), ${box('crate')}, ${copies}, ${cloud}`,
+        'a volume': `${room}, ${cloud}`
+    }
+    for (const mode of ['screen', 'world', 'full']) kinds[`gi() ${mode}`] = `gi(mode: "${mode}"), ${room}, ${lamp}`
+    kinds['gi() from a signal'] = `gi(intensity: map(time, to: [0, 1])), ${room}, ${lamp}`
+    for (const [name, children] of Object.entries(kinds)) SCENES[`${name}${shadow ? ', shadows' : ''}`] = program(children)
+}
+
+/** A device that draws nothing and notes each render pipeline. */
+function standIn(state) {
+    const pass = new Proxy({}, { get: (_, name) => name === 'setPipeline' ? pipeline => { pipeline.note.used = true } : () => {} })
+    const encoder = new Proxy({}, { get: (_, name) => name === 'finish' ? () => ({}) : name.startsWith('begin') ? () => pass : () => {} })
+    const pipeline = desc => {
+        const note = {
+            program: desc.fragment.module.program ?? null,
+            targets: desc.fragment.targets.map(target => target.format).join(' '),
+            depth: desc.depthStencil?.format ?? '',
+            cull: desc.primitive?.cullMode ?? 'none',
+            open: state.open,
+            frame: state.frame,
+            used: false
+        }
+        state.pipelines.push(note)
+        return { note, getBindGroupLayout: () => ({}) }
+    }
+    const size = (desc, key, at) => desc.size?.[key] ?? desc.size?.[at] ?? 1
+    return {
+        limits: { maxTextureDimension2D: 16384, maxColorAttachmentBytesPerSample: 64, minUniformBufferOffsetAlignment: 256, maxUniformBufferBindingSize: 65536 },
+        features: new Set(['float32-filterable']),
+        lost: new Promise(() => {}),
+        queue: { submit() {}, writeTexture() {}, writeBuffer() {}, onSubmittedWorkDone: async () => {} },
+        addEventListener() {},
+        removeEventListener() {},
+        createShaderModule: desc => ({ desc, program: state.program, getCompilationInfo: async () => ({ messages: [] }) }),
+        createRenderPipeline: pipeline,
+        createRenderPipelineAsync: async desc => pipeline(desc),
+        createComputePipeline() { throw new Error('scene() has no compute program') },
+        createComputePipelineAsync() { throw new Error('scene() has no compute program') },
+        createSampler: () => ({}),
+        createBindGroup: () => ({}),
+        createTexture: desc => ({ ...desc, width: size(desc, 'width', 0), height: size(desc, 'height', 1), createView: () => ({}), destroy() {} }),
+        createBuffer: desc => ({ ...desc, destroy() {}, unmap() {}, getMappedRange: () => new ArrayBuffer(desc.size), mapAsync: async () => {} }),
+        createCommandEncoder: () => encoder
+    }
+}
+
+/** Compile a scene and draw three frames, or one face of a cubemap export. */
+async function pipelinesOf(source, face) {
+    const state = { pipelines: [], open: false, frame: 0, program: null }
+    const backend = new WebGPUBackend(standIn(state), null, {})
+    await backend.init()
+    const around = (name, before, after) => {
+        const call = backend[name]
+        if (!call) return
+        backend[name] = function (...args) {
+            before(...args)
+            try { return call.apply(this, args) } finally { after() }
+        }
+    }
+    // A build makes its fragment module before its first await.
+    around('buildProgram', id => { state.program = id }, () => { state.program = null })
+    around('beginFrame', () => { state.open = true }, () => {})
+    around('endFrame', () => {}, () => { state.open = false })
+    for (const id of ['scene_color', 'global_vol0', 'global_geo0']) backend.createTexture(id, { width: 64, height: 36, format: 'rgba16f', usage: ['render', 'sample'] })
+
+    const renderer = new SceneRenderer(backend, null)
+    await renderer.initialize(64, 36)
+    const tree = SceneTree.fromIR(compileScene(compile(source)))
+    const bindings = collectBindings(tree)
+    for (const phase of face === undefined ? [0, 0.4, 0.9] : [0.4]) {
+        state.frame++
+        evaluateBindings(bindings, phase)
+        tree.updateWorldMatrices()
+        if (face === undefined) {
+            await renderer.render(tree, { elapsed: phase }, 'scene_color')
+        } else {
+            renderer.beginCubemapExport()
+            await renderer.renderCubemapFace(tree, { elapsed: phase }, face, 'scene_color')
+        }
+    }
+    return state.pipelines
+}
+
+const wrong = []
+const shown = ({ program: id, targets, depth, cull }) => `${id.replace(/@\d+$/, '')} (${[targets, depth, `cull ${cull}`].filter(Boolean).join(', ')})`
+const runs = Object.entries(SCENES).map(([name, source]) => [name, source])
+for (const name of Object.keys(SCENES).filter(name => name.startsWith('gi() '))) runs.push([`a cubemap face of ${name}`, SCENES[name], 0])
+for (const [name, source, face] of runs) {
+    const pipelines = (await pipelinesOf(source, face)).filter(({ program: id }) => id !== null)
+    assert.ok(pipelines.some(({ used }) => used), name)
+    const late = pipelines.filter(({ open }) => open)
+    if (process.argv.includes('--list')) {
+        console.log(`${name}: ${pipelines.length} pipelines, ${late.length} in an open frame, ${pipelines.filter(({ used }) => !used).length} not used`)
+        for (const note of pipelines) console.log(`  ${note.open ? `frame ${note.frame}` : 'before '} ${note.used ? 'used    ' : 'not used'} ${shown(note)}`)
+    }
+    if (late.length) wrong.push(`${name}: ${late.map(shown).join('; ')}`)
+}
+assert.deepEqual(wrong, [], 'an open frame made pipelines')
+console.log(`${runs.length} scenes make each pipeline before the frame that draws with it`)

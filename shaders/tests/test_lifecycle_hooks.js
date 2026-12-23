@@ -177,7 +177,7 @@ class RecordingBackend extends Backend {
 
     destroyTexture() {}
 
-    async compileProgram(id, spec) { return { handle: id, type: spec.type } }
+    async buildProgram(id, spec) { return { handle: id, type: spec.type } }
 
     executePass(pass) { this.executed.push(pass) }
 

@@ -11,6 +11,7 @@
 import { CameraNode } from '../scene/camera.js'
 import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
 import { INSTANCED_MESH_PROGRAM } from './mesh-instancing.js'
+import { geometryTargets } from './gbuffer.js'
 import { OwnPrograms } from './own-programs.js'
 import { CasterBoxes, SHADOW_MAP_SIZE, ShadowView } from './shadow-fit.js'
 import { shadowDepthShader } from './shadow-shaders.js'
@@ -133,14 +134,14 @@ export class ShadowRenderer {
     const wgsl = lang === 'wgsl'
     const volume = options => wgsl ? volumeFragmentWGSL(options) : volumeFragmentGLSL(options)
     const casters = this._casters
-    const map = { outputFormat: 'rg32f' }
+    const map = cullMode => ({ targets: [{ formats: ['rg32f'], depth: true, cullMode }] })
     const programs = [
-      [casters.mesh, true, () => config.getMeshVertexShader(lang), () => shadowDepthShader(lang), map],
-      [casters.copies, copies, () => config.getInstancedMeshVertexShader(lang), () => shadowDepthShader(lang), map],
-      [casters.volume, volumes, () => config.getMeshVertexShader(lang), () => volume({ depthOnly: true }), map],
-      [this._receivers.get(MESH_PROGRAM), true, () => config.getMeshVertexShader(lang, true), () => config.getMeshFragmentShader(lang, true)],
-      [this._receivers.get(INSTANCED_MESH_PROGRAM), copies, () => config.getInstancedMeshVertexShader(lang, true), () => config.getInstancedMeshFragmentShader(lang, true)],
-      [this._receivers.get(VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true })]
+      [casters.mesh, true, () => config.getMeshVertexShader(lang), () => shadowDepthShader(lang), map('none')],
+      [casters.copies, copies, () => config.getInstancedMeshVertexShader(lang), () => shadowDepthShader(lang), map('none')],
+      [casters.volume, volumes, () => config.getMeshVertexShader(lang), () => volume({ depthOnly: true }), map('front')],
+      [this._receivers.get(MESH_PROGRAM), true, () => config.getMeshVertexShader(lang, true), () => config.getMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
+      [this._receivers.get(INSTANCED_MESH_PROGRAM), copies, () => config.getInstancedMeshVertexShader(lang, true), () => config.getInstancedMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
+      [this._receivers.get(VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true }), { targets: geometryTargets(true, true) }]
     ]
     for (const [id, needed, vertex, fragment, output] of programs) {
       if (!needed || this._programs.has(id)) continue

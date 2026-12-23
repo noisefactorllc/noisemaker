@@ -2194,7 +2194,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
         for (const [program, key] of this._programCache) {
             if (key !== cacheKey) continue
             this._programCache.delete(program)
-            if (program.handle) return program
+            if (program.handle) {
+                program._fromCache = true
+                return program
+            }
         }
         return null
     }
@@ -2249,6 +2252,29 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     async compileProgram(id, spec) {
+        const program = await this.buildProgram(id, spec)
+        const previous = this.programs.get(id)
+        this.prepareProgram(program, spec)
+        this.programs.set(id, program)
+        if (previous && previous !== program && !this._retainedPrograms?.has(previous)) {
+            this.releaseProgram(previous)
+        }
+        return program
+    }
+
+    discardBuild(program) {
+        if (program._fromCache) this.recycleProgram(program)
+        else this.releaseProgram(program)
+    }
+
+    prepareProgram(program, spec) {
+        program._fromCache = false
+        this._refreshProgramUniformLayouts(program, spec.uniformLayout)
+        this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
+        this._glCheckThisFrame = true
+    }
+
+    async buildProgram(id, spec) {
         const gl = this.gl
         const programSpec = spec && typeof spec === 'object' ? spec : {}
 
@@ -2279,20 +2305,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (contextLive) {
             const existing = this.programs.get(id)
             if (existing && existing.handle && existing._cacheKey === cacheKey) {
-                this._refreshProgramUniformLayouts(existing, programSpec.uniformLayout)
-                this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
-                this._glCheckThisFrame = true
                 return existing
             }
             const cached = this._takeCachedProgram(cacheKey)
             if (cached) {
-                this._refreshProgramUniformLayouts(cached, programSpec.uniformLayout)
-                this.programs.set(id, cached)
-                if (existing && existing !== cached && !this._retainedPrograms?.has(existing)) {
-                    this.releaseProgram(existing)
-                }
-                this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
-                this._glCheckThisFrame = true
                 return cached
             }
         }
@@ -2357,19 +2373,6 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
             program = null
             uniformBlocks = null
-
-            const previous = this.programs.get(id)
-            this.programs.set(id, compiledProgram)
-            if (previous && previous !== compiledProgram && !this._retainedPrograms?.has(previous)) {
-                this.releaseProgram(previous)
-            }
-
-            // Freshly compiled programs get their first frames error-checked;
-            // steady-state frames skip the per-pass gl.getError() sync entirely.
-            // The per-frame flag is latched too so draws before the next
-            // beginFrame() (e.g. an immediate post-compile render) are covered.
-            this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
-            this._glCheckThisFrame = true
 
             return compiledProgram
         } catch (error) {
