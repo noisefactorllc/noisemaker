@@ -307,9 +307,7 @@ export class EmitterSet {
       if (cull === 'none') form = BOX
       else {
         cross(row[2], axes[u], axes[v])
-        // The culling of a copy follows its mirroring. A single mesh that is
-        // mirrored shows its other side.
-        if ((index >= 0 && mirrored) !== (cull === 'front')) scale(row[2], row[2], -1)
+        if (mirrored !== (cull === 'front')) scale(row[2], row[2], -1)
         if (!(dot(row[2], row[2]) > 0)) part = 0
       }
     } else if (kind === RING) {

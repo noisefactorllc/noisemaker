@@ -204,11 +204,11 @@ test('a plane and a grid light the side that is drawn', () => {
             const placed = `${mesh}, scale: [${mirror}, 1, 1]`
             const [single] = emitters(lamp(placed)).list
             const [copy] = emitters(`replicate(copies: 1, ${lamp(placed)})`).list
-            for (const [entry, side] of [[single, mirror], [copy, 1]]) {
+            for (const entry of [single, copy]) {
                 const [u, v, face] = entry.axes
                 assert.equal(entry.kind, 'panel')
                 close(Math.hypot(...cross(u, v)) * 4, 8, 1e-5, 'area')
-                close(dot(face, front) / Math.hypot(...face), side, 1e-6, `${placed} ${entry.copy}`)
+                close(dot(face, front) / Math.hypot(...face), 1, 1e-6, `${placed} ${entry.copy}`)
             }
         }
     }

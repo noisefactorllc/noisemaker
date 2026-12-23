@@ -1062,6 +1062,28 @@ describe('Scene instancing substrate resource contract', () => {
         assert.strictEqual(backend.textures.size, 0)
     })
 
+    test('a mirrored mesh shows the same faces alone, beside copies and as one copy', () => {
+        const cull = (body, cullMode) => {
+            const tree = SceneTree.fromIR(compileScene(compile(`search synth\nscene(${body}).write(o0)\nrender(o0)`)))
+            if (tree.hasReplicateNodes) tree.expandReplicatedInstances()
+            const renderer = new MeshRenderer(stubInstancingBackend('webgl2'))
+            return renderer.buildMeshPasses(tree.getMeshNodes(), tree.materials, mockCamera(), 320, 240, { cullMode })
+                .find(pass => pass.count === 36).cullMode
+        }
+        for (const [scale, mirrored] of [
+            [[1, 2, 1], false], [[-1, 1, 1], true], [[1, -2, 1], true], [[1, 1, -1], true],
+            [[-1, -1, 1], false], [[-1, -1, -1], true], [[0, 1, 1], false], [[-1, 0, 1], false]
+        ]) for (const mesh of [`mesh("box", rot: [10, 20, 30], scale: [${scale}])`, `group(scale: [${scale}], mesh("box", rot: [10, 20, 30]))`]) {
+            for (const mode of ['back', 'front', 'none']) {
+                const wanted = mirrored ? flipCullMode(mode) : mode
+                assert.equal(cull(mesh, mode), wanted, `${mesh} alone, ${mode}`)
+                assert.equal(cull(`${mesh}, iterate(i: 2, mesh("sphere", pos: [i.index, 0, 0]))`, mode), wanted, `${mesh} beside copies, ${mode}`)
+                // A copy has no transform with a component of 0.
+                if (!scale.includes(0)) assert.equal(cull(`iterate(i: 1, ${mesh})`, mode), wanted, `${mesh} as one copy, ${mode}`)
+            }
+        }
+    })
+
     test('negative-determinant transforms flip front/back culling, keep none, and join batch key', () => {
         assert.strictEqual(flipCullMode('back'), 'front')
         assert.strictEqual(flipCullMode('front'), 'back')

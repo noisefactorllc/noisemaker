@@ -5,6 +5,8 @@ import { mat4 } from '../scene/math.js'
 import {
   DEFAULT_INSTANCE_TEXTURE_ID,
   INSTANCED_MESH_PROGRAM,
+  determinant3x3,
+  flipCullMode,
   instancedDraws,
   normalizeCullMode,
   planInstancedBatches
@@ -707,7 +709,7 @@ export class MeshRenderer {
         baseColorRgba[2] = baseColor[2]
         baseColorRgba[3] = 1.0
 
-        pass.cullMode = cullMode
+        pass.cullMode = determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode
         pass.count = handle.vertexCount
         pass.outputs = outputs
         pass.clear = passes.length === 0
@@ -826,7 +828,7 @@ export class MeshRenderer {
       baseColorRgba[2] = resolvedMat.baseColor[2]
       baseColorRgba[3] = 1.0
 
-      pass.cullMode = cullMode
+      pass.cullMode = determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode
       pass.count = handle.vertexCount
       pass.outputs = outputs
       pass.clear = passes.length === 0  // only first included mesh clears G-buffer
