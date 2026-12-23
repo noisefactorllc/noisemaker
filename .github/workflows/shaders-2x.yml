@@ -57,11 +57,10 @@ on:
 permissions:
   contents: read
 
-# A push run's group is its own commit, so pushes never wait on one another.
-# Dispatches queue per mode, and queue: max keeps every waiting run: the
-# default (queue: single) would cancel a waiting run when the next one arrives.
+# Group prereleases by the requested commit, which can differ from the dispatch
+# head. Deep runs share one queue. Pushes keep their own commit groups.
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('shaders-2x-dispatch-{0}', inputs.mode) || format('shaders-2x-push-{0}', github.sha) }}
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'prerelease' && format('shaders-2x-dispatch-prerelease-{0}', inputs.sha) || github.event_name == 'workflow_dispatch' && 'shaders-2x-dispatch-deep' || format('shaders-2x-push-{0}', github.sha) }}
   cancel-in-progress: false
   queue: max
 

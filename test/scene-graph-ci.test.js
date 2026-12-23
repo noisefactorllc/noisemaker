@@ -162,13 +162,13 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.match(push, /\n {6}- '\.github\/workflows\/\*\*'(\n|$)/)
   assert.match(text, /\n {2}workflow_dispatch:\n {4}inputs:\n {6}sha:\n/)
   assert.deepEqual([...(text.match(/\non:\n([\s\S]*?)\npermissions:/)?.[1] ?? '').matchAll(/^ {2}([a-z_]+):$/gm)].map(match => match[1]), ['push', 'workflow_dispatch'])
-  // A push run's concurrency group is its own commit, so no push run waits on
-  // another. Dispatches queue per mode, and queue: max keeps every waiting run:
+  // A prerelease tests the requested SHA, which can differ from the dispatch
+  // head. Only deep dispatches share a queue. Keep every waiting run:
   // the default queue: single cancels a waiting run when the next one arrives.
   const header = text.slice(0, text.indexOf('\njobs:\n'))
   const concurrency = header.match(/(?:^|\n)concurrency:\n((?: {2}[^\n]*(?:\n|$))+)/)?.[1] ?? ''
-  assert.match(concurrency, /^ {2}group: \$\{\{ github\.event_name == 'workflow_dispatch' && format\('shaders-2x-dispatch-\{0\}', inputs\.mode\) \|\| format\('shaders-2x-push-\{0\}', github\.sha\) \}\}$/m,
-    'shaders-2x.yml keys push runs by their commit and dispatches by mode')
+  assert.match(concurrency, /^ {2}group: \$\{\{ github\.event_name == 'workflow_dispatch' && inputs\.mode == 'prerelease' && format\('shaders-2x-dispatch-prerelease-\{0\}', inputs\.sha\) \|\| github\.event_name == 'workflow_dispatch' && 'shaders-2x-dispatch-deep' \|\| format\('shaders-2x-push-\{0\}', github\.sha\) \}\}$/m,
+    'shaders-2x.yml keys pushes by commit and prereleases by requested SHA, preserving the deep queue')
   assert.match(concurrency, /^ {2}cancel-in-progress: false$/m,
     'shaders-2x.yml must set cancel-in-progress: false so running runs finish')
   assert.match(concurrency, /^ {2}queue: max$/m, 'no waiting deep or prerelease run is replaced')
