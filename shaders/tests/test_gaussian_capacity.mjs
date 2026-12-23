@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { isReadbackPerformanceWarning } from '../../scripts/lib/shader-parity-attestation.mjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 import { activeCount, byteLimit, liveLimit, lastVerified, permutation, pixelError, raster, resized, workloads } from './helpers/gaussian-capacity.mjs'
 
@@ -44,6 +45,7 @@ async function run(spec, backend) {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => {
+        if (isReadbackPerformanceWarning(message.type(), message.text())) return
         if (['warning', 'error'].includes(message.type())) errors.push(message.text())
     })
     try {
