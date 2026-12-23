@@ -54,6 +54,9 @@ export function snoise(x, y, z, seed) {
     const unskew = dot(cell, [sixth, sixth, sixth])
     const p = v.map((c, i) => f(f(c - cell[i]) + unskew))
     const rank = p.map((v, i) => Number(v >= p[(i + 1) % 3]))
+    // Three equal coordinates pass every comparison. Drop the last one, so that
+    // the middle corners stay between the first and the last corner of the cell.
+    if (rank.every(Boolean)) rank[2] = 0
     const first = rank.map((g, i) => Math.min(g, 1 - rank[(i + 2) % 3]))
     const second = rank.map((g, i) => Math.max(g, 1 - rank[(i + 2) % 3]))
     const offsets = latticeOffset(seed)

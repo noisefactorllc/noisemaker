@@ -365,6 +365,31 @@ describe('native signals in scene fields', () => {
         }
     })
 
+    test('simplex is continuous where all three local coordinates are equal', () => {
+        const step = 2 ** -17
+        const points = [
+            [0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [2, -1, 0],
+            [0.5, 0.5, 0.5], [0.5, -1.5, 2.5], [1 / 6, 1 / 6, 1 / 6]
+        ]
+        for (const point of points) {
+            for (const seed of [0, 5, 17, 4294967295]) {
+                const at = snoise(...point, seed)
+                for (const axis of [0, 1, 2]) {
+                    for (const side of [step, -step]) {
+                        const beside = snoise(...point.map((v, i) => i === axis ? v + side : v), seed)
+                        approx(at, beside, 1e-3, `snoise(${point}, seed: ${seed}) on axis ${axis}`)
+                    }
+                }
+            }
+        }
+        // The start of a linear path and the four such points of a circle around the origin.
+        for (const call of ['snoise(time, seed: 5)', 'snoise(cos(2 * Math.PI * time), y: sin(2 * Math.PI * time), seed: 5)']) {
+            for (const t of call.includes('cos') ? [0, 0.25, 0.5, 0.75] : [0]) {
+                approx(scalar(call, t), scalar(call, t + step), 1e-3, `${call} at ${t}`)
+            }
+        }
+    })
+
     test('lattice binders are independent of sibling iterators and preserve both position endpoints', () => {
         const source = fs.readFileSync(new URL('./fixtures/scene-composition/signals-periodic.dsl', import.meta.url), 'utf8')
         const lattice = waveViews(source).find(view => view.name === 'wave-lattice').dsl

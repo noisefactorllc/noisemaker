@@ -63,6 +63,8 @@ float nm_snoise(vec3 v, uint seed) {
     vec3 local = vec3(nm_f32(v.x - i.x), nm_f32(v.y - i.y), nm_f32(v.z - i.z));
     vec3 p = local + nm_dot3(i, vec3(1.0 / 6.0));
     vec3 g = step(p.yzx, p);
+    // Three equal coordinates pass every comparison. Drop the last one.
+    g.z -= g.x * g.y * g.z;
     vec3 first = min(g, 1.0 - g.zxy);
     vec3 second = max(g, 1.0 - g.zxy);
     uvec3 shift = uvec3(nm_hash_uvec2(uvec2(seed, 0u)), nm_hash_uvec2(uvec2(seed, 1u)), nm_hash_uvec2(uvec2(seed, 2u))) % 289u;
@@ -114,7 +116,9 @@ fn nm_snoise(v: vec3f, seed: u32) -> f32 {
     let i = floor(v + nm_dot3(v, vec3f(1.0 / 3.0)));
     let local = vec3f(nm_f32(v.x - i.x), nm_f32(v.y - i.y), nm_f32(v.z - i.z));
     let p = local + nm_dot3(i, vec3f(1.0 / 6.0));
-    let g = step(p.yzx, p);
+    var g = step(p.yzx, p);
+    // Three equal coordinates pass every comparison. Drop the last one.
+    g.z -= g.x * g.y * g.z;
     let first = min(g, 1.0 - g.zxy);
     let second = max(g, 1.0 - g.zxy);
     let offsets = vec3u(nm_hash_uvec2(vec2u(seed, 0u)), nm_hash_uvec2(vec2u(seed, 1u)), nm_hash_uvec2(vec2u(seed, 2u))) % vec3u(289u);
