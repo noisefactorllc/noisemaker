@@ -15,6 +15,7 @@ import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { FOG_MODE_CODE, FOG_DISTANCE_CODE } from '../src/scene/fog.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
@@ -215,7 +216,12 @@ function createMockBackend(lang = 'glsl') {
         },
         createCubeTexture(id, spec) { cubeTextures.set(id, spec) },
         destroyCubeTexture(id) { cubeTextures.delete(id) },
-        async compileProgram(id, spec) { programs.set(id, spec) },
+        async compileProgram(id, spec) {
+            // An object of its own for each compile, as a real backend has.
+            const program = { ...spec }
+            programs.set(id, program)
+            return program
+        },
         releaseProgram() {},
         destroyProgram(id) { programs.delete(id) },
         uploadMeshData(meshId) {
@@ -1362,5 +1368,452 @@ render(o0)`))
         assert.equal(tree.getById('cell').instances, validInstances, 'failed expansion keeps last published instances')
         assert.equal(backend.dataUploads.length, uploadsBefore, 'failed validation must not upload to GPU')
         meshRenderer.dispose()
+    })
+})
+
+describe('scene.shadow maps and resources', () => {
+    const recording = lang => {
+        const backend = createMockBackend(lang)
+        // The renderer takes its shading language from the device.
+        if (lang === 'wgsl') backend.device = {}
+        backend.uploads = []
+        backend.uploadDataTexture = (id, data, width, height) => {
+            backend.uploads.push(id)
+            backend.textures.set(id, { width, height, format: 'rgba32f' })
+        }
+        const values = uniforms => Object.fromEntries(Object.entries(uniforms).map(([name, value]) => [name, value?.length ? Array.from(value) : value]))
+        backend.executePass = ({ id, program, uniforms, inputs, outputs, clear, cullMode, count, instanceCount }) => {
+            assert.ok(backend.programs.has(program), `${id} draws with ${program}, which is not compiled`)
+            backend.passes.push({ id, program: program.split('@')[0], uniforms: values(uniforms), inputs: { ...inputs }, outputs: { ...outputs }, clear, cullMode, count, instanceCount })
+        }
+        return backend
+    }
+    const SUN = 'light(type: "directional", dir: [-1, -2, -1], shadow: true),'
+    const PLAIN = 'light(type: "directional", dir: [-1, -2, -1]),'
+    const scene = (lights, { settings = '', extra = '' } = {}) => SceneTree.fromIR(compileScene(compile(`search synth
+scene(ssao: 0, ${settings || 'reflections: 0'}, ${lights}
+  mesh("box", id: "crate", pos: [0, 0.5, 0]).material(solid(color: [1, 0.5, 0.25])),
+  iterate(i: 3, mesh("sphere", id: "beads", pos: [i.index * 2, 1, 1]).material(solid(color: [1, 1, 1]))),
+  mesh("plane", id: "floor", width: 40, height: 40).material(solid(color: [0.5, 0.5, 0.5]))${extra}).write(o0)
+render(o0)`)))
+    const VIEWS = { settings: 'reflections: 0.5, reflectionProbe: [0, 1, 0], camera(pos: [3, 2, 5])', extra: '.reflector()' }
+    const maps = backend => [...backend.textures.keys()].filter(id => id.startsWith('scene_shadow_')).sort()
+    const programs = backend => [...backend.programs.keys()].filter(id => id.startsWith('scene_shadow_')).map(id => id.split('@')[0]).sort()
+    const render = async (lights, options, draw = async (renderer, tree) => renderer.render(tree, { elapsed: 0 }, 'scene_color')) => {
+        const backend = recording(options?.lang ?? 'glsl')
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(320, 180)
+        await draw(renderer, scene(lights, options), backend)
+        for (const { fragment } of backend.programs.values()) assert.equal(fragment.startsWith('#version'), (options?.lang ?? 'glsl') === 'glsl')
+        return { backend, renderer }
+    }
+
+    test('the maps are drawn before every view, every G-buffer reads them, and each lighting pass knows their lights', async () => {
+        const { backend, renderer } = await render(`gi(), ${PLAIN} ${SUN}`, VIEWS)
+        const order = backend.passes.map(pass => pass.id).filter((id, i, all) => id !== all[i - 1])
+        assert.equal(order[0], 'scene_shadow_pass_0', order.join(' '))
+        const lighting = backend.passes.filter(pass => pass.program.startsWith('scene_lighting'))
+        const ids = [...new Set(lighting.map(pass => pass.id))]
+        assert.deepEqual(ids, [0, 1, 2, 3, 4, 5].map(face => `scene_probe_lighting_face_${face}`).concat('scene_gi_source', 'scene_planar_lighting', 'scene_lighting'))
+        for (const pass of lighting) {
+            assert.deepEqual(pass.uniforms.u_shadowLights, [1, -1], pass.id)
+            assert.ok(!('u_shadowTexture0' in pass.inputs), pass.id)
+        }
+        const filling = backend.passes.filter(pass => /gbuf/.test(Object.values(pass.outputs)[0]))
+        assert.deepEqual([...new Set(filling.map(pass => pass.id.replace(/\d$/, '')))].sort(), ['scene_gbuf_pass', 'scene_gi_gbuf_pass', 'scene_planar_gbuf_pass', 'scene_probe_gbuf_face_'])
+        for (const pass of filling) {
+            assert.deepEqual([pass.inputs.u_shadowTexture0, pass.inputs.u_shadowTexture1], ['scene_shadow_map_0', 'scene_albedo_fallback'], pass.id)
+            assert.deepEqual([pass.uniforms.u_shadowMap0[0], pass.uniforms.u_shadowMap1[0]], [1, 0], pass.id)
+            // What a map says does not depend on the view that reads it.
+            for (const name of ['u_shadowSide0', 'u_shadowOver0', 'u_shadowDepth0', 'u_shadowFrom0', 'u_shadowMap0']) assert.deepEqual(pass.uniforms[name], filling[0].uniforms[name], `${pass.id} ${name}`)
+        }
+        for (const pass of backend.passes) assert.ok(!Object.values(pass.inputs).some(id => Object.values(pass.outputs).includes(id)), pass.id)
+        renderer.dispose()
+    })
+
+    test('a map holds every mesh but the floor, from both sides, and starts empty', async () => {
+        const { backend, renderer } = await render(SUN)
+        const drawn = backend.passes.filter(pass => pass.id === 'scene_shadow_pass_0')
+        assert.deepEqual(drawn.map(pass => [pass.program, pass.clear, pass.cullMode]), [['scene_shadow_mesh', true, 'none'], ['scene_shadow_copies', false, 'none']])
+        assert.deepEqual(drawn.map(pass => Object.values(pass.outputs)), [['scene_shadow_map_0'], ['scene_shadow_map_0']])
+        const { width, height, format } = backend.textures.get('scene_shadow_map_0')
+        assert.deepEqual([width, height, format], [2048, 2048, 'rg32f'])
+        renderer.dispose()
+    })
+
+    test('a scene holds its maps only while a light casts shadows', async () => {
+        const { backend, renderer } = await render(PLAIN, { lang: 'wgsl' })
+        const draw = lights => renderer.render(scene(lights), { elapsed: 0 }, 'scene_color')
+        const compiled = []
+        const compileProgram = backend.compileProgram.bind(backend)
+        backend.compileProgram = async (id, spec) => {
+            compiled.push(id.split('@')[0])
+            return compileProgram(id, spec)
+        }
+        assert.deepEqual([maps(backend), programs(backend)], [[], []])
+        const unlit = () => backend.passes.filter(pass => pass.id === 'scene_lighting').at(-1)
+        const before = unlit()
+        await draw(SUN)
+        // The scene has copies and no volume, and the frame has no gi().
+        const own = ['scene_shadow_mesh', 'scene_shadow_copies', 'scene_shadow_receiver_mesh', 'scene_shadow_receiver_copies', 'scene_shadow_lighting']
+        assert.deepEqual([maps(backend), programs(backend)], [['scene_shadow_map_0'], [...own].sort()])
+        const handle = backend.textures.get('scene_shadow_map_0')
+        for (let i = 0; i < 4; i++) await draw(SUN)
+        assert.equal(backend.textures.get('scene_shadow_map_0'), handle, 'a repeated frame creates no texture')
+        assert.deepEqual(compiled, own)
+        await draw(`${SUN} ${SUN}`)
+        assert.equal(maps(backend).length, 2)
+        await draw(PLAIN)
+        assert.deepEqual([maps(backend), programs(backend)], [[], []])
+        assert.deepEqual([unlit().uniforms, unlit().inputs], [before.uniforms, before.inputs], 'the next scene lights as one that never had a shadow')
+        await draw(SUN)
+        renderer.dispose()
+        assert.deepEqual([backend.textures.size, backend.programs.size], [0, 0])
+    })
+
+    test('every G-buffer holds the shares while a light casts shadows, and a later scene is as if none ever had', async () => {
+        for (const lang of ['glsl', 'wgsl']) {
+            const { backend, renderer } = await render(`gi(), ${PLAIN}`, { ...VIEWS, lang })
+            const draw = lights => renderer.render(scene(`gi(), ${lights}`, VIEWS), { elapsed: 0 }, 'scene_color')
+            const held = () => ({
+                textures: Object.fromEntries([...backend.textures].filter(([, spec]) => spec.format)),
+                programs: Object.fromEntries([...backend.programs].map(([id, spec]) => [id.split('@')[0], spec]))
+            })
+            const depths = () => Object.entries(held().textures).filter(([id]) => id.endsWith('gbuf_depth')).map(([id, { width, height, format }]) => `${id} ${width}x${height} ${format}`).sort()
+            const before = held()
+            const plain = depths()
+            assert.deepEqual(plain.map(text => text.split(' ')[2]), Array(4).fill('r32f'), 'the frame, the mirror, the probe and the guide of gi()')
+            // The programs that fill a G-buffer, and whether they read the maps.
+            const fills = () => [...new Set(backend.passes.filter(pass => /gbuf/.test(Object.values(pass.outputs)[0])).map(pass => `${pass.program} ${/shadowShares/.test(held().programs[pass.program].fragment)}`))].sort()
+            assert.deepEqual(fills(), ['scene_mesh_gbuf false', 'scene_mesh_instanced_gbuf false'])
+            const ordinary = ['scene_mesh_gbuf', 'scene_mesh_instanced_gbuf', 'scene_volume_gbuf', 'scene_lighting'].map(id => backend.programs.get(id))
+            for (let i = 0; i < 2; i++) {
+                backend.passes.length = 0
+                await draw(SUN)
+                assert.deepEqual(depths(), plain.map(text => text.replace('r32f', 'rg32f')))
+                assert.deepEqual(fills(), ['scene_shadow_receiver_copies true', 'scene_shadow_receiver_mesh true'])
+                assert.ok(['scene_mesh_gbuf', 'scene_mesh_instanced_gbuf', 'scene_volume_gbuf', 'scene_lighting'].every((id, k) => backend.programs.get(id) === ordinary[k]), 'the ordinary programs stay as they were')
+                renderer.resize(200, 100)
+                assert.equal(backend.textures.get('scene_gbuf_depth').format, 'rg32f')
+                renderer.resize(320, 180)
+                backend.passes.length = 0
+                await draw(PLAIN)
+                assert.deepEqual(held(), before)
+                for (const pass of backend.passes) assert.deepEqual([...Object.keys(pass.inputs), ...Object.keys(pass.uniforms)].filter(name => /shadow/i.test(name)), [], pass.id)
+            }
+            // A gi() without intensity keeps what it had for its next frame, but not of a scene with shadows.
+            await draw(SUN)
+            const idle = 'gi(intensity: 0),'
+            await renderer.render(scene(`${idle} ${PLAIN}`, VIEWS), { elapsed: 0 }, 'scene_color')
+            assert.deepEqual([maps(backend), programs(backend)], [[], []])
+            assert.ok(depths().every(text => text.endsWith(' r32f')), depths().join())
+            assert.ok([...backend.programs.values()].every(spec => !/shadow/i.test(spec.fragment)))
+            renderer.dispose()
+        }
+    })
+
+    test('a light without intensity or without a caster has no map and changes no program', async () => {
+        const { backend, renderer } = await render(SUN)
+        const count = backend.programs.size
+        for (const [lights, slots] of [
+            ['light(dir: [-1, -2, -1], shadow: true, intensity: 0),', [-1, -1]],
+            [SUN, [0, -1]],
+            [`light(dir: [-1, -2, -1], shadow: true, intensity: 0), ${SUN}`, [1, -1]],
+            [`${SUN} ${SUN}`, [0, 1]]
+        ]) {
+            backend.passes.length = 0
+            await renderer.render(scene(lights), { elapsed: 0 }, 'scene_color')
+            const [pass] = backend.passes.filter(entry => entry.id === 'scene_lighting')
+            assert.deepEqual(pass.uniforms.u_shadowLights, slots, lights)
+            const drawn = new Set(backend.passes.filter(entry => entry.id.startsWith('scene_shadow_pass')).map(entry => entry.id))
+            assert.equal(drawn.size, slots.filter(slot => slot >= 0).length, lights)
+        }
+        assert.equal(backend.programs.size, count)
+        backend.passes.length = 0
+        const alone = SceneTree.fromIR(compileScene(compile(`search synth\nscene(${SUN} mesh("plane")).write(o0)\nrender(o0)`)))
+        await renderer.render(alone, { elapsed: 0 }, 'scene_color')
+        assert.equal(backend.passes.filter(entry => entry.id.startsWith('scene_shadow_pass')).length, 0)
+        // A host can ask for more than two. The first two that ask are taken, also when one of them does not shine.
+        const three = intensities => scene(intensities.map(v => `light(dir: [-1, -2, -1], intensity: ${v}),`).join(' '))
+        for (const [intensities, asking, slots] of [[[1, 1, 1], [0, 1, 2], [0, 1]], [[0, 1, 1], [0, 1, 2], [1, -1]], [[1, 1, 1], [1, 2], [1, 2]], [[1, 1, 1], [2], [2, -1]]]) {
+            const tree = three(intensities)
+            for (const k of asking) tree.lights[k].shadow = true
+            backend.passes.length = 0
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+            const [pass] = backend.passes.filter(entry => entry.id === 'scene_lighting')
+            assert.deepEqual(pass.uniforms.u_shadowLights, slots, `${intensities}, asked by ${asking}`)
+        }
+        renderer.dispose()
+    })
+
+    test('the copies of a scene are planned once in a frame, for every view', async () => {
+        const { backend, renderer } = await render(`gi(), ${SUN} ${SUN}`, VIEWS, async (renderer, tree, backend) => {
+            // Only the copies are spheres. The fit asks for their box, and each plan prepares them.
+            const meshRenderer = renderer.meshRenderer
+            const prepare = meshRenderer._prepareGeometry
+            let spheres = 0
+            meshRenderer._prepareGeometry = function (type, params) {
+                if (type === 'sphere') spheres++
+                return prepare.call(this, type, params)
+            }
+            for (const [frame, uploads] of [[0, 1], [1, 0], [2, 0]]) {
+                backend.uploads.length = 0
+                backend.passes.length = 0
+                spheres = 0
+                await renderer.render(tree, { elapsed: frame }, 'scene_color')
+                const views = new Set(backend.passes.filter(pass => /instanced|copies/.test(pass.program)).map(pass => pass.id))
+                assert.ok(views.size >= 5, [...views].join(' '))
+                assert.deepEqual([spheres, backend.uploads.filter(id => id === DEFAULT_INSTANCE_TEXTURE_ID).length], [2, uploads], `frame ${frame}`)
+            }
+        })
+        assert.equal(maps(backend).length, 2)
+        renderer.dispose()
+    })
+
+    test('disposal while the programs of the maps compile leaves nothing behind', async () => {
+        for (const [stopAt, gi] of [['scene_shadow_mesh', 'gi(),'], ['scene_shadow_copies', 'gi(),'], ['scene_shadow_receiver_mesh', 'gi(),'], ['scene_shadow_receiver_copies', 'gi(),'], ['scene_lighting_gi', 'gi(),'], ['scene_shadow_lighting', '']]) {
+            const backend = recording('glsl')
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 64)
+            const compileProgram = backend.compileProgram.bind(backend)
+            backend.compileProgram = async (id, spec) => {
+                const program = await compileProgram(id, spec)
+                if (id.split('@')[0] === stopAt) renderer.dispose()
+                return program
+            }
+            await renderer.render(scene(`${gi} ${SUN}`), { elapsed: 0 }, 'scene_color')
+            assert.deepEqual([renderer._initialized, backend.textures.size, [...backend.programs.keys()]], [false, 0, []], stopAt)
+        }
+    })
+
+    test('a compile that ends after the next renderer has begun changes nothing of it', async () => {
+        for (const stopAt of ['scene_shadow_mesh', 'scene_shadow_receiver_mesh', 'scene_shadow_receiver_copies', 'scene_shadow_lighting']) {
+            const backend = recording('wgsl')
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 64)
+            const compileProgram = backend.compileProgram.bind(backend)
+            let resume
+            const gate = new Promise(resolve => { resume = resolve })
+            const reached = new Promise(resolve => {
+                backend.compileProgram = async (id, spec) => {
+                    if (id.split('@')[0] === stopAt) {
+                        resolve()
+                        await gate
+                    }
+                    return compileProgram(id, spec)
+                }
+            })
+            const late = renderer.render(scene(SUN), { elapsed: 0 }, 'scene_color')
+            await reached
+            renderer.dispose()
+            await renderer.initialize(64, 64)
+            const draw = async () => {
+                backend.passes.length = 0
+                await renderer.render(scene(PLAIN), { elapsed: 0 }, 'scene_color')
+                return JSON.stringify(backend.passes)
+            }
+            const before = await draw()
+            const programs = new Map(backend.programs)
+            const textures = new Map(backend.textures)
+            resume()
+            await late
+            assert.deepEqual([backend.programs, backend.textures], [programs, textures], stopAt)
+            assert.equal(await draw(), before, stopAt)
+            renderer.dispose()
+        }
+    })
+
+    test('a hundred turns of shadows and sizes leave no texture or program', async () => {
+        const { backend, renderer } = await render(`gi(), ${PLAIN}`, VIEWS)
+        const draw = lights => renderer.render(scene(`gi(), ${lights}`, VIEWS), { elapsed: 0 }, 'scene_color')
+        const held = () => [[...backend.textures.keys()].sort(), [...backend.programs.keys()].map(id => id.split('@')[0]).sort()]
+        const before = held()
+        for (let i = 0; i < 100; i++) {
+            await draw(i % 2 ? SUN : `${SUN} ${SUN}`)
+            renderer.resize(64 + i, 64)
+            await draw(i % 3 ? PLAIN : SUN)
+        }
+        renderer.resize(320, 180)
+        await draw(PLAIN)
+        assert.deepEqual(held(), before)
+        renderer.dispose()
+        assert.deepEqual([backend.textures.size, backend.programs.size], [0, 0])
+    })
+
+    test('one plan of the copies draws what a plan for each view draws', async () => {
+        const frames = async separate => {
+            const backend = recording('wgsl')
+            const tables = []
+            backend.uploadDataTexture = (id, data, width, height) => {
+                if (id === DEFAULT_INSTANCE_TEXTURE_ID) tables.push(Array.from(data.subarray(0, width * height * 4)))
+                backend.textures.set(id, { width, height, format: 'rgba32f' })
+            }
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(320, 180)
+            const build = renderer.meshRenderer.buildMeshPasses
+            if (separate) {
+                renderer.meshRenderer.buildMeshPasses = function (nodes, materials, camera, width, height, options) {
+                    return build.call(this, nodes, materials, camera, width, height, { ...options, frame: undefined })
+                }
+            }
+            const seen = []
+            // A table that grows and shrinks, mirrored copies, and lamps among them.
+            for (const count of [3, 1000, 40]) {
+                const tree = SceneTree.fromIR(compileScene(compile(`search synth
+scene(ssao: 0, ${VIEWS.settings}, gi(), ${SUN} ${SUN}
+  iterate(i: ${count}, mesh("box", id: "cells", pos: [i.index * 0.2, 1, 0], scale: [(i.index % 2) * 2 - 1, 1, 1]).material(solid(color: [1, 1, 1]))),
+  iterate(i: 3, mesh("sphere", id: "lamps", radius: 0.2, pos: [i.index, 2, 1]).material(solid(color: [1, 0.8, 0.6]).emit(strength: 4))),
+  mesh("box", id: "alone", pos: [0, 0.5, 2]).material(solid(color: [0.5, 0.5, 0.5])),
+  mesh("plane", id: "floor", width: 40, height: 40).material(solid(color: [0.5, 0.5, 0.5])).reflector()).write(o0)
+render(o0)`)))
+                for (let k = 0; k < 2; k++) {
+                    backend.passes.length = 0
+                    await renderer.render(tree, { elapsed: k }, 'scene_color')
+                    seen.push(JSON.stringify([backend.passes, tables.at(-1)]))
+                }
+            }
+            renderer.dispose()
+            return seen
+        }
+        const [shared, separate] = [await frames(false), await frames(true)]
+        assert.ok(shared[2].includes('"instanceCount":500') && shared[2].includes('"cullMode":"front"'), 'both sides of a mirrored batch')
+        shared.forEach((frame, k) => assert.ok(frame === separate[k], `frame ${k}`))
+    })
+
+    test('a G-buffer program that fails to compile is tried again by the next frame', async () => {
+        const backend = recording('glsl')
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(64, 64)
+        const compileProgram = backend.compileProgram.bind(backend)
+        let fail = true
+        backend.compileProgram = async (id, spec) => {
+            if (fail && id.startsWith('scene_shadow_receiver_copies')) throw new Error('no copies')
+            return compileProgram(id, spec)
+        }
+        const draw = () => renderer.render(scene(SUN), { elapsed: 0 }, 'scene_color')
+        await assert.rejects(draw, /no copies/)
+        assert.equal(backend.passes.length, 0)
+        fail = false
+        await draw()
+        assert.deepEqual(programs(backend), ['scene_shadow_copies', 'scene_shadow_lighting', 'scene_shadow_mesh', 'scene_shadow_receiver_copies', 'scene_shadow_receiver_mesh'])
+        assert.equal(backend.textures.get('scene_gbuf_depth').format, 'rg32f')
+        renderer.dispose()
+    })
+
+    test('a program graph that is refused leaves a running scene no missing program and no older one', async () => {
+        // What draws before the graph begins to compile, and the light that asks for a shadow while it does.
+        for (const lang of ['glsl', 'wgsl']) for (const [before, during] of [[PLAIN, SUN], [SUN, `${SUN} ${SUN}`], [`gi(), ${PLAIN}`, `gi(), ${SUN}`]]) {
+            const { backend, renderer } = await render(before, { lang })
+            const draw = async () => {
+                backend.passes.length = 0
+                await renderer.render(scene(during), { elapsed: 0 }, 'scene_color')
+                const own = [...backend.programs].filter(([id]) => /shadow|_gi/.test(id)).map(([id, { fragment }]) => [id, fragment]).sort()
+                return JSON.stringify([backend.passes, own])
+            }
+            const compileProgram = backend.compileProgram.bind(backend)
+            let refuse
+            const candidate = new Promise((_, reject) => { refuse = () => reject(new Error('a broken shader')) })
+            backend.compileProgram = (id, spec) => id === 'candidate' ? candidate : compileProgram(id, spec)
+            const graph = new Pipeline({ passes: [], textures: new Map() }, backend).compilePrograms({ passes: [{ id: 'pass', program: 'candidate' }], programs: { candidate: { fragment: '' } } })
+            const wanted = await draw()
+            const programs = new Map(backend.programs)
+            refuse()
+            await assert.rejects(graph, /a broken shader/)
+            assert.notDeepEqual(backend.programs, programs, 'the graph has taken programs back')
+            assert.equal(await draw(), wanted, `${lang}: ${before} then ${during}`)
+            renderer.dispose()
+        }
+    })
+
+    test('a program graph that is refused while a scene compiles leaves it no program that it did not compile', async () => {
+        for (const lang of ['glsl', 'wgsl']) for (const [before, during] of [[PLAIN, SUN], [SUN, `${SUN} ${SUN}`], [`gi(), ${PLAIN}`, `gi(), ${SUN}`]]) for (let late = 0; late < 40; late++) {
+            const { backend, renderer } = await render(before, { lang })
+            const compileProgram = backend.compileProgram.bind(backend)
+            // The graph fails some turns after the scene has begun to compile, so between two of its programs or within one.
+            backend.compileProgram = async (id, spec) => {
+                if (id !== 'candidate') return compileProgram(id, spec)
+                for (let k = 0; k < late; k++) await null
+                throw new Error('a broken shader')
+            }
+            const graph = new Pipeline({ passes: [], textures: new Map() }, backend).compilePrograms({ passes: [{ id: 'pass', program: 'candidate' }], programs: { candidate: { fragment: '' } } })
+            const draw = () => renderer.render(scene(during), { elapsed: 0 }, 'scene_color')
+            // The frame that the refusal falls into can fail. The next ones cannot.
+            await Promise.allSettled([graph, draw()])
+            const wanted = await render(during, { lang })
+            await draw()
+            await draw()
+            const own = held => [...held.programs].filter(([id]) => /shadow|_gi/.test(id)).map(([id, { fragment }]) => [id.split('@')[0], fragment]).sort()
+            assert.deepEqual(own(backend), own(wanted.backend), `${lang}: ${before} then ${during}, refused after ${late} turns`)
+            wanted.renderer.dispose()
+            renderer.dispose()
+        }
+    })
+
+    test('a turn of the shadows that failed leaves nothing in a later frame with an idle gi()', async () => {
+        const held = backend => [Object.fromEntries([...backend.textures].filter(([, spec]) => spec.format).map(([id, { format }]) => [id, format])), [...backend.programs.keys()].sort()]
+        const fresh = await render(`gi(intensity: 0), ${PLAIN}`)
+        for (const stopAt of ['scene_lighting_gi', INSTANCED_MESH_PROGRAM]) {
+            const { backend, renderer } = await render(`gi(), ${SUN}`)
+            const compileProgram = backend.compileProgram.bind(backend)
+            backend.compileProgram = async (id, spec) => {
+                if (id.split('@')[0] === stopAt) throw new Error('out of programs')
+                return compileProgram(id, spec)
+            }
+            await assert.rejects(renderer.render(scene(`gi(), ${PLAIN}`), { elapsed: 0 }, 'scene_color'), /out of programs/)
+            backend.compileProgram = compileProgram
+            await renderer.render(scene(`gi(intensity: 0), ${PLAIN}`), { elapsed: 0 }, 'scene_color')
+            assert.deepEqual(held(backend), held(fresh.backend), stopAt)
+            renderer.dispose()
+        }
+        fresh.renderer.dispose()
+    })
+
+    test('a depth target that cannot be created is there again in the next frame, with shadows and without', async () => {
+        for (const [from, to] of [[PLAIN, SUN], [SUN, PLAIN]]) for (const next of [from, to]) for (const stopAt of ['scene_gbuf_depth', 'scene_planar_gbuf_depth', 'scene_probe_gbuf_depth', 'scene_gi_gbuf_depth']) {
+            const { backend, renderer } = await render(`gi(), ${from}`, VIEWS)
+            const createTexture = backend.createTexture.bind(backend)
+            backend.createTexture = (id, spec) => {
+                if (id === stopAt) throw new Error('out of memory')
+                return createTexture(id, spec)
+            }
+            const draw = lights => renderer.render(scene(`gi(), ${lights}`, VIEWS), { elapsed: 0 }, 'scene_color')
+            await assert.rejects(draw(to), /out of memory/)
+            backend.createTexture = createTexture
+            await draw(next)
+            const depths = Object.fromEntries([...backend.textures].filter(([id]) => /gbuf_depth$/.test(id)).map(([id, { format }]) => [id, format]))
+            const format = next === SUN ? 'rg32f' : 'r32f'
+            assert.deepEqual(depths, { scene_gbuf_depth: format, scene_planar_gbuf_depth: format, scene_probe_gbuf_depth: format, scene_gi_gbuf_depth: format }, `${stopAt}, then ${next}`)
+            renderer.dispose()
+        }
+    })
+
+    test('a host that asks for a shadow over the vertex budget gets the error of that frame, and draws on without it', async () => {
+        const backend = recording('glsl')
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(64, 64)
+        const tree = SceneTree.fromIR(compileScene(compile(`search synth
+scene(ssao: 0, reflections: 0, light(type: "directional", shadow: true, intensity: 0),
+  replicate(copies: 1200, translation: [1, 0, 0], mesh("sphere", segments: 200))).write(o0)
+render(o0)`)))
+        const draw = () => renderer.render(tree, { elapsed: 0 }, 'scene_color')
+        await draw()
+        tree.lights[0].intensity = 1
+        await assert.rejects(draw, error => error.code === 'ERR_SCENE_INSTANCE_BUDGET' && /285120000/.test(error.message))
+        tree.lights[0].shadow = false
+        await draw()
+        renderer.dispose()
+    })
+
+    test('shadows leave the schedule of the reflection probe as it is', async () => {
+        const { backend, renderer } = await render(PLAIN, VIEWS)
+        const faces = async lights => {
+            backend.passes.length = 0
+            await renderer.render(scene(lights, VIEWS), { elapsed: 0 }, 'scene_color')
+            return backend.passes.filter(pass => pass.id.startsWith('scene_probe_lighting')).map(pass => pass.id.at(-1)).join('')
+        }
+        const drawn = []
+        for (const lights of [PLAIN, SUN, SUN, PLAIN, SUN]) drawn.push(await faces(lights))
+        assert.deepEqual(drawn, ['0', '1', '2', '3', '4'])
+        renderer.dispose()
     })
 })

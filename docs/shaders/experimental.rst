@@ -37,7 +37,7 @@ The deferred renderer
 
 The renderer that draws ``scene()`` programs. It fills a G-buffer from the mesh hierarchy, lights it once in screen space with a Cook-Torrance BRDF, adds ambient occlusion and reflections, tonemaps, and presents into a texture the 2D pipeline then treats as an ordinary source.
 
-Current limits: One ``reflector()`` per scene. No cast shadows.
+Current limits: One ``reflector()`` per scene.
 
 See :ref:`The deferred renderer <shader-deferred-rendering>`.
 
@@ -59,9 +59,20 @@ Scene global illumination
 
 ``gi()`` makes glowing meshes light the scene as area lights and gathers one bounce of diffuse light in screen space, on both backends, with the same result in every tile of an export.
 
-Current limits: Zero or one ``gi()`` child directly inside ``scene()``; ``mode`` is ``"screen"``; at most 64 area lights; no shadows; bounced light comes from surfaces in or just outside the view.
+Current limits: Zero or one ``gi()`` child directly inside ``scene()``; ``mode`` is ``"screen"``; at most 64 area lights, which cast no shadow; bounced light comes from surfaces in or just outside the view.
 
 See :ref:`Scene global illumination <shader-scene-gi>`.
+
+Cast shadows
+------------
+
+``scene.shadow``
+
+``light(shadow: true)`` makes meshes and volumes block a directional light, on both backends and in every view of a scene.
+
+Current limits: At most two shadowed lights, directional only; ``shadow`` is a written ``true`` or ``false``; one map of 2048 by 2048 texels for each light, fitted to the scene.
+
+See :ref:`Cast shadows <shader-scene-shadow>`.
 
 Orthographic and parented cameras and lights
 --------------------------------------------

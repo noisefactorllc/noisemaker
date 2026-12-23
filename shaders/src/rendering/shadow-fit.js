@@ -1,0 +1,405 @@
+// shaders/src/rendering/shadow-fit.js
+/**
+ * The place of a shadow map: which meshes its square must hold, and the light's
+ * view that holds them.
+ *
+ * A box here is a middle and three half axes. The half axes need not stand at
+ * right angles, because a world transform can shear.
+ */
+
+import { composeWorldMatrix } from './mesh-instancing.js'
+import { mat4, quat } from '../scene/linalg.js'
+
+/** The size of a shadow map along both sides, in texels. */
+export const SHADOW_MAP_SIZE = 2048
+
+/** How many large flat meshes the square can leave out. */
+const MOST_ASIDE = 16
+/** The least length of such a mesh, as a part of the longest one. */
+const LARGE = 0.5
+/** The texels that a fit leaves free on each side, before its middle moves by up to half a texel. */
+const FREE = 5
+/** The half side of the square takes one of these many sizes for each doubling. */
+const SIZES = 8
+/**
+ * What the vertices of a scene leave open, because they are 32-bit numbers: how far two
+ * meshes may overlap and still count as touching, and the least side of a texel. Both
+ * are shares of the largest coordinate.
+ */
+const TOUCHING = 2 ** -22
+const FINEST = 2 ** -21
+/** How far all steps to and from a map can move a place off its surface, as such a share. */
+const ROUNDING = 2 ** -20
+/**
+ * How far behind the last box the depth range ends, in texels. A texel that no caster fills
+ * holds the end of the range. The plane of a lit surface, at a texel up to 2√2 texels aside
+ * and with the steepest slope of 64, must still lie before it.
+ */
+const BEHIND = 192
+/** Below this a face stands along the light, and clears nothing. */
+const EDGE_ON = 1e-3
+
+/**
+ * Whether the square can leave a mesh out. Such a mesh is convex, so it does not shadow
+ * itself, and its shading normals are those of its faces. On a round mesh the two
+ * differ, and the edge of its light would change at the edge of the square. The normals
+ * of a box with a negative size point inward.
+ */
+function isFlat({ meshType, meshParams }) {
+  if (meshType !== 'box') return meshType === 'plane' || meshType === 'grid'
+  const size = meshParams?.size
+  return !(size?.[0] < 0 || size?.[1] < 0 || size?.[2] < 0)
+}
+
+/** Numbers of one box: its middle, three half axes, its longest side and its largest coordinate. */
+const STRIDE = 14
+const LONGEST = 12
+const FARTHEST = 13
+
+/** The part of a face that rounding in 64-bit numbers can leave when a scale of 0 presses it into a line. */
+const PRESSED = 2 ** -40
+
+const isPressed = scale => Boolean(scale) && (scale[0] === 0 || scale[1] === 0 || scale[2] === 0)
+
+/**
+ * Whether a box keeps a face under the scales of its mesh and of the groups above. What a
+ * scale of 0 presses into a line or a point casts nothing. The matrix of the mesh cannot tell,
+ * because its 32-bit numbers can make a very thin face of a line. So the axes go up the
+ * tree again in 64 bits, but only when a scale on the way is 0. Each such scale is judged by
+ * its zeros alone, against the lengths that the axes have just before it. How large the other
+ * scales make it all does not count.
+ */
+function keepsFace(node, half) {
+  let pressed = false
+  for (let at = node; at; at = at.parent) pressed ||= isPressed(at.scale)
+  if (!pressed) return true
+  let axes = [[half[0], 0, 0], [0, half[1], 0], [0, 0, half[2]]]
+  const turn = new Float64Array(16)
+  for (let at = node; at; at = at.parent) {
+    if (isPressed(at.scale)) {
+      const left = axes.map(axis => axis.map((v, i) => at.scale[i] === 0 ? 0 : v))
+      const keeps = left.some((a, k) => {
+        const next = (k + 1) % 3
+        const b = left[next]
+        const face = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+        return face > PRESSED * Math.hypot(...axes[k]) * Math.hypot(...axes[next])
+      })
+      if (!keeps) return false
+    }
+    mat4.fromRotationTranslationScale(turn, quat.fromEuler(new Float64Array(4), ...at.rotation), [0, 0, 0], [1, 1, 1])
+    // A quarter turn is exact, so that no scale can enlarge what rounding leaves of it.
+    for (let i = 0; i < 12; i++) if (Math.abs(turn[i]) < 2 ** -50) turn[i] = 0
+    axes = axes.map(axis => {
+      const [x, y, z] = axis.map((v, i) => v * at.scale[i])
+      return [0, 1, 2].map(i => turn[i] * x + turn[4 + i] * y + turn[8 + i] * z)
+    })
+  }
+  return true
+}
+
+/** Whether a box has a face after its transform: two half axes that span something. */
+function hasSurface(m, half) {
+  for (let k = 0; k < 3; k++) {
+    const a = k * 4
+    const b = (k + 1) % 3 * 4
+    if (half[k] * half[(k + 1) % 3] === 0) continue
+    if (m[a + 1] * m[b + 2] !== m[a + 2] * m[b + 1] || m[a + 2] * m[b] !== m[a] * m[b + 2] || m[a] * m[b + 1] !== m[a + 1] * m[b]) return true
+  }
+  return false
+}
+
+const CUBE = Object.freeze({ middle: Object.freeze([0, 0, 0]), half: Object.freeze([1, 1, 1]) })
+
+/** The boxes of everything in a scene that can cast a shadow. */
+export class CasterBoxes {
+  constructor() {
+    this.count = 0
+    /** The mesh or volume of each box. A mesh with copies has one box for each copy. */
+    this.owners = []
+    this._data = new Float64Array(STRIDE * 64)
+    this._world = mat4.create()
+    this._largest = []
+  }
+
+  /**
+   * Take the boxes of a frame.
+   * @param {object[]} meshNodes
+   * @param {object[]} volumeNodes
+   * @param {(node: object) => {middle: number[], half: number[]}|null} boundsOf -
+   *   The box of a mesh in its own axes
+   */
+  collect(meshNodes, volumeNodes, boundsOf) {
+    this.count = 0
+    for (let i = 0; i < meshNodes.length; i++) {
+      const node = meshNodes[i]
+      const bounds = node && boundsOf(node)
+      if (!bounds || !keepsFace(node, bounds.half)) continue
+      const matrix = node.getWorldMatrix()
+      if (!Array.isArray(node.instances)) {
+        this._add(node, bounds, matrix)
+        continue
+      }
+      for (let k = 0; k < node.instances.length; k++) {
+        composeWorldMatrix(this._world, matrix, node.instances[k], node.id, node.instances[k].indexPath)
+        this._add(node, bounds, this._world)
+      }
+    }
+    for (let i = 0; i < volumeNodes.length; i++) {
+      if (volumeNodes[i] && keepsFace(volumeNodes[i], CUBE.half)) this._add(volumeNodes[i], CUBE, volumeNodes[i].getWorldMatrix())
+    }
+    this.owners.length = this.count
+  }
+
+  /** Take one box. One without a surface, such as that of a mesh with a scale of 0, casts nothing. */
+  _add(owner, { middle, half }, m) {
+    if (!hasSurface(m, half)) return
+    const at = this.count * STRIDE
+    if (at + STRIDE > this._data.length) {
+      const grown = new Float64Array(this._data.length * 2)
+      grown.set(this._data)
+      this._data = grown
+    }
+    const data = this._data
+    let longest = 0
+    for (let i = 0; i < 3; i++) {
+      data[at + i] = m[i] * middle[0] + m[4 + i] * middle[1] + m[8 + i] * middle[2] + m[12 + i]
+    }
+    for (let k = 0; k < 3; k++) {
+      const x = data[at + 3 + k * 3] = m[k * 4] * half[k]
+      const y = data[at + 4 + k * 3] = m[k * 4 + 1] * half[k]
+      const z = data[at + 5 + k * 3] = m[k * 4 + 2] * half[k]
+      longest = Math.max(longest, x * x + y * y + z * z)
+    }
+    data[at + LONGEST] = 2 * Math.sqrt(longest)
+    let farthest = 0
+    for (let i = 0; i < 3; i++) {
+      farthest = Math.max(farthest, Math.abs(data[at + i]) + Math.abs(data[at + 3 + i]) + Math.abs(data[at + 6 + i]) + Math.abs(data[at + 9 + i]))
+    }
+    data[at + FARTHEST] = farthest
+    this.owners[this.count++] = owner
+  }
+
+  /** The middle of a box along a direction. */
+  along(index, x, y, z) {
+    const at = index * STRIDE
+    return this._data[at] * x + this._data[at + 1] * y + this._data[at + 2] * z
+  }
+
+  /** How far a box reaches from its middle along a direction. */
+  reach(index, x, y, z) {
+    const data = this._data
+    const at = index * STRIDE
+    return Math.abs(data[at + 3] * x + data[at + 4] * y + data[at + 5] * z) +
+      Math.abs(data[at + 6] * x + data[at + 7] * y + data[at + 8] * z) +
+      Math.abs(data[at + 9] * x + data[at + 10] * y + data[at + 11] * z)
+  }
+
+  /**
+   * Whether box b lies on the light's side of a face of box a that faces the light.
+   * Then no ray from b to the light meets a, so a cannot shadow b.
+   * @param {number} a
+   * @param {number} b
+   * @param {number[]} toLight - Unit vector
+   * @param {number} touching - How far the two may overlap, as a share of their largest coordinate
+   */
+  clears(a, b, toLight, touching) {
+    const data = this._data
+    const allowed = touching * Math.max(data[a * STRIDE + FARTHEST], data[b * STRIDE + FARTHEST])
+    for (let k = 0; k < 3; k++) {
+      const u = a * STRIDE + 3 + (k + 1) % 3 * 3
+      const v = a * STRIDE + 3 + (k + 2) % 3 * 3
+      let x = data[u + 1] * data[v + 2] - data[u + 2] * data[v + 1]
+      let y = data[u + 2] * data[v] - data[u] * data[v + 2]
+      let z = data[u] * data[v + 1] - data[u + 1] * data[v]
+      let length = Math.sqrt(x * x + y * y + z * z)
+      if (!(length > 0)) continue
+      const facing = (x * toLight[0] + y * toLight[1] + z * toLight[2]) / length
+      if (Math.abs(facing) < EDGE_ON) continue
+      if (facing < 0) length = -length
+      x /= length
+      y /= length
+      z /= length
+      const face = this.along(a, x, y, z)
+      const thick = this.reach(a, x, y, z)
+      const middle = this.along(b, x, y, z)
+      const deep = this.reach(b, x, y, z)
+      if (middle - deep >= face + thick - allowed) return true
+    }
+    return false
+  }
+
+  /** The longest flat meshes, from the longest on. Equal ones keep the scene's order. */
+  _findLargest() {
+    const largest = this._largest
+    largest.length = 0
+    for (let i = 0; i < this.count; i++) {
+      if (!isFlat(this.owners[i])) continue
+      const length = this._length(i)
+      let place = largest.length
+      if (place < MOST_ASIDE) largest.push(i)
+      else if (length > this._length(largest[place - 1])) place--
+      else continue
+      for (; place > 0 && this._length(largest[place - 1]) < length; place--) largest[place] = largest[place - 1]
+      largest[place] = i
+    }
+    while (largest.length > 0 && this._length(largest[largest.length - 1]) < LARGE * this._length(largest[0])) largest.pop()
+    return largest
+  }
+
+  /** The longest side of a box. */
+  _length(index) {
+    return this._data[index * STRIDE + LONGEST]
+  }
+
+  /** The largest coordinate of any corner. */
+  farthest() {
+    let farthest = 0
+    for (let i = 0; i < this.count; i++) farthest = Math.max(farthest, this._data[i * STRIDE + FARTHEST])
+    return farthest
+  }
+
+  /**
+   * Set aside large flat meshes that shadow none of each other.
+   *
+   * The square need not hold them. A point of theirs outside it is lit: the other
+   * ones set aside do not shadow it, it does not shadow itself, and every other mesh
+   * lies inside the square with all that it shadows.
+   * @param {number[]} toLight - Unit vector
+   * @param {number[]} aside - Takes the indices of the boxes
+   */
+  setAside(toLight, aside) {
+    aside.length = 0
+    const largest = this._findLargest()
+    for (let i = 0; i < largest.length; i++) {
+      let clear = true
+      for (let k = 0; k < aside.length && clear; k++) {
+        clear = this.clears(aside[k], largest[i], toLight, TOUCHING) && this.clears(largest[i], aside[k], toLight, TOUCHING)
+      }
+      if (clear) aside.push(largest[i])
+    }
+  }
+
+  /** Whether a mesh that was set aside shadows nothing at all. Then the map need not draw it. */
+  isIdle(index, toLight) {
+    if (Array.isArray(this.owners[index].instances)) return false
+    for (let i = 0; i < this.count; i++) {
+      if (i !== index && !this.clears(index, i, toLight, 0)) return false
+    }
+    return true
+  }
+}
+
+/** The view from a light into its shadow map. Everything here is rewritten for each frame. */
+export class ShadowView {
+  constructor() {
+    /** The map's axes in the world: its two sides, and the way that the light goes. */
+    this.right = [1, 0, 0]
+    this.up = [0, 0, -1]
+    this.forward = [0, -1, 0]
+    /** The middle of the square along its sides, and where the depth range begins. */
+    this.middle = [0, 0]
+    this.near = 0
+    /** Half the side of the square, and the depth range, in world units. */
+    this.half = 1
+    this.range = 1
+    /** How far rounding can move a place off its surface, in world units. */
+    this.rounding = 0
+    /**
+     * What a comparison takes for the side of a texel. It is never less than that side, and it
+     * follows the scene evenly. So a step of the grid does not change what a surface close
+     * before another one shadows.
+     */
+    this.widest = 0
+    /** The boxes that the square leaves out. */
+    this.aside = []
+    /** The meshes that the map does not draw. */
+    this.idle = new Set()
+    this._toLight = [0, 1, 0]
+  }
+
+  /** The side of a texel in world units. */
+  get texel() {
+    return 2 * this.half / SHADOW_MAP_SIZE
+  }
+
+  /**
+   * Look along a light. The axes turn evenly with it. Only around straight up, against
+   * the pole, no axes can do that.
+   * @param {ArrayLike<number>} direction - Unit vector, the way that the light goes
+   */
+  aim(direction) {
+    const { right, up, forward, _toLight: toLight } = this
+    const x = -direction[0]
+    const y = -direction[1]
+    const z = -direction[2]
+    toLight[0] = x
+    toLight[1] = y
+    toLight[2] = z
+    forward[0] = direction[0]
+    forward[1] = direction[1]
+    forward[2] = direction[2]
+    // The first axis is (1 - kx², -x, -kxz), with k = 1 / (1 + y). Written with the
+    // light's heading, it keeps its digits next to the pole.
+    const aside = Math.hypot(x, z)
+    const headingX = aside > 0 ? x / aside : 0
+    const headingZ = aside > 0 ? z / aside : 0
+    right[0] = 1 - (1 - y) * headingX * headingX
+    right[1] = -x
+    right[2] = -(1 - y) * headingX * headingZ
+    up[0] = right[1] * forward[2] - right[2] * forward[1]
+    up[1] = right[2] * forward[0] - right[0] * forward[2]
+    up[2] = right[0] * forward[1] - right[1] * forward[0]
+  }
+
+  /**
+   * Fit the square to the boxes of a scene.
+   * @param {ArrayLike<number>} direction - Unit vector, the way that the light goes
+   * @param {CasterBoxes} boxes
+   * @returns {boolean} False when no mesh can shadow another point of the scene
+   */
+  fit(direction, boxes) {
+    this.aim(direction)
+    const { right, up, forward, aside, idle } = this
+    boxes.setAside(this._toLight, aside)
+    idle.clear()
+    if (aside.length === boxes.count) return false
+
+    let left = Infinity
+    let far = -Infinity
+    let low = Infinity
+    let high = -Infinity
+    let first = Infinity
+    let last = -Infinity
+    for (let i = 0; i < boxes.count; i++) {
+      let middle = boxes.along(i, forward[0], forward[1], forward[2])
+      let reach = boxes.reach(i, forward[0], forward[1], forward[2])
+      first = Math.min(first, middle - reach)
+      last = Math.max(last, middle + reach)
+      if (aside.includes(i)) continue
+      middle = boxes.along(i, right[0], right[1], right[2])
+      reach = boxes.reach(i, right[0], right[1], right[2])
+      left = Math.min(left, middle - reach)
+      far = Math.max(far, middle + reach)
+      middle = boxes.along(i, up[0], up[1], up[2])
+      reach = boxes.reach(i, up[0], up[1], up[2])
+      low = Math.min(low, middle - reach)
+      high = Math.max(high, middle + reach)
+    }
+    // Rounding the size up keeps the grid still while a caster moves.
+    const needed = Math.max(far - left, high - low, 1e-6) / 2 / (1 - 2 * FREE / SHADOW_MAP_SIZE)
+    const farthest = boxes.farthest()
+    const finest = FINEST * farthest * SHADOW_MAP_SIZE / 2
+    this.rounding = ROUNDING * farthest
+    this.half = 2 ** (Math.ceil(Math.log2(Math.max(needed, finest)) * SIZES) / SIZES)
+    this.widest = Math.max(needed, finest) * 2 ** (1 / SIZES) * 2 / SHADOW_MAP_SIZE
+    const texel = this.texel
+    this.middle[0] = Math.round((left + far) / 2 / texel) * texel
+    this.middle[1] = Math.round((low + high) / 2 / texel) * texel
+    const spare = (last - first) * 0.01 + 4 * texel
+    this.near = first - spare
+    this.range = last - first + 2 * spare + BEHIND * texel
+
+    for (const index of aside) if (boxes.isIdle(index, this._toLight)) idle.add(boxes.owners[index])
+    return true
+  }
+}

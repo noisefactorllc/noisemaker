@@ -422,6 +422,11 @@ defaults to ``"directional"``; an unrecognised value raises
      - ``0.1``
      - spot
      - Softness of the cone edge.
+   * - ``shadow``
+     - ``false``
+     - directional
+     - Whether meshes and volumes block the light: ``true`` or ``false``, written
+       out. See :ref:`Cast shadows <shader-scene-shadow>`.
 
 A keyword outside a type's column is an error: ``pos`` on a directional light
 raises ``Unknown keyword 'pos' for light()``. A positional argument is an
@@ -436,9 +441,55 @@ Point and spot intensities are divided by distance squared (see
 :ref:`shader-deferred-rendering`), so a spot several units away needs an
 ``intensity`` in the tens where a directional light needs about ``1``–``3``.
 
-There are no cast shadows: a mesh does not darken the floor
-beneath it, and one object does not shade another. Contact darkening comes
-from screen-space ambient occlusion on the ambient terms only.
+Only a directional light with ``shadow: true`` is blocked by what stands in its
+way. Under every other light a mesh does not darken the floor beneath it, and
+one object does not shade another. Contact darkening then comes from
+screen-space ambient occlusion on the ambient terms only.
+
+.. _shader-scene-shadow:
+
+Cast shadows
+^^^^^^^^^^^^
+
+.. stability:begin scene.shadow
+
+.. stability:end scene.shadow
+
+.. code-block:: none
+
+   scene(
+     light(type: "directional", dir: [-1, -2, -1], shadow: true),
+     mesh("plane", width: 20, height: 20),
+     mesh("box", pos: [0, 0.5, 0]),
+     ...
+   ).write(o0)
+
+Every mesh, copy and volume then casts a shadow of this light, onto itself too,
+and every lit surface receives it. At most two lights of a scene take
+``shadow: true``. A third raises
+``At most 2 lights of a scene can cast shadows``.
+
+Each of these lights has a map of 2048 by 2048 texels that fits itself to the
+scene. The closer the casters stand together, the finer their shadows are. A
+large ``plane``, ``grid`` or ``box``, such as a floor, does not make them
+coarser, unless it dips behind another large one. That holds for 16 such meshes
+at most, so one large ``plane`` is better than a floor of many tiles.
+
+Limits:
+
+- The edge of a shadow is about three texels of the map wide, at every distance
+  from the caster. Casters spread over 100 units share texels of about 0.05
+  units.
+- When a large ``plane``, ``grid`` or ``box`` moves over the edge of another one,
+  all shadows of the light become coarser from one frame to the next.
+- Two surfaces that nearly touch do not shadow each other. How close that is
+  depends on the texel. It is more under a low light, and far from the origin.
+- An object thinner than a texel can lose its shadow.
+- On a smooth mesh with few segments, the edge between light and shadow follows
+  the facets.
+- The back of a ``plane`` gets nothing from such a light. That shows in a
+  ``.reflector()``, which mirrors both sides of a face.
+- Point and spot lights and the area lights of ``gi()`` cast no shadow.
 
 Environment
 -----------
@@ -546,7 +597,8 @@ Limits:
 - The first 64 glowing meshes and copies in scene order are area lights (S017
   reports more). The others, loaded meshes and volumes light only what a
   screen-space gather finds, and their glow counts there as at most ``1``.
-- Nothing blocks the light of an area light, and it gives no highlight.
+- Nothing blocks the light of an area light, and it gives no highlight. Light
+  that a shadow cuts off does not bounce.
 - Light bounces once, from surfaces that the camera sees or that lie just
   outside the frame. It can change as a surface leaves the view. The faces of a
   cubemap export gather it from all six directions, so that hardly any difference
@@ -963,7 +1015,8 @@ descriptors <shader-language>` an effect uniform does, in place of numbers:
 What accepts a descriptor: the components of ``pos``, ``rot`` and ``scale`` on
 ``mesh()``, ``volume()`` and ``group()``, camera keywords, and every field of
 the expanded scene binding table below. What remains strictly literal:
-``reflectionProbe``, ``reflectionProbeSize``, ``light()`` ``falloff``/``angle``/``penumbra``,
+``reflectionProbe``, ``reflectionProbeSize``, ``light()``
+``falloff``/``angle``/``penumbra``/``shadow``,
 mesh shape parameters, and enum/string settings.
 
 .. _shader-scene-signals:
@@ -1193,7 +1246,8 @@ tree, and writes to it take effect on the next frame with no recompile:
    tree.camera.position = [6, 3, 6]      // position, target, fov, near, far
    tree.camera.target = [0, 1, 0]
    tree.lights[0].intensity = 4          // declaration order; color, direction,
-                                         // position, falloff, angle, penumbra
+                                         // position, falloff, angle, penumbra,
+                                         // shadow
    tree.settings.ambient = 0.3           // every scene() setting, by name
    tree.materials.mat_0.baseColor = [1, 0.2, 0.2]   // materials, in declaration
                                          // order: baseColor, pbr.metallic,
@@ -1204,7 +1258,7 @@ The camera and the lights are not in it — reach them through ``tree.camera``
 and ``tree.lights``. ``tree.getMeshNodes()`` and ``tree.getVolumeNodes()``
 return every node of a kind.
 
-Two rules:
+Three rules:
 
 - A component driven by ``osc()``, ``midi()`` or ``audio()`` is rewritten by its
   descriptor every frame; host writes to that component are overwritten on
@@ -1213,6 +1267,13 @@ Two rules:
 - Shape parameters (``radius``, ``segments``, ``size`` and the rest) and the
   set of nodes, lights and materials are compiled into the render passes;
   changing those means recompiling the program.
+- ``shadow`` on a directional light is a switch, ``true`` or ``false``. The
+  next frame after a write waits while the renderer exchanges its shaders, so
+  do not animate it. When more than two lights have it, the first two in
+  declaration order cast shadows, and the others shine unblocked. Each light
+  that casts shadows is one more view in the vertex budget of
+  :ref:`instancing <shader-scene-instancing>`, and a frame over that budget
+  reports its error through ``onError``.
 
 A scene render is asynchronous. ``renderer.render(t)`` for a single frame must
 be awaited before readback for a scene program and for paced WebGPU simulations
@@ -1493,7 +1554,7 @@ Limits
   argument: ``Array too large for scene(): the lets it names hold more than
   4096 nodes at line N col M``.
 - Loaded models must fit in a mesh slot and be available at scene compilation.
-- No cast shadows.
+- Only directional lights cast shadows, at most two in a scene.
 - A light's position and direction cannot be animated from the DSL.
 - Descriptors on a node's ``pos`` and ``scale`` and a light's ``intensity``
   produce ``0..1``.

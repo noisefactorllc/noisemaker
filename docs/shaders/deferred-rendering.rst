@@ -63,8 +63,7 @@ ordering has one visible consequence: ``surface(oN)`` materials and
 ``environment(oN)`` sample the surface's **previous-frame** content, because the
 pipeline has not yet written this frame's.
 
-Passes run in this order. Everything except the probe and the planar chain runs
-unconditionally.
+Passes run in this order.
 
 .. list-table::
    :header-rows: 1
@@ -75,42 +74,47 @@ unconditionally.
      - Writes
      - Runs when
    * - 1
+     - Shadow maps, one for each directional light with ``shadow: true``: the
+       depth of meshes, then of volumes, seen from the light
+     - ``scene_shadow_map_*``
+     - a shadowed light with ``intensity > 0`` and something to shade
+   * - 2
      - Reflection probe (per cube face: G-buffer fill from meshes then volumes,
        then lighting)
      - ``scene_reflection_probe``
      - ``reflectionProbe`` set and ``reflections > 0``
-   * - 2
+   * - 3
      - G-buffer fill, one draw per mesh and one raymarch per volume, batched
        onto one target
      - ``scene_gbuf_*`` (MRT ×4)
      - always
-   * - 3
+   * - 4
      - Mirrored G-buffer fill, meshes and volumes, reflector excluded, clipped
        to the plane
      - ``scene_planar_gbuf_*``
      - a ``reflector()`` exists and ``reflections > 0``
-   * - 4
+   * - 5
      - SSAO
      - ``scene_ssao``
      - ``ssao > 0``
-   * - 5
+   * - 6
      - Guide of ``gi()``: G-buffer fill from meshes then volumes, lighting, a
        gather and two filter passes
      - ``scene_gi_*``
      - ``gi()`` with ``intensity > 0``
-   * - 6
+   * - 7
      - Mirrored deferred lighting
      - ``scene_planar_lit``
      - planar active
-   * - 7
+   * - 8
      - Deferred lighting
      - ``scene_lit_color``
      - always
-   * - 8
+   * - 9
      - Screen-space reflections and planar composite
      - ``scene_reflect_color``
      - ``reflections > 0``
-   * - 9
+   * - 10
      - Reinhard tonemap, exposure and gamma
      - ``scene_color``
      - always
@@ -152,13 +156,14 @@ Four render targets, filled by the mesh fragment shader in a single MRT pass.
        area light of ``gi()``
    * - RT3
      - ``scene_gbuf_depth``
-     - ``r32f``
-     - ``r`` window-space depth
+     - ``r32f``, or ``rg32f`` in a scene with a light that casts shadows
+     - ``r`` window-space depth, ``g`` how much of each such light arrives
 
 Albedo is ``solid()``'s colour, multiplied by the ``surface()`` texture sampled
 at ``fract(uv * uvScale + uvOffset)`` when one is bound.
 
-The four targets cost 28 bytes per sample. A device whose colour-attachment
+The four targets cost 28 bytes per sample, or 32 with shadows. Every device
+that offers 28 bytes offers 32. A device whose colour-attachment
 budget is smaller (the WebGL2 backend probes it; WebGPU reports its limit)
 cannot host the renderer, and ``initialize()`` throws an error naming the
 pass, the bytes needed and the device limit rather than leaving an
@@ -184,6 +189,19 @@ pixels along the frame's short side. A tile of an export reads the guide of the
 whole frame. A face of a cubemap export draws a guide in each of the six directions
 and gathers from all of them. The targets are created with the first frame that needs
 them.
+
+A shadow map is an ``rg32f`` target of 2048 by 2048 texels with a depth buffer. It
+holds the depth, and beside it the plane of the triangle that the light meets. It is
+drawn from the light through a parallel camera whose square fits the meshes and
+volumes of the frame. So every view of a frame reads the same map: the main view, a
+tile, the mirrored view, the faces of the probe and of a cubemap export, and the
+guide of ``gi()``. The maps are created with the first frame that needs them.
+
+In a scene with such a light the programs that fill a G-buffer read the maps while
+they draw a surface, and the depth target of each G-buffer is ``rg32f``. Its second
+channel holds how much of each such light arrives at the surface that a pixel shows:
+two shares of 12 bits, as one whole number. The lighting pass multiplies each light
+by its share.
 
 Lighting
 --------
@@ -212,9 +230,10 @@ One fullscreen Cook-Torrance pass over the G-buffer.
 ``(1 − F)(1 − metallic)``. The renderer adds emission (``albedo × strength``)
 at the end, without lighting.
 
-There is no shadow pass. Nothing blocks a light on its way to a surface, so a
-mesh casts no shadow on the floor beneath it; the only occlusion between
-objects is the ambient-only SSAO term below.
+Each directional light with ``shadow: true`` is multiplied by the share of it
+that arrives, read from the light's shadow map. Nothing blocks any other light
+on its way to a surface: there the only occlusion between objects is the
+ambient-only SSAO term below.
 
 Light types
 ^^^^^^^^^^^

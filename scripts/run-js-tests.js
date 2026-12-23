@@ -170,6 +170,7 @@ const testEntries = [
   { file: 'shaders/tests/test_scene_split.mjs', parity: false },
   { file: 'shaders/tests/test_scene_composition_signals.js', parity: false },
   { file: 'shaders/tests/test_scene_gi.js', parity: false },
+  { file: 'shaders/tests/test_scene_shadow.js', parity: false },
   { file: 'shaders/tests/test_gbuffer.js', parity: false },
   { file: 'shaders/tests/test_volume_shaders.js', parity: false },
   { file: 'shaders/tests/test_scene_renderer.js', parity: false },

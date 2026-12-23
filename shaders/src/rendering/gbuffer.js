@@ -14,6 +14,9 @@
  */
 
 import { GI_LIGHTING_GLSL, GI_LIGHTING_WGSL } from './gi-shaders.js'
+import {
+  FACET_VERTEX_GLSL, FACET_VERTEX_WGSL, NO_SHADOW_PARTS, SHADOW_LIGHTING_GLSL, SHADOW_LIGHTING_WGSL, SHADOW_READING_GLSL, shadowReadingWGSL
+} from './shadow-shaders.js'
 import { SCENE_SURFACE_GLSL, SCENE_SURFACE_WGSL } from './post-shaders.js'
 
 function formatDiagnosticArg(value) {
@@ -38,6 +41,15 @@ function assertPositiveLightCount(numLights) {
   if (typeof numLights !== 'number' || !Number.isSafeInteger(numLights) || numLights < 1 || numLights > 0x7fffffff) {
     throw new RangeError(`GBufferConfig numLights must be a positive 32-bit signed integer, got ${formatDiagnosticArg(numLights)}`)
   }
+}
+
+/**
+ * The format of a G-buffer's depth target. In a scene with a light that casts shadows,
+ * its second channel holds how much of each such light arrives.
+ * @param {boolean} shadows
+ */
+export function depthFormat(shadows) {
+  return shadows ? 'rg32f' : 'r32f'
 }
 
 export class GBufferConfig {
@@ -73,42 +85,48 @@ export class GBufferConfig {
   /**
    * Return the mesh vertex shader source for the geometry pass.
    * @param {'glsl'|'wgsl'} backend
+   * @param {boolean} [shadows=false] - the variant for a scene with a light that casts shadows,
+   *   which finds the normal of each facet. The same choice as for the fragment stage.
    * @returns {string}
    */
-  getMeshVertexShader(backend) {
-    if (backend === 'wgsl') return meshVertexWGSL()
-    return meshVertexGLSL()
+  getMeshVertexShader(backend, shadows = false) {
+    if (backend === 'wgsl') return meshVertexWGSL(shadows)
+    return meshVertexGLSL(shadows)
   }
 
   /**
    * Return the mesh fragment shader source that writes to G-buffer MRT.
    * @param {'glsl'|'wgsl'} backend
+   * @param {boolean} [shadows=false] - the variant for a scene with a light that casts shadows.
+   *   It reads the maps and writes the shares of the lights beside the depth.
    * @returns {string}
    */
-  getMeshFragmentShader(backend) {
-    if (backend === 'wgsl') return meshFragmentWGSL()
-    return meshFragmentGLSL()
+  getMeshFragmentShader(backend, shadows = false) {
+    if (backend === 'wgsl') return meshFragmentWGSL(shadows)
+    return meshFragmentGLSL(shadows)
   }
 
   /**
    * Return the instanced mesh vertex shader source for the geometry pass.
    * Reads per-instance transforms and material slots from u_instanceData.
    * @param {'glsl'|'wgsl'} backend
+   * @param {boolean} [shadows=false] - see getMeshVertexShader()
    * @returns {string}
    */
-  getInstancedMeshVertexShader(backend) {
-    if (backend === 'wgsl') return instancedMeshVertexWGSL()
-    return instancedMeshVertexGLSL()
+  getInstancedMeshVertexShader(backend, shadows = false) {
+    if (backend === 'wgsl') return instancedMeshVertexWGSL(shadows)
+    return instancedMeshVertexGLSL(shadows)
   }
 
   /**
    * Return the instanced mesh fragment shader source that writes to G-buffer MRT.
    * @param {'glsl'|'wgsl'} backend
+   * @param {boolean} [shadows=false] - see getMeshFragmentShader()
    * @returns {string}
    */
-  getInstancedMeshFragmentShader(backend) {
-    if (backend === 'wgsl') return instancedMeshFragmentWGSL()
-    return instancedMeshFragmentGLSL()
+  getInstancedMeshFragmentShader(backend, shadows = false) {
+    if (backend === 'wgsl') return instancedMeshFragmentWGSL(shadows)
+    return instancedMeshFragmentGLSL(shadows)
   }
 
   /**
@@ -116,12 +134,15 @@ export class GBufferConfig {
    * @param {'glsl'|'wgsl'} backend
    * @param {number} numLights - number of point lights to unroll
    * @param {boolean} [gi=false] - the variant for a scene with gi()
+   * @param {boolean} [shadows=false] - the variant for a scene with a light that casts shadows
    * @returns {string}
    */
-  getDeferredLightingShader(backend, numLights, gi = false) {
+  getDeferredLightingShader(backend, numLights, gi = false, shadows = false) {
     assertPositiveLightCount(numLights)
-    if (backend === 'wgsl') return deferredLightingWGSL(numLights, gi ? GI_LIGHTING_WGSL : NO_PARTS)
-    return deferredLightingGLSL(numLights, gi ? GI_LIGHTING_GLSL : NO_PARTS)
+    if (backend === 'wgsl') {
+      return deferredLightingWGSL(numLights, gi ? GI_LIGHTING_WGSL : NO_PARTS, shadows ? SHADOW_LIGHTING_WGSL : NO_SHADOW_PARTS)
+    }
+    return deferredLightingGLSL(numLights, gi ? GI_LIGHTING_GLSL : NO_PARTS, shadows ? SHADOW_LIGHTING_GLSL : NO_SHADOW_PARTS)
   }
 
   /**
@@ -166,7 +187,7 @@ const NO_PARTS = Object.freeze({
   declarations: '', miss: '', emission: '', diffuse: '', accumulate: '', light: '', sum: ''
 })
 
-function meshVertexGLSL() {
+function meshVertexGLSL(shadows) {
   return `#version 300 es
 precision highp float;
 
@@ -183,7 +204,7 @@ uniform int u_meshTexWidth;
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
 out vec2 v_texCoord;
-
+${shadows ? FACET_VERTEX_GLSL : ''}
 void main() {
   int x = gl_VertexID % u_meshTexWidth;
   int y = gl_VertexID / u_meshTexWidth;
@@ -196,13 +217,13 @@ void main() {
   vec4 worldPos = u_modelMatrix * vec4(position, 1.0);
   v_worldPos = worldPos.xyz;
   v_worldNormal = normalize((u_normalMatrix * vec4(normal, 0.0)).xyz);
-  v_texCoord = uv;
+  v_texCoord = uv;${shadows ? '\n  v_facet = facetNormal(u_modelMatrix);' : ''}
   gl_Position = u_projectionMatrix * u_viewMatrix * worldPos;
 }
 `
 }
 
-function meshFragmentGLSL() {
+function meshFragmentGLSL(shadows) {
   return `#version 300 es
 precision highp float;
 
@@ -223,13 +244,13 @@ uniform vec4 u_planeBounds;
 
 in vec3 v_worldPos;
 in vec3 v_worldNormal;
-in vec2 v_texCoord;
+in vec2 v_texCoord;${shadows ? '\nin vec3 v_facet;' : ''}
 
 layout(location = 0) out vec4 gAlbedoMetallic;
 layout(location = 1) out vec4 gNormalRoughness;
 layout(location = 2) out vec4 gPositionEmission;
-layout(location = 3) out float gDepth;
-
+layout(location = 3) out ${shadows ? 'vec2' : 'float'} gDepth;
+${shadows ? SHADOW_READING_GLSL : ''}
 void main() {
   if (u_planeBounds.z > 0.0) {
     vec2 p = gl_FragCoord.xy - u_planeBounds.xy;
@@ -253,12 +274,12 @@ void main() {
   gNormalRoughness = vec4(normal * 0.5 + 0.5, u_roughness);
   gPositionEmission = vec4(v_worldPos, u_emissionStrength);
   // Reserve zero for sky, matching volume hits without changing hardware depth.
-  gDepth = max(gl_FragCoord.z, 1e-6);
+  gDepth = ${shadows ? 'vec2(max(gl_FragCoord.z, 1e-6), shadowShares(v_worldPos, normal, normalize(v_facet)))' : 'max(gl_FragCoord.z, 1e-6)'};
 }
 `
 }
 
-function instancedMeshVertexGLSL() {
+function instancedMeshVertexGLSL(shadows) {
   return `#version 300 es
 precision highp float;
 
@@ -279,7 +300,7 @@ out vec2 v_texCoord;
 flat out vec4 v_colorEmission;
 flat out vec4 v_metallicRoughness;
 flat out vec4 v_uvTransform;
-
+${shadows ? FACET_VERTEX_GLSL : ''}
 void main() {
   int x = gl_VertexID % u_meshTexWidth;
   int y = gl_VertexID / u_meshTexWidth;
@@ -313,13 +334,13 @@ void main() {
   vec4 worldPos = modelMatrix * vec4(position, 1.0);
   v_worldPos = worldPos.xyz;
   v_worldNormal = normalize((normalMatrix * vec4(normal, 0.0)).xyz);
-  v_texCoord = uv;
+  v_texCoord = uv;${shadows ? '\n  v_facet = facetNormal(modelMatrix);' : ''}
   gl_Position = u_projectionMatrix * u_viewMatrix * worldPos;
 }
 `
 }
 
-function instancedMeshFragmentGLSL() {
+function instancedMeshFragmentGLSL(shadows) {
   return `#version 300 es
 precision highp float;
 
@@ -335,13 +356,13 @@ in vec3 v_worldNormal;
 in vec2 v_texCoord;
 flat in vec4 v_colorEmission;
 flat in vec4 v_metallicRoughness;
-flat in vec4 v_uvTransform;
+flat in vec4 v_uvTransform;${shadows ? '\nin vec3 v_facet;' : ''}
 
 layout(location = 0) out vec4 gAlbedoMetallic;
 layout(location = 1) out vec4 gNormalRoughness;
 layout(location = 2) out vec4 gPositionEmission;
-layout(location = 3) out float gDepth;
-
+layout(location = 3) out ${shadows ? 'vec2' : 'float'} gDepth;
+${shadows ? SHADOW_READING_GLSL : ''}
 void main() {
   if (u_clipEnabled == 1 && dot(vec4(v_worldPos, 1.0), u_clipPlane) < 0.0001) {
     discard;
@@ -360,14 +381,14 @@ void main() {
   gNormalRoughness = vec4(normal * 0.5 + 0.5, v_metallicRoughness.y);
   gPositionEmission = vec4(v_worldPos, v_colorEmission.a);
   // Reserve zero for sky, matching volume hits without changing hardware depth.
-  gDepth = max(gl_FragCoord.z, 1e-6);
+  gDepth = ${shadows ? 'vec2(max(gl_FragCoord.z, 1e-6), shadowShares(v_worldPos, normal, normalize(v_facet)))' : 'max(gl_FragCoord.z, 1e-6)'};
 }
 `
 }
 
-function deferredLightingGLSL(numLights, gi) {
+function deferredLightingGLSL(numLights, gi, shadow) {
   return `#version 300 es
-precision highp float;
+precision highp float;${shadow.precision}
 
 #define NUM_LIGHTS ${numLights}
 #define PI 3.14159265359
@@ -414,7 +435,7 @@ uniform Light u_lights[NUM_LIGHTS];
 in vec2 v_texCoord;
 
 out vec4 fragColor;
-${gi.declarations}
+${gi.declarations}${shadow.declarations}
 // GGX / Trowbridge-Reitz normal distribution
 float distributionGGX(vec3 N, vec3 H, float roughness) {
   float a = roughness * roughness;
@@ -560,7 +581,7 @@ void main() {
   // Dielectric base reflectance; blend toward albedo for metals
   vec3 F0 = mix(vec3(0.04), albedo, metallic);
 
-  vec3 Lo = vec3(0.0);${gi.diffuse}
+  vec3 Lo = vec3(0.0);${gi.diffuse}${shadow.shares}
 
   for (int i = 0; i < NUM_LIGHTS; i++) {
     if (u_lights[i].intensity <= 0.0) continue;
@@ -594,7 +615,7 @@ void main() {
     vec3 halfVec = V + L;
     float halfLen = length(halfVec);
     vec3 H = halfLen > 0.0 ? halfVec / halfLen : normal;
-    vec3 radiance = u_lights[i].color * attenuation;
+    vec3 radiance = u_lights[i].color * attenuation${shadow.share};
 
     // Cook-Torrance BRDF
     float NDF = distributionGGX(normal, H, roughness);
@@ -1193,7 +1214,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
 // WGSL shaders
 // ---------------------------------------------------------------------------
 
-function meshVertexWGSL() {
+function meshVertexWGSL(shadows) {
   return `struct Uniforms {
   u_modelMatrix: mat4x4f,
   u_viewMatrix: mat4x4f,
@@ -1211,9 +1232,9 @@ struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) v_worldPos: vec3f,
   @location(1) v_worldNormal: vec3f,
-  @location(2) v_texCoord: vec2f,
+  @location(2) v_texCoord: vec2f,${shadows ? '\n  @location(3) v_facet: vec3f,' : ''}
 }
-
+${shadows ? FACET_VERTEX_WGSL : ''}
 @vertex
 fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
   let idx = i32(vertexIndex);
@@ -1230,7 +1251,7 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
   var output: VertexOutput;
   output.v_worldPos = worldPos.xyz;
   output.v_worldNormal = normalize((uniforms.u_normalMatrix * vec4f(norm, 0.0)).xyz);
-  output.v_texCoord = uv;
+  output.v_texCoord = uv;${shadows ? '\n  output.v_facet = facetNormal(uniforms.u_modelMatrix, idx);' : ''}
   output.position = uniforms.u_projectionMatrix * uniforms.u_viewMatrix * worldPos;
   // The projection matrix is GL-convention. WebGPU differs two ways:
   // clip-space Y is down (flip it so the G-buffer matches WebGL2), and
@@ -1243,7 +1264,7 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
 `
 }
 
-function meshFragmentWGSL() {
+function meshFragmentWGSL(shadows) {
   return `struct MaterialUniforms {
   u_baseColor: vec4f,
   u_metallic: f32,
@@ -1272,16 +1293,16 @@ ${SCENE_SURFACE_WGSL}
 struct FragmentInput {
   @location(0) v_worldPos: vec3f,
   @location(1) v_worldNormal: vec3f,
-  @location(2) v_texCoord: vec2f,
+  @location(2) v_texCoord: vec2f,${shadows ? '\n  @location(3) v_facet: vec3f,' : ''}
 }
 
 struct GBufferOutput {
   @location(0) albedoMetallic: vec4f,
   @location(1) normalRoughness: vec4f,
   @location(2) positionEmission: vec4f,
-  @location(3) depth: f32,
+  @location(3) depth: ${shadows ? 'vec2f' : 'f32'},
 }
-
+${shadows ? shadowReadingWGSL(7) : ''}
 @fragment
 fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBufferOutput {
   if (material.u_planeBounds.z > 0.0) {
@@ -1311,13 +1332,13 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBuffer
   output.normalRoughness = vec4f(normal * 0.5 + 0.5, material.u_roughness);
   output.positionEmission = vec4f(input.v_worldPos, material.u_emissionStrength);
   // Reserve zero for sky, matching volume hits without changing hardware depth.
-  output.depth = max(fragCoord.z, 1e-6);
+  output.depth = ${shadows ? 'vec2f(max(fragCoord.z, 1e-6), shadowShares(input.v_worldPos, normal, normalize(input.v_facet)))' : 'max(fragCoord.z, 1e-6)'};
   return output;
 }
 `
 }
 
-function instancedMeshVertexWGSL() {
+function instancedMeshVertexWGSL(shadows) {
   return `struct InstancedUniforms {
   u_viewMatrix: mat4x4f,
   u_projectionMatrix: mat4x4f,
@@ -1340,9 +1361,9 @@ struct VertexOutput {
   @location(2) v_texCoord: vec2f,
   @location(3) @interpolate(flat) v_colorEmission: vec4f,
   @location(4) @interpolate(flat) v_metallicRoughness: vec4f,
-  @location(5) @interpolate(flat) v_uvTransform: vec4f,
+  @location(5) @interpolate(flat) v_uvTransform: vec4f,${shadows ? '\n  @location(6) v_facet: vec3f,' : ''}
 }
-
+${shadows ? FACET_VERTEX_WGSL : ''}
 @vertex
 fn vs_main(
   @builtin(vertex_index) vertexIndex: u32,
@@ -1379,7 +1400,7 @@ fn vs_main(
   var output: VertexOutput;
   output.v_worldPos = worldPos.xyz;
   output.v_worldNormal = normalize((normalMatrix * vec4f(norm, 0.0)).xyz);
-  output.v_texCoord = uv;
+  output.v_texCoord = uv;${shadows ? '\n  output.v_facet = facetNormal(modelMatrix, idx);' : ''}
   output.v_colorEmission = textureLoad(u_instanceData, vec2i(instCol + 8, instRow), 0);
   output.v_metallicRoughness = textureLoad(u_instanceData, vec2i(instCol + 9, instRow), 0);
   output.v_uvTransform = textureLoad(u_instanceData, vec2i(instCol + 10, instRow), 0);
@@ -1391,7 +1412,7 @@ fn vs_main(
 `
 }
 
-function instancedMeshFragmentWGSL() {
+function instancedMeshFragmentWGSL(shadows) {
   return `struct InstancedMaterialUniforms {
   u_clipPlane: vec4f,
   u_hasAlbedoTexture: i32,
@@ -1413,16 +1434,16 @@ struct FragmentInput {
   @location(2) v_texCoord: vec2f,
   @location(3) @interpolate(flat) v_colorEmission: vec4f,
   @location(4) @interpolate(flat) v_metallicRoughness: vec4f,
-  @location(5) @interpolate(flat) v_uvTransform: vec4f,
+  @location(5) @interpolate(flat) v_uvTransform: vec4f,${shadows ? '\n  @location(6) v_facet: vec3f,' : ''}
 }
 
 struct GBufferOutput {
   @location(0) albedoMetallic: vec4f,
   @location(1) normalRoughness: vec4f,
   @location(2) positionEmission: vec4f,
-  @location(3) depth: f32,
+  @location(3) depth: ${shadows ? 'vec2f' : 'f32'},
 }
-
+${shadows ? shadowReadingWGSL(8) : ''}
 @fragment
 fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBufferOutput {
   if (material.u_clipEnabled == 1 && dot(vec4f(input.v_worldPos, 1.0), material.u_clipPlane) < 0.0001) {
@@ -1447,13 +1468,13 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBuffer
   output.normalRoughness = vec4f(normal * 0.5 + 0.5, input.v_metallicRoughness.y);
   output.positionEmission = vec4f(input.v_worldPos, input.v_colorEmission.a);
   // Reserve zero for sky, matching volume hits without changing hardware depth.
-  output.depth = max(fragCoord.z, 1e-6);
+  output.depth = ${shadows ? 'vec2f(max(fragCoord.z, 1e-6), shadowShares(input.v_worldPos, normal, normalize(input.v_facet)))' : 'max(fragCoord.z, 1e-6)'};
   return output;
 }
 `
 }
 
-function deferredLightingWGSL(numLights, gi) {
+function deferredLightingWGSL(numLights, gi, shadow) {
   return `const NUM_LIGHTS: u32 = ${numLights}u;
 const PI: f32 = 3.14159265359;
 
@@ -1503,7 +1524,7 @@ struct SceneUniforms {
 // The probe has its own sampler because WebGL2 filters a cube texture
 // linearly and every other input of this pass with nearest.
 @group(0) @binding(9) var u_probeSampler: sampler;
-${gi.declarations}
+${gi.declarations}${shadow.declarations}
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) v_texCoord: vec2f,
@@ -1647,7 +1668,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
   let V = select(normalize(scene.u_cameraPos - worldPos), scene.u_orthoView, dot(scene.u_orthoView, scene.u_orthoView) > 0.5);
   let F0 = mix(vec3f(0.04), albedo, metallic);
 
-  var Lo = vec3f(0.0);${gi.diffuse}
+  var Lo = vec3f(0.0);${gi.diffuse}${shadow.shares}
 
   for (var i: u32 = 0u; i < NUM_LIGHTS; i++) {
     let light = scene.u_lights[i];
@@ -1685,7 +1706,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     if (halfLen > 0.0) {
       H = halfVec / halfLen;
     }
-    let radiance = light.color * attenuation;
+    let radiance = light.color * attenuation${shadow.share};
 
     let NDF = distributionGGX(normal, H, roughness);
     let G = geometrySmith(normal, V, L, roughness);

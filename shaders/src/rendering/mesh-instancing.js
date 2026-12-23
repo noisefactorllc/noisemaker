@@ -886,7 +886,6 @@ export function planInstancedBatches(entries, options = {}) {
   const packedData = reused ? reusableBuffer : new Float32Array(layout.floatCount)
   let dirty = !reused || ownProp(options, 'forceUpload') === true || ownProp(options, 'previousCount') !== totalInstances
 
-  const draws = []
   let slotCursor = 0
   const { instancesPerRow, width } = layout
 
@@ -905,57 +904,29 @@ export function planInstancedBatches(entries, options = {}) {
     packedData.set(recordFloats, offset)
   }
 
-  const pushSplitDraws = (group, startOffset, count, cullMode) => {
-    let remaining = count
-    let offset = startOffset
-    const batchKey = `${group.handle.meshId}\0${group.materialShader}\0${group.albedoSurface ?? ''}\0${cullMode}\0${group.reflectorClipMode}`
-    while (remaining > 0) {
-      const chunk = Math.min(remaining, MAX_INSTANCES_PER_DRAW)
-      draws.push({
-        batchKey,
-        handle: group.handle,
-        program: group.materialShader,
-        albedoSurface: group.albedoSurface,
-        cullMode,
-        instanceOffset: offset,
-        instanceCount: chunk
-      })
-      offset += chunk
-      remaining -= chunk
-    }
-  }
-
+  const packedGroups = []
   for (const group of groups.values()) {
-    const groupStart = slotCursor
+    packedGroups.push({
+      handle: group.handle,
+      materialShader: group.materialShader,
+      albedoSurface: group.albedoSurface,
+      reflectorMode: group.reflectorMode,
+      recordCullOverride: group.recordCullOverride,
+      start: slotCursor,
+      positive: group.positive.length,
+      negative: group.negative.length
+    })
     for (let i = 0; i < group.positive.length; i++) {
       writeRecordAtSlot(slotCursor++, group.positive[i])
     }
-    const negStart = slotCursor
     for (let i = 0; i < group.negative.length; i++) {
       writeRecordAtSlot(slotCursor++, group.negative[i])
-    }
-
-    const effectiveBaseCull = baseCullMode === 'none'
-      ? 'none'
-      : (group.recordCullOverride ?? baseCullMode)
-
-    if (effectiveBaseCull === 'none') {
-      const combinedCount = group.positive.length + group.negative.length
-      if (combinedCount > 0) {
-        pushSplitDraws(group, groupStart, combinedCount, 'none')
-      }
-    } else {
-      if (group.positive.length > 0) {
-        pushSplitDraws(group, groupStart, group.positive.length, effectiveBaseCull)
-      }
-      if (group.negative.length > 0) {
-        pushSplitDraws(group, negStart, group.negative.length, flipCullMode(effectiveBaseCull))
-      }
     }
   }
 
   return {
-    draws,
+    draws: instancedDraws(packedGroups, baseCullMode, clipEnabled),
+    groups: packedGroups,
     totalInstances,
     batchKeyCount: activeBatchKeys.size,
     layout,
@@ -963,4 +934,42 @@ export function planInstancedBatches(entries, options = {}) {
     dirty,
     submittedVertices: checkedMultiply(totalVerticesPerView, viewCount, 'multi-view submitted vertex count')
   }
+}
+
+/**
+ * The draws of one view from the groups of planInstancedBatches().
+ *
+ * The rows of the groups do not depend on the view. Its cull mode and its clip
+ * plane only decide which draws it needs, so all views of a frame share one plan.
+ * @param {object[]} groups
+ * @param {'back'|'front'|'none'} baseCullMode
+ * @param {number|boolean} clipEnabled
+ * @returns {object[]}
+ */
+export function instancedDraws(groups, baseCullMode, clipEnabled) {
+  const draws = []
+  const push = (group, start, count, cullMode) => {
+    const batchKey = `${group.handle.meshId}\0${group.materialShader}\0${group.albedoSurface ?? ''}\0${cullMode}\0${group.reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
+    for (let done = 0; done < count; done += MAX_INSTANCES_PER_DRAW) {
+      draws.push({
+        batchKey,
+        handle: group.handle,
+        program: group.materialShader,
+        albedoSurface: group.albedoSurface,
+        cullMode,
+        instanceOffset: start + done,
+        instanceCount: Math.min(count - done, MAX_INSTANCES_PER_DRAW)
+      })
+    }
+  }
+  for (const group of groups) {
+    const cullMode = baseCullMode === 'none' ? 'none' : (group.recordCullOverride ?? baseCullMode)
+    if (cullMode === 'none') {
+      push(group, group.start, group.positive + group.negative, 'none')
+    } else {
+      push(group, group.start, group.positive, cullMode)
+      push(group, group.start + group.positive, group.negative, flipCullMode(cullMode))
+    }
+  }
+  return draws
 }

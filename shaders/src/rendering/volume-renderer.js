@@ -121,6 +121,11 @@ export class VolumeRenderer {
     this._variantStates.clear()
   }
 
+  /** Forget the reusable passes. See MeshRenderer.forgetPasses(). */
+  forgetPasses() {
+    this._passStates.clear()
+  }
+
   /**
    * Reusable per-VARIANT state — the pass list and this variant's view and
    * projection matrices — mirroring MeshRenderer._variantState, and for the

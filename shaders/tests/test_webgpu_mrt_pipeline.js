@@ -175,6 +175,19 @@ await test('a single-output fragment shader still gets its eager pipeline', asyn
     assert.strictEqual(info.pipelineCache.size, 1, 'the eager pipeline must be seeded into the cache')
 })
 
+await test('a fragment shader that writes its own depth builds no pipeline without a depth buffer', async () => {
+    const source = (output, value) => `${output}
+@fragment
+fn fs_main(@builtin(position) position: vec4f) -> Output { return ${value}; }`
+    const DEPTH = source('struct Output { @location(0) color: f32, @builtin(frag_depth) depth: f32 }', 'Output(position.z, position.z)')
+    const COLOR = source('struct Output { @location(0) color: f32 }', 'Output(position.z)')
+    for (const [fragment, eager] of [[DEPTH, 0], [COLOR, 1]]) {
+        const { backend, renderPipelines } = stubBackend()
+        const info = await backend.compileProgram('caster', { vertexWGSL: MESH_VERTEX, fragment, perBindingUniforms: true, outputFormat: 'r32f' })
+        assert.deepStrictEqual([renderPipelines.length, info.pipelineCache.size], [eager, eager])
+    }
+})
+
 await test('vertex varying @locations do not count as fragment outputs', async () => {
     const { backend, renderPipelines } = stubBackend()
     await backend.compileProgram('combined', { wgsl: COMBINED_SINGLE_OUTPUT })

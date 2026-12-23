@@ -144,6 +144,8 @@
  * face it came from.
  */
 
+import { SHADOW_READING_GLSL, shadowReadingWGSL } from './shadow-shaders.js'
+
 /** Marcher constants, matching render3d so the same iso level resolves alike. */
 const MAX_STEPS = 256
 const BISECTION_STEPS = 8
@@ -171,7 +173,128 @@ const VOXEL_MAX_STEPS = 512
 const DDA_EPSILON = '1e-8'
 const DDA_HUGE = '1e30'
 
-export function volumeFragmentGLSL() {
+// The parts of the two stages that only a G-buffer needs.
+/**
+ * The normal of the surface itself, which shadows need. Where the bounding box cuts a smooth
+ * volume off, the surface is a face of the box, and the gradient of the field says nothing
+ * about it. Everywhere else the shading normal is good enough, and on a voxel it is exact.
+ */
+const CUT_FACE_GLSL = `  vec3 facet = normal;
+  if (cut) {
+    vec3 face = vec3(0.0, 0.0, -sign(rd.z));
+    if (tmin.x > tmin.y && tmin.x > tmin.z) face = vec3(-sign(rd.x), 0.0, 0.0);
+    else if (tmin.y > tmin.z) face = vec3(0.0, -sign(rd.y), 0.0);
+    facet = normalize((u_normalMatrix * vec4(face, 0.0)).xyz);
+  }
+
+`
+
+const CUT_FACE_WGSL = `  var facet = normal;
+  if (cut) {
+    var face = vec3f(0.0, 0.0, -sign(rd.z));
+    if (tmin.x > tmin.y && tmin.x > tmin.z) {
+      face = vec3f(-sign(rd.x), 0.0, 0.0);
+    } else if (tmin.y > tmin.z) {
+      face = vec3f(0.0, -sign(rd.y), 0.0);
+    }
+    facet = normalize((u.u_normalMatrix * vec4f(face, 0.0)).xyz);
+  }
+
+`
+
+const TARGETS_GLSL = `layout(location = 0) out vec4 gAlbedoMetallic;
+layout(location = 1) out vec4 gNormalRoughness;
+layout(location = 2) out vec4 gPositionEmission;
+layout(location = 3) out float gDepth;
+`
+
+const SURFACE_GLSL = `  // The smooth branch's gradient is taken here, not above, so a clipped
+  // fragment costs none of its six field samples. The voxel branch already
+  // carries its face normal.
+  if (u_mode != MODE_VOXEL) nLocal = calcNormal(pLocal);
+  // u_normalMatrix is transpose(inverse(model)) — the transform that preserves
+  // perpendicularity, and the one the mesh vertex shader carries its own local
+  // normals with. It is what a face normal needs too: under a sheared world
+  // matrix (a volume inside a non-uniformly scaled, rotated group) the model
+  // matrix would tilt the face normal off its own face.
+  vec3 normal = normalize((u_normalMatrix * vec4(nLocal, 0.0)).xyz);
+
+  vec3 albedo = u_baseColor.rgb;
+  if (u_hasMaterial == 0) {
+    // No material(): keep the legacy marchers' look — the atlas RGB, or a
+    // neutral grey when the volume is monochrome and carries no colour. Voxel
+    // mode reads the hit CELL, not an interpolated point.
+    //
+    // render3d's shadeVoxel additionally darkens the grey per face. That is
+    // shading, which the deferred lighting pass now owns, so it has no place in
+    // an albedo channel.
+    vec3 volColor = sampleVoxel(cell).rgb;
+    if (u_mode != MODE_VOXEL) volColor = sampleVolume(pLocal).rgb;
+    albedo = length(volColor - vec3(volColor.r)) < 0.01 ? vec3(0.75) : volColor;
+  }
+
+`
+
+const WRITES_GLSL = `  gAlbedoMetallic = vec4(albedo, u_metallic);
+  gNormalRoughness = vec4(normal * 0.5 + 0.5, u_roughness);
+  gPositionEmission = vec4(worldHit.xyz, u_emissionStrength);
+`
+
+const TARGETS_WGSL = `  @location(0) albedoMetallic: vec4f,
+  @location(1) normalRoughness: vec4f,
+  @location(2) positionEmission: vec4f,
+  @location(3) depth: f32,
+`
+
+const SURFACE_WGSL = `  // The smooth branch's gradient is taken here, not above, so a clipped
+  // fragment costs none of its six field samples. The voxel branch already
+  // carries its face normal.
+  if (u.u_mode != MODE_VOXEL) {
+    nLocal = calcNormal(pLocal);
+  }
+  // u_normalMatrix is transpose(inverse(model)) — the transform that preserves
+  // perpendicularity, and the one the mesh vertex shader carries its own local
+  // normals with. It is what a face normal needs too: under a sheared world
+  // matrix (a volume inside a non-uniformly scaled, rotated group) the model
+  // matrix would tilt the face normal off its own face.
+  let normal = normalize((u.u_normalMatrix * vec4f(nLocal, 0.0)).xyz);
+
+  var albedo = u.u_baseColor.rgb;
+  if (u.u_hasMaterial == 0) {
+    // No material(): keep the legacy marchers' look — the atlas RGB, or a
+    // neutral grey when the volume is monochrome and carries no colour. Voxel
+    // mode reads the hit CELL, not an interpolated point.
+    //
+    // render3d's shadeVoxel additionally darkens the grey per face. That is
+    // shading, which the deferred lighting pass now owns, so it has no place in
+    // an albedo channel.
+    var volColor = sampleVoxel(cell).rgb;
+    if (u.u_mode != MODE_VOXEL) {
+      volColor = sampleVolume(pLocal).rgb;
+    }
+    if (length(volColor - vec3f(volColor.r)) < 0.01) {
+      albedo = vec3f(0.75);
+    } else {
+      albedo = volColor;
+    }
+  }
+
+`
+
+const WRITES_WGSL = `  output.albedoMetallic = vec4f(albedo, u.u_metallic);
+  output.normalRoughness = vec4f(normal * 0.5 + 0.5, u.u_roughness);
+  output.positionEmission = vec4f(worldHit.xyz, u.u_emissionStrength);
+`
+
+/**
+ * The fragment stage of a volume in GLSL.
+ * @param {object} [options]
+ * @param {boolean} [options.depthOnly=false] - Write to one target how far the hit lies before
+ *   the end of the depth range, and that it lies on no plane, for the map of a light
+ * @param {boolean} [options.shadows=false] - Read the maps of a scene with a light that casts
+ *   shadows, and write the shares of the lights beside the depth
+ */
+export function volumeFragmentGLSL({ depthOnly = false, shadows = false } = {}) {
   return `#version 300 es
 precision highp float;
 
@@ -209,11 +332,7 @@ in vec3 v_worldPos;
 in vec3 v_worldNormal;
 in vec2 v_texCoord;
 
-layout(location = 0) out vec4 gAlbedoMetallic;
-layout(location = 1) out vec4 gNormalRoughness;
-layout(location = 2) out vec4 gPositionEmission;
-layout(location = 3) out float gDepth;
-
+${depthOnly ? 'layout(location = 0) out vec2 gDepth;\n' : shadows ? TARGETS_GLSL.replace('float gDepth', 'vec2 gDepth') + SHADOW_READING_GLSL : TARGETS_GLSL}
 // The atlas is a 2D texture emulating a 3D one: volumeSize slices of
 // volumeSize x volumeSize, stacked down the Y axis.
 ivec2 atlasTexel(ivec3 p) {
@@ -407,7 +526,7 @@ void main() {
   // with the entered cell's face; the smooth branch leaves it and takes its
   // gradient below, after the clip test.
   vec3 nLocal = vec3(0.0);
-  ivec3 cell = ivec3(0);
+  ivec3 cell = ivec3(0);${shadows ? '\n  bool cut = false;' : ''}
 
   if (u_mode == MODE_VOXEL) {
     VoxelHit v = voxelTrace(ro, rd, invRd, tmin, tEnter, tExit);
@@ -421,7 +540,7 @@ void main() {
     if (prevField < 0.0) {
       // The ray enters already inside the solid: the bounding box face is the
       // surface. Matches render3d's isosurfaceTrace.
-      hit = true;
+      hit = true;${shadows ? '\n      cut = true;' : ''}
     } else {
       float t = tStart;
       for (int i = 0; i < MAX_STEPS; i++) {
@@ -463,32 +582,7 @@ void main() {
   // because a clipped fragment needs none of its six field samples.
   if (u_clipEnabled == 1 && dot(vec4(worldHit.xyz, 1.0), u_clipPlane) < 0.0001) discard;
 
-  // The smooth branch's gradient is taken here, not above, so a clipped
-  // fragment costs none of its six field samples. The voxel branch already
-  // carries its face normal.
-  if (u_mode != MODE_VOXEL) nLocal = calcNormal(pLocal);
-  // u_normalMatrix is transpose(inverse(model)) — the transform that preserves
-  // perpendicularity, and the one the mesh vertex shader carries its own local
-  // normals with. It is what a face normal needs too: under a sheared world
-  // matrix (a volume inside a non-uniformly scaled, rotated group) the model
-  // matrix would tilt the face normal off its own face.
-  vec3 normal = normalize((u_normalMatrix * vec4(nLocal, 0.0)).xyz);
-
-  vec3 albedo = u_baseColor.rgb;
-  if (u_hasMaterial == 0) {
-    // No material(): keep the legacy marchers' look — the atlas RGB, or a
-    // neutral grey when the volume is monochrome and carries no colour. Voxel
-    // mode reads the hit CELL, not an interpolated point.
-    //
-    // render3d's shadeVoxel additionally darkens the grey per face. That is
-    // shading, which the deferred lighting pass now owns, so it has no place in
-    // an albedo channel.
-    vec3 volColor = sampleVoxel(cell).rgb;
-    if (u_mode != MODE_VOXEL) volColor = sampleVolume(pLocal).rgb;
-    albedo = length(volColor - vec3(volColor.r)) < 0.01 ? vec3(0.75) : volColor;
-  }
-
-  vec4 clip = u_projectionMatrix * u_viewMatrix * worldHit;
+${depthOnly ? '' : SURFACE_GLSL}  vec4 clip = u_projectionMatrix * u_viewMatrix * worldHit;
   // The near-plane test, in clip space. The projection matrix is GL-convention
   // in both languages, so the near plane is z == -w and a hit in FRONT of it
   // has z < -w. Such a hit has no window-space depth: clamping it would pin it
@@ -499,16 +593,14 @@ void main() {
   if (clip.w <= 0.0 || clip.z < -clip.w) discard;
   float depth = clamp(clip.z / clip.w * 0.5 + 0.5, 1e-6, 1.0);
 
-  gAlbedoMetallic = vec4(albedo, u_metallic);
-  gNormalRoughness = vec4(normal * 0.5 + 0.5, u_roughness);
-  gPositionEmission = vec4(worldHit.xyz, u_emissionStrength);
-  gDepth = depth;
+${depthOnly ? '' : WRITES_GLSL}${shadows ? CUT_FACE_GLSL : ''}  gDepth = ${shadows ? 'vec2(depth, shadowShares(worldHit.xyz, facet, facet))' : depthOnly ? 'vec2(1.0 - depth, 0.0)' : 'depth'};
   gl_FragDepth = depth;
 }
 `
 }
 
-export function volumeFragmentWGSL() {
+/** The fragment stage of a volume in WGSL. See volumeFragmentGLSL. */
+export function volumeFragmentWGSL({ depthOnly = false, shadows = false } = {}) {
   return `const MAX_STEPS: i32 = ${MAX_STEPS};
 const BISECTION_STEPS: i32 = ${BISECTION_STEPS};
 const VOXEL_MAX_STEPS: i32 = ${VOXEL_MAX_STEPS};
@@ -552,13 +644,9 @@ struct FragmentInput {
 }
 
 struct GBufferOutput {
-  @location(0) albedoMetallic: vec4f,
-  @location(1) normalRoughness: vec4f,
-  @location(2) positionEmission: vec4f,
-  @location(3) depth: f32,
-  @builtin(frag_depth) fragDepth: f32,
+${depthOnly ? '  @location(0) depth: vec2f,\n' : shadows ? TARGETS_WGSL.replace('depth: f32', 'depth: vec2f') : TARGETS_WGSL}  @builtin(frag_depth) fragDepth: f32,
 }
-
+${shadows ? shadowReadingWGSL(6) : ''}
 // The atlas is a 2D texture emulating a 3D one: volumeSize slices of
 // volumeSize x volumeSize, stacked down the Y axis.
 fn atlasTexel(p: vec3i) -> vec2i {
@@ -765,7 +853,7 @@ fn fs_main(input: FragmentInput) -> GBufferOutput {
   // with the entered cell's face; the smooth branch leaves it and takes its
   // gradient below, after the clip test.
   var nLocal = vec3f(0.0);
-  var cell = vec3i(0);
+  var cell = vec3i(0);${shadows ? '\n  var cut = false;' : ''}
 
   if (u.u_mode == MODE_VOXEL) {
     let v = voxelTrace(ro, rd, invRd, tmin, tEnter, tExit);
@@ -779,7 +867,7 @@ fn fs_main(input: FragmentInput) -> GBufferOutput {
     if (prevField < 0.0) {
       // The ray enters already inside the solid: the bounding box face is the
       // surface. Matches render3d's isosurfaceTrace.
-      hit = true;
+      hit = true;${shadows ? '\n      cut = true;' : ''}
     } else {
       var t = tStart;
       for (var i = 0; i < MAX_STEPS; i = i + 1) {
@@ -827,40 +915,7 @@ fn fs_main(input: FragmentInput) -> GBufferOutput {
     return output;
   }
 
-  // The smooth branch's gradient is taken here, not above, so a clipped
-  // fragment costs none of its six field samples. The voxel branch already
-  // carries its face normal.
-  if (u.u_mode != MODE_VOXEL) {
-    nLocal = calcNormal(pLocal);
-  }
-  // u_normalMatrix is transpose(inverse(model)) — the transform that preserves
-  // perpendicularity, and the one the mesh vertex shader carries its own local
-  // normals with. It is what a face normal needs too: under a sheared world
-  // matrix (a volume inside a non-uniformly scaled, rotated group) the model
-  // matrix would tilt the face normal off its own face.
-  let normal = normalize((u.u_normalMatrix * vec4f(nLocal, 0.0)).xyz);
-
-  var albedo = u.u_baseColor.rgb;
-  if (u.u_hasMaterial == 0) {
-    // No material(): keep the legacy marchers' look — the atlas RGB, or a
-    // neutral grey when the volume is monochrome and carries no colour. Voxel
-    // mode reads the hit CELL, not an interpolated point.
-    //
-    // render3d's shadeVoxel additionally darkens the grey per face. That is
-    // shading, which the deferred lighting pass now owns, so it has no place in
-    // an albedo channel.
-    var volColor = sampleVoxel(cell).rgb;
-    if (u.u_mode != MODE_VOXEL) {
-      volColor = sampleVolume(pLocal).rgb;
-    }
-    if (length(volColor - vec3f(volColor.r)) < 0.01) {
-      albedo = vec3f(0.75);
-    } else {
-      albedo = volColor;
-    }
-  }
-
-  let clip = u.u_projectionMatrix * u.u_viewMatrix * worldHit;
+${depthOnly ? '' : SURFACE_WGSL}  let clip = u.u_projectionMatrix * u.u_viewMatrix * worldHit;
   // The near-plane test, in clip space. The projection matrix is GL-convention
   // in both languages (the mesh vertex stage remaps z to [0,w] only AFTER its
   // own projection), so the near plane is z == -w and a hit in FRONT of it has
@@ -875,10 +930,7 @@ fn fs_main(input: FragmentInput) -> GBufferOutput {
   }
   let depth = clamp(clip.z / clip.w * 0.5 + 0.5, 1e-6, 1.0);
 
-  output.albedoMetallic = vec4f(albedo, u.u_metallic);
-  output.normalRoughness = vec4f(normal * 0.5 + 0.5, u.u_roughness);
-  output.positionEmission = vec4f(worldHit.xyz, u.u_emissionStrength);
-  output.depth = depth;
+${depthOnly ? '' : WRITES_WGSL}${shadows ? CUT_FACE_WGSL : ''}  output.depth = ${shadows ? 'vec2f(depth, shadowShares(worldHit.xyz, facet, facet))' : depthOnly ? 'vec2f(1.0 - depth, 0.0)' : 'depth'};
   output.fragDepth = depth;
   return output;
 }

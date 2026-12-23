@@ -59,7 +59,7 @@ export const SCENE_BINDING_RANGES = Object.freeze({
 export const NON_BINDABLE_SCENE_FIELDS = Object.freeze({
     scene: Object.freeze(['reflectionProbe', 'reflectionProbeSize']),
     gi: Object.freeze(['mode']),
-    light: Object.freeze(['falloff', 'angle', 'penumbra'])
+    light: Object.freeze(['falloff', 'angle', 'penumbra', 'shadow'])
 })
 
 const SCRATCH_INV = mat4.create()

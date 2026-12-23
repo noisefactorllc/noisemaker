@@ -484,6 +484,7 @@ async function main() {
                 let fullMaxDelta = 0
                 let seamMaxDelta = 0
                 let interiorMaxDelta = 0
+                let overOne = 0
                 for (let y = 0; y < H; y++) {
                     for (let x = 0; x < W; x++) {
                         const idx = (y * W + x) * 4
@@ -498,6 +499,7 @@ async function main() {
                             if (delta > d) d = delta
                         }
                         if (d > fullMaxDelta) fullMaxDelta = d
+                        if (d > 1) overOne++
                         const nearSeam = Math.abs(x - tileW) <= 18 || Math.abs(y - tileH) <= 18
                         if (nearSeam) {
                             if (d > seamMaxDelta) seamMaxDelta = d
@@ -506,17 +508,18 @@ async function main() {
                         }
                     }
                 }
-                return { direct, fullMaxDelta, seamMaxDelta, interiorMaxDelta }
+                return { direct, fullMaxDelta, seamMaxDelta, interiorMaxDelta, overOne }
             }
 
             // Data-driven lists so follow-on Phase 1 cards (#422, #418, #421, ...)
             // can add fixtures without duplicating tiled or cubemap harness code.
             const SCREEN_SPACE_ACTIVE_FIXTURES = new Set([
                 'bindings-volume-scene.dsl',
-                'gi-views.dsl'
+                'gi-views.dsl',
+                'shadow-views.dsl'
             ])
             // Faces of these hold light that no perspective reference shows.
-            const CUBEMAP_ORDER_CASES = ['gi-lamps.dsl', 'gi-bounce.dsl', 'gi-bound.dsl', 'gi-views.dsl', 'gi-volume.dsl'].map(fixture => ({ fixture, time: 0.25 }))
+            const CUBEMAP_ORDER_CASES = ['gi-lamps.dsl', 'gi-bounce.dsl', 'gi-bound.dsl', 'gi-views.dsl', 'gi-volume.dsl', 'shadow-views.dsl'].map(fixture => ({ fixture, time: 0.25 }))
             const CUBEMAP_REF_CASES = [
                 { fixture: 'fog-linear.dsl', time: 0 },
                 // A face gathers bounced light from all six directions, and its
@@ -524,6 +527,9 @@ async function main() {
                 // another, so that the light of lamps is left, and a trace that
                 // curved surfaces bounce onto themselves.
                 { fixture: 'gi-lamps.dsl', time: 0.25, edit: [['gi()', 'gi(radius: 0.01)'], ['id: "floor"', 'id: "floor", pos: [0, -0.05, 0]']] },
+                { fixture: 'shadow-sun.dsl', time: 0 },
+                { fixture: 'shadow-lights.dsl', time: 0.25 },
+                { fixture: 'shadow-bound.dsl', time: 0.4 },
                 { fixture: 'bindings-light.dsl', time: 0.25 },
                 { fixture: 'instancing-basic.dsl', time: 0.25 },
                 { fixture: 'iterate-nested.dsl', time: 0.25 }
@@ -598,7 +604,7 @@ async function main() {
                     await replaceDuringExport(renderer, fix.dsl, prepare, faces1)
                 }
                 const isHierarchyFixture = fix.name === 'iterate-print.dsl' ||
-                    !/^(fog|gi|bindings|instancing|iterate)-/.test(fix.name)
+                    !/^(fog|gi|shadow|bindings|instancing|iterate)-/.test(fix.name)
                 const refs = isHierarchyFixture ? await checkHierarchyCubemapRefs(fix, 0.25, faces1) : {}
                 if (renderer.pipeline.backend.gl?.getError()) throw new Error('GL error after ' + fix.name)
                 const hasActiveScreenSpace = SCREEN_SPACE_ACTIVE_FIXTURES.has(fix.name)
@@ -609,6 +615,7 @@ async function main() {
                     tileBlockers: tiling.canTile ? undefined : tiling.blockers.map(b => b.reason),
                     screenSpaceEffectsActive: hasActiveScreenSpace,
                     tileFullMaxDelta: tiled.fullMaxDelta,
+                    tileOverOne: tiled.overOne,
                     tileSeamMaxDelta: tiled.seamMaxDelta,
                     tileInteriorMaxDelta: tiled.interiorMaxDelta,
                     edgeSamples: fix.markers ? checkEdges(fix.markers, faces1) : undefined,
@@ -782,7 +789,11 @@ async function main() {
                 assert.equal(s.rotatedOrderMaxDelta, 0, name + ' rotated capture order')
             }
             assert.equal(s.seekMaxDelta, 0, `${name}: seekMaxDelta must be 0`)
-            if (s.canTile && !s.screenSpaceEffectsActive) {
+            if (s.canTile && !s.screenSpaceEffectsActive && name.startsWith('shadow-')) {
+                // Here one pixel covers some twenty texels of a map. The rasterizer moves a corner by 1/256 of a
+                // pixel in a tile, and the edge of a shadow with it. So few pixels may leave the level.
+                assert.ok(s.tileFullMaxDelta <= 6 && s.tileOverOne <= 2, `${name}: ${s.tileOverOne} pixels of a tile are more than a level apart, at most ${s.tileFullMaxDelta}`)
+            } else if (s.canTile && !s.screenSpaceEffectsActive) {
                 assert.ok(s.tileFullMaxDelta <= 1, `${name}: tileFullMaxDelta=${s.tileFullMaxDelta} (expected <= 1 with ssao=0, reflections=0)`)
             } else if (!s.canTile) {
                 assert.ok(Array.isArray(s.tileBlockers) && s.tileBlockers.length > 0, `${name}: non-tileable fixture must report tiling blockers`)

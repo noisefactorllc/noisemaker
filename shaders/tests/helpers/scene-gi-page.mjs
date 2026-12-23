@@ -2,7 +2,8 @@
  * Renders scene programs in a page and returns their targets as linear numbers.
  *
  * Every target comes back with its bottom row first, four numbers for each
- * pixel, on both backends.
+ * pixel, on both backends. 'digest:' before a target gives the SHA-256 of its
+ * numbers alone, for one that is too large to send in each frame.
  */
 import fs from 'node:fs'
 import http from 'node:http'
@@ -22,25 +23,34 @@ function install() {
         if (exponent === 31) return fraction ? NaN : sign * Infinity
         return sign * (1 + fraction / 1024) * 2 ** (exponent - 15)
     }
-    async function read(backend, id) {
+    // digest: the SHA-256 of the numbers as the texture holds them, in place of the numbers.
+    async function read(backend, id, digest = false) {
         const texture = backend.textures.get(id)
         if (!texture) return null
         const { width, height } = texture
-        const pixels = new Float32Array(width * height * 4)
+        const sum = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), v => v.toString(16).padStart(2, '0')).join('')
+        const pixels = digest ? null : new Float32Array(width * height * 4)
         if (backend.gl) {
             const { gl } = backend
-            const single = texture.glFormat?.format === gl.RED
+            const channels = { [gl.RED]: 1, [gl.RG]: 2 }[texture.glFormat?.format]
             const frame = gl.createFramebuffer()
             gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
             gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0)
+            if (digest) {
+                const bytes = texture.format === 'rgba8' ? new Uint8Array(width * height * 4) : new Float32Array(width * height * (channels ?? 4))
+                gl.readPixels(0, 0, width, height, channels ? texture.glFormat.format : gl.RGBA, texture.format === 'rgba8' ? gl.UNSIGNED_BYTE : gl.FLOAT, bytes)
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+                gl.deleteFramebuffer(frame)
+                return sum(bytes)
+            }
             if (texture.format === 'rgba8') {
                 const bytes = new Uint8Array(pixels.length)
                 gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bytes)
                 bytes.forEach((v, i) => { pixels[i] = v / 255 })
-            } else if (single) {
-                const values = new Float32Array(width * height)
-                gl.readPixels(0, 0, width, height, gl.RED, gl.FLOAT, values)
-                values.forEach((v, i) => { pixels[i * 4] = v })
+            } else if (channels) {
+                const values = new Float32Array(width * height * channels)
+                gl.readPixels(0, 0, width, height, texture.glFormat.format, gl.FLOAT, values)
+                values.forEach((v, i) => { pixels[Math.floor(i / channels) * 4 + i % channels] = v })
             } else gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, pixels)
             gl.bindFramebuffer(gl.FRAMEBUFFER, null)
             gl.deleteFramebuffer(frame)
@@ -48,7 +58,7 @@ function install() {
         }
         const { device } = backend
         const format = texture.gpuFormat ?? texture.handle.format
-        const size = { rgba32float: 16, rgba16float: 8, r32float: 4, rgba8unorm: 4 }[format]
+        const size = { rgba32float: 16, rgba16float: 8, rg32float: 8, r32float: 4, rgba8unorm: 4 }[format]
         if (!size) throw new Error(`Cannot read ${id} as ${format}`)
         const stride = Math.ceil(width * size / 256) * 256
         const buffer = device.createBuffer({ size: stride * height, usage: 9 })
@@ -57,14 +67,20 @@ function install() {
         device.queue.submit([encoder.finish()])
         await buffer.mapAsync(1)
         const data = buffer.getMappedRange()
-        // A pass of the scene writes its top row first. A G-buffer, a copy of one, an
-        // uploaded texture and a surface of the program hold their bottom row first.
-        const fullscreen = id.startsWith('scene_') && !/gbuf|normal|emitters/.test(id)
+        if (digest) {
+            const result = await sum(data)
+            buffer.destroy()
+            return result
+        }
+        // A pass of the scene writes its top row first. A G-buffer, a copy of one, a shadow
+        // map, an uploaded texture and a surface of the program hold their bottom row first.
+        const fullscreen = id.startsWith('scene_') && !/gbuf|normal|emitters|shadow_map/.test(id)
         for (let y = 0; y < height; y++) {
             const row = (fullscreen ? height - 1 - y : y) * stride
             if (format === 'rgba32float') pixels.set(new Float32Array(data, row, width * 4), y * width * 4)
             else if (format === 'rgba8unorm') new Uint8Array(data, row, width * 4).forEach((v, i) => { pixels[y * width * 4 + i] = v / 255 })
             else if (format === 'r32float') new Float32Array(data, row, width).forEach((v, x) => { pixels[(y * width + x) * 4] = v })
+            else if (format === 'rg32float') new Float32Array(data, row, width * 2).forEach((v, i) => { pixels[(y * width + (i >> 1)) * 4 + i % 2] = v })
             else new Uint16Array(data, row, width * 4).forEach((v, i) => { pixels[y * width * 4 + i] = half(v) })
         }
         buffer.destroy()
@@ -82,7 +98,7 @@ function install() {
             }
             return renderers.get(key)
         },
-        async render({ backend, width, height, effects = [], dsl, times = [0], targets, tile = null }) {
+        async render({ backend, width, height, effects = [], dsl, times = [0], targets, tile = null, shadows = null }) {
             const renderer = await this.open(backend, width, height)
             if (effects.length) await renderer.loadEffects(effects)
             if (dsl !== renderer.sceneGiProgram) {
@@ -94,6 +110,8 @@ function install() {
                 renderer.sceneGiProgram = dsl
             }
             renderer.stop()
+            // As a host writes to the live tree: these lights ask for a shadow, and no other one.
+            if (shadows) renderer.sceneTree.lights.forEach((light, k) => { light.shadow = shadows.includes(k) })
             renderer.setTileRegion(tile)
             for (const time of times) await renderer.render(time)
             const active = renderer.pipeline.backend
@@ -101,12 +119,14 @@ function install() {
             const name = active.getName().toLowerCase()
             if (name !== backend) throw new Error(`${backend} was asked for, ${name} ran`)
             const sizes = []
-            for (const target of targets) {
+            for (const asked of targets) {
+                const digest = asked.startsWith('digest:')
+                const target = digest ? asked.slice(7) : asked
                 const surface = target === 'screen' ? 'o0' : target.startsWith('surface:') ? target.slice(8) : null
                 const id = surface ? renderer.pipeline.surfaces.get(surface).read : target
-                const image = await read(active, id)
-                sizes.push(image && [image.width, image.height])
-                if (image) await fetch(`/image?${sizes.length - 1}`, { method: 'POST', body: image.pixels })
+                const image = await read(active, id, digest)
+                sizes.push(digest ? image : image && [image.width, image.height])
+                if (image && !digest) await fetch(`/image?${sizes.length - 1}`, { method: 'POST', body: image.pixels })
             }
             return sizes
         },
@@ -141,7 +161,12 @@ function install() {
             return { textures: [...renderer.pipeline.backend.textures.keys()], programs: [...renderer.pipeline.backend.programs.keys()] }
         },
         close() {
-            for (const renderer of renderers.values()) renderer.dispose?.()
+            for (const renderer of renderers.values()) {
+                // A browser keeps the context of a dropped canvas, and its textures, until it collects the canvas.
+                const lose = renderer.pipeline?.backend?.gl?.getExtension('WEBGL_lose_context')
+                renderer.dispose?.()
+                lose?.loseContext()
+            }
             renderers.clear()
         }
     }
@@ -179,7 +204,10 @@ export async function withScenePage(work) {
         browser = await launchShaderTestBrowser()
         const page = await browser.newPage()
         page.on('pageerror', error => problems.push(error.message))
-        page.on('console', message => { if (['error', 'warning'].includes(message.type())) problems.push(message.text()) })
+        page.on('console', message => {
+            const text = message.text()
+            if (['error', 'warning'].includes(message.type()) && !text.includes('loseContext: context lost')) problems.push(text)
+        })
         await page.goto(`http://127.0.0.1:${server.address().port}/shaders/tests/blank.html`)
         await page.evaluate(install)
         await work({
@@ -188,7 +216,7 @@ export async function withScenePage(work) {
             async render(options) {
                 images = []
                 const sizes = await page.evaluate(options => window.sceneGi.render(options), options)
-                return sizes.map((size, i) => size && { width: size[0], height: size[1], pixels: images[i] })
+                return sizes.map((size, i) => typeof size === 'string' ? size : size && { width: size[0], height: size[1], pixels: images[i] })
             },
             async cubemap(options) {
                 images = []

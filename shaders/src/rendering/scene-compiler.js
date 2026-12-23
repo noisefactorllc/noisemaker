@@ -28,6 +28,7 @@ import {
     createReplicationPlan
 } from '../scene/replicate.js'
 import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
+import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
 import { GI_DEFAULTS, GI_KEYWORD_ORDER, GI_MODES, countGlowing } from '../scene/gi.js'
 import { MAX_EMITTERS, isAreaLight } from './gi-emitters.js'
 import { SCENE_BINDING_RANGES } from '../scene/binding-specs.js'
@@ -193,7 +194,7 @@ const SCENE_SETTING_SPEC = {
 
 /** Light keywords, by light type — `angle`/`penumbra` are spot-only. */
 const LIGHT_KEYS = {
-    directional: new Set(['type', 'color', 'intensity', 'dir']),
+    directional: new Set(['type', 'color', 'intensity', 'dir', 'shadow']),
     point: new Set(['type', 'color', 'intensity', 'pos', 'falloff']),
     spot: new Set(['type', 'color', 'intensity', 'pos', 'falloff', 'dir', 'angle', 'penumbra'])
 }
@@ -985,6 +986,17 @@ function assertNonZeroLightDir(dir, call) {
     }
 }
 
+/** Read a light's `shadow`. Whether it has a map is known when the scene compiles, so nothing animates it. */
+function lightShadow(call) {
+    const node = call.kwargs?.shadow
+    if (node === undefined) return false
+    if (isAnimationDescriptor(kw(call, 'shadow'))) throw descriptorRejection(call, 'shadow')
+    if (node.type !== 'Boolean') {
+        throw sceneError(`shadow must be true or false; found '${describePositional(node)}'`, located(node, call))
+    }
+    return node.value
+}
+
 function buildLight(call) {
     const type = kw(call, 'type') ?? 'directional'
     if (!LIGHT_TYPES.has(type)) {
@@ -1009,6 +1021,7 @@ function buildLight(call) {
         if (light.direction.every(c => typeof c === 'number')) {
             assertNonZeroLightDir(light.direction, call)
         }
+        if (lightShadow(call)) light.shadow = true
     } else {
         light.position = bindableVectorKw(call, 'pos', [0, 0, 0], 3)
         light.falloff = numberKw(call, 'falloff', 1, {
@@ -1320,8 +1333,17 @@ function addPlacement(ir, call, parent) {
         }
         item.parent = parent
     }
-    if (camera) ir.camera = item
-    else ir.lights.push(item)
+    if (camera) {
+        ir.camera = item
+        return
+    }
+    if (item.shadow && ir.lights.filter(light => light.shadow).length === MAX_SHADOWED_LIGHTS) {
+        throw sceneError(
+            `At most ${MAX_SHADOWED_LIGHTS} lights of a scene can cast shadows`,
+            located(call.kwargs.shadow, call)
+        )
+    }
+    ir.lights.push(item)
 }
 
 function findForbiddenInPart(partDecl, partsMap, seen = new Set()) {

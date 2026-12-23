@@ -3,11 +3,12 @@
 // Orchestrates the full deferred rendering frame by constructing pass objects
 // and executing them via the existing WebGL2 backend. Never calls gl.* directly.
 
-import { GBufferConfig } from './gbuffer.js'
+import { depthFormat, GBufferConfig } from './gbuffer.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
 import { INSTANCED_MESH_PROGRAM } from './mesh-instancing.js'
 import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
 import { GI_MODE } from './gi-shaders.js'
+import { castsShadow, ShadowRenderer } from './shadow-renderer.js'
 import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
 import { presentShader, tonemapPresentShader } from './post-shaders.js'
@@ -82,6 +83,8 @@ const PROBE_GBUF_TEXTURES = [
   { id: 'scene_probe_gbuf_position_emission', format: 'rgba16f' },
   { id: 'scene_probe_gbuf_depth', format: 'r32f' }
 ]
+
+const PROBE_GBUF_USAGE = Object.freeze({ usage: ['render', 'sample'] })
 
 const SCENE_PROGRAM_IDS = [
   'scene_mesh_gbuf',
@@ -362,9 +365,11 @@ const ALL_TEXTURES = [...GBUF_TEXTURES, ...PLANAR_GBUF_TEXTURES, ...WORK_TEXTURE
  * target is created with rowOrder 'top-down', which is how it holds its rows,
  * so that the backend's readPixels() returns it top row first like every other
  * target. Every other texture holds its bottom row first on both backends.
+ * `shadowed`: the depth of a G-buffer holds the shares of the lights that cast shadows as well.
  */
-function textureSpec(tex, width, height, shaderLang) {
-  const spec = { width, height, format: tex.format, usage: ['render', 'sample', 'copySrc'] }
+function textureSpec(tex, width, height, shaderLang, shadowed) {
+  const format = tex.format === 'r32f' ? depthFormat(shadowed) : tex.format
+  const spec = { width, height, format, usage: ['render', 'sample', 'copySrc'] }
   if (tex.fullscreen && shaderLang === 'wgsl') spec.rowOrder = 'top-down'
   return spec
 }
@@ -437,6 +442,10 @@ export class SceneRenderer {
     // What gi() adds, and its lighting passes. Null in a scene without gi().
     this._gi = null
     this._giLighting = null
+    // The maps of the lights that cast shadows. Null in a scene without one.
+    this._shadows = null
+    // Whether the depth of the G-buffers has room for the shares of the lights that cast shadows.
+    this._holdsShares = false
     // Settles when the frame that is being drawn ends. Null between frames.
     this._frameTurn = null
     // The caller owns the optional Gaussian view and its point resources.
@@ -655,6 +664,10 @@ export class SceneRenderer {
    * simply comes back FRAMEBUFFER_UNSUPPORTED on every frame, one console warn
    * at a time, with nothing on screen and no statement of why; a throw out of
    * initialize() surfaces through compile() where a host can report it.
+   *
+   * With shadows the depth has a second channel, which makes 32 bytes. No backend
+   * reports a budget between the two: WebGL2 measures 16, 32 or more, and WebGPU
+   * guarantees 32.
    * @private
    */
   _assertColorBudget() {
@@ -687,8 +700,9 @@ export class SceneRenderer {
     const compiledPrograms = []
     try {
       // Create G-buffer and work textures
+      this._holdsShares = false
       for (const tex of ALL_TEXTURES) {
-        this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang))
+        this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang, false))
         createdTextures.push(tex.id)
       }
       if (typeof this.backend.createCubeTexture === 'function') {
@@ -786,7 +800,7 @@ export class SceneRenderer {
     // Recreate textures at new size
     for (const tex of ALL_TEXTURES) {
       this.backend.destroyTexture(tex.id)
-      this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang))
+      this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang, this._holdsShares))
     }
   }
 
@@ -875,14 +889,18 @@ export class SceneRenderer {
     // caller starts right after us) would clobber the shared command
     // encoder mid-flight on WebGPU.
     const epoch = this._lifecycleEpoch
-    await this._ensureLightingShader(lights.length)
-    if (epoch !== this._lifecycleEpoch) return
+    const shadowed = lights.some(castsShadow)
+    if (!shadowed) {
+      await this._ensureLightingShader(lights.length)
+      if (epoch !== this._lifecycleEpoch) return
+    }
     const giNode = sceneTree.gi ?? null
-    if (!giNode) this._releaseGi()
     // At intensity 0 the frame draws as it does without gi().
     const giActive = giNode !== null && giNode.intensity > 0
+    // What an idle gi() keeps must fit its next frame.
+    if (!giNode || (!giActive && this._gi !== null && !this._gi.fits(shadowed))) this._releaseGi()
     if (giActive) {
-      await this._ensureGi(lights.length, cameraOverride === this._cubeExportCamera)
+      await this._ensureGi(lights.length, cameraOverride === this._cubeExportCamera, shadowed)
       if (epoch !== this._lifecycleEpoch) return
     }
     let hasInstancedMesh = false
@@ -892,7 +910,9 @@ export class SceneRenderer {
         break
       }
     }
-    if (hasInstancedMesh) {
+    if (shadowed) {
+      await this._ensureShadows(giActive ? 0 : Math.max(lights.length, 1), hasInstancedMesh, volumeNodes.length > 0)
+    } else if (hasInstancedMesh) {
       await this._ensureInstancedMeshShader()
     }
     if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
@@ -908,6 +928,13 @@ export class SceneRenderer {
     if (gi) {
       gi.prepare(giNode, meshNodes, materials, camera, width, height, cameraOverride === this._cubeExportCamera)
       gi.allocate()
+    }
+    if (!shadowed) this._releaseShadows()
+    this._holdShares(shadowed)
+    const shadows = shadowed ? this._shadows : null
+    if (shadows) {
+      shadows.prepare(lights, meshNodes, volumeNodes, this.meshRenderer)
+      shadows.allocate()
     }
 
     // Rewritten in place: one frame state for the life of the renderer. See
@@ -1032,7 +1059,8 @@ export class SceneRenderer {
         width,
         height,
         probeActive,
-        gi
+        gi,
+        shadows
       )
       this.backend.endFrame()
     } catch (error) {
@@ -1055,7 +1083,7 @@ export class SceneRenderer {
    * is built once (in the constructor, or by the mesh and volume renderers)
    * and rewritten in place here.
    */
-  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive, gi = null) {
+  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive, gi = null, shadows = null) {
     const reflStrength = settings.reflections ?? 1
     const aspect = width / height
     const reflector = reflStrength > 0
@@ -1082,10 +1110,13 @@ export class SceneRenderer {
     const activeViewCount = 1 +
       (planarActive ? 1 : 0) +
       (gi ? (gi.cube ? CUBE_DIRECTIONS : 1) : 0) +
+      (shadows ? shadows.count : 0) +
       (probeActive && !this._probeFrozen ? (this._probeInitialized ? 1 : CUBE_FACES.length) : 0)
 
     const emitters = gi ? gi.emitters : null
     if (gi) gi.drawMeans(frameState)
+    // First, because every G-buffer reads them.
+    if (shadows) shadows.draw(frameState, this, meshNodes, volumeNodes, materials, emitters, activeViewCount)
 
     // A frozen probe is still sampled by lighting below; it is only the
     // capture that is skipped. See beginCubemapExport().
@@ -1102,7 +1133,8 @@ export class SceneRenderer {
         sky,
         ground,
         activeViewCount,
-        gi
+        gi,
+        shadows
       )
     }
 
@@ -1117,11 +1149,10 @@ export class SceneRenderer {
     const meshPasses = this.meshRenderer.buildMeshPasses(meshNodes, materials, camera, width, height, {
       albedoFallbackTexture: 'scene_albedo_fallback',
       viewCount: activeViewCount,
+      frame: frameState.frameIndex,
       emitters
     })
-    for (const pass of meshPasses) {
-      this.backend.executePass(pass, frameState)
-    }
+    this._fill(meshPasses, frameState, shadows)
 
     // --- 1a. Volume passes ---
     // Each volume node rasterizes its bounding box into the SAME four targets
@@ -1136,9 +1167,7 @@ export class SceneRenderer {
     const volumePasses = this.volumeRenderer.buildVolumePasses(volumeNodes, materials, camera, width, height, {
       firstClear: meshPasses.length === 0
     })
-    for (const pass of volumePasses) {
-      this.backend.executePass(pass, frameState)
-    }
+    this._fill(volumePasses, frameState, shadows)
 
     // Nothing filled the G-buffer, so zero it directly — the `depth <= 0`
     // no-hit sentinel every downstream pass reads is backed by this clear.
@@ -1164,12 +1193,11 @@ export class SceneRenderer {
           clipPlane: this._clipPlane,
           cullMode: 'none',
           viewCount: activeViewCount,
+          frame: frameState.frameIndex,
           emitters
         }
       )
-      for (const pass of planarMeshPasses) {
-        this.backend.executePass(pass, frameState)
-      }
+      this._fill(planarMeshPasses, frameState, shadows)
       // Volumes are mirrored on the same terms: same camera, same targets, same
       // pass id (hence the same depth buffer), same clip plane. No excludeNode
       // — a reflector is a mesh flag, so a volume can never be the receiver.
@@ -1189,9 +1217,7 @@ export class SceneRenderer {
           firstClear: planarMeshPasses.length === 0
         }
       )
-      for (const pass of planarVolumePasses) {
-        this.backend.executePass(pass, frameState)
-      }
+      this._fill(planarVolumePasses, frameState, shadows)
       if (planarMeshPasses.length === 0 && planarVolumePasses.length === 0) {
         clearGBuffer(this.backend, PLANAR_GBUF_OUTPUTS)
       }
@@ -1249,7 +1275,8 @@ export class SceneRenderer {
         sky,
         ground,
         orthoView,
-        activeViewCount
+        activeViewCount,
+        shadows
       )
     }
 
@@ -1281,6 +1308,7 @@ export class SceneRenderer {
         parallelView(this._reflectionCamera, this._orthoMirror)
       )
       if (gi) gi.bind(planar.pass, GI_MODE.area)
+      if (shadows) shadows.light(planar.pass)
       this.backend.executePass(planar.pass, frameState)
     }
 
@@ -1311,6 +1339,7 @@ export class SceneRenderer {
       orthoView
     )
     if (gi) gi.bind(lighting.pass, GI_MODE.view)
+    if (shadows) shadows.light(lighting.pass)
     this.backend.executePass(lighting.pass, frameState)
     if (this.gaussianView) {
       if (this.gaussianView.backend !== this.backend) throw new Error('Gaussian view belongs to a different backend')
@@ -1373,28 +1402,30 @@ export class SceneRenderer {
     gi.drawBounce(frameState)
   }
 
-  _lightGuide(frameState, gi, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, orthoView, viewCount) {
+  _lightGuide(frameState, gi, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, orthoView, viewCount, shadows) {
     const { camera, width, height } = gi
     const meshPasses = this.meshRenderer.buildMeshPasses(meshNodes, materials, camera, width, height, {
       albedoFallbackTexture: 'scene_albedo_fallback',
       outputs: GUIDE_GBUF_OUTPUTS,
       passId: GUIDE_GBUFFER_PASS_ID,
       viewCount,
+      frame: frameState.frameIndex,
       emitters: gi.emitters
     })
-    for (const pass of meshPasses) this.backend.executePass(pass, frameState)
+    this._fill(meshPasses, frameState, shadows)
     const volumePasses = this.volumeRenderer.buildVolumePasses(volumeNodes, materials, camera, width, height, {
       outputs: GUIDE_GBUF_OUTPUTS,
       passId: GUIDE_GBUFFER_PASS_ID,
       firstClear: meshPasses.length === 0
     })
-    for (const pass of volumePasses) this.backend.executePass(pass, frameState)
+    this._fill(volumePasses, frameState, shadows)
     if (meshPasses.length === 0 && volumePasses.length === 0) clearGBuffer(this.backend, GUIDE_GBUF_OUTPUTS)
 
     const source = this._giLighting.source
     source.pass.inputs.u_envTexture = envTexture
     this._buildLightingUniforms(source, camera._position, lights, background, sky, ground, 0, envIntensity, 0, 0, null, null, orthoView)
     gi.bind(source.pass, GI_MODE.source)
+    if (shadows) shadows.light(source.pass)
     this.backend.executePass(source.pass, frameState)
   }
 
@@ -1414,14 +1445,14 @@ export class SceneRenderer {
     }
   }
 
-  async _ensureGi(numLights, cube) {
+  async _ensureGi(numLights, cube, shadowed) {
     if (!this._gi) {
       this._gi = new GiRenderer(this.backend, this._shaderLang)
       this._giLighting = this._createGiLighting()
     }
     const gi = this._gi
     const epoch = this._lifecycleEpoch
-    await gi.compile(this.gbufferConfig, Math.max(numLights, 1), cube, () => epoch === this._lifecycleEpoch)
+    await gi.compile(this.gbufferConfig, Math.max(numLights, 1), cube, shadowed, () => epoch === this._lifecycleEpoch)
     // Disposal in the meantime let go of this object, but not of what it compiled last.
     if (gi !== this._gi) gi.release(id => this._releaseProgram(id))
   }
@@ -1432,6 +1463,63 @@ export class SceneRenderer {
     this._gi = null
     this._giLighting = null
     gi.release(id => this._releaseProgram(id))
+  }
+
+  /**
+   * @param {number} lightCount - Lights of the lighting pass, or 0 when gi() has a pass of its own
+   * @param {boolean} copies
+   * @param {boolean} volumes
+   */
+  async _ensureShadows(lightCount, copies, volumes) {
+    this._shadows ??= new ShadowRenderer(this.backend, this._shaderLang)
+    const shadows = this._shadows
+    const epoch = this._lifecycleEpoch
+    await shadows.compile(this.gbufferConfig, { lightCount, copies, volumes }, () => epoch === this._lifecycleEpoch)
+    // Disposal in the meantime let go of this object, but not of what it compiled last.
+    if (shadows !== this._shadows) shadows.release(id => this._releaseProgram(id))
+  }
+
+  _releaseShadows() {
+    if (!this._shadows) return
+    const shadows = this._shadows
+    this._shadows = null
+    const gi = this._giLighting
+    for (const lighting of [
+      this._lightingPassState, this._planarLightingPassState, ...this._probeLightingPassStates,
+      ...(gi ? [gi.main, gi.planar, gi.source, ...gi.probes] : [])
+    ]) shadows.unlight(lighting.pass)
+    // The passes that filled a G-buffer hold its maps and programs.
+    this.meshRenderer.forgetPasses()
+    this.volumeRenderer.forgetPasses()
+    shadows.release(id => this._releaseProgram(id))
+  }
+
+  /** Run the passes that fill a G-buffer. In a scene with shadows they read the maps. */
+  _fill(passes, frameState, shadows) {
+    for (const pass of passes) {
+      if (shadows) shadows.receive(pass)
+      this.backend.executePass(pass, frameState)
+    }
+  }
+
+  /**
+   * Give the depth of the G-buffers room for the shares of the lights that cast shadows, or
+   * take it back. The guide of gi() takes care of its own target.
+   * @param {boolean} shadowed
+   */
+  _holdShares(shadowed) {
+    if (this._holdsShares === shadowed) return
+    // Until every depth stands again they fit neither.
+    this._holdsShares = null
+    const exchange = (textures, width, height, usage) => {
+      const depth = textures.find(tex => tex.format === 'r32f')
+      this.backend.destroyTexture(depth.id)
+      this.backend.createTexture(depth.id, { ...textureSpec(depth, width, height, this._shaderLang, shadowed), ...usage })
+    }
+    exchange(GBUF_TEXTURES, this._width, this._height)
+    exchange(PLANAR_GBUF_TEXTURES, this._width, this._height)
+    if (this._probeSize > 0) exchange(PROBE_GBUF_TEXTURES, this._probeSize, this._probeSize, PROBE_GBUF_USAGE)
+    this._holdsShares = shadowed
   }
 
   _prepareReflectionProbe(settings) {
@@ -1459,12 +1547,7 @@ export class SceneRenderer {
     const created = []
     try {
       for (const tex of PROBE_GBUF_TEXTURES) {
-        this.backend.createTexture(tex.id, {
-          width: size,
-          height: size,
-          format: tex.format,
-          usage: ['render', 'sample']
-        })
+        this.backend.createTexture(tex.id, { ...textureSpec(tex, size, size, this._shaderLang, this._holdsShares), ...PROBE_GBUF_USAGE })
         created.push(tex.id)
       }
       this.backend.createCubeTexture(REFLECTION_PROBE_TEXTURE, {
@@ -1501,7 +1584,7 @@ export class SceneRenderer {
    * six full faces per tile is both correct and the same cost it always was.
    * @private
    */
-  _renderReflectionProbe(frameState, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, viewCount = 1, gi = null) {
+  _renderReflectionProbe(frameState, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, viewCount = 1, gi = null, shadows = null) {
     const camera = this._probeCamera
     const position = this._probePosition
 
@@ -1524,10 +1607,11 @@ export class SceneRenderer {
           outputs: PROBE_GBUF_OUTPUTS,
           passId,
           viewCount,
+          frame: frameState.frameIndex,
           emitters: gi ? gi.emitters : null
         }
       )
-      for (const pass of meshPasses) this.backend.executePass(pass, frameState)
+      this._fill(meshPasses, frameState, shadows)
       // Volumes come along on every face. The probe primes all six and then
       // amortizes to one face per frame, so a volume costs one extra march per
       // frame at probe resolution once the cube is up.
@@ -1543,7 +1627,7 @@ export class SceneRenderer {
           firstClear: meshPasses.length === 0
         }
       )
-      for (const pass of volumePasses) this.backend.executePass(pass, frameState)
+      this._fill(volumePasses, frameState, shadows)
       if (meshPasses.length === 0 && volumePasses.length === 0) {
         clearGBuffer(this.backend, PROBE_GBUF_OUTPUTS)
       }
@@ -1567,6 +1651,7 @@ export class SceneRenderer {
         this._identityMatrix
       )
       if (gi) gi.bind(probeLighting.pass, GI_MODE.area)
+      if (shadows) shadows.light(probeLighting.pass)
       this.backend.executePass(probeLighting.pass, frameState)
     }
 
@@ -1980,11 +2065,13 @@ export class SceneRenderer {
     this._probeInitialized = false
     this._probeNextFace = 0
     this._lastLightCount = undefined
+    this._holdsShares = false
     this._filteredEnvWidth = 0
     this._filteredEnvHeight = 0
     this._filteredEnvFormat = null
     this._filteredEnvReady = false
     if (!this.backend) return
+    try { this._releaseShadows() } catch { /* best-effort cleanup */ }
     try { this._releaseGi() } catch { /* best-effort cleanup */ }
     const destroySafe = (id) => {
       try {

@@ -1421,7 +1421,7 @@ function irFor(src) {
     ['volume keyword', 'scene(volume(vol0, thresholdd: 0.5)).write(o0)',
       /Unknown keyword 'thresholdd' for volume\(\) \(expected: id, pos, rot, scale, threshold, mode\).*line/s],
     ['directional light keyword', 'scene(light(pos: [0,1,0])).write(o0)',
-      /Unknown keyword 'pos' for light\(\) \(expected: type, color, intensity, dir\).*line/s],
+      /Unknown keyword 'pos' for light\(\) \(expected: type, color, intensity, dir, shadow\).*line/s],
     ['spot light keyword', 'scene(light(type: "spot", falof: 1)).write(o0)',
       /Unknown keyword 'falof' for light\(\) \(expected: type, color, intensity, pos, falloff, dir, angle, penumbra\).*line/s],
     ['environment keyword', 'scene(environment(o1, strength: 1)).write(o0)',

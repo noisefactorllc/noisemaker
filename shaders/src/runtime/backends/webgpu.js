@@ -2175,14 +2175,16 @@ export class WebGPUBackend extends Backend {
         // through executeMRTRenderPass, which builds a correctly shaped
         // pipeline via resolveMRTRenderPipeline on first use, so the eager
         // build is skipped. Single-output programs — every 2D effect — keep
-        // it: it warms the shader before the first frame.
+        // it: it warms the shader before the first frame. A stage that writes its
+        // own depth needs a pipeline with a depth buffer, which this one is not.
         const fragmentOutputCount = countFragmentOutputs(source, fragmentEntryPoint)
+        const writesDepth = /@builtin\(\s*frag_depth\s*\)/.test(source)
 
         // Create pipeline cache for different output formats/blend modes
         const pipelineCache = new Map()
         let pipeline = null
 
-        if (fragmentOutputCount <= 1) {
+        if (fragmentOutputCount <= 1 && !writesDepth) {
             // Create initial pipeline
             //const _tBeforePipeline = performance.now()
             pipeline = this.device.createRenderPipeline({

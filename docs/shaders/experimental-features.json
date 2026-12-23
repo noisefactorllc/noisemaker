@@ -20,7 +20,7 @@
   "scene.deferred": {
     "title": "The deferred renderer",
     "does": "The renderer that draws `scene()` programs. It fills a G-buffer from the mesh hierarchy, lights it once in screen space with a Cook-Torrance BRDF, adds ambient occlusion and reflections, tonemaps, and presents into a texture the 2D pipeline then treats as an ordinary source.",
-    "limits": "One `reflector()` per scene. No cast shadows.",
+    "limits": "One `reflector()` per scene.",
     "page": {
       "label": "shader-deferred-rendering",
       "url": "https://docs.noisemaker.graphics/shaders/deferred-rendering/"
@@ -47,10 +47,19 @@
   "scene.gi": {
     "title": "Scene global illumination",
     "does": "`gi()` makes glowing meshes light the scene as area lights and gathers one bounce of diffuse light in screen space, on both backends, with the same result in every tile of an export.",
-    "limits": "Zero or one `gi()` child directly inside `scene()`; `mode` is `\"screen\"`; at most 64 area lights; no shadows; bounced light comes from surfaces in or just outside the view.",
+    "limits": "Zero or one `gi()` child directly inside `scene()`; `mode` is `\"screen\"`; at most 64 area lights, which cast no shadow; bounced light comes from surfaces in or just outside the view.",
     "page": {
       "label": "shader-scene-gi",
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-gi"
+    }
+  },
+  "scene.shadow": {
+    "title": "Cast shadows",
+    "does": "`light(shadow: true)` makes meshes and volumes block a directional light, on both backends and in every view of a scene.",
+    "limits": "At most two shadowed lights, directional only; `shadow` is a written `true` or `false`; one map of 2048 by 2048 texels for each light, fitted to the scene.",
+    "page": {
+      "label": "shader-scene-shadow",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-shadow"
     }
   },
   "scene.bindings2": {

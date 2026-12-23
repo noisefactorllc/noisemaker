@@ -5,6 +5,7 @@ import { mat4 } from '../scene/math.js'
 import {
   DEFAULT_INSTANCE_TEXTURE_ID,
   INSTANCED_MESH_PROGRAM,
+  instancedDraws,
   normalizeCullMode,
   planInstancedBatches
 } from './mesh-instancing.js'
@@ -238,15 +239,34 @@ export function isFiniteClipPlane(value) {
   return true
 }
 
+/** The box around the vertices of a packed mesh: its middle and half its size. */
+function vertexBounds({ positionData, vertexCount }) {
+  const low = [Infinity, Infinity, Infinity]
+  const high = [-Infinity, -Infinity, -Infinity]
+  for (let at = 0; at < vertexCount * 4; at += 4) {
+    for (let i = 0; i < 3; i++) {
+      const value = positionData[at + i]
+      if (value < low[i]) low[i] = value
+      if (value > high[i]) high[i] = value
+    }
+  }
+  return vertexCount > 0
+    ? { middle: low.map((v, i) => (v + high[i]) / 2), half: low.map((v, i) => (high[i] - v) / 2) }
+    : { middle: [0, 0, 0], half: [0, 0, 0] }
+}
+
 export class MeshRenderer {
   constructor(backend) {
     this.backend = backend
     this._geometryCache = new Map()   // meshType + serialized params -> { texWidth, texHeight, vertexCount, meshId }
     this._geometryKeys = new WeakMap() // meshParams object -> serialized params string
+    this._packed = new Map()          // geometry key -> { packed, bounds } that waits for its upload
     this._passStates = new Map()      // passId -> WeakMap<node, reusable pass state>
     this._instancedPassStates = new Map() // passId -> Array<reusable instanced pass state>
     this._variantStates = new Map()   // passId -> reusable { passes, viewMatrix, projMatrix }
     this._meshIdCounter = 0
+    /** The plan of the frame's copies, which its views share. */
+    this._framePlan = null
     this._instanceTextureId = DEFAULT_INSTANCE_TEXTURE_ID
     this._instanceCapacity = 0
     this._instanceBuffer = null
@@ -283,6 +303,8 @@ export class MeshRenderer {
       }
     }
     this._geometryCache.clear()
+    this._packed.clear()
+    this._framePlan = null
     this._passStates.clear()
     this._instancedPassStates.clear()
     this._variantStates.clear()
@@ -476,12 +498,44 @@ export class MeshRenderer {
     }
   }
 
+  /**
+   * Forget the reusable passes, and with them what a caller added to their inputs and
+   * uniforms. The next frame builds them again.
+   */
+  forgetPasses() {
+    this._passStates.clear()
+    this._instancedPassStates.clear()
+  }
+
+  /** Pack a geometry and take the box around its vertices. Nothing is uploaded yet. */
+  _packGeometry(prepared) {
+    let ready = this._packed.get(prepared.key)
+    if (!ready) {
+      const packed = prepared.geo.toPackedTextures(prepared.handle.texWidth, prepared.handle.texHeight)
+      ready = { packed, bounds: vertexBounds(packed) }
+      this._packed.set(prepared.key, ready)
+    }
+    return ready
+  }
+
+  /**
+   * The box of a mesh in its own axes. It uploads nothing, so copies that are
+   * refused later leave the GPU as it was.
+   * @returns {{middle: number[], half: number[]}|null}
+   */
+  getBounds(meshType, meshParams) {
+    const prepared = this._prepareGeometry(meshType, meshParams || EMPTY_MESH_PARAMS)
+    if (!prepared) return null
+    return prepared.cached ? prepared.handle.bounds : this._packGeometry(prepared).bounds
+  }
+
   _materializeGeometry(prepared) {
     if (prepared.cached) return prepared.handle
     const existing = this._geometryCache.get(prepared.key)
     if (existing) return existing
     const { texWidth, texHeight } = prepared.handle
-    const packed = prepared.geo.toPackedTextures(texWidth, texHeight)
+    const { packed, bounds } = this._packGeometry(prepared)
+    this._packed.delete(prepared.key)
     const vertexCount = packed.vertexCount
     const meshId = `scene_mesh_${this._meshIdCounter++}`
     if (this.backend) {
@@ -490,7 +544,7 @@ export class MeshRenderer {
       this.backend.uploadMeshData(meshId, packed.positionData, packed.normalData, packed.uvData,
         texWidth, texHeight, vertexCount, prepared.meshType === 'icosphere')
     }
-    const handle = { meshId, texWidth, texHeight, vertexCount }
+    const handle = { meshId, texWidth, texHeight, vertexCount, bounds }
     this._geometryCache.set(prepared.key, handle)
     return handle
   }
@@ -533,6 +587,9 @@ export class MeshRenderer {
    *   passes null and omits the input (the shader branch never samples it).
    * @param {EmitterSet|null} [opts.emitters] - The area lights of gi(). Their
    *   emission is written below 0, which only the lighting pass of gi() reads.
+   * @param {Set<object>} [opts.leaveOut] - Single meshes that this view does not draw
+   * @param {number} [opts.frame] - The frame that this view belongs to. Its views
+   *   share one plan of the copies: they pack the same rows in the same order.
    */
   buildMeshPasses(meshNodes, materials, camera, width, height, opts = {}) {
     const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
@@ -573,6 +630,8 @@ export class MeshRenderer {
     const albedoFallback = ownProp(safeOpts, 'albedoFallbackTexture') ?? null
     const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
     const excludeNode = ownProp(safeOpts, 'excludeNode')
+    const leaveOut = ownProp(safeOpts, 'leaveOut') ?? null
+    const frame = ownProp(safeOpts, 'frame')
     const viewCount = ownProp(safeOpts, 'viewCount') ?? 1
     const emitters = ownProp(safeOpts, 'emitters') ?? null
     const maxSubmittedVertices = ownProp(safeOpts, 'maxSubmittedVertices')
@@ -594,7 +653,7 @@ export class MeshRenderer {
       this.lastInstancingStats = null
       for (let i = 0; i < meshNodes.length; i++) {
         const node = meshNodes[i]
-        if (!node || node === excludeNode) continue
+        if (!node || node === excludeNode || leaveOut?.has(node)) continue
         const handle = this.getGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
         if (!handle) continue
 
@@ -665,15 +724,21 @@ export class MeshRenderer {
     // Validate and plan all instanced entries BEFORE uploading any new geometry
     // or mutating GPU instance storage so an invalid batch leaves prior GPU
     // resources and scene state untouched.
+    // Checking, inverting and packing the copies again for each view of a frame
+    // cost more than drawing them.
+    const last = this._framePlan
+    const planned = frame !== undefined && last !== null && last.frame === frame &&
+      last.meshNodes === meshNodes && last.materials === materials && last.emitters === emitters &&
+      !Array.isArray(excludeNode?.instances)
     const ordinaryNodes = []
     const instancedEntries = []
-    const preparedByKey = new Map()
+    const preparedByKey = planned ? last.preparedByKey : new Map()
 
     for (let i = 0; i < meshNodes.length; i++) {
       const node = meshNodes[i]
       if (!node || node === excludeNode) continue
       if (Array.isArray(node.instances)) {
-        if (node.instances.length === 0) continue
+        if (node.instances.length === 0 || planned) continue
         const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
         if (!prepared) continue
         if (!preparedByKey.has(prepared.key)) preparedByKey.set(prepared.key, prepared)
@@ -686,13 +751,16 @@ export class MeshRenderer {
           instances: node.instances,
           areaLights: emitters !== null ? emitters.copies(node) : undefined
         })
-      } else {
+      } else if (!leaveOut?.has(node)) {
         ordinaryNodes.push(node)
       }
     }
 
     let instancedPlan = null
-    if (instancedEntries.length > 0) {
+    if (planned) {
+      const draws = instancedDraws(last.plan.groups, cullMode, clipEnabled)
+      instancedPlan = { ...last.plan, draws, batchKeyCount: new Set(draws.map(draw => draw.batchKey)).size, dirty: false }
+    } else if (instancedEntries.length > 0) {
       instancedPlan = planInstancedBatches(instancedEntries, {
         cullMode,
         clipEnabled,
@@ -703,6 +771,7 @@ export class MeshRenderer {
         previousCount: this._lastInstanceCount,
         forceUpload: !this._instanceTextureUploaded
       })
+      this._framePlan = frame !== undefined ? { frame, meshNodes, materials, emitters, plan: instancedPlan, preparedByKey } : null
     }
 
     passes.length = 0

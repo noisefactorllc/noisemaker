@@ -1720,7 +1720,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
      * read as RED, which is their implementation colour read format; asking for
      * RGBA there is an invalid operation. The one channel expands to greyscale
      * — value in R, G and B, alpha opaque — matching WebGPUBackend.readPixels()
-     * so the two backends stay diffable.
+     * so the two backends stay diffable. RG32F (scene_gbuf_depth in a scene with
+     * shadows) is read as RG in the same way, with nothing in B.
      * @param {string} textureId
      * @returns {{width:number, height:number, data:Uint8Array}}
      */
@@ -1755,6 +1756,14 @@ ${MEDIA_DISPLAY_P3_GLSL}
                         out[i * 4] = v
                         out[i * 4 + 1] = v
                         out[i * 4 + 2] = v
+                        out[i * 4 + 3] = 255
+                    }
+                } else if (glFormat?.format === gl.RG) {
+                    const buf = new Float32Array(width * height * 2)
+                    gl.readPixels(0, 0, width, height, gl.RG, gl.FLOAT, buf)
+                    for (let i = 0; i < width * height; i++) {
+                        out[i * 4] = Math.max(0, Math.min(255, Math.round(buf[i * 2] * 255)))
+                        out[i * 4 + 1] = Math.max(0, Math.min(255, Math.round(buf[i * 2 + 1] * 255)))
                         out[i * 4 + 3] = 255
                     }
                 } else if (isFloat) {
@@ -3770,6 +3779,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 internalFormat: gl.R32F,
                 format: gl.RED,
                 type: gl.FLOAT
+            },
+            'rg32f': {
+                internalFormat: gl.RG32F,
+                format: gl.RG,
+                type: gl.FLOAT
             }
         }
 
@@ -3781,7 +3795,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
             'rgba32float': 'rgba32f',
             'r8unorm': 'r8',
             'r16float': 'r16f',
-            'r32float': 'r32f'
+            'r32float': 'r32f',
+            'rg32float': 'rg32f'
         }
 
         const canonical = typeof format === 'string' && Object.hasOwn(aliases, format)

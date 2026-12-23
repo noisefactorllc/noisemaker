@@ -2,6 +2,9 @@
 import { SceneNode, formatNodeId, hasOwnVec3Elements, ownOption } from './node.js'
 import { worldDirection, worldPoint } from './hierarchy.js'
 
+/** How many lights of a scene can cast shadows. Each of them has a depth map of its own. */
+export const MAX_SHADOWED_LIGHTS = 2
+
 export class LightNode extends SceneNode {
   constructor(options = {}) {
     const type = ownOption(options, 'type', 'point')
@@ -12,6 +15,7 @@ export class LightNode extends SceneNode {
     const falloff = ownOption(options, 'falloff')
     const angle = ownOption(options, 'angle')
     const penumbra = ownOption(options, 'penumbra')
+    const shadow = ownOption(options, 'shadow')
     super({ id: `light_${formatNodeId(type)}`, position })
     this.lightType = type
     this.color = hasOwnVec3Elements(color) ? [color[0], color[1], color[2]] : [1, 1, 1]
@@ -26,6 +30,8 @@ export class LightNode extends SceneNode {
     // degrees, so this default must match buildLight's default of 45.
     this.angle = angle != null ? angle : 45
     this.penumbra = penumbra != null ? penumbra : 0.1
+    /** Whether meshes and volumes block the light. Only a directional light can cast shadows. */
+    this.shadow = shadow === true && type === 'directional'
   }
 
   get worldPosition() {

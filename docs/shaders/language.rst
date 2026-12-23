@@ -63,6 +63,7 @@ Grammar
    SceneColor     ::= 'hsl' '(' ArgList? ')' | 'colorMix' '(' ArgList ')'  (experimental)
    CameraCall     ::= 'camera' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'
    SceneProjection ::= 'projection' ':' ( '"perspective"' | '"orthographic"' )  (experimental)
+   LightShadow    ::= 'shadow' ':' ( 'true' | 'false' )  (experimental)
    GroupCall      ::= 'group' '(' ( GroupArg ( ',' GroupArg )* ','? )? ')'
    GroupArg       ::= Kwarg | NodeChain | GroupView
    GroupView      ::= CameraCall | LightCall  (experimental)

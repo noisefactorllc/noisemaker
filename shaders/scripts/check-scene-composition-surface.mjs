@@ -121,6 +121,25 @@ const FEATURE_SPECS = Object.freeze({
             'Universal kits consuming scene DSL / deferred renderer: forward `gi` IR; no Portable v2 schema expansion (scene-only experimental feature under `scene.gi`).'
         ]
     },
+    shadow: {
+        stabilityId: 'scene.shadow',
+        sceneCalls: [],
+        grammar: ['LightShadow'],
+        nodeTypes: [],
+        modules: ['rendering/shadow-fit.js', 'rendering/shadow-renderer.js', 'rendering/shadow-shaders.js'],
+        fixtures: ['shadow-sun.dsl', 'shadow-lights.dsl', 'shadow-views.dsl', 'shadow-volume.dsl', 'shadow-bound.dsl'],
+        invalidFixtures: ['shadow-errors.dsl'],
+        portAdaptations: [
+            'Scene compiler / IR: accept a literal boolean `shadow` on directional lights only, keep `shadow: true` on the light and drop `false`. Refuse more than MAX_SHADOWED_LIGHTS at the extra light. Count one view for each in the instanced vertex budget.',
+            'Fit: take the box of each mesh from its packed vertices, each copy and each volume cube. Set aside large flat meshes that clear one another, fit the square to the rest, and round its size and its middle as ShadowView does, in 64-bit numbers. The depth range ends 192 texels behind the last box.',
+            'Renderer: draw every mesh without culling and every volume into one 2048 by 2048 map for each light, before the probe and the G-buffer, with the copies, materials and area lights of the main view. The map holds in 32 bits how far the first surface lies before the end of the range. A port that stores plain depth must treat an empty texel apart.',
+            'G-buffer shaders of meshes, copies and volumes: in a scene with a shadowed light, compare 4 by 4 texels of each map with the planes of the shading normal and of the facet, at the place that the stage draws. Write the shares of two lights beside the depth, 12 bits for each, as one whole number.',
+            'Deferred lighting shader: multiply each shadowed light by its share, in the main view, the mirrored view, probe and cubemap faces and the guide of gi().'
+        ],
+        kitAdaptations: [
+            'Universal kits consuming scene DSL / deferred renderer: forward `shadow` on lights; no Portable v2 schema expansion (scene-only experimental feature under `scene.shadow`).'
+        ]
+    },
     bindings2: {
         stabilityId: 'scene.bindings2',
         sceneCalls: [],
@@ -398,10 +417,13 @@ export function runSceneCompositionSurfaceCheck(args) {
                 continue
             }
             if (name === 'gi' && !ir.gi) errors.push(`Fixture ${fixture} lost its gi()`)
+            const shadowedLights = ir.lights.filter(light => light.shadow === true).length
+            if (name === 'shadow' && !shadowedLights) errors.push(`Fixture ${fixture} lost its shadowed light`)
             fixtureResults.push({
                 fixture,
                 ok: true,
                 ...(name === 'gi' && { gi: ir.gi ?? null }),
+                ...(name === 'shadow' && { shadowedLights }),
                 fogMode: ir.fog?.mode ?? null,
                 fogDistance: ir.fog?.distance ?? null
             })

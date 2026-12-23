@@ -977,7 +977,7 @@ Each backend resolves format names independently. There is no capability
 negotiation or precision-downgrade policy.
 
 * WebGL recognizes ``rgba8``, ``rgba16f``, ``rgba32f``, ``r8``, ``r16f``,
-  and ``r32f``. Any other name falls back to the ``rgba8`` descriptor.
+  ``r32f``, and ``rg32f``. Any other name falls back to the ``rgba8`` descriptor.
 * WebGPU maps those compact names to their WebGPU equivalents. It recognizes
   the corresponding WebGPU-format spellings plus ``bgra8unorm``. It passes
   any other non-empty format string through unchanged. An omitted format

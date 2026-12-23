@@ -13,8 +13,10 @@
 
 import { CameraNode } from '../scene/camera.js'
 import { mat4 } from '../scene/linalg.js'
+import { depthFormat } from './gbuffer.js'
 import { EmitterSet, EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
 import { GI_MODE, giCubeGatherShader, giFilterShader, giGatherShader, giKeepShader, giMeanShader } from './gi-shaders.js'
+import { OwnPrograms } from './own-programs.js'
 
 /** How much wider and higher the guide is than the frame. */
 const MARGIN = 1.25
@@ -113,10 +115,13 @@ export class GiRenderer {
     this._size = [0, 0]
     /** Whether the frame is a face of a cubemap export. */
     this.cube = false
+    /** Whether the depth holds the shares of lights that cast shadows: what a frame wants, and what the guide has. */
+    this.shadowed = false
+    this._guideShadowed = false
     this._cubeWidth = 0
     this._axes = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
     this._extent = 1
-    this._programs = new Map()
+    this._programs = new OwnPrograms(backend)
     this._hasTables = false
     this._intensity = 0
 
@@ -265,12 +270,13 @@ export class GiRenderer {
    * @param {GBufferConfig} config
    * @param {number} lightCount
    * @param {boolean} cube - Whether the frame is a face of a cubemap export
+   * @param {boolean} shadowed - Whether a light casts shadows
    * @param {() => boolean} live - Whether the owner still wants them
    */
-  async compile(config, lightCount, cube, live) {
+  async compile(config, lightCount, cube, shadowed, live) {
     const lang = this._shaderLang
     const programs = [
-      [this.lightingProgram, lightCount, () => config.getDeferredLightingShader(lang, lightCount, true)],
+      [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, true, shadowed)],
       cube
         ? [this._names.cube, 0, () => giCubeGatherShader(lang)]
         : [this._names.gather, 0, () => giGatherShader(lang)],
@@ -279,25 +285,38 @@ export class GiRenderer {
       [this._names.mean, 0, () => giMeanShader(lang)]
     ]
     for (const [id, version, source] of programs) {
-      if (this._programs.get(id) === version) continue
+      if (this._programs.has(id, version)) continue
       if (!live()) return
-      await this.backend.compileProgram(id, { fragment: source(), perBindingUniforms: true })
-      this._programs.set(id, version)
+      await this._programs.compile(id, { fragment: source(), perBindingUniforms: true }, version)
     }
+    this.shadowed = shadowed
+  }
+
+  /** Whether the programs and the guide that an idle gi() keeps fit a frame with or without shadows. */
+  fits(shadowed) {
+    return this.shadowed === shadowed && this._guideShadowed === shadowed
   }
 
   /** Create the textures of this frame and send its area lights. */
   allocate() {
     const [width, height] = this._size
-    if (width !== this.width || height !== this.height) {
-      this._releaseGuide()
+    const sized = width === this.width && height === this.height
+    if (!sized || this.shadowed !== this._guideShadowed) {
+      if (!sized) this._releaseGuide()
       this.width = width
       this.height = height
-      for (const [id, format] of GUIDE_TEXTURES) {
+      // Until its depth stands again the guide fits neither.
+      this._guideShadowed = null
+      for (const [id, type] of GUIDE_TEXTURES) {
+        // Only the depth changes with the shadows.
+        if (sized && type !== 'r32f') continue
+        if (sized) this.backend.destroyTexture(id)
+        const format = type === 'r32f' ? depthFormat(this.shadowed) : type
         const spec = { width, height, format, usage: ['render', 'sample', 'copySrc'] }
         if (this._shaderLang === 'wgsl' && format === 'rgba32f') spec.rowOrder = 'top-down'
         this.backend.createTexture(id, spec)
       }
+      this._guideShadowed = this.shadowed
     }
     if (this.cube) {
       if (this._cubeWidth === 0) {
@@ -397,8 +416,7 @@ export class GiRenderer {
       this.backend.destroyTexture(EMITTER_TEXTURE)
       this._hasTables = false
     }
-    for (const id of this._programs.keys()) releaseProgram(id)
-    this._programs.clear()
+    this._programs.release(releaseProgram)
     this.emitters.clear()
   }
 }

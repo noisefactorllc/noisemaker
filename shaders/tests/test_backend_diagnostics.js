@@ -445,7 +445,7 @@ test('WebGL2 resolves the WebGPU spellings of supported formats without a fallba
     try {
         const pairs = [
             ['rgba8unorm', 'rgba8'], ['rgba16float', 'rgba16f'], ['rgba32float', 'rgba32f'],
-            ['r8unorm', 'r8'], ['r16float', 'r16f'], ['r32float', 'r32f'],
+            ['r8unorm', 'r8'], ['r16float', 'r16f'], ['r32float', 'r32f'], ['rg32float', 'rg32f'],
         ]
         for (const [alias, canonical] of pairs) {
             assert.deepEqual(backend.resolveFormat(alias), backend.resolveFormat(canonical), alias)

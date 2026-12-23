@@ -1,0 +1,317 @@
+// shaders/src/rendering/shadow-renderer.js
+/**
+ * What the scene renderer adds for lights that cast shadows: one depth map for each
+ * of them, drawn from the light, and what the programs of a G-buffer need to read it.
+ *
+ * A map follows from the scene of the frame alone. It does not depend on the camera,
+ * so the main view, a tile, a mirrored view, a probe or cube face and the guide of
+ * gi() all read the same one, in the same way. Nothing here depends on an earlier frame.
+ */
+
+import { CameraNode } from '../scene/camera.js'
+import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
+import { INSTANCED_MESH_PROGRAM } from './mesh-instancing.js'
+import { OwnPrograms } from './own-programs.js'
+import { CasterBoxes, SHADOW_MAP_SIZE, ShadowView } from './shadow-fit.js'
+import { shadowDepthShader } from './shadow-shaders.js'
+import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
+
+/**
+ * The distance from a light's camera to the front of its map, as a share of the depth range.
+ * A fixed distance would cost a very small scene the digits of its depth.
+ */
+const BEFORE = 2 ** -10
+
+/** The programs of a scene without shadows. */
+const MESH_PROGRAM = 'scene_mesh_gbuf'
+const VOLUME_PROGRAM = 'scene_volume_gbuf'
+const LIGHTING_PROGRAM = 'scene_lighting'
+
+const mapTexture = slot => `scene_shadow_map_${slot}`
+const SLOTS = Object.freeze(Array.from({ length: MAX_SHADOWED_LIGHTS }, (_, slot) => Object.freeze({
+  texture: mapTexture(slot),
+  outputs: Object.freeze({ color: mapTexture(slot) }),
+  passId: `scene_shadow_pass_${slot}`,
+  side: `u_shadowSide${slot}`,
+  over: `u_shadowOver${slot}`,
+  depth: `u_shadowDepth${slot}`,
+  from: `u_shadowFrom${slot}`,
+  map: `u_shadowMap${slot}`,
+  input: `u_shadowTexture${slot}`
+})))
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+/** Whether a light asks for shadows. */
+export function castsShadow(light) {
+  return Boolean(light) && light.shadow === true && light.lightType === 'directional'
+}
+
+/** A camera that looks through the square of a map. */
+class LightCamera extends CameraNode {
+  constructor(id) {
+    super({ id })
+    this.projection = 'orthographic'
+  }
+
+  getViewMatrix() {
+    return this._viewMatrix
+  }
+
+  /** Take the place of a fitted view. */
+  look({ right, up, forward, middle, near, half, range }) {
+    const matrix = this._viewMatrix
+    const before = range * BEFORE
+    for (let i = 0; i < 3; i++) {
+      matrix[i * 4] = right[i]
+      matrix[i * 4 + 1] = up[i]
+      matrix[i * 4 + 2] = -forward[i]
+      matrix[i * 4 + 3] = 0
+      this._position[i] = right[i] * middle[0] + up[i] * middle[1] + forward[i] * (near - before)
+    }
+    matrix[12] = -middle[0]
+    matrix[13] = -middle[1]
+    matrix[14] = near - before
+    matrix[15] = 1
+    this.orthoHeight = 2 * half
+    this.near = before
+    this.far = before + range
+  }
+}
+
+let generations = 0
+
+export class ShadowRenderer {
+  constructor(backend, shaderLang) {
+    this.backend = backend
+    this._shaderLang = shaderLang
+    // A compile can end after its renderer is released. With names of its own it
+    // cannot touch the programs of the next one.
+    const own = name => `scene_shadow_${name}@${generation}`
+    const generation = ++generations
+    /** The programs that draw a map. */
+    this._casters = { mesh: own('mesh'), copies: own('copies'), volume: own('volume') }
+    /** The programs that fill a G-buffer and read the maps, by the ordinary ones that they stand in for. */
+    this._receivers = new Map([
+      [MESH_PROGRAM, own('receiver_mesh')],
+      [INSTANCED_MESH_PROGRAM, own('receiver_copies')],
+      [VOLUME_PROGRAM, own('receiver_volume')]
+    ])
+    this._lightingProgram = own('lighting')
+    /** What is compiled. The version of the lighting program is its number of lights. */
+    this._programs = new OwnPrograms(backend)
+    this._boxes = new CasterBoxes()
+    this._maps = SLOTS.map(slot => ({
+      slot,
+      view: new ShadowView(),
+      camera: new LightCamera(`__${slot.texture}_camera__`),
+      created: false,
+      // What the shaders read of it, in one block for all passes of a frame.
+      side: [0, 0, 0, 0],
+      over: [0, 0, 0, 0],
+      depth: [0, 0, 0, 0],
+      from: [0, 0, 0, 0],
+      read: [0, 0, 0, 0]
+    }))
+    /** The maps of the frame. */
+    this.count = 0
+    /** The light of each map, or -1. */
+    this._lights = [-1, -1]
+    this._direction = [0, 0, 0]
+  }
+
+  /**
+   * Compile what a frame needs: the programs that draw a map, those that read it while
+   * they fill a G-buffer, and the lighting. Await it before the frame opens.
+   * @param {GBufferConfig} config
+   * @param {{lightCount: number, copies: boolean, volumes: boolean}} needs - lightCount is 0
+   *   when the frame lights with a program of gi()
+   * @param {() => boolean} live - Whether the owner still wants them
+   */
+  async compile(config, { lightCount, copies, volumes }, live) {
+    const lang = this._shaderLang
+    const wgsl = lang === 'wgsl'
+    const volume = options => wgsl ? volumeFragmentWGSL(options) : volumeFragmentGLSL(options)
+    const casters = this._casters
+    const map = { outputFormat: 'rg32f' }
+    const programs = [
+      [casters.mesh, true, () => config.getMeshVertexShader(lang), () => shadowDepthShader(lang), map],
+      [casters.copies, copies, () => config.getInstancedMeshVertexShader(lang), () => shadowDepthShader(lang), map],
+      [casters.volume, volumes, () => config.getMeshVertexShader(lang), () => volume({ depthOnly: true }), map],
+      [this._receivers.get(MESH_PROGRAM), true, () => config.getMeshVertexShader(lang, true), () => config.getMeshFragmentShader(lang, true)],
+      [this._receivers.get(INSTANCED_MESH_PROGRAM), copies, () => config.getInstancedMeshVertexShader(lang, true), () => config.getInstancedMeshFragmentShader(lang, true)],
+      [this._receivers.get(VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true })]
+    ]
+    for (const [id, needed, vertex, fragment, output] of programs) {
+      if (!needed || this._programs.has(id)) continue
+      if (!live()) return
+      await this._programs.compile(id, wgsl
+        ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
+        : { vertex: vertex(), fragment: fragment() })
+    }
+    if (lightCount === 0 || this._programs.has(this._lightingProgram, lightCount) || !live()) return
+    await this._programs.compile(this._lightingProgram, {
+      fragment: config.getDeferredLightingShader(lang, lightCount, false, true),
+      perBindingUniforms: true
+    }, lightCount)
+  }
+
+  /**
+   * Fit a map to each light of the frame that casts a shadow.
+   *
+   * The first lights that ask for a shadow get one. A program cannot ask for more, but a
+   * host can. A light without intensity, or one before which no mesh can shadow another
+   * point, has no map in this frame. It shines everywhere.
+   * @param {LightNode[]} lights
+   * @param {object[]} meshNodes
+   * @param {object[]} volumeNodes
+   * @param {MeshRenderer} meshRenderer
+   */
+  prepare(lights, meshNodes, volumeNodes, meshRenderer) {
+    this.count = 0
+    let asked = 0
+    let collected = false
+    for (let i = 0; i < lights.length && asked < MAX_SHADOWED_LIGHTS; i++) {
+      const light = lights[i]
+      if (!castsShadow(light)) continue
+      asked++
+      if (!(light.intensity > 0)) continue
+      const direction = light.worldDirection ?? light.direction
+      const length = Math.hypot(direction[0], direction[1], direction[2])
+      if (!(length > 0) || !Number.isFinite(length)) continue
+      if (!collected) {
+        this._boxes.collect(meshNodes, volumeNodes, node => meshRenderer.getBounds(node.meshType, node.meshParams))
+        collected = true
+      }
+      for (let k = 0; k < 3; k++) this._direction[k] = direction[k] / length
+      const map = this._maps[this.count]
+      if (!map.view.fit(this._direction, this._boxes)) continue
+      map.camera.look(map.view)
+      this._lights[this.count++] = i
+    }
+    for (let i = 0; i < MAX_SHADOWED_LIGHTS; i++) this._describe(this._maps[i], i < this.count)
+    this._lights.fill(-1, this.count)
+  }
+
+  /** Write what the shaders read of a map. */
+  _describe({ view, side, over, depth, from, read }, used) {
+    // A map without a light is never read.
+    read[0] = used ? 1 : 0
+    read[1] = used ? view.texel : 1
+    read[2] = used ? view.range : 1
+    read[3] = used ? view.widest : 1
+    for (let k = 0; k < 3; k++) {
+      side[k] = used ? view.right[k] : 0
+      over[k] = used ? view.up[k] : 0
+      depth[k] = used ? view.forward[k] : 0
+      // A point near the middle, as a shader holds it. Places are taken from there, so
+      // that the numbers stay small far from the origin.
+      from[k] = used
+        ? Math.fround(view.right[k] * view.middle[0] + view.up[k] * view.middle[1] + view.forward[k] * (view.near + view.range / 2))
+        : 0
+    }
+    from[3] = used ? view.rounding : 0
+    side[3] = used ? dot(view.right, from) - view.middle[0] : 0
+    over[3] = used ? dot(view.up, from) - view.middle[1] : 0
+    // Depth counts from the end of the range, as the map does.
+    depth[3] = used ? dot(view.forward, from) - view.near - view.range : 0
+  }
+
+  /** Create the textures of this frame's maps. */
+  allocate() {
+    for (let i = 0; i < this.count; i++) {
+      const map = this._maps[i]
+      if (map.created) continue
+      this.backend.createTexture(map.slot.texture, {
+        width: SHADOW_MAP_SIZE,
+        height: SHADOW_MAP_SIZE,
+        format: 'rg32f',
+        usage: ['render', 'sample', 'copySrc']
+      })
+      map.created = true
+    }
+  }
+
+  /**
+   * Draw the maps of the frame.
+   *
+   * The copies, materials and area lights are those of every other view of the frame.
+   * So all views share one table of copies. WebGPU uploads it at once and draws from
+   * it at the end of the frame.
+   */
+  draw(frameState, { meshRenderer, volumeRenderer }, meshNodes, volumeNodes, materials, emitters, viewCount) {
+    for (let i = 0; i < this.count; i++) {
+      const { slot, view, camera } = this._maps[i]
+      const meshPasses = meshRenderer.buildMeshPasses(meshNodes, materials, camera, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, {
+        albedoFallbackTexture: 'scene_albedo_fallback',
+        outputs: slot.outputs,
+        passId: slot.passId,
+        // Both sides of a face block the light.
+        cullMode: 'none',
+        leaveOut: view.idle,
+        viewCount,
+        frame: frameState.frameIndex,
+        emitters
+      })
+      for (const pass of meshPasses) {
+        pass.uniforms.u_shadowScale = view.range / view.texel
+        this._drawPass(pass, pass.instanceCount === undefined ? this._casters.mesh : this._casters.copies, frameState)
+      }
+      const volumePasses = volumeRenderer.buildVolumePasses(volumeNodes, materials, camera, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, {
+        outputs: slot.outputs,
+        passId: slot.passId,
+        firstClear: meshPasses.length === 0
+      })
+      for (const pass of volumePasses) this._drawPass(pass, this._casters.volume, frameState)
+    }
+  }
+
+  _drawPass(pass, program, frameState) {
+    pass.program = program
+    pass.drawBuffers = 1
+    this.backend.executePass(pass, frameState)
+  }
+
+  /**
+   * Give a pass that fills a G-buffer the maps of the frame, and the program that reads them.
+   * @param {object} pass - Pass descriptor
+   */
+  receive(pass) {
+    const { inputs, uniforms } = pass
+    pass.program = this._receivers.get(pass.program) ?? pass.program
+    for (let i = 0; i < MAX_SHADOWED_LIGHTS; i++) {
+      const { slot, side, over, depth, from, read } = this._maps[i]
+      uniforms[slot.side] = side
+      uniforms[slot.over] = over
+      uniforms[slot.depth] = depth
+      uniforms[slot.from] = from
+      uniforms[slot.map] = read
+      inputs[slot.input] = i < this.count ? slot.texture : 'scene_albedo_fallback'
+    }
+  }
+
+  /** Tell a lighting pass which lights the shares in the G-buffer belong to. gi() has a program of its own. */
+  light(pass) {
+    if (pass.program === LIGHTING_PROGRAM) pass.program = this._lightingProgram
+    pass.uniforms.u_shadowLights = this._lights
+  }
+
+  /** Take back what light() gave to a lighting pass. */
+  unlight(pass) {
+    if (pass.program === this._lightingProgram) pass.program = LIGHTING_PROGRAM
+    delete pass.uniforms.u_shadowLights
+  }
+
+  /**
+   * Release every texture and program.
+   * @param {(id: string) => void} releaseProgram
+   */
+  release(releaseProgram) {
+    for (const map of this._maps) {
+      if (map.created) this.backend.destroyTexture(map.slot.texture)
+      map.created = false
+    }
+    this.count = 0
+    this._programs.release(releaseProgram)
+  }
+}
