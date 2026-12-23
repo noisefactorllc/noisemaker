@@ -23,7 +23,7 @@ try {
         const gl = document.querySelector('canvas').getContext('webgl2')
         if (!gl) throw new Error('WebGL2 is required')
         const backend = new WebGL2Backend(gl)
-        backend.compileProgram('mesh', {
+        await backend.compileProgram('mesh', {
             vertex: `#version 300 es
                 void main() {
                     vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));

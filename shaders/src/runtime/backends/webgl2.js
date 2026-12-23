@@ -200,6 +200,39 @@ function stripGlslVersionDirective(source) {
     return source
 }
 
+// A renderer can replace its backend while retaining the same canvas.
+// All pending links must finish before any owner can lose that context.
+const linkQueues = new WeakMap()
+
+// On ANGLE, deleting a program during a link can block every context on
+// the GPU process. Keep only the handles and their original context alive.
+function retireLinks(gl, status, queue) {
+    const { links } = queue
+    if (gl.isContextLost?.()) {
+        links.clear()
+        queue.lose = null
+        return
+    }
+    for (const entry of links) {
+        const done = gl.getProgramParameter(entry.program, status)
+        if (done === false) continue
+        links.delete(entry)
+        if (done === null) {
+            // Invalid handles after restoration. Never lose the new context.
+            queue.lose = null
+            continue
+        }
+        gl.deleteShader(entry.fragShader)
+        gl.deleteShader(entry.vertShader)
+        gl.deleteProgram(entry.program)
+    }
+    if (links.size) setTimeout(retireLinks, 100, gl, status, queue)
+    else if (queue.lose) {
+        queue.lose.loseContext()
+        queue.lose = null
+    }
+}
+
 export class WebGL2Backend extends Backend {
     /**
      * @param {WebGL2RenderingContext} context
@@ -243,7 +276,11 @@ export class WebGL2Backend extends Backend {
         this.fullscreenVBO = null
         this.defaultTexture = null
         this.presentProgram = null
-        this._retainedPrograms = null
+        this._linkBatches = new Set()
+        this._retiring = linkQueues.get(context) ?? { links: new Set(), lose: null }
+        this._retiring.lose = null
+        linkQueues.set(context, this._retiring)
+        this._builtPrograms = new Set()
         this._programCache = new Map() // compiledProgram -> cacheKey (LRU order)
         this.maxTextureUnits = 16
         // Frames remaining with per-pass GL error checking armed (see
@@ -334,6 +371,7 @@ export class WebGL2Backend extends Backend {
         const colorBufferFloat = !!gl.getExtension('EXT_color_buffer_float')
         const floatLinear = !!gl.getExtension('OES_texture_float_linear')
         const floatBlend = !!gl.getExtension('EXT_float_blend')
+        this._parallelCompile = gl.getExtension('KHR_parallel_shader_compile')
 
         if (!colorBufferFloat) {
             console.warn('[WebGL2] EXT_color_buffer_float not supported - float texture rendering may fail')
@@ -2213,6 +2251,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     recycleProgram(program) {
         const gl = this.gl
         if (!gl || !program) return
+        this._builtPrograms.delete(program)
         if (this._programCache.has(program)) return
         if (this.isContextLost || gl.isContextLost?.() || !program.handle || !program._cacheKey) {
             this.releaseProgram(program)
@@ -2236,6 +2275,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     releaseProgram(program) {
         const gl = this.gl
         if (!gl || !program) return
+        this._builtPrograms.delete(program)
         this._programCache.delete(program)
         if (Array.isArray(program.uniformBlocks)) {
             for (const block of program.uniformBlocks) {
@@ -2251,12 +2291,110 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
     }
 
+    assertDeviceAlive() {
+        if (this._buildLoss) throw this._buildLoss
+        if (this.isContextLost || this.gl?.isContextLost?.()) {
+            throw new Error('WebGL2 context lost during program build')
+        }
+    }
+
+    cancelBuilds(error) {
+        this._buildLoss = error
+        for (const links of this._linkBatches) {
+            clearTimeout(links.timer)
+            links.reject(error)
+        }
+        this._linkBatches.clear()
+    }
+
+    beginBuild() {
+        return { jobs: [] }
+    }
+
+    // Submit all sources before querying any of them. A bad edit must not
+    // wait for the driver's (much slower) link of an unrelated program.
+    _linkPrograms(batch, job) {
+        batch.jobs.push(job)
+        if (batch.ready) return batch.ready
+
+        const gl = this.gl
+        const status = this._parallelCompile?.COMPLETION_STATUS_KHR
+        this._linkBatches.add(batch)
+        batch.ready = new Promise((resolve, reject) => {
+            batch.reject = error => {
+                // Transfer ownership before destroy() can lose the context.
+                // Promise rejection handlers would run one turn too late.
+                if (batch.linking?.size) {
+                    const queue = this._retiring
+                    if (!queue.links.size) setTimeout(retireLinks, 100, gl, status, queue)
+                    for (const { program, vertShader, fragShader } of batch.jobs) {
+                        if (batch.linking.has(program)) queue.links.add({ program, vertShader, fragShader })
+                    }
+                }
+                reject(error)
+            }
+            let shaders = true
+            let pending
+            const poll = () => {
+                if (!this._linkBatches.has(batch)) return
+                try {
+                    this.assertDeviceAlive()
+                    if (batch.failure) throw batch.failure
+                    if (status !== undefined) {
+                        pending ??= new Set(batch.jobs.flatMap(j => [j.vertShader, j.fragShader]))
+                        for (const handle of pending) {
+                            const done = shaders
+                                ? gl.getShaderParameter(handle, status)
+                                : gl.getProgramParameter(handle, status)
+                            // A loss and restore can both happen between polls.
+                            if (done === null) throw new Error('WebGL2 context lost during program build')
+                            // Completion queries can cross the process boundary.
+                            // One unfinished handle is enough to defer the batch.
+                            if (!done) break
+                            pending.delete(handle)
+                        }
+                        if (pending.size) {
+                            batch.timer = setTimeout(poll, shaders ? 4 : 10)
+                            return
+                        }
+                    }
+                    if (shaders) {
+                        for (const j of batch.jobs) {
+                            this._checkShader(j.vertShader, j.vsSource, j.id)
+                            this._checkShader(j.fragShader, j.source, j.id)
+                        }
+                        shaders = false
+                        if (status !== undefined) batch.linking = pending
+                        for (const j of batch.jobs) {
+                            gl.linkProgram(j.program)
+                            batch.linking?.add(j.program)
+                        }
+                        if (status !== undefined) {
+                            poll()
+                            return
+                        }
+                    }
+                    this._linkBatches.delete(batch)
+                    resolve()
+                } catch (error) {
+                    this._linkBatches.delete(batch)
+                    batch.reject(error)
+                }
+            }
+            // The graph submits its batch synchronously. Poll immediately
+            // afterwards, even if timers are throttled in a background tab.
+            queueMicrotask(poll)
+        })
+        return batch.ready
+    }
+
     async compileProgram(id, spec) {
         const program = await this.buildProgram(id, spec)
+        this.assertDeviceAlive()
         const previous = this.programs.get(id)
         this.prepareProgram(program, spec)
         this.programs.set(id, program)
-        if (previous && previous !== program && !this._retainedPrograms?.has(previous)) {
+        if (previous && previous !== program) {
             this.releaseProgram(previous)
         }
         return program
@@ -2268,26 +2406,30 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     prepareProgram(program, spec) {
+        this._builtPrograms.delete(program)
         program._fromCache = false
         this._refreshProgramUniformLayouts(program, spec.uniformLayout)
         this.glErrorCheckFrames = GL_ERROR_CHECK_FRAMES
         this._glCheckThisFrame = true
     }
 
-    async buildProgram(id, spec) {
+    async buildProgram(id, spec, batch = this.beginBuild()) {
+        this.assertDeviceAlive()
         const gl = this.gl
         const programSpec = spec && typeof spec === 'object' ? spec : {}
 
         // Check for missing shader source
         const rawSource = programSpec.source || programSpec.glsl || programSpec.fragment
         if (!rawSource) {
-            throw new ShaderDiagnostic({
+            const fault = new ShaderDiagnostic({
                 code: 'ERR_SHADER_MISSING',
                 backend: 'webgl2',
                 stage: 'missing-source',
                 program: id,
                 detail: `Shader source missing for program '${id}'. You may need to regenerate the shader manifest.`
             })
+            batch.failure ??= fault
+            throw fault
         }
 
         // Inject defines
@@ -2309,6 +2451,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             }
             const cached = this._takeCachedProgram(cacheKey)
             if (cached) {
+                this._builtPrograms.add(cached)
                 return cached
             }
         }
@@ -2319,10 +2462,10 @@ ${MEDIA_DISPLAY_P3_GLSL}
         let uniformBlocks = null
 
         try {
-            vertShader = this.compileShader(gl.VERTEX_SHADER, vsSource)
+            vertShader = this.compileShader(gl.VERTEX_SHADER, vsSource, false)
 
             // Compile fragment shader
-            fragShader = this.compileShader(gl.FRAGMENT_SHADER, source)
+            fragShader = this.compileShader(gl.FRAGMENT_SHADER, source, false)
 
             // Link program
             program = gl.createProgram()
@@ -2336,7 +2479,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 gl.bindAttribLocation(program, 0, 'a_position')
             }
 
-            gl.linkProgram(program)
+            await this._linkPrograms(batch, { program, id, vertShader, vsSource, fragShader, source })
+            this.assertDeviceAlive()
 
             if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
                 const log = gl.getProgramInfoLog(program)
@@ -2374,65 +2518,58 @@ ${MEDIA_DISPLAY_P3_GLSL}
             program = null
             uniformBlocks = null
 
+            this._builtPrograms.add(compiledProgram)
             return compiledProgram
         } catch (error) {
-            if (fragShader) gl.deleteShader(fragShader)
-            if (vertShader) gl.deleteShader(vertShader)
+            batch.failure ??= error
+            if (!batch.linking?.has(program)) {
+                if (fragShader) gl.deleteShader(fragShader)
+                if (vertShader) gl.deleteShader(vertShader)
+                if (program) gl.deleteProgram(program)
+            }
             if (Array.isArray(uniformBlocks)) {
                 for (const block of uniformBlocks) {
                     if (block?.buffer) gl.deleteBuffer(block.buffer)
                 }
             }
-            if (program) gl.deleteProgram(program)
             throw error
         }
     }
 
-    compileShader(type, source) {
+    compileShader(type, source, check = true) {
         const gl = this.gl
-        let shader = gl.createShader(type)
-        if (shader === null) {
-            throw new Error('Failed to create shader')
-        }
-
+        const shader = gl.createShader(type)
+        if (shader === null) throw new Error('Failed to create shader')
         try {
             gl.shaderSource(shader, source)
             gl.compileShader(shader)
-
-            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-                const log = gl.getShaderInfoLog(shader)
-                console.error('[GLSL compile error]', log)
-                console.error('[GLSL source]', source)
-                const failedShader = shader
-                shader = null
-                if (failedShader) {
-                    try {
-                        gl.deleteShader(failedShader)
-                    } catch {
-                        // Preserve compile diagnostic.
-                    }
-                }
-                throw new ShaderDiagnostic({
-                    code: 'ERR_SHADER_COMPILE',
-                    backend: 'webgl2',
-                    stage: 'compile',
-                    detail: log,
-                    messages: parseGLSLInfoLog(log),
-                    source
-                })
-            }
-
+            if (check) this._checkShader(shader, source)
             return shader
         } catch (error) {
-            if (shader) {
-                try {
-                    gl.deleteShader(shader)
-                } catch {
-                    // Preserve original shader compilation error.
-                }
+            try {
+                gl.deleteShader(shader)
+            } catch {
+                // Preserve the compilation diagnostic.
             }
             throw error
         }
+    }
+
+    _checkShader(shader, source, program) {
+        const gl = this.gl
+        if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return
+        const log = gl.getShaderInfoLog(shader)
+        console.error('[GLSL compile error]', log)
+        console.error('[GLSL source]', source)
+        throw new ShaderDiagnostic({
+            code: 'ERR_SHADER_COMPILE',
+            backend: 'webgl2',
+            stage: 'compile',
+            program,
+            detail: log,
+            messages: parseGLSLInfoLog(log),
+            source
+        })
     }
 
     injectDefines(source, defines) {
@@ -3627,6 +3764,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     }
 
     destroy(options = {}) {
+        this.cancelBuilds(new Error('WebGL2 backend disposed during program build'))
         // First, so that a teardown step that throws cannot leave the display
         // listener attached.
         this.releaseColorOutput()
@@ -3652,12 +3790,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             this.releaseProgram(program)
         }
         this.programs.clear()
-        if (this._retainedPrograms) {
-            for (const program of this._retainedPrograms) {
-                this.releaseProgram(program)
-            }
-            this._retainedPrograms = null
-        }
+        for (const program of this._builtPrograms) this.releaseProgram(program)
         for (const program of Array.from(this._programCache.keys())) {
             this.releaseProgram(program)
         }
@@ -3741,7 +3874,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
         if (loseContext) {
             const loseCtx = gl.getExtension('WEBGL_lose_context')
             if (loseCtx) {
-                loseCtx.loseContext()
+                if (this._retiring.links.size) this._retiring.lose = loseCtx
+                else loseCtx.loseContext()
             }
         }
 

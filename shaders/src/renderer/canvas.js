@@ -2863,7 +2863,6 @@ export class CanvasRenderer {
                 const backend = compilationPipeline.backend
                 const backendPrograms = backend?.programs
                 const acceptedPrograms = backendPrograms instanceof Map ? graphPrograms(backendPrograms) : null
-                const retainedPrograms = acceptedPrograms && backend ? new Set(acceptedPrograms.values()) : null
                 const releaseReplacedAccepted = ({ recycle = false } = {}) => {
                     if (!acceptedPrograms || !backendPrograms) return
                     for (const [id, program] of acceptedPrograms) {
@@ -2876,7 +2875,6 @@ export class CanvasRenderer {
                         }
                     }
                 }
-                if (retainedPrograms) backend._retainedPrograms = retainedPrograms
                 const closeForTakeover = async () => {
                     // Close admission first. A slow simulation might otherwise
                     // add another frame every time the queue drains.
@@ -2885,30 +2883,24 @@ export class CanvasRenderer {
                     if (this._sceneRenderPending) await this._sceneRenderPending
                 }
                 let swapped = false
-                try {
-                    if (newGraph) {
-                        const current = () => this._isLifecycleCurrent(lifecycleGeneration) && this._pipeline === compilationPipeline
-                        await compilationPipeline.compilePrograms(newGraph, async install => {
-                            if (!current()) return
-                            await closeForTakeover()
-                            if (!current()) return
+                if (newGraph) {
+                    const current = () => this._isLifecycleCurrent(lifecycleGeneration) && this._pipeline === compilationPipeline
+                    await compilationPipeline.compilePrograms(newGraph, async install => {
+                        if (!current()) return
+                        await closeForTakeover()
+                        if (!current()) return
 
-                            install()
-                            swapped = swapGraph(compilationPipeline, newGraph)
-                            if (swapped) {
-                                releaseReplacedAccepted({ recycle: true })
-                                this._commitCurrentScope(scope, scopeRecord)
-                            } else {
-                                if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
-                                if (compilationPipeline.swapRefusal) throw compilationPipeline.swapRefusal
-                            }
-                        })
-                        if (!current()) return null
-                    }
-                } finally {
-                    if (retainedPrograms && backend._retainedPrograms === retainedPrograms) {
-                        backend._retainedPrograms = null
-                    }
+                        install()
+                        swapped = swapGraph(compilationPipeline, newGraph)
+                        if (swapped) {
+                            releaseReplacedAccepted({ recycle: true })
+                            this._commitCurrentScope(scope, scopeRecord)
+                        } else {
+                            if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
+                            if (compilationPipeline.swapRefusal) throw compilationPipeline.swapRefusal
+                        }
+                    })
+                    if (!current()) return null
                 }
                 if (!swapped) {
                     // Recompile failed, need to create a new pipeline from scratch.

@@ -9,7 +9,7 @@
  * - _linkPresentProgram() failure cleanup (fragment compile, link)
  * - Pipeline.compilePrograms() rollback vs commit program/UBO retention
  * - CanvasRenderer.compile() while a scene compiles programs of its own
- * - destroy() during retained program replacement
+ * - link queries, cancellation and disposal while a program is pending
  */
 
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -355,7 +355,8 @@ test('compileProgram cleans up vertex shader on fragment compile failure and kee
     let failFrag = false
     const { gl, live, doubleDeletes } = createTrackingGL({
         activeUniformBlocks: 1,
-        failFragmentCompile: () => failFrag
+        failFragmentCompile: () => failFrag,
+        failLink: () => failFrag
     })
     const backend = new WebGL2Backend(gl, null)
 
@@ -489,7 +490,6 @@ test('Pipeline.compilePrograms preserves accepted programs on rollback and relea
     assert(live.buffers.has(acceptedSharedUbo), 'accepted program UBO must stay alive after rollback')
     assertEqual(live.programs.size, 2, 'only the two accepted programs should remain live')
     assertEqual(live.buffers.size, 2, 'only the two accepted UBOs should remain live')
-    assertEqual(backend._retainedPrograms, null, 'retention set must clear after rollback')
 
     // Now a succeeding recompile replaces accepted programs and recycles them into the bounded idle cache
     failOnProgram = 0
@@ -498,7 +498,6 @@ test('Pipeline.compilePrograms preserves accepted programs on rollback and relea
     assert(backend._programCache.has(acceptedShared), 'replaced accepted program should be recycled into idle cache')
     assertEqual(backend.programs.size, 2, 'only the two new programs should be active')
     assertEqual(backend._programCache.size, 2, 'replaced accepted programs should sit in the idle cache')
-    assertEqual(backend._retainedPrograms, null, 'retention set must clear after commit')
 
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'pipeline rollback + commit + destroy')
@@ -553,23 +552,156 @@ test('CanvasRenderer.compile leaves a running scene the programs that it compile
     }
 })
 
-test('destroy during active outer program retention frees both current and retained programs once', async () => {
+for (const parallel of [false, true]) {
+    test(`submit all links before checking results (parallel=${parallel})`, async () => {
+        const { gl, live, doubleDeletes } = createTrackingGL()
+        const completion = 0x91b1
+        const calls = []
+        const seen = new Set()
+        const tracking = new Proxy(gl, {
+            get(target, prop) {
+                if (prop === 'linkProgram') return () => calls.push('link')
+                if (prop === 'compileShader') return () => calls.push('compile')
+                if (prop === 'getShaderParameter') return (shader, name) => {
+                    if (name === completion) {
+                        calls.push('source poll')
+                        const ready = seen.has(shader)
+                        seen.add(shader)
+                        return ready
+                    }
+                    calls.push('shader status')
+                    return target.getShaderParameter(shader, name)
+                }
+                if (prop === 'getProgramParameter') return (program, name) => {
+                    if (name === completion) {
+                        calls.push('poll')
+                        const ready = seen.has(program)
+                        seen.add(program)
+                        return ready
+                    }
+                    if (name === target.LINK_STATUS) calls.push('status')
+                    return target.getProgramParameter(program, name)
+                }
+                return target[prop]
+            }
+        })
+        const backend = new WebGL2Backend(tracking, null)
+        if (parallel) backend._parallelCompile = { COMPLETION_STATUS_KHR: completion }
+        const graph = {
+            passes: [{ program: 'a' }, { program: 'b' }],
+            programs: new Map([['a', VALID_SPEC], ['b', VALID_SPEC_B]])
+        }
+        const pipeline = new Pipeline(graph, backend)
+        const work = pipeline.compilePrograms(graph)
+        assertEqual(backend.programs.size, 0, 'no early registration')
+        await work
+        const polls = parallel ? 'poll,poll,poll,poll,' : ''
+        const sources = 'compile,'.repeat(4) + (parallel ? 'source poll,'.repeat(8) : '') + 'shader status,'.repeat(4)
+        assertEqual(calls.join(','), sources + 'link,link,' + polls + 'status,status', 'order of GL queries')
+        assertEqual(backend.programs.size, 2, 'both programs installed')
+        backend.destroy()
+        assertAllReleased(live, doubleDeletes, 'linked programs')
+    })
+}
+
+for (const failure of ['compile', 'missing', 'source loss', 'link loss']) {
+    test(`refuse the batch on ${failure} and allow the next build`, async () => {
+        let compiled = 0
+        let links = 0
+        let polls = 0
+        const completion = 0x91b1
+        const { gl, live, doubleDeletes } = createTrackingGL({
+            failFragmentCompile: () => failure === 'compile' && ++compiled === 2
+        })
+        const tracking = new Proxy(gl, {
+            get(target, prop) {
+                if (prop === 'linkProgram') return () => { links++ }
+                const source = prop === 'getShaderParameter'
+                if (source || prop === 'getProgramParameter') return (handle, name) => {
+                    if (name !== completion) return target[prop](handle, name)
+                    if (failure !== (source ? 'source loss' : 'link loss')) return true
+                    // The device itself is live again. Only a handle from the
+                    // previous context tells us that the pending build died.
+                    polls++
+                    return polls === 1 ? false : polls === 2 ? null : true
+                }
+                return target[prop]
+            }
+        })
+        const backend = new WebGL2Backend(tracking, null)
+        backend._parallelCompile = { COMPLETION_STATUS_KHR: completion }
+        const graph = {
+            passes: [{ program: 'a' }, { program: 'b' }],
+            programs: new Map([['a', VALID_SPEC], ['b', failure === 'missing' ? {} : VALID_SPEC_B]])
+        }
+        const pipeline = new Pipeline(graph, backend)
+        const error = await pipeline.compilePrograms(graph).then(() => null, err => err)
+        if (failure.endsWith('loss')) assert(/context lost/.test(error?.message), 'loss reported')
+        else assertEqual(error?.program, 'b', 'rejected source identified')
+        assertEqual(links, failure === 'link loss' ? 2 : 0, 'no links on rejected source')
+        assertEqual(backend.programs.size, 0, 'no partial installation')
+        graph.programs.set('b', VALID_SPEC_B)
+        await pipeline.compilePrograms(graph)
+        assertEqual(backend.programs.size, 2, 'new handles usable')
+        backend.destroy()
+        if (failure === 'link loss') await new Promise(resolve => setTimeout(resolve, 120))
+        assertAllReleased(live, doubleDeletes, failure)
+    })
+}
+
+async function checkLinkRetirement(reuse) {
     const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
-    const backend = new WebGL2Backend(gl, null)
+    let polled = 0
+    let complete = false
+    let linking
+    let losses = 0
+    const completion = 0x91b1
+    const context = new Proxy(gl, {
+        get(target, prop) {
+            if (prop === 'getExtension') return name => name === 'WEBGL_lose_context'
+                ? { loseContext: () => { losses++ } }
+                : target.getExtension(name)
+            if (prop === 'getProgramParameter') return (program, name) => {
+                if (name === completion) { polled++; linking = program; return complete }
+                return target.getProgramParameter(program, name)
+            }
+            return target[prop]
+        }
+    })
+    const backend = new WebGL2Backend(context, null)
+    const accepted = await backend.compileProgram('a', VALID_SPEC)
+    const cached = await backend.buildProgram('b', VALID_SPEC_B)
+    backend.recycleProgram(cached)
+    backend._parallelCompile = { COMPLETION_STATUS_KHR: completion }
+    const graph = {
+        passes: [{ program: 'a' }, { program: 'b' }],
+        programs: new Map([['a', VALID_SPEC_B], ['b', VALID_SPEC_B]])
+    }
+    const pipeline = new Pipeline(graph, backend)
+    const pending = pipeline.compilePrograms(graph).then(() => null, err => err)
+    await Promise.resolve()
+    assertEqual(backend.programs.get('a'), accepted, 'accepted program still active')
+    backend.destroy({ loseContext: reuse !== 'release' })
+    const next = reuse ? new WebGL2Backend(context, null) : null
+    if (reuse === 'release') next.destroy({ loseContext: true })
+    assert(/disposed/.test((await pending)?.message), 'pending link rejected on disposal')
+    assertEqual(losses, 0, 'do not lose a context during a driver link')
+    assertEqual(polled, 1, 'one immediate poll and no blocking status read')
+    assert(live.programs.has(linking), 'no deletion during driver link')
+    assertEqual(live.shaders.size, 2, 'both attached shaders retained')
+    await new Promise(resolve => setTimeout(resolve, 120))
+    assert(live.programs.has(linking), 'still open at first retirement check')
+    assertEqual(losses, 0, 'an open link prevents context loss at retirement')
+    complete = true
+    await new Promise(resolve => setTimeout(resolve, 120))
+    assertAllReleased(live, doubleDeletes, 'destroy while linking')
+    assertEqual(losses, reuse === 'keep' ? 0 : 1, 'only the current owner can request context loss')
+    if (reuse === 'keep') next.destroy()
+}
 
-    const accepted = await backend.compileProgram('shared_id', VALID_SPEC)
-    backend._retainedPrograms = new Set([accepted])
-    const candidate = await backend.compileProgram('shared_id', VALID_SPEC_B)
-
-    assert(live.programs.has(accepted.handle), 'retained accepted program stays live until outer caller finishes')
-    assert(live.programs.has(candidate.handle), 'candidate program is live')
-    assertEqual(live.programs.size, 2, 'both programs live during retention window')
-    assertEqual(live.buffers.size, 2, 'both UBOs live during retention window')
-
-    // Simulate teardown occurring while retention is active
-    backend.destroy()
-    assertAllReleased(live, doubleDeletes, 'destroy during retention')
-})
+test('destroy cancels an unfinished link and releases a cached sibling exactly once', () => checkLinkRetirement())
+test('a later owner defers context loss until earlier links finish', () => checkLinkRetirement('release'))
+test('a later owner keeps the context when earlier links finish', () => checkLinkRetirement('keep'))
 
 test('copyTexture deletes temporary readFbo on repeated calls and on blitFramebuffer error', () => {
     const { gl, live, counts, doubleDeletes } = createTrackingGL()
@@ -2021,10 +2153,12 @@ test('WebGL2Backend program cache evicts LRU entries past its cap and bypasses c
     }
 
     // Context loss must prevent caching new recycled entries and bypass cached reuse
-    backend.isContextLost = true
     const lostProg = await backend.compileProgram('lost_p', VALID_SPEC)
+    backend.isContextLost = true
     backend.programs.delete('lost_p')
     backend.recycleProgram(lostProg)
+    const failure = await backend.compileProgram('lost_p', VALID_SPEC).then(() => null, err => err)
+    assert(/context lost/.test(failure?.message), 'no cached program is installed on a lost context')
     assert(!backend._programCache.has(lostProg), 'lost context must release rather than cache recycled programs')
     assert(!live.programs.has(lostProg.handle), 'recycled program on lost context must be deleted immediately')
 
@@ -2635,7 +2769,8 @@ test('webgl2 resource error messages format Symbol, null-prototype, and throwing
     }
     const b = Object.create(WebGL2Backend.prototype)
     b.gl = nullAllocGL
-    b.isContextLost = true
+    b.isContextLost = false
+    b._programCache = new Map()
     b.textures = new Map()
     b.fbos = new Map()
     b.mrtAttachments = new Map()
