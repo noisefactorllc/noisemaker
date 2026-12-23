@@ -39,6 +39,12 @@ const FARTHER = 8
 const RAYS = Object.freeze({ alone: 4, withPicture: 2 })
 /** Which rays those are: all four corners of a square, or two that lie across from each other. */
 const CORNERS = Object.freeze({ alone: 'k & 1, k >> 1', withPicture: 'k, k ^ (turn >> 2)' })
+/**
+ * How often one of them counts, so that all sixteen do alike behind the filters. Of the 36 places
+ * of worldTurn() the 4 turns of the first kind have 9 each. Of the 8 turns of the second kind the
+ * first four have 5 and the others 4, so the weights are 36 / 5 and 36 / 4.
+ */
+const WEIGHTS = Object.freeze({ alone: '4.0', withPicture: '(7.2 + 1.8 * float(turn >> 2))' })
 
 const HEADER = `#version 300 es
 precision highp float;
@@ -615,13 +621,15 @@ bool worldSees(ivec2 tile, vec3 way) {
 
 // What a pixel draws by. The spread pass takes 4 by 4 pixels, and the wide filter 3 by 3 of these
 // windows, 2 pixels apart. Together they take each place of a pattern of 6 by 6 pixels equally
-// often, and each of one of 4 by 4.
+// often. So both choices come from one such pattern. With one of 4 by 4 for the second, the two
+// together come back every 12 pixels only, and a wall shows it.
 // x: its place among 36, for the draw of a probe. y: which rays of an opened patch count for it.
+// Any 8 places in a row have all 8 of them.
 ivec2 worldTurn(ivec2 p) {
   ivec2 pair = p >> 1;
   int quarter = ((p.x ^ p.y) & 1) << 1 | (p.y & 1);
-  int four = ((pair.x ^ pair.y) & 1) << 1 | (pair.y & 1);
-  return ivec2(quarter * 9 + (pair.x % 3 * 3 + pair.y % 3 * 4) % 9, ((quarter + four) & 3) | (quarter & 2) << 1);
+  int place = quarter * 9 + (pair.x % 3 * 3 + pair.y % 3 * 4) % 9;
+  return ivec2(place, place & 7);
 }
 
 // The part of its light that a small surface sends to a point. area: over pi.
@@ -664,7 +672,7 @@ ${split ? `    int marks = int(leaving.w) | int(texelFetch(u_patchHidden, texel,
       vec3 face = texelFetch(u_hitNormal, tile * ${TILE} + one, 0).xyz;
       to = from + way.xyz * ray.a;${split ? `
       if (shown && dot(to, to) < u_worldRead.z) continue;` : ''}
-      light += ${BLOCK * BLOCK / RAYS[kind]}.0 * ray.rgb * worldSends(to, normal, face, way.w * ray.a * ray.a / max(-dot(way.xyz, face) - way.w, 0.02));
+      light += ${WEIGHTS[kind]} * ray.rgb * worldSends(to, normal, face, way.w * ray.a * ray.a / max(-dot(way.xyz, face) - way.w, 0.02));
     }
   }
   return light;
@@ -762,8 +770,8 @@ fn worldSees(tile: vec2i, way: vec3f) -> bool {
 fn worldTurn(p: vec2i) -> vec2i {
   let pair = p >> vec2u(1u);
   let quarter = (((p.x ^ p.y) & 1) << 1u) | (p.y & 1);
-  let four = (((pair.x ^ pair.y) & 1) << 1u) | (pair.y & 1);
-  return vec2i(quarter * 9 + (pair.x % 3 * 3 + pair.y % 3 * 4) % 9, ((quarter + four) & 3) | ((quarter & 2) << 1u));
+  let place = quarter * 9 + (pair.x % 3 * 3 + pair.y % 3 * 4) % 9;
+  return vec2i(place, place & 7);
 }
 
 fn worldSends(to: vec3f, normal: vec3f, face: vec3f, area: f32) -> f32 {
@@ -802,7 +810,7 @@ ${split ? `    let marks = i32(leaving.w) | (i32(textureLoad(u_patchHidden, texe
       let there = start + way.xyz * ray.a;${split ? `
       let shown = ((marks >> u32(part.x + part.y * ${BLOCK})) & 1) == 1;
       if (shown && dot(there, there) < gi.u_worldRead.z) { continue; }` : ''}
-      light += ${BLOCK * BLOCK / RAYS[kind]}.0 * ray.rgb * worldSends(there, normal, face, way.w * ray.a * ray.a / max(-dot(way.xyz, face) - way.w, 0.02));
+      light += ${WEIGHTS[kind].replace('float', 'f32').replace('>> 2', '>> 2u')} * ray.rgb * worldSends(there, normal, face, way.w * ray.a * ray.a / max(-dot(way.xyz, face) - way.w, 0.02));
     }
   }
   return light;

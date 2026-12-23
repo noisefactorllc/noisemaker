@@ -8,12 +8,14 @@ import test from 'node:test'
 import { compile } from '../src/lang/index.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { EmitterSet } from '../src/rendering/gi-emitters.js'
+import { guideView } from '../src/rendering/gi-shaders.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { hasRayShape, rayShapeOf } from '../src/rendering/ray-shapes.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { BODY_TEXELS, MAX_WORLD_BODIES, WorldBodies } from '../src/rendering/world-bodies.js'
 import { LoopBoxes, MAX_PROBES, WorldGrid } from '../src/rendering/world-grid.js'
 import { measureLoop } from '../src/rendering/world-light.js'
+import { worldGatherShader } from '../src/rendering/world-shaders.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GI_MODES } from '../src/scene/gi.js'
 import { SceneTree } from '../src/scene/tree.js'
@@ -309,6 +311,50 @@ test('the grid stands still during the loop, and only a value from outside moves
         seen.add(told(grid))
     }
     assert.ok(seen.size > 3 && seen.size < 30, `${seen.size} grids in 200 frames`)
+})
+
+test('the filters take each choice of a probe and of its rays equally often, wherever a pixel lies', () => {
+    // What the shaders reckon there are whole numbers and two weights, so a script reckons the same.
+    const script = text => text.replace(/\b(\d)u\b/g, '$1').replace(/vec2u\((\d)\)/g, '$1').replace(/= p >> (\d);/, '= xy(p.x >> $1, p.y >> $1);')
+        .replace(/\b(ivec2|vec2i)\(/g, 'xy(').replace(/\b(ivec2|int|let) (\w+) =/g, 'const $2 =').replace(/\b(float|f32)\(/g, 'Number(')
+    const run = (name, body) => new Function(name, `const xy = (x, y) => ({ x, y })\n${body}`)
+    const all = Object.fromEntries(['glsl', 'wgsl'].map(lang => {
+        const [picture, alone] = [true, false].map(split => script(worldGatherShader(lang, guideView(lang), split)))
+        // Which of the 16 rays of a patch a turn takes, and how often each of them counts.
+        const raysOf = text => {
+            const [, many, low, high] = /k < (\d); k\+\+\) \{\s*const (?:one|part) = (xy\(.*?\)) \+ (xy\(.*?\)) \* 2;/.exec(text)
+            const [, weight] = /light \+= (.*?) \* ray\.rgb/.exec(text)
+            return run('turn', `return Array.from({ length: ${many} }, (_, k) => { const [a, b] = [${low}, ${high}]; return [a.x + 2 * b.x + 4 * (a.y + 2 * b.y), ${weight}] })`)
+        }
+        return [lang, { turnOf: run('p', /worldTurn\([^)]*\)[^{]*\{([^}]*)\}/.exec(picture)[1]), rays: [raysOf(picture), raysOf(alone)] }]
+    }))
+    const { turnOf, rays } = all.glsl
+    const turns = Array(36)
+    for (let y = 0; y < 12; y++) {
+        for (let x = 0; x < 12; x++) {
+            assert.deepEqual(all.wgsl.turnOf({ x, y }), turnOf({ x, y }), `both languages at ${x} ${y}`)
+            // The spread pass takes 4 pixels in a row, and the wide filter 3 such windows, 2 pixels apart.
+            const weight = new Map()
+            const across = [1, 1, 2, 2, 2, 2, 1, 1]
+            across.forEach((a, i) => across.forEach((b, j) => {
+                const { x: place, y: turn } = turnOf({ x: x + i, y: y + j })
+                turns[place] = turn
+                weight.set(`${place} ${turn}`, (weight.get(`${place} ${turn}`) ?? 0) + a * b)
+            }))
+            assert.deepEqual([weight.size, ...new Set(weight.values())], [36, 4], `from ${x} ${y}`)
+        }
+    }
+    // Any 8 places in a row have all 8 turns.
+    for (let from = 0; from + 8 <= 36; from++) assert.deepEqual(turns.slice(from, from + 8).sort(), [0, 1, 2, 3, 4, 5, 6, 7], `places from ${from}`)
+    // Each ray of a patch counts once on the mean, in both kinds and in both languages.
+    for (const [kind, name] of ['with a picture', 'alone'].entries()) {
+        const counts = Array(16).fill(0)
+        for (const turn of turns) {
+            assert.deepEqual(all.wgsl.rays[kind](turn), rays[kind](turn), name)
+            for (const [ray, weight] of rays[kind](turn)) counts[ray] += weight / 36
+        }
+        assert.ok(counts.every(count => close(count, 1)), `${name}: ${counts}`)
+    }
 })
 
 test('a program counts its bodies, and warns of what world light does not see', () => {
