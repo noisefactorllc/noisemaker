@@ -38,6 +38,7 @@ const diagnostics = {
   S015: { stage: 'semantic', severity: 'info', message: 'Scene reads the previous frame of a surface' },
   S016: { stage: 'semantic', severity: 'error', message: 'Invalid integer parameter value' },
   S017: { stage: 'semantic', severity: 'warning', message: 'More glowing meshes than area lights' },
+  S018: { stage: 'semantic', severity: 'warning', message: 'Mesh or volume without a part in world light' },
   R001: { stage: 'runtime', severity: 'error', message: 'Runtime error' }
 }
 

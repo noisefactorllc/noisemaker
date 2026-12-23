@@ -118,6 +118,12 @@ export class SceneTree {
     this.environment = null
     this.fog = null
     this.gi = null
+    /**
+     * For world light: gives what the meshes fill during the loop, always the same boxes. See
+     * measureLoop() of world-light.js. Without it the probes follow the meshes of each frame.
+     * @type {(() => import('../rendering/world-grid.js').LoopBoxes)|null}
+     */
+    this.loopBoxes = null
     this.signalPhase = 0
   }
 

@@ -183,6 +183,8 @@ export class EmitterSet {
      *      ring's tube in x
      */
     this.data = new Float32Array(MAX_EMITTERS * EMITTER_ROWS * 4)
+    /** The centre of each emitter in the world. */
+    this.centres = new Float64Array(MAX_EMITTERS * 3)
     this.count = 0
     /** Whether the scene holds more emitters than this set. */
     this.overflow = false
@@ -255,6 +257,19 @@ export class EmitterSet {
       }
     }
     return this
+  }
+
+  /**
+   * The same table with its centres relative to another origin.
+   * @param {ArrayLike<number>} origin
+   * @param {Float32Array} out - As long as data
+   */
+  relativeTo(origin, out) {
+    out.set(this.data)
+    for (let i = 0; i < this.count; i++) {
+      for (let k = 0; k < 3; k++) out[i * 4 + k] = this.centres[i * 3 + k] - origin[k]
+    }
+    return out
   }
 
   _glows(material, emission) {
@@ -340,7 +355,8 @@ export class EmitterSet {
     const { data } = this
     const texel = r => (r * MAX_EMITTERS + slot) * 4
     for (let k = 0; k < 3; k++) {
-      data[texel(0) + k] = world[12 + k] + axes[1][k] * lift - origin[k]
+      const centre = this.centres[slot * 3 + k] = world[12 + k] + axes[1][k] * lift
+      data[texel(0) + k] = centre - origin[k]
       data[texel(1) + k] = color[k] * strength
       for (let r = 0; r < 3; r++) data[texel(r + 2) + k] = row[r][k]
     }

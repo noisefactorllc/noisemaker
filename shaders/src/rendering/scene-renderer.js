@@ -8,6 +8,7 @@ import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
 import { DEFAULT_MAX_SUBMITTED_VERTICES, INSTANCED_MESH_PROGRAM, SceneInstancingError } from './mesh-instancing.js'
 import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
 import { GI_MODE } from './gi-shaders.js'
+import { HIT_LIGHT, HIT_OUTPUTS } from './world-light.js'
 import { castsShadow, ShadowRenderer } from './shadow-renderer.js'
 import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
@@ -907,10 +908,10 @@ export class SceneRenderer {
     const giNode = sceneTree.gi ?? null
     // At intensity 0 the frame draws as it does without gi().
     const giActive = giNode !== null && giNode.intensity > 0
-    // What an idle gi() keeps must fit its next frame.
-    if (!giNode || (!giActive && this._gi !== null && !this._gi.fits(shadowed))) this._releaseGi()
+    // What an idle gi() keeps must fit its next frame. Another mode has programs of its own.
+    if (!giNode || (this._gi !== null && (this._gi.mode !== giNode.mode || (!giActive && !this._gi.fits(shadowed))))) this._releaseGi()
     if (giActive) {
-      await this._ensureGi(lights.length, cameraOverride === this._cubeExportCamera, shadowed)
+      await this._ensureGi(giNode.mode, lights.length, cameraOverride === this._cubeExportCamera, shadowed)
       if (epoch !== this._lifecycleEpoch) return
     }
     let hasInstancedMesh = false
@@ -936,7 +937,13 @@ export class SceneRenderer {
     }
     const gi = giActive ? this._gi : null
     if (gi) {
-      gi.prepare(giNode, meshNodes, materials, camera, width, height, cameraOverride === this._cubeExportCamera)
+      gi.prepare(giNode, meshNodes, materials, camera, width, height, cameraOverride === this._cubeExportCamera, {
+        volumeNodes,
+        meshRenderer: this.meshRenderer,
+        loop: gi.world ? sceneTree.loopBoxes?.() ?? null : null,
+        shadowed,
+        environment: Boolean(sceneTree.environment)
+      })
       gi.allocate()
     }
     if (!shadowed) this._releaseShadows()
@@ -1074,6 +1081,7 @@ export class SceneRenderer {
       )
       this.backend.endFrame()
     } catch (error) {
+      gi?.world?.forget()
       if (typeof this.backend.abortFrame === 'function') {
         try { this.backend.abortFrame() } catch { /* preserve original render error */ }
       }
@@ -1407,7 +1415,28 @@ export class SceneRenderer {
         gi.keep(i, frameState)
       }
     } else this._lightGuide(frameState, gi, ...scene)
+    if (gi.world) this._lightHits(frameState, gi, ...scene)
     gi.drawBounce(frameState)
+  }
+
+  /**
+   * Light what the rays of world light meet, as the guide is lit. No camera takes part in it,
+   * so both can stay from the frame before when nothing in them has changed.
+   */
+  _lightHits(frameState, gi, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, orthoView, viewCount, shadows) {
+    const { world } = gi
+    const { hits } = this._giLighting
+    hits.pass.inputs.u_envTexture = envTexture
+    this._buildLightingUniforms(hits, DEFAULT_CAMERA_POSITION, lights, background, sky, ground, 0, envIntensity)
+    world.bind(hits.pass)
+    if (shadows) {
+      shadows.receive(world.tracePass)
+      shadows.light(hits.pass)
+    }
+    if (world.keeps(hits.pass)) return
+    world.trace(frameState)
+    this._light(hits.pass, frameState, gi, shadows)
+    world.hold()
   }
 
   _lightGuide(frameState, gi, meshNodes, volumeNodes, materials, lights, envTexture, envIntensity, background, sky, ground, orthoView, viewCount, shadows) {
@@ -1428,6 +1457,10 @@ export class SceneRenderer {
     })
     this._fill(volumePasses, frameState, shadows)
     if (meshPasses.length === 0 && volumePasses.length === 0) clearGBuffer(this.backend, GUIDE_GBUF_OUTPUTS)
+    if (!gi.gathers) {
+      this.backend.executePass(gi.depthPass, frameState)
+      return
+    }
 
     const source = this._giLighting.source
     source.pass.inputs.u_envTexture = envTexture
@@ -1436,11 +1469,12 @@ export class SceneRenderer {
     this._light(source.pass, frameState, gi, shadows)
   }
 
-  /** The lighting passes of a scene with gi(): the usual ones with its program, and the guide's. */
+  /** The lighting passes of a scene with gi(): the usual ones with its program, the guide's, and that of world light. */
   _createGiLighting() {
-    const state = (id, gbuf, target, cubeFace) => {
+    const { lightingProgram, world } = this._gi
+    const state = (id, gbuf, target, cubeFace, program = lightingProgram) => {
       const entry = lightingPassState(id, gbuf, target, cubeFace)
-      entry.pass.program = this._gi.lightingProgram
+      entry.pass.program = program
       return entry
     }
     return {
@@ -1448,13 +1482,14 @@ export class SceneRenderer {
       planar: state('scene_planar_lighting', PLANAR_GBUF_OUTPUTS, 'scene_planar_lit'),
       probes: CUBE_FACES.map((_, face) => state(
         `scene_probe_lighting_face_${face}`, PROBE_GBUF_OUTPUTS, REFLECTION_PROBE_TEXTURE, face)),
-      source: state('scene_gi_source', GUIDE_GBUF_OUTPUTS, this._gi.source)
+      source: state('scene_gi_source', GUIDE_GBUF_OUTPUTS, this._gi.source),
+      hits: world && state('scene_world_lighting', HIT_OUTPUTS, HIT_LIGHT, undefined, world.lightingProgram)
     }
   }
 
-  async _ensureGi(numLights, cube, shadowed) {
+  async _ensureGi(mode, numLights, cube, shadowed) {
     if (!this._gi) {
-      this._gi = new GiRenderer(this.backend, this._shaderLang)
+      this._gi = new GiRenderer(this.backend, this._shaderLang, mode)
       this._giLighting = this._createGiLighting()
     }
     const gi = this._gi
@@ -1493,7 +1528,7 @@ export class SceneRenderer {
     const gi = this._giLighting
     for (const lighting of [
       this._lightingPassState, this._planarLightingPassState, ...this._probeLightingPassStates,
-      ...(gi ? [gi.main, gi.planar, gi.source, ...gi.probes] : [])
+      ...(gi ? [gi.main, gi.planar, gi.source, ...(gi.hits ? [gi.hits] : []), ...gi.probes] : [])
     ]) shadows.unlight(lighting.pass)
     // The passes that filled a G-buffer hold its maps and programs.
     this.meshRenderer.forgetPasses()
@@ -1679,8 +1714,8 @@ export class SceneRenderer {
    * drawn or changed by then.
    *
    * The first face is the heaviest, because it captures every face of the probe. And each face
-   * gathers the light of gi() from six views, where a normal frame has one. So a scene that
-   * draws can still be too large for an export.
+   * gathers the light of gi() from six views, where a normal frame has one. With world light
+   * alone it has one as well. So a scene that draws can still be too large for an export.
    * @param {SceneTree} sceneTree - Scene to export, at the time of the export
    */
   checkCubemapBudget(sceneTree) {
@@ -1711,8 +1746,8 @@ export class SceneRenderer {
       shadows.prepare(lights, meshNodes, sceneTree.getVolumeNodes(), this.meshRenderer)
       views += shadows.count
     }
-    const gathers = Boolean(sceneTree.gi && sceneTree.gi.intensity > 0)
-    return { face: views + (gathers ? CUBE_DIRECTIONS : 0), frame: views + (gathers ? 1 : 0) }
+    const gi = sceneTree.gi && sceneTree.gi.intensity > 0 ? sceneTree.gi : null
+    return { face: views + (!gi ? 0 : gi.mode === 'world' ? 1 : CUBE_DIRECTIONS), frame: views + (gi ? 1 : 0) }
   }
 
   /**
@@ -2095,10 +2130,14 @@ export class SceneRenderer {
    * render targets. For a renderer that outlives the tree it drew — a
    * same-backend recompile — so geometry the new tree no longer declares is
    * not stranded on the GPU. The next render re-uploads what it needs.
+   * @param {SceneTree|null} [next] - The new tree. With the same mode of gi() it takes over the
+   *   programs and targets of that mode.
    */
-  releaseGeometry() {
+  releaseGeometry(next = null) {
     if (this.volumeRenderer) this.volumeRenderer.dispose()
     if (this.meshRenderer) this.meshRenderer.dispose()
+    if (this._gi && this._gi.mode === next?.gi?.mode) this._gi.emitters.clear()
+    else this._releaseGi()
   }
 
   _releaseProgram(id) {

@@ -43,26 +43,35 @@ export function shadowFits(tree) {
     })
 }
 
-/** World triangles of the meshes: corners, the normal of their winding, and the mesh. */
+/** World triangles of the meshes: corners, the normals that they are lit with, the normal of their winding, and the mesh. */
 export function sceneTriangles(tree) {
     const triangles = []
     for (const node of tree.getMeshNodes()) {
-        const { positions, indices } = createMeshGeometry(node.meshType, node.meshParams).geo
+        const { positions, normals, indices } = createMeshGeometry(node.meshType, node.meshParams).geo
         const worlds = node.instances
             ? node.instances.map((record, k) => composeWorldMatrix(mat4.create(), node.getWorldMatrix(), record, node.id, [k]))
             : [node.getWorldMatrix()]
         for (const m of worlds) {
             const place = i => [0, 1, 2].map(r => m[r] * positions[i * 3] + m[4 + r] * positions[i * 3 + 1] + m[8 + r] * positions[i * 3 + 2] + m[12 + r])
+            const inverse = mat4.create()
+            mat4.invert(inverse, m)
+            const lean = i => unit([0, 1, 2].map(r => inverse[r * 4] * normals[i * 3] + inverse[r * 4 + 1] * normals[i * 3 + 1] + inverse[r * 4 + 2] * normals[i * 3 + 2]))
             // A mirrored transform turns the winding around. The renderer keeps outer faces outside.
             const turned = dot(cross([m[0], m[1], m[2]], [m[4], m[5], m[6]]), [m[8], m[9], m[10]]) < 0 ? -1 : 1
             for (let i = 0; i < indices.length; i += 3) {
                 const corners = [place(indices[i]), place(indices[i + 1]), place(indices[i + 2])]
                 const face = scale(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])), turned)
-                if (Math.hypot(...face) > 1e-14) triangles.push({ corners, normal: unit(face), id: node.id })
+                if (Math.hypot(...face) > 1e-14) triangles.push({ corners, normals: [lean(indices[i]), lean(indices[i + 1]), lean(indices[i + 2])], normal: unit(face), id: node.id })
             }
         }
     }
     return triangles
+}
+
+/** The normal that a triangle is lit with at one of its points. */
+export function shadingNormal({ corners: [a, b, c], normals, normal }, point) {
+    const area = (p, q) => dot(cross(sub(p, point), sub(q, point)), normal)
+    return unit(add(add(scale(normals[0], area(b, c)), normals[1], area(c, a)), normals[2], area(a, b)))
 }
 
 /** Answers rays against a set of triangles. */

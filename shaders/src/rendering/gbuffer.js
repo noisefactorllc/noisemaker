@@ -13,7 +13,7 @@
  *   RT3  R32F     depth
  */
 
-import { GI_LIGHTING_GLSL, GI_LIGHTING_WGSL } from './gi-shaders.js'
+import { GI_HITS_LIGHTING_GLSL, GI_HITS_LIGHTING_WGSL, GI_LIGHTING_GLSL, GI_LIGHTING_WGSL } from './gi-shaders.js'
 import {
   FACET_VERTEX_GLSL, FACET_VERTEX_WGSL, NO_SHADOW_PARTS, SHADOW_LIGHTING_GLSL, SHADOW_LIGHTING_WGSL, SHADOW_READING_GLSL, shadowReadingWGSL
 } from './shadow-shaders.js'
@@ -133,16 +133,17 @@ export class GBufferConfig {
    * Return the deferred lighting fullscreen-quad fragment shader.
    * @param {'glsl'|'wgsl'} backend
    * @param {number} numLights - number of point lights to unroll
-   * @param {boolean} [gi=false] - the variant for a scene with gi()
+   * @param {boolean|'hits'} [gi=false] - the variant for a scene with gi(), or the one that
+   *   lights what the rays of its probes met
    * @param {boolean} [shadows=false] - the variant for a scene with a light that casts shadows
    * @returns {string}
    */
   getDeferredLightingShader(backend, numLights, gi = false, shadows = false) {
     assertPositiveLightCount(numLights)
     if (backend === 'wgsl') {
-      return deferredLightingWGSL(numLights, gi ? GI_LIGHTING_WGSL : NO_PARTS, shadows ? SHADOW_LIGHTING_WGSL : NO_SHADOW_PARTS)
+      return deferredLightingWGSL(numLights, gi === 'hits' ? GI_HITS_LIGHTING_WGSL : gi ? GI_LIGHTING_WGSL : NO_PARTS, shadows ? SHADOW_LIGHTING_WGSL : NO_SHADOW_PARTS)
     }
-    return deferredLightingGLSL(numLights, gi ? GI_LIGHTING_GLSL : NO_PARTS, shadows ? SHADOW_LIGHTING_GLSL : NO_SHADOW_PARTS)
+    return deferredLightingGLSL(numLights, gi === 'hits' ? GI_HITS_LIGHTING_GLSL : gi ? GI_LIGHTING_GLSL : NO_PARTS, shadows ? SHADOW_LIGHTING_GLSL : NO_SHADOW_PARTS)
   }
 
   /**
@@ -571,12 +572,12 @@ void main() {
 
   vec3 albedo = albedoMetallic.rgb;
   float metallic = clamp(albedoMetallic.a, 0.0, 1.0);
-  vec3 normal = normalize(normalRoughness.rgb * 2.0 - 1.0);
+  vec3 normal = normalize(${gi.normal ?? 'normalRoughness.rgb * 2.0 - 1.0'});
   float roughness = clamp(normalRoughness.a, 0.045, 1.0);
-  vec3 worldPos = positionEmission.rgb;
+  vec3 worldPos = ${gi.place ?? 'positionEmission.rgb'};
   float emission = positionEmission.a;${gi.emission}
 
-  vec3 V = (dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - worldPos));
+  vec3 V = ${gi.view ?? '(dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - worldPos))'};
 
   // Dielectric base reflectance; blend toward albedo for metals
   vec3 F0 = mix(vec3(0.04), albedo, metallic);
@@ -1660,12 +1661,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
 
   let albedo = albedoMetallic.rgb;
   let metallic = clamp(albedoMetallic.a, 0.0, 1.0);
-  let normal = normalize(normalRoughness.rgb * 2.0 - 1.0);
+  let normal = normalize(${gi.normal ?? 'normalRoughness.rgb * 2.0 - 1.0'});
   let roughness = clamp(normalRoughness.a, 0.045, 1.0);
-  let worldPos = positionEmission.rgb;
+  let worldPos = ${gi.place ?? 'positionEmission.rgb'};
   ${gi.emission ? 'var' : 'let'} emission = positionEmission.a;${gi.emission}
 
-  let V = select(normalize(scene.u_cameraPos - worldPos), scene.u_orthoView, dot(scene.u_orthoView, scene.u_orthoView) > 0.5);
+  let V = ${gi.view ?? 'select(normalize(scene.u_cameraPos - worldPos), scene.u_orthoView, dot(scene.u_orthoView, scene.u_orthoView) > 0.5)'};
   let F0 = mix(vec3f(0.04), albedo, metallic);
 
   var Lo = vec3f(0.0);${gi.diffuse}${shadow.shares}

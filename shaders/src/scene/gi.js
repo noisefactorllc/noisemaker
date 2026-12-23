@@ -4,12 +4,17 @@
  *
  * Canonical grammar:
  *   gi(mode: "screen", intensity: 1, radius: 10)
+ *
+ * mode: where bounced light comes from.
+ *   "screen"  from what the picture shows
+ *   "world"   from the meshes of the scene, wherever they are
+ *   "full"    the same, but light from close by comes from the picture where that shows it
  */
 
 import { SCENE_BINDING_RANGES } from './binding-specs.js'
 import { bindSignal, hasBinderSignal, hasTimeSignal, isSceneSignal } from './signals.js'
 
-export const GI_MODES = Object.freeze(['screen'])
+export const GI_MODES = Object.freeze(['screen', 'world', 'full'])
 
 export const GI_DEFAULTS = Object.freeze({ mode: 'screen', intensity: 1, radius: 10 })
 
@@ -62,6 +67,26 @@ export function countGlowing(ir, counts) {
             const strength = bindSignal(emission, env)
             if (isSceneSignal(strength) || strength > 0) total++
         }
+    }
+    return total
+}
+
+/**
+ * How many meshes and copies of a scene count.
+ * @param {object} ir - Scene IR
+ * @param {(meshType: string) => boolean} counts - Which mesh types to count
+ * @returns {number}
+ */
+export function countCopies(ir, counts) {
+    let total = 0
+    for (const node of ir.nodes) {
+        if (node.type !== 'mesh' || !counts(node.meshType)) continue
+        let copies = 1
+        for (let index = node.parent; index !== null && index !== undefined; index = ir.nodes[index].parent) {
+            const scope = ir.nodes[index]
+            copies *= scope.type === 'replicate' ? scope.copies : scope.type === 'iterate' ? scope.count : 1
+        }
+        total += copies
     }
     return total
 }

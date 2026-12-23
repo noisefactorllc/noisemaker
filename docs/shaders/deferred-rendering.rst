@@ -99,8 +99,12 @@ Passes run in this order.
      - ``ssao > 0``
    * - 6
      - Guide of ``gi()``: G-buffer fill from meshes then volumes, lighting, a
-       gather and two filter passes
-     - ``scene_gi_*``
+       gather and two filter passes. ``mode: "full"`` adds, before the filters, the
+       rays of the probes, their lighting, a pass that joins them to patches, a
+       gather and a pass that brings it to the size of the guide. ``"world"`` has
+       these in the place of the guide's own lighting and gather, with a copy of its
+       depth, and only the second filter
+     - ``scene_gi_*``, ``scene_world_*``
      - ``gi()`` with ``intensity > 0``
    * - 7
      - Mirrored deferred lighting
@@ -187,8 +191,13 @@ A scene with ``gi()`` also holds a G-buffer and two ``rgba32f`` light targets fo
 its guide, a view a quarter wider and higher than the frame with at most 450
 pixels along the frame's short side. A tile of an export reads the guide of the
 whole frame. A face of a cubemap export draws a guide in each of the six directions
-and gathers from all of them. The targets are created with the first frame that needs
-them.
+and gathers from all of them, but with ``mode: "world"`` only its own. The targets are
+created with the first frame that needs them.
+
+With ``mode: "world"`` or ``"full"`` the scene also holds a table of its meshes and a
+tree of boxes over them, and four targets in the form of a G-buffer for what the rays of
+up to 512 probes meet, 1,024 for each. They stay from the frame before while nothing
+that the rays read has changed. A camera changes nothing in them.
 
 A shadow map is an ``rg32f`` target of 2048 by 2048 texels with a depth buffer. It
 holds the depth, and beside it the plane of the triangle that the light meets. It is

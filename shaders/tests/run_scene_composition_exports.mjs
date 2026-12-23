@@ -519,7 +519,7 @@ async function main() {
                 'shadow-views.dsl'
             ])
             // Faces of these hold light that no perspective reference shows.
-            const CUBEMAP_ORDER_CASES = ['gi-lamps.dsl', 'gi-bounce.dsl', 'gi-bound.dsl', 'gi-views.dsl', 'gi-volume.dsl', 'shadow-views.dsl'].map(fixture => ({ fixture, time: 0.25 }))
+            const CUBEMAP_ORDER_CASES = ['gi-lamps.dsl', 'gi-bounce.dsl', 'gi-bound.dsl', 'gi-views.dsl', 'gi-volume.dsl', 'gi-full.dsl', 'shadow-views.dsl'].map(fixture => ({ fixture, time: 0.25 }))
             const CUBEMAP_REF_CASES = [
                 { fixture: 'fog-linear.dsl', time: 0 },
                 // A face gathers bounced light from all six directions, and its
@@ -527,6 +527,8 @@ async function main() {
                 // another, so that the light of lamps is left, and a trace that
                 // curved surfaces bounce onto themselves.
                 { fixture: 'gi-lamps.dsl', time: 0.25, edit: [['gi()', 'gi(radius: 0.01)'], ['id: "floor"', 'id: "floor", pos: [0, -0.05, 0]']] },
+                // World light is the same for every view, so a face needs no edit.
+                { fixture: 'gi-world.dsl', time: 0.25 },
                 { fixture: 'shadow-sun.dsl', time: 0 },
                 { fixture: 'shadow-lights.dsl', time: 0.25 },
                 { fixture: 'shadow-bound.dsl', time: 0.4 },

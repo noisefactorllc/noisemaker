@@ -572,7 +572,8 @@ export class MeshRenderer {
     return this._materializeGeometry(prepared)
   }
 
-  _resolveMaterial(node, materials) {
+  /** The material of a mesh with every field in its range, and the defaults for what it leaves out. */
+  resolveMaterial(node, materials) {
     const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
       (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
     const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
@@ -760,7 +761,7 @@ export class MeshRenderer {
           node,
           handle: canonicalPrepared.handle,
           prepared: canonicalPrepared,
-          material: this._resolveMaterial(node, materials),
+          material: this.resolveMaterial(node, materials),
           instances: node.instances,
           areaLights: emitters !== null ? emitters.copies(node) : undefined
         })
@@ -798,7 +799,7 @@ export class MeshRenderer {
         throw new TypeError('MeshRenderer.buildMeshPasses requires each mesh node to have getWorldMatrix()')
       }
       const modelMatrix = node.getWorldMatrix()
-      const resolvedMat = this._resolveMaterial(node, materials)
+      const resolvedMat = this.resolveMaterial(node, materials)
 
       // The pass, its inputs and its uniform block are built once per node and
       // rewritten in place on later frames. Rebuilding them allocated a normal

@@ -1,0 +1,180 @@
+// shaders/src/rendering/world-grid.js
+/**
+ * Where the probes of gi() stand. The grid fits itself to the bodies of the scene.
+ *
+ * It takes the box that they fill during the whole loop, so it stands still while a scene
+ * plays, and a seek finds the same one. A body leaves that box only by a live value, by a host
+ * that writes to the tree, or by a motion that the looks at the loop miss. See measureLoop().
+ */
+
+/** Most probes of a grid. */
+export const MAX_PROBES = 512
+/** The side of a cell is a power of 2 to this part. */
+const SIZES = 8
+/**
+ * A flat body does not count when it is so many times as long as the box around all others,
+ * like a floor without end. The grid then takes the others and what lies around them, as far
+ * as their box is long: a probe has to stand off from a thing to see the side that it lights.
+ */
+const ENDLESS = 4
+/** So many flat bodies can be set aside together. Any three walls of a closed room leave three that span it. */
+const MOST_ASIDE = 3
+
+/**
+ * Between two of the times that were looked at a body leaves their box a little. Most of all one
+ * that goes at a steady pace and then starts again: up to a thirtieth of its way, when the loop is
+ * looked at 31 times. That does not count.
+ */
+const ROOM = 0.034
+
+/** The box of each body of a scene, over several times. */
+export class LoopBoxes {
+  constructor() {
+    this.count = 0
+    this.boxes = new Float64Array(0)
+    this.flats = new Float64Array(0)
+  }
+
+  /**
+   * Widen each box by that of the same body at another time.
+   * @param {{count: number, boxes: Float64Array, flats: Float64Array}} bodies
+   */
+  widen({ count, boxes, flats }) {
+    if (count > this.count) {
+      const [oldBoxes, oldFlats] = [this.boxes, this.flats]
+      this.boxes = new Float64Array(count * 6)
+      this.flats = new Float64Array(count)
+      this.boxes.set(oldBoxes)
+      this.flats.set(oldFlats)
+      for (let i = this.count; i < count; i++) {
+        this.boxes.fill(Infinity, i * 6, i * 6 + 3)
+        this.boxes.fill(-Infinity, i * 6 + 3, i * 6 + 6)
+      }
+      this.count = count
+    }
+    for (let i = 0; i < count; i++) {
+      this.flats[i] = Math.max(this.flats[i], flats[i])
+      for (let k = 0; k < 3; k++) {
+        this.boxes[i * 6 + k] = Math.min(this.boxes[i * 6 + k], boxes[i * 6 + k])
+        this.boxes[i * 6 + 3 + k] = Math.max(this.boxes[i * 6 + 3 + k], boxes[i * 6 + 3 + k])
+      }
+    }
+  }
+
+  /** Whether every body lies in its box, but for rounding. */
+  holds({ count, boxes }) {
+    for (let i = 0; i < count; i++) {
+      for (let k = 0; k < 3; k++) {
+        const room = (this.boxes[i * 6 + 3 + k] - this.boxes[i * 6 + k]) * ROOM
+        if (boxes[i * 6 + k] < this.boxes[i * 6 + k] - room || boxes[i * 6 + 3 + k] > this.boxes[i * 6 + 3 + k] + room) return false
+      }
+    }
+    return true
+  }
+
+  copy({ count, boxes, flats }) {
+    this.count = 0
+    this.boxes = new Float64Array(0)
+    this.flats = new Float64Array(0)
+    this.widen({ count, boxes, flats })
+    return this
+  }
+}
+
+export class WorldGrid {
+  constructor() {
+    /** The place of the first probe. */
+    this.first = [0.5, 0.5, 0.5]
+    /** From one probe to the next, along each axis. */
+    this.step = 1
+    /** Probes along each axis. */
+    this.many = [2, 2, 2]
+    /** Tiles in a row of the texture that holds one tile for each probe. */
+    this.tilesAcross = 3
+    this._aside = []
+    this._low = [0, 0, 0]
+    this._high = [0, 0, 0]
+  }
+
+  get count() {
+    return this.many[0] * this.many[1] * this.many[2]
+  }
+
+  get tilesDown() {
+    return Math.ceil(this.count / this.tilesAcross)
+  }
+
+  /**
+   * @param {{count: number, boxes: Float64Array, flats: Float64Array}} bodies
+   * @returns {boolean} Whether the grid has changed
+   */
+  fit(bodies) {
+    const { first, many } = this
+    const before = [this.step, ...first, ...many]
+    this._setAside(bodies)
+    const [low, high] = [this._low, this._high]
+    if (!(low[0] <= high[0])) {
+      low.fill(0)
+      high.fill(1)
+    }
+    let largest = 0
+    let farthest = 0
+    for (let k = 0; k < 3; k++) {
+      largest = Math.max(largest, high[k] - low[k])
+      farthest = Math.max(farthest, Math.abs(low[k]), Math.abs(high[k]))
+    }
+    // A cell stays large enough for 32-bit places.
+    let size = Math.ceil(Math.log2(Math.max(largest / MAX_PROBES, farthest * 2 ** -16, 1e-6)) * SIZES)
+    while (this._cells(2 ** (size / SIZES)) > MAX_PROBES) size++
+    const step = this.step = 2 ** (size / SIZES)
+    for (let k = 0; k < 3; k++) first[k] = (Math.floor(low[k] / step) + 0.5) * step
+    this.tilesAcross = Math.ceil(Math.sqrt(this.count))
+    return before.some((value, i) => value !== [this.step, ...first, ...many][i])
+  }
+
+  /** Cells with this side over the box, at least two along each axis. */
+  _cells(step) {
+    let product = 1
+    for (let k = 0; k < 3; k++) {
+      this.many[k] = Math.max(2, Math.floor(this._high[k] / step) - Math.floor(this._low[k] / step) + 1)
+      product *= this.many[k]
+    }
+    return product
+  }
+
+  /** Take the box of the bodies, without floors that have no end. */
+  _setAside({ count, boxes, flats }) {
+    const longest = []
+    for (let i = 0; i < count; i++) {
+      if (!(flats[i] > 0)) continue
+      let at = longest.length
+      while (at > 0 && flats[longest[at - 1]] < flats[i]) at--
+      if (at < MOST_ASIDE) longest.splice(at, 0, i)
+      if (longest.length > MOST_ASIDE) longest.length = MOST_ASIDE
+    }
+    for (let aside = longest.length; aside >= 0; aside--) {
+      const [low, high] = [this._low.fill(Infinity), this._high.fill(-Infinity)]
+      for (let i = 0; i < count; i++) {
+        if (longest.lastIndexOf(i, aside - 1) >= 0 && aside > 0) continue
+        for (let k = 0; k < 3; k++) {
+          low[k] = Math.min(low[k], boxes[i * 6 + k])
+          high[k] = Math.max(high[k], boxes[i * 6 + 3 + k])
+        }
+      }
+      if (aside === 0) return
+      const rest = Math.max(high[0] - low[0], high[1] - low[1], high[2] - low[2])
+      if (!(rest >= 0 && flats[longest[aside - 1]] > ENDLESS * rest)) continue
+      // Not below the floor, where no light is wanted.
+      for (let k = 0; k < 3; k++) {
+        let [least, most] = [Infinity, -Infinity]
+        for (let i = 0; i < count; i++) {
+          least = Math.min(least, boxes[i * 6 + k])
+          most = Math.max(most, boxes[i * 6 + 3 + k])
+        }
+        low[k] = Math.max(low[k] - rest, least)
+        high[k] = Math.min(high[k] + rest, most)
+      }
+      return
+    }
+  }
+}

@@ -29,8 +29,10 @@ import {
 } from '../scene/replicate.js'
 import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '../scene/fog.js'
 import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
-import { GI_DEFAULTS, GI_KEYWORD_ORDER, GI_MODES, countGlowing } from '../scene/gi.js'
+import { GI_DEFAULTS, GI_KEYWORD_ORDER, GI_MODES, countCopies, countGlowing } from '../scene/gi.js'
 import { MAX_EMITTERS, isAreaLight } from './gi-emitters.js'
+import { hasRayShape } from './ray-shapes.js'
+import { MAX_WORLD_BODIES } from './world-bodies.js'
 import { SCENE_BINDING_RANGES } from '../scene/binding-specs.js'
 import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
 
@@ -1943,6 +1945,26 @@ export function compileScene(compilationResult) {
                 throw sceneError(error.message, error?.location ? { loc: error.location } : sceneAst)
             }
         }
+        if (giCall && ir.gi.mode !== 'screen') {
+            const bodies = countCopies(ir, hasRayShape)
+            if (bodies > MAX_WORLD_BODIES) {
+                throw sceneError(
+                    `gi() with mode "${ir.gi.mode}" takes at most ${MAX_WORLD_BODIES} meshes and copies, but this scene has ${bodies}`,
+                    giCall
+                )
+            }
+            const unseen = ir.nodes.filter(node => node.type === 'volume' || (node.type === 'mesh' && !hasRayShape(node.meshType))).length
+            if (unseen > 0 && Array.isArray(compilationResult.diagnostics)) {
+                const { line, col } = locOf(giCall)
+                compilationResult.diagnostics.push({
+                    code: 'S018',
+                    message: `gi() at line ${line} col ${col} with mode "${ir.gi.mode}" lights volumes and loaded meshes, ` +
+                        `but they send and stop no world light. This scene has ${unseen}`,
+                    severity: diagnostics.S018.severity,
+                    location: { line, column: col }
+                })
+            }
+        }
         if (giCall && Array.isArray(compilationResult.diagnostics)) {
             const glowing = countGlowing(ir, isAreaLight)
             if (glowing > MAX_EMITTERS) {
@@ -1950,7 +1972,7 @@ export function compileScene(compilationResult) {
                 compilationResult.diagnostics.push({
                     code: 'S017',
                     message: `gi() at line ${line} col ${col} has ${MAX_EMITTERS} area lights, but ${glowing} meshes can glow. ` +
-                        `The last ${glowing - MAX_EMITTERS} light only what a screen-space gather finds`,
+                        `The last ${glowing - MAX_EMITTERS} only add to the bounced light`,
                     severity: diagnostics.S017.severity,
                     location: { line, column: col }
                 })

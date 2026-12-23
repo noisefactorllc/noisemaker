@@ -57,9 +57,9 @@ Scene global illumination
 
 ``scene.gi``
 
-``gi()`` makes glowing meshes light the scene as area lights and gathers one bounce of diffuse light in screen space, on both backends, with the same result in every tile of an export.
+``gi()`` makes glowing meshes light the scene as area lights and adds one bounce of diffuse light, from what the picture shows or from the whole scene, on both backends, with the same result in every tile of an export.
 
-Current limits: Zero or one ``gi()`` child directly inside ``scene()``; ``mode`` is ``"screen"``; at most 64 area lights, which cast no shadow; bounced light comes from surfaces in or just outside the view.
+Current limits: Zero or one ``gi()`` child directly inside ``scene()``; ``mode`` is ``"screen"``, ``"world"`` or ``"full"``; at most 64 area lights, which cast no shadow; with ``"screen"`` bounced light comes from surfaces in or just outside the view; with the other two a scene holds at most 4096 meshes and copies besides loaded ones, and loaded meshes and volumes receive world light but send none.
 
 See :ref:`Scene global illumination <shader-scene-gi>`.
 

@@ -12,6 +12,7 @@
 import assert from 'node:assert'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compileGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
+import { MidiState } from '../src/runtime/external-input.js'
 
 let passed = 0
 let failed = 0
@@ -353,6 +354,42 @@ await test('a stored tile region replays onto initial, replacement, post-dispose
         'pipeline created after clearTileRegion() must remain untiled')
 })
 
+await test('a scene knows what its meshes fill during the loop, whatever a host and a live input do', async () => {
+    const renderer = new CanvasRenderer({ canvas: null, width: 64, height: 64 })
+    const midi = new MidiState()
+    renderer._createRuntime = async () => ({
+        externalState: { midi, audio: null },
+        setTileRegion() {}, clearTileRegion() {}, setLoopDuration() {}, setLoopRunning() {}, compilePrograms: async () => {}, restorePrograms() {}, dispose() {},
+        backend: { programs: new Map(), textures: new Map(), getName: () => 'WebGL2', releaseProgram() {}, createTexture() {}, destroyTexture() {}, compileProgram: async () => {} },
+        graph: { passes: [], textures: new Map(), mediaSteps: [] }
+    })
+    const compiled = async (x, count = 1) => {
+        await renderer.compile(`search synth
+scene(gi(mode: "world"), iterate(i: ${count}, mesh("box", size: [1, 1, 1], pos: [${x}, 0, i.index]).material(solid(color: [1, 1, 1])))).write(o0)
+render(o0)`)
+        return renderer.sceneTree
+    }
+    const reach = ({ boxes }) => [boxes[0], boxes[3]]
+    let tree = await compiled('map(time, to: [2, 6])', 2)
+    renderer._setScenePhase(0.25)
+    tree.expandReplicatedInstances()
+    const copies = tree.getMeshNodes()[0].instances
+    const before = JSON.stringify(copies)
+    const loop = tree.loopBoxes()
+    assert.ok(loop.count === 2 && loop.boxes[0] <= 1.5 && loop.boxes[3] > 6.4, `from ${reach(loop)}`)
+    assert.strictEqual(tree.loopBoxes(), loop, 'it is looked at once')
+    assert.ok(tree.signalPhase === 0.25 && tree.getMeshNodes()[0].instances === copies && JSON.stringify(copies) === before, 'the scene and its published copies stay')
+    // What a host has written says nothing about the loop, nor does what a live input says meanwhile.
+    for (const [x, change] of [['0', it => { it.getMeshNodes()[0].position = [40, 0, 0]; it.updateWorldMatrices() }], ['midi(channel: 1, mode: cc, cc: 7)', () => midi.handleMessage([0xB0, 7, 127])]]) {
+        const calm = reach((await compiled(x)).loopBoxes())
+        tree = await compiled(x)
+        change(tree)
+        assert.deepStrictEqual(reach(tree.loopBoxes()), calm, x)
+    }
+    renderer._setScenePhase(0)
+    assert.ok(tree.getMeshNodes()[0].position[0] > 0.9, 'a frame reads the input')
+})
+
 await test('createRuntime reuses an already-compiled graph', async () => {
     // A scene program needs no registered effect definitions, which do not
     // load under node — only scene syntax and pipeline builtins.
@@ -571,7 +608,7 @@ await test('a same-backend scene recompile releases the cached geometry', async 
     renderer._isScene = true
     renderer._sceneRenderer = {
         backend,
-        releaseGeometry() { events.push(renderSettled ? 'release' : 'release-before-render-settled') },
+        releaseGeometry(next) { events.push(renderSettled ? 'release' : 'release-before-render-settled', next === renderer.sceneTree) },
         dispose() { events.push('dispose') }
     }
     renderer._sceneRenderPending = new Promise(resolve => setTimeout(() => {
@@ -583,7 +620,7 @@ await test('a same-backend scene recompile releases the cached geometry', async 
         'search synth\nscene(camera(fov: 60), mesh("sphere", segments: 12)).write(o0)\nrender(o0)')
 
     assert.strictEqual(result, pipeline, 'compile returns the reused pipeline')
-    assert.deepStrictEqual(events, ['release'],
+    assert.deepStrictEqual(events, ['release', true],
         'the reused renderer releases its geometry once, after the in-flight render, and is not disposed')
     assert.ok(renderer.sceneTree, 'the new tree is in place')
 })

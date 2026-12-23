@@ -12,6 +12,7 @@
 
 import { EMITTER_GLSL, EMITTER_WGSL, GI_GLSL, GI_WGSL } from './light-kernel.js'
 import { SCENE_SURFACE_GLSL, SCENE_SURFACE_WGSL } from './post-shaders.js'
+import { GRID_FIELDS_WGSL, GRID_GLSL, TILE, gridWGSL } from './world-shaders.js'
 
 // w holds what does not fit elsewhere: 1 for an orthographic view, near and far.
 // Right and up reach from the middle of the guide to its edges.
@@ -49,7 +50,7 @@ const VIEW_FIELDS_WGSL = `  u_giForward: vec4f,
   u_giUp: vec4f,
 `
 
-const VIEW_WGSL = `
+const VIEW_VECTORS_WGSL = `
 fn nm_gi_forward() -> vec3<f32> {
   return gi.u_giForward.xyz;
 }
@@ -62,7 +63,9 @@ fn nm_gi_up() -> vec3<f32> {
 fn nm_gi_parallel() -> bool {
   return gi.u_giForward.w > 0.5;
 }
-fn nm_gi_size() -> vec2<i32> {
+`
+
+const VIEW_WGSL = `${VIEW_VECTORS_WGSL}fn nm_gi_size() -> vec2<i32> {
   return vec2<i32>(textureDimensions(u_giLight));
 }
 fn nm_gi_texel(p: vec2<i32>) -> vec4<f32> {
@@ -377,6 +380,54 @@ void main() {
 `
 }
 
+const DEPTH_GLSL = `// The depth along the view axis of a stored depth between 0 and 1.
+float giDepth(float depth) {
+  float near = u_giRight.w;
+  float far = u_giUp.w;
+  if (u_giForward.w > 0.5) return near + depth * (far - near);
+  return 1.0 / ((1.0 - depth) / near + depth / far);
+}
+`
+
+const DEPTH_WGSL = `// The depth along the view axis of a stored depth between 0 and 1.
+fn giDepth(depth: f32) -> f32 {
+  let near = gi.u_giRight.w;
+  let far = gi.u_giUp.w;
+  if (gi.u_giForward.w > 0.5) { return near + depth * (far - near); }
+  return 1.0 / ((1.0 - depth) / near + depth / far);
+}
+`
+
+/** The depth of each pixel of the guide, for light that the guide itself does not send. */
+export function giDepthShader(lang) {
+  if (lang === 'wgsl') {
+    return `struct GiUniforms {
+${VIEW_FIELDS_WGSL}}
+@group(0) @binding(0) var<uniform> gi: GiUniforms;
+@group(0) @binding(1) var u_depth: texture_2d<f32>;
+${DEPTH_WGSL}
+@fragment
+fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let depth = textureLoad(u_depth, vec2i(i32(position.x), i32(textureDimensions(u_depth).y) - 1 - i32(position.y)), 0).r;
+  return vec4f(0.0, 0.0, 0.0, select(0.0, giDepth(depth), depth > 0.0));
+}
+`
+  }
+  return `#version 300 es
+precision highp float;
+uniform vec4 u_giForward;
+uniform vec4 u_giRight;
+uniform vec4 u_giUp;
+uniform highp sampler2D u_depth;
+out vec4 fragColor;
+${DEPTH_GLSL}
+void main() {
+  float depth = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
+  fragColor = vec4(0.0, 0.0, 0.0, depth > 0.0 ? giDepth(depth) : 0.0);
+}
+`
+}
+
 /** Averages the gathered light over pixels of the same surface. */
 export function giFilterShader(lang) {
   return guidePass(lang, 'u_giSpacing', (spacing, integer) => `nm_gi_filter(p, ${integer}(${spacing}))`)
@@ -499,14 +550,7 @@ uniform float u_giMode;
 uniform int u_giEmitterCount;
 ${GI_GLSL}
 ${EMITTER_GLSL}
-// The depth along the view axis of a stored depth between 0 and 1.
-float giDepth(float depth) {
-  float near = u_giRight.w;
-  float far = u_giUp.w;
-  if (u_giForward.w > 0.5) return near + depth * (far - near);
-  return 1.0 / ((1.0 - depth) / near + depth / far);
-}
-
+${DEPTH_GLSL}
 // Where the surface at uv of the guide lies, relative to the camera.
 vec3 giPosition(vec2 uv, float depth) {
   vec2 at = uv * 2.0 - 1.0;
@@ -586,14 +630,7 @@ ${VIEW_FIELDS_WGSL}  u_giFrame: vec4f,
 ${VIEW_WGSL}
 ${GI_WGSL}
 ${EMITTER_WGSL}
-// The depth along the view axis of a stored depth between 0 and 1.
-fn giDepth(depth: f32) -> f32 {
-  let near = gi.u_giRight.w;
-  let far = gi.u_giUp.w;
-  if (gi.u_giForward.w > 0.5) { return near + depth * (far - near); }
-  return 1.0 / ((1.0 - depth) / near + depth / far);
-}
-
+${DEPTH_WGSL}
 // Where the surface at uv of the guide lies, relative to the camera.
 fn giPosition(uv: vec2f, depth: f32) -> vec3f {
   let at = uv * 2.0 - 1.0;
@@ -652,4 +689,63 @@ fn giAreaLight(point: vec3f, normal: vec3f) -> vec3f {
   }
   if (gi.u_giMode > 0.5) { giLight += nm_gi_upsample(giUV, giAxis, normal); }`,
   sum: ' + giLight * albedo * ambientKD * gi.u_giIntensity'
+})
+
+/**
+ * What a shader needs of the guide's view: the functions that the kernel reads it with. A WGSL
+ * program that reads no texture of the guide takes the vectors only, because WebGPU refuses a
+ * texture that is declared and not read.
+ */
+export function guideView(lang) {
+  return lang === 'wgsl'
+    ? { fields: VIEW_FIELDS_WGSL, vectors: VIEW_VECTORS_WGSL, functions: VIEW_WGSL }
+    : { fields: '', vectors: VIEW_GLSL, functions: VIEW_GLSL }
+}
+
+/** The text of a part with one place in it changed. */
+function changed(part, from, to) {
+  const pieces = part.split(from)
+  if (pieces.length !== 2) throw new Error('A part of the lighting shader has changed')
+  return pieces.join(to)
+}
+
+/**
+ * The lighting of what the rays of the probes met. See world-shaders.js. It writes the light
+ * that leaves each hit, as for the guide, with these differences. The place of a hit comes from
+ * its probe and the 32-bit way to it, and its normal is stored as it is. And the light leaves
+ * along the normal, toward no camera, so it stays the same when only the camera moves. In alpha stands the way to the hit, in
+ * cells. The later passes reckon in cells, so a scene of any size has the same numbers.
+ */
+export const GI_HITS_LIGHTING_GLSL = Object.freeze({
+  ...GI_LIGHTING_GLSL,
+  declarations: `${GI_LIGHTING_GLSL.declarations}${GRID_GLSL}
+vec3 worldHitPlace(float way) {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  ivec2 tile = p / ${TILE};
+  return worldPlace(worldCell(tile.x + int(u_worldMany.w) * tile.y)) + worldWay(p % ${TILE}).xyz * way;
+}
+`,
+  place: 'worldHitPlace(depth)',
+  view: 'normal',
+  normal: 'normalRoughness.rgb',
+  light: changed(changed(GI_LIGHTING_GLSL.light,
+    'u_giMode > 0.5 ? giPosition(giUV, giAxis) : worldPos - u_giOrigin', 'worldPos - u_giOrigin'),
+  'fragColor = vec4(leaving, giAxis);', 'fragColor = vec4(leaving, min(depth / u_worldFirst.w, 6e4));')
+})
+
+export const GI_HITS_LIGHTING_WGSL = Object.freeze({
+  ...GI_LIGHTING_WGSL,
+  declarations: `${changed(GI_LIGHTING_WGSL.declarations, '  u_giEmitterCount: i32,\n', `  u_giEmitterCount: i32,\n${GRID_FIELDS_WGSL}`)}${gridWGSL('gi')}
+fn worldHitPlace(uv: vec2f, way: f32) -> vec3f {
+  let p = vec2i(uv * vec2f(textureDimensions(u_depth)));
+  let tile = p / ${TILE};
+  return worldPlace(worldCell(tile.x + i32(gi.u_worldMany.w) * tile.y)) + worldWay(p % ${TILE}).xyz * way;
+}
+`,
+  place: 'worldHitPlace(gbufferUV, depth)',
+  view: 'normal',
+  normal: 'normalRoughness.rgb',
+  light: changed(changed(GI_LIGHTING_WGSL.light,
+    'select(worldPos - gi.u_giOrigin, giPosition(giUV, giAxis), gi.u_giMode > 0.5)', 'worldPos - gi.u_giOrigin'),
+  'return vec4f(leaving, giAxis);', 'return vec4f(leaving, min(depth / gi.u_worldFirst.w, 6e4));')
 })

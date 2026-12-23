@@ -74,7 +74,8 @@ function install() {
         }
         // A pass of the scene writes its top row first. A G-buffer, a copy of one, a shadow
         // map, an uploaded texture and a surface of the program hold their bottom row first.
-        const fullscreen = id.startsWith('scene_') && !/gbuf|normal|emitters|shadow_map/.test(id)
+        // So do the rays and the patches of world light, but not the light of those rays.
+        const fullscreen = id.startsWith('scene_') && !/gbuf|normal|emitters|shadow_map|world_hit_(?!light)|world_patch/.test(id)
         for (let y = 0; y < height; y++) {
             const row = (fullscreen ? height - 1 - y : y) * stride
             if (format === 'rgba32float') pixels.set(new Float32Array(data, row, width * 4), y * width * 4)

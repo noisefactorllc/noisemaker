@@ -15,8 +15,9 @@ import { CameraNode } from '../scene/camera.js'
 import { mat4 } from '../scene/linalg.js'
 import { depthFormat } from './gbuffer.js'
 import { EmitterSet, EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
-import { GI_MODE, giCubeGatherShader, giFilterShader, giGatherShader, giKeepShader, giMeanShader } from './gi-shaders.js'
+import { GI_MODE, giCubeGatherShader, giDepthShader, giFilterShader, giGatherShader, giKeepShader, giMeanShader } from './gi-shaders.js'
 import { OwnPrograms } from './own-programs.js'
+import { WorldLight } from './world-light.js'
 
 /** How much wider and higher the guide is than the frame. */
 const MARGIN = 1.25
@@ -93,9 +94,15 @@ class GuideCamera extends CameraNode {
 }
 
 export class GiRenderer {
-  constructor(backend, shaderLang) {
+  /**
+   * @param {object} backend
+   * @param {'glsl'|'wgsl'} shaderLang
+   * @param {'screen'|'world'|'full'} [mode] - For the whole life of this object
+   */
+  constructor(backend, shaderLang, mode = 'screen') {
     this.backend = backend
     this._shaderLang = shaderLang
+    this.mode = mode
     // A compile can end after its renderer is released. With names of its own it
     // cannot touch the programs of the next one.
     const generation = ++generations
@@ -104,6 +111,7 @@ export class GiRenderer {
       filter: `scene_gi_filter@${generation}`,
       cube: `scene_gi_cube_gather@${generation}`,
       keep: `scene_gi_keep@${generation}`,
+      depth: `scene_gi_depth@${generation}`,
       mean: `scene_gi_mean@${generation}`
     }
     /** The program of a lighting pass in a scene with gi(). */
@@ -113,7 +121,7 @@ export class GiRenderer {
     this.width = 0
     this.height = 0
     this._size = [0, 0]
-    /** Whether the frame is a face of a cubemap export. */
+    /** Whether the frame is a face of a cubemap export, which gathers from six guides. */
     this.cube = false
     /** Whether the depth holds the shares of lights that cast shadows: what a frame wants, and what the guide has. */
     this.shadowed = false
@@ -147,6 +155,15 @@ export class GiRenderer {
       guidePass('scene_gi_filter_near_pass', this._names.filter, LIGHT_B, LIGHT_A, { u_giSpacing: 1 }),
       guidePass('scene_gi_filter_wide_pass', this._names.filter, LIGHT_A, LIGHT_B, { u_giSpacing: 4 })
     ]
+    /** In the place of the lighting of the guide when nothing gathers its light. */
+    this.depthPass = {
+      id: 'scene_gi_depth_pass',
+      program: this._names.depth,
+      inputs: { u_depth: GUIDE_GBUF_OUTPUTS.color3 },
+      outputs: { color: LIGHT_A },
+      clear: true,
+      uniforms: { u_giForward: this._forward, u_giRight: this._right, u_giUp: this._up }
+    }
     this.cubePass = {
       id: 'scene_gi_cube_gather_pass',
       program: this._names.cube,
@@ -177,6 +194,27 @@ export class GiRenderer {
       clear: false,
       uniforms: { u_uvScale: null, u_uvOffset: null }
     }))
+    /** Light from the scene itself, also from what the picture does not show. */
+    this.world = mode === 'screen'
+      ? null
+      : new WorldLight(backend, shaderLang, {
+        forward: this._forward,
+        right: this._right,
+        up: this._up,
+        origin: this._origin,
+        source: LIGHT_A,
+        gathered: LIGHT_B,
+        normal: GUIDE_GBUF_OUTPUTS.color1,
+        cubeLight: CUBE_LIGHT,
+        cubeNormal: CUBE_NORMAL,
+        means: MEAN_TEXTURE,
+        filterPasses: this.filterPasses
+      }, mode === 'full', generation)
+  }
+
+  /** Whether the light of the guide itself is gathered. */
+  get gathers() {
+    return this.mode !== 'world'
   }
 
   /**
@@ -186,13 +224,17 @@ export class GiRenderer {
    * @param {number} width - Size of the frame, or of its tile
    * @param {number} height
    * @param {boolean} [cube] - Whether the frame is a face of a cubemap export
+   * @param {object} [scene] - What world light needs besides. See WorldLight.prepare()
    */
-  prepare(gi, meshNodes, materials, camera, width, height, cube = false) {
+  prepare(gi, meshNodes, materials, camera, width, height, cube = false, scene = undefined) {
     this._intensity = gi.intensity
-    this.cube = cube
-    this.gatherPass.uniforms.u_giRadius = this.cubePass.uniforms.u_giRadius = gi.radius
+    this.cube = cube && this.gathers
     this._place(camera, width, height)
     this.emitters.collect(meshNodes, materials, this._origin)
+    const reach = this.world
+      ? this.world.prepare({ ...scene, meshNodes, materials, emitters: this.emitters }, gi.radius)
+      : gi.radius
+    this.gatherPass.uniforms.u_giRadius = this.cubePass.uniforms.u_giRadius = reach
   }
 
   _place(camera, width, height) {
@@ -277,10 +319,11 @@ export class GiRenderer {
     const lang = this._shaderLang
     const programs = [
       [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, true, shadowed)],
-      cube
-        ? [this._names.cube, 0, () => giCubeGatherShader(lang)]
-        : [this._names.gather, 0, () => giGatherShader(lang)],
-      ...(cube ? [[this._names.keep, 0, () => giKeepShader(lang)]] : []),
+      ...(!this.gathers
+        ? [[this._names.depth, 0, () => giDepthShader(lang)]]
+        : cube
+          ? [[this._names.cube, 0, () => giCubeGatherShader(lang)], [this._names.keep, 0, () => giKeepShader(lang)]]
+          : [[this._names.gather, 0, () => giGatherShader(lang)]]),
       [this._names.filter, 0, () => giFilterShader(lang)],
       [this._names.mean, 0, () => giMeanShader(lang)]
     ]
@@ -289,6 +332,7 @@ export class GiRenderer {
       if (!live()) return
       await this._programs.compile(id, { fragment: source(), perBindingUniforms: true }, version)
     }
+    if (this.world) await this.world.compile(config, lightCount, cube, shadowed, this._names.mean, live)
     this.shadowed = shadowed
   }
 
@@ -300,12 +344,13 @@ export class GiRenderer {
   /** Create the textures of this frame and send its area lights. */
   allocate() {
     const [width, height] = this._size
-    const sized = width === this.width && height === this.height
+    // After one that could not be created all of them are made anew.
+    const sized = width === this.width && height === this.height && this._guideShadowed !== null
     if (!sized || this.shadowed !== this._guideShadowed) {
       if (!sized) this._releaseGuide()
       this.width = width
       this.height = height
-      // Until its depth stands again the guide fits neither.
+      // Until all of them stand the guide fits neither.
       this._guideShadowed = null
       for (const [id, type] of GUIDE_TEXTURES) {
         // Only the depth changes with the shadows.
@@ -330,10 +375,11 @@ export class GiRenderer {
       }
     }
     if (!this._hasTables) {
-      this._hasTables = true
       this.backend.createTexture(MEAN_TEXTURE, { width: MAX_EMITTERS, height: 1, format: 'rgba16f', usage: ['render', 'sample', 'copySrc'] })
+      this._hasTables = true
     }
     this.backend.uploadDataTexture(EMITTER_TEXTURE, this.emitters.data, MAX_EMITTERS, EMITTER_ROWS)
+    this.world?.allocate(width, height)
   }
 
   /** Take the mean of each emitter texture, before any lighting pass. */
@@ -361,7 +407,12 @@ export class GiRenderer {
 
   /** Gather and filter the light that the source pass wrote. */
   drawBounce(frameState) {
-    this.backend.executePass(this.cube ? this.cubePass : this.gatherPass, frameState)
+    const gather = this.cube ? this.cubePass : this.gatherPass
+    if (this.world) {
+      this.world.draw(frameState, this.gathers ? gather : null)
+      return
+    }
+    this.backend.executePass(gather, frameState)
     this.backend.executePass(this.filterPasses[0], frameState)
     this.backend.executePass(this.filterPasses[1], frameState)
   }
@@ -410,6 +461,7 @@ export class GiRenderer {
    * @param {(id: string) => void} releaseProgram
    */
   release(releaseProgram) {
+    this.world?.release(releaseProgram)
     this._releaseGuide()
     if (this._hasTables) {
       this.backend.destroyTexture(MEAN_TEXTURE)

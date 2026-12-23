@@ -580,11 +580,20 @@ each other.
 Declare at most one ``gi()`` directly inside ``scene()``; a second raises
 ``Only one gi() per scene is supported``. ``gi()`` takes keyword arguments only:
 
-- ``mode``: ``"screen"``, the default and the only mode.
+- ``mode``: where bounced light comes from.
+
+  - ``"screen"``, the default: from what the camera sees and what lies just outside
+    the frame.
+  - ``"world"``: from the meshes of the scene, wherever they are.
+  - ``"full"``: as ``"world"``, but light from close by comes from the picture where
+    that shows its source. It draws the shade close to small things.
+
 - ``intensity``: scales all light that ``gi()`` adds, from 0 to 4 (default
   ``1``). At ``0`` the scene draws as it does without ``gi()``.
 - ``radius``: how far bounced light travels in world units, from 0.01 to 100
-  (default ``10``). It does not limit the light of glowing meshes.
+  (default ``10``). It does not limit the light of glowing meshes. ``"world"``
+  ignores it, and in ``"full"`` it can only shorten the part that comes from the
+  picture.
 
 A glowing mesh is an area light. A box, plane, grid, evenly scaled sphere or
 icosphere, and a torus light with their own shape, and a plane or grid from its
@@ -595,16 +604,43 @@ texture.
 Limits:
 
 - The first 64 glowing meshes and copies in scene order are area lights (S017
-  reports more). The others, loaded meshes and volumes light only what a
-  screen-space gather finds, and their glow counts there as at most ``1``.
+  reports more). The glow of the others only adds to the bounced light, where it
+  counts as at most ``1``. So does the glow of loaded meshes and volumes, where that
+  light comes from the picture.
 - Nothing blocks the light of an area light, and it gives no highlight. Light
   that a shadow cuts off does not bounce.
-- Light bounces once, from surfaces that the camera sees or that lie just
-  outside the frame. It can change as a surface leaves the view. The faces of a
-  cubemap export gather it from all six directions, so that hardly any difference
-  shows at their edges.
+- Light bounces once. With ``"screen"`` it comes from surfaces that the camera sees
+  or that lie just outside the frame, and can change as a surface leaves the view.
+  The faces of a cubemap export gather it from all six directions, so that hardly any
+  difference shows at their edges.
 - A ``.reflector()`` and the reflection probe show area lights and no bounced
   light.
+
+With ``"world"`` and ``"full"`` up to 512 probes stand in a grid that fits itself to
+the scene over the whole loop. Limits of these two modes:
+
+- They cost more than ``"screen"``. A frame of 1920 by 1080 pixels of a closed room of 12
+  meshes takes 16.7 ms on an Apple M4 in WebGL2 with ``"full"``, and 10.1 ms without
+  ``gi()``.
+- A scene holds at most 4096 meshes and copies besides loaded ones. More are an error
+  at ``gi()``.
+- Loaded meshes and volumes receive the light of the probes, but send none to them and
+  stop none (S018 reports them). In ``"full"`` the picture still brings light from what
+  it shows of them close by.
+- A thing between a surface and the source of its light does not always stop that
+  light. The shade close to small things is too light with ``"world"``.
+- The light of a narrow bright place, such as a strip of sun in a dark room, can look
+  uneven on a smooth wall, because few rays of a probe meet it.
+- Where a wall and the gap behind it are together thinner than a tenth of the distance
+  between two probes, light passes to the far side of the gap. The probes of a scene of
+  10 by 3 by 10 units stand 1 unit apart, those of 100 by 30 by 100 units 10.4.
+- A place that no probe near it looks into gets no light, such as the inside of a box
+  that is open to one side and small against that distance.
+- The probes stay where they are while every mesh keeps to the places that it takes
+  during the loop. A live value such as ``midi()`` or a write from host code can move a
+  mesh far beyond them, and so can a motion that repeats 127 times in the loop, or 31
+  times in a scene of more than 512 meshes. Then the probes can change their places from
+  one frame to the next, and the light changes with them in steps.
 
 Groups and transforms
 ---------------------
@@ -1491,10 +1527,14 @@ six faces are one instant: scene
 animation state advances once per export, not per face. Faces are never tiled,
 and a configured reflection probe is captured once for the first face and
 frozen for the rest — it is a world-space cubemap and does not change between
-export faces; the live amortization state is restored afterwards. A second
+export faces; the live amortization state is restored afterwards. Do not write to
+the scene from host code while an export runs: the faces that are still to be drawn
+would take the new values, and one that exceeds the vertex budget with them rejects
+the export. A second
 export started before the first settles is rejected. So is one whose first face
 exceeds the vertex budget of :ref:`instancing <shader-scene-instancing>`: while
-``gi()`` is active, a face counts six views for it where a frame counts one.
+``gi()`` is active, a face counts six views for it where a frame counts one. With
+``mode: "world"`` it counts one as well.
 
 .. code-block:: javascript
 

@@ -23,6 +23,7 @@ import { compile } from '../src/lang/index.js'
 import { composeWorldMatrix } from '../src/rendering/mesh-instancing.js'
 import { MAX_EMITTERS } from '../src/rendering/gi-emitters.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
+import { GI_MODES } from '../src/scene/gi.js'
 import { mat4 } from '../src/scene/linalg.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { withScenePage } from './helpers/scene-gi-page.mjs'
@@ -286,43 +287,47 @@ await withScenePage(async ({ render, cubemap, problems, page }) => {
             assert.ok(shows(red, blue, 0) && shows(blue, red, 2), 'the fog must show')
         })
 
-        await check(`${backend}: the mirror shows lamps and no bounced light`, async () => {
-            const scene = (gi, extra) => `search synth
-scene(ambient: 0, ssao: 0, background: [0, 0, 0], ${camera(EYE)}, ${SUN}, ${gi} ${WALL}, ${extra}
-  mesh("box", size: [1, 1, 1], pos: [0, 0.6, 0.5]).material(solid(color: [1, 1, 1])),
-  mesh("plane", width: 8, height: 8).material(solid(color: [0.5, 0.5, 0.5]).pbr(roughness: 0.05)).reflector()).write(o0)
-render(o0)`
-            const mirror = async (gi, extra = '') => (await draw(scene(gi, extra), ['scene_planar_lit']))[0].pixels
-            const plain = await mirror('')
-            assert.ok(plain.some((v, i) => i % 4 < 3 && v > 0.1), 'the mirror must show the wall')
-            assert.ok((await mirror('gi(),')).every((v, i) => v === plain[i]), 'bounced light shows in the mirror')
-            const glow = `${lamp('"sphere", radius: 0.2, pos: [0.9, 0.5, 1.7]')},`
-            const [without, lit] = [await mirror('', glow), await mirror('gi(),', glow)]
-            assert.ok(lit.some((v, i) => v > without[i] + 0.05), 'the lamp must light what the mirror shows')
-        })
+        for (const mode of GI_MODES) {
+            await check(`${backend}: the mirror shows lamps and no bounced light with "${mode}"`, async () => {
+                const scene = (gi, extra) => `search synth
+    scene(ambient: 0, ssao: 0, background: [0, 0, 0], ${camera(EYE)}, ${SUN}, ${gi} ${WALL}, ${extra}
+      mesh("box", size: [1, 1, 1], pos: [0, 0.6, 0.5]).material(solid(color: [1, 1, 1])),
+      mesh("plane", width: 8, height: 8).material(solid(color: [0.5, 0.5, 0.5]).pbr(roughness: 0.05)).reflector()).write(o0)
+    render(o0)`
+                const mirror = async (gi, extra = '') => (await draw(scene(gi, extra), ['scene_planar_lit']))[0].pixels
+                const plain = await mirror('')
+                assert.ok(plain.some((v, i) => i % 4 < 3 && v > 0.1), 'the mirror must show the wall')
+                assert.ok((await mirror(`gi(mode: "${mode}"),`)).every((v, i) => v === plain[i]), 'bounced light shows in the mirror')
+                const glow = `${lamp('"sphere", radius: 0.2, pos: [0.9, 0.5, 1.7]')},`
+                const [without, lit] = [await mirror('', glow), await mirror(`gi(mode: "${mode}"),`, glow)]
+                assert.ok(lit.some((v, i) => v > without[i] + 0.05), 'the lamp must light what the mirror shows')
+            })
+        }
 
-        await check(`${backend}: the probe shows the light of lamps and no bounced light`, async () => {
-            // Metal has no diffuse light of its own, so the ball shows what the probe holds.
-            const scene = (gi, extra = '') => `search synth
-scene(ambient: 0, ssao: 0, background: [0, 0, 0], reflectionProbe: [0, 0.8, 0.8], ${camera(EYE)}, ${SUN}, ${gi} ${WALL}, ${FLOOR}, ${extra}
-  mesh("sphere", radius: 0.5, segments: 64, pos: [0, 0.8, 0.8]).material(solid(color: [1, 1, 1]).pbr(metallic: 1, roughness: 0.05))).write(o0)
-render(o0)`
-            const views = async (gi, extra) => {
-                const [image, albedo] = await draw(scene(gi, extra), ['scene_lit_color', 'scene_gbuf_albedo_metallic'])
-                const part = metal => image.pixels.filter((v, i) => i % 4 < 3 && (albedo.pixels[i - i % 4 + 3] > 0.5) === metal)
-                return { ball: part(true), rest: part(false) }
-            }
-            const [plain, bounced] = [await views(''), await views('gi(),')]
-            assert.ok(plain.ball.length > 3000 && plain.ball.some(v => v > 0.1), 'the ball must show the wall')
-            assert.ok(bounced.rest.some((v, i) => v > plain.rest[i] + 0.02), 'there must be bounced light')
-            assert.ok(bounced.ball.every((v, i) => v === plain.ball[i]), 'bounced light shows in the probe')
-            const glow = `${lamp('"sphere", radius: 0.2, pos: [1.4, 0.5, 1.2]')},`
-            const [without, lit] = [await views('', glow), await views('gi(),', glow)]
-            const more = lit.ball.map((v, i) => v - without.ball[i])
-            const [least, count] = [more.reduce((a, b) => Math.min(a, b), 0), more.filter(v => v > 0.01).length]
-            assert.ok(least > -1e-3 && count > 300, `the lamp must light what the probe shows (${count} values, least ${least})`)
-            return `: a lamp raises ${count} of ${more.length} values`
-        })
+        for (const mode of GI_MODES) {
+            await check(`${backend}: the probe shows the light of lamps and no bounced light with "${mode}"`, async () => {
+                // Metal has no diffuse light of its own, so the ball shows what the probe holds.
+                const scene = (gi, extra = '') => `search synth
+    scene(ambient: 0, ssao: 0, background: [0, 0, 0], reflectionProbe: [0, 0.8, 0.8], ${camera(EYE)}, ${SUN}, ${gi} ${WALL}, ${FLOOR}, ${extra}
+      mesh("sphere", radius: 0.5, segments: 64, pos: [0, 0.8, 0.8]).material(solid(color: [1, 1, 1]).pbr(metallic: 1, roughness: 0.05))).write(o0)
+    render(o0)`
+                const views = async (gi, extra) => {
+                    const [image, albedo] = await draw(scene(gi, extra), ['scene_lit_color', 'scene_gbuf_albedo_metallic'])
+                    const part = metal => image.pixels.filter((v, i) => i % 4 < 3 && (albedo.pixels[i - i % 4 + 3] > 0.5) === metal)
+                    return { ball: part(true), rest: part(false) }
+                }
+                const [plain, bounced] = [await views(''), await views(`gi(mode: "${mode}"),`)]
+                assert.ok(plain.ball.length > 3000 && plain.ball.some(v => v > 0.1), 'the ball must show the wall')
+                assert.ok(bounced.rest.some((v, i) => v > plain.rest[i] + 0.02), 'there must be bounced light')
+                assert.ok(bounced.ball.every((v, i) => v === plain.ball[i]), 'bounced light shows in the probe')
+                const glow = `${lamp('"sphere", radius: 0.2, pos: [1.4, 0.5, 1.2]')},`
+                const [without, lit] = [await views('', glow), await views(`gi(mode: "${mode}"),`, glow)]
+                const more = lit.ball.map((v, i) => v - without.ball[i])
+                const [least, count] = [more.reduce((a, b) => Math.min(a, b), 0), more.filter(v => v > 0.01).length]
+                assert.ok(least > -1e-3 && count > 300, `the lamp must light what the probe shows (${count} values, least ${least})`)
+                return `: a lamp raises ${count} of ${more.length} values`
+            })
+        }
 
         await check(`${backend}: a textured lamp lights with the mean of its texture in this frame`, async () => {
             const effects = ['synth/noise', 'filter/adjust']
@@ -436,50 +441,52 @@ render(o0)`
             return `: ${count} values are more than one level apart`
         })
 
-        await check(`${backend}: cubemap faces agree along their edges in bounced light`, async () => {
-            // The sun lights the far wall of a room. All other light has bounced once.
-            const eye = [0.4, 1.1, 0.6]
-            const side = (size, pos, color) => `mesh("box", size: [${size}], pos: [${pos}]).material(solid(color: [${color}]))`
-            const room = gi => program(`camera(pos: [${eye}], target: [0.4, 1.1, -1]), ${SUN}, ${gi} ${[
-                side([6, 0.2, 6], [0, -0.1, 0], [1, 1, 1]), side([6, 0.2, 6], [0, 3.1, 0], [1, 1, 1]),
-                side([0.2, 3, 6], [-3.1, 1.5, 0], [1, 1, 1]), side([0.2, 3, 6], [3.1, 1.5, 0], [1, 1, 1]),
-                side([6, 3, 0.2], [0, 1.5, -3.1], [0.9, 0.5, 0.3]), side([6, 3, 0.2], [0, 1.5, 3.1], [1, 1, 1])
-            ].join(', ')}`)
-            const S = 256
-            const targets = ['scene_lit_color', 'scene_gbuf_position_emission', 'scene_gbuf_normal_roughness']
-            const lit = await cubemap({ backend, size: S, dsl: room('gi(),'), targets })
-            const dark = await cubemap({ backend, size: S, dsl: room(''), targets })
-            const shown = v => (v / (1 + v)) ** (1 / 2.2) * 255
-            const border = []
-            lit.forEach(([image, positions, normals], face) => {
-                for (let i = 0; i < S; i++) {
-                    for (const [x, y] of [[i, 0], [i, S - 1], [0, i], [S - 1, i]]) {
-                        const at = (y * S + x) * 4
-                        if (dark[face][0][at] === 0) border.push({ face, way: unit(sub(Array.from(positions.subarray(at, at + 3)), eye)), normal: Array.from(normals.subarray(at, at + 3)), value: shown(image[at]) })
+        for (const mode of GI_MODES) {
+            await check(`${backend}: cubemap faces agree along their edges in bounced light with "${mode}"`, async () => {
+                // The sun lights the far wall of a room. All other light has bounced once.
+                const eye = [0.4, 1.1, 0.6]
+                const side = (size, pos, color) => `mesh("box", size: [${size}], pos: [${pos}]).material(solid(color: [${color}]))`
+                const room = gi => program(`camera(pos: [${eye}], target: [0.4, 1.1, -1]), ${SUN}, ${gi} ${[
+                    side([6, 0.2, 6], [0, -0.1, 0], [1, 1, 1]), side([6, 0.2, 6], [0, 3.1, 0], [1, 1, 1]),
+                    side([0.2, 3, 6], [-3.1, 1.5, 0], [1, 1, 1]), side([0.2, 3, 6], [3.1, 1.5, 0], [1, 1, 1]),
+                    side([6, 3, 0.2], [0, 1.5, -3.1], [0.9, 0.5, 0.3]), side([6, 3, 0.2], [0, 1.5, 3.1], [1, 1, 1])
+                ].join(', ')}`)
+                const S = 256
+                const targets = ['scene_lit_color', 'scene_gbuf_position_emission', 'scene_gbuf_normal_roughness']
+                const lit = await cubemap({ backend, size: S, dsl: room(`gi(mode: "${mode}"),`), targets })
+                const dark = await cubemap({ backend, size: S, dsl: room(''), targets })
+                const shown = v => (v / (1 + v)) ** (1 / 2.2) * 255
+                const border = []
+                lit.forEach(([image, positions, normals], face) => {
+                    for (let i = 0; i < S; i++) {
+                        for (const [x, y] of [[i, 0], [i, S - 1], [0, i], [S - 1, i]]) {
+                            const at = (y * S + x) * 4
+                            if (dark[face][0][at] === 0) border.push({ face, way: unit(sub(Array.from(positions.subarray(at, at + 3)), eye)), normal: Array.from(normals.subarray(at, at + 3)), value: shown(image[at]) })
+                        }
                     }
+                })
+                const edges = new Set()
+                const apart = []
+                for (const p of border) {
+                    let best = null
+                    let most = Math.cos(3 / S)
+                    for (const q of border) {
+                        const near = q.face === p.face ? -1 : dot(p.way, q.way)
+                        // Two pixels in a corner of the room can show different walls.
+                        if (near > most && Math.hypot(...sub(p.normal, q.normal)) < 0.01) [most, best] = [near, q]
+                    }
+                    if (!best) continue
+                    edges.add([p.face, best.face].sort().join('-'))
+                    apart.push(Math.abs(p.value - best.value))
                 }
+                apart.sort((a, b) => a - b)
+                const [middle, high, worst] = [0.5, 0.99, 1].map(share => apart[Math.min(apart.length - 1, Math.floor(share * apart.length))])
+                const light = border.reduce((sum, { value }) => sum + value, 0) / border.length
+                const text = `: ${apart.length} pixels at ${edges.size} edges, ${light.toFixed(0)} levels bright, are ${middle.toFixed(2)} levels apart, ${high.toFixed(2)} at the 99th percentile and ${worst.toFixed(2)} at most`
+                assert.ok(edges.size === 12 && light > 20 && high < 3 && worst < 12, text)
+                return text
             })
-            const edges = new Set()
-            const apart = []
-            for (const p of border) {
-                let best = null
-                let most = Math.cos(3 / S)
-                for (const q of border) {
-                    const near = q.face === p.face ? -1 : dot(p.way, q.way)
-                    // Two pixels in a corner of the room can show different walls.
-                    if (near > most && Math.hypot(...sub(p.normal, q.normal)) < 0.01) [most, best] = [near, q]
-                }
-                if (!best) continue
-                edges.add([p.face, best.face].sort().join('-'))
-                apart.push(Math.abs(p.value - best.value))
-            }
-            apart.sort((a, b) => a - b)
-            const [middle, high, worst] = [0.5, 0.99, 1].map(share => apart[Math.min(apart.length - 1, Math.floor(share * apart.length))])
-            const light = border.reduce((sum, { value }) => sum + value, 0) / border.length
-            const text = `: ${apart.length} pixels at ${edges.size} edges, ${light.toFixed(0)} levels bright, are ${middle.toFixed(2)} levels apart, ${high.toFixed(2)} at the 99th percentile and ${worst.toFixed(2)} at most`
-            assert.ok(edges.size === 12 && light > 20 && high < 3 && worst < 12, text)
-            return text
-        })
+        }
 
         await check(`${backend}: a cubemap export over the vertex budget is refused before its first face, and one just under it draws`, async () => {
             // Spheres of 2,184 vertices, with a probe and a mirror. A frame draws them in 9 views, and the first face in 14.

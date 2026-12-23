@@ -1,0 +1,441 @@
+// shaders/src/rendering/world-light.js
+/**
+ * World light for gi(): bounced light from the meshes of the scene, wherever they are.
+ *
+ * The passes stand in world-shaders.js, the copy of the scene in world-bodies.js and the grid
+ * of the probes in world-grid.js. The passes run between the lit guide and the filters of gi().
+ *
+ * Nothing builds up over time: every frame has the whole light. A frame keeps the rays and
+ * their light from the one before only when nothing that they read has changed. Then it would
+ * make the same ones again.
+ */
+
+import { depthFormat } from './gbuffer.js'
+import { EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
+import { GI_MODE, guideView } from './gi-shaders.js'
+import { OwnPrograms } from './own-programs.js'
+import { hasRayShape } from './ray-shapes.js'
+import { BODIES_PER_ROW, BODY_TEXELS, NODES_PER_ROW, WorldBodies } from './world-bodies.js'
+import { LoopBoxes, WorldGrid } from './world-grid.js'
+import {
+  PATCH_TILE, TILE, worldGatherShader, worldJoinShader, worldSpreadShader, worldTraceShader
+} from './world-shaders.js'
+
+/**
+ * The loop is looked at so many times, and less often in a scene of many bodies, where each time
+ * costs more. Both numbers are prime, so a motion that comes back a whole number of times in the
+ * loop is seen at as many places of its way, unless that number is a multiple of this one.
+ */
+const LOOP_TIMES = 127
+const LOOP_TIMES_OF_MANY = 31
+const MANY = 512
+/** From this square of its spread over its distance on, a patch opens into its rays. */
+const OPENS = 0.05
+/** So far above its surface a point looks out, in cells. */
+const LOOKOUT = 0.1
+
+export const HIT_OUTPUTS = Object.freeze({
+  color0: 'scene_world_hit_albedo_metallic',
+  color1: 'scene_world_hit_normal_inside',
+  color2: 'scene_world_hit_position_emission',
+  color3: 'scene_world_hit_depth'
+})
+export const HIT_LIGHT = 'scene_world_hit_light'
+const PATCH_OUTPUTS = Object.freeze({
+  color0: 'scene_world_patch_light',
+  color1: 'scene_world_patch_place',
+  color2: 'scene_world_patch_normal'
+})
+const PATCH_HIDDEN = 'scene_world_patch_hidden'
+const BODIES = 'scene_world_bodies'
+const TREE = 'scene_world_tree'
+const MEANS = 'scene_world_means'
+const EMITTERS = 'scene_world_emitters'
+const SMALL = 'scene_world_light'
+const SPREAD = 'scene_world_light_guide'
+/** What the picture adds: nothing, the frame, or the six directions of a cubemap face. */
+const PICTURES = Object.freeze(['none', 'frame', 'cube'])
+const FALLBACK = 'scene_albedo_fallback'
+const UV_ONE = Object.freeze([1, 1])
+const UV_ZERO = Object.freeze([0, 0])
+const NO_VIEW = Object.freeze([0, 0, 0, 0])
+/** For a scene without a body. */
+const EMPTY_TABLE = new Float32Array(BODIES_PER_ROW * BODY_TEXELS * 4)
+const EMPTY_TREE = new Float32Array(NODES_PER_ROW * 2 * 4)
+
+/**
+ * What the bodies of a scene fill during its loop. The grid of the probes stands still in that.
+ * @param {import('../scene/tree.js').SceneTree} tree
+ * @param {(time: number) => void} setPhase - Moves the scene to a place of its loop, from 0 to 1
+ * @returns {LoopBoxes}
+ */
+export function measureLoop(tree, setPhase) {
+  const boxes = new LoopBoxes()
+  const bodies = new WorldBodies()
+  let times = 1
+  try {
+    for (let i = 0; i < times; i++) {
+      setPhase(i / times)
+      if (tree.hasReplicateNodes) tree.expandReplicatedInstances()
+      boxes.widen(bodies.collect(tree.getMeshNodes()))
+      if (i === 0) times = bodies.count > MANY ? LOOP_TIMES_OF_MANY : LOOP_TIMES
+    }
+  } catch {
+    // A value that the scene cannot take at some time is reported by the frame of that time.
+    // Until then each frame finds its own places for the probes.
+    return new LoopBoxes()
+  }
+  return boxes
+}
+
+export class WorldLight {
+  /**
+   * @param {object} backend
+   * @param {'glsl'|'wgsl'} shaderLang
+   * @param {object} guide - What gi() shares: the vectors of its view, which it writes in
+   *   place, the names of its textures, and its passes
+   * @param {boolean} withPicture - Whether light from close by comes from the picture
+   * @param {number} generation - Keeps the names of its programs apart from those of others
+   */
+  constructor(backend, shaderLang, guide, withPicture, generation) {
+    this.backend = backend
+    this._shaderLang = shaderLang
+    this._names = {
+      trace: `scene_world_trace@${generation}`,
+      gather: `scene_world_gather@${generation}`,
+      spread: `scene_world_spread@${generation}`,
+      ...Object.fromEntries(PICTURES.map(picture => [picture, `scene_world_join_${picture}@${generation}`]))
+    }
+    /** The program that lights the hits. */
+    this.lightingProgram = `scene_world_lighting@${generation}`
+    this.bodies = new WorldBodies()
+    this.grid = new WorldGrid()
+    this.withPicture = withPicture
+    this._programs = new OwnPrograms(backend)
+    this._cube = false
+    this._shadowed = false
+    this._boxes = new LoopBoxes()
+    this._textures = new Map()
+    this._surfaces = []
+    this._meanOf = surface => this._columnOf(surface)
+    this._emitters = new Float32Array(MAX_EMITTERS * EMITTER_ROWS * 4)
+    this._emitterCount = 0
+    /** Whether something can change that no number here shows, such as a texture. */
+    this._alive = true
+    this._kept = new Float64Array(256)
+    this._length = 0
+    this._loop = null
+    /** Whether the textures hold the bodies of this frame. */
+    this._sent = false
+    /** Whether they hold the rays of the last frame, and their light. */
+    this._holds = false
+    /** Whether they hold the patches of those rays. With a picture these follow the camera. */
+    this._joined = false
+
+    this._first = [0, 0, 0, 1]
+    this._many = [2, 2, 2, 1]
+    this._read = [OPENS, LOOKOUT, 0]
+    this._origin = [0, 0, 0, 0]
+    this._corner = [0, 0, 0]
+    this._guide = guide
+
+    const grid = { u_worldFirst: this._first, u_worldMany: this._many }
+    this.tracePass = this._createTracePass()
+    const { forward, right, up } = guide
+    const uniforms = { u_giForward: forward, u_giRight: right, u_giUp: up, u_giOrigin: this._origin, ...grid }
+    const inputs = { u_giLight: guide.source, u_giNormal: guide.normal, u_hitLight: HIT_LIGHT, u_hitNormal: HIT_OUTPUTS.color1 }
+    const patches = { u_hitDepth: HIT_OUTPUTS.color3, u_patchLight: PATCH_OUTPUTS.color0, u_patchPlace: PATCH_OUTPUTS.color1, u_patchNormal: PATCH_OUTPUTS.color2 }
+    const pass = (step, program, more, outputs) => ({
+      id: `scene_world_${step}_pass`,
+      program,
+      inputs: { ...inputs, ...more },
+      outputs,
+      drawBuffers: Object.keys(outputs).length,
+      clear: true,
+      uniforms: step === 'join' ? uniforms : { ...uniforms, u_worldRead: this._read }
+    })
+    const cube = { u_giCubeLight: guide.cubeLight, u_giCubeNormal: guide.cubeNormal }
+    this._joinPasses = Object.fromEntries(PICTURES.map(picture => [picture, pass('join', this._names[picture],
+      picture === 'cube' ? cube : {}, withPicture ? { ...PATCH_OUTPUTS, color3: PATCH_HIDDEN } : PATCH_OUTPUTS)]))
+    if (withPicture) patches.u_patchHidden = PATCH_HIDDEN
+    this._gatherPass = pass('gather', this._names.gather, patches, { color: SMALL })
+    this._spreadPass = pass('spread', this._names.spread,
+      { ...patches, u_worldLight: SMALL, ...(withPicture ? { u_pictureLight: guide.gathered } : {}) }, { color: SPREAD })
+    const [near, wide] = guide.filterPasses
+    const from = (filter, name) => ({ ...filter, id: `scene_world_filter_${name}_pass`, inputs: { ...filter.inputs, u_giLight: SPREAD } })
+    this._filters = { near: from(near, 'near'), wide: from(wide, 'wide') }
+    this._meanPasses = []
+  }
+
+  _createTracePass() {
+    return {
+      id: 'scene_world_trace_pass',
+      program: this._names.trace,
+      inputs: { u_worldBodies: BODIES, u_worldTree: TREE, u_worldMeans: FALLBACK },
+      outputs: HIT_OUTPUTS,
+      drawBuffers: 4,
+      clear: true,
+      uniforms: { u_worldFirst: this._first, u_worldMany: this._many, u_worldNodes: 0 }
+    }
+  }
+
+  /**
+   * Take what a frame needs, before it opens.
+   * @param {object} frame
+   * @param {object[]} frame.meshNodes
+   * @param {object[]} frame.volumeNodes
+   * @param {object} frame.meshRenderer - Resolves materials
+   * @param {object} frame.materials
+   * @param {import('./gi-emitters.js').EmitterSet} frame.emitters - Those of this frame
+   * @param {LoopBoxes|null} frame.loop - What the bodies fill during the whole loop
+   * @param {boolean} frame.shadowed - Whether a light casts shadows
+   * @param {boolean} frame.environment - Whether a surface lights the scene
+   * @param {number} radius - How far the gather of the picture may reach
+   * @returns {number} How far it reaches here
+   */
+  prepare({ meshNodes, volumeNodes, meshRenderer, materials, emitters, loop, shadowed, environment }, radius) {
+    this._surfaces.length = 0
+    this.bodies.collect(meshNodes, node => meshRenderer.resolveMaterial(node, materials), emitters, this._meanOf)
+    if (this.bodies.changed) this._sent = false
+    // Another scene can equal the one before it in every number here and differ in its triangles.
+    if (!this._sent || loop !== this._loop) this._holds = false
+    this._loop = loop
+    this.grid.fit(this._frameBoxes(loop))
+    const { grid, _first: first, _many: many } = this
+    for (let k = 0; k < 3; k++) {
+      this._corner[k] = first[k] = grid.first[k]
+      many[k] = grid.many[k]
+    }
+    first[3] = grid.step
+    many[3] = grid.tilesAcross
+    this.tracePass.uniforms.u_worldNodes = this.bodies.nodeCount
+    // The table of the area lights with an origin that no camera moves.
+    emitters.relativeTo(first, this._emitters)
+    this._emitterCount = emitters.count
+    // A shadow of something that is not in the table can move without a sign here.
+    const unseen = shadowed && (volumeNodes.length > 0 || meshNodes.some(node => !hasRayShape(node?.meshType)))
+    this._alive = environment || unseen || this._surfaces.length > 0 || emitters.textureCount > 0
+    const reach = Math.min(radius, grid.step)
+    this._read[2] = (reach / grid.step) ** 2
+    for (let k = 0; k < 3; k++) this._origin[k] = this._guide.origin[k]
+    return reach
+  }
+
+  /** The box of each body over the loop, widened where this frame leaves it. */
+  _frameBoxes(loop) {
+    const { bodies } = this
+    if (!loop || loop.count !== bodies.count) return bodies
+    if (loop.holds(bodies)) return loop
+    this._boxes.copy(loop).widen(bodies)
+    return this._boxes
+  }
+
+  _columnOf(surface) {
+    const known = this._surfaces.indexOf(surface)
+    return known >= 0 ? known : this._surfaces.push(surface) - 1
+  }
+
+  /** Compile the programs. Await it before the frame opens. See GiRenderer.compile(). */
+  async compile(config, lightCount, cube, shadowed, meanProgram, live) {
+    this._cube = cube
+    this._meanProgram = meanProgram
+    if (this._shadowed !== shadowed) {
+      this._shadowed = shadowed
+      // The pass from before reads the shadow maps, or has no room for them.
+      this.tracePass = this._createTracePass()
+    }
+    const lang = this._shaderLang
+    const view = guideView(lang)
+    const picture = this._picture
+    const names = this._names
+    const programs = [
+      [names.trace, Number(shadowed), () => worldTraceShader(lang, shadowed)],
+      [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, 'hits', shadowed)],
+      [names[picture], 0, () => worldJoinShader(lang, view, picture)],
+      [names.gather, 0, () => worldGatherShader(lang, view, this.withPicture)],
+      [names.spread, 0, () => worldSpreadShader(lang, view, this.withPicture)]
+    ]
+    for (const [id, version, source] of programs) {
+      if (this._programs.has(id, version)) continue
+      if (!live()) return
+      await this._programs.compile(id, { fragment: source(), perBindingUniforms: true }, version)
+      // These two make the hits and their light.
+      if (id === names.trace || id === this.lightingProgram) this._holds = false
+      if (id === names[picture]) this._joined = false
+    }
+  }
+
+  get _picture() {
+    return !this.withPicture ? 'none' : this._cube ? 'cube' : 'frame'
+  }
+
+  /** Create the textures of this frame and send the copy of the scene. */
+  allocate(width, height) {
+    const { grid, bodies } = this
+    const topDown = this._shaderLang === 'wgsl' ? 'top-down' : undefined
+    const [across, down] = [grid.tilesAcross, grid.tilesDown]
+    const hits = [across * TILE, down * TILE]
+    const patches = [across * PATCH_TILE, down * PATCH_TILE]
+    for (const [id, format, rows] of [
+      [HIT_OUTPUTS.color0, 'rgba16f'], [HIT_OUTPUTS.color1, 'rgba16f'], [HIT_OUTPUTS.color2, 'rgba16f'],
+      [HIT_OUTPUTS.color3, depthFormat(this._shadowed)], [HIT_LIGHT, 'rgba16f', topDown]
+    ]) {
+      if (this._want(id, ...hits, format, rows)) this._holds = false
+    }
+    for (const id of Object.values(PATCH_OUTPUTS)) if (this._want(id, ...patches, 'rgba16f')) this._joined = false
+    if (this.withPicture) this._want(PATCH_HIDDEN, ...patches, 'rgba16f')
+    this._want(SMALL, Math.ceil(width / 2), Math.ceil(height / 2), 'rgba32f', topDown)
+    this._want(SPREAD, width, height, 'rgba32f', topDown)
+
+    for (const id of [BODIES, TREE, EMITTERS]) this._textures.set(id, null)
+    if (!this._sent) {
+      this.backend.uploadDataTexture(BODIES, bodies.table.length > 0 ? bodies.table : EMPTY_TABLE, BODIES_PER_ROW * BODY_TEXELS, bodies.rows)
+      this.backend.uploadDataTexture(TREE, bodies.nodes.length > 0 ? bodies.nodes : EMPTY_TREE, NODES_PER_ROW * 2, bodies.nodeRows)
+      this._sent = true
+    }
+    this.backend.uploadDataTexture(EMITTERS, this._emitters, MAX_EMITTERS, EMITTER_ROWS)
+
+    const { inputs } = this.tracePass
+    if (this._surfaces.length > 0) this._want(MEANS, this._surfaces.length, 1, 'rgba16f')
+    else this._drop(MEANS)
+    inputs.u_worldMeans = this._surfaces.length > 0 ? MEANS : FALLBACK
+  }
+
+  /** Returns whether it had to create the texture. */
+  _want(id, width, height, format, rowOrder) {
+    const texture = this._textures.get(id)
+    if (texture && texture.width === width && texture.height === height && texture.format === format) return false
+    // When the new one cannot be created, a later frame has to miss it.
+    if (texture) this._drop(id)
+    const spec = { width, height, format, usage: ['render', 'sample', 'copySrc'] }
+    if (rowOrder) spec.rowOrder = rowOrder
+    this.backend.createTexture(id, spec)
+    this._textures.set(id, { width, height, format })
+    return true
+  }
+
+  _drop(id) {
+    if (!this._textures.has(id)) return
+    this.backend.destroyTexture(id)
+    this._textures.delete(id)
+  }
+
+  /**
+   * Give the pass that lights the hits what it reads of gi(). It has the lights of the scene
+   * already. Nothing in it follows the camera.
+   */
+  bind({ inputs, uniforms }) {
+    inputs.u_giLight = this._guide.source
+    inputs.u_giNormal = this._guide.normal
+    inputs.u_giEmitters = EMITTERS
+    inputs.u_giMeans = this._guide.means
+    uniforms.u_giForward = NO_VIEW
+    uniforms.u_giRight = NO_VIEW
+    uniforms.u_giUp = NO_VIEW
+    uniforms.u_giFrame = NO_VIEW
+    uniforms.u_giOrigin = this._corner
+    uniforms.u_giIntensity = 1
+    uniforms.u_giMode = GI_MODE.source
+    uniforms.u_giEmitterCount = this._emitterCount
+    uniforms.u_worldFirst = this._first
+    uniforms.u_worldMany = this._many
+  }
+
+  /**
+   * Whether the hits of the last frame and their light are those of this one. Everything that
+   * they read must be the same number. When it is not, trace() and the lighting have to run.
+   * @param {object} lighting - The pass that lights the hits, ready to run
+   */
+  keeps(lighting) {
+    let at = 0
+    let same = true
+    const note = value => {
+      if (typeof value === 'number') {
+        if (at === this._kept.length) {
+          const longer = new Float64Array(at * 2)
+          longer.set(this._kept)
+          this._kept = longer
+        }
+        if (!Object.is(this._kept[at], value)) {
+          this._kept[at] = value
+          same = false
+        }
+        at++
+      } else if (value) {
+        for (let i = 0; i < value.length; i++) note(value[i])
+      }
+    }
+    for (const { uniforms } of [this.tracePass, lighting]) {
+      for (const name in uniforms) note(uniforms[name])
+    }
+    note(this._emitters)
+    if (at !== this._length) same = false
+    this._length = at
+    this._holds = this._holds && same && !this._alive
+    return this._holds
+  }
+
+  /** The rays of this frame have their light. The next frame can keep both, unless this one read what no number shows. */
+  hold() {
+    this._holds = !this._alive
+  }
+
+  /** A frame that fails can take its passes with it. */
+  forget() {
+    this._holds = false
+    this._joined = false
+  }
+
+  /** Send out the rays. The lighting of what they met follows. */
+  trace(frameState) {
+    this._joined = false
+    for (let i = 0; i < this._surfaces.length; i++) {
+      const pass = this._meanPasses[i] ??= {
+        id: `scene_world_mean_pass_${i}`,
+        program: null,
+        surface: null,
+        inputs: { u_albedoTexture: null },
+        outputs: { color: MEANS },
+        viewport: { x: i, y: 0, w: 1, h: 1 },
+        clear: false,
+        uniforms: { u_uvScale: UV_ONE, u_uvOffset: UV_ZERO }
+      }
+      pass.program = this._meanProgram
+      if (pass.surface !== this._surfaces[i]) {
+        pass.surface = this._surfaces[i]
+        pass.inputs.u_albedoTexture = `global_${pass.surface}`
+      }
+      this.backend.executePass(pass, frameState)
+    }
+    this.backend.executePass(this.tracePass, frameState)
+  }
+
+  /**
+   * Bring the light to the guide and filter it, in the place of the gather of gi().
+   * @param {object} frameState
+   * @param {object|null} gatherPass - The gather of the picture
+   */
+  draw(frameState, gatherPass) {
+    const { backend } = this
+    if (this.withPicture || !this._joined) backend.executePass(this._joinPasses[this._picture], frameState)
+    this._joined = true
+    backend.executePass(this._gatherPass, frameState)
+    if (gatherPass) backend.executePass(gatherPass, frameState)
+    backend.executePass(this._spreadPass, frameState)
+    // World light is smooth after the first joining. Only a picture needs both filters.
+    if (gatherPass) {
+      backend.executePass(this._filters.near, frameState)
+      backend.executePass(this._guide.filterPasses[1], frameState)
+    } else backend.executePass(this._filters.wide, frameState)
+  }
+
+  /** @param {(id: string) => void} releaseProgram */
+  release(releaseProgram) {
+    for (const id of this._textures.keys()) this.backend.destroyTexture(id)
+    this._textures.clear()
+    this._programs.release(releaseProgram)
+    this.bodies.clear()
+    this._sent = false
+    this.forget()
+  }
+}

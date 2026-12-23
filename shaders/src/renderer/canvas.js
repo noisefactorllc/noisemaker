@@ -65,11 +65,12 @@ import '../portable/providers/index.js'
 let sceneModules = null
 async function loadSceneModules() {
     if (!sceneModules) {
-        const [tree, renderer, clock, bindings] = await Promise.all([
+        const [tree, renderer, clock, bindings, worldLight] = await Promise.all([
             import('../scene/tree.js'),
             import('../rendering/scene-renderer.js'),
             import('../scene/clock.js'),
-            import('../scene/bindings.js')
+            import('../scene/bindings.js'),
+            import('../rendering/world-light.js')
         ])
         sceneModules = {
             SceneTree: tree.SceneTree,
@@ -77,10 +78,35 @@ async function loadSceneModules() {
             Clock: clock.Clock,
             collectBindings: bindings.collectBindings,
             evaluateBindings: bindings.evaluateBindings,
-            keepBindingValues: bindings.keepBindingValues
+            keepBindingValues: bindings.keepBindingValues,
+            measureLoop: worldLight.measureLoop
         }
     }
     return sceneModules
+}
+
+/**
+ * What the meshes of a compiled scene fill during its loop, which decides where the probes of
+ * world light stand. It is measured once, when a frame first asks, on a tree of its own. So what
+ * a host writes into the live tree does not count, and midi() and audio() hold at their minimum.
+ * @param {object} sceneIR
+ * @param {Map<string, object>} meshes - Loaded ones
+ * @returns {() => import('../rendering/world-grid.js').LoopBoxes}
+ */
+function loopBoxesOf(sceneIR, meshes) {
+    let boxes = null
+    return () => {
+        if (boxes) return boxes
+        const { SceneTree, collectBindings, evaluateBindings, measureLoop } = sceneModules
+        const tree = SceneTree.fromIR(sceneIR, meshes)
+        const bindings = collectBindings(tree)
+        boxes = measureLoop(tree, time => {
+            tree.signalPhase = time
+            evaluateBindings(bindings, time)
+            tree.updateWorldMatrices()
+        })
+        return boxes
+    }
 }
 import { writeUniformAliases } from '../runtime/uniform-aliases.js'
 
@@ -2728,6 +2754,7 @@ export class CanvasRenderer {
         if (graph._isScene) {
             const { SceneTree, Clock, collectBindings } = await loadSceneModules()
             nextSceneTree = SceneTree.fromIR(graph.sceneIR, this._meshCache)
+            nextSceneTree.loopBoxes = loopBoxesOf(graph.sceneIR, this._meshCache)
             nextSceneBindings = collectBindings(nextSceneTree)
             nextClock = new Clock()
         }
@@ -3019,14 +3046,15 @@ export class CanvasRenderer {
                 // three textures per distinct value for the life of the
                 // backend. A render still in flight may be drawing from that
                 // cache, so let it settle first; the next frame re-uploads
-                // whatever the new tree declares.
+                // whatever the new tree declares. What another mode of gi()
+                // held goes with it.
                 if (this._sceneRenderPending) await this._sceneRenderPending
                 if (!this._isLifecycleCurrent(lifecycleGeneration) ||
                     this._pipeline !== compiledPipeline ||
                     !this._isScene) {
                     return null
                 }
-                this._sceneRenderer.releaseGeometry()
+                this._sceneRenderer.releaseGeometry(this._sceneTree)
             }
         }
 

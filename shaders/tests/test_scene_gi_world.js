@@ -1,0 +1,356 @@
+/**
+ * World light of gi() without a GPU: the shapes that its rays meet, the table and the tree of
+ * the bodies, the grid of the probes, the limits, and what a scene without it compiles.
+ */
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { compile } from '../src/lang/index.js'
+import { GBufferConfig } from '../src/rendering/gbuffer.js'
+import { EmitterSet } from '../src/rendering/gi-emitters.js'
+import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
+import { hasRayShape, rayShapeOf } from '../src/rendering/ray-shapes.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
+import { BODY_TEXELS, MAX_WORLD_BODIES, WorldBodies } from '../src/rendering/world-bodies.js'
+import { LoopBoxes, MAX_PROBES, WorldGrid } from '../src/rendering/world-grid.js'
+import { measureLoop } from '../src/rendering/world-light.js'
+import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
+import { GI_MODES } from '../src/scene/gi.js'
+import { SceneTree } from '../src/scene/tree.js'
+import { cross, sceneAt, sceneTriangles, sub } from './helpers/scene-rays.mjs'
+
+const program = (children, start = 'search synth') => `${start}
+scene(${[children].flat(Infinity).join(', ')}).write(o0)
+render(o0)
+`
+const WHITE = '.material(solid(color: [1, 1, 1]))'
+const mesh = (kind, measures, more = '') => `mesh("${kind}"${measures ? `, ${measures}` : ''}${more})${WHITE}`
+const FLOOR = size => mesh('box', `size: [${size}, 0.1, ${size}], pos: [0, -0.05, 0]`)
+const close = (a, b, off = 1e-6) => Math.abs(a - b) <= off
+
+const renderer = new MeshRenderer({ createTexture() {}, uploadMeshData() {} }, 'glsl')
+/** The bodies of a tree as a frame takes them. */
+function bodiesOf(tree, bodies = new WorldBodies()) {
+    const emitters = new EmitterSet()
+    emitters.collect(tree.getMeshNodes(), tree.materials, [0, 0, 0])
+    const surfaces = []
+    const column = surface => (surfaces.includes(surface) ? surfaces.indexOf(surface) : surfaces.push(surface) - 1)
+    return bodies.collect(tree.getMeshNodes(), node => renderer.resolveMaterial(node, tree.materials), emitters, column)
+}
+const gridOf = tree => {
+    const grid = new WorldGrid()
+    grid.fit(new WorldBodies().collect(tree.getMeshNodes()))
+    return grid
+}
+const told = ({ first, step, many }) => JSON.stringify([first, step, many])
+/** A tree with its bindings, and what moves it through its loop. */
+function moving(dsl) {
+    const tree = SceneTree.fromIR(compileScene(compile(dsl)))
+    const bindings = collectBindings(tree)
+    const setPhase = time => {
+        tree.signalPhase = time
+        evaluateBindings(bindings, time)
+        tree.updateWorldMatrices()
+    }
+    setPhase(0)
+    return { tree, setPhase }
+}
+
+test('the triangles of every primitive lie in its closed form, no deeper than it says, but for the corners that a ring cuts', () => {
+    /** How far a point lies inside a closed form. Below 0 it lies outside. */
+    const inside = {
+        box: ([x, y, z], [a, b, c]) => Math.min(Math.abs(a) / 2 - Math.abs(x), Math.abs(b) / 2 - Math.abs(y), Math.abs(c) / 2 - Math.abs(z)),
+        plane: ([, y]) => -Math.abs(y),
+        grid: ([, , z]) => -Math.abs(z),
+        sphere: (p, [r]) => r - Math.hypot(...p),
+        cylinder: ([x, y, z], [r, h]) => Math.min(r - Math.hypot(x, z), h / 2 - Math.abs(y)),
+        cone: ([x, y, z], [r, h]) => Math.min((r * (h / 2 - y) / h - Math.hypot(x, z)) * h / Math.hypot(r, h), y + h / 2),
+        capsule: ([x, y, z], [r, h]) => r - Math.hypot(x, z, Math.max(Math.abs(y) - (h / 2 - r), 0)),
+        torus: ([x, y, z], [r, tube]) => tube - Math.hypot(Math.hypot(x, z) - r, y)
+    }
+    inside.icosphere = inside.sphere
+    const cases = [
+        ['box', 'size: [0.7, 1.3, 2]'], ['plane', 'width: 2, height: 0.5'], ['grid', 'width: 2, height: 0.5'],
+        ...[3, 4, 7, 32, 100].flatMap(n => [['sphere', `radius: 0.8, segments: ${n}`], ['cylinder', `radius: 0.8, height: 0.7, segments: ${n}`], ['cone', `radius: 0.8, height: 1.7, segments: ${n}`]]),
+        ...[0, 1, 2, 4].map(n => ['icosphere', `radius: 1.2, subdivisions: ${n}`]),
+        ['capsule', 'radius: 0.4, height: 2'], ['capsule', 'radius: 0.5, height: 1, segments: 5, rings: 2'], ['torus', ''], ['torus', 'radius: 1, tube: 0.05, segments: 7, tubeSegments: 4']
+    ]
+    const shape = { kind: 0, measures: [0, 0, 0], half: [0, 0, 0], depth: 0 }
+    for (const [kind, measures] of cases) {
+        const tree = sceneAt(program(mesh(kind, measures)))
+        const [node] = tree.getMeshNodes()
+        assert.ok(hasRayShape(kind) && rayShapeOf(node.meshType, node.meshParams, shape))
+        const name = `${kind} ${measures}`
+        // The sides of a cylinder and a cone with few of them count as they are, and need no depth.
+        const flat = ['cylinder', 'cone'].includes(kind) && node.meshParams.segments <= 8
+        assert.equal(shape.measures[2], kind === 'box' ? 2 : flat ? node.meshParams.segments : 0, name)
+        const allowed = flat ? Infinity : shape.depth
+        let [deepest, farthest] = [0, 0]
+        for (const { corners: [a, b, c] } of sceneTriangles(tree)) {
+            for (let i = 0; i <= 8; i++) {
+                for (let j = 0; i + j <= 8; j++) {
+                    const point = [0, 1, 2].map(k => (a[k] * i + b[k] * j + c[k] * (8 - i - j)) / 8)
+                    const depth = inside[kind](point, shape.measures)
+                    // Between two segments of a ring its triangles cut the corner. There they leave the smooth tube toward the axis.
+                    const { radius = 1, tube = 0.4, segments = 32 } = node.meshParams
+                    const cut = kind === 'torus' ? (radius + tube) * (1 - Math.cos(Math.PI / segments)) : 0
+                    farthest = Math.max(farthest, -depth)
+                    assert.ok(depth >= -cut - 1e-6, `${name}: ${point} lies ${-depth} outside, not ${cut}`)
+                    point.forEach((v, k) => assert.ok(Math.abs(v) <= shape.half[k] + 1e-6, `${name}: ${point} lies outside its box`))
+                    deepest = Math.max(deepest, depth)
+                }
+            }
+        }
+        if (!['box', 'plane', 'grid'].includes(kind)) assert.ok(deepest <= allowed + 1e-6, `${name}: a point lies ${deepest} deep, not ${allowed}`)
+        if (measures.startsWith('radius: 1, tube: 0.05')) assert.ok(farthest > 0.05, `the coarse ring must show it (${farthest})`)
+        // The usual segments keep every shape within 2 percent of its triangles.
+        if (kind === 'capsule' && measures === 'radius: 0.4, height: 2') assert.ok(shape.depth < 0.02 * 0.4)
+    }
+    assert.ok(!hasRayShape('loaded') && !rayShapeOf('loaded', {}, shape))
+})
+
+test('the table holds what the renderer draws: each copy with its own material, and area lights below 0', () => {
+    const lamps = 'iterate(i: 70, mesh("box", size: [0.1, 0.1, 0.1], pos: [i.index, 3, 0]).material(solid(color: [1, 1, 1]).emit(strength: 2)))'
+    const copies = 'iterate(i: 3, mesh("sphere", radius: 0.5, pos: [i.index * 2, 1, 0]).material(solid(color: [i.pos, 0.5, 1 - i.pos]).pbr(metallic: i.pos)))'
+    const tree = sceneAt(program([FLOOR(4), copies, lamps, `mesh("box", scale: [1, 1, 0])${WHITE}`, `mesh("box", scale: [0, 0, 1])${WHITE}`, 'mesh("box", pos: [0, 5, 0]).material(surface(o3))']))
+    const bodies = bodiesOf(tree)
+    const row = i => Array.from(bodies.table.subarray(i * BODY_TEXELS * 4, (i + 1) * BODY_TEXELS * 4))
+    assert.equal(bodies.count, 1 + 3 + 70 + 3)
+    for (const [i, pos] of [0, 0.5, 1].entries()) {
+        const body = row(1 + i)
+        assert.deepEqual(body.slice(16, 20), [pos, 0.5, 1 - pos, pos], `copy ${i}`)
+        // From the world to the copy's own axes.
+        assert.ok(close(body[3], -2 * i) && close(body[7], -1), `copy ${i} stands at ${-body[3]} ${-body[7]}`)
+    }
+    // The first 64 glowing meshes are area lights. The others keep their glow.
+    const glows = Array.from({ length: 70 }, (_, i) => row(4 + i)[20])
+    assert.deepEqual(glows, [...Array(64).fill(-2), ...Array(6).fill(2)])
+    // A sheet stays, however thin. A line has no surface: it keeps its place and no ray meets it.
+    assert.ok(row(74).slice(0, 12).some(v => v !== 0) && row(75).every(v => v === 0))
+    assert.deepEqual([row(76)[21], row(0)[21]], [0, -1], 'the column of the mean of a surface')
+    // A copy can do without the texture of its mesh.
+    const papered = sceneAt(program(['iterate(i: 2, mesh("box", pos: [i.index, 0, 0]).material(surface(o3)))']))
+    papered.getMeshNodes()[0].instances[0].albedoSurface = null
+    const { table } = bodiesOf(papered)
+    assert.deepEqual([0, 1].map(i => table[i * BODY_TEXELS * 4 + 21]), [-1, 0])
+    // How deep its triangles lie counts across a column. Its height adds nothing.
+    const columns = [1, 10].map(height => bodiesOf(sceneAt(program(mesh('cylinder', `segments: 9, scale: [1, ${height}, 1]`)))).table[22])
+    assert.ok(columns.every(depth => close(depth, 1 - Math.cos(Math.PI / 9))), `${columns}`)
+    const leaves = []
+    for (let i = 0; i < bodies.nodeCount; i++) if (bodies.nodes[i * 8 + 7] >= 0) leaves.push(bodies.nodes[i * 8 + 7])
+    assert.deepEqual(leaves.sort((a, b) => a - b), Array.from({ length: 77 }, (_, i) => i).filter(i => i !== 75))
+})
+
+test('whatever a transform presses to a sheet stays in the copy, and whatever it presses to a line does not', () => {
+    const turned = `mesh("box", rot: [30, 40, 10])${WHITE}`
+    // [what stands there, whether it has a surface]
+    const cases = [
+        [`group(scale: [1, 0, 1], ${turned})`, true], [`group(rot: [20, 10, 50], group(scale: [1, 1, 0], ${turned}))`, true], [`mesh("sphere", radius: 2, scale: [1, 0, 1])${WHITE}`, true],
+        [`group(scale: [0, 2, 1], mesh("cylinder", rot: [0, 0, 35])${WHITE})`, true], [`mesh("box", size: [1, 0, 1])${WHITE}`, true],
+        [`mesh("plane", scale: [1, 0, 1])${WHITE}`, true], [`group(scale: [1, 0, 1], mesh("plane", rot: [30, 0, 0])${WHITE})`, true], [`mesh("grid", scale: [1, 1, 0])${WHITE}`, true],
+        [`mesh("plane", scale: [1, 1, 0])${WHITE}`, false], [`mesh("plane", scale: [0, 1, 1])${WHITE}`, false], [`mesh("grid", scale: [1, 0, 1])${WHITE}`, false], [`group(scale: [1, 0, 1], mesh("plane", rot: [90, 0, 0])${WHITE})`, false],
+        [`mesh("box", scale: [0, 0, 1])${WHITE}`, false], [`group(scale: [1, 0, 0], ${turned})`, false], [`mesh("box", scale: [0, 0, 0])${WHITE}`, false]
+    ]
+    for (const [body, surface] of cases) {
+        const tree = sceneAt(program([FLOOR(4), body]))
+        const bodies = bodiesOf(tree)
+        assert.equal(bodies.count, 2, body)
+        // The engine's own triangles say whether anything is to be seen.
+        const triangles = sceneTriangles(sceneAt(program(body)))
+        const area = triangles.reduce((sum, { corners: [a, b, c] }) => sum + Math.hypot(...cross(sub(b, a), sub(c, a))) / 2, 0)
+        assert.equal(area > 1e-3, surface, `${body}: its triangles cover ${area}`)
+        assert.equal(bodies.nodeCount, surface ? 3 : 1, body)
+        if (!surface) continue
+        const row = Array.from(bodies.table.subarray(BODY_TEXELS * 4, BODY_TEXELS * 8))
+        assert.ok(row.slice(0, 12).every(Number.isFinite) && row.slice(0, 12).some(v => v !== 0), body)
+        // Every corner lies in the box of the body, and in the body itself but for the thickness that it was given.
+        for (const { corners } of triangles) {
+            for (const corner of corners) for (let k = 0; k < 3; k++) assert.ok(corner[k] >= bodies.boxes[6 + k] && corner[k] <= bodies.boxes[9 + k], `${body}: ${corner} lies outside its box`)
+        }
+    }
+    // What counts is the size that is seen: the measures of a mesh times what scales it.
+    const floors = ['width: 4, height: 4', 'width: 8000, height: 8000, scale: [0.0005, 1, 0.0005]', 'width: 0.004, height: 0.004, scale: [1000, 1, 1000]', 'width: 4, height: 4, scale: [1, 0, 1]', 'width: 4, height: 4, scale: [1, 100000, 1]']
+        .map(floor => gridOf(sceneAt(program([mesh('plane', floor), mesh('sphere', 'radius: 0.5, pos: [0, 0.5, 0]')]))))
+    assert.equal(new Set(floors.map(told)).size, 1, floors.map(told).join(' '))
+    for (const height of [1, 1000, 0.001]) {
+        const { boxes } = bodiesOf(sceneAt(program(mesh('box', `size: [1, ${height}, 1], scale: [1, 0, 1]`))))
+        assert.ok(Math.abs((boxes[4] - boxes[1]) / 1e-4 - 1) < 0.01, `a box of height ${height} that is pressed flat is ${boxes[4] - boxes[1]} thick`)
+    }
+})
+
+test('every body lies in the boxes of the tree above it, and a miss skips just these', () => {
+    const tree = sceneAt(program(`iterate(i: 500, mesh("box", size: [0.2, 0.5, 0.3], pos: [sin(i.index * 1.7) * 9, cos(i.index * 2.3) * 4, i.pos * 12], rot: [i.index * 13 % 360, i.index * 29 % 360, 0])${WHITE})`))
+    const bodies = bodiesOf(tree)
+    const { nodes, nodeCount } = bodies
+    assert.equal(nodeCount, 999)
+    const walk = (at, low, high) => {
+        const node = nodes.subarray(at * 8, at * 8 + 8)
+        for (let k = 0; k < 3; k++) assert.ok(node[k] >= low[k] && node[4 + k] <= high[k], `node ${at}`)
+        if (node[7] >= 0) {
+            assert.equal(node[3], at + 1)
+            return at + 1
+        }
+        const end = walk(walk(at + 1, node.slice(0, 3), node.slice(4, 7)), node.slice(0, 3), node.slice(4, 7))
+        assert.equal(node[3], end, `node ${at}`)
+        return end
+    }
+    assert.equal(walk(0, Array(3).fill(-Infinity), Array(3).fill(Infinity)), nodeCount)
+})
+
+test('a scene that stands still changes nothing, and one that grows keeps every body', () => {
+    const field = count => sceneAt(program(`iterate(i: ${count}, mesh("box", pos: [i.index * 2, 0, 0]).material(solid(color: [i.pos, 0.5, 0.25])))`))
+    const bodies = new WorldBodies()
+    assert.ok(bodiesOf(field(3), bodies).changed)
+    assert.ok(!bodiesOf(field(3), bodies).changed)
+    for (const count of [64, 65, 129, 1000, 63]) {
+        assert.ok(bodiesOf(field(count), bodies).changed, `${count} bodies`)
+        const fresh = bodiesOf(field(count))
+        assert.deepEqual(bodies.table.subarray(0, count * 24), fresh.table.subarray(0, count * 24), `${count} bodies`)
+        assert.deepEqual(bodies.nodes.subarray(0, bodies.nodeCount * 8), fresh.nodes.subarray(0, fresh.nodeCount * 8), `${count} bodies`)
+        assert.ok(!bodiesOf(field(count), bodies).changed, `${count} bodies again`)
+    }
+    bodies.clear()
+    assert.ok(bodiesOf(field(63), bodies).changed, 'after clear()')
+    assert.equal(bodiesOf(sceneAt(program(FLOOR(1))), bodies).count, 1)
+})
+
+test('the grid keeps to its limits and stands on whole multiples of its cell', () => {
+    const things = [mesh('box', 'size: [1, 2, 1], pos: [1, 1, 0]'), mesh('sphere', 'radius: 0.5, pos: [-2, 0.5, 1]')]
+    const scenes = {
+        room: [FLOOR(9), ...things], tower: [mesh('box', 'size: [1, 300, 1]')], sheet: [mesh('plane', 'width: 7, height: 3')], speck: [mesh('sphere', 'radius: 0.00001')],
+        far: [mesh('box', 'pos: [70000, 0, 0]')], farther: [mesh('box', 'pos: [90000, 0, 0]')], nothing: []
+    }
+    for (const [name, scene] of Object.entries(scenes)) {
+        const grid = gridOf(sceneAt(program(scene)))
+        assert.ok(grid.count <= MAX_PROBES && grid.many.every(v => v >= 2) && grid.step > 0, `${name}: ${told(grid)}`)
+        const { boxes } = new WorldBodies().collect(sceneAt(program(scene)).getMeshNodes())
+        const reach = Math.max(0, ...Array.from(boxes.subarray(0, scene.length * 6), Math.abs))
+        const longest = Math.max(0, ...[0, 1, 2].map(k => Math.max(...scene.map((_, i) => boxes[i * 6 + 3 + k])) - Math.min(...scene.map((_, i) => boxes[i * 6 + k]))).filter(Number.isFinite))
+        assert.ok(grid.step >= reach / 65536 && grid.step >= longest / 512, `${name}: a cell of ${grid.step} for ${longest} units, ${reach} away`)
+        assert.ok(close(Math.log2(grid.step) * 8 % 1, 0) || close(Math.abs(Math.log2(grid.step) * 8 % 1), 1), `${name}: a cell of ${grid.step}`)
+        grid.first.forEach(v => assert.ok(close((v / grid.step - 0.5) % 1, 0, 1e-6) || close(Math.abs((v / grid.step - 0.5) % 1), 1, 1e-6), `${name}: ${v} is not in the middle of a cell`))
+        assert.ok(grid.tilesAcross * grid.tilesDown >= grid.count)
+    }
+    // A mesh that moves inside the box of the others leaves it as it is.
+    const standing = told(gridOf(sceneAt(program(scenes.room))))
+    for (const x of [-1.5, 0.3, 2.2]) assert.equal(told(gridOf(sceneAt(program([...scenes.room, mesh('box', `size: [0.4, 0.4, 0.4], pos: [${x}, 1, ${x / 2}]`)])))), standing)
+})
+
+test('a floor without end leaves the grid to the things on it and to their surroundings', () => {
+    const things = [mesh('box', 'size: [1, 2, 1], pos: [1, 1, 0]'), mesh('sphere', 'radius: 0.5, pos: [-2, 0.5, 1]')]
+    const wide = [40, 100, 1000].map(size => gridOf(sceneAt(program([FLOOR(size), ...things]))))
+    assert.equal(new Set(wide.map(told)).size, 1, wide.map(told).join(' '))
+    const [grid] = wide
+    const reach = [0, 2].map(k => [grid.first[k] - grid.step / 2, grid.first[k] + (grid.many[k] - 0.5) * grid.step])
+    // The things are 4 long. The grid goes as far around them, and not below the floor.
+    for (const [low, high] of reach) assert.ok(low <= -4 && high >= 4 && high - low < 15, `${reach}`)
+    assert.ok(grid.first[1] - grid.step / 2 >= -0.1 - grid.step, `${grid.first[1]}`)
+    // Three walls without end as well, and none of a room that they close.
+    const walls = size => [FLOOR(size), mesh('box', `size: [0.1, ${size}, ${size}], pos: [-6, 0, 0]`), mesh('box', `size: [${size}, ${size}, 0.1], pos: [0, 0, -6]`)]
+    assert.equal(told(gridOf(sceneAt(program([...walls(100), ...things])))), told(gridOf(sceneAt(program([...walls(1000), ...things])))))
+})
+
+test('the grid stands still during the loop, and only a value from outside moves it', () => {
+    const ball = x => mesh('sphere', `radius: 0.5, pos: [${x}, 1, 0]`)
+    for (const [name, x] of Object.entries({
+        'a slow way': '20 * sin(6.283185307 * time)', 'once more often than the loop is looked at': '20 * sin(804.247719318987 * time)', 'eight times to and fro': '20 * sin(50.265482457 * time + 0.785398)',
+        // These begin again at the end of the loop, and in the middle of it. What they do just before that is not looked at.
+        'a steady pace': 'map(time, to: [-20, 20])', 'a steady pace that begins again': '40 * fract(time + 0.503) - 20', 'a way of noise': '20 * snoise(cos(6.283185307 * time), y: sin(6.283185307 * time), seed: 5)'
+    })) {
+        const { tree, setPhase } = moving(program([FLOOR(6), ball(x)]))
+        const loop = measureLoop(tree, setPhase)
+        const grid = new WorldGrid()
+        grid.fit(loop)
+        const reach = [grid.first[0] - grid.step / 2, grid.first[0] + (grid.many[0] - 0.5) * grid.step]
+        if (!name.includes('noise')) assert.ok(reach[0] <= -19 && reach[1] >= 19, `${name}: ${reach}`)
+        const bodies = new WorldBodies()
+        for (let i = 0; i < 601; i++) {
+            setPhase(i / 601)
+            assert.ok(loop.holds(bodies.collect(tree.getMeshNodes())), `${name} at ${i / 601}`)
+        }
+    }
+    // A scene of many bodies is looked at 31 times. A steady pace still keeps to the box.
+    const many = moving(program([FLOOR(6), ball('map(time, to: [-20, 20])'), `iterate(i: 600, ${mesh('box', 'size: [0.1, 0.1, 0.1], pos: [i.pos, 0.5, 0]')})`]))
+    let looked = 0
+    const wide = measureLoop(many.tree, time => { looked++; many.setPhase(time) })
+    many.setPhase(0.9999)
+    assert.ok(looked === 31 && wide.holds(new WorldBodies().collect(many.tree.getMeshNodes())), `${looked} times`)
+    // A motion that comes back just as often as the loop is looked at is seen in one place only. Its
+    // frames widen the box, each for itself: the same time has the same grid, whatever came before.
+    const swing = moving(program([FLOOR(6), ball('20 * sin(797.9645340118075 * time)')]))
+    const narrow = measureLoop(swing.tree, swing.setPhase)
+    const at = time => {
+        swing.setPhase(time)
+        const bodies = new WorldBodies().collect(swing.tree.getMeshNodes())
+        const grid = new WorldGrid()
+        const holds = narrow.holds(bodies)
+        const wider = new LoopBoxes().copy(narrow)
+        wider.widen(bodies)
+        grid.fit(holds ? narrow : wider)
+        return `${holds} ${told(grid)}`
+    }
+    const times = [0, 1 / 508, 0.013, 0.3, 1 / 508, 0, 0.3, 0.013]
+    const found = times.map(at)
+    times.forEach((time, i) => assert.equal(found[i], found[times.indexOf(time)], `at ${time}`))
+    assert.ok(found[0].startsWith('true') && found[1].startsWith('false') && found[0].slice(5) !== found[1].slice(6), `${found[0]} and ${found[1]}`)
+    // A scene that cannot take a value at some time has no box of its loop. Its frames find their own places.
+    assert.equal(measureLoop(swing.tree, time => { if (time > 0.5) throw new RangeError('no such size') }).count, 0)
+    // A host can write to the tree. The box of the frame joins that of the loop, and the grid changes in steps.
+    const { tree, setPhase } = moving(program([FLOOR(6), ball('0')]))
+    const loop = measureLoop(tree, setPhase)
+    const seen = new Set()
+    const ballNode = tree.getMeshNodes()[1]
+    for (let x = 0; x < 20; x += 0.1) {
+        ballNode.position = [x, 1, 0]
+        tree.updateWorldMatrices()
+        const bodies = new WorldBodies().collect(tree.getMeshNodes())
+        const grid = new WorldGrid()
+        grid.fit(loop.holds(bodies) ? loop : (() => { const wider = new LoopBoxes().copy(loop); wider.widen(bodies); return wider })())
+        seen.add(told(grid))
+    }
+    assert.ok(seen.size > 3 && seen.size < 30, `${seen.size} grids in 200 frames`)
+})
+
+test('a program counts its bodies, and warns of what world light does not see', () => {
+    const compiled = children => {
+        const result = compile(program(children, 'search synth, synth3d'))
+        const ir = compileScene(result)
+        return { ir, codes: result.diagnostics.filter(({ code }) => code === 'S018') }
+    }
+    const volume = `volume(vol0)${WHITE}`
+    const loaded = `mesh(mesh0)${WHITE}`
+    for (const mode of GI_MODES) {
+        const gi = `gi(mode: "${mode}")`
+        assert.equal(compiled([gi, FLOOR(1)]).codes.length, 0, mode)
+        assert.equal(compiled([gi, FLOOR(1)]).ir.gi.mode, mode)
+        const { codes } = compiled([FLOOR(1), volume, loaded, gi, loaded])
+        assert.equal(codes.length, mode === 'screen' ? 0 : 1, mode)
+        if (mode === 'screen') continue
+        assert.match(codes[0].message, new RegExp(`with mode "${mode}" lights volumes and loaded meshes, but they send and stop no world light. This scene has 3`))
+        assert.equal(codes[0].severity, 'warning')
+        assert.equal(program([FLOOR(1), volume, loaded, gi, loaded], 'search synth, synth3d').split('\n')[codes[0].location.line - 1].slice(codes[0].location.column - 1, codes[0].location.column + 1), 'gi')
+        // At the limit it compiles, single and as copies. One more is refused there. A loaded mesh does not count.
+        assert.ok(compiled([gi, `iterate(i: 64, iterate(j: 64, ${mesh('box')}))`, loaded]).ir)
+        assert.throws(() => compiled([gi, `iterate(i: 64, iterate(j: 64, ${mesh('box')}))`, FLOOR(1)]), /takes at most 4096 meshes and copies, but this scene has 4097/)
+        assert.throws(() => compiled([gi, `replicate(copies: 1366, ${mesh('box')}, ${mesh('cone')}, ${mesh('torus')})`]), /but this scene has 4098/)
+    }
+    assert.ok(compiled(['gi()', `iterate(i: 5000, ${mesh('box')})`]).ir, 'the light of the picture has no such limit')
+    // In a live tree the frame refuses it.
+    const tree = sceneAt(program(`iterate(i: ${MAX_WORLD_BODIES}, ${mesh('box')})`))
+    assert.equal(bodiesOf(tree).count, MAX_WORLD_BODIES)
+    const nodes = [...tree.getMeshNodes(), ...sceneAt(program(FLOOR(1))).getMeshNodes()]
+    assert.throws(() => new WorldBodies().collect(nodes), error => error.code === 'ERR_SCENE_WORLD_LIMIT' && /at most 4096/.test(error.message))
+})
+
+test('the lighting program of a scene without world light holds nothing of it', () => {
+    const config = new GBufferConfig(64, 64)
+    for (const lang of ['glsl', 'wgsl']) {
+        for (const shadows of [false, true]) {
+            for (const gi of [false, true]) assert.ok(!/worldWay|worldHitPlace|u_world/.test(config.getDeferredLightingShader(lang, 2, gi, shadows)), `${lang} ${gi} ${shadows}`)
+            const hits = config.getDeferredLightingShader(lang, 2, 'hits', shadows)
+            assert.match(hits, /worldHitPlace\(.*depth\)/)
+            // The light of a hit leaves along its normal, toward no camera.
+            assert.match(hits, /V = normal;/)
+        }
+    }
+})
