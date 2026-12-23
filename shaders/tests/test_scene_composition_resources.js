@@ -344,7 +344,7 @@ render(o0)
         const fogTree = SceneTree.fromIR(compileScene(compile(fogDsl)))
         await renderer.render(fogTree, { elapsed: 0 }, 'scene_color')
 
-        const probePasses = backend.passes.filter(p => p.program === 'scene_lighting' && p.uniforms.u_probeCapture > 0.5)
+        const probePasses = backend.passes.filter(p => p.uniforms.u_probeCapture > 0.5)
         const mainPass = backend.passes.find(p => p.id === 'scene_lighting' && p.uniforms.u_probeCapture <= 0.5)
         assert.equal(probePasses.length, 6, 'all 6 reflection probe faces captured')
         for (const pp of probePasses) {
@@ -1177,7 +1177,8 @@ describe('Scene instancing substrate resource contract', () => {
             const backend = stubInstancingBackend(type)
             const renderer = new SceneRenderer(backend, null)
             await renderer.initialize(128, 128)
-            assert.strictEqual(backend.programs.has(INSTANCED_MESH_PROGRAM), false)
+            const program = () => [...backend.programs.keys()].find(id => id.split('@')[0] === INSTANCED_MESH_PROGRAM)
+            assert.strictEqual(program(), undefined)
 
             const tree = SceneTree.fromIR({
                 camera: { fov: 60, near: 0.1, far: 100, position: [0, 0, 5], target: [0, 0, 0] },
@@ -1196,8 +1197,9 @@ describe('Scene instancing substrate resource contract', () => {
             tree.getById('box_b').instances = [{ worldMatrix: makeTranslationMatrix(1, 0, 0), indexPath: [0] }]
 
             await renderer.render(tree, { elapsed: 0 }, 'scene_color')
-            assert.strictEqual(backend.programs.has(INSTANCED_MESH_PROGRAM), true)
-            const instPasses = backend.passes.filter((p) => p.program === INSTANCED_MESH_PROGRAM)
+            const instancedProgram = program()
+            assert.ok(instancedProgram)
+            const instPasses = backend.passes.filter((p) => p.program === instancedProgram)
             assert.strictEqual(instPasses.length, 1, 'compatible sibling meshes coalesce into one draw')
             assert.strictEqual(instPasses[0].instanceCount, 2)
             assert.ok(backend.textures.has(DEFAULT_INSTANCE_TEXTURE_ID))
@@ -1218,7 +1220,7 @@ describe('Scene instancing substrate resource contract', () => {
             renderer.dispose()
             assert.strictEqual(backend.textures.size, 0)
             assert.strictEqual(backend.programs.size, 0)
-            assert.ok(backend.releasedPrograms.includes(INSTANCED_MESH_PROGRAM))
+            assert.ok(backend.releasedPrograms.includes(instancedProgram))
         }
     })
 
@@ -1549,13 +1551,14 @@ render(o0)`)))
             // The programs that fill a G-buffer, and whether they read the maps.
             const fills = () => [...new Set(backend.passes.filter(pass => /gbuf/.test(Object.values(pass.outputs)[0])).map(pass => `${pass.program} ${/shadowShares/.test(held().programs[pass.program].fragment)}`))].sort()
             assert.deepEqual(fills(), ['scene_mesh_gbuf false', 'scene_mesh_instanced_gbuf false'])
-            const ordinary = ['scene_mesh_gbuf', 'scene_mesh_instanced_gbuf', 'scene_volume_gbuf', 'scene_lighting'].map(id => backend.programs.get(id))
+            const ordinary = Object.entries(held().programs).filter(([id]) => ['scene_mesh_gbuf', 'scene_mesh_instanced_gbuf', 'scene_volume_gbuf', 'scene_lighting'].includes(id))
+            assert.equal(ordinary.length, 4)
             for (let i = 0; i < 2; i++) {
                 backend.passes.length = 0
                 await draw(SUN)
                 assert.deepEqual(depths(), plain.map(text => text.replace('r32f', 'rg32f')))
                 assert.deepEqual(fills(), ['scene_shadow_receiver_copies true', 'scene_shadow_receiver_mesh true'])
-                assert.ok(['scene_mesh_gbuf', 'scene_mesh_instanced_gbuf', 'scene_volume_gbuf', 'scene_lighting'].every((id, k) => backend.programs.get(id) === ordinary[k]), 'the ordinary programs stay as they were')
+                assert.ok(ordinary.every(([id, program]) => held().programs[id] === program), 'the ordinary programs stay as they were')
                 renderer.resize(200, 100)
                 assert.equal(backend.textures.get('scene_gbuf_depth').format, 'rg32f')
                 renderer.resize(320, 180)
@@ -1832,7 +1835,7 @@ render(o0)`)))
     })
 
     test('a turn of the shadows that failed leaves nothing in a later frame with an idle gi()', async () => {
-        const held = backend => [Object.fromEntries([...backend.textures].filter(([, spec]) => spec.format).map(([id, { format }]) => [id, format])), [...backend.programs.keys()].sort()]
+        const held = backend => [Object.fromEntries([...backend.textures].filter(([, spec]) => spec.format).map(([id, { format }]) => [id, format])), [...backend.programs.keys()].map(id => id.split('@')[0]).sort()]
         const fresh = await render(`gi(intensity: 0), ${PLAIN}`)
         for (const stopAt of ['scene_lighting_gi', INSTANCED_MESH_PROGRAM]) {
             const { backend, renderer } = await render(`gi(), ${SUN}`)

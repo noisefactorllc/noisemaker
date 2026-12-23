@@ -3,6 +3,8 @@ import { readFileSync } from 'fs'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { MeshRenderer, invertOrIdentity } from '../src/rendering/mesh-renderer.js'
 import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
+import { compile } from '../src/lang/index.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
 
 import { SceneTree } from '../src/scene/tree.js'
 import { Clock } from '../src/scene/clock.js'
@@ -380,7 +382,7 @@ async function makeRenderer() {
   assert.ok(executedPasses.length >= 3, `expected >= 3 passes, got ${executedPasses.length}`)
   const meshPass = executedPasses.find(p => p.drawMode === 'triangles')
   assert.ok(meshPass, 'has a mesh pass')
-  const lightingPass = executedPasses.find(p => p.program === 'scene_lighting')
+  const lightingPass = executedPasses.find(p => p.id === 'scene_lighting')
   assert.ok(lightingPass, 'has a lighting pass')
   const presentPass = executedPasses.find(p => p.program === 'scene_tonemap_present')
   assert.ok(presentPass, 'has a present pass')
@@ -2572,7 +2574,7 @@ function recordingBackend() {
   const backend = stubBackend()
   const baseCompile = backend.compileProgram.bind(backend)
   backend.compileProgram = async (id, spec) => {
-    if (id === 'scene_lighting') {
+    if (id.split('@')[0] === 'scene_lighting') {
       lightingCompiles++
       glUniformState.clear()
     }
@@ -2580,7 +2582,7 @@ function recordingBackend() {
   }
   const baseExecute = backend.executePass.bind(backend)
   backend.executePass = (pass, state) => {
-    if (pass.program === 'scene_lighting') {
+    if (pass.id === 'scene_lighting') {
       for (const [k, v] of Object.entries(pass.uniforms || {})) {
         glUniformState.set(k, Array.isArray(v) ? [...v] : v)
       }
@@ -2753,7 +2755,7 @@ function recordingBackend() {
     assert.strictEqual(backend.textures.size, 0, 'dispose must destroy all scene and probe textures')
     assert.strictEqual(backend.programs.size, 0, 'dispose must remove all scene programs from backend')
     assert.deepStrictEqual(
-      backend.released.sort(),
+      backend.released.map(id => id.split('@')[0]).sort(),
       [
         'scene_lighting',
         'scene_mesh_gbuf',
@@ -3354,7 +3356,7 @@ function recordingBackend() {
     createTexture(id) { this.textures.set(id, { id }) },
     destroyTexture(id) { this.textures.delete(id) },
     compileProgram(id) {
-      if (id === 'scene_lighting') {
+      if (id.split('@')[0] === 'scene_lighting') {
         return new Promise((resolve) => {
           releaseLightingCompile = () => {
             this.programs.set(id, { id })
@@ -3380,8 +3382,8 @@ function recordingBackend() {
   releaseLightingCompile()
   await pendingRender
   assert.strictEqual(raceFramesBegun, 0, 'render disposed during shader compile must not begin a frame')
-  assert.strictEqual(raceBackend.programs.has('scene_lighting'), false, 'late lighting shader must be released after dispose')
-  assert.ok(raceReleased.includes('scene_lighting'), 'late lighting shader must invoke releaseProgram')
+  assert.strictEqual(raceBackend.programs.size, 0, 'late lighting shader must be released after dispose')
+  assert.strictEqual(raceReleased.filter(id => id.split('@')[0] === 'scene_lighting').length, 1, 'late lighting shader must invoke releaseProgram')
   assert.strictEqual(srRace._lastLightCount, undefined, 'disposed renderer must not cache _lastLightCount')
 
   // 3. Concurrent dispose() during initialize() cleans up compiled programs and keeps _initialized false.
@@ -3534,6 +3536,91 @@ function recordingBackend() {
     getVolumeNodes: () => null,
     lights: {},
   }, null)
+}
+
+// A compile that ends after its lifecycle leaves the programs of the next one alone. Both backends hold programs
+// by name, and register one when its compile ends.
+{
+  const scene = (lights, copies) => SceneTree.fromIR(compileScene(compile(`search synth
+scene(${'light(type: "directional", dir: [0, -1, 0]), '.repeat(lights)}${copies ? 'iterate(i: 3, mesh("sphere", id: "beads", pos: [i.index * 2, 0, 0])), ' : ''}mesh("box", id: "crate")).write(o0)
+render(o0)`)))
+  const byName = lang => ({
+    device: lang === 'wgsl' ? {} : undefined,
+    textures: new Map(),
+    programs: new Map(),
+    passes: [],
+    compiled: 0,
+    released: new Set(),
+    createTexture(id) { this.textures.set(id, { id }) },
+    createCubeTexture(id) { this.textures.set(id, { id }) },
+    destroyTexture(id) { this.textures.delete(id) },
+    uploadMeshData(id) {
+      for (const part of ['positions', 'normals', 'uvs']) this.createTexture(`global_${id}_${part}`)
+      return { success: true }
+    },
+    uploadDataTexture(id) { this.createTexture(id) },
+    async compileProgram(id, spec) {
+      const program = { vertex: spec.vertex ?? spec.vertexWGSL, fragment: spec.fragment }
+      this.compiled++
+      if (this.programs.has(id)) this.releaseProgram(this.programs.get(id))
+      this.programs.set(id, program)
+      return program
+    },
+    releaseProgram(program) {
+      assert.ok(!this.released.has(program), 'a program is released once')
+      this.released.add(program)
+    },
+    executePass(pass) { this.passes.push([pass.id, this.programs.get(pass.program)]) },
+    copyTexture() {}, clearTexture() {}, generateSceneSpecularMipmaps() {}, beginFrame() {}, endFrame() {}, abortFrame() {}
+  })
+  const draw = async (backend, renderer, tree) => {
+    backend.passes.length = 0
+    await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+    return [...backend.passes]
+  }
+  const next = {
+    'the same renderer after disposal': (backend, renderer) => { renderer.dispose(); return renderer },
+    'the same renderer without disposal': (backend, renderer) => renderer,
+    'another renderer': (backend, renderer) => { renderer.dispose(); return new SceneRenderer(backend, null) }
+  }
+  for (const lang of ['glsl', 'wgsl']) {
+    const fresh = byName(lang)
+    const alone = new SceneRenderer(fresh, null)
+    await alone.initialize(32, 32)
+    const wanted = await draw(fresh, alone, scene(1, true))
+    assert.ok(wanted.length > 3 && wanted.every(([, program]) => program))
+
+    for (const late of ['scene_lighting', 'scene_mesh_instanced_gbuf']) for (const [who, begin] of Object.entries(next)) for (let turns = 0; turns < 16; turns++) {
+      const name = `${lang}: ${late} ends ${turns} turns into the first frame of ${who}`
+      const backend = byName(lang)
+      const first = new SceneRenderer(backend, null)
+      await first.initialize(32, 32)
+      await draw(backend, first, scene(1, false))
+      const compileProgram = backend.compileProgram
+      let end = null
+      const started = new Promise(resolve => {
+        backend.compileProgram = async function (id, spec) {
+          if (id.split('@')[0] === late && !end) {
+            await new Promise(go => { end = go; resolve() })
+          }
+          return compileProgram.call(this, id, spec)
+        }
+      })
+      const dropped = first.render(scene(2, true), { elapsed: 0 }, 'scene_color')
+      await started
+
+      const second = begin(backend, first)
+      await second.initialize(32, 32)
+      const frame = draw(backend, second, scene(1, true))
+      for (let i = 0; i < turns; i++) await null
+      end()
+      assert.deepStrictEqual(await frame, wanted, name)
+      await dropped
+      assert.deepStrictEqual(await draw(backend, second, scene(1, true)), wanted, `${name}, the frame after it`)
+      second.dispose()
+      assert.deepStrictEqual([backend.programs.size, backend.textures.size, backend.released.size], [0, 0, backend.compiled], name)
+    }
+  }
 }
 
 console.log('Scene renderer tests passed')

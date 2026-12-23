@@ -88,13 +88,11 @@ const PROBE_GBUF_USAGE = Object.freeze({ usage: ['render', 'sample'] })
 
 const SCENE_PROGRAM_IDS = [
   'scene_mesh_gbuf',
-  INSTANCED_MESH_PROGRAM,
   'scene_volume_gbuf',
   'scene_present',
   'scene_tonemap_present',
   'scene_ssao',
-  'scene_ssr',
-  'scene_lighting'
+  'scene_ssr'
 ]
 
 /**
@@ -390,8 +388,8 @@ const PROBE_SAMPLER_TYPES = Object.freeze({ u_probeSampler: 'mipmap' })
  *
  * The three variants — the main view, the mirrored planar view, and each probe
  * face — run one program over different G-buffers into different targets. What
- * is fixed for the life of a variant is set here; the two swappable inputs and
- * the whole uniform block are rewritten every frame by the caller.
+ * is fixed for the life of a variant is set here; the program, the two swappable
+ * inputs and the whole uniform block are the caller's.
  *
  * Input key ORDER is load-bearing on WebGL2, which assigns texture units in
  * insertion order, so it matches what these passes have always declared.
@@ -405,7 +403,7 @@ const PROBE_SAMPLER_TYPES = Object.freeze({ u_probeSampler: 'mipmap' })
 function lightingPassState(id, gbuf, target, cubeFace) {
   const pass = {
     id,
-    program: 'scene_lighting',
+    program: null,
     inputs: {
       u_albedoMetallic: gbuf.color0,
       u_normalRoughness: gbuf.color1,
@@ -427,6 +425,8 @@ function lightingPassState(id, gbuf, target, cubeFace) {
   return { pass, lightCount: -1 }
 }
 
+let generations = 0
+
 export class SceneRenderer {
   constructor(backend, existingPipeline) {
     this.backend = backend
@@ -440,6 +440,10 @@ export class SceneRenderer {
     this._width = 0
     this._height = 0
     this._initialized = false
+    // The programs that compile while frames are drawn: see _renewPrograms().
+    this._lightingProgram = null
+    this._lastLightCount = undefined
+    this._instancedMeshProgram = null
     this._instancedMeshProgramCompiled = false
     this._lifecycleEpoch = 0
     this._disposedAtEpoch = -1
@@ -692,6 +696,7 @@ export class SceneRenderer {
     this._assertColorBudget()
     const nextConfig = new GBufferConfig(width, height)
     const epoch = ++this._lifecycleEpoch
+    this._renewPrograms()
 
     if (!this.backend) {
       this._width = width
@@ -1313,8 +1318,7 @@ export class SceneRenderer {
         parallelView(this._reflectionCamera, this._orthoMirror)
       )
       if (gi) gi.bind(planar.pass, GI_MODE.area)
-      if (shadows) shadows.light(planar.pass)
-      this.backend.executePass(planar.pass, frameState)
+      this._light(planar.pass, frameState, gi, shadows)
     }
 
     const lighting = gi ? this._giLighting.main : this._lightingPassState
@@ -1344,8 +1348,7 @@ export class SceneRenderer {
       orthoView
     )
     if (gi) gi.bind(lighting.pass, GI_MODE.view)
-    if (shadows) shadows.light(lighting.pass)
-    this.backend.executePass(lighting.pass, frameState)
+    this._light(lighting.pass, frameState, gi, shadows)
     if (this.gaussianView) {
       if (this.gaussianView.backend !== this.backend) throw new Error('Gaussian view belongs to a different backend')
       this.gaussianView.renderScene(camera, width, height)
@@ -1430,8 +1433,7 @@ export class SceneRenderer {
     source.pass.inputs.u_envTexture = envTexture
     this._buildLightingUniforms(source, camera._position, lights, background, sky, ground, 0, envIntensity, 0, 0, null, null, orthoView)
     gi.bind(source.pass, GI_MODE.source)
-    if (shadows) shadows.light(source.pass)
-    this.backend.executePass(source.pass, frameState)
+    this._light(source.pass, frameState, gi, shadows)
   }
 
   /** The lighting passes of a scene with gi(): the usual ones with its program, and the guide's. */
@@ -1503,8 +1505,16 @@ export class SceneRenderer {
   _fill(passes, frameState, shadows) {
     for (const pass of passes) {
       if (shadows) shadows.receive(pass)
+      else if (pass.program === INSTANCED_MESH_PROGRAM) pass.program = this._instancedMeshProgram
       this.backend.executePass(pass, frameState)
     }
+  }
+
+  /** Run a lighting pass. Those of a scene with gi() keep the program of gi(). */
+  _light(pass, frameState, gi, shadows) {
+    if (!gi) pass.program = shadows ? shadows.lightingProgram : this._lightingProgram
+    if (shadows) shadows.light(pass)
+    this.backend.executePass(pass, frameState)
   }
 
   /**
@@ -1650,8 +1660,7 @@ export class SceneRenderer {
         this._identityMatrix
       )
       if (gi) gi.bind(probeLighting.pass, GI_MODE.area)
-      if (shadows) shadows.light(probeLighting.pass)
-      this.backend.executePass(probeLighting.pass, frameState)
+      this._light(probeLighting.pass, frameState, gi, shadows)
     }
 
     this.backend.generateSceneSpecularMipmaps(
@@ -2026,18 +2035,32 @@ export class SceneRenderer {
     state.lightCount = slotCount
   }
 
+  /**
+   * Release the programs that compiled while frames were drawn, and name the next ones anew.
+   * A backend registers a program when its compile ends. With names of its own, one that ends
+   * after its lifecycle cannot touch the programs of a later one, here or in another renderer.
+   */
+  _renewPrograms() {
+    for (const id of [this._lightingProgram, this._instancedMeshProgram]) {
+      try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
+    }
+    const generation = ++generations
+    this._lightingProgram = `scene_lighting@${generation}`
+    this._lastLightCount = undefined
+    this._instancedMeshProgram = `${INSTANCED_MESH_PROGRAM}@${generation}`
+    this._instancedMeshProgramCompiled = false
+  }
+
   async _ensureLightingShader(numLights) {
     const count = Math.max(numLights, 1)
-    const id = 'scene_lighting'
+    const id = this._lightingProgram
     // Recompile if light count changes (rare)
     if (this._lastLightCount !== count) {
       const epoch = this._lifecycleEpoch
       const shader = this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count)
       await this.backend.compileProgram(id, { fragment: shader, perBindingUniforms: true })
       if (epoch !== this._lifecycleEpoch) {
-        if (!this._initialized && this._disposedAtEpoch === this._lifecycleEpoch) {
-          try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
-        }
+        try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
         return
       }
       this._lastLightCount = count
@@ -2046,7 +2069,7 @@ export class SceneRenderer {
 
   async _ensureInstancedMeshShader() {
     if (this._instancedMeshProgramCompiled) return
-    const id = INSTANCED_MESH_PROGRAM
+    const id = this._instancedMeshProgram
     const epoch = this._lifecycleEpoch
     const lang = this._shaderLang
     const spec = lang === 'wgsl'
@@ -2061,9 +2084,7 @@ export class SceneRenderer {
         }
     await this.backend.compileProgram(id, spec)
     if (epoch !== this._lifecycleEpoch) {
-      if (!this._initialized && this._disposedAtEpoch === this._lifecycleEpoch) {
-        try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
-      }
+      try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
       return
     }
     this._instancedMeshProgramCompiled = true
@@ -2100,16 +2121,15 @@ export class SceneRenderer {
     this._frameTurn = null
     this._probeFrozen = false
     this._probeStateBeforeExport = null
-    this._instancedMeshProgramCompiled = false
     this._probeSize = 0
     this._probeInitialized = false
     this._probeNextFace = 0
-    this._lastLightCount = undefined
     this._holdsShares = false
     this._filteredEnvWidth = 0
     this._filteredEnvHeight = 0
     this._filteredEnvFormat = null
     this._filteredEnvReady = false
+    this._renewPrograms()
     if (!this.backend) return
     try { this._releaseShadows() } catch { /* best-effort cleanup */ }
     try { this._releaseGi() } catch { /* best-effort cleanup */ }

@@ -25,7 +25,6 @@ const BEFORE = 2 ** -10
 /** The programs of a scene without shadows. */
 const MESH_PROGRAM = 'scene_mesh_gbuf'
 const VOLUME_PROGRAM = 'scene_volume_gbuf'
-const LIGHTING_PROGRAM = 'scene_lighting'
 
 const mapTexture = slot => `scene_shadow_map_${slot}`
 const SLOTS = Object.freeze(Array.from({ length: MAX_SHADOWED_LIGHTS }, (_, slot) => Object.freeze({
@@ -97,7 +96,8 @@ export class ShadowRenderer {
       [INSTANCED_MESH_PROGRAM, own('receiver_copies')],
       [VOLUME_PROGRAM, own('receiver_volume')]
     ])
-    this._lightingProgram = own('lighting')
+    /** The program of a lighting pass in a scene with shadows and without gi(). */
+    this.lightingProgram = own('lighting')
     /** What is compiled. The version of the lighting program is its number of lights. */
     this._programs = new OwnPrograms(backend)
     this._boxes = new CasterBoxes()
@@ -149,8 +149,8 @@ export class ShadowRenderer {
         ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
         : { vertex: vertex(), fragment: fragment() })
     }
-    if (lightCount === 0 || this._programs.has(this._lightingProgram, lightCount) || !live()) return
-    await this._programs.compile(this._lightingProgram, {
+    if (lightCount === 0 || this._programs.has(this.lightingProgram, lightCount) || !live()) return
+    await this._programs.compile(this.lightingProgram, {
       fragment: config.getDeferredLightingShader(lang, lightCount, false, true),
       perBindingUniforms: true
     }, lightCount)
@@ -290,15 +290,13 @@ export class ShadowRenderer {
     }
   }
 
-  /** Tell a lighting pass which lights the shares in the G-buffer belong to. gi() has a program of its own. */
+  /** Tell a lighting pass which lights the shares in the G-buffer belong to. */
   light(pass) {
-    if (pass.program === LIGHTING_PROGRAM) pass.program = this._lightingProgram
     pass.uniforms.u_shadowLights = this._lights
   }
 
   /** Take back what light() gave to a lighting pass. */
   unlight(pass) {
-    if (pass.program === this._lightingProgram) pass.program = LIGHTING_PROGRAM
     delete pass.uniforms.u_shadowLights
   }
 
