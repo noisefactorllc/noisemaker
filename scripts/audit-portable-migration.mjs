@@ -879,14 +879,19 @@ function listKinds(actual, expected) {
 }
 
 function commitOnFor(repo) {
+    const answers = new Map()
     return sha => {
         if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha)) return { main: false, published: false, line: false }
+        if (answers.has(sha)) return answers.get(sha)
         if (spawnSync('git', ['-C', repo, 'cat-file', '-e', `${sha}^{commit}`]).status !== 0) return { main: false, published: false, line: false }
-        return {
+        const published = isAncestor(repo, sha, LINE_REF)
+        const answer = {
             main: isAncestor(repo, sha, MAIN_REF),
-            published: isAncestor(repo, sha, LINE_REF),
-            line: isAncestor(repo, sha, LINE_REF) || isAncestor(repo, sha, 'HEAD'),
+            published,
+            line: published || isAncestor(repo, sha, 'HEAD'),
         }
+        answers.set(sha, answer)
+        return answer
     }
 }
 
