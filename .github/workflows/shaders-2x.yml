@@ -7,10 +7,11 @@
 # starts a deep run at the current 2.x head unless a waiting or running deep
 # run already covers the push through its chain.
 #
-# A dispatch runs every test at the named SHA. In mode deep it is the batched
+# A dispatch tests the named SHA. In mode deep it is the batched
 # GPU tier: its last job records the commits it covers and, if 2.x has moved,
 # dispatches the next deep run for the new head. In mode prerelease (the
-# default) it also runs the full prerelease gates. The tested SHA must be in
+# default) it reuses a successful deep run of that exact SHA for render and GPU
+# checks, and always runs the prerelease gates. The tested SHA must be in
 # the dispatch head's history, remain on 2.x and contain main. The
 # library release publishes that SHA as 2.0.0-pre.N with no rolling alias.
 #
@@ -146,6 +147,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
+    outputs:
+      deep_passed: ${{ steps.deep.outputs.passed }}
     steps:
     - name: Require a full commit SHA on 2.x
       env:
@@ -164,11 +168,31 @@ jobs:
         fi
         echo "$SHA is on 2.x."
 
+    - name: Check for a successful deep run of the named commit
+      id: deep
+      if: inputs.mode == 'prerelease' && github.ref == 'refs/heads/2.x'
+      env:
+        SHA: ${{ inputs.sha }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        # A missing or inconclusive result runs the checks in this dispatch.
+        passed=false
+        if gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/shaders-2x.yml/runs?event=workflow_dispatch&branch=2.x&head_sha=${SHA}&per_page=100" |
+          jq -e --arg sha "$SHA" '
+            first(.workflow_runs[] | select(
+              .event == "workflow_dispatch" and .head_branch == "2.x" and
+              .head_sha == $sha and .display_title == ("Shaders 2.x deep @ " + $sha)
+            )) | .status == "completed" and .conclusion == "success"' >/dev/null; then
+          passed=true
+        fi
+        echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
   # The full software WebGL2 compile and render suite, for dispatches only.
   render:
     name: Shader compile and render tests
     needs: named-sha
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && needs.named-sha.outputs.deep_passed != 'true'
     runs-on: ubuntu-latest
     env:
       NOISEMAKER_SOURCE_SHA: ${{ inputs.sha }}
@@ -201,7 +225,7 @@ jobs:
   gpu:
     name: GPU tests
     needs: named-sha
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && needs.named-sha.outputs.deep_passed != 'true'
     runs-on:
       group: noisemaker-gpu
       labels: [noisemaker-gpu]
@@ -296,7 +320,7 @@ jobs:
   gpu-linux:
     name: Linux GPU tests
     needs: named-sha
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && needs.named-sha.outputs.deep_passed != 'true'
     runs-on:
       group: noisemaker-linux-gpu
       labels: [noisemaker-linux-gpu]
@@ -336,7 +360,7 @@ jobs:
   gpu-linux-suites:
     name: Linux GPU (${{ matrix.suite }})
     needs: named-sha
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && needs.named-sha.outputs.deep_passed != 'true'
     runs-on:
       group: noisemaker-linux-gpu
       labels: [noisemaker-linux-gpu]
@@ -380,8 +404,9 @@ jobs:
   bundle:
     name: Bundle shaders
     runs-on: ubuntu-latest
-    needs: [test, render, gpu, gpu-linux, gpu-linux-suites]
-    if: github.event_name == 'workflow_dispatch' && needs.test.outputs.ships == 'true'
+    needs: [named-sha, test, render, gpu, gpu-linux, gpu-linux-suites]
+    if: github.event_name == 'workflow_dispatch' && !failure() && !cancelled() && needs.named-sha.result == 'success' && needs.test.result == 'success' && needs.test.outputs.ships == 'true' &&
+      (needs.named-sha.outputs.deep_passed == 'true' || (needs.render.result == 'success' && needs.gpu.result == 'success' && needs.gpu-linux.result == 'success' && needs.gpu-linux-suites.result == 'success'))
 
     steps:
     - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -465,7 +490,8 @@ jobs:
     name: Dispatch the prerelease
     runs-on: ubuntu-latest
     needs: [test, bundle, gpu-prerelease-w25, docs]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/2.x' && inputs.mode == 'prerelease' && !failure() && !cancelled() &&
+      needs.test.result == 'success' && needs.bundle.result == 'success' && needs.gpu-prerelease-w25.result == 'success' && needs.docs.result == 'success'
     permissions:
       contents: read
       actions: read

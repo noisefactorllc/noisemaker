@@ -83,7 +83,7 @@ test('every job that dispatches a release requires main, except the manual prere
       if (!RELEASE_REFERENCE.test(block)) continue
       dispatching.push(`${file}/${job}`)
       if (file === 'shaders-2x.yml' && job === 'prerelease') {
-        assert.match(block, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease'\n/, 'the prerelease runs only for a manual prerelease dispatch on 2.x')
+        assert.match(block, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && inputs\.mode == 'prerelease' && !failure\(\) && !cancelled\(\) &&\n/, 'the prerelease runs only for a manual prerelease dispatch on 2.x')
         assert.doesNotMatch(block, MAIN_ONLY)
       } else if (file === 'export-kits.yml' && job === 'dispatch-2x') {
         assert.match(block, /^ {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/m, 'the 2.x export-kit dispatch runs only for a manual dispatch on 2.x')
@@ -238,7 +238,7 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
   assert.match(linux, /^ {4}name: Linux GPU tests$/m)
   assert.doesNotMatch(linux, /^ {4}strategy:/m)
   for (const job of [linux, matrix]) {
-    assert.match(job, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x'\n/)
+    assert.match(job, /\n {4}if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/2\.x' && needs\.named-sha\.outputs\.deep_passed != 'true'\n/)
   }
   for (const job of [linux, matrix, jobBlock(line, 'gpu-prerelease-w25')]) {
     assert.match(job, /\n {6}group: noisemaker-linux-gpu\n/)
@@ -276,7 +276,7 @@ test('Linux runs the shared GPU contracts while device-specific pins stay on the
     assert.match(apple, command, `${suite} keeps its current hardware`)
     assert.doesNotMatch(linux, command)
   }
-  assert.match(jobBlock(line, 'bundle'), /\n {4}needs: \[test, render, gpu, gpu-linux, gpu-linux-suites\]\n/)
+  assert.match(jobBlock(line, 'bundle'), /\n {4}needs: \[named-sha, test, render, gpu, gpu-linux, gpu-linux-suites\]\n/)
 })
 
 // The two tiers of shaders-2x.yml. A push runs the quick tier and starts the
@@ -517,6 +517,49 @@ test('the chain dispatches the next deep run only when 2.x has moved and no othe
   assert.deepEqual(busy.dispatches, [], 'another deep run carries the chain')
   const prerelease = runDispatchScript(t, script, { head, active: [['8', `Shaders 2.x prerelease @ ${head}`]], env: { SHA: sha } })
   assert.equal(prerelease.dispatches.length, 1, 'a prerelease run is not a deep run')
+})
+
+test('a prerelease reuses render and GPU checks only for a successful deep run at the named SHA', () => {
+  const line = workflow('shaders-2x')
+  const named = jobBlock(line, 'named-sha')
+  const script = stepScript(named, 'Check for a successful deep run of the named commit')
+  assert.match(named, /deep_passed: \$\{\{ steps\.deep\.outputs\.passed \}\}/)
+  assert.match(named, /id: deep\n {6}if: inputs\.mode == 'prerelease' && github\.ref == 'refs\/heads\/2\.x'\n/)
+  const sha = 'a'.repeat(40)
+  const green = {
+    event: 'workflow_dispatch', head_branch: '2.x', head_sha: sha,
+    display_title: 'Shaders 2.x deep @ ' + sha, status: 'completed', conclusion: 'success',
+  }
+  function check(runs, expected, exit = 0) {
+    const gh = 'gh() { echo "$RESPONSE"; return "$RC"; }\n'
+    const result = spawnSync('bash', ['-c', gh + script], {
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_REPOSITORY: 'owner/repo', SHA: sha, GITHUB_OUTPUT: '/dev/stdout',
+        RESPONSE: JSON.stringify({ workflow_runs: runs }), RC: String(exit) },
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout.trim(), 'passed=' + expected, JSON.stringify(runs))
+  }
+  check([{ ...green, display_title: 'Shaders 2.x prerelease @ ' + sha }, green], true)
+  check([], false)
+  check([green], false, 1)
+  for (const changed of [
+    { event: 'push' }, { head_branch: 'main' }, { head_sha: 'b'.repeat(40) },
+    { display_title: 'Shaders 2.x deep @ ' + 'b'.repeat(40) },
+    { status: 'in_progress' }, { conclusion: 'failure' }, { conclusion: 'cancelled' },
+  ]) check([{ ...green, ...changed }], false)
+  check([{ ...green, conclusion: 'failure' }, green], false)
+
+  const bundle = jobBlock(line, 'bundle')
+  assert.match(bundle, /!failure\(\) && !cancelled\(\).*needs\.test\.outputs\.ships == 'true'/)
+  assert.match(bundle, /needs\.named-sha\.outputs\.deep_passed == 'true' \|\| /)
+  for (const job of ['render', 'gpu', 'gpu-linux', 'gpu-linux-suites']) {
+    assert.match(jobBlock(line, job), /^ {4}if: .*needs\.named-sha\.outputs\.deep_passed != 'true'$/m)
+    assert.ok(bundle.includes("needs." + job + ".result == 'success'"))
+  }
+  for (const job of ['test', 'bundle', 'gpu-prerelease-w25', 'docs']) {
+    assert.ok(jobBlock(line, 'prerelease').includes("needs." + job + ".result == 'success'"))
+  }
 })
 
 test('a dispatch runs only a full commit SHA that 2.x contains', t => {
