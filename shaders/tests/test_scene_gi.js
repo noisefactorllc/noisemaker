@@ -437,7 +437,9 @@ test('the guide holds the whole frame and its margin, for any size and tile', ()
     const size = [[1920, 1080], [4096, 3], [3, 4096], [8000, 500], [333, 777], [640, 361], [1, 1]]
     for (const projection of ['perspective', 'orthographic']) {
         for (const [width, height] of size) {
-            const camera = new CameraNode({ position: [1, 2, 3], target: [0, 0, 0], fov: 70, height: 3, projection })
+            const camera = new CameraNode({ position: [1, 2, 3], target: [0, 0, 0], fov: 70 })
+            camera.projection = projection
+            camera.orthoHeight = 3
             const gi = new GiRenderer({}, 'glsl')
             const frame = () => {
                 gi.prepare({ intensity: 1, radius: 1 }, [], {}, camera, camera.tile?.width ?? width, camera.tile?.height ?? height)
