@@ -789,6 +789,17 @@ function reportSinkError(error, sink) {
     if (typeof sink?.onError === 'function') sink.onError(error)
 }
 
+/**
+ * The programs of a backend that belong to program graphs. Those whose ids
+ * begin with `scene_` belong to SceneRenderer, which compiles, replaces and
+ * releases them itself, also while a graph compiles.
+ * @param {Map<string, object>} programs - The backend's programs
+ * @returns {Map<string, object>} A copy without the scene's programs
+ */
+export function graphPrograms(programs) {
+    return new Map([...programs].filter(([id]) => !id.startsWith('scene_')))
+}
+
 export class Pipeline {
     constructor(graph, backend, options = {}) {
         const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
@@ -1076,9 +1087,9 @@ export class Pipeline {
     /**
      * Compile all shader programs referenced by a graph.
      * Sets isCompiling flag to prevent render loop from executing during compilation.
-     * When a program fails, the backend gets back the programs it held before
-     * this call, so a rejected candidate never replaces a program that the
-     * current graph renders with.
+     * When a program fails, the backend gets back the graph programs it held
+     * before this call, so a rejected candidate never replaces a program that
+     * the current graph renders with.
      * @param {object} [graph] - The graph to compile; the current graph by default
      */
     async compilePrograms(graph = this.graph) {
@@ -1087,7 +1098,7 @@ export class Pipeline {
         this.isCompiling = true
         const backend = this.backend
         const programs = backend?.programs
-        const accepted = programs instanceof Map ? new Map(programs) : null
+        const accepted = programs instanceof Map ? graphPrograms(programs) : null
         const ownsRetention = Boolean(accepted && backend && !backend._retainedPrograms)
         if (ownsRetention) {
             backend._retainedPrograms = new Set(accepted.values())
@@ -1137,15 +1148,16 @@ export class Pipeline {
 
     /**
      * Give the backend back the programs in `accepted`, and release every
-     * program compiled since.
-     * @param {Map} accepted - The backend's programs before a compile began
+     * graph program compiled since.
+     * @param {Map} accepted - graphPrograms() of the backend before a compile began
      */
     restorePrograms(accepted) {
         const programs = this.backend.programs
-        for (const [id, program] of programs) {
-            if (accepted.get(id) !== program) this.backend.releaseProgram?.(program)
+        for (const [id, program] of graphPrograms(programs)) {
+            if (accepted.get(id) === program) continue
+            programs.delete(id)
+            this.backend.releaseProgram?.(program)
         }
-        programs.clear()
         for (const [id, program] of accepted) programs.set(id, program)
     }
 
@@ -1278,8 +1290,8 @@ export class Pipeline {
         for (const pass of graph?.passes ?? []) {
             if (typeof pass?.program === 'string') referenced.add(pass.program)
         }
-        for (const [id, program] of Array.from(programs)) {
-            if (referenced.has(id) || id.startsWith('scene_')) continue
+        for (const [id, program] of graphPrograms(programs)) {
+            if (referenced.has(id)) continue
             programs.delete(id)
             if (typeof backend.recycleProgram === 'function') {
                 backend.recycleProgram(program)

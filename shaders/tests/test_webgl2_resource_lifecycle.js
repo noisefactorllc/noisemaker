@@ -8,12 +8,14 @@
  * - compileProgram() failure cleanup (fragment compile, link, extractUniformBlocks)
  * - _linkPresentProgram() failure cleanup (fragment compile, link)
  * - Pipeline.compilePrograms() rollback vs commit program/UBO retention
+ * - CanvasRenderer.compile() while a scene compiles programs of its own
  * - destroy() during retained program replacement
  */
 
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { swapGraph } from '../src/runtime/compiler.js'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
 
 const tests = []
 
@@ -500,6 +502,54 @@ test('Pipeline.compilePrograms preserves accepted programs on rollback and relea
 
     backend.destroy()
     assertAllReleased(live, doubleDeletes, 'pipeline rollback + commit + destroy')
+})
+
+test('CanvasRenderer.compile leaves a running scene the programs that it compiles meanwhile', async () => {
+    const logError = console.error
+    for (const end of ['a broken shader', 'a refused swap', 'accepted']) {
+        let broken = false
+        const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1, failLink: () => broken })
+        const backend = new WebGL2Backend(gl, null)
+        const pipeline = new Pipeline({ passes: [{ id: 'p0', program: 'node_0_main', inputs: {}, outputs: {} }], programs: { node_0_main: VALID_SPEC }, textures: new Map() }, backend)
+        await pipeline.init(8, 8)
+        const held = () => new Set([...backend.programs.values(), ...backend._programCache.keys()].map(({ handle }) => handle))
+        const unheld = () => [...live.programs].filter(handle => !held().has(handle)).length
+        const fixed = unheld()
+        await backend.compileProgram('scene_lighting', VALID_SPEC)
+
+        // The scene gets another number of lights and its first copies while the graph waits for its first program.
+        const compileProgram = backend.compileProgram.bind(backend)
+        let own = null
+        backend.compileProgram = async (id, spec) => {
+            if (!own) {
+                own = new Map([
+                    ['scene_lighting', await compileProgram('scene_lighting', VALID_SPEC_B)],
+                    ['scene_mesh_instanced_gbuf', await compileProgram('scene_mesh_instanced_gbuf', VALID_SPEC)]
+                ])
+                broken = end === 'a broken shader'
+            }
+            return compileProgram(id, spec)
+        }
+        if (end === 'a refused swap') pipeline.runPendingLifecycleInits = () => { throw new Error(end) }
+        const renderer = new CanvasRenderer({ width: 8, height: 8 })
+        renderer._pipeline = pipeline
+        let refusal = null
+        console.error = () => {}
+        try {
+            await renderer.compile('search synth\nread(o0).write(o1)\nrender(o1)')
+        } catch (error) {
+            refusal = error
+        } finally {
+            console.error = logError
+        }
+
+        assertEqual(refusal?.code ?? refusal?.message ?? 'accepted', end === 'a broken shader' ? 'ERR_SHADER_LINK' : end, 'the graph')
+        for (const [id, program] of own) assert(backend.programs.get(id) === program, `${end}: ${id} is not the program that the scene compiled`)
+        assertEqual(backend.programs.has('node_0_main'), end !== 'accepted', `${end}: the accepted graph's program`)
+        assertEqual(unheld(), fixed, `${end}: programs left behind`)
+        backend.destroy()
+        assertAllReleased(live, doubleDeletes, end)
+    }
 })
 
 test('destroy during active outer program retention frees both current and retained programs once', async () => {

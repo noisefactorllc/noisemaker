@@ -292,8 +292,9 @@ The browser integration path is:
    computes a liveness allocation map, and returns a graph.
 5. `Pipeline.compilePrograms(graph)` compiles every referenced program for
    the active backend. `graph` is optional and defaults to the pipeline's
-   current graph. When a program fails, the backend gets back the
-   programs it held before the call.
+   current graph. When a program fails, the backend gets back the graph
+   programs it held before the call. The programs of a running scene, whose
+   names begin with `scene_`, stay as the scene left them.
 6. `Pipeline.render(time, presentationTimestamp?)` executes expanded passes in array order. It submits the selected pre-swap surface to every registered sink. It then advances double-buffer bindings. A built-in `CanvasSink` preserves
    normal canvas presentation. When a pass throws before the frame body reaches
    `backend.endFrame()`, the frame's `finally` block calls `backend.abortFrame()`

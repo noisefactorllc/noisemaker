@@ -1453,10 +1453,10 @@ describe('scene.shadow maps and resources', () => {
     }
     const SUN = 'light(type: "directional", dir: [-1, -2, -1], shadow: true),'
     const PLAIN = 'light(type: "directional", dir: [-1, -2, -1]),'
-    const scene = (lights, { settings = '', extra = '' } = {}) => SceneTree.fromIR(compileScene(compile(`search synth
+    const scene = (lights, { settings = '', extra = '', copies = true } = {}) => SceneTree.fromIR(compileScene(compile(`search synth
 scene(ssao: 0, ${settings || 'reflections: 0'}, ${lights}
   mesh("box", id: "crate", pos: [0, 0.5, 0]).material(solid(color: [1, 0.5, 0.25])),
-  iterate(i: 3, mesh("sphere", id: "beads", pos: [i.index * 2, 1, 1]).material(solid(color: [1, 1, 1]))),
+  ${copies ? 'iterate(i: 3, mesh("sphere", id: "beads", pos: [i.index * 2, 1, 1]).material(solid(color: [1, 1, 1]))),' : ''}
   mesh("plane", id: "floor", width: 40, height: 40).material(solid(color: [0.5, 0.5, 0.5]))${extra}).write(o0)
 render(o0)`)))
     const VIEWS = { settings: 'reflections: 0.5, reflectionProbe: [0, 1, 0], camera(pos: [3, 2, 5])', extra: '.reflector()' }
@@ -1763,15 +1763,28 @@ render(o0)`)))
         renderer.dispose()
     })
 
+    // What a scene draws before a program graph begins to compile, and what it draws while the graph compiles:
+    // its first copies, one more light, its first shadow, one more shadow, and its first shadow with gi().
+    const CHANGES = [
+        [[PLAIN, { copies: false }], [PLAIN]],
+        [[PLAIN], [`${PLAIN} ${PLAIN}`]],
+        [[PLAIN], [SUN]],
+        [[SUN], [`${SUN} ${SUN}`]],
+        [[`gi(), ${PLAIN}`], [`gi(), ${SUN}`]]
+    ]
+    // The passes of a frame, each with the text of the program that it draws with.
+    const drawn = backend => backend.passes.map(({ id, program }) => {
+        const [, { vertex, vertexWGSL, fragment }] = [...backend.programs].find(([name]) => name.split('@')[0] === program)
+        return { id, vertex: vertex ?? vertexWGSL, fragment }
+    })
+
     test('a program graph that is refused leaves a running scene no missing program and no older one', async () => {
-        // What draws before the graph begins to compile, and the light that asks for a shadow while it does.
-        for (const lang of ['glsl', 'wgsl']) for (const [before, during] of [[PLAIN, SUN], [SUN, `${SUN} ${SUN}`], [`gi(), ${PLAIN}`, `gi(), ${SUN}`]]) {
-            const { backend, renderer } = await render(before, { lang })
+        for (const lang of ['glsl', 'wgsl']) for (const [before, during] of CHANGES) {
+            const { backend, renderer } = await render(before[0], { ...before[1], lang })
             const draw = async () => {
                 backend.passes.length = 0
-                await renderer.render(scene(during), { elapsed: 0 }, 'scene_color')
-                const own = [...backend.programs].filter(([id]) => /shadow|_gi/.test(id)).map(([id, { fragment }]) => [id, fragment]).sort()
-                return JSON.stringify([backend.passes, own])
+                await renderer.render(scene(...during), { elapsed: 0 }, 'scene_color')
+                return JSON.stringify([backend.passes, drawn(backend)])
             }
             const compileProgram = backend.compileProgram.bind(backend)
             let refuse
@@ -1782,33 +1795,39 @@ render(o0)`)))
             const programs = new Map(backend.programs)
             refuse()
             await assert.rejects(graph, /a broken shader/)
-            assert.notDeepEqual(backend.programs, programs, 'the graph has taken programs back')
-            assert.equal(await draw(), wanted, `${lang}: ${before} then ${during}`)
+            const name = `${lang}: ${JSON.stringify([before, during])}`
+            for (const [id, program] of programs) assert.ok(backend.programs.get(id) === program, `${name}: the graph has taken ${id} back`)
+            assert.equal(backend.programs.size, programs.size, name)
+            assert.equal(await draw(), wanted, name)
             renderer.dispose()
         }
     })
 
     test('a program graph that is refused while a scene compiles leaves it no program that it did not compile', async () => {
-        for (const lang of ['glsl', 'wgsl']) for (const [before, during] of [[PLAIN, SUN], [SUN, `${SUN} ${SUN}`], [`gi(), ${PLAIN}`, `gi(), ${SUN}`]]) for (let late = 0; late < 40; late++) {
-            const { backend, renderer } = await render(before, { lang })
-            const compileProgram = backend.compileProgram.bind(backend)
-            // The graph fails some turns after the scene has begun to compile, so between two of its programs or within one.
-            backend.compileProgram = async (id, spec) => {
-                if (id !== 'candidate') return compileProgram(id, spec)
-                for (let k = 0; k < late; k++) await null
-                throw new Error('a broken shader')
+        for (const lang of ['glsl', 'wgsl']) for (const [before, during] of CHANGES) {
+            const fresh = await render(during[0], { ...during[1], lang })
+            const wanted = drawn(fresh.backend)
+            for (let late = 0; late < 40; late++) {
+                const { backend, renderer } = await render(before[0], { ...before[1], lang })
+                const compileProgram = backend.compileProgram.bind(backend)
+                // The graph fails some turns after the scene has begun to compile, so between two of its programs or within one.
+                backend.compileProgram = async (id, spec) => {
+                    if (id !== 'candidate') return compileProgram(id, spec)
+                    for (let k = 0; k < late; k++) await null
+                    throw new Error('a broken shader')
+                }
+                const draw = async () => {
+                    backend.passes.length = 0
+                    await renderer.render(scene(...during), { elapsed: 0 }, 'scene_color')
+                    assert.deepEqual(drawn(backend), wanted, `${lang}: ${JSON.stringify([before, during])}, refused after ${late} turns`)
+                }
+                const graph = new Pipeline({ passes: [], textures: new Map() }, backend).compilePrograms({ passes: [{ id: 'pass', program: 'candidate' }], programs: { candidate: { fragment: '' } } })
+                // The refusal falls into the first of these frames.
+                await Promise.all([assert.rejects(graph, /a broken shader/), draw()])
+                await draw()
+                renderer.dispose()
             }
-            const graph = new Pipeline({ passes: [], textures: new Map() }, backend).compilePrograms({ passes: [{ id: 'pass', program: 'candidate' }], programs: { candidate: { fragment: '' } } })
-            const draw = () => renderer.render(scene(during), { elapsed: 0 }, 'scene_color')
-            // The frame that the refusal falls into can fail. The next ones cannot.
-            await Promise.allSettled([graph, draw()])
-            const wanted = await render(during, { lang })
-            await draw()
-            await draw()
-            const own = held => [...held.programs].filter(([id]) => /shadow|_gi/.test(id)).map(([id, { fragment }]) => [id.split('@')[0], fragment]).sort()
-            assert.deepEqual(own(backend), own(wanted.backend), `${lang}: ${before} then ${during}, refused after ${late} turns`)
-            wanted.renderer.dispose()
-            renderer.dispose()
+            fresh.renderer.dispose()
         }
     })
 

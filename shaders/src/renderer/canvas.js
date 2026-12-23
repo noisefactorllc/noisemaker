@@ -29,7 +29,7 @@ import { registerEffectAlias } from '../lang/effectAliases.js'
 import { getStarterOps, registerStarterOps, validate, withStarterOps } from '../lang/validator.js'
 import { listSteps } from '../lang/transform.js'
 import { createRuntime, compileGraph, compileGraphFor, swapGraph } from '../runtime/compiler.js'
-import { isRuntimeIntegerFunction } from '../runtime/pipeline.js'
+import { graphPrograms, isRuntimeIntegerFunction } from '../runtime/pipeline.js'
 import { createPointView } from './point-view.js'
 import { createGaussianEditor, createGaussianView, gaussianEdit } from './gaussian-editor.js'
 import { WebGPUBackend } from '../runtime/backends/webgpu.js'
@@ -2793,7 +2793,7 @@ export class CanvasRenderer {
                 // the candidate's programs can share their ids.
                 const backend = compilationPipeline.backend
                 const backendPrograms = backend?.programs
-                const acceptedPrograms = backendPrograms instanceof Map ? new Map(backendPrograms) : null
+                const acceptedPrograms = backendPrograms instanceof Map ? graphPrograms(backendPrograms) : null
                 const retainedPrograms = acceptedPrograms && backend ? new Set(acceptedPrograms.values()) : null
                 const releaseReplacedAccepted = ({ recycle = false } = {}) => {
                     if (!acceptedPrograms || !backendPrograms) return

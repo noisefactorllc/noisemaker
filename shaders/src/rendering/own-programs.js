@@ -4,9 +4,8 @@
  * The programs that one part of the scene renderer compiles for itself, each with the version
  * of its source.
  *
- * A program graph can compile while a scene runs. When it is refused, the backend gets back the
- * programs from before: one that was compiled since is gone, or an older version is back under its
- * name. So a program counts only while the backend still holds the very one that was compiled here.
+ * The backend holds programs by name. A program counts only while the backend still holds the very
+ * one that was compiled here.
  */
 export class OwnPrograms {
   constructor(backend) {
@@ -21,7 +20,6 @@ export class OwnPrograms {
   }
 
   async compile(id, spec, version = 0) {
-    // The backend can have taken it back by the time that this goes on.
     this._compiled.set(id, { version, program: await this._backend.compileProgram(id, spec) })
   }
 
