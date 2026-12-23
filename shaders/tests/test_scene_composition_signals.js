@@ -23,7 +23,7 @@ import { compileProgramCamera, compileScene, isAnimationDescriptor } from '../sr
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
-import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
+import { collectBindings, evaluateBindings, keepBindingValues } from '../src/scene/bindings.js'
 import { evaluateSignal, isSceneSignal } from '../src/scene/signals.js'
 import { SCENE_BINDING_RANGES, validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { MidiState, AudioState } from '../src/runtime/external-input.js'
@@ -1080,6 +1080,75 @@ render(o0)`)
         evaluateBindings(liveInst.bindings, 0.5)
         liveInst.tree.expandReplicatedInstances()
         assert.equal(planInstancedBatches([{ node: instNode, handle, material: mat, instances: instNode.instances }]).totalInstances, 2)
+    })
+
+    test('the targets of bindings get back the values that they had, without evaluating them again', () => {
+        const build = source => {
+            const tree = SceneTree.fromIR(compileScene(compile(`search synth\nscene(${source}).write(o0)\nrender(o0)`)))
+            return { tree, bindings: collectBindings(tree) }
+        }
+        const { tree, bindings } = build(`ambient: time, fog(mode: "linear", near: 1, far: 0.5 + time * 4),
+  light(type: "directional", dir: [1, -1 - time, 0.5], color: [time, 1, 0.5], intensity: 1 + time), light(type: "point", pos: [time, 2, 0]),
+  mesh("box", id: "leader", pos: [4 * time, 0, 0], rot: [0, 90 * time, 0]).material(solid(color: [time, 0.5, 0.5]).pbr(roughness: 0.2 + 0.5 * time))`)
+        const leader = tree.getById('leader')
+        const seen = () => {
+            tree.updateWorldMatrices()
+            return JSON.stringify([tree.settings, tree.fog, tree.lights.map(({ color, direction, position, intensity }) => [color, direction, position, intensity]),
+                tree.materials, leader.position, leader.rotation, Array.from(leader.getWorldMatrix())])
+        }
+        evaluateBindings(bindings, 0.5)
+        const before = seen()
+        const giveBack = keepBindingValues(bindings)
+        evaluateBindings(bindings, 0.75)
+        assert.deepEqual([leader.position[0], leader.rotation[1], tree.fog.far, tree.settings.ambient], [3, 67.5, 3.5, 0.75])
+        assert.notEqual(seen(), before)
+        giveBack()
+        assert.equal(seen(), before)
+        // The fog of phase 0 is refused. A scene that never drew there gets its values back all the same.
+        const late = build('fog(mode: "linear", near: 1, far: 0.5 + time * 4), light(), mesh("box")')
+        const far = late.tree.fog.far
+        const back = keepBindingValues(late.bindings)
+        evaluateBindings(late.bindings, 0.75)
+        assert.equal(late.tree.fog.far, 3.5)
+        back()
+        assert.equal(late.tree.fog.far, far)
+        assert.throws(() => evaluateBindings(late.bindings, 0), /fog/i)
+    })
+
+    test('a refused cubemap export leaves the copies that the last frame published', async () => {
+        for (const refusedBy of ['the budget', 'the camera']) {
+            const tree = SceneTree.fromIR(compileScene(compile(`search synth
+scene(light(), iterate(i: 3, mesh("box", id: "ball", pos: [4 * time * i.index, 1, 0]))).write(o0)
+render(o0)`)))
+            const refusal = new Error(`refused by ${refusedBy}`)
+            const renderer = Object.assign(new CanvasRenderer({}), {
+                _isScene: true, _sceneTree: tree, _sceneBindings: [], _pipeline: {},
+                _sceneRenderer: {
+                    checkCubemapBudget() {
+                        tree.expandReplicatedInstances()
+                        if (refusedBy === 'the budget') throw refusal
+                    }
+                },
+                _preflightCamera: () => refusal
+            })
+            const ball = tree.getById('ball')
+            const second = () => Array.from(ball.instances[1].worldMatrix.slice(12, 15))
+            // Before the first frame there are none.
+            await assert.rejects(renderer.renderCubemap({ time: 0.75 }), refusal)
+            assert.equal('instances' in ball, false)
+
+            renderer._setScenePhase(0.25)
+            tree.expandReplicatedInstances()
+            const published = ball.instances
+            assert.deepEqual(second(), [1, 1, 0])
+            for (let i = 0; i < 2; i++) {
+                await assert.rejects(renderer.renderCubemap({ time: 0.75 }), refusal)
+                assert.deepEqual([ball.instances === published, second()], [true, [1, 1, 0]], 'a host that follows a copy sees the last frame')
+            }
+            renderer._setScenePhase(0.5)
+            tree.expandReplicatedInstances()
+            assert.deepEqual([ball.instances === published, second(), Array.from(published[1].worldMatrix.slice(12, 15))], [false, [2, 1, 0], [1, 1, 0]])
+        }
     })
 
     test('iterate() binders compose through shared signals.js with time, math, map, snoise, hsl, colorMix, and CanvasRenderer phase', () => {

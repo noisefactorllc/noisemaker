@@ -316,6 +316,14 @@ export class SceneTree {
     return this._replicationPlan?.expand(phase) ?? new Map()
   }
 
+  /**
+   * Keep the copies as the last expansion published them.
+   * @returns {() => void} Gives them back, after one more expansion at most
+   */
+  keepReplicatedInstances() {
+    return this._replicationPlan?.keepRecords() ?? (() => {})
+  }
+
   getById(id) {
     return this._dfs(this.root, node => node.id === id)
   }

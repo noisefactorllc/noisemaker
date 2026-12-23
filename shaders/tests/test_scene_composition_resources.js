@@ -1371,6 +1371,69 @@ render(o0)`))
     })
 })
 
+describe('the vertex budget of a cubemap export', () => {
+    const scene = ({ copies = 4, segments = 4, probe = true, mirror = true, gi = true, suns = 0 }) => SceneTree.fromIR(compileScene(compile(`search synth
+scene(ssao: 0, ${probe ? 'reflectionProbe: [0, 1, 0], ' : ''}camera(pos: [3, 2, 5]), ${gi ? 'gi(), ' : ''}${'light(type: "directional", dir: [-1, -2, -1], shadow: true), '.repeat(suns)}
+  replicate(copies: ${copies}, translation: [0.1, 0, 0], mesh("sphere", segments: ${segments}, radius: 0.2, pos: [0, 1, 0])),
+  mesh("plane", width: 20, height: 20)${mirror ? '.reflector()' : ''}).write(o0)
+render(o0)`)))
+    const start = async () => {
+        const backend = createMockBackend('glsl')
+        backend.uploadDataTexture = (id, data, width, height) => backend.textures.set(id, { width, height, format: 'rgba32f' })
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(64, 64)
+        const views = []
+        const build = renderer.meshRenderer.buildMeshPasses.bind(renderer.meshRenderer)
+        renderer.meshRenderer.buildMeshPasses = (...args) => {
+            views.push(args[5].viewCount)
+            return build(...args)
+        }
+        const drawFaces = async tree => {
+            renderer.beginCubemapExport()
+            try {
+                for (let face = 0; face < 6; face++) await renderer.renderCubemapFace(tree, { elapsed: 0 }, face, 'scene_color')
+            } finally {
+                renderer.endCubemapExport()
+            }
+        }
+        return { backend, renderer, views, drawFaces, draw: tree => renderer.render(tree, { elapsed: 0 }, 'scene_color') }
+    }
+
+    test('it counts the views of the first face, which no later face exceeds', async () => {
+        for (let k = 0; k < 24; k++) {
+            const options = { probe: Boolean(k & 1), mirror: Boolean(k & 2), gi: Boolean(k & 4), suns: k >> 3 }
+            const tree = scene(options)
+            const { renderer, views, drawFaces, draw } = await start()
+            const counted = renderer._countCubemapViews(tree, tree.getMeshNodes())
+            await draw(tree)
+            assert.deepEqual([...new Set(views)], [counted.frame], `a frame with ${JSON.stringify(options)}`)
+            views.length = 0
+            await drawFaces(tree)
+            assert.equal(views[0], counted.face, `the first face with ${JSON.stringify(options)}`)
+            assert.equal(Math.max(...views), counted.face)
+            renderer.dispose()
+        }
+    })
+
+    test('an export over it is refused before anything is drawn, and one just under it draws', async () => {
+        // A sphere of 28 segments has 2,184 vertices. A frame has 9 views of these scenes, and the first face 14.
+        const { backend, renderer, drawFaces, draw } = await start()
+        const over = scene({ copies: 10000, segments: 28 })
+        await draw(over)
+        const [passes, textures, programs] = [backend.passes.length, [...backend.textures.keys()], [...backend.programs.keys()]]
+        assert.throws(() => renderer.checkCubemapBudget(over), error => error instanceof SceneInstancingError && error.code === 'ERR_SCENE_INSTANCE_BUDGET' &&
+            /cubemap export .* 305760000 .*\(21840000 vertices\/view x 14 views\).* normal frame submits 196560000/.test(error.message))
+        assert.deepEqual([backend.passes.length, [...backend.textures.keys()], [...backend.programs.keys()], renderer._probeFrozen], [passes, textures, programs, false])
+        await draw(over)
+        const under = scene({ copies: 8779, segments: 28 })
+        renderer.checkCubemapBudget(under)
+        await drawFaces(under)
+        assert.throws(() => renderer.checkCubemapBudget(scene({ copies: 8780, segments: 28 })), /exceeds budget 268435456/)
+        renderer.checkCubemapBudget(scene({ copies: 10000, segments: 28, gi: false }))
+        renderer.dispose()
+    })
+})
+
 describe('scene.shadow maps and resources', () => {
     const recording = lang => {
         const backend = createMockBackend(lang)

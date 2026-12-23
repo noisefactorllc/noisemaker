@@ -583,8 +583,10 @@ test('manifest, loader, portable, starter, bundle, and scene cubemap APIs handle
     let beginCalled = 0
     let endCalled = 0
     r._isScene = true
-    r._sceneTree = {}
+    const phases = []
+    r._sceneTree = { updateWorldMatrices() { phases.push(this.signalPhase) } }
     r._sceneRenderer = {
+        checkCubemapBudget() {},
         resize(w, h) { resizedDims.push([w, h]) },
         beginCubemapExport() { beginCalled++ },
         endCubemapExport() { endCalled++ },
@@ -607,6 +609,31 @@ test('manifest, loader, portable, starter, bundle, and scene cubemap APIs handle
     assert.equal(beginCalled, 1)
     assert.equal(endCalled, 1)
     assert.deepEqual(resizedDims, [[512, 512], [16, 16]])
+    assert.deepEqual(phases, [0], 'the scene takes the values of the export once')
+})
+
+test('a cubemap export over the vertex budget is refused before the scene, the camera or a size changes', async () => {
+    const r = new CanvasRenderer({})
+    const seen = []
+    const refuse = what => () => { throw new Error(`${what} must not change`) }
+    r._isScene = true
+    r._sceneTree = { signalPhase: 0.1, updateWorldMatrices() { seen.push(this.signalPhase) } }
+    r._clock = { tick: refuse('the clock') }
+    r._pipeline = { width: 16, height: 16, renderCubemap: refuse('a face') }
+    r._preflightCamera = refuse('the camera')
+    r._sceneRenderer = {
+        resize: refuse('the size'),
+        beginCubemapExport: refuse('the probe'),
+        checkCubemapBudget(tree) {
+            assert.equal(tree, r._sceneTree)
+            seen.push('counted')
+            throw new Error('over the budget')
+        }
+    }
+    await assert.rejects(r.renderCubemap({ time: 0.75 }), /over the budget/)
+    // Counted as it is at the export's time, and given back.
+    assert.deepEqual([seen, r._sceneTree.signalPhase], [[0.75, 'counted', 0.1], 0.1])
+    await assert.rejects(r.renderCubemap({ time: 0.75 }), /over the budget/, 'the refusal leaves no export in flight')
 })
 
 test('catalog loads bound concurrency and keep results, failures and callbacks in request order', async t => {

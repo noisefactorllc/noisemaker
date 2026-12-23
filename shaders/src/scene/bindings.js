@@ -370,41 +370,51 @@ export function collectBindings(tree) {
     return bindings
 }
 
-function applyBinding(b, normalizedTime, externalState, now, cache) {
-    if (!b || typeof b !== 'object' || Array.isArray(b)) return
+/**
+ * Where a binding writes: the object or list that holds the value, its key there, and the
+ * node that must hear of the change.
+ * @returns {{holder: object, key: string|number, node: object|null}|null} null for a binding without a place
+ */
+function bindingPlace(b) {
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return null
     const target = ownBindingProp(b, 'target')
     const descriptor = ownBindingProp(b, 'descriptor')
     if (!target || typeof target !== 'object' || !descriptor || typeof descriptor !== 'object') {
-        return
+        return null
     }
     const channel = ownBindingProp(b, 'channel')
-    if (typeof channel !== 'string' || !channel || UNSAFE_CHANNEL_KEYS.has(channel)) return
+    if (typeof channel !== 'string' || !channel || UNSAFE_CHANNEL_KEYS.has(channel)) return null
     const kind = ownBindingProp(b, 'kind')
     const index = ownBindingProp(b, 'index')
-    if (kind === 'transform' || (kind === undefined && TRANSFORM_CHANNELS.includes(channel))) {
-        const arrKey = `_${channel}`
+    const transform = kind === 'transform' || (kind === undefined && TRANSFORM_CHANNELS.includes(channel))
+    const position = kind === 'light-vector' && channel === 'position'
+    if (transform || kind === 'light-vector' || kind === 'vector' || channel === 'color') {
+        const arrKey = transform || position ? `_${channel}` : channel
         const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
-        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return
-        arr[index] = bindingValue(b, normalizedTime, externalState, now, cache)
-        if (typeof target._markDirty === 'function') target._markDirty()
-        return
+        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return null
+        return { holder: arr, key: index, node: transform || position ? target : null }
     }
-    if (kind === 'light-vector') {
-        const arrKey = channel === 'position' ? '_position' : channel
-        const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
-        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return
-        arr[index] = bindingValue(b, normalizedTime, externalState, now, cache)
-        if (channel === 'position' && typeof target._markDirty === 'function') target._markDirty()
-        return
-    }
-    if (kind === 'vector' || channel === 'color') {
-        const arr = Object.hasOwn(target, channel) ? target[channel] : null
-        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return
-        arr[index] = bindingValue(b, normalizedTime, externalState, now, cache)
-        return
-    }
-    if (!Object.hasOwn(target, channel)) return
-    target[channel] = bindingValue(b, normalizedTime, externalState, now, cache)
+    return Object.hasOwn(target, channel) ? { holder: target, key: channel, node: null } : null
+}
+
+function writePlace({ holder, key, node }, value) {
+    holder[key] = value
+    if (typeof node?._markDirty === 'function') node._markDirty()
+}
+
+function applyBinding(b, normalizedTime, externalState, now, cache) {
+    const place = bindingPlace(b)
+    if (place) writePlace(place, bindingValue(b, normalizedTime, externalState, now, cache))
+}
+
+/**
+ * Keep the values that the targets of these bindings hold now.
+ * @param {Array} bindings - From collectBindings
+ * @returns {() => void} Gives them back, without evaluating or checking anything
+ */
+export function keepBindingValues(bindings) {
+    const kept = bindings.map(bindingPlace).filter(Boolean).map(place => [place, place.holder[place.key]])
+    return () => { for (const [place, value] of kept) writePlace(place, value) }
 }
 
 /**

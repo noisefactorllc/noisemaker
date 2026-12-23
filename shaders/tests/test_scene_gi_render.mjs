@@ -481,6 +481,32 @@ render(o0)`
             return text
         })
 
+        await check(`${backend}: a cubemap export over the vertex budget is refused before its first face, and one just under it draws`, async () => {
+            // Spheres of 2,184 vertices, with a probe and a mirror. A frame draws them in 9 views, and the first face in 14.
+            const field = copies => `search synth
+scene(ambient: 0, ssao: 0, reflections: 1, reflectionProbe: [0, 1, 0], background: [0, 0, 0],
+  camera(pos: [map(time, to: [0, 1]), 1.5, 4], target: [0, 0.5, 0]), ${SUN}, gi(),
+  mesh("plane", width: 8, height: 8).material(solid(color: [0.8, 0.8, 0.8])).reflector(),
+  replicate(copies: ${copies}, translation: [0.0002, 0, 0], mesh("sphere", radius: 0.5, segments: 28, pos: [-0.8, 0.6, map(time, to: [-1, 1])]).material(solid(color: [0.8, 0.3, 0.2])))).write(o0)
+render(o0)
+`
+            const [size, targets] = [64, ['screen', 'scene_lit_color']]
+            const frame = times => render({ backend, width: size, height: size, dsl: field(10000), times, targets })
+            // The same frames with an export in between that is refused, and without it. The program stays compiled.
+            const frames = async refused => {
+                await page.evaluate(() => window.sceneGi.close())
+                await frame([0, 0.1])
+                if (refused) await assert.rejects(cubemap({ backend, size, dsl: field(10000), targets, time: 0.75 }), /cubemap export .* 305760000 .* normal frame submits 196560000 .*after 0 faces had begun/)
+                return frame([0.2])
+            }
+            const [wanted, found] = [await frames(false), await frames(true)]
+            const lit = pixels => pixels.some((v, i) => i % 4 < 3 && v > 0.1)
+            wanted.forEach(({ pixels }, k) => assert.ok(lit(pixels) && pixels.every((v, i) => v === found[k].pixels[i]), `${targets[k]} must be as without the refusal`))
+            const faces = await cubemap({ backend, size, dsl: field(8779), targets: ['scene_lit_color'] })
+            assert.equal(faces.length, 6)
+            assert.ok(faces.some(([pixels]) => lit(pixels)), 'a face must show the lit spheres')
+        })
+
         await check(`${backend}: cubemap faces hold the light of surfaces that other faces show`, async () => {
             // Below the camera, the floor's light comes from a wall that this face does not show.
             const faces = await cubemap({ backend, size: 256, dsl: program(`camera(pos: [0, 2, 0.5], target: [0, 2, -1]), ${SUN}, gi(), ${FLOOR}, ${WALL}`), targets: ['scene_lit_color', 'scene_gbuf_normal_roughness', 'scene_gbuf_position_emission'] })

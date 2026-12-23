@@ -189,6 +189,7 @@ function sceneRendererStub(events) {
             this.height = height
             this.resizes.push([width, height])
         },
+        checkCubemapBudget() {},
         beginCubemapExport() {
             this.exports++
             this.openExports++

@@ -76,7 +76,8 @@ async function loadSceneModules() {
             SceneRenderer: renderer.SceneRenderer,
             Clock: clock.Clock,
             collectBindings: bindings.collectBindings,
-            evaluateBindings: bindings.evaluateBindings
+            evaluateBindings: bindings.evaluateBindings,
+            keepBindingValues: bindings.keepBindingValues
         }
     }
     return sceneModules
@@ -1466,12 +1467,24 @@ export class CanvasRenderer {
             // recompiles shaders), and the loop starts at most one at a time,
             // so this drains rather than spins.
             while (this._sceneRenderPending) await this._sceneRenderPending
-            // A teardown or a recompile can land during the drain. Then the
-            // camera at the export's time is checked before any face or scene
-            // state: a refused export rejects, with no faces.
+            // A teardown or a recompile can land during the drain.
             if (!this._sceneRenderer || !this._sceneTree || !this._pipeline) return []
-            const refusal = this._preflightCamera(config?.time ?? 0)
-            if (refusal) throw refusal
+            // A face draws more views than a frame does, so a scene that draws can be
+            // too large for an export. The vertex budget and then the camera are
+            // checked before any face: a refused export rejects, with no faces, and
+            // leaves the scene, the camera and the clock as they were. The scene takes
+            // the values of the export's time once, for the count and for all faces.
+            const time = config?.time ?? 0
+            const giveBack = this._keepScenePhase()
+            try {
+                this._setScenePhase(time)
+                this._sceneRenderer.checkCubemapBudget(this._sceneTree)
+                const refusal = this._preflightCamera(time)
+                if (refusal) throw refusal
+            } catch (error) {
+                giveBack()
+                throw error
+            }
             const running = this._runSceneCubemapExport(config)
             // Frames reusing the guard await THIS promise, so it must never
             // reject: a failed export would otherwise become an unhandled
@@ -1508,7 +1521,8 @@ export class CanvasRenderer {
         const cfg = (config && typeof config === 'object') ? config : {}
         const size = cfg.size ?? 512
         const normalizedTime = cfg.time ?? 0
-        this._advanceSceneState(normalizedTime * this._loopDuration * 1000, normalizedTime)
+        // The caller has given the scene the values of this time.
+        this._clock?.tick(normalizedTime * this._loopDuration * 1000)
 
         // The scene renderer's G-buffer has to be the face size while the faces
         // render; the pipeline resizes itself inside renderCubemap.
@@ -2019,10 +2033,7 @@ export class CanvasRenderer {
     }
 
     /**
-     * Move the scene to one instant: clock, bindings, world matrices.
-     *
-     * Shared by the per-frame render and by cubemap export, which runs it once
-     * for the whole six-face capture rather than once per face.
+     * Move the scene to the instant of a frame: clock, bindings, world matrices.
      * @private
      * @param {number} timeMs - Timestamp to advance the scene clock with
      * @param {number} normalizedTime - Shared animation loop position in [0, 1]
@@ -2031,6 +2042,37 @@ export class CanvasRenderer {
         if (this._clock) {
             this._clock.tick(timeMs)
         }
+        this._setScenePhase(normalizedTime)
+    }
+
+    /**
+     * Keep the loop position of the scene, the values that its bindings gave it and the
+     * copies that it published last.
+     * @private
+     * @returns {() => void} Gives them back to the scene
+     */
+    _keepScenePhase() {
+        const tree = this._sceneTree
+        const phase = tree.signalPhase
+        const giveBack = this._sceneBindings?.length > 0 && sceneModules ? sceneModules.keepBindingValues(this._sceneBindings) : null
+        const publish = tree.hasReplicateNodes ? tree.keepReplicatedInstances() : null
+        return () => {
+            tree.signalPhase = phase
+            giveBack?.()
+            publish?.()
+            tree.updateWorldMatrices()
+        }
+    }
+
+    /**
+     * Give the scene the values that its bindings have at a loop position.
+     *
+     * Shared by the per-frame render and by cubemap export, which runs it once
+     * for the whole six-face capture rather than once per face.
+     * @private
+     * @param {number} normalizedTime - Shared animation loop position in [0, 1]
+     */
+    _setScenePhase(normalizedTime) {
         if (this._sceneTree) {
             this._sceneTree.signalPhase = normalizedTime
         }

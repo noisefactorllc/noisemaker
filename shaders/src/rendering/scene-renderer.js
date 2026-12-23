@@ -5,7 +5,7 @@
 
 import { depthFormat, GBufferConfig } from './gbuffer.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
-import { INSTANCED_MESH_PROGRAM } from './mesh-instancing.js'
+import { DEFAULT_MAX_SUBMITTED_VERTICES, INSTANCED_MESH_PROGRAM, SceneInstancingError } from './mesh-instancing.js'
 import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
 import { GI_MODE } from './gi-shaders.js'
 import { castsShadow, ShadowRenderer } from './shadow-renderer.js'
@@ -343,6 +343,11 @@ const GBUF_OUTPUTS = Object.freeze({
 
 /** Hoisted out of `meshNodes.find(...)`, which built a closure every frame. */
 const IS_PLANAR_REFLECTOR = node => Boolean(node && node.planarReflection)
+
+/** Whether the settings ask for a reflection probe, at a place and of a size that can be drawn. */
+function asksForProbe({ reflectionProbe: position, reflectionProbeSize }) {
+  return Array.isArray(position) && position.length === 3 && position.every(Number.isFinite) && Number.isFinite(reflectionProbeSize ?? 128)
+}
 const HAS_INSTANCES = node => Boolean(node && Array.isArray(node.instances) && node.instances.length > 0)
 
 /**
@@ -1523,15 +1528,9 @@ export class SceneRenderer {
   }
 
   _prepareReflectionProbe(settings) {
-    const position = settings.reflectionProbe
-    if (!Array.isArray(position) || position.length !== 3) return false
-    for (let i = 0; i < 3; i++) {
-      if (typeof position[i] !== 'number' || !Number.isFinite(position[i])) return false
-      this._probePosition[i] = position[i]
-    }
-    const requestedSize = settings.reflectionProbeSize ?? 128
-    if (typeof requestedSize !== 'number' || !Number.isFinite(requestedSize)) return false
-    this._resolvedProbeSize = Math.min(512, Math.max(16, Math.round(requestedSize)))
+    if (!asksForProbe(settings)) return false
+    for (let i = 0; i < 3; i++) this._probePosition[i] = settings.reflectionProbe[i]
+    this._resolvedProbeSize = Math.min(512, Math.max(16, Math.round(settings.reflectionProbeSize ?? 128)))
     return true
   }
 
@@ -1667,6 +1666,47 @@ export class SceneRenderer {
   }
 
   /**
+   * Refuse a cubemap export whose copies are over the vertex budget of a frame. Nothing is
+   * drawn or changed by then.
+   *
+   * The first face is the heaviest, because it captures every face of the probe. And each face
+   * gathers the light of gi() from six views, where a normal frame has one. So a scene that
+   * draws can still be too large for an export.
+   * @param {SceneTree} sceneTree - Scene to export, at the time of the export
+   */
+  checkCubemapBudget(sceneTree) {
+    if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances()
+    const meshNodes = sceneTree.getMeshNodes()
+    const vertices = this.meshRenderer.countInstancedVertices(meshNodes)
+    if (vertices === 0) return
+    const { face, frame } = this._countCubemapViews(sceneTree, meshNodes)
+    if (vertices * face <= DEFAULT_MAX_SUBMITTED_VERTICES) return
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_BUDGET',
+      `A cubemap export of this scene submits ${vertices * face} instanced vertices (${vertices} vertices/view x ${face} views), where a normal frame submits ${vertices * frame} at most. That exceeds budget ${DEFAULT_MAX_SUBMITTED_VERTICES}`,
+      { field: 'submittedVertices', limit: DEFAULT_MAX_SUBMITTED_VERTICES, actual: vertices * face }
+    )
+  }
+
+  /** The views of the first face of an export, and of a normal frame that captures the whole probe. */
+  _countCubemapViews(sceneTree, meshNodes) {
+    const settings = sceneTree.settings || {}
+    const lights = Array.isArray(sceneTree.lights) ? sceneTree.lights : []
+    const reflects = (settings.reflections ?? 1) > 0
+    const reflector = reflects ? meshNodes.find(IS_PLANAR_REFLECTOR) : null
+    let views = 1
+    if (reflector && this._takeReflectorPlane(reflector)) views++
+    if (reflects && asksForProbe(settings)) views += CUBE_FACES.length
+    if (lights.some(castsShadow)) {
+      const shadows = this._shadows ?? new ShadowRenderer(this.backend, this._shaderLang)
+      shadows.prepare(lights, meshNodes, sceneTree.getVolumeNodes(), this.meshRenderer)
+      views += shadows.count
+    }
+    const gathers = Boolean(sceneTree.gi && sceneTree.gi.intensity > 0)
+    return { face: views + (gathers ? CUBE_DIRECTIONS : 0), frame: views + (gathers ? 1 : 0) }
+  }
+
+  /**
    * Open a cubemap export.
    *
    * Two things are arranged here, both about the reflection probe.
@@ -1761,18 +1801,18 @@ export class SceneRenderer {
     this._probeStateBeforeExport = null
   }
 
-  _preparePlanarReflection(reflector, camera, aspect) {
+  /** Take the plane of a reflector. A transform that collapses it leaves none. */
+  _takeReflectorPlane(reflector) {
     planeFromWorldMatrix(
       this._planePoint,
       this._planeNormal,
       reflector.getWorldMatrix()
     )
-    const normalLength = Math.hypot(
-      this._planeNormal[0],
-      this._planeNormal[1],
-      this._planeNormal[2]
-    )
-    if (normalLength < 0.5) return false
+    return Math.hypot(this._planeNormal[0], this._planeNormal[1], this._planeNormal[2]) >= 0.5
+  }
+
+  _preparePlanarReflection(reflector, camera, aspect) {
+    if (!this._takeReflectorPlane(reflector)) return false
 
     const cameraPosition = camera._position || DEFAULT_CAMERA_POSITION
     const cameraSide =

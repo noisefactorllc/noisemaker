@@ -507,6 +507,17 @@ export class MeshRenderer {
     this._instancedPassStates.clear()
   }
 
+  /** How many vertices the copies of these nodes have. Every view of a frame draws them. */
+  countInstancedVertices(meshNodes) {
+    let count = 0
+    for (const node of meshNodes) {
+      if (!node || !Array.isArray(node.instances) || node.instances.length === 0) continue
+      const prepared = this._prepareGeometry(node.meshType, node.meshParams || EMPTY_MESH_PARAMS)
+      if (prepared) count += node.instances.length * prepared.handle.vertexCount
+    }
+    return count
+  }
+
   /** Pack a geometry and take the box around its vertices. Nothing is uploaded yet. */
   _packGeometry(prepared) {
     let ready = this._packed.get(prepared.key)

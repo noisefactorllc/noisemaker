@@ -1492,7 +1492,9 @@ animation state advances once per export, not per face. Faces are never tiled,
 and a configured reflection probe is captured once for the first face and
 frozen for the rest — it is a world-space cubemap and does not change between
 export faces; the live amortization state is restored afterwards. A second
-export started before the first settles is rejected.
+export started before the first settles is rejected. So is one whose first face
+exceeds the vertex budget of :ref:`instancing <shader-scene-instancing>`: while
+``gi()`` is active, a face counts six views for it where a frame counts one.
 
 .. code-block:: javascript
 

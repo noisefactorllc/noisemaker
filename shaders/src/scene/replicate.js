@@ -524,6 +524,23 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
       for (const [mesh, records] of buffer) mesh.instances = records
       next = 1 - next
       return buffer
+    },
+    /**
+     * Keep the records that the meshes hold now. The next expansion writes the other set and
+     * leaves these as they are.
+     * @returns {() => void} Publishes them again, after one expansion at most
+     */
+    keepRecords() {
+      const published = leaves.map(({ mesh }) => [mesh, mesh.instances])
+      const buffer = next
+      return () => {
+        for (const [mesh, records] of published) {
+          // Before the first expansion a mesh has none.
+          if (records === undefined) delete mesh.instances
+          else mesh.instances = records
+        }
+        next = buffer
+      }
     }
   }
 }

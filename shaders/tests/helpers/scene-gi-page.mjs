@@ -133,8 +133,8 @@ function install() {
         /** The targets of each face of a cubemap export, face after face. */
         async cubemap({ backend, size, dsl, targets, time = 0 }) {
             const renderer = await this.open(backend, size, size)
-            await renderer.compile(dsl)
-            renderer.sceneGiProgram = null
+            if (dsl !== renderer.sceneGiProgram) await renderer.compile(dsl)
+            renderer.sceneGiProgram = dsl
             renderer.stop()
             const active = renderer.pipeline.backend
             const name = active.getName().toLowerCase()
@@ -142,7 +142,9 @@ function install() {
             const scene = renderer.sceneRenderer
             const drawFace = scene.renderCubemapFace.bind(scene)
             let count = 0
+            let begun = 0
             scene.renderCubemapFace = async (...args) => {
+                begun++
                 await drawFace(...args)
                 for (const target of targets) {
                     const image = await read(active, target)
@@ -151,6 +153,8 @@ function install() {
             }
             try {
                 await renderer.renderCubemap({ size, time })
+            } catch (error) {
+                throw new Error(`${error.message}, after ${begun} faces had begun`)
             } finally {
                 delete scene.renderCubemapFace
             }
