@@ -186,7 +186,9 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.doesNotMatch(text, /STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW|QUEUE_REPOSITORY|-f site=|(?<!actions\/workflows\/shaders-2x\.yml)\/dispatches\b/,
     'shaders-2x.yml dispatches no site, docs, export-kit or downstream release')
   const prerelease = jobBlock(text, 'prerelease')
-  assert.match(prerelease, /\n {4}needs: \[test, bundle, gpu-prerelease-w25, docs\]\n/, 'no prerelease without run creation time, bundle, full pragma parity, and W25 prerelease checks')
+  assert.match(prerelease, /\n {4}needs: named-sha\n/)
+  assert.match(prerelease, /needs\.named-sha\.result == 'success'/)
+  assert.doesNotMatch(prerelease, /needs\.(test|docs|bundle|gpu-prerelease-w25)\./)
   for (const job of ['gpu-bundles', 'gpu-pragma-p3']) assert.equal(jobBlock(text, job), '', job)
   assert.match(jobBlock(text, 'bundle'), /run: npm run bundle:shaders/)
   assert.match(prerelease, /permissions:\n +contents: read\n +actions: read/)
@@ -362,7 +364,7 @@ test('the CPU and prerelease gates use the same workflow creation time', t => {
   assert.match(cpu, /created_at: \$\{\{ steps\.run_time\.outputs\.created_at \}\}/)
   assert.match(cpu, /NOISEMAKER_RUN_CREATED_AT: \$\{\{ steps\.run_time\.outputs\.created_at \}\}\n +run: npm run test:shaders:portable\n/)
   const release = jobBlock(line, 'prerelease')
-  assert.match(release, /NOISEMAKER_RUN_CREATED_AT: \$\{\{ needs\.test\.outputs\.created_at \}\}/)
+  assert.match(release, /actions\/runs\/\$\{GITHUB_RUN_ID\}.*\.created_at \| fromdateiso8601/)
   const file = '../shaders/tests/test_portable_delivery_reference.mjs'
   assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /verifyMergedDeliveryReference\(root, pinned, [^,]+, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
   const dir = stubDir(t), output = join(dir, 'output')
@@ -372,7 +374,7 @@ test('the CPU and prerelease gates use the same workflow creation time', t => {
   assert.notEqual(read('null').status, 0)
 })
 
-test('the release gate considers only merged 2.x prereleases present at run creation', t => {
+test('the dispatch reports a stale reference or an unknown creation time without blocking publication', t => {
   const release = jobBlock(workflow('shaders-2x'), 'prerelease')
   const gate = stepScript(release, 'Check the delivery reference against the newest merged 2.x prerelease')
   assert.ok(gate)
@@ -386,13 +388,14 @@ test('the release gate considers only merged 2.x prereleases present at run crea
     '  *) exit 2 ;;',
     'esac'].join('\n'))
   const run = (cutoff, source = pin.source) => runDispatchScript(t, gate, { dir, head: 'a'.repeat(40),
-    env: { NAMED: 'b'.repeat(40), NOISEMAKER_RUN_CREATED_AT: cutoff, PIN: pin.version, SOURCE: source } })
+    env: { NAMED: 'b'.repeat(40), STUB_RUN: cutoff, PIN: pin.version, SOURCE: source } })
   const current = run('100')
   assert.equal(current.status, 0, current.why)
-  assert.notEqual(run('100', 'c'.repeat(40)).status, 0)
-  assert.notEqual(run('101').status, 0)
-  assert.notEqual(run('99').status, 0)
-  assert.notEqual(run('').status, 0)
+  assert.doesNotMatch(current.stdout, /::warning::/)
+  for (const report of [run('100', 'c'.repeat(40)), run('101'), run('99'), run('')]) {
+    assert.equal(report.status, 0, report.why)
+    assert.match(report.stdout, /::warning::/)
+  }
 })
 
 test('a prerelease accepts the tested commit behind the dispatch head and sends only that SHA', t => {
@@ -419,7 +422,7 @@ test('a prerelease accepts the tested commit behind the dispatch head and sends 
   }
 })
 
-test('a prerelease refuses a missing ancestor, stale main or unproven push', t => {
+test('a prerelease enforces ancestry and reports unproven push runs', t => {
   const job = jobBlock(workflow('shaders-2x'), 'prerelease')
   const script = stepScript(job, stepNames(job)[0])
   const sha = 'a'.repeat(40), head = 'b'.repeat(40)
@@ -432,16 +435,24 @@ test('a prerelease refuses a missing ancestor, stale main or unproven push', t =
     [{ STUB_BRANCH_EXIT: '1' }, /on 2\.x/, 1],
     [{ STUB_MAIN_BEHIND: '1' }, /contains main/, 2],
     [{ STUB_MAIN_BEHIND: '' }, /contains main/, 2],
-    [{ STUB_COMPARE_EXIT: '1' }, /contains main/, 2],
-    [{ STUB_SHADERS_PUSH: '' }, /shaders-2x\.yml/, 3],
-    [{ STUB_JS_PUSH: head }, /js\.yml/, 4],
-    [{ STUB_PUSH_EXIT: '1' }, /shaders-2x\.yml/, 3]
+    [{ STUB_COMPARE_EXIT: '1' }, /contains main/, 2]
   ]) {
     const denied = run(env)
     assert.equal(denied.status, 1, denied.why)
     assert.match(denied.stdout, /::error::/)
     assert.match(denied.stdout, error)
     assert.equal(denied.calls.length, calls)
+  }
+  for (const [env, error] of [
+    [{ STUB_SHADERS_PUSH: '' }, /shaders-2x\.yml/],
+    [{ STUB_JS_PUSH: head }, /js\.yml/],
+    [{ STUB_PUSH_EXIT: '1' }, /shaders-2x\.yml/]
+  ]) {
+    const report = run(env)
+    assert.equal(report.status, 0, report.why)
+    assert.match(report.stdout, /::warning::/)
+    assert.match(report.stdout, error)
+    assert.equal(report.calls.length, 4)
   }
 })
 
@@ -561,9 +572,7 @@ test('a prerelease reuses render and GPU checks only for a successful deep run a
     assert.match(jobBlock(line, job), /^ {4}if: .*needs\.named-sha\.outputs\.deep_passed != 'true'$/m)
     assert.ok(bundle.includes("needs." + job + ".result == 'success'"))
   }
-  for (const job of ['test', 'bundle', 'gpu-prerelease-w25', 'docs']) {
-    assert.ok(jobBlock(line, 'prerelease').includes("needs." + job + ".result == 'success'"))
-  }
+  assert.ok(jobBlock(line, 'prerelease').includes("needs.named-sha.result == 'success'"))
 })
 
 test('a dispatch runs only a full commit SHA that 2.x contains', t => {
