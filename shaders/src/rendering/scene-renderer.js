@@ -1662,8 +1662,8 @@ export class SceneRenderer {
     for (const pass of passes) {
       if (shadows) shadows.receive(pass)
       else if (pass.program === INSTANCED_MESH_PROGRAM) pass.program = this._instancedMeshProgram
-      this.backend.executePass(pass, frameState)
     }
+    this.backend.executePasses(passes, frameState)
   }
 
   /** Run a lighting pass. Those of a scene with gi() keep the program of gi(). */

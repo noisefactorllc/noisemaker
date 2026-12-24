@@ -17,6 +17,7 @@
  * Run: node shaders/tests/test_view_context.js
  */
 
+import { Backend } from '../src/runtime/backend.js'
 import assert from 'node:assert/strict'
 import { ViewContext, VIEW_GLOBALS, resolveTile } from '../src/renderer/view-context.js'
 import { ProgramCamera, projectionMatrix, toWebGPUClip, viewMatrix as contractViewMatrix } from '../src/scene/camera-contract.js'
@@ -62,6 +63,7 @@ function sceneBackend(type) {
         clearTexture() {},
         generateSceneSpecularMipmaps() {},
         async compileProgram() {},
+        executePasses: Backend.prototype.executePasses,
         executePass(pass) { this.passes.push(pass) },
         beginFrame() {},
         endFrame() {},

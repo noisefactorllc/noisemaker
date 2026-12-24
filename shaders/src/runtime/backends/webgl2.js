@@ -272,6 +272,8 @@ export class WebGL2Backend extends Backend {
         this.fbos = new Map() // texture_id -> framebuffer
         this.mrtAttachments = new Map() // mrt_fbo_id -> Set<texture_id>
         this.depthBuffers = new Map() // fbo -> depth renderbuffer (for mesh rendering)
+        this._keepsTargets = false // Within executePasses()
+        this._keptFramebuffer = null // The framebuffer that the pass before left bound
         this.fullscreenVAO = null
         this.fullscreenVBO = null
         this.defaultTexture = null
@@ -2759,6 +2761,22 @@ ${MEDIA_DISPLAY_P3_GLSL}
         return layoutArray
     }
 
+    /**
+     * The targets stay bound between neighbors that share them. A GPU that works in tiles loads
+     * and stores them each time they are bound, which costs more than drawing a small mesh.
+     */
+    executePasses(passes, state) {
+        const gl = this.gl
+        this._keepsTargets = true
+        try {
+            super.executePasses(passes, state)
+        } finally {
+            this._keepsTargets = false
+            this._keptFramebuffer = null
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        }
+    }
+
     executePass(pass, state) {
         const gl = this.gl
 
@@ -2881,7 +2899,9 @@ ${MEDIA_DISPLAY_P3_GLSL}
             viewportTex = this.textures.get(outputId)
         }
 
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo || null)
+        const kept = Boolean(fbo) && fbo === this._keptFramebuffer
+        if (!kept) gl.bindFramebuffer(gl.FRAMEBUFFER, fbo || null)
+        if (this._keepsTargets) this._keptFramebuffer = fbo
 
         // Cube-map render targets share one framebuffer. Select the requested
         // face immediately after binding it; subsequent mesh depth attachment
@@ -2907,7 +2927,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
 
         // For MRT, we need to call drawBuffers again after binding the FBO
         // Use actual attachment count, not outputKeys.length, in case some textures weren't found
-        if (isMRT && fbo && mrtAttachmentCount > 0) {
+        if (isMRT && fbo && mrtAttachmentCount > 0 && !kept) {
             const drawBuffers = []
             for (let i = 0; i < mrtAttachmentCount; i++) {
                 drawBuffers.push(gl.COLOR_ATTACHMENT0 + i)
@@ -3168,7 +3188,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
         }
 
         // Unbind
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+        if (!this._keepsTargets) gl.bindFramebuffer(gl.FRAMEBUFFER, null)
         gl.useProgram(null)
         gl.disable(gl.BLEND)
     }

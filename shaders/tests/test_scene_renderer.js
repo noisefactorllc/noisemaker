@@ -1,3 +1,4 @@
+import { Backend } from '../src/runtime/backend.js'
 import assert from 'assert'
 import { readFileSync } from 'fs'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
@@ -67,6 +68,7 @@ function stubBackend() {
     clearTexture(id) { this.clearedTextures.push(id) },
     generateSceneSpecularMipmaps() {},
     async compileProgram(id) { this.programs.add(id) },
+    executePasses: Backend.prototype.executePasses,
     executePass(pass, state) { this.passes.push(pass); this.lastFrameState = state },
     beginFrame() { this.frames++ },
     endFrame() { this.framesEnded++ },
@@ -375,6 +377,7 @@ async function makeRenderer() {
     createTexture(id, spec) { textures.set(id, spec) },
     destroyTexture(id) { textures.delete(id) },
     async compileProgram(id, spec) { programs.set(id, spec) },
+    executePasses: Backend.prototype.executePasses,
     executePass(pass) { executedPasses.push(pass) },
     beginFrame() {},
     endFrame() {},
@@ -2315,6 +2318,7 @@ async function exportCubemap(renderer, backend, tree, inspect, clock = { elapsed
     createTexture(id, spec) { textures.set(id, spec) },
     destroyTexture(id) { destroyed.push(id); textures.delete(id) },
     async compileProgram() {},
+    executePasses: Backend.prototype.executePasses,
     executePass() {},
     beginFrame() {},
     endFrame() {},
@@ -3298,6 +3302,7 @@ function recordingBackend() {
     compileProgram: async () => {},
     beginFrame() {},
     endFrame() {},
+    executePasses: Backend.prototype.executePasses,
     executePass() {},
     clearTexture() {},
   }
@@ -3359,6 +3364,7 @@ function recordingBackend() {
     beginFrame() { framesBegun++ },
     endFrame() { framesEnded++ },
     abortFrame() { framesAborted++ },
+    executePasses: Backend.prototype.executePasses,
     executePass() { throw new Error('pass execution boom') },
     clearTexture() {},
     uploadMeshData() {},
@@ -3403,6 +3409,7 @@ function recordingBackend() {
     beginFrame() { raceFramesBegun++ },
     endFrame() {},
     abortFrame() {},
+    executePasses: Backend.prototype.executePasses,
     executePass() {},
     clearTexture() {},
     uploadMeshData() {},
@@ -3602,6 +3609,7 @@ render(o0)`)))
       assert.ok(!this.released.has(program), 'a program is released once')
       this.released.add(program)
     },
+    executePasses: Backend.prototype.executePasses,
     executePass(pass) { this.passes.push([pass.id, this.programs.get(pass.program)]) },
     copyTexture() {}, clearTexture() {}, generateSceneSpecularMipmaps() {}, beginFrame() {}, endFrame() {}, abortFrame() {}
   })

@@ -113,6 +113,7 @@ const testEntries = [
   { file: 'shaders/tests/test_readpixels_single_channel.js', parity: false },
   { file: 'shaders/tests/test_webgl2_depth_buffer.js', parity: false },
   { file: 'shaders/tests/test_webgl2_pass_state.js', parity: false },
+  { file: 'shaders/tests/test_shared_render_passes.js', parity: false },
   { file: 'shaders/tests/test_webgpu_depth_cache.js', parity: false },
   { file: 'shaders/tests/test_webgpu_mrt_pipeline.js', parity: false },
   { file: 'shaders/tests/test_webgpu_scene_pipelines.js', parity: false },

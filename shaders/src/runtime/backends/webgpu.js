@@ -542,6 +542,8 @@ export class WebGPUBackend extends Backend {
         this.storageBuffers = new Map() // bufferId -> GPUBuffer
         this.retiredStorageBuffers = [] // Replaced buffers awaiting submission completion
         this.commandEncoder = null
+        this._sharesRenderPass = false // Within executePasses()
+        this._sharedRenderPass = null // { passEncoder, depthTexture, views } of the open one
         this._pendingFrameWork = new Set()
         this.defaultVertexModule = null
         // The row order readPixels() returns: row 0 is the image top, on both
@@ -3265,10 +3267,68 @@ export class WebGPUBackend extends Backend {
         }
 
         if (program.isCompute) {
+            this._endSharedRenderPass()
             this.executeComputePass(pass, program, state)
         } else {
             this.executeRenderPass(pass, program, state)
         }
+    }
+
+    /**
+     * Neighbors with the same targets share one render pass. A GPU that works in tiles loads and
+     * stores all targets of a render pass, which costs more than drawing a small mesh.
+     */
+    executePasses(passes, state) {
+        this._sharesRenderPass = true
+        try {
+            super.executePasses(passes, state)
+        } finally {
+            this._sharesRenderPass = false
+            this._endSharedRenderPass()
+        }
+    }
+
+    /**
+     * Begin a render pass. Within executePasses() go on in the open one when it has the same
+     * targets and this pass keeps what they hold.
+     * @param {object[]} colorAttachments
+     * @param {GPUTexture|null} [depthTexture]
+     * @param {'load'|'clear'} [depthLoadOp]
+     * @returns {GPURenderPassEncoder} For _endRenderPass()
+     */
+    _beginRenderPass(colorAttachments, depthTexture = null, depthLoadOp = 'load') {
+        const shared = this._sharedRenderPass
+        if (shared) {
+            if (depthLoadOp === 'load' && shared.depthTexture === depthTexture && shared.views.length === colorAttachments.length &&
+                colorAttachments.every(({ view, loadOp }, i) => loadOp === 'load' && view === shared.views[i])) {
+                return shared.passEncoder
+            }
+            this._endSharedRenderPass()
+        }
+        const descriptor = { colorAttachments }
+        if (depthTexture) {
+            descriptor.depthStencilAttachment = {
+                view: depthTexture.createView(),
+                depthClearValue: 1.0,
+                depthLoadOp,
+                depthStoreOp: 'store'
+            }
+        }
+        const passEncoder = this.commandEncoder.beginRenderPass(descriptor)
+        if (this._sharesRenderPass) {
+            this._sharedRenderPass = { passEncoder, depthTexture, views: colorAttachments.map(({ view }) => view) }
+        }
+        return passEncoder
+    }
+
+    _endRenderPass(passEncoder) {
+        if (passEncoder !== this._sharedRenderPass?.passEncoder) passEncoder.end()
+    }
+
+    _endSharedRenderPass() {
+        const shared = this._sharedRenderPass
+        this._sharedRenderPass = null
+        shared?.passEncoder.end()
     }
 
     executeRenderPass(pass, program, state) {
@@ -3351,21 +3411,11 @@ export class WebGPUBackend extends Backend {
         const is3DPass = pass.drawMode === 'triangles'
 
         let pipeline
-        let renderPassDescriptor
+        let depthTex = null
 
         if (is3DPass) {
             // 3D mesh rendering: use depth buffer and back-face culling
-            const depthTex = this.getDepthTexture(outputTex.width, outputTex.height)
-
-            renderPassDescriptor = {
-                colorAttachments: [colorAttachment],
-                depthStencilAttachment: {
-                    view: depthTex.createView(),
-                    depthClearValue: 1.0,
-                    depthLoadOp: pass.clear !== false ? 'clear' : 'load',
-                    depthStoreOp: 'store'
-                }
-            }
+            depthTex = this.getDepthTexture(outputTex.width, outputTex.height)
 
             pipeline = this.resolve3DRenderPipeline(program, {
                 blend: pass.blend,
@@ -3374,8 +3424,6 @@ export class WebGPUBackend extends Backend {
             })
         } else {
             // Standard 2D rendering
-            renderPassDescriptor = { colorAttachments: [colorAttachment] }
-
             pipeline = this.resolveRenderPipeline(program, {
                 blend: pass.blend,
                 topology: (pass.drawMode === 'points') ? 'point-list' : 'triangle-list',
@@ -3394,7 +3442,7 @@ export class WebGPUBackend extends Backend {
         }
 
         // Begin render pass
-        const passEncoder = this.commandEncoder.beginRenderPass(renderPassDescriptor)
+        const passEncoder = this._beginRenderPass([colorAttachment], depthTex, depthTex && pass.clear !== false ? 'clear' : 'load')
 
         // Create bind group for this pass using the ACTUAL pipeline's layout
         const bindGroup = this.createBindGroup(pass, program, state, pipeline)
@@ -3422,7 +3470,7 @@ export class WebGPUBackend extends Backend {
             passEncoder.draw(3, 1, 0, 0) // Full-screen triangle
         }
 
-        passEncoder.end()
+        this._endRenderPass(passEncoder)
     }
 
     /**
@@ -3499,19 +3547,7 @@ export class WebGPUBackend extends Backend {
             cullMode: pass.cullMode
         })
 
-        // Begin render pass with multiple color attachments
-        const mrtDescriptor = { colorAttachments }
-        if (isMRT3D && viewportTex) {
-            const depthTex = this.getDepthTexture(viewportTex.width, viewportTex.height)
-            mrtDescriptor.depthStencilAttachment = {
-                view: depthTex.createView(),
-                depthClearValue: 1.0,
-                // Batched mesh passes set clear:false after the first mesh and
-                // must keep the accumulated depth (mirrors the WebGL2 backend).
-                depthLoadOp: pass.clear !== false ? 'clear' : 'load',
-                depthStoreOp: 'store'
-            }
-        }
+        const depthTex = isMRT3D && viewportTex ? this.getDepthTexture(viewportTex.width, viewportTex.height) : null
         let mrtTriangleInstanceCount = 1
         if (isMRT3D && pass.instanceCount !== undefined) {
             if (!Number.isSafeInteger(pass.instanceCount) || pass.instanceCount < 1) {
@@ -3521,7 +3557,10 @@ export class WebGPUBackend extends Backend {
             }
             mrtTriangleInstanceCount = pass.instanceCount
         }
-        const passEncoder = this.commandEncoder.beginRenderPass(mrtDescriptor)
+        // Begin render pass with multiple color attachments. Batched mesh passes
+        // set clear:false after the first mesh and must keep the accumulated
+        // depth (mirrors the WebGL2 backend).
+        const passEncoder = this._beginRenderPass(colorAttachments, depthTex, depthTex && pass.clear !== false ? 'clear' : 'load')
 
         // Set viewport (honoring authored pass viewport when declared, else first output texture)
         const viewport = this.resolveViewport(pass, viewportTex)
@@ -3551,7 +3590,7 @@ export class WebGPUBackend extends Backend {
             passEncoder.draw(3, 1, 0, 0) // Full-screen triangle
         }
 
-        passEncoder.end()
+        this._endRenderPass(passEncoder)
     }
 
     /**

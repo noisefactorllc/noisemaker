@@ -259,21 +259,22 @@ export class ShadowRenderer {
       })
       for (const pass of meshPasses) {
         pass.uniforms.u_shadowScale = view.range / view.texel
-        this._drawPass(pass, pass.instanceCount === undefined ? this._casters.mesh : this._casters.copies, frameState)
+        pass.program = pass.instanceCount === undefined ? this._casters.mesh : this._casters.copies
       }
+      this._drawPasses(meshPasses, frameState)
       const volumePasses = volumeRenderer.buildVolumePasses(volumeNodes, materials, camera, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, {
         outputs: slot.outputs,
         passId: slot.passId,
         firstClear: meshPasses.length === 0
       })
-      for (const pass of volumePasses) this._drawPass(pass, this._casters.volume, frameState)
+      for (const pass of volumePasses) pass.program = this._casters.volume
+      this._drawPasses(volumePasses, frameState)
     }
   }
 
-  _drawPass(pass, program, frameState) {
-    pass.program = program
-    pass.drawBuffers = 1
-    this.backend.executePass(pass, frameState)
+  _drawPasses(passes, frameState) {
+    for (const pass of passes) pass.drawBuffers = 1
+    this.backend.executePasses(passes, frameState)
   }
 
   /**

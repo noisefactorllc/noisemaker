@@ -1,6 +1,7 @@
 /**
  * W26 Phase 1 CPU resource, uniform contract, and WGSL/GLSL shader checks.
  */
+import { Backend } from '../src/runtime/backend.js'
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
@@ -238,6 +239,7 @@ function createMockBackend(lang = 'glsl') {
         beginFrame() {},
         endFrame() {},
         abortFrame() {},
+        executePasses: Backend.prototype.executePasses,
         executePass(pass) {
             passes.push({
                 id: pass.id,
@@ -270,6 +272,7 @@ function stubInstancingBackend(type = 'webgl2') {
         generateSceneSpecularMipmaps() {},
         async compileProgram(id, spec) { this.programs.set(id, { id, spec }) },
         releaseProgram(program) { this.releasedPrograms.push(program.id) },
+        executePasses: Backend.prototype.executePasses,
         executePass(pass) { this.passes.push(pass) },
         beginFrame() { this.frames++ },
         endFrame() { this.framesEnded++ },

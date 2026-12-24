@@ -199,6 +199,16 @@ export class Backend {
     }
 
     /**
+     * Execute passes in this order, such as the meshes of a G-buffer. Those that fill the same
+     * targets one after the other can share what a backend does once for its targets.
+     * @param {object[]} passes - Pass specifications
+     * @param {object} state - Current frame state
+     */
+    executePasses(passes, state) {
+        for (const pass of passes) this.executePass(pass, state)
+    }
+
+    /**
      * Begin a frame
      * @param {object} state - Frame state
      */
