@@ -7,9 +7,9 @@ import { test } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-function fixture() {
+function fixture(version = '2.0.0-pre.36') {
     const ids = ['filter/example', 'synth/example']
-    const meta = { version: '2.0.0-pre.36', git_hash: '1'.repeat(40) }
+    const meta = { version, git_hash: '1'.repeat(40) }
     const files = new Map([
         ['deployment-meta.json', JSON.stringify(meta)],
         ['noisemaker-shaders-core.esm.js', 'export class CanvasRenderer {}'],
@@ -17,8 +17,8 @@ function fixture() {
         ...ids.map(id => [`effects/${id}.js`, 'export default {}']),
     ])
     const sums = [...files].map(([name, body]) => `${crypto.createHash('sha256').update(body).digest('hex')}  ${name}`).join('\n') + '\n'
-    const responses = new Map([['/2/deployment-meta.json', JSON.stringify(meta)], ['/2.0.0-pre.36/SHA256SUMS', sums],
-        ...[...files].map(([name, body]) => [`/2.0.0-pre.36/${name}`, body])])
+    const responses = new Map([['/2/deployment-meta.json', JSON.stringify(meta)], ['/' + version + '/SHA256SUMS', sums],
+        ...[...files].map(([name, body]) => [`/${version}/${name}`, body])])
     const requests = []
     const fetcher = async url => {
         const key = new URL(url).pathname
@@ -29,9 +29,9 @@ function fixture() {
     return { ids, meta, version: meta.version, source: meta.git_hash, files, sums, responses, requests, fetcher }
 }
 
-test('delivery reference verifies the pinned immutable 2.x prerelease without reading a rolling alias', async () => {
+for (const version of ['2.0.0-pre.36', '2.0.0']) test('delivery reference verifies immutable ' + version + ' without reading a rolling alias', async () => {
     const { fetchDeliveryReference } = await import('./portable-delivery-reference.mjs')
-    const f = fixture(), destination = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-reference-'))
+    const f = fixture(version), destination = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-reference-'))
     try {
         const result = await fetchDeliveryReference(destination, { expectedIds: f.ids, version: f.version, source: f.source, fetcher: f.fetcher })
         assert.equal(result.version, f.meta.version)
@@ -40,7 +40,7 @@ test('delivery reference verifies the pinned immutable 2.x prerelease without re
         assert.match(result.manifestSha256, /^[0-9a-f]{64}$/)
         assert.equal(fs.readFileSync(path.join(destination, 'shaders/noisemaker-shaders-core.esm.js'), 'utf8'), f.files.get('noisemaker-shaders-core.esm.js'))
         assert.equal(fs.readFileSync(path.join(destination, 'effects/filter/example.js'), 'utf8'), f.files.get('effects/filter/example.js'))
-        assert.ok(f.requests.every(url => url.startsWith('/2.0.0-pre.36/')), 'all requests must use the exact pinned version')
+        assert.ok(f.requests.every(url => url.startsWith('/' + version + '/')), 'all requests must use the exact pinned version')
     } finally { fs.rmSync(destination, { recursive: true, force: true }) }
 })
 
@@ -51,7 +51,7 @@ for (const [name, mutate, pattern] of [
     ['a malformed manifest line', f => f.responses.set('/2.0.0-pre.36/SHA256SUMS', f.sums + 'invalid\n'), /manifest/],
     ['a manifest path outside the download', f => f.responses.set('/2.0.0-pre.36/SHA256SUMS', f.sums + `${'a'.repeat(64)}  ../outside\n`), /path/],
     ['a different effect identity set', f => { f.ids = ['filter/substitute', 'synth/example'] }, /ID set/],
-    ['a non-prerelease reference', f => { f.version = '2.0.0' }, /2.x/],
+    ['a malformed version', f => { f.version = '2.0.00' }, /2.x/],
     ['a source different from the pinned release', f => { f.source = '2'.repeat(40) }, /source/],
     ['an unidentified source', f => { f.source = '' }, /source/],
 ]) {
@@ -85,35 +85,24 @@ test('a failed download drains other in-flight reads before releasing the destin
     }
 })
 
-test('the reference follows merged 2.x prerelease order, peeled source and run time', async () => {
-    const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+test('the reference precedes the candidate and includes only releases available at run creation', async () => {
+    const { mergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
     const root = fileURLToPath(new URL('../../', import.meta.url))
     const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
-    const current = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json')))
-    const tagged = git('tag', '--list', 'v' + current.version, '--format=%(taggerdate:unix)')
-    const before = String(Number(tagged) - 1)
-    const previous = git('tag', '--merged', current.source + '^', '--list', 'v2.*-pre.*', '--sort=-v:refname').split('\n')[0]
-    const old = { version: previous.slice(1), source: git('rev-parse', previous + '^{commit}') }
-    const verify = (pin, time) => verifyMergedDeliveryReference(root, pin, current.source, time)
-    assert.deepEqual(verify(old, before), old)
-    assert.throws(() => verify(current, before), /newest merged/)
-    assert.throws(() => verify(old, tagged), /newest merged/)
-    assert.deepEqual(verify(current, tagged), current)
-    assert.deepEqual(verifyMergedDeliveryReference(root, old, old.source), old)
-    assert.throws(() => verify({ ...current, source: old.source }, tagged), /tag source/)
-    assert.throws(() => verify({ ...current, version: Symbol() }, tagged), /newest merged/)
+    const current = mergedDeliveryReference(root, 'HEAD', process.env.NOISEMAKER_RUN_CREATED_AT)
+    console.log('Delivery reference', current.version, current.source)
+    const tag = 'refs/tags/v' + current.version
+    assert.equal(current.source, git('rev-parse', tag + '^{commit}'))
+    assert.notEqual(current.source, git('rev-parse', 'HEAD'))
+    const tagged = git('for-each-ref', tag, '--format=%(taggerdate:unix)')
+    assert.deepEqual(mergedDeliveryReference(root, 'HEAD', tagged), current)
+    const prior = mergedDeliveryReference(root, 'HEAD', String(Number(tagged) - 1))
+    assert.notEqual(prior.version, current.version)
+    assert.notEqual(mergedDeliveryReference(root, current.source).source, current.source)
     for (const invalid of ['', '0', 'now', '123.4']) {
-        assert.throws(() => verify(current, invalid), /run creation time/)
+        assert.throws(() => mergedDeliveryReference(root, 'HEAD', invalid), /run creation time/)
     }
-    assert.throws(() => verify(current, '1'), /No merged 2.x prerelease/)
-})
-
-test('the checked-in delivery reference equals the newest merged 2.x prerelease', async () => {
-    const { verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
-    const root = fileURLToPath(new URL('../../', import.meta.url))
-    const pinned = JSON.parse(fs.readFileSync(path.join(root, 'shaders/tests/fixtures/portable/delivery-reference.json'), 'utf8'))
-    const verified = verifyMergedDeliveryReference(root, pinned, 'HEAD', process.env.NOISEMAKER_RUN_CREATED_AT)
-    assert.deepEqual(verified, pinned)
+    assert.throws(() => mergedDeliveryReference(root, 'HEAD', '1'), /No prior merged 2.x release/)
 })
 
 test('delivery reference guards malformed responses, non-object JSON roots, and inherited metadata', async () => {
@@ -163,21 +152,20 @@ test('delivery reference guards malformed responses, non-object JSON roots, and 
 })
 
 test('delivery reference guards non-directory repo/destination, unprintable status, array response, and detached/invalid buffers', async () => {
-    const { fetchDeliveryReference, verifyMergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const { fetchDeliveryReference, mergedDeliveryReference } = await import('./portable-delivery-reference.mjs')
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-ref-guards-'))
     const regularFile = path.join(tmpDir, 'file.txt')
     fs.writeFileSync(regularFile, 'hello')
     const missingDir = path.join(tmpDir, 'does-not-exist')
-    const pinned = { version: '2.0.0-pre.10', source: '1'.repeat(40) }
     try {
         // Regular file or missing path for repo rejected before spawning git
         assert.throws(
-            () => verifyMergedDeliveryReference(regularFile, pinned),
-            { name: 'Error', message: /verifyMergedDeliveryReference requires an existing repository directory/ },
+            () => mergedDeliveryReference(regularFile),
+            { name: 'Error', message: /mergedDeliveryReference requires an existing repository directory/ },
         )
         assert.throws(
-            () => verifyMergedDeliveryReference(missingDir, pinned),
-            { name: 'Error', message: /verifyMergedDeliveryReference requires an existing repository directory/ },
+            () => mergedDeliveryReference(missingDir),
+            { name: 'Error', message: /mergedDeliveryReference requires an existing repository directory/ },
         )
 
         const f = fixture()

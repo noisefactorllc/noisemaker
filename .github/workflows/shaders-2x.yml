@@ -545,7 +545,7 @@ jobs:
           fi
         done
 
-    - name: Check the delivery reference against the newest merged 2.x prerelease
+    - name: Select the previous 2.x delivery
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -554,10 +554,9 @@ jobs:
           exit 0
         fi
         NOISEMAKER_RUN_CREATED_AT="$created" node --input-type=module <<'JS' || echo "::warning::Delivery reference verification failed for ${NAMED}."
-        import { readFileSync } from 'node:fs'
-        import { verifyMergedDeliveryReference } from './shaders/tests/portable-delivery-reference.mjs'
-        const pin = JSON.parse(readFileSync('shaders/tests/fixtures/portable/delivery-reference.json'))
-        verifyMergedDeliveryReference(process.cwd(), pin, process.env.NAMED, process.env.NOISEMAKER_RUN_CREATED_AT)
+        import { mergedDeliveryReference } from './shaders/tests/portable-delivery-reference.mjs'
+        const reference = mergedDeliveryReference(process.cwd(), process.env.NAMED, process.env.NOISEMAKER_RUN_CREATED_AT)
+        console.log('Delivery reference', reference.version, reference.source)
         JS
 
     - name: Check the release dispatch configuration

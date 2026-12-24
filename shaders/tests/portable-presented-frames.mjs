@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
+import { DELIVERY_VERSION } from './portable-delivery-reference.mjs'
 import { timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
 
 export const CATALOG_LOADING_MODES = ['native', 'modules', 'bundles']
@@ -490,7 +491,7 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         assert.deepEqual(Object.keys(delivery.effectSha256 ?? {}).sort(), lineIds[line], `${line}: effect ID set differs from baseline`)
         for (const digest of Object.values(delivery.effectSha256)) assert.match(digest, /^[0-9a-f]{64}$/, `${line}: effect digest is invalid`)
     }
-    assert.match(report.deliveries['reference'].version ?? '', /^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-pre\.(?:0|[1-9]\d*)$/, 'the reference must be a 2.x prerelease')
+    assert.match(report.deliveries['reference'].version ?? '', DELIVERY_VERSION, 'the reference must be a 2.x release')
     assert.ok(isDenseArray(report.observations), 'observations are missing')
     const groups = new Map(), gpus = new Map(), timelines = new Map()
     for (const observation of report.observations) {

@@ -195,8 +195,8 @@ test('shaders-2x.yml runs this test for every workflow change, on 2.x pushes and
   assert.match(prerelease, /GH_TOKEN: \$\{\{ github\.token \}\}/)
   assert.match(prerelease, /NAMED: \$\{\{ inputs\.sha \}\}/)
   assert.match(prerelease, /ref: \$\{\{ inputs\.sha \}\}\n +fetch-depth: 0/)
-  assert.match(prerelease, /verifyMergedDeliveryReference\(process\.cwd\(\), pin, process\.env\.NAMED, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
-  assert.match(prerelease, /shaders\/tests\/fixtures\/portable\/delivery-reference\.json/)
+  assert.match(prerelease, /mergedDeliveryReference\(process\.cwd\(\), process\.env\.NAMED, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
+  assert.doesNotMatch(prerelease, /delivery-reference\.json/)
   assert.doesNotMatch(prerelease, /github\.sha/)
   assert.match(prerelease, /-f "sha=\$NAMED"/, 'the prerelease dispatches the tested commit')
   assert.match(prerelease, /-f line=prerelease/)
@@ -366,7 +366,7 @@ test('the CPU and prerelease gates use the same workflow creation time', t => {
   const release = jobBlock(line, 'prerelease')
   assert.match(release, /actions\/runs\/\$\{GITHUB_RUN_ID\}.*\.created_at \| fromdateiso8601/)
   const file = '../shaders/tests/test_portable_delivery_reference.mjs'
-  assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /verifyMergedDeliveryReference\(root, pinned, [^,]+, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
+  assert.match(readFileSync(new URL(file, import.meta.url), 'utf8'), /mergedDeliveryReference\(root, [^,]+, process\.env\.NOISEMAKER_RUN_CREATED_AT\)/)
   const dir = stubDir(t), output = join(dir, 'output')
   const read = value => runDispatchScript(t, getTime, { dir, head: 'a'.repeat(40), env: { GITHUB_OUTPUT: output, STUB_RUN: value } })
   assert.equal(read('1700000000').status, 0)
@@ -374,25 +374,32 @@ test('the CPU and prerelease gates use the same workflow creation time', t => {
   assert.notEqual(read('null').status, 0)
 })
 
-test('the dispatch reports a stale reference or an unknown creation time without blocking publication', t => {
+test('dispatch selects prior tags by version at run creation and reports unverifiable history', t => {
   const release = jobBlock(workflow('shaders-2x'), 'prerelease')
-  const gate = stepScript(release, 'Check the delivery reference against the newest merged 2.x prerelease')
+  const gate = stepScript(release, 'Select the previous 2.x delivery')
   assert.ok(gate)
-  const pin = JSON.parse(readFileSync(new URL('../shaders/tests/fixtures/portable/delivery-reference.json', import.meta.url)))
   const dir = stubDir(t)
   writeFileSync(join(dir, 'git'), [
     '#!/bin/sh',
     'case "$*" in',
-    '  "tag --merged $NAMED --list v2.*-pre.* --sort=-v:refname"*) echo "v2.99.0-pre.1 101"; echo "v$PIN 100" ;;',
-    '  "rev-parse v$PIN^{commit}") echo "$SOURCE" ;;',
+    '  "rev-parse --verify $NAMED^{commit}") echo "$NAMED" ;;',
+    '  "-c versionsort.suffix=-pre. for-each-ref refs/tags/v2.* --merged $NAMED --sort=-v:refname --format=%(refname:strip=2) %(objecttype) %(taggerdate:unix) %(*objectname)")',
+    '    echo "v2.1.0 tag 90 $NAMED"',
+    '    echo "v2.0.1-pre.01 tag 90 $SOURCE"',
+    '    echo "v2.0.0 $TYPE 101 $SOURCE"',
+    '    echo "v2.0.0-pre.10 tag 100 $SOURCE" ;;',
     '  *) exit 2 ;;',
     'esac'].join('\n'))
-  const run = (cutoff, source = pin.source) => runDispatchScript(t, gate, { dir, head: 'a'.repeat(40),
-    env: { NAMED: 'b'.repeat(40), STUB_RUN: cutoff, PIN: pin.version, SOURCE: source } })
-  const current = run('100')
-  assert.equal(current.status, 0, current.why)
-  assert.doesNotMatch(current.stdout, /::warning::/)
-  for (const report of [run('100', 'c'.repeat(40)), run('101'), run('99'), run('')]) {
+  const source = 'c'.repeat(40)
+  const run = (cutoff, type = 'tag') => runDispatchScript(t, gate, { dir, head: 'a'.repeat(40),
+    env: { NAMED: 'b'.repeat(40), STUB_RUN: cutoff, TYPE: type, SOURCE: source } })
+  for (const [time, version] of [['100', '2.0.0-pre.10'], ['101', '2.0.0']]) {
+    const current = run(time)
+    assert.equal(current.status, 0, current.why)
+    assert.doesNotMatch(current.stdout, /::warning::/)
+    assert.ok(current.stdout.includes('Delivery reference ' + version + ' ' + source), current.why)
+  }
+  for (const report of [run('101', 'commit'), run('101', 'tag invalid'), run('99'), run('')]) {
     assert.equal(report.status, 0, report.why)
     assert.match(report.stdout, /::warning::/)
   }

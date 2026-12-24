@@ -27,19 +27,18 @@ function formatLabel(value) {
     }
 }
 
-/** Check the reference against the candidate's merged release history. */
-export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', runCreatedAt) {
+export const DELIVERY_VERSION = /^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-pre\.(?:0|[1-9]\d*))?$/
+
+/** Select the newest prior release that existed when this run began. */
+export function mergedDeliveryReference(repo, candidate = 'HEAD', runCreatedAt) {
     if (typeof repo !== 'string' || !repo.trim() || repo.includes('\0')) {
-        throw new TypeError('verifyMergedDeliveryReference requires a non-empty repository path without NUL bytes')
-    }
-    if (!pinned || typeof pinned !== 'object' || Array.isArray(pinned)) {
-        throw new TypeError('verifyMergedDeliveryReference requires a plain pinned object')
+        throw new TypeError('mergedDeliveryReference requires a non-empty repository path without NUL bytes')
     }
     if (typeof candidate !== 'string' || !candidate.trim() || candidate.includes('\0')) {
-        throw new TypeError('verifyMergedDeliveryReference requires a non-empty candidate ref without NUL bytes')
+        throw new TypeError('mergedDeliveryReference requires a non-empty candidate ref without NUL bytes')
     }
     if (candidate.startsWith('-')) {
-        throw new RangeError('verifyMergedDeliveryReference candidate must not start with a flag prefix')
+        throw new RangeError('mergedDeliveryReference candidate must not start with a flag prefix')
     }
     if (runCreatedAt !== undefined) {
         assert.match(runCreatedAt, /^[1-9]\d{0,9}$/, 'Invalid workflow run creation time')
@@ -48,27 +47,39 @@ export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', 
     try {
         repoStat = fs.statSync(repo)
     } catch {
-        throw new Error('verifyMergedDeliveryReference requires an existing repository directory')
+        throw new Error('mergedDeliveryReference requires an existing repository directory')
     }
     if (!repoStat.isDirectory()) {
-        throw new Error('verifyMergedDeliveryReference requires an existing repository directory')
+        throw new Error('mergedDeliveryReference requires an existing repository directory')
     }
     const git = args => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-    // A lightweight tag has no tagger date, so it cannot be excluded as a later release.
-    const tags = git(['tag', '--merged', candidate, '--list', 'v2.*-pre.*', '--sort=-v:refname', '--format=%(refname:strip=2) %(taggerdate:unix)'])
-        .split('\n').map(line => line.split(' '))
-        .filter(([tag, date]) => /^v2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-pre\.(?:0|[1-9]\d*)$/.test(tag) && (runCreatedAt === undefined || !date || Number(date) <= Number(runCreatedAt)))
-        .map(([tag]) => tag)
-    assert.ok(tags.length, 'No merged 2.x prerelease tag; fetch the complete release history')
-    const pinnedVersion = ownProp(pinned, 'version')
-    assert.ok(typeof pinnedVersion === 'string', 'The delivery reference must equal the newest merged 2.x prerelease')
-    assert.equal(`v${pinnedVersion}`, tags[0], 'The delivery reference must equal the newest merged 2.x prerelease')
-    const source = git(['rev-parse', `${tags[0]}^{commit}`])
-    assert.equal(ownProp(pinned, 'source'), source, 'The delivery reference must equal the immutable release tag source')
-    return { version: tags[0].slice(1), source }
+    const head = git(['rev-parse', '--verify', candidate + '^{commit}'])
+    // Place a final release above its prereleases, and ignore the candidate's own tag on reruns.
+    const tags = git(['-c', 'versionsort.suffix=-pre.', 'for-each-ref', 'refs/tags/v2.*', '--merged', head,
+        '--sort=-v:refname', '--format=%(refname:strip=2) %(objecttype) %(taggerdate:unix) %(*objectname)'])
+    for (const line of tags.split('\n')) {
+        const [tag, type, date, source] = line.split(' ')
+        const version = tag.slice(1)
+        if (!DELIVERY_VERSION.test(version) || source === head) continue
+        assert.ok(type === 'tag' && /^[1-9]\d{0,9}$/.test(date), tag + ' has no release date')
+        if (runCreatedAt !== undefined && Number(date) > Number(runCreatedAt)) continue
+        assert.match(source, /^[0-9a-f]{40}$/, tag + ' has no release source')
+        return { version, source }
+    }
+    assert.fail('No prior merged 2.x release, fetch the complete release history')
 }
 
-/** Verify the immutable 2.x prerelease. */
+export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', runCreatedAt) {
+    if (!pinned || typeof pinned !== 'object' || Array.isArray(pinned)) {
+        throw new TypeError('verifyMergedDeliveryReference requires a plain pinned object')
+    }
+    const reference = mergedDeliveryReference(repo, candidate, runCreatedAt)
+    assert.equal(ownProp(pinned, 'version'), reference.version, 'The delivery reference must equal the newest prior merged 2.x release')
+    assert.equal(ownProp(pinned, 'source'), reference.source, 'The delivery reference must equal the immutable release tag source')
+    return reference
+}
+
+/** Verify the immutable 2.x release. */
 export async function fetchDeliveryReference(destination, options) {
     if (typeof destination !== 'string' || !destination.trim() || destination.includes('\0')) {
         throw new TypeError('fetchDeliveryReference requires a non-empty destination path without NUL bytes')
@@ -80,7 +91,7 @@ export async function fetchDeliveryReference(destination, options) {
     const version = ownProp(options, 'version')
     const source = ownProp(options, 'source')
     const fetcher = ownOr(options, 'fetcher', fetch)
-    assert.match(typeof version === 'string' ? version : '', /^2\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-pre\.(?:0|[1-9]\d*)$/, 'The delivery reference must be a 2.x prerelease')
+    assert.match(typeof version === 'string' ? version : '', DELIVERY_VERSION, 'The delivery reference must be a 2.x release')
     assert.match(typeof source === 'string' ? source : '', /^[0-9a-f]{40}$/, 'The delivery reference has no source identity')
     if (!Array.isArray(expectedIds)) {
         throw new TypeError('fetchDeliveryReference requires expectedIds to be an array')
