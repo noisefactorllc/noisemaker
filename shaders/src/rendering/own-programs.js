@@ -4,8 +4,8 @@
  * The programs that one part of the scene renderer compiles for itself, each with the version
  * of its source.
  *
- * The backend holds programs by name. A program counts only while the backend still holds the very
- * one that was compiled here.
+ * If the backend exposes a program table, check that it still holds
+ * the program installed by this owner.
  */
 export class OwnPrograms {
   constructor(backend) {
@@ -15,12 +15,17 @@ export class OwnPrograms {
 
   has(id, version = 0) {
     const compiled = this._compiled.get(id)
-    return compiled !== undefined && compiled.version === version &&
-      compiled.program !== undefined && compiled.program === this._backend.programs?.get(id)
+    if (compiled === undefined || compiled.version !== version) return false
+    const programs = this._backend.programs
+    return typeof programs?.get !== 'function' ||
+      (compiled.program !== undefined && compiled.program === programs.get(id))
   }
 
-  async compile(id, spec, version = 0) {
-    this._compiled.set(id, { version, program: await this._backend.compileProgram(id, spec) })
+  plan(batch, id, spec, version = 0) {
+    batch.specs.set(id, spec)
+    batch.accept.push(() => {
+      this._compiled.set(id, { version, program: this._backend.programs?.get?.(id) })
+    })
   }
 
   /** @param {(id: string) => void} releaseProgram */

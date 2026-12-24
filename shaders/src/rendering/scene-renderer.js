@@ -5,7 +5,7 @@
 
 import { depthFormat, GBufferConfig, geometryTargets } from './gbuffer.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
-import { DEFAULT_MAX_SUBMITTED_VERTICES, INSTANCED_MESH_PROGRAM, SceneInstancingError } from './mesh-instancing.js'
+import { DEFAULT_MAX_SUBMITTED_VERTICES, determinant3x3, INSTANCED_MESH_PROGRAM, SceneInstancingError } from './mesh-instancing.js'
 import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
 import { GI_MODE } from './gi-shaders.js'
 import { HIT_LIGHT, HIT_OUTPUTS } from './world-light.js'
@@ -447,6 +447,7 @@ export class SceneRenderer {
     this._instancedMeshProgram = null
     this._instancedMeshProgramCompiled = false
     this._lifecycleEpoch = 0
+    this._programRevision = 0
     this._disposedAtEpoch = -1
     this._frameIndex = 0
     // What gi() adds, and its lighting passes. Null in a scene without gi().
@@ -693,7 +694,7 @@ export class SceneRenderer {
     )
   }
 
-  async initialize(width, height) {
+  async initialize(width, height, deferPrograms = false) {
     this._assertColorBudget()
     const nextConfig = new GBufferConfig(width, height)
     const epoch = ++this._lifecycleEpoch
@@ -709,6 +710,8 @@ export class SceneRenderer {
 
     const createdTextures = []
     const compiledPrograms = []
+    this._basePrograms = new Set()
+    this._winding = new WeakMap()
     try {
       // Create G-buffer and work textures
       this._holdsShares = false
@@ -730,45 +733,16 @@ export class SceneRenderer {
       // two different uniform structs (vertex matrices + fragment material),
       // and lighting carries an array of light structs; the default shared
       // program-wide buffer can represent neither.
-      const lang = this._shaderLang
-      const meshShaderSpec = lang === 'wgsl'
-        ? { vertexWGSL: nextConfig.getMeshVertexShader(lang), fragment: nextConfig.getMeshFragmentShader(lang), perBindingUniforms: true }
-        : { vertex: nextConfig.getMeshVertexShader(lang), fragment: nextConfig.getMeshFragmentShader(lang) }
-      await this.backend.compileProgram('scene_mesh_gbuf', { ...meshShaderSpec, targets: geometryTargets(false) })
-      compiledPrograms.push('scene_mesh_gbuf')
-
-      // Volume nodes rasterize their bounding box with the SAME vertex shader and
-      // fill the SAME four targets; only the fragment stage differs, marching the
-      // density atlas instead of shading an interpolated surface.
-      const volumeShaderSpec = lang === 'wgsl'
-        ? { vertexWGSL: nextConfig.getMeshVertexShader(lang), fragment: volumeFragmentWGSL(), perBindingUniforms: true }
-        : { vertex: nextConfig.getMeshVertexShader(lang), fragment: volumeFragmentGLSL() }
-      await this.backend.compileProgram('scene_volume_gbuf', { ...volumeShaderSpec, targets: geometryTargets(false, true) })
-      compiledPrograms.push('scene_volume_gbuf')
-
-      await this.backend.compileProgram('scene_present', {
-        fragment: presentShader(lang, { linearize: true }),
-        perBindingUniforms: true
-      })
-      compiledPrograms.push('scene_present')
-
-      await this.backend.compileProgram('scene_tonemap_present', {
-        fragment: tonemapPresentShader(lang),
-        perBindingUniforms: true
-      })
-      compiledPrograms.push('scene_tonemap_present')
-
-      await this.backend.compileProgram('scene_ssao', {
-        fragment: nextConfig.getSSAOShader(lang),
-        perBindingUniforms: true
-      })
-      compiledPrograms.push('scene_ssao')
-
-      await this.backend.compileProgram('scene_ssr', {
-        fragment: nextConfig.getSSRShader(lang),
-        perBindingUniforms: true
-      })
-      compiledPrograms.push('scene_ssr')
+      if (!deferPrograms) {
+        const specs = this._baseSpecs(nextConfig, {
+          meshes: true, volumes: true, environment: true, ssao: true, reflections: true
+        })
+        for (const [id, spec] of specs) {
+          await this.backend.compileProgram(id, spec)
+          compiledPrograms.push(id)
+          this._basePrograms.add(id)
+        }
+      }
 
       if (epoch !== this._lifecycleEpoch) {
         if (!this._initialized && this._disposedAtEpoch === this._lifecycleEpoch) {
@@ -864,13 +838,6 @@ export class SceneRenderer {
 
     const camera = cameraOverride || this._mainView
     if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances()
-    const rawMeshNodes = sceneTree.getMeshNodes()
-    const rawVolumeNodes = sceneTree.getVolumeNodes()
-    const meshNodes = Array.isArray(rawMeshNodes) ? rawMeshNodes : []
-    const volumeNodes = Array.isArray(rawVolumeNodes) ? rawVolumeNodes : []
-    const lights = Array.isArray(sceneTree.lights) ? sceneTree.lights : []
-    const settings = sceneTree.settings || {}
-    const materials = sceneTree.materials || {}
     let width = this._width
     let height = this._height
     const time = clock?.elapsed || 0
@@ -891,41 +858,39 @@ export class SceneRenderer {
     if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
     else this._mainView.readFrom(view, sceneTree)
 
+    // Finish all builds before beginFrame(). A live edit during any build
+    // can change the set of passes, so plan again after the await. The
+    // ordinary frame has no async work between planning and drawing.
+    const epoch = this._lifecycleEpoch
+    const extended = target !== 'screen' && this.pipeline?.graph?.gamut === 'p3'
+    let meshNodes, volumeNodes, lights, settings, materials
+    for (;;) {
+      const meshes = sceneTree.getMeshNodes()
+      const volumes = sceneTree.getVolumeNodes()
+      meshNodes = Array.isArray(meshes) ? meshes : []
+      volumeNodes = Array.isArray(volumes) ? volumes : []
+      lights = Array.isArray(sceneTree.lights) ? sceneTree.lights : []
+      settings = sceneTree.settings || {}
+      materials = sceneTree.materials || {}
+      const batch = this._plan(sceneTree, null, extended, cameraOverride === this._cubeExportCamera, meshNodes, volumeNodes)
+      if (!batch.specs.size && !batch.extend.length) {
+        this._accept(batch.accept)
+        break
+      }
+      const programs = await this._stage(batch)
+      if (!programs || epoch !== this._lifecycleEpoch) {
+        programs?.discard()
+        return
+      }
+      programs.install()
+    }
     const reflStrength = settings.reflections ?? 1
     const probeActive = reflStrength > 0 && this._prepareReflectionProbe(settings)
     if (probeActive) this._ensureReflectionProbeResources(this._resolvedProbeSize)
-
-    // Compile before opening the frame: no await may sit between
-    // beginFrame() and endFrame(), or the pipeline's own frame (which the
-    // caller starts right after us) would clobber the shared command
-    // encoder mid-flight on WebGPU.
-    const epoch = this._lifecycleEpoch
     const shadowed = lights.some(castsShadow)
-    if (!shadowed) {
-      await this._ensureLightingShader(lights.length)
-      if (epoch !== this._lifecycleEpoch) return
-    }
     const giNode = sceneTree.gi ?? null
-    // At intensity 0 the frame draws as it does without gi().
     const giActive = giNode !== null && giNode.intensity > 0
-    // What an idle gi() keeps must fit its next frame. Another mode has programs of its own.
     if (!giNode || (this._gi !== null && (this._gi.mode !== giNode.mode || (!giActive && !this._gi.fits(shadowed))))) this._releaseGi()
-    if (giActive) {
-      await this._ensureGi(giNode.mode, lights.length, cameraOverride === this._cubeExportCamera, shadowed)
-      if (epoch !== this._lifecycleEpoch) return
-    }
-    let hasInstancedMesh = false
-    for (let i = 0; i < meshNodes.length; i++) {
-      if (Object.hasOwn(meshNodes, i) && HAS_INSTANCES(meshNodes[i])) {
-        hasInstancedMesh = true
-        break
-      }
-    }
-    if (shadowed) {
-      await this._ensureShadows(giActive ? 0 : Math.max(lights.length, 1), hasInstancedMesh, volumeNodes.length > 0)
-    } else if (hasInstancedMesh) {
-      await this._ensureInstancedMeshShader()
-    }
     if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
     if (width !== this._width || height !== this._height) {
       // A resize while the programs compiled replaced every target.
@@ -961,7 +926,6 @@ export class SceneRenderer {
     frameState.time = time
     // Scene programs outlive graph recompiles. Keep the texture handoff
     // in the current graph's working space, including all faces of a probe.
-    const extended = target !== 'screen' && this.pipeline?.graph?.gamut === 'p3'
     if (frameState.globalUniforms.u_extendedColor !== Number(extended)) {
       this._probeInitialized = false
       this._probeNextFace = 0
@@ -1487,42 +1451,200 @@ export class SceneRenderer {
     }
   }
 
-  async _ensureGi(mode, numLights, cube, shadowed) {
-    if (!this._gi) {
-      this._gi = new GiRenderer(this.backend, this._shaderLang, mode)
-      this._giLighting = this._createGiLighting()
+  // Winding is a property of the complete world matrix. An animated scale
+  // on a parent or a repeat can change it without another compile request.
+  _planWinding(batch, nodes, bindings, reflections, shadows) {
+    if (!this.backend.prepareGeometryTargets) return
+    const mesh = new Set()
+    const copies = new Set()
+    const mirrored = reflections && nodes.some(IS_PLANAR_REFLECTOR)
+    const side = m => m && determinant3x3(m) < 0 ? 'front' : 'back'
+    for (const node of nodes) {
+      if (!node) continue
+      const instanced = HAS_INSTANCES(node)
+      const modes = instanced ? copies : mesh
+      if (bindings?.length) {
+        for (let p = node; p; p = p.parent) {
+          if (bindings.some(b => b.channel === 'scale' && (b.target === p || b.target === p.replication))) {
+            modes.add('front')
+            modes.add('back')
+            break
+          }
+        }
+      }
+      if (modes.size === 2) continue
+      if (!instanced) modes.add(side(node.getWorldMatrix()))
+      else for (const instance of node.instances) {
+        modes.add(side(instance?.worldMatrix))
+        if (modes.size === 2) break
+      }
     }
-    const gi = this._gi
-    const epoch = this._lifecycleEpoch
-    await gi.compile(this.gbufferConfig, Math.max(numLights, 1), cube, shadowed, () => epoch === this._lifecycleEpoch)
-    // Disposal in the meantime let go of this object, but not of what it compiled last.
-    if (gi !== this._gi) gi.release(id => this._releaseProgram(id))
+    for (const [name, modes] of [['scene_mesh_gbuf', mesh], [this._instancedMeshProgram, copies]]) {
+      if (!modes.size) continue
+      if (mirrored) modes.add('none')
+      const id = shadows ? shadows.receiverFor(name === this._instancedMeshProgram ? INSTANCED_MESH_PROGRAM : name) : name
+      const spec = batch.specs.get(id)
+      const program = this.backend.programs.get(id)
+      const ready = spec ? undefined : this._winding.get(program)
+      const needed = geometryTargets(Boolean(shadows)).filter(t => modes.has(t.cullMode) && !ready?.has(t.cullMode))
+      if (!needed.length) continue
+      if (spec) spec.targets = needed
+      else batch.extend.push([id, program, needed])
+      batch.accept.push(() => {
+        const target = this.backend.programs.get(id)
+        if (target) this._winding.set(target, new Set([...(ready || []), ...modes]))
+      })
+    }
+  }
+
+  // Keep the standalone initialize() contract. A canvas already has a tree,
+  // so it can skip draws that neither the tree nor its live inputs can use.
+  _baseSpecs(config, { meshes, volumes, environment, ssao, reflections }) {
+    const lang = this._shaderLang
+    const specs = new Map()
+    const need = id => !this._basePrograms.has(id)
+    if (meshes && need('scene_mesh_gbuf')) {
+      const vertex = config.getMeshVertexShader(lang)
+      const fragment = config.getMeshFragmentShader(lang)
+      specs.set('scene_mesh_gbuf', {
+        ...(lang === 'wgsl' ? { vertexWGSL: vertex, perBindingUniforms: true } : { vertex }),
+        fragment, targets: geometryTargets(false)
+      })
+    }
+    if (volumes && need('scene_volume_gbuf')) {
+      const vertex = config.getMeshVertexShader(lang)
+      specs.set('scene_volume_gbuf', {
+        ...(lang === 'wgsl' ? { vertexWGSL: vertex, perBindingUniforms: true } : { vertex }),
+        fragment: lang === 'wgsl' ? volumeFragmentWGSL() : volumeFragmentGLSL(),
+        targets: geometryTargets(false, true)
+      })
+    }
+    const full = (id, fragment) => specs.set(id, { fragment, perBindingUniforms: true })
+    if (environment && need('scene_present')) full('scene_present', presentShader(lang, { linearize: true }))
+    if (need('scene_tonemap_present')) full('scene_tonemap_present', tonemapPresentShader(lang))
+    if (ssao && need('scene_ssao')) full('scene_ssao', config.getSSAOShader(lang))
+    if (reflections && need('scene_ssr')) full('scene_ssr', config.getSSRShader(lang))
+    return specs
+  }
+
+  // Plan against the proposed tree without changing state used by a frame of
+  // the accepted tree. A host may also edit a live tree between frames.
+  async prepare(tree, bindings, extended, cube = false) {
+    const batch = this._plan(tree, bindings, extended, cube, tree.getMeshNodes() || [], tree.getVolumeNodes() || [])
+    return this._stage(batch)
+  }
+
+  _plan(tree, bindings, extended, cube, nodes, volumeNodes) {
+    const volumes = volumeNodes.length > 0
+    const lights = Array.isArray(tree.lights) ? tree.lights : []
+    const count = Math.max(lights.length, 1)
+    const shadowed = lights.some(castsShadow)
+    const copies = nodes.some(HAS_INSTANCES)
+    const meshes = nodes.some(node => node && !HAS_INSTANCES(node))
+    const settings = tree.settings || {}
+    const driven = (target, channel) => bindings?.some(b => b.target === target && b.channel === channel)
+    const indirect = tree.gi
+    const variable = indirect && driven(indirect, 'intensity')
+    const useGi = indirect && (indirect.intensity > 0 || variable)
+    const direct = !indirect || !useGi || variable
+    const reflections = (settings.reflections ?? 1) > 0 || driven(settings, 'reflections')
+    const specs = this._baseSpecs(this.gbufferConfig, {
+      meshes: meshes && !shadowed, volumes: volumes && !shadowed,
+      environment: extended && tree.environment,
+      ssao: (settings.ssao ?? 1) > 0 || driven(settings, 'ssao'),
+      reflections
+    })
+    const batch = { specs, accept: [], extend: [] }
+    for (const id of specs.keys()) batch.accept.push(() => this._basePrograms.add(id))
+    if (!shadowed && direct) this._planLighting(batch, count)
+    if (!shadowed && copies) this._planInstances(batch)
+    if (shadowed) {
+      const shadows = this._shadows ?? new ShadowRenderer(this.backend, this._shaderLang)
+      shadows.plan(this.gbufferConfig, { lightCount: direct ? count : 0, meshes, copies, volumes }, batch)
+      if (shadows !== this._shadows) batch.accept.push(() => { this._shadows = shadows })
+      this._planWinding(batch, nodes, bindings, reflections, shadows)
+    } else {
+      this._planWinding(batch, nodes, bindings, reflections, null)
+    }
+    if (useGi) {
+      const reuse = this._gi?.mode === indirect.mode && (indirect.intensity > 0 || this._gi.fits(shadowed))
+      const gi = reuse ? this._gi : new GiRenderer(this.backend, this._shaderLang, indirect.mode)
+      const mean = Object.values(tree.materials || {}).some(m =>
+        m?.albedoSurface && (gi.world || m.emissionVaries || m.emission > 0 || driven(m, 'emission'))) ||
+        (copies && nodes.some(n => n?.instances?.some(r => r?.albedoSurface || r?.emission > 0)))
+      gi.plan(this.gbufferConfig, count, cube, shadowed, batch, mean)
+      if (gi !== this._gi) batch.accept.push(() => {
+        this._releaseGi()
+        this._gi = gi
+        this._giLighting = this._createGiLighting()
+      })
+    }
+    return batch
+  }
+
+  _accept(changes) {
+    if (changes.length) this._programRevision++
+    for (const change of changes) change()
+  }
+
+  async _stage({ specs, accept, extend }) {
+    const revision = this._programRevision
+    let staged
+    if (extend.length) {
+      const installs = await Promise.all(extend.map(args => this.backend.prepareGeometryTargets(...args)))
+      accept.push(...installs)
+    }
+    if (specs.size) {
+      if (this.pipeline?.preparePrograms) {
+        staged = await this.pipeline.preparePrograms(specs)
+        if (!staged) return null
+      } else {
+        // Standalone renderers need no graph takeover. Dispose releases
+        // anything that finished compiling after its renderer went away.
+        const built = []
+        const discard = () => {
+          if (this._discardBuilding === discard) this._discardBuilding = null
+          for (const id of built.splice(0)) this._releaseProgram(id)
+        }
+        this._discardBuilding = discard
+        const epoch = this._lifecycleEpoch
+        try {
+          for (const [id, spec] of specs) {
+            await this.backend.compileProgram(id, spec)
+            built.push(id)
+            if (epoch !== this._lifecycleEpoch) break
+          }
+        } catch (error) {
+          discard()
+          throw error
+        }
+        staged = { discard, install: () => {
+          if (this._discardBuilding === discard) this._discardBuilding = null
+        } }
+      }
+    }
+    return {
+      current: () => revision === this._programRevision,
+      install: () => {
+        staged?.install?.(true)
+        this._accept(accept)
+      },
+      discard: recycle => staged?.discard(recycle)
+    }
   }
 
   _releaseGi() {
     if (!this._gi) return
+    this._programRevision++
     const gi = this._gi
     this._gi = null
     this._giLighting = null
     gi.release(id => this._releaseProgram(id))
   }
 
-  /**
-   * @param {number} lightCount - Lights of the lighting pass, or 0 when gi() has a pass of its own
-   * @param {boolean} copies
-   * @param {boolean} volumes
-   */
-  async _ensureShadows(lightCount, copies, volumes) {
-    this._shadows ??= new ShadowRenderer(this.backend, this._shaderLang)
-    const shadows = this._shadows
-    const epoch = this._lifecycleEpoch
-    await shadows.compile(this.gbufferConfig, { lightCount, copies, volumes }, () => epoch === this._lifecycleEpoch)
-    // Disposal in the meantime let go of this object, but not of what it compiled last.
-    if (shadows !== this._shadows) shadows.release(id => this._releaseProgram(id))
-  }
-
   _releaseShadows() {
     if (!this._shadows) return
+    this._programRevision++
     const shadows = this._shadows
     this._shadows = null
     const gi = this._giLighting
@@ -1775,10 +1897,10 @@ export class SceneRenderer {
         started: false
       }
     }
-    this._primeProbeForExport()
+    this._primeProbe()
   }
 
-  _primeProbeForExport() {
+  _primeProbe() {
     this._probeFrozen = false
     this._probeInitialized = false
     this._probeNextFace = 0
@@ -1822,7 +1944,7 @@ export class SceneRenderer {
       if (thisExport && !thisExport.started) {
         // A late face of an export that failed can have drawn the probe since.
         thisExport.started = true
-        this._primeProbeForExport()
+        this._primeProbe()
       }
       try {
         await this._renderFrame(sceneTree, clock, target, null, camera)
@@ -1937,7 +2059,7 @@ export class SceneRenderer {
    * light slots the block currently carries so a scene that DROPS a light does
    * not leave the surplus slots behind for the shader to read. That is a
    * rebuild, not a steady-state cost: the same change recompiles the lighting
-   * shader in _ensureLightingShader.
+   * shader in _planLighting.
    * @param {{pass: object, lightCount: number}} state - Reusable pass state
    * @param {ArrayLike<number>} cameraPosition - Eye the variant lights from
    * @param {object[]} lights - Scene lights
@@ -2008,7 +2130,7 @@ export class SceneRenderer {
     }
     uniforms.u_viewMatrix = viewMatrix || this._identityMatrix
     // Per-light uniforms. lightType: 0 = point, 1 = directional, 2 = spot.
-    // _ensureLightingShader clamps NUM_LIGHTS to at least 1 because neither
+    // _planLighting clamps NUM_LIGHTS to at least 1 because neither
     // GLSL nor WGSL allows zero-length uniform arrays. When a scene has no
     // lights, explicitly populate slot 0 with an inert zero-intensity
     // directional light so WebGL2 overwrites any previous light's uniforms
@@ -2086,26 +2208,15 @@ export class SceneRenderer {
     this._instancedMeshProgramCompiled = false
   }
 
-  async _ensureLightingShader(numLights) {
-    const count = Math.max(numLights, 1)
-    const id = this._lightingProgram
-    // Recompile if light count changes (rare)
-    if (this._lastLightCount !== count) {
-      const epoch = this._lifecycleEpoch
-      const shader = this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count)
-      await this.backend.compileProgram(id, { fragment: shader, perBindingUniforms: true })
-      if (epoch !== this._lifecycleEpoch) {
-        try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
-        return
-      }
-      this._lastLightCount = count
-    }
+  _planLighting(batch, count) {
+    if (this._lastLightCount === count) return
+    const fragment = this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count)
+    batch.specs.set(this._lightingProgram, { fragment, perBindingUniforms: true })
+    batch.accept.push(() => { this._lastLightCount = count })
   }
 
-  async _ensureInstancedMeshShader() {
+  _planInstances(batch) {
     if (this._instancedMeshProgramCompiled) return
-    const id = this._instancedMeshProgram
-    const epoch = this._lifecycleEpoch
     const lang = this._shaderLang
     const spec = lang === 'wgsl'
       ? {
@@ -2117,12 +2228,8 @@ export class SceneRenderer {
           vertex: this.gbufferConfig.getInstancedMeshVertexShader(lang),
           fragment: this.gbufferConfig.getInstancedMeshFragmentShader(lang)
         }
-    await this.backend.compileProgram(id, { ...spec, targets: geometryTargets(false) })
-    if (epoch !== this._lifecycleEpoch) {
-      try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
-      return
-    }
-    this._instancedMeshProgramCompiled = true
+    batch.specs.set(this._instancedMeshProgram, { ...spec, targets: geometryTargets(false) })
+    batch.accept.push(() => { this._instancedMeshProgramCompiled = true })
   }
 
   /**
@@ -2134,6 +2241,8 @@ export class SceneRenderer {
    *   programs and targets of that mode.
    */
   releaseGeometry(next = null) {
+    // Keep the allocation, but refresh every face before lighting the new scene.
+    this._primeProbe()
     if (this.volumeRenderer) this.volumeRenderer.dispose()
     if (this.meshRenderer) this.meshRenderer.dispose()
     if (this._gi && this._gi.mode === next?.gi?.mode) this._gi.emitters.clear()
@@ -2155,7 +2264,9 @@ export class SceneRenderer {
 
   dispose() {
     this._lifecycleEpoch++
+    this._programRevision++
     this._disposedAtEpoch = this._lifecycleEpoch
+    this._discardBuilding?.()
     this._initialized = false
     this._frameTurn = null
     this._probeFrozen = false

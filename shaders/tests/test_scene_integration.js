@@ -12,6 +12,7 @@
 import assert from 'node:assert'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compileGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { MidiState } from '../src/runtime/external-input.js'
 
 let passed = 0
@@ -589,6 +590,84 @@ await test('a 2D program still runs its pipeline synchronously in the render loo
     }
 })
 
+for (const path of ['first', 'swap', 'replacement']) {
+    await test('a refused scene keeps the accepted graph and camera on ' + path, async () => {
+        const renderer = new CanvasRenderer({ width: 8, height: 8 })
+        let discarded = 0
+        const backend = {
+            programs: new Map(), textures: new Map(), getName: () => 'WebGL2',
+            createTexture(id, spec) { this.textures.set(id, spec) },
+            destroyTexture(id) { this.textures.delete(id) },
+            async compileProgram(id) {
+                if (id === 'scene_mesh_gbuf') throw new Error('mesh rejected')
+                this.programs.set(id, {})
+            }
+        }
+        const running = path === 'first' ? null : Object.assign(recompileTarget(), {
+            backend: path === 'swap' ? backend : { ...backend, async compileProgram(id) { this.programs.set(id, {}) } },
+            graph: { passes: [], textures: new Map() },
+            isCompiling: false,
+            async compilePrograms(graph, takeover) { await takeover(() => {}) },
+            restorePrograms() {},
+            dispose() { assert.fail('accepted pipeline disposed') }
+        })
+        if (path === 'replacement') running.createSurfaces = undefined
+        renderer._pipeline = running
+        renderer._createRuntime = async () => ({
+            backend, graph: { passes: [], textures: new Map() },
+            dispose() { discarded++ }
+        })
+        const previous = running?.graph
+        renderer.camera = { fov: 47 }
+        renderer._frameCount = 12
+        const controls = renderer._uniformBindings
+        const dsl = 'search synth\nscene(camera(fov: 30), mesh("box")).write(o0)\nrender(o0)'
+        await assert.rejects(renderer.compile(dsl), /mesh rejected/)
+        assert.strictEqual(renderer._pipeline, running)
+        assert.strictEqual(running?.graph, previous)
+        assert.strictEqual(renderer._uniformBindings, controls)
+        assert.strictEqual(renderer._frameCount, 12)
+        assert.strictEqual(renderer.camera.fov, 47)
+        assert.strictEqual(renderer._isScene, false)
+        assert.strictEqual(renderer._sceneRenderer, null)
+        assert.strictEqual(backend.textures.size, 0)
+        assert.strictEqual(backend.programs.size, 0)
+        assert.strictEqual(discarded, path === 'swap' ? 0 : 1)
+    })
+}
+
+await test('loss of the first device supersedes its compile error', async () => {
+    const renderer = new CanvasRenderer({ width: 8, height: 8 })
+    renderer._createRuntime = async () => {
+        renderer._advanceLifecycle({ backendLost: true })
+        throw new Error('context lost')
+    }
+    assert.strictEqual(await renderer.compile('search synth\nrender(o0)'), null)
+    assert.strictEqual(renderer._pipeline, null)
+})
+
+await test('a staged scene retires the program in use at install time', async () => {
+    const retired = []
+    const backend = {
+        programs: new Map([['lighting', 'first']]),
+        async buildProgram() { return 'candidate' },
+        recycleProgram(program) { retired.push(program) }
+    }
+    const staged = await Pipeline.prototype.preparePrograms.call({ backend }, new Map([['lighting', {}]]))
+    backend.programs.set('lighting', 'live edit')
+    staged.install(true)
+    staged.discard()
+    assert.deepStrictEqual(retired, ['live edit'])
+    assert.strictEqual(backend.programs.get('lighting'), 'candidate')
+
+    backend.buildProgram = async () => 'superseded'
+    const stale = await Pipeline.prototype.preparePrograms.call({ backend }, new Map([['lighting', {}]]))
+    stale.discard(true)
+    stale.discard()
+    assert.deepStrictEqual(retired, ['live edit', 'superseded'])
+    assert.strictEqual(backend.programs.get('lighting'), 'candidate')
+})
+
 await test('a same-backend scene recompile releases the cached geometry', async () => {
     // The renderer is reused whenever the backend is unchanged, and its
     // geometry cache is keyed by mesh params, so editing mesh("sphere",
@@ -602,25 +681,43 @@ await test('a same-backend scene recompile releases the cached geometry', async 
         setAudioState() {}
     })
     const events = []
-    let renderSettled = false
     const renderer = new CanvasRenderer({ width: 8, height: 8 })
     renderer._pipeline = pipeline
     renderer._isScene = true
+    let revision = 0
     renderer._sceneRenderer = {
         backend,
-        releaseGeometry(next) { events.push(renderSettled ? 'release' : 'release-before-render-settled', next === renderer.sceneTree) },
+        async prepare() {
+            const prepared = revision
+            return {
+                current: () => prepared === revision,
+                discard(recycle) { events.push((recycle ? 'recycle ' : 'discard ') + prepared) },
+                install() { events.push('install ' + prepared) }
+            }
+        },
+        releaseGeometry(next) { events.push('release', next === renderer.sceneTree) },
         dispose() { events.push('dispose') }
     }
-    renderer._sceneRenderPending = new Promise(resolve => setTimeout(() => {
-        renderSettled = true
-        resolve()
-    }, 5))
+    // The first render completes while the candidate builds. A queued export
+    // takes its slot before the compile continuation, then changes a variant.
+    renderer._waitForSimRenderQueue = async () => {
+        let finish
+        renderer._sceneRenderPending = new Promise(resolve => { finish = resolve })
+        renderer._sceneRenderPending.then(() => {
+            renderer._sceneRenderPending = Promise.resolve().then(() => {
+                revision++
+                events.push('export')
+                renderer._sceneRenderPending = null
+            })
+        })
+        setTimeout(finish, 0)
+    }
 
     const result = await renderer.compile(
         'search synth\nscene(camera(fov: 60), mesh("sphere", segments: 12)).write(o0)\nrender(o0)')
 
     assert.strictEqual(result, pipeline, 'compile returns the reused pipeline')
-    assert.deepStrictEqual(events, ['release', true],
+    assert.deepStrictEqual(events, ['export', 'recycle 0', 'install 1', 'release', true],
         'the reused renderer releases its geometry once, after the in-flight render, and is not disposed')
     assert.ok(renderer.sceneTree, 'the new tree is in place')
 })

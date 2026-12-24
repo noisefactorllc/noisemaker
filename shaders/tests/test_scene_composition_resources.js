@@ -496,7 +496,8 @@ render(o0)`)))
                 if (id.split('@')[0] === stopAt) renderer.dispose()
                 return program
             }
-            await renderer.render(scene('gi(),'), { elapsed: 0 }, 'scene_color')
+            const request = stopAt === 'scene_lighting' ? '' : 'gi(),'
+            await renderer.render(scene(request), { elapsed: 0 }, 'scene_color')
             assert.deepEqual([renderer._initialized, backend.textures.size, [...backend.programs.keys()]], [false, 0, []], stopAt)
         }
     })
@@ -672,7 +673,7 @@ render(o0)`)))
         const lit = backend.passes.filter(pass => pass.id === 'scene_lighting')
         assert.deepEqual(lit.map(isGi), [true, false, true])
         assert.deepEqual(lit.map(pass => [...pass.uniforms.u_cameraPos]), [[0, 0, 5], [0, 0, 5], [0, 7, 9]])
-        assert.deepEqual(counts, [['scene_lighting', 1], ['scene_lighting_gi', 1], ['scene_lighting', 2], ['scene_lighting_gi', 2]])
+        assert.deepEqual(counts, [['scene_lighting_gi', 1], ['scene_lighting', 1], ['scene_lighting_gi', 2]])
         renderer.dispose()
     })
 
@@ -1905,7 +1906,8 @@ render(o0)`)))
             const fills = () => [...new Set(backend.passes.filter(pass => /gbuf/.test(Object.values(pass.outputs)[0])).map(pass => `${pass.program} ${/shadowShares/.test(held().programs[pass.program].fragment)}`))].sort()
             assert.deepEqual(fills(), ['scene_mesh_gbuf false', 'scene_mesh_instanced_gbuf false'])
             const ordinary = Object.entries(held().programs).filter(([id]) => ['scene_mesh_gbuf', 'scene_mesh_instanced_gbuf', 'scene_volume_gbuf', 'scene_lighting'].includes(id))
-            assert.equal(ordinary.length, 4)
+            assert.deepEqual(ordinary.map(([id]) => id).sort(), ['scene_mesh_gbuf', 'scene_mesh_instanced_gbuf', 'scene_volume_gbuf'],
+                'an active gi() supplies the lighting program itself')
             for (let i = 0; i < 2; i++) {
                 backend.passes.length = 0
                 await draw(SUN)

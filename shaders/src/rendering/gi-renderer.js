@@ -308,14 +308,15 @@ export class GiRenderer {
   }
 
   /**
-   * Compile the programs. Await it before the frame opens.
+   * Collect the programs before the frame opens.
    * @param {GBufferConfig} config
    * @param {number} lightCount
    * @param {boolean} cube - Whether the frame is a face of a cubemap export
    * @param {boolean} shadowed - Whether a light casts shadows
-   * @param {() => boolean} live - Whether the owner still wants them
+   * @param {object} batch - Programs and state to install together
+   * @param {boolean} mean - Whether a material samples a surface
    */
-  async compile(config, lightCount, cube, shadowed, live) {
+  plan(config, lightCount, cube, shadowed, batch, mean) {
     const lang = this._shaderLang
     const light = { formats: ['rgba32f'] }
     const color = { formats: ['rgba16f'] }
@@ -331,16 +332,16 @@ export class GiRenderer {
     ]
     for (const [id, version, source, targets = [light]] of programs) {
       if (this._programs.has(id, version)) continue
-      if (!live()) return
-      await this._programs.compile(id, { fragment: source(), perBindingUniforms: true, targets }, version)
+      if (!mean && id === this._names.mean) continue
+      this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets }, version)
     }
-    if (this.world) await this.world.compile(config, lightCount, cube, shadowed, this._names.mean, live)
-    this.shadowed = shadowed
+    if (this.world) this.world.plan(config, lightCount, cube, shadowed, this._names.mean, batch)
+    if (this.shadowed !== shadowed) batch.accept.push(() => { this.shadowed = shadowed })
   }
 
   /** Whether the programs and the guide that an idle gi() keeps fit a frame with or without shadows. */
   fits(shadowed) {
-    return this.shadowed === shadowed && this._guideShadowed === shadowed
+    return this.shadowed === shadowed && (this.width === 0 || this._guideShadowed === shadowed)
   }
 
   /** Create the textures of this frame and send its area lights. */

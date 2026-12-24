@@ -2803,46 +2803,148 @@ export class CanvasRenderer {
         }
 
         if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
-        if (!this._pipeline) {
-            let initialPipeline
+        const previousPipeline = this._pipeline
+        const current = () => this._isLifecycleCurrent(lifecycleGeneration) && this._pipeline === previousPipeline
+        const create = () => this._createRuntime(dsl, {
+            canvas: this._canvas,
+            width: this._width,
+            height: this._height,
+            preferWebGPU: this._preferWebGPU,
+            colorOutput: this._requestedColorOutput,
+            toneMapping: this._requestedToneMapping,
+            shaderOverrides,
+            graph,
+            viewContext: this._view
+        })
+
+        // The graph and its scene become visible together. A failed build must
+        // leave the accepted camera (including host edits), bindings and clock
+        // untouched. The only awaits precede the swap.
+        const takeOver = async (pipeline, swap = null) => {
+            let stagedScene = null
+            let nextRenderer = null
+            let accepted = false
+            const width = this._width
+            const height = this._height
+            const oldRenderer = this._sceneRenderer
             try {
-                initialPipeline = await this._createRuntime(dsl, {
-                    canvas: this._canvas,
-                    width: this._width,
-                    height: this._height,
-                    preferWebGPU: this._preferWebGPU,
-                    colorOutput: this._requestedColorOutput,
-                    toneMapping: this._requestedToneMapping,
-                    shaderOverrides,
-                    graph,
-                    viewContext: this._view
-                })
-            } catch (err) {
+                if (!current()) return false
+                if (nextSceneTree && pipeline.backend) {
+                    if (oldRenderer?.backend === pipeline.backend) {
+                        nextRenderer = oldRenderer
+                    } else {
+                        nextRenderer = new sceneModules.SceneRenderer(pipeline.backend, pipeline)
+                        nextRenderer.viewContext = this._view
+                        await nextRenderer.initialize(width, height, true)
+                        if (!current()) return false
+                    }
+                    nextSceneTree.updateWorldMatrices()
+                    if (nextSceneTree.hasReplicateNodes) nextSceneTree.expandReplicatedInstances()
+                    stagedScene = await nextRenderer.prepare(nextSceneTree, nextSceneBindings, graph.gamut === 'p3')
+                    if (!current() || !stagedScene) return false
+                }
+                if (previousPipeline) {
+                    previousPipeline.isCompiling = true
+                    await this._waitForSimRenderQueue()
+                    if (!current()) return false
+                    // An export can take the slot as the preceding render settles.
+                    // A live edit can also change the programs our plan reuses.
+                    for (;;) {
+                        while (this._sceneRenderPending) {
+                            await this._sceneRenderPending
+                            if (!current()) return false
+                        }
+                        if (!stagedScene || stagedScene.current()) break
+                        // Only the plan went stale. Reuse its successful links.
+                        stagedScene.discard(true)
+                        stagedScene = null
+                        stagedScene = await nextRenderer.prepare(nextSceneTree, nextSceneBindings, graph.gamut === 'p3')
+                        if (!current() || !stagedScene) return false
+                    }
+                }
+                pipeline.backend?.assertDeviceAlive?.()
+                if (nextRenderer && nextRenderer !== oldRenderer &&
+                    (width !== this._width || height !== this._height)) {
+                    nextRenderer.resize(this._width, this._height)
+                }
+                if (swap && !swap()) return false
+                stagedScene?.install()
+                accepted = true
+                pipeline.isCompiling = true
+                this._pipeline = pipeline
+                this._commitCurrentScope(scope, scopeRecord)
+                if (pipeline !== previousPipeline) {
+                    pipeline.setLoopDuration?.(this._loopDuration)
+                    pipeline.setLoopRunning?.(this._isRunning)
+                    if (this._tileRegion) pipeline.setTileRegion?.(this._tileRegion)
+                    this._watchDeviceLoss(pipeline)
+                    if (!previousPipeline || nextSceneTree) {
+                        if (this._midiState) pipeline.setMidiState(this._midiState)
+                        if (this._audioState) pipeline.setAudioState(this._audioState)
+                    }
+                }
+                if (pipeline.width !== this._width || pipeline.height !== this._height) {
+                    pipeline.resize?.(this._width, this._height)
+                }
+                this._frameCount = 0
+                this._uniformBindings = new Map()
+                this._reuploadCachedMeshes()
+                this._commitProgramCamera(graph.camera)
+                if (nextSceneTree) {
+                    nextSceneTree.camera = this._camera
+                    this._view.hold()
+                    this._isScene = true
+                    this._sceneTree = nextSceneTree
+                    this._sceneBindings = nextSceneBindings
+                    this._clock = nextClock
+                    this._sceneImage = undefined
+                    this._sceneRenderPending = null
+                    this._sceneRenderer = nextRenderer
+                    if (nextRenderer && nextRenderer === oldRenderer) {
+                        nextRenderer.releaseGeometry(nextSceneTree)
+                    } else if (oldRenderer) {
+                        try { oldRenderer.dispose?.() } catch (err) {
+                            console.warn('Failed to dispose previous scene renderer', err)
+                        }
+                    }
+                } else {
+                    this._clearSceneState({ disposeRenderer: true })
+                }
+                if (previousPipeline && previousPipeline !== pipeline) {
+                    try { previousPipeline.dispose?.() } catch (err) {
+                        console.warn('Failed to dispose previous pipeline', err)
+                    }
+                }
+                return true
+            } finally {
+                if (!accepted) stagedScene?.discard()
+                if (!accepted && nextRenderer && nextRenderer !== oldRenderer &&
+                    (this._lastBackendInvalidationGeneration ?? -1) <= lifecycleGeneration) {
+                    try { nextRenderer.dispose() } catch (err) {
+                        console.warn('Failed to dispose failed scene renderer', err)
+                    }
+                }
+            }
+        }
+        const replace = async () => {
+            let pipeline
+            try {
+                pipeline = await create()
+                if (await takeOver(pipeline)) return true
+            } finally {
+                if (pipeline && this._pipeline !== pipeline) this._disposeStalePipeline(pipeline, lifecycleGeneration)
+            }
+            return false
+        }
+        if (!previousPipeline) {
+            try {
+                if (!await replace()) return null
+            } catch (error) {
                 if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
-                throw err
-            }
-            if (!this._isLifecycleCurrent(lifecycleGeneration) || this._pipeline) {
-                this._disposeStalePipeline(initialPipeline, lifecycleGeneration)
-                return null
-            }
-            this._pipeline = initialPipeline
-            this._commitCurrentScope(scope, scopeRecord)
-            this._pipeline.setLoopDuration?.(this._loopDuration)
-            this._pipeline.setLoopRunning?.(this._isRunning)
-            if (this._tileRegion) {
-                this._pipeline.setTileRegion?.(this._tileRegion)
-            }
-            this._watchDeviceLoss(initialPipeline)
-            // Apply external input state to new pipeline
-            if (this._midiState) {
-                this._pipeline.setMidiState(this._midiState)
-            }
-            if (this._audioState) {
-                this._pipeline.setAudioState(this._audioState)
+                throw error
             }
         } else {
-            const compilationPipeline = this._pipeline
-
+            const compilationPipeline = previousPipeline
             try {
                 // Compile the candidate's shaders before it replaces the
                 // running graph. A rejected shader throws here and leaves the
@@ -2875,46 +2977,23 @@ export class CanvasRenderer {
                         }
                     }
                 }
-                const closeForTakeover = async () => {
-                    // Close admission first. A slow simulation might otherwise
-                    // add another frame every time the queue drains.
-                    compilationPipeline.isCompiling = true
-                    await this._waitForSimRenderQueue()
-                    if (this._sceneRenderPending) await this._sceneRenderPending
-                }
                 let swapped = false
                 if (newGraph) {
-                    const current = () => this._isLifecycleCurrent(lifecycleGeneration) && this._pipeline === compilationPipeline
                     await compilationPipeline.compilePrograms(newGraph, async install => {
-                        if (!current()) return
-                        await closeForTakeover()
-                        if (!current()) return
-
-                        install()
-                        swapped = swapGraph(compilationPipeline, newGraph)
-                        if (swapped) {
-                            releaseReplacedAccepted({ recycle: true })
-                            this._commitCurrentScope(scope, scopeRecord)
-                        } else {
+                        swapped = await takeOver(compilationPipeline, () => {
+                            install()
+                            if (swapGraph(compilationPipeline, newGraph)) {
+                                releaseReplacedAccepted({ recycle: true })
+                                return true
+                            }
                             if (acceptedPrograms) compilationPipeline.restorePrograms(acceptedPrograms)
                             if (compilationPipeline.swapRefusal) throw compilationPipeline.swapRefusal
-                        }
+                            return false
+                        })
                     })
                     if (!current()) return null
                 }
                 if (!swapped) {
-                    // Recompile failed, need to create a new pipeline from scratch.
-                    // This is a first pipeline in every respect except that one
-                    // already existed, so it takes the same graph handoff — the
-                    // source is already compiled, a few lines up. A scene also
-                    // takes the same external-input replay as the branch above.
-                    const previousPipeline = compilationPipeline
-                    // A WebGPU replacement backend requests its own device and
-                    // reconfigures the canvas' shared context before its init
-                    // can fail. If the replacement does not take over, the
-                    // retained accepted graph cannot present: the swapchain
-                    // textures belong to another device. Hand the context back
-                    // to the accepted device whenever the replacement throws.
                     const acceptedBackend = previousPipeline?.backend
                     const restoreCanvasContext = acceptedBackend?.device && acceptedBackend?.context &&
                         typeof navigator !== 'undefined' && navigator.gpu
@@ -2936,61 +3015,13 @@ export class CanvasRenderer {
                     // A replacement WebGPU device takes over the shared canvas
                     // immediately. Other contexts can draw during the rebuild.
                     previousPipeline.isCompiling = Boolean(restoreCanvasContext)
-                    let replacementPipeline
                     try {
-                        replacementPipeline = await this._createRuntime(dsl, {
-                            canvas: this._canvas,
-                            width: this._width,
-                            height: this._height,
-                            preferWebGPU: this._preferWebGPU,
-                            colorOutput: this._requestedColorOutput,
-                            toneMapping: this._requestedToneMapping,
-                            shaderOverrides,
-                            graph,
-                            viewContext: this._view
-                        })
-                    } catch (replacementError) {
-                        if (this._isLifecycleCurrent(lifecycleGeneration) && this._pipeline === previousPipeline) {
-                            restoreCanvasContext?.()
-                        }
-                        throw replacementError
-                    }
-                    if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                        this._pipeline !== previousPipeline) {
-                        this._disposeStalePipeline(replacementPipeline, lifecycleGeneration)
-                        return null
-                    }
-                    await closeForTakeover()
-                    if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                        this._pipeline !== previousPipeline) {
-                        this._disposeStalePipeline(replacementPipeline, lifecycleGeneration)
-                        return null
-                    }
-                    this._pipeline = replacementPipeline
-                    this._commitCurrentScope(scope, scopeRecord)
-                    this._pipeline.setLoopDuration?.(this._loopDuration)
-                    this._pipeline.setLoopRunning?.(this._isRunning)
-                    if (this._tileRegion) {
-                        this._pipeline.setTileRegion?.(this._tileRegion)
-                    }
-                    this._watchDeviceLoss(replacementPipeline)
-                    // Scene bindings read midi()/audio() through
-                    // pipeline.externalState. Dropped here, every one of them
-                    // pins at its minimum for the rest of the session. The
-                    // replacement of a program with no scene gets the state
-                    // when the host next sets it, the stable behaviour.
-                    if (graph._isScene) {
-                        if (this._midiState) {
-                            replacementPipeline.setMidiState(this._midiState)
-                        }
-                        if (this._audioState) {
-                            replacementPipeline.setAudioState(this._audioState)
-                        }
-                    }
-                    try {
-                        previousPipeline?.dispose?.()
-                    } catch (err) {
-                        console.warn('Failed to dispose previous pipeline', err)
+                        if (!await replace()) return null
+                    } catch (error) {
+                        // The failed device releases the shared canvas on disposal.
+                        // Only then can the accepted device reclaim it.
+                        if (current()) restoreCanvasContext?.()
+                        throw error
                     }
                 }
             } catch (err) {
@@ -2999,122 +3030,8 @@ export class CanvasRenderer {
                 throw err
             }
         }
-
         const compiledPipeline = this._pipeline
         if (!this._isLifecycleCurrent(lifecycleGeneration) || !compiledPipeline) return null
-
-        compiledPipeline.isCompiling = true
-        if (compiledPipeline.width !== this._width || compiledPipeline.height !== this._height) {
-            compiledPipeline.resize?.(this._width, this._height)
-        }
-        // Reset frame count on recompile so simulations restart properly
-        this._frameCount = 0
-
-        this._uniformBindings = new Map()
-
-        // Re-upload cached mesh data to new backend
-        await this._reuploadCachedMeshes()
-        if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-            this._pipeline !== compiledPipeline) {
-            return null
-        }
-
-        // Commit the scene state only after the replacement pipeline is ready.
-        // A failed recompile must leave the previous scene usable.
-        // The program camera, from the camera statement, the scene's camera()
-        // node or the default, becomes the renderer's camera here, for every
-        // program, scene or not.
-        this._commitProgramCamera(graph.camera)
-        if (graph._isScene) {
-            // The tree holds the renderer's camera, so a host write to
-            // renderer.camera reaches the next frame.
-            nextSceneTree.camera = this._camera
-            this._view.hold()
-            this._isScene = true
-            this._sceneTree = nextSceneTree
-            this._sceneBindings = nextSceneBindings
-            this._clock = nextClock
-        } else {
-            this._clearSceneState({ disposeRenderer: true })
-        }
-
-        // The scene renderer needs the pipeline's backend, so it is built (or
-        // rebuilt, after a backend swap) once the pipeline is in place.
-        if (this._isScene && this._pipeline?.backend) {
-            const { SceneRenderer } = await loadSceneModules()
-            if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                this._pipeline !== compiledPipeline ||
-                !this._isScene ||
-                !this._pipeline?.backend) {
-                return null
-            }
-            if (this._sceneRenderer?.backend !== this._pipeline.backend) {
-                const previousSceneRenderer = this._sceneRenderer
-                this._sceneRenderer = null
-                // The retired renderer's in-flight promise belongs to a tree
-                // and a set of textures this one does not share.
-                this._sceneRenderPending = null
-                try {
-                    previousSceneRenderer?.dispose?.()
-                } catch (err) {
-                    console.warn('Failed to dispose previous scene renderer', err)
-                }
-                const nextSceneRenderer = new SceneRenderer(this._pipeline.backend, this._pipeline)
-                nextSceneRenderer.viewContext = this._view
-                try {
-                    const width = this._width
-                    const height = this._height
-                    await nextSceneRenderer.initialize(width, height)
-                    // resize() cannot reach the scene renderer until it is installed.
-                    if (this._isLifecycleCurrent(lifecycleGeneration) && this._pipeline === compiledPipeline &&
-                        this._isScene && (width !== this._width || height !== this._height)) {
-                        nextSceneRenderer.resize(this._width, this._height)
-                    }
-                } catch (err) {
-                    const backendLost = (this._lastBackendInvalidationGeneration ?? -1) > lifecycleGeneration
-                    if (!backendLost) {
-                        try {
-                            nextSceneRenderer.dispose?.()
-                        } catch (disposeErr) {
-                            console.warn('Failed to dispose failed scene renderer', disposeErr)
-                        }
-                    }
-                    if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
-                    throw err
-                }
-                if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                    this._pipeline !== compiledPipeline ||
-                    !this._isScene) {
-                    const backendLost = (this._lastBackendInvalidationGeneration ?? -1) > lifecycleGeneration
-                    if (!backendLost) {
-                        try {
-                            nextSceneRenderer.dispose?.()
-                        } catch (disposeErr) {
-                            console.warn('Failed to dispose stale scene renderer', disposeErr)
-                        }
-                    }
-                    return null
-                }
-                this._sceneRenderer = nextSceneRenderer
-            } else {
-                // Same backend, same renderer, new tree. Geometry textures are
-                // cached by mesh type and params and never evicted on their
-                // own, so live-editing mesh("sphere", segments: N) stranded
-                // three textures per distinct value for the life of the
-                // backend. A render still in flight may be drawing from that
-                // cache, so let it settle first; the next frame re-uploads
-                // whatever the new tree declares. What another mode of gi()
-                // held goes with it.
-                if (this._sceneRenderPending) await this._sceneRenderPending
-                if (!this._isLifecycleCurrent(lifecycleGeneration) ||
-                    this._pipeline !== compiledPipeline ||
-                    !this._isScene) {
-                    return null
-                }
-                this._sceneRenderer.releaseGeometry(this._sceneTree)
-            }
-        }
-
         // A paused host may draw synchronously from its recovery callback.
         compiledPipeline.isCompiling = false
 
@@ -3215,7 +3132,7 @@ export class CanvasRenderer {
      * Called after backend switch or pipeline recreation.
      * @private
      */
-    async _reuploadCachedMeshes() {
+    _reuploadCachedMeshes() {
         if (!this._pipeline?.backend || this._meshCache.size === 0) {
             return
         }

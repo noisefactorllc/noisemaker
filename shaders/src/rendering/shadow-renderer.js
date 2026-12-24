@@ -121,37 +121,40 @@ export class ShadowRenderer {
     this._direction = [0, 0, 0]
   }
 
+  receiverFor(program) {
+    return this._receivers.get(program) ?? program
+  }
+
   /**
-   * Compile what a frame needs: the programs that draw a map, those that read it while
-   * they fill a G-buffer, and the lighting. Await it before the frame opens.
+   * Collect what a frame needs: the programs that draw a map, those that read it while
+   * they fill a G-buffer, and the lighting. Stage the batch before the frame opens.
    * @param {GBufferConfig} config
-   * @param {{lightCount: number, copies: boolean, volumes: boolean}} needs - lightCount is 0
+   * @param {{lightCount: number, meshes: boolean, copies: boolean, volumes: boolean}} needs - lightCount is 0
    *   when the frame lights with a program of gi()
-   * @param {() => boolean} live - Whether the owner still wants them
+   * @param {object} batch - Programs and state to install together
    */
-  async compile(config, { lightCount, copies, volumes }, live) {
+  plan(config, { lightCount, meshes, copies, volumes }, batch) {
     const lang = this._shaderLang
     const wgsl = lang === 'wgsl'
     const volume = options => wgsl ? volumeFragmentWGSL(options) : volumeFragmentGLSL(options)
     const casters = this._casters
     const map = cullMode => ({ targets: [{ formats: ['rg32f'], depth: true, cullMode }] })
     const programs = [
-      [casters.mesh, true, () => config.getMeshVertexShader(lang), () => shadowDepthShader(lang), map('none')],
+      [casters.mesh, meshes, () => config.getMeshVertexShader(lang), () => shadowDepthShader(lang), map('none')],
       [casters.copies, copies, () => config.getInstancedMeshVertexShader(lang), () => shadowDepthShader(lang), map('none')],
       [casters.volume, volumes, () => config.getMeshVertexShader(lang), () => volume({ depthOnly: true }), map('front')],
-      [this._receivers.get(MESH_PROGRAM), true, () => config.getMeshVertexShader(lang, true), () => config.getMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
+      [this._receivers.get(MESH_PROGRAM), meshes, () => config.getMeshVertexShader(lang, true), () => config.getMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
       [this._receivers.get(INSTANCED_MESH_PROGRAM), copies, () => config.getInstancedMeshVertexShader(lang, true), () => config.getInstancedMeshFragmentShader(lang, true), { targets: geometryTargets(true) }],
       [this._receivers.get(VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true }), { targets: geometryTargets(true, true) }]
     ]
     for (const [id, needed, vertex, fragment, output] of programs) {
       if (!needed || this._programs.has(id)) continue
-      if (!live()) return
-      await this._programs.compile(id, wgsl
+      this._programs.plan(batch, id, wgsl
         ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
         : { vertex: vertex(), fragment: fragment() })
     }
-    if (lightCount === 0 || this._programs.has(this.lightingProgram, lightCount) || !live()) return
-    await this._programs.compile(this.lightingProgram, {
+    if (lightCount === 0 || this._programs.has(this.lightingProgram, lightCount)) return
+    this._programs.plan(batch, this.lightingProgram, {
       fragment: config.getDeferredLightingShader(lang, lightCount, false, true),
       perBindingUniforms: true
     }, lightCount)
@@ -279,7 +282,7 @@ export class ShadowRenderer {
    */
   receive(pass) {
     const { inputs, uniforms } = pass
-    pass.program = this._receivers.get(pass.program) ?? pass.program
+    pass.program = this.receiverFor(pass.program)
     for (let i = 0; i < MAX_SHADOWED_LIGHTS; i++) {
       const { slot, side, over, depth, from, read } = this._maps[i]
       uniforms[slot.side] = side

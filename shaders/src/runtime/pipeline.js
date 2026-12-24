@@ -1115,46 +1115,63 @@ export class Pipeline {
             })
         }
 
+        const staged = await this.preparePrograms(specs)
+        if (!staged) return
+        try {
+            if (takeover) await takeover(staged.install)
+            else staged.install(true)
+        } finally {
+            staged.discard()
+        }
+    }
+
+    /** Build graph or scene programs together. Keep the running programs until takeover. */
+    async preparePrograms(specs) {
+        const backend = this.backend
         const jobs = [...specs]
         const accepted = new Set(jobs.map(([id]) => backend.programs.get(id)))
         const batch = backend.beginBuild?.(jobs.length)
         const results = await Promise.allSettled(jobs.map(async ([id, spec]) => backend.buildProgram(id, spec, batch)))
         let installed = false
+        const discard = (recycle = false) => {
+            if (installed) return
+            installed = true
+            for (const result of results) {
+                if (result.status === 'fulfilled' && result.value && !accepted.has(result.value)) {
+                    if (recycle && backend.recycleProgram && !this._disposed) backend.recycleProgram(result.value)
+                    else if (backend.discardBuild && !this._disposed) backend.discardBuild(result.value)
+                    else backend.releaseProgram?.(result.value)
+                }
+            }
+        }
         try {
             // allSettled preserves graph order, including when several programs fail.
             const failure = results.find(result => result.status === 'rejected')
             if (failure) throw failure.reason
             if (backend.checkBuildDevice) await backend.checkBuildDevice()
-            if (this._disposed) return
-            const install = () => {
+            if (this._disposed) return discard()
+            const install = (retire = false) => {
                 backend.assertDeviceAlive?.()
+                // A live edit can install another version while this build runs.
+                const replaced = retire ? new Set(jobs.map(([id]) => backend.programs.get(id))) : null
                 for (const [i, [id, spec]] of jobs.entries()) {
                     const program = results[i].value
                     backend.prepareProgram?.(program, spec)
                     backend.programs.set(id, program)
                 }
                 installed = true
-            }
-            if (takeover) {
-                await takeover(install)
-            } else {
-                install()
-                for (const program of backend.programs.values()) accepted.delete(program)
-                for (const program of accepted) {
+                if (!replaced) return
+                for (const program of backend.programs.values()) replaced.delete(program)
+                for (const program of replaced) {
                     if (!program) continue
                     if (backend.recycleProgram) backend.recycleProgram(program)
                     else backend.releaseProgram?.(program)
                 }
             }
-        } finally {
-            if (!installed) {
-                for (const result of results) {
-                    if (result.status === 'fulfilled' && result.value && !accepted.has(result.value)) {
-                        if (backend.discardBuild && !this._disposed) backend.discardBuild(result.value)
-                        else backend.releaseProgram?.(result.value)
-                    }
-                }
-            }
+            return { install, discard }
+        } catch (error) {
+            discard()
+            throw error
         }
     }
 

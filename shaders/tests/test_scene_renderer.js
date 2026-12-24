@@ -80,6 +80,23 @@ function stubBackend() {
   }
 }
 
+// A standalone backend may keep the programs private. In that case the
+// owner still knows which versions it compiled successfully.
+{
+  const backend = stubBackend()
+  const renderer = new SceneRenderer(backend, null)
+  await renderer.initialize(64, 36, true)
+  const tree = treeWithLights([{ type: 'directional', shadow: true }])
+  tree.gi = { intensity: 1, mode: 'world' }
+  const first = await renderer.prepare(tree, [], false)
+  first.install()
+  assert.ok(renderer._shadows && renderer._gi?.world)
+  backend.compileProgram = () => assert.fail('a prepared variant was rebuilt')
+  const second = await renderer.prepare(tree, [], false)
+  second.install()
+  renderer.dispose()
+}
+
 // Wrapped input reaches both scene time and the uniforms on submitted passes.
 for (const type of ['webgl2', 'webgpu']) {
   const backend = stubBackend()
@@ -135,6 +152,20 @@ for (const type of ['webgl2', 'webgpu']) {
   const dynamicProbeLighting = backend.passes.filter(p => p.id.startsWith('scene_probe_lighting_face_'))
   assert.strictEqual(dynamicProbeLighting.length, 1, 'dynamic probe amortizes to one face per frame after initialization')
   assert.strictEqual(dynamicProbeLighting[0].cubeFace, 0, 'dynamic updates begin at +X')
+
+  // A replacement tree can reuse the cube but none of the previous scene's light.
+  const cube = backend.textures.get('scene_reflection_probe')
+  const next = treeWithLights([], { reflectionProbe: [0, 2, -1], reflectionProbeSize: 64, reflections: 0.8 })
+  renderer.releaseGeometry(next)
+  for (const [elapsed, expected] of [[0, [0, 1, 2, 3, 4, 5]], [0.016, [0]]]) {
+    backend.passes.length = 0
+    await renderer.render(next, { elapsed }, 'scene_color')
+    const lighting = backend.passes.findIndex(p => p.id === 'scene_lighting')
+    assert.ok(lighting >= 0)
+    const faces = backend.passes.slice(0, lighting).filter(p => p.id.startsWith('scene_probe_lighting_face_'))
+    assert.deepStrictEqual(faces.map(p => p.cubeFace), expected, 'the replacement updates every face before resuming rotation')
+    assert.strictEqual(backend.textures.get('scene_reflection_probe'), cube)
+  }
 }
 
 // Existing DSL programs remain unchanged: no configured probe means no six-view
@@ -2749,7 +2780,8 @@ function recordingBackend() {
     const backend = makeLifecycleBackend()
     const renderer = new SceneRenderer(backend, null)
     await renderer.initialize(64, 64)
-    await renderer._ensureLightingShader(2)
+    const programs = await renderer.prepare({ getMeshNodes: () => [], getVolumeNodes: () => [], lights: [{}, {}] })
+    programs.install()
     renderer._ensureReflectionProbeResources(32)
     renderer.dispose()
     assert.strictEqual(backend.textures.size, 0, 'dispose must destroy all scene and probe textures')
@@ -3346,7 +3378,7 @@ function recordingBackend() {
   assert.strictEqual(framesAborted, 1, 'aborted frame must call abortFrame()')
   srAbort.dispose()
 
-  // 2. Concurrent dispose() while render() awaits _ensureLightingShader() releases the compiled program and skips beginFrame().
+  // 2. Concurrent dispose() while render() prepares lighting releases the compiled program and skips beginFrame().
   let releaseLightingCompile
   let raceFramesBegun = 0
   const raceReleased = []

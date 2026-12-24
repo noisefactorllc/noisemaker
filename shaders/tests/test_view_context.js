@@ -396,16 +396,17 @@ async function sceneCanvas(backend, { simulation = false } = {}) {
         _frameTimeBuffer: new Float64Array(4), _frameTimeIndex: 0, _frameTimeCount: 0, _frameTimeBufferSize: 4,
         _fpsFrameCount: 0, _fpsLastUpdateTime: 0
     })
-    // Hold the lighting compilation on a gate, as a slow compile holds it.
-    const compile = scene._ensureLightingShader.bind(scene)
+    // Changing the light count forces a real build even on a warm renderer.
     let gate = null
-    scene._ensureLightingShader = async count => {
+    scene.backend.compileProgram = async () => {
         if (gate) await gate.promise
-        return compile(count)
     }
     return {
         renderer, scene, camera, effects,
-        holdCompile: () => { gate = deferred() },
+        holdCompile: () => {
+            tree.lights.push(tree.lights[0])
+            gate = deferred()
+        },
         releaseCompile: () => { gate.resolve(); gate = null }
     }
 }

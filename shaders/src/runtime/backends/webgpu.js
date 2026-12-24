@@ -1795,6 +1795,26 @@ export class WebGPUBackend extends Backend {
     // One device-loss listener covers all in-flight module and pipeline builds.
     // A settled build must not leave a handler on a long-lived device promise.
     async buildProgram(id, spec, batch) {
+        return this._duringBuild(() => this._buildProgram(id, spec, batch), batch)
+    }
+
+    // A new winding needs another raster pipeline, but the vertex and
+    // fragment modules are identical. Do not expose an unresolved cache
+    // entry to a frame still drawing the accepted tree.
+    async prepareGeometryTargets(id, program, targets) {
+        const candidate = { ...program, pipelineCache: new Map(program.pipelineCache) }
+        await this._duringBuild(() => Promise.all(targets.map(target => {
+            const formats = target.formats.map(format => this.resolveFormat(format))
+            return this.resolveMRTRenderPipeline(candidate, { ...target, formats }, id)
+        })))
+        return () => {
+            for (const [key, pipeline] of candidate.pipelineCache) {
+                if (!program.pipelineCache.has(key)) program.pipelineCache.set(key, pipeline)
+            }
+        }
+    }
+
+    async _duringBuild(start, batch) {
         this.assertDeviceAlive()
         if (!this._building) {
             this._building = new Set()
@@ -1806,7 +1826,7 @@ export class WebGPUBackend extends Backend {
         const lost = new Promise((_, reject) => { cancel = reject })
         this._building.add(cancel)
         try {
-            const program = await Promise.race([this._buildProgram(id, spec, batch), lost])
+            const program = await Promise.race([start(), lost])
             this.assertDeviceAlive()
             return program
         } catch (error) {

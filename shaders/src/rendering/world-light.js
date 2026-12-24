@@ -235,18 +235,21 @@ export class WorldLight {
     return known >= 0 ? known : this._surfaces.push(surface) - 1
   }
 
-  /** Compile the programs. Await it before the frame opens. See GiRenderer.compile(). */
-  async compile(config, lightCount, cube, shadowed, meanProgram, live) {
-    this._cube = cube
-    this._meanProgram = meanProgram
-    if (this._shadowed !== shadowed) {
-      this._shadowed = shadowed
-      // The pass from before reads the shadow maps, or has no room for them.
-      this.tracePass = this._createTracePass()
+  /** A refused build must not invalidate the guide that the current scene uses. */
+  plan(config, lightCount, cube, shadowed, meanProgram, batch) {
+    if (this._cube !== cube || this._meanProgram !== meanProgram || this._shadowed !== shadowed) {
+      batch.accept.push(() => {
+        this._cube = cube
+        this._meanProgram = meanProgram
+        if (this._shadowed !== shadowed) {
+          this._shadowed = shadowed
+          this.tracePass = this._createTracePass()
+        }
+      })
     }
     const lang = this._shaderLang
     const view = guideView(lang)
-    const picture = this._picture
+    const picture = this._pictureFor(cube)
     const join = Object.values(this._joinPasses[picture].outputs).map(() => 'rgba16f')
     const names = this._names
     const programs = [
@@ -258,16 +261,15 @@ export class WorldLight {
     ]
     for (const [id, version, source, formats = ['rgba32f']] of programs) {
       if (this._programs.has(id, version)) continue
-      if (!live()) return
-      await this._programs.compile(id, { fragment: source(), perBindingUniforms: true, targets: [{ formats }] }, version)
+      this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets: [{ formats }] }, version)
       // These two make the hits and their light.
-      if (id === names.trace || id === this.lightingProgram) this._holds = false
-      if (id === names[picture]) this._joined = false
+      if (id === names.trace || id === this.lightingProgram) batch.accept.push(() => { this._holds = false })
+      if (id === names[picture]) batch.accept.push(() => { this._joined = false })
     }
   }
 
-  get _picture() {
-    return !this.withPicture ? 'none' : this._cube ? 'cube' : 'frame'
+  _pictureFor(cube) {
+    return !this.withPicture ? 'none' : cube ? 'cube' : 'frame'
   }
 
   /** Create the textures of this frame and send the copy of the scene. */
@@ -418,7 +420,7 @@ export class WorldLight {
    */
   draw(frameState, gatherPass) {
     const { backend } = this
-    if (this.withPicture || !this._joined) backend.executePass(this._joinPasses[this._picture], frameState)
+    if (this.withPicture || !this._joined) backend.executePass(this._joinPasses[this._pictureFor(this._cube)], frameState)
     this._joined = true
     backend.executePass(this._gatherPass, frameState)
     if (gatherPass) backend.executePass(gatherPass, frameState)

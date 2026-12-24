@@ -13,6 +13,7 @@ import assert from 'node:assert/strict'
 import { compile } from '../src/lang/index.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { SceneTree } from '../src/scene/tree.js'
@@ -108,10 +109,15 @@ async function pipelinesOf(source, face) {
     around('endFrame', () => {}, () => { state.open = false })
     for (const id of ['scene_color', 'global_vol0', 'global_geo0']) backend.createTexture(id, { width: 64, height: 36, format: 'rgba16f', usage: ['render', 'sample'] })
 
-    const renderer = new SceneRenderer(backend, null)
-    await renderer.initialize(64, 36)
+    const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+    const renderer = new SceneRenderer(backend, pipeline)
+    await renderer.initialize(64, 36, true)
     const tree = SceneTree.fromIR(compileScene(compile(source)))
     const bindings = collectBindings(tree)
+    tree.updateWorldMatrices()
+    if (tree.hasReplicateNodes) tree.expandReplicatedInstances()
+    const built = await renderer.prepare(tree, bindings, false, face !== undefined)
+    built.install()
     for (const phase of face === undefined ? [0, 0.4, 0.9] : [0.4]) {
         state.frame++
         evaluateBindings(bindings, phase)
@@ -126,6 +132,56 @@ async function pipelinesOf(source, face) {
     return state.pipelines
 }
 
+// A live transform edit may need a different culling pipeline. A failed
+// addition must leave both the mesh program and its old pipeline usable.
+async function checkMirroredEdit() {
+    const state = { pipelines: [], open: false, frame: 0, program: null }
+    const device = standIn(state)
+    const backend = new WebGPUBackend(device, null, {})
+    await backend.init()
+    backend.createTexture('scene_color', { width: 64, height: 36, format: 'rgba16f', usage: ['render', 'sample'] })
+    const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+    const renderer = new SceneRenderer(backend, pipeline)
+    await renderer.initialize(64, 36, true)
+    const tree = SceneTree.fromIR(compileScene(compile(SCENES.room)))
+    tree.updateWorldMatrices()
+    tree.settings.ssao = tree.settings.reflections = 0
+    const first = await renderer.prepare(tree, [], false)
+    first.install()
+    const program = backend.programs.get('scene_mesh_gbuf')
+    const initial = new Map(program.pipelineCache)
+    const node = tree.getMeshNodes()[1]
+    const setScale = x => {
+        node.scale = [x, 1, 1]
+        tree.updateWorldMatrices()
+    }
+    const draw = () => renderer.render(tree, { elapsed: 0 }, 'scene_color')
+    const link = device.createRenderPipelineAsync
+    device.createRenderPipelineAsync = async () => { throw new Error('refused new winding') }
+    setScale(-1)
+    await assert.rejects(draw(), error => error.code === 'ERR_SHADER_LINK')
+    assert.deepEqual(program.pipelineCache, initial, 'no rejected build in the live cache')
+    setScale(1)
+    await draw()
+    assert.ok(!backend.programs.has('scene_ssao') && !backend.programs.has('scene_ssr'))
+    device.createRenderPipelineAsync = async descriptor => {
+        // Settings changed by the host while the new winding is being built.
+        tree.settings.ssao = tree.settings.reflections = 0.8
+        return link.call(device, descriptor)
+    }
+    setScale(-1)
+    await draw()
+    assert.ok(backend.programs.has('scene_ssao') && backend.programs.has('scene_ssr'))
+    assert.equal(backend.programs.get('scene_mesh_gbuf'), program)
+    assert.equal(program.pipelineCache.size, initial.size + 1)
+    const count = state.pipelines.length
+    await draw()
+    assert.equal(state.pipelines.length, count, 'reuses the additional winding')
+    renderer.dispose()
+}
+
+await checkMirroredEdit()
+
 const wrong = []
 const shown = ({ program: id, targets, depth, cull }) => `${id.replace(/@\d+$/, '')} (${[targets, depth, `cull ${cull}`].filter(Boolean).join(', ')})`
 const runs = Object.entries(SCENES).map(([name, source]) => [name, source])
@@ -133,12 +189,16 @@ for (const name of Object.keys(SCENES).filter(name => name.startsWith('gi() ')))
 for (const [name, source, face] of runs) {
     const pipelines = (await pipelinesOf(source, face)).filter(({ program: id }) => id !== null)
     assert.ok(pipelines.some(({ used }) => used), name)
-    const late = pipelines.filter(({ open }) => open)
+    const late = pipelines.filter(({ frame }) => frame > 0)
+    if (name === 'room') {
+        assert.ok(pipelines.every(p => p.used), 'a plain room only builds the variants that it draws')
+        assert.ok(!pipelines.some(p => /volume|instanced|shadow/.test(p.program)))
+    }
     if (process.argv.includes('--list')) {
         console.log(`${name}: ${pipelines.length} pipelines, ${late.length} in an open frame, ${pipelines.filter(({ used }) => !used).length} not used`)
         for (const note of pipelines) console.log(`  ${note.open ? `frame ${note.frame}` : 'before '} ${note.used ? 'used    ' : 'not used'} ${shown(note)}`)
     }
     if (late.length) wrong.push(`${name}: ${late.map(shown).join('; ')}`)
 }
-assert.deepEqual(wrong, [], 'an open frame made pipelines')
+assert.deepEqual(wrong, [], 'a scene needed a pipeline after preparation')
 console.log(`${runs.length} scenes make each pipeline before the frame that draws with it`)
