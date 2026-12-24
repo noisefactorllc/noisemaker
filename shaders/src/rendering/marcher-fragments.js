@@ -395,7 +395,7 @@ vec3 shade(vec3 p, vec3 rd) {
     float spec = pow(max(dot(n, halfVec), 0.0), 32.0);
 
     // Fresnel rim lighting
-    float rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+    float rim = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 3.0);
 
     // Use RGB from volume for coloring
     vec4 volColor = sampleVolume(p);
@@ -763,7 +763,7 @@ fn shade(p: vec3<f32>, rd: vec3<f32>) -> vec3<f32> {
     let halfVec = normalize(lightDir - rd);
     let spec = pow(max(dot(n, halfVec), 0.0), 32.0);
 
-    let rim = pow(1.0 - max(dot(n, -rd), 0.0), 3.0);
+    let rim = pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 3.0);
 
     // Use RGB from volume for coloring
     let volColor = sampleVolume(p);
