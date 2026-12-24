@@ -173,6 +173,18 @@ const VOXEL_MAX_STEPS = 512
 const DDA_EPSILON = '1e-8'
 const DDA_HUGE = '1e30'
 
+/**
+ * The least that a smooth normal faces the eye, as the cosine of the angle between them.
+ *
+ * A ray meets the side of a surface that the eye sees. But the gradient reaches one cell to each
+ * side, so on a sharp edge it leans over the edge and can point away from the eye. Where the
+ * bounding box cuts the body off, it can point anywhere. Lighting leaves a point that looks away
+ * no ambient and no bounced light, because its Fresnel term is 1 there: a black fold on a cut
+ * body, a black dot on an edge that comes and goes as the body moves. A higher number would also
+ * change broad surfaces that the eye sees at a flat angle.
+ */
+const LEAST_FACING = '0.1'
+
 // The parts of the two stages that only a G-buffer needs.
 /**
  * The normal of the surface itself, which shadows need. Where the bounding box cuts a smooth
@@ -218,6 +230,9 @@ const SURFACE_GLSL = `  // The smooth branch's gradient is taken here, not above
   // matrix (a volume inside a non-uniformly scaled, rotated group) the model
   // matrix would tilt the face normal off its own face.
   vec3 normal = normalize((u_normalMatrix * vec4(nLocal, 0.0)).xyz);
+  // Turn a smooth normal that looks away until it faces the eye. See LEAST_FACING.
+  float away = dot(normal, rdWorld) + ${LEAST_FACING};
+  if (u_mode != MODE_VOXEL && away > 0.0) normal = normalize(normal - rdWorld * away);
 
   vec3 albedo = u_baseColor.rgb;
   if (u_hasMaterial == 0) {
@@ -257,7 +272,12 @@ const SURFACE_WGSL = `  // The smooth branch's gradient is taken here, not above
   // normals with. It is what a face normal needs too: under a sheared world
   // matrix (a volume inside a non-uniformly scaled, rotated group) the model
   // matrix would tilt the face normal off its own face.
-  let normal = normalize((u.u_normalMatrix * vec4f(nLocal, 0.0)).xyz);
+  var normal = normalize((u.u_normalMatrix * vec4f(nLocal, 0.0)).xyz);
+  // Turn a smooth normal that looks away until it faces the eye. See LEAST_FACING.
+  let away = dot(normal, rdWorld) + ${LEAST_FACING};
+  if (u.u_mode != MODE_VOXEL && away > 0.0) {
+    normal = normalize(normal - rdWorld * away);
+  }
 
   var albedo = u.u_baseColor.rgb;
   if (u.u_hasMaterial == 0) {

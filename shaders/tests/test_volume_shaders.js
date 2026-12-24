@@ -475,6 +475,51 @@ const wgsl = volumeFragmentWGSL()
     'WGSL transforms the shared local normal')
 }
 
+// The smooth normal faces the eye. The gradient reaches one cell to each side, so on a
+// sharp edge it can lean over the edge and point away, and where the box cuts the body
+// off it can point anywhere. The Fresnel term of the lighting is 1 for a normal that
+// looks away, which leaves no ambient and no bounced light: a black fold or a black dot.
+{
+  const turned = /float away = dot\(normal, rdWorld\) \+ ([\d.]+);\n {2}if \(u_mode != MODE_VOXEL && away > 0\.0\) normal = normalize\(normal - rdWorld \* away\);/.exec(glsl)
+  assert.ok(turned, 'GLSL turns the smooth normal until it faces the eye')
+  assert.ok(wgsl.includes(`let away = dot(normal, rdWorld) + ${turned[1]};
+  if (u.u_mode != MODE_VOXEL && away > 0.0) {
+    normal = normalize(normal - rdWorld * away);
+  }`), 'WGSL turns it by the same rule')
+  // Light and shadow read the turned normal, in the world. The shadow map needs none.
+  for (const [lang, fragment] of [['GLSL', volumeFragmentGLSL], ['WGSL', volumeFragmentWGSL]]) {
+    const src = fragment({ shadows: true })
+    const at = src.indexOf('rdWorld * away')
+    assert.ok(at > src.indexOf('(nLocal, 0.0)).xyz)'), `${lang} turns the normal in the world`)
+    assert.ok(at < src.indexOf('normal * 0.5 + 0.5'), `${lang} turns it before the G-buffer`)
+    assert.ok(at < src.indexOf('facet = normal;'), `${lang} turns it before the shadow`)
+    assert.ok(!fragment({ depthOnly: true }).includes('rdWorld * away'), `${lang} depth pass has no normal`)
+  }
+
+  // ...and that rule, executed.
+  const LEAST = Number(turned[1])
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+  const normalize = (v) => v.map((c) => c / Math.sqrt(dot(v, v)))
+  const face = (normal, ray) => {
+    const away = dot(normal, ray) + LEAST
+    return away > 0 ? normalize(normal.map((c, i) => c - ray[i] * away)) : normal
+  }
+  const rays = [[0, 0, -1], [0, -1, 0], normalize([1, -2, -3]), normalize([-5, 1, 0.2])]
+  for (const ray of rays) {
+    // From straight at the eye to straight away from it, around the ray.
+    const side = normalize(Math.abs(ray[0]) < 0.9 ? [0, -ray[2], ray[1]] : [ray[1], -ray[0], 0])
+    for (let degrees = 0; degrees <= 180; degrees++) {
+      const angle = degrees * Math.PI / 180
+      const normal = normalize(ray.map((c, i) => -c * Math.cos(angle) + side[i] * Math.sin(angle)))
+      const now = face(normal, ray)
+      assert.ok(Math.abs(dot(now, now) - 1) < 1e-12, `${degrees} degrees: still a unit normal`)
+      // The last normalize takes up to half a percent back.
+      assert.ok(-dot(now, ray) > 0.99 * LEAST, `${degrees} degrees: it faces the eye by ${-dot(now, ray)}`)
+      if (-dot(normal, ray) >= LEAST) assert.strictEqual(now, normal, `${degrees} degrees: a normal that faces the eye stays`)
+    }
+  }
+}
+
 // The voxel branch reads whole cells. Trilinear filtering across cell centres
 // is precisely the blockiness this mode exists to keep, so the cell colour and
 // the solidity test go through a nearest-neighbour fetch — exactly one each.
