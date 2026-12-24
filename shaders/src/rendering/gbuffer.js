@@ -771,7 +771,7 @@ void main() {
     }
   }
 
-  float ao = pow(1.0 - occlusion / float(KERNEL_SIZE), 1.5);
+  float ao = pow(max(1.0 - occlusion / float(KERNEL_SIZE), 0.0), 1.5);
   fragColor = vec4(ao, ao, ao, 1.0);
 }
 `
@@ -858,7 +858,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     }
   }
 
-  let ao = pow(1.0 - occlusion / 12.0, 1.5);
+  let ao = pow(max(1.0 - occlusion / 12.0, 0.0), 1.5);
   return vec4f(ao, ao, ao, 1.0);
 }
 `

@@ -164,6 +164,19 @@ await withScenePage(async ({ render, cubemap, problems, page }) => {
         const draw = async (dsl, targets = ['scene_lit_color'], options = {}) =>
             render({ backend, width: WIDTH, height: HEIGHT, dsl, targets, ...options })
 
+        await check(`${backend}: full ambient occlusion leaves finite pixels`, async () => {
+            const dsl = `search synth3d
+noise3d().write3d(vol0, geo0)
+scene(volume(vol0, mode: "voxel")).write(o0)
+render(o0)`
+            const [screen, ao] = await draw(dsl, ['screen', 'scene_ssao'], {
+                width: 192, height: 192, effects: ['synth3d/noise3d'], times: [0, 0]
+            })
+            assert.ok(screen.pixels.every(Number.isFinite), 'nonfinite screen value')
+            assert.ok(ao.pixels.every(Number.isFinite), 'nonfinite ambient occlusion')
+            assert.ok(ao.pixels.some((v, i) => i % 4 === 0 && v < 0.0001), 'expected full occlusion')
+        })
+
         // [name, mesh, allowed error]
         const shapes = [
             ['a turned box', '"box", size: [0.5, 0.3, 1.4], pos: [0.3, 1, 0], rot: [20, 40, 10]', 0.02],
