@@ -14,6 +14,21 @@ import {
     regionBody,
 } from '../scripts/generate-stability-docs.mjs'
 
+test('agreement isolates a generator used on multiple surfaces of a scene', () => {
+    const instance = { func: 'tile', globals: { gain: { type: 'float', default: 1 } } }
+    const effect = { namespace: 'scenery', instance }
+    const surfaces = 'search scenery\n tile(gain: 0.2).write(o1)\n tile(gain: 0.8).write(o2)\n'
+    const scene = 'scene(mesh("box").material(surface(o1)), mesh("sphere").material(surface(o2))).write(o0)\nrender(o0)'
+    const authored = { ...effect, instance: { ...instance, defaultProgram: surfaces + scene } }
+    for (const params of [{}, { gain: 0.6 }]) {
+        assert.equal(agreementProgram(authored, params), agreementProgram(effect, params))
+    }
+    assert.equal(authored.instance.defaultProgram, surfaces + scene)
+    assert.throws(() => agreementProgram({ ...effect, instance: {
+        ...instance, defaultProgram: surfaces + 'render(o1)'
+    } }), /Expected one target call/)
+})
+
 test('agreement-cases.mjs compareFrames rejects NaN/non-finite channels, non-safe-integer dimensions, and invalid frame buffers', () => {
     assert.throws(() => compareFrames(null, { width: 1, height: 1, data: [0, 0, 0, 255] }), /width, height, and data|Frame/i)
     assert.throws(() => compareFrames({ width: 1, height: 1, data: 'bad!' }, { width: 1, height: 1, data: [0, 0, 0, 255] }), /typed array or array/i)

@@ -1,4 +1,4 @@
-import { UIController } from '../../demo/shaders/lib/demo-ui.js'
+import { UIController, isStarterEffect } from '../../demo/shaders/lib/demo-ui.js'
 import { lex, parse, unparseCall } from '../src/lang/index.js'
 
 function isPlainRecord(value) {
@@ -27,9 +27,22 @@ export function agreementProgram(effect, params = {}) {
     }
     const ui = Object.create(UIController.prototype)
     ui._parameterValues = {}
-    const source = ui.buildDslSource(effect)
-    const tokens = lex(source).filter(token => token.type !== 'COMMENT')
-    const targets = tokens.flatMap((token, i) => token.type === 'IDENT' && token.lexeme === func && tokens[i + 1]?.type === 'LPAREN' ? [i] : [])
+    function targetCalls(program) {
+        const source = ui.buildDslSource(program)
+        const tokens = lex(source).filter(token => token.type !== 'COMMENT')
+        const targets = tokens.flatMap((token, i) => token.type === 'IDENT' && token.lexeme === func && tokens[i + 1]?.type === 'LPAREN' ? [i] : [])
+        return { source, tokens, targets }
+    }
+    let { source, tokens, targets } = targetCalls(effect)
+    if (targets.length > 1 && isStarterEffect(effect)) {
+        const { plans } = parse(lex(source))
+        // A scene can paint several surfaces with the same generator. Sweep the
+        // generator's own starter so the agreement case still has one target.
+        if (plans.some(plan => plan.chain[0]?.name === 'scene') &&
+            plans.filter(plan => plan.chain[0]?.name === func).length === targets.length) {
+            ({ source, tokens, targets } = targetCalls({ namespace, instance: { ...instance, defaultProgram: undefined } }))
+        }
+    }
     if (targets.length !== 1) throw new Error(`Expected one target call for ${namespace}/${func}`)
     const start = targets[0]
     let depth = 1
