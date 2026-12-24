@@ -146,6 +146,7 @@ export const SURFACE = Object.freeze({
         'rendering/gi-shaders.js': 'scene.gi',
         'rendering/light-kernel.js': 'scene.gi',
         'rendering/ray-shapes.js': 'scene.gi',
+        'rendering/still-surfaces.js': 'scene.gi',
         'rendering/world-bodies.js': 'scene.gi',
         'rendering/world-grid.js': 'scene.gi',
         'rendering/world-light.js': 'scene.gi',

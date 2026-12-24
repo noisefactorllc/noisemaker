@@ -620,7 +620,7 @@ With ``"world"`` and ``"full"`` up to 512 probes stand in a grid that fits itsel
 the scene over the whole loop. Limits of these two modes:
 
 - They cost more than ``"screen"``. A frame of 1920 by 1080 pixels of a closed room of 12
-  meshes takes 16.7 ms on an Apple M4 in WebGL2 with ``"full"``, and 10.1 ms without
+  meshes takes 15.1 ms on an Apple M4 in WebGL2 with ``"full"``, and 9.0 ms without
   ``gi()``.
 - A scene holds at most 4096 meshes and copies besides loaded ones. More are an error
   at ``gi()``.
