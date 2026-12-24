@@ -8,16 +8,18 @@
 import assert from 'node:assert/strict'
 import { GiRenderer } from '../src/rendering/gi-renderer.js'
 import { KeptMeans, programReads, StillSurfaces } from '../src/rendering/still-surfaces.js'
+import { Backend } from '../src/runtime/backend.js'
 import { compileGraph } from '../src/runtime/compiler.js'
 import { Effect } from '../src/runtime/effect.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { registerEffect, registerOp, registerStarterOps } from '../src/index.js'
 
 let passed = 0
 let failed = 0
 
-function test(name, fn) {
+async function test(name, fn) {
     try {
-        fn()
+        await fn()
         console.log(`PASS: ${name}`)
         passed++
     } catch (err) {
@@ -56,7 +58,7 @@ function pipeline(change = () => {}) {
     return made
 }
 
-test('the names that a program takes in, in both languages', () => {
+await test('the names that a program takes in, in both languages', () => {
     const reads = (glsl, wgsl, uniformLayout) => {
         const names = programReads({ glsl, wgsl, uniformLayout })
         return names && [...names].sort()
@@ -74,7 +76,7 @@ test('the names that a program takes in, in both languages', () => {
     assert.equal(programReads({}), null)
 })
 
-test('a still surface keeps its number, and each change gives it a new one', () => {
+await test('a still surface keeps its number, and each change gives it a new one', () => {
     const changes = {
         'a value': p => { p.graph.passes[0].uniforms.size = 5 },
         'a part of a list, in place': p => { p.graph.passes[0].uniforms.color[1] = 0.25 },
@@ -107,7 +109,7 @@ test('a still surface keeps its number, and each change gives it a new one', () 
     }
 })
 
-test('in doubt a surface moves', () => {
+await test('in doubt a surface moves', () => {
     const doubts = {
         'its program reads time, in GLSL': g => { g.programs.pattern.glsl += '\nuniform float time;' },
         'its program reads time, in WGSL': g => { g.programs.pattern.wgsl += '\n@group(0) @binding(1) var<uniform> time: f32;' },
@@ -133,7 +135,8 @@ test('in doubt a surface moves', () => {
         'a pass that can be left out': g => { g.passes[0].conditions = { runIf: [] } },
         'a compute pass': g => { g.passes[0].type = 'compute' },
         'points': g => { g.passes[0].drawMode = 'points' },
-        'a field that the engine gets one day': g => { g.passes[0].someday = 1 }
+        'a field that the engine gets one day': g => { g.passes[0].someday = 1 },
+        'passes that run with the steps of a simulation': (g, p) => { p.hasSimulation = true }
     }
     for (const [name, change] of Object.entries(doubts)) {
         const still = new StillSurfaces(pipeline(change))
@@ -145,7 +148,7 @@ test('in doubt a surface moves', () => {
     assert.equal(new StillSurfaces(pipeline()).version('o0'), 0)
 })
 
-test('a value that begins to move, and stops again', () => {
+await test('a value that begins to move, and stops again', () => {
     const p = pipeline()
     const still = new StillSurfaces(p)
     const first = still.version('o1')
@@ -156,7 +159,7 @@ test('a value that begins to move, and stops again', () => {
     assert.ok(still.version('o1') > first, 'what was drawn between is not known')
 })
 
-test('a compiled program', () => {
+await test('a compiled program', () => {
     const effect = (func, glsl, globals = {}) => {
         const instance = new Effect({
             name: func, namespace: 'synth', func, starter: true, globals,
@@ -182,7 +185,57 @@ test('a compiled program', () => {
     assert.equal(version('stillProbe(size: osc(type: oscKind.sine)).write(o1)\nrender(o1)'), false)
 })
 
-test('a mean is due when its texture, its part of it or the encoding of color may have changed', () => {
+// A pass that a simulation reads runs with the steps of the simulation. Between two steps a new
+// value is there and its picture is not, on a display that is faster than the steps.
+await test('the real pipeline: a surface that a simulation reads', async () => {
+    class Recorder extends Backend {
+        constructor() {
+            super(null)
+            this.ran = []
+        }
+        createTexture(id, spec) {
+            this.textures.set(id, { id, ...spec })
+            return this.textures.get(id)
+        }
+        destroyTexture(id) { this.textures.delete(id) }
+        async init() {}
+        async buildProgram(id) { return { handle: id } }
+        executePass(pass) { this.ran.push(pass.id) }
+        getName() { return 'Recorder' }
+        beginFrame() {}
+        endFrame() {}
+        clearTexture() {}
+        resize() {}
+    }
+    const run = async simulated => {
+        const { graph } = pipeline()
+        const mix = { id: 'mix', program: 'blit', type: 'render', inputs: { src: 'global_o1', last: 'node_1_state' }, outputs: { color: 'node_1_state' }, uniforms: {} }
+        const size = { width: 'screen', height: 'screen', format: 'rgba16f' }
+        if (simulated) graph.passes.splice(2, 0, mix)
+        Object.assign(graph, { textures: new Map([['node_0_out', size], ['node_1_state', size], ['scene_color', size]]), renderSurface: 'o0' })
+        const backend = new Recorder()
+        const real = new Pipeline(graph, backend)
+        real.setLoopDuration(10)
+        await real.init(64, 36)
+        const still = new StillSurfaces(real)
+        const seen = []
+        // A display with 480 frames in a second, and steps at 60.
+        for (let frame = 0; frame < 24; frame++) {
+            backend.ran.length = 0
+            real.render(frame / 4800)
+            seen.push([backend.ran.includes('pattern'), still.version('o1') > 0])
+        }
+        real.dispose()
+        return seen
+    }
+    const alone = await run(false)
+    assert.ok(alone.every(([drawn, kept]) => drawn && kept), 'without a simulation it is drawn in every frame, and still')
+    const read = await run(true)
+    assert.ok(read.some(([drawn]) => !drawn), 'precondition: the pass leaves frames out')
+    assert.ok(read.every(([, kept]) => !kept), 'so it may change in every frame')
+})
+
+await test('a mean is due when its texture, its part of it or the encoding of color may have changed', () => {
     const still = { version: () => still.now, now: 7, frame: 0 }
     const means = new KeptMeans(still)
     const due = (scale = [1, 1], offset = [0, 0], extended = 0) => means.due(0, 'o1', scale, offset, { globalUniforms: { u_extendedColor: extended } })
@@ -212,7 +265,7 @@ test('a mean is due when its texture, its part of it or the encoding of color ma
     assert.deepEqual([1, 2, 3, 4, 5].map(() => alone.due(0, 'o1', [1, 1], [0, 0], {})), [true, true, true, true, true], 'nobody knows')
 })
 
-test('gi() keeps the mean of a still texture until something changes or a frame fails', () => {
+await test('gi() keeps the mean of a still texture until something changes or a frame fails', () => {
     const drawn = []
     const backend = { executePass: pass => drawn.push(pass.id) }
     const p = pipeline()

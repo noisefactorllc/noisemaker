@@ -6,6 +6,9 @@
  * draw the texture still run in every frame, so a mistake here could only make the colour of
  * bounced light late, never freeze a picture. In doubt a surface counts as changed.
  *
+ * With a simulation in the program some passes run with its steps and not with the frames. A
+ * new value can then wait for its pass, so there every surface may change.
+ *
  * A pass is still when nothing that its program reads can change by itself: its own plain values,
  * the size of the picture and its tile, and textures that other still passes drew before it in
  * the same frame. The values are compared in every frame.
@@ -117,7 +120,7 @@ export class StillSurfaces {
    */
   version(name) {
     const graph = this._pipeline?.graph
-    if (!graph?.passes) return 0
+    if (!graph?.passes || this._pipeline.hasSimulation) return 0
     if (graph !== this._graph) {
       this._graph = graph
       this._found.clear()
