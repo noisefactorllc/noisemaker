@@ -10,6 +10,7 @@ import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID 
 import { GI_MODE } from './gi-shaders.js'
 import { HIT_LIGHT, HIT_OUTPUTS } from './world-light.js'
 import { castsShadow, ShadowRenderer } from './shadow-renderer.js'
+import { StillSurfaces } from './still-surfaces.js'
 import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
 import { presentShader, tonemapPresentShader } from './post-shaders.js'
@@ -450,6 +451,8 @@ export class SceneRenderer {
     this._programRevision = 0
     this._disposedAtEpoch = -1
     this._frameIndex = 0
+    // Which textures cannot have changed. gi() keeps their mean colors.
+    this._still = new StillSurfaces(existingPipeline)
     // What gi() adds, and its lighting passes. Null in a scene without gi().
     this._gi = null
     this._giLighting = null
@@ -1045,7 +1048,7 @@ export class SceneRenderer {
       )
       this.backend.endFrame()
     } catch (error) {
-      gi?.world?.forget()
+      gi?.forget()
       if (typeof this.backend.abortFrame === 'function') {
         try { this.backend.abortFrame() } catch { /* preserve original render error */ }
       }
@@ -1567,7 +1570,7 @@ export class SceneRenderer {
     }
     if (useGi) {
       const reuse = this._gi?.mode === indirect.mode && (indirect.intensity > 0 || this._gi.fits(shadowed))
-      const gi = reuse ? this._gi : new GiRenderer(this.backend, this._shaderLang, indirect.mode)
+      const gi = reuse ? this._gi : new GiRenderer(this.backend, this._shaderLang, indirect.mode, this._still)
       const mean = Object.values(tree.materials || {}).some(m =>
         m?.albedoSurface && (gi.world || m.emissionVaries || m.emission > 0 || driven(m, 'emission'))) ||
         (copies && nodes.some(n => n?.instances?.some(r => r?.albedoSurface || r?.emission > 0)))

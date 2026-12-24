@@ -15,6 +15,7 @@ import { EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
 import { GI_MODE, guideView } from './gi-shaders.js'
 import { OwnPrograms } from './own-programs.js'
 import { hasRayShape } from './ray-shapes.js'
+import { KeptMeans } from './still-surfaces.js'
 import { BODIES_PER_ROW, BODY_TEXELS, NODES_PER_ROW, WorldBodies } from './world-bodies.js'
 import { LoopBoxes, WorldGrid } from './world-grid.js'
 import {
@@ -99,8 +100,9 @@ export class WorldLight {
    *   place, the names of its textures, and its passes
    * @param {boolean} withPicture - Whether light from close by comes from the picture
    * @param {number} generation - Keeps the names of its programs apart from those of others
+   * @param {import('./still-surfaces.js').StillSurfaces|null} [still] - Knows the textures that cannot have changed
    */
-  constructor(backend, shaderLang, guide, withPicture, generation) {
+  constructor(backend, shaderLang, guide, withPicture, generation, still = null) {
     this.backend = backend
     this._shaderLang = shaderLang
     this._names = {
@@ -121,6 +123,7 @@ export class WorldLight {
     this._textures = new Map()
     this._surfaces = []
     this._meanOf = surface => this._columnOf(surface)
+    this._means = new KeptMeans(still)
     this._emitters = new Float32Array(MAX_EMITTERS * EMITTER_ROWS * 4)
     this._emitterCount = 0
     /** Whether something can change that no number here shows, such as a texture. */
@@ -302,8 +305,8 @@ export class WorldLight {
     this.backend.uploadDataTexture(EMITTERS, this._emitters, MAX_EMITTERS, EMITTER_ROWS)
 
     const { inputs } = this.tracePass
-    if (this._surfaces.length > 0) this._want(MEANS, this._surfaces.length, 1, 'rgba16f')
-    else this._drop(MEANS)
+    if (this._surfaces.length === 0) this._drop(MEANS)
+    else if (this._want(MEANS, this._surfaces.length, 1, 'rgba16f')) this._means.forget()
     inputs.u_worldMeans = this._surfaces.length > 0 ? MEANS : FALLBACK
   }
 
@@ -390,9 +393,10 @@ export class WorldLight {
   forget() {
     this._holds = false
     this._joined = false
+    this._means.forget()
   }
 
-  /** Send out the rays. The lighting of what they met follows. */
+  /** Send out the rays. The lighting of what they met follows. The mean of a texture that cannot have changed stays. */
   trace(frameState) {
     this._joined = false
     for (let i = 0; i < this._surfaces.length; i++) {
@@ -411,7 +415,7 @@ export class WorldLight {
         pass.surface = this._surfaces[i]
         pass.inputs.u_albedoTexture = `global_${pass.surface}`
       }
-      this.backend.executePass(pass, frameState)
+      if (this._means.due(i, pass.surface, UV_ONE, UV_ZERO, frameState)) this.backend.executePass(pass, frameState)
     }
     this.backend.executePass(this.tracePass, frameState)
   }

@@ -17,6 +17,7 @@ import { depthFormat } from './gbuffer.js'
 import { EmitterSet, EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
 import { GI_MODE, giCubeGatherShader, giDepthShader, giFilterShader, giGatherShader, giKeepShader, giMeanShader } from './gi-shaders.js'
 import { OwnPrograms } from './own-programs.js'
+import { KeptMeans } from './still-surfaces.js'
 import { WorldLight } from './world-light.js'
 
 /** How much wider and higher the guide is than the frame. */
@@ -98,8 +99,9 @@ export class GiRenderer {
    * @param {object} backend
    * @param {'glsl'|'wgsl'} shaderLang
    * @param {'screen'|'world'|'full'} [mode] - For the whole life of this object
+   * @param {import('./still-surfaces.js').StillSurfaces|null} [still] - Knows the textures that cannot have changed
    */
-  constructor(backend, shaderLang, mode = 'screen') {
+  constructor(backend, shaderLang, mode = 'screen', still = null) {
     this.backend = backend
     this._shaderLang = shaderLang
     this.mode = mode
@@ -131,6 +133,7 @@ export class GiRenderer {
     this._extent = 1
     this._programs = new OwnPrograms(backend)
     this._hasTables = false
+    this._means = new KeptMeans(still)
     this._intensity = 0
 
     // The view of the guide, in the form that every gi() shader reads.
@@ -209,7 +212,7 @@ export class GiRenderer {
         cubeNormal: CUBE_NORMAL,
         means: MEAN_TEXTURE,
         filterPasses: this.filterPasses
-      }, mode === 'full', generation)
+      }, mode === 'full', generation, still)
   }
 
   /** Whether the light of the guide itself is gathered. */
@@ -380,22 +383,30 @@ export class GiRenderer {
     if (!this._hasTables) {
       this.backend.createTexture(MEAN_TEXTURE, { width: MAX_EMITTERS, height: 1, format: 'rgba16f', usage: ['render', 'sample', 'copySrc'] })
       this._hasTables = true
+      this._means.forget()
     }
     this.backend.uploadDataTexture(EMITTER_TEXTURE, this.emitters.data, MAX_EMITTERS, EMITTER_ROWS)
     this.world?.allocate(width, height)
   }
 
-  /** Take the mean of each emitter texture, before any lighting pass. */
+  /** Take the mean of each emitter texture, before any lighting pass. One that cannot have changed stays. */
   drawMeans(frameState) {
     const { textures, textureCount } = this.emitters
     for (let i = 0; i < textureCount; i++) {
       const { surface, uvScale, uvOffset } = textures[i]
+      if (!this._means.due(i, surface, uvScale, uvOffset, frameState)) continue
       const pass = this._meanPasses[i]
       pass.inputs.u_albedoTexture = `global_${surface}`
       pass.uniforms.u_uvScale = uvScale
       pass.uniforms.u_uvOffset = uvOffset
       this.backend.executePass(pass, frameState)
     }
+  }
+
+  /** A frame that fails can take its passes with it. */
+  forget() {
+    this._means.forget()
+    this.world?.forget()
   }
 
   /** Keep what the guide shows in one direction of a cube. */
