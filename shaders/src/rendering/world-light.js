@@ -29,8 +29,11 @@ import {
 const LOOP_TIMES = 127
 const LOOP_TIMES_OF_MANY = 31
 const MANY = 512
-/** From this square of its spread over its distance on, a patch opens into its rays. */
-const OPENS = 0.05
+/**
+ * From this square of its spread over its distance on, a patch opens into its rays. They cost
+ * most of the gather, and with a lower limit nearly every patch of a small room opens.
+ */
+const OPENS = 0.1
 /** So far above its surface a point looks out, in cells. */
 const LOOKOUT = 0.1
 

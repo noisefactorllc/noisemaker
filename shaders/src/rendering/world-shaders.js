@@ -472,7 +472,7 @@ fn worldHitLight(p: vec2i) -> vec4f {
 
 /**
  * The patches of each probe. A patch holds the light of its lit rays, in the middle of that
- * light, with an area for which worldSends() gives the probe the weight of those rays, however
+ * light, with an area for which worldPatchSends() gives the probe the weight of those rays, however
  * few of them there are. Only one that sends its light at a very flat angle gives less.
  * Lengths are in cells.
  *
@@ -528,9 +528,11 @@ fn fs_main(@builtin(position) position: vec4f) -> Patch {
   if (total <= 0.0) { return out; }
   let middle = place / total;
   let far = dot(middle, middle);
+  let spread = max(square / total - far, 0.0);
   normal = normalize(normal);
-  out.light = vec4f(light / angle, angle / max(-dot(middle, normal) * inverseSqrt(far) - angle, 0.02));
-  out.place = vec4f(middle, sqrt(max(square / total - far, 0.0)));
+  let leaves = -dot(middle, normal) * inverseSqrt(far);
+  out.light = vec4f(light / angle, angle / max(leaves * (1.0 + 4.0 * min(spread / far, 0.1) * (1.0 - leaves * leaves)) - angle, 0.02));
+  out.place = vec4f(middle, sqrt(spread));
   out.normal = vec4f(normal, f32(marks & 255));${split ? '\n  out.hidden = vec4f(hidden / angle, f32(marks >> 8));' : ''}
   return out;
 }
@@ -573,9 +575,11 @@ void main() {
   if (total <= 0.0) return;
   vec3 middle = place / total;
   float far = dot(middle, middle);
+  float spread = max(square / total - far, 0.0);
   normal = normalize(normal);
-  o_light = vec4(light / angle, angle / max(-dot(middle, normal) * inversesqrt(far) - angle, 0.02));
-  o_place = vec4(middle, sqrt(max(square / total - far, 0.0)));
+  float leaves = -dot(middle, normal) * inversesqrt(far);
+  o_light = vec4(light / angle, angle / max(leaves * (1.0 + 4.0 * min(spread / far, 0.1) * (1.0 - leaves * leaves)) - angle, 0.02));
+  o_place = vec4(middle, sqrt(spread));
   o_normal = vec4(normal, float(marks & 255));${split ? '\n  o_hidden = vec4(hidden / angle, float(marks >> 8));' : ''}
 }
 `
@@ -641,6 +645,25 @@ float worldSends(vec3 to, vec3 normal, vec3 face, float area) {
   return up * leaves / square * area / (square + area);
 }
 
+// The same for a whole patch. spread: how far it reaches around its middle, squared. What lies
+// beside the middle is nearer or farther, and higher or lower above the horizon of the point. So
+// up is the mean over an even round patch, to the second order. rim: from so far below the horizon
+// to so far above it, only a part of the patch is in sight.
+float worldPatchSends(vec3 to, vec3 normal, vec3 face, float area, float spread) {
+  float leaves = -dot(to, face);
+  if (leaves <= 0.0) return 0.0;
+  float square = dot(to, to);
+  float near = inversesqrt(square);
+  leaves *= near;
+  float wide = spread / square;
+  float alike = dot(normal, face);
+  float up = dot(to, normal) * near * (1.0 + wide * (4.0 - 6.0 * leaves * leaves)) - 2.0 * wide * leaves * alike;
+  float rim = sqrt(1.5 * wide * max(1.0 - alike * alike, 0.0));
+  if (up <= -rim) return 0.0;
+  if (up < rim) up = (up + rim) * (up + rim) / (4.0 * rim);
+  return up * leaves * area / (square + area);
+}
+
 // The light that the hits of one probe send to a point. from: the way from the point to the probe.
 vec3 worldLight(ivec2 tile, vec3 from, vec3 normal, int turn) {
   vec3 light = vec3(0.0);
@@ -656,7 +679,7 @@ vec3 worldLight(ivec2 tile, vec3 from, vec3 normal, int turn) {
     if (place.w * place.w <= u_worldRead.x * square) {${split ? `
       // What the picture shows within its reach comes from there.
       if (square < u_worldRead.z) sent.rgb = texelFetch(u_patchHidden, texel, 0).rgb;` : ''}
-      light += sent.rgb * worldSends(to, normal, leaving.xyz, sent.a * dot(place.xyz, place.xyz));
+      light += sent.rgb * worldPatchSends(to, normal, leaving.xyz, sent.a * dot(place.xyz, place.xyz), place.w * place.w);
       continue;
     }
     // From close by its middle does not stand for a patch, so its rays count one by one: some of
@@ -782,6 +805,21 @@ fn worldSends(to: vec3f, normal: vec3f, face: vec3f, area: f32) -> f32 {
   return up * leaves / square * area / (square + area);
 }
 
+fn worldPatchSends(to: vec3f, normal: vec3f, face: vec3f, area: f32, spread: f32) -> f32 {
+  var leaves = -dot(to, face);
+  if (leaves <= 0.0) { return 0.0; }
+  let square = dot(to, to);
+  let near = inverseSqrt(square);
+  leaves *= near;
+  let wide = spread / square;
+  let alike = dot(normal, face);
+  var up = dot(to, normal) * near * (1.0 + wide * (4.0 - 6.0 * leaves * leaves)) - 2.0 * wide * leaves * alike;
+  let rim = sqrt(1.5 * wide * max(1.0 - alike * alike, 0.0));
+  if (up <= -rim) { return 0.0; }
+  if (up < rim) { up = (up + rim) * (up + rim) / (4.0 * rim); }
+  return up * leaves * area / (square + area);
+}
+
 fn worldLight(tile: vec2i, start: vec3f, normal: vec3f, turn: i32) -> vec3f {
   var light = vec3f(0.0);
   for (var i = 0; i < ${PATCH_TILE * PATCH_TILE}; i++) {
@@ -796,7 +834,7 @@ fn worldLight(tile: vec2i, start: vec3f, normal: vec3f, turn: i32) -> vec3f {
     if (place.w * place.w <= gi.u_worldRead.x * square) {
       var color = sent.rgb;${split ? `
       if (square < gi.u_worldRead.z) { color = textureLoad(u_patchHidden, texel, 0).rgb; }` : ''}
-      light += color * worldSends(to, normal, leaving.xyz, sent.a * dot(place.xyz, place.xyz));
+      light += color * worldPatchSends(to, normal, leaving.xyz, sent.a * dot(place.xyz, place.xyz), place.w * place.w);
       continue;
     }
 ${split ? `    let marks = i32(leaving.w) | (i32(textureLoad(u_patchHidden, texel, 0).w) << 8u);

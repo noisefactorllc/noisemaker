@@ -216,8 +216,10 @@ const VIEWS = {
     'bodies with few sides': [eye(45, [0.5, 3, 6.5], [0, 0.6, 0]), sun([0.6, -1, -0.5]), box('ground', [10, 0.1, 10], [0, -0.05, 0]),
         `mesh("cone", id: "pyramid", radius: 1.4, height: 1.6, segments: 6, pos: [-1.8, 0.8, 0])${paint(RED)}`, `mesh("icosphere", id: "rock", radius: 1, subdivisions: 1, pos: [1.3, 0.7, 0.4])${paint()}`,
         `mesh("cylinder", id: "post", radius: 0.5, height: 2.4, segments: 4, pos: [0, 1.2, -1.8])${paint(GREEN)}`],
+    // The plane of the ramp goes through the middle of the strip. So half of the strip stands below the horizon of each of its points.
+    'a ramp whose horizon cuts the lit strip': [eye(42, [-0.9, 2.6, 0.4], [1.9, 1.75, 0]), sun([0.25, -1, 0.1], 60), ROOM.slice(0, 7), box('ramp', [3.2, 0.1, 3.4], [1.925, 1.8, 0], undefined, ', rot: [0, 0, 30]')],
     // Two towers far away stretch the grid. The probes stand 6 units apart, and a table and a shelf lie between them.
-    // When no patch opens, the light here is 12 percent too low and its middle error 30 percent.
+    // When no patch opens into its rays, the light here is far off.
     'a hall of 60 units with things between its probes': [eye(55, [6, 3, 9], [-1, 0.8, -1]), sun([0.4, -1, -0.3]), box('floor', [60, 0.2, 60], [0, -0.1, 0]), box('tower-a', [6, 20, 6], [-24, 10, -24]), box('tower-b', [6, 12, 6], [24, 6, 22], RED), box('wall', [9, 3, 0.3], [0, 1.5, -5], RED),
         box('top', [3, 0.12, 1.6], [0, 1, 0]), box('leg-a', [0.15, 0.94, 1.4], [-1.4, 0.47, 0]), box('leg-b', [0.15, 0.94, 1.4], [1.4, 0.47, 0]),
         box('shelf-back', [2.4, 2.4, 0.1], [-3, 1.2, -3]), box('shelf-a', [2.4, 0.1, 0.8], [-3, 0.1, -2.55]), box('shelf-b', [2.4, 0.1, 0.8], [-3, 1.2, -2.55]), box('shelf-c', [2.4, 0.1, 0.8], [-3, 2.35, -2.55]), box('shelf-l', [0.1, 2.4, 0.8], [-4.2, 1.2, -2.55]), box('shelf-r', [0.1, 2.4, 0.8], [-1.8, 1.2, -2.55]), ball('globe', 0.4, [2.6, 0.4, -1.4], BLUE)],
@@ -458,7 +460,7 @@ await withScenePage(async ({ render, cubemap, problems, page, textures }) => {
                 await check(`${backend}: light with "${mode}" in ${name}`, async () => {
                     const dsl = program([`gi(mode: "${mode}")`, scene], ambientOf(name))
                     const images = await draw(dsl, GUIDE)
-                    const places = guidePlaces(images)
+                    const places = guidePlaces(images).filter(({ normal }) => !name.includes('a ramp') || Math.abs(normal[1] - Math.cos(Math.PI / 6)) < 0.05)
                     const result = compare(images[0], places, expectedAt(name, dsl, places))
                     if (name.includes('60 units')) {
                         assert.ok(gridOf(dsl).step > 5, `the probes stand ${gridOf(dsl).step} apart`)
@@ -480,7 +482,9 @@ await withScenePage(async ({ render, cubemap, problems, page, textures }) => {
                         text += `, near an edge ${percent(close)} of ${near.length} places within 10%`
                         assert.ok(near.length > 60 && (mode === 'full' || close > 0.45), text)
                     }
-                    assert.ok(result.count > 250 && Math.abs(result.ratio - 1) < 0.1 && result.median < 0.2 && result.close > 0.6 && dark < 3, text)
+                    // Such flat light is weak, and the rays of a probe meet its source at few places.
+                    const [error, share] = name.includes('a ramp') ? [0.45, 0.3] : [0.2, 0.6]
+                    assert.ok(result.count > 250 && Math.abs(result.ratio - 1) < 0.1 && result.median < error && result.close > share && dark < 3, text)
                     return text
                 })
             }
