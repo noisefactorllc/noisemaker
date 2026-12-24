@@ -159,7 +159,8 @@ export function buildTilingCheckDsl(effectId, instance) {
         if (is3dConsumerDef(instance)) {
             return `search synth3d, filter3d, render\nnoise3d(volumeSize: x32).${func}().renderLit3d().write(o0)\nrender(o0)`
         }
-        return `search synth3d, render\n${func}(volumeSize: x32).renderLit3d().write(o0)\nrender(o0)`
+        const size = Object.hasOwn(ownProp(instance, 'globals') ?? {}, 'volumeSize') ? 'volumeSize: x32' : ''
+        return `search ${ns}, render\n${func}(${size}).renderLit3d().write(o0)\nrender(o0)`
     }
     if (is3dConsumerDef(instance)) {
         if (ns === 'render') {
