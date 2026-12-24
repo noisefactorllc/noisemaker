@@ -69,16 +69,6 @@ export function mergedDeliveryReference(repo, candidate = 'HEAD', runCreatedAt) 
     assert.fail('No prior merged 2.x release, fetch the complete release history')
 }
 
-export function verifyMergedDeliveryReference(repo, pinned, candidate = 'HEAD', runCreatedAt) {
-    if (!pinned || typeof pinned !== 'object' || Array.isArray(pinned)) {
-        throw new TypeError('verifyMergedDeliveryReference requires a plain pinned object')
-    }
-    const reference = mergedDeliveryReference(repo, candidate, runCreatedAt)
-    assert.equal(ownProp(pinned, 'version'), reference.version, 'The delivery reference must equal the newest prior merged 2.x release')
-    assert.equal(ownProp(pinned, 'source'), reference.source, 'The delivery reference must equal the immutable release tag source')
-    return reference
-}
-
 /** Verify the immutable 2.x release. */
 export async function fetchDeliveryReference(destination, options) {
     if (typeof destination !== 'string' || !destination.trim() || destination.includes('\0')) {
