@@ -109,6 +109,9 @@ export class StillSurfaces {
 
   /**
    * A number that stays only as long as a surface cannot have changed.
+   *
+   * One that may change because of the way it is drawn is not looked at again until the graph is
+   * another one. That can cost a gain, never a right color.
    * @param {string} name - `o0` to `o7`
    * @returns {number} 0 for a surface that may change in every frame
    */
