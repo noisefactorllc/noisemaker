@@ -120,7 +120,7 @@ async function webgl2() {
     const openings = () => {
         let count = 0
         let now = 'nothing yet'
-        for (const [name, _target, framebuffer] of calls) if (name === 'bindFramebuffer') {
+        for (const [name, , framebuffer] of calls) if (name === 'bindFramebuffer') {
             if (framebuffer !== now && framebuffer !== null) count++
             now = framebuffer
         }
