@@ -431,6 +431,13 @@ export function validatePresentedCoverage(report, expectedIds) {
     }
 }
 
+// A new effect can belong to a collection already built into the reference core.
+export function deliveryExtensionNamespace(coreLine, effectId, introduced, referenceIds) {
+    if (coreLine !== 'reference' || !introduced.has(effectId)) return undefined
+    const namespace = effectId.split('/')[0]
+    return referenceIds.some(id => id.startsWith(namespace + '/')) ? undefined : namespace
+}
+
 /** Each supported core/effect pairing must independently cover the whole catalog. */
 export function validateDeliveryCoverage(report, expectedIds, requiredRefusals = {}, options = {}) {
     assertPlainObject(report, 'validateDeliveryCoverage report')
@@ -461,11 +468,12 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
     }
     const introduced = options.introducedEffectIds ?? report.casePolicy?.introducedEffectIds ?? []
     assert.ok(Array.isArray(introduced), 'introducedEffectIds must be an array')
-    assert.equal(new Set(introduced).size, introduced.length, 'duplicate introduced effects')
+    const introducedSet = new Set(introduced)
+    assert.equal(introducedSet.size, introduced.length, 'duplicate introduced effects')
     for (const id of introduced) {
         assert.ok(ids.includes(id) && !Object.hasOwn(movedIds, id), `${id}: invalid introduced effect`)
     }
-    const caseIds = { 'reference': ids.filter(id => !introduced.includes(id)), 'candidate': ids }
+    const caseIds = { 'reference': ids.filter(id => !introducedSet.has(id)), 'candidate': ids }
     const targetFor = (effectLine, effectId) => effectLine === 'reference' && Object.hasOwn(movedIds, effectId) ? movedIds[effectId] : effectId
     const lineIds = {
         'reference': [...caseIds['reference'].map(id => targetFor('reference', id)), ...retiredIds].sort(),
@@ -492,7 +500,7 @@ export function validateDeliveryCoverage(report, expectedIds, requiredRefusals =
         assert.ok(CATALOG_BACKENDS.includes(backend), `unknown backend ${backend}`)
         assert.equal(observation.mode, 'bundles', 'delivery observations must use bundles')
         assert.equal(observation.scenario, 'catalog', 'unexpected delivery scenario')
-        const extension = coreLine === 'reference' && introduced.includes(effectId) ? effectId.split('/')[0] : undefined
+        const extension = deliveryExtensionNamespace(coreLine, effectId, introducedSet, lineIds.reference)
         assert.equal(observation.registeredNamespace, extension, `${effectId}: wrong extension namespace`)
         const requiredRefusal = coreLine === 'reference' && effectLine === 'candidate' ? requiredRefusals[effectId] : null
         assert.equal(observation.status, requiredRefusal ? 'refused' : 'passed', `${effectId}: delivery case did not match its required outcome`)
