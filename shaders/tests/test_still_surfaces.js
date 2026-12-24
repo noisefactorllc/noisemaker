@@ -38,7 +38,8 @@ function pipeline(change = () => {}) {
     const graph = {
         programs: { pattern: { ...PATTERN }, blit: { ...BLIT } },
         passes: [
-            { id: 'pattern', program: 'pattern', inputs: {}, outputs: { color: 'node_0_out' }, uniforms: { size: 4, tilt: 0.5, color: [1, 0.5, 0] } },
+            // As the engine makes it: most fields without a value.
+            { id: 'pattern', program: 'pattern', name: 'main', nodeId: 'node_0', stepIndex: 0, blend: undefined, repeat: null, viewport: false, inputs: {}, outputs: { color: 'node_0_out' }, uniforms: { size: 4, tilt: 0.5, color: [1, 0.5, 0] } },
             { id: 'write', program: 'blit', type: 'render', inputs: { src: 'node_0_out' }, outputs: { color: 'global_o1' }, uniforms: {} },
             { id: 'present', program: 'blit', type: 'render', inputs: { src: 'scene_color' }, outputs: { color: 'global_o0' }, uniforms: {} }
         ]
@@ -131,7 +132,8 @@ test('in doubt a surface moves', () => {
         'a pass that repeats': g => { g.passes[0].repeat = 'steps' },
         'a pass that can be left out': g => { g.passes[0].conditions = { runIf: [] } },
         'a compute pass': g => { g.passes[0].type = 'compute' },
-        'points': g => { g.passes[0].drawMode = 'points' }
+        'points': g => { g.passes[0].drawMode = 'points' },
+        'a field that the engine gets one day': g => { g.passes[0].someday = 1 }
     }
     for (const [name, change] of Object.entries(doubts)) {
         const still = new StillSurfaces(pipeline(change))

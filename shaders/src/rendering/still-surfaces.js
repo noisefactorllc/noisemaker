@@ -16,10 +16,13 @@ const PICTURE = Object.freeze(['resolution', 'fullResolution', 'tileOffset', 're
 /** What follows from those. */
 const FROM_PICTURE = new Set([...PICTURE, 'aspect', 'aspectRatio', 'aspectInv', 'invFullResolution'])
 
-/** Fields of a pass that let it draw anything but one full picture from its inputs. */
-const OTHER_WAYS = Object.freeze([
-  'blend', 'conditions', 'count', 'countUniform', 'drawMode', 'inlineInputs', 'repeat', 'scopedParams',
-  'storageBuffers', 'storageTextures', 'viewport', 'workgroups'
+/**
+ * The fields of a pass that draws one full picture from its inputs. With a value in any other
+ * field, such as blend or repeat, it may do something else.
+ */
+const PLAIN_FIELDS = new Set([
+  'id', 'name', 'type', 'program', 'entryPoint', 'inputs', 'outputs', 'uniforms', 'uniformSpecs', 'uniformAliases',
+  'samplerTypes', 'drawBuffers', 'clear', 'effectKey', 'effectFunc', 'effectNamespace', 'nodeId', 'stateId', 'stepIndex'
 ])
 
 const withoutComments = text => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
@@ -169,7 +172,7 @@ export class StillSurfaces {
     const [pass] = makers
     const index = passes.indexOf(pass)
     if (index >= end || (pass.type ?? 'render') !== 'render') return null
-    if (OTHER_WAYS.some(field => pass[field] !== undefined && pass[field] !== null && pass[field] !== false)) return null
+    if (Object.keys(pass).some(field => !PLAIN_FIELDS.has(field) && pass[field] !== undefined && pass[field] !== null && pass[field] !== false)) return null
     const reads = programReads(this._graph.programs?.[pass.program])
     if (!reads) return null
     for (const name of reads) {
