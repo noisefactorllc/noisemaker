@@ -566,9 +566,10 @@ vec3 giAreaLight(vec3 point, vec3 normal) {
     if (max(radiance.r, max(radiance.g, radiance.b)) <= 0.0) continue;
     vec4 center = texelFetch(u_giEmitters, ivec2(i, 0), 0);
     float kind = center.w;
-    if (kind > 3.5) {
-      kind -= 4.0;
-      radiance *= texelFetch(u_giMeans, ivec2(i, 0), 0).rgb;
+    int column = int(kind) / 4 - 1;
+    if (column >= 0) {
+      kind -= 4.0 * float(column + 1);
+      radiance *= texelFetch(u_giMeans, ivec2(column, 0), 0).rgb;
     }
     vec3 a = vec3(color.a);
     vec3 b = a;
@@ -647,9 +648,10 @@ fn giAreaLight(point: vec3f, normal: vec3f) -> vec3f {
     if (max(radiance.r, max(radiance.g, radiance.b)) <= 0.0) { continue; }
     let center = textureLoad(u_giEmitters, vec2i(i, 0), 0);
     var kind = center.w;
-    if (kind > 3.5) {
-      kind -= 4.0;
-      radiance *= textureLoad(u_giMeans, vec2i(i, 0), 0).rgb;
+    let column = i32(kind) / 4 - 1;
+    if (column >= 0) {
+      kind -= 4.0 * f32(column + 1);
+      radiance *= textureLoad(u_giMeans, vec2i(column, 0), 0).rgb;
     }
     var a = vec3f(color.a);
     var b = a;

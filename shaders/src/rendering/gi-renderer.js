@@ -185,12 +185,12 @@ export class GiRenderer {
       keepPass('scene_gi_keep_light_pass', LIGHT_A, CUBE_LIGHT),
       keepPass('scene_gi_keep_normal_pass', GUIDE_GBUF_OUTPUTS.color1, CUBE_NORMAL)
     ]
-    this._meanPasses = Array.from({ length: MAX_EMITTERS }, (_, slot) => ({
-      id: `scene_gi_mean_pass_${slot}`,
+    this._meanPasses = Array.from({ length: MAX_EMITTERS }, (_, column) => ({
+      id: `scene_gi_mean_pass_${column}`,
       program: this._names.mean,
       inputs: { u_albedoTexture: null },
       outputs: { color: MEAN_TEXTURE },
-      viewport: { x: slot, y: 0, w: 1, h: 1 },
+      viewport: { x: column, y: 0, w: 1, h: 1 },
       clear: false,
       uniforms: { u_uvScale: null, u_uvOffset: null }
     }))
@@ -389,8 +389,8 @@ export class GiRenderer {
   drawMeans(frameState) {
     const { textures, textureCount } = this.emitters
     for (let i = 0; i < textureCount; i++) {
-      const { slot, surface, uvScale, uvOffset } = textures[i]
-      const pass = this._meanPasses[slot]
+      const { surface, uvScale, uvOffset } = textures[i]
+      const pass = this._meanPasses[i]
       pass.inputs.u_albedoTexture = `global_${surface}`
       pass.uniforms.u_uvScale = uvScale
       pass.uniforms.u_uvOffset = uvOffset

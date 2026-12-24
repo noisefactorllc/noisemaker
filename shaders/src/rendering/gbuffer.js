@@ -943,10 +943,8 @@ void main() {
     vec3 planarV = (dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - P));
     vec3 planarF0 = mix(vec3(0.04), planarAM.rgb, planarAM.a);
     vec3 planarF = fresnelSchlick(max(dot(N, planarV), 0.0), planarF0);
-    vec2 planarEdge = min(reflectionUV, 1.0 - reflectionUV);
-    float planarEdgeFade = smoothstep(0.0, 0.025, min(planarEdge.x, planarEdge.y));
     vec3 reflection = samplePlanarReflection(reflectionUV, roughness);
-    fragColor = vec4(lit.rgb + reflection * planarF * planarEdgeFade * u_reflStrength, lit.a);
+    fragColor = vec4(lit.rgb + reflection * planarF * u_reflStrength, lit.a);
     return;
   }
   vec3 V = (dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - P));
@@ -1127,10 +1125,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     let planarV = select(normalize(params.u_cameraPos - P), params.u_orthoView, dot(params.u_orthoView, params.u_orthoView) > 0.5);
     let planarF0 = mix(vec3f(0.04), planarAM.rgb, planarAM.a);
     let planarF = fresnelSchlick(max(dot(N, planarV), 0.0), planarF0);
-    let planarEdge = min(reflectionUV, 1.0 - reflectionUV);
-    let planarEdgeFade = smoothstep(0.0, 0.025, min(planarEdge.x, planarEdge.y));
     let reflection = samplePlanarReflection(reflectionUV, roughness);
-    return vec4f(lit.rgb + reflection * planarF * planarEdgeFade * params.u_reflStrength, lit.a);
+    return vec4f(lit.rgb + reflection * planarF * params.u_reflStrength, lit.a);
   }
   let V = select(normalize(params.u_cameraPos - P), params.u_orthoView, dot(params.u_orthoView, params.u_orthoView) > 0.5);
   let R = reflect(-V, N);

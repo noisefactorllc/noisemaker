@@ -24,7 +24,7 @@ const SPHERE = 0
 const BOX = 1
 const PANEL = 2
 const RING = 3
-/** Added to the kind of an emitter whose radiance is multiplied by a texture's mean. */
+/** Added to the kind of an emitter whose radiance is multiplied by a mean: once for the first column of the means, twice for the second. */
 const TEXTURED = 4
 
 // Side of a square prism over the diameter of a cylinder with the same faces.
@@ -175,7 +175,7 @@ export class EmitterSet {
   constructor() {
     /**
      * One column for each emitter, five texels high:
-     *   0  centre relative to the origin, kind (+4 with a texture)
+     *   0  centre relative to the origin, kind (+4 for the first column of the means, +8 for the second)
      *   1  radiance, radius of a sphere
      *   2  first half axis of a box or panel, or radius vector of a ring
      *   3  second half axis, or the other radius vector
@@ -190,8 +190,8 @@ export class EmitterSet {
     this.overflow = false
     /** The mesh node and, for a copy, the instance index of each emitter. */
     this.owners = Array.from({ length: MAX_EMITTERS }, () => ({ node: null, index: -1 }))
-    /** The texture of each textured emitter: { slot, surface, uvScale, uvOffset }. */
-    this.textures = Array.from({ length: MAX_EMITTERS }, () => ({ slot: 0, surface: null, uvScale: UV_ONE, uvOffset: UV_ZERO }))
+    /** What the columns of the means are taken from: { surface, uvScale, uvOffset }. Emitters with the same texture share one. */
+    this.textures = Array.from({ length: MAX_EMITTERS }, () => ({ surface: null, uvScale: UV_ONE, uvOffset: UV_ZERO }))
     this.textureCount = 0
     /** The meshes with area lights, and the flags of the copies of each. */
     this._nodes = new Set()
@@ -360,15 +360,11 @@ export class EmitterSet {
       data[texel(1) + k] = color[k] * strength
       for (let r = 0; r < 3; r++) data[texel(r + 2) + k] = row[r][k]
     }
-    data[texel(0) + 3] = form + (textured ? TEXTURED : 0)
+    const column = !textured ? -1 : this._columnOf(surface,
+      vector(own(record, 'uvScale') ?? material.uvScale, 2, UV_ONE),
+      vector(own(record, 'uvOffset') ?? material.uvOffset, 2, UV_ZERO))
+    data[texel(0) + 3] = form + TEXTURED * (column + 1)
     data[texel(1) + 3] = form === SPHERE ? row[0][0] : 0
-    if (textured) {
-      const entry = this.textures[this.textureCount++]
-      entry.slot = slot
-      entry.surface = surface
-      entry.uvScale = vector(own(record, 'uvScale') ?? material.uvScale, 2, UV_ONE)
-      entry.uvOffset = vector(own(record, 'uvOffset') ?? material.uvOffset, 2, UV_ZERO)
-    }
     this.owners[slot].node = node
     this.owners[slot].index = index
     this.count++
@@ -379,6 +375,20 @@ export class EmitterSet {
       copies[index] = 1
     }
     this._nodes.add(node)
+  }
+
+  /** The column with the mean of a part of a texture. */
+  _columnOf(surface, uvScale, uvOffset) {
+    const alike = (a, b) => a[0] === b[0] && a[1] === b[1]
+    for (let i = 0; i < this.textureCount; i++) {
+      const entry = this.textures[i]
+      if (entry.surface === surface && alike(entry.uvScale, uvScale) && alike(entry.uvOffset, uvOffset)) return i
+    }
+    const entry = this.textures[this.textureCount]
+    entry.surface = surface
+    entry.uvScale = uvScale
+    entry.uvOffset = uvOffset
+    return this.textureCount++
   }
 
   /**

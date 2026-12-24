@@ -357,6 +357,30 @@ await withScenePage(async ({ render, cubemap, problems, page }) => {
             return `: ${means.map(mean => mean.map(v => v.toFixed(2)).join(' ')).join(', then ')}`
         })
 
+        await check(`${backend}: lamps with their own and with shared textures light as they do alone`, async () => {
+            const paper = (surface, x, z, uv = '') => `mesh("sphere", radius: 0.2, segments: 32, pos: [${x}, 0.5, ${z}]).material(surface(${surface}${uv}).emit(strength: 6))`
+            const lamps = [paper('o2', -0.8, 0.4), paper('o3', 0.1, -0.5), paper('o2', 0.9, 0.3), paper('o2', 0.2, 0.8, ', uvScale: [0.2, 1]')]
+            const before = 'gradient(type: radial, colorCount: 2, color1: [0, 0, 0], color2: [1, 0.6, 0.2]).write(o2)\ngradient(type: linear, colorCount: 2, color1: [0, 0.1, 1], color2: [0.1, 1, 0]).write(o3)\n'
+            const light = async list => (await draw(program(`${camera(EYE)}, gi(mode: "screen", radius: 0.01), ${FLOOR}, ${list.join(', ')}`, { before }), ['scene_lit_color', 'scene_gbuf_position_emission'], { effects: ['synth/gradient'] })).map(({ pixels }) => pixels)
+            const [all, positions] = await light(lamps)
+            const alone = []
+            for (const one of lamps) alone.push((await light([one]))[0])
+            const floor = points.filter(({ index }) => positions[index + 1] < 0.01)
+            let most = 0
+            for (const { index } of floor) for (let k = 0; k < 3; k++) most = Math.max(most, Math.abs(alone.reduce((sum, one) => sum + one[index + k], 0) / all[index + k] - 1))
+            assert.ok(floor.length > 100 && most < 0.05, `${floor.length} places, ${(100 * most).toFixed(2)}% apart`)
+            return `: ${(100 * most).toFixed(2)}% apart at most`
+        })
+
+        await check(`${backend}: a mirror shows the scene up to the edge of the picture`, async () => {
+            const [{ width, height, pixels }] = await draw(program('camera(fov: 60, pos: [0, 2, 0], target: [0, 1, -1]), gi(), mesh("plane", width: 400, height: 400).reflector().material(solid(color: [1, 1, 1]).pbr(metallic: 1, roughness: 0.3)), mesh("box", size: [400, 0.1, 400], pos: [0, 30, 0]).material(solid(color: [1, 1, 1]).emit(strength: 0.5))').replace('reflections: 0', 'reflections: 1'), ['scene_reflect_color'])
+            const at = (x, y) => pixels[(y * width + x) * 4]
+            const middle = at(width >> 1, 2)
+            const edge = [at(0, 2), at(width - 1, 2), at(width >> 1, 0), at(0, 0), at(width - 1, 0)]
+            assert.ok(middle > 0.4 && edge.every(v => Math.abs(v / middle - 1) < 0.05), `${edge.map(v => v.toFixed(3))} at the edge, ${middle.toFixed(3)} inside`)
+            return `: ${Math.min(...edge).toFixed(3)} at the edge, ${middle.toFixed(3)} inside`
+        })
+
         await check(`${backend}: a texture that repeats has the mean of the drawn colour`, async () => {
             const [width, height] = [4 * WIDTH, 4 * HEIGHT]
             const results = []

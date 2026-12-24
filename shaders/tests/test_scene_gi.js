@@ -344,10 +344,19 @@ test('a copy lights with the material and the side that it is drawn with', () =>
     const set = new EmitterSet().collect([node], tree.materials, [0, 0, 0])
     const row = (slot, r) => Array.from(set.data.subarray((r * MAX_EMITTERS + slot) * 4, (r * MAX_EMITTERS + slot) * 4 + 4))
     assert.deepEqual(row(0, 1).slice(0, 3), [3, 0, 0])
-    const [{ slot, surface, uvScale, uvOffset }] = set.textures
-    assert.deepEqual([slot, surface, [...uvScale], [...uvOffset]], [0, 'o2', [2, 3], [0.5, 0.25]])
+    const [{ surface, uvScale, uvOffset }] = set.textures
+    assert.deepEqual([set.textureCount, surface, [...uvScale], [...uvOffset]], [1, 'o2', [2, 3], [0.5, 0.25]])
     assert.deepEqual([0, 1, 3].map(k => Math.sign(row(k, 4)[1])), [1, -1, 1], 'the lit side')
     assert.deepEqual([0, 1, 2, 3].map(k => row(k, 0)[3]), [6, 2, 1, 2], 'a panel with a texture, a panel, both sides, a panel')
+})
+
+test('lamps with the same part of the same texture share its mean', () => {
+    const paper = (surface, uv = '') => `mesh("sphere", id: "${surface}${uv.length}").material(surface(${surface}${uv}).emit(strength: 2))`
+    const { set } = emitters(`${paper('o1')}, ${lamp('"box", id: "plain"')}, ${paper('o2')}, iterate(i: 3, ${paper('o1')}), ${paper('o1', ', uvScale: [2, 1]')}, ${paper('o1', ', uvOffset: [0, 0.5]')}, ${paper('o1', ', uvScale: [1, 1]')}`)
+    const kinds = Array.from({ length: set.count }, (_, i) => set.data[i * 4 + 3])
+    assert.deepEqual(set.textures.slice(0, set.textureCount).map(({ surface, uvScale, uvOffset }) => [surface, ...uvScale, ...uvOffset]), [['o1', 1, 1, 0, 0], ['o2', 1, 1, 0, 0], ['o1', 2, 1, 0, 0], ['o1', 1, 1, 0, 0.5]])
+    // A sphere is of kind 0 and a box of kind 1. Each column before the mean of a lamp adds 4, and its own column 4 more.
+    assert.deepEqual(kinds, [4, 1, 8, 4, 4, 4, 12, 16, 4])
 })
 
 test('emitters take their places in scene order and copies in index order', () => {

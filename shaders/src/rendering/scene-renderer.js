@@ -1331,10 +1331,9 @@ export class SceneRenderer {
     // explicit planar receiver, then uses SSR only for all other materials.
     // Keeping this in one fullscreen pass preserves WebGPU texture parity.
     //
-    // TILING: the planar half is tile-exact — the mirrored G-buffer is the
-    // matching tile of the mirrored view, so u_reflectionViewProj lands on the
-    // right texel — except for its own `planarEdgeFade`, which fades the last
-    // 2.5% of the mirrored image and now fades at tile edges too.
+    // The mirrored G-buffer covers the matching tile of the reflected view.
+    // u_reflectionViewProj lands on the same texel as in a full frame.
+    // The roughness blur can sample only within the tile.
     //
     // The SSR half cannot be tile-exact, and no projection fixes that: a ray
     // marched off the side of the tile has nothing to hit, because the geometry

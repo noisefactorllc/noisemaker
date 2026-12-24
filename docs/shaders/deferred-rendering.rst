@@ -302,7 +302,7 @@ colour.
 **Planar.** Taken when the fragment lies on the reflector plane and its normal
 agrees with the plane. The mirrored lit buffer is sampled through the reflection
 view-projection with a small cross-shaped blur whose radius grows with
-``roughness²``, then faded at the frame edge and scaled by Fresnel.
+``roughness²``, then scaled by Fresnel.
 
 **Screen-space.** A ray march along the reflection vector, but only for
 ``roughness < 0.3``. Rougher surfaces skip it. Up to 24 steps with the
