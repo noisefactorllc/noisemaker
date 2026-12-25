@@ -184,13 +184,27 @@ export function parse(tokens, options = {}) {
     }
     const eofToken = tokens[tokens.length - 1]
     const peek = () => tokens[current] ?? eofToken
+    // Calls, arrays and grouped expressions share one nesting budget with
+    // unary operators. Count open delimiters, not the intervening grammar
+    // productions, so a flat chain does not consume the budget.
+    const maxNesting = 512
+    let nesting = 0
+    function enter(token) {
+        if (++nesting > maxNesting) {
+            throw parserError('P001',
+                `Maximum nesting of ${maxNesting} exceeded at line ${token.line} col ${token.col}`, token)
+        }
+    }
     const advance = () => {
         if (current >= tokens.length) return eofToken
         const token = tokens[current++]
-        if (partLetDepth !== null) {
-            const type = token.type
-            if (type === 'LPAREN' || type === 'LBRACKET' || type === 'LBRACE') partLetDepth++
-            else if (type === 'RPAREN' || type === 'RBRACKET' || type === 'RBRACE') partLetDepth--
+        const type = token.type
+        if (type === 'LPAREN' || type === 'LBRACKET' || type === 'LBRACE') {
+            enter(token)
+            if (partLetDepth !== null) partLetDepth++
+        } else if (type === 'RPAREN' || type === 'RBRACKET' || type === 'RBRACE') {
+            nesting--
+            if (partLetDepth !== null) partLetDepth--
         }
         return token
     }
@@ -1880,13 +1894,12 @@ export function parse(tokens, options = {}) {
     }
 
     function parseUnary() {
-        if (peek().type === 'PLUS') {
-            advance()
-            return parseUnary()
-        }
-        if (peek().type === 'MINUS') {
-            advance()
+        const token = peek()
+        if (token.type === 'PLUS' || token.type === 'MINUS') {
+            enter(advance())
             const val = parseUnary()
+            nesting--
+            if (token.type === 'PLUS') return val
             if (isDeferred(val)) return {type: 'Unary', op: '-', arg: val, loc: exprLoc(val)}
             return {type: 'Number', value: -toNumber(val), loc: val.loc}
         }
