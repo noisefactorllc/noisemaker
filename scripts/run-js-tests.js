@@ -298,6 +298,7 @@ const testEntries = [
   { file: 'test/attest-shader-parity-guards.test.js', parity: false },
   { file: 'test/shader-parity-attestation-guards.test.js', parity: false },
   { file: 'test/portable-package-own-guards.test.js', parity: false },
+  { file: 'shaders/tests/test_remap_render_guards.mjs', parity: false },
 ]
 
 function formatShardValue(value) {

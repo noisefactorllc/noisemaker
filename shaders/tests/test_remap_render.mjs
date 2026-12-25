@@ -28,6 +28,7 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { reportRemapParity } from './helpers/remap-parity.mjs'
 import { PNG } from 'pngjs'
 import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.mjs'
 
@@ -328,30 +329,9 @@ try {
         }
         for (const { page } of pages.values()) await page.close()
     }
-
-    for (const c of CASES) {
-        // A case that already failed is not parity evidence, even when both
-        // backends failed it the same way: do not print a PASS line for it.
-        if (failures.includes(`WebGL2/${c.name}`) || failures.includes(`WebGPU/${c.name}`)) {
-            console.log(`SKIP parity  ${c.name}: the case failed on at least one backend`)
-            continue
-        }
-        const a = frames.WebGL2.get(c.name), b = frames.WebGPU.get(c.name)
-        if (!a || !b || a.length !== b.length || a.length === 0) continue
-        let max = 0
-        for (let i = 0; i < a.length; i++) {
-            for (let j = 0; j < a[i].length; j++) max = Math.max(max, Math.abs(a[i][j] - b[i][j]))
-        }
-        console.log(`${max === 0 ? 'PASS' : 'FAIL'} parity  ${c.name}: GLSL/WGSL maxDiff=${max}`)
-        if (max !== 0) failures.push(`parity/${c.name}`)
-    }
 } finally {
     await browser.close()
     await releaseServer()
 }
 
-if (failures.length) {
-    console.error(`\n${failures.length} failure(s): ${failures.join(', ')}`)
-    process.exit(1)
-}
-console.log(`\nsynth/remap: ${CASES.length} rendered cases on both backends; exact GLSL/WGSL parity`)
+process.exitCode = reportRemapParity(CASES, frames, failures)
