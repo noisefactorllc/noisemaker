@@ -77,6 +77,7 @@ function resolveEnum(path) {
 
 const MAX_AUTOMATION_BOUND_DEPTH = 16
 const MAX_SAMPLING_RADIUS_DEPTH = 16
+const MAX_TILES = 65536
 
 function isAutomationDescriptor(value) {
     if (!isRecord(value)) return false
@@ -819,6 +820,10 @@ export function computeClampedTileLayout(fullWidth, fullHeight, tileWidth, tileH
     }
     if (typeof overlap !== 'number' || !Number.isFinite(overlap)) {
         throw new RangeError(`computeClampedTileLayout: overlap must be a finite number (got ${formatDiagnosticValue(overlap)})`)
+    }
+    const tileCount = Math.ceil(fullWidth / tileWidth) * Math.ceil(fullHeight / tileHeight)
+    if (!Number.isSafeInteger(tileCount) || tileCount > MAX_TILES) {
+        throw new RangeError(`computeClampedTileLayout: layout exceeds ${MAX_TILES} tiles`)
     }
     const pad = Math.max(0, Math.ceil(overlap))
     const tiles = []
