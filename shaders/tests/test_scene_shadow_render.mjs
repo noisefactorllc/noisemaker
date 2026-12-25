@@ -776,10 +776,10 @@ await withScenePage(async ({ render, cubemap, page, problems }) => {
         })
 
         await check(`${backend}: a smooth volume keeps the light on the faces where its box cuts it off`, async () => {
-            // Solid everywhere, so the picture shows the box. The gradient of the noise says nothing about its faces.
+            // Solid everywhere, so the picture shows the box. This seed and scale leave no voxel empty. The gradient of the noise says nothing about its faces.
             const text = []
             for (const turned of ['', 'rot: [20, 35, 10], scale: [1.3, 0.6, 0.9]']) {
-                const solid = (shape, dir, shadow) => `search synth, synth3d\nnoise3d(seed: 1).write3d(vol0, geo0)\nscene(${DARK_ROOM}, ${cameraText(EYE)}, ${lightText(dir, shadow)}, ${FLOOR}, group(pos: [0, 1.2, 0]${turned && `, ${turned}`}, ${shape}${WHITE})).write(o0)\nrender(o0)\n`
+                const solid = (shape, dir, shadow) => `search synth, synth3d\nnoise3d(seed: 3, scale: 1).write3d(vol0, geo0)\nscene(${DARK_ROOM}, ${cameraText(EYE)}, ${lightText(dir, shadow)}, ${FLOOR}, group(pos: [0, 1.2, 0]${turned && `, ${turned}`}, ${shape}${WHITE})).write(o0)\nrender(o0)\n`
                 let [seen, lost, arriving] = [0, 0, 0]
                 for (const dir of [sunAt(50, 30), sunAt(20, 110)]) {
                     const cube = solid('mesh("box", id: "cube", size: [1.2, 1.2, 1.2])', dir, true)
