@@ -1460,10 +1460,11 @@ async function testVoxelCrossBackendParity(browser, port) {
  * target says outright which won.
  * @param {number} near - Camera near plane. 1.5 puts the volume inside it;
  *   0.01 is the control, where the volume legitimately occludes the sphere.
+ *   The seed must put the camera inside solid noise for the control to hold.
  */
 function nearPlaneVolumeScene(near) {
   return `search synth3d
-noise3d(speed: 0, seed: 4, scale: 3).write3d(vol0, geo0)
+noise3d(speed: 0, seed: 1, scale: 3).write3d(vol0, geo0)
 scene(
   background: [0.02, 0.02, 0.03],
   ambient: 0.25,
