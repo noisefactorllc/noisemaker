@@ -687,6 +687,12 @@ export function validate(ast, options = {}) {
     // The top-level statement being compiled, for "declared before use".
     let statementIndex = 0
     const partStack = []
+    // Depth protects the call stack; a separate program-wide budget covers
+    // repeated sibling uses even when the declaration graph is acyclic.
+    const maxPartDepth = 128
+    const maxPartExpansions = 4096
+    let partExpansions = 0
+    const partLimitReached = Symbol('part limit')
 
     function topLevelLetNames(decl) {
         const body = Array.isArray(decl?.body) ? decl.body : []
@@ -744,6 +750,13 @@ export function validate(ast, options = {}) {
     // the use is written, the part's lets declared, and the key scope, seed
     // scope and occurrence names of the part body in place.
     function withPart(decl, use, useKey, body) {
+        if (partStack.length >= maxPartDepth || partExpansions >= maxPartExpansions) {
+            pushDiag('S012', use, partStack.length >= maxPartDepth
+                ? `Part nesting exceeds maximum depth of ${maxPartDepth}`
+                : `Part expansion limit of ${maxPartExpansions} exceeded`)
+            throw partLimitReached
+        }
+        partExpansions++
         let ownSeed = null
         const seedNode = use.kwargs?._seed
         if (seedNode !== undefined) {
@@ -3912,8 +3925,14 @@ export function validate(ast, options = {}) {
         statementIndex = index
         declareCamerasBefore(index)
         declareVarsBefore(index)
-        const compiled = compileStmt(statements[index])
-        if (compiled) plans.push(compiled)
+        try {
+            const compiled = compileStmt(statements[index])
+            if (compiled) plans.push(compiled)
+        } catch (error) {
+            if (error !== partLimitReached) throw error
+            // Stop the entire expansion, not just the innermost use.
+            break
+        }
     }
     declareCamerasBefore(Infinity)
     declareVarsBefore(Infinity)
