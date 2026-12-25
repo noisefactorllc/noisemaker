@@ -546,6 +546,14 @@ function crc32(bytes) {
 // 1032 bytes for each compressed byte (zlib's technical details). A declared
 // size beyond that cannot come from the stored data.
 const DEFLATE_MAX_RATIO = 1032
+const MAX_ZIP_ENTRIES = 4096
+const MAX_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
+
+function archiveLimit(options, key, maximum) {
+    const value = ownProp(options, key)
+    if (value === undefined) return maximum
+    return Number.isSafeInteger(value) && value >= 0 ? Math.min(value, maximum) : null
+}
 
 // Inflate raw deflate data, reading no more than `size` bytes of output. A
 // damaged stream gives null, as a wrong size does. The output grows as the
@@ -591,9 +599,10 @@ async function inflate(data, size) {
  * archiver's .DS_Store and __MACOSX entries. Zero bytes after the end record,
  * which some archivers add as padding, are allowed.
  * @param {Uint8Array|ArrayBuffer} bytes
+ * @param {{maxEntries?: number, maxUncompressedBytes?: number}} [options] Hosts can lower either archive limit.
  * @returns {Promise<{files: Map<string, Uint8Array>|null, diagnostics: Array}>}
  */
-export async function fileMapFromZip(bytes) {
+export async function fileMapFromZip(bytes, options = {}) {
     const data = bytes instanceof Uint8Array ? bytes : (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null)
     const refuse = (code, path, message) => ({ files: null, diagnostics: [diagnostic(code, path, message)] })
     if (!data) return refuse('not-an-archive', '', 'a ZIP archive is bytes (a Uint8Array or an ArrayBuffer)')
@@ -628,6 +637,11 @@ export async function fileMapFromZip(bytes) {
     if (disk !== 0 || centralDisk !== 0 || diskEntries !== entries) {
         return refuse('unsupported-archive', '', 'multi-disk archives are not read')
     }
+    const maxEntries = archiveLimit(options, 'maxEntries', MAX_ZIP_ENTRIES)
+    const maxBytes = archiveLimit(options, 'maxUncompressedBytes', MAX_UNCOMPRESSED_BYTES)
+    if (maxEntries === null || maxBytes === null) return refuse('damaged-archive', '', 'archive limits must be non-negative safe integers')
+    if (entries > maxEntries) return refuse('damaged-archive', '', `archive exceeds the entry limit of ${maxEntries}`)
+    const tooLarge = name => refuse('damaged-archive', name, `archive exceeds the uncompressed size limit of ${maxBytes} bytes`)
     const centralEnd = centralOffset + centralSize
     if (centralEnd > eocd) return refuse('damaged-archive', '', 'the central directory lies outside the archive')
 
@@ -635,6 +649,7 @@ export async function fileMapFromZip(bytes) {
     // is inflated from an archive that a later record refuses.
     const names = new TextDecoder('utf-8', { fatal: true })
     const records = []
+    let declaredBytes = 0
     let offset = centralOffset
     for (let index = 0; index < entries; index++) {
         if (offset + 46 > centralEnd || u32(offset) !== CENTRAL) return refuse('damaged-archive', '', `central directory entry ${index} is damaged`)
@@ -665,6 +680,8 @@ export async function fileMapFromZip(bytes) {
         if (flags & 0x1) return refuse('encrypted-entry', name, `${name} is encrypted`)
         if ((madeBy === 3 || madeBy === 19) && (external >>> 16 & S_IFMT) === S_IFLNK) return refuse('link-entry', name, `${name} is a link, not a file`)
         if (name.endsWith('/')) continue
+        declaredBytes += size
+        if (declaredBytes > maxBytes) return tooLarge(name)
         if (method !== STORED && method !== DEFLATED) return refuse('unsupported-compression', name, `${name} uses compression method ${method}; only stored and deflated entries are read`)
         if (localOffset + 30 > centralOffset || u32(localOffset) !== LOCAL) return refuse('damaged-archive', name, `the local header of ${name} is damaged`)
         // The local header must name the same file with the same method, so
@@ -693,10 +710,13 @@ export async function fileMapFromZip(bytes) {
     }
 
     const files = new Map()
+    let extractedBytes = 0
     for (const { name, method, crc, compressedSize, size, start } of records) {
         const raw = data.subarray(start, start + compressedSize)
         const content = method === STORED ? (compressedSize === size ? new Uint8Array(raw) : null) : await inflate(raw, size)
         if (!content || crc32(content) !== crc) return refuse('damaged-archive', name, `${name} does not match its recorded size and CRC-32`)
+        extractedBytes += content.byteLength
+        if (extractedBytes > maxBytes) return tooLarge(name)
         if (files.has(name)) return refuse('duplicate-path', name, `the archive holds ${name} twice`)
         files.set(name, content)
     }

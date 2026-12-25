@@ -13,6 +13,7 @@ import { normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
 import { validateDeclaredIncludes } from '../src/portable/includes.js'
 import { instantiatePortableEffect } from '../src/portable/instantiate.js'
 import { fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles, readFileMap } from '../src/portable/package.js'
+import { readPortable } from '../src/portable/workspace.js'
 import { readPackage } from '../../demo/shaders/lib/portable-host.js'
 
 const { INERT_PASS_KEYS, PASS_KEYS, RESOURCE_FORMS } = grammar
@@ -116,6 +117,79 @@ async function zip(entries, options = {}) {
     for (const part of all) { out.set(part, at); at += part.length }
     return out
 }
+
+test('package limits reject oversized declarations before inflation', async t => {
+    // Only the central directory declares large sizes. No large payload is created.
+    const bytes = await zip(['a', 'b'].map(name => ({ name, size: 1024 ** 3 })))
+    const inflate = t.mock.method(globalThis, 'DecompressionStream', function () {
+        assert.fail('unexpected inflate')
+    })
+    const before = process.memoryUsage.rss()
+    const result = await fileMapFromZip(bytes, { maxUncompressedBytes: 2 * 1024 ** 3 })
+    const growth = process.memoryUsage.rss() - before
+    assert.equal(result.files, null)
+    assert.equal(result.diagnostics[0].code, 'damaged-archive')
+    assert.match(result.diagnostics[0].message, /uncompressed size limit/)
+    assert.equal(inflate.mock.callCount(), 0)
+    assert.ok(growth < 8 * 1024 ** 2, 'unexpected RSS growth')
+    t.diagnostic('RSS change in bytes: ' + growth)
+})
+
+test('package limits count every record and cannot be raised', async () => {
+    const entries = Array.from({ length: 4097 }, (_, i) => ({ name: String(i), method: 0 }))
+    const bytes = await zip(entries)
+    for (const limits of [undefined, { maxEntries: entries.length }]) {
+        const result = await fileMapFromZip(bytes, limits)
+        assert.equal(result.files, null)
+        assert.equal(result.diagnostics[0].code, 'damaged-archive')
+        assert.match(result.diagnostics[0].message, /entry limit/)
+    }
+})
+
+test('package limits reject invalid host values and honor zero', async () => {
+    const bytes = await zip([{ name: 'a', method: 0, content: 'x' }])
+    for (const key of ['maxEntries', 'maxUncompressedBytes']) {
+        for (const value of [0, -1, 0.5, NaN, Infinity, '1']) {
+            const result = await fileMapFromZip(bytes, { [key]: value })
+            assert.equal(result.files, null)
+            assert.equal(result.diagnostics[0].code, 'damaged-archive')
+        }
+    }
+})
+
+test('package limits check the whole directory before reading the first file', async t => {
+    const bytes = await zip([{ name: 'definition.json', content: '{}' }, { name: 'a', method: 0, content: 'x' }])
+    const exact = await fileMapFromZip(bytes, { maxEntries: 2, maxUncompressedBytes: 3 })
+    assert.equal(exact.files.size, 2)
+    const inflate = t.mock.method(globalThis, 'DecompressionStream', function () {
+        assert.fail('unexpected inflate')
+    })
+    for (const limits of [{ maxEntries: 1 }, { maxUncompressedBytes: 2 }]) {
+        const result = await fileMapFromZip(bytes, limits)
+        assert.equal(result.files, null)
+        assert.equal(result.diagnostics[0].code, 'damaged-archive')
+        await assert.rejects(readPortable(bytes, limits), { code: 'damaged-archive' })
+    }
+    assert.equal(inflate.mock.callCount(), 0)
+})
+
+test('package limits bound shared include depth and preserve cycle and duplicate diagnostics', () => {
+    function chain(depth, end = '', repeat = false) {
+        const includes = Array.from({ length: depth }, (_, i) => 'shared/' + i + '.glsl')
+        const include = path => '#include "' + path + '"\n'
+        const map = files({
+            'definition.json': v2('nested', undefined, { includes: [...includes].sort() }),
+            'glsl/main.glsl': FRAGMENT.replace('void main', include(includes[0]).repeat(repeat ? 2 : 1) + 'void main')
+        })
+        includes.forEach((path, i) => map.set(path, i + 1 < depth ? include(includes[i + 1]) : end))
+        return loadPortablePackage(map)
+    }
+    const boundary = chain(128)
+    assert.ok(boundary.definition, JSON.stringify(boundary.diagnostics.slice(0, 3)))
+    refused(chain(128, '#include "shared/0.glsl"\n'), 'include-cycle')
+    refused(chain(1, '', true), 'duplicate-include')
+    refused(chain(3500), 'include-depth', 'shared/127.glsl')
+})
 
 test('package paths are relative and normal: traversal, absolute paths and control characters are refused', () => {
     assert.equal(normalizePackagePath('glsl/main.glsl'), 'glsl/main.glsl')

@@ -9,6 +9,7 @@
 export const SHARED_DIRECTORY = 'shared/'
 export const INCLUDE_DIGEST_DOMAIN = 'nm-include-v1\0'
 
+const MAX_INCLUDE_DEPTH = 128
 const INCLUDE_LINE_RE = /^[ \t]*#include[ \t]+"(shared\/[^"]+)"[ \t]*$/
 const ANY_INCLUDE_START_RE = /^[ \t]*#[ \t]*include(?:\b|[^A-Za-z0-9_]|$)/
 const GLSL_VERSION_RE = /^[ \t]*#[ \t]*version(?:\b|$)/
@@ -371,6 +372,15 @@ export function resolveStageIncludes(options = {}) {
                     'duplicate-include',
                     currentPath,
                     `${currentPath}:${line.lineNumber}: ${target} is included more than once in ${stagePath}`,
+                ))
+                continue
+            }
+            // The stack starts with the stage, so its length is the depth of the next include.
+            if (stack.length > MAX_INCLUDE_DEPTH) {
+                diagnostics.push(diagnostic(
+                    'include-depth',
+                    currentPath,
+                    `${currentPath}:${line.lineNumber}: ${target} exceeds the include depth limit of ${MAX_INCLUDE_DEPTH}`,
                 ))
                 continue
             }

@@ -805,9 +805,10 @@ function listZipRootEntries(bytes) {
 
 /**
  * Read a packed archive as either a workspace (versions 1 or 2) or a bare
- * single-effect package (never wrapping implicitly).
+ * single-effect package (never wrapping implicitly). For a bare effect,
+ * options can lower the archive limits accepted by fileMapFromZip.
  */
-export async function readPortable(packed) {
+export async function readPortable(packed, options = {}) {
     const bytes = toInputBytes(packed)
     const root = listZipRootEntries(bytes)
     if (!root.ok) {
@@ -830,7 +831,7 @@ export async function readPortable(packed) {
         return { kind: 'workspace', workspace: unpackWorkspace(bytes) }
     }
     if (hasEffect) {
-        const zip = await fileMapFromZip(bytes)
+        const zip = await fileMapFromZip(bytes, options)
         if (!zip.files) {
             const first = zip.diagnostics[0]
             const error = new TypeError(first ? first.message : 'failed to read single-effect archive')
