@@ -8,7 +8,7 @@
 // host engine; call validateComposition or checkComposition for those checks.
 
 import { compareUtf8Bytes, sha256Hex, SHARED_DIRECTORY } from './includes.js'
-import { fileMapFromZip, loadPortablePackage, packageFiles } from './package.js'
+import { archiveLimits, fileMapFromZip, loadPortablePackage, packageFiles } from './package.js'
 
 const FORMAT = 'noisefactor-workspace'
 const MANIFEST = 'workspace.json'
@@ -653,7 +653,7 @@ function bytesEqual(a, b) {
     return true
 }
 
-export function unpackWorkspace(packed) {
+export function unpackWorkspace(packed, options = {}) {
     const bytes = toInputBytes(packed)
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     const endAt = bytes.length - 22
@@ -665,6 +665,9 @@ export function unpackWorkspace(packed) {
     const diskCount = view.getUint16(endAt + 8, true)
     const count = view.getUint16(endAt + 10, true)
     fail(diskCount === count, 'packed workspace has mismatched directory entry counts')
+    const { maxBytes, error } = archiveLimits(options, count)
+    fail(!error, error, 'damaged-archive')
+    let declaredBytes = 0
     const directorySize = view.getUint32(endAt + 12, true)
     const directoryStart = view.getUint32(endAt + 16, true)
     fail(directoryStart + directorySize === endAt, 'packed workspace has out-of-bounds directory')
@@ -681,6 +684,8 @@ export function unpackWorkspace(packed) {
         const size = view.getUint32(at + 20, true)
         const uncompressedSize = view.getUint32(at + 24, true)
         fail(uncompressedSize === size, 'packed workspace entry has mismatched sizes')
+        declaredBytes += size
+        fail(declaredBytes <= maxBytes, `archive exceeds the uncompressed size limit of ${maxBytes} bytes`, 'damaged-archive')
         const nameLength = view.getUint16(at + 28, true)
         const extraLength = view.getUint16(at + 30, true)
         const commentLength = view.getUint16(at + 32, true)
@@ -704,13 +709,17 @@ export function unpackWorkspace(packed) {
         fail(start + size <= directoryStart, `packed workspace entry ${entry} is damaged`)
         const localName = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(local + 30, local + 30 + localNameLength))
         fail(localName === entry, `packed workspace entry ${entry} has mismatched local filename`)
-        const data = bytes.slice(start, start + size)
-        fail(data.length === size && crc32(data) === crc, `packed workspace entry ${entry} fails its checksum`)
         fail(!entries.has(entry), `packed workspace repeats ${entry}`)
-        entries.set(entry, data)
+        entries.set(entry, { start, size, crc })
     }
     fail(at === directoryEnd, 'packed workspace has a damaged directory')
     fail(entries.has(MANIFEST), `packed workspace has no ${MANIFEST}`)
+    // Check the complete directory before copying any stored payload.
+    for (const [entry, { start, size, crc }] of entries) {
+        const data = bytes.slice(start, start + size)
+        fail(data.length === size && crc32(data) === crc, `packed workspace entry ${entry} fails its checksum`)
+        entries.set(entry, data)
+    }
     let workspace
     try {
         workspace = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(entries.get(MANIFEST)))
@@ -794,7 +803,9 @@ function listZipRootEntries(bytes) {
         const nextOffset = offset + 46 + nameLength + extraLength + commentLength
         if (nextOffset > centralEnd) return { ok: false }
         try {
-            names.add(decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength)))
+            // Keep only the routing markers before the format-specific limit checks.
+            const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength))
+            if (name === MANIFEST || name === EFFECT_MANIFEST) names.add(name)
         } catch {
             return { ok: false }
         }
@@ -805,15 +816,15 @@ function listZipRootEntries(bytes) {
 
 /**
  * Read a packed archive as either a workspace (versions 1 or 2) or a bare
- * single-effect package (never wrapping implicitly). For a bare effect,
- * options can lower the archive limits accepted by fileMapFromZip.
+ * single-effect package (never wrapping implicitly). Hosts can lower the
+ * archive limits for either format.
  */
 export async function readPortable(packed, options = {}) {
     const bytes = toInputBytes(packed)
     const root = listZipRootEntries(bytes)
     if (!root.ok) {
         // Defer to unpackWorkspace so its diagnostic message matches existing behavior.
-        unpackWorkspace(bytes)
+        unpackWorkspace(bytes, options)
     }
     const hasWorkspace = root.names.has(MANIFEST)
     const hasEffect = root.names.has(EFFECT_MANIFEST)
@@ -828,7 +839,7 @@ export async function readPortable(packed, options = {}) {
         throw error
     }
     if (hasWorkspace) {
-        return { kind: 'workspace', workspace: unpackWorkspace(bytes) }
+        return { kind: 'workspace', workspace: unpackWorkspace(bytes, options) }
     }
     if (hasEffect) {
         const zip = await fileMapFromZip(bytes, options)

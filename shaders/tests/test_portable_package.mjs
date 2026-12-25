@@ -13,7 +13,7 @@ import { normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
 import { validateDeclaredIncludes } from '../src/portable/includes.js'
 import { instantiatePortableEffect } from '../src/portable/instantiate.js'
 import { fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles, readFileMap } from '../src/portable/package.js'
-import { readPortable } from '../src/portable/workspace.js'
+import { packWorkspace, readPortable, unpackWorkspace } from '../src/portable/workspace.js'
 import { readPackage } from '../../demo/shaders/lib/portable-host.js'
 
 const { INERT_PASS_KEYS, PASS_KEYS, RESOURCE_FORMS } = grammar
@@ -168,9 +168,58 @@ test('package limits check the whole directory before reading the first file', a
         const result = await fileMapFromZip(bytes, limits)
         assert.equal(result.files, null)
         assert.equal(result.diagnostics[0].code, 'damaged-archive')
-        await assert.rejects(readPortable(bytes, limits), { code: 'damaged-archive' })
+        await assert.rejects(readPortable(bytes, limits), {
+            code: 'damaged-archive', diagnostics: result.diagnostics,
+        })
     }
     assert.equal(inflate.mock.callCount(), 0)
+})
+
+test('workspace limits include the manifest and accept an exact fit', async () => {
+    const source = JSON.parse(fs.readFileSync(new URL('../portable/fixtures/two-effect-workspace.json', import.meta.url), 'utf8'))
+    const bytes = packWorkspace(source)
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const maxEntries = view.getUint16(bytes.length - 12, true)
+    let at = view.getUint32(bytes.length - 6, true)
+    let maxUncompressedBytes = 0
+    for (let i = 0; i < maxEntries; i++) {
+        maxUncompressedBytes += view.getUint32(at + 24, true)
+        at += 46 + view.getUint16(at + 28, true)
+    }
+    const exact = { maxEntries, maxUncompressedBytes }
+    assert.deepEqual((await readPortable(bytes, exact)).workspace, source)
+    assert.deepEqual(unpackWorkspace(bytes, exact), source)
+    for (const key of Object.keys(exact)) {
+        for (const value of [exact[key] - 1, 0, -1, 0.5, Infinity, '1']) {
+            const limits = { [key]: value }
+            await assert.rejects(readPortable(bytes, limits), { code: 'damaged-archive' })
+            assert.throws(() => unpackWorkspace(bytes, limits), { code: 'damaged-archive' })
+        }
+    }
+})
+
+test('workspace limits reject a late size excess before copying any entry', async t => {
+    const bytes = await zip([
+        { name: 'workspace.json', method: 0, content: '{}' },
+        { name: 'assets/a', method: 0, content: 'x' },
+    ])
+    const slice = t.mock.method(Uint8Array.prototype, 'slice')
+    await assert.rejects(readPortable(bytes, { maxUncompressedBytes: 2 }),
+        { code: 'damaged-archive', message: /uncompressed size limit/ })
+    assert.equal(slice.mock.callCount(), 0)
+})
+
+test('workspace limits cannot be raised above the package defaults', async () => {
+    const entries = Array.from({ length: 4097 }, (_, i) => ({ name: i ? String(i) : 'workspace.json', method: 0 }))
+    const many = await zip(entries)
+    const large = await zip([{ name: 'workspace.json', method: 0 }])
+    const view = new DataView(large.buffer)
+    const central = view.getUint32(large.length - 6, true)
+    for (const offset of [central + 20, central + 24]) view.setUint32(offset, 64 * 1024 ** 2 + 1, true)
+    for (const limits of [undefined, { maxEntries: 5000, maxUncompressedBytes: 1024 ** 3 }]) {
+        await assert.rejects(readPortable(many, limits), { code: 'damaged-archive', message: /entry limit/ })
+        await assert.rejects(readPortable(large, limits), { code: 'damaged-archive', message: /uncompressed size limit/ })
+    }
 })
 
 test('package limits bound shared include depth and preserve cycle and duplicate diagnostics', () => {

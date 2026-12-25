@@ -555,6 +555,14 @@ function archiveLimit(options, key, maximum) {
     return Number.isSafeInteger(value) && value >= 0 ? Math.min(value, maximum) : null
 }
 
+export function archiveLimits(options, entries) {
+    const maxEntries = archiveLimit(options, 'maxEntries', MAX_ZIP_ENTRIES)
+    const maxBytes = archiveLimit(options, 'maxUncompressedBytes', MAX_UNCOMPRESSED_BYTES)
+    if (maxEntries === null || maxBytes === null) return { error: 'archive limits must be non-negative safe integers' }
+    if (entries > maxEntries) return { error: `archive exceeds the entry limit of ${maxEntries}` }
+    return { maxBytes }
+}
+
 // Inflate raw deflate data, reading no more than `size` bytes of output. A
 // damaged stream gives null, as a wrong size does. The output grows as the
 // stream yields data, so a declared size alone allocates nothing.
@@ -637,10 +645,8 @@ export async function fileMapFromZip(bytes, options = {}) {
     if (disk !== 0 || centralDisk !== 0 || diskEntries !== entries) {
         return refuse('unsupported-archive', '', 'multi-disk archives are not read')
     }
-    const maxEntries = archiveLimit(options, 'maxEntries', MAX_ZIP_ENTRIES)
-    const maxBytes = archiveLimit(options, 'maxUncompressedBytes', MAX_UNCOMPRESSED_BYTES)
-    if (maxEntries === null || maxBytes === null) return refuse('damaged-archive', '', 'archive limits must be non-negative safe integers')
-    if (entries > maxEntries) return refuse('damaged-archive', '', `archive exceeds the entry limit of ${maxEntries}`)
+    const { maxBytes, error } = archiveLimits(options, entries)
+    if (error) return refuse('damaged-archive', '', error)
     const tooLarge = name => refuse('damaged-archive', name, `archive exceeds the uncompressed size limit of ${maxBytes} bytes`)
     const centralEnd = centralOffset + centralSize
     if (centralEnd > eocd) return refuse('damaged-archive', '', 'the central directory lies outside the archive')
