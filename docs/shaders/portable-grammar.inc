@@ -92,7 +92,7 @@
    * - ``samplerTypes``
      - object of names to: ``"default"``, ``"nearest"``, ``"repeat"``, ``"mipmap"``
      - WebGPU
-     - WGSL sampler binding name to ``default`` (linear), ``nearest``, ``repeat`` or ``mipmap``. Without it WebGPU samples nearest, an uploaded texture with ``default``, a mipmapped input with ``mipmap`` and a 3D input with its filter. WebGL2 samples 2D textures nearest, and mipmapped textures with linear mipmap filtering.
+     - WGSL sampler binding name to ``default`` (linear), ``nearest``, ``repeat`` or ``mipmap`` (linear magnification with linear mipmap filtering). Without it WebGPU samples nearest, an uploaded texture with ``default``, a mipmapped 2D input with nearest magnification and linear mipmap filtering (matching WebGL2), and a 3D input with its filter. WebGL2 samples 2D textures nearest, and mipmapped 2D textures with nearest magnification and linear mipmap filtering.
 
 .. list-table:: Resource forms
    :header-rows: 1
