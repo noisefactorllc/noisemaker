@@ -1,5 +1,5 @@
 // shaders/src/rendering/volume-renderer.js
-import { mat4 } from '../scene/math.js'
+import { degToRad, mat4 } from '../scene/math.js'
 import {
   SCENE_GBUFFER_PASS_ID,
   formatDiagnosticText,
@@ -92,6 +92,92 @@ function boundedNumber(value, fallback, min, max) {
   return Math.min(max, Math.max(min, value))
 }
 
+function setRayFrame(rayRect, rayHalf, camera, projMatrix, width, height) {
+  const rawTile = ownProp(camera, 'tile')
+  const hasTile = Boolean(
+    rawTile && typeof rawTile === 'object' && !Array.isArray(rawTile) &&
+    typeof ownProp(rawTile, 'x') === 'number' && Number.isFinite(rawTile.x) &&
+    typeof ownProp(rawTile, 'y') === 'number' && Number.isFinite(rawTile.y) &&
+    typeof ownProp(rawTile, 'width') === 'number' && Number.isFinite(rawTile.width) && rawTile.width > 0 &&
+    typeof ownProp(rawTile, 'height') === 'number' && Number.isFinite(rawTile.height) && rawTile.height > 0 &&
+    typeof ownProp(rawTile, 'fullWidth') === 'number' && Number.isFinite(rawTile.fullWidth) && rawTile.fullWidth > 0 &&
+    typeof ownProp(rawTile, 'fullHeight') === 'number' && Number.isFinite(rawTile.fullHeight) && rawTile.fullHeight > 0
+  )
+  const isOrtho = projMatrix[15] === 1
+  const fullWidth = hasTile ? rawTile.fullWidth : width
+  const fullHeight = hasTile ? rawTile.fullHeight : height
+  const tileWidth = hasTile ? rawTile.width : fullWidth
+  const tileHeight = hasTile ? rawTile.height : fullHeight
+  const fullAspect = fullWidth / fullHeight
+
+  if (isOrtho) {
+    const orthoHeight = ownProp(camera, 'orthoHeight')
+    if (typeof orthoHeight === 'number' && Number.isFinite(orthoHeight) && orthoHeight > 0) {
+      const halfH = orthoHeight * 0.5
+      const halfW = halfH * fullAspect
+      if (Number.isFinite(halfW) && halfW > 0) {
+        const matchesProj =
+          Math.abs(projMatrix[0] * halfW * (tileWidth / fullWidth) - 1) < 1e-3 &&
+          Math.abs(projMatrix[5] * halfH * (tileHeight / fullHeight) - 1) < 1e-3 &&
+          (hasTile || (projMatrix[12] === 0 && projMatrix[13] === 0))
+        if (matchesProj) {
+          rayRect[0] = hasTile ? rawTile.x : 0
+          rayRect[1] = hasTile ? rawTile.y : 0
+          rayRect[2] = fullWidth
+          rayRect[3] = fullHeight
+          rayHalf[0] = halfW
+          rayHalf[1] = halfH
+          rayHalf[2] = 0
+          rayHalf[3] = 0
+          return
+        }
+      }
+    }
+  } else {
+    const fov = ownProp(camera, 'fov')
+    if (typeof fov === 'number' && Number.isFinite(fov) && fov > 0 && fov < 180) {
+      const halfH = Math.tan(degToRad(fov) * 0.5)
+      const halfW = halfH * fullAspect
+      if (Number.isFinite(halfH) && halfH > 0 && Number.isFinite(halfW) && halfW > 0) {
+        const matchesProj =
+          Math.abs(projMatrix[0] * halfW * (tileWidth / fullWidth) - 1) < 1e-3 &&
+          Math.abs(projMatrix[5] * halfH * (tileHeight / fullHeight) - 1) < 1e-3 &&
+          (hasTile || (projMatrix[8] === 0 && projMatrix[9] === 0))
+        if (matchesProj) {
+          rayRect[0] = hasTile ? rawTile.x : 0
+          rayRect[1] = hasTile ? rawTile.y : 0
+          rayRect[2] = fullWidth
+          rayRect[3] = fullHeight
+          rayHalf[0] = halfW
+          rayHalf[1] = halfH
+          rayHalf[2] = 0
+          rayHalf[3] = 0
+          return
+        }
+      }
+    }
+  }
+
+  rayRect[0] = 0
+  rayRect[1] = 0
+  rayRect[2] = width
+  rayRect[3] = height
+  const rawSx = (typeof projMatrix[0] === 'number' && Number.isFinite(projMatrix[0]) && projMatrix[0] !== 0)
+    ? 1 / projMatrix[0] : 1
+  const rawSy = (typeof projMatrix[5] === 'number' && Number.isFinite(projMatrix[5]) && projMatrix[5] !== 0)
+    ? 1 / projMatrix[5] : 1
+  const sx = Number.isFinite(rawSx) ? rawSx : 1
+  const sy = Number.isFinite(rawSy) ? rawSy : 1
+  const ox = isOrtho ? -projMatrix[12] : projMatrix[8]
+  const oy = isOrtho ? -projMatrix[13] : projMatrix[9]
+  const cx = (typeof ox === 'number' && Number.isFinite(ox)) ? ox * sx : 0
+  const cy = (typeof oy === 'number' && Number.isFinite(oy)) ? oy * sy : 0
+  rayHalf[0] = sx
+  rayHalf[1] = sy
+  rayHalf[2] = Number.isFinite(cx) ? cx + 0 : 0
+  rayHalf[3] = Number.isFinite(cy) ? cy + 0 : 0
+}
+
 /**
  * Builds the G-buffer fill passes for volume() scene nodes.
  *
@@ -139,7 +225,13 @@ export class VolumeRenderer {
   _variantState(passId) {
     let state = this._variantStates.get(passId)
     if (!state) {
-      state = { passes: [], viewMatrix: mat4.create(), projMatrix: mat4.create() }
+      state = {
+        passes: [],
+        viewMatrix: mat4.create(),
+        projMatrix: mat4.create(),
+        rayRect: [0, 0, 1, 1],
+        rayHalf: [1, 1, 0, 0]
+      }
       this._variantStates.set(passId, state)
     }
     return state
@@ -197,7 +289,9 @@ export class VolumeRenderer {
       u_roughness: 1,
       u_emissionStrength: 0,
       u_clipPlane: null,
-      u_clipEnabled: 0
+      u_clipEnabled: 0,
+      u_rayRect: null,
+      u_rayHalf: null
     }
     const pass = {
       // Deliberately the SAME id the mesh passes of this variant use. On WebGL2
@@ -321,6 +415,7 @@ export class VolumeRenderer {
     }
     const viewMatrix = mat4.copy(variant.viewMatrix, rawView)
     const projMatrix = mat4.copy(variant.projMatrix, rawProj)
+    setRayFrame(variant.rayRect, variant.rayHalf, camera, projMatrix, width, height)
     const cameraPos = finiteVector(camera._position, 3, DEFAULT_CAMERA_POSITION)
     const firstClear = ownProp(safeOpts, 'firstClear') === true
     const outputs = ownProp(safeOpts, 'outputs') ?? DEFAULT_OUTPUTS
@@ -395,6 +490,8 @@ export class VolumeRenderer {
       uniforms.u_emissionStrength = emission
       uniforms.u_clipPlane = clipPlane
       uniforms.u_clipEnabled = clipEnabled
+      uniforms.u_rayRect = variant.rayRect
+      uniforms.u_rayHalf = variant.rayHalf
 
       passes.push(pass)
     }

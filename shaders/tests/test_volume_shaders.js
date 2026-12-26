@@ -127,15 +127,20 @@ const wgsl = volumeFragmentWGSL()
   assert.ok(!wgsl.includes('u_time'), 'WGSL marcher is time-independent')
 }
 
-// Ray setup: derived from the interpolated world position, transformed into the
-// node's local box by the inverse world matrix. No inverse-VP, no fragcoord.
+// Ray setup: derived from full-frame bottom-left pixel coordinates plus tile
+// offset and untiled frustum extents, then transformed into the node's local
+// box by the inverse world matrix. No inverse-VP and no interpolated v_worldPos.
 {
+  assert.ok(glsl.includes('gl_FragCoord.xy + u_rayRect.xy'), 'GLSL lifts fragcoord by u_rayRect.xy')
+  assert.ok(wgsl.includes('@builtin(position) fragCoord: vec4f'), 'WGSL reads @builtin(position)')
+  assert.ok(wgsl.includes('fragCoord.xy + u.u_rayRect.xy'), 'WGSL lifts fragCoord by u_rayRect.xy')
   for (const [lang, src] of [['GLSL', glsl], ['WGSL', wgsl]]) {
     assert.ok(src.includes('u_invModelMatrix'), `${lang} takes the inverse world matrix`)
     assert.ok(src.includes('u_cameraPos'), `${lang} takes the camera position`)
-    assert.ok(src.includes('v_worldPos'), `${lang} derives the ray from the interpolated world position`)
-    assert.ok(!src.includes('gl_FragCoord'), `${lang} does not reconstruct the ray from fragcoord`)
+    assert.ok(src.includes('u_rayRect'), `${lang} takes the full-frame tile pixel rect`)
+    assert.ok(src.includes('u_rayHalf'), `${lang} takes the untiled frustum extents`)
     assert.ok(!src.includes('u_invViewProj'), `${lang} does not unproject`)
+    assert.ok(!/v_worldPos\s*-/.test(src), `${lang} does not derive the ray from interpolated v_worldPos`)
     assert.ok(src.includes('u_threshold'), `${lang} marches for the node's iso level`)
     assert.ok(src.includes('u_volumeAtlas'), `${lang} samples the bound volume atlas`)
     assert.ok(src.includes('u_normalMatrix'), `${lang} transforms the local gradient to world`)

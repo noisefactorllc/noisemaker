@@ -14,14 +14,18 @@
  *
  * Ray construction, once, for both languages:
  *
- * Perspective rays leave the eye through the interpolated box surface.
- * Orthographic rays leave the eye plane at the pixel's lateral offset.
+ * Each fragment derives its full-frame NDC directly from the bottom-left pixel
+ * coordinate plus tile offset (`gl_FragCoord.xy` in GLSL; `@builtin(position)`
+ * in WGSL, which shares the same bottom-left origin because `meshVertexWGSL`
+ * negates clip Y) and the untiled full-frame frustum extents (`u_rayRect`,
+ * `u_rayHalf`). Orthographic rays leave the eye plane at that lateral offset;
+ * perspective rays leave the eye through that view-plane point.
  *   ro_local = (u_invModelMatrix * vec4(ro_world, 1)).xyz
  *   rd_local = normalize((u_invModelMatrix * vec4(rd_world, 0)).xyz)
  *
- * There is no unprojection and no gl_FragCoord, so the fragcoord-origin
- * divergence the legacy marchers carry (bottom-left in GLSL, top-left in WGSL)
- * cannot recur: v_worldPos is orientation-independent.
+ * Constructing rays from pixel coordinates rather than interpolated `v_worldPos`
+ * avoids vertex-interpolator and tile-clipping drift across tiled exports
+ * and across WebGL2/WebGPU rasterizers, with no inverse view-projection matrix.
  *
  * Local space is the [-1,1]^3 body space every existing marcher uses, which is
  * exactly what `createBox({ size: [2, 2, 2] })` spans, so the slab test, step
@@ -347,6 +351,8 @@ uniform float u_emissionStrength;
 
 uniform vec4 u_clipPlane;
 uniform int u_clipEnabled;
+uniform vec4 u_rayRect;
+uniform vec4 u_rayHalf;
 
 in vec3 v_worldPos;
 in vec3 v_worldNormal;
@@ -516,13 +522,19 @@ VoxelHit voxelTrace(vec3 ro, vec3 rd, vec3 invRd, vec3 tmin, float tEnter, float
 }
 
 void main() {
+  vec2 fullPixel = gl_FragCoord.xy + u_rayRect.xy;
+  vec2 ndc = (fullPixel / u_rayRect.zw) * 2.0 - 1.0;
+  vec2 viewXY = ndc * u_rayHalf.xy + u_rayHalf.zw;
+  vec3 camRight = vec3(u_viewMatrix[0].x, u_viewMatrix[1].x, u_viewMatrix[2].x);
+  vec3 camUp = vec3(u_viewMatrix[0].y, u_viewMatrix[1].y, u_viewMatrix[2].y);
+  vec3 camForward = -vec3(u_viewMatrix[0].z, u_viewMatrix[1].z, u_viewMatrix[2].z);
   vec3 origin = u_cameraPos;
   vec3 rdWorld;
   if (u_projectionMatrix[3][3] == 1.0) {
-    rdWorld = -vec3(u_viewMatrix[0].z, u_viewMatrix[1].z, u_viewMatrix[2].z);
-    origin = v_worldPos - rdWorld * dot(v_worldPos - u_cameraPos, rdWorld);
+    rdWorld = camForward;
+    origin = u_cameraPos + camRight * viewXY.x + camUp * viewXY.y;
   } else {
-    rdWorld = normalize(v_worldPos - u_cameraPos);
+    rdWorld = normalize(camRight * viewXY.x + camUp * viewXY.y + camForward);
   }
   vec3 ro = (u_invModelMatrix * vec4(origin, 1.0)).xyz;
   vec3 rd = normalize((u_invModelMatrix * vec4(rdWorld, 0.0)).xyz);
@@ -638,6 +650,8 @@ struct VolumeUniforms {
   u_normalMatrix: mat4x4f,
   u_baseColor: vec4f,
   u_clipPlane: vec4f,
+  u_rayRect: vec4f,
+  u_rayHalf: vec4f,
   u_cameraPos: vec3f,
   u_threshold: f32,
   u_volumeSize: i32,
@@ -835,18 +849,24 @@ fn voxelTrace(ro: vec3f, rd: vec3f, invRd: vec3f, tmin: vec3f, tEnter: f32, tExi
 }
 
 @fragment
-fn fs_main(input: FragmentInput) -> GBufferOutput {
+fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBufferOutput {
   // WGSL zero-initializes a var without an initializer, so the discard paths
   // below still return a well-formed (and ignored) value.
   var output: GBufferOutput;
 
+  let fullPixel = fragCoord.xy + u.u_rayRect.xy;
+  let ndc = (fullPixel / u.u_rayRect.zw) * 2.0 - 1.0;
+  let viewXY = ndc * u.u_rayHalf.xy + u.u_rayHalf.zw;
+  let camRight = vec3f(u.u_viewMatrix[0].x, u.u_viewMatrix[1].x, u.u_viewMatrix[2].x);
+  let camUp = vec3f(u.u_viewMatrix[0].y, u.u_viewMatrix[1].y, u.u_viewMatrix[2].y);
+  let camForward = -vec3f(u.u_viewMatrix[0].z, u.u_viewMatrix[1].z, u.u_viewMatrix[2].z);
   var origin = u.u_cameraPos;
   var rdWorld: vec3f;
   if (u.u_projectionMatrix[3][3] == 1.0) {
-    rdWorld = -vec3f(u.u_viewMatrix[0].z, u.u_viewMatrix[1].z, u.u_viewMatrix[2].z);
-    origin = input.v_worldPos - rdWorld * dot(input.v_worldPos - u.u_cameraPos, rdWorld);
+    rdWorld = camForward;
+    origin = u.u_cameraPos + camRight * viewXY.x + camUp * viewXY.y;
   } else {
-    rdWorld = normalize(input.v_worldPos - u.u_cameraPos);
+    rdWorld = normalize(camRight * viewXY.x + camUp * viewXY.y + camForward);
   }
   let ro = (u.u_invModelMatrix * vec4f(origin, 1.0)).xyz;
   let rd = normalize((u.u_invModelMatrix * vec4f(rdWorld, 0.0)).xyz);

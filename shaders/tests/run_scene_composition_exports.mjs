@@ -295,9 +295,17 @@ async function main() {
         fixtures.push({ name: 'print-solid', dsl: print.dsl
             .replace(/^cell\(.*$/m, '')
             .replaceAll('surface(o2, tint:', 'solid(color:') })
-        fixtures.push({ name: 'relief-solid', dsl: relief.dsl
+        const reliefSolidDsl = relief.dsl
             .replace('gradient().write(o1)', '')
-            .replace('surface(o1, uvScale: [5, 5])', 'solid(color: [0.3, 0.7, 0.5])') })
+            .replace('surface(o1, uvScale: [5, 5])', 'solid(color: [0.3, 0.7, 0.5])')
+        fixtures.push({ name: 'relief-solid', dsl: reliefSolidDsl })
+        fixtures.push({ name: 'relief-offgrid-solid', dsl: reliefSolidDsl
+            .replace('pos: [0.75, 0.125, -0.25], scale: [1, 1, 0.75]',
+                'pos: [0.73, 0.11, -0.25], scale: [1.12, 0.94, 0.75]') })
+        fixtures.push({ name: 'relief-offgrid-perspective', dsl: reliefSolidDsl
+            .replace('projection: "orthographic", height: 4', 'projection: "perspective", fov: 48')
+            .replace('pos: [0.75, 0.125, -0.25], scale: [1, 1, 0.75]',
+                'pos: [0.73, 0.11, -0.25], rot: [13, 27, 7], scale: [1.12, 0.94, 0.75]') })
         fixtures.push({ name: 'orthographic-mirror', dsl: ORTHO_MIRROR }, edgeFixture())
         fixtures.push(
             planeFixture('plane-control-0', 0),
@@ -554,7 +562,7 @@ async function main() {
                 //    as tileable (scenes reading 2D surface(oN) or environment(oN)
                 //    fail closed with canTile: false per GAP-146).
                 const tiling = computeProgramOverlap(fix.dsl)
-                if (['camera-relief.dsl', 'relief-solid', 'iterate-print.dsl'].includes(fix.name)) await renderer.render(0.25)
+                if (['camera-relief.dsl', 'iterate-print.dsl'].includes(fix.name) || fix.name.startsWith('relief-')) await renderer.render(0.25)
                 let tiled
                 if (tiling.canTile) {
                     tiled = await runTiledComparison(0.25)

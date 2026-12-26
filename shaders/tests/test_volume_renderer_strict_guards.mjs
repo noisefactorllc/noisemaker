@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
+import { CameraNode } from '../src/scene/camera.js'
 import { VolumeNode } from '../src/scene/volume-node.js'
 
 function stubCamera(overrides = {}) {
@@ -84,4 +85,63 @@ test('VolumeRenderer.buildVolumePasses sanitizes invalid camera._position and no
     assert.equal(passesInf.length, 1)
     assert.deepEqual([...passesInf[0].uniforms.u_cameraPos], [0, 0, 5])
     assert.equal(passesInf[0].uniforms.u_hasMaterial, 0)
+})
+
+test('VolumeRenderer.buildVolumePasses keeps untiled ray extents identical across tiles and isolates pass variants', () => {
+    const vr = new VolumeRenderer(stubMeshRenderer())
+    const node = new VolumeNode({ surface: 'vol0' })
+
+    const ortho = new CameraNode({ position: [0, 0, 5], target: [0, 0, 0], near: 0.5, far: 10 })
+    ortho.projection = 'orthographic'
+    ortho.orthoHeight = 4
+    const orthoFull = vr.buildVolumePasses([node], {}, ortho, 128, 96, { passId: 'main' })[0].uniforms
+    const orthoFullRect = [...orthoFull.u_rayRect]
+    const orthoFullHalf = [...orthoFull.u_rayHalf]
+    assert.deepEqual(orthoFullRect, [0, 0, 128, 96])
+    assert.deepEqual(orthoFullHalf, [2 * (128 / 96), 2, 0, 0])
+
+    ortho.tile = { x: 64, y: 48, width: 64, height: 48, fullWidth: 128, fullHeight: 96 }
+    const orthoTile = vr.buildVolumePasses([node], {}, ortho, 64, 48, { passId: 'tile' })[0].uniforms
+    assert.deepEqual([...orthoTile.u_rayRect], [64, 48, 128, 96])
+    assert.deepEqual([...orthoTile.u_rayHalf], orthoFullHalf)
+    assert.deepEqual([...orthoFull.u_rayRect], orthoFullRect)
+
+    const persp = new CameraNode({ position: [0, 0, 5], target: [0, 0, 0], fov: 48, near: 0.5, far: 10 })
+    const perspFull = vr.buildVolumePasses([node], {}, persp, 128, 128, { passId: 'p-main' })[0].uniforms
+    const perspFullHalf = [...perspFull.u_rayHalf]
+    assert.deepEqual([...perspFull.u_rayRect], [0, 0, 128, 128])
+
+    persp.tile = { x: 64, y: 0, width: 64, height: 64, fullWidth: 128, fullHeight: 128 }
+    const perspTile = vr.buildVolumePasses([node], {}, persp, 64, 64, { passId: 'p-tile' })[0].uniforms
+    assert.deepEqual([...perspTile.u_rayRect], [64, 0, 128, 128])
+    assert.deepEqual([...perspTile.u_rayHalf], perspFullHalf)
+
+    // Custom/stub camera with an asymmetric orthographic matrix falls back to
+    // extracting scale and center directly from the projection matrix.
+    const customCam = stubCamera({
+        getProjectionMatrix: () => new Float32Array([
+            0.5, 0, 0, 0,
+            0, 0.25, 0, 0,
+            0, 0, -1, 0,
+            -0.5, 0.25, 0, 1,
+        ]),
+    })
+    const customUniforms = vr.buildVolumePasses([node], {}, customCam, 80, 40, { passId: 'custom' })[0].uniforms
+    assert.deepEqual([...customUniforms.u_rayRect], [0, 0, 80, 40])
+    assert.deepEqual([...customUniforms.u_rayHalf], [2, 4, 1, -1])
+
+    // Tiled camera with a custom projection matrix falls back to the matrix directly.
+    const customTiled = stubCamera({
+        orthoHeight: 4,
+        tile: { x: 10, y: 20, width: 40, height: 20, fullWidth: 80, fullHeight: 40 },
+        getProjectionMatrix: () => new Float32Array([
+            0.5, 0, 0, 0,
+            0, 0.25, 0, 0,
+            0, 0, -1, 0,
+            0, 0, 0, 1,
+        ]),
+    })
+    const customTiledUniforms = vr.buildVolumePasses([node], {}, customTiled, 40, 20, { passId: 'custom-tile' })[0].uniforms
+    assert.deepEqual([...customTiledUniforms.u_rayRect], [0, 0, 40, 20])
+    assert.deepEqual([...customTiledUniforms.u_rayHalf], [2, 4, 0, 0])
 })
