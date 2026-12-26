@@ -584,12 +584,27 @@ function crc32(bytes) {
     return (c ^ 0xffffffff) >>> 0
 }
 
-export function packWorkspace(workspace) {
+function workspaceBudget(options, count) {
+    const { maxBytes, error } = archiveLimits(options, count)
+    fail(!error, error, 'damaged-archive')
+    let remaining = maxBytes
+    return size => {
+        remaining -= size
+        fail(remaining >= 0, `archive exceeds the uncompressed size limit of ${maxBytes} bytes`, 'damaged-archive')
+    }
+}
+
+export function packWorkspace(workspace, options = {}) {
     validate(workspace)
-    const manifest = buildManifest(workspace)
-    const entries = [[MANIFEST, utf8(JSON.stringify(manifest, null, 2) + '\n')]]
-    for (const [entry, file] of workspaceEntries(workspace)) {
-        entries.push([entry, rawFileBytes(file)])
+    const files = [...workspaceEntries(workspace)]
+    const account = workspaceBudget(options, files.length + 1)
+    const manifest = utf8(JSON.stringify(buildManifest(workspace), null, 2) + '\n')
+    account(manifest.length)
+    const entries = [[MANIFEST, manifest]]
+    for (const [entry, file] of files) {
+        const data = rawFileBytes(file)
+        account(data.length)
+        entries.push([entry, data])
     }
 
     const locals = []
@@ -665,9 +680,7 @@ export function unpackWorkspace(packed, options = {}) {
     const diskCount = view.getUint16(endAt + 8, true)
     const count = view.getUint16(endAt + 10, true)
     fail(diskCount === count, 'packed workspace has mismatched directory entry counts')
-    const { maxBytes, error } = archiveLimits(options, count)
-    fail(!error, error, 'damaged-archive')
-    let declaredBytes = 0
+    const account = workspaceBudget(options, count)
     const directorySize = view.getUint32(endAt + 12, true)
     const directoryStart = view.getUint32(endAt + 16, true)
     fail(directoryStart + directorySize === endAt, 'packed workspace has out-of-bounds directory')
@@ -684,8 +697,7 @@ export function unpackWorkspace(packed, options = {}) {
         const size = view.getUint32(at + 20, true)
         const uncompressedSize = view.getUint32(at + 24, true)
         fail(uncompressedSize === size, 'packed workspace entry has mismatched sizes')
-        declaredBytes += size
-        fail(declaredBytes <= maxBytes, `archive exceeds the uncompressed size limit of ${maxBytes} bytes`, 'damaged-archive')
+        account(size)
         const nameLength = view.getUint16(at + 28, true)
         const extraLength = view.getUint16(at + 30, true)
         const commentLength = view.getUint16(at + 32, true)

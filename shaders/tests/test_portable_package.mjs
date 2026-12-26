@@ -189,13 +189,33 @@ test('workspace limits include the manifest and accept an exact fit', async () =
     const exact = { maxEntries, maxUncompressedBytes }
     assert.deepEqual((await readPortable(bytes, exact)).workspace, source)
     assert.deepEqual(unpackWorkspace(bytes, exact), source)
+    assert.deepEqual(packWorkspace(source, exact), bytes)
     for (const key of Object.keys(exact)) {
         for (const value of [exact[key] - 1, 0, -1, 0.5, Infinity, '1']) {
             const limits = { [key]: value }
             await assert.rejects(readPortable(bytes, limits), { code: 'damaged-archive' })
             assert.throws(() => unpackWorkspace(bytes, limits), { code: 'damaged-archive' })
+            assert.throws(() => packWorkspace(source, limits), { code: 'damaged-archive' })
         }
     }
+})
+
+test('workspace limits prevent saving an archive above the default entry limit', () => {
+    const source = JSON.parse(fs.readFileSync(new URL('../portable/fixtures/two-effect-workspace.json', import.meta.url), 'utf8'))
+    const count = 1 + source.effects.reduce((sum, effect) => sum + Object.keys(effect.files).length, 0)
+    for (let i = count; i < 4096; i++) source.assets[String(i)] = { encoding: 'utf8', data: '' }
+    const bytes = packWorkspace(source)
+    assert.deepEqual(unpackWorkspace(bytes), source)
+    source.assets.extra = { encoding: 'utf8', data: '' }
+    assert.throws(() => packWorkspace(source, { maxEntries: 5000 }), { code: 'damaged-archive', message: /entry limit/ })
+})
+
+test('workspace limits prevent saving oversized binary assets even if the host requests more', () => {
+    const source = JSON.parse(fs.readFileSync(new URL('../portable/fixtures/two-effect-workspace.json', import.meta.url), 'utf8'))
+    const data = new Uint8Array(1024 ** 2)
+    for (let i = 0; i < 64; i++) source.assets[String(i)] = { encoding: 'binary', data }
+    assert.throws(() => packWorkspace(source, { maxUncompressedBytes: 1024 ** 3 }),
+        { code: 'damaged-archive', message: /uncompressed size limit/ })
 })
 
 test('workspace limits reject a late size excess before copying any entry', async t => {
