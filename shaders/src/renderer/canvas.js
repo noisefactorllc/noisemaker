@@ -4313,7 +4313,9 @@ export class CanvasRenderer {
 
         const stepParameterValues = {}
         for (const { bitmap, step } of decoded) {
-            this.updateTextureFromSource(step.textureId, bitmap)
+            // Do not flip Y: synth/media flips st.y internally on both backends (demo-ui.js:620-621),
+            // and WebGL2 ignores UNPACK_FLIP_Y_WEBGL for ImageBitmap while WebGPU honors flipY.
+            this.updateTextureFromSource(step.textureId, bitmap, { flipY: false })
             stepParameterValues[`step_${step.stepIndex}`] = { imageSize: [bitmap.width, bitmap.height] }
         }
         if (Object.keys(stepParameterValues).length > 0) {
