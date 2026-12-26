@@ -16,6 +16,10 @@ if (!effectsDir) throw new Error('SHADE_EFFECTS_DIR is required when running aga
 const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
 const size = 512
 const materialsLab = fs.readFileSync(path.join(root, 'demo/shaders/scenes/materials-lab.dsl'), 'utf8')
+const bindingsVolumeScene = fs.readFileSync(
+    path.join(root, 'shaders/tests/fixtures/scene-composition/bindings-volume-scene.dsl'),
+    'utf8'
+)
 const probeScene = materialsLab.replace(/read\(o0\)\.bloom\([^\n]+\n/, '').replace('render(o1)', 'render(o0)')
 const noProbeScene = probeScene.replace(/  reflectionProbe: \[[^\n]+\n/, '').replace(/  reflectionProbeSize: [^\n]+\n/, '')
 const environmentScene = roughness => `search synth
@@ -100,6 +104,7 @@ const browser = browserHelpers.launchShaderTestBrowser
     ? await browserHelpers.launchShaderTestBrowser()
     : await chromium.launch(browserHelpers.shaderTestBrowserOptions())
 try {
+    const bindingsVolumeFrames = {}
     for (const backend of ['webgl2', 'webgpu']) {
         const page = await browser.newPage({ viewport: { width: size, height: size } })
         const errors = []
@@ -113,7 +118,7 @@ try {
                 window.renderer = new CanvasRenderer({ canvas: document.querySelector('canvas'), width: size, height: size,
                     basePath: baseUrl, useBundles: true, bundlePath: `${baseUrl}/effects`, preferWebGPU: backend === 'webgpu' })
                 await renderer.loadManifest()
-                await renderer.loadEffects(['synth/polygon', 'synth/noise', 'synth/gradient', 'filter/bloom', 'filter/vignette'])
+                await renderer.loadEffects(['synth/polygon', 'synth/noise', 'synth/gradient', 'synth3d/noise3d', 'filter/bloom', 'filter/vignette'])
             }, { baseUrl, backend, size })
             async function frame(dsl) {
                 const actualBackend = await page.evaluate(async dsl => {
@@ -178,9 +183,34 @@ try {
                 `${backend}: the probe's emissive source must remain visible (${JSON.stringify(probeLobe)})`)
             assert.ok(probeLobe.components <= 2,
                 `${backend}: rough probe highlight must be continuous (${JSON.stringify(probeLobe)})`)
+            bindingsVolumeFrames[backend] = {}
+            for (const time of [0, 0.25]) {
+                bindingsVolumeFrames[backend][time] = await page.evaluate(async ({ dsl, time }) => {
+                    await renderer.dispose()
+                    await renderer.compile(dsl)
+                    renderer.stop()
+                    await renderer.render(time)
+                    await renderer.pipeline.backend.device?.queue.onSubmittedWorkDone()
+                    const read = await renderer.pipeline.backend.readPixels('scene_color')
+                    return Array.from(read.data)
+                }, { dsl: bindingsVolumeScene, time })
+            }
             assert.deepEqual(errors, [], `${backend}: console errors`)
             console.log(`PASS ${backend}: one source yields one reflection, world orientation follows the camera, removed sources vanish, polished detail stays sharp`)
         } finally { await page.close() }
+    }
+    for (const time of [0, 0.25]) {
+        const gl = bindingsVolumeFrames.webgl2[time]
+        const gpu = bindingsVolumeFrames.webgpu[time]
+        assert.equal(gl.length, gpu.length)
+        let maxDelta = 0
+        for (let i = 0; i < gl.length; i++) {
+            const delta = Math.abs(gl[i] - gpu[i])
+            if (delta > maxDelta) maxDelta = delta
+        }
+        assert.ok(maxDelta <= 6,
+            `bindings-volume-scene.dsl WebGPU vs WebGL2 maxDelta at t=${time} must stay <= 6 (got ${maxDelta})`)
+        console.log(`PASS cross-backend bindings-volume-scene.dsl t=${time}: maxDelta=${maxDelta} (ceiling 6)`)
     }
 } finally {
     await browser.close()

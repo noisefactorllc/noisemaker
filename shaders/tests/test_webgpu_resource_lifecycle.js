@@ -96,7 +96,7 @@ function createTrackingDevice(options = {}) {
         dispatchEvent(type, event) {
             for (const fn of [...(listeners.get(type) ?? [])]) fn(event)
         },
-        createSampler: () => ({ id: nextId++ }),
+        createSampler: (desc) => ({ id: nextId++, desc }),
         createTexture(desc) {
             if (createTextureImpl) createTextureImpl(desc)
             stats.texturesCreated++
@@ -1467,6 +1467,98 @@ test('getBlitPipeline requires own unclamped option and tolerates null (GAP-830)
     } finally {
         delete Object.prototype.unclamped
     }
+})
+
+test('WebGPU 2D mipmapped textures sample with nearest magnification while cube probes stay linear', async () => {
+    const bindGroupCalls = []
+    const { device } = createTrackingDevice()
+    device.createBindGroup = (desc) => {
+        bindGroupCalls.push(desc)
+        return { desc }
+    }
+    const backend = new WebGPUBackend(device, null)
+    await backend.init()
+
+    const cubeMipSampler = backend.samplers.get('mipmap')
+    const tex2dMipSampler = backend.samplers.get('mipmap2d')
+    const nearestSampler = backend.samplers.get('nearest')
+    const linearSampler = backend.samplers.get('default')
+    assertEqual(cubeMipSampler.desc.magFilter, 'linear', 'mipmap sampler preserves linear magFilter for cube probes')
+    assertEqual(cubeMipSampler.desc.minFilter, 'linear', 'mipmap sampler uses linear minFilter')
+    assertEqual(cubeMipSampler.desc.mipmapFilter, 'linear', 'mipmap sampler uses linear mipmapFilter')
+    assertEqual(tex2dMipSampler.desc.magFilter, 'nearest', 'mipmap2d sampler matches WebGL2 2D GL_NEAREST magFilter')
+    assertEqual(tex2dMipSampler.desc.minFilter, 'linear', 'mipmap2d sampler uses linear minFilter')
+    assertEqual(tex2dMipSampler.desc.mipmapFilter, 'linear', 'mipmap2d sampler uses linear mipmapFilter')
+
+    backend.createTexture('gbuf', { width: 16, height: 16, format: 'rgba16f', usage: ['render', 'sample'] })
+    backend.createTexture('env2d', { width: 16, height: 16, format: 'rgba16f', mipmaps: true, usage: ['render', 'sample'] })
+    backend.createCubeTexture('probeCube', { size: 16, format: 'rgba16f', mipmaps: true, usage: ['render', 'sample'] })
+    backend.createCubeTexture('probeFlat', { size: 16, format: 'rgba8', mipmaps: false, usage: ['sample'] })
+
+    const target = { getBindGroupLayout: () => ({}) }
+    const sharedProgram = {
+        bindings: [
+            { group: 0, binding: 1, type: 'texture', name: 'u_gbuf' },
+            { group: 0, binding: 2, type: 'texture', name: 'u_env' },
+            { group: 0, binding: 3, type: 'texture', name: 'u_probe' },
+            { group: 0, binding: 4, type: 'sampler', name: 'u_sampler' },
+            { group: 0, binding: 5, type: 'sampler', name: 'u_probeSampler' }
+        ],
+        samplerTextureNames: new Map([['u_sampler', null], ['u_probeSampler', 'u_probe']])
+    }
+
+    // Pass with a mipmapped 2D environment and a cube probe: u_sampler gets mipmap2d, u_probeSampler gets mipmap.
+    bindGroupCalls.length = 0
+    backend.createBindGroup(
+        {
+            inputs: { u_gbuf: 'gbuf', u_env: 'env2d', u_probe: 'probeCube' },
+            samplerTypes: { u_probeSampler: 'mipmap' }
+        },
+        sharedProgram,
+        {},
+        target
+    )
+    const envEntries = new Map(bindGroupCalls[0].entries.map(e => [e.binding, e.resource]))
+    assertEqual(envEntries.get(4), tex2dMipSampler, '2D mipmapped input binds mipmap2d for shared sampler')
+    assertEqual(envEntries.get(5), cubeMipSampler, 'explicit cube probe sampler stays linear mipmap')
+
+    // Pass with only a cube probe (no mipmapped 2D input): cube probe must not flip shared u_sampler away from nearest.
+    bindGroupCalls.length = 0
+    backend.createBindGroup(
+        {
+            inputs: { u_gbuf: 'gbuf', u_env: 'gbuf', u_probe: 'probeCube' },
+            samplerTypes: { u_probeSampler: 'mipmap' }
+        },
+        sharedProgram,
+        {},
+        target
+    )
+    const probeOnlyEntries = new Map(bindGroupCalls[0].entries.map(e => [e.binding, e.resource]))
+    assertEqual(probeOnlyEntries.get(4), nearestSampler, 'cube probe alone leaves shared 2D sampler at nearest')
+    assertEqual(probeOnlyEntries.get(5), cubeMipSampler, 'explicit cube probe sampler stays linear mipmap')
+
+    // Dedicated untyped cube sampler follows cube mipmap/linear filtering.
+    const cubeProgram = {
+        bindings: [
+            { group: 0, binding: 0, type: 'texture', name: 'u_cube' },
+            { group: 0, binding: 1, type: 'sampler', name: 'u_cubeSampler' }
+        ],
+        samplerTextureNames: new Map([['u_cubeSampler', 'u_cube']])
+    }
+    bindGroupCalls.length = 0
+    backend.createBindGroup({ inputs: { u_cube: 'probeCube' } }, cubeProgram, {}, target)
+    backend.createBindGroup({ inputs: { u_cube: 'probeFlat' } }, cubeProgram, {}, target)
+    assertEqual(bindGroupCalls[0].entries[1].resource, cubeMipSampler, 'untyped mipmapped cube sampler binds mipmap')
+    assertEqual(bindGroupCalls[1].entries[1].resource, linearSampler, 'untyped non-mipmapped cube sampler binds default')
+
+    // Legacy sequential binding path distinguishes mipmapped 2D vs cube inputs.
+    bindGroupCalls.length = 0
+    backend.createLegacyBindGroup({ inputs: { u_env: 'env2d', u_probe: 'probeCube' } }, {}, {}, target)
+    const legacyEntries = new Map(bindGroupCalls[0].entries.map(e => [e.binding, e.resource]))
+    assertEqual(legacyEntries.get(1), tex2dMipSampler, 'legacy 2D mipmapped input binds mipmap2d')
+    assertEqual(legacyEntries.get(3), cubeMipSampler, 'legacy cube mipmapped input binds mipmap')
+
+    backend.destroy()
 })
 
 async function runTests() {

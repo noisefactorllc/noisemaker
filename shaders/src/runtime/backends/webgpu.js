@@ -722,10 +722,23 @@ export class WebGPUBackend extends Backend {
             addressModeV: 'repeat'
         }))
 
-        // Sampler for mipmapped textures (opt-in via texture spec `mipmaps: true`)
+        // Sampler for mipmapped cube textures (linear magnification + trilinear
+        // minification, matching WebGL2 createCubeTexture).
         this.samplers.set('mipmap', this.device.createSampler({
             minFilter: 'linear',
             magFilter: 'linear',
+            mipmapFilter: 'linear',
+            addressModeU: 'clamp-to-edge',
+            addressModeV: 'clamp-to-edge'
+        }))
+
+        // Sampler for mipmapped 2D textures (opt-in via texture spec `mipmaps: true`).
+        // Matches WebGL2 createTexture, which sets MAG_FILTER = NEAREST and
+        // MIN_FILTER = LINEAR_MIPMAP_LINEAR so level-0 reads stay nearest while
+        // positive LOD reads filter trilinearly across the mip chain.
+        this.samplers.set('mipmap2d', this.device.createSampler({
+            minFilter: 'linear',
+            magFilter: 'nearest',
             mipmapFilter: 'linear',
             addressModeU: 'clamp-to-edge',
             addressModeV: 'clamp-to-edge'
@@ -4228,13 +4241,15 @@ export class WebGPUBackend extends Backend {
             }
         }
 
-        // WebGL2 createTexture sets NEAREST min/mag on every surface render target;
+        // WebGL2 createTexture sets NEAREST min/mag on every surface render target
+        // (and NEAREST mag + LINEAR_MIPMAP_LINEAR min on 2D textures with mipmaps: true);
         // WebGPU historically bound the LINEAR 'default' sampler for all inputs
         // when a pass declared no samplerTypes, so filter effects sampled their
         // intermediate surface input LINEAR on WebGPU vs NEAREST on WebGL2 — a parity
-        // gap. Mirror WebGL2: surface inputs sample NEAREST. External (video/image)
-        // uploads are LINEAR in WebGL2, so a pass sampling one of those (isExternal)
-        // keeps LINEAR here too.
+        // gap. Mirror WebGL2: surface inputs sample NEAREST, 2D mipmapped inputs
+        // sample 'mipmap2d' (nearest mag, trilinear min), and external (video/image)
+        // uploads keep LINEAR. Cube textures (such as the reflection probe) use
+        // their own explicit samplerTypes entry and must not flip 2D inputs.
         const inputSamplerDefault = (pass.inputs && Object.values(pass.inputs).some(texId => {
             const t = this.textures.get(texId) ||
                 (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
@@ -4243,8 +4258,8 @@ export class WebGPUBackend extends Backend {
             : (pass.inputs && Object.values(pass.inputs).some(texId => {
                 const t = this.textures.get(texId) ||
                     (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
-                return t?.mipmaps === true
-            })) ? 'mipmap' : 'nearest'
+                return t?.mipmaps === true && !t?.cube
+            })) ? 'mipmap2d' : 'nearest'
 
         // Create entries based on parsed shader bindings
         for (const binding of bindings) {
@@ -4287,7 +4302,9 @@ export class WebGPUBackend extends Backend {
                         (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
                     samplerType = sampledTexture?.is3D
                         ? (sampledTexture.filter === 'nearest' ? 'nearest' : 'default')
-                        : inputSamplerDefault
+                        : sampledTexture?.cube
+                            ? (sampledTexture.mipmaps ? 'mipmap' : 'default')
+                            : inputSamplerDefault
                 }
                 entry.resource = this.samplers.get(samplerType) || this.samplers.get('default')
                 entries.push(entry)
@@ -4836,7 +4853,7 @@ export class WebGPUBackend extends Backend {
                         (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
                     const legacyDefault = texRec?.isExternal ? 'default'
                         : texRec?.is3D ? (texRec.filter === 'linear' ? 'default' : 'nearest')
-                        : texRec?.mipmaps ? 'mipmap' : 'nearest'
+                        : texRec?.mipmaps ? (texRec.cube ? 'mipmap' : 'mipmap2d') : 'nearest'
                     const samplerType = pass.samplerTypes?.[samplerName] || legacyDefault
                     entries.push({
                         binding: binding++,
