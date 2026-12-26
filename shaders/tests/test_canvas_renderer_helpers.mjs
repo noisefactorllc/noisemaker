@@ -184,6 +184,35 @@ test('CanvasRenderer.compile normalizes null and non-object options', async () =
     assert.deepEqual(seenOverrides, [undefined, undefined, undefined, undefined, { step_0: 'override' }])
 })
 
+test('CanvasRenderer._restoreProgram restores the accepted source and scope without replacing editor text', async () => {
+    for (const queued of [false, true]) {
+        for (const scope of [Symbol('active scope'), null]) {
+            for (const accepted of ['accepted source', null]) {
+                const renderer = new CanvasRenderer()
+                renderer._currentDsl = 'editor text'
+                renderer._acceptedDsl = accepted
+                renderer._currentScope = scope
+                const calls = []
+                for (const method of ['compile', '_compile']) {
+                    renderer[method] = async (source, options) => {
+                        calls.push({ method, source, options })
+                        renderer._currentDsl = source
+                    }
+                }
+
+                await renderer._restoreProgram(queued)
+
+                assert.deepEqual(calls, [{
+                    method: queued ? '_compile' : 'compile',
+                    source: accepted ?? 'editor text',
+                    options: scope ? { scope } : {},
+                }])
+                assert.equal(renderer._currentDsl, 'editor text')
+            }
+        }
+    }
+})
+
 test('CanvasRenderer.setLoopDuration ignores non-positive, non-finite, and non-numeric durations', async () => {
     const renderer = new CanvasRenderer({})
     const pipelineDurations = []
