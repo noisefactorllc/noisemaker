@@ -162,7 +162,7 @@ function formatRecoveryError(err) {
 const KNOWN_3D_GENERATORS = ['noise3d', 'cell3d', 'shape3d', 'fractal3d', 'flythrough3d', 'cellularAutomata3d', 'reactionDiffusion3d', 'heightmap3d']
 
 // Known 3D processor effects (modify volumes, need inputTex3d)
-const KNOWN_3D_PROCESSORS = ['flow3d', 'palette3d', 'render3d', 'renderLit3d', 'renderCubemap3d', 'renderCubemapSurface', 'renderLandscape3d']
+const KNOWN_3D_PROCESSORS = ['flow3d', 'palette3d', 'blendMode3d', 'render3d', 'renderLit3d', 'renderCubemap3d', 'renderCubemapSurface', 'renderLandscape3d']
 
 // How long a lost WebGL context waits for the browser's restore event before
 // the renderer moves to a fresh canvas. A browser that restores does so well
