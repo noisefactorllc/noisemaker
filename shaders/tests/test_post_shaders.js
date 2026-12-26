@@ -21,6 +21,8 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
   assert.ok(src.includes('u_texture'), 'has texture uniform')
   assert.ok(src.includes('1.0'), 'has Reinhard constant')
   assert.ok(src.includes('2.2'), 'has gamma constant')
+  assert.ok(src.includes('max(hdr, vec3(0.0))'), 'GLSL clamps negative HDR before Reinhard pow')
+  assert.ok(src.includes('nmEncodeSrgb(hdr)'), 'GLSL extended color path keeps signed hdr')
 }
 
 // Tonemap present shader (WGSL)
@@ -28,6 +30,8 @@ import { presentShader, tonemapPresentShader } from '../src/rendering/post-shade
   const src = tonemapPresentShader('wgsl')
   assert.ok(src.includes('@fragment'), 'has @fragment entry point')
   assert.ok(src.includes('2.2'), 'has gamma constant')
+  assert.ok(src.includes('max(hdr, vec3f(0.0))'), 'WGSL clamps negative HDR before Reinhard pow')
+  assert.ok(src.includes('nmEncodeSrgb(hdr)'), 'WGSL extended color path keeps signed hdr')
 }
 
 // Null options fall back to default non-linearized present shader

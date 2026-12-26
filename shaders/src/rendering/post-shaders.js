@@ -90,7 +90,8 @@ void main() {
     return;
   }
   // Reinhard tone mapping
-  vec3 mapped = hdr / (hdr + 1.0);
+  vec3 clamped = max(hdr, vec3(0.0));
+  vec3 mapped = clamped / (clamped + 1.0);
   // Gamma correction (linear -> sRGB)
   mapped = pow(mapped, vec3(1.0 / 2.2));
   fragColor = vec4(mapped, 1.0);
@@ -121,7 +122,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
     return vec4f(nmEncodeSrgb(hdr), 1.0);
   }
   // Reinhard tone mapping
-  let mapped = hdr / (hdr + 1.0);
+  let clamped = max(hdr, vec3f(0.0));
+  let mapped = clamped / (clamped + 1.0);
   // Gamma correction (linear -> sRGB)
   let corrected = pow(mapped, vec3f(1.0 / 2.2));
   return vec4f(corrected, 1.0);
