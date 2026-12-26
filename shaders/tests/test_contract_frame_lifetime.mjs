@@ -99,7 +99,7 @@ describe('AI development contract tracks the frame-lifetime behaviors', () => {
         assert.match(webgpu, /filter: spec\.filter \|\| 'linear'/)
         // The render and compute sampler paths both infer from the 3D record.
         assert.match(webgpu,
-            /is3D\s+\?\s+\(sampledTexture\.filter === 'nearest' \? 'nearest' : 'default'\)\s+:\s+inputSamplerDefault/,
+            /is3D\s+\?\s+\(sampledTexture\.filter === 'nearest' \? 'nearest' : 'default'\)\s+:\s+sampledTexture\?\.cube\s+\?\s+\(sampledTexture\.mipmaps \? 'mipmap' : 'default'\)\s+:\s+inputSamplerDefault/,
             'webgpu.js render-path sampler resolution no longer follows the 3D texture filter')
         assert.match(webgpu,
             /is3D \? \(texRec\.filter === 'linear' \? 'default' : 'nearest'\)/,
