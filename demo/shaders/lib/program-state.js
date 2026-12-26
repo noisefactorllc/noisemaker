@@ -9,7 +9,7 @@
 
 import { Emitter } from './emitter.js'
 import { expandPalette } from '../../../shaders/src/runtime/palette-expansion.js'
-import { writeUniformAliases } from '../../../shaders/src/runtime/uniform-aliases.js'
+import { writeBoundVectorComponents, writeUniformAliases } from '../../../shaders/src/runtime/uniform-aliases.js'
 import { isRuntimeIntegerFunction } from '../../../shaders/src/runtime/pipeline.js'
 import { extractEffectsFromDsl } from './dsl-utils.js'
 import { compile, unparse, formatValue } from '../../../shaders/src/lang/index.js'
@@ -1486,18 +1486,17 @@ export class ProgramState extends Emitter {
                     if (value === undefined || value === null) continue
                     if (paramName.startsWith('_')) continue  // Skip internal flags
 
-                    // Skip automation-controlled params (oscillator, midi, audio manage the value),
-                    // a vector with a bound component among them
-                    if (isAutomationBound(value)) {
-                        continue
-                    }
-
                     const globals = effectDef?.globals
                     const spec = globals && typeof globals === 'object' && Object.hasOwn(globals, paramName)
                         ? globals[paramName]
                         : undefined
                     if (isRuntimeIntegerFunction(value, spec, pipeline.graph)) continue
                     const uniformName = spec?.uniform || paramName
+
+                    if (isAutomationBound(value)) {
+                        writeBoundVectorComponents(pass, paramName, uniformName, value)
+                        continue
+                    }
 
                     // Convert value for uniform if renderer has the method
                     let converted = value

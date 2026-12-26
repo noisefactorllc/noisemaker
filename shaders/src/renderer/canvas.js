@@ -108,7 +108,7 @@ function loopBoxesOf(sceneIR, meshes) {
         return boxes
     }
 }
-import { writeUniformAliases } from '../runtime/uniform-aliases.js'
+import { writeBoundVectorComponents, writeUniformAliases } from '../runtime/uniform-aliases.js'
 
 // Re-export for convenience
 export { MidiState, AudioState, MidiInputManager, AudioInputManager, ExternalInputManager }
@@ -5578,8 +5578,14 @@ export class CanvasRenderer {
                 continue
             }
 
-            if (isAutomationControlled(currentValue) ||
-                isRuntimeIntegerFunction(currentValue, spec, this._pipeline.graph)) continue
+            if (isAutomationControlled(currentValue)) {
+                for (const binding of bindings) {
+                    const pass = this._pipeline.graph.passes[binding.passIndex]
+                    writeBoundVectorComponents(pass, paramName, binding.uniformName, currentValue)
+                }
+                continue
+            }
+            if (isRuntimeIntegerFunction(currentValue, spec, this._pipeline.graph)) continue
 
             const converted = this.convertParameterForUniform(currentValue, spec)
             const uniformAliasTarget = typeof spec.uniform === 'string' && spec.uniform ? spec.uniform : paramName
@@ -5677,8 +5683,6 @@ export class CanvasRenderer {
             for (const [paramName, value] of Object.entries(stepParams)) {
                 if (paramName === '_skip') continue  // Skip internal flags
 
-                if (isAutomationControlled(value)) continue
-
                 const spec = Object.hasOwn(effectDef.globals, paramName) ? effectDef.globals[paramName] : null
                 if (!spec || typeof spec !== 'object' || spec.type === 'surface') continue
                 if (isRuntimeIntegerFunction(value, spec, this._pipeline.graph)) continue
@@ -5689,6 +5693,10 @@ export class CanvasRenderer {
                 if (colorModeControlledUniforms.has(uniformName)) continue
 
                 if (!pass.uniforms) continue
+                if (isAutomationControlled(value)) {
+                    writeBoundVectorComponents(pass, paramName, uniformName, value)
+                    continue
+                }
                 if (!Object.hasOwn(pass.uniforms, uniformName)) {
                     writeUniformAliases(pass, paramName, uniformName, this.convertParameterForUniform(value, spec))
                     continue

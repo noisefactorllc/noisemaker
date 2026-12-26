@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { ProgramState } from '../../demo/shaders/lib/program-state.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 
 import {
     CanvasRenderer,
@@ -1063,3 +1065,42 @@ test('GAP-828: CanvasRenderer.getEffectsFromManifest and registerPortableEffect 
     }
     assert.deepEqual(hits, [])
 })
+
+for (const path of ['ProgramState', 'applyStepParameterValues', 'applyParameterValues']) {
+    test(`${path} updates live vector components while preserving compiled automation`, () => {
+        const spec = { type: 'vec3', uniform: 'uRotation', min: -180, max: 180 }
+        const effect = { func: 'meshRender', globals: { rotation: spec } }
+        const oscillator = { type: 'Oscillator', oscType: 2, speed: 1, offset: 0, _varRef: 'wobble' }
+        const original = Object.freeze([25, oscillator, 0])
+        const pass = {
+            id: 'node_0_meshRender', stepIndex: 0, effectKey: effect.func,
+            uniforms: { uRotation: original, alias: original },
+            uniformAliases: { alias: 'rotation' }
+        }
+        const pipeline = Object.create(Pipeline.prototype)
+        pipeline.graph = { passes: [pass], effectRegistry: new Map([[effect.func, effect]]) }
+        pipeline.markEdit = () => {}
+        pipeline.checkAsyncRegen = null
+        const renderer = Object.create(CanvasRenderer.prototype)
+        renderer._pipeline = pipeline
+        renderer._uniformBindings = new Map([['rotation', [{ passIndex: 0, uniformName: 'uRotation' }]]])
+        const values = { rotation: [25, { _varRef: 'wobble' }, 40] }
+        if (path === 'ProgramState') {
+            const state = new ProgramState()
+            state._renderer = renderer
+            state._stepStates.set('step_0', { effectDef: effect, values })
+            state._applyToPipeline()
+        } else if (path === 'applyStepParameterValues') {
+            renderer.applyStepParameterValues({ step_0: values })
+        } else {
+            renderer.applyParameterValues({ instance: effect }, values)
+        }
+
+        for (const vector of [pass.uniforms.uRotation, pass.uniforms.alias]) {
+            assert.equal(vector[1], oscillator)
+            assert.deepEqual(pipeline.resolveUniformValue(vector, 0.125, spec), [25, -135, 40])
+            assert.deepEqual(pipeline.resolveUniformValue(vector, 0.375, spec), [25, -45, 40])
+        }
+        assert.equal(original[2], 0)
+    })
+}

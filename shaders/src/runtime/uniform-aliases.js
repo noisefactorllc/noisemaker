@@ -20,6 +20,7 @@ const UNSAFE_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
  * @param {string} uniformName - The parameter's own uniform name
  * @param {*} value - Converted uniform value
  * @param {object} [options]
+ * @param {boolean} [options.componentsOnly] - Apply just numeric edits to a partially bound vector
  * @param {function(*): boolean} [options.shouldSkip] - Skip writing when returning true for the current own value
  * @returns {boolean} True if any aliased uniform was written
  */
@@ -32,7 +33,9 @@ export function writeUniformAliases(pass, paramName, uniformName, value, options
     const hasParam = typeof paramName === 'string' && paramName.length > 0
     const hasUniform = typeof uniformName === 'string' && uniformName.length > 0
     if (!hasParam && !hasUniform) return false
-    const shouldSkip = options && typeof options === 'object' && !Array.isArray(options) && Object.hasOwn(options, 'shouldSkip') && typeof options.shouldSkip === 'function'
+    const hasOptions = options && typeof options === 'object' && !Array.isArray(options)
+    const componentsOnly = hasOptions && Object.hasOwn(options, 'componentsOnly') && options.componentsOnly === true
+    const shouldSkip = hasOptions && Object.hasOwn(options, 'shouldSkip') && typeof options.shouldSkip === 'function'
         ? options.shouldSkip
         : null
     let wrote = false
@@ -44,10 +47,37 @@ export function writeUniformAliases(pass, paramName, uniformName, value, options
             const currentValue = Object.hasOwn(uniforms, shaderName) ? uniforms[shaderName] : undefined
             if (shouldSkip(currentValue)) continue
         }
+        if (componentsOnly) {
+            wrote = updateComponents(uniforms, shaderName, value) || wrote
+            continue
+        }
         uniforms[shaderName] = Array.isArray(value)
             ? Array.from({ length: value.length }, (_, i) => (Object.hasOwn(value, i) ? value[i] : undefined))
             : value
         wrote = true
     }
     return wrote
+}
+
+// The editor can hold just a variable name where the compiled uniform has
+// the full descriptor. Only numbers on both sides are live component edits.
+function updateComponents(uniforms, name, value) {
+    if (!Object.hasOwn(uniforms, name)) return false
+    const current = uniforms[name]
+    if (!Array.isArray(current) || !Array.isArray(value) || current.length !== value.length) return false
+    let next
+    for (let i = 0; i < current.length; i++) {
+        if (!Object.hasOwn(current, i) || !Object.hasOwn(value, i)) continue
+        if (typeof current[i] !== 'number' || !Number.isFinite(value[i]) || current[i] === value[i]) continue
+        next ??= Array.from({ length: current.length }, (_, j) => (Object.hasOwn(current, j) ? current[j] : undefined))
+        next[i] = value[i]
+    }
+    if (next) uniforms[name] = next
+    return Boolean(next)
+}
+
+export function writeBoundVectorComponents(pass, paramName, uniformName, value) {
+    if (!Array.isArray(value) || !pass?.uniforms) return
+    updateComponents(pass.uniforms, uniformName, value)
+    writeUniformAliases(pass, paramName, uniformName, value, { componentsOnly: true })
 }
