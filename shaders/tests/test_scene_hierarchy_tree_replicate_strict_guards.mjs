@@ -126,3 +126,13 @@ test('createReplicationPlan rejects DataView/BigInt vectors and formats null-pro
     )
   }
 })
+
+test('the hierarchy2 surface check rejects a second camera in nested groups', async () => {
+  const { runSceneCompositionSurfaceCheck } = await import('../scripts/check-scene-composition-surface.mjs')
+  const { report, errors } = runSceneCompositionSurfaceCheck({ feature: 'hierarchy2' })
+  assert.deepEqual(errors, [])
+  const invalid = report.features.hierarchy2.fixtures.find(entry => entry.fixture === 'hierarchy-invalid.dsl')
+  assert.ok(invalid, 'hierarchy-invalid.dsl missing from hierarchy2')
+  assert.equal(invalid.expectedError, true)
+  assert.match(invalid.diagnostic, /second declaration|one camera/)
+})

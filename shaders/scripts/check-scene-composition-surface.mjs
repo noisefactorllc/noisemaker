@@ -79,6 +79,7 @@ const FEATURE_SPECS = Object.freeze({
         nodeTypes: [],
         modules: ['scene/hierarchy.js'],
         fixtures: ['camera-ortho.dsl', 'camera-parented.dsl', 'light-parented.dsl', 'camera-relief.dsl'],
+        invalidFixtures: ['hierarchy-invalid.dsl'],
         portAdaptations: [
             'Keep camera fields local. Resolve one camera recursively and apply the group matrix to points and its inverse transpose to directions.',
             'Project orthographic geometry, parallel volume rays, lighting, fog and reflections with the scene view. Retain perspective cube faces.'
