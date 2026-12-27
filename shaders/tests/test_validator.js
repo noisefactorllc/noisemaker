@@ -1754,6 +1754,45 @@ for (const [label, program, line, column] of gap838SelfUse) {
         })
 }
 
+test('a recursive texture call stays recursive through copies of the same binding',
+    'search synth, filter\nlet b = surfprobe(tex: noise().b())\n' +
+    'let b = b\n'.repeat(5) + 'noise().b().write(o0)\nrender(o0)', (result) => {
+        const errors = result.diagnostics.filter(d => d.severity === 'error')
+        assert.deepEqual(errors.map(d => d.code), ['S005'])
+    })
+
+test('a copied recursive texture is diagnosed when the let shares the effect name',
+    'search synth, filter\nlet surfprobe = surfprobe(tex: noise().surfprobe())\n' +
+    'let surfprobe = surfprobe\n'.repeat(5) + 'noise().surfprobe().write(o0)\nrender(o0)', (result) => {
+        const errors = result.diagnostics.filter(d => d.severity === 'error')
+        assert.deepEqual(errors.map(d => d.code), ['S005'])
+    })
+
+test('a copied keyword override replaces the recursive texture',
+    'search synth, filter\nlet b = surfprobe(tex: noise().b(tex: noise()))\nlet b = b\nnoise().b().write(o0)\nrender(o0)', (result) => {
+        assert.deepEqual(result.diagnostics, [])
+        assert.equal(result.plans.flatMap(plan => plan.chain).filter(step => step.op === 'filter.surfprobe').length, 2)
+    })
+
+test('a repeated copy of a nonrecursive filter retains its arguments',
+    'search synth, filter\nlet b = blur(amount: 0.6)\n' +
+    'let b = b\n'.repeat(5) + 'noise().b().write(o0)\nrender(o0)', (result) => {
+        assert.deepEqual(result.diagnostics, [])
+        assert.equal(argsOf(result, 'filter.blur').amount, 0.6)
+    })
+
+test('copying a same-named starter preserves the seed of the copy', 'search synth', () => {
+    withOpsMap(Object.create(null), () => {
+        registerOp('synth.noise', {
+            name: 'noise',
+            args: [{ name: 'seed', type: 'int', min: 1, max: 100, default: 1, inheritsSeed: true }]
+        })
+        const result = compile('search synth\nseed 7\nlet noise = noise()\nlet b = noise\nb().write(o0)\nrender(o0)')
+        assert.deepEqual(result.diagnostics, [])
+        assert.equal(result.plans[0].chain[0].args.seed, 22)
+    })
+})
+
 for (const [label, program] of [
     ['is never used', 'let c = surfprobe(tex: noise().c())\nnoise().write(o0)'],
     ['never gives the let as its own surface', 'let c = surfprobe(tex: noise())\nnoise().c().write(o0)'],

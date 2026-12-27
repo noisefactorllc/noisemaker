@@ -1069,7 +1069,7 @@ export function validate(ast, options = {}) {
         return !!(call.args && call.args.length > 0 && call.kwargs && Object.keys(call.kwargs).length > 0)
     }
 
-    function resolveCall(call) {
+    function resolveCall(call, storedCall = false) {
         // console.log('Resolving call:', call.name, symbols.has(call.name));
         if (symbols.has(call.name)) {
             const val = symbols.get(call.name)
@@ -1081,7 +1081,7 @@ export function validate(ast, options = {}) {
             const selfNamed = val.type === 'Call' && val.name === call.name &&
                 SCENE_FUNCTIONS.has(call.name) && !canResolveOpName(call.name)
             if (selfNamed && call.letApplied) return call
-            if (selfNamed && expanding.at(-1) === call.name) return {...call, letApplied: true}
+            if (selfNamed && expanding.at(-1)?.name === call.name) return {...call, letApplied: true}
             // console.log('Found symbol:', val);
             if (val.type === 'Ident') {
                 // An alias. A call that comes from a let keeps the mark, which
@@ -1091,6 +1091,10 @@ export function validate(ast, options = {}) {
                 return renamed
             }
             if (val.type === 'Call') {
+                // Keep a reference inside its own saved arguments intact for
+                // the texture cycle check. The stored call itself still needs
+                // its normal merge, even when the let has the effect's name.
+                if (!sceneProgram && !storedCall && expandingNames.has(call.name)) return call
                 chargeLiteralRead(val)
                 const mergedArgs = val.args ? val.args.slice() : []
                 // Merge positional args: call-site args override stored args by index?
@@ -1363,14 +1367,15 @@ export function validate(ast, options = {}) {
             // stays a name: reading it again would never end.
             if (literalDepth > 0 && expandingNames.has(node.name)) return node
             chargeLiteralRead(symbols.get(node.name))
-            expanding.push(node.name)
+            const stored = clone(symbols.get(node.name))
+            expanding.push({ name: node.name, stored })
             expandingNames.add(node.name)
             resolving.path.push(node.name)
             resolving.names.add(node.name)
             const blockedForOuterLet = inScene && sceneBinders.size > 0 ? new Set(sceneBinders) : null
             let result
             try {
-                result = substitute(clone(symbols.get(node.name)), resolving)
+                result = substitute(stored, resolving)
             } finally {
                 resolving.path.pop()
                 resolving.names.delete(node.name)
@@ -1455,7 +1460,9 @@ export function validate(ast, options = {}) {
             // value is.
             if (resolving.path.length > 0 || call.heldByLet) Object.defineProperty(mappedCall, 'heldByLet', { value: true })
             if (kw) mappedCall.kwargs = kw
-            const resolvedCall = (inScene && sceneBinders.has(call.name)) ? mappedCall : resolveCall(mappedCall)
+            const resolvedCall = (inScene && sceneBinders.has(call.name))
+                ? mappedCall
+                : resolveCall(mappedCall, expanding.at(-1)?.stored === call)
             return withLiteralSource(call, resolvedCall)
         }
         if (node.type === 'Chain') {
