@@ -1771,10 +1771,14 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     const effectiveSearchNamespaces = Array.isArray(newProgram.searchNamespaces) ? newProgram.searchNamespaces : []
     const namespaceInfo = computeNamespaceInfo(effectNamespace, resolvedNewName, effectiveSearchNamespaces)
     const authoredCanonicalBase = new Set(Object.keys(canonicalProvided))
+    // _id is a string literal even when its spelling is a valid identifier.
+    const astSpecArgs = !isLegacy1x && Object.hasOwn(canonicalProvided, '_id')
+        ? [...specArgs, { name: '_id', type: 'string' }]
+        : specArgs
 
     if (target.kind === 'let') {
         const clonedDecl = clones.get(target.decl)
-        const astKwargs = buildCallAstKwargs(canonicalProvided, specArgs)
+        const astKwargs = buildCallAstKwargs(canonicalProvided, astSpecArgs)
         if (target.isIdentAlias) {
             if (Object.keys(astKwargs).length === 0 && !namespaceInfo?.fromOverride) {
                 clonedDecl.expr = { type: 'Ident', name: bareNewName }
@@ -1879,7 +1883,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 
     if (target.kind === 'part') {
         const clonedCallNode = clones.get(target.callNode)
-        const astKwargs = buildCallAstKwargs(canonicalProvided, specArgs, partPreservedAstKwargs)
+        const astKwargs = buildCallAstKwargs(canonicalProvided, astSpecArgs, partPreservedAstKwargs)
         applyAstCallUpdate(clonedCallNode, bareNewName, partPreservedAstArgs, astKwargs, namespaceInfo)
 
         for (const item of partStepUpdates) {
@@ -1916,7 +1920,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 
     if (target.kind === 'sourceCall') {
         const clonedCallNode = clones.get(target.callNode)
-        const astKwargs = buildCallAstKwargs(canonicalProvided, specArgs)
+        const astKwargs = buildCallAstKwargs(canonicalProvided, astSpecArgs)
         applyAstCallUpdate(clonedCallNode, bareNewName, [], astKwargs, namespaceInfo)
 
         const prevStep = newProgram.plans[planIndex].chain[chainIndex]
