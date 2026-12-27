@@ -24,3 +24,22 @@ test('ordinary tiles retain row-major order and exact rectangles', () => {
         })
     }
 })
+
+test('fractional overlap rounds up before cropping the last partial tile', () => {
+    const tiles = computeClampedTileLayout(9, 7, 4, 3, 1.25)
+    assert.equal(tiles.length, 9)
+    assert.deepEqual(tiles.at(-1), {
+        regionX: 8, regionY: 6, regionWidth: 1, regionHeight: 1,
+        offsetX: 6, offsetY: 4, renderWidth: 3, renderHeight: 3,
+        cropX: 2, cropY: 2
+    })
+})
+
+test('overlap wider than the frame keeps each crop aligned to its own region', () => {
+    const tiles = computeClampedTileLayout(9, 7, 4, 3, Number.MAX_VALUE)
+    assert.equal(tiles.length, 9)
+    for (const tile of tiles) {
+        assert.deepEqual([tile.offsetX, tile.offsetY, tile.renderWidth, tile.renderHeight], [0, 0, 9, 7])
+        assert.deepEqual([tile.cropX, tile.cropY], [tile.regionX, tile.regionY])
+    }
+})

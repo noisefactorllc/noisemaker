@@ -16,3 +16,10 @@ test('GAP-805: parseDimensionPercent requires own allowZero option property', ()
     assert.equal(parseDimensionPercent('50%', Object.create({ allowZero: true })), 50)
     assert.equal(parseDimensionPercent('0%', null), null)
 })
+
+test('dimension percentages accept decimal fractions and reject malformed or overflowing numbers', () => {
+    assert.equal(parseDimensionPercent('125.25%'), 125.25)
+    for (const invalid of ['%', '.%', '5.%', '5.0', '9'.repeat(309) + '%']) {
+        assert.equal(parseDimensionPercent(invalid, { allowZero: true }), null, invalid)
+    }
+})
