@@ -144,6 +144,41 @@ test('reset() makes the next render a start', () => {
     assert.equal(clock.stepsSinceStart, 1)
 })
 
+test('a paused wrap keeps its grid step until a jump starts a new sequence', () => {
+    const clock = new SimulationClock(10)
+    assert.deepEqual(run(clock, [599 / 600, 0, 0]), [[599], [600], []])
+    const jump = clock.advance(0.5)
+    assert.equal(jump.discontinuity, true)
+    assert.deepEqual(jump.steps, [300])
+    const next = clock.advance(301 / 600)
+    assert.equal(next.discontinuity, false)
+    assert.deepEqual(next.steps, [301])
+})
+
+test('a backwards seek and a cleared edit leave the next step on the grid', () => {
+    const clock = new SimulationClock(10)
+    clock.advance(0.9)
+    clock.seek(0.1)
+    clock.markEdit()
+    clock.clearEdit()
+    assert.deepEqual(clock.advance(0.1).steps, [])
+    const next = clock.advance(61 / 600)
+    assert.equal(next.discontinuity, false)
+    assert.deepEqual(next.steps, [61])
+})
+
+test('reset clears a pending seek even if the first timestamp is unusable', () => {
+    const clock = new SimulationClock(10)
+    clock.advance(0.5)
+    clock.setLoopDuration(5)
+    assert.equal(clock.seekPending, true)
+    clock.reset()
+    clock.advance(NaN)
+    assert.equal(clock.lastStep, null)
+    assert.equal(clock.stepsSinceStart, 0)
+    assert.deepEqual(run(clock, [0, 1 / 300]), [[0], [1]])
+})
+
 test('a change of loop duration seeks to the next render time and keeps going', () => {
     const clock = new SimulationClock(10)
     clock.advance(0.5)

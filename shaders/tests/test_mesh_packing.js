@@ -614,6 +614,24 @@ function assertSameFloats(actual, expected, label) {
   assert.deepStrictEqual(Array.from(valid.positions), [1, 2, 3, 4, 5, 6, 7, 8, 9])
 }
 
+// A missing vertex or UV falls back independently. A zero normal still owns its index.
+{
+  const geo = parseOBJ([
+    'v 1 0 0', 'v 0 1 0', 'v 0 0 1', 'vt 0.5 0.25',
+    'vn 0 0 0', 'vn 1 0 0', 'f 1/1/2 2/7/2 9/1/2'
+  ].join('\n'))
+  assert.deepStrictEqual(Array.from(geo.positions), [1, 0, 0, 0, 0, 0, 0, 1, 0])
+  assert.deepStrictEqual(Array.from(geo.uvs), [0.5, 0.25, 0.5, 0.25, 0, 0])
+  assert.deepStrictEqual(Array.from(geo.normals), [1, 0, 0, 1, 0, 0, 1, 0, 0])
+}
+
+// A zero normal uses the face normal, including every component on a tilted face.
+{
+  const geo = parseOBJ('v 1 0 0\nv 0 2 0\nv 0 0 3\nvn 0 0 0\nf 1//1 2//1 3//1\n')
+  const normal = [-6 / 7, -3 / 7, -2 / 7]
+  assertSameFloats(geo.normals, new Float32Array([...normal, ...normal, ...normal]), 'tilted face')
+}
+
 // parseOBJ rejects trailing garbage in v, vt, and vn float tokens (GAP-717)
 {
   const malformed = parseOBJ('v 1.5foo 2bar 3baz\nvn 0bad 1junk 0\nvt 0.5x 0.25y\nf 1/1/1 1/1/1 1/1/1\n')

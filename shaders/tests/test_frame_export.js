@@ -173,6 +173,16 @@ test('FrameExportQueue rolls back a partially created ring and preserves the pri
     assert.equal(queue._slots.filter(record => record.created).length, 3)
 })
 
+test('FrameExportQueue reports only the create failure when cleanup succeeds', () => {
+    const adapter = new FakeAdapter()
+    const errors = []
+    const queue = new FrameExportQueue(adapter, { onError: error => errors.push(error) })
+    adapter.createErrorForIndex = 1
+    assert.throws(() => queue.configure({ width: 4, height: 4 }), /create 1 failed/)
+    assert.equal(adapter.slots[0].destroys, 1)
+    assert.deepEqual(errors, [])
+})
+
 test('FrameExportQueue drops without a slot and immediately reuses a completed default slot', () => {
     const adapter = new FakeAdapter()
     const queue = new FrameExportQueue(adapter)
@@ -246,6 +256,17 @@ test('FrameExportQueue releases a begin failure, reports it in isolation, and re
     assert.equal(queue.enqueue('good', 20, () => {}), true)
     assert.deepEqual(errors, ['begin failed'])
     assert.deepEqual(queue.stats, { accepted: 1, dropped: 0, completed: 0, failed: 1 })
+})
+
+test('FrameExportQueue reuses every slot after repeated begin failures', () => {
+    const adapter = new FakeAdapter()
+    const queue = new FrameExportQueue(adapter, { slots: 2 })
+    queue.configure({ width: 4, height: 4 })
+    adapter.beginErrorForTexture = 'bad'
+    for (let i = 0; i < 4; i++) assert.equal(queue.enqueue('bad', i, () => {}), false)
+    assert.deepEqual(queue.stats, { accepted: 0, dropped: 0, completed: 0, failed: 4 })
+    assert.equal(queue.enqueue('first', 4, () => {}), true)
+    assert.equal(queue.enqueue('second', 5, () => {}), true)
 })
 
 test('FrameExportQueue keeps pending slots, isolates polling failures, and continues later slots', () => {
@@ -325,6 +346,32 @@ test('FrameExportQueue contains non-boolean readiness and continues later slots'
     assert.deepEqual(frames, [['frame-two', 20]])
     assert.deepEqual(queue.stats, { accepted: 2, dropped: 0, completed: 1, failed: 1 })
     assert.equal(queue.available, true)
+})
+
+test('FrameExportQueue stops polling when the error handler replaces the slots', () => {
+    const adapter = new FakeAdapter()
+    const polls = []
+    const frames = []
+    adapter.poll = slot => {
+        polls.push(slot.textureId)
+        return slot.textureId === 'old' ? null : true
+    }
+    const queue = new FrameExportQueue(adapter, {
+        slots: 2,
+        onError() {
+            queue.configure({ width: 8, height: 8 })
+            for (const id of ['left', 'right']) queue.enqueue(id, 1, () => frames.push(id))
+        }
+    })
+    queue.configure({ width: 4, height: 4 })
+    queue.enqueue('old', 0, () => frames.push('old'))
+    queue.poll()
+    assert.deepEqual(polls, ['old'])
+    assert.deepEqual(frames, [])
+    queue.poll()
+    assert.deepEqual(polls, ['old', 'left', 'right'])
+    assert.deepEqual(frames, ['left', 'right'])
+    assert.deepEqual(queue.stats, { accepted: 3, dropped: 0, completed: 2, failed: 1 })
 })
 
 test('FrameExportQueue releases read failures and continues polling later slots', () => {

@@ -887,6 +887,28 @@ test('AudioState.reset clears all values', () => {
     assertEqual(audio.raw, 0, 'raw signal should be centered at zero')
 })
 
+test('AudioState shrinks and disconnects default channels without reviving stale samples', () => {
+    const audio = new AudioState()
+    audio.registerDefaultChannels(32)
+    const first = audio.getDefaultChannelState(1)
+    const last = audio.getDefaultChannelState(32)
+    first.setRaw(0.25)
+    last.setRaw(-0.5)
+    for (const count of [0, 1.5, 33]) {
+        assertEqual(audio.registerDefaultChannels(count), null, 'reject invalid channel count')
+        assertEqual(audio.getDefaultChannelState(32), last, 'keep existing channels')
+    }
+    audio.registerDefaultChannels(1)
+    assertEqual(last.rawReady, false, 'retired channel was reset')
+    assertEqual(audio.getDefaultChannelState(32), null, 'retired channel is unreachable')
+    assertEqual(first.raw, 0.25, 'retained channel keeps its sample')
+    audio.disconnectDefaultInput()
+    assertEqual(audio.getDefaultChannelState(1), null, 'disconnected channel is hidden')
+    audio.registerDefaultChannels(32)
+    assertEqual(audio.getDefaultChannelState(1).rawReady, false, 'reconnection starts silent')
+    assertEqual(audio.getDefaultChannelState(32).rawReady, false, 'added channel starts silent')
+})
+
 test('AudioState.resetAggregate clears legacy samples and smoothing without disturbing selected channels', () => {
     const audio = new AudioState()
     audio.registerDevice({ id: 'selected', name: 'Selected', channelCount: 1 })
@@ -1231,7 +1253,8 @@ function createAudioManagerFixtures() {
         const track = {
             label: device.label,
             getSettings: () => ({ deviceId: device.deviceId, channelCount: 2 }),
-            stop: () => {}
+            stopped: false,
+            stop() { this.stopped = true }
         }
         const stream = {
             getAudioTracks: () => [track],
@@ -1359,6 +1382,12 @@ await asyncTest('AudioInputManager opens and populates every selected-device req
 
         // No warning when every requirement is captured.
         assertEqual(warnings.length, 0, 'a fully captured graph should not warn')
+
+        manager.disable()
+        for (const stream of openedStreams) {
+            const [track] = stream.getAudioTracks()
+            assert(track.stopped, `disable must stop ${track.label}`)
+        }
     })
 })
 

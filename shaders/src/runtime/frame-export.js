@@ -161,6 +161,7 @@ export class FrameExportQueue {
                 this._release(record)
                 this.stats.failed++
                 this._report(error)
+                if (this._closed || this._generation !== gen) return
                 continue
             }
 
