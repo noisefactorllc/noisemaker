@@ -187,6 +187,36 @@ function assertSameFloats(actual, expected, label) {
   ]), 'OBJ packed uvs')
 }
 
+// Physical line endings and continued records describe the same mesh.
+{
+  const records = [
+    'v 0 0 0', 'v 1 0 0', 'v 0 1 0',
+    'vt 0 0', 'vt 1 0', 'vt 0 1', 'vn 0 0 1',
+    'f 1/1/1 2/2/1 3/3/1'
+  ]
+  const reference = parseOBJ(records.join('\n'))
+  const checkMesh = (text, label) => {
+    const mesh = parseOBJ(text)
+    assert.strictEqual(mesh.vertexCount, 3, label)
+    assertSameFloats(mesh.positions, reference.positions, label + ' positions')
+    assertSameFloats(mesh.normals, reference.normals, label + ' normals')
+    assertSameFloats(mesh.uvs, reference.uvs, label + ' UVs')
+  }
+
+  for (const end of ['\r', '\r\n', '\n']) {
+    checkMesh(records.join(end), 'OBJ line endings')
+    const continued = [
+      'v 0 0 0', 'v 1 \\', ' 0 0', 'v 0 1 0 # comment \\',
+      'vt 0 0', 'vt 1 0', 'vt 0 1', 'vn 0 0 1',
+      'f 1/1/1 \\ \t', ' 2/2/1 \\', '3/3/1 # end'
+    ]
+    checkMesh(continued.join(end), 'continued OBJ attributes and face')
+  }
+  checkMesh('g literal\\\\\n' + records.join('\n'), 'escaped backslash ends the group record')
+  checkMesh('# comment \\\n' + records.join('\n'), 'comment does not consume a vertex')
+  checkMesh('g literal\\ # end\n' + records.join('\n'), 'inline comment ends the group record')
+}
+
 // parseOBJ resolves negative (relative) indices against the current element counts
 {
   const absoluteObj = [

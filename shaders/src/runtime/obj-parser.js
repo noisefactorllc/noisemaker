@@ -49,11 +49,23 @@ export function parseOBJ(objText) {
     const hasExplicitNormal = []
     let needsComputedNormals = false
 
-    const lines = objText.split('\n')
+    const lines = objText.split(/\r\n?|\n/)
+    const continued = []
 
-    for (const rawLine of lines) {
+    for (let i = 0; i < lines.length; i++) {
+        const rawLine = lines[i]
         const commentIdx = rawLine.indexOf('#')
-        const line = (commentIdx >= 0 ? rawLine.slice(0, commentIdx) : rawLine).trim()
+        let line = (commentIdx >= 0 ? rawLine.slice(0, commentIdx) : rawLine).trim()
+        // A literal backslash or one inside a comment must not eat the next record.
+        if (commentIdx < 0 && i + 1 < lines.length && line.endsWith('\\') && !line.endsWith('\\\\')) {
+            continued.push(line.slice(0, -1))
+            continue
+        }
+        if (continued.length) {
+            continued.push(line)
+            line = continued.join(' ').trim()
+            continued.length = 0
+        }
         if (line.length === 0) continue
 
         const parts = line.split(/\s+/)
