@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { compile, lex, parse } from '../src/lang/index.js'
 import { readFileSync } from 'node:fs'
 import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileGraph } from '../src/runtime/compiler.js'
+import { withEffectsMap } from '../src/runtime/registry.js'
 import { clamp, isStarterOp, registerStarterOps, validate, withStarterOps } from '../src/lang/validator.js'
 import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 
@@ -1753,6 +1755,47 @@ for (const [label, program, line, column] of gap838SelfUse) {
             assert.deepEqual(errors[0].location, { line, column })
         })
 }
+
+test('compileGraph reports recursive blend textures and expands valid saved calls', 'search synth', () => {
+    const blendTex = { type: 'surface', default: 'none' }
+    const effect = (program, inputs, globals = {}) => ({
+        globals,
+        passes: [{ name: 'main', type: 'render', program, inputs, outputs: { color: 'outputTex' } }]
+    })
+    const effects = new Map([
+        ['synth.noise', effect('noise', {})],
+        ['filter.blur', effect('blur', { inputTex: 'inputTex' })],
+        ['mixer.blendMode', effect('blendMode', { inputTex: 'inputTex', blendTex: 'blendTex' }, { blendTex })]
+    ])
+    withOpsMap({ ...ops }, () => withEffectsMap(effects, () => {
+        registerOp('mixer.blendMode', { name: 'blendMode', args: [{ name: 'blendTex', ...blendTex }] })
+        const graph = body => compileGraph(`search synth, mixer, filter\nseed 7\n${body}\nrender(o0)`)
+        for (const [body, line, column] of [
+            ['let c = blendMode(blendTex: noise().c())\nnoise().c().write(o0)', 3, 37],
+            ['let a = blendMode(blendTex: noise().b())\nlet b = blendMode(blendTex: noise().a())\nnoise().a().write(o0)', 4, 37],
+            ['let c = blendMode(blendTex: c())\nnoise().c().write(o0)', 3, 29]
+        ]) {
+            assert.throws(() => graph(body), error => {
+                assert.equal(error.code, 'ERR_COMPILATION_FAILED')
+                assert.deepEqual(error.diagnostics.map(d => d.code), ['S005'])
+                assert.equal(error.diagnostics[0].severity, 'error')
+                assert.deepEqual(error.diagnostics[0].location, { line, column })
+                return true
+            }, body)
+        }
+        for (const [body, expected] of [
+            ['let c = blendMode(blendTex: noise().c())\nnoise().write(o0)', ['synth.noise']],
+            ['let c = blendMode(blendTex: noise())\nnoise().c().write(o0)',
+                ['synth.noise', 'synth.noise', 'mixer.blendMode']],
+            ['let c = blur()\nlet d = blendMode(blendTex: noise().c())\nnoise().d().write(o0)',
+                ['synth.noise', 'synth.noise', 'filter.blur', 'mixer.blendMode']]
+        ]) {
+            const result = graph(body)
+            assert.equal(result.renderSurface, 'o0')
+            assert.deepEqual(result.passes.map(pass => pass.effectKey).filter(Boolean), expected, body)
+        }
+    }))
+})
 
 test('a recursive texture call stays recursive through copies of the same binding',
     'search synth, filter\nlet b = surfprobe(tex: noise().b())\n' +
