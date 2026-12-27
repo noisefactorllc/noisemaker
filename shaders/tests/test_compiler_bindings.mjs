@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
+import { compile, compileGraph, mergeIntoEnums, stdEnums } from '../src/index.js'
+
+const root = fileURLToPath(new URL('../../', import.meta.url))
+mergeIntoEnums(stdEnums)
+await registerCatalogEffect(root, 'synth/noise', true)
+await registerCatalogEffect(root, 'filter/blur')
+await registerCatalogEffect(root, 'filter/feedback')
+
+function checkFeedback(program, expected) {
+    const graph = compileGraph('search synth, filter\n' + program + '\nrender(o0)')
+    const passes = graph.passes.filter(p => p.effectFunc === 'feedback')
+    const reads = passes.filter(p => p.program.endsWith('_feedback'))
+    const writes = passes.filter(p => p.program.endsWith('_copy'))
+    assert.deepEqual(reads.map(p => p.inputs.selfTex), expected)
+    assert.deepEqual(writes.map(p => p.outputs.fragColor), expected)
+    assert.deepEqual(writes.map(p => p.inputs.inputTex), reads.map(p => p.outputs.fragColor))
+    return graph.elementKeys
+}
+
+test('labelled feedback keeps its texture when a chain and a blur are inserted', () => {
+    const hero = 'id_hero@filter.feedback__selfTex'
+    const initial = checkFeedback('noise().feedback(_id: "hero").write(o0)', [hero])
+    const edited = checkFeedback('noise().write(o1)\nnoise().blur().feedback(_id: "hero").write(o0)', [hero])
+    assert.equal(initial.hero.state._selfTex, hero)
+    assert.equal(edited.hero.state._selfTex, hero)
+})
+
+test('unlabelled feedback follows its node after the same edit', () => {
+    checkFeedback('noise().feedback().write(o0)', ['node_1__selfTex'])
+    checkFeedback('noise().write(o1)\nnoise().blur().feedback().write(o0)', ['node_4__selfTex'])
+})
+
+test('two feedback labels bind separate read and copy targets', () => {
+    const keys = checkFeedback(
+        'noise().feedback(_id: "other").write(o1)\nnoise().blur().feedback(_id: "hero").write(o0)',
+        ['id_other@filter.feedback__selfTex', 'id_hero@filter.feedback__selfTex']
+    )
+    assert.equal(keys.other.state._selfTex, 'id_other@filter.feedback__selfTex')
+    assert.equal(keys.hero.state._selfTex, 'id_hero@filter.feedback__selfTex')
+})
+
+test('a first declaration closing a bare alias cycle fails compilation with S001', () => {
+    const source = 'search synth\nlet a = noise\nlet noise = a\nnoise().write(o0)\nrender(o0)'
+    assert.throws(() => compileGraph(source), error => {
+        assert.equal(error.code, 'ERR_COMPILATION_FAILED')
+        assert.deepEqual(error.diagnostics.map(d => [d.code, d.severity, d.identifier]), [['S001', 'error', 'noise']])
+        assert.match(error.diagnostics[0].message, /noise -> a -> noise/)
+        return true
+    })
+})
+
+test('rebinding through a copy of a bare alias keeps the original starter', () => {
+    const source = 'search synth\nlet b = noise\nlet c = b\nlet b = c\nb().write(o0)\nrender(o0)'
+    const result = compile(source)
+    assert.deepEqual(result.diagnostics, [])
+    assert.deepEqual(result.plans.flatMap(plan => plan.chain.map(step => step.op)), ['synth.noise', '_write'])
+})
