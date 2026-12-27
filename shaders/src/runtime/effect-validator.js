@@ -481,7 +481,7 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
             errors.push(`${label}: enabledBy references unknown global '${condParam}'`)
         }
         if (!ENABLED_BY_OPS.some(op => ownProp(cond, op) !== undefined)) {
-            errors.push(`${label}: "enabledBy" requires one of eq/neq/lt/gt/in/notIn`)
+            errors.push(`${label}: "enabledBy" requires one of ${ENABLED_BY_OPS.join('/')}`)
         }
         const condIn = ownProp(cond, 'in')
         if (condIn !== undefined && !Array.isArray(condIn)) {
