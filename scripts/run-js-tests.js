@@ -188,6 +188,7 @@ const testEntries = [
   // DSL language and round-trip
   { file: 'shaders/tests/test_array_literal_roundtrip.mjs', parity: false },
   { file: 'shaders/tests/test_comment_roundtrip.js', parity: false },
+  { file: 'shaders/tests/test_surface_arguments.mjs', parity: false },
   { file: 'shaders/tests/test_validator.js', parity: false },
   { file: 'shaders/tests/test_let_bindings_and_vectors.mjs', parity: false },
   { file: 'shaders/tests/test_chain_preservation.js', parity: false },
