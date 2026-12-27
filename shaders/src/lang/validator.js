@@ -1091,10 +1091,14 @@ export function validate(ast, options = {}) {
                 return renamed
             }
             if (val.type === 'Call') {
-                // Keep a reference inside its own saved arguments intact for
-                // the texture cycle check. The stored call itself still needs
-                // its normal merge, even when the let has the effect's name.
-                if (!sceneProgram && !storedCall && expandingNames.has(call.name)) return call
+                // Leave a reference in its own saved arguments for the texture
+                // cycle check. The stored call and calls that supply an
+                // override still need the normal merge to keep their draws.
+                if (!sceneProgram && !storedCall && expanding.at(-1)?.name === call.name) {
+                    const overrides = call.args?.length > 0 ||
+                        Object.keys(call.kwargs || {}).some(key => Object.hasOwn(val.kwargs || {}, key))
+                    if (!overrides) return call
+                }
                 chargeLiteralRead(val)
                 const mergedArgs = val.args ? val.args.slice() : []
                 // Merge positional args: call-site args override stored args by index?

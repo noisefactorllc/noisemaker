@@ -1781,7 +1781,7 @@ test('a repeated copy of a nonrecursive filter retains its arguments',
         assert.equal(argsOf(result, 'filter.blur').amount, 0.6)
     })
 
-test('copying a same-named starter preserves the seed of the copy', 'search synth', () => {
+test('copies preserve the seed of a same-named starter and of a keyword override', 'search synth', () => {
     withOpsMap(Object.create(null), () => {
         registerOp('synth.noise', {
             name: 'noise',
@@ -1790,6 +1790,20 @@ test('copying a same-named starter preserves the seed of the copy', 'search synt
         const result = compile('search synth\nseed 7\nlet noise = noise()\nlet b = noise\nb().write(o0)\nrender(o0)')
         assert.deepEqual(result.diagnostics, [])
         assert.equal(result.plans[0].chain[0].args.seed, 22)
+        registerOp('synth.solid', { name: 'solid', args: [] })
+        registerOp('mixer.blendMode', {
+            name: 'blendMode',
+            args: [{ name: 'blendTex', type: 'surface', default: 'none' }]
+        })
+        withStarterOps(new Set(['synth.noise', 'synth.solid']), () => {
+            for (const name of ['c', 'b']) {
+                const copy = compile('search synth, mixer, filter\nseed 7\n' +
+                    'let b = blendMode(blendTex: solid().b(blendTex: noise()))\n' +
+                    `let ${name} = b\nnoise().b().write(o0)\nrender(o0)`)
+                assert.deepEqual(copy.diagnostics, [])
+                assert.equal(copy.plans[0].chain[0].args.seed, 22)
+            }
+        })
     })
 })
 
