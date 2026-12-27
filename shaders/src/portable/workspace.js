@@ -8,7 +8,7 @@
 // host engine; call validateComposition or checkComposition for those checks.
 
 import { compareUtf8Bytes, sha256Hex, SHARED_DIRECTORY } from './includes.js'
-import { archiveLimits, fileMapFromZip, loadPortablePackage, packageFiles } from './package.js'
+import { archiveLimits, fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles } from './package.js'
 
 const FORMAT = 'noisefactor-workspace'
 const MANIFEST = 'workspace.json'
@@ -817,7 +817,9 @@ function listZipRootEntries(bytes) {
         try {
             // Keep only the routing markers before the format-specific limit checks.
             const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength))
-            if (name === MANIFEST || name === EFFECT_MANIFEST) names.add(name)
+            // Match fileMapFromZip's root paths, including ./definition.json.
+            const path = name.endsWith('/') ? null : normalizePackagePath(name)
+            if (path === MANIFEST || path === EFFECT_MANIFEST) names.add(path)
         } catch {
             return { ok: false }
         }

@@ -368,6 +368,26 @@ test('assets and every other file survive loading and packaging byte for byte', 
     assert.deepEqual(codes(loadPortablePackage(exported)), [], 'an export loads again')
 })
 
+test('readPortable recognizes a root effect with relative ZIP paths', async () => {
+    const entries = [
+        { name: './definition.json', content: JSON.stringify(v2('relative')) },
+        { name: './glsl/./main.glsl', content: FRAGMENT },
+    ]
+    const bytes = await zip(entries)
+    const direct = await fileMapFromZip(bytes)
+    assert.deepEqual(direct.diagnostics, [])
+    const result = await readPortable(bytes)
+    assert.equal(result.kind, 'effect')
+    assert.deepEqual(result.loaded.diagnostics, [])
+    assert.deepEqual(result.loaded.files, direct.files)
+    assert.equal(result.loaded.shaders.main.glsl, FRAGMENT)
+    await assert.rejects(readPortable(bytes, { maxEntries: 1 }), { code: 'damaged-archive' })
+    await assert.rejects(readPortable(await zip([...entries, { name: 'workspace.json', content: '{}' }])),
+        { code: 'ambiguous-package' })
+    await assert.rejects(readPortable(await zip([{ name: 'nested/definition.json', content: '{}' }])),
+        { code: 'missing-file' })
+})
+
 test('a ZIP archive reads into the same file map, stored or deflated', async () => {
     const binary = Uint8Array.from({ length: 300 }, (_, index) => (index * 31) & 0xff)
     const entries = [
