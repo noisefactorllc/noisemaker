@@ -89,6 +89,7 @@ const testEntries = [
   { file: 'shaders/tests/test_pipeline.js', parity: false },
   { file: 'shaders/tests/test_external_input.js', parity: false },
   { file: 'shaders/tests/test_midi_audio_parser.js', parity: false },
+  { file: 'shaders/tests/test_descriptor_choices.mjs', parity: false },
   { file: 'shaders/tests/test_output_surface_range.js', parity: false },
   { file: 'shaders/tests/test_diagnostic_locations.js', parity: false },
   { file: 'shaders/tests/test_subchain_arguments.js', parity: false },
