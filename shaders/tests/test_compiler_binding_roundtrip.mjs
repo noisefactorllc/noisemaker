@@ -49,6 +49,33 @@ test('saving an authored color vector preserves its channels when editing anothe
     }
 })
 
+test('expanding a let keeps its numeric color vector unless the color was edited', () => {
+    for (const [argument, color] of [
+        ['color: vec3(0.1, 0.2, 0.3)', [0.1, 0.2, 0.3]],
+        ['vec4(0.11, 0.17, 0.32, 0.47)', [0.11, 0.17, 0.32, 0.47]],
+    ]) {
+        const source = 'search synth, filter\nlet s = solid(' + argument + ')\ns().feedback().write(o0)\nrender(o0)'
+        const program = compile(source)
+        const edited = unparse(program, { 0: { alpha: 0.65 } }, { getEffectDef: getEffect })
+        assert.deepEqual(compile(edited).plans[0].chain[0].args, { color, alpha: 0.65 })
+        assert.equal(save(edited), edited)
+        roundTrip(source)
+        const recolored = unparse(program, { 0: { color: [1, 0, 0] } }, { getEffectDef: getEffect })
+        assert.match(recolored, /solid\(color: #ff0000\)/)
+    }
+})
+
+test('a partial call inherits the vector from its original binding after shadowing', () => {
+    roundTrip([
+        'search synth',
+        'let s = solid(vec3(0.1, 0.2, 0.3))',
+        'let t = s(alpha: 0.75)',
+        'let s = solid(#112233)',
+        't().write(o0)',
+        'render(o0)',
+    ].join('\n'))
+})
+
 test('saving preserves skipped starters in a chain and as a blend texture', () => {
     for (const body of [
         'noise().noise3d(volumeSize: x16, _skip: true)',

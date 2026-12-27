@@ -983,7 +983,7 @@ function keepSurfaceNone(step, key, spec, formatted, effectDef) {
 
 // The host can send a copy of every parameter when editing just one.
 // Keep a color constructor only while all its original channels match.
-function authoredColorVector(step, key, value) {
+function authoredColorVector(step, key, value, binding) {
     if (!Array.isArray(value) && !ArrayBuffer.isView(value)) return false
     if (value.length !== 3 && value.length !== 4) return false
     let source = ownProp(step?.sourceCall?.kwargs, key)
@@ -993,6 +993,20 @@ function authoredColorVector(step, key, value) {
                 source = step.sourceCall?.args?.[index]
                 break
             }
+        }
+    }
+    // An inline expansion inherits arguments from the let declaration.
+    // Follow the bindings visible at declaration time, including partial calls.
+    if (!source && binding && !step?.letCallKeys?.includes(key)) {
+        const position = ownProp(ops, step.op)?.args?.findIndex(arg => arg.name === key)
+        for (let current = binding; current; current = current.parent) {
+            const keyword = ownProp(current.expr.kwargs, key)
+            if (keyword) {
+                source = keyword
+                break
+            }
+            const index = position - (current.parent?.arity ?? 0)
+            if (index >= 0 && index < current.expr.args.length) source = current.expr.args[index]
         }
     }
     return source?.type === 'Call' && source.name === `vec${value.length}` &&
@@ -1067,7 +1081,7 @@ function unparseCall(call, options = {}) {
             const schema = ownProp(ownProp(options, 'schemaSpecs'), key)
             const spec = ownProp(specs, key) || (schema?.choices || schema?.enum || schema?.enumPath ? schema : null)
             const defaultSpec = spec || schema || null
-            const preserveVector = defaultSpec?.type === 'color' && authoredColorVector(call.step, key, value)
+            const preserveVector = defaultSpec?.type === 'color' && authoredColorVector(call.step, key, value, call.letBinding)
             const sourceForm = preserveVector ? 'colorVector' : ownProp(call.argSources, key)
 
             // An inherited effect seed is drawn from the program seed; the
@@ -1867,6 +1881,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
         ? (compiled.parts || []).indexOf(v) >= (cameraStatement.partsBefore ?? 0)
         : (compiled.vars || []).indexOf(v) >= (cameraStatement.varsBefore ?? 0)
 
+    const letBindings = new Map()
     const emitVars = (at) => {
         const group = varsBefore.get(at) || []
         let cameraPending = cameraStatement !== undefined && cameraAt === at
@@ -1888,6 +1903,12 @@ export function unparse(compiled, overrides = {}, options = {}) {
             }
             const exprStr = formatLetBinding(v.expr, options)
             visibleLets.add(v.name)
+            const parent = letBindings.get(v.expr?.name)
+            if (v.expr?.type === 'Call' && Array.isArray(v.expr.args)) {
+                letBindings.set(v.name, { expr: v.expr, parent, arity: (parent?.arity ?? 0) + v.expr.args.length })
+            } else {
+                letBindings.set(v.name, v.expr?.type === 'Ident' ? parent : undefined)
+            }
             lines.push(`let ${v.name} = ${exprStr}`)
         }
         if (cameraPending) lines.push(formatSourceStatement(cameraStatement.source, options))
@@ -2183,6 +2204,9 @@ export function unparse(compiled, overrides = {}, options = {}) {
             // `[…]`. Absent for steps that didn't use any source-tagged
             // input form, so existing programs see no behavior change.
             if (step.argSources) call.argSources = step.argSources
+            if (step.letCall && !asLetCall && step.op === step.letCallOp) {
+                call.letBinding = letBindings.get(step.letCall)
+            }
             if (step.randomSources) call.randomSources = { ...step.randomSources }
             if (step.inheritedSeeds) call.inheritedSeeds = step.inheritedSeeds
             if (step.authoredSeeds) call.authoredSeeds = step.authoredSeeds
