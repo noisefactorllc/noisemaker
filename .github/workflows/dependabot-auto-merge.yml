@@ -70,14 +70,13 @@ jobs:
     steps:
       - name: Mint app token
         id: app-token
-        # EHSRE_APP_PRIVATE_KEY is an org secret with visibility=private, so it
-        # is absent in public repos. continue-on-error lets us fall back to
+        # The app secrets can be absent here. continue-on-error lets us fall back to
         # github.token (which has write access and suffices for merge + approve).
         continue-on-error: true
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
-          client-id: Iv23liy6T6BW0BXuZRzx
-          private-key: ${{ secrets.EHSRE_APP_PRIVATE_KEY }}
+          client-id: ${{ secrets.AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
           permission-actions: read
