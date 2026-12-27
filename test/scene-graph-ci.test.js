@@ -20,8 +20,9 @@ const MAIN_ONLY = /github\.ref == 'refs\/heads\/main'/
 // Minting a token for the release repository, or naming one of its release workflows.
 const RELEASE_REFERENCE = /\bsecrets\s*\.\s*(RELEASE_REPOSITORY|LIBRARY_RELEASE_WORKFLOW|STATIC_SITE_RELEASE_WORKFLOW|EXPORT_KIT_RELEASE_WORKFLOW)\b|library-release\.ya?ml|static-site-release\.ya?ml|export-kit-release/i
 const RELEASE_FILES = ['docs-site.yml', 'export-kits.yml', 'shaders-2x.yml', 'shaders.yml', 'site.yml']
-// The secrets the workflows read at the 2.x branch point, and no other.
-const SECRETS = ['EHSRE_APP_PRIVATE_KEY', 'EXPORT_KIT_RELEASE_WORKFLOW', 'LIBRARY_RELEASE_WORKFLOW', 'NOISEDECK_APP_PRIVATE_KEY',
+// The secrets the workflows read at the 2.x branch point, plus the app settings merged from main.
+const SECRETS = ['AUTOMATION_APP_CLIENT_ID', 'AUTOMATION_APP_PRIVATE_KEY', 'EHSRE_APP_PRIVATE_KEY',
+  'EXPORT_KIT_RELEASE_WORKFLOW', 'LIBRARY_RELEASE_WORKFLOW', 'NOISEDECK_APP_CLIENT_ID', 'NOISEDECK_APP_PRIVATE_KEY',
   'QUEUE_REPOSITORY', 'RELEASE_REPOSITORY', 'STATIC_SITE_RELEASE_WORKFLOW']
 
 test('the JavaScript and Python suites run on 2.x pushes, and the JavaScript builds stay on main', () => {
