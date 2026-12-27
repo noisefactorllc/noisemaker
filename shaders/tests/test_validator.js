@@ -1788,7 +1788,11 @@ test('compileGraph reports recursive blend textures and expands valid saved call
             ['let c = blendMode(blendTex: noise())\nnoise().c().write(o0)',
                 ['synth.noise', 'synth.noise', 'mixer.blendMode']],
             ['let c = blur()\nlet d = blendMode(blendTex: noise().c())\nnoise().d().write(o0)',
-                ['synth.noise', 'synth.noise', 'filter.blur', 'mixer.blendMode']]
+                ['synth.noise', 'synth.noise', 'filter.blur', 'mixer.blendMode']],
+            ['let c = blendMode(blendTex: noise())\nlet d = blendMode(blendTex: noise().c())\nnoise().d().c().d().write(o0)',
+                ['synth.noise', 'synth.noise', 'synth.noise', 'mixer.blendMode', 'mixer.blendMode',
+                    'synth.noise', 'mixer.blendMode',
+                    'synth.noise', 'synth.noise', 'mixer.blendMode', 'mixer.blendMode']]
         ]) {
             const result = graph(body)
             assert.equal(result.renderSurface, 'o0')
