@@ -199,6 +199,7 @@ const testEntries = [
   { file: 'shaders/tests/test_phase2_integration.js', parity: false },
   { file: 'shaders/tests/test_palette_expansion.js', parity: false },
   { file: 'shaders/tests/test_outputs.js', parity: false },
+  { file: 'shaders/tests/test_output_isolation.mjs', parity: false },
   // Effect definition and shader structure
   { file: 'shaders/tests/test_post_shaders.js', parity: false },
   { file: 'shaders/tests/test_webgl_uniforms.js', parity: false },
