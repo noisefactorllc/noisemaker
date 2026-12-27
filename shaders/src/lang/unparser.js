@@ -1002,11 +1002,14 @@ function authoredColorVector(step, key, value, binding) {
         for (let current = binding; current; current = current.parent) {
             const keyword = ownProp(current.expr.kwargs, key)
             if (keyword) {
-                source = keyword
+                source = current.vectors?.get(keyword) ?? keyword
                 break
             }
             const index = position - (current.parent?.arity ?? 0)
-            if (index >= 0 && index < current.expr.args.length) source = current.expr.args[index]
+            if (index >= 0 && index < current.expr.args.length) {
+                const argument = current.expr.args[index]
+                source = current.vectors?.get(argument) ?? argument
+            }
         }
     }
     return source?.type === 'Call' && source.name === `vec${value.length}` &&
@@ -1905,7 +1908,18 @@ export function unparse(compiled, overrides = {}, options = {}) {
             visibleLets.add(v.name)
             const parent = letBindings.get(v.expr?.name)
             if (v.expr?.type === 'Call' && Array.isArray(v.expr.args)) {
-                letBindings.set(v.name, { expr: v.expr, parent, arity: (parent?.arity ?? 0) + v.expr.args.length })
+                // Capture a referenced vector now, before a later let can
+                // rebind its name. Keep the declaration itself unchanged.
+                let vectors
+                for (const argument of [...v.expr.args, ...Object.values(v.expr.kwargs ?? {})]) {
+                    if (argument?.type !== 'Ident') continue
+                    const vector = letBindings.get(argument.name)?.expr
+                    if (vector?.name === 'vec3' || vector?.name === 'vec4') {
+                        vectors ??= new Map()
+                        vectors.set(argument, vector)
+                    }
+                }
+                letBindings.set(v.name, { expr: v.expr, parent, vectors, arity: (parent?.arity ?? 0) + v.expr.args.length })
             } else {
                 letBindings.set(v.name, v.expr?.type === 'Ident' ? parent : undefined)
             }

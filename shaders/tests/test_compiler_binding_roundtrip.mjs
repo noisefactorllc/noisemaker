@@ -65,6 +65,30 @@ test('expanding a let keeps its numeric color vector unless the color was edited
     }
 })
 
+test('an effect let captures its named and positional color references before rebinding', () => {
+    for (const [argument, color] of [
+        ['color: tint', [0.1, 0.2, 0.3]],
+        ['tint', [0.123456789, 0.2, 0.3, 0.45]],
+    ]) {
+        const source = [
+            'search synth',
+            `let c = vec${color.length}(${color.join(', ')})`,
+            'let tint = c',
+            `let s = solid(${argument})`,
+            'let tint = vec3(1, 1, 1)',
+            's().write(o0)',
+            'render(o0)',
+        ].join('\n')
+        const program = compile(source)
+        const edited = unparse(program, { 0: { alpha: 0.65 } }, { getEffectDef: getEffect })
+        assert.deepEqual(compile(edited).plans[0].chain[0].args, { color, alpha: 0.65 })
+        roundTrip(source)
+        program.plans[0].chain[0].args.color[0] = 1
+        const recolored = unparse(program, {}, { getEffectDef: getEffect })
+        assert.match(recolored, /solid\(color: #ff/)
+    }
+})
+
 test('a partial call inherits the vector from its original binding after shadowing', () => {
     roundTrip([
         'search synth',
