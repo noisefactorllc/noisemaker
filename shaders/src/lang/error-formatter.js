@@ -24,7 +24,8 @@ function parseLocation(message) {
 function readErrorMessage(error) {
     if (!error || (typeof error !== 'object' && typeof error !== 'function')) return null
     try {
-        return typeof error.message === 'string' ? error.message : null
+        const message = error.message
+        return typeof message === 'string' ? message : null
     } catch {
         return null
     }
@@ -45,9 +46,10 @@ function errorLocation(error, source, message = readErrorMessage(error)) {
     const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
     try {
         const loc = error.diagnostic?.location
-        if (Number.isSafeInteger(loc?.line) && loc.line > 0 &&
-            Number.isSafeInteger(loc.column) && loc.column > 0 && loc.column <= maxColumn) {
-            return { line: loc.line, col: loc.column }
+        const line = loc?.line
+        if (Number.isSafeInteger(line) && line > 0) {
+            const col = loc.column
+            if (Number.isSafeInteger(col) && col > 0 && col <= maxColumn) return { line, col }
         }
     } catch {
         // A caller-supplied error can have an unreadable diagnostic.

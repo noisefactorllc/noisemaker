@@ -1093,6 +1093,27 @@ test('formatDslError and isDslSyntaxError handle throwing error.message getters 
     assert.equal(isDslSyntaxError(throwingSyntax), false)
 })
 
+test('formatDslError uses the message it validated even when the getter changes', () => {
+    const messages = ['bad at line 1 col 2', undefined]
+    const error = new SyntaxError()
+    Object.defineProperty(error, 'message', { get() { return messages.shift() } })
+    const expected = 'SyntaxError: bad\n  --> line 1, column 2\n\n  1 | abc\n       ^-- error here'
+    assert.equal(formatDslError('abc', error), expected)
+})
+
+test('formatDslError keeps the validated diagnostic location when getters change', () => {
+    const lines = [1, 2]
+    const columns = [2, 3]
+    const error = new SyntaxError('bad')
+    error.diagnostic = {
+        location: {
+            get line() { return lines.shift() },
+            get column() { return columns.shift() }
+        }
+    }
+    assert.equal(formatDslError('abc', error), 'SyntaxError: bad\n  --> line 1, column 2\n\n  1 | abc\n       ^-- error here')
+})
+
 test('GAP-633: formatDslError and isDslSyntaxError tolerate throwing message and contextLines getters', () => {
     const throwingMsg = new SyntaxError('ok')
     Object.defineProperty(throwingMsg, 'message', {
