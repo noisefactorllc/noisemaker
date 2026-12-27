@@ -384,6 +384,7 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                 await page.setContent('<link rel="icon" href="data:,">')
                 await page.evaluate(async ({ baseUrl, backend }) => {
                     const { CanvasRenderer, computeClampedTileLayout } = await import(`${baseUrl}/shaders/src/index.js`)
+                    const { disposeCaseRenderer } = await import(`${baseUrl}/shaders/tests/framing-corpus-lifecycle.mjs`)
                     window.__computeClampedTileLayout = computeClampedTileLayout
                     window.__makeRenderer = async (w, h, effects) => {
                         const canvas = document.createElement('canvas')
@@ -397,9 +398,14 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                             basePath: `${baseUrl}/shaders`,
                             preferWebGPU: backend === 'webgpu',
                         })
-                        await renderer.loadManifest()
-                        await renderer.loadEffects(effects)
-                        return { renderer, canvas }
+                        try {
+                            await renderer.loadManifest()
+                            await renderer.loadEffects(effects)
+                            return renderer
+                        } catch (error) {
+                            await disposeCaseRenderer(renderer, backend)
+                            throw error
+                        }
                     }
                     window.__uploadMediaOrText = (renderer, fullW, fullH) => {
                         const steps = renderer.getMediaSteps?.() || []
@@ -431,28 +437,28 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                         }
                     }
                     window.__runTiledComparison = async ({ dsl, effects, full, tile, overlap, shaderOverrides }) => {
-                        const u = await window.__makeRenderer(full, full, effects)
+                        const referenceRenderer = await window.__makeRenderer(full, full, effects)
                         try {
-                            await u.renderer.compile(dsl, shaderOverrides ? { shaderOverrides } : undefined)
-                            u.renderer.stop()
-                            u.renderer.clearTileRegion()
-                            window.__uploadMediaOrText(u.renderer, full, full)
-                            const reference = await window.__readSurface(u.renderer)
+                            await referenceRenderer.compile(dsl, shaderOverrides ? { shaderOverrides } : undefined)
+                            referenceRenderer.stop()
+                            referenceRenderer.clearTileRegion()
+                            window.__uploadMediaOrText(referenceRenderer, full, full)
+                            const reference = await window.__readSurface(referenceRenderer)
 
                             const layout = window.__computeClampedTileLayout(full, full, tile, tile, overlap)
                             const stitched = new Array(full * full * 4).fill(0)
                             for (const t of layout) {
-                                const tr = await window.__makeRenderer(t.renderWidth, t.renderHeight, effects)
+                                const tileRenderer = await window.__makeRenderer(t.renderWidth, t.renderHeight, effects)
                                 try {
-                                    await tr.renderer.compile(dsl, shaderOverrides ? { shaderOverrides } : undefined)
-                                    tr.renderer.stop()
-                                    tr.renderer.setTileRegion({
+                                    await tileRenderer.compile(dsl, shaderOverrides ? { shaderOverrides } : undefined)
+                                    tileRenderer.stop()
+                                    tileRenderer.setTileRegion({
                                         offset: [t.offsetX, t.offsetY],
                                         fullResolution: [full, full],
                                         renderScale: 1,
                                     })
-                                    window.__uploadMediaOrText(tr.renderer, full, full)
-                                    const out = await window.__readSurface(tr.renderer)
+                                    window.__uploadMediaOrText(tileRenderer, full, full)
+                                    const out = await window.__readSurface(tileRenderer)
                                     // Readback rows run top-first; tile offsets count from bottom-left.
                                     for (let ry = 0; ry < t.regionHeight; ry++) {
                                         const globalBottomY = t.regionY + ry
@@ -469,14 +475,12 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
                                         }
                                     }
                                 } finally {
-                                    tr.renderer.destroy?.()
-                                    tr.canvas.remove()
+                                    await disposeCaseRenderer(tileRenderer, backend)
                                 }
                             }
                             return { reference, stitched }
                         } finally {
-                            u.renderer.destroy?.()
-                            u.canvas.remove()
+                            await disposeCaseRenderer(referenceRenderer, backend)
                         }
                     }
                 }, { baseUrl, backend })
