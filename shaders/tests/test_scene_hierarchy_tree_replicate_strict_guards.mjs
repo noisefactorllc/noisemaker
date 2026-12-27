@@ -40,6 +40,29 @@ function validReplicateIR(overrides = {}, meshOverrides = {}) {
   }
 }
 
+test('a mesh listed before its replicate parent still contributes both copies', () => {
+  const ir = validReplicateIR({ children: [0] }, { parent: 1 })
+  ir.nodes.reverse()
+  assert.deepEqual(createReplicationPlan(ir).budget, createReplicationPlan(validReplicateIR()).budget)
+  const tree = SceneTree.fromIR(ir)
+  const copies = tree.expandReplicatedInstances().get(tree.getById('box'))
+  assert.deepEqual(copies.map(copy => copy.worldMatrix[12]), [0, 1])
+})
+
+test('replicated meshes inherit group transforms through children when parent is omitted', () => {
+  const ir = validReplicateIR()
+  const mesh = ir.nodes.pop()
+  delete mesh.parent
+  ir.nodes.push({ id: 'offset', type: 'group', transform: { position: [3, 0, 0] }, children: [2] }, mesh)
+  const tree = SceneTree.fromIR(ir)
+  const box = tree.getById('box')
+  assert.equal(box.parent, tree.getById('offset'))
+  assert.deepEqual(tree.expandReplicatedInstances().get(box).map(copy => copy.worldMatrix[12]), [3, 4])
+  assert.deepEqual(createReplicationPlan(ir).budget, createReplicationPlan(validReplicateIR()).budget)
+  ir.nodes[1].children = []
+  assert.throws(() => createReplicationPlan(ir), /requires a mesh descendant/)
+})
+
 test('worldPoint and worldDirection reject DataView, BigInt typed arrays, short typed-array out, and non-finite entries atomically', () => {
   const identity = mat4.create()
   const dv = new DataView(new ArrayBuffer(64))

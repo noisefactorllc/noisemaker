@@ -111,19 +111,30 @@ function collectLeaves(ir, nodes, materials = null) {
   const irMaterials = ownProp(ir, 'materials')
   const activeMaterials = materials ?? irMaterials
   const leaves = []
+  // A mesh can precede its ancestors. Index the whole hierarchy before
+  // walking up from each mesh, including SceneTree's children-only links.
   const empty = new Set()
+  const parents = new Map()
   for (let index = 0; index < irNodes.length; index++) {
     const desc = Object.hasOwn(irNodes, index) ? irNodes[index] : undefined
     if (!isPlainRecord(desc)) {
       throw new TypeError(`createReplicationPlan ir.nodes[${index}] must be an object`)
     }
-    const descType = ownProp(desc, 'type')
-    if (descType === 'replicate') empty.add(index)
-    if (descType !== 'mesh') continue
+    if (ownProp(desc, 'type') === 'replicate') empty.add(index)
+    const children = ownProp(desc, 'children')
+    if (!Array.isArray(children)) continue
+    for (let i = 0; i < children.length; i++) {
+      if (Object.hasOwn(children, i)) parents.set(children[i], index)
+    }
+  }
+  const parentOf = index => Object.hasOwn(irNodes[index], 'parent') ? irNodes[index].parent : parents.get(index)
+  for (let index = 0; index < irNodes.length; index++) {
+    const desc = irNodes[index]
+    if (ownProp(desc, 'type') !== 'mesh') continue
     const chain = []
     const multipliers = []
     const seen = new Set()
-    for (let i = index; i != null; i = ownProp(irNodes[i], 'parent')) {
+    for (let i = index; i != null; i = parentOf(i)) {
       if (!Number.isInteger(i) || i < 0 || i >= irNodes.length) {
         throw new RangeError(`createReplicationPlan parent index ${formatValue(i)} out of bounds for ${irNodes.length} nodes`)
       }
