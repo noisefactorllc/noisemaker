@@ -1768,6 +1768,21 @@ test('a copied recursive texture is diagnosed when the let shares the effect nam
         assert.deepEqual(errors.map(d => d.code), ['S005'])
     })
 
+test('overriding another parameter leaves the copied texture recursive',
+    'search synth, filter\nlet b = surfprobe(tex: noise().b(amount: 3), amount: 2)\n' +
+    'let b = b\n'.repeat(5) + 'noise().b().write(o0)\nrender(o0)', (result) => {
+        const errors = result.diagnostics.filter(d => d.severity === 'error')
+        assert.deepEqual(errors.map(d => d.code), ['S005'])
+        assert.deepEqual(errors[0].location, { line: 2, column: 32 })
+    })
+
+test('a recursive texture stays a single reference when copied through a second name',
+    'search synth, filter\nlet b = surfprobe(tex: noise().b())\n' +
+    'let c = b\nlet b = c\n'.repeat(5) + 'noise().b().write(o0)\nrender(o0)', (result) => {
+        const errors = result.diagnostics.filter(d => d.severity === 'error')
+        assert.deepEqual(errors.map(d => d.code), ['S005'])
+    })
+
 test('a copied keyword override replaces the recursive texture',
     'search synth, filter\nlet b = surfprobe(tex: noise().b(tex: noise()))\nlet b = b\nnoise().b().write(o0)\nrender(o0)', (result) => {
         assert.deepEqual(result.diagnostics, [])
@@ -1803,6 +1818,10 @@ test('copies preserve the seed of a same-named starter and of a keyword override
                 assert.deepEqual(copy.diagnostics, [])
                 assert.equal(copy.plans[0].chain[0].args.seed, 22)
             }
+            const positional = compile('search synth, mixer, filter\nseed 7\n' +
+                'let d = blendMode(noise().d(blendTex: noise()))\nlet d = d\nnoise().write(o0)\nrender(o0)')
+            assert.deepEqual(positional.diagnostics, [])
+            assert.equal(positional.plans[0].chain[0].args.seed, 61)
         })
     })
 })

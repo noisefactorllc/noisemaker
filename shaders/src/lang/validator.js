@@ -1069,6 +1069,15 @@ export function validate(ast, options = {}) {
         return !!(call.args && call.args.length > 0 && call.kwargs && Object.keys(call.kwargs).length > 0)
     }
 
+    // Copies have new nodes but retain the source position of each call.
+    function containsCallSite(node, call) {
+        if (node.type === 'Chain') return node.chain.some(link => containsCallSite(link, call))
+        if (node.type !== 'Call') return false
+        if (node.name === call.name && sourcePosition(node.loc) === sourcePosition(call.loc)) return true
+        return [...(node.args || []), ...Object.values(node.kwargs || {})]
+            .some(arg => arg && containsCallSite(arg, call))
+    }
+
     function resolveCall(call, storedCall = false) {
         // console.log('Resolving call:', call.name, symbols.has(call.name));
         if (symbols.has(call.name)) {
@@ -1091,14 +1100,6 @@ export function validate(ast, options = {}) {
                 return renamed
             }
             if (val.type === 'Call') {
-                // Leave a reference in its own saved arguments for the texture
-                // cycle check. The stored call and calls that supply an
-                // override still need the normal merge to keep their draws.
-                if (!sceneProgram && !storedCall && expanding.at(-1)?.name === call.name) {
-                    const overrides = call.args?.length > 0 ||
-                        Object.keys(call.kwargs || {}).some(key => Object.hasOwn(val.kwargs || {}, key))
-                    if (!overrides) return call
-                }
                 chargeLiteralRead(val)
                 const mergedArgs = val.args ? val.args.slice() : []
                 // Merge positional args: call-site args override stored args by index?
@@ -1165,6 +1166,11 @@ export function validate(ast, options = {}) {
                 } else if (val.namespace) {
                     merged.namespace = {...val.namespace}
                 }
+                // Only defer the merge when the bound surface still contains
+                // this reference. A keyword can replace a positional surface,
+                // while an override of another parameter leaves it recursive.
+                if (!sceneProgram && !storedCall && expanding.length &&
+                    effectValuesOf(merged).some(value => containsCallSite(value, call))) return call
                 return merged
             }
         }
