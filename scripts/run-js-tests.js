@@ -188,6 +188,7 @@ const testEntries = [
   { file: 'shaders/tests/test_array_literal_roundtrip.mjs', parity: false },
   { file: 'shaders/tests/test_comment_roundtrip.js', parity: false },
   { file: 'shaders/tests/test_validator.js', parity: false },
+  { file: 'shaders/tests/test_let_bindings_and_vectors.mjs', parity: false },
   { file: 'shaders/tests/test_chain_preservation.js', parity: false },
   // Compiler, expander, resource allocation
   { file: 'shaders/tests/test_compiler_phase2.js', parity: false },
