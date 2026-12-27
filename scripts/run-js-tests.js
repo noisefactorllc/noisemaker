@@ -246,6 +246,7 @@ const testEntries = [
   { file: 'shaders/tests/test_matched_particle_workload.mjs', parity: false },
   { file: 'shaders/tests/test_particle_emitter_state.mjs', parity: false },
   { file: 'shaders/tests/test_compiler_bindings.mjs', parity: false },
+  { file: 'shaders/tests/test_inline_starters_and_arrays.mjs', parity: false },
   { file: 'shaders/tests/test_mesh_instancing_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_scene_replicate_strict_guards.mjs', parity: false },
   { file: 'shaders/tests/test_gaussian_editor_strict_guards.mjs', parity: false },
