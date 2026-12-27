@@ -1776,9 +1776,26 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         ? [...specArgs, { name: '_id', type: 'string' }]
         : specArgs
 
+    // A numeric color supplied by the host is a vector. Hex would quantize
+    // its components and add a fourth channel to a three-channel value.
+    const colorVectors = {}
+    for (const def of astSpecArgs) {
+        if (isLegacy1x || def?.type !== 'color') continue
+        const color = ownProp(canonicalProvided, def.name)
+        if (!isFiniteNumberArray(color, 3, 4)) continue
+        defineOwnDataProp(colorVectors, def.name, {
+            type: 'Call',
+            name: `vec${color.length}`,
+            args: color.map(value => ({ type: 'Number', value }))
+        })
+    }
+    const hasColorVector = Object.keys(colorVectors).length > 0
+    const astKwargs = target.kind === 'step' && !hasColorVector ? null : buildCallAstKwargs(
+        hasColorVector ? { ...canonicalProvided, ...colorVectors } : canonicalProvided, astSpecArgs, partPreservedAstKwargs
+    )
+
     if (target.kind === 'let') {
         const clonedDecl = clones.get(target.decl)
-        const astKwargs = buildCallAstKwargs(canonicalProvided, astSpecArgs)
         if (target.isIdentAlias) {
             if (Object.keys(astKwargs).length === 0 && !namespaceInfo?.fromOverride) {
                 clonedDecl.expr = { type: 'Ident', name: bareNewName }
@@ -1852,9 +1869,9 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 }
             }
 
-            const letCallMeta = item.mode === 'letCall'
+            const letCallMeta = item.mode === 'letCall' || (item.mode === 'identAlias' && hasColorVector)
                 ? {
-                    name: prevStep.letCall,
+                    name: prevStep.letCall ?? prevStep.sourceCall.name,
                     keys: [...keepUseSiteKeys].filter(k => !k.startsWith('_')),
                     idFromLet: Object.hasOwn(canonicalProvided, '_id') && !Object.hasOwn(item.step.sourceCall?.kwargs || {}, '_id'),
                     drawOpFromLet: Object.hasOwn(canonicalProvided, '_drawOp') && !Object.hasOwn(item.step.sourceCall?.kwargs || {}, '_drawOp'),
@@ -1871,7 +1888,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
                 isLegacy1x,
                 specArgs,
                 authoredCanonical: stepAuthored,
-                keepSourceCall: item.mode !== 'producer' ? prevStep.sourceCall : null,
+                keepSourceCall: item.mode !== 'producer' ? prevStep.sourceCall : (hasColorVector ? clones.get(target.callNode) : null),
                 letCallMeta,
                 keepUseSiteKeys,
                 keepSourcePositionalParams: keepPosMap
@@ -1883,7 +1900,6 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 
     if (target.kind === 'part') {
         const clonedCallNode = clones.get(target.callNode)
-        const astKwargs = buildCallAstKwargs(canonicalProvided, astSpecArgs, partPreservedAstKwargs)
         applyAstCallUpdate(clonedCallNode, bareNewName, partPreservedAstArgs, astKwargs, namespaceInfo)
 
         for (const item of partStepUpdates) {
@@ -1920,7 +1936,6 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
 
     if (target.kind === 'sourceCall') {
         const clonedCallNode = clones.get(target.callNode)
-        const astKwargs = buildCallAstKwargs(canonicalProvided, astSpecArgs)
         applyAstCallUpdate(clonedCallNode, bareNewName, [], astKwargs, namespaceInfo)
 
         const prevStep = newProgram.plans[planIndex].chain[chainIndex]
@@ -1939,7 +1954,9 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         return { success: true, program: newProgram, prediction }
     }
 
-    // Plain (non-bound, non-structured) step replacement
+    // Plain steps have no declaration to carry the new vector expression.
+    const sourceCall = hasColorVector ? { type: 'Call' } : null
+    if (sourceCall) applyAstCallUpdate(sourceCall, bareNewName, [], astKwargs, namespaceInfo)
     const prevStep = newProgram.plans[planIndex].chain[chainIndex]
     newProgram.plans[planIndex].chain[chainIndex] = rebuildReplacedStep(prevStep, {
         resolvedNewName,
@@ -1949,7 +1966,8 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
         newIsStarter,
         isLegacy1x,
         specArgs,
-        authoredCanonical: authoredCanonicalBase
+        authoredCanonical: authoredCanonicalBase,
+        keepSourceCall: sourceCall
     })
 
     return { success: true, program: newProgram, prediction }

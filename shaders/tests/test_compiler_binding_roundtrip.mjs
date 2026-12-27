@@ -32,6 +32,57 @@ function roundTrip(source) {
     return saved
 }
 
+test('saving a replacement keeps the supplied color components in plain and inline steps', () => {
+    for (const [body, index, color] of [
+        ['noise()', 0, [0.1, 0.25, 0.77]],
+        ['noise(speed: randInt(1, 10)).blur()', 1, [0.4, 0.5, 0.25, 0.75]],
+    ]) {
+        const source = 'search synth, filter\nseed 7\n' + body + '.write(o0)\nrender(o0)'
+        const program = compile(source)
+        const replacement = replaceEffect(program, program.plans[0].chain[index].temp, 'synth.solid', { color }, { preflight: true })
+        assert.equal(replacement.success, true, replacement.error)
+        const saved = unparse(replacement.program, {}, { getEffectDef: getEffect })
+        const reloaded = compile(saved)
+        assert.deepEqual(reloaded.diagnostics, [])
+        assert.deepEqual(reloaded.plans[0].chain[index].args.color, color)
+        if (index) assert.match(saved, /randInt\(1, 10\)/)
+        const edited = unparse(replacement.program, { [index]: { color: [1, 0, 0] } }, { getEffectDef: getEffect })
+        assert.match(edited, /color: #ff0000/)
+    }
+})
+
+test('a replacement color survives both uses of the same bound starter', () => {
+    for (const binding of ['noise', 'noise()']) {
+        const source = 'search synth\nlet s = ' + binding + '\ns().write(o1)\ns().write(o0)\nrender(o0)'
+        const program = compile(source)
+        const color = [0.1, 0.254, 0.56, 0.7]
+        const replacement = replaceEffect(program, program.plans[1].chain[0].temp, 'synth.solid', { color })
+        assert.equal(replacement.success, true, replacement.error)
+        const saved = unparse(replacement.program, {}, { getEffectDef: getEffect })
+        const reloaded = compile(saved)
+        assert.deepEqual(reloaded.diagnostics, [])
+        assert.deepEqual(reloaded.plans.map(plan => plan.chain[0].args.color), [color, color])
+        assert.equal(save(saved), saved)
+    }
+})
+
+test('structured replacements preserve color vectors in a reused part and a blend texture', () => {
+    for (const body of [
+        'part p {\n    .blur()\n}\nnoise().use(p).use(p)',
+        'let layer = noise()\nnoise().blendMode(blendTex: layer)',
+    ]) {
+        const program = compile('search synth, filter, mixer\n' + body + '.write(o0)\nrender(o0)')
+        const color = [0.123456, 0.25, 0.45, 0.75]
+        const replacement = replaceEffect(program, program.plans[0].chain[1].temp, 'synth.solid', { color })
+        assert.equal(replacement.success, true, replacement.error)
+        const saved = unparse(replacement.program, {}, { getEffectDef: getEffect })
+        const reloaded = compile(saved)
+        assert.deepEqual(reloaded.diagnostics, [])
+        const layers = reloaded.plans[0].chain.filter(step => step.op === 'synth.solid')
+        assert.deepEqual(layers.map(step => step.args.color), body.startsWith('part') ? [color, color] : [color])
+    }
+})
+
 test('ProgramState preserves color channels through undo, redo, filter replacement and reload', () => {
     for (const [body, color] of [
         ['solid(color: vec3(0.1, 0.2, 0.3))', [0.1, 0.2, 0.3]],
