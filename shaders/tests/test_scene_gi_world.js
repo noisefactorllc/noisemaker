@@ -426,6 +426,79 @@ test('a program counts its bodies, and warns of what world light does not see', 
     assert.throws(() => new WorldBodies().collect(nodes), error => error.code === 'ERR_SCENE_WORLD_LIMIT' && /at most 4096/.test(error.message))
 })
 
+function worldPrograms(lang, withPicture) {
+    const backend = { programs: new Map() }
+    const config = new GBufferConfig(64, 64)
+    const light = new WorldLight(backend, lang, { origin: [0, 0, 0], filterPasses: [{}, {}] }, withPicture, 0)
+    const plan = (count = 1, cube = false, shadowed = false) => {
+        const batch = { specs: new Map(), accept: [] }
+        light.plan(config, count, cube, shadowed, 'mean', batch)
+        return batch
+    }
+    return { light, plan, programs: backend.programs }
+}
+
+test('world programs are reused only after acceptance and while the backend holds the same version', () => {
+    const { light, plan, programs } = worldPrograms('glsl', true)
+    const batch = plan()
+    const trace = light.tracePass.program
+    const lighting = light.lightingProgram
+    const needed = (...args) => new Set(plan(...args).specs.keys())
+    const all = new Set(batch.specs.keys())
+    assert.equal(all.size, 5)
+    for (const [id, spec] of batch.specs) programs.set(id, spec)
+    assert.deepEqual(needed(), all)
+    for (const accept of batch.accept) accept()
+    assert.equal(needed().size, 0)
+    assert.deepEqual(needed(2), new Set([lighting]))
+    assert.deepEqual(needed(1, false, true), new Set([trace, lighting]))
+    assert.deepEqual(needed(1, true), new Set(['scene_world_join_cube@0']))
+    programs.set(trace, {})
+    assert.deepEqual(needed(), new Set([trace]))
+    programs.delete(lighting)
+    assert.deepEqual(needed(), new Set([trace, lighting]))
+    const released = []
+    light.release(id => released.push(id))
+    assert.deepEqual(new Set(released), all)
+    assert.deepEqual(needed(), all)
+})
+
+test('world shader bindings follow the picture, hidden light and shadow passes', () => {
+    for (const picture of ['none', 'frame', 'cube']) {
+        const split = picture !== 'none'
+        const cube = picture === 'cube'
+        for (const shadow of [false, true]) {
+            const specs = lang => worldPrograms(lang, split).plan(1, cube, shadow).specs
+            const glsl = specs('glsl')
+            const wgsl = specs('wgsl')
+            const check = (pass, slots, outputs) => {
+                const id = `scene_world_${pass}@0`
+                const spec = wgsl.get(id)
+                const bindings = [...spec.fragment.matchAll(/@binding\((\d+)\)\s+var(?:<uniform>)?\s+(\w+)/g)]
+                const actual = bindings.map(([, slot, name]) => [slot, name])
+                assert.deepEqual(actual.sort((a, b) => a[0] - b[0]), Object.entries(slots), id)
+                const samplers = [...glsl.get(id).fragment.matchAll(/uniform\s+(?:highp\s+)?sampler\w+\s+(\w+)/g)]
+                const textures = Object.values(slots).filter(name => name.startsWith('u_'))
+                // The GLSL guide can declare frame textures even when the join does not read them.
+                const unused = pass.startsWith('join_') && picture !== 'frame' ? ['u_giLight', 'u_giNormal'] : []
+                assert.deepEqual(samplers.map(m => m[1]).filter(name => !unused.includes(name)).sort(), textures.sort(), id)
+                for (const source of [glsl, wgsl]) assert.equal(source.get(id).targets[0].formats.length, outputs, id)
+            }
+            const scene = ['world', 'u_worldBodies', 'u_worldTree', 'u_worldMeans']
+            if (shadow) scene.push('shadow', 'u_shadowTexture0', 'u_shadowTexture1')
+            check('trace', scene, 4)
+            const hits = { 0: 'gi', 3: 'u_hitLight', 4: 'u_hitNormal' }
+            const frame = { 1: 'u_giLight', 2: 'u_giNormal' }
+            const guide = cube ? { 5: 'u_giCubeLight', 6: 'u_giCubeNormal' } : frame
+            check(`join_${picture}`, { ...hits, ...(split && guide) }, split ? 4 : 3)
+            const patches = { ...hits, ...frame, 5: 'u_hitDepth', 7: 'u_patchLight', 8: 'u_patchPlace', 9: 'u_patchNormal' }
+            if (split) patches[10] = 'u_patchHidden'
+            check('gather', patches, 1)
+            check('spread', { ...patches, 11: 'u_worldLight', ...(split && { 12: 'u_pictureLight' }) }, 1)
+        }
+    }
+})
+
 test('the lighting program of a scene without world light holds nothing of it', () => {
     const config = new GBufferConfig(64, 64)
     for (const lang of ['glsl', 'wgsl']) {

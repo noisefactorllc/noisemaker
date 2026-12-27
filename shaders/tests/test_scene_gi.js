@@ -317,6 +317,11 @@ test('a thin bar sends the light of its own surface, and a mesh without a surfac
         const [{ axes, radiance }] = emitters(lamp(`"box", size: [${size}], rot: [10, 20, 30]`)).list
         const area = 2 * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0])
         close(boxArea(axes) * radiance[0] / (2 * area), 1, 1e-4, `size ${size}`)
+        const least = Math.max(...size) * 1e-4
+        for (const [i, axis] of axes.entries()) {
+            const side = Math.max(size[i], least)
+            close(2 * Math.hypot(...axis), side, side * 1e-6, `size ${size}, side ${i}`)
+        }
         for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) close(dot(axes[a], axes[b]), 0, 1e-6, `size ${size}, corners`)
     }
     // A parent that turns and presses its children to a line leaves rounding errors.
@@ -350,6 +355,31 @@ test('a copy lights with the material and the side that it is drawn with', () =>
     assert.deepEqual([0, 1, 2, 3].map(k => row(k, 0)[3]), [6, 2, 1, 2], 'a panel with a texture, a panel, both sides, a panel')
 })
 
+test('cone copies keep their own centres when the lighting origin moves', () => {
+    const cone = 'mesh("cone", height: 4, pos: [1, 2, 3]).material(surface(o1, uvScale: [2, 3], uvOffset: [0.25, 0.5]).emit(strength: 2))'
+    const { tree, set, list } = emitters(`replicate(copies: 2, translation: [3, 4, 5], ${cone})`, { origin: [11, 12, 13] })
+    const [node] = tree.getMeshNodes()
+    // The box of a cone sits a quarter of its height below the centre.
+    assert.deepEqual(list.map(light => light.center), [[-10, -11, -10], [-7, -7, -5]])
+    assert.deepEqual(list.map(light => light.axes[1]), [[0, 1, 0], [0, 1, 0]])
+    const original = set.data.slice()
+    const expected = original.slice()
+    expected.set([0, -1, 0], 0)
+    expected.set([3, 3, 5], 4)
+    assert.deepEqual(set.relativeTo([1, 2, 3], new Float32Array(original.length)), expected)
+    assert.deepEqual(set.data, original)
+
+    node.instances[0].emission = 0
+    set.collect([node], tree.materials, [0, 0, 0])
+    assert.deepEqual([...set.copies(node)], [0, 1])
+    assert.deepEqual([...set.data.slice(0, 3)], [4, 5, 8])
+    assert.equal(set.owners[1].node, null)
+    set.collect([node], {}, [0, 0, 0])
+    assert.deepEqual([set.count, set.textureCount, set.copies(node), set.owners[0].node], [0, 0, undefined, null])
+    const { surface, uvScale, uvOffset } = set.textures[0]
+    assert.deepEqual([surface, ...uvScale, ...uvOffset], [null, 1, 1, 0, 0])
+})
+
 test('lamps with the same part of the same texture share its mean', () => {
     const paper = (surface, uv = '') => `mesh("sphere", id: "${surface}${uv.length}").material(surface(${surface}${uv}).emit(strength: 2))`
     const { set } = emitters(`${paper('o1')}, ${lamp('"box", id: "plain"')}, ${paper('o2')}, iterate(i: 3, ${paper('o1')}), ${paper('o1', ', uvScale: [2, 1]')}, ${paper('o1', ', uvOffset: [0, 0.5]')}, ${paper('o1', ', uvScale: [1, 1]')}`)
@@ -371,6 +401,8 @@ test('emitters take their places in scene order and copies in index order', () =
     assert.deepEqual([over.set.count, over.set.overflow, over.list.at(-1).id], [MAX_EMITTERS, true, 'a'])
     const [copies, a, b] = over.tree.getMeshNodes()
     assert.deepEqual([Array.from(over.set.copies(copies)).filter(Boolean).length, over.set.has(a), over.set.has(b)], [MAX_EMITTERS - 1, true, false])
+    over.set.collect([b], over.tree.materials, [0, 0, 0])
+    assert.deepEqual([over.set.count, over.set.overflow, over.set.has(a), over.set.has(b)], [1, false, false, true])
 })
 
 test('an animated strength keeps its place while it is 0', () => {
