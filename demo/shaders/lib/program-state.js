@@ -12,7 +12,7 @@ import { expandPalette } from '../../../shaders/src/runtime/palette-expansion.js
 import { writeBoundVectorComponents, writeUniformAliases } from '../../../shaders/src/runtime/uniform-aliases.js'
 import { isRuntimeIntegerFunction } from '../../../shaders/src/runtime/pipeline.js'
 import { extractEffectsFromDsl } from './dsl-utils.js'
-import { compile, unparse, formatValue } from '../../../shaders/src/lang/index.js'
+import { compile, unparse } from '../../../shaders/src/lang/index.js'
 import { bindingOf, compiledRecompileKey, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
 import { getEffect, isStarterEffect } from '../../../shaders/src/renderer/canvas.js'
 import { extractShadersPragma, withLegacyEdition } from '../../../shaders/src/runtime/shaders-pragma.js'
@@ -565,7 +565,7 @@ export class ProgramState extends Emitter {
                 // Apply routing overrides
                 this._applyRoutingOverridesToCompiled(compiled)
 
-                // Unparse back to DSL text with custom formatter for arrays/colors/etc.
+                // Let the unparser format values with their original argument syntax.
                 const enums = legacyEdition?.enumStore?.frozen || this._renderer?.enums || null
 
                 // Create effect def callback for proper parameter spec lookup
@@ -574,7 +574,6 @@ export class ProgramState extends Emitter {
 
                 return unparse(compiled, overrides, {
                     ...(enums ? { enums } : {}),
-                    customFormatter: (value, spec) => formatValue(value, spec, { enums: enums || {} }),
                     getEffectDef: getEffectDefCallback
                 })
             })

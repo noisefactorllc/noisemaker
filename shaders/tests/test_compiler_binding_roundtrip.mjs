@@ -2,15 +2,16 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
-import { compile, compileGraph, getEffect, mergeIntoEnums, stdEnums, unparse } from '../src/index.js'
+import { compile, compileGraph, getEffect, mergeIntoEnums, replaceEffect, stdEnums, unparse } from '../src/index.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 mergeIntoEnums(stdEnums)
 for (const id of ['synth/noise', 'synth/solid', 'synth3d/noise3d']) {
     await registerCatalogEffect(root, id, true)
 }
-for (const id of ['filter/feedback', 'mixer/blendMode', 'render/render3d']) {
+for (const id of ['filter/feedback', 'filter/blur', 'mixer/blendMode', 'render/render3d']) {
     await registerCatalogEffect(root, id)
 }
 
@@ -30,6 +31,37 @@ function roundTrip(source) {
     assert.equal(save(saved), saved)
     return saved
 }
+
+test('ProgramState preserves color channels through undo, redo, filter replacement and reload', () => {
+    for (const [body, color] of [
+        ['solid(color: vec3(0.1, 0.2, 0.3))', [0.1, 0.2, 0.3]],
+        ['solid([0.1, 0.2, 0.3])', [0.1, 0.2, 0.3]],
+        ['let c = vec4(0.1, 0.2, 0.3, 0.45)\nlet s = solid(color: c)\ns()', [0.1, 0.2, 0.3, 0.45]],
+    ]) {
+        const source = 'search synth, filter\n' + body + '.feedback().write(o0)\n' +
+            'noise(speed: osc(min: 1, max: 8)).write(o1)\nrender(o0)'
+        const state = new ProgramState({ renderer: { currentDsl: source, enums: stdEnums } })
+        state.fromDsl(source)
+        const undo = state.serialize()
+        state.setValue('step_0', 'alpha', 0.65)
+        const redo = state.serialize()
+        state.deserialize(undo)
+        assert.deepEqual(compile(state.toDsl()).plans[0].chain[0].args, { color, alpha: 1 })
+        state.deserialize(redo)
+        const restored = compile(state.toDsl())
+        assert.deepEqual(restored.plans[0].chain[0].args, { color, alpha: 0.65 })
+        const replacement = replaceEffect(restored, restored.plans[0].chain[1].temp, 'filter.blur', { radiusX: 7 })
+        assert.ok(replacement.success, replacement.error)
+        const saved = unparse(replacement.program, {}, { getEffectDef: getEffect })
+        const reloaded = compile(saved)
+        assert.deepEqual(reloaded.diagnostics, [], saved)
+        assert.deepEqual(reloaded.plans[0].chain[0].args, { color, alpha: 0.65 })
+        assert.equal(reloaded.plans[0].chain[1].op, 'filter.blur')
+        assert.equal(reloaded.plans[0].chain[1].args.radiusX, 7)
+        assert.match(saved, /noise\(speed: osc\(/)
+        assert.equal(compileGraph(saved).renderSurface, 'o0')
+    }
+})
 
 test('saving an authored color vector preserves its channels when editing another parameter', () => {
     for (const [argument, color] of [
