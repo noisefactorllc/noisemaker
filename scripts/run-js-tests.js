@@ -196,6 +196,7 @@ const testEntries = [
   { file: 'shaders/tests/test_chain_preservation.js', parity: false },
   // Compiler, expander, resource allocation
   { file: 'shaders/tests/test_compiler_phase2.js', parity: false },
+  { file: 'shaders/tests/test_expander_bindings.mjs', parity: false },
   { file: 'shaders/tests/test_integration.js', parity: false },
   { file: 'shaders/tests/test_resources.js', parity: false },
   { file: 'shaders/tests/test_dimension_percent.mjs', parity: false },
