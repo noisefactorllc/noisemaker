@@ -235,7 +235,7 @@ export function checkDownstreamParticleStateSize(id, def) {
     return problems
 }
 
-async function registerCatalogEffect(repoRoot, id, starter = false) {
+export async function registerCatalogEffect(repoRoot, id, starter = false) {
     const [namespace, name] = id.split('/')
     const modPath = path.join(repoRoot, 'shaders/effects', namespace, name, 'definition.js')
     if (!isRegularFile(modPath)) {
