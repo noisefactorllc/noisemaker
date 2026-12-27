@@ -76,6 +76,16 @@ test('random _skip in a saved texture reports both the binding and the effect', 
     assert.deepEqual(random.diagnostics[1].location, { line: 3, column: 12 })
 })
 
+test('a part accepts a literal seed and rejects a random seed at its use site', () => {
+    const part = 'part p { noise().write(o0) }\n'
+    assert.deepEqual(program(part + 'use(p, _seed: 3)').diagnostics, [])
+    const result = program(part + 'use(p, _seed: randInt(1, 5))')
+    assert.deepEqual(result.diagnostics.map(d => [d.code, d.severity, d.location]), [
+        ['S013', 'error', { line: 4, column: 1 }]
+    ])
+    assert.match(result.diagnostics[0].message, /A random call cannot set _seed: it must be a literal/)
+})
+
 for (const [key, read, message, expected] of [
     ['seedVol', 'read3d(vol1, _skip: chance(0.5))', /cannot set _skip/, { kind: 'vol', name: 'vol1' }],
     ['seedGeo', 'read3d(geo1, _skip: chance(0.5))', /cannot set _skip/, { kind: 'geo', name: 'geo1' }],
