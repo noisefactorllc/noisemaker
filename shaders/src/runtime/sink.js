@@ -209,9 +209,9 @@ export class SinkManager {
                 const registration = this._registrations[i]
                 if (!registration.active) continue
                 const sink = registration.sink
-                if (typeof sink.deferRender !== 'function') continue
                 try {
-                    if (sink.deferRender() === true) return true
+                    const deferRender = sink.deferRender
+                    if (typeof deferRender === 'function' && deferRender.call(sink) === true) return true
                 } catch (error) {
                     registration.stats.failed++
                     if (typeof this._onError === 'function') {

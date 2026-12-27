@@ -366,6 +366,35 @@ test('SinkManager reports a throwing deferRender and does not defer', () => {
     assert.equal(manager.stats.get(sink).failed, 1)
 })
 
+test('SinkManager isolates a failing deferRender lookup and checks the next sink once', () => {
+    const reported = []
+    const manager = new SinkManager({ onError: (error, sink) => reported.push([error, sink]) })
+    const failure = new Error('backlog unavailable')
+    const broken = {
+        configure() {},
+        submit() { return true },
+        close() {},
+        get deferRender() { throw failure }
+    }
+    let reads = 0
+    const next = {
+        configure() {},
+        submit() { return true },
+        close() {},
+        get deferRender() {
+            reads++
+            return function () { return this === next }
+        }
+    }
+    manager.add(broken)
+    manager.add(next)
+
+    assert.equal(manager.shouldDeferRender(), true)
+    assert.deepEqual(reported, [[failure, broken]])
+    assert.equal(manager.stats.get(broken).failed, 1)
+    assert.equal(reads, 1)
+})
+
 test('SinkManager.add rejects registration and closes sink if configure re-entrantly closes manager', () => {
     const manager = new SinkManager()
     manager.configure({ width: 16, height: 16 })
