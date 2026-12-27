@@ -12,6 +12,9 @@ await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), '
 
 await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'tiles/abaloneSteps', true)
 
+await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'vj/endlessPrint', true)
+await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'synth/noise', true)
+
 function checkDraws(elementSeed) {
     const local = elementSeed === undefined ? '' : '_seed: ' + elementSeed + ', '
     const source = [
@@ -49,6 +52,43 @@ function checkDraws(elementSeed) {
         if (seed === 7) assert.deepEqual(graph.passes, compileGraph(migrated.source).passes)
     }
 }
+
+test('migration removes retired inputs from chained calls of bare and partial effects', () => {
+    for (const [binding, call, expected] of [
+        ['let t = endlessPrint', 't(bass: 0.25, glow: 0.3)', 't(glow: 0.3)'],
+        ['let t = endlessPrint(glow: 0.3)', 't(bass: 0.25)', 't()'],
+        ['let t = endlessPrint\nlet f = t', 'f(glow: 0.3, bass: 0.25)', 'f(glow: 0.3)'],
+    ]) {
+        const source = [
+            'search synth, vj',
+            'migration 11',
+            binding,
+            'noise().' + call + '.write(o0)',
+            'render(o0)',
+        ].join('\n')
+        const migrated = migrate(source)
+        assert.equal(migrated.source, source.replace('migration 11', 'migration 12').replace(call, expected))
+        assert.deepEqual(compile(migrated.source).diagnostics, [])
+        assert.equal(compileGraph(migrated.source).passes.find(pass => pass.effectKey === 'vj.endlessPrint').uniforms.glow, 0.3)
+        assert.equal(migrate(migrated.source).changed, false)
+    }
+})
+
+test('a chained alias shadowing a collection effect migrates only the bound inputs', () => {
+    const source = [
+        'search synth, vj, tiles',
+        'migration 11',
+        'let endlessPrint = abaloneSteps',
+        'noise().endlessPrint(2, 0.25, 0.125).write(o0)',
+        'render(o0)',
+    ].join('\n')
+    const migrated = migrate(source)
+    assert.equal(migrated.source, source.replace('migration 11', 'migration 12').replace('0.25', '90'))
+    assert.deepEqual(compile(migrated.source).diagnostics, [])
+    const tile = compileGraph(migrated.source).passes.find(pass => pass.effectKey === 'tiles.abaloneSteps')
+    assert.equal(tile.uniforms.rotation, 90)
+    assert.equal(tile.uniforms.phase, 0.125)
+})
 
 test('bare effect aliases migrate saved arguments at each call and partial binding', () => {
     const source = [

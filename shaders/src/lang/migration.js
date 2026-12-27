@@ -2353,9 +2353,8 @@ function migrateCollectionInputs(text, { entries, revision }) {
         if (node.namespace?.fromOverride) {
             if (matches(node.namespace.name)) matchedNs = node.namespace.name
         } else {
-            const prevTok = previousSignificant(src.tokens, callIndex)
-            const isChainHead = prevTok?.type !== 'DOT'
-            if (isChainHead && lets.has(node.name)) return
+            // A chained call resolves a visible let before the effect catalog too.
+            if (lets.has(node.name)) return
             for (const ns of searchOrder) {
                 if (ops[`${ns}.${node.name}`]) {
                     if (matches(ns)) matchedNs = ns
@@ -2400,7 +2399,7 @@ function migrateCollectionInputs(text, { entries, revision }) {
                     continue
                 }
                 for (const call of info.calls) {
-                    if (!call.span || call.node.namespace?.fromOverride || previousSignificant(src.tokens, call.callIndex)?.type === 'DOT') continue
+                    if (!call.span || call.node.namespace?.fromOverride) continue
                     const combined = { items: [...use.span.items, ...call.span.items] }
                     const isMixed = use.mixed || mixed(call.span.items)
                     const merged = isMixed ? positionalNames(combined, order, paramMap) : order
