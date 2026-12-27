@@ -235,6 +235,25 @@ test('world light fits the current frame when bodies join or leave a measured lo
     }
 })
 
+test('loop growth preserves old extents and starts new probe bounds away from the origin', () => {
+    const start = bodiesOf(sceneAt(program(FLOOR(60))))
+    const later = bodiesOf(sceneAt(program([FLOOR(12), mesh('sphere', 'pos: [20, -5, 3]')])))
+    const loop = new LoopBoxes().copy(start)
+    loop.widen(later)
+    assert.deepEqual(loop.boxes.subarray(0, 6), start.boxes.subarray(0, 6))
+    assert.deepEqual(loop.boxes.subarray(6), later.boxes.subarray(6, 12))
+    assert.equal(loop.flats[0], start.flats[0])
+    const grid = new WorldGrid()
+    assert.equal(grid.fit(loop), true)
+    assert.equal(grid.fit(loop), false)
+    assert.equal(grid.tilesAcross, Math.ceil(Math.sqrt(grid.count)))
+    assert.equal(grid.tilesDown, Math.ceil(grid.count / grid.tilesAcross))
+    loop.copy(start)
+    assert.equal(loop.count, 1)
+    assert.deepEqual(loop.boxes, start.boxes.subarray(0, 6))
+    assert.equal(grid.fit(loop), true)
+})
+
 test('the grid keeps to its limits and stands on whole multiples of its cell', () => {
     const things = [mesh('box', 'size: [1, 2, 1], pos: [1, 1, 0]'), mesh('sphere', 'radius: 0.5, pos: [-2, 0.5, 1]')]
     const scenes = {

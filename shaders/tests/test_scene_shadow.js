@@ -107,6 +107,39 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const plane = (id, size, rest = '') => `mesh("plane", id: "${id}", width: ${size}, height: ${size}${rest})`
 const GROUP = 'mesh("sphere", id: "ball", radius: 0.7, pos: [-1.2, 0.7, 0.4]), mesh("box", id: "crate", size: [1, 1.4, 1], pos: [0.7, 0.7, -0.5], rot: [0, 25, 0])'
 
+test('shadow fits retain distant copies through growth and clear the previous frame', () => {
+    const boxes = new CasterBoxes()
+    const view = new ShadowView()
+    const renderer = new MeshRenderer({ createTexture() {}, uploadMeshData() {} }, 'glsl')
+    const collect = children => {
+        const tree = SceneTree.fromIR(ir(`${SUN}, ${children}`))
+        if (tree.hasReplicateNodes) tree.expandReplicatedInstances(0)
+        boxes.collect(tree.getMeshNodes(), [], node => renderer.getBounds(node.meshType, node.meshParams))
+        return view.fit([0, -1, 0], boxes)
+    }
+    assert.ok(collect(`${plane('floor', 500)}, mesh("sphere", pos: [0, 2, 0])`))
+    assert.equal(view.idle.size, 1)
+    assert.ok(collect('iterate(i: 70, mesh("sphere", pos: [100 + i.index, i.index, -80]))'))
+    assert.equal(boxes.count, 70)
+    assert.equal(view.idle.size, 0)
+    assert.deepEqual(view.aside, [])
+    for (let i = 0; i < boxes.count; i++) {
+        assert.equal(boxes.along(i, 1, 0, 0), 100 + i)
+        assert.equal(boxes.along(i, 0, 1, 0), i)
+        assert.ok(Math.abs(100 + i - view.middle[0]) + 1 < view.half)
+        assert.ok(Math.abs(80 - view.middle[1]) + 1 < view.half)
+        assert.ok(-i - 1 > view.near && -i + 1 < view.near + view.range)
+    }
+    assert.ok(collect('mesh("sphere", pos: [-20, 1, 10])'))
+    assert.equal(boxes.count, 1)
+    assert.ok(view.half < 2)
+    assert.ok(Math.abs(view.middle[0] + 20) <= view.texel / 2)
+    assert.ok(Math.abs(view.middle[1] + 10) <= view.texel / 2)
+    boxes.collect([], [], () => null)
+    assert.equal(view.fit([0, -1, 0], boxes), false)
+    assert.deepEqual(boxes.owners, [])
+})
+
 test('an object that has shrunk to nothing does not widen a map', () => {
     const of = children => fits(`light(shadow: true, dir: [-1, -2, -1]), ${plane('floor', 20)}, ${GROUP}${children}`)[0].view
     const [half, range] = [of('').half, of('').range]
