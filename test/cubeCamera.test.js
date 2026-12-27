@@ -12,6 +12,9 @@ for (let f = 0; f < 6; f++) {
   const fwd = CUBE_FACES[f].forward
   const up = CUBE_FACES[f].up
   const right = faceRight(f)
+  const [x, y, z] = right
+  const [a, b, c] = up
+  assert.strictEqual(dot([y * c - z * b, z * a - x * c, x * b - y * a], fwd), 1, `right-handed basis ${f}`)
   assert.ok(Math.abs(len(fwd) - 1) < 1e-9, `forward ${f} unit`)
   assert.ok(Math.abs(len(up) - 1) < 1e-9, `up ${f} unit`)
   assert.ok(Math.abs(len(right) - 1) < 1e-9, `right ${f} unit`)

@@ -188,6 +188,25 @@ test('byte limit measures both full UTF-8 strings and discards oversized entries
     assert.equal(await history.undo(), null)
 })
 
+test('a gesture replacing redo frees its bytes before enforcing the history limit', async () => {
+    const first = { revision: 1, route: 'dsl', before: 'a', after: 'b' }
+    const last = { revision: 3, route: 'controls', before: 'b', after: 'd' }
+    const bytes = [first, last].reduce((sum, entry) => sum + new TextEncoder().encode(JSON.stringify(entry)).length, 0)
+    const { history, renderer } = session('a', { maxBytes: bytes })
+    await history.commit('b', 'dsl')
+    await history.commit('c', 'controls')
+    await history.undo()
+    await history.beginGesture('controls')
+    await history.updateGesture('intermediate')
+    await history.updateGesture('d')
+    await history.endGesture()
+    assert.deepEqual(history.entries, [first, last])
+    assert.equal(await history.redo(), null)
+    await history.undo()
+    await history.undo()
+    assert.equal(renderer.currentDsl, 'a')
+})
+
 test('queued edits take their before text from the last successful compile', async () => {
     const { history, renderer, rejected } = session()
     rejected.set('bad', new Error('invalid'))

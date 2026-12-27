@@ -816,6 +816,20 @@ check('GAP-292: ViewContext guards null options, null constructor/copyFrom/write
     assert.throws(() => vc.writeGlobals([], 'webgl2'), TypeError)
 })
 
+check('an invalid frame size after a tile restores the full square projections', () => {
+    const square = new ViewContext().latch(1, 1)
+    const view = new ViewContext()
+    for (const [width, height] of [[0, 64], [128, Infinity]]) {
+        view.latch(64, 32, { offset: [64, 32], fullResolution: [128, 64] })
+        view.latch(width, height)
+        for (const backend of ['webgl2', 'webgpu']) {
+            for (const projection of ['perspective', 'orthographic']) {
+                assert.deepEqual(view.matrices(backend, projection), square.matrices(backend, projection))
+            }
+        }
+    }
+})
+
 check('ViewContext.copyFrom validates before mutating receiver and latch normalizes invalid renderScale', () => {
     const vc = new ViewContext().latch(64, 48)
     const prevCamera = vc.camera

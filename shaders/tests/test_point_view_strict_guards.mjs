@@ -154,6 +154,21 @@ test('PointView.render and PointView.dispose reject null, primitive, or array op
     assert.equal(resource._views.size, 0)
 })
 
+test('PointView rejects invalid cameras before allocating resized targets', () => {
+    const { pipeline, resource } = mockPipelineAndResource()
+    const view = createPointView(pipeline, resource, { step: 0 })
+    const camera = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+    const first = view.render(camera)
+    const created = []
+    pipeline.backend.createTexture = id => created.push(id)
+    for (const invalid of [{ near: 0 }, { far: camera.near }, { fov: 180 }]) {
+        assert.throws(() => view.render({ ...camera, ...invalid }, { width: 8 }), RangeError)
+    }
+    assert.equal(view.render(camera).color, first.color)
+    assert.deepEqual(created, [])
+    view.dispose()
+})
+
 test('GAP-794: PointView.render and PointView.dispose require own option properties', () => {
     const { pipeline, resource } = mockPipelineAndResource()
     const validCam = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
