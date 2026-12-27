@@ -14,7 +14,7 @@ import { hasRayShape, rayShapeOf } from '../src/rendering/ray-shapes.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { BODY_TEXELS, MAX_WORLD_BODIES, WorldBodies } from '../src/rendering/world-bodies.js'
 import { LoopBoxes, MAX_PROBES, WorldGrid } from '../src/rendering/world-grid.js'
-import { measureLoop } from '../src/rendering/world-light.js'
+import { measureLoop, WorldLight } from '../src/rendering/world-light.js'
 import { worldGatherShader } from '../src/rendering/world-shaders.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GI_MODES } from '../src/scene/gi.js'
@@ -214,6 +214,25 @@ test('a scene that stands still changes nothing, and one that grows keeps every 
     bodies.clear()
     assert.ok(bodiesOf(field(63), bodies).changed, 'after clear()')
     assert.equal(bodiesOf(sceneAt(program(FLOOR(1))), bodies).count, 1)
+})
+
+test('world light fits the current frame when bodies join or leave a measured loop', () => {
+    const single = sceneAt(program(mesh('box')))
+    const pair = sceneAt(program([mesh('box'), mesh('sphere', 'pos: [20, 0, 0]')]))
+    const light = new WorldLight({}, 'glsl', { origin: [0, 0, 0], filterPasses: [{}, {}] }, false, 0)
+    for (const [previous, frame] of [[single, pair], [pair, single]]) {
+        const loop = new LoopBoxes().copy(bodiesOf(previous))
+        const meshNodes = frame.getMeshNodes()
+        const emitters = new EmitterSet()
+        emitters.collect(meshNodes, frame.materials, [0, 0, 0])
+        const reach = light.prepare({ meshNodes, volumeNodes: [], materials: frame.materials, meshRenderer: renderer, emitters, loop }, 1)
+        const grid = gridOf(frame)
+        const { uniforms } = light.tracePass
+        assert.equal(reach, Math.min(1, grid.step))
+        assert.deepEqual(uniforms.u_worldFirst, [...grid.first, grid.step])
+        assert.deepEqual(uniforms.u_worldMany, [...grid.many, grid.tilesAcross])
+        assert.equal(uniforms.u_worldNodes, bodiesOf(frame).nodeCount)
+    }
 })
 
 test('the grid keeps to its limits and stands on whole multiples of its cell', () => {

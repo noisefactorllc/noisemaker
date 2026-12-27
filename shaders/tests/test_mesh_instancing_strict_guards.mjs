@@ -5,6 +5,9 @@ import {
     checkedAdd,
     checkedMultiply,
     computeInstanceTextureLayout,
+    INSTANCE_FLOATS_PER_RECORD,
+    MAX_INSTANCES_PER_ROW,
+    MAX_INSTANCES_PER_SCENE,
     normalizeCullMode,
     validateSceneInstancingBudget,
     validateInstanceTransform,
@@ -53,6 +56,38 @@ test('SceneInstancingError, checked arithmetic, and layout handle null details a
         () => computeInstanceTextureLayout(Symbol('n')),
         (e) => e instanceof SceneInstancingError && e.message.includes('Symbol(n)')
     )
+})
+
+test('instance texture rows stay aligned through growth and reuse', () => {
+    let currentCapacity = 0
+    for (const count of [1, 16, 17, 65, 127, 128, 129, MAX_INSTANCES_PER_SCENE, 1]) {
+        const layout = computeInstanceTextureLayout(count, currentCapacity)
+        assert.ok(layout.capacity >= count && layout.capacity >= currentCapacity)
+        assert.equal(layout.capacity, layout.height * layout.instancesPerRow)
+        assert.ok(layout.instancesPerRow <= MAX_INSTANCES_PER_ROW)
+        assert.equal(layout.width % 192, 0)
+        assert.equal((layout.width * 4 * Float32Array.BYTES_PER_ELEMENT) % 256, 0)
+        assert.equal(layout.byteLength, layout.capacity * INSTANCE_FLOATS_PER_RECORD * Float32Array.BYTES_PER_ELEMENT)
+        currentCapacity = layout.capacity
+    }
+})
+
+test('packing across an instance row detects edits to the last record in a reused buffer', () => {
+    const entry = makeEntry({
+        instances: Array.from({ length: MAX_INSTANCES_PER_ROW + 1 }, (_, i) => ({ worldMatrix: ID_MAT, emission: i }))
+    })
+    const { layout, packedData, totalInstances } = planInstancedBatches([entry])
+    const offset = layout.width * 4 + 35
+    assert.equal(packedData[offset - INSTANCE_FLOATS_PER_RECORD], MAX_INSTANCES_PER_ROW - 1)
+    assert.equal(packedData[offset], MAX_INSTANCES_PER_ROW)
+    const reuse = { currentCapacity: layout.capacity, reusableBuffer: packedData, previousCount: totalInstances }
+    assert.equal(planInstancedBatches([entry], reuse).dirty, false)
+    entry.instances.at(-1).emission = 0.5
+    const changed = planInstancedBatches([entry], reuse)
+    assert.equal(changed.dirty, true)
+    assert.equal(changed.packedData, packedData)
+    assert.equal(packedData[offset], 0.5)
+    assert.equal(planInstancedBatches([entry], reuse).dirty, false)
 })
 
 test('validateSceneInstancingBudget rejects NaN/invalid budget caps instead of silently bypassing limits', () => {
