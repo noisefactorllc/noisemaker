@@ -1307,6 +1307,14 @@ export function validate(ast, options = {}) {
         return withLiteralSource(node, result)
     }
 
+    // A resolved node keeps the node it was made from: an argument's surface is
+    // a rebuilt chain, and a chain that reaches the let the call is saved in is
+    // written in terms of the node that let holds. openArguments holds the
+    // arguments whose surface chain is being processed right now.
+    const argumentOrigins = new WeakMap()
+    const openArguments = new Set()
+    const argumentOrigin = node => argumentOrigins.get(node) ?? node
+
     // Resolve one element of an array literal. An element substitute() cannot
     // read, such as a chain that starts with read(), stays as it is written:
     // only scene() reads the result, and it reports what it cannot use. Any
@@ -1320,7 +1328,15 @@ export function validate(ast, options = {}) {
         }
     }
 
-    function substitute(node, resolving = { path: [], names: new Set() }) {
+    // The node substitute() is handed stands for what it resolves to, so a
+    // result that is a new object remembers the argument it was written as.
+    function substitute(node, resolving) {
+        const result = substituteNode(node, resolving)
+        if (result && typeof result === 'object' && result !== node) argumentOrigins.set(result, argumentOrigin(node))
+        return result
+    }
+
+    function substituteNode(node, resolving = { path: [], names: new Set() }) {
         if (!node) return node
         if (literals.has(node)) return node
         if (node.type === 'Ident' && node._choiceLiteral) return node
@@ -2905,6 +2921,13 @@ export function validate(ast, options = {}) {
                     const inlineSurface = surf || callToSurface(node)
                     if (inlineSurface) {
                         surf = inlineSurface
+                    } else if (node && (node.type === 'Chain' || node.type === 'Call') &&
+                        openArguments.has(argumentOrigin(binding.node))) {
+                        // The saved call this argument is written in is still
+                        // being processed: its surface reaches the let it is
+                        // saved in.
+                        pushDiag('S005', original)
+                        alreadyDiagnosed = true
                     } else if (node && node.type === 'Chain') {
                         valueKeys.push(joinKey(writtenInLet(node) ? elementKey : elementKeyHere, paramKey(argKey)))
                         valueAbsolute.push(absoluteKind === 'seed' ? 'seed' : writtenInLet(node) && absoluteKind)
@@ -2913,8 +2936,10 @@ export function validate(ast, options = {}) {
                         const diagCountBefore = diagnosticsList.length
                         let idx
                         try {
+                            openArguments.add(argumentOrigin(binding.node))
                             idx = processChain(node.chain, null, {allowStarterless: true})
                         } finally {
+                            openArguments.delete(argumentOrigin(binding.node))
                             valueKeys.pop()
                             valueAbsolute.pop()
                             seedScopes.pop()
@@ -2933,8 +2958,10 @@ export function validate(ast, options = {}) {
                         const diagCountBefore = diagnosticsList.length
                         let idx
                         try {
+                            openArguments.add(argumentOrigin(binding.node))
                             idx = processChain([node], null, {allowStarterless: true})
                         } finally {
+                            openArguments.delete(argumentOrigin(binding.node))
                             valueKeys.pop()
                             valueAbsolute.pop()
                             seedScopes.pop()

@@ -1732,6 +1732,44 @@ test('validator preserves own __proto__ keys in randomSources and argSources (GA
     assert.equal(Object.getOwnPropertyDescriptor(as, '__proto__').value, 'array')
 })
 
+// GAP-838: a saved call whose surface argument reaches the let it is saved in
+// is a saved call that uses itself. The report names the call that repeats.
+const gap838SelfUse = [
+    ['through the name of the let it is saved in',
+        'let c = surfprobe(tex: noise().c())\nnoise().c().write(o0)', 2, 32],
+    ['through two lets that reach each other',
+        'let a = surfprobe(tex: noise().b())\nlet b = surfprobe(tex: noise().a())\nnoise().a().write(o0)', 3, 32],
+    ['through a nested argument that reaches it',
+        'let a = surfprobe(tex: noise().a(tex: noise().a()))\nnoise().a().write(o0)', 2, 47],
+    ['through the start of the chain it is saved in',
+        'let c = surfprobe(tex: c())\nnoise().c().write(o0)', 2, 24]
+]
+for (const [label, program, line, column] of gap838SelfUse) {
+    test(`a saved call that uses itself is reported ${label}`,
+        `search synth, filter\n${program}\nrender(o0)`, (result) => {
+            const errors = result.diagnostics.filter(d => d.code === 'S005')
+            assert.equal(errors.length, 1, JSON.stringify(result.diagnostics))
+            assert.equal(errors[0].severity, 'error')
+            assert.deepEqual(errors[0].location, { line, column })
+        })
+}
+
+for (const [label, program] of [
+    ['is never used', 'let c = surfprobe(tex: noise().c())\nnoise().write(o0)'],
+    ['never gives the let as its own surface', 'let c = surfprobe(tex: noise())\nnoise().c().write(o0)'],
+    ['names a let that is written again before it is used',
+        'let c = blur()\nlet d = surfprobe(tex: noise().c())\nnoise().d().write(o0)'],
+    ['holds an argument that reads itself',
+        'let a = surfprobe(tex: noise().a(tex: noise()))\nnoise().a().write(o0)'],
+    ['names a let that is saved again before it is used',
+        'let b = surfprobe(tex: noise().b())\nlet a = b\nlet b = blur()\nnoise().a().write(o0)']
+]) {
+    test(`a saved call that names itself is not a saved call that uses itself when it ${label}`,
+        `search synth, filter\n${program}\nrender(o0)`, (result) => {
+            assert.deepEqual(result.diagnostics, [])
+        })
+}
+
 test('validator preserves own __proto__ keys in step.args and inheritedSeeds (GAP-739)', 'search synth', () => {
     registerOp('synth.gap739Val', {
         name: 'gap739Val',
