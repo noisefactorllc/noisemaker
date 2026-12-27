@@ -10,9 +10,11 @@ mergeIntoEnums(stdEnums)
 await registerCatalogEffect(root, 'synth/noise', true)
 await registerCatalogEffect(root, 'filter/blur')
 await registerCatalogEffect(root, 'filter/feedback')
+await registerCatalogEffect(root, 'synth/solid', true)
+await registerCatalogEffect(root, 'mixer/blendMode')
 
 function checkFeedback(program, expected) {
-    const graph = compileGraph('search synth, filter\n' + program + '\nrender(o0)')
+    const graph = compileGraph('search synth, filter, mixer\n' + program + '\nrender(o0)')
     const passes = graph.passes.filter(p => p.effectFunc === 'feedback')
     const reads = passes.filter(p => p.program.endsWith('_feedback'))
     const writes = passes.filter(p => p.program.endsWith('_copy'))
@@ -59,4 +61,38 @@ test('rebinding through a copy of a bare alias keeps the original starter', () =
     const result = compile(source)
     assert.deepEqual(result.diagnostics, [])
     assert.deepEqual(result.plans.flatMap(plan => plan.chain.map(step => step.op)), ['synth.noise', '_write'])
+})
+
+test('a partial blend uses the saved texture draw after its starter is rebound', () => {
+    for (const copy of [false, true]) {
+        const graph = compileGraph([
+            'search synth, mixer',
+            'seed 7',
+            'let a = noise().noise()',
+            'let c = a()',
+            'let a = noise',
+            ...(copy ? ['let t = c'] : []),
+            copy ? 'let d = blendMode(blendTex: t)' : 'let d = blendMode(blendTex: c)',
+            'solid().d().write(o0)',
+            'render(o0)',
+        ].join('\n'))
+        const noise = graph.passes.filter(p => p.effectFunc === 'noise')
+        const blend = graph.passes.find(p => p.effectFunc === 'blendMode')
+        assert.equal(noise.length, 1)
+        assert.equal(noise[0].uniforms.seed, 32)
+        assert.ok(noise[0].outputs.fragColor)
+        assert.equal(blend.inputs.tex, noise[0].outputs.fragColor)
+    }
+})
+
+test('two feedback labels inside one saved texture keep distinct targets across edits', () => {
+    const held = 'let t = noise().feedback(_id: "x").feedback(_id: "y")'
+    for (const program of [
+        held + '\nnoise().blendMode(blendTex: t).write(o0)',
+        'noise().write(o1)\n' + held + '\nnoise().blur().blendMode(blendTex: t).write(o0)',
+    ]) {
+        const keys = checkFeedback(program, ['id_x@filter.feedback__selfTex', 'id_y@filter.feedback__selfTex'])
+        assert.equal(keys.x.state._selfTex, 'id_x@filter.feedback__selfTex')
+        assert.equal(keys.y.state._selfTex, 'id_y@filter.feedback__selfTex')
+    }
 })
