@@ -157,6 +157,7 @@ const testEntries = [
   { file: 'test/cli.test.js', parity: false },
   { file: 'test/portable-definition-descriptor-guards.test.js', parity: false },
   { file: 'test/effect-validator-own-guards.test.js', parity: false },
+  { file: 'shaders/tests/test_effect_registry_contracts.mjs', parity: false },
   // Scene graph engine tests
   { file: 'shaders/tests/test_scene_linalg.js', parity: false },
   { file: 'shaders/tests/test_scene_math.js', parity: false },
