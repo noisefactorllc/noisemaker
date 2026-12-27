@@ -207,6 +207,27 @@ import { marchingCubes } from '../src/geometry/procedural.js'
   }
 }
 
+// Changing scalar units must preserve the crossing, even far from the midpoint.
+{
+  const scale = 2 ** -36
+  const field = Float32Array.from({ length: 8 }, (_, i) => (i % 2) * scale)
+  const plane = marchingCubes(field, 2, 2, 2, scale / 4)
+  assert.strictEqual(plane.triangleCount, 2)
+  for (let i = 0; i < plane.positions.length; i += 3) {
+    assert.strictEqual(plane.positions[i], -0.25, 'small field crosses one quarter along X')
+  }
+
+  // A subnormal gradient length can round to a single component's magnitude.
+  const diagonal = Float64Array.from([0, 1, 1, 2, 0, 1, 1, 2], n => n * Number.MIN_VALUE)
+  const surface = marchingCubes(diagonal, 2, 2, 2, Number.MIN_VALUE)
+  assert.ok(surface.vertexCount > 0)
+  for (let i = 0; i < surface.normals.length; i += 3) {
+    const [x, y, z] = surface.normals.subarray(i, i + 3)
+    assert.ok(Math.abs(x - Math.SQRT1_2) < 1e-6 && Math.abs(y - Math.SQRT1_2) < 1e-6 && z === 0,
+      'subnormal field preserves the diagonal unit gradient')
+  }
+}
+
 // Reject NaN field length and preserve scale-invariant edge interpolation and gradients on huge finite fields (GAP-353)
 {
   assert.throws(
@@ -247,6 +268,10 @@ import { marchingCubes } from '../src/geometry/procedural.js'
     return f
   }
   const geoUnitEllip = marchingCubes(makeEllipsoid(1), 5, 5, 5, 0)
+  const small = marchingCubes(Float32Array.from(makeEllipsoid(2 ** -36)), 5, 5, 5, 0)
+  assert.deepStrictEqual(small.indices, geoUnitEllip.indices, 'small field keeps the same triangles')
+  assert.deepStrictEqual(small.positions, geoUnitEllip.positions, 'small field keeps the same crossings')
+  assert.deepStrictEqual(small.normals, geoUnitEllip.normals, 'small field keeps smooth gradient normals')
   const geoHugeEllip = marchingCubes(makeEllipsoid(1e308), 5, 5, 5, 0)
   assert.strictEqual(geoHugeEllip.normals.length, geoUnitEllip.normals.length, 'huge ellipsoid normal count matches unit')
   for (let i = 0; i < geoUnitEllip.normals.length; i++) {

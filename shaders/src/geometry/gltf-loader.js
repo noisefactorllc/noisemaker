@@ -121,23 +121,24 @@ export function parseGLB(data) {
   if (version !== 2) {
     throw new Error(`Unsupported glTF version: ${version}`)
   }
-  // const totalLength = headerView.getUint32(8, true)
+  // A view may include trailing bytes beyond the last GLB chunk.
+  const end = Math.min(headerView.getUint32(8, true), buffer.byteLength)
 
   // Parse chunks
   let offset = 12
   let jsonChunk = null
   let binChunk = null
 
-  while (offset < buffer.byteLength) {
-    if (offset + 8 > buffer.byteLength) {
-      throw new Error(`GLB chunk header truncated at offset ${offset} (${buffer.byteLength} bytes)`)
+  while (offset < end) {
+    if (offset + 8 > end) {
+      throw new Error(`GLB chunk header truncated at offset ${offset} (${end} bytes)`)
     }
     const chunkLength = headerView.getUint32(offset, true)
     const chunkType = headerView.getUint32(offset + 4, true)
     const chunkDataOffset = offset + 8
-    if (chunkDataOffset + chunkLength > buffer.byteLength) {
+    if (chunkDataOffset + chunkLength > end) {
       throw new Error(
-        `GLB chunk at offset ${offset} exceeds buffer bounds (${chunkDataOffset + chunkLength} > ${buffer.byteLength})`
+        `GLB chunk at offset ${offset} exceeds buffer bounds (${chunkDataOffset + chunkLength} > ${end})`
       )
     }
 

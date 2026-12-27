@@ -342,7 +342,8 @@ function edgeInterpolationT(v1, v2, threshold) {
     diff = sv2 - sv1
     num = sth - sv1
   }
-  if (!Number.isFinite(diff) || Math.abs(diff) < 1e-10) return 0.5
+  // A nonzero span still defines a crossing regardless of the scalar units.
+  if (!Number.isFinite(diff) || diff === 0) return 0.5
   const t = num / diff
   if (!Number.isFinite(t)) return 0.5
   return Math.min(Math.max(t, 0), 1)
@@ -360,8 +361,8 @@ function interpolateVertex(p1, p2, v1, v2, threshold) {
 /**
  * Compute physical-space gradient at a grid point using finite differences
  * scaled by the actual physical span `(hi - lo) / (axisRes - 1)` on each axis.
- * When `sampleScale` and `resScale` are provided (> 1), divides field samples and
- * resolution factors by a shared positive factor to prevent Float64 overflow while
+ * When `sampleScale` and `resScale` are provided, divides field samples and
+ * resolution factors by shared positive factors to keep gradients in range while
  * preserving the relative magnitude between gradients on the same edge.
  */
 function computeGradient(field, x, y, z, xRes, yRes, zRes, sampleScale = 1, resScale = 1) {
@@ -426,7 +427,8 @@ function interpolateEdgeNormal(field, x0, y0, z0, x1, y1, z1, xRes, yRes, zRes, 
       if (len > 1e-10) {
         return [interp[0] / len, interp[1] / len, interp[2] / len]
       }
-      return null
+      if (len === 0) return null
+      // Rescale tiny nonzero gradients just like overflowing ones.
     }
   }
   const sampleScale = maxFiniteStencilScale(field, x0, y0, z0, x1, y1, z1, xRes, yRes, zRes)

@@ -74,6 +74,24 @@ function buildMinimalGLB() {
   assert.strictEqual(mesh.indices.length, 3, '3 indices')
 }
 
+// Ignore bytes outside the declared GLB, even if they look like a partial chunk.
+{
+  const glb = buildMinimalGLB()
+  const padded = new Uint8Array(glb.length + 12)
+  padded.set(glb, 4)
+  for (const extra of [1, 4, 8]) {
+    const bytes = padded.subarray(4, 4 + glb.length + extra)
+    assert.strictEqual(parseGLB(bytes).toGeometries()[0].triangleCount, 1)
+  }
+  const header = new DataView(glb.buffer)
+  header.setUint32(8, glb.length + 4, true)
+  assert.strictEqual(parseGLB(glb).toGeometries()[0].triangleCount, 1, 'complete chunks fit the view')
+  header.setUint32(8, glb.length - 4, true)
+  assert.throws(() => parseGLB(glb), /exceeds buffer bounds/, 'BIN crosses the declared end')
+  header.setUint32(8, 16, true)
+  assert.throws(() => parseGLB(glb), /chunk header truncated/, 'chunk header crosses the declared end')
+}
+
 // Convert to Geometry
 {
   const glbData = buildMinimalGLB()
@@ -478,6 +496,12 @@ function packGLB(gltf, binData) {
     Array.from(oobGeo.normals.subarray(0, 9)),
     [0, -1, 0, 0, -1, 0, 0, -1, 0],
     'out-of-range triangle index must not corrupt valid vertex normals'
+  )
+  const packed = oobGeo.toPackedTextures(3, 2)
+  assert.deepStrictEqual(
+    Array.from(packed.positionData.subarray(12)),
+    [0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0],
+    'packed positions distinguish the valid origin from the missing glTF vertex'
   )
 
   // 6. Primitive omitting POSITION throws a descriptive Error in toGeometries (not TypeError on null.length).

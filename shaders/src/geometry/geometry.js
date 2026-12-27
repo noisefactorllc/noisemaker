@@ -203,7 +203,10 @@ export class Geometry {
     const normalData = new Float32Array(pixelCount * 4)
     const uvData = new Float32Array(pixelCount * 4)
 
+    const sourceVertexCount = this.vertexCount
     for (let i = 0; i < usedVertices; i++) {
+      // Keep the texel invalid when deindex skipped a missing source vertex.
+      if (this.indices[i] >= sourceVertexCount) continue
       const pi = i * 4
       const vi3 = i * 3
       const vi2 = i * 2
