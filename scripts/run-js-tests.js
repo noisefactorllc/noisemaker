@@ -296,6 +296,7 @@ const testEntries = [
   { file: 'shaders/tests/test_migration_ply_unparser_guards.mjs', parity: false },
   { file: 'shaders/tests/test_tree_validator_transform_guards.mjs', parity: false },
   { file: 'shaders/tests/test_budget_enumpaths_bindingspecs_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_gpu_memory_bounds.mjs', parity: false },
   { file: 'shaders/tests/test_gltf_camera_volume_gaussian_pragma_guards.mjs', parity: false },
   { file: 'shaders/tests/test_instancing_post_seeding_aliases_gaussianpasses_guards.mjs', parity: false },
   { file: 'shaders/tests/test_worm_tiling_randomize_replicate_gaussianeditor_guards.mjs', parity: false },
