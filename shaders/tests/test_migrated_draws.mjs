@@ -74,6 +74,39 @@ test('migration removes retired inputs from chained calls of bare and partial ef
     }
 })
 
+test('a value sharing a catalog name leaves both head and chained effect calls visible', () => {
+    for (const value of ['0.5', '#aabbcc', 'osc()', '[1, 2]', 'o1', 'vj.endlessPrint', 'endlessPrint()']) {
+        for (const prefix of ['', 'noise().']) {
+            const source = [
+                'search synth, vj',
+                'migration 11',
+                'let endlessPrint = ' + value,
+                prefix + 'endlessPrint(bass: 0.25, glow: 0.3).write(o0)',
+                'render(o0)',
+            ].join('\n')
+            const migrated = migrate(source)
+            assert.equal(migrated.source, source.replace('migration 11', 'migration 12').replace('bass: 0.25, ', ''))
+            assert.deepEqual(compile(migrated.source).diagnostics, [])
+            assert.equal(migrated.report.filter(item => item.input === 'bass').length, 1)
+        }
+    }
+})
+
+test('a numeric alias sharing a tile name does not hide a turn conversion', () => {
+    const source = [
+        'search synth, tiles',
+        'migration 11',
+        'let n = 0.5',
+        'let abaloneSteps = n',
+        'abaloneSteps(1, 0.25).write(o1)',
+        'noise().abaloneSteps(1, 0.25).write(o0)',
+        'render(o0)',
+    ].join('\n')
+    const migrated = migrate(source)
+    assert.equal(migrated.source, source.replace('migration 11', 'migration 12').replaceAll('0.25', '90'))
+    assert.deepEqual(compile(migrated.source).diagnostics, [])
+})
+
 test('a chained alias shadowing a collection effect migrates only the bound inputs', () => {
     const source = [
         'search synth, vj, tiles',

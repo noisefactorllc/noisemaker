@@ -2269,6 +2269,24 @@ function migrateCollectionInputs(text, { entries, revision }) {
         return node
     }
 
+    // resolveCall only substitutes effect bindings. Calls that share a
+    // name with a scalar or another value still resolve through the catalog.
+    let valueCalls
+    const callsThroughValue = node => {
+        if (!valueCalls) {
+            valueCalls = new Set()
+            const { infoByDecl, collectTransitiveAliases } = letBindings()
+            for (const [decl, info] of infoByDecl) {
+                if (decl.expr?.type === 'Ident' || decl.expr?.type === 'Call') continue
+                for (const call of info.calls) valueCalls.add(call.node)
+                for (const alias of collectTransitiveAliases(decl)) {
+                    for (const call of infoByDecl.get(alias).calls) valueCalls.add(call.node)
+                }
+            }
+        }
+        return valueCalls.has(node)
+    }
+
     const retired = (ns, key) => ns === 'vj' && ['bass', 'mid', 'treble'].includes(key)
     const rewriteArguments = (node, span, matchedNs, name, paramMap, slots) => {
         const presentNames = new Set(span.items.filter(item => item.name).map(item => item.name))
@@ -2353,8 +2371,7 @@ function migrateCollectionInputs(text, { entries, revision }) {
         if (node.namespace?.fromOverride) {
             if (matches(node.namespace.name)) matchedNs = node.namespace.name
         } else {
-            // A chained call resolves a visible let before the effect catalog too.
-            if (lets.has(node.name)) return
+            if (lets.has(node.name) && !callsThroughValue(node)) return
             for (const ns of searchOrder) {
                 if (ops[`${ns}.${node.name}`]) {
                     if (matches(ns)) matchedNs = ns
