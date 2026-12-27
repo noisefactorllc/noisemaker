@@ -379,11 +379,10 @@ function formatNumber(value) {
     return formatLosslessNumber(value)
 }
 
-// Hex cannot express negative components or highlight headroom. Keep the
-// original precision even when a sibling edit invalidates the source form.
-function extendedColorLiteral(arr) {
+// Hex loses precision and cannot express negative components or highlight headroom.
+function extendedColorLiteral(arr, preserveVector = false) {
     if ((arr.length !== 3 && arr.length !== 4) || !arr.every(Number.isFinite)) return null
-    if (!arr.some(v => v < 0 || v > 1)) return null
+    if (!preserveVector && !arr.some(v => v < 0 || v > 1)) return null
     return `vec${arr.length}(${Array.from(arr, formatLosslessNumber).join(', ')})`
 }
 
@@ -638,8 +637,8 @@ function formatValue(value, spec, options = {}, sourceForm) {
         return earlyAst.name
     }
 
-    if (spec?.type === 'color' && value && typeof value === 'object' && typeof value.length === 'number') {
-        const extended = extendedColorLiteral(Array.from(value))
+    if ((spec?.type === 'color' || sourceForm === 'colorVector') && value && typeof value === 'object' && typeof value.length === 'number') {
+        const extended = extendedColorLiteral(Array.from(value), sourceForm === 'colorVector')
         if (extended) return extended
     }
 
@@ -982,6 +981,25 @@ function keepSurfaceNone(step, key, spec, formatted, effectDef) {
         group === 'particles' && role === 'reader-writer')
 }
 
+// The host can send a copy of every parameter when editing just one.
+// Keep a color constructor only while all its original channels match.
+function authoredColorVector(step, key, value) {
+    if (!Array.isArray(value) && !ArrayBuffer.isView(value)) return false
+    if (value.length !== 3 && value.length !== 4) return false
+    let source = ownProp(step?.sourceCall?.kwargs, key)
+    if (!source && step?.sourcePositionalParams) {
+        for (const [index, names] of step.sourcePositionalParams) {
+            if (names.includes(key)) {
+                source = step.sourceCall?.args?.[index]
+                break
+            }
+        }
+    }
+    return source?.type === 'Call' && source.name === `vec${value.length}` &&
+        source.args?.length === value.length &&
+        source.args.every((arg, i) => arg.type === 'Number' && Object.is(arg.value, value[i]))
+}
+
 /**
  * Unparse a Call node
  * @param {object} call - Call AST node
@@ -1049,11 +1067,8 @@ function unparseCall(call, options = {}) {
             const schema = ownProp(ownProp(options, 'schemaSpecs'), key)
             const spec = ownProp(specs, key) || (schema?.choices || schema?.enum || schema?.enumPath ? schema : null)
             const defaultSpec = spec || schema || null
-            // Round-trip the source form for this key when the compiled
-            // step carries a sidecar `argSources` (added when the source
-            // contained a literal `[…]`). Absent for every existing
-            // program — vec3()/vec4()/hex paths run unchanged.
-            const sourceForm = ownProp(call.argSources, key)
+            const preserveVector = defaultSpec?.type === 'color' && authoredColorVector(call.step, key, value)
+            const sourceForm = preserveVector ? 'colorVector' : ownProp(call.argSources, key)
 
             // An inherited effect seed is drawn from the program seed; the
             // source never holds it.
@@ -1074,7 +1089,7 @@ function unparseCall(call, options = {}) {
             // would supply its own value otherwise.
             if (defaultSpec && defaultSpec.default !== undefined && !keepAuthoredSeed && !call.keepKeys?.has(key)) {
                 const formattedValue = formatArgument(value, spec, sourceForm)
-                const formattedDefault = formatValue(defaultSpec.default, spec, options)
+                const formattedDefault = formatValue(defaultSpec.default, spec, options, preserveVector ? sourceForm : undefined)
 
                 if (formattedValue === formattedDefault && !keepSurfaceNone(call.step, key, defaultSpec, formattedValue, call.effectDef)) {
                     continue

@@ -31,6 +31,24 @@ function roundTrip(source) {
     return saved
 }
 
+test('saving an authored color vector preserves its channels when editing another parameter', () => {
+    for (const [argument, color] of [
+        ['color: vec3(0.1, 0.2, 0.3)', [0.1, 0.2, 0.3]],
+        ['vec4(0.11, 0.17, 0.32, 0.47)', [0.11, 0.17, 0.32, 0.47]],
+    ]) {
+        const solid = (args) => 'search synth\nsolid(' + args + ').write(o0)\nrender(o0)'
+        const source = solid(argument)
+        const program = compile(source)
+        const edited = unparse(program, { 0: { color: color.slice(), alpha: 0.65 } }, { getEffectDef: getEffect })
+        assert.deepEqual(compile(edited).plans[0].chain[0].args, { color, alpha: 0.65 })
+        assert.deepEqual(compileGraph(edited).passes, compileGraph(solid(argument + ', alpha: 0.65')).passes)
+        assert.equal(save(edited), edited)
+        roundTrip(source)
+        const recolored = unparse(program, { 0: { color: [1, 0, 0] } }, { getEffectDef: getEffect })
+        assert.match(recolored, /color: #ff0000/)
+    }
+})
+
 test('saving preserves skipped starters in a chain and as a blend texture', () => {
     for (const body of [
         'noise().noise3d(volumeSize: x16, _skip: true)',
