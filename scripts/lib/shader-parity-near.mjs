@@ -30,30 +30,71 @@ function isValidPolicyChannel(item, width, height) {
         item.maxDiff === Math.abs(item.webgl2 - item.webgpu)
 }
 
+const metalModels = new Map(['Apple M2', 'Apple M4'].map(model =>
+    [`ANGLE (Apple, ANGLE Metal Renderer: ${model}, Unspecified Version)`, model]))
+
+// Chromium can redact the Metal device name. Resolve it only on a single-GPU
+// host whose WebGL renderer and actual WebGPU device agree.
+export function nearParityGpu(renderer, info, hostGpus) {
+    const model = metalModels.get(renderer)
+    const host = Array.isArray(hostGpus) && hostGpus.length === 1 && Object.hasOwn(hostGpus, 0) ? hostGpus[0] : null
+    if (!model || !isPlainObject(host) || !Object.hasOwn(host, 'model') || host.model !== model ||
+        !Object.hasOwn(host, 'vendor') || host.vendor !== 'sppci_vendor_Apple' ||
+        !exactKeys(info, ['vendor', 'architecture', 'device', 'description', 'isFallbackAdapter']) ||
+        info.vendor !== 'apple' || info.architecture !== 'metal-3' || info.isFallbackAdapter !== false ||
+        !['', '0x0000'].includes(info.device) || !['', model].includes(info.description)) {
+        throw new Error('PIXEL PARITY FAILED: unsupported near policy GPU')
+    }
+    return renderer
+}
+
+function checkedChannels(channels, dims, rgbOnly) {
+    if (!Array.isArray(channels) || !channels.length) return null
+    const allowed = new Map()
+    for (let i = 0; i < channels.length; i++) {
+        if (!Object.hasOwn(channels, i)) return null
+        const item = channels[i]
+        if (!isValidPolicyChannel(item, dims.width, dims.height) || (rgbOnly && item.channel === 3) ||
+            allowed.has(channelKey(item))) return null
+        allowed.set(channelKey(item), item)
+    }
+    return allowed
+}
+
+function checkedBaselines(baselines, dims) {
+    if (!Array.isArray(baselines) || !baselines.length) return null
+    const byGpu = new Map()
+    for (let i = 0; i < baselines.length; i++) {
+        if (!Object.hasOwn(baselines, i)) return null
+        const row = baselines[i]
+        if (!exactKeys(row, ['gpu', 'channels']) || !metalModels.has(row.gpu) || byGpu.has(row.gpu)) return null
+        const allowed = checkedChannels(row.channels, dims, true)
+        if (!allowed) return null
+        byGpu.set(row.gpu, allowed)
+    }
+    return byGpu
+}
+
 function validatePolicy(policy, effectId) {
     if (!exactKeys(policy, ['schemaVersion', 'effect', 'decision', 'cause', 'cases', 'review']) ||
-        policy.schemaVersion !== 1 || policy.effect !== effectId ||
+        ![1, 2].includes(policy.schemaVersion) || policy.effect !== effectId ||
         !['decision', 'cause', 'review'].every(key => typeof policy[key] === 'string' && policy[key].trim()) ||
         !Array.isArray(policy.cases) || !policy.cases.length) throw new Error('Invalid near policy record')
     const cases = []
     for (let i = 0; i < policy.cases.length; i++) {
         if (!Object.hasOwn(policy.cases, i)) throw new Error('Invalid or duplicate near policy case')
         const entry = policy.cases[i]
-        if (!exactKeys(entry, ['case', 'channels']) || validateParityCase(entry.case, effectId).length ||
-            !Array.isArray(entry.channels) || !entry.channels.length ||
+        const perGpu = policy.schemaVersion === 2
+        if (!exactKeys(entry, ['case', perGpu ? 'baselines' : 'channels']) ||
+            validateParityCase(entry.case, effectId).length ||
             cases.some(item => isDeepStrictEqual(item, entry.case))) throw new Error('Invalid or duplicate near policy case')
         const dims = validResolution(entry.case.resolution)
         if (!dims) throw new Error('Invalid or duplicate near policy case')
         cases.push(entry.case)
-        const { width, height } = dims
-        const seen = new Set()
-        for (let j = 0; j < entry.channels.length; j++) {
-            if (!Object.hasOwn(entry.channels, j)) throw new Error('Invalid or duplicate near policy channel')
-            const item = entry.channels[j]
-            if (!isValidPolicyChannel(item, width, height) || seen.has(channelKey(item))) {
-                throw new Error('Invalid or duplicate near policy channel')
-            }
-            seen.add(channelKey(item))
+        if (perGpu) {
+            if (!checkedBaselines(entry.baselines, dims)) throw new Error('Invalid or duplicate near policy GPU or channel')
+        } else if (!checkedChannels(entry.channels, dims, false)) {
+            throw new Error('Invalid or duplicate near policy channel')
         }
     }
 }
@@ -83,8 +124,6 @@ export function readNearParityPolicy(repoRoot, effectId, parityCase, effectsRoot
 function nearErrors(near, parity, policy) {
     if (!isPlainObject(policy) ||
         !Object.hasOwn(policy, 'entry') || !isPlainObject(policy.entry) ||
-        !Object.hasOwn(policy.entry, 'channels') || !Array.isArray(policy.entry.channels) ||
-        !policy.entry.channels.length ||
         !Object.hasOwn(policy.entry, 'case') || !isPlainObject(policy.entry.case) ||
         !Object.hasOwn(policy.entry.case, 'resolution') ||
         !Object.hasOwn(policy, 'sha256') || typeof policy.sha256 !== 'string' || !policy.sha256.trim()) {
@@ -92,18 +131,20 @@ function nearErrors(near, parity, policy) {
     }
     const dims = validResolution(policy.entry.case.resolution)
     if (!dims) return ['no reviewed near policy matches this exact case']
-    const allowed = new Map()
-    for (let i = 0; i < policy.entry.channels.length; i++) {
-        if (!Object.hasOwn(policy.entry.channels, i)) return ['no reviewed near policy matches this exact case']
-        const item = policy.entry.channels[i]
-        if (!isValidPolicyChannel(item, dims.width, dims.height)) {
-            return ['no reviewed near policy matches this exact case']
-        }
-        const key = channelKey(item)
-        if (allowed.has(key)) return ['no reviewed near policy matches this exact case']
-        allowed.set(key, item)
+    const perGpu = Object.hasOwn(policy.entry, 'baselines')
+    const fields = ['status', 'policyHash', 'differences']
+    let allowed
+    if (perGpu) {
+        const baselines = checkedBaselines(policy.entry.baselines, dims)
+        if (!isPlainObject(near) || !Object.hasOwn(near, 'gpu') ||
+            !baselines?.has(near.gpu)) return ['no reviewed near policy for this GPU']
+        allowed = baselines.get(near.gpu)
+        fields.push('gpu')
+    } else if (Object.hasOwn(policy.entry, 'channels')) {
+        allowed = checkedChannels(policy.entry.channels, dims, false)
     }
-    if (!exactKeys(near, ['status', 'policyHash', 'differences']) || near.status !== 'near' ||
+    if (!allowed) return ['no reviewed near policy matches this exact case']
+    if (!exactKeys(near, fields) || near.status !== 'near' ||
         typeof near.policyHash !== 'string' || near.policyHash !== policy.sha256 ||
         !Array.isArray(near.differences) || !near.differences.length) {
         return ['near evidence is missing, malformed or stale']
@@ -140,7 +181,7 @@ function nearErrors(near, parity, policy) {
 
 const isByteBuffer = data => data instanceof Uint8Array || data instanceof Uint8ClampedArray || Array.isArray(data)
 
-export function recordNearParityEvidence(webgl, webgpu, parity, policy) {
+export function recordNearParityEvidence(webgl, webgpu, parity, policy, gpu) {
     const dims = isPlainObject(policy) &&
         Object.hasOwn(policy, 'entry') && isPlainObject(policy.entry) &&
         Object.hasOwn(policy.entry, 'case') && isPlainObject(policy.entry.case) &&
@@ -174,7 +215,7 @@ export function recordNearParityEvidence(webgl, webgpu, parity, policy) {
         if (webgl2 !== gpu) differences.push({ x, y, channel, webgl2, webgpu: gpu, difference: Math.abs(webgl2 - gpu) })
     }
     const policyHash = Object.hasOwn(policy, 'sha256') ? policy.sha256 : undefined
-    const near = { status: 'near', policyHash, differences }
+    const near = { status: 'near', policyHash, ...(gpu === undefined ? {} : { gpu }), differences }
     const errors = nearErrors(near, parity, policy)
     if (errors.length) throw new Error(`PIXEL PARITY FAILED: ${errors.join('; ')}`)
     return near

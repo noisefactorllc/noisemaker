@@ -128,7 +128,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readNearParityPolicy, recordNearParityEvidence } from './lib/shader-parity-near.mjs'
+import { hostGpuInventory } from '../shaders/tests/corrective_baselines.js'
+import { nearParityGpu, readNearParityPolicy, recordNearParityEvidence } from './lib/shader-parity-near.mjs'
 
 import {
     comparePixelFrames,
@@ -476,7 +477,23 @@ if (!tilePlan) {
         capture = { id, width: fullWidth, height: fullHeight, nonzeroRgbPixels, nonzeroAlphaPixels, uniqueColors: colors.size, data };
     }
 }
+let gpu;
+if (${context.perGpu && !control}) {
+    const backend = renderer.pipeline.backend;
+    if (${preferWebGPU}) {
+        const info = backend.device?.adapterInfo;
+        if (info) gpu = {
+            vendor: info.vendor, architecture: info.architecture, device: info.device,
+            description: info.description, isFallbackAdapter: info.isFallbackAdapter
+        };
+    } else {
+        const gl = backend.gl;
+        const debug = gl?.getExtension('WEBGL_debug_renderer_info');
+        if (debug) gpu = gl.getParameter(debug.UNMASKED_RENDERER_WEBGL);
+    }
+}
 window.parityResult = {
+    gpu,
     backend: renderer.pipeline.backend.getName(),
     targetPassCount: renderer.pipeline.graph.passes.filter((pass) =>
         matchesTargetEffectPass(pass, ${JSON.stringify(effectId)})
@@ -538,7 +555,8 @@ export async function main(argv = process.argv.slice(2)) {
     const initialSourceHash = computeParitySourceHash(repoRoot, parityCase)
     const tilePlan = buildTilePlan(parityCase)
     const timelinePlan = buildTimelinePlan(parityCase)
-    const context = { effectId, parityCase, resolution, tilePlan, timelinePlan }
+    const perGpu = nearPolicy !== null && Object.hasOwn(nearPolicy.entry, 'baselines')
+    const context = { effectId, parityCase, resolution, tilePlan, timelinePlan, perGpu }
 
     const effectsDir = path.join(repoRoot, 'shaders/effects')
     process.env.SHADE_EFFECTS_DIR = effectsDir
@@ -552,6 +570,7 @@ export async function main(argv = process.argv.slice(2)) {
         browser = await launchShaderTestBrowser()
         const webglResult = await renderBackend(browser, baseUrl, false, context)
         const webgpuResult = await renderBackend(browser, baseUrl, true, context)
+        const gpu = perGpu ? nearParityGpu(webglResult.gpu, webgpuResult.gpu, hostGpuInventory()) : undefined
         const webgl = webglResult.capture
         const webgpu = webgpuResult.capture
         const frames = {
@@ -584,7 +603,7 @@ export async function main(argv = process.argv.slice(2)) {
         let near = null
         if (parity.mismatchCount !== 0 || parity.maxDiff !== 0) {
             if (nearPolicy) {
-                near = recordNearParityEvidence(webgl, webgpu, parity, nearPolicy)
+                near = recordNearParityEvidence(webgl, webgpu, parity, nearPolicy, gpu)
                 console.error(`NEAR ${effectId}: ${parity.mismatchCount} channels, maximum difference ${parity.maxDiff}; exact reviewed case/channel record, not exact parity`)
             } else {
                 const samples = []

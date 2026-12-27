@@ -154,3 +154,98 @@ test('attest-shader-parity buildTilePlan and buildTimelinePlan require own prope
         },
     )
 })
+
+test('near parity selects one reviewed GPU for the whole frame', async t => {
+    const fs = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { readNearParityPolicy, recordNearParityEvidence, validateRecordedParityAttestation } =
+        await import('../scripts/lib/shader-parity-near.mjs')
+    const { comparePixelFrames } = await import('../scripts/lib/shader-parity-attestation.mjs')
+    const root = fs.mkdtempSync(path.join(tmpdir(), 'near-'))
+    t.after(() => fs.rmSync(root, { recursive: true }))
+    const effectId = 'filter/rotate'
+    const dir = path.join(root, 'shaders/effects', effectId)
+    fs.mkdirSync(dir, { recursive: true })
+    const resolution = [64, 64]
+    const parityCase = {
+        schemaVersion: 1, effects: ['synth/noise', effectId], surface: 'o0', resolution, epsilon: 0, requireColorVariation: true,
+        dsl: 'search synth, filter\nnoise().rotate().write(o0)\nrender(o0)',
+    }
+    const renderer = model => `ANGLE (Apple, ANGLE Metal Renderer: Apple ${model}, Unspecified Version)`
+    const m2 = renderer('M2'), m4 = renderer('M4')
+    const a = [3, 4, 1, 80, 81], b = [3, 4, 1, 80, 79]
+    const c = [5, 6, 2, 10, 12], d = [5, 6, 2, 12, 10]
+    const channel = ([x, y, index, webgl2, webgpu]) => ({
+        x, y, channel: index, webgl2, webgpu, maxDiff: Math.abs(webgl2 - webgpu),
+    })
+    function read(baselines, extra = []) {
+        const record = {
+            schemaVersion: 2, effect: effectId, decision: 'near', cause: 'rounding', review: 'checked',
+            cases: [{ case: parityCase, baselines: [
+                ...Object.entries(baselines).map(([gpu, channels]) => ({ gpu, channels })), ...extra,
+            ] }],
+        }
+        fs.writeFileSync(path.join(dir, 'parity-near.json'), JSON.stringify(record))
+        return readNearParityPolicy(root, effectId, parityCase)
+    }
+    const baselines = { [m2]: [a, c].map(channel), [m4]: [b, d].map(channel) }
+    assert.throws(() => read(baselines, [{ gpu: m2, channels: [channel(d)] }]), /near policy GPU/)
+    const policy = read(baselines)
+    const stats = { width: 64, height: 64, nonzeroRgbPixels: 1, nonzeroAlphaPixels: 1, uniqueColors: 2 }
+    const expected = { effectId, resolution, parityCase, sourceHash: 'source', caseHash: 'case', epsilon: 0 }
+    function measure(gpu, rows) {
+        const gl = { width: 64, height: 64, data: new Uint8Array(64 * 64 * 4) }
+        const wg = structuredClone(gl)
+        for (const [x, y, index, left, right] of rows) {
+            const offset = (y * 64 + x) * 4 + index
+            gl.data[offset] = left
+            wg.data[offset] = right
+        }
+        const parity = comparePixelFrames(gl, wg)
+        const near = recordNearParityEvidence(gl, wg, parity, policy, gpu)
+        return {
+            schemaVersion: 2, effect: effectId, resolution, sourceHash: 'source', caseHash: 'case',
+            frames: { webgl2: stats, webgpu: stats },
+            execution: { webgl2TargetPasses: 1, webgpuTargetPasses: 1 }, parity, near,
+        }
+    }
+    for (const [gpu, rows] of [[m2, [a, c]], [m4, [b, d]]]) {
+        const report = measure(gpu, rows)
+        assert.equal(report.near.gpu, gpu)
+        const verify = value => validateRecordedParityAttestation(value, expected, policy)
+        assert.deepEqual(verify(report), [])
+        for (const changed of [{ gpu: m2 === gpu ? m4 : m2 }, { gpu: renderer('M3') }, { gpu: undefined },
+            { policyHash: 'stale' }, { differences: [...report.near.differences, report.near.differences[0]] }]) {
+            assert.ok(verify({ ...report, near: { ...report.near, ...changed } }).length)
+        }
+        assert.ok(verify({ ...report, parity: { ...report.parity, epsilon: 1 } }).length)
+    }
+    for (const [gpu, rows] of [
+        [m2, [b]], [m2, [d]], [m4, [a]], [m4, [c]], [m2, [a, d]], [m4, [b, c]],
+        [m2, [[3, 4, 1, 81, 82]]], [m4, [[3, 4, 1, 79, 78]]], [m2, [[5, 6, 2, 11, 13]]],
+        [m2, [[4, 3, 1, 80, 81]]], [m2, [[3, 4, 2, 80, 81]]], [renderer('M3'), [a]], [undefined, [b]],
+    ]) assert.throws(() => measure(gpu, rows), /PIXEL PARITY FAILED/)
+    for (const bad of [
+        {}, { [m2]: [] }, { [m2]: [channel(a), channel(a)] }, { [renderer('M3')]: [channel(a)] },
+        { [m2]: [{ ...channel(a), maxDiff: 2 }] }, { [m2]: [{ ...channel(a), channel: 3 }] },
+    ]) assert.throws(() => read(bad), /near policy/)
+})
+
+test('near parity requires matching physical WebGL and WebGPU identities', async () => {
+    const { nearParityGpu } = await import('../scripts/lib/shader-parity-near.mjs')
+    const host = { model: 'Apple M2', vendor: 'sppci_vendor_Apple' }
+    const renderer = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
+    const info = { vendor: 'apple', architecture: 'metal-3', device: '', description: '', isFallbackAdapter: false }
+    assert.equal(nearParityGpu(renderer, info, [host]), renderer)
+    const m4 = renderer.replace('M2', 'M4')
+    assert.equal(nearParityGpu(m4, { ...info, device: '0x0000', description: 'Apple M4' },
+        [{ ...host, model: 'Apple M4' }]), m4)
+    for (const bad of [{ isFallbackAdapter: true }, { isFallbackAdapter: undefined }, { device: 'other' },
+        { description: 'Apple M4' }, { vendor: 'other' }, { architecture: 'unknown' }]) {
+        assert.throws(() => nearParityGpu(renderer, { ...info, ...bad }, [host]), /unsupported near policy GPU/)
+    }
+    for (const hosts of [[], [host, host], [{ ...host, model: 'Apple M4' }]]) {
+        assert.throws(() => nearParityGpu(renderer, info, hosts), /unsupported near policy GPU/)
+    }
+    assert.throws(() => nearParityGpu('unknown', info, [host]), /unsupported near policy GPU/)
+})
