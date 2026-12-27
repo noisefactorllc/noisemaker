@@ -178,6 +178,9 @@ test('byte layouts validate their container, entries and duplicate names', () =>
         [{ ...bytes, typo: 1 }, "uniformLayout: unknown byte-layout field 'typo'"],
         [{ ...bytes, layout: [first, null] }, 'uniformLayout.layout[1]: entry must be an object'],
         [{ ...bytes, layout: [first, { ...next, typo: 1 }] }, "uniformLayout.layout[1]: unknown field 'typo'"],
+        [{ ...bytes, layout: [{ offset: 0, size: 4, type: 'float' }] }, 'uniformLayout.layout[0]: missing "name" string'],
+        [{ ...bytes, layout: [{ ...first, size: 0 }] }, 'uniformLayout.layout[0]: "size" must be a positive integer'],
+        [{ ...bytes, layout: [{ name: 'amount', offset: 0, size: 4 }] }, 'uniformLayout.layout[0]: missing "type" string'],
         [{ ...bytes, layout: [first, { ...next, name: 'amount' }] },
             "uniformLayout: duplicate byte-layout entries 'amount' (offsets 0 and 4)"]
     ])
@@ -191,6 +194,7 @@ test('slot layouts check named entries and reject duplicate names across slots',
     checkCases(check, [
         [{ amount: null }, "uniformLayout['amount']: layout entry must be an object"],
         [{ amount: { ...slot, typo: 0 } }, "uniformLayout['amount']: unknown field 'typo'"],
+        [{ amount: { ...slot, components: 'q' } }, `uniformLayout['amount']: "components" must be 1-4 characters from xyzw`],
         [[named, { ...named, slot: 1 }],
             "uniformLayout: duplicate layout entries 'amount' (slot 0 'x' and slot 1 'x')"]
     ])
@@ -265,6 +269,7 @@ test('effect metadata checks definition shape, mesh names, loop levels and tilin
         [{ description: false }, '"description" must be a string'],
         [{ feature: 'missing' }, '"feature" must be a feature ID of the stability registry, got "missing"'],
         [{ tags: 'filter' }, '"tags" must be an array of tag strings'],
+        [{ tags: ['not-a-tag'] }, "Unknown tag 'not-a-tag'"],
         [{ loopLevel: 'invalid' }, '"loopLevel" must be one of: noise, exact'],
         [{ hidden: 1 }, '"hidden" must be a boolean'],
         [{ builtinMeshes: [] }, '"builtinMeshes" must be an object'],
