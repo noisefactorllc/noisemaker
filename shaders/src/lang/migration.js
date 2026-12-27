@@ -2335,14 +2335,18 @@ function migrateCollectionInputs(text, { entries, revision }) {
         return span.items.filter(item => !removed.has(item))
     }
 
-    walkWithLets(ast, (node, lets) => {
-        if (node.type !== 'Call') return
+    walkWithLets(ast, (statement, lets) => {
+        // A bare effect binding supplies no arguments until its name is called.
+        const bare = statement.type === 'VarAssign' && statement.expr?.type === 'Ident'
+        const node = bare ? statement.expr : statement
+        if (!bare && node.type !== 'Call') return
         const matches = ns => targets.has(ns + '.' + node.name)
         if (!matches('tiles') && !matches('vj')) return
 
-        const callIndex = src.indexAt(node.loc)
+        const loc = bare ? { line: node.position.line, col: node.position.column } : node.loc
+        const callIndex = src.indexAt(loc)
         if (callIndex === undefined) return
-        const span = src.args(callIndex)
+        const span = bare ? { items: [] } : src.args(callIndex)
         if (!span) return
 
         let matchedNs = null
@@ -2387,7 +2391,7 @@ function migrateCollectionInputs(text, { entries, revision }) {
             for (const alias of [decl, ...analysis.collectTransitiveAliases(decl)]) {
                 const info = analysis.infoByDecl.get(alias)
                 const fail = () => report.push({
-                    kind: 'failed', effect: matchedNs + '/' + node.name, line: alias.expr?.loc?.line ?? node.loc.line,
+                    kind: 'failed', effect: matchedNs + '/' + node.name, line: alias.expr?.loc?.line ?? loc.line,
                     input: alias.name, value: 'let ' + alias.name, conversion: 'effect input migration',
                     note: 'The saved arguments bind to different inputs at different call sites. The original program is preserved.'
                 })

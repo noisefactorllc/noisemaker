@@ -10,6 +10,8 @@ import { setProgramSeed } from '../src/lang/seeding.js'
 mergeIntoEnums(stdEnums)
 await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'vj/tessera', true)
 
+await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'tiles/abaloneSteps', true)
+
 function checkDraws(elementSeed) {
     const local = elementSeed === undefined ? '' : '_seed: ' + elementSeed + ', '
     const source = [
@@ -47,6 +49,45 @@ function checkDraws(elementSeed) {
         if (seed === 7) assert.deepEqual(graph.passes, compileGraph(migrated.source).passes)
     }
 }
+
+test('bare effect aliases migrate saved arguments at each call and partial binding', () => {
+    const source = [
+        'search vj',
+        'migration 11',
+        'seed 7',
+        'let base = tessera',
+        'let tile = base',
+        'let fixed = tile(backdrop: 0.25)',
+        'fixed().write(o1)',
+        'base(_id: "draw", backdrop: rand(0.1, 0.9)).write(o0)',
+        'render(o0)',
+    ].join('\n')
+    const migrated = migrate(source)
+    assert.deepEqual(migrated.report.map(item => item.line).sort(), [6, 8])
+    assert.equal(migrate(migrated.source).changed, false)
+    assert.deepEqual(compile(migrated.source).diagnostics, [])
+    const expected = source.replace('migration 11', 'migration 12').replaceAll('backdrop:', 'bgAlpha:')
+    assert.equal(migrated.source, expected)
+    const passes = compileGraph(migrated.source).passes
+    assert.equal(passes[0].uniforms.bgAlpha, 0.25)
+    assert.equal(passes.findLast(pass => pass.effectKey === 'vj.tessera').uniforms.bgAlpha, randFrom(drawU32(7, 'vj.tessera@draw/backdrop'), 0.1, 0.9))
+})
+
+test('a bare tile binding converts turns at its calls and respects shadowing', () => {
+    const source = [
+        'search tiles, vj',
+        'migration 11',
+        'let pattern = abaloneSteps',
+        'pattern(angle: 0.25).write(o1)',
+        'let pattern = tessera',
+        'pattern(hue: 0.5).write(o0)',
+        'render(o0)',
+    ].join('\n')
+    const migrated = migrate(source)
+    assert.equal(migrated.source, source.replace('migration 11', 'migration 12').replace('angle: 0.25', 'rotation: 90'))
+    assert.deepEqual(compile(migrated.source).diagnostics, [])
+    assert.equal(compileGraph(migrated.source).passes[0].uniforms.rotation, 90)
+})
 
 test('a migrated VJ draw follows the saved program seed using the original argument key', () => {
     checkDraws()
