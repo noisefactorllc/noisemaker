@@ -143,6 +143,56 @@ test('the table holds what the renderer draws: each copy with its own material, 
     assert.deepEqual(leaves.sort((a, b) => a - b), Array.from({ length: 77 }, (_, i) => i).filter(i => i !== 75))
 })
 
+test('packed world shapes and lights follow the mesh and each copy', () => {
+    const lamp = 'mesh("box", size: [2, 4, 8]).material(solid().emit(strength: 4))'
+    const pair = 'replicate(copies: 2, translation: [1, 2, 3], mesh("sphere", radius: 1.5).material(surface(o1).pbr(metallic: 0.5).emit(strength: 2)))'
+    const tree = sceneAt(program([lamp, pair]))
+    const [box, spheres] = tree.getMeshNodes()
+    const [first] = spheres.instances
+    delete first.indexPath
+    Object.assign(first, { metallic: 0.25, emission: 3, albedoSurface: 'o2' })
+    const bodies = bodiesOf(tree)
+    const row = i => Array.from(bodies.table.subarray(i * BODY_TEXELS * 4, (i + 1) * BODY_TEXELS * 4))
+    assert.deepEqual(row(0).slice(12, 16), [0, 2, 4, 8])
+    assert.deepEqual(row(0).slice(19, 22), [0, -4, -1])
+    assert.deepEqual(row(1).slice(12, 16), [3, 1.5, 0, 0])
+    assert.deepEqual(row(1).slice(19, 22), [0.25, -3, 1])
+    assert.deepEqual(row(2).slice(19, 22), [0.5, -2, 0])
+    assert.deepEqual([3, 7, 11].map(i => row(2)[i]), [-1, -2, -3])
+    assert.equal(new WorldBodies().collect([null, box, { meshType: 'loaded' }, spheres]).count, 3)
+})
+
+test('world bodies distinguish a change to just the table, the tree or the count', () => {
+    const bodies = new WorldBodies()
+    const box = (width, metallic) => `mesh("box", size: [${width}, 2, 2], pos: [1, 0, 0]).material(solid().pbr(metallic: ${metallic}))`
+    const take = scene => bodiesOf(sceneAt(program(scene)), bodies)
+    take(box(2, 0))
+    const nodes = bodies.nodes.slice()
+    assert.ok(take(box(2, 1)).changed)
+    assert.deepEqual(bodies.nodes, nodes)
+    // The new width rounds to the old float, but its low corner near zero moves.
+    const table = bodies.table.slice()
+    const wider = box(2.00000001, 1)
+    assert.ok(take(wider).changed)
+    assert.deepEqual(bodies.table, table)
+    assert.ok(bodies.nodes[0] < nodes[0])
+    assert.ok(!take(wider).changed)
+    // A line adds an empty slot and no leaf.
+    assert.ok(take([wider, mesh('box', 'scale: [0, 0, 1]')]).changed)
+    assert.deepEqual([bodies.count, bodies.nodeCount], [2, 1])
+    assert.ok(take(wider).changed)
+})
+
+test('world bodies forget the previous surface when the same slot shrinks to a line', () => {
+    const bodies = new WorldBodies()
+    bodiesOf(sceneAt(program(FLOOR(8))), bodies)
+    assert.equal(bodies.flats[0], 8)
+    bodiesOf(sceneAt(program(mesh('box', 'scale: [0, 0, 1]'))), bodies)
+    assert.deepEqual([bodies.count, bodies.nodeCount, bodies.flats[0]], [1, 0, 0])
+    assert.deepEqual([...bodies.boxes.slice(0, 6)], [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity])
+    assert.ok(bodies.table.slice(0, BODY_TEXELS * 4).every(value => value === 0))
+})
+
 test('whatever a transform presses to a sheet stays in the copy, and whatever it presses to a line does not', () => {
     const turned = `mesh("box", rot: [30, 40, 10])${WHITE}`
     // [what stands there, whether it has a surface]
@@ -185,10 +235,15 @@ test('every body lies in the boxes of the tree above it, and a miss skips just t
     const bodies = bodiesOf(tree)
     const { nodes, nodeCount } = bodies
     assert.equal(nodeCount, 999)
+    const seen = new Set()
     const walk = (at, low, high) => {
         const node = nodes.subarray(at * 8, at * 8 + 8)
         for (let k = 0; k < 3; k++) assert.ok(node[k] >= low[k] && node[4 + k] <= high[k], `node ${at}`)
         if (node[7] >= 0) {
+            const body = node[7]
+            const bounds = bodies.boxes.subarray(body * 6, body * 6 + 6)
+            assert.deepEqual([...node.slice(0, 3), ...node.slice(4, 7)], Array.from(bounds, Math.fround), `leaf ${at}, body ${body}`)
+            seen.add(body)
             assert.equal(node[3], at + 1)
             return at + 1
         }
@@ -197,6 +252,8 @@ test('every body lies in the boxes of the tree above it, and a miss skips just t
         return end
     }
     assert.equal(walk(0, Array(3).fill(-Infinity), Array(3).fill(Infinity)), nodeCount)
+    assert.equal(seen.size, bodies.count)
+    assert.deepEqual([bodies.rows, bodies.nodeRows], [4, 2])
 })
 
 test('a scene that stands still changes nothing, and one that grows keeps every body', () => {
@@ -212,6 +269,8 @@ test('a scene that stands still changes nothing, and one that grows keeps every 
         assert.ok(!bodiesOf(field(count), bodies).changed, `${count} bodies again`)
     }
     bodies.clear()
+    assert.deepEqual([bodies.count, bodies.nodeCount, bodies.rows, bodies.nodeRows], [0, 0, 1, 1])
+    assert.ok(bodies.table.every(Number.isNaN))
     assert.ok(bodiesOf(field(63), bodies).changed, 'after clear()')
     assert.equal(bodiesOf(sceneAt(program(FLOOR(1))), bodies).count, 1)
 })
