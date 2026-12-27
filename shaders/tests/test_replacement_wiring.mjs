@@ -44,6 +44,12 @@ test('replacing a filter accepts an explicit ID and keeps the named write target
     assert.equal(graph.passes[1].inputs.selfTex, 'id_soft@filter.feedback__selfTex')
 })
 
+test('replacing inside a maybe block quotes the supplied ID', () => {
+    const { saved, restored } = replaceBlur('noise().maybe(1) { .blur() }.write(o2)', { _id: 'echo' })
+    assert.match(saved, /maybe\(1\)\s*\{\s*\.feedback\(_id: "echo"\)/)
+    assert.equal(restored.plans[0].chain[1].args._id, 'echo')
+})
+
 test('replacing a filter without an ID drops the old ID', () => {
     const { edited, restored } = replaceBlur('noise().blur(_id: "old").write(o2)')
     for (const program of [edited, restored]) {
