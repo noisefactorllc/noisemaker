@@ -1,4 +1,5 @@
 // shaders/src/scene/tree.js
+import { isInstanceContainer } from '../rendering/mesh-instancing.js'
 import { SceneNode, isVectorLike } from './node.js'
 import { ProgramCamera, defaultProgramCamera } from './camera-contract.js'
 import { LightNode } from './light.js'
@@ -296,7 +297,7 @@ export class SceneTree {
         }
       }
 
-      if (nodes.some(node => node?.replication || node?.iteration)) {
+      if (irNodes.some(desc => isInstanceContainer(ownProp(desc, 'type')))) {
         tree._replicationPlan = createReplicationPlan(ir, nodes, tree.materials)
       }
     }

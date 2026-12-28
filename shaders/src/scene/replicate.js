@@ -1,4 +1,5 @@
 import { mat4, quat } from './linalg.js'
+import { SCATTER_LAYOUTS } from './scatter.js'
 import { GiNode } from './gi.js'
 import { isVectorLike } from './node.js'
 import { sceneAncestry } from './hierarchy.js'
@@ -117,7 +118,8 @@ function collectLeaves(ir, nodes, materials = null) {
   const ancestry = sceneAncestry(irNodes, 'createReplicationPlan')
   const empty = new Set()
   for (let index = 0; index < irNodes.length; index++) {
-    if (ownProp(irNodes[index], 'type') === 'replicate') empty.add(index)
+    const type = ownProp(irNodes[index], 'type')
+    if (type === 'replicate' || type === 'scatter') empty.add(index)
   }
   for (let index = 0; index < irNodes.length; index++) {
     const desc = irNodes[index]
@@ -157,6 +159,12 @@ function collectLeaves(ir, nodes, materials = null) {
           repeat,
           hasBinder: REPLICATE_VECTORS.some(field => hasBinderSignal(ownProp(repeat, field)))
         })
+      } else if (partType === 'scatter') {
+        empty.delete(i)
+        const count = ownProp(part, 'count')
+        if (!Number.isSafeInteger(count) || count < 1) throw new RangeError('scatter() requires a positive count')
+        multipliers.unshift(count)
+        chain.unshift({ scatter: part })
       } else if (partType === 'iterate') {
         let iter
         if (nodes) {
@@ -226,7 +234,10 @@ function collectLeaves(ir, nodes, materials = null) {
       batchKey: JSON.stringify([meshType, geometry, surface, Boolean(ownProp(desc, 'planarReflection'))])
     })
   }
-  if (empty.size) throw new Error('replicate() requires a mesh descendant')
+  if (empty.size) {
+    const first = empty.values().next().value
+    throw new Error(`${irNodes[first].type}() requires a mesh descendant`)
+  }
   return leaves
 }
 
@@ -349,11 +360,29 @@ function composeCopy(out, repeat, k, scratch, context) {
   mat4.multiply(out, out, local)
 }
 
+function scatterMatrices(spec, q) {
+  const layout = ownProp(spec, 'layout')
+  const count = ownProp(spec, 'count')
+  try {
+    if (!Object.hasOwn(SCATTER_LAYOUTS, layout)) throw new RangeError('Unknown layout')
+    const samples = SCATTER_LAYOUTS[layout].sample({ ...ownProp(spec, 'options'), count })
+    if (samples.length !== count) throw new RangeError('Mesh requires positive-area triangles')
+    return samples.map(({ position, rotation, scale }) => {
+      quat.fromEuler(q, rotation[0], rotation[1], rotation[2])
+      return mat4.fromRotationTranslationScale(mat4.create(), q, position, scale)
+    })
+  } catch (error) {
+    const invalid = new RangeError(`scatter() ${layout}: ${error.message}`)
+    invalid.location = ownProp(spec, 'scatterLoc')
+    throw invalid
+  }
+}
+
 // During compilation, validate static fields even if a different component
 // is bound. A complete live matrix is checked after all bindings have run.
 function prepareChain(leaf, context, compiling, q) {
   for (const part of leaf.chain) {
-    if (part.iterate) continue
+    if (part.iterate || part.scatter) continue
     if (part.repeat) {
       for (const field of REPLICATE_VECTORS) {
         const value = checkVector(context, field, ownProp(part.repeat, field), compiling)
@@ -402,6 +431,10 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
         const k = indexPath[depth++]
         const n = part.iterate.count
         env[part.iterate.binder] = { index: k, pos: n > 1 ? k / (n - 1) : 0, count: n }
+        continue
+      }
+      if (part.scatter) {
+        mat4.multiply(world, world, part.matrices[indexPath[depth++]])
         continue
       }
       if (part.repeat) {
@@ -502,9 +535,16 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
     offset: [0, 0, 0], factors: [1, 1, 1]
   }
   const keys = new Set()
+  // Generate after checking the full nested budget, once per scatter node.
+  // Every mesh in the template shares these static transforms across frames.
+  const placements = new Map()
   for (const leaf of leaves) {
     for (const part of leaf.chain) {
-      if (!part.iterate) part.matrix = mat4.create()
+      if (part.scatter) {
+        const spec = part.scatter
+        if (!placements.has(spec)) placements.set(spec, scatterMatrices(spec, scratch.q))
+        part.matrices = placements.get(spec)
+      } else if (!part.iterate) part.matrix = mat4.create()
     }
     if (!nodes) expandLeaf(leaf, scratch, keys, null)
   }

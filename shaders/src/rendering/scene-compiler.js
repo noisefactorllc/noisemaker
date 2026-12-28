@@ -32,11 +32,12 @@ import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '
 import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
 import { GI_DEFAULTS, GI_KEYWORD_ORDER, GI_MODES, countCopies, countGlowing } from '../scene/gi.js'
 import { MAX_EMITTERS, isAreaLight } from './gi-emitters.js'
+import { SCATTER_LAYOUTS } from '../scene/scatter.js'
 import { degToRad } from '../scene/math.js'
 import { hasRayShape } from './ray-shapes.js'
 import { MAX_WORLD_BODIES } from './world-bodies.js'
 import { SCENE_BINDING_RANGES } from '../scene/binding-specs.js'
-import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
+import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH, isInstanceContainer } from './mesh-instancing.js'
 
 export { isAnimationDescriptor }
 
@@ -78,6 +79,7 @@ export const SCENE_CALL_KINDS = Object.freeze({
     sprite: 'node',
     line: 'node',
     ribbon: 'node',
+    scatter: 'node',
     wireframe: 'link',
     material: 'link',
     reflector: 'link',
@@ -99,7 +101,7 @@ const NON_SOLID_NODES = new Set(sceneCallsOfKind('node').filter(name => SURFACE.
 /** The node kinds a group() nests, named in the diagnostic. */
 const NODE_CHILDREN = [...sceneCallsOfKind('node'), ...sceneCallsOfKind('placement')]
 const COPY_CHILDREN = new Set(sceneCallsOfKind('node').filter(name => name !== 'volume'))
-const COPY_EXPECTED = `replicate()/iterate() accepts only ${[...COPY_CHILDREN].map(name => name + '()').join(', ')} children`
+const COPY_EXPECTED = `accepts only ${[...COPY_CHILDREN].map(name => name + '()').join(', ')} children`
 
 /** Scene children that are legal at scene() level but never inside a group(). */
 const SCENE_LEVEL_ONLY = new Set(sceneCallsOfKind('sceneLevel'))
@@ -292,7 +294,7 @@ function located(node, fallback) {
 const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
 const RESERVED_BINDER_NAMES = new Set([
     // Preserve binder names that predate the corresponding calls.
-    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
+    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && name !== 'scatter' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
     ...Object.keys(SURFACE.sceneValues),
     'vec3', 'Math', 'time', 'true', 'false', 'null'
 ])
@@ -1552,8 +1554,48 @@ function parseNonSolid(head) {
     return params
 }
 
+const SCATTER_KEYS = [
+    'layout', 'count', 'id', 'seed', 'rotationSeed', 'appearanceSeed',
+    'center', 'scale', 'rotation', 'scaleVariation', 'rotationVariation'
+]
+
+function buildScatter(call) {
+    const layout = kw(call, 'layout') ?? 'grid'
+    if (typeof layout !== 'string' || !Object.hasOwn(SCATTER_LAYOUTS, layout)) {
+        throw sceneError(`Unknown scatter() layout${expected(Object.keys(SCATTER_LAYOUTS))}`, located(call.kwargs?.layout, call))
+    }
+    assertKnownKeywords(call, new Set([...SCATTER_KEYS, ...SCATTER_LAYOUTS[layout].keys]))
+    const count = kw(call, 'count') ?? 1
+    if (!Number.isInteger(count) || count < 1 || count > MAX_INSTANCES_PER_SCENE) {
+        throw sceneError(`scatter() count must be an integer from 1 to ${MAX_INSTANCES_PER_SCENE}`, located(call.kwargs?.count, call))
+    }
+    if (!call.args?.length) throw sceneError('scatter() requires a mesh or group template', call)
+    const options = { seed: activeEvalContext.programSeed, occurrence: activeEvalContext.scatterOrdinal++ }
+    for (const key of Object.keys(call.kwargs ?? {})) {
+        if (key === 'id' || key === 'layout' || key === 'count') continue
+        const value = kw(call, key)
+        const anchor = located(call.kwargs[key], call)
+        if (['seed', 'appearanceSeed', 'rotationSeed'].includes(key) &&
+            (!Number.isInteger(value) || value < 0 || value > 0xffffffff)) {
+            throw sceneError(`scatter() ${key} must be an unsigned 32-bit integer`, anchor)
+        }
+        if (key === 'closed' && typeof value !== 'boolean') throw sceneError('scatter() closed must be boolean', anchor)
+        if (key === 'cells' && !Array.isArray(value)) throw sceneError('scatter() cells must be an XYZ vector', anchor)
+        if (key === 'phase' || key === 'sweep') {
+            if (!Number.isFinite(value)) throw sceneError(`scatter() ${key} must be a finite angle`, anchor)
+            options[key] = degToRad(value)
+        } else {
+            options[key] = value
+        }
+    }
+    if (layout === 'path' && (!Array.isArray(options.points) || options.points.length < 2)) {
+        throw sceneError('scatter() path requires at least two points', located(call.kwargs?.points, call))
+    }
+    return { layout, count, options }
+}
+
 /**
- * Flatten a mesh/volume/group/replicate/iterate child into the node array,
+ * Flatten a scene child into the node array,
  * returning its index. Nodes are pushed before recursing so parent indices
  * stay stable.
  */
@@ -1566,21 +1608,23 @@ function walkNode(
     parentCall = null,
     replicationDepth = 0,
     scopeBinders = EMPTY_SET,
-    partsMap = null
+    partsMap = null,
+    inScatter = false
 ) {
     const { nodes, materials } = ir
+    const container = inScatter ? 'scatter()' : 'replicate()/iterate()'
     if (replicationDepth > 0 && child?.type === 'Use') {
         const targetName = child.target?.type === 'Ident' ? child.target.name : null
         const partDecl = targetName ? partsMap?.get(targetName) : null
         const forbidden = findForbiddenInPart(partDecl, partsMap)
         if (forbidden) {
             throw sceneError(
-                `${forbidden.name}() is not allowed inside replicate()/iterate() (expanded via part '${targetName}')`,
+                `${forbidden.name}() is not allowed inside ${container} (expanded via part '${targetName}')`,
                 located(forbidden, child)
             )
         }
         throw sceneError(
-            `use() is not allowed inside replicate()/iterate(); ${COPY_EXPECTED}`,
+            `use() is not allowed inside ${container}; ${container} ${COPY_EXPECTED}`,
             located(child, parentCall)
         )
     }
@@ -1599,16 +1643,16 @@ function walkNode(
     const { head, links } = resolved
     if (replicationDepth > 0) {
         if (head.name === 'volume') {
-            throw sceneError('replicate()/iterate() does not support volume() in Phase 1', head)
+            throw sceneError(inScatter ? 'scatter() does not support volume()' : 'replicate()/iterate() does not support volume() in Phase 1', head)
         }
         if (!COPY_CHILDREN.has(head.name)) {
             const detail = ITERATE_FORBIDDEN_CALLS.has(head.name)
-                ? `${head.name}() is not allowed inside replicate()/iterate(); ${COPY_EXPECTED}`
-                : COPY_EXPECTED
+                ? `${head.name}() is not allowed inside ${container}; ${container} ${COPY_EXPECTED}`
+                : `${container} ${COPY_EXPECTED}`
             throw sceneError(detail, head)
         }
     }
-    if ((head.name === 'replicate' || head.name === 'iterate') && ++replicationDepth > MAX_INSTANCE_NESTING_DEPTH) {
+    if (isInstanceContainer(head.name) && ++replicationDepth > MAX_INSTANCE_NESTING_DEPTH) {
         throw sceneError(
             `Instancing nesting depth ${replicationDepth} exceeds the maximum of ${MAX_INSTANCE_NESTING_DEPTH}`,
             head
@@ -1665,13 +1709,13 @@ function walkNode(
         throw sceneError('blend() requires a mesh without a reflector()', reflectorLinks[0] ?? head)
     }
     if (reflectorLinks.length > 0 && replicationDepth > 0) {
-        throw sceneError('reflector() is not allowed inside replicate()/iterate()', located(reflectorLinks[0], head))
+        throw sceneError(`reflector() is not allowed inside ${head.name === 'scatter' ? 'scatter()' : container}`, located(reflectorLinks[0], head))
     }
     if (reflectorLinks.length > 1 || (reflectorLinks.length === 1 && reflectorState.seen)) {
         throw sceneError('Only one reflector() is supported per scene', reflectorLinks.at(-1))
     }
 
-    const isContainer = head.name === 'replicate' || head.name === 'iterate'
+    const isContainer = isInstanceContainer(head.name)
     const node = {
         id: head.name === 'iterate' ? undefined : nodeId(head),
         type: NON_SOLID_NODES.has(head.name) ? 'mesh' : head.name,
@@ -1681,6 +1725,10 @@ function walkNode(
     }
 
     if (head.name === 'replicate') Object.assign(node, buildReplicate(head))
+    if (head.name === 'scatter') {
+        Object.assign(node, withForbidBinders('scatter() layout', () => buildScatter(head)))
+        Object.defineProperty(node, 'scatterLoc', { value: locOf(head) })
+    }
     if (head.name === 'iterate') {
         node.binder = iterSpec.binderName
         node.count = iterSpec.count
@@ -1748,7 +1796,7 @@ function walkNode(
     const index = nodes.length
     nodes.push(node)
 
-    if (head.name === 'group' || head.name === 'replicate' || head.name === 'iterate') {
+    if (head.name === 'group' || isContainer) {
         const childBinders = head.name === 'iterate'
             ? new Set([...scopeBinders, iterSpec.binderName])
             : scopeBinders
@@ -1766,7 +1814,8 @@ function walkNode(
                     head,
                     replicationDepth,
                     childBinders,
-                    partsMap
+                    partsMap,
+                    inScatter || head.name === 'scatter'
                 )
                 if (childIndex !== null) node.children.push(childIndex)
             }
@@ -1778,7 +1827,7 @@ function walkNode(
     return index
 }
 
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate', ...NON_SOLID_NODES]
+const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate', ...NON_SOLID_NODES, 'scatter']
 
 /**
  * Compile a validated program into scene IR.
@@ -1834,6 +1883,8 @@ export function compileScene(compilationResult) {
         }
     }
     const evalCtx = {
+        scatterOrdinal: 0,
+        programSeed: compilationResult.seed ?? 0,
         declaredBinders: collectDeclaredBinders(sceneAst),
         scopeBinders: EMPTY_SET,
         forbidBindersReason: null
@@ -1980,6 +2031,7 @@ export function compileScene(compilationResult) {
                 case 'mesh':
                 case 'volume':
                 case 'group':
+                case 'scatter':
                 case 'replicate':
                 case 'iterate':
                     walkNode(child, null, ir, undefined, reflectorState, sceneAst, 0, EMPTY_SET, partsMap)
@@ -1998,7 +2050,7 @@ export function compileScene(compilationResult) {
         // null made mesh-renderer dereference it once per frame, which surfaced as
         // a black canvas and a console.error inside the render loop.
         if (!ir.camera) ir.camera = defaultCamera()
-        if (ir.nodes.some(node => node.type === 'replicate' || node.type === 'iterate')) {
+        if (ir.nodes.some(node => isInstanceContainer(node.type))) {
             try {
                 createReplicationPlan(ir)
             } catch (error) {

@@ -186,7 +186,8 @@ Structure
    GroupCall      ::= 'group' '(' ( GroupArg ( ',' GroupArg )* ','? )? ')'
    GroupArg       ::= Kwarg | NodeChain | CameraCall | LightCall
    NonSolidCall   ::= ( 'billboard' | 'sprite' | 'line' | 'ribbon' ) '(' ArgList? ')'
-   NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
+   NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall | ScatterCall ) ( '.' NodeLink )*
+   ScatterCall    ::= 'scatter' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'
    VolumeCall     ::= 'volume' '(' ArgList ')'
    NodeLink       ::= MaterialCall | 'reflector' '(' ')' | WireframeLink
    WireframeLink  ::= 'wireframe' '(' ArgList? ')'
@@ -448,6 +449,53 @@ Only a directional light with ``shadow: true`` is blocked by what stands in its
 way. Under every other light a mesh does not darken the floor beneath it, and
 one object does not shade another. Contact darkening then comes from
 screen-space ambient occlusion on the ambient terms only.
+
+.. _shader-scene-scatter:
+
+Seeded scene placement
+^^^^^^^^^^^^^^^^^^^^^^
+
+.. stability:begin scene.scatter
+
+.. stability:end scene.scatter
+
+.. code-block:: none
+
+   scene(
+     scatter(layout: "ring", count: 12, radius: 2, seed: 7, scaleVariation: 0.3,
+       billboard(width: 0.25, height: 0.25)
+     ).material(solid(color: [0, 1, 0]).blend(mode: "add", opacity: 0.5))
+   ).write(o0)
+
+Inside a scene, ``scatter()`` places the whole template at each sample. On
+an image chain, ``.scatter()`` still applies the image filter. Use a mesh,
+sprite, billboard, line, ribbon or group as a template. The material on
+the scatter applies to children without a material of their own. Nested
+templates multiply the number of instances. The scene limit is 65535
+instances in total. Cameras, lights, reflectors and volumes cannot be copied.
+
+The default layout is ``"grid"`` with ``count: 1``. The placement seed defaults
+to the program seed, or zero when absent. Each scatter has its own stream
+in scene order. Use ``appearanceSeed`` and ``rotationSeed`` to vary size and
+rotation independently of placement. Both default to the placement seed.
+All seeds are unsigned 32-bit integers. Set ``center``, ``scale`` and
+``rotation`` with XYZ vectors. ``scaleVariation`` ranges from zero to one.
+``rotationVariation`` gives the maximum deviation per axis. All angles are
+in degrees. Layout settings are fixed when the program compiles.
+
+* ``"grid"`` and ``"cloud"`` divide ``extent`` into XYZ cells. The product of
+  ``cells`` must equal ``count``. The default ``jitter`` is zero on a grid and
+  one in a cloud. For ``"clusters"``, match the cells to ``clusters`` and
+  set ``spread`` to control the width of each cluster.
+* ``"ring"`` uses ``radius``, ``innerRadius``, ``phase`` and ``sweep``.
+  ``"spiral"`` uses ``radius``, ``phase``, ``turns`` and ``pitch``.
+  ``"path"`` follows a list of XYZ ``points`` by distance. Set ``closed: true``
+  to join the endpoints. Each curve accepts ``jitter`` from zero to one.
+* ``"box"`` fills an XYZ ``extent``. ``"sphere"`` fills a volume of the given
+  ``radius``. ``"shell"`` samples the outer ``thickness`` at that radius.
+* ``"mesh"`` samples triangles by area after applying ``meshScale``. Supply
+  ``positions`` as a flat list of XYZ triples, three vertices per triangle.
+  Both mesh and shell accept a signed ``normalOffset``.
 
 .. _shader-scene-non-solid:
 
@@ -711,7 +759,7 @@ Groups and transforms
 ---------------------
 
 ``group()`` nests nodes. Its positional arguments are child ``mesh()``,
-``volume()``, ``replicate()``, ``iterate()`` or ``group()`` chains, and its transform applies to the whole
+``volume()``, ``replicate()``, ``iterate()``, ``scatter()`` or ``group()`` chains, and its transform applies to the whole
 subtree. Its only keywords are the four transform keywords below. Anything
 else raises ``Unknown keyword '<name>' for group()``. An ``environment()``,
 ``fog()`` or ``gi()`` inside a group is an error.

@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { FEATURES, SURFACE } from '../src/stability.js'
 import { SCENE_CALL_KINDS, compileScene } from '../src/rendering/scene-compiler.js'
 import { createReplicationPlan } from '../src/scene/replicate.js'
+import { unparse } from '../src/lang/unparser.js'
 import { compile } from '../src/lang/index.js'
 import { registerOp } from '../src/lang/ops.js'
 import { registerStarterOps } from '../src/lang/validator.js'
@@ -120,6 +121,21 @@ const FEATURE_SPECS = Object.freeze({
         ],
         kitAdaptations: [
             'Universal kits consuming scene DSL / deferred renderer: forward `gi` IR; no Portable v2 schema expansion (scene-only experimental feature under `scene.gi`).'
+        ]
+    },
+    scatter: {
+        stabilityId: 'scene.scatter',
+        sceneCalls: ['scatter'],
+        grammar: ['ScatterCall'],
+        nodeTypes: ['scatter'],
+        modules: ['scene/scatter.js'],
+        fixtures: ['scatter-grid.dsl', 'scatter-ring.dsl', 'scatter-filter.dsl'],
+        invalidFixtures: ['scatter-errors.dsl'],
+        portAdaptations: [
+            'Sample by seed, scatter occurrence and ordinal. Apply one placement to the whole template and include nested copies in instance limits.'
+        ],
+        kitAdaptations: [
+            'Resolve scatter in its scene context and preserve the 2D filter in ordinary chains.'
         ]
     },
     nonSolid: {
@@ -447,6 +463,28 @@ export function runSceneCompositionSurfaceCheck(args) {
                     templateCount: meshes.length,
                     instanceCount: budget.totalInstances
                 })
+                continue
+            }
+            if (name === 'scatter') {
+                const text = unparse(compiled)
+                const reopened = compile(text)
+                const restored = compileScene(reopened)
+                const expected = { 'scatter-grid.dsl': 8, 'scatter-ring.dsl': 4, 'scatter-filter.dsl': 3 }
+                const count = createReplicationPlan(restored).budget.totalInstances
+                if (reopened.diagnostics.length || unparse(reopened) !== text ||
+                    JSON.stringify(restored.nodes) !== JSON.stringify(ir.nodes) || count !== expected[fixture]) {
+                    errors.push(`Fixture ${fixture} lost scatter instances on round trip`)
+                }
+                if (fixture === 'scatter-filter.dsl') {
+                    for (const program of [compiled, reopened]) {
+                        const filter = program.plans[0].chain[1]
+                        if (filter.op !== 'filter.scatter' || filter.args.radius !== 2 ||
+                            restored.nodes[0].options.seed !== 42 || !Object.values(restored.materials).some(m => m.albedoSurface === 'o1')) {
+                            errors.push('Mixed scatter fixture lost its chain filter, seed or surface')
+                        }
+                    }
+                }
+                fixtureResults.push({ fixture, count })
                 continue
             }
             if (name === 'nonSolid') {

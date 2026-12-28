@@ -14,7 +14,7 @@
 import { SCENE_BINDING_RANGES } from './binding-specs.js'
 import { sceneAncestry } from './hierarchy.js'
 import { ownOption } from './node.js'
-import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
+import { MAX_INSTANCES_PER_SCENE, isInstanceContainer } from '../rendering/mesh-instancing.js'
 import { bindSignal, hasBinderSignal, hasTimeSignal, isAnimationDescriptor, isSceneSignal } from './signals.js'
 
 export const GI_MODES = Object.freeze(['screen', 'world', 'full'])
@@ -41,7 +41,7 @@ function meshCopies(nodes, ancestry, index, scopes = null) {
     for (const i of ancestry(index)) {
         const scope = nodes[i]
         const type = ownOption(scope, 'type')
-        if (type !== 'replicate' && type !== 'iterate') continue
+        if (!isInstanceContainer(type)) continue
         const size = ownOption(scope, type === 'replicate' ? 'copies' : 'count')
         if (!Number.isSafeInteger(size) || size < 1) {
             throw new RangeError('Scene copies must be a positive safe integer')

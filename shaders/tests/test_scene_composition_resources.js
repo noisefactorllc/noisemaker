@@ -202,6 +202,73 @@ test('geometry2 uploads complete outward triangles with matching normals, bounds
     meshes.dispose()
 })
 
+describe('Scene scatter', () => {
+    const fixture = name => readFileSync(new URL('./fixtures/scene-composition/scatter-' + name + '.dsl', import.meta.url), 'utf8')
+    const scene = source => SceneTree.fromIR(compileScene(compile(source)))
+    const expand = tree => {
+        tree.expandReplicatedInstances()
+        return tree.getMeshNodes().map(mesh => mesh.instances.map(i => Array.from(i.worldMatrix)))
+    }
+    const positions = matrices => matrices.map(m => m.slice(12, 15))
+
+    test('grid places each template as a unit, ring uses degrees and nested copies respect the binder', () => {
+        const [boxes, sprites] = expand(scene(fixture('grid')))
+        assert.deepEqual(positions(boxes), [[-1, -1, 0], [1, -1, 0], [-1, 1, 0], [1, 1, 0]])
+        assert.deepEqual(positions(sprites), positions(boxes).map(([x, y]) => [x, y, 1]))
+        const [ring] = expand(scene(fixture('ring')))
+        assert.deepEqual(positions(ring).map(v => v.map(n => Math.round(n) || 0)),
+            [[0, 2, 0], [-2, 0, 0], [0, -2, 0], [2, 0, 0]])
+        const [nested] = expand(scene('search synth\nscene(iterate(scatter: 2, scatter(count: 2, mesh("box", pos: [0, scatter.index, 0])))).write(o0)'))
+        assert.deepEqual(positions(nested), [[-0.25, 0, 0], [0.25, 0, 0], [-0.25, 1, 0], [0.25, 1, 0]])
+    })
+
+    test('static layouts replay by program seed, occurrence and independent appearance channels', () => {
+        for (const options of [
+            'layout: "cloud"', 'layout: "clusters", clusters: 2', 'layout: "box"',
+            'layout: "spiral", pitch: 1', 'layout: "sphere"', 'layout: "shell", thickness: 0.1',
+            'layout: "path", points: [[0, 0, 0], [3, 0, 0]]',
+            'layout: "mesh", positions: [0, 0, 0, 1, 0, 0, 0, 1, 0]'
+        ]) {
+            const tree = scene('search synth\nscene(scatter(' + options + ', count: 4, mesh("box"))).write(o0)')
+            const first = expand(tree)
+            assert.equal(first[0].length, 4)
+            assert.deepEqual(expand(tree), first)
+            assert.ok(new Set(positions(first[0]).map(p => p.join())).size > 1, options)
+        }
+        const cloud = (seed, extra = '') => {
+            const node = 'scatter(layout: "cloud", count: 3, scaleVariation: 0.5, rotationVariation: 30, ' + extra + 'sprite())'
+            return expand(scene('search synth\nseed ' + seed + '\nscene(' + node + ', ' + node + ').write(o0)'))
+        }
+        const [a, b] = cloud(42)
+        assert.notDeepEqual(positions(a), positions(b))
+        assert.notDeepEqual(positions(a), positions(cloud(43)[0]))
+        assert.deepEqual(a, cloud(43, 'seed: 42, ')[0])
+        for (const key of ['rotationSeed', 'appearanceSeed']) {
+            const [changed] = cloud(42, key + ': 123, ')
+            assert.deepEqual(positions(a), positions(changed))
+            assert.notDeepEqual(a, changed)
+        }
+    })
+
+    for (const lang of ['glsl', 'wgsl']) {
+        test(lang + ' batches the ring as two-sided additive billboards with inherited material', async () => {
+            const backend = createMockBackend(lang)
+            if (lang === 'wgsl') backend.device = {}
+            backend.executePass = pass => backend.passes.push(pass)
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 64)
+            await renderer.render(scene(fixture('ring')), { elapsed: 0 }, 'scene_color')
+            const draws = backend.passes.filter(p => p.drawMode === 'triangles')
+            assert.equal(draws.length, 1)
+            assert.match(draws[0].program, /^scene_forward_/)
+            assert.equal(draws[0].instanceCount, 4)
+            assert.equal(draws[0].cullMode, 'none')
+            assert.deepEqual(draws[0].blend, ['ONE', 'ONE'])
+            renderer.dispose()
+        })
+    }
+})
+
 describe('Non-solid scene geometry', () => {
     const fixture = name => readFileSync(new URL('./fixtures/scene-composition/non-solid-' + name + '.dsl', import.meta.url), 'utf8')
     const scene = source => SceneTree.fromIR(compileScene(compile(source)))

@@ -25,6 +25,7 @@ export const FEATURE_DETAILS = Object.freeze({
     'scene.gi': feature('experimental', false),
     'scene.shadow': feature('experimental', false),
     'scene.transparency': feature('experimental', false),
+    'scene.scatter': feature('experimental', false),
     'scene.nonSolid': feature('experimental', false),
     'scene.hierarchy2': feature('experimental', false),
     'scene.bindings2': feature('experimental', false),
@@ -65,6 +66,7 @@ export const SURFACE = Object.freeze({
         sprite: 'scene.nonSolid',
         line: 'scene.nonSolid',
         ribbon: 'scene.nonSolid',
+        scatter: 'scene.scatter',
         wireframe: 'scene.nonSolid',
         material: 'scene',
         reflector: 'scene.deferred',
@@ -97,6 +99,7 @@ export const SURFACE = Object.freeze({
         GiCall: 'scene.gi',
         LightShadow: 'scene.shadow',
         MaterialBlend: 'scene.transparency',
+        ScatterCall: 'scene.scatter',
         NonSolidCall: 'scene.nonSolid',
         WireframeLink: 'scene.nonSolid',
         SceneProjection: 'scene.hierarchy2',
@@ -121,7 +124,8 @@ export const SURFACE = Object.freeze({
         fog: 'scene.fog',
         gi: 'scene.gi',
         volume: 'scene.volume',
-        iterate: 'scene.instancing'
+        iterate: 'scene.instancing',
+        scatter: 'scene.scatter'
     }),
 
     // Members of CanvasRenderer that exist only for a feature.
@@ -185,6 +189,7 @@ export const SURFACE = Object.freeze({
         'scene/hierarchy.js': 'scene.hierarchy2',
         'scene/light.js': 'scene',
         'scene/mesh-node.js': 'scene',
+        'scene/scatter.js': 'scene.scatter',
         'scene/replicate.js': 'scene.instancing',
         'scene/signals.js': 'scene.signals',
         'scene/signal-noise.js': 'scene.signals',

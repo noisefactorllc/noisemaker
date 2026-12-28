@@ -53,6 +53,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-gi"
     }
   },
+  "scene.scatter": {
+    "title": "Seeded scene placement",
+    "does": "Use `scatter()` to place copies of a mesh or group on a grid, along a path, inside a shape or on a triangle surface. Each copy keeps its placement when you vary its rotation or scale.",
+    "limits": "Layout parameters are fixed at compile time. The scene instance budget includes every mesh in every copy. Templates cannot contain cameras, lights, reflectors or volumes.",
+    "page": {
+      "label": "shader-scene-scatter",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-scatter"
+    }
+  },
   "scene.nonSolid": {
     "title": "Sprites, billboards, paths and wireframes",
     "does": "Draw a local sprite, a camera-facing billboard, a line or a ribbon in a scene. Use `.wireframe()` to draw the edges of a triangle mesh.",

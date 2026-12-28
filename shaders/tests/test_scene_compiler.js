@@ -12,6 +12,30 @@ function irFor(src) {
   return compileScene(compile(src))
 }
 
+// Static layouts are checked at the scatter call, before a frame can be drawn.
+{
+  const scene = child => irFor('search synth\nscene(' + child + ').write(o0)')
+  const invalid = readFileSync(new URL('./fixtures/scene-composition/scatter-errors.dsl', import.meta.url), 'utf8')
+  assert.throws(() => irFor(invalid), /cell count mismatch.*line 4 col 7/)
+  for (const field of [
+    'layout: "toString"', 'count: 0', 'count: 1.5', 'count: 65536', 'seed: -1',
+    'rotationSeed: 1.5', 'appearanceSeed: 4294967296', 'cells: false', 'jitter: 2', 'radius: 1',
+    'layout: "ring", phase: true', 'layout: "path", points: [[0, 0, 0]]',
+    'layout: "path", closed: 1', 'layout: "mesh", positions: [0, 0, 0]',
+    'layout: "mesh", positions: [0, 0, 0, 0, 0, 0, 0, 0, 0]', 'scale: [1, 1]', 'extent: [1, 2, -1]'
+  ]) {
+    assert.throws(() => scene('scatter(' + field + ', mesh("box"))'), /at line 2 col [1-9]/, field)
+  }
+  for (const child of ['volume(vol0)', 'group(camera())', 'light()', 'mesh("plane").reflector()', 'group()']) {
+    assert.throws(() => scene('scatter(' + child + ')'), /scatter\(\).*line 2/, child)
+  }
+  assert.throws(() => scene('scatter()'), /template/)
+  assert.throws(() => scene('scatter(count: 256, iterate(i: 256, mesh("box")))'), /65535/)
+  assert.throws(() => scene('iterate(i: 2, scatter(count: i.index, mesh("box")))'), /cannot reference/)
+  assert.doesNotThrow(() => scene('iterate(scatter: 2, mesh("box", pos: [scatter.index, 0, 0]))'))
+  assert.ok(compile('search synth\nscatter(count: 2, mesh("box")).write(o0)').diagnostics.some(d => d.code === 'S001'))
+}
+
 // Non-solid geometry uses the same mesh IR and material chains after a round trip.
 {
   const fixture = name => readFileSync(new URL('./fixtures/scene-composition/non-solid-' + name + '.dsl', import.meta.url), 'utf8')
@@ -1381,7 +1405,7 @@ function irFor(src) {
   assert.throws(() => irFor(`
     search synth
     scene(group("oops", mesh("box"))).write(o0)
-  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), replicate\(\), iterate\(\), billboard\(\), sprite\(\), line\(\), ribbon\(\), camera\(\), light\(\) children.*line/s,
+  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), replicate\(\), iterate\(\), billboard\(\), sprite\(\), line\(\), ribbon\(\), scatter\(\), camera\(\), light\(\) children.*line/s,
     'bare positional in group() rejected')
 
   // A loc-less positional (a surface reference) anchors to the group instead

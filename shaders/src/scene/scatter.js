@@ -256,3 +256,17 @@ export function scatterMeshSurface(options = {}) {
     return { position, normal, tangent }
   })
 }
+
+// The compiler and the instancing planner share the same layout vocabulary.
+export const SCATTER_LAYOUTS = Object.freeze({
+  grid: { sample: scatterGrid, keys: ['extent', 'cells', 'jitter'] },
+  cloud: { sample: scatterCloud, keys: ['extent', 'cells', 'jitter'] },
+  clusters: { sample: scatterClusters, keys: ['extent', 'cells', 'jitter', 'clusters', 'spread'] },
+  ring: { sample: scatterRing, keys: ['radius', 'innerRadius', 'phase', 'sweep', 'jitter'] },
+  spiral: { sample: scatterSpiral, keys: ['radius', 'turns', 'pitch', 'phase', 'jitter'] },
+  path: { sample: scatterPath, keys: ['points', 'closed', 'jitter'] },
+  box: { sample: scatterBox, keys: ['extent'] },
+  sphere: { sample: scatterSphere, keys: ['radius'] },
+  shell: { sample: scatterShell, keys: ['radius', 'thickness', 'normalOffset'] },
+  mesh: { sample: scatterMeshSurface, keys: ['positions', 'meshScale', 'normalOffset'] }
+})

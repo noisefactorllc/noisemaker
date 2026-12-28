@@ -5,6 +5,10 @@
 
 import { mat4, quat } from '../scene/linalg.js'
 
+export function isInstanceContainer(type) {
+  return type === 'replicate' || type === 'iterate' || type === 'scatter'
+}
+
 export const MAX_INSTANCES_PER_SCENE = 65535
 export const MAX_INSTANCE_NESTING_DEPTH = 4
 export const MAX_INSTANCED_BATCH_KEYS = 256
