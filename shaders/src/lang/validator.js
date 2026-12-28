@@ -2900,11 +2900,11 @@ export function validate(ast, options = {}) {
                     if (node && node.type === 'ArrayLiteral') {
                         let hasNonFinite = false
                         const value = []
-                        for (const el of node.elements) {
-                            if (hasZeroDivisor(el)) {
-                                pushDiag('S002', el, `Zero divisor for '${def.name}' in ${call.name}()`)
-                                hasNonFinite = true
-                            } else if (el.type === 'Number') {
+                        for (const element of node.elements) {
+                            // Other array elements stay as authored. A zero
+                            // divisor gets the same diagnostic as a vector component.
+                            const el = hasZeroDivisor(element) ? substitute(element) : element
+                            if (el.type === 'Number') {
                                 if (!Number.isFinite(el.value)) {
                                     pushDiag('S002', el, `Argument out of range for '${def.name}' in ${call.name}() (got ${el.value}, requires a finite number)`)
                                     hasNonFinite = true
