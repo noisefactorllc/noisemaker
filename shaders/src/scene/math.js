@@ -555,10 +555,11 @@ export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
   const nx = z1 * x2 - z2 * x1
   const ny = z2 * x0 - z0 * x2
   const nz = z0 * x1 - z1 * x0
-  const inverseLength = 1 / Math.max(Math.hypot(nx, ny, nz), 1e-8)
-  normalOut[0] = nx * inverseLength
-  normalOut[1] = ny * inverseLength
-  normalOut[2] = nz * inverseLength
+  // Nearly parallel tangents still define a plane. Keep a collapsed plane at zero.
+  const length = Math.hypot(nx, ny, nz) || 1
+  normalOut[0] = nx / length
+  normalOut[1] = ny / length
+  normalOut[2] = nz / length
   return normalOut
 }
 

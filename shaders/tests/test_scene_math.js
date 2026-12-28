@@ -317,6 +317,25 @@ approx(radToDeg(Math.PI / 2), 90)
   vecApprox(normal, [0, invSqrt2, -invSqrt2])
 }
 
+// Stretching a rotated floor can bring its two tangents nearly parallel
+// without changing the plane. Only an actual collapse removes the normal.
+{
+  const floor = composeTransform([0, 0, 0], [0, 45, 0], [1, 1, 1])
+  for (const stretch of [1e9, 2.5e8, -1e9, 0]) {
+    const parent = composeTransform([0, 0, 0], [0, 0, 0], [stretch, 1, 1])
+    const world = mat4.multiply(mat4.create(), parent, floor)
+    const point = new Float32Array(3)
+    const normal = new Float32Array(3)
+    planeFromWorldMatrix(point, normal, world)
+    vecApprox(normal, [0, Math.sign(stretch), 0])
+    if (stretch !== 0) {
+      const reflected = new Float32Array(3)
+      reflectPointAcrossPlane(reflected, [1, 2, 3], point, normal)
+      vecApprox(reflected, [1, -2, 3])
+    }
+  }
+}
+
 console.log('Scene math tests passed')
 
 // The scene runtime must use local, browser-loadable matrix operations.

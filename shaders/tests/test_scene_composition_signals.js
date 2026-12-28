@@ -323,6 +323,19 @@ describe('native signals in scene fields', () => {
         near(rgb('colorMix([4, 2, 0], #fff, amount: time)', 0.5), [2.5, 1.5, 0.5])
     })
 
+    test('HSL saturation survives near-black and near-white scene colors', () => {
+        for (const [colors, expected] of [
+            ['[0.000000000000000001, 0, 0], #00f', [0.21404114048223255, 0, 0.21404114048223255]],
+            ['[2, 1.9999999999999993, 1.9999999999999993], [0, 0, 2]', [2, 0.41542333965674316, 2]]
+        ]) {
+            for (const amount of ['0.5', 'time']) {
+                const { tree, bindings } = scene(`background: colorMix(${colors}, amount: ${amount}, space: "hsl")`)
+                evaluateBindings(bindings, 0.5)
+                tree.settings.background.forEach((v, i) => approx(v, expected[i], 1e-12))
+            }
+        }
+    })
+
     test('in-range HSL retains the ordinary midpoint values', () => {
         for (const [a, b, expected] of [
             [[0, 0, 0], [1, 1, 1], Array(3).fill(0.21404114048223244)],

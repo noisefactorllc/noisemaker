@@ -24,7 +24,9 @@ function rgbHsl([r, g, b]) {
     const l = (hi + lo) / 2
     if (!d) return [null, 0, l]
     const h = hi === r ? (g - b) / d : hi === g ? (b - r) / d + 2 : (r - g) / d + 4
-    return [turn(h / 6), d / (1 - Math.abs(2 * l - 1)), l]
+    // Keep the channel differences that rounded lightness loses near black or white.
+    const span = l <= 0.5 ? hi + lo : (1 - hi) + (1 - lo)
+    return [turn(h / 6), d / span, l]
 }
 
 function ownChannels(color, maxLen = color.length) {
