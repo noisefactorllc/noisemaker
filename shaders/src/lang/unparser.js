@@ -1092,9 +1092,11 @@ function unparseCall(call, options = {}) {
             if (ownProp(call.inheritedSeeds, key)) continue
 
             // A value drawn by a random call is written as the call.
+            const comments = commentsBefore(ownProp(call.step?.rawKwargs, key) ?? value)
+            const label = [...comments, key].join('\n' + childIndent)
             const randomSource = ownProp(call.randomSources, key)
             if (randomSource) {
-                parts.push(`${key}: ${formatLetExpr(randomSource, { ...options, letArguments: true }, spec)}`)
+                parts.push(`${label}: ${formatLetExpr(randomSource, { ...options, letArguments: true }, spec)}`)
                 continue
             }
 
@@ -1104,7 +1106,7 @@ function unparseCall(call, options = {}) {
             const keepAuthoredSeed = call.authoredSeeds?.includes(key)
             // A call of a let's name keeps each argument it writes: the let
             // would supply its own value otherwise.
-            if (defaultSpec && defaultSpec.default !== undefined && !keepAuthoredSeed && !call.keepKeys?.has(key)) {
+            if (!comments.length && defaultSpec && defaultSpec.default !== undefined && !keepAuthoredSeed && !call.keepKeys?.has(key)) {
                 const formattedValue = formatArgument(value, spec, sourceForm)
                 const formattedDefault = formatValue(defaultSpec.default, spec, options, preserveVector ? sourceForm : undefined)
 
@@ -1113,7 +1115,7 @@ function unparseCall(call, options = {}) {
                 }
             }
 
-            parts.push(`${key}: ${formatArgument(value, spec, sourceForm)}`)
+            parts.push(`${label}: ${formatArgument(value, spec, sourceForm)}`)
         }
     }
 
@@ -1201,11 +1203,16 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             const fn = ownProp(expr, 'fn')
             const args = ownProp(expr, 'args')
             const kwargs = ownProp(expr, 'kwargs')
-            const parts = (Array.isArray(args) ? args : []).map(a => formatLetExpr(a, options, fn === 'pick' ? spec : undefined))
-            for (const [k, v] of Object.entries(kwargs || {})) {
-                parts.push(`${k}: ${formatLetExpr(v, options)}`)
+            const entries = (Array.isArray(args) ? args : []).map(node => ({
+                node, text: formatLetExpr(node, options, fn === 'pick' ? spec : undefined)
+            }))
+            for (const [k, node] of Object.entries(kwargs || {})) {
+                entries.push({node, text: `${k}: ${formatLetExpr(node, options)}`})
             }
-            return `${fn}(${parts.join(', ')})`
+            if (commentsAtEnd(expr).length || entries.some(({node}) => commentsBefore(node).length)) {
+                return `${fn}(\n${blockLines(entries, expr, '    ')}\n)`
+            }
+            return `${fn}(${entries.map(entry => entry.text).join(', ')})`
         }
         case 'Binary': {
             const precedence = { '+': 1, '-': 1, '*': 2, '/': 2, '%': 2 }
@@ -1473,8 +1480,8 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 return `maybe(${expr(el.probability)}) {\n${tail(el.body, lineIndent + '    ')}\n${lineIndent}}`
             case 'Subchain': {
                 const meta = []
-                if (el.name) meta.push(`name: ${formatStringLiteral(el.name)}`)
-                if (el.id) meta.push(`id: ${formatStringLiteral(el.id)}`)
+                if (el.name != null) meta.push(`name: ${formatStringLiteral(el.name)}`)
+                if (el.id != null) meta.push(`id: ${formatStringLiteral(el.id)}`)
                 return `subchain(${meta.join(', ')}) {\n${(el.body || []).map(c => `${lineIndent}    .${element(c, lineIndent + '    ')}`).join('\n')}\n${lineIndent}}`
             }
             default: {
@@ -2134,8 +2141,8 @@ export function unparse(compiled, overrides = {}, options = {}) {
                 const name = step.args?.name
                 const id = step.args?.id
                 const parts = []
-                if (name) parts.push(`name: ${formatStringLiteral(name)}`)
-                if (id) parts.push(`id: ${formatStringLiteral(id)}`)
+                if (name != null) parts.push(`name: ${formatStringLiteral(name)}`)
+                if (id != null) parts.push(`id: ${formatStringLiteral(id)}`)
                 const argsStr = parts.length > 0 ? parts.join(', ') : ''
                 const elem = { code: `subchain(${argsStr}) {`, isSubchainBegin: true }
                 if (step.leadingComments && step.leadingComments.length > 0) {

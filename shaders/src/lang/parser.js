@@ -226,6 +226,11 @@ export function parse(tokens, options = {}) {
         return comments
     }
 
+    function afterComments(index) {
+        while (tokens[index]?.type === 'COMMENT') index++
+        return tokens[index]
+    }
+
     /**
      * Keep comments written inside a call's parentheses, or inside an array or
      * object literal, on the AST without changing its shape.
@@ -750,11 +755,6 @@ export function parse(tokens, options = {}) {
             return {type: 'PartDecl', name, body, loc: locOf(t)}
         }
 
-        function afterComments(index) {
-            while (tokens[index]?.type === 'COMMENT') index++
-            return tokens[index]
-        }
-
         // `seed` begins the seed directive only where a statement could not
         // begin: a call (`seed(`) or a chain (`seed.`) is not a directive.
         function isSeedDirectiveStart() {
@@ -1069,12 +1069,13 @@ export function parse(tokens, options = {}) {
         return program
     }
 
-    function parseBlock() {
+    function parseBlock(header = []) {
+        collectComments(header)
         expect('LBRACE', "Expect '{'")
         const body = []
         while (true) {
             // Comments attach to the next statement, as at top level
-            const leadingComments = collectComments()
+            const leadingComments = collectComments(body.length ? [] : header)
             if (peek().type === 'RBRACE') {
                 // Comments before '}' have no statement. Keep them on the
                 // block (non-enumerable, so the AST shape is unchanged).
@@ -1130,24 +1131,25 @@ export function parse(tokens, options = {}) {
 
         switch (peek().type) {
             case 'IF': {
-                advance()
-                expect('LPAREN', "Expect '('")
-                const condition = parseAdditive()
-                expect('RPAREN', "Expect ')'")
-                const then = parseBlock()
-                const elif = []
-                while (peek().type === 'ELIF') {
+                function parseArm() {
+                    const comments = collectComments()
                     advance()
+                    collectComments(comments)
                     expect('LPAREN', "Expect '('")
-                    const ec = parseAdditive()
+                    collectComments(comments)
+                    const condition = parseAdditive()
+                    collectComments(comments)
                     expect('RPAREN', "Expect ')'")
-                    const body = parseBlock()
-                    elif.push({condition: ec, then: body})
+                    return {condition, then: parseBlock(comments)}
                 }
+                const {condition, then} = parseArm()
+                const elif = []
+                while (afterComments(current)?.type === 'ELIF') elif.push(parseArm())
                 let elseBranch = null
-                if (peek().type === 'ELSE') {
+                if (afterComments(current)?.type === 'ELSE') {
+                    const comments = collectComments()
                     advance()
-                    elseBranch = parseBlock()
+                    elseBranch = parseBlock(comments)
                 }
                 return {type: 'IfStmt', condition, then, elif, else: elseBranch}
             }
@@ -1257,7 +1259,7 @@ export function parse(tokens, options = {}) {
             advance()
             const allComments = [...leadingComments, ...collectComments()]
             const element = parseChainElement(context)
-            if (allComments.length > 0) element.leadingComments = allComments
+            if (allComments.length > 0) element.leadingComments = [...allComments, ...(element.leadingComments || [])]
             calls.push(element)
         }
         return calls
@@ -1348,7 +1350,7 @@ export function parse(tokens, options = {}) {
                 // Parse subchain as a node in the chain (chainable)
                 const subchainNode = parseSubchainCall()
                 if (allComments.length > 0) {
-                    subchainNode.leadingComments = allComments
+                    subchainNode.leadingComments = [...allComments, ...(subchainNode.leadingComments || [])]
                 }
                 calls.push(subchainNode)
                 // Continue parsing - subchain is chainable
@@ -1491,7 +1493,9 @@ export function parse(tokens, options = {}) {
         const tokenCol = nameToken.col
 
         advance() // consume 'subchain'
+        const header = collectComments()
         expect('LPAREN', "Expect '(' after subchain")
+        collectComments(header)
 
         // Machine-readable subchain-argument reports. Order follows the
         // offending token in the source. Default mode collects them onto the
@@ -1526,16 +1530,20 @@ export function parse(tokens, options = {}) {
             if (peek().type === 'STRING') {
                 // Positional name: subchain("name")
                 kwargs.name = { type: 'String', value: advance().lexeme }
-            } else if (peek().type === 'IDENT' && tokens[current + 1]?.type === 'COLON') {
+                collectComments(header)
+            } else if (peek().type === 'IDENT' && afterComments(current + 1)?.type === 'COLON') {
                 // Keyword arguments: subchain(name: "...", id: "...")
-                while (peek().type === 'IDENT' && tokens[current + 1]?.type === 'COLON') {
+                while (peek().type === 'IDENT' && afterComments(current + 1)?.type === 'COLON') {
                     const keyToken = advance()
                     const key = keyToken.lexeme
+                    collectComments(header)
                     advance() // consume ':'
+                    collectComments(header)
                     if (peek().type !== 'STRING') {
                         throw parserError('P006', `Expected string value for subchain ${key} at line ${peek().line} col ${peek().col}`, peek())
                     }
                     const value = advance().lexeme
+                    collectComments(header)
                     if (!SUBCHAIN_KEYS.includes(key)) {
                         reportArgIssue('P008', `Unknown subchain argument '${key}' at line ${keyToken.line} col ${keyToken.col}. Valid keys: name, id. The value is discarded.`, keyToken)
                     } else if (Object.hasOwn(kwargs, key)) {
@@ -1544,13 +1552,15 @@ export function parse(tokens, options = {}) {
                     defineOwnProp(kwargs, key, { type: 'String', value: value })
                     if (peek().type === 'COMMA') {
                         advance() // consume ','
-                    } else if (peek().type === 'IDENT' && tokens[current + 1]?.type === 'COLON') {
+                        collectComments(header)
+                    } else if (peek().type === 'IDENT' && afterComments(current + 1)?.type === 'COLON') {
                         reportArgIssue('P010', `Missing ',' between subchain arguments at line ${peek().line} col ${peek().col}`, peek())
                     }
                 }
             }
         }
         expect('RPAREN', "Expect ')' after subchain arguments")
+        collectComments(header)
 
         // Parse the subchain body block
         expect('LBRACE', "Expect '{' to start subchain body")
@@ -1590,11 +1600,12 @@ export function parse(tokens, options = {}) {
 
         const node = {
             type: 'Subchain',
-            name: ownProp(kwargs, 'name')?.value || null,
-            id: ownProp(kwargs, 'id')?.value || null,
+            name: ownProp(kwargs, 'name')?.value ?? null,
+            id: ownProp(kwargs, 'id')?.value ?? null,
             body: body,
             loc: locOf(nameToken)
         }
+        if (header.length) node.leadingComments = header
         if (argDiagnostics.length > 0) {
             // Non-enumerable: keeps the public AST/serialized shape unchanged
             // while validate() can surface the machine-readable reports.
@@ -1678,7 +1689,7 @@ export function parse(tokens, options = {}) {
                         const t = peek()
                         throw parserError('P001', `Cannot assign or declare a binder with 'let' inside scene() at line ${t.line} col ${t.col}`, t)
                     }
-                    if (peek().type === 'IDENT' && tokens[current + 1]?.type === 'COLON') {
+                    if (peek().type === 'IDENT' && afterComments(current + 1)?.type === 'COLON') {
                         if (positional && !allowMixed) {
                             const t = peek()
                             throw parserError('P007', `Cannot mix positional and keyword arguments at line ${t.line} col ${t.col}`, t)
@@ -1894,7 +1905,8 @@ export function parse(tokens, options = {}) {
         while (peek().type === 'STAR' || peek().type === 'SLASH' || peek().type === 'PERCENT') {
             const op = advance().lexeme
             const right = parseUnary()
-            if (isDeferred(node) || isDeferred(right)) {
+            const zeroDivisor = op !== '*' && node.type === 'Number' && right.type === 'Number' && right.value === 0
+            if (isDeferred(node) || isDeferred(right) || zeroDivisor) {
                 node = {type: 'Binary', op, left: node, right, loc: exprLoc(node)}
                 continue
             }
@@ -1911,9 +1923,11 @@ export function parse(tokens, options = {}) {
             enter(advance())
             const val = parseUnary()
             nesting--
-            if (token.type === 'PLUS') return val
-            if (isDeferred(val)) return {type: 'Unary', op: '-', arg: val, loc: exprLoc(val)}
-            return {type: 'Number', value: -toNumber(val), loc: val.loc}
+            if (isDeferred(val)) {
+                return token.type === 'PLUS' ? val : {type: 'Unary', op: '-', arg: val, loc: exprLoc(val)}
+            }
+            const number = toNumber(val)
+            return {type: 'Number', value: token.type === 'PLUS' ? number : -number, loc: val.loc}
         }
         return parsePrimary()
     }
@@ -2008,10 +2022,11 @@ export function parse(tokens, options = {}) {
                     advance()
                     return {type: 'Number', value: Math.PI, loc: locOf(token)}
                 }
-                if (RANDOM_FUNCTIONS.has(token.lexeme) && tokens[current + 1]?.type === 'LPAREN') {
+                if (RANDOM_FUNCTIONS.has(token.lexeme) && afterComments(current + 1)?.type === 'LPAREN') {
                     const call = parseCall()
                     const node = {type: 'Random', fn: call.name, args: call.args, loc: call.loc}
                     if (call.kwargs) node.kwargs = call.kwargs
+                    keepComments(node, 'commentsAtEnd', call.commentsAtEnd ?? [])
                     return node
                 }
                 if (tokens[current + 1]?.type === 'LPAREN' || hasCallAfterDot(current)) {
@@ -2133,9 +2148,9 @@ export function parse(tokens, options = {}) {
 
     function parseKwarg(obj, before = []) {
         const key = expect('IDENT', 'Expected identifier').lexeme
+        const comments = collectComments([...before])
         expect('COLON', "Expect ':'")
-        // Comments before the key and after its colon both stay with the value.
-        const comments = [...before, ...collectComments()]
+        collectComments(comments)
         if (!exprStartTokens.has(expressionTokenType())) {
             const t = peek()
             throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { compile } from '../shaders/src/lang/index.js'
+import { compile, lex, parse, unparse } from '../shaders/src/lang/index.js'
 import { withOpsMap } from '../shaders/src/lang/ops.js'
 import { withStarterOps } from '../shaders/src/lang/validator.js'
 import { containsRandom, resolveRandom, sourceCallsRandom } from '../shaders/src/lang/randomize.js'
@@ -31,6 +31,53 @@ test('arrow draws report S013 for optional, grouped and tagged callees', () => {
     for (const expr of ['obj?.rand()', '(obj.rand)()', 'obj.rand`tag`', 'fn(rand)()', '/rand()/.test(x)', 'a / b']) {
         assert.deepEqual(codes(expr), [], expr)
     }
+})
+
+test('unary plus validates numbers and zero divisors retain a diagnosable expression', () => {
+    const read = expr => parse(lex('search synth\nlet x = ' + expr)).vars[0].expr
+    assert.equal(read('+2').value, 2)
+    assert.throws(() => read('+true'), /Expected number/)
+    for (const expr of ['1 / 0', '0 % 0', '1 / (2 - 2)']) {
+        assert.equal(read(expr).type, 'Binary')
+        const result = compile('search synth\nmaybe(' + expr + ') { read(o0).write(o1) }\nrender(o0)')
+        assert.ok(result.diagnostics.some(d => d.code === 'S012'), expr)
+    }
+})
+
+function roundTrip(body) {
+    const ops = {
+        'synth.sourceProbe': { name: 'sourceProbe', args: [{ name: 'v', type: 'float', default: 1 }] },
+        'filter.pipeProbe': { name: 'pipeProbe', args: [] }
+    }
+    return withOpsMap(ops, () => withStarterOps(new Set(['synth.sourceProbe']), () => {
+        const result = compile('search synth, filter\nseed 10\n' + body + '\nrender(o0)')
+        assert.deepEqual(result.diagnostics, [])
+        const saved = unparse(result)
+        assert.deepEqual(compile(saved).diagnostics, [], saved)
+        return saved
+    }))
+}
+
+test('condition headers retain comments across branch boundaries', () => {
+    const saved = roundTrip('if /*a*/ (/*b*/ true /*c*/) /*d*/ { sourceProbe().write(o0) } ' +
+        '/*e*/ elif /*f*/ (false) /*g*/ { sourceProbe().write(o1) } /*h*/ else /*i*/ { sourceProbe().write(o2) }')
+    assert.deepEqual(saved.match(/\/\*[a-i]\*\//g), Array.from('abcdefghi', c => '/*' + c + '*/'))
+})
+
+test('subchain metadata keeps empty strings and header comments', () => {
+    const saved = roundTrip('sourceProbe().subchain /*a*/ (/*b*/ name /*c*/ : "", id: /*d*/ "" /*e*/) /*f*/ { .pipeProbe() }.write(o0)')
+    assert.match(saved, /subchain\(name: "", id: ""\)/)
+    assert.deepEqual(saved.match(/\/\*[a-f]\*\//g), Array.from('abcdef', c => '/*' + c + '*/'))
+})
+
+test('keyword comments survive a default-valued argument', () => {
+    const saved = roundTrip('sourceProbe(v // key\n: 1).write(o0)')
+    assert.equal(saved.split('// key').length, 2, saved)
+})
+
+test('random arguments retain comments at the name, keyword colon and closing parenthesis', () => {
+    const saved = roundTrip('sourceProbe(v /*key*/ : rand /*name*/ (rand(0, 1), 2 /*end*/)).write(o0)')
+    for (const tag of ['key', 'name', 'end']) assert.equal(saved.split('/*' + tag + '*/').length, 2, saved)
 })
 
 function withObjectPrototypeProps(entries, fn) {

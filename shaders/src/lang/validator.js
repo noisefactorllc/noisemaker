@@ -1329,6 +1329,11 @@ export function validate(ast, options = {}) {
     const openArguments = new Set()
     const argumentOrigin = node => argumentOrigins.get(node) ?? node
 
+    function hasZeroDivisor(node) {
+        return node.type === 'Binary' && (node.op === '/' || node.op === '%') &&
+            node.left?.type === 'Number' && node.right?.type === 'Number' && node.right.value === 0
+    }
+
     // Resolve one element of an array literal. An element substitute() cannot
     // read, such as a chain that starts with read(), stays as it is written:
     // only scene() reads the result, and it reports what it cannot use. Any
@@ -1416,6 +1421,12 @@ export function validate(ast, options = {}) {
             return withLiteralSource(node, mapped)
         }
         if (node.type === 'Binary') {
+            // Keep the written expression in the parser. At substitution a
+            // zero divisor must follow the parameter's invalid-number path,
+            // including its default and the reference to a let, if any.
+            if (hasZeroDivisor(node)) {
+                return withLiteralSource(node, {type: 'Number', value: null, loc: node.loc})
+            }
             return withLiteralSource(node, {...node, left: substitute(node.left, resolving), right: substitute(node.right, resolving)})
         }
         if (node.type === 'Unary') {
@@ -2570,8 +2581,8 @@ export function validate(ast, options = {}) {
                     const beginStep = {
                         op: '_subchain_begin',
                         args: {
-                            name: original.name || null,
-                            id: original.id || null
+                            name: original.name ?? null,
+                            id: original.id ?? null
                         },
                         from: current,
                         temp: beginIdx,
@@ -2590,8 +2601,8 @@ export function validate(ast, options = {}) {
                     const endStep = {
                         op: '_subchain_end',
                         args: {
-                            name: original.name || null,
-                            id: original.id || null
+                            name: original.name ?? null,
+                            id: original.id ?? null
                         },
                         from: current,
                         temp: endIdx,
@@ -2887,7 +2898,10 @@ export function validate(ast, options = {}) {
                         let hasNonFinite = false
                         const value = []
                         for (const el of node.elements) {
-                            if (el.type === 'Number') {
+                            if (hasZeroDivisor(el)) {
+                                pushDiag('S002', el, `Zero divisor for '${def.name}' in ${call.name}()`)
+                                hasNonFinite = true
+                            } else if (el.type === 'Number') {
                                 if (!Number.isFinite(el.value)) {
                                     pushDiag('S002', el, `Argument out of range for '${def.name}' in ${call.name}() (got ${el.value}, requires a finite number)`)
                                     hasNonFinite = true
