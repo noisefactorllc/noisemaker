@@ -113,7 +113,8 @@ export function formatDslError(source, error, options = {}) {
         return `SyntaxError: ${coreMessage}`
     }
 
-    const lines = source.split(/\r?\n/)
+    // A bare CR occupies one column but would move a terminal cursor back to the gutter.
+    const lines = source.replace(/\r(?!\n)/g, ' ').split(/\r?\n/)
     const errorLine = loc.line
     const errorCol = loc.col
 

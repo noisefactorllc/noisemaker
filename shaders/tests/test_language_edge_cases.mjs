@@ -153,6 +153,23 @@ test('bare CR counts as one column and CRLF advances one line around multiline t
     }
 })
 
+test('bare carriage returns occupy one safe column in diagnostic source and context', () => {
+    const source = 'x\ry\r\t"one\rtwo"\r\nz\rw'
+    assert.throws(() => lex(source), error => {
+        assert.equal(error.diagnostic.code, 'L002')
+        const formatted = formatDslError(source, error)
+        assert.doesNotMatch(formatted, /\r/)
+        assert.deepEqual(formatted.split('\n').slice(1), [
+            '  --> line 1, column 6',
+            '',
+            '  1 | x y \t"one two"',
+            '          \t^-- error here',
+            '  2 | z w'
+        ])
+        return true
+    })
+})
+
 test('diagnostic coordinates start at one and Windows lines render without carriage returns', () => {
     for (const location of ['line 0 col 1', 'line 1 column 0']) {
         const error = new SyntaxError('bad at ' + location)
