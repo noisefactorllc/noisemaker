@@ -4725,6 +4725,19 @@ export class Pipeline {
         }
     }
 
+    _abortSimulationFrame(loopErr, frameOpenOnBackend = true) {
+        this._frameOpen = false
+        this._writtenSurfaces = null
+        if (frameOpenOnBackend) {
+            try {
+                this.backend?.abortFrame?.()
+            } catch (abortErr) {
+                console.error(`[Pipeline.render] FRAME ABORT ERROR: ${formatPipelineError(abortErr)}`)
+            }
+        }
+        console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
+    }
+
     /**
      * Advance the simulation to loop time `time`: run each due grid step's
      * step passes, at the step's time, with deltaTime = 1 / N and frame = the
@@ -4748,12 +4761,7 @@ export class Pipeline {
             // Draw passes see the render time and the time since the previous render.
             this._runSimulationDrawPasses(plan)
         } catch (loopErr) {
-            try {
-                console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
-            } finally {
-                this._frameOpen = false
-                this.backend?.endFrame?.()
-            }
+            this._abortSimulationFrame(loopErr)
             throw loopErr
         }
     }
@@ -4779,12 +4787,7 @@ export class Pipeline {
                 })
                 this._runSimulationDrawPasses(plan)
             } catch (loopErr) {
-                try {
-                    console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
-                } finally {
-                    this._frameOpen = false
-                    this.backend?.endFrame?.()
-                }
+                this._abortSimulationFrame(loopErr)
                 throw loopErr
             }
             return null
@@ -4837,19 +4840,7 @@ export class Pipeline {
                 }
             }
         } catch (loopErr) {
-            try {
-                console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
-            } finally {
-                this._frameOpen = false
-                this._writtenSurfaces = null
-                if (frameOpenOnBackend) {
-                    try {
-                        this.backend?.endFrame?.()
-                    } catch {
-                        this.backend?.abortFrame?.()
-                    }
-                }
-            }
+            this._abortSimulationFrame(loopErr, frameOpenOnBackend)
             throw loopErr
         }
     }
@@ -4939,12 +4930,7 @@ export class Pipeline {
                     this._passCount += this.executeGraphPass(passes[i], this.lastTime, this._writtenSurfaces)
                 }
             } catch (loopErr) {
-                try {
-                    console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
-                } finally {
-                    this._frameOpen = false
-                    this.backend?.endFrame?.()
-                }
+                this._abortSimulationFrame(loopErr)
                 throw loopErr
             }
         }

@@ -233,6 +233,41 @@ test('WebGL2 multi-step simulation stays synchronous and never uses onSubmittedW
     assert.equal(renderer._frameCount, 2)
 })
 
+for (const mode of ['advance', 'advancePaced', 'catch-up', 'draw']) {
+    test(`a failed simulation pass in ${mode} discards the WebGPU frame and preserves the error`, async () => {
+        const { pipeline, backend, events } = createSimPipeline({ webgpu: true })
+        if (mode === 'catch-up') pipeline.render(0)
+        if (mode === 'draw') {
+            pipeline._simulation.sceneDrawPasses.add(1)
+            pipeline.advance(0)
+        }
+        events.length = 0
+        const failure = new Error('pass failed')
+        backend.executePass = () => { throw failure }
+        if (mode === 'catch-up') {
+            await assert.rejects(pipeline.advancePaced(2 / 600), err => err === failure)
+        } else {
+            assert.throws(() => pipeline[mode](0), err => err === failure)
+        }
+        assert.equal(events.some(event => event.kind === 'endFrame'), false)
+        assert.equal(backend.commandEncoder, null)
+        assert.equal(pipeline._frameOpen, false)
+        assert.equal(pipeline._writtenSurfaces, null)
+        pipeline.draw()
+        assert.equal(events.some(event => event.kind === 'present'), false)
+    })
+}
+
+test('a backend abort failure cannot replace the simulation pass error', () => {
+    const { pipeline, backend } = createSimPipeline({ webgpu: true })
+    const failure = new Error('pass failed')
+    backend.executePass = () => { throw failure }
+    backend.abortFrame = () => { throw new Error('abort failed') }
+    assert.throws(() => pipeline.advance(0), err => err === failure)
+    assert.equal(pipeline._frameOpen, false)
+    assert.equal(pipeline._writtenSurfaces, null)
+})
+
 test('WebGPU single-step simulation keeps synchronous single-submit path', () => {
     const { pipeline, events, workGates } = createSimPipeline({ webgpu: true })
     const renderer = createStubCanvasRenderer(pipeline)
