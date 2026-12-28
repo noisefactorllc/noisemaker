@@ -2086,13 +2086,13 @@ export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
     const predictOptions = optManifest === undefined ? {} : { manifest: optManifest }
     for (const opName of Object.keys(ops)) {
         const isStarter = checkIsStarter(opName, searchOrder)
-        predictions[opName] = predictReplacement(
+        defineOwnDataProp(predictions, opName, predictReplacement(
             opName,
             ops[opName],
             {},
             oldInstance,
             predictOptions
-        )
+        ))
         if (isStarter) {
             starters.push(opName)
         } else {
