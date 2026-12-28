@@ -1,6 +1,6 @@
 # {{NM_PROGRAM_NAME}}
 
-This WebGPU page was exported from Noisedeck. It plays your program with the same Noisemaker engine the app uses. It requests WebGPU first and uses WebGL2 if the browser has no WebGPU support. It fetches nothing at runtime.
+This WebGPU page was exported from Noisedeck. It plays your program with the same Noisemaker engine the app uses. It requests WebGPU first and uses WebGL2 if the browser has no WebGPU support.
 
 ## Run it
 
@@ -25,7 +25,7 @@ Open <http://localhost:8000/>. No backend, build step, or npm is required.
 
 ## The engine
 
-If you kept **include engine code** checked, the export includes everything. Open the page to run it offline.
+The browser requests the engine module, effect manifest and bundles from the server hosting the export. With **include engine code** checked, you can serve these files locally without internet access. Programs that select a separate shader edition load its effects from the CDN and need a network connection.
 
 If you cleared **include engine code**, copy your engine to `vendor/noisemaker/` or change the imports to reference your copy. The page reads two paths near the top of the `<script type="module">` block:
 

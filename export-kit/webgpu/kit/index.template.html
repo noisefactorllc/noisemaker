@@ -116,7 +116,7 @@
 </main>
 
 <footer>
-  <span id="backend-note">noisemaker {{NM_ENGINE_VERSION}} · webgpu</span>
+  <span id="backend-note">noisemaker · webgpu</span>
   <span>made with Noisedeck</span>
 </footer>
 
@@ -124,6 +124,7 @@
   // ---- exported program -------------------------------------------------
   const PROGRAM_NAME = {{NM_PROGRAM_NAME_JSON}};
   const DSL = {{NM_DSL_JSON}};
+  const ENGINE_VERSION = {{NM_ENGINE_VERSION_JSON}};
   const ENGINE_URL = './vendor/noisemaker/noisemaker-shaders-core.esm.min.js';
   // The engine's loadEffectFromBundle() uses a dynamic import(), which resolves
   // against the engine MODULE's url, not against this page. So this path is
@@ -133,7 +134,8 @@
   // The engine resolves shared assets (meshes, shader includes) against the
   // directory holding the core module, so derive it instead of carrying
   // another token that could drift out of sync with ENGINE_URL.
-  const BASE_PATH = ENGINE_URL.replace(/\/[^/]*$/, '');
+  const enginePath = ENGINE_URL.split(/[?#]/, 1)[0];
+  const BASE_PATH = enginePath.includes('/') ? enginePath.slice(0, enginePath.lastIndexOf('/')) || '/.' : '.';
   const LOOP_SECONDS = 15;
 
   const canvas = document.getElementById('nm-canvas');
@@ -143,9 +145,10 @@
   const backendEl = document.getElementById('backend-note');
 
   if (nameEl) nameEl.textContent = PROGRAM_NAME;
+  if (backendEl) backendEl.textContent = 'noisemaker ' + ENGINE_VERSION + ' · webgpu';
 
   function showWebGL2Fallback() {
-    if (backendEl) backendEl.textContent = 'noisemaker ' + {{NM_ENGINE_VERSION_JSON}} + ' · webgl2 fallback';
+    if (backendEl) backendEl.textContent = 'noisemaker ' + ENGINE_VERSION + ' · webgl2 fallback';
   }
 
   if (!(typeof navigator !== 'undefined' && 'gpu' in navigator)) showWebGL2Fallback();

@@ -8,6 +8,60 @@ import vm from 'node:vm'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..')
 
+for (const kit of ['webgl2', 'webgpu']) {
+  const root = path.join(repoRoot, 'export-kit', kit)
+  const html = fs.readFileSync(path.join(root, 'kit/index.template.html'), 'utf8')
+  const readme = fs.readFileSync(path.join(root, 'kit/README.template.md'), 'utf8')
+  const config = JSON.parse(fs.readFileSync(path.join(root, 'kit.config.json'), 'utf8'))
+
+  test(kit + ' declares every page token including the program and engine version', () => {
+    const tokens = new Set(Array.from(html.matchAll(/\{\{(NM_\w+)\}\}/g), match => match[1]))
+    assert.deepEqual(new Set(config.requiredTokens['index.template.html']), tokens)
+    assert.ok(tokens.has('NM_DSL_JSON'))
+    assert.ok(tokens.has('NM_ENGINE_VERSION_JSON'))
+  })
+
+  test(kit + ' resolves the manifest beside the engine, including a bare filename', () => {
+    const setup = html.slice(html.indexOf('const ENGINE_URL'), html.indexOf('const LOOP_SECONDS'))
+    for (const [file, expected] of [
+      ['core.js', 'https://example.test/demo/effects/manifest.json'],
+      ['./vendor/noisemaker/core.js', 'https://example.test/demo/vendor/noisemaker/effects/manifest.json'],
+      ['/core.js', 'https://example.test/effects/manifest.json'],
+      ['https://example.test/v/core.js?asset=a/b', 'https://example.test/v/effects/manifest.json'],
+    ]) {
+      const code = setup.replace(/const ENGINE_URL = .*?;/, 'const ENGINE_URL = ' + JSON.stringify(file) + ';')
+      const baseURI = 'https://example.test/demo/index.html'
+      const base = vm.runInNewContext(code + '\nBASE_PATH', { document: { baseURI }, URL })
+      assert.ok(base)
+      assert.equal(new URL(base + '/effects/manifest.json', baseURI).href, expected)
+    }
+  })
+
+  test(kit + ' displays the engine version as footer text', () => {
+    const footer = html.match(/<footer>[\s\S]*?<\/footer>/)[0]
+    assert.doesNotMatch(footer, /\{\{NM_ENGINE_VERSION\}\}/)
+    assert.match(footer, /id="backend-note"/)
+    const version = '2.0.0-pre.1 & <preview>'
+    const note = {}
+    const context = { document: { getElementById: id => id === 'backend-note' ? note : null }, navigator: { gpu: {} } }
+    const init = html.slice(html.indexOf('const PROGRAM_NAME'), html.indexOf('function setStatus'))
+      .replace(/\{\{NM_(?:PROGRAM_NAME|DSL)_JSON\}\}/g, '""')
+      .replaceAll('{{NM_ENGINE_VERSION_JSON}}', JSON.stringify(version))
+    vm.runInNewContext(init, context)
+    assert.equal(note.textContent, 'noisemaker ' + version + ' · ' + kit)
+    if (kit === 'webgpu') {
+      context.showWebGL2Fallback()
+      assert.equal(note.textContent, 'noisemaker ' + version + ' · webgl2 fallback')
+    }
+  })
+
+  test(kit + ' describes local runtime requests and online effects', () => {
+    assert.doesNotMatch(readme, /fetches nothing at runtime/i)
+    assert.match(readme, /manifest/)
+    assert.match(readme, /CDN/)
+  })
+}
+
 test('export-kit webgl2 and webgpu templates format null-prototype/Symbol errors and clamp non-finite measurements', () => {
   for (const kit of ['webgl2', 'webgpu']) {
     const html = fs.readFileSync(path.join(repoRoot, `export-kit/${kit}/kit/index.template.html`), 'utf8')
