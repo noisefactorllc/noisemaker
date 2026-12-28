@@ -174,6 +174,22 @@ test('valid source retains its compiled effect and builtin indexes', () => {
     assert.deepEqual(Object.keys(result).sort(), ['diagnostics', 'plans', 'render', 'searchNamespaces', 'vars'])
 })
 
+test('carriage returns end line comments without changing diagnostic coordinates', () => {
+    for (const end of ['\r', '\r\n', '\n']) {
+        const [comment, call] = lex('// hello' + end + 'noise()')
+        assert.equal(comment.lexeme, '// hello')
+        assert.equal(call.lexeme, 'noise')
+        assert.equal(call.position.line, end === '\r' ? 1 : 2)
+        assert.equal(call.position.column, end === '\r' ? 10 : 1)
+    }
+})
+
+test('carriage returns end arrow comments and ungrouped expressions', () => {
+    const [arrow, next] = lex('() => (1 // x\r + 2)\rnoise()')
+    assert.equal(arrow.lexeme, '(1 // x\r + 2)')
+    assert.equal(next.lexeme, 'noise')
+})
+
 test('quoted strings preserve escaped CRLF and the following token position', () => {
     for (const quote of ['"', "'"]) {
         const text = 'one\\\r\ntwo'

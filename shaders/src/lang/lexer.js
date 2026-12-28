@@ -102,7 +102,7 @@ export function lex(src) {
         // line comments - emit as COMMENT token
         if (ch === '/' && src[i + 1] === '/') {
             let j = i + 2
-            while (j < src.length && src[j] !== '\n') j++
+            while (j < src.length && src[j] !== '\n' && src[j] !== '\r') j++
             const text = src.slice(i, j)
             add('COMMENT', text, startLine, startCol, j)
             col += j - i
@@ -251,7 +251,7 @@ export function lex(src) {
                     const c = src[j]
                     if (c === '/' && src[j + 1] === '/') {
                         if (delims.length === 0) break
-                        while (j < src.length && src[j] !== '\n') { j++; scanCol++ }
+                        while (j < src.length && src[j] !== '\n' && src[j] !== '\r') { j++; scanCol++ }
                         continue
                     }
                     if (c === '/' && src[j + 1] === '*') {
@@ -310,7 +310,7 @@ export function lex(src) {
                             fail('L001', `Mismatched '${c}' in arrow function at line ${scanLine} col ${scanCol} (expected '${top.close}')`, j, j + 1)
                         }
                         delims.pop()
-                    } else if (delims.length === 0 && (c === ',' || c === ';' || c === '\n')) {
+                    } else if (delims.length === 0 && (c === ',' || c === ';' || c === '\n' || c === '\r')) {
                         break
                     } else if (c !== ' ' && c !== '\t' && c !== '\r' && c !== '\n') {
                         hasContent = true

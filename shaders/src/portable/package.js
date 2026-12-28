@@ -527,6 +527,24 @@ const DEFLATED = 8
 const S_IFMT = 0o170000
 const S_IFLNK = 0o120000
 
+export function isZipLink(madeBy, external) {
+    return (madeBy === 3 || madeBy === 19) && (external >>> 16 & S_IFMT) === S_IFLNK
+}
+
+export function overlappingZipEntry(records) {
+    // No two entries share bytes: shared data would let a small archive give
+    // many large files. Sorted by offset, each entry must end before the next begins.
+    const byOffset = [...records].sort((a, b) => a.localOffset - b.localOffset)
+    for (let index = 1; index < byOffset.length; index++) {
+        const previous = byOffset[index - 1]
+        if (byOffset[index].localOffset < previous.start + previous.compressedSize) {
+            const { name } = byOffset[index]
+            return { name, message: `${name} shares archive bytes with ${previous.name}` }
+        }
+    }
+    return null
+}
+
 let crcTable = null
 function crc32(bytes) {
     if (!crcTable) {
@@ -686,7 +704,7 @@ export async function fileMapFromZip(bytes, options = {}) {
         }
         if (startDisk !== 0) return refuse('unsupported-archive', name, 'multi-disk archives are not read')
         if (flags & 0x1) return refuse('encrypted-entry', name, `${name} is encrypted`)
-        if ((madeBy === 3 || madeBy === 19) && (external >>> 16 & S_IFMT) === S_IFLNK) return refuse('link-entry', name, `${name} is a link, not a file`)
+        if (isZipLink(madeBy, external)) return refuse('link-entry', name, `${name} is a link, not a file`)
         if (name.endsWith('/')) continue
         declaredBytes += size
         if (declaredBytes > maxBytes) return tooLarge(name)
@@ -707,15 +725,8 @@ export async function fileMapFromZip(bytes, options = {}) {
         records.push({ name, method, crc, compressedSize, size, localOffset, start })
     }
     if (offset !== centralEnd) return refuse('damaged-archive', '', 'the central directory size does not match its entries')
-    // No two entries share bytes: shared data would let a small archive give
-    // many large files. Sorted by offset, each entry must end before the next begins.
-    const byOffset = [...records].sort((a, b) => a.localOffset - b.localOffset)
-    for (let index = 1; index < byOffset.length; index++) {
-        const previous = byOffset[index - 1]
-        if (byOffset[index].localOffset < previous.start + previous.compressedSize) {
-            return refuse('damaged-archive', byOffset[index].name, `${byOffset[index].name} shares archive bytes with ${previous.name}`)
-        }
-    }
+    const overlap = overlappingZipEntry(records)
+    if (overlap) return refuse('damaged-archive', overlap.name, overlap.message)
 
     const files = new Map()
     let extractedBytes = 0

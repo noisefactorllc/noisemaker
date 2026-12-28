@@ -8,7 +8,10 @@
 // host engine; call validateComposition or checkComposition for those checks.
 
 import { compareUtf8Bytes, sha256Hex, SHARED_DIRECTORY } from './includes.js'
-import { archiveLimits, fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles } from './package.js'
+import {
+    archiveLimits, fileMapFromZip, isZipLink, loadPortablePackage,
+    normalizePackagePath, overlappingZipEntry, packageFiles,
+} from './package.js'
 
 const FORMAT = 'noisefactor-workspace'
 const MANIFEST = 'workspace.json'
@@ -708,6 +711,7 @@ export function unpackWorkspace(packed, options = {}) {
         const nextAt = at + 46 + nameLength + extraLength + commentLength
         fail(nextAt <= directoryEnd, 'packed workspace has a damaged directory')
         const entry = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(at + 46, at + 46 + nameLength))
+        fail(!isZipLink(view.getUint8(at + 5), view.getUint32(at + 38, true)), `packed workspace entry ${entry} is a link`)
         at = nextAt
         fail(local + 30 <= directoryStart, `packed workspace entry ${entry} is damaged`)
         fail(view.getUint32(local, true) === 0x04034b50, `packed workspace entry ${entry} is damaged`)
@@ -724,12 +728,14 @@ export function unpackWorkspace(packed, options = {}) {
         const localName = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(local + 30, local + 30 + localNameLength))
         fail(localName === entry, `packed workspace entry ${entry} has mismatched local filename`)
         fail(!entries.has(entry), `packed workspace repeats ${entry}`)
-        entries.set(entry, { start, size, crc })
+        entries.set(entry, { name: entry, localOffset: local, start, compressedSize: size, crc })
     }
     fail(at === directoryEnd, 'packed workspace has a damaged directory')
     fail(entries.has(MANIFEST), `packed workspace has no ${MANIFEST}`)
     // Check the complete directory before copying any stored payload.
-    for (const [entry, { start, size, crc }] of entries) {
+    const overlap = overlappingZipEntry(entries.values())
+    if (overlap) throw new TypeError(overlap.message)
+    for (const [entry, { start, compressedSize: size, crc }] of entries) {
         const data = bytes.slice(start, start + size)
         fail(data.length === size && crc32(data) === crc, `packed workspace entry ${entry} fails its checksum`)
         entries.set(entry, data)

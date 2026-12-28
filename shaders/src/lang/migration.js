@@ -322,24 +322,26 @@ function readHeader(source) {
     for (;;) {
         skip()
         const t = tokens[i]
-        const next = tokens[i + 1]
+        let valueIndex = i + 1
+        while (tokens[valueIndex]?.type === 'COMMENT') valueIndex++
+        const next = tokens[valueIndex]
         if (t?.type !== 'IDENT' || next?.type === 'LPAREN' || next?.type === 'DOT') break
         if (t.lexeme === 'gamut' || t.lexeme === 'seed') {
-            header.last = i + 1
-            i += 2
+            header.last = valueIndex
+            i = valueIndex + 1
         } else if (t.lexeme === 'migration' && next?.type === 'NUMBER' && /^[0-9]+$/.test(next.lexeme)) {
             const parsed = Number(next.lexeme)
             header.migration = Number.isSafeInteger(parsed)
-                ? { index: i, valueIndex: i + 1, value: parsed, raw: next.lexeme }
-                : { index: i, valueIndex: i + 1, value: null, raw: next.lexeme }
-            header.last = i + 1
-            i += 2
+                ? { index: i, valueIndex, value: parsed, raw: next.lexeme }
+                : { index: i, valueIndex, value: null, raw: next.lexeme }
+            header.last = valueIndex
+            i = valueIndex + 1
         } else if (t.lexeme === 'shaders' && next?.type === 'NUMBER') {
             // `shaders 1.0.353` lexes as `1.0` and `.353`.
-            let j = i + 1
+            let j = valueIndex
             while (tokens[j + 1]?.type === 'NUMBER' && tokens[j + 1].lexeme.startsWith('.') &&
                 tokens[j + 1].position.start === tokens[j].position.end) j++
-            const version = source.slice(tokens[i + 1].position.start, tokens[j].position.end)
+            const version = source.slice(tokens[valueIndex].position.start, tokens[j].position.end)
             header.pragma = { index: i, last: j, version, legacy: /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(version) }
             header.last = j
             i = j + 1
@@ -5192,20 +5194,16 @@ function walk(node, visit) {
     }
 }
 
-// Apply the edits to the parseable text, then restore the pragma line, which
-// the parseable text blanked.
+// Blanking the pragma preserves offsets. Apply edits to the original so an
+// insertion earlier in the header moves the pragma with the rest of the text.
 function applyEdits(parseable, edits, original, header) {
     const sorted = edits.map((e, k) => ({ ...e, k })).sort((a, b) => b.start - a.start || b.k - a.k)
-    let text = parseable
+    let text = header.pragma ? original : parseable
     let last = Infinity
     for (const e of sorted) {
         if (e.end > last) throw new Error('migration edits overlap')
         text = text.slice(0, e.start) + e.text + text.slice(e.end)
         last = e.start
     }
-    if (!header.pragma) return text
-    // The pragma line precedes every edit, so its offsets are unchanged.
-    const start = header.tokens[header.pragma.index].position.start
-    const end = header.tokens[header.pragma.last].position.end
-    return text.slice(0, start) + original.slice(start, end) + text.slice(end)
+    return text
 }

@@ -219,8 +219,7 @@ export function parse(tokens, options = {}) {
      * Collect and consume any pending COMMENT tokens.
      * Returns array of comment text strings.
      */
-    function collectComments() {
-        const comments = []
+    function collectComments(comments = []) {
         while (peek()?.type === 'COMMENT') {
             comments.push(advance().lexeme)
         }
@@ -751,12 +750,17 @@ export function parse(tokens, options = {}) {
             return {type: 'PartDecl', name, body, loc: locOf(t)}
         }
 
+        function afterComments(index) {
+            while (tokens[index]?.type === 'COMMENT') index++
+            return tokens[index]
+        }
+
         // `seed` begins the seed directive only where a statement could not
         // begin: a call (`seed(`) or a chain (`seed.`) is not a directive.
         function isSeedDirectiveStart() {
             const t = peek()
             if (t.type !== 'IDENT' || t.lexeme !== 'seed') return false
-            const next = tokens[current + 1]?.type
+            const next = afterComments(current + 1)?.type
             return next !== 'LPAREN' && next !== 'DOT'
         }
 
@@ -764,7 +768,7 @@ export function parse(tokens, options = {}) {
             plans.length || vars.length || parts.length || cameraStatements.length || render
 
         // Parse the seed directive: seed <uint32>
-        function parseSeedDirective() {
+        function parseSeedDirective(comments) {
             const t = advance() // consume 'seed'
             if (programSeed !== null) {
                 throw parserError('P011', `Only one seed directive is allowed per program at line ${t.line} col ${t.col}`, t)
@@ -775,6 +779,7 @@ export function parse(tokens, options = {}) {
             if (programSearchOrder === null) {
                 throw parserError('P011', `'seed' directive must follow the search directive at line ${t.line} col ${t.col}`, t)
             }
+            collectComments(comments)
             const valueToken = peek()
             if (valueToken.type !== 'NUMBER' || !/^[0-9]+$/.test(valueToken.lexeme) ||
                 Number(valueToken.lexeme) > 4294967295) {
@@ -790,12 +795,12 @@ export function parse(tokens, options = {}) {
         function isGamutDirectiveStart() {
             const t = peek()
             if (t.type !== 'IDENT' || t.lexeme !== 'gamut') return false
-            const next = tokens[current + 1]?.type
+            const next = afterComments(current + 1)?.type
             return next !== 'LPAREN' && next !== 'DOT'
         }
 
         // Parse the gamut directive: gamut p3
-        function parseGamutDirective() {
+        function parseGamutDirective(comments) {
             const t = advance() // consume 'gamut'
             if (programGamut !== null) {
                 throw parserError('P012', `Only one gamut directive is allowed per program at line ${t.line} col ${t.col}`, t)
@@ -806,6 +811,7 @@ export function parse(tokens, options = {}) {
             if (programSearchOrder === null) {
                 throw parserError('P012', `'gamut' directive must follow the search directive at line ${t.line} col ${t.col}`, t)
             }
+            collectComments(comments)
             const valueToken = peek()
             if (valueToken.type !== 'IDENT' || valueToken.lexeme !== 'p3') {
                 throw parserError('P012', `The gamut must be p3 at line ${valueToken.line} col ${valueToken.col}`, valueToken)
@@ -820,13 +826,13 @@ export function parse(tokens, options = {}) {
         function isMigrationDirectiveStart() {
             const t = peek()
             if (t.type !== 'IDENT' || t.lexeme !== 'migration') return false
-            const next = tokens[current + 1]?.type
+            const next = afterComments(current + 1)?.type
             return next !== 'LPAREN' && next !== 'DOT'
         }
 
         // Parse the migration directive: migration <revision>. The revision is
         // the forward migration the program is at (shaders/src/lang/migration.js).
-        function parseMigrationDirective() {
+        function parseMigrationDirective(comments) {
             const t = advance() // consume 'migration'
             if (programMigration !== null) {
                 throw parserError('P013', `Only one migration directive is allowed per program at line ${t.line} col ${t.col}`, t)
@@ -837,6 +843,7 @@ export function parse(tokens, options = {}) {
             if (programSearchOrder === null) {
                 throw parserError('P013', `'migration' directive must follow the search directive at line ${t.line} col ${t.col}`, t)
             }
+            collectComments(comments)
             const valueToken = peek()
             if (valueToken.type !== 'NUMBER' || !/^[0-9]+$/.test(valueToken.lexeme) ||
                 Number(valueToken.lexeme) < 1 || Number(valueToken.lexeme) > 4294967295) {
@@ -852,7 +859,7 @@ export function parse(tokens, options = {}) {
         function isShadersDirectiveStart() {
             const t = peek()
             if (t.type !== 'IDENT' || t.lexeme !== 'shaders') return false
-            const next = tokens[current + 1]?.type
+            const next = afterComments(current + 1)?.type
             return next !== 'LPAREN' && next !== 'DOT'
         }
 
@@ -860,7 +867,7 @@ export function parse(tokens, options = {}) {
         // Preserves the exact authored precision string and enforces zero-gap
         // same-line adjacency because `.353` lexes as a separate NUMBER token.
         const SHADERS_VERSION_RE = /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/
-        function parseShadersDirective() {
+        function parseShadersDirective(comments) {
             const t = advance() // consume 'shaders'
             if (programShaders !== null) {
                 throw parserError('P014', `Only one shaders directive is allowed per program at line ${t.line} col ${t.col}`, t)
@@ -871,6 +878,7 @@ export function parse(tokens, options = {}) {
             if (programSearchOrder === null) {
                 throw parserError('P014', `'shaders' directive must follow the search directive at line ${t.line} col ${t.col}`, t)
             }
+            collectComments(comments)
             const first = peek()
             if (first.type !== 'NUMBER' || first.line !== t.line) {
                 throw parserError('P014', `The shaders version must be a 1.x version (1, 1.0, or 1.0.353) at line ${first.line} col ${first.col}`, first)
@@ -903,7 +911,7 @@ export function parse(tokens, options = {}) {
         }
 
         // Parse the search directive: search ns1, ns2, ns3
-        function parseSearchDirective() {
+        function parseSearchDirective(comments) {
             if (programSearchOrder !== null) {
                 const t = peek()
                 throw parserError('P004', `Only one search directive is allowed per program at line ${t.line} col ${t.col}`, t)
@@ -920,6 +928,7 @@ export function parse(tokens, options = {}) {
             }
 
             // Expect at least one namespace identifier (allow keywords as namespace names)
+            collectComments(comments)
             const firstToken = peek()
             if (!namespaceTokenTypes.has(firstToken.type)) {
                 throw parserError('P004', `Expected namespace identifier after search at line ${firstToken.line} col ${firstToken.col}`, firstToken)
@@ -928,8 +937,10 @@ export function parse(tokens, options = {}) {
             validateNamespace(firstToken)
             namespaces.push(firstToken.lexeme)
             // Parse additional comma-separated namespaces
-            while (peek().type === 'COMMA') {
+            while (afterComments(current)?.type === 'COMMA') {
+                collectComments(comments)
                 advance() // consume ','
+                collectComments(comments)
                 const nsToken = peek()
                 if (!namespaceTokenTypes.has(nsToken.type)) {
                     throw parserError('P004', `Expected namespace identifier after comma at line ${nsToken.line} col ${nsToken.col}`, nsToken)
@@ -966,27 +977,27 @@ export function parse(tokens, options = {}) {
                     const t = peek()
                     throw parserError('P004', `'search' directive must appear before other statements at line ${t.line} col ${t.col}`, t)
                 }
-                parseSearchDirective()
+                parseSearchDirective(leadingComments)
                 keepDirectiveComments('search', leadingComments)
                 continue
             }
             if (isSeedDirectiveStart()) {
-                parseSeedDirective()
+                parseSeedDirective(leadingComments)
                 keepDirectiveComments('seed', leadingComments)
                 continue
             }
             if (isGamutDirectiveStart()) {
-                parseGamutDirective()
+                parseGamutDirective(leadingComments)
                 keepDirectiveComments('gamut', leadingComments)
                 continue
             }
             if (isMigrationDirectiveStart()) {
-                parseMigrationDirective()
+                parseMigrationDirective(leadingComments)
                 keepDirectiveComments('migration', leadingComments)
                 continue
             }
             if (isShadersDirectiveStart()) {
-                parseShadersDirective()
+                parseShadersDirective(leadingComments)
                 keepDirectiveComments('shaders', leadingComments)
                 continue
             }
@@ -1644,6 +1655,7 @@ export function parse(tokens, options = {}) {
             return ident
         }
 
+        let pending = collectComments()
         expect('LPAREN', "Expect '('")
         const args = []
         const kwargs = {}
@@ -1655,7 +1667,7 @@ export function parse(tokens, options = {}) {
         const isSceneExprCall = nameToken.lexeme === 'scene' || nameToken.lexeme === 'iterate'
         const isIterateExprCall = nameToken.lexeme === 'iterate'
         // The comments not yet given to an argument (keepComments).
-        let pending = collectComments()
+        collectComments(pending)
         if (isSceneExprCall) sceneExprDepth++
         if (isIterateExprCall) iterateExprDepth++
         try {

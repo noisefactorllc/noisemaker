@@ -31,6 +31,38 @@ function withArrayPrototypePollution(entries, fn) {
     }
 }
 
+test('migration keeps the shader pragma intact when a namespace is appended earlier', () => {
+    const entries = [
+        { kind: 'rule', revision: 2, name: 'moveEffects' },
+        { kind: 'renameEffect', revision: 2, from: 'synth.noise', to: 'filter.noise' },
+    ]
+    const input = 'search user, synth\nshaders 2.0\nnoise().write(o0)'
+    const result = migrate(input, { entries })
+    assert.equal(result.source, 'search user, synth, filter\nshaders 2.0\nmigration 2\nnoise().write(o0)')
+})
+
+test('migration reads a commented seed and revision without inserting another directive', () => {
+    const source = 'search synth\nseed /* s */ 42\nmigration /* v */ 999\nnoise().write(o0)'
+    const result = migrate(source)
+    assert.equal(result.source, source)
+    assert.equal(result.revision.from, 999)
+})
+
+test('inline comments separate search namespaces and directive values from their names', () => {
+    const ast = parse(lex([
+        'search /* first */ synth /* before */ , /* next */ filter',
+        'gamut /* color */ p3',
+        'seed /* seed */ 42',
+        'migration /* version */ 2',
+        'noise().write(o0)',
+    ].join('\n')))
+    assert.deepEqual(ast.namespace.searchOrder, ['synth', 'filter'])
+    assert.equal(ast.seed.value, 42)
+    assert.equal(ast.migration.value, 2)
+    assert.equal(ast.gamut.value, 'p3')
+    assert.doesNotThrow(() => parse(lex('search synth\nseed /* call */ ().write(o0)')))
+})
+
 test('camera migration inserts a live camera before the program body across header separators', () => {
     for (const renderer of ['renderLandscape3d()', 'meshRender(rotateX: 0.5)']) {
         for (const separator of ['; ', '\r', '\r\n', ' /* header\ncomment */\n']) {

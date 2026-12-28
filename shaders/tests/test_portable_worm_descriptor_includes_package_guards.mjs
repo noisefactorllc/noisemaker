@@ -24,6 +24,7 @@ import {
 import {
     effectFileMap,
     exportEffect,
+    importSingleEffect,
     packWorkspace,
     unpackWorkspace,
     workspaceFromEffect,
@@ -231,6 +232,38 @@ test('includes helpers require own option and stage-entry properties and ignore 
         fileMap,
     })
     assert.equal(sparseDigest, denseDigest)
+})
+
+function packedEffect() {
+    return packWorkspace(importSingleEffect({
+        'definition.json': JSON.stringify({ func: 'sample', defaultProgram: 'sample().write(o0)' }),
+        'glsl/main.glsl': 'void main(){}',
+    }, { effectId: 'probe', workspaceId: 'demo' }))
+}
+
+test('stored workspace rejects Unix link metadata before loading files', () => {
+    const zip = packedEffect()
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
+    const central = view.getUint32(zip.length - 6, true)
+    for (const platform of [3, 19]) {
+        view.setUint8(central + 5, platform)
+        view.setUint32(central + 38, 0o120777 << 16, true)
+        assert.throws(() => unpackWorkspace(zip), /link/)
+        view.setUint32(central + 38, 0o100644 << 16, true)
+        assert.equal(unpackWorkspace(zip).version, 1)
+    }
+})
+
+test('stored workspace rejects overlapping records before checking payloads', () => {
+    const zip = packedEffect()
+    const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength)
+    const central = view.getUint32(zip.length - 6, true)
+    const local = view.getUint32(central + 42, true)
+    const size = view.getUint32(central + 20, true)
+    for (const offset of [central + 20, central + 24, local + 18, local + 22]) {
+        view.setUint32(offset, size + 1, true)
+    }
+    assert.throws(() => unpackWorkspace(zip), /shares archive bytes/)
 })
 
 test('a root file named "files" survives workspace export and reload', () => {

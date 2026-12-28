@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { containsRandom, resolveRandom } from '../shaders/src/lang/randomize.js'
+import { containsRandom, resolveRandom, sourceCallsRandom } from '../shaders/src/lang/randomize.js'
+
+test('arrow random detection ignores comments, literals and members but checks calls across comments', () => {
+    for (const source of ['"rand()"', "'pick(1, 2)'", '/* rand() */ 0', '// pick(1,2)\n0',
+        'obj.rand()', 'obj . /* method */ rand()', '`rand()`', 'grand()', '$rand()', '"\\"rand()"',
+        '`raw \\${rand()}`', 'rand /* empty */ + 1']) {
+        assert.equal(sourceCallsRandom(source), false, source)
+    }
+    for (const source of ['rand/*c*/()', 'pick /*c*/ (1, 2)', 'chance // draw\n(0.1)',
+        '`result: ${rand()}`', 'randInt(1, 2)', '`a ${{ x: `b ${rand()}` }.x}`']) {
+        assert.equal(sourceCallsRandom(source), true, source)
+    }
+})
 
 function withObjectPrototypeProps(entries, fn) {
     const saved = entries.map(([key]) => ({
