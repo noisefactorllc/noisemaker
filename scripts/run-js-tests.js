@@ -221,6 +221,7 @@ const testEntries = [
   { file: 'test/docs-static-paths.test.js', parity: false, docs: true },
   { file: 'test/docs-static-viewers.test.js', parity: false },
   // Shader parity attestation contracts
+  { file: 'shaders/tests/test_verify_shader_parity_attestations.mjs', parity: false },
   { file: 'shaders/tests/test_particle_heightmap_near.mjs', parity: false },
   // W25 scope sets, wave file, ratchet and awaiting-set contracts
   { file: 'shaders/tests/test_lang_arg_enum_diag_discrete_guards.mjs', parity: false },
