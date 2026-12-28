@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { lex } from '../src/lang/lexer.js'
-import { migrate } from '../src/lang/migration.js'
+import { migrate, migrateMeshAndLitCamera, writeMigrationDirective } from '../src/lang/migration.js'
 import { parse } from '../src/lang/parser.js'
 import { encodeGaussianPly, GAUSSIAN_PLY_PROPERTIES } from '../src/runtime/gaussian-ply.js'
 import { unparse } from '../src/lang/unparser.js'
@@ -30,6 +30,27 @@ function withArrayPrototypePollution(entries, fn) {
         }
     }
 }
+
+test('migration directive writer enforces the parser revision range', () => {
+    const src = 'search synth\nnoise().write(o0)\nrender(o0)'
+    for (const revision of [0, 4294967296]) {
+        assert.throws(() => writeMigrationDirective(src, revision), RangeError)
+    }
+    for (const revision of [1, 4294967295]) {
+        assert.equal(parse(lex(writeMigrationDirective(src, revision))).migration.value, revision)
+    }
+})
+
+test('camera migration preserves the program on coincident float32 camera points', () => {
+    for (const renderer of ['meshRender', 'renderLit3d']) {
+        const src = 'search synth, render\nmigration 4\ncamera(pos: [1, 0, 0], target: [1.000000001, 0, 0])\n' +
+            `noise().${renderer}().write(o0)\nrender(o0)`
+        const result = migrateMeshAndLitCamera(src)
+        assert.equal(result.failed, true)
+        assert.equal(result.source, src)
+        assert.equal(result.report.at(-1).input, 'target')
+    }
+})
 
 test('migration keeps the shader pragma intact when a namespace is appended earlier', () => {
     const entries = [

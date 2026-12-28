@@ -2,6 +2,58 @@
 const multiplyScratch = new Float64Array(16)
 const inverseScratch = new Float64Array(32)
 const normalizeScratch = new Float64Array(3)
+const viewUpScratch = new Float64Array(3)
+
+export function resolveViewUp(out, eye, center, up) {
+  const e0 = Math.fround(eye[0]), e1 = Math.fround(eye[1]), e2 = Math.fround(eye[2])
+  const c0 = Math.fround(center[0]), c1 = Math.fround(center[1]), c2 = Math.fround(center[2])
+  const u0 = Math.fround(up[0]), u1 = Math.fround(up[1]), u2 = Math.fround(up[2])
+  const f32Valid =
+    Number.isFinite(e0) && Number.isFinite(e1) && Number.isFinite(e2) &&
+    Number.isFinite(c0) && Number.isFinite(c1) && Number.isFinite(c2) &&
+    Number.isFinite(u0) && Number.isFinite(u1) && Number.isFinite(u2)
+  let fx, fy, fz, ux, uy, uz
+  if (f32Valid) {
+    fx = c0 - e0; fy = c1 - e1; fz = c2 - e2
+    ux = u0; uy = u1; uz = u2
+  } else {
+    fx = center[0] - eye[0]; fy = center[1] - eye[1]; fz = center[2] - eye[2]
+    if (!Number.isFinite(fx) || !Number.isFinite(fy) || !Number.isFinite(fz)) {
+      const scale = Math.max(
+        Math.abs(eye[0]), Math.abs(eye[1]), Math.abs(eye[2]),
+        Math.abs(center[0]), Math.abs(center[1]), Math.abs(center[2])
+      )
+      if (scale > 0 && Number.isFinite(scale)) {
+        fx = (center[0] / scale) - (eye[0] / scale)
+        fy = (center[1] / scale) - (eye[1] / scale)
+        fz = (center[2] / scale) - (eye[2] / scale)
+      }
+    }
+    ux = up[0]; uy = up[1]; uz = up[2]
+  }
+  const given = ux !== 0 || uy !== 0 || uz !== 0
+  if (!given) { ux = 0; uy = 1; uz = 0 }
+  let sfx = fx, sfy = fy, sfz = fz, sux = ux, suy = uy, suz = uz
+  if (!f32Valid) {
+    const fMax = Math.max(Math.abs(fx), Math.abs(fy), Math.abs(fz))
+    if (fMax > 0 && Number.isFinite(fMax)) { sfx = fx / fMax; sfy = fy / fMax; sfz = fz / fMax }
+    const uMax = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz))
+    if (uMax > 0 && Number.isFinite(uMax)) { sux = ux / uMax; suy = uy / uMax; suz = uz / uMax }
+  }
+  const cx = sfy * suz - sfz * suy, cy = sfz * sux - sfx * suz, cz = sfx * suy - sfy * sux
+  const alongUp = cx === 0 && cy === 0 && cz === 0 && (sfx !== 0 || sfy !== 0 || sfz !== 0)
+  if (!alongUp) {
+    out[0] = given ? up[0] : 0
+    out[1] = given ? up[1] : 1
+    out[2] = given ? up[2] : 0
+    return out
+  }
+  const alongZ = sux === 0 && suy === 0
+  out[0] = 0
+  out[1] = alongZ ? 1 : 0
+  out[2] = alongZ ? 0 : (sfx * sux + sfy * suy + sfz * suz < 0 ? -1 : 1)
+  return out
+}
 
 function isNumericBuffer(value, minLength) {
   return value !== null &&
@@ -317,10 +369,11 @@ export const mat4 = {
         zz = (eye[2] / scale) - (center[2] / scale)
       }
     }
-    if (Math.abs(zx) < 1e-6 && Math.abs(zy) < 1e-6 && Math.abs(zz) < 1e-6) return mat4.identity(out)
+    if (zx === 0 && zy === 0 && zz === 0) return mat4.identity(out)
     normalize3Into(normalizeScratch, zx, zy, zz)
     zx = normalizeScratch[0]; zy = normalizeScratch[1]; zz = normalizeScratch[2]
-    let ux = up[0], uy = up[1], uz = up[2]
+    const axis = resolveViewUp(viewUpScratch, eye, center, up)
+    let ux = axis[0], uy = axis[1], uz = axis[2]
     const upMax = Math.max(Math.abs(ux), Math.abs(uy), Math.abs(uz))
     if (upMax > 1e150 || (upMax > 0 && upMax < 1e-150)) {
       normalize3Into(normalizeScratch, ux, uy, uz)

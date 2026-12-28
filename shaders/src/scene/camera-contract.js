@@ -322,6 +322,10 @@ function isOwnVec3(value) {
     return false
 }
 
+export function cameraPointsCoincide(pos, target) {
+    return [0, 1, 2].every(i => Math.fround(pos[i]) === Math.fround(target[i]))
+}
+
 /** A fresh copy of the default program camera. */
 export function defaultProgramCamera() {
     const camera = {}
@@ -363,7 +367,7 @@ export function validateProgramCamera(camera) {
             throw new TypeError(`camera.${name} must be a finite number`)
         }
     }
-    if ([0, 1, 2].every(i => Math.fround(camera.pos[i]) === Math.fround(camera.target[i]))) {
+    if (cameraPointsCoincide(camera.pos, camera.target)) {
         throw new RangeError('camera.pos must not equal camera.target')
     }
     if (!(camera.fov > 0 && camera.fov <= 179)) {

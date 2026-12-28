@@ -40,6 +40,17 @@ assert.strictEqual(q[3], 1) // identity quaternion w=1
   }
 }
 
+// A short view direction remains distinct at float32 precision.
+{
+  const close = mat4.lookAt(mat4.create(), [1e-8, 0, 0], [0, 0, 0], [0, 1, 0])
+  assert.strictEqual(close[2], 1)
+  const above = mat4.lookAt(mat4.create(), [0, 1, 0], [0, 0, 0], [0, 1, 0])
+  assert.strictEqual(above[0], 1)
+  assert.strictEqual(above[9], -1)
+  const parallel = mat4.lookAt(mat4.create(), [0, 0, 1], [0, 0, 0], [0, 0, 2])
+  assert.strictEqual(parallel[0], 1)
+}
+
 // GAP-281: mat4.lookAt handles large finite eye/up vectors without overflow collapsing rotation axes.
 {
   const mEye = mat4.lookAt(new Float64Array(16), [0, 0, 1e200], [0, 0, 0], [0, 1, 0])

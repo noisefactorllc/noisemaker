@@ -31,7 +31,7 @@ import { lex } from './lexer.js'
 import { parse } from './parser.js'
 import { ops } from './ops.js'
 import { evaluateOscillator } from '../runtime/pipeline.js'
-import { viewMatrix } from '../scene/camera-contract.js'
+import { cameraPointsCoincide, viewMatrix } from '../scene/camera-contract.js'
 import { MIGRATION_ENTRIES, MIGRATION_REVISION, TILE_TURN_OPS, TILE_TURN_INPUTS, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
 import { coerceDiscreteInt } from './discrete-int.js'
 import { enumArguments, bareMemberName } from './enumPaths.js'
@@ -425,8 +425,8 @@ export function writeMigrationDirective(source, revision = MIGRATION_REVISION) {
     if (typeof source !== 'string') {
         throw new TypeError('writeMigrationDirective() takes the program text')
     }
-    if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
-        throw new RangeError(`migration revision must be a non-negative safe integer, got ${formatDiagnosticValue(revision)}`)
+    if (!Number.isInteger(revision) || revision < 1 || revision > 4294967295) {
+        throw new RangeError(`migration revision must be a whole number from 1 to 4294967295, got ${formatDiagnosticValue(revision)}`)
     }
     const header = readHeader(source)
     if (!header.search) return source
@@ -2524,6 +2524,9 @@ function readTopLevelCamera(cameraStatements, src, letValue) {
         const item = items.get(unreadable)
         return { node, unreadable, text: item ? src.valueText(item) : undefined }
     }
+    if (cameraPointsCoincide(pos, target)) {
+        return { node, unreadable: 'target', text: target, coincident: true }
+    }
     const m = viewMatrix(new Float64Array(16), { pos, target, up })
     const axes = [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]]
     const basis = [0, 1, 2].map(row => [axes[0][row], axes[1][row], axes[2][row]])
@@ -2898,7 +2901,9 @@ export function migrateMeshAndLitCamera(text) {
         const first = litRenderers[0] ?? meshRenderers[0]
         return failM3(first.id, first.line, topCam.unreadable, topCam.text,
             'program camera composition',
-            'The migration cannot read the program camera statement, so the original program is preserved.')
+            topCam.coincident
+                ? 'The program camera position and target coincide at float32 precision, so the original program is preserved.'
+                : 'The migration cannot read the program camera statement, so the original program is preserved.')
     }
     if (topCam?.fovBound && litRenderers.length > 0) {
         const fovItem = topCam.items.get('fov')
