@@ -76,6 +76,36 @@ await test('the names that a program takes in, in both languages', () => {
     assert.equal(programReads({}), null)
 })
 
+await test('WGSL vertex stages and nested comments distinguish changing pictures', () => {
+    for (const stage of ['vertexWGSL', 'vertexWgsl']) {
+        assert.equal(programReads({ ...PATTERN, [stage]: 'fn vs_main() {}' }), null)
+    }
+    const wgsl = '/* outer /* inner */ discard; var<uniform> time: f32; */ var<uniform> scale: f32;'
+    assert.deepEqual([...programReads({ wgsl })], ['scale'])
+})
+
+await test('packed and byte layouts report uniform names and reject incomplete entries', () => {
+    const wgsl = 'struct U { data: vec4f, } var<uniform> u: U;'
+    for (const uniformLayout of [
+        [{ name: 'time', slot: 0, components: 'x' }],
+        { type: 'byte', layout: [{ name: 'time', offset: 0, size: 4 }] }
+    ]) {
+        assert.deepEqual([...programReads({ wgsl, uniformLayout })], ['time'])
+    }
+    assert.equal(programReads({ wgsl, uniformLayout: [{}] }), null)
+    assert.equal(programReads({ wgsl, uniformLayout: { type: 'byte' } }), null)
+})
+
+await test('surface comparisons reject DataView and skip inherited uniforms', () => {
+    const p = pipeline()
+    const uniforms = p.graph.passes[0].uniforms
+    Object.setPrototypeOf(uniforms, { get hidden() { throw new Error('read inherited uniform') } })
+    const still = new StillSurfaces(p)
+    assert.notEqual(still.version('o1'), 0)
+    uniforms.color = new DataView(new ArrayBuffer(8))
+    assert.equal(still.version('o1'), 0)
+})
+
 await test('a still surface keeps its number, and each change gives it a new one', () => {
     const changes = {
         'a value': p => { p.graph.passes[0].uniforms.size = 5 },

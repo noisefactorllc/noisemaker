@@ -14,6 +14,8 @@
  * the same frame. The values are compared in every frame.
  */
 
+import { stripShaderComments } from '../runtime/preflight.js'
+
 /** What every program can read about the picture. Compared for each surface, read or not. */
 const PICTURE = Object.freeze(['resolution', 'fullResolution', 'tileOffset', 'renderScale'])
 /** What follows from those. */
@@ -28,11 +30,8 @@ const PLAIN_FIELDS = new Set([
   'samplerTypes', 'drawBuffers', 'clear', 'effectKey', 'effectFunc', 'effectNamespace', 'nodeId', 'stateId', 'stepIndex'
 ])
 
-const withoutComments = text => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, ' ')
-
 /** The names of what a GLSL program takes in, or null when they cannot be read. */
-function namesInGLSL(text) {
-  const source = withoutComments(text)
+function namesInGLSL(source) {
   if (/\buniform\s+\w+\s*\{/.test(source)) return null
   const names = []
   for (const [, list] of source.matchAll(/\buniform\s+([^;{]+);/g)) {
@@ -45,8 +44,7 @@ function namesInGLSL(text) {
 }
 
 /** The same of a WGSL program. The values of a struct count one by one. */
-function namesInWGSL(text, layout) {
-  const source = withoutComments(text)
+function namesInWGSL(source, layout) {
   if (/\bvar\s*<\s*storage/.test(source)) return null
   const names = []
   for (const [, uniform, name, type] of source.matchAll(/\bvar\s*(<\s*uniform\s*>)?\s*(\w+)\s*:\s*([\w<>,\s]+?)\s*;/g)) {
@@ -56,8 +54,17 @@ function namesInWGSL(text, layout) {
     } else {
       const struct = new RegExp(`\\bstruct\\s+${type}\\s*\\{([^}]*)\\}`).exec(source)
       if (!struct) names.push(name)
-      else if (layout && Object.keys(layout).length > 0) names.push(...Object.keys(layout))
-      else for (const [, field] of struct[1].matchAll(/(\w+)\s*:/g)) names.push(field)
+      else if (layout && Object.keys(layout).length > 0) {
+        if (typeof layout !== 'object') return null
+        const entries = layout.type === 'byte' ? layout.layout : layout
+        if (Array.isArray(entries)) {
+          for (const entry of entries) {
+            if (!entry || !Object.hasOwn(entry, 'name') || typeof entry.name !== 'string' || !entry.name) return null
+            names.push(entry.name)
+          }
+        } else if (entries === layout) names.push(...Object.keys(layout))
+        else return null
+      } else for (const [, field] of struct[1].matchAll(/(\w+)\s*:/g)) names.push(field)
     }
   }
   return names
@@ -73,9 +80,12 @@ export function programReads(program) {
   const glsl = program?.glsl ?? program?.fragment
   const wgsl = program?.wgsl
   if (typeof glsl !== 'string' && typeof wgsl !== 'string') return null
-  if (program.vertex !== undefined || [glsl, wgsl].some(text => typeof text === 'string' && /\bdiscard\b/.test(withoutComments(text)))) return null
+  if (program.vertex !== undefined || program.vertexWGSL !== undefined || program.vertexWgsl !== undefined) return null
+  const fragment = typeof glsl === 'string' ? stripShaderComments(glsl, false) : ''
+  const shader = typeof wgsl === 'string' ? stripShaderComments(wgsl) : ''
+  if (/\bdiscard\b/.test(fragment) || /\bdiscard\b/.test(shader)) return null
   const names = new Set()
-  for (const list of [typeof glsl === 'string' ? namesInGLSL(glsl) : [], typeof wgsl === 'string' ? namesInWGSL(wgsl, program.uniformLayout) : []]) {
+  for (const list of [namesInGLSL(fragment), namesInWGSL(shader, program.uniformLayout)]) {
     if (!list || list.includes(undefined)) return null
     for (const name of list) if (!name.startsWith('_pad')) names.add(name)
   }
@@ -88,7 +98,7 @@ function putPlain(list, value) {
     list.push(value)
     return true
   }
-  if (!Array.isArray(value) && !ArrayBuffer.isView(value)) return false
+  if (!Array.isArray(value) && (!ArrayBuffer.isView(value) || typeof value.length !== 'number')) return false
   list.push(value.length)
   for (const part of value) if (!putPlain(list, part)) return false
   return true
@@ -165,7 +175,7 @@ export class StillSurfaces {
     now.push(width, height)
     for (const name of PICTURE) if (!putPlain(now, globalUniforms?.[name])) return false
     for (const { pass } of programs) {
-      for (const key in pass.uniforms) if (!putPlain(now, pass.uniforms[key])) return false
+      for (const key in pass.uniforms) if (Object.hasOwn(pass.uniforms, key) && !putPlain(now, pass.uniforms[key])) return false
     }
     return true
   }

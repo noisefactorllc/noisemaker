@@ -42,7 +42,7 @@ const GLSL_MAIN_SIGNATURE = /\bvoid\s+main\s*\(/
  * @param {string} text
  * @returns {string}
  */
-function stripShaderComments(text, nested = true) {
+export function stripShaderComments(text, nested = true) {
     let out = ''
     let blockDepth = 0
     for (let i = 0; i < text.length;) {
