@@ -216,7 +216,7 @@ const MESH_PARAM_SPEC = {
     segX: { kind: 'int', min: 1, max: MAX_PRIMITIVE_COUNTS.segX, label: `an integer between 1 and ${MAX_PRIMITIVE_COUNTS.segX}` },
     segY: { kind: 'int', min: 1, max: MAX_PRIMITIVE_COUNTS.segY, label: `an integer between 1 and ${MAX_PRIMITIVE_COUNTS.segY}` },
     tubeSegments: { kind: 'int', min: 3, max: MAX_PRIMITIVE_COUNTS.tubeSegments, label: `an integer between 3 and ${MAX_PRIMITIVE_COUNTS.tubeSegments}` },
-    size: { kind: 'vec3', min: 0, label: 'a vec3 of non-negative finite numbers' }
+    size: { kind: 'vec3', label: 'a vec3 of finite numbers' }
 }
 
 /** Shape parameters per mesh type, mirroring geometry/primitives.js. */
@@ -771,7 +771,7 @@ function validateMeshParam(name, value, node) {
     if (!spec) return value
     if (spec.kind === 'vec3') {
         if (!Array.isArray(value) || value.length !== 3 ||
-            ![0, 1, 2].every(i => Object.hasOwn(value, i) && Number.isFinite(value[i]) && value[i] >= spec.min)) {
+            ![0, 1, 2].every(i => Object.hasOwn(value, i) && Number.isFinite(value[i]))) {
             throw sceneError(`${name} must be ${spec.label}`, node)
         }
         return value
