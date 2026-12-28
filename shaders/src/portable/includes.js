@@ -163,7 +163,7 @@ export function validateDeclaredIncludes(includes, diagnostics) {
 
 /**
  * Split text into physical lines while preserving exact line terminators
- * (`\r\n`, `\n`, or `''`), and compute each line's active (comment-stripped)
+ * (`\r\n`, `\r`, `\n`, or `''`), and compute each line's active (comment-stripped)
  * view with full multi-line block-comment and line-comment tracking.
  */
 function scanPhysicalLines(source, options = {}) {
@@ -404,8 +404,8 @@ export function resolveStageIncludes(options = {}) {
             }
             includedInStage.add(target)
             const expandedDep = expand(target, depText, [...stack, target], true)
-            // Exact newline splicing: omit directive EOL when expanded text already ends in LF/CRLF.
-            if (expandedDep.endsWith('\n')) {
+            // Keep the directive terminator only when the included text lacks one.
+            if (expandedDep.endsWith('\n') || expandedDep.endsWith('\r')) {
                 output += expandedDep
             } else {
                 output += expandedDep + line.eol

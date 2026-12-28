@@ -133,6 +133,30 @@ test('descriptor validation reports sparse holes in descriptor lists, capability
     assert.equal(sameDescriptor(sparseWeights, [1, undefined]), false)
 })
 
+test('nested shader includes preserve physical line numbers with each line ending', () => {
+    for (const language of ['glsl', 'wgsl']) {
+        const outer = 'shared/outer.' + language
+        const inner = 'shared/inner.' + language
+        const stagePath = language + '/main.' + language
+        for (const eol of ['\r', '\r\n', '\n']) {
+            for (const finalEol of [eol, '']) {
+                const result = resolveStageIncludes({
+                    language,
+                    stagePath,
+                    source: '#include "' + outer + '"' + eol + '// main',
+                    declaredIncludes: [outer, inner],
+                    fileMap: new Map([
+                        [outer, '#include "' + inner + '"' + eol + '// outer' + finalEol],
+                        [inner, new TextEncoder().encode('// inner' + finalEol)],
+                    ]),
+                })
+                assert.deepEqual(result.diagnostics, [])
+                assert.equal(result.expanded, ['// inner', '// outer', '// main'].join(eol))
+            }
+        }
+    }
+})
+
 test('includes helpers require own option and stage-entry properties and ignore sparse holes in digest deps', () => {
     const inheritedStage = resolveStageIncludes(Object.create({
         stagePath: 'glsl/a.glsl',
