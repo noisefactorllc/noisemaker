@@ -80,6 +80,20 @@ test('viewer assets follow the docs version root and ignore ordinary two-letter 
   }
 })
 
+test('published viewer assets use the configured release URL ahead of the local version root', () => {
+  const fallback = "return '/_static';"
+  const release = 'https://example.test/releases/preview'
+  for (const file of ['effect-reference', 'shader-viewer', 'scene-viewer']) {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static', file + '.js'), 'utf8')
+    assert.equal(src.split(fallback).length - 1, 1, file)
+    const fn = src.match(/function getBasePath\(\) \{[\s\S]*?\n {4}\}/)[0]
+    const evaluate = code => vm.runInNewContext(code + '\ngetBasePath()', { window: { location: { pathname: '/2.x/shaders/' } } })
+    assert.equal(evaluate(fn), '/2.x/_static')
+    assert.equal(evaluate(fn.replace(fallback, "return '/2.x/_static';")), '/2.x/_static')
+    assert.equal(evaluate(fn.replace(fallback, "return '" + release + "';")), release)
+  }
+})
+
 test('version switch for a bare version prefix can be cancelled by selecting the current version', async () => {
   const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/version-switcher.js'), 'utf8')
   let select

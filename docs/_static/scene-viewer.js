@@ -10,10 +10,14 @@
     // Resolve base paths relative to the current page, matching shader-viewer.js.
     // Handle both root-hosted dirhtml builds (/_static) and ReadTheDocs versioned paths.
     function getBasePath() {
+        // A published build can substitute the effects release URL here.
+        function publishedBase() { return '/_static'; }
+        const base = publishedBase();
+        if (base.startsWith('https://')) return base;
         const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
         if (/^\/2\.x(?:\/|$)/.test(path)) return '/2.x/_static';
         const version = path.match(/^\/[a-z]{2}\/(?:latest|stable|v?\d[\w.-]*)(?=\/|$)/);
-        return (version?.[0] ?? '') + '/_static';
+        return (version?.[0] ?? '') + base;
     }
 
     function getBundlePath() {
