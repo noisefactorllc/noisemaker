@@ -662,7 +662,8 @@ export function validate(ast, options = {}) {
     // resolved value, or undefined after reporting an error.
     function resolveRandomAt(node, key, seed, absolute, nonFiniteCode = null) {
         try {
-            return resolveRandom(node, randomContext(key, seed, absolute))
+            // Pure condition arithmetic shares the evaluator without marking a draw.
+            return resolveRandom(node, key === null ? {} : randomContext(key, seed, absolute))
         } catch (error) {
             if (!(error instanceof RandomCallError)) throw error
             const code = nonFiniteCode && error.nonFinite ? nonFiniteCode : error.code
@@ -2164,9 +2165,15 @@ export function validate(ast, options = {}) {
                 members = resolveAutomationNumber(node.members, 'midi', 'members', undefined,
                     {integer:true, min:1, max:15, allowMember:false,
                         onInvalid:() => { validSelection = false }}, depth)
-                if (!hasZone) validSelection = false
+                if (!hasZone) {
+                    pushDiag('S002', node, "midi() 'members' requires 'zone'")
+                    validSelection = false
+                }
             }
-            if (hasZone && node.channel !== undefined) validSelection = false
+            if (hasZone && node.channel !== undefined) {
+                pushDiag('S002', node, "midi() 'channel' and 'zone' are mutually exclusive")
+                validSelection = false
+            }
             let validChannel = true
             const channel = hasZone ? undefined : resolveAutomationNumber(node.channel, 'midi', 'channel', 1,
                 {integer:true, min:1, max:16, allowMember:false,
@@ -2264,7 +2271,15 @@ export function validate(ast, options = {}) {
         if (!expr) return false
         if (expr.type === 'Number') return toBoolean(expr.value)
         if (expr.type === 'Boolean') return !!expr.value
+        if (expr.type === 'Unary' || expr.type === 'Binary') {
+            const result = resolveRandomAt(expr, null)
+            return result?.type === 'Number' && toBoolean(result.value)
+        }
         if (expr.type === 'Func') {
+            if (sourceCallsRandom(expr.src)) {
+                pushDiag('S013', expr, 'A random call cannot be evaluated in a runtime condition')
+                return false
+            }
             try {
                 const fn = new Function('state', `with(state){ return ${expr.src}; }`)
                 return {fn: (state) => toBoolean(fn(state))}
@@ -3614,14 +3629,14 @@ export function validate(ast, options = {}) {
 
                 // Handle _skip meta-argument (skip this step in the pipeline)
                 if (kw && kw._skip !== undefined) {
-                    const skipNode = kw._skip
+                    const skipNode = substitute(kw._skip)
+                    args._skip = false
                     if (containsRandom(skipNode)) {
                         pushDiag('S013', original, 'A random call cannot set _skip')
-                    }
-                    if (skipNode && skipNode.type === 'Boolean') {
+                    } else if (skipNode?.type === 'Boolean' && typeof skipNode.value === 'boolean') {
                         args._skip = skipNode.value
                     } else {
-                        args._skip = false
+                        pushDiag('S001', original, '_skip must be a boolean')
                     }
                     seen.add('_skip')
                 }

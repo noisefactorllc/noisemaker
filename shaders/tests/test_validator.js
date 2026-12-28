@@ -48,6 +48,46 @@ function test(name, code, check) {
 
 process.on('exit', () => { if (failed > 0) process.exitCode = 1 })
 
+test('effect skip resolves bindings and diagnoses non-boolean values',
+    'search synth\nlet s = true\nnoise(_skip: s).write(o0)', result => {
+        assert.equal(result.plans[0].chain[0].args._skip, true)
+        assert.deepEqual(result.diagnostics, [])
+        const invalid = compile('search synth\nnoise(_skip: 3).write(o0)')
+        assert.ok(invalid.diagnostics.some(d => d.code === 'S001' && d.message.includes('_skip')))
+        const draw = compile('search synth\nnoise(_skip: chance(0.5)).write(o0)')
+        assert.deepEqual(draw.diagnostics.map(d => d.code), ['S013'])
+    })
+
+test('runtime conditions reject random calls', 'search synth\nlet c = () => rand(0, 1)\nif (c) { noise().write(o0) }', result => {
+    assert.ok(result.diagnostics.some(d => d.code === 'S013'))
+    assert.equal(result.plans[0].cond, false)
+})
+
+test('arithmetic condition nodes use their numeric result', 'search synth\nnoise().write(o0)', () => {
+    const number = value => ({ type: 'Number', value })
+    for (const [condition, expected] of [
+        [{ type: 'Unary', op: '-', arg: number(2) }, true],
+        [{ type: 'Binary', op: '*', left: number(2), right: number(4) }, true],
+        [{ type: 'Binary', op: '-', left: number(2), right: number(2) }, false]
+    ]) {
+        const ast = parse(lex('search synth\nif (true) { noise().write(o0) }'))
+        ast.plans[0].condition = condition
+        const result = validate(ast)
+        assert.equal(result.plans[0].cond, expected)
+        assert.deepEqual(result.diagnostics, [])
+        assert.ok(!result.draws)
+    }
+})
+
+test('direct MIDI nodes diagnose incompatible zone selectors', 'search synth\nnoise().write(o0)', () => {
+    for (const key of ['zone', 'members']) {
+        const ast = parse(lex('search synth\nnoise(scale: midi(channel: 1)).write(o0)'))
+        ast.plans[0].chain[0].kwargs.scale[key] = { type: 'Number', value: 1 }
+        const { diagnostics } = validate(ast)
+        assert.ok(diagnostics.some(d => d.code === 'S002' && d.message.includes('zone')))
+    }
+})
+
 test('Valid Chain', 'search synth, filter\nnoise(10).write(o0)', (result) => {
     if (result.diagnostics.length > 0) {
         throw new Error(`Expected no diagnostics, got ${JSON.stringify(result.diagnostics)}`)
