@@ -172,10 +172,23 @@ export class MidiChannelState {
         if (!Number.isInteger(key) || key < 0 || key > 127) {
             return
         }
-        this.gate = 0
         this.keys[key] = 0
         this.heldNotes.delete(key)
         this.polyPressure[key] = 0
+        this._refreshHeldNote()
+    }
+
+    _refreshHeldNote() {
+        let newest
+        for (const note of this.heldNotes.values()) {
+            if (!newest || note.order > newest.order) newest = note
+        }
+        this.gate = newest ? 1 : 0
+        if (newest) {
+            this.key = newest.key
+            this.velocity = newest.velocity
+            this.time = newest.time
+        }
     }
 
     /**
@@ -488,17 +501,7 @@ export class MidiState {
             channel.keys[key] = held?.velocity ?? 0
             changed = true
         }
-        if (!changed) return
-        let newest
-        for (const note of channel.heldNotes.values()) {
-            if (!newest || note.order > newest.order) newest = note
-        }
-        channel.gate = newest ? 1 : 0
-        if (newest) {
-            channel.key = newest.key
-            channel.velocity = newest.velocity
-            channel.time = newest.time
-        }
+        if (changed) channel._refreshHeldNote()
     }
 
     _copyControllerReset(channel, source, origin, resetTimbre = false) {
@@ -999,6 +1002,7 @@ export class AudioState {
             timeDomainData instanceof BigInt64Array || timeDomainData instanceof BigUint64Array ||
             typeof timeDomainData.length !== 'number') return
         const len = Math.min(timeDomainData.length, 128)
+        this.waveform.fill(0.5, len)
         for (let i = 0; i < len; i++) {
             const raw = timeDomainData[i]
             this.waveform[i] = typeof raw === 'number' && Number.isFinite(raw)

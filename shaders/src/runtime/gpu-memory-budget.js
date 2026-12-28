@@ -422,9 +422,16 @@ export class GpuMemoryBudget {
             normalized.push(entry)
         }
 
+        for (const id of releaseSet) {
+            if (this._pendingIds.has(id)) {
+                throw new Error(`Allocation id "${id}" is already staged by an in-flight transaction`)
+            }
+        }
+
         // Preflight simultaneous old + new residency BEFORE creating any GPU handles.
         const check = this.assertCanAdmit(additionalBytes, context)
 
+        for (const id of releaseSet) this._pendingIds.add(id)
         const stageTag = `@@stage_${++this._stageCounter}_`
         const stagedKeys = []
         for (const entry of normalized) {
@@ -440,7 +447,8 @@ export class GpuMemoryBudget {
         return stagedKeys
     }
 
-    _rollbackStaged(stagedKeys) {
+    _rollbackStaged(stagedKeys, releaseSet) {
+        for (const id of releaseSet) this._pendingIds.delete(id)
         for (const { stageKey, entry } of stagedKeys) {
             const stagedRecord = this._staged.get(stageKey)
             if (stagedRecord) {
@@ -455,6 +463,7 @@ export class GpuMemoryBudget {
         // Swap accounting atomically once old resources have been retired.
         for (const oldId of releaseSet) {
             this.release(oldId)
+            this._pendingIds.delete(oldId)
         }
         for (const { stageKey, entry } of stagedKeys) {
             const stagedRecord = this._staged.get(stageKey)
@@ -500,7 +509,7 @@ export class GpuMemoryBudget {
                 throw new TypeError('GpuMemoryBudget.transaction expects synchronous allocate(); use transactionAsync() for async callbacks')
             }
         } catch (error) {
-            this._rollbackStaged(stagedKeys)
+            this._rollbackStaged(stagedKeys, releaseSet)
             if (typeof rollback === 'function') {
                 try {
                     rollback.call(cb, error)
@@ -518,7 +527,7 @@ export class GpuMemoryBudget {
                 throw new TypeError('GpuMemoryBudget.transaction expects synchronous commit(); use transactionAsync() for async callbacks')
             }
         } catch (error) {
-            this._rollbackStaged(stagedKeys)
+            this._rollbackStaged(stagedKeys, releaseSet)
             if (typeof rollback === 'function') {
                 try {
                     rollback.call(cb, error)
@@ -549,7 +558,7 @@ export class GpuMemoryBudget {
         try {
             allocated = await allocate.call(cb)
         } catch (error) {
-            this._rollbackStaged(stagedKeys)
+            this._rollbackStaged(stagedKeys, releaseSet)
             if (typeof rollback === 'function') {
                 try {
                     await rollback.call(cb, error)
@@ -562,9 +571,11 @@ export class GpuMemoryBudget {
 
         let commitResult
         try {
-            commitResult = typeof commit === 'function' ? await commit.call(cb, allocated) : allocated
+            // Keep synchronous ownership changes and budget publication in the same turn.
+            commitResult = typeof commit === 'function' ? commit.call(cb, allocated) : allocated
+            if (typeof commitResult?.then === 'function') commitResult = await commitResult
         } catch (error) {
-            this._rollbackStaged(stagedKeys)
+            this._rollbackStaged(stagedKeys, releaseSet)
             if (typeof rollback === 'function') {
                 try {
                     await rollback.call(cb, error)

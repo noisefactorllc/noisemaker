@@ -318,6 +318,26 @@ await test('oscillator uniform resolution keeps the resolved viewport', async ()
         'the oscillator pass proxy must carry samplerTypes')
 })
 
+await test('resolvePassViewport validates numeric bounds even after caching a valid box', async () => {
+    const graph = compileGraph('search synth\nplainPassProbe().write(o0)\nrender(o0)')
+    graph.renderSurface = null
+    const pipeline = new Pipeline(graph, new RecordingBackend())
+    await pipeline.init(64, 32)
+    const viewport = { x: 0, y: 0, w: 32, h: 16 }
+    const pass = { viewport }
+    pipeline.resolvePassViewport(pass)
+    assert.equal(pass.viewportResolved, viewport)
+    Object.assign(viewport, { x: -1, y: -2, w: 0, h: -3 })
+    pipeline.resolvePassViewport(pass)
+    assert.deepEqual(pass.viewportResolved, { x: 0, y: 0, w: 1, h: 1 })
+    const invalid = { viewport: { x: NaN, y: Infinity, w: Infinity, h: NaN } }
+    pipeline.resolvePassViewport(invalid)
+    assert.deepEqual(invalid.viewportResolved, { x: 64, y: 32, w: 64, h: 32 })
+    Object.assign(viewport, { x: 0, y: 1, w: 32, h: 16 })
+    pipeline.resolvePassViewport(pass)
+    assert.equal(pass.viewportResolved, viewport)
+})
+
 await test('resolvePassViewport resolves omitted and explicit zero origins to 0', async () => {
     const graph = compileGraph('search synth\nplainPassProbe().write(o0)\nrender(o0)')
     graph.renderSurface = null

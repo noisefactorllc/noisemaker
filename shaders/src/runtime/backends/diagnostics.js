@@ -308,9 +308,18 @@ export function toDiagnostic(err, context) {
     let detail
     if (err && typeof err === 'object') {
         try {
-            if (typeof err.message === 'string') detail = err.message
+            const message = err.message
+            if (typeof message === 'string') detail = message
         } catch {
-            // Fall through to safeToString(err).
+            // Try the legacy detail field below.
+        }
+        if (!detail) {
+            try {
+                const legacy = ownProp(err, 'detail')
+                if (typeof legacy === 'string' && legacy) detail = legacy
+            } catch {
+                // Fall through to safeToString(err).
+            }
         }
     }
     if (detail === undefined) detail = safeToString(err)

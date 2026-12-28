@@ -469,6 +469,61 @@ test('standalone Gaussian and custom defaults cover storage beyond capacity and 
     points.dispose()
 })
 
+test('disposal during an asynchronous point replacement rolls back all staged resources', async t => {
+    for (const operation of ['stageReplaceOwnedAttributes', 'replaceFromPortablePackage', 'convertToGaussians']) {
+        await t.test(operation, async () => {
+            const backend = createMemoryTrackedWebGpuDouble()
+            const budget = new GpuMemoryBudget()
+            const { files } = buildLayoutV1RoundtripFixture()
+            const points = operation === 'replaceFromPortablePackage'
+                ? await PointResource.fromPortablePackage(files, { backend, budget })
+                : PointResource.createStandalone({ backend, budget, width: 2, height: 1 })
+            const pending = operation === 'replaceFromPortablePackage'
+                ? points.replaceFromPortablePackage(files)
+                : points[operation]()
+            points.dispose()
+            await assert.rejects(pending, { code: 'POINT_RESOURCE_DISPOSED' })
+            points.dispose()
+            assert.equal(backend.textures.size, 0)
+            assert.equal(backend.getMemoryStats().liveTotalBytes, 0)
+            assert.equal(budget.liveBytes, 0)
+            assert.equal(budget.liveCount, 0)
+        })
+    }
+})
+
+test('disposal during an asynchronous conversion after its synchronous commit frees the budget', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const budget = new GpuMemoryBudget()
+    const points = PointResource.createStandalone({ backend, budget, width: 2, height: 1 })
+    const pending = points.convertToGaussians()
+    await Promise.resolve()
+    points.dispose()
+    await assert.rejects(pending, { code: 'POINT_RESOURCE_DISPOSED' })
+    assert.equal(backend.textures.size, 0)
+    assert.equal(budget.liveBytes, 0)
+    assert.equal(budget.liveCount, 0)
+})
+
+test('pending release IDs cannot be replaced or released by another budget transaction', async () => {
+    const budget = new GpuMemoryBudget()
+    const old = { id: 'x', category: 'object', owner: 'points', bytes: 8 }
+    budget.reserve([old])
+    const callbacks = { releaseIds: ['x'], allocate() {} }
+    const pending = budget.transactionAsync([{ ...old, id: 'y' }], callbacks)
+    assert.throws(() => budget.transaction([old], callbacks), /in-flight transaction/)
+    await assert.rejects(budget.transactionAsync([], callbacks), /in-flight transaction/)
+    await pending
+    assert.equal(budget.liveBytes, 8)
+    assert.equal(budget.has('y'), true)
+    assert.equal(budget.has('x'), false)
+    budget.reserve([old])
+    await assert.rejects(budget.transactionAsync([], { ...callbacks, allocate() { throw new Error('failed') } }), /failed/)
+    assert.equal(budget.has('x'), true)
+    budget.transaction([old], callbacks)
+    assert.equal(budget.liveBytes, 16)
+})
+
 test('conversion gives live points Gaussian defaults and respects explicit attribute data', async () => {
     const backend = createMemoryTrackedWebGpuDouble()
     const points = PointResource.createStandalone({ backend, width: 2, height: 1 })

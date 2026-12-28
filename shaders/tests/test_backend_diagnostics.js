@@ -828,6 +828,17 @@ test('DiagnosticCollector enforces a bounded finite positive integer cap on inva
     assert.deepEqual(fractional.records.map(r => r.i), [3, 4, 5])
 })
 
+test('toDiagnostic parses legacy detail when there is no useful message', () => {
+    const detail = 'ERROR: 0:9: bad value'
+    const context = { backend: 'webgl2', stage: 'compile' }
+    const diagnostic = toDiagnostic({ detail }, context)
+    assert.equal(diagnostic.detail, detail)
+    assert.deepEqual(diagnostic.messages, toDiagnostic(new Error(detail), context).messages)
+    assert.equal(toDiagnostic({ message: 'first', detail }, context).detail, 'first')
+    assert.equal(toDiagnostic({ message: '', detail }, context).detail, detail)
+    assert.doesNotThrow(() => toDiagnostic({ get detail() { throw new Error('unavailable') } }, context))
+})
+
 test('ShaderDiagnostic, parseWebGPUCompilationMessages, and toDiagnostic guard missing or null arguments', () => {
     const emptyDiag = new ShaderDiagnostic()
     assert.ok(emptyDiag instanceof ShaderDiagnostic)

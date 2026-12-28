@@ -3765,6 +3765,7 @@ export class PointResource {
                     }
                 },
                 commit: () => {
+                    this._assertAlive()
                     for (const oldTexId of oldTexIds) {
                         try {
                             this._backend.destroyTexture(oldTexId)
@@ -3818,6 +3819,7 @@ export class PointResource {
             }
         )
 
+        this._assertAlive()
         for (const item of stagedPlan) {
             const texRecord = this._backend.textures.get(item.newTexId)
             this._budget.updateHandle(item.newTexId, texRecord?.handle ?? null)
@@ -3933,6 +3935,7 @@ export class PointResource {
                     }
                 },
                 commit: () => {
+                    this._assertAlive()
                     for (const upload of borrowedUploads) {
                         uploadRawRgbaTexture(this._backend, upload.textureId, upload.tex, upload.data)
                     }
@@ -4005,6 +4008,7 @@ export class PointResource {
             }
         )
 
+        this._assertAlive()
         for (const item of stagedPlan) {
             const texRecord = this._backend.textures.get(item.newTexId)
             this._budget.updateHandle(item.newTexId, texRecord?.handle ?? null)
@@ -4104,6 +4108,7 @@ export class PointResource {
                     }
                 },
                 commit: () => {
+                    this._assertAlive()
                     for (const oldTexId of oldTexIds) {
                         try {
                             this._backend.destroyTexture(oldTexId)
@@ -4145,6 +4150,7 @@ export class PointResource {
             }
         )
 
+        this._assertAlive()
         for (const item of planned) {
             const texRecord = this._backend.textures.get(item.texId)
             this._budget.updateHandle(item.texId, texRecord?.handle ?? null)

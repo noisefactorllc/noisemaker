@@ -20,6 +20,16 @@ test('CanvasSink presents each submitted texture once and closes idempotently', 
     assert.deepEqual(presented, [17])
 })
 
+test('CanvasSink ignores configuration and submissions after close', () => {
+    const sink = new CanvasSink({ present() { assert.fail('closed sink presented') } })
+    const descriptor = { width: 32 }
+    sink.configure(descriptor)
+    sink.close()
+    sink.configure({ width: 64 })
+    assert.equal(sink.descriptor, descriptor)
+    assert.equal(sink.submit('frame', 1), false)
+})
+
 test('SinkManager rejects malformed sinks during registration', () => {
     const manager = new SinkManager()
 

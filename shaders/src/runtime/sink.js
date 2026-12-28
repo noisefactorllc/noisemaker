@@ -26,10 +26,12 @@ export class CanvasSink {
     }
 
     configure(descriptor) {
+        if (this.closed) return
         this.descriptor = normalizeDescriptor(descriptor)
     }
 
     submit(textureId, time) {
+        if (this.closed) return false
         this.backend.present(textureId, { gamut: this._gamutOf() ?? null })
         return true
     }

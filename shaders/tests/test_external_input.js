@@ -201,6 +201,23 @@ test('MidiState.reset clears all channels', () => {
     }
 })
 
+test('MidiState restores the newest held note on both the port and aggregate channels', () => {
+    const midi = new MidiState()
+    const port = { id: 'left-id', name: 'Keyboard' }
+    midi.handleMessage(new Uint8Array([0x90, 60, 40]), port)
+    midi.handleMessage(new Uint8Array([0x90, 72, 100]), port)
+    midi.handleMessage(new Uint8Array([0x80, 72, 0]), port)
+    const channels = [midi.getPortState(port).getChannel(1), midi.getChannel(1)]
+    for (const channel of channels) {
+        assertEqual(channel.gate, 1, 'a key is still held')
+        assertEqual(channel.key, 60, 'restore the held key')
+        assertEqual(channel.velocity, 40, 'restore its velocity')
+        assertEqual(channel.time, channel.heldNotes.get(60).time, 'restore its time')
+    }
+    midi.handleMessage(new Uint8Array([0x90, 60, 0]), port)
+    for (const channel of channels) assertEqual(channel.gate, 0, 'last release clears gate')
+})
+
 test('MidiState isolates messages by Web MIDI port while preserving the aggregate', () => {
     const midi = new MidiState()
 
@@ -1033,6 +1050,16 @@ test('AudioState initializes waveform as 128-element Float32Array', () => {
     assert(audio.waveform instanceof Float32Array, 'waveform should be Float32Array')
     assertEqual(audio.waveform.length, 128, 'waveform should have 128 elements')
     assertApprox(audio.waveform[0], 0.5, 0.01, 'waveform should default to 0.5 (silence)')
+})
+
+test('AudioState replaces stale waveform samples with silence on shorter buffers', () => {
+    const audio = new AudioState()
+    audio.setWaveform(new Uint8Array(128).fill(255))
+    audio.setWaveform(new Uint8Array([0]))
+    assertEqual(audio.waveform[0], 0, 'current data is preserved')
+    assert(audio.waveform.subarray(1).every(value => value === 0.5), 'tail must be silent')
+    audio.setWaveform(new Uint8Array())
+    assertEqual(audio.waveform[0], 0.5, 'empty buffer silences all samples')
 })
 
 test('AudioState.setWaveform populates waveform from Uint8Array', () => {

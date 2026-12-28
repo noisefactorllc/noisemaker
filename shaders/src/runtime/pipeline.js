@@ -5290,23 +5290,16 @@ export class Pipeline {
         const spec = cacheHolder.viewport
         if (!spec || typeof spec !== 'object') return
 
-        if (cacheHolder._viewportSpecSource !== spec) {
+        const isNumericBox = Number.isFinite(spec.x) && spec.x >= 0 && Number.isFinite(spec.y) && spec.y >= 0 &&
+            Number.isFinite(spec.w) && spec.w > 0 && Number.isFinite(spec.h) && spec.h > 0
+        if (cacheHolder._viewportSpecSource !== spec || isNumericBox !== (cacheHolder._viewportBox === null)) {
             Object.defineProperty(cacheHolder, '_viewportSpecSource', { value: spec, enumerable: false, configurable: true, writable: true })
-            const isNumericBox = typeof spec.x === 'number' && typeof spec.y === 'number' &&
-                typeof spec.w === 'number' && typeof spec.h === 'number'
-            if (isNumericBox) {
-                // Legacy contract: an already-numeric viewport passes through
-                // unchanged, exactly like a manually constructed graph pass.
-                Object.defineProperty(cacheHolder, '_viewportBox', { value: null, enumerable: false, configurable: true, writable: true })
-                cacheHolder.viewportResolved = spec
-                if (pass !== cacheHolder) pass.viewportResolved = spec
-                return
-            }
-            const box = { x: 0, y: 0, w: 0, h: 0 }
+            const box = isNumericBox ? null : { x: 0, y: 0, w: 0, h: 0 }
             Object.defineProperty(cacheHolder, '_viewportBox', { value: box, enumerable: false, configurable: true, writable: true })
         }
 
-        if (cacheHolder.viewportResolved === spec) {
+        if (isNumericBox) {
+            cacheHolder.viewportResolved = spec
             if (pass !== cacheHolder) pass.viewportResolved = spec
             return
         }
