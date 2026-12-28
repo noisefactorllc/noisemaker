@@ -693,19 +693,49 @@ test('CanvasRenderer replaces detached canvases on backend switch and attached o
     assert.deepEqual(swaps, [[renderer.canvas, current]])
 })
 
-test('CanvasRenderer only processes queued dimension changes from its current live canvas', async t => {
+function installTestCanvas(t) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'HTMLCanvasElement')
     t.after(() => {
         if (previous) Object.defineProperty(globalThis, 'HTMLCanvasElement', previous)
         else delete globalThis.HTMLCanvasElement
     })
-    class Canvas {
+    class Canvas extends EventTarget {
         get width() { return this.w ?? 16 }
         set width(value) { this.w = value }
         get height() { return this.h ?? 16 }
         set height(value) { this.h = value }
+        cloneNode() { return new Canvas() }
     }
     globalThis.HTMLCanvasElement = Canvas
+    return Canvas
+}
+
+test('CanvasRenderer compiles at the replacement canvas size after a backend switch', async t => {
+    const Canvas = installTestCanvas(t)
+    const renderer = new CanvasRenderer({ canvas: new Canvas(), width: 16, height: 16, preferWebGPU: false })
+    await renderer.switchBackend('wgsl')
+    renderer.canvas.width = 384
+    renderer.canvas.height = 256
+    await Promise.resolve()
+    assert.deepEqual([renderer._width, renderer._height], [16, 16])
+    let size
+    renderer._createRuntime = async (_dsl, { width, height }) => {
+        size = [width, height]
+        return { setLoopDuration() {}, setLoopRunning() {}, dispose() {} }
+    }
+    await renderer.compile('search synth\nrender(o0)')
+    assert.deepEqual(size, [384, 256])
+
+    await renderer.switchBackend('glsl')
+    renderer.canvas.width = 512
+    renderer.resize(128, 64)
+    await renderer.compile('search synth\nrender(o0)')
+    assert.deepEqual(size, [128, 64], 'a later explicit resize takes precedence')
+    await renderer.dispose()
+})
+
+test('CanvasRenderer only processes queued dimension changes from its current live canvas', async t => {
+    const Canvas = installTestCanvas(t)
     const renderer = new CanvasRenderer({ width: 16, height: 16 })
     const original = new Canvas()
     renderer._canvas = original
@@ -1180,6 +1210,19 @@ test('parameter bindings follow the effect when successive effects share a param
     renderer.applyParameterValues(effect('first'), { gain: 2 })
     renderer.applyParameterValues(effect('second'), { gain: 3 })
     assert.deepEqual(passes.map(pass => pass.uniforms.gain), [2, 3])
+})
+
+test('step replay preserves an inherited volume size when its control has no default', () => {
+    const renderer = new CanvasRenderer()
+    const effect = { globals: { volumeSize: { type: 'int' }, amount: { type: 'float' } } }
+    const pass = {
+        effectKey: 'user.volumeColor3d', stepIndex: 1, inheritsVolumeSize: true,
+        uniforms: { volumeSize: 16, amount: 0.75 }
+    }
+    renderer._pipeline = { graph: { passes: [pass], effectRegistry: new Map([[pass.effectKey, effect]]) } }
+    renderer.applyStepParameterValues({ step_1: { volumeSize: undefined, amount: 0 } })
+    assert.deepEqual(pass.uniforms, { volumeSize: 16, amount: 0 })
+    assert.throws(() => renderer.applyStepParameterValues({ step_1: { volumeSize: NaN } }), RangeError)
 })
 
 test('uniform aliases respect inherited sizes and scene volume constraints on both edit paths', () => {

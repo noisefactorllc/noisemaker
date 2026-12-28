@@ -596,6 +596,7 @@ export class CanvasRenderer {
         this._loopGpuInFlight = []
 
         // Set up canvas dimension observation for auto-resize
+        this._pendingCanvasResize = false
         this._setupCanvasObserver()
 
         // Set up WebGL context loss/restore listeners
@@ -625,7 +626,14 @@ export class CanvasRenderer {
         let resizeScheduled = false
 
         function scheduleResize() {
-            if (resizeScheduled || self._isDisposed || self._canvas !== canvas) return
+            if (self._canvas !== canvas) return
+            // The host can size the replacement canvas between a backend
+            // switch and the next compile. Keep the renderer dormant until then.
+            if (self._isDisposed) {
+                self._pendingCanvasResize = true
+                return
+            }
+            if (resizeScheduled) return
             resizeScheduled = true
             // Use microtask to batch width+height changes set in same synchronous block
             queueMicrotask(() => {
@@ -1611,6 +1619,7 @@ export class CanvasRenderer {
             }
             this._width = width
             this._height = height
+            this._pendingCanvasResize = false
         } catch (err) {
             if (sceneResized && this._sceneRenderer && Number.isSafeInteger(prevWidth) && prevWidth >= 1 && Number.isSafeInteger(prevHeight) && prevHeight >= 1) {
                 try {
@@ -2634,6 +2643,10 @@ export class CanvasRenderer {
                 const wasDisposed = this._isDisposed
                 this._isDisposed = false
                 try {
+                    if (this._pendingCanvasResize) {
+                        this._pendingCanvasResize = false
+                        this._onCanvasDimensionsChanged()
+                    }
                     return await this._compile(dsl, options)
                 } catch (error) {
                     if (wasDisposed && this._isLifecycleCurrent(generation) && !this._pipeline) {
@@ -5693,7 +5706,8 @@ export class CanvasRenderer {
             let paletteExpansion = null
 
             for (const [paramName, value] of Object.entries(stepParams)) {
-                if (paramName === '_skip') continue  // Skip internal flags
+                // A control without a default can leave an inherited size unset.
+                if (paramName === '_skip' || value === undefined) continue
 
                 const spec = Object.hasOwn(effectDef.globals, paramName) ? effectDef.globals[paramName] : null
                 if (!spec || typeof spec !== 'object' || spec.type === 'surface') continue

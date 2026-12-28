@@ -167,6 +167,8 @@ try {
     // addresses, compare as they come.
     assert.deepEqual(state.volume, webgl.volume, 'voxel samples match across backends');
     assert.deepEqual(state.geometry, webgl.geometry, 'geometry samples match across backends');
+    assert.deepEqual([state.frameWidth, state.frameHeight, state.frame.length],
+        [webgl.frameWidth, webgl.frameHeight, webgl.frame.length], 'output frame dimensions and channel counts match across backends');
     let differences = 0;
     for (let i = 0; i < state.frame.length; i++) if (state.frame[i] !== webgl.frame[i]) differences++;
     console.log('Frame channel differences:', differences);
