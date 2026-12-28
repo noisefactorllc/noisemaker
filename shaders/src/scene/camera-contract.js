@@ -217,7 +217,9 @@ export function injectVertexClipGLSL(source) {
     if (snippets.length === 0) return source
 
     const snippetBlock = snippets.join('\n')
-    const lines = source.split('\n')
+    // Keep separators in the odd slots so insertion preserves the original line endings.
+    const lineBreak = /(\r\n?|\n)/
+    const lines = source.split(lineBreak)
     let insertAt = 0
     let inBlockComment = false
     while (insertAt < lines.length) {
@@ -226,32 +228,41 @@ export function injectVertexClipGLSL(source) {
         const trimmedActive = active.trim()
         if (trimmedActive === '') {
             inBlockComment = nextInBlockComment
-            insertAt++
+            insertAt += 2
             continue
+        }
+        if (/^precision\s+/.test(trimmedActive) && /;\s*\S/.test(trimmedActive)) {
+            // The comment mask preserves offsets, including semicolons inside comments.
+            const masked = scanned.split(lineBreak)[insertAt]
+            const end = masked.match(/^(?:\s*precision\s+[^;]+;)+/)?.[0].length
+            if (end && masked.slice(end).trim()) {
+                lines[insertAt] = `${line.slice(0, end)}\n${snippetBlock}\n${line.slice(end)}`
+                return lines.join('')
+            }
         }
         if (GLSL_HEADER_DIRECTIVE_RE.test(trimmedActive)) {
             inBlockComment = nextInBlockComment
             const isDefine = GLSL_DEFINE_RE.test(trimmedActive)
-            insertAt++
+            insertAt += 2
             if (isDefine && !inBlockComment) {
-                let continued = line.replace(/\r$/, '').trimEnd().endsWith('\\')
+                let continued = line.trimEnd().endsWith('\\')
                 while (continued && insertAt < lines.length) {
                     const contLine = lines[insertAt]
                     inBlockComment = scanGlslHeaderLine(contLine, inBlockComment).inBlockComment
-                    continued = !inBlockComment && contLine.replace(/\r$/, '').trimEnd().endsWith('\\')
-                    insertAt++
+                    continued = !inBlockComment && contLine.trimEnd().endsWith('\\')
+                    insertAt += 2
                 }
             }
             continue
         }
         if (inBlockComment && closedAt >= 0) {
             lines[insertAt] = `${line.slice(0, closedAt)}\n${snippetBlock}\n${line.slice(closedAt)}`
-            return lines.join('\n')
+            return lines.join('')
         }
         break
     }
-    lines.splice(insertAt, 0, snippetBlock)
-    return lines.join('\n')
+    lines.splice(insertAt, 0, insertAt >= lines.length ? `\n${snippetBlock}` : `${snippetBlock}\n`)
+    return lines.join('')
 }
 
 /**

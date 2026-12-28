@@ -195,6 +195,19 @@ check('vertex-stage clip conversions keep GLSL and WGSL effect vertex stages fre
     assert.ok(injectVertexClipWGSL(wgslNestedThenReal).includes('fn nmClipFromGL('),
         'active call after nested WGSL block comment is still injected')
 
+    // Physical line breaks and a shared precision line must not put the definition after its call.
+    for (const eol of ['\r', '\r\n', '\n']) {
+        const header = ['#version 300 es', '// vertex', '#define SCALE \\', '  1.0', 'precision /* ; */ highp float;'].join(eol)
+        const main = 'void main() { gl_Position = nmClipFromGL(vec4(SCALE)); }'
+        for (const separator of [eol, ' ']) {
+            const result = injectVertexClipGLSL(header + separator + main)
+            assert.ok(result.startsWith(header))
+            const definition = result.indexOf('vec4 nmClipFromGL')
+            assert.ok(definition >= header.length && definition < result.indexOf(main), 'clip helper precedes its use')
+            assert.equal(injectVertexClipGLSL(result), result)
+        }
+    }
+
     // GLSL tracks multiple block-comment opens/closes on one header line.
     const glslMultiComment = '#version 300 es\n/* a */ /* b\nstill comment\n*/\nvoid main() { gl_Position = nmClipFromGL(vec4(0.0)); }\n'
     const injectedGlslMulti = injectVertexClipGLSL(glslMultiComment)
