@@ -60,4 +60,20 @@ for (const t of [Symbol('position'), Object.create(null)]) {
   assert.throws(() => samplePalette('blueSkies', t), RangeError)
 }
 
+try {
+  const valid = PALETTES.grayscale
+  const sparse = [1, 1, 1]
+  delete sparse[1]
+  for (const bad of [
+    { ...valid, amp: [] }, { ...valid, freq: [1, NaN, 1] },
+    { ...valid, offset: sparse }, { ...valid, phase: Array(3).fill(Number.MAX_VALUE) },
+    Object.create(valid), {}, null
+  ]) {
+    PALETTES.malformed = bad
+    assert.throws(() => samplePalette('malformed', 0.5), /Invalid palette malformed/)
+  }
+} finally {
+  delete PALETTES.malformed
+}
+
 console.log('Palette tests passed')

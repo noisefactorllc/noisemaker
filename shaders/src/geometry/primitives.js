@@ -53,7 +53,15 @@ export function createMeshGeometry(meshType, meshParams) {
 // ring's axis and half-turned on the wall that faces the hole.
 
 function finiteDimension(value, fallback) {
-  return (typeof value === 'number' && Number.isFinite(value)) ? value : fallback
+  return typeof value === 'number' && Number.isFinite(Math.fround(value)) ? value : fallback
+}
+
+// Scale both dimensions together only if their combined extent would
+// overflow the position buffer. Preserve the aspect ratio for normals.
+function fitDimensions(a, b, extent) {
+  if (Number.isFinite(Math.fround(extent))) return [a, b]
+  const scale = Math.max(Math.abs(a), Math.abs(b))
+  return [a / scale, b / scale]
 }
 
 function clampedCount(n, min, fallback, max = Number.POSITIVE_INFINITY) {
@@ -360,8 +368,9 @@ export function createTorus(options = {}) {
   const tubeIn = ownOption(options, 'tube', 0.4)
   const segmentsIn = ownOption(options, 'segments', 32)
   const tubeSegmentsIn = ownOption(options, 'tubeSegments', 16)
-  const radius = finiteDimension(radiusIn, 1)
-  const tube = finiteDimension(tubeIn, 0.4)
+  const r = Number.isFinite(radiusIn) ? radiusIn : 1
+  const t = Number.isFinite(tubeIn) ? tubeIn : 0.4
+  const [radius, tube] = fitDimensions(r, t, Math.abs(r) + Math.abs(t))
   const segments = segmentCount(segmentsIn, 32)
   const tubeSegments = segmentCount(tubeSegmentsIn, 16, MAX_PRIMITIVE_COUNTS.tubeSegments)
   const positions = []
@@ -466,8 +475,9 @@ export function createCone(options = {}) {
   const radiusIn = ownOption(options, 'radius', 1)
   const heightIn = ownOption(options, 'height', 2)
   const segmentsIn = ownOption(options, 'segments', 32)
-  const radius = finiteDimension(radiusIn, 1)
-  const height = finiteDimension(heightIn, 2)
+  const r = Number.isFinite(radiusIn) ? radiusIn : 1
+  const h = Number.isFinite(heightIn) ? heightIn : 2
+  const [radius, height] = fitDimensions(r, h, Math.max(Math.abs(r), Math.abs(h) / 2))
   const segments = segmentCount(segmentsIn, 32)
   const positions = []
   const normals = []
@@ -556,8 +566,9 @@ export function createCapsule(options = {}) {
   const heightIn = ownOption(options, 'height', 2)
   const segmentsIn = ownOption(options, 'segments', 32)
   const ringsIn = ownOption(options, 'rings', 8)
-  const radius = finiteDimension(radiusIn, 0.5)
-  const height = finiteDimension(heightIn, 2)
+  const r = Number.isFinite(radiusIn) ? radiusIn : 0.5
+  const h = Number.isFinite(heightIn) ? heightIn : 2
+  const [radius, height] = fitDimensions(r, h, Math.abs(r) + Math.max(0, h / 2 - r))
   const segments = segmentCount(segmentsIn, 32)
   // One ring per hemisphere is the minimum: fewer leaves no latitude band at
   // all, and row/rings divides by zero.

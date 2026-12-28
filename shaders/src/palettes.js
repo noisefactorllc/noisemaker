@@ -35,12 +35,21 @@ export function samplePalette(name, t) {
     throw new RangeError(`Palette sample position t must be a finite number, got ${formatValueSafely(t)}`)
   }
   const p = PALETTES[name]
+  for (const key of ['offset', 'amp', 'freq', 'phase']) {
+    const channels = p && Object.hasOwn(p, key) ? p[key] : null
+    if (!Array.isArray(channels) || channels.length !== 3 ||
+        ![0, 1, 2].every(i => Object.hasOwn(channels, i) && Number.isFinite(channels[i]))) {
+      throw new TypeError(`Invalid palette ${name}: expected three finite ${key} channels`)
+    }
+  }
   return [0, 1, 2].map(i => {
     let angle = TAU * (p.freq[i] * t * 0.875 + 0.0625 + p.phase[i])
     if (!Number.isFinite(angle)) {
       const frequency = p.freq[i] * 0.875
       angle = TAU * (frequency * (t % (1 / frequency)) + 0.0625 + p.phase[i])
     }
-    return p.offset[i] + p.amp[i] * Math.cos(angle)
+    const sample = p.offset[i] + p.amp[i] * Math.cos(angle)
+    if (!Number.isFinite(sample)) throw new RangeError(`Invalid palette ${name}: non-finite sample`)
+    return sample
   })
 }

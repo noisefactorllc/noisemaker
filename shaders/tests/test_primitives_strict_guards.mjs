@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Geometry } from '../src/geometry/geometry.js'
 import {
   createMeshGeometry,
   createSphere,
@@ -10,6 +11,29 @@ import {
   createCapsule,
   createIcosphere
 } from '../src/geometry/primitives.js'
+
+test('invalid indices cannot wrap or truncate to a valid vertex', () => {
+  const indices = [NaN, Infinity, 2 ** 32, 0.8, -(2 ** 32), 0]
+  for (const input of [indices, new Float64Array(indices)]) {
+    const geometry = new Geometry({ positions: [2, 4, 6], indices: input })
+    const { positionData } = geometry.toPackedTextures(indices.length, 1)
+    assert.deepEqual([...positionData.slice(0, -4)], Array(20).fill(0))
+    assert.deepEqual([...positionData.slice(-4)], [2, 4, 6, 1])
+  }
+})
+
+test('extreme primitive dimensions keep finite Float32 positions and unit normals', () => {
+  for (const build of [createSphere, createCylinder, createCapsule, createTorus, createCone, createIcosphere]) {
+    for (const extent of [3e38, Number.MAX_VALUE]) {
+      const mesh = build({ radius: extent, tube: extent, height: extent, segments: 5, tubeSegments: 4, rings: 2 })
+      assert.ok(mesh.positions.every(Number.isFinite), build.name)
+      assert.ok(mesh.indices.every(i => i < mesh.vertexCount))
+      for (let i = 0; i < mesh.normals.length; i += 3) {
+        assert.ok(Math.abs(Math.hypot(...mesh.normals.subarray(i, i + 3)) - 1) < 1e-5)
+      }
+    }
+  }
+})
 
 test('createMeshGeometry validates loaded-mesh descriptors and vertexCount', () => {
   for (const bad of [null, undefined, 'mesh0', 42, []]) {

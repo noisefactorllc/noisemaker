@@ -53,8 +53,8 @@ export function createMediaDimensions(input) {
         onInit() {
             if (!this || typeof this !== 'object') return
             if (!Object.hasOwn(this, 'state') || !isRecord(this.state)) this.state = {}
-            this.state.imageWidth = 1
-            this.state.imageHeight = 1
+            if (!Object.hasOwn(this.state, 'imageWidth')) this.state.imageWidth = 1
+            if (!Object.hasOwn(this.state, 'imageHeight')) this.state.imageHeight = 1
         },
         onUpdate() {
             const state = this && typeof this === 'object' && Object.hasOwn(this, 'state') && isRecord(this.state)

@@ -367,7 +367,9 @@ function viewportCoversOutputs(pass, textures) {
     if (vx !== 0 || vy !== 0) return false
     const widthSpec = ownProp(viewport, 'width') ?? ownProp(viewport, 'w')
     const heightSpec = ownProp(viewport, 'height') ?? ownProp(viewport, 'h')
-    if (widthSpec === undefined || heightSpec === undefined) return false
+    for (const extent of [widthSpec, heightSpec]) {
+        if (extent === undefined || (typeof extent === 'number' && (!Number.isFinite(extent) || extent <= 0))) return false
+    }
     const passOutputsMap = ownProp(pass, 'outputs')
     const passStorageMap = ownProp(pass, 'storageTextures')
     const outputs = [

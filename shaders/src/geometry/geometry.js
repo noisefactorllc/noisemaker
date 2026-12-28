@@ -43,10 +43,12 @@ function copyFloat32FromArray(input) {
   return out
 }
 
-function copyUint32FromArray(input) {
+function copyIndices(input) {
   const out = new Uint32Array(input.length)
   for (let i = 0; i < input.length; i++) {
-    out[i] = Object.hasOwn(input, i) ? input[i] : 0
+    const index = Object.hasOwn(input, i) ? input[i] : 0
+    // Keep invalid references out of bounds instead of wrapping to a real vertex.
+    out[i] = Number.isInteger(index) && index >= 0 && index <= 0xffffffff ? index : 0xffffffff
   }
   return out
 }
@@ -66,7 +68,8 @@ function toUint32Attribute(input, label) {
     throw new TypeError(`Geometry ${label} must be a numeric Array or TypedArray`)
   }
   if (input instanceof Uint32Array) return input
-  return Array.isArray(input) ? copyUint32FromArray(input) : new Uint32Array(input)
+  if (input instanceof Uint16Array || input instanceof Uint8Array) return new Uint32Array(input)
+  return copyIndices(input)
 }
 
 function padFloat32Attribute(input, expectedLength, label) {

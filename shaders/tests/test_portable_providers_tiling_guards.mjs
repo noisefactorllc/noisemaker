@@ -7,6 +7,31 @@ import { toPortablePackage, effectiveLoopLevel } from '../src/portable/definitio
 import { createCapabilityRegistry, setCapabilityUse } from '../src/portable/capabilities.js'
 import { instantiatePortableEffect } from '../src/portable/instantiate.js'
 
+test('media dimensions reported before initialization survive initialization', () => {
+    const hooks = createMediaDimensions({ uniforms: { size: 'imageSize' } })
+    const effect = {}
+    hooks.methods.setMediaDimensions.call(effect, 1080, 720)
+    hooks.onInit.call(effect)
+    assert.deepEqual(hooks.onUpdate.call(effect).imageSize, [1080, 720])
+    for (const bad of [0, -1, NaN, Infinity]) {
+        hooks.methods.setMediaDimensions.call(effect, bad, 480)
+        assert.deepEqual(hooks.onUpdate.call(effect).imageSize, [1, 480])
+    }
+})
+
+test('viewport dimensions cannot establish full coverage with an invalid extent', () => {
+    const restrictions = (width, height) => inferEffectTilingRestrictions({
+        textures: { work: { width, height } },
+        passes: [{ outputs: { out: 'work' }, viewport: { width, height } }],
+    })
+    for (const bad of [0, -1, Infinity, NaN]) {
+        assert.equal(restrictions(bad, 20).requiresNone, true)
+        assert.equal(restrictions(24, bad).requiresNone, true)
+    }
+    assert.equal(restrictions(24, 20).requiresNone, false)
+    assert.equal(restrictions('screen', '100%').requiresNone, false)
+})
+
 test('createMediaDimensions requires own uniforms/size and never mutates prototype state', () => {
     assert.throws(
         () => createMediaDimensions(Object.create({ uniforms: { size: 'u_size' } })),
