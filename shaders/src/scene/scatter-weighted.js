@@ -1,0 +1,203 @@
+import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
+import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
+import { mapFieldToInstances } from './instance-sample.js'
+import { hasOwnVec3Elements, ownOption } from './node.js'
+import { scatterBox } from './scatter.js'
+
+export const MAX_WEIGHT_CELLS = 1024 * 1024
+
+function scalar(value, min = -Infinity, max = Infinity) {
+  if (typeof value !== 'number' || !Number.isFinite(Math.fround(value)) || value < min || value > max) {
+    throw new RangeError('Invalid weighted scatter scalar')
+  }
+  return value
+}
+
+function integer(value, min = 1, max = Number.MAX_SAFE_INTEGER) {
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new RangeError('Invalid scatter integer')
+  return value
+}
+
+function vector(value, min) {
+  if (!hasOwnVec3Elements(value) || value.length !== 3) throw new TypeError('Expected an XYZ vector')
+  return [0, 1, 2].map(i => scalar(value[i], min))
+}
+
+function grid(source, volume, limit) {
+  const width = integer(ownOption(source, 'width'))
+  const height = integer(ownOption(source, 'height'))
+  const depth = integer(ownOption(source, 'depth', volume ? undefined : 1))
+  if (!volume && depth !== 1) throw new RangeError('Expected a 2D field')
+  const cells = width * height * depth
+  if (cells > limit) throw new RangeError('Scatter cell budget exceeded')
+  const channels = ownOption(source, 'channels', 1)
+  const data = ownOption(source, 'data')
+  if ((channels !== 1 && channels !== 4) || !(data instanceof Float32Array || data instanceof Uint8Array) ||
+      data.length !== cells * channels) throw new TypeError('Invalid scatter field buffer')
+  return { width, height, depth, channels, data, cells }
+}
+
+// Weights and surface heights share an input but only the weights are
+// thresholded and shaped. Diffuse color is sampled after placement.
+function distribution(field, channel, threshold, curve, power) {
+  const { cells, channels, data } = field
+  const values = new Float64Array(cells)
+  const ends = new Float64Array(cells)
+  const indices = new Uint32Array(cells)
+  const divisor = data instanceof Uint8Array ? 255 : 1
+  const component = ['r', 'g', 'b', 'a'].indexOf(channel)
+  let total = 0, size = 0
+  for (let i = 0; i < cells; i++) {
+    const k = i * channels
+    for (let j = 0; j < channels; j++) scalar(data[k + j])
+    const raw = channels === 1 ? data[k] : component >= 0 ? data[k + component]
+      : 0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2]
+    const value = raw / divisor
+    values[i] = value
+    if (value <= threshold) continue
+    const t = Math.min(1, value)
+    const weight = curve === 'power' ? value ** power : curve === 'smoothstep' ? t * t * (3 - 2 * t) : value
+    if (!Number.isFinite(weight) || !Number.isFinite(total + weight)) throw new RangeError('Nonfinite weight')
+    if (weight === 0) continue
+    total += weight
+    ends[size] = total
+    indices[size++] = i
+  }
+  return { values, ends, indices, total, size }
+}
+
+function select(table, target) {
+  let lo = 0, hi = table.size - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (target < table.ends[mid]) hi = mid
+    else lo = mid + 1
+  }
+  return table.indices[lo]
+}
+
+function unit(v) {
+  const length = Math.hypot(...v)
+  return v.map(n => n / length)
+}
+
+function slope(values, cell, index, stride, size, extent) {
+  if (!extent || size === 1) return 0
+  const lo = index ? 1 : 0
+  const hi = index < size - 1 ? 1 : 0
+  return (values[cell + hi * stride] - values[cell - lo * stride]) * size / ((lo + hi) * extent)
+}
+
+function coordinate(index, size, jitter, draw) {
+  const uv = Math.fround((index + 0.5 + jitter * (draw - 0.5)) / size)
+  // A rounded draw on the upper edge belongs to the next texel.
+  return Math.floor(uv * size) === index ? uv : Math.fround((index + 0.5) / size)
+}
+
+function place(rows, field, table, key, options) {
+  const { width, height, depth } = field
+  const { mode, extent, offset, jitter, heightScale, normalOffset } = options
+  for (const row of rows) {
+    const mass = randFrom(mix32(key ^ row.ordinal)) * table.total
+    const cell = select(table, mass)
+    const x = cell % width, y = Math.floor(cell / width) % height
+    const z = Math.floor(cell / (width * height))
+    const u = coordinate(x, width, jitter, row.position[0])
+    const v = coordinate(y, height, jitter, row.position[1])
+    const w = coordinate(z, depth, jitter, row.position[2])
+    const position = [(u - 0.5) * extent[0], (v - 0.5) * extent[1], 0]
+    if (mode === 'height') {
+      const dx = heightScale * slope(table.values, cell, x, 1, width, extent[0])
+      const dy = heightScale * slope(table.values, cell, y, width, height, extent[1])
+      row.normal.set(unit([-dx, -dy, 1]))
+      row.tangent.set(unit([1, 0, dx]))
+      position[2] = table.values[cell] * heightScale
+    } else if (mode === 'volume') {
+      position[2] = (w - 0.5) * extent[2]
+    }
+    row.position.set(position.map((p, i) => scalar(p + offset[i] + normalOffset * row.normal[i])))
+    row.uv = new Float32Array([u, v])
+    row.cell = cell
+  }
+}
+
+function empty(options, code, message) {
+  const diagnostics = ownOption(options, 'diagnostics')
+  if (diagnostics !== undefined) {
+    if (!Array.isArray(diagnostics)) throw new TypeError('Expected scatter diagnostics array')
+    diagnostics.push({ severity: 'warning', code, message })
+  }
+  return []
+}
+
+function disconnected(source) {
+  return source === null || source === 'none' ||
+    (ownOption(source, 'kind') === 'output' && ownOption(source, 'name') === 'none')
+}
+
+/**
+ * Create a caller-owned rebuild window. A source with an explicit integer
+ * revision can reuse the last CDF until the source or weight controls change.
+ * Advance revision after editing data in place. Unversioned calls rebuild.
+ * A missing source uses inheritedSource. An explicit none or null disconnects it.
+ */
+export function createWeightedScatter(limits = {}) {
+  const cap = integer(ownOption(limits, 'maxCells', MAX_WEIGHT_CELLS), 1, MAX_WEIGHT_CELLS)
+  let remaining = integer(ownOption(limits, 'maxRebuilds', 1))
+  let cache
+  return (options = {}) => {
+    const get = (key, fallback) => ownOption(options, key, fallback)
+    const mode = get('mode', 'mask')
+    const curve = get('curve', 'linear')
+    const channel = get('channel', 'r')
+    if (!['mask', 'height', 'volume'].includes(mode)) throw new RangeError('Invalid scatter mode')
+    if (!['linear', 'power', 'smoothstep'].includes(curve)) throw new RangeError('Invalid weight curve')
+    if (!['r', 'g', 'b', 'a', 'luma'].includes(channel)) throw new RangeError('Invalid weight channel')
+    const threshold = scalar(get('threshold', 0), 0)
+    const power = scalar(get('power', 2))
+    if (power <= 0) throw new RangeError('Invalid weight exponent')
+    const count = integer(get('count', 1), 0, MAX_INSTANCES_PER_SCENE)
+    const seed = integer(get('seed', 0), 0, 0xffffffff)
+    const occurrence = integer(get('occurrence', 0), 0)
+    const placement = {
+      mode, extent: vector(get('extent', [1, 1, 1]), 0), offset: vector(get('offset', [0, 0, 0])),
+      heightScale: scalar(get('heightScale', 1)), normalOffset: scalar(get('normalOffset', 0)),
+      jitter: scalar(get('jitter', 0), 0, 1)
+    }
+    const source = get('source', get('inheritedSource'))
+    if (source === undefined) return empty(options, 'missing-source', 'No scatter source was provided')
+    if (disconnected(source)) return empty(options, 'no-source', 'Scatter source is disconnected')
+    const field = grid(source, mode === 'volume', cap)
+    const revision = get('revision')
+    if (revision !== undefined) integer(revision, 0)
+    const params = [source, field.data, field.width, field.height, field.depth, field.channels,
+      revision, channel, curve, threshold, power]
+    const reuse = revision !== undefined && cache && params.every((value, i) => value === cache.params[i])
+    if (!reuse && !remaining) throw new RangeError('Scatter rebuild budget exhausted')
+    const table = reuse ? cache.table : distribution(field, channel, threshold, curve, power)
+    // Use the established scatter streams for per-cell jitter and transforms.
+    // A separate keyed draw chooses the cell, independent of all variations.
+    const rows = scatterBox({
+      count: table.size ? count : 0, seed, occurrence, extent: [1, 1, 1], center: [0.5, 0.5, 0.5],
+      appearanceSeed: get('appearanceSeed', seed), rotationSeed: get('rotationSeed', seed),
+      scale: get('scale', [1, 1, 1]), rotation: get('rotation', [0, 0, 0]),
+      scaleVariation: get('scaleVariation', 0), rotationVariation: get('rotationVariation', 0)
+    })
+    place(rows, field, table, drawU32(seed, joinKey('scatter', occurrence, 'weight')), placement)
+    const albedo = get('albedo')
+    const mapped = albedo === undefined || disconnected(albedo) ? rows : mapFieldToInstances(rows, grid(albedo, false, cap), {
+      baseColor: ['r', 'g', 'b']
+    })
+    if (!table.size) empty(options, 'zero-mass', 'Scatter source has no positive weight above threshold')
+    if (!reuse) {
+      remaining--
+      cache = revision === undefined ? undefined : { params, table }
+    }
+    return mapped
+  }
+}
+
+/** One-shot scatter. Rows increase along +Y, heights along +Z, slices along +Z. */
+export function scatterWeighted(options) {
+  return createWeightedScatter()(options)
+}
