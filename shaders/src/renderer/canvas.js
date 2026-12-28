@@ -703,7 +703,8 @@ export class CanvasRenderer {
         const newWidth = this._canvas.width
         const newHeight = this._canvas.height
 
-        // Only resize if dimensions actually changed from what we have
+        // A host can temporarily clear either canvas dimension between frames.
+        if (newWidth === 0 || newHeight === 0) return
         if (newWidth !== this._width || newHeight !== this._height) {
             this.resize(newWidth, newHeight)
         }

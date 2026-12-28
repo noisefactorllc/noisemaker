@@ -412,6 +412,24 @@ test('setLocale uses null-prototype catalogs, isolates prototype names, and canc
     }
 })
 
+test('CanvasRenderer ignores empty drawing buffers until both observed dimensions recover', () => {
+    const renderer = new CanvasRenderer({ width: 512, height: 256 })
+    const calls = []
+    renderer._pipeline = { resize: (w, h) => calls.push([w, h]) }
+    for (const [width, height] of [[0, 256], [0, 0], [640, 0]]) {
+        renderer._canvas = { width, height }
+        renderer._onCanvasDimensionsChanged()
+        assert.deepEqual([renderer._width, renderer._height], [512, 256])
+    }
+    assert.deepEqual(calls, [])
+
+    renderer._canvas.height = 480
+    renderer._onCanvasDimensionsChanged()
+    renderer._onCanvasDimensionsChanged()
+    assert.deepEqual(calls, [[640, 480]])
+    assert.deepEqual([renderer._width, renderer._height], [640, 480])
+})
+
 test('CanvasRenderer.resize validates positive integer dimensions and preserves prior state on failure', () => {
     const renderer = new CanvasRenderer({ width: 512, height: 512 })
     const sceneCalls = []
