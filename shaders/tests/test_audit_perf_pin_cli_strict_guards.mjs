@@ -182,6 +182,22 @@ test('audit-portable-migration.mjs keeps PAX entry headers null-prototype in ext
     }
 })
 
+test('compareCatalog rejects absent or empty snapshots for listed effects', () => {
+    const id = 'synth/noise'
+    const metadata = { [id]: { id } }
+    const exportKinds = [[id, 'instance']]
+    const baseline = { effectIds: [id], referenceEffectIds: [id], metadata, exportKinds }
+    const observed = { treeIds: [id], manifestIds: [id], metadata, exportKinds }
+    const context = { closed: true, commitOn: () => ({ published: true }) }
+    assert.deepEqual(compareCatalog(baseline, observed, context), [])
+    for (const missing of [null, {}, { [id]: null }, { [id]: {} }]) {
+        for (const [before, after] of [[missing, metadata], [metadata, missing], [missing, missing]]) {
+            const problems = compareCatalog({ ...baseline, metadata: before }, { ...observed, metadata: after }, context)
+            assert.ok(problems.some(problem => problem.includes(id) && problem.includes('metadata')))
+        }
+    }
+})
+
 test('audit-portable-migration.mjs validates compareCatalog awaiting, readPackageDir shapes/fs entries, pinTargets, caseVariants, perfBudget, and parseArgs', () => {
     const minimalBaseline = {
         sourceSha: 'a'.repeat(40),

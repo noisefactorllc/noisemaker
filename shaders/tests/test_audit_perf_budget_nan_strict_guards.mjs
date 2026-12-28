@@ -7,6 +7,16 @@ import {
     evaluatePerfBudgets,
 } from '../../scripts/audit-portable-migration.mjs'
 
+test('evaluatePerfBudgets reports each missing backend measurement', () => {
+    const budgets = { gpu: 'test', webgl2: { budgetMs: 2 }, webgpu: { budgetMs: 2 } }
+    for (const result of [{}, { webgl2: [1] }, { webgpu: [1] }]) {
+        const problems = evaluatePerfBudgets('synth/noise', result, budgets, budgets.gpu)
+        for (const backend of ['webgl2', 'webgpu']) {
+            assert.equal(problems.some(problem => problem.includes(backend)), !Object.hasOwn(result, backend))
+        }
+    }
+})
+
 test('audit-portable-migration.mjs rejects NaN/empty medians, invalid perfBudget policies, and non-finite/non-positive budgets', () => {
     assert.equal(median([3, 1, 2]), 2)
     assert.equal(median([1, 2, 3, 4]), 2.5)

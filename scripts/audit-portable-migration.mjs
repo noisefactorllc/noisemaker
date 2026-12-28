@@ -827,7 +827,11 @@ export function compareCatalog(baseline, observed, context) {
     const obsMetadata = ownProp(observed, 'metadata')
     const baseMetadata = ownProp(baseline, 'metadata')
     for (const id of isDenseArray(baselineEffectIds) ? baselineEffectIds : []) {
-        if (!isPlainObject(obsMetadata) || !Object.hasOwn(obsMetadata, id)) continue
+        const actual = ownProp(obsMetadata, id)
+        const expected = ownProp(baseMetadata, id)
+        if (!isPlainObject(actual) || !Object.keys(actual).length) {
+            problems.push(`${id}: missing or empty observed metadata`)
+        }
         if (awaiting.has(id)) {
             const replacement = ownProp(awaitingChecks, id)
             if (!ownProp(replacement, 'ok')) {
@@ -837,7 +841,12 @@ export function compareCatalog(baseline, observed, context) {
             }
             continue
         }
-        const found = firstDifference(obsMetadata[id], ownProp(baseMetadata, id))
+        if (!isPlainObject(expected) || !Object.keys(expected).length) {
+            problems.push(`${id}: missing or empty baseline metadata`)
+            continue
+        }
+        if (!isPlainObject(actual) || !Object.keys(actual).length) continue
+        const found = firstDifference(actual, expected)
         if (found) problems.push(`The metadata of ${id} differs from the baseline at ${found}`)
     }
     return problems
@@ -2042,6 +2051,9 @@ export function evaluatePerfBudgets(id, result, budgets, gpu) {
     if (!result || typeof result !== 'object' || Array.isArray(result)) {
         problems.push(`${id}: invalid measured performance result`)
         return problems
+    }
+    for (const name of ['webgl2', 'webgpu']) {
+        if (!Object.hasOwn(result, name)) problems.push(`${id}: missing ${name} measured medians`)
     }
     for (const [name, medians] of Object.entries(result)) {
         const budgetEntry = ownProp(budgets, name)
