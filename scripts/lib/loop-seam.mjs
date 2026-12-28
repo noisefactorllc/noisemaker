@@ -69,7 +69,13 @@ export function seamFrameTime(k, frames, warmupLoops) {
     if (warmupLoops + 1 > Math.floor(Number.MAX_SAFE_INTEGER / frames)) {
         throw new Error(`Frame count overflows safe integer range: (${warmupLoops} + 1) * ${frames}`)
     }
-    return k === (warmupLoops + 1) * frames ? 1 : (k % frames) / frames
+    const end = (warmupLoops + 1) * frames
+    if (k > end) throw new Error(`Invalid frame index: ${k}`)
+    return k === end ? 1 : (k % frames) / frames
+}
+
+export function seamTextureId(pass, name) {
+    return ownProp(pass.inputs, name) ?? `${name}_step_${pass.stepIndex}`
 }
 
 /** The frame indexes at phase 0 and at phase 1. */
@@ -482,6 +488,7 @@ async function setUpProgram({ baseUrl, backend, width, height, dsl, effects, mes
     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
     const { ProgramState } = await import(`${baseUrl}/demo/shaders/lib/program-state.js`)
     const { UIController } = await import(`${baseUrl}/demo/shaders/lib/demo-ui.js`)
+    const { seamTextureId } = await import(`${baseUrl}/scripts/lib/loop-seam.mjs`)
     const errors = []
     let adapterInfo = null
     if (navigator.gpu) {
@@ -553,12 +560,12 @@ async function setUpProgram({ baseUrl, backend, width, height, dsl, effects, mes
             ui._programState = state
             ui._textInputs = new Map([[pass.stepIndex, {
                 ...params, textContent: params.text, canvas: document.createElement('canvas'),
-                textureId: `textTex_step_${pass.stepIndex}`,
+                textureId: seamTextureId(pass, effect.externalTexture),
             }]])
             ui._renderTextToCanvas(pass.stepIndex)
             r.applyStepParameterValues({ [`step_${pass.stepIndex}`]: { textSize: state.getStepValues(`step_${pass.stepIndex}`).textSize } })
         } else if (effect?.externalTexture) {
-            const id = `${effect.externalTexture}_step_${pass.stepIndex}`
+            const id = seamTextureId(pass, effect.externalTexture)
             const upload = r.updateTextureFromSource(id, image, { flipY: false })
             if (!upload?.width) throw new Error(`Input upload failed: ${id}`)
             r.applyStepParameterValues({ [`step_${pass.stepIndex}`]: { imageSize: [upload.width, upload.height] } })

@@ -11,7 +11,24 @@ import {
     renderSeamFrames,
     seamFrames,
     seamFrameTime,
+    seamTextureId,
 } from '../../scripts/lib/loop-seam.mjs'
+
+test('seam texture uploads use the bound pass input before the generated step name', () => {
+    const inputs = { textTex: 'label', imageTex: 'source' }
+    const pass = { stepIndex: 4, inputs }
+    assert.equal(seamTextureId(pass, 'textTex'), 'label')
+    assert.equal(seamTextureId(pass, 'imageTex'), 'source')
+    assert.equal(seamTextureId(pass, 'other'), 'other_step_4')
+    assert.equal(seamTextureId({ stepIndex: 0 }, 'textTex'), 'textTex_step_0')
+})
+
+test('seamFrameTime includes the final endpoint and rejects later frames', () => {
+    assert.equal(seamFrameTime(60, 60, 1), 0)
+    assert.equal(seamFrameTime(120, 60, 1), 1)
+    assert.throws(() => seamFrameTime(121, 60, 1), /Invalid frame index/)
+    assert.throws(() => seamFrameTime(2, 1, 0), /Invalid frame index/)
+})
 
 test('seamFrameTime, seamFrames, and irregularSteps reject invalid frame counts and non-array steps', () => {
     assert.throws(() => seamFrameTime(0, 0, 0), /Invalid frame count/)

@@ -763,6 +763,7 @@ async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl, effects, 
     const { CanvasRenderer } = await import(`${baseUrl}/shaders/src/index.js`)
     const { ProgramState } = await import(`${baseUrl}/demo/shaders/lib/program-state.js`)
     const { UIController } = await import(`${baseUrl}/demo/shaders/lib/demo-ui.js`)
+    const { seamTextureId } = await import(`${baseUrl}/scripts/lib/loop-seam.mjs`)
     const errors = []
     let adapterInfo = null
     if (navigator.gpu) {
@@ -840,12 +841,12 @@ async function setUpNoiseProbe({ baseUrl, backend, width, height, dsl, effects, 
             ui._programState = state
             ui._textInputs = new Map([[pass.stepIndex, {
                 ...params, textContent: params.text, canvas: document.createElement('canvas'),
-                textureId: `textTex_step_${pass.stepIndex}`,
+                textureId: seamTextureId(pass, effect.externalTexture),
             }]])
             ui._renderTextToCanvas(pass.stepIndex)
             r.applyStepParameterValues({ [`step_${pass.stepIndex}`]: { textSize: state.getStepValues(`step_${pass.stepIndex}`).textSize } })
         } else if (effect?.externalTexture) {
-            const id = `${effect.externalTexture}_step_${pass.stepIndex}`
+            const id = seamTextureId(pass, effect.externalTexture)
             const upload = r.updateTextureFromSource(id, image, { flipY: false })
             if (!upload?.width) throw new Error(`Input upload failed: ${id}`)
             r.applyStepParameterValues({ [`step_${pass.stepIndex}`]: { imageSize: [upload.width, upload.height] } })
