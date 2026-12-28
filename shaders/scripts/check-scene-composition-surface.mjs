@@ -171,7 +171,7 @@ const FEATURE_SPECS = Object.freeze({
         sceneCalls: ['scatter'],
         grammar: ['ScatterCall'],
         nodeTypes: ['scatter'],
-        modules: ['scene/scatter.js', 'scene/scatter-weighted.js', 'scene/scatter-stream.js'],
+        modules: ['scene/scatter.js', 'scene/scatter-weighted.js', 'scene/scatter-stream.js', 'scene/scatter-birth.js'],
         fixtures: ['scatter-grid.dsl', 'scatter-ring.dsl', 'scatter-filter.dsl'],
         invalidFixtures: ['scatter-errors.dsl'],
         portAdaptations: [
@@ -368,6 +368,12 @@ export function parseSurfaceCheckArgs(argv = []) {
         }
     }
     if (!out.feature) throw new Error('--feature is required (e.g. --feature fog or --feature all)')
+    if (out.ports !== 'maintained' && !MAINTAINED_PORTS.includes(out.ports)) {
+        throw new Error(`Unknown port selector '${out.ports}' (known: ${MAINTAINED_PORTS.join(', ')}, maintained)`)
+    }
+    if (out.kits !== 'universal' && !UNIVERSAL_KITS.includes(out.kits)) {
+        throw new Error(`Unknown kit selector '${out.kits}' (known: ${UNIVERSAL_KITS.join(', ')}, universal)`)
+    }
     return out
 }
 
