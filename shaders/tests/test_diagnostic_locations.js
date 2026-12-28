@@ -184,6 +184,21 @@ test('carriage returns end line comments without changing diagnostic coordinates
     }
 })
 
+test('arrow lexing keeps regex delimiters and nested template text inside the expression', () => {
+    for (const expr of ['/[")]/.test(x)', '`a ${`b ), ${n}`} c`', 'x / y / 2', '(a ? /[)]/ : /[(]/)']) {
+        const [arrow, comma] = lex('() => ' + expr + ', next')
+        assert.equal(arrow.lexeme, expr)
+        assert.equal(comma.lexeme, ',')
+    }
+})
+
+test('hex colors require a token boundary and member dots tolerate comments', () => {
+    assert.throws(() => lex('#fffxyz'), SyntaxError)
+    assert.equal(lex('#fff,')[0].type, 'HEX')
+    assert.equal(lex('foo./*c*/o8')[3].type, lex('foo.o8')[2].type)
+    assert.throws(() => lex('/*c*/o8'), /out of range/)
+})
+
 test('carriage returns end arrow comments and ungrouped expressions', () => {
     const [arrow, next] = lex('() => (1 // x\r + 2)\rnoise()')
     assert.equal(arrow.lexeme, '(1 // x\r + 2)')

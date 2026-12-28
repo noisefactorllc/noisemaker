@@ -22,6 +22,112 @@ export const RESERVED_KEYWORDS = Object.freeze({
     subchain: 'SUBCHAIN'
 })
 
+// Walk the JavaScript expression once for both delimiter matching and draw checks.
+// With a diagnostic callback, a top-level delimiter belongs to the surrounding DSL.
+export function scanArrowSource(src, start, fail, visit) {
+    const identifier = /[$_\p{ID_Continue}]+/uy
+    const stack = []
+    let operand = true
+    let hasContent = false
+    let resumeTemplate = false
+    let j = start
+    const token = (value, nextOperand) => {
+        hasContent = true
+        visit?.(value, operand)
+        operand = nextOperand
+    }
+    while (j < src.length || resumeTemplate) {
+        const c = src[j]
+        if (!resumeTemplate) {
+            if (fail && !stack.length && (c === ',' || c === ';' || c === '\n' || c === '\r')) break
+            if (/\s/.test(c)) { j++; continue }
+            if (c === '/' && src[j + 1] === '/') {
+                if (fail && !stack.length) break
+                while (j < src.length && !/[\r\n\u2028\u2029]/.test(src[j])) j++
+                continue
+            }
+            if (c === '/' && src[j + 1] === '*') {
+                const end = src.indexOf('*/', j + 2)
+                if (end < 0) {
+                    fail?.('L003', 'Unterminated comment', j, src.length)
+                    break
+                }
+                j = end + 2
+                continue
+            }
+        }
+        if (resumeTemplate || c === '"' || c === "'" || c === '`') {
+            const offset = j
+            const quote = resumeTemplate ? '`' : src[j++]
+            if (!resumeTemplate) token(quote, false)
+            resumeTemplate = false
+            let interpolation = false
+            while (j < src.length && src[j] !== quote && (quote === '`' || src[j] !== '\n')) {
+                if (src[j] === '\\' && j + 1 < src.length) {
+                    j += src[j + 1] === '\r' && src[j + 2] === '\n' ? 3 : 2
+                } else if (quote === '`' && src[j] === '$' && src[j + 1] === '{') {
+                    stack.push({ open: '{', close: '}', offset: j + 1, template: true })
+                    interpolation = true
+                    token('{', true)
+                    j += 2
+                    break
+                } else j++
+            }
+            if (interpolation) continue
+            if (src[j] !== quote) {
+                fail?.('L002', 'Unterminated string literal', offset, j)
+                break
+            }
+            j++
+            operand = false
+            continue
+        }
+        if (operand && c === '/') {
+            let inClass = false
+            let end = j + 1
+            for (; end < src.length && !/[\r\n\u2028\u2029]/.test(src[end]); end++) {
+                if (src[end] === '\\') end++
+                else if (src[end] === '[') inClass = true
+                else if (src[end] === ']') inClass = false
+                else if (src[end] === '/' && !inClass) break
+            }
+            if (src[end] === '/') {
+                j = end + 1
+                while (j < src.length && /[a-z]/i.test(src[j])) j++
+                token('/', false)
+                continue
+            }
+        }
+        identifier.lastIndex = j
+        const word = identifier.exec(src)
+        if (word) {
+            token(word[0], /^(?:return|throw|case|typeof|void|delete|new|yield|await|in|instanceof)$/.test(word[0]))
+            j = identifier.lastIndex
+            continue
+        }
+        if (c === '(' || c === '[' || c === '{') {
+            stack.push({ open: c, close: c === '(' ? ')' : c === '[' ? ']' : '}', offset: j })
+            token(c, true)
+        } else if (c === ')' || c === ']' || c === '}') {
+            if (!stack.length && fail) break
+            const top = stack.pop()
+            if (top?.close !== c) fail?.('L001', "Mismatched '" + c + "' in arrow function", j, j + 1, top?.close)
+            resumeTemplate = Boolean(top?.template)
+            token(c, false)
+        } else if (c === '?' && src[j + 1] === '.') {
+            token('?.', false)
+            j++
+        } else if ((c === '+' || c === '-') && src[j + 1] === c) {
+            token(c + c, operand)
+            j++
+        } else token(c, c !== '.')
+        j++
+    }
+    const unclosed = stack.at(-1)
+    if (unclosed) fail?.('L001', "Unclosed '" + unclosed.open + "' in arrow function", unclosed.offset, src.length)
+    return { end: j, hasContent }
+}
+
 /**
  * Lexer for the live-coding DSL
  * Produces an array of tokens: {type, lexeme, line, col}
@@ -137,7 +243,9 @@ export function lex(src) {
             if (!isIdentifierPart(src[j])) {
                 const lexeme = src.slice(i, j)
                 const tokenType = ch === 'o' ? 'OUTPUT_REF' : 'SOURCE_REF'
-                const isMemberSegment = tokens[tokens.length - 1]?.type === 'DOT'
+                let previous = tokens.length - 1
+                while (tokens[previous]?.type === 'COMMENT') previous--
+                const isMemberSegment = tokens[previous]?.type === 'DOT'
                 if (tokenType === 'OUTPUT_REF' && !isMemberSegment && !/^o[0-7]$/.test(lexeme)) {
                     fail('L004', `Output surface reference '${lexeme}' is out of range; expected o0-o7 at line ${startLine} col ${startCol}`, i, j)
                 }
@@ -225,7 +333,7 @@ export function lex(src) {
             let j = i + 1
             while (j < src.length && /[0-9a-fA-F]/.test(src[j])) j++
             const len = j - i
-            if (len === 4 || len === 7 || len === 9) {
+            if ((len === 4 || len === 7 || len === 9) && !isIdentifierPart(src[j])) {
                 const lexeme = src.slice(i, j)
                 add('HEX', lexeme, startLine, startCol, j)
                 col += len
@@ -241,88 +349,18 @@ export function lex(src) {
             if (src[j] === '=' && src[j + 1] === '>') {
                 j += 2
                 while (j < src.length && (src[j] === ' ' || src[j] === '\t')) j++
-                let scanLine = startLine
-                let scanCol = startCol + (j - i)
-                const delims = []
-                const closeFor = { '(': ')', '[': ']', '{': '}' }
-                let hasContent = false
                 const exprStart = j
-                while (j < src.length) {
-                    const c = src[j]
-                    if (c === '/' && src[j + 1] === '/') {
-                        if (delims.length === 0) break
-                        while (j < src.length && src[j] !== '\n' && src[j] !== '\r') { j++; scanCol++ }
-                        continue
+                const { end, hasContent } = scanArrowSource(src, exprStart, (code, message, offset, to, expected) => {
+                    let scanLine = startLine
+                    let scanCol = startCol
+                    for (let k = i; k < offset; k++) {
+                        if (src[k] === '\n') { scanLine++; scanCol = 1 }
+                        else scanCol++
                     }
-                    if (c === '/' && src[j + 1] === '*') {
-                        const cStart = j
-                        const cLine = scanLine
-                        const cCol = scanCol
-                        j += 2
-                        scanCol += 2
-                        while (j < src.length && !(src[j] === '*' && src[j + 1] === '/')) {
-                            if (src[j] === '\n') { scanLine++; scanCol = 1 }
-                            else { scanCol++ }
-                            j++
-                        }
-                        if (j >= src.length) {
-                            fail('L003', `Unterminated comment at line ${cLine} col ${cCol}`, cStart, src.length)
-                        }
-                        j += 2
-                        scanCol += 2
-                        continue
-                    }
-                    if (c === '"' || c === '\'' || c === '`') {
-                        hasContent = true
-                        const quote = c
-                        const sStart = j
-                        const sLine = scanLine
-                        const sCol = scanCol
-                        j++
-                        scanCol++
-                        while (j < src.length && src[j] !== quote && (quote === '`' || src[j] !== '\n')) {
-                            if (src[j] === '\\' && j + 1 < src.length) {
-                                // A JavaScript line continuation can escape a CRLF pair.
-                                if (isCRLF(j + 1)) j++
-                                if (src[j + 1] === '\n') { scanLine++; scanCol = 1 }
-                                else { scanCol += 2 }
-                                j += 2
-                            } else {
-                                if (src[j] === '\n') { scanLine++; scanCol = 1 }
-                                else { scanCol++ }
-                                j++
-                            }
-                        }
-                        if (j >= src.length || (quote !== '`' && src[j] === '\n')) {
-                            fail('L002', `Unterminated string literal at line ${sLine} col ${sCol}`, sStart, j)
-                        }
-                        j++
-                        scanCol++
-                        continue
-                    }
-                    if (c === '(' || c === '[' || c === '{') {
-                        hasContent = true
-                        delims.push({ open: c, close: closeFor[c], offset: j, line: scanLine, col: scanCol })
-                    } else if (c === ')' || c === ']' || c === '}') {
-                        if (delims.length === 0) break
-                        const top = delims[delims.length - 1]
-                        if (top.close !== c) {
-                            fail('L001', `Mismatched '${c}' in arrow function at line ${scanLine} col ${scanCol} (expected '${top.close}')`, j, j + 1)
-                        }
-                        delims.pop()
-                    } else if (delims.length === 0 && (c === ',' || c === ';' || c === '\n' || c === '\r')) {
-                        break
-                    } else if (c !== ' ' && c !== '\t' && c !== '\r' && c !== '\n') {
-                        hasContent = true
-                    }
-                    if (c === '\n') { scanLine++; scanCol = 1 }
-                    else { scanCol++ }
-                    j++
-                }
-                if (delims.length > 0) {
-                    const unclosed = delims[delims.length - 1]
-                    fail('L001', `Unclosed '${unclosed.open}' in arrow function at line ${unclosed.line} col ${unclosed.col}`, unclosed.offset, src.length)
-                }
+                    const suffix = expected ? ` (expected '${expected}')` : ''
+                    fail(code, `${message} at line ${scanLine} col ${scanCol}${suffix}`, offset, to)
+                })
+                j = end
                 const expr = src.slice(exprStart, j).trim()
                 if (!hasContent || expr.length === 0) {
                     fail('L001', `Empty arrow function body at line ${startLine} col ${startCol}`, i, Math.max(j, i + 2))

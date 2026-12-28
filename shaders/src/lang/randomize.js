@@ -8,6 +8,7 @@
  * by the call's path inside the value. The source keeps the calls; only the
  * compiled program holds the results.
  */
+import { scanArrowSource } from './lexer.js'
 import {
     PIN_KEY,
     chanceFrom,
@@ -130,53 +131,18 @@ export function containsRandom(node, active = new Set()) {
  */
 export function sourceCallsRandom(src) {
     if (typeof src !== 'string') return false
-    // Comments and whitespace can separate a callee from its parentheses.
-    // Template text is literal, but each interpolation is code again.
-    const identifier = /[$_\p{ID_Continue}]+/uy
-    const interpolations = []
-    let quote = ''
+    const groups = []
     let member = false
     let random = false
-    for (let i = 0; i < src.length;) {
-        const ch = src[i++]
-        if (quote) {
-            if (ch === '\\') i++
-            else if (ch === quote) quote = ''
-            else if (quote === '`' && ch === '$' && src[i] === '{') {
-                interpolations.push(0)
-                quote = ''
-                i++
-            }
-            continue
-        }
-        if (/\s/.test(ch)) continue
-        if (ch === '/' && src[i] === '/') {
-            while (i < src.length && !/[\r\n\u2028\u2029]/.test(src[i])) i++
-            continue
-        }
-        if (ch === '/' && src[i] === '*') {
-            const end = src.indexOf('*/', i + 1)
-            if (end < 0) return false
-            i = end + 2
-            continue
-        }
-        if (random && ch === '(') return true
-        identifier.lastIndex = i - 1
-        const word = identifier.exec(src)
-        random = !member && word !== null && RANDOM_FUNCTIONS.has(word[0])
-        member = ch === '.'
-        if (word) i = identifier.lastIndex
-        else if (ch === '"' || ch === "'" || ch === '`') quote = ch
-        else if (interpolations.length) {
-            const top = interpolations.length - 1
-            if (ch === '{') interpolations[top]++
-            if (ch === '}' && interpolations[top]-- === 0) {
-                interpolations.pop()
-                quote = '`'
-            }
-        }
-    }
-    return false
+    let found = false
+    scanArrowSource(src, 0, null, (token, operand) => {
+        if (random && (token === '(' || token === '`')) found = true
+        if (token === '(') groups.push(operand)
+        if (token === ')') random = groups.pop() && random
+        else if (token !== '?.') random = !member && RANDOM_FUNCTIONS.has(token)
+        member = token === '.' || token === '?.'
+    })
+    return found
 }
 
 function numberOf(node, what) {

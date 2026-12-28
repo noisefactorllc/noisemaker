@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { compile } from '../shaders/src/lang/index.js'
+import { withOpsMap } from '../shaders/src/lang/ops.js'
+import { withStarterOps } from '../shaders/src/lang/validator.js'
 import { containsRandom, resolveRandom, sourceCallsRandom } from '../shaders/src/lang/randomize.js'
 
 test('arrow random detection ignores comments, literals and members but checks calls across comments', () => {
@@ -12,6 +15,21 @@ test('arrow random detection ignores comments, literals and members but checks c
     for (const source of ['rand/*c*/()', 'pick /*c*/ (1, 2)', 'chance // draw\n(0.1)',
         '`result: ${rand()}`', 'randInt(1, 2)', '`a ${{ x: `b ${rand()}` }.x}`']) {
         assert.equal(sourceCallsRandom(source), true, source)
+    }
+})
+
+test('arrow draws report S013 for optional, grouped and tagged callees', () => {
+    const op = { name: 'drawProbe', args: [{ name: 'v', type: 'float', default: 1 }] }
+    const codes = expr => withOpsMap({ 'synth.drawProbe': op }, () =>
+        withStarterOps(new Set(['synth.drawProbe']), () =>
+            compile('search synth\ndrawProbe(v: () => ' + expr + ').write(o0)\nrender(o0)')
+                .diagnostics.map(d => d.code)))
+    for (const expr of ['rand?.()', '(rand)()', '((pick))?.(1, 2)', 'rand`tag`',
+        '/["\']/.test(x) ? rand() : 0', 'n / rand()', '`outer ${`inner ${rand()}`}`']) {
+        assert.ok(codes(expr).includes('S013'), expr)
+    }
+    for (const expr of ['obj?.rand()', '(obj.rand)()', 'obj.rand`tag`', 'fn(rand)()', '/rand()/.test(x)', 'a / b']) {
+        assert.deepEqual(codes(expr), [], expr)
     }
 })
 
