@@ -98,11 +98,12 @@ precision highp float;
 in vec2 v_texCoord;
 uniform highp sampler2D u_texture;
 uniform float u_exposure;
+uniform vec4 u_sceneWindow;
 uniform float u_extendedColor;
 ${CURVES_GLSL}
 out vec4 fragColor;
 void main() {
-  vec3 hdr = texture(u_texture, v_texCoord).rgb * u_exposure;
+  vec3 hdr = texture(u_texture, u_sceneWindow.xy + v_texCoord * u_sceneWindow.zw).rgb * u_exposure;
   if (u_extendedColor > 0.5) {
     fragColor = vec4(nmEncodeSrgb(hdr), 1.0);
     return;
@@ -121,6 +122,7 @@ function tonemapPresentShaderWGSL() {
   return `struct TonemapUniforms {
   u_exposure: f32,
   u_extendedColor: f32,
+  u_sceneWindow: vec4f,
 }
 ${CURVES_WGSL}
 
@@ -135,7 +137,8 @@ struct VertexOutput {
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4f {
-  let hdr = textureSample(u_texture, u_sampler, input.v_texCoord).rgb * params.u_exposure;
+  let uv = params.u_sceneWindow.xy + input.v_texCoord * params.u_sceneWindow.zw;
+  let hdr = textureSample(u_texture, u_sampler, uv).rgb * params.u_exposure;
   if (params.u_extendedColor > 0.5) {
     return vec4f(nmEncodeSrgb(hdr), 1.0);
   }

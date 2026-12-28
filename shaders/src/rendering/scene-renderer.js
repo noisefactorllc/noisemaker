@@ -192,6 +192,8 @@ class MainView extends CameraNode {
    * @returns {Float32Array}
    */
   getProjectionMatrix() {
+    // Overscan changes only the work frustum, never the latched output view.
+    if (this.tile !== this.view.tile) return super.getProjectionMatrix(this.view.aspect)
     return this.view.matrices('webgl2', this.projection).projection
   }
 }
@@ -689,7 +691,7 @@ export class SceneRenderer {
       inputs: { u_texture: 'scene_lit_color' },
       outputs: { color: 'screen' },
       clear: true,
-      uniforms: { u_exposure: 1 }
+      uniforms: { u_exposure: 1, u_sceneWindow: [0, 0, 1, 1] }
     }
   }
 
@@ -809,10 +811,13 @@ export class SceneRenderer {
     if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
       throw new RangeError(`SceneRenderer resize dimensions must be positive safe integers, got ${formatDiagnosticValue(width)}x${formatDiagnosticValue(height)}`)
     }
-    if (this.gbufferConfig) this.gbufferConfig.resize(width, height)
     this._width = width
     this._height = height
+    this._resizeTargets(width, height)
+  }
 
+  _resizeTargets(width, height) {
+    if (this.gbufferConfig) this.gbufferConfig.resize(width, height)
     if (!this.backend || !this._initialized) return
 
     // Recreate textures at new size
@@ -938,6 +943,37 @@ export class SceneRenderer {
       view.latch(width, height, tileRegion, view.camera)
       if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
       else this._mainView.readFrom(view, sceneTree)
+    }
+    // Deformed silhouettes can occlude their neighbours across a tile edge.
+    // Rasterize a bounded margin for the screen-space passes, then crop only
+    // at presentation. Keep the same working size at edges to reuse targets.
+    const crop = this._presentPass.uniforms.u_sceneWindow
+    crop[0] = crop[1] = 0
+    crop[2] = crop[3] = 1
+    const tile = camera.tile
+    if (!cameraOverride && tile && ((settings.ssao ?? 1) > 0 || reflStrength > 0) &&
+        meshNodes.some(node => node.deform)) {
+      const { x, y, fullWidth, fullHeight } = tile
+      if ([x, y, fullWidth, fullHeight].every(Number.isSafeInteger) &&
+          x >= 0 && y >= 0 && x + width <= fullWidth && y + height <= fullHeight) {
+        const limit = this.backend.capabilities?.maxTextureSize ?? 4096
+        const margin = 64
+        const w = Math.max(width, Math.min(width + 2 * margin, fullWidth, limit))
+        const h = Math.max(height, Math.min(height + 2 * margin, fullHeight, limit))
+        const left = Math.max(0, Math.min(x - Math.floor((w - width) / 2), fullWidth - w))
+        const bottom = Math.max(0, Math.min(y - Math.floor((h - height) / 2), fullHeight - h))
+        // The deferred WGSL targets store the top row first.
+        crop[0] = (x - left) / w
+        crop[1] = (this._shaderLang === 'wgsl' ? bottom + h - y - height : y - bottom) / h
+        crop[2] = width / w
+        crop[3] = height / h
+        camera.tile = resolveTile({ offset: [left, bottom], fullResolution: [fullWidth, fullHeight] }, w, h)
+        width = w
+        height = h
+      }
+    }
+    if (this.gbufferConfig.width !== width || this.gbufferConfig.height !== height) {
+      this._resizeTargets(width, height)
     }
     // Probe, mirror and shadow views must see the same billboard as the main view.
     this.meshRenderer.billboardView = camera.getViewMatrix()
@@ -1424,6 +1460,8 @@ export class SceneRenderer {
       }
       this.backend.executePasses(passes, frameState)
     }
+    frameState.screenWidth = frameState.globalUniforms.u_resolution[0] = this._width
+    frameState.screenHeight = frameState.globalUniforms.u_resolution[1] = this._height
     present.outputs.color = target
     present.uniforms.u_exposure = settings.exposure ?? 1
     this.backend.executePass(present, frameState)
@@ -1803,8 +1841,9 @@ export class SceneRenderer {
       this.backend.destroyTexture(depth.id)
       this.backend.createTexture(depth.id, { ...textureSpec(depth, width, height, this._shaderLang, shadowed), ...usage })
     }
-    exchange(GBUF_TEXTURES, this._width, this._height)
-    exchange(PLANAR_GBUF_TEXTURES, this._width, this._height)
+    const { width, height } = this.gbufferConfig
+    exchange(GBUF_TEXTURES, width, height)
+    exchange(PLANAR_GBUF_TEXTURES, width, height)
     if (this._probeSize > 0) exchange(PROBE_GBUF_TEXTURES, this._probeSize, this._probeSize, PROBE_GBUF_USAGE)
     this._holdsShares = shadowed
   }

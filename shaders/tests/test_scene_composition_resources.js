@@ -203,6 +203,59 @@ test('geometry2 uploads complete outward triangles with matching normals, bounds
     meshes.dispose()
 })
 
+describe('Deformed tile exports', () => {
+    const source = readFileSync(new URL('./fixtures/scene-composition/deform-noise.dsl', import.meta.url), 'utf8')
+    for (const lang of ['glsl', 'wgsl']) {
+        test(lang + ' keeps the full-frame occluders and crops each pixel once', async () => {
+            const backend = createMockBackend(lang)
+            if (lang === 'wgsl') backend.device = {}
+            backend.uploadDataTexture = id => backend.textures.set(id, {})
+            backend.executePass = pass => backend.passes.push(pass)
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(128, 128)
+            const tree = SceneTree.fromIR(compileScene(compile(source)))
+            const draw = async region => {
+                backend.passes.length = 0
+                await renderer.render(tree, { elapsed: 0.25 }, 'scene_color', region)
+                return backend.passes.find(p => p.id === 'scene_ssao_pass').uniforms
+            }
+            const projection = Array.from((await draw(null)).u_viewProj)
+            const crop = () => backend.passes.at(-1).uniforms.u_sceneWindow
+            renderer.resize(64, 64)
+            const visits = new Uint8Array(128 * 128)
+            for (const offset of [[0, 0], [64, 0], [0, 64], [64, 64]]) {
+                const ao = await draw({ offset, fullResolution: [128, 128] })
+                assert.deepEqual(Array.from(ao.u_viewProj), projection)
+                assert.deepEqual(ao.u_tileOffset, [0, 0])
+                assert.equal(renderer.presentedView.tile.x, offset[0])
+                assert.equal(renderer.presentedView.tile.y, offset[1])
+                const [x, y, w, h] = crop()
+                for (let j = 0; j < 64; j++) {
+                    const row = lang === 'wgsl' ? 63 - j : j
+                    const v = (y + h * (row + 0.5) / 64) * 128
+                    const py = (lang === 'wgsl' ? 128 - v : v) - 0.5
+                    assert.equal(py, offset[1] + j)
+                    for (let i = 0; i < 64; i++) {
+                        const px = (x + w * (i + 0.5) / 64) * 128 - 0.5
+                        assert.equal(px, offset[0] + i)
+                        visits[py * 128 + px]++
+                    }
+                }
+            }
+            assert.ok(visits.every(n => n === 1))
+            const inner = await draw({ offset: [1024, 512], fullResolution: [8192, 4096] })
+            assert.ok(renderer.gbufferConfig.width > 64 && renderer.gbufferConfig.width <= 192)
+            assert.ok(renderer.gbufferConfig.height > 64 && renderer.gbufferConfig.height <= 192)
+            assert.equal(inner.u_tileOffset[0] + crop()[0] * renderer.gbufferConfig.width, 1024)
+            await draw(null)
+            assert.deepEqual(crop(), [0, 0, 1, 1])
+            assert.equal(renderer.gbufferConfig.width, 64)
+            assert.equal(renderer.gbufferConfig.height, 64)
+            renderer.dispose()
+        })
+    }
+})
+
 describe('Scene deformation', () => {
     const mesh = args => 'mesh("box").deform(' + args + ')'
     const copies = node => 'scatter(count: 2, ' + node + ')'
