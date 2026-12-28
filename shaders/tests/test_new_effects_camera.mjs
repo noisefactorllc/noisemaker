@@ -21,13 +21,19 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 process.env.SHADE_PROJECT_ROOT = root
 
 const CASES = [
+    { id: 'abstract/almostCopper', dsl: 'search abstract\nalmostCopper().write(o0)\nrender(o0)', expectCap: true },
+    { id: 'nano/abaloneFault', dsl: 'search nano\nabaloneFault().write(o0)\nrender(o0)', expectCap: true },
     { id: 'materials/mohair', dsl: 'search materials\nmohair().write(o0)\nrender(o0)', expectCap: true },
     { id: 'materials/abaloneLip', dsl: 'search materials\nabaloneLip().write(o0)\nrender(o0)', expectCap: true },
     { id: 'clouds/apertureAtMidnight', dsl: 'search clouds\napertureAtMidnight().write(o0)\nrender(o0)', expectCap: true },
     { id: 'fractals/aFieldOfSuns', dsl: 'search fractals\naFieldOfSuns().write(o0)\nrender(o0)', expectCap: true },
     { id: 'retro/aQuietQuake', dsl: 'search retro\naQuietQuake().write(o0)\nrender(o0)', expectCap: true },
     { id: 'scenery/aeolianFurnace', dsl: 'search scenery\naeolianFurnace().write(o0)\nrender(o0)', expectCap: true },
+    { id: 'tiles/abaloneSteps', dsl: 'search tiles\nabaloneSteps().write(o0)\nrender(o0)', expectCap: true },
     { id: 'tiles/corrugatedTiles', dsl: 'search tiles\ncorrugatedTiles().write(o0)\nrender(o0)', expectCap: true },
+    { id: 'vj/afterimageCourt', dsl: 'search vj\nafterimageCourt().write(o0)\nrender(o0)', expectCap: true },
+    { id: 'vj/endlessPrint', dsl: 'search vj, synth\nnoise(seed: 43, speed: 0).endlessPrint().write(o0)\nrender(o0)', expectCap: true },
+    { id: 'vj/parallaxInk', dsl: 'search vj, synth\nnoise(seed: 28, speed: 0).parallaxInk().write(o0)\nrender(o0)', expectCap: true },
     { id: 'vj/binaryReef', dsl: 'search vj\nbinaryReef().write(o0)\nrender(o0)', expectCap: true },
 ]
 
@@ -84,10 +90,10 @@ try {
             await r.loadManifest()
             await r.loadEffect('synth/solid')
             await r.loadEffect('synth/noise')
-            await r.loadEffect('abstract/almostCopper')
+            await r.loadEffect('filter/blur')
             const nonCamera = {
                 noise: usesProgramCamera(getEffect('synth/noise')),
-                almostCopper: usesProgramCamera(getEffect('abstract/almostCopper')),
+                blur: usesProgramCamera(getEffect('filter/blur')),
             }
 
             const readCam = () => ({ pos: [...r.camera.pos], target: [...r.camera.target], up: [...r.camera.up], fov: r.camera.fov, height: r.camera.height, near: r.camera.near, far: r.camera.far })
@@ -95,7 +101,7 @@ try {
                 let maxD = 0, changed = 0
                 for (let i = 0; i < a.length; i += 4) {
                     const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]))
-                    if (d > maxD) maxD = d
+                    maxD = Math.max(maxD, d, Math.abs(a[i + 3] - b[i + 3]))
                     if (d > 2) changed++
                 }
                 return { maxD, changed }
@@ -160,7 +166,7 @@ try {
         assert.deepEqual(errors, [], `${backend}: browser errors`)
         assert.equal(byBackend[backend].actualBackend, backend, `expected ${backend}`)
         assert.equal(byBackend[backend].nonCamera.noise, false, `${backend}: synth/noise must not use program camera`)
-        assert.equal(byBackend[backend].nonCamera.almostCopper, false, `${backend}: abstract/almostCopper must not use program camera`)
+        assert.equal(byBackend[backend].nonCamera.blur, false, `${backend}: filter/blur must not use program camera`)
         await page.close()
     }
 

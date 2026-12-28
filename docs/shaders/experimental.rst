@@ -8,16 +8,16 @@ Experimental Features
 
 These are new features that exist to seed the Noisemaker 2.x feature set. Node names, keywords, defaults, argument shapes, and rendered output may all change without a deprecation period. There is no flag to turn them on.
 
-Program camera for spatial VJ and Tiles effects
------------------------------------------------
+Program camera for Abstract, Nano, Tiles and VJ effects
+-------------------------------------------------------
 
 ``effects.spatialCamera``
 
-The program camera moves relative to the animated viewpoint of a spatial VJ or Tiles effect. At the default pose and field of view, the effect keeps its own framing and motion.
+The program camera projects flat designs and VJ filters onto a plane. For spatial effects, it moves relative to the animated viewpoint. The default camera preserves the original framing and motion.
 
-Current limits: Analytic reliefs constrain steep views to the range their surface intersections support. Screen-space filters and flat designs keep their image coordinates.
+Current limits: Projected images fade near the horizon. Analytic reliefs constrain steep views to the range their surface intersections support.
 
-See :ref:`Program camera for spatial VJ and Tiles effects <shader-language-camera>`.
+See :ref:`Program camera for Abstract, Nano, Tiles and VJ effects <shader-language-camera>`.
 
 The scene vocabulary
 --------------------

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
     defaultCapabilityRegistry,
@@ -73,6 +74,22 @@ test('usesProgramCamera reports true only for effects declaring noisemaker/progr
     Object.assign(catalogEffect, structuredClone(catalogComposed.fields))
     catalogComposed.attach(catalogEffect)
     assert.equal(usesProgramCamera(catalogEffect), true)
+})
+
+test('the prepared catalog marks plane and spatial effects for the program camera', async () => {
+    const manifest = JSON.parse(readFileSync(new URL('../effects/manifest.json', import.meta.url), 'utf8'))
+    for (const namespace of ['abstract', 'nano', 'tiles', 'vj']) {
+        const ids = Object.keys(manifest).filter(id => id.startsWith(namespace + '/'))
+        assert.ok(ids.length, `missing ${namespace} effects`)
+        for (const id of ids) {
+            const { default: effect } = await import(`../effects/${id}/definition.js`)
+            assert.equal(usesProgramCamera(effect), true, id)
+        }
+    }
+    for (const id of ['synth/noise', 'filter/blur']) {
+        const { default: effect } = await import(`../effects/${id}/definition.js`)
+        assert.equal(usesProgramCamera(effect), false, id)
+    }
 })
 
 test('usesProgramCamera guards non-objects, arrays, and prototype pollution, and works cross-realm via Symbol.for', () => {
