@@ -98,7 +98,7 @@ export function normalizePackagePath(path) {
 // file: each character in its simple upper case, as such a disk compares
 // names. A character whose upper case is several characters stays as it is,
 // so ß and ss stay distinct, while the long s folds to S.
-function foldCase(name) {
+export function foldCase(name) {
     let folded = ''
     for (const char of name) {
         const upper = char.toUpperCase()

@@ -9,7 +9,7 @@
 
 import { compareUtf8Bytes, sha256Hex, SHARED_DIRECTORY } from './includes.js'
 import {
-    archiveLimits, fileMapFromZip, isZipLink, loadPortablePackage,
+    archiveLimits, fileMapFromZip, foldCase, isZipLink, loadPortablePackage,
     normalizePackagePath, overlappingZipEntry, packageFiles,
 } from './package.js'
 
@@ -127,17 +127,23 @@ function parseSemver(version) {
     const match = SEMVER.exec(version)
     if (!match) return null
     return {
-        major: Number(match[1]),
-        minor: Number(match[2]),
-        patch: Number(match[3]),
+        major: match[1],
+        minor: match[2],
+        patch: match[3],
         prerelease: match[4] ? match[4].split('.') : null,
     }
 }
 
+// Numeric identifiers have no leading zeros. Compare their decimal
+// digits directly so a long version never rounds or overflows.
+function compareDigits(a, b) {
+    return a.length - b.length || (a === b ? 0 : a < b ? -1 : 1)
+}
+
 function compareSemverCore(a, b) {
-    if (a.major !== b.major) return a.major - b.major
-    if (a.minor !== b.minor) return a.minor - b.minor
-    if (a.patch !== b.patch) return a.patch - b.patch
+    if (a.major !== b.major) return compareDigits(a.major, b.major)
+    if (a.minor !== b.minor) return compareDigits(a.minor, b.minor)
+    if (a.patch !== b.patch) return compareDigits(a.patch, b.patch)
     if (!a.prerelease && !b.prerelease) return 0
     if (!a.prerelease) return 1
     if (!b.prerelease) return -1
@@ -150,7 +156,7 @@ function compareSemverCore(a, b) {
         if (pa === pb) continue
         const na = /^\d+$/.test(pa)
         const nb = /^\d+$/.test(pb)
-        if (na && nb) return Number(pa) - Number(pb)
+        if (na && nb) return compareDigits(pa, pb)
         if (na) return -1
         if (nb) return 1
         return pa < pb ? -1 : 1
@@ -182,24 +188,21 @@ function validateEngine(engine, label = 'workspace.engine') {
         `${label}.noisemaker must be a release version MAJOR.MINOR.PATCH[-prerelease]`)
 }
 
-function hasUnsafePathChar(path) {
-    for (let i = 0; i < path.length; i++) {
-        const code = path.charCodeAt(i)
-        if (code <= 0x1f || code === 0x7f || code === 0x5c || code === 0x3a) return true
-    }
-    return false
-}
-
 function safeFilePath(path, label) {
-    fail(path.length > 0 && !hasUnsafePathChar(path)
-        && path.split('/').every(part => part && !['.', '..', '__proto__', 'prototype', 'constructor'].includes(part)),
+    const normalized = normalizePackagePath(path)
+    fail(normalized !== null && normalized === path.normalize('NFC')
+        && path.split('/').every(part => !['__proto__', 'prototype', 'constructor'].includes(part)),
     `${label} has an unsafe path`)
+    return normalized
 }
 
 function fileMap(files, label) {
     record(files, label)
+    const seen = new Set()
     for (const [path, file] of Object.entries(files)) {
-        safeFilePath(path, label)
+        const folded = foldCase(safeFilePath(path, label))
+        fail(!seen.has(folded), `${label} has a duplicate path: ${path}`)
+        seen.add(folded)
         shape(file, ['encoding', 'data'], `${label}/${path}`)
         // Binary files, images included, stay raw bytes.
         fail(file.encoding === 'utf8' || file.encoding === 'binary', `${label}/${path} encoding must be utf8 or binary`)

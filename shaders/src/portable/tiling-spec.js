@@ -136,7 +136,7 @@ export function validateSamplingRadius(spec, globals = null, basePath = 'samplin
                 path: `${basePath}.param`,
                 message: `${basePath}.param must be a non-empty parameter name`
             })
-        } else if (isRecord(globals) && !Object.prototype.hasOwnProperty.call(globals, spec.param)) {
+        } else if (!isRecord(globals) || !Object.prototype.hasOwnProperty.call(globals, spec.param)) {
             diagnostics.push({
                 code: 'unknown-binding',
                 path: `${basePath}.param`,

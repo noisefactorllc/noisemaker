@@ -4,7 +4,7 @@ import test from 'node:test'
 import { EditHistory } from '../src/renderer/edit-history.js'
 import { createPointView } from '../src/renderer/point-view.js'
 import { validateSamplingRadius } from '../src/portable/tiling-spec.js'
-import { validateDeclaredIncludes } from '../src/portable/includes.js'
+import { resolveStageIncludes, validateDeclaredIncludes } from '../src/portable/includes.js'
 
 function withArrayPrototypePollution(index, value, fn) {
     Object.defineProperty(Array.prototype, index, {
@@ -112,6 +112,30 @@ test('createPointView rejects array pipeline/resource and ignores inherited or s
             /Select one pointsBillboardRender consumer step/
         )
     })
+})
+
+test('sampling radius needs a declared binding even when globals are omitted', () => {
+    assert.equal(validateSamplingRadius({ param: 'radius' })[0]?.code, 'unknown-binding')
+    assert.deepEqual(validateSamplingRadius({ param: 'radius' }, { radius: {} }), [])
+})
+
+test('stage includes report unterminated comments in stages and shared files', () => {
+    for (const language of ['glsl', 'wgsl']) {
+        const stagePath = 'stage.' + language
+        const file = 'shared/common.' + language
+        const open = language === 'wgsl' ? '/* outer /* inner */' : '/* open'
+        const source = '// /* ignored\n' + open
+        const direct = resolveStageIncludes({ stagePath, source, language })
+        assert.equal(direct.diagnostics[0]?.code, 'unterminated-comment')
+        assert.equal(direct.diagnostics[0]?.path, stagePath)
+        const nested = resolveStageIncludes({
+            stagePath, language, source: '#include "' + file + '"',
+            declaredIncludes: [file], fileMap: new Map([[file, new TextEncoder().encode(source)]])
+        })
+        assert.equal(nested.diagnostics[0]?.code, 'unterminated-comment')
+        assert.equal(nested.diagnostics[0]?.path, file)
+        assert.deepEqual(resolveStageIncludes({ stagePath, source: source + ' */', language }).diagnostics, [])
+    }
 })
 
 test('validateSamplingRadius ignores inherited fields and rejects sparse combine arrays under prototype pollution', () => {

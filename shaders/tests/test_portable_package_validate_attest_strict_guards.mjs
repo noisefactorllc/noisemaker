@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { packWorkspace } from '../src/portable/workspace.js'
+import { compareEngineVersion, packWorkspace } from '../src/portable/workspace.js'
 import { fileMapFromZip } from '../src/portable/package.js'
 import * as packagePortableMod from '../../scripts/package-portable.mjs'
 const {
@@ -23,6 +23,30 @@ import {
     validatePortable,
 } from '../../scripts/validate-portable.mjs'
 import { attestPortableCatalog } from '../../scripts/attest-portable-catalog.mjs'
+
+test('workspace engine comparisons keep arbitrarily long numeric identifiers ordered', () => {
+    const digits = '9'.repeat(320)
+    for (const prefix of ['2.0.', '2.0.0-pre.']) {
+        const earlier = prefix + digits
+        const later = prefix + '1' + digits
+        assert.equal(compareEngineVersion(earlier, later).ok, false)
+        assert.equal(compareEngineVersion(later, earlier).ok, true)
+    }
+    assert.equal(compareEngineVersion(digits + '.0.0', '1' + digits + '.0.0').ok, false)
+})
+
+test('workspace files reject device names and paths that collide on disk', () => {
+    const file = { encoding: 'utf8', data: 'text' }
+    const pack = assets => packWorkspace({
+        format: 'noisefactor-workspace', version: 2, id: 'paths', revision: 0, engine: { noisemaker: '2.0.0' },
+        effects: [], assets, composition: { dsl: 'search synth\nnoise().write(o0)\nrender(o0)', effectIds: [] }
+    })
+    assert.doesNotThrow(() => pack({ 'safe/auxiliary.txt': file }))
+    for (const path of ['con', 'dir/NUL.txt', 'aux./a', 'a<bc>', 'final.', 'nested /file', 'lpt3.log']) {
+        assert.throws(() => pack({ [path]: file }), /unsafe path/, path)
+    }
+    assert.throws(() => pack({ 'dir/Name': file, 'dir/name': file }), /duplicate path/i)
+})
 
 test('package-portable.mjs explicitly rejects NUL bytes in dir and output paths', () => {
     assert.throws(() => collectionPackage('/tmp/dir\0bad', '/tmp/out'), /without NUL bytes/i)

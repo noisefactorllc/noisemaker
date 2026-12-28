@@ -167,12 +167,12 @@ export function validateDeclaredIncludes(includes, diagnostics) {
  * view with full multi-line block-comment and line-comment tracking.
  */
 function scanPhysicalLines(source, options = {}) {
-    if (typeof source !== 'string') return []
     const rawNested = ownProp(options, 'nestedBlockComments')
     const nestedBlockComments = rawNested === undefined ? false : rawNested
     const lines = []
     let pos = 0
     let blockCommentDepth = 0
+    let blockStart = 0
     let lineNumber = 0
     while (pos < source.length) {
         lineNumber += 1
@@ -211,6 +211,7 @@ function scanPhysicalLines(source, options = {}) {
                 continue
             }
             if (!inString && body[i] === '/' && body[i + 1] === '*') {
+                blockStart = lineNumber
                 blockCommentDepth = 1
                 i += 2
                 continue
@@ -232,7 +233,7 @@ function scanPhysicalLines(source, options = {}) {
 
         lines.push({ lineNumber, body, eol, active })
     }
-    return lines
+    return { lines, unclosedLine: blockCommentDepth ? blockStart : 0 }
 }
 
 /**
@@ -245,7 +246,7 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
     if (typeof source !== 'string') {
         return { lines: [], directives: [], diagnostics: [] }
     }
-    const lines = scanPhysicalLines(source, { nestedBlockComments: language === 'wgsl' })
+    const { lines, unclosedLine } = scanPhysicalLines(source, { nestedBlockComments: language === 'wgsl' })
     const directives = []
     const diagnostics = []
 
@@ -312,6 +313,13 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
         directives.push({ lineNumber: line.lineNumber, target, eol: line.eol })
     }
 
+    if (unclosedLine) {
+        diagnostics.push(diagnostic(
+            'unterminated-comment',
+            stagePath,
+            `${stagePath}:${unclosedLine}: unterminated block comment`,
+        ))
+    }
     return { lines, directives, diagnostics }
 }
 
