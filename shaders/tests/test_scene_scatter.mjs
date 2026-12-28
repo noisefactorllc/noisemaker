@@ -4,6 +4,7 @@ import {
   scatterGrid, scatterCloud, scatterClusters, scatterRing, scatterSpiral,
   scatterPath, scatterBox, scatterSphere, scatterShell, scatterMeshSurface
 } from '../src/scene/scatter.js'
+import { buildPathFrames, samplePathAt } from '../src/scene/path-frame.js'
 import { MAX_INSTANCES_PER_SCENE } from '../src/rendering/mesh-instancing.js'
 
 const origin = [0, 0, 0]
@@ -124,6 +125,44 @@ test('path samples by distance, including closed joins, cusps and repeated point
   check(scatterPath({ points: [origin, origin], count: 4 }), 4)
   const square = [origin, [1, 0, 0], [1, 1, 0], [0, 1, 0]]
   assert.deepEqual(xyz(scatterPath({ points: square, count: 4, closed: true })), square)
+})
+
+test('path scatter follows the ribbon frame through bends, reversals and closed seams', () => {
+  const x = [1, 0, 0]
+  for (const { points, closed = false } of [
+    { points: [origin, x, x, [1, 0, 3], [1, 2, 3]] },
+    { points: [origin, x, origin, [-2, 0, 0]] },
+    { points: [origin, x, [2, 2, -1], [0, 3, 2], [-1, 0, 1], origin], closed: true }
+  ]) {
+    const path = buildPathFrames(points, { closed })
+    const count = closed ? 32 : 33
+    const samples = scatterPath({ points, closed, count })
+    check(samples, count)
+    for (const [i, sample] of samples.entries()) {
+      const frame = samplePathAt(path, i / 32)
+      assert.deepEqual(sample.position, frame.position)
+      assert.deepEqual(sample.tangent, frame.tangent)
+      assert.deepEqual(sample.normal, frame.normal)
+    }
+  }
+})
+
+test('path scatter preserves seeded jitter across the seam and the zero-length fallback', () => {
+  const points = [origin, [2, 0, 0], [2, 2, 0], [0, 2, 0]]
+  const options = { points, count: 4, seed: 13, occurrence: 7, jitter: 0.6 }
+  const rest = [[2, 0.21717488765716553, 0], [1.8604881763458252, 2, 0], [0.3695433735847473, 2, 0]]
+  assert.deepEqual(xyz(scatterPath(options)), [origin, ...rest])
+  assert.deepEqual(xyz(scatterPath({ ...options, closed: true })), [[0, 0.36269739270210266, 0], ...rest])
+  const point = [3, -2, 1]
+  for (const path of [[], [point], [point, point]]) {
+    const samples = scatterPath({ ...options, points: path, closed: true })
+    check(samples, options.count)
+    for (const sample of samples) {
+      assert.deepEqual([...sample.position], path[0] ?? origin)
+      assert.deepEqual([...sample.tangent], [1, 0, 0])
+      assert.deepEqual([...sample.normal], [0, 0, 1])
+    }
+  }
 })
 
 test('mesh selection uses transformed area, skips degenerate faces and offsets along normals', () => {

@@ -1,6 +1,7 @@
 import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
 import { hasOwnVec3Elements, isVectorLike } from './node.js'
+import { buildPathFrames, samplePathAt } from './path-frame.js'
 
 const ZERO = [0, 0, 0]
 const ONE = [1, 1, 1]
@@ -172,7 +173,7 @@ export function scatterSpiral(options = {}) {
   })
 }
 
-// Both polyline length and triangle area are positive cumulative weights.
+// Choose the first face whose cumulative area exceeds the draw.
 function select(items, value) {
   let low = 0, high = items.length - 1
   while (low < high) {
@@ -186,23 +187,10 @@ function select(items, value) {
 export function scatterPath(options = {}) {
   const points = Array.from(options.points ?? [], p => vector(p))
   const closed = options.closed === true
-  const segments = []
-  let total = 0
-  for (let i = 1; i < points.length + Number(closed); i++) {
-    const start = points[i - 1]
-    const delta = points[i % points.length].map((v, k) => v - start[k])
-    const length = Math.hypot(...delta)
-    if (!length) continue
-    const tangent = unit(delta)
-    segments.push({ start, tangent, normal: perpendicular(tangent), begin: total, end: total + length })
-    total += length
-  }
-  return curve(options, closed, u => {
-    if (!segments.length) return { position: points[0] ?? ZERO }
-    const distance = u * total
-    const { start, tangent, normal, begin } = select(segments, distance)
-    return { position: start.map((v, k) => v + tangent[k] * (distance - begin)), tangent, normal }
-  })
+  const path = points.length ? buildPathFrames(points, { closed }) : null
+  return curve(options, closed, u => path?.length
+    ? samplePathAt(path, u)
+    : { position: points[0] ?? ZERO })
 }
 
 function spherical(options, shell) {
