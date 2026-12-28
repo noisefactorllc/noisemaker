@@ -34,6 +34,7 @@ export function trackHandles(backend) {
     if (device !== undefined && device !== null && !isRecord(device)) {
         throw new TypeError('trackHandles backend.device must be an object')
     }
+    if (gl && device) throw new TypeError('trackHandles requires exactly one of backend.gl and backend.device')
     if (!gl && !device) {
         throw new TypeError('trackHandles requires backend.gl or backend.device')
     }
@@ -76,7 +77,7 @@ export function trackHandles(backend) {
                 if (handle) add(handle, 0)
                 return handle
             }
-            gl['delete' + type] = handle => { remove(handle); destroy(handle) }
+            gl['delete' + type] = handle => { destroy(handle); remove(handle) }
         }
         const fence = gl.fenceSync.bind(gl), deleteSync = gl.deleteSync.bind(gl)
         gl.fenceSync = (...args) => {
@@ -84,7 +85,7 @@ export function trackHandles(backend) {
             if (sync) add(sync, 0)
             return sync
         }
-        gl.deleteSync = sync => { remove(sync); deleteSync(sync) }
+        gl.deleteSync = sync => { deleteSync(sync); remove(sync) }
         const bufferData = gl.bufferData.bind(gl)
         gl.bufferData = (target, size, ...args) => {
             bufferData(target, size, ...args)
@@ -133,7 +134,7 @@ export function trackHandles(backend) {
                 check(size > 0, 'unexpected WebGPU allocation')
                 add(handle, size)
                 const destroy = handle.destroy.bind(handle)
-                handle.destroy = () => { remove(handle); destroy() }
+                handle.destroy = () => { destroy(); remove(handle) }
                 return handle
             }
         }

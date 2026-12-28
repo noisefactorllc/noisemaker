@@ -115,15 +115,20 @@ export async function loadUpstreamProjection(effectDir) {
 }
 
 function deepEqual(a, b) {
-    if (a === b) return true
+    if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return true
     if (Array.isArray(a) && Array.isArray(b)) {
-        return a.length === b.length && a.every((v, i) => deepEqual(v, b[i]))
+        if (a.length !== b.length) return false
+        for (let i = 0; i < a.length; i++) {
+            if (Object.hasOwn(a, i) !== Object.hasOwn(b, i)) return false
+            if (Object.hasOwn(a, i) && !deepEqual(a[i], b[i])) return false
+        }
+        return true
     }
     if (a && b && typeof a === 'object' && typeof b === 'object'
         && !Array.isArray(a) && !Array.isArray(b)) {
         const ka = Object.keys(a)
         const kb = Object.keys(b)
-        return ka.length === kb.length && ka.every(k => deepEqual(a[k], b[k]))
+        return ka.length === kb.length && ka.every(k => Object.hasOwn(b, k) && deepEqual(a[k], b[k]))
     }
     return false
 }
@@ -146,7 +151,7 @@ const UPSTREAM_META_KEYS = new Set(['format', 'effectDir'])
 export function auditSchemaLoss(schema, upstream) {
     // A key the projection carries as undefined is a value it could not read
     // (Shade marks the definition partial), so it counts as dropped.
-    const has = (obj, key) => obj[key] !== undefined
+    const has = (obj, key) => obj != null && Object.hasOwn(obj, key) && obj[key] !== undefined
     const droppedTopLevelFields = []
     const droppedGlobals = []
     const droppedGlobalFields = []
@@ -166,7 +171,7 @@ export function auditSchemaLoss(schema, upstream) {
         }
     }
 
-    const upGlobals = upstream.globals || {}
+    const upGlobals = has(upstream, 'globals') ? upstream.globals : {}
     for (const [name, spec] of Object.entries(schema.globals || {})) {
         if (!has(upGlobals, name)) {
             droppedGlobals.push(name)
@@ -181,16 +186,15 @@ export function auditSchemaLoss(schema, upstream) {
         }
     }
 
-    const upPasses = upstream.passes || []
+    const upPasses = has(upstream, 'passes') && Array.isArray(upstream.passes) ? upstream.passes : []
     const schemaPasses = schema.passes || []
     // Definitions that build passes at run time (spreads, flatMap) have more
     // live passes than the static projection can read, so the counts can
     // disagree. Report that as a count mismatch and compare only the aligned
     // prefix.
-    const aligned = schemaPasses.length === upPasses.length
     schemaPasses.forEach((pass, index) => {
-        const up = upPasses[index]
-        if (!up || !aligned) {
+        const up = has(upPasses, index) ? upPasses[index] : null
+        if (!up) {
             truncatedPasses.push({ index, droppedFields: Object.keys(pass) })
             return
         }

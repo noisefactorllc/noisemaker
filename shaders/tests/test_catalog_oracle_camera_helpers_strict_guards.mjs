@@ -95,6 +95,17 @@ test('gaussian-oracle strict guards reject zero quaternions, wrong-length tuples
     }
 })
 
+test('collection camera checks each shader language and split stage', async () => {
+    for (const key of ['wgsl', 'vertex', 'fragment']) {
+        const renderer = { camera: { toJSON: () => ({}) } }
+        const data = { definition: { capabilities: [{ id: 'noisemaker/program-camera', version: 1 }] },
+            shaders: { main: { [key]: 'viewMatrix' } } }
+        let frames = 0
+        await checkCollectionCamera(renderer, data, new Uint8Array([0]), async () => new Uint8Array([++frames === 3 ? 0 : 1]))
+        assert.equal(frames, 3)
+    }
+})
+
 test('collection-camera strict guards reject malformed inputs and empty, truncated, or NaN frames', async () => {
     await assert.rejects(() => checkCollectionCamera(null, {}, new Uint8Array(4), async () => new Uint8Array(4)), /renderer/i)
     await assert.rejects(() => checkCollectionCamera({ camera: { toJSON: () => ({}) } }, null, new Uint8Array(4), async () => new Uint8Array(4)), /data/i)

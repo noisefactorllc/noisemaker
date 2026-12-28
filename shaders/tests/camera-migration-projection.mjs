@@ -165,7 +165,10 @@ function unitAt(node, lets, s, seen = new Set()) {
         throw new TypeError('cannot evaluate invalid expression node')
     }
     if (node.type === 'Number') return node.value
-    if (node.type === 'Unary') return -unitAt(node.arg, lets, s, seen)
+    if (node.type === 'Unary') {
+        const value = unitAt(node.arg, lets, s, seen)
+        return node.op === '+' ? value : -value
+    }
     if (node.type === 'Ident' && lets.has(node.name)) {
         if (seen.has(node.name)) {
             throw new RangeError(`cyclic let binding: ${node.name}`)
@@ -186,7 +189,15 @@ function unitAt(node, lets, s, seen = new Set()) {
 }
 
 function resolved(node, lets) {
-    return node?.type === 'Ident' && lets.has(node.name) ? lets.get(node.name) : node
+    if (node?.type !== 'Ident' || !lets.has(node.name)) return node
+    let target = lets.get(node.name)
+    const seen = new Set()
+    while (target?.type === 'Ident' && lets.has(target.name)) {
+        if (seen.has(target.name)) throw new RangeError(`cyclic let binding: ${target.name}`)
+        seen.add(target.name)
+        target = lets.get(target.name)
+    }
+    return target
 }
 
 // A float input: a literal clamped to its range, or a binding across it.
@@ -214,10 +225,10 @@ export function modeOf(call, kind) {
     if (kind === 'lit3d') return 'perspective'
     const node = ownProp(ownProp(call, 'kwargs'), 'viewMode')
     if (!node) return kind === 'landscape' ? 'ortho' : 'flat'
-    if (node.type === 'Ident') return node.name
-    if (node.type === 'Member') return Array.isArray(node.path) && node.path.length > 0 ? node.path.at(-1) : null
-    if (node.type === 'Number') return MODES[node.value]
-    return null
+    const mode = node.type === 'Ident' ? node.name
+        : node.type === 'Member' && Array.isArray(node.path) ? node.path.at(-1)
+            : node.type === 'Number' && Number.isInteger(node.value) ? MODES[node.value] : null
+    return MODES.includes(mode) ? mode : null
 }
 
 export const kindOf = name => name === 'renderLandscape3d' ? 'landscape'
@@ -681,5 +692,6 @@ export function proveProgram(name, src) {
             }
         }
     }
+    assert.ok(checked > 0, `${name}: no projected points checked`)
     return checked
 }

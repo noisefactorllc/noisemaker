@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 
 import * as harness from './scene-composition-harness.mjs'
 import { checkPresentedTextureFinite } from './portable-presented-finite.js'
@@ -8,6 +10,36 @@ import {
     renderCaseAtFrame,
     runIsolatedCase,
 } from './framing-corpus-lifecycle.mjs'
+
+test('scene cubemap waits for work and reports a missing target before uploading', async () => {
+    const source = readFileSync(new URL('./helpers/scene-gi-page.mjs', import.meta.url), 'utf8')
+    const install = source.match(/function install\(\) \{[\s\S]*?\n\}/)[0]
+    const renderers = new Map()
+    const window = {}
+    runInNewContext(install + '\ninstall()', {
+        window, Map: class { constructor() { return renderers } },
+        fetch() { assert.fail('unexpected upload') },
+    })
+    const actions = []
+    const backend = {
+        getName: () => 'WebGPU', textures: new Map(),
+        device: { queue: { onSubmittedWorkDone: async () => actions.push('ready') } },
+    }
+    const draw = async () => actions.push('draw')
+    const renderer = {
+        pipeline: { backend }, sceneRenderer: { renderCubemapFace: draw }, stop() {},
+        async renderCubemap() { await this.sceneRenderer.renderCubemapFace() },
+        dispose() { throw new Error('dispose') },
+    }
+    renderers.set('webgpu 8x8', renderer)
+    renderers.set('other', { dispose() { actions.push('disposed') } })
+    await assert.rejects(window.sceneGi.cubemap({ backend: 'webgpu', size: 8, targets: ['light'] }), /light/)
+    assert.deepEqual(actions, ['draw', 'ready'])
+    assert.equal(renderer.sceneRenderer.renderCubemapFace, draw)
+    await assert.rejects(async () => window.sceneGi.close(), /dispose/)
+    assert.deepEqual(actions, ['draw', 'ready', 'disposed'])
+    assert.equal(renderers.size, 0)
+})
 
 test('scene-composition-harness.mjs validates CLI args strictly and blocks prefix/NUL static path escapes', () => {
     assert.throws(() => harness.parseRunnerArgs('bad'), TypeError)

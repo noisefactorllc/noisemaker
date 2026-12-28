@@ -29,6 +29,23 @@ function fixture(version = '2.0.0-pre.36') {
     return { ids, meta, version: meta.version, source: meta.git_hash, files, sums, responses, requests, fetcher }
 }
 
+test('delivery reference accepts CRLF checksums and requests fixed release URLs', async () => {
+    const { fetchDeliveryReference } = await import('./portable-delivery-reference.mjs')
+    const f = fixture()
+    const destination = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-reference-'))
+    f.responses.set('/' + f.version + '/SHA256SUMS', f.sums.replaceAll('\n', '\r\n'))
+    const redirects = []
+    const fetcher = (url, options) => {
+        redirects.push(options.redirect)
+        return f.fetcher(url)
+    }
+    try {
+        const result = await fetchDeliveryReference(destination, { expectedIds: f.ids, version: f.version, source: f.source, fetcher })
+        assert.equal(result.files.length, f.files.size)
+        assert.ok(redirects.every(value => value === 'error'))
+    } finally { fs.rmSync(destination, { recursive: true, force: true }) }
+})
+
 for (const version of ['2.0.0-pre.36', '2.0.0']) test('delivery reference verifies immutable ' + version + ' without reading a rolling alias', async () => {
     const { fetchDeliveryReference } = await import('./portable-delivery-reference.mjs')
     const f = fixture(version), destination = fs.mkdtempSync(path.join(os.tmpdir(), 'delivery-reference-'))

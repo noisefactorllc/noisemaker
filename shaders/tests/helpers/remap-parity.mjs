@@ -1,4 +1,5 @@
 export function reportRemapParity(cases, frames, failures) {
+    if (cases.length === 0) failures.push('parity/no rendered cases')
     for (const c of cases) {
         // A case that already failed is not parity evidence, even when both
         // backends failed it the same way: do not print a PASS line for it.

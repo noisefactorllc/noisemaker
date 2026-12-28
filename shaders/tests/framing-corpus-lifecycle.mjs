@@ -120,9 +120,7 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
         backend.beginFrame = function (state, ...rest) {
             const uniforms = isPlainRecord(state?.globalUniforms) ? state.globalUniforms : null
             beginFrames.push(ownProp(uniforms, 'frame'))
-            if (uniforms && Object.hasOwn(uniforms, 'time')) {
-                beginTimes.push(uniforms.time)
-            }
+            beginTimes.push(ownProp(uniforms, 'time'))
             return origBeginFrame.call(this, state, ...rest)
         }
     }
@@ -130,9 +128,7 @@ export async function renderCaseAtFrame(renderer, renderTime, expectedFrame = 0)
         backend.executePass = function (...args) {
             const uniforms = isPlainRecord(pipeline.globalUniforms) ? pipeline.globalUniforms : null
             passFrames.push(ownProp(uniforms, 'frame'))
-            if (uniforms && Object.hasOwn(uniforms, 'time')) {
-                passTimes.push(uniforms.time)
-            }
+            passTimes.push(ownProp(uniforms, 'time'))
             return origExecutePass.apply(this, args)
         }
     }

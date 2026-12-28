@@ -57,10 +57,10 @@ export async function checkCollectionCamera(renderer, data, reference, draw) {
             }
         }
     }
-    const spatial = Object.values(shaders).some(stage => {
-        const glsl = ownProp(stage, 'glsl')
-        return typeof glsl === 'string' && glsl.includes('viewMatrix')
-    })
+    const spatial = Object.values(shaders).some(stage => ['glsl', 'wgsl', 'vertex', 'fragment'].some(key => {
+        const source = ownProp(stage, key)
+        return typeof source === 'string' && source.includes('viewMatrix')
+    }))
     if (Boolean(declared) !== spatial) throw new Error('Program camera declaration and shader disagree')
     if (!spatial) return
     assertFiniteFrame(reference, 'reference')

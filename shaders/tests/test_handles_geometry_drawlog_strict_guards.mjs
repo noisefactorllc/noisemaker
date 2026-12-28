@@ -9,6 +9,23 @@ import {
 } from './helpers/scene-geometry.mjs'
 import { load as seededDrawLogLoad } from './seeded-draw-log-hooks.mjs'
 
+test('handle tracking retains live allocations when destruction fails', () => {
+    let fail = true
+    const device = {
+        createBuffer() { return { size: 16, destroy() { if (fail) throw new Error('still live') } } },
+        createTexture() {},
+    }
+    const ledger = trackHandles({ device })
+    const buffer = device.createBuffer()
+    assert.throws(() => buffer.destroy(), /still live/)
+    assert.equal(ledger.bytes, 16)
+    assert.ok(ledger.live.has(buffer))
+    fail = false
+    buffer.destroy()
+    assert.equal(ledger.bytes, 0)
+    assert.throws(() => trackHandles({ gl: {}, device }), /both|exactly one/)
+})
+
 test('gaussian-handles trackHandles validates backend object and gl/device presence', () => {
     assert.throws(() => trackHandles(null), /backend|plain object/i)
     assert.throws(() => trackHandles({}), /gl|device/i)

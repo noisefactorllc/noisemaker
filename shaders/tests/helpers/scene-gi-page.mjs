@@ -10,13 +10,19 @@ import http from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchShaderTestBrowser } from '../../../scripts/lib/shader-test-browser.mjs'
+import { resolveStaticFilePath } from '../scene-composition-harness.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
+const MAX_IMAGE_BYTES = 4096 * 4096 * 4 * Float32Array.BYTES_PER_ELEMENT
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.html': 'text/html' }
 
 /** Runs in the page. */
 function install() {
     const renderers = new Map()
+    async function upload(index, pixels) {
+        const response = await fetch(`/image?${index}`, { method: 'POST', body: pixels })
+        if (!response.ok) throw new Error(`Image ${index} upload failed: HTTP ${response.status}`)
+    }
     const half = h => {
         const [sign, exponent, fraction] = [h & 0x8000 ? -1 : 1, (h >> 10) & 31, h & 1023]
         if (exponent === 0) return sign * fraction * 2 ** -24
@@ -127,7 +133,7 @@ function install() {
                 const id = surface ? renderer.pipeline.surfaces.get(surface).read : target
                 const image = await read(active, id, digest)
                 sizes.push(digest ? image : image && [image.width, image.height])
-                if (image && !digest) await fetch(`/image?${sizes.length - 1}`, { method: 'POST', body: image.pixels })
+                if (image && !digest) await upload(sizes.length - 1, image.pixels)
             }
             return sizes
         },
@@ -141,15 +147,18 @@ function install() {
             const name = active.getName().toLowerCase()
             if (name !== backend) throw new Error(`${backend} was asked for, ${name} ran`)
             const scene = renderer.sceneRenderer
-            const drawFace = scene.renderCubemapFace.bind(scene)
+            const hadOwnDraw = Object.hasOwn(scene, 'renderCubemapFace')
+            const drawFace = scene.renderCubemapFace
             let count = 0
             let begun = 0
             scene.renderCubemapFace = async (...args) => {
                 begun++
-                await drawFace(...args)
+                await drawFace.apply(scene, args)
+                await active.device?.queue.onSubmittedWorkDone()
                 for (const target of targets) {
                     const image = await read(active, target)
-                    await fetch(`/image?${count++}`, { method: 'POST', body: image.pixels })
+                    if (!image) throw new Error(`Missing cubemap target ${target}`)
+                    await upload(count++, image.pixels)
                 }
             }
             try {
@@ -157,7 +166,8 @@ function install() {
             } catch (error) {
                 throw new Error(`${error.message}, after ${begun} faces had begun`)
             } finally {
-                delete scene.renderCubemapFace
+                if (hadOwnDraw) scene.renderCubemapFace = drawFace
+                else delete scene.renderCubemapFace
             }
             return count
         },
@@ -165,14 +175,21 @@ function install() {
             const renderer = renderers.get(`${backend} ${width}x${height}`)
             return { textures: [...renderer.pipeline.backend.textures.keys()], programs: [...renderer.pipeline.backend.programs.keys()] }
         },
-        close() {
-            for (const renderer of renderers.values()) {
-                // A browser keeps the context of a dropped canvas, and its textures, until it collects the canvas.
-                const lose = renderer.pipeline?.backend?.gl?.getExtension('WEBGL_lose_context')
-                renderer.dispose?.()
-                lose?.loseContext()
+        async close() {
+            const errors = []
+            try {
+                for (const renderer of renderers.values()) {
+                    let lose
+                    try {
+                        lose = renderer.pipeline?.backend?.gl?.getExtension('WEBGL_lose_context')
+                    } catch (error) { errors.push(error) }
+                    try { await renderer.dispose?.() } catch (error) { errors.push(error) }
+                    try { lose?.loseContext() } catch (error) { errors.push(error) }
+                }
+            } finally {
+                renderers.clear()
             }
-            renderers.clear()
+            if (errors.length) throw new AggregateError(errors, 'Failed to dispose scene renderers')
         }
     }
 }
@@ -184,18 +201,39 @@ function install() {
 export async function withScenePage(work) {
     let images = []
     const server = http.createServer((request, response) => {
-        const url = new URL(request.url, 'http://localhost')
         if (request.method === 'POST') {
+            const match = /^\/image\?(0|[1-9]\d*)$/.exec(request.url)
+            const index = match ? Number(match[1]) : -1
+            request.on('error', () => { if (!response.writableEnded) response.writeHead(400).end() })
+            if (!Number.isSafeInteger(index) || index < 0 || index >= images.length) {
+                response.writeHead(400).end()
+                return
+            }
             const chunks = []
-            request.on('data', chunk => chunks.push(chunk))
+            let length = 0
+            request.on('data', chunk => {
+                if (response.writableEnded) return
+                length += chunk.length
+                if (length > MAX_IMAGE_BYTES) {
+                    chunks.length = 0
+                    response.writeHead(413).end()
+                    return
+                }
+                chunks.push(chunk)
+            })
             request.on('end', () => {
-                images[Number(url.search.slice(1))] = new Float32Array(new Uint8Array(Buffer.concat(chunks)).buffer)
+                if (response.writableEnded) return
+                if (!length || length % Float32Array.BYTES_PER_ELEMENT !== 0) {
+                    response.writeHead(400).end()
+                    return
+                }
+                images[index] = new Float32Array(new Uint8Array(Buffer.concat(chunks, length)).buffer)
                 response.end()
             })
             return
         }
-        const file = path.resolve(root, `.${decodeURIComponent(url.pathname)}`)
-        if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+        const file = resolveStaticFilePath(request.url, root)
+        if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
             response.writeHead(404).end()
             return
         }
@@ -203,11 +241,12 @@ export async function withScenePage(work) {
         fs.createReadStream(file).pipe(response)
     })
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-    let browser
+    let browser, page
+    let installed = false
     const problems = []
     try {
         browser = await launchShaderTestBrowser()
-        const page = await browser.newPage()
+        page = await browser.newPage()
         page.on('pageerror', error => problems.push(error.message))
         page.on('console', message => {
             const text = message.text()
@@ -215,24 +254,27 @@ export async function withScenePage(work) {
         })
         await page.goto(`http://127.0.0.1:${server.address().port}/shaders/tests/blank.html`)
         await page.evaluate(install)
+        installed = true
         await work({
             page,
             problems,
             async render(options) {
-                images = []
+                images = new Array(options.targets.length)
                 const sizes = await page.evaluate(options => window.sceneGi.render(options), options)
                 return sizes.map((size, i) => typeof size === 'string' ? size : size && { width: size[0], height: size[1], pixels: images[i] })
             },
             async cubemap(options) {
-                images = []
+                images = new Array(6 * options.targets.length)
                 const count = await page.evaluate(options => window.sceneGi.cubemap(options), options)
                 return Array.from({ length: count / options.targets.length }, (_, face) => options.targets.map((_, i) => images[face * options.targets.length + i]))
             },
             textures: (backend, width, height) => page.evaluate(args => window.sceneGi.textures(...args), [backend, width, height])
         })
-        await page.evaluate(() => window.sceneGi.close())
     } finally {
-        await browser?.close()
-        server.close()
+        try {
+            if (installed) await page.evaluate(() => window.sceneGi.close())
+        } finally {
+            try { await browser?.close() } finally { server.close() }
+        }
     }
 }

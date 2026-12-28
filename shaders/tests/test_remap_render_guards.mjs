@@ -4,6 +4,11 @@ import { reportRemapParity } from './helpers/remap-parity.mjs'
 
 const pixel = Buffer.from([1, 2, 3, 255])
 
+test('remap parity requires a rendered case', t => {
+    t.mock.method(console, 'error', () => {})
+    assert.equal(reportRemapParity([], { WebGL2: new Map(), WebGPU: new Map() }, []), 1)
+})
+
 function report(t, gl, gpu, failures = []) {
     const lines = []
     const record = line => lines.push(line)

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
+const MAX_FILE_BYTES = 64 * 1024 * 1024
 
 function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -61,6 +62,8 @@ export function mergedDeliveryReference(repo, candidate = 'HEAD', runCreatedAt) 
         const [tag, type, date, source] = line.split(' ')
         const version = tag.slice(1)
         if (!DELIVERY_VERSION.test(version) || source === head) continue
+        // A lightweight tag has no peeled object. Ignore the candidate's own tag on reruns.
+        if (type === 'commit' && git(['rev-parse', '--verify', 'refs/tags/' + tag + '^{commit}']) === head) continue
         assert.ok(type === 'tag' && /^[1-9]\d{0,9}$/.test(date), tag + ' has no release date')
         if (runCreatedAt !== undefined && Number(date) > Number(runCreatedAt)) continue
         assert.match(source, /^[0-9a-f]{40}$/, tag + ' has no release source')
@@ -95,9 +98,23 @@ export async function fetchDeliveryReference(destination, options) {
         throw new TypeError('fetchDeliveryReference fetcher must be a function')
     }
     const read = async url => {
-        const response = await fetcher(url, { signal: AbortSignal.timeout(60000) })
+        const response = await fetcher(url, { signal: AbortSignal.timeout(60000), redirect: 'error' })
         assert.ok(isPlainRecord(response) && typeof response.arrayBuffer === 'function', `${url}: invalid HTTP response`)
         assert.equal(response.status, 200, `${url}: HTTP ${formatLabel(response.status)}`)
+        if (Number(response.headers?.get?.('content-length')) > MAX_FILE_BYTES) {
+            await response.body?.cancel?.()
+            throw new RangeError(`${url}: delivery file exceeds byte limit`)
+        }
+        if (response.body?.[Symbol.asyncIterator]) {
+            const chunks = []
+            let size = 0
+            for await (const chunk of response.body) {
+                size += chunk.byteLength
+                if (size > MAX_FILE_BYTES) throw new RangeError(`${url}: delivery file exceeds byte limit`)
+                chunks.push(chunk)
+            }
+            return Buffer.concat(chunks, size)
+        }
         const rawBuf = await response.arrayBuffer()
         if (rawBuf instanceof ArrayBuffer && rawBuf.detached) {
             throw new TypeError(`${url}: HTTP response buffer must not be detached`)
@@ -105,13 +122,14 @@ export async function fetchDeliveryReference(destination, options) {
         if (!(rawBuf instanceof ArrayBuffer)) {
             throw new TypeError(`${url}: HTTP response arrayBuffer() must return an ArrayBuffer`)
         }
+        if (rawBuf.byteLength > MAX_FILE_BYTES) throw new RangeError(`${url}: delivery file exceeds byte limit`)
         return Buffer.from(rawBuf)
     }
     const { REFERENCE_ORIGIN } = await import('../../scripts/audit-portable-migration.mjs')
     const base = `${REFERENCE_ORIGIN}/${version}/`
     const manifest = await read(`${base}SHA256SUMS`)
     const sums = new Map()
-    for (const line of manifest.toString('utf8').trimEnd().split('\n')) {
+    for (const line of manifest.toString('utf8').trimEnd().split(/\r?\n/)) {
         const entry = /^([0-9a-f]{64}) [ *](.+)$/.exec(line)
         assert.ok(entry, 'Malformed delivery manifest line')
         const [, sha256, name] = entry
@@ -127,7 +145,7 @@ export async function fetchDeliveryReference(destination, options) {
     assert.deepEqual(ids, [...expectedIds].sort(), 'The delivered effect ID set differs from the catalog')
     let destStat = null
     try {
-        destStat = fs.statSync(destination)
+        destStat = fs.lstatSync(destination)
     } catch (error) {
         if (!error || error.code !== 'ENOENT') throw error
     }

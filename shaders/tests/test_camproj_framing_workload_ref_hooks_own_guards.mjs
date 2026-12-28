@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import { SimulationClock } from '../src/runtime/simulation-clock.js'
-import { currentLightInView, modeOf, nearOutput, OUTPUTS, provable } from './camera-migration-projection.mjs'
+import { currentLightInView, legacyValues, modeOf, nearOutput, OUTPUTS, provable, proveProgram } from './camera-migration-projection.mjs'
+import { auditSchemaLoss } from './definition-schema.js'
 import { disposeCaseRenderer, renderCaseAtFrame, runIsolatedCase } from './framing-corpus-lifecycle.mjs'
 import { installMatchedParticleWorkload, readMatchedParticleCount } from './matched-particle-workload.js'
 import { fetchDeliveryReference } from './portable-delivery-reference.mjs'
@@ -13,6 +14,43 @@ function sparseWithProto(len, entries) {
     Object.setPrototypeOf(arr, Object.assign(Object.create(Array.prototype), entries))
     return arr
 }
+
+test('schema loss compares the shared pass prefix and actual own field names', () => {
+    const schema = { value: NaN, nested: { a: undefined }, extra: true, passes: [{ program: 'one' }, { program: 'two' }] }
+    const upstream = Object.assign(Object.create({ extra: true }), { value: NaN, nested: { b: 1 }, passes: [{ program: 'other' }] })
+    const audit = auditSchemaLoss(schema, upstream)
+    assert.deepEqual(audit.droppedTopLevelFields, ['extra'])
+    assert.deepEqual(audit.contradictions, [{ where: 'top-level nested' }, { where: 'passes[0].program' }])
+    assert.deepEqual(audit.truncatedPasses, [{ index: 1, droppedFields: ['program'] }])
+})
+
+test('projection follows chained lets, preserves unary signs and rejects empty evidence', () => {
+    const id = name => ({ type: 'Ident', name })
+    const lets = new Map([['p', id('motion')], ['motion', { type: 'Oscillator' }]])
+    const call = { name: 'pointsRender', kwargs: {
+        posX: id('p'), posY: { type: 'Unary', op: '+', arg: { type: 'Number', value: 3 } },
+    } }
+    const values = legacyValues(call, lets, 1)
+    assert.equal(values.posX, 50)
+    assert.equal(values.posY, 3)
+    assert.equal(modeOf({ kwargs: { viewMode: { type: 'Number', value: 99 } } }, 'points'), null)
+    assert.equal(modeOf({ kwargs: { viewMode: id('unlisted') } }, 'points'), null)
+    assert.throws(() => proveProgram('empty', 'search synth\nrender(o0)'), /no .*points/i)
+})
+
+test('frame traces require time on both the frame and each rendered pass', async () => {
+    for (const phase of ['beginFrame', 'executePass']) {
+        const backend = { beginFrame() {}, executePass() {} }
+        const uniforms = which => phase === which ? { frame: 0 } : { frame: 0, time: 0 }
+        const pipeline = { backend, frameIndex: 0, graph: { passes: [{}] }, globalUniforms: uniforms('executePass') }
+        const render = () => {
+            backend.beginFrame({ globalUniforms: uniforms('beginFrame') })
+            backend.executePass()
+            pipeline.frameIndex++
+        }
+        await assert.rejects(renderCaseAtFrame({ pipeline, render }, 0, 0), new RegExp(phase + ' globalUniforms.time'))
+    }
+})
 
 test('camera-migration-projection guards sparse vectors, inherited dimensions/report entries, and null/inherited calls', () => {
     assert.throws(
