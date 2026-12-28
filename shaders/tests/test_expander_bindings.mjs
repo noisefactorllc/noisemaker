@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compile, compileGraph, getEffect, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
+
+test('expander loads before the pipeline and shares its scene target with the compiler', () => {
+    const entry = new URL('../src/runtime/expander.js', import.meta.url).href
+    const compiler = new URL('../src/rendering/scene-compiler.js', import.meta.url).href
+    const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        const { SCENE_COLOR_TEXTURE } = await import(${JSON.stringify(entry)})
+        const scene = await import(${JSON.stringify(compiler)})
+        if (SCENE_COLOR_TEXTURE !== 'scene_color' || scene.SCENE_COLOR_TEXTURE !== SCENE_COLOR_TEXTURE) process.exit(1)
+    `], { encoding: 'utf8', timeout: 10000 })
+    assert.equal(probe.status, 0, probe.stderr)
+})
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 mergeIntoEnums(stdEnums)

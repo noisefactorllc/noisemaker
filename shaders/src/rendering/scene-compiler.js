@@ -43,8 +43,7 @@ import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH, isInstanceContaine
 
 export { isAnimationDescriptor }
 
-/** Texture the scene renderer presents into. */
-export const SCENE_COLOR_TEXTURE = 'scene_color'
+export { SCENE_COLOR_TEXTURE } from '../runtime/expander.js'
 
 /** Resolve the experimental primitives' defaults before validating coupled dimensions. */
 const GEOMETRY_DEFAULTS = {

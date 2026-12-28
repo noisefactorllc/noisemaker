@@ -1,8 +1,11 @@
 import { getEffect } from './registry.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { expandPalette } from './palette-expansion.js'
-import { SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
+
+// The expander allocates this target. Importing the scene compiler here
+// would load the binding evaluator and pipeline before element ids exist.
+export const SCENE_COLOR_TEXTURE = 'scene_color'
 
 const SURFACE_REF_PATTERN = /^(?:o|vol|geo|xyz|vel|rgba|mesh)[0-7]$/
 const OUTPUT_SURFACE_REF_PATTERN = /^o[0-7]$/
