@@ -944,7 +944,7 @@ export class SceneRenderer {
       if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
       else this._mainView.readFrom(view, sceneTree)
     }
-    // Deformed silhouettes can occlude their neighbours across a tile edge.
+    // Deformed silhouettes and wireframe edges can occlude their neighbours across a tile edge.
     // Rasterize a bounded margin for the screen-space passes, then crop only
     // at presentation. Keep the same working size at edges to reuse targets.
     const crop = this._presentPass.uniforms.u_sceneWindow
@@ -952,7 +952,7 @@ export class SceneRenderer {
     crop[2] = crop[3] = 1
     const tile = camera.tile
     if (!cameraOverride && tile && ((settings.ssao ?? 1) > 0 || reflStrength > 0) &&
-        meshNodes.some(node => node.deform)) {
+        meshNodes.some(node => node.deform || Object.hasOwn(node.meshParams ?? {}, 'wireframe'))) {
       const { x, y, fullWidth, fullHeight } = tile
       if ([x, y, fullWidth, fullHeight].every(Number.isSafeInteger) &&
           x >= 0 && y >= 0 && x + width <= fullWidth && y + height <= fullHeight) {

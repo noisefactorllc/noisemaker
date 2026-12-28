@@ -204,9 +204,9 @@ test('geometry2 uploads complete outward triangles with matching normals, bounds
 })
 
 describe('Deformed tile exports', () => {
-    const source = readFileSync(new URL('./fixtures/scene-composition/deform-noise.dsl', import.meta.url), 'utf8')
-    for (const lang of ['glsl', 'wgsl']) {
-        test(lang + ' keeps the full-frame occluders and crops each pixel once', async () => {
+    for (const fixture of ['deform-noise', 'non-solid-wireframe']) for (const lang of ['glsl', 'wgsl']) {
+        const source = readFileSync(new URL('./fixtures/scene-composition/' + fixture + '.dsl', import.meta.url), 'utf8')
+        test(fixture + ' ' + lang + ' keeps the full-frame occluders and crops each pixel once', async () => {
             const backend = createMockBackend(lang)
             if (lang === 'wgsl') backend.device = {}
             backend.uploadDataTexture = id => backend.textures.set(id, {})
