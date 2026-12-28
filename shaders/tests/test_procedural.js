@@ -140,6 +140,30 @@ import { marchingCubes } from '../src/geometry/procedural.js'
   }
 }
 
+// At an exact grid hit only that point's gradient contributes. A large sample
+// beyond its stencil must not cancel the gradient or set its rescaling factor.
+for (const direction of [1, -1]) {
+  for (const scale of [1, 2 ** -60]) {
+    const row = [-(2 ** 60), -scale, 0, 3 * scale]
+    if (direction < 0) row.reverse()
+    const upper = row.map(value => value + 0.5 * scale)
+    const field = new Float32Array([...row, ...upper, ...row, ...upper])
+    const geo = marchingCubes(field, 4, 2, 2, 0)
+    const { positionData, normalData } = geo.toPackedTextures(geo.indices.length, 1)
+    // The central X difference spans 2/3 of the domain. Y spans the full height.
+    const expected = [direction * 6, 0.5, 0].map(value => value / Math.hypot(6, 0.5))
+    let hits = 0
+    for (let i = 0; i < positionData.length; i += 4) {
+      if (positionData[i] !== Math.fround(direction / 6) || positionData[i + 1] !== -0.5) continue
+      hits++
+      const normal = normalData.subarray(i, i + 3)
+      assert.ok(expected.every((value, axis) => Math.abs(normal[axis] - value) < 1e-6),
+        `grid hit direction=${direction} scale=${scale} expected ${expected}, got ${normal}`)
+    }
+    assert.ok(hits > 0, 'the surface crosses the grid point')
+  }
+}
+
 // Zero-gradient vertices fall back to a finite unit normal (triangle geometric
 // normal or +Y on degenerate triangles) instead of [0, 0, 0].
 {

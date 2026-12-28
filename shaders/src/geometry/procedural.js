@@ -572,10 +572,12 @@ export function marchingCubes(field, xRes, yRes, zRes, threshold) {
               threshold
             )
 
-            // Compute normals at the two corner positions via gradient, then interpolate
-            const co0 = cornerOffsets[c0]
-            const co1 = cornerOffsets[c1]
             const t = edgeInterpolationT(cornerValues[c0], cornerValues[c1], threshold)
+            // At a grid hit, use only the contributing stencil for both
+            // interpolation and rescaling. A much larger, zero-weight gradient
+            // can otherwise erase the endpoint normal by cancellation.
+            const co0 = cornerOffsets[t === 1 ? c1 : c0]
+            const co1 = cornerOffsets[t === 0 ? c0 : c1]
 
             edgeNormals[e] = interpolateEdgeNormal(
               field,
