@@ -1819,7 +1819,7 @@ function assertMatrixClose(actual, expected, label, eps = 1e-5) {
 }
 
 /** A mesh + volume + reflector scene whose camera has hand-checkable numbers. */
-function tileTree({ fov = 90, near = 1, far = 1000, reflector = false } = {}) {
+function tileTree({ fov = 90, near = 1, far = 1000, reflector = false, settings = {} } = {}) {
   const nodes = [
     { id: 'box', type: 'mesh', meshType: 'box', meshParams: {}, transform: {}, children: [], parent: null },
     { id: 'cloud', type: 'volume', surface: 'vol0', threshold: 0.5, transform: {}, children: [], parent: null }
@@ -1839,7 +1839,7 @@ function tileTree({ fov = 90, near = 1, far = 1000, reflector = false } = {}) {
   return SceneTree.fromIR({
     camera: { fov, near, far, position: [0, 0, 5], target: [0, 0, 0] },
     lights: [{ type: 'directional', direction: [0, -1, 0], color: [1, 1, 1], intensity: 1 }],
-    settings: {},
+    settings,
     materials: {},
     nodes
   })
@@ -1870,7 +1870,8 @@ function projectionOf(backend, program, passId) {
     'untiled volume projection must be bit-identical to the pre-tiling perspective matrix')
 }
 
-// A tile becomes an off-centre frustum sliced out of the full-frame one.
+// Without screen-space passes the work frustum is exactly the requested tile.
+const unpadded = { settings: { ssao: 0, reflections: 0 } }
 //
 // Hand derivation, fov 90 / near 1 / far 1000, full image 100x100 (aspect 1),
 // tile 50x50 at bottom-left offset [50, 50] (the top-right quadrant):
@@ -1885,7 +1886,7 @@ function projectionOf(backend, program, passId) {
   const backend = stubBackend()
   const renderer = new SceneRenderer(backend, null)
   await renderer.initialize(50, 50)
-  await renderer.render(tileTree(), { elapsed: 0 }, 'scene_color',
+  await renderer.render(tileTree(unpadded), { elapsed: 0 }, 'scene_color',
     { offset: [50, 50], fullResolution: [100, 100] })
 
   const meshProjection = projectionOf(backend, 'scene_mesh_gbuf')
@@ -1910,7 +1911,7 @@ function projectionOf(backend, program, passId) {
   const backend = stubBackend()
   const renderer = new SceneRenderer(backend, null)
   await renderer.initialize(50, 50)
-  await renderer.render(tileTree(), { elapsed: 0 }, 'scene_color',
+  await renderer.render(tileTree(unpadded), { elapsed: 0 }, 'scene_color',
     { offset: [50, 25], fullResolution: [200, 100] })
 
   // top = 1, right = top * (200/100) = 2
@@ -1930,7 +1931,7 @@ function projectionOf(backend, program, passId) {
   const seen = []
   for (const offset of [[0, 0], [64, 0], [0, 64], [64, 64]]) {
     backend.passes.length = 0
-    await renderer.render(tileTree(), { elapsed: 0 }, 'scene_color',
+    await renderer.render(tileTree(unpadded), { elapsed: 0 }, 'scene_color',
       { offset, fullResolution: [128, 128] })
     seen.push(projectionOf(backend, 'scene_mesh_gbuf'))
   }
@@ -2002,9 +2003,11 @@ function projectionOf(backend, program, passId) {
 }
 
 // A tilted orthographic camera sees the opposite horizontal tile in the mirror.
+// At the texture size limit there is no room to extend the work frustum.
 // The reflected eye direction reverses its vertical component.
 {
   const backend = stubBackend()
+  backend.capabilities = { maxTextureSize: 50 }
   const renderer = new SceneRenderer(backend, null)
   await renderer.initialize(50, 50)
   const tree = tileTree({ reflector: true })

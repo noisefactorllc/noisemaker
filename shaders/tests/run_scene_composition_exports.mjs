@@ -363,6 +363,30 @@ async function main() {
         // Keep the authored surface on the full-frame path. Isolate tile
         // projection with the same geometry, density field, light rig and fog.
         fixtures.push(...solidSurfaceControls(fixtures))
+        // The raised box lies just across the tile boundary from its shadow.
+        fixtures.push({ name: 'tile-occluder', dsl: `search synth
+migration 12
+scene(
+  mesh("box", size: [3, 3, 0.1], pos: [0, 0, -0.05]),
+  mesh("box", pos: [0.51, 0, 0.4])
+).write(o0)
+render(o0)` })
+        // The red box is hidden. Only the front of the blue box is visible.
+        // A wrong winding can lose it even when the tiles stitch perfectly.
+        const forwardDepth = `search synth
+migration 12
+scene(ssao: 0, reflections: 0,
+  camera(projection: "orthographic", height: 4, pos: [0, 0, 5], target: [0, 0, 0]),
+  mesh("box", pos: [-0.75, 0.75, 1]).material(solid(color: [0, 1, 0])),
+  mesh("box", pos: [0.75, 0.75, -0.5]).material(solid(color: [0, 1, 0])),
+  mesh("box", pos: [-0.75, 0.75, -1]).material(solid(color: [1, 0, 0]).blend(opacity: 0.7)),
+  mesh("box", pos: [0.75, 0.75, 0]).material(solid(color: [0, 0, 1]).blend(mode: "add", opacity: 0.75))
+).write(o0)
+render(o0)`
+        fixtures.push({ name: 'forward-depth', dsl: forwardDepth })
+        fixtures.push({ name: 'forward-depth-mirrored', dsl: forwardDepth.replace(
+            'pos: [0.75, 0.75, 0])', 'pos: [0.75, 0.75, 0], scale: [-1, 1, 1]).deform(mode: "twist", strength: 0.15)'
+        ) })
         const relief = fixtures.find(f => f.name === 'camera-relief.dsl')
         const print = fixtures.find(f => f.name === 'iterate-print.dsl')
         fixtures.push({ name: 'print-solid', dsl: print.dsl
@@ -526,6 +550,7 @@ async function main() {
                 } finally {
                     sr.endCubemapExport()
                 }
+                let filterDelta = 0
                 const faceDeltas = []
                 // The test fixtures use literal cameras. Place an independent
                 // world-space camera at scene level, outside any authored rig.
@@ -543,9 +568,13 @@ async function main() {
                     const surface = renderer.pipeline.surfaces.get('o0')
                     const ref = await renderer.pipeline.backend.readPixels(surface.read)
                     faceDeltas.push(maxDelta(faces[fi], ref.data))
+                    if (fix.name === 'signals-smooth-filter.dsl') {
+                        const raw = await renderer.pipeline.backend.readPixels('scene_color')
+                        filterDelta = Math.max(filterDelta, maxDelta(raw.data, ref.data))
+                    }
                 }
                 renderer.resize(W, H)
-                return { faceDeltas, rotatedOrderMaxDelta }
+                return { faceDeltas, rotatedOrderMaxDelta, filterDelta }
             }
 
             const runTiledComparison = async (time) => {
@@ -657,6 +686,22 @@ async function main() {
                     await renderer.render(0.25)
                     const direct = new Uint8Array((await renderer.sceneRenderer.backend.readPixels('scene_color')).data)
                     tiled = { direct, fullMaxDelta: null, seamMaxDelta: null, interiorMaxDelta: null }
+                }
+                if (fix.name.startsWith('forward-depth')) {
+                    const rgb = (x, y) => {
+                        const i = (y * W + x) * 4
+                        return tiled.direct.subarray(i, i + 3)
+                    }
+                    const left = rgb(40, 40)
+                    const right = rgb(88, 40)
+                    if (left[0] || left[1] === 0 || left[2] || right[0] || right[1] !== left[1] || right[2] === 0 ||
+                        rgb(40, 88).some(Boolean) || rgb(88, 88).some(Boolean)) {
+                        throw new Error(`${fix.name} depth or orientation mismatch: upper left ${left}, upper right ${right}`)
+                    }
+                }
+                if (fix.name === 'tile-occluder') {
+                    const gray = x => tiled.direct[(60 * W + x) * 4]
+                    if (gray(63) >= gray(40)) throw new Error('Expected ambient occlusion at the tile edge')
                 }
                 await renderer.render(0.75)
                 await renderer.render(0.25)
@@ -884,6 +929,7 @@ async function main() {
         assert.deepEqual(report.gpuErrors, [], `GPU errors: ${JSON.stringify(report.gpuErrors)}`)
         assert.deepEqual(errors, [], `Page/console errors: ${JSON.stringify(errors)}`)
 
+        assert.ok(report.summary['signals-smooth-filter.dsl'].filterDelta > 0, 'The cubemap control must visibly filter a face')
         for (const [name, deltas] of Object.entries(report.geometryActive)) {
             assert.deepEqual(deltas, { fullMaxDelta: 0, seamMaxDelta: 0, interiorMaxDelta: 0 }, name + ' with SSAO and reflections')
         }

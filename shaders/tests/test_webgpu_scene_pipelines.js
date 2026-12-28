@@ -34,6 +34,9 @@ scene(${settings}camera(pos: [2, 1.5, 4], target: [0, 0.5, 0]), ${children}).wri
 render(o0)`
 
 const SCENES = {
+    'forward depth and mirrored deformation': program(`mesh("box").wireframe(width: 0.03),
+        mesh("box", scale: [-1, 1, 1]).deform(mode: "twist", strength: 0.15).material(solid().blend()),
+        scatter(count: 2, mesh("box").material(solid().blend(mode: "add")))`),
     'two lights': program(`${sun()}, ${sun()}, ${floor}, ${box('crate')}`),
     'a reflection probe': program(`${sun()}, ${floor}, ${box('crate')}`, 'reflectionProbe: [0, 1, 0], ')
 }

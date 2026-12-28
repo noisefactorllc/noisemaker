@@ -951,15 +951,14 @@ export class SceneRenderer {
       if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
       else this._mainView.readFrom(view, sceneTree)
     }
-    // Deformed silhouettes and wireframe edges can occlude their neighbours across a tile edge.
-    // Rasterize a bounded margin for the screen-space passes, then crop only
-    // at presentation. Keep the same working size at edges to reuse targets.
+    // SSAO and reflections sample neighbours across tile edges wherever
+    // geometry writes depth. Keep the margin bounded and crop at presentation.
     const crop = this._presentPass.uniforms.u_sceneWindow
     crop[0] = crop[1] = 0
     crop[2] = crop[3] = 1
     const tile = camera.tile
     if (!cameraOverride && tile && ((settings.ssao ?? 1) > 0 || reflStrength > 0) &&
-        meshNodes.some(node => node.deform || Object.hasOwn(node.meshParams ?? {}, 'wireframe'))) {
+        (meshNodes.length > 0 || volumeNodes.length > 0)) {
       const { x, y, fullWidth, fullHeight } = tile
       if ([x, y, fullWidth, fullHeight].every(Number.isSafeInteger) &&
           x >= 0 && y >= 0 && x + width <= fullWidth && y + height <= fullHeight) {
@@ -1300,23 +1299,7 @@ export class SceneRenderer {
     // u_radius is a WORLD-space radius, so tiling does not rescale it: the
     // kernel is built around the world position the G-buffer stores and
     // reprojected through u_viewProj, which the tile already accounts for.
-    //
-    // SEAM: occluders that fall outside the tile are not in the tile's
-    // G-buffer, so a reprojected sample landing outside [0,1] is skipped and
-    // pixels within the kernel's projected radius of a tile edge darken less
-    // than they would in a full frame. Measured on hardware at up to 156/255
-    // within 24px of a seam, back to the noise floor beyond 32px — the band is
-    // as wide as the kernel reaches and no wider. This is the same class of
-    // seam the 2D path accepts for every neighbourhood-sampling effect
-    // (test_tiling_parity gates the tile INTERIOR and skips an 18px border on a
-    // 64px tile); a screen-space effect cannot see beyond its own screen.
-    //
-    // Separately, the per-pixel kernel rotation hashes gl_FragCoord, which in a
-    // tile is tile-local, so each tile realises the AO dither with a different
-    // phase (28-32/255 per pixel, 0.29/255 mean, flat across the image). Making
-    // that identical needs the tile offset inside the hash — a uniform on the
-    // SSAO shader, the same fix tile-aware 2D effects apply to their own
-    // procedural seeds. testSceneTileStitch measures both effects separately.
+    // Anchor the kernel rotation to the work tile's origin, including its margin.
     const ssaoStrength = settings.ssao ?? 1
     if (ssaoStrength > 0) {
       const ssaoUniforms = this._ssaoPass.uniforms

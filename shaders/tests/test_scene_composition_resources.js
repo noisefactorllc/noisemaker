@@ -203,8 +203,33 @@ test('geometry2 uploads complete outward triangles with matching normals, bounds
     meshes.dispose()
 })
 
-describe('Deformed tile exports', () => {
-    for (const fixture of ['deform-noise', 'non-solid-wireframe']) for (const lang of ['glsl', 'wgsl']) {
+describe('Screen-space tile exports', () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        test(lang + ' bounds and reuses depth margins only for neighbourhood reads', async () => {
+            const backend = createMockBackend(lang)
+            if (lang === 'wgsl') backend.device = {}
+            backend.capabilities = { maxTextureSize: 96 }
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 48)
+            const draw = async (scene, offset = [0, 0]) => {
+                const tree = SceneTree.fromIR(compileScene(compile('search synth\nscene(' + scene + ').write(o0)')))
+                await renderer.render(tree, { elapsed: 0 }, 'scene_color', { offset, fullResolution: [320, 240] })
+                return [renderer.gbufferConfig.width, renderer.gbufferConfig.height]
+            }
+            assert.deepEqual(await draw('ssao: 0, reflections: 0, mesh("box")'), [64, 48])
+            assert.deepEqual(await draw('mesh("box").material(solid().blend())'), [64, 48])
+            assert.deepEqual(await draw('reflections: 0, mesh("box")'), [96, 96])
+            const depth = backend.textures.get('scene_gbuf_depth')
+            assert.ok(depth)
+            assert.deepEqual(await draw('reflections: 0, mesh("box")', [256, 192]), [96, 96])
+            assert.equal(backend.textures.get('scene_gbuf_depth'), depth)
+            assert.deepEqual(await draw('ssao: 0, volume(vol0)'), [96, 96])
+            assert.deepEqual(await draw('ssao: 0, reflections: 0, volume(vol0)'), [64, 48])
+            renderer.dispose()
+        })
+    }
+
+    for (const fixture of ['deform-noise', 'non-solid-wireframe', 'scatter-grid']) for (const lang of ['glsl', 'wgsl']) {
         const source = readFileSync(new URL('./fixtures/scene-composition/' + fixture + '.dsl', import.meta.url), 'utf8')
         test(fixture + ' ' + lang + ' keeps the full-frame occluders and crops each pixel once', async () => {
             const backend = createMockBackend(lang)
