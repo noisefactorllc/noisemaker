@@ -31,6 +31,8 @@
  * maxTextureSize enforcement applied at allocation time.
  */
 
+import { alignBytes } from './gpu-memory-budget.js'
+
 const GLSL_VERSION_DIRECTIVE = /^[ \t]*#[ \t]*version\b/m
 const GLSL_MAIN_SIGNATURE = /\bvoid\s+main\s*\(/
 
@@ -83,16 +85,17 @@ function stripShaderComments(text) {
  * attachment budget. Unlisted formats (including defaulted rgba16f
  * surfaces) cost 8.
  * @param {string|undefined} format - Texture format name
+ * @param {string} [backend] - Active backend name
  * @returns {number} Bytes per sample
  */
-export function mrtFormatBytes(format) {
+export function mrtFormatBytes(format, backend) {
     switch (format) {
         case 'rgba32f':
         case 'rgba32float':
             return 16
         case 'rgba8':
         case 'rgba8unorm':
-            return 4
+            return backend === 'WebGPU' ? 8 : 4
         case 'rg16f':
         case 'rg16float':
         case 'r32f':
@@ -109,6 +112,30 @@ export function mrtFormatBytes(format) {
         default:
             return 8
     }
+}
+
+// WebGPU aligns each attachment in output order, before adding its cost.
+export function mrtAttachmentBytes(formats, backend) {
+    let total = 0
+    for (const format of formats) {
+        if (backend === 'WebGPU') {
+            switch (format) {
+                case 'r32f': case 'r32float':
+                case 'rg32f': case 'rg32float':
+                case 'rgba32f': case 'rgba32float':
+                    total = alignBytes(total, 4)
+                    break
+                case 'r16f': case 'r16float':
+                case 'rg16f': case 'rg16float':
+                case 'rgba16f': case 'rgba16float':
+                case undefined:
+                    total = alignBytes(total, 2)
+                    break
+            }
+        }
+        total += mrtFormatBytes(format, backend)
+    }
+    return total
 }
 
 export function isGLSLSource(text) {
@@ -225,9 +252,10 @@ function definitionTextures(definition) {
  *   produced by loadEffectShaders() ({ program: { glsl|fragment|vertex|wgsl } });
  *   defaults to definition.shaders. When absent, source availability is
  *   unknown and only structural/limit checks are reported.
+ * @param {string} [backend] - Active backend name for color attachment accounting.
  * @returns {{ backends: {webgl2: {authorable: boolean, reasons: string[]}, webgpu: {authorable: boolean, reasons: string[]}}, formatChanges: Array, clamps: Array }}
  */
-export function preflightEffect(definition, capabilities, shaders) {
+export function preflightEffect(definition, capabilities, shaders, backend) {
     const caps = isPlainRecord(capabilities) ? capabilities : {}
     const shadersArg = shaders || ownProp(definition, 'shaders')
     const hasShaderInfo = isPlainRecord(shadersArg) && Object.keys(shadersArg).length > 0
@@ -288,7 +316,8 @@ export function preflightEffect(definition, capabilities, shaders) {
                 texId,
                 spec: textures ? textures.get(texId) : undefined
             }))
-            let total = entries.reduce((sum, entry) => sum + mrtFormatBytes(formatOf(entry.texId, entry.spec)), 0)
+            const sampleBytes = () => mrtAttachmentBytes(entries.map(entry => formatOf(entry.texId, entry.spec)), backend)
+            let total = sampleBytes()
             if (total > budget) {
                 for (let i = entries.length - 1; i >= 0 && total > budget; i--) {
                     const spec = entries[i].spec
@@ -303,7 +332,7 @@ export function preflightEffect(definition, capabilities, shaders) {
                             budget
                         })
                         effectiveFormats.set(entries[i].texId, 'rgba16f')
-                        total -= 8
+                        total = sampleBytes()
                     }
                 }
             }

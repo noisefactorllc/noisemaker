@@ -12,7 +12,7 @@ import { Effect } from './effect.js'
 import { CUBE_FACE_BASES } from '../renderer/cubeCamera.js'
 import { ViewContext } from '../renderer/view-context.js'
 import { CanvasSink, SinkManager } from './sink.js'
-import { preflightEffect, mrtFormatBytes } from './preflight.js'
+import { preflightEffect, mrtAttachmentBytes, mrtFormatBytes } from './preflight.js'
 import { DiagnosticCollector } from './backends/diagnostics.js'
 import { SRGB, configureWebGL2Canvas, configureWebGPUCanvas } from './color-output.js'
 import { SimulationClock, STEPS_PER_SECOND } from './simulation-clock.js'
@@ -2119,7 +2119,7 @@ export class Pipeline {
      * @returns {number} Bytes per sample
      */
     mrtFormatBytes(format) {
-        return mrtFormatBytes(format)
+        return mrtFormatBytes(format, this.backend?.getName?.())
     }
 
     /**
@@ -2146,7 +2146,7 @@ export class Pipeline {
             shaders
         }
         // Without program specs, source availability is unknown — don't judge it.
-        return preflightEffect(definition, caps, Object.keys(shaders).length ? shaders : undefined)
+        return preflightEffect(definition, caps, Object.keys(shaders).length ? shaders : undefined, this.backend?.getName?.())
     }
 
     /**
@@ -2168,7 +2168,8 @@ export class Pipeline {
             const texIds = Object.values(pass.outputs)
             if (texIds.length <= 1) continue
             const entries = texIds.map((texId) => ({ texId, spec: graph.textures.get(texId) }))
-            let total = entries.reduce((sum, entry) => sum + this.mrtFormatBytes(entry.spec?.format), 0)
+            const sampleBytes = () => mrtAttachmentBytes(entries.map(entry => entry.spec?.format), this.backend?.getName?.())
+            let total = sampleBytes()
             if (total <= budget) continue
             for (let i = entries.length - 1; i >= 0 && total > budget; i--) {
                 const spec = entries[i].spec
@@ -2176,7 +2177,7 @@ export class Pipeline {
                 if (spec.format === 'rgba32f' || spec.format === 'rgba32float') {
                     console.warn(`[Pipeline] Demoting MRT attachment ${entries[i].texId} from ${spec.format} to rgba16f: pass ${pass.id} needs ${total} bytes/sample, device allows ${budget}`)
                     spec.format = 'rgba16f'
-                    total -= 8
+                    total = sampleBytes()
                 }
             }
         }

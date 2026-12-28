@@ -21,6 +21,32 @@ function withArrayPrototypePollution(index, value, fn) {
     }
 }
 
+test('WebGPU accounts for sample cost and component alignment without changing WebGL2', () => {
+    for (const [formats, gpuChanges, glChanges] of [
+        [['rgba32f', 'rgba32f', 'rgba8', 'rg16f'], ['t1', 't0'], ['t1']],
+        [['rgba32float', 'rgba32float', 'rgba8unorm', 'rg16float'], ['t1', 't0'], ['t1']],
+        [['rgba32f', 'rgba32f', 'rg8', 'r32f', 'rg8'], ['t1', 't0'], ['t1']],
+        [['rgba32f', 'rg8', 'rgba32f', 'rg8', 'rg16f'], ['t2'], ['t2']],
+    ]) {
+        for (const [backend, expected] of [['WebGPU', gpuChanges], ['WebGL2', glChanges]]) {
+            const outputs = Object.fromEntries(formats.map((_, i) => ['out' + i, 't' + i]))
+            const textures = new Map(formats.map((format, i) => ['t' + i, { format }]))
+            const pipeline = Object.create(Pipeline.prototype)
+            pipeline.graph = { passes: [{ program: 'p', outputs }], textures }
+            pipeline.backend = { getName: () => backend, capabilities: { maxColorBytesPerSample: 32 } }
+            pipeline.resolveProgramSpec = () => null
+            const report = pipeline.preflight(pipeline.backend.capabilities)
+            assert.deepEqual(report.formatChanges.map(change => change.texture), expected)
+            assert.deepEqual([...textures.values()].map(spec => spec.format), formats)
+            pipeline.applyMrtFormatBudget()
+            for (const [i, format] of formats.entries()) {
+                const name = 't' + i
+                assert.equal(textures.get(name).format, expected.includes(name) ? 'rgba16f' : format)
+            }
+        }
+    }
+})
+
 test('two-channel render targets keep a full-precision attachment at the exact budget', () => {
     for (const formats of [
         ['rgba32f', 'rgba16f', 'rg16f', 'rg16float'],
