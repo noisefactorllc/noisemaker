@@ -146,6 +146,10 @@ function ownProp(obj, key) {
     return Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function isLocaleCode(value) {
+    return typeof value === 'string' && /^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/.test(value)
+}
+
 function formatRecoveryError(err) {
     if (err && typeof err === 'object') {
         if (err.detail) return String(err.detail)
@@ -2223,7 +2227,7 @@ export class CanvasRenderer {
 
         const runLoopTick = async ({ queued = false } = {}) => {
             if (!this._isRunning || this._isDisposed || this._renderLoopGeneration !== loopGeneration) return
-            const elapsedSeconds = (time - this._loopStartTime) / 1000
+            const elapsedSeconds = Math.max(0, time - this._loopStartTime) / 1000
             const normalizedTime = (elapsedSeconds % this._loopDuration) / this._loopDuration
 
             // Scene programs draw into SCENE_COLOR_TEXTURE after the chains before
@@ -3213,8 +3217,9 @@ export class CanvasRenderer {
             if (entry.starter) {
                 const parts = effectId.split('/')
                 if (parts.length === 2) {
-                    starterNames.push(parts[1])
-                    starterNames.push(`${parts[0]}.${parts[1]}`)
+                    const func = typeof entry.func === 'string' && entry.func ? entry.func : parts[1]
+                    starterNames.push(func)
+                    starterNames.push(`${parts[0]}.${func}`)
                 }
             }
         }
@@ -3275,7 +3280,7 @@ export class CanvasRenderer {
      */
     async setLocale(locale) {
         const seq = ++this._localeSeq
-        const target = typeof locale === 'string' && locale ? locale : null
+        const target = isLocaleCode(locale) ? locale : null
         this._locale = target
         if (!target) return null
         if (!Object.hasOwn(this._strings, 'en')) {
@@ -3325,6 +3330,7 @@ export class CanvasRenderer {
      * @returns {Promise<object>}
      */
     async _fetchStrings(locale) {
+        if (!isLocaleCode(locale)) return Object.create(null)
         try {
             const res = await fetch(`${this._basePath}/effects/strings.${locale}.json`)
             if (res.ok) {
@@ -4779,6 +4785,7 @@ export class CanvasRenderer {
         let count = 0
 
         for (const [effectName, effectDef] of Object.entries(bundle.effects)) {
+            if (!effectDef || typeof effectDef !== 'object' || Array.isArray(effectDef)) continue
             const effectId = `${namespace}/${effectName}`
 
             // Skip if already loaded
@@ -4957,7 +4964,7 @@ export class CanvasRenderer {
         const texWidth = 256
         const texHeight = 256
         const count = geometry.indices.length
-        if (!/^mesh[0-7]$/.test(meshId)) throw new RangeError('Expected a mesh slot (mesh0..mesh7)')
+        if (typeof meshId !== 'string' || !/^mesh[0-7]$/.test(meshId)) throw new RangeError('Expected a mesh slot (mesh0..mesh7)')
         if (!count || count % 3) throw new RangeError('Mesh must contain complete triangles')
         if (count > texWidth * texHeight) throw new RangeError('Mesh exceeds the loaded mesh slot capacity')
         const packed = geometry.toPackedTextures(texWidth, texHeight)
@@ -5202,7 +5209,7 @@ export class CanvasRenderer {
             if (!response.ok) {
                 throw new Error(`Failed to fetch glTF: ${response.status}`)
             }
-            const geometry = await this._geometryFromGLTF(await response.arrayBuffer(), url)
+            const geometry = await this._geometryFromGLTF(await response.arrayBuffer(), response.url || url)
 
             const result = this._packCacheAndUploadMesh(meshId, geometry)
             return { success: true, vertexCount: result.vertexCount }

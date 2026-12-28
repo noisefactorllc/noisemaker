@@ -64,6 +64,15 @@ test('glTF keeps bufferViews inside the declared buffer, excluding padding', () 
     }
 })
 
+test('glTF positions require three components per vertex', () => {
+    const json = {
+        bufferViews: [{ buffer: 0, byteLength: 24 }],
+        accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC2' }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }
+    assert.throws(() => parseGLTF(json, new Uint8Array(24)), /POSITION.*VEC3/)
+})
+
 test('glTF refuses index accessors that would silently change vertex references', () => {
     const indices = { bufferView: 0, componentType: 5121, count: 3, type: 'SCALAR' }
     const json = {

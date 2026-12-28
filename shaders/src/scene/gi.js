@@ -63,7 +63,7 @@ export function countGlowing(ir, counts) {
     const ancestry = sceneAncestry(ir.nodes, 'countGlowing')
     let total = 0
     for (const [index, node] of ir.nodes.entries()) {
-        const emission = node.type === 'mesh' && counts(node.meshType) ? ir.materials[node.material]?.emission : undefined
+        const emission = node.type === 'mesh' && counts(node.meshType) ? ir.materials?.[node.material]?.emission : undefined
         if (!emission) continue
         const scopes = []
         const copies = meshCopies(ir.nodes, ancestry, index, scopes)

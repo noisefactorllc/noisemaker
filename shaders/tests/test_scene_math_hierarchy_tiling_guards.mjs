@@ -7,12 +7,28 @@ import { fileURLToPath } from 'node:url'
 import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import {
     composeTransform, decomposeTransform, degToRad, eulerToQuat, quatToEuler, radToDeg,
+    lookAtMatrix, perspectiveMatrix, tileFrustumMatrix,
     reflectDirectionAcrossPlane, reflectPointAcrossPlane,
 } from '../src/scene/math.js'
 import { mat4 } from '../src/scene/linalg.js'
 import { evaluateSamplingRadius } from '../src/runtime/tiling.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+test('matrix helpers fill empty output arrays and keep fixed-size buffer checks', () => {
+    const tile = { x: 0, y: 0, width: 4, height: 4, fullWidth: 4, fullHeight: 4 }
+    for (const fill of [
+        out => lookAtMatrix(out, [0, 0, 1], [0, 0, 0], [0, 1, 0]),
+        out => perspectiveMatrix(out, 60, 1, 0.1, 100),
+        out => tileFrustumMatrix(out, 60, 0.1, 100, tile),
+    ]) {
+        const expected = fill(new Array(16))
+        const output = []
+        assert.equal(fill(output), output)
+        assert.deepEqual(output, expected)
+        assert.throws(() => fill(new Float32Array(15)), TypeError)
+    }
+})
 
 function withArrayPrototypePollution(index, value, fn) {
     Object.defineProperty(Array.prototype, index, {

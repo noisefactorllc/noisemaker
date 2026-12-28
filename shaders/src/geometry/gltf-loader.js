@@ -378,7 +378,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         // Positions (required)
         const positionIdx = ownProp(attributes, 'POSITION')
         if (positionIdx !== undefined) {
-          entry.positions = readAttributeAsFloat(positionIdx)
+          entry.positions = readAttributeAsFloat(positionIdx, 'POSITION', 'VEC3')
         }
 
         // Normals (optional)

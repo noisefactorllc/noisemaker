@@ -41,6 +41,11 @@ function validReplicateIR(overrides = {}, meshOverrides = {}) {
   }
 }
 
+test('glowing mesh counts allow scenes without a material table', () => {
+  const { nodes } = validReplicateIR()
+  assert.equal(countGlowing({ nodes }, () => true), 0)
+})
+
 test('GI counts use the same children-only ancestry as replicated instances', () => {
   const ir = validReplicateIR({ children: [0] }, { material: 'lamp' })
   ir.materials.lamp = { emission: 1 }

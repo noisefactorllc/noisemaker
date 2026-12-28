@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { compile } from '../src/lang/index.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { SceneTree } from '../src/scene/tree.js'
+import { binderSignal } from '../src/scene/signals.js'
 import { REPLICATE_MODES, createReplicationPlan } from '../src/scene/replicate.js'
 import { SceneInstancingError } from '../src/rendering/mesh-instancing.js'
 
@@ -29,6 +30,23 @@ test('scene mesh dimensions allow signed and flat boxes and reject malformed siz
         assert.doesNotThrow(() => scene(`"box", size: [${size}]`))
     }
     assert.doesNotThrow(() => scene('"cone", height: 0.000001'))
+})
+
+test('bound material signals never defer static world transform validation', () => {
+    const time = { type: 'SceneSignal', op: 'time', args: [] }
+    const emission = { type: 'SceneSignal', op: '+', args: [binderSignal('i', 'index'), time] }
+    const plan = scale => createReplicationPlan({
+        materials: { lamp: { emission } },
+        nodes: [
+            { type: 'iterate', count: 2, binder: 'i' },
+            { type: 'group', parent: 0, transform: { scale: [scale, 1, 1] } },
+            { type: 'mesh', parent: 1, meshType: 'box', meshParams: {}, material: 'lamp', transform: { scale: [scale, 1, 1] } },
+        ],
+    })
+    assert.equal(plan(2).budget.totalInstances, 2)
+    for (const scale of [1e25, 1e-22]) {
+        assert.throws(() => plan(scale), error => error instanceof SceneInstancingError && error.code === 'ERR_SCENE_INSTANCE_TRANSFORM')
+    }
 })
 
 function validReplicateIR(overrides = {}, meshOverrides = {}) {

@@ -5,6 +5,7 @@ import { Pipeline } from '../src/runtime/pipeline.js'
 import { effectFileMap } from '../src/portable/workspace.js'
 import { loadPortablePackage } from '../src/portable/package.js'
 import { mergeIntoIsolatedEnumStore } from '../src/lang/enums.js'
+import { isStarterOp } from '../src/lang/validator.js'
 
 import {
     CanvasRenderer,
@@ -264,6 +265,98 @@ test('CanvasRenderer._restoreProgram restores the accepted source and scope with
             }
         }
     }
+})
+
+test('an early animation timestamp renders at the start of the loop', async t => {
+    const renderer = new CanvasRenderer({})
+    const raf = globalThis.requestAnimationFrame
+    t.after(() => { globalThis.requestAnimationFrame = raf })
+    globalThis.requestAnimationFrame = () => 1
+    renderer._pipeline = {
+        lastTime: 0, lastPassCount: 0,
+        render(time) { this.lastTime = time },
+    }
+    let cameraTime
+    renderer._preflightCamera = time => { cameraTime = time }
+    renderer._isRunning = true
+    await renderer._renderLoop(renderer._loopStartTime - 50)
+    renderer._isRunning = false
+    assert.equal(cameraTime, 0)
+    assert.equal(renderer._pipeline.lastTime, 0)
+    assert.equal(renderer.stepFrame(), 1 / 600)
+})
+
+test('external glTF buffers follow the final response URL for relative and redirected requests', async t => {
+    const renderer = new CanvasRenderer({})
+    renderer._pipeline = { backend: { uploadMeshData: () => ({ success: true, vertexCount: 3 }) } }
+    const json = {
+        buffers: [{ uri: 'shape.bin', byteLength: 36 }],
+        bufferViews: [{ buffer: 0, byteLength: 36 }],
+        accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3' }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }
+    const data = new TextEncoder().encode(JSON.stringify(json)).buffer
+    const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer
+    const fetchBefore = globalThis.fetch
+    t.after(() => { globalThis.fetch = fetchBefore })
+    for (const url of ['models/mesh.gltf', 'https://example.org/start/mesh.gltf']) {
+        const fetched = []
+        globalThis.fetch = async request => {
+            fetched.push(request)
+            return request === url
+                ? { ok: true, url: 'https://example.org/end/mesh.gltf', arrayBuffer: async () => data }
+                : { ok: true, arrayBuffer: async () => positions }
+        }
+        const result = await renderer.loadGLTFFromURL(url)
+        assert.deepEqual(fetched, [url, 'https://example.org/end/shape.bin'])
+        assert.equal(result.success, true, result.error)
+    }
+})
+
+test('mesh slots require a string before upload', () => {
+    const renderer = new CanvasRenderer({})
+    assert.throws(() => renderer._packCacheAndUploadMesh(['mesh0'], { indices: [0, 1, 2] }), /mesh slot/)
+})
+
+test('bundle registration skips entries without a definition object', () => {
+    const renderer = new CanvasRenderer({})
+    const registered = []
+    renderer.registerEffectWithRuntime = effect => { registered.push(effect.name) }
+    renderer.registerStarterOpForEffect = () => {}
+    const effects = { missing: null, number: 2, list: [], label: 'text', valid: { func: 'valid' } }
+    assert.equal(renderer.registerEffectsFromBundle({ namespace: 'user', effects }), 1)
+    assert.deepEqual(registered, ['valid'])
+    assert.deepEqual([...renderer._loadedEffects.keys()], ['user/valid'])
+})
+
+test('manifest starters register the declared function when the directory differs', async t => {
+    const renderer = new CanvasRenderer({})
+    const fetchBefore = globalThis.fetch
+    t.after(() => { globalThis.fetch = fetchBefore })
+    globalThis.fetch = async () => ({
+        ok: true,
+        json: async () => ({ 'synth/exampleDir': { starter: true, func: 'exampleGenerator' } }),
+    })
+    await renderer.loadManifest()
+    assert.equal(isStarterOp('exampleGenerator'), true)
+    assert.equal(isStarterOp('synth.exampleGenerator'), true)
+    assert.equal(isStarterOp('synth.exampleDir'), false)
+})
+
+test('catalog fetches require a locale identifier and support regional tags', async t => {
+    const renderer = new CanvasRenderer({})
+    const fetched = []
+    const fetchBefore = globalThis.fetch
+    t.after(() => { globalThis.fetch = fetchBefore })
+    globalThis.fetch = async url => {
+        fetched.push(url)
+        return { ok: true, json: async () => ({}) }
+    }
+    assert.equal(await renderer.setLocale('fr/CA'), null)
+    await renderer._fetchStrings('fr.CA')
+    assert.deepEqual(fetched, [])
+    assert.equal(await renderer.setLocale('fr-CA'), 'fr-CA')
+    assert.equal(fetched.length, 2)
 })
 
 test('CanvasRenderer.setLoopDuration ignores non-positive, non-finite, and non-numeric durations', async () => {

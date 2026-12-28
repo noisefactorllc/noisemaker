@@ -25,7 +25,7 @@ function assertVec(v, minLen, label) {
 }
 
 function assertOutBuffer(out, minLen, label) {
-  if (Array.isArray(out)) return
+  if (Array.isArray(out) && out.length < minLen) out.length = minLen
   if (isNumericArrayLike(out) && out.length >= minLen) return
   throw new TypeError(`${label} requires an output buffer of length >= ${minLen}`)
 }

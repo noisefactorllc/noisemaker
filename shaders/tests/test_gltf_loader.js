@@ -673,10 +673,16 @@ for (const normalized of [false, true]) {
   }
 
   // 3. generateUVs floors vertexCount consistently with generateNormals for non-multiple-of-3 positions.
-  const vec2Geo = parseGLTF({
+  assert.throws(() => parseGLTF({
     accessors: [{ componentType: 5126, type: 'VEC2', count: 1 }],
     meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
-  }).toGeometries()[0]
+  }), /POSITION.*VEC3/)
+  const parsed = parseGLTF({
+    accessors: [{ componentType: 5126, type: 'VEC3', count: 1 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }]
+  })
+  parsed.meshes[0].positions = parsed.meshes[0].positions.subarray(0, 2)
+  const vec2Geo = parsed.toGeometries()[0]
   assert.strictEqual(vec2Geo.positions.length, 2)
   assert.strictEqual(vec2Geo.uvs.length, 0)
   assert.strictEqual(vec2Geo.normals.length, 0)

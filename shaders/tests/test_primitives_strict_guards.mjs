@@ -32,6 +32,22 @@ test('merging geometry keeps invalid indices outside all primitives', () => {
   ])
 })
 
+test('round primitive dimensions preserve winding and normals for either sign', () => {
+  for (const [build, dims] of [
+    [createCylinder, { radius: 1, height: 2 }],
+    [createTorus, { radius: 1 }],
+    [createCone, { radius: 1, height: 2 }],
+    [createIcosphere, { radius: 1 }],
+  ]) {
+    const positive = build(dims)
+    for (const key of Object.keys(dims)) {
+      const negative = build({ ...dims, [key]: -dims[key] })
+      assert.deepEqual(negative.positions, positive.positions, build.name + ' ' + key)
+      assert.deepEqual(negative.normals, positive.normals, build.name + ' ' + key)
+    }
+  }
+})
+
 test('sphere and capsule radii preserve outward normals and total height for either sign', () => {
   for (const build of [createSphere, createCapsule]) {
     const options = { radius: 0.75, segments: 6, rings: 2, height: 2 }

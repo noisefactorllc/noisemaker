@@ -1,6 +1,5 @@
 /**
  * CPU worm tracer for one-shot canvas rendering.
- * Ported from js/noisemaker/effects.js worms() function.
  * Draws worm trails onto a Canvas 2D context with proper alpha.
  */
 

@@ -378,6 +378,7 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
   const indexPath = multipliers.map(() => 0)
   const context = { nodeId, indexPath, bound: false, boundScale: false }
   prepareChain(leaf, context, compiling, scratch.q)
+  const { bound: chainBound, boundScale: chainBoundScale } = context
   const count = multipliers.reduce((a, b) => a * b, 1)
   const env = Object.create(null)
   const signalCache = new Map()
@@ -385,6 +386,8 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
   let negative = false
   for (let slot = 0; slot < count; slot++) {
     signalCache.clear()
+    context.bound = chainBound
+    context.boundScale = chainBoundScale
     // Mixed-radix paths keep the inner index contiguous within a template.
     let remainder = slot
     for (let i = multipliers.length - 1; i >= 0; i--) {
@@ -427,6 +430,8 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
       }
       mat4.multiply(world, world, part.matrix)
     }
+    // Only unresolved transforms can defer matrix validation for this slot.
+    const { bound, boundScale } = context
     let matFields = null
     if (hasMaterialExpr && material) {
       const colorField = ownProp(material, 'albedoSurface') ? 'surface.tint' : 'solid.color'
@@ -439,8 +444,8 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
       const emission = resolveMaterialScalar(ownProp(material, 'emission'), 0, env, context, 'emission', 0, undefined, compiling, phase, signalCache)
       matFields = { baseColor, uvScale: [uvScale[0], uvScale[1]], uvOffset: [uvOffset[0], uvOffset[1]], metallic, roughness, emission }
     }
-    if (context.boundScale) continue
-    const negativeDeterminant = context.bound
+    if (boundScale) continue
+    const negativeDeterminant = bound
       ? determinant3x3(world) < 0
       : validateInstanceTransform(world, scratch.normal, context).negativeDeterminant
     if (negativeDeterminant) negative = true
