@@ -50,6 +50,9 @@ test('descriptor comparisons distinguish non-finite numbers and opaque collectio
 
 test('declaration options, bindings and role maps report malformed values at their own path', () => {
     const desc = { id: 'acme/demo', version: 1 }
+    const defaults = checkCapabilityDeclarations({ capabilities: [{ ...desc, options: null }] }, [desc])
+    assert.equal(defaults.complete, true)
+    assert.deepEqual(defaults.diagnostics, [])
     for (const [key, value] of [['options', 5], ['bindings', null], ['bindings.parameters', []], ['options', new Map()]]) {
         const field = key === 'bindings.parameters' ? { bindings: { parameters: value } } : { [key]: value }
         const result = checkCapabilityDeclarations({ capabilities: [{ ...desc, ...field }] }, [desc])

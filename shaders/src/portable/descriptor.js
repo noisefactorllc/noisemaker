@@ -711,7 +711,8 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
             }
             continue
         }
-        const declOptions = declarationRecord(ownProp(declaration, 'options'), `${path}.options`, diagnostics)
+        // As in instantiatePortableEffect, null selects the provider's default options.
+        const declOptions = declarationRecord(ownProp(declaration, 'options') ?? {}, `${path}.options`, diagnostics)
         const matchOptions = ownProp(match, 'options')
         checkOptionObject(declOptions, isRecord(matchOptions) ? matchOptions : {}, `${path}.options`, diagnostics)
         checkBindings(declaration, match, ownGlobals, path, diagnostics)

@@ -206,20 +206,26 @@ test('capabilities registry/setCapabilityUse require own fields and instantiate 
         },
     })
 
-    instantiatePortableEffect({
+    const declaration = {
+        id: descriptor.id,
+        version: 1,
+        options: null,
+        bindings: { parameters: { size: 'imgSize' } },
+    }
+    const packageData = {
         definition: {
             name: 'nullFallbackFx',
             globals: { imgSize: { type: 'vec2', uniform: null, default: [1, 1] } },
             passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
-            capabilities: [{
-                id: descriptor.id,
-                version: 1,
-                options: null,
-                bindings: { parameters: { size: 'imgSize' } },
-            }],
+            capabilities: [declaration],
         },
-    }, { capabilities: registry })
+    }
+    instantiatePortableEffect(packageData, { capabilities: registry })
 
+    assert.equal(declaration.options, null)
     assert.deepEqual(seenInput.options, {})
     assert.deepEqual(seenInput.uniforms, { size: 'imgSize' })
+    declaration.options = false
+    assert.throws(() => instantiatePortableEffect(packageData, { capabilities: registry }),
+        err => err.diagnostics.some(d => d.path === 'capabilities.0.options' && d.code === 'invalid-value'))
 })
