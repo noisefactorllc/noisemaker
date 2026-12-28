@@ -2078,11 +2078,12 @@ test('Pipeline - catch blocks safely format cyclic, null, and BigInt throws and 
         // 1. advance() catch block must close frame and rethrow original error
         for (const errVal of thrownCases) {
             let endFrameCalls = 0
+            let abortFrameCalls = 0
             const fb = {
                 textures: new Map(),
                 beginFrame() {},
                 endFrame() { endFrameCalls++ },
-                abortFrame() {},
+                abortFrame() { abortFrameCalls++ },
                 updateTextureFromSource() { throw errVal },
                 executePass() {},
                 present() {},
@@ -2107,8 +2108,8 @@ test('Pipeline - catch blocks safely format cyclic, null, and BigInt throws and 
             if (caught !== errVal) {
                 throw new Error(`Expected advance() to rethrow exact original value, got ${String(caught)}`)
             }
-            if (endFrameCalls !== 1) {
-                throw new Error(`Expected advance() catch to call endFrame once, got ${endFrameCalls}`)
+            if (abortFrameCalls !== 1 || endFrameCalls !== 0) {
+                throw new Error(`Expected advance() catch to abort once without submission, got ${abortFrameCalls} aborts and ${endFrameCalls} ends`)
             }
             if (p._frameOpen !== false) {
                 throw new Error('Expected advance() catch to reset _frameOpen to false')
@@ -2118,11 +2119,12 @@ test('Pipeline - catch blocks safely format cyclic, null, and BigInt throws and 
         // 2. draw() catch block must close frame and rethrow original error
         for (const errVal of [cyclicErr, null]) {
             let endFrameCalls = 0
+            let abortFrameCalls = 0
             const fb = {
                 textures: new Map(),
                 beginFrame() {},
                 endFrame() { endFrameCalls++ },
-                abortFrame() {},
+                abortFrame() { abortFrameCalls++ },
                 executePass() { throw errVal },
                 present() {},
                 destroy() {}
@@ -2148,8 +2150,8 @@ test('Pipeline - catch blocks safely format cyclic, null, and BigInt throws and 
             if (caught !== errVal) {
                 throw new Error(`Expected draw() to rethrow exact original value, got ${String(caught)}`)
             }
-            if (endFrameCalls !== 1) {
-                throw new Error(`Expected draw() catch to call endFrame once, got ${endFrameCalls}`)
+            if (abortFrameCalls !== 1 || endFrameCalls !== 0) {
+                throw new Error(`Expected draw() catch to abort once without submission, got ${abortFrameCalls} aborts and ${endFrameCalls} ends`)
             }
             if (p._frameOpen !== false) {
                 throw new Error('Expected draw() catch to reset _frameOpen to false')
