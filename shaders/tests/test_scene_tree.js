@@ -464,6 +464,19 @@ scene(
   assert.strictEqual(tree.getById(''), null)
 }
 
+// A host moving a named mesh must not move the synthetic root and its other children.
+{
+  const tree = SceneTree.fromIR(compileScene(compile(`search synth
+scene(group(mesh("sphere", id: "__root__")), mesh("box", id: "other")).write(o0)`)))
+  const sphere = tree.getById('__root__')
+  assert.strictEqual(sphere.meshType, 'sphere')
+  sphere.position = [3, 0, 0]
+  assert.strictEqual(sphere.getWorldMatrix()[12], 3)
+  assert.strictEqual(tree.getById('other').getWorldMatrix()[12], 0)
+  sphere.parent.removeChild(sphere)
+  assert.strictEqual(tree.getById('__root__'), tree.root)
+}
+
 // The program camera of a camera() statement: omitted fields take the
 // program camera's defaults, and a camera whose target equals its position
 // takes the identity view it shows today.

@@ -331,7 +331,9 @@ export class SceneTree {
   }
 
   getById(id) {
-    return this._dfs(this.root, node => node.id === id)
+    // An authored node can have the same id as the synthetic root.
+    const found = this._dfs(this.root, node => node !== this.root && node.id === id)
+    return found ?? (this.root.id === id ? this.root : null)
   }
 
   getMeshNodes() {
