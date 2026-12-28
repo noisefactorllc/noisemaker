@@ -2155,13 +2155,11 @@ export class CanvasRenderer {
             return null
         }
         if (!this._pipeline || this._isContextLost) return null
-        // For a program with no scene only an omitted argument means the last
-        // time, the stable behaviour: any other value is used as a number, so
-        // null steps from time 0. A scene program also takes null as the time
-        // of the step it has queued, or the last time.
+        // Outside scenes, omission resumes from the last time and null starts
+        // at zero. Scenes resume queued steps for either null or undefined.
         const base = this._isScene
             ? fromTime ?? this._sceneStepTime ?? this.lastTime
-            : (fromTime === undefined ? this.lastTime : fromTime)
+            : (fromTime === undefined ? this.lastTime : fromTime ?? 0)
         if (!Number.isFinite(base) || base < 0) return null
         // A program with simulation state steps exactly one grid step of the
         // fixed-step clock, from `base`, the last time stepped or queued. After
