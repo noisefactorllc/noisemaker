@@ -30,6 +30,16 @@ function withArrayPrototypePollution(entries, fn) {
     }
 }
 
+test('an Effect copied from an existing Effect never delegates back to its own lifecycle methods', async () => {
+    const empty = new Effect(new Effect())
+    empty.onInit()
+    assert.deepEqual(empty.onUpdate({}), {})
+    await empty.asyncInit({})
+    empty.onDestroy()
+    const source = new Effect({ onUpdate: ({ time }) => ({ time }) })
+    assert.deepEqual(new Effect(source).onUpdate({ time: 7 }), { time: 7 })
+})
+
 test('Effect constructor ignores inherited data fields while accepting class-instance prototype lifecycle hooks, and guards ui/options', async () => {
     const inheritedData = Object.create({
         name: 'Leaked',

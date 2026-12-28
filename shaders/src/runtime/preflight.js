@@ -338,6 +338,11 @@ export function preflightEffect(definition, capabilities, shaders, backend) {
                         total = sampleBytes()
                     }
                 }
+                if (total > budget) {
+                    const reason = `pass '${passLabel}' needs ${total} bytes/sample after format demotion, device allows ${budget}`
+                    webgl2Reasons.push(reason)
+                    webgpuReasons.push(reason)
+                }
             }
         }
     }

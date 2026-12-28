@@ -187,21 +187,20 @@ function findSceneVolumeProducers(sceneIR, passes) {
             ...(pass.outputs && typeof pass.outputs === 'object' ? Object.values(pass.outputs) : []),
             ...(pass.storageTextures && typeof pass.storageTextures === 'object' ? Object.values(pass.storageTextures) : [])
         ]
+        // A copy keeps the producer that owned its source at this point in the frame.
+        const producer = pass.program === 'blit' && typeof pass.inputs?.src === 'string'
+            ? producerOf.get(pass.inputs.src)
+            : pass
         for (const texId of writtenIds) {
             if (typeof texId !== 'string') continue
+            producerOf.set(texId, producer)
             if (texId.startsWith('global_')) {
                 const surface = texId.slice('global_'.length)
-                if (marched.has(surface)) {
-                    const producer = pass.inputs?.src !== undefined ? producerOf.get(pass.inputs.src) : pass
-                    if (producer) {
-                        if (i < sceneStart) beforeScene.set(surface, producer)
-                        lastInFrame.set(surface, producer)
-                    }
+                if (marched.has(surface) && producer) {
+                    if (i < sceneStart) beforeScene.set(surface, producer)
+                    lastInFrame.set(surface, producer)
                 }
             }
-        }
-        for (const texId of writtenIds) {
-            if (typeof texId === 'string') producerOf.set(texId, pass)
         }
     }
 

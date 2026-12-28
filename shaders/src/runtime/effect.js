@@ -154,11 +154,13 @@ export class Effect {
             Object.defineProperty(this, 'starter', { value: starter, writable: true, configurable: true, enumerable: false })
         }
 
-        // Allow lifecycle hooks via config
-        if (typeof cfg.onInit === 'function') this._configOnInit = cfg.onInit
-        if (typeof cfg.onUpdate === 'function') this._configOnUpdate = cfg.onUpdate
-        if (typeof cfg.onDestroy === 'function') this._configOnDestroy = cfg.onDestroy
-        if (typeof cfg.asyncInit === 'function') this._configAsyncInit = cfg.asyncInit
+        // When copying an Effect, keep its callback and skip the base dispatcher.
+        for (const hook of ['onInit', 'onUpdate', 'onDestroy', 'asyncInit']) {
+            const key = '_config' + hook[0].toUpperCase() + hook.slice(1)
+            const method = cfg[hook]
+            const callback = method === Effect.prototype[hook] ? ownProp(cfg, key) : method
+            if (typeof callback === 'function' && callback !== Effect.prototype[hook]) this[key] = callback
+        }
     }
 
     /**

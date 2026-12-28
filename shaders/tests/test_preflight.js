@@ -146,6 +146,21 @@ await test('MRT outputs past maxDrawBuffers make both backends not renderable', 
     assert.ok(report.backends.webgl2.reasons[0].includes('3 color attachments'), 'reason mentions count')
 })
 
+await test('preflight reports attachments that cannot fit after all format demotions', () => {
+    const effect = {
+        passes: [{ name: 'pair', program: 'p', outputs: { a: 'left', b: 'right' } }],
+        textures: { left: { format: 'rgba32f' }, right: { format: 'rgba32f' } }
+    }
+    const report = preflightEffect(effect, { maxColorBytesPerSample: 12 })
+    assert.equal(report.formatChanges.length, 2)
+    for (const backend of Object.values(report.backends)) {
+        assert.equal(backend.authorable, false)
+        assert.ok(/pair.*16.*12/.test(backend.reasons[0]))
+    }
+    const fit = preflightEffect(effect, { maxColorBytesPerSample: 16 })
+    assert.ok(Object.values(fit.backends).every(backend => backend.authorable))
+})
+
 await test('over-budget MRT predicts the trailing rgba32f -> rgba16f demotion', () => {
     const textures = {
         xyz: { format: 'rgba32f' },

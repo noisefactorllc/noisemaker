@@ -143,6 +143,36 @@ test('parameter aliases bind to declared globals', () => {
     ])
 })
 
+test('dimension expressions reject fields belonging to a different form', () => {
+    for (const width of [
+        { param: 'size', scale: -1 },
+        { param: 'size', screenDivide: '' },
+        { screenDivide: 'size', clamp: false },
+        { scale: 1, multiply: NaN }
+    ]) {
+        assert.ok(validate({ textures: { cache: { width } } }).some(e => e.includes("Texture 'cache'.width")))
+    }
+})
+
+test('slot layout map keys cannot be renamed by an embedded name', () => {
+    const amount = { name: 'amount', slot: 0, components: 'x' }
+    assert.deepEqual(validate({ uniformLayout: { amount } }), [])
+    const errors = validate({ uniformLayout: { amount, other: { ...amount, slot: 1 } } })
+    assert.ok(errors.some(e => e.includes("uniformLayout['other']") && e.includes('name')))
+})
+
+test('sampler inputs require texture globals', () => {
+    const passes = [{ ...main, inputs: { mask: 'amount' } }]
+    assert.deepEqual(validate({ globals: { amount: { type: 'surface', default: 'none' } }, passes }), [])
+    assert.ok(validate({ globals: { amount: scalar }, passes }).some(e => e.includes("inputs['mask']")))
+})
+
+test('integer choices require integer values', () => {
+    const choices = { first: 1, half: 1.5 }
+    assert.ok(validate({ globals: { count: { type: 'int', default: 1, choices } } })
+        .some(e => e.includes("choices['half']")))
+})
+
 test('dimension expressions check texture parameters, screen divisors and clamps', () => {
     const check = width => validate({ textures: { cache: { width } } })
     const param = { param: 'size', multiply: 2, default: 16, paramDefault: 8, inputOverride: 'inputTex' }

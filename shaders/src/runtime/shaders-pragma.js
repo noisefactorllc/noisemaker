@@ -93,8 +93,8 @@ export function resolveShadersPragmaSource(version, options = {}) {
             : (Object.hasOwn(legacyShadersProvider, '*') ? legacyShadersProvider['*'] : null)
     }
 
-    if (typeof supplied === 'string') {
-        const baseUrl = supplied.replace(/\/+$/, '')
+    if (typeof supplied === 'string' && supplied.trim()) {
+        const baseUrl = supplied.trim().replace(/\/+$/, '')
         return {
             ...parsed,
             kind: 'host-url',
@@ -107,9 +107,9 @@ export function resolveShadersPragmaSource(version, options = {}) {
         const rawBaseUrl = ownProp(supplied, 'baseUrl')
         const rawManifestUrl = ownProp(supplied, 'manifestUrl')
         const rawManifest = ownProp(supplied, 'manifest')
-        const baseUrl = typeof rawBaseUrl === 'string' ? rawBaseUrl.replace(/\/+$/, '') : null
+        const baseUrl = typeof rawBaseUrl === 'string' && rawBaseUrl.trim() ? rawBaseUrl.trim().replace(/\/+$/, '') : null
         const manifestUrl = typeof rawManifestUrl === 'string' && rawManifestUrl.trim()
-            ? rawManifestUrl
+            ? rawManifestUrl.trim()
             : (baseUrl ? `${baseUrl}/effects/manifest.json` : null)
         return {
             ...parsed,

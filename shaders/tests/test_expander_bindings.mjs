@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
-import { compile, getEffect, mergeIntoEnums, stdEnums } from '../src/index.js'
+import { compile, compileGraph, getEffect, mergeIntoEnums, stdEnums } from '../src/index.js'
 import { expand } from '../src/runtime/expander.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
@@ -24,6 +24,21 @@ function expandProgram(source) {
     assert.deepEqual(graph.errors, [])
     return graph
 }
+
+test('a scene preserves its volume producer through chained atlas copies', () => {
+    const source = size => `search synth3d
+noise3d(volumeSize: x${size}).write3d(vol0, geo0)
+read3d(vol0, geo0).write3d(vol1, geo1)
+read3d(vol1, geo1).write3d(vol2, geo2)
+scene(volume(vol2)).write(o0)
+render(o0)`
+    assert.throws(() => compileGraph(source(32)), error =>
+        error.code === 'ERR_VOLUME_ATLAS_SIZE' && error.errors[0].surface === 'vol2')
+    const graph = compileGraph(source(64))
+    const producer = graph.passes.find(pass => pass.effectKey === 'synth3d.noise3d')
+    const scope = producer.scopedParams?.volumeSize ?? 'volumeSize'
+    assert.deepEqual(graph.sceneVolumeAtlasScopes[scope], { surface: 'vol2', size: 64 })
+})
 
 test('the blendMode3d program copies the palette volume before sampling it', () => {
     const { passes, textureSpecs } = expandProgram(getEffect('filter3d.blendMode3d').defaultProgram)

@@ -160,12 +160,20 @@ function validateDimSpec(spec, errors, label) {
         return
     }
     if (isObj(spec)) {
+        const specParam = ownProp(spec, 'param')
+        const specScreenDivide = ownProp(spec, 'screenDivide')
+        const specScale = ownProp(spec, 'scale')
         for (const key of Object.keys(spec)) {
             if (!DIM_SPEC_KEYS.has(key)) {
                 errors.push(`${label}: unknown dimension field '${key}'`)
+            } else if (specParam !== undefined
+                ? ['scale', 'clamp', 'screenDivide'].includes(key)
+                : specScreenDivide !== undefined
+                    ? key !== 'screenDivide' && key !== 'default'
+                    : specScale !== undefined && key !== 'scale' && key !== 'clamp') {
+                errors.push(`${label}: incompatible dimension field '${key}'`)
             }
         }
-        const specParam = ownProp(spec, 'param')
         if (specParam !== undefined) {
             if (typeof specParam !== 'string' || !specParam) {
                 errors.push(`${label}: "param" must be a non-empty string`)
@@ -197,7 +205,6 @@ function validateDimSpec(spec, errors, label) {
             }
             return
         }
-        const specScreenDivide = ownProp(spec, 'screenDivide')
         if (specScreenDivide !== undefined) {
             if (typeof specScreenDivide !== 'string' || !specScreenDivide) {
                 errors.push(`${label}: "screenDivide" must be a non-empty string`)
@@ -208,7 +215,6 @@ function validateDimSpec(spec, errors, label) {
             }
             return
         }
-        const specScale = ownProp(spec, 'scale')
         if (specScale !== undefined) {
             if (!isFiniteNumber(specScale) || specScale <= 0) {
                 errors.push(`${label}: "scale" must be a positive finite number`)
@@ -321,7 +327,10 @@ function validateUniformLayout(layout, errors, label) {
             errors.push(`${entryLabel}: layout entry must be an object`)
             continue
         }
-        validateLayoutEntry({ name, ...spec }, errors, entryLabel)
+        if (Object.hasOwn(spec, 'name') && spec.name !== name) {
+            errors.push(`${entryLabel}: "name" must match the layout key '${name}'`)
+        }
+        validateLayoutEntry({ ...spec, name }, errors, entryLabel)
         const slot = ownProp(spec, 'slot')
         const components = ownProp(spec, 'components')
         if (Number.isSafeInteger(slot)) {
@@ -916,6 +925,8 @@ function validateGlobals(globals, errors, context) {
                         errors.push(`${label}: choices['${choiceName}'] must be a string for type 'string'`)
                     } else if (!stringType && !isFiniteNumber(value)) {
                         errors.push(`${label}: choices['${choiceName}'] must be a number or null`)
+                    } else if (specType === 'int' && !isValidDiscreteIntBound(value)) {
+                        errors.push(`${label}: choices['${choiceName}'] must be an integer with magnitude < ${DISCRETE_INT_LIMIT}`)
                     } else {
                         values.push(value)
                     }
@@ -1263,7 +1274,7 @@ function validatePass(source, pass, index, errors, context) {
                 if (PIPELINE_INPUTS.has(texRef)) continue
                 if (/^o[0-7]$/.test(texRef)) continue
                 if (isTextureTarget(texRef)) continue
-                if (context.globalKeys.has(texRef)) continue
+                if (context.textureGlobalKeys.has(texRef)) continue
                 if (typeof sourceExternalTexture === 'string' && texRef === sourceExternalTexture) continue
                 errors.push(`${label}: inputs['${uniformName}'] references unsupported texture '${texRef}'`)
             }
@@ -1356,10 +1367,12 @@ function validateEffectDefinitionBody(def, errors) {
     const sourceGlobals = nonObjectProtoProp(source, 'globals')
     const context = {
         globalKeys: new Set(isObj(sourceGlobals) ? Object.keys(sourceGlobals) : []),
+        textureGlobalKeys: new Set(),
         globalUniformNames: new Set()
     }
     if (isObj(sourceGlobals)) {
-        for (const spec of Object.values(sourceGlobals)) {
+        for (const [name, spec] of Object.entries(sourceGlobals)) {
+            if (INPUT_TEXTURE_TYPES.includes(ownProp(spec, 'type'))) context.textureGlobalKeys.add(name)
             const specUniform = ownProp(spec, 'uniform')
             if (typeof specUniform === 'string' && specUniform) {
                 context.globalUniformNames.add(specUniform)

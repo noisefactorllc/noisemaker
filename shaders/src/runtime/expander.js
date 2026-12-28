@@ -49,8 +49,13 @@ const CONTROL_FLOW_KEYWORDS = Object.assign(Object.create(null), {
     Return: 'return'
 })
 
-function isTextureArg(arg) {
+function isTextureArg(arg, globals, name) {
+    if (typeof arg === 'string') return ownProp(globals, name)?.type === 'surface'
     return arg !== null && typeof arg === 'object' && TEXTURE_ARG_KINDS.has(ownProp(arg, 'kind'))
+}
+
+function writeTarget(name, kind) {
+    return `${kind === 'feedback' ? 'feedback' : 'global'}_${name}`
 }
 
 /**
@@ -546,7 +551,7 @@ export function expand(compilationResult, options = {}) {
         const outName = typeof write === 'string' ? write : ownProp(write, 'name')
         const outKind = ownProp(write, 'kind')
         const planTarget = typeof outName === 'string' && outName.length > 0 && outName !== 'none'
-            ? `${outKind === 'feedback' ? 'feedback' : 'global'}_${outName}`
+            ? writeTarget(outName, outKind)
             : null
 
         // Track the current particle pipeline scope. When an effect creates particle
@@ -726,7 +731,7 @@ export function expand(compilationResult, options = {}) {
                     const texName = ownProp(tex, 'name')
                     // Skip blit if target is missing/non-string or "none" - just pass through
                     if (typeof texName === 'string' && texName.length > 0 && texName !== 'none') {
-                        const targetSurface = `global_${texName}`
+                        const targetSurface = writeTarget(texName, ownProp(tex, 'kind'))
 
                         // Track last written surface and inline write target even when
                         // currentInput is already targetSurface (e.g. read(o0).write(o0))
@@ -1508,7 +1513,7 @@ export function expand(compilationResult, options = {}) {
                     }
                     // Handle surface arguments that may resolve to 'none'
                     // If the global has a colorModeUniform, set it based on whether surface is 'none'
-                    if (isTextureArg(arg) || (typeof arg === 'string' && ownProp(effectDef.globals, argName)?.type === 'surface')) {
+                    if (isTextureArg(arg, effectDef.globals, argName)) {
                         // Check if this global has a colorModeUniform property
                         const globalDef = ownProp(effectDef.globals, argName)
                         if (globalDef?.colorModeUniform) {
@@ -1543,7 +1548,7 @@ export function expand(compilationResult, options = {}) {
                     if (argName === '_id' || argName === '_seed' || argName === '_drawOp') continue
 
                     // Skip surface arguments (already processed in first pass)
-                    if (isTextureArg(arg)) {
+                    if (isTextureArg(arg, effectDef.globals, argName)) {
                         continue
                     }
 
@@ -1743,7 +1748,7 @@ export function expand(compilationResult, options = {}) {
                         if (argName === '_id' || argName === '_seed' || argName === '_drawOp') continue
 
                         // Skip texture arguments (handled in inputs)
-                        if (isTextureArg(arg)) {
+                        if (isTextureArg(arg, effectDef.globals, argName)) {
                             continue
                         }
 
@@ -2321,7 +2326,7 @@ export function expand(compilationResult, options = {}) {
                 continue
             }
 
-            const targetSurface = `global_${outName}`
+            const targetSurface = planTarget
 
             // Only add blit if the current input is not already the target surface
             if (currentInput !== targetSurface) {

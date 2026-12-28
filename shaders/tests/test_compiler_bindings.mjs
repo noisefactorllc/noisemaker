@@ -14,6 +14,28 @@ await registerCatalogEffect(root, 'filter/convolutionFeedback')
 await registerCatalogEffect(root, 'synth/solid', true)
 await registerCatalogEffect(root, 'mixer/blendMode')
 
+test('inline and final blits keep the feedback target kind', () => {
+    const compiled = compile('search synth\nnoise().write(o0)\nrender(o0)')
+    const write = { kind: 'feedback', name: 'f1' }
+    const read = { op: '_read', builtin: true, args: { tex: { kind: 'output', name: 'o1' } }, temp: 0 }
+    const inline = { op: '_write', builtin: true, args: { tex: write }, temp: 1 }
+    for (const chain of [[read], [read, inline]]) {
+        const graph = expand({ ...compiled, plans: [{ chain, write }] })
+        assert.deepEqual(graph.errors, [])
+        assert.deepEqual(graph.passes.map(pass => pass.outputs.color), ['feedback_f1'])
+    }
+})
+
+test('direct string surface arguments bind inputs without leaking into uniforms', () => {
+    const compiled = compile('search synth, mixer\nnoise().blendMode(blendTex: o1).write(o0)\nrender(o0)')
+    compiled.plans[0].chain[1].args.blendTex = 'o1'
+    const graph = expand(compiled)
+    assert.deepEqual(graph.errors, [])
+    const pass = graph.passes.find(p => p.effectFunc === 'blendMode')
+    assert.equal(pass.inputs.tex, 'global_o1')
+    assert.ok(graph.passes.every(p => !Object.values(p.uniforms).includes('o1')))
+})
+
 test('plan writes ignore inherited or malformed names for feedback and direct output', () => {
     const compiled = compile('search synth, filter\nnoise().convolutionFeedback().write(o2)\nrender(o2)')
     const [plan] = compiled.plans

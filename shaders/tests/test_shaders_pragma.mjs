@@ -203,6 +203,17 @@ test('migrate() leaves any valid shaders 1.x pragma program byte-for-byte unchan
     }
 })
 
+test('host shader provider URLs trim whitespace before resolving paths', () => {
+    const resolve = supplied => resolveShadersPragmaSource('1', { legacyShadersProvider: () => supplied })
+    const baseUrl = 'https://assets.test/edition'
+    for (const provider of ['  ' + baseUrl + '/ ', { baseUrl: ' ' + baseUrl + '/  ' }]) {
+        assert.equal(resolve(provider).baseUrl, baseUrl)
+        assert.equal(resolve(provider).manifestUrl, baseUrl + '/effects/manifest.json')
+    }
+    assert.equal(resolve('   ').kind, 'cdn')
+    assert.equal(resolve({ baseUrl: '  ' }).manifestUrl, null)
+})
+
 test('resolveShadersPragmaSource maps 1, 1.0, and 1.0.353 to CDN paths and honors host-supplied providers', () => {
     for (const [version, precision] of [['1', 'major'], ['1.0', 'minor'], ['1.0.353', 'patch']]) {
         const parsed = parseShadersPragma(version)
