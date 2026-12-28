@@ -1797,10 +1797,26 @@ spec = importlib.util.spec_from_file_location('noisemaker_live', sys.argv[1])
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 
-def render(opts):
+def render_node(opts):
     d = mod.NoisemakerLiveDirective.__new__(mod.NoisemakerLiveDirective)
     d.options = opts
-    return d.run()[0].children[0].text
+    return d.run()[0]
+
+def render(opts):
+    return render_node(opts).children[0].text
+
+def rejects(opts):
+    try:
+        render(opts)
+    except RuntimeError:
+        return True
+    return False
+
+def custom_option():
+    try:
+        return mod.NoisemakerLiveDirective.option_spec['hue-rotation']('0.5')
+    except KeyError:
+        return None
 
 out = {
     'preset': render({
@@ -1822,6 +1838,10 @@ out = {
     'generator': render({
         'generator': 'basic" autofocus="c()',
     }),
+    'container': render_node({'preset': 'acid'}).attrs,
+    'conflicting': rejects({'preset': 'acid', 'effect': 'blur'}),
+    'empty': rejects({}),
+    'custom': custom_option(),
 }
 print(json.dumps(out))
 `
@@ -1839,10 +1859,40 @@ print(json.dumps(out))
   assert.ok(!out.preset.includes('key="z'), out.preset)
   assert.ok(!out.preset.includes('data-="ignored"'), out.preset)
   assert.ok(out.preset.includes('data-hue-rotation="0.5"'), out.preset)
+  assert.equal(out.conflicting, true)
+  assert.equal(out.empty, true)
+  assert.equal(out.custom, '0.5')
+  assert.deepEqual(out.container.classes, ['noisemaker-live-container'])
+  assert.doesNotMatch(out.generator, /class="noisemaker-live-container"/)
+  assert.match(out.generator, /data-width="384"/)
 
   assert.ok(out.effect.includes('data-effect="blur&quot; onfocus=&quot;a()"'), out.effect)
   assert.ok(out.effect.includes('data-input="basic&quot; onmouseover=&quot;b()"'), out.effect)
   assert.ok(out.generator.includes('data-generator="basic&quot; autofocus=&quot;c()"'), out.generator)
+})
+
+test('docs config checks the registered bundle and leaves loaded packages alone', () => {
+  const script = `
+import contextlib, io, os, runpy, sys, types
+from unittest.mock import patch
+sys.modules['noisemaker_live'] = types.ModuleType('noisemaker_live')
+numpy = sys.modules['numpy'] = types.ModuleType('numpy')
+tensorflow = sys.modules['tensorflow'] = types.ModuleType('tensorflow')
+config = runpy.run_path(sys.argv[1])
+assert sys.modules['numpy'] is numpy
+assert sys.modules['tensorflow'] is tensorflow and not hasattr(tensorflow, 'Tensor')
+assert 'noisemaker.min.js' in config['html_js_files']
+with patch.object(os.path, 'isfile', lambda file: file.endswith('noisemaker.min.js')):
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log):
+        config['setup'](None)
+    assert not log.getvalue(), log.getvalue()
+with patch.object(os.path, 'isfile', return_value=False):
+    config['setup'](None)
+`
+  const result = spawnSync('python3', ['-B', '-c', script, path.join(repoRoot, 'docs/conf.py')], { encoding: 'utf8', timeout: 10000 })
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /noisemaker\.min\.js/)
 })
 
 test('preset source keeps comments and ignores their braces and quoted keys', () => {

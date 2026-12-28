@@ -33,6 +33,15 @@ def _sanitize_data_key(key: str) -> str:
     return re.sub(r'-+', '-', sanitized).strip('-')
 
 
+class _LiveOptions(dict):
+    """Pass effect parameters through docutils while keeping typed options."""
+
+    def __missing__(self, name):
+        if re.fullmatch(r'[a-z][a-z0-9_-]*', name):
+            return directives.unchanged
+        raise KeyError(name)
+
+
 class NoisemakerLiveDirective(Directive):
     """
     Directive for embedding live Noisemaker canvas examples.
@@ -43,8 +52,8 @@ class NoisemakerLiveDirective(Directive):
         generator: Name of the generator to render
         input: Input generator for effect (default: basic, only used with effect)
         seed: Random seed (default: 42)
-        width: Canvas width in pixels (default: 512)
-        height: Canvas height in pixels (default: 512)
+        width: Canvas width in pixels (default: 384)
+        height: Canvas height in pixels (default: 384)
         caption: Optional caption text
         time: Time parameter for animated presets (default: 0.0)
         frame: Frame parameter for animated presets (default: 0.0)
@@ -53,7 +62,7 @@ class NoisemakerLiveDirective(Directive):
     has_content = False
     required_arguments = 0
     optional_arguments = 0
-    option_spec = {
+    option_spec = _LiveOptions({
         'preset': directives.unchanged,
         'effect': directives.unchanged,
         'generator': directives.unchanged,
@@ -67,7 +76,7 @@ class NoisemakerLiveDirective(Directive):
         'lazy': directives.flag,  # Enable lazy loading
         'octaves': directives.nonnegative_int,
         'ridges': directives.unchanged,
-    }
+    })
     
     def run(self):
         preset = self.options.get('preset')
@@ -97,17 +106,15 @@ class NoisemakerLiveDirective(Directive):
             'lazy',
         }
 
+        modes = [name for name in ('preset', 'effect', 'generator') if name in self.options]
+        if len(modes) != 1 or not self.options[modes[0]]:
+            raise self.error('Specify exactly one of :preset:, :effect:, or :generator:')
         if preset:
             data_attrs = f'data-preset="{_escape_attr(preset)}"'
-            loading_text = 'Rendering...'
         elif effect:
             data_attrs = f'data-effect="{_escape_attr(effect)}" data-input="{_escape_attr(input_gen)}"'
-            loading_text = 'Rendering...'
-        elif generator:
-            data_attrs = f'data-generator="{_escape_attr(generator)}"'
-            loading_text = 'Rendering...'
         else:
-            raise self.error('Must specify :preset:, :effect:, or :generator:')
+            data_attrs = f'data-generator="{_escape_attr(generator)}"'
         
         # Collect additional data attributes for custom parameters
         extra_data_attrs = []
@@ -141,7 +148,6 @@ class NoisemakerLiveDirective(Directive):
         
         # Create canvas element with data attributes
         canvas_html = f'''
-<div class="noisemaker-live-container">
     <div class="noisemaker-live-example">
         <div class="noisemaker-live-canvas-wrapper">
             <canvas class="noisemaker-live-canvas"
@@ -155,7 +161,7 @@ class NoisemakerLiveDirective(Directive):
                     width="{width_attr}"
                     height="{height_attr}">
             </canvas>
-        <div class="noisemaker-live-loading">{loading_text}</div>
+            <div class="noisemaker-live-loading">Rendering...</div>
             <div class="noisemaker-live-error" style="display: none;"></div>
             <button class="noisemaker-live-random" title="Generate with random seed">Random</button>
         </div>
@@ -164,17 +170,12 @@ class NoisemakerLiveDirective(Directive):
         </div>
     </div>
     {caption_html}
-</div>
 '''
         
         # Add raw HTML node
         raw = nodes.raw('', canvas_html, format='html')
         
-        # Create container div
-        container_attrs = {
-            'class': 'noisemaker-live-container',
-        }
-        container = nodes.container(**container_attrs)
+        container = nodes.container(classes=['noisemaker-live-container'])
         container += raw
         
         return [container]

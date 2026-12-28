@@ -170,8 +170,9 @@ html_css_files = [
 ]
 
 # Custom JavaScript files
+LIVE_BUNDLE = 'noisemaker.min.js'
 html_js_files = [
-    'noisemaker.min.js',  # Bundled Noisemaker library
+    LIVE_BUNDLE,
     'noisemaker-live.js',  # Live example renderer
     'version-switcher.js',  # 1.x / 2.x docs version select
 ]
@@ -234,37 +235,18 @@ texinfo_documents = [
 ]
 
 
-import sys
-from unittest.mock import MagicMock
-
-class Mock(MagicMock):
-    """Mock for unavailable packages that properly formats for type hints."""
-    
-    @classmethod
-    def __getattr__(cls, name):
-        return MagicMock()
-    
-    def __repr__(self):
-        return f'{self._mock_name or "Mock"}'
-
-MOCK_MODULES = ['PIL', 'loguru', 'numpy', 'opensimplex', 'pyfastnoisesimd', 'tensorflow', 'tensorflow_addons', 'tensorflow_graphics', 'tensorflow_graphics.image', 'tensorflow_graphics.image.color_space', 'tensorflow_graphics.image.color_space.linear_rgb', 'tensorflow_graphics.image.color_space.srgb', 'skimage.transform', 'skimage.util']
-sys.modules.update((mod_name, Mock()) for mod_name in MOCK_MODULES)
-sys.modules['tensorflow'].Tensor = type('Tensor', (), {'__module__': 'builtins', '__qualname__': 'tf.Tensor'})
+# Let autodoc supply missing optional dependencies only while importing APIs.
+autodoc_mock_imports = [
+    name for name in (
+        'PIL', 'loguru', 'numpy', 'opensimplex', 'pyfastnoisesimd',
+        'tensorflow', 'tensorflow_addons', 'tensorflow_graphics', 'skimage',
+    )
+    if name not in sys.modules and importlib.util.find_spec(name) is None
+]
 
 
 def setup(app):
-    """Copy JavaScript bundle to _static for preset viewer."""
-    # Copy dist/noisemaker.esm.js to _static/noisemaker.js
-    dist_bundle = os.path.join(ROOT_DIR, 'dist', 'noisemaker.esm.js')
-    static_dir = os.path.join(DOCS_DIR, '_static')
-    static_bundle = os.path.join(static_dir, 'noisemaker.js')
-    
+    """Check for the prebuilt library registered with the HTML builder."""
+    static_bundle = os.path.join(DOCS_DIR, '_static', LIVE_BUNDLE)
     if not os.path.isfile(static_bundle):
-        if os.path.isfile(dist_bundle):
-            print(
-                f"Warning: expected prebuilt bundle at {static_bundle}; "
-                f"found {dist_bundle} but not copying per policy"
-            )
-        else:
-            print(f"Warning: bundle missing at {static_bundle}")
-    
+        print(f"Warning: bundle missing at {static_bundle}")

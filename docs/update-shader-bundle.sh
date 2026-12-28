@@ -4,7 +4,7 @@
 # This script should be run whenever the shader bundles are updated.
 #
 
-set -e
+set -eo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 STATIC_DIR="$REPO_ROOT/docs/_static"
@@ -31,17 +31,34 @@ if [ ! -s "$EFFECTS_SRC/manifest.json" ]; then
     exit 1
 fi
 
-cp "$CORE_SRC" "$CORE_DEST"
-echo "✓ Copied core bundle"
-
-# Remove old effects directory if it exists
-if [ -d "$EFFECTS_DEST" ]; then
-    rm -rf "$EFFECTS_DEST"
+# Stage both copies on the destination filesystem before replacing either.
+stage=$(mktemp -d "$STATIC_DIR/.shader-bundle.XXXXXXXX")
+cleanup() {
+    if [ -e "$stage/previous" ]; then
+        echo "Previous effects retained in $stage/previous" >&2
+    else
+        rm -rf "$stage"
+    fi
+}
+trap cleanup EXIT
+cp "$CORE_SRC" "$stage/core"
+cp -R "$EFFECTS_SRC" "$stage/effects"
+test -s "$stage/core"
+test -s "$stage/effects/manifest.json"
+if [ -e "$EFFECTS_DEST" ]; then
+    mv "$EFFECTS_DEST" "$stage/previous"
 fi
-
-# Copy effects directory
-cp -r "$EFFECTS_SRC" "$EFFECTS_DEST"
-echo "✓ Copied effect bundles"
+if ! mv "$stage/effects" "$EFFECTS_DEST" || ! mv "$stage/core" "$CORE_DEST"; then
+    if [ ! -e "$stage/effects" ]; then
+        mv "$EFFECTS_DEST" "$stage/effects"
+    fi
+    if [ -e "$stage/previous" ]; then
+        mv "$stage/previous" "$EFFECTS_DEST"
+    fi
+    exit 1
+fi
+rm -rf "$stage/previous"
+echo "✓ Copied core and effect bundles"
 
 # Show sizes
 CORE_SIZE=$(du -h "$CORE_DEST" | cut -f1)

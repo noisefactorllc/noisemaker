@@ -1,5 +1,6 @@
 #!/bin/bash
 # Build Sphinx documentation using the virtual environment
+set -eo pipefail
 
 # Get the directory where this script is located
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
@@ -21,23 +22,18 @@ if [ ! -f "$SPHINX_BUILD" ]; then
     exit 1
 fi
 
-# Generate the Noisemaker.js bundle
-echo "Building Noisemaker.js bundle..."
-cd "$PROJECT_ROOT"
-if ! npm run bundle; then
-    echo "Error: Failed to build bundle"
-    exit 1
-fi
-
-# Update the Noisemaker.js bundle
+# Reuse the prebuilt library when available.
 BUNDLE_SRC="$PROJECT_ROOT/dist/noisemaker.min.js"
 BUNDLE_DEST="$SCRIPT_DIR/_static/noisemaker.min.js"
 
-if [ -f "$BUNDLE_SRC" ]; then
+if [ ! -s "$BUNDLE_SRC" ] && [ ! -s "$BUNDLE_DEST" ]; then
+    (cd "$PROJECT_ROOT" && npm run bundle)
+fi
+
+if [ -s "$BUNDLE_SRC" ]; then
     echo "Copying Noisemaker.js bundle to _static/..."
     cp "$BUNDLE_SRC" "$BUNDLE_DEST"
-    echo "✓ Bundle updated ($(du -h "$BUNDLE_DEST" | cut -f1))"
-else
+elif [ ! -s "$BUNDLE_DEST" ]; then
     echo "Error: Bundle not found at $BUNDLE_SRC after build"
     exit 1
 fi
