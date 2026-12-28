@@ -109,6 +109,81 @@ test('WebGL2Backend preserves live float textures when allocation returns null',
     assert.equal(deleted.length, 1)
 })
 
+test('media uploads accept worker canvases and bitmaps without DOM constructors', () => {
+    const names = ['HTMLVideoElement', 'HTMLImageElement', 'HTMLCanvasElement', 'ImageBitmap', 'OffscreenCanvas']
+    const saved = names.map(name => Object.getOwnPropertyDescriptor(globalThis, name))
+    try {
+        for (const name of names) delete globalThis[name]
+        const uploaded = []
+        const gl = new WebGL2Backend({
+            bindTexture() {}, pixelStorei() {},
+            texImage2D(...args) { uploaded.push(args.at(-1)) },
+        }, null)
+        const gpu = new WebGPUBackend({ queue: {
+            copyExternalImageToTexture({ source }) { uploaded.push(source) },
+        } }, null)
+        const size = { width: 2, height: 3 }
+        for (const name of ['OffscreenCanvas', 'ImageBitmap']) {
+            globalThis[name] = class {}
+            const source = Object.assign(new globalThis[name](), size)
+            for (const backend of [gl, gpu]) {
+                backend.textures.set('media', { handle: {}, ...size })
+                assert.deepEqual(backend.updateTextureFromSource('media', source), size)
+                assert.equal(uploaded.pop(), source)
+            }
+            delete globalThis[name]
+        }
+    } finally {
+        names.forEach((name, i) => {
+            if (saved[i]) Object.defineProperty(globalThis, name, saved[i])
+            else delete globalThis[name]
+        })
+    }
+})
+
+test('WebGPU uses transparent black only for a canvas copy OperationError in workers', () => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'OffscreenCanvas')
+    globalThis.OffscreenCanvas = class {}
+    try {
+        const error = Object.assign(new Error('copy failed'), { name: 'OperationError' })
+        const writes = []
+        const gpu = new WebGPUBackend({ queue: {
+            copyExternalImageToTexture() { throw error },
+            writeTexture(target, data) { writes.push([...data]) },
+        } }, null)
+        const source = Object.assign(new OffscreenCanvas(), { width: 1, height: 1 })
+        gpu.textures.set('media', { handle: {}, width: 1, height: 1 })
+        gpu.updateTextureFromSource('media', source)
+        assert.deepEqual(writes, [[0, 0, 0, 0]])
+        error.name = 'InvalidStateError'
+        assert.throws(() => gpu.updateTextureFromSource('media', source), err => err === error)
+    } finally {
+        if (saved) Object.defineProperty(globalThis, 'OffscreenCanvas', saved)
+        else delete globalThis.OffscreenCanvas
+    }
+})
+
+test('WebGL2 RG readback uses the attachment type and keeps both channels', () => {
+    for (const type of [1, 2, 3]) {
+        const gl = {
+            UNSIGNED_BYTE: 1, FLOAT: 2, HALF_FLOAT: 3, RG: 4, RED: 5, FRAMEBUFFER_COMPLETE: 6,
+            createFramebuffer: () => ({}), bindFramebuffer() {}, framebufferTexture2D() {}, deleteFramebuffer() {},
+            checkFramebufferStatus: () => gl.FRAMEBUFFER_COMPLETE,
+            readPixels(x, y, w, h, format, readType, data) {
+                const bytes = type === gl.UNSIGNED_BYTE
+                assert.equal(format, gl.RG)
+                assert.equal(readType, bytes ? gl.UNSIGNED_BYTE : gl.FLOAT)
+                assert.ok(data instanceof (bytes ? Uint8Array : Float32Array))
+                data.set(bytes ? [12, 34] : [-1, 0.5])
+            },
+        }
+        const backend = new WebGL2Backend(gl, null)
+        backend.textures.set('rg', { handle: {}, width: 1, height: 1, glFormat: { format: gl.RG, type } })
+        const expected = type === gl.UNSIGNED_BYTE ? [12, 34] : [0, 128]
+        assert.deepEqual([...backend.readPixels('rg').data], [...expected, 0, 255])
+    }
+})
+
 test('WebGL2 media allocation failures keep the previous texture and release partial uploads', () => {
     const saved = Object.getOwnPropertyDescriptor(globalThis, 'HTMLVideoElement')
     class Video {}

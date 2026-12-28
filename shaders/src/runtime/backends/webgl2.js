@@ -12,7 +12,7 @@ import {
 import { injectVertexClipGLSL } from '../../scene/camera-contract.js'
 import { WebGL2FrameExportAdapter } from './webgl2-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGL2Canvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
-import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
+import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3, decodePhotoRgba8, isCanvasSource, rgba8UploadBytes } from '../display-p3-conversion.js'
 import { isLegacy1xEdition } from '../shaders-pragma.js'
 
 import { DIAGNOSTIC_CODES, DiagnosticCollector, ShaderDiagnostic, parseGLSLInfoLog, validateDefineEntry } from './diagnostics.js'
@@ -1385,7 +1385,7 @@ ${DISPLAY_P3_GLSL}
      * Update a texture from an external source (video, image, canvas).
      * This is used for media input effects that need to display camera/video content.
      * @param {string} id - Texture ID
-     * @param {HTMLVideoElement|HTMLImageElement|HTMLCanvasElement|ImageBitmap|VideoFrame} source - Borrowed media source
+     * @param {HTMLVideoElement|HTMLImageElement|HTMLCanvasElement|OffscreenCanvas|ImageBitmap|VideoFrame} source - Borrowed media source
      * @param {object} [options] - Update options
      * @param {boolean} [options.flipY=true] - Whether to flip the Y axis
      * @returns {{width: number, height: number}} Submitted display dimensions; zero for an unusable source.
@@ -1414,13 +1414,13 @@ ${DISPLAY_P3_GLSL}
                 height !== (rotated ? rect.width : rect.height)) {
                 return { width: 0, height: 0 }
             }
-        } else if (source instanceof HTMLVideoElement) {
+        } else if (typeof HTMLVideoElement === 'function' && source instanceof HTMLVideoElement) {
             width = source.videoWidth
             height = source.videoHeight
-        } else if (source instanceof HTMLImageElement) {
+        } else if (typeof HTMLImageElement === 'function' && source instanceof HTMLImageElement) {
             width = source.naturalWidth || source.width
             height = source.naturalHeight || source.height
-        } else if (source instanceof HTMLCanvasElement || source instanceof ImageBitmap) {
+        } else if (isCanvasSource(source) || (typeof ImageBitmap === 'function' && source instanceof ImageBitmap)) {
             width = source.width
             height = source.height
         } else {
@@ -1803,11 +1803,11 @@ ${MEDIA_DISPLAY_P3_GLSL}
                         out[i * 4 + 3] = 255
                     }
                 } else if (glFormat?.format === gl.RG) {
-                    const buf = new Float32Array(width * height * 2)
-                    gl.readPixels(0, 0, width, height, gl.RG, gl.FLOAT, buf)
+                    const buf = isFloat ? new Float32Array(width * height * 2) : new Uint8Array(width * height * 2)
+                    gl.readPixels(0, 0, width, height, gl.RG, isFloat ? gl.FLOAT : gl.UNSIGNED_BYTE, buf)
                     for (let i = 0; i < width * height; i++) {
-                        out[i * 4] = Math.max(0, Math.min(255, Math.round(buf[i * 2] * 255)))
-                        out[i * 4 + 1] = Math.max(0, Math.min(255, Math.round(buf[i * 2 + 1] * 255)))
+                        out[i * 4] = isFloat ? Math.max(0, Math.min(255, Math.round(buf[i * 2] * 255))) : buf[i * 2]
+                        out[i * 4 + 1] = isFloat ? Math.max(0, Math.min(255, Math.round(buf[i * 2 + 1] * 255))) : buf[i * 2 + 1]
                         out[i * 4 + 3] = 255
                     }
                 } else if (isFloat) {

@@ -485,6 +485,11 @@ export function decodesInDisplayP3(source, context2d) {
     return true
 }
 
+export function isCanvasSource(source) {
+    return (typeof HTMLCanvasElement === 'function' && source instanceof HTMLCanvasElement) ||
+        (typeof OffscreenCanvas === 'function' && source instanceof OffscreenCanvas)
+}
+
 /** Decode a still image before a GPU upload can reinterpret or clip its colors. */
 export function decodePhotoRgba8(source, width, height, colorSpace) {
     if (typeof HTMLImageElement !== 'function' || !(source instanceof HTMLImageElement)) return null

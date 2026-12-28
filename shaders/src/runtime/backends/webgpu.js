@@ -19,7 +19,7 @@ import { injectVertexClipWGSL } from '../../scene/camera-contract.js'
 import { WebGPUFrameExportAdapter } from './webgpu-frame-export.js'
 import { packPointHalves, parseCanonicalStepKey } from '../point-resource.js'
 import { DISPLAY_P3, SRGB, configureWebGPUCanvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
-import { DISPLAY_P3_WGSL, MEDIA_DISPLAY_P3_WGSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
+import { DISPLAY_P3_WGSL, MEDIA_DISPLAY_P3_WGSL, decodesInDisplayP3, decodePhotoRgba8, isCanvasSource, rgba8UploadBytes } from '../display-p3-conversion.js'
 import {
     DIAGNOSTIC_CODES,
     DiagnosticCollector,
@@ -1198,7 +1198,7 @@ export class WebGPUBackend extends Backend {
      * Update a texture from an external source (video, image, canvas).
      * This is used for media input effects that need to display camera/video content.
      * @param {string} id - Texture ID
-     * @param {HTMLVideoElement|HTMLImageElement|HTMLCanvasElement|ImageBitmap|VideoFrame} source - Borrowed media source
+     * @param {HTMLVideoElement|HTMLImageElement|HTMLCanvasElement|OffscreenCanvas|ImageBitmap|VideoFrame} source - Borrowed media source
      * @param {object} [options] - Update options
      * @param {boolean} [options.flipY=true] - Whether to flip the Y axis
      * @param {CanvasRenderingContext2D} [options.context2d] - The source
@@ -1223,13 +1223,13 @@ export class WebGPUBackend extends Backend {
         if (typeof VideoFrame === 'function' && source instanceof VideoFrame) {
             width = source.displayWidth
             height = source.displayHeight
-        } else if (source instanceof HTMLVideoElement) {
+        } else if (typeof HTMLVideoElement === 'function' && source instanceof HTMLVideoElement) {
             width = source.videoWidth
             height = source.videoHeight
-        } else if (source instanceof HTMLImageElement) {
+        } else if (typeof HTMLImageElement === 'function' && source instanceof HTMLImageElement) {
             width = source.naturalWidth || source.width
             height = source.naturalHeight || source.height
-        } else if (source instanceof HTMLCanvasElement || source instanceof ImageBitmap) {
+        } else if (isCanvasSource(source) || (typeof ImageBitmap === 'function' && source instanceof ImageBitmap)) {
             width = source.width
             height = source.height
         } else {
@@ -1326,7 +1326,7 @@ export class WebGPUBackend extends Backend {
                 } catch (err) {
                     // A canvas without a rendering context has no pixels and cannot
                     // be copied. WebGL2 uploads it as transparent black; so does this.
-                    if (!(source instanceof HTMLCanvasElement) || err?.name !== 'OperationError') throw err
+                    if (!isCanvasSource(source) || err?.name !== 'OperationError') throw err
                     this.device.queue.writeTexture(
                         { texture: tex.handle },
                         new Uint8Array(width * height * 4),
@@ -1413,7 +1413,7 @@ export class WebGPUBackend extends Backend {
                     )
                 } catch (err) {
                     // As the default upload does: a canvas that cannot be read uploads as transparent black.
-                    if (!(source instanceof HTMLCanvasElement) || err?.name !== 'OperationError') throw err
+                    if (!isCanvasSource(source) || err?.name !== 'OperationError') throw err
                     this.device.queue.writeTexture({ texture: staging }, new Uint16Array(width * height * 4), { bytesPerRow: width * 8, rowsPerImage: height }, { width, height })
                 }
             }
