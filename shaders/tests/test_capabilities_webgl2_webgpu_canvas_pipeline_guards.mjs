@@ -109,6 +109,46 @@ test('WebGL2Backend preserves live float textures when allocation returns null',
     assert.equal(deleted.length, 1)
 })
 
+test('WebGL2 media allocation failures keep the previous texture and release partial uploads', () => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, 'HTMLVideoElement')
+    class Video {}
+    const source = Object.assign(new Video(), { videoWidth: 2, videoHeight: 2 })
+    globalThis.HTMLVideoElement = Video
+    try {
+        for (const failure of ['video', 'output', 'framebuffer', 'staging']) {
+            const live = new Set()
+            const allocate = name => {
+                if (name === failure) return null
+                live.add(name)
+                return name
+            }
+            const previous = { handle: 'previous', width: 1, height: 1 }
+            live.add(previous.handle)
+            const backend = new WebGL2Backend({
+                unpackColorSpace: 'srgb',
+                createTexture: () => allocate(failure === 'video' ? 'video' : live.has('output') ? 'staging' : 'output'),
+                createFramebuffer: () => allocate('framebuffer'),
+                deleteTexture: handle => assert.ok(live.delete(handle)),
+                deleteFramebuffer: handle => assert.ok(live.delete(handle)),
+                bindTexture() {}, texParameteri() {}, texImage2D() {}, pixelStorei() {},
+                bindFramebuffer() {}, framebufferTexture2D() {}, viewport() {}, useProgram() {},
+                activeTexture() {}, uniform1i() {}, bindVertexArray() {}, drawArrays() {},
+            }, null)
+            backend._mediaDisplayP3Program = { handle: {}, uniforms: { texture: {} } }
+            backend.textures.set('media', previous)
+            const upload = failure === 'video'
+                ? () => backend.updateTextureFromSource('media', source)
+                : () => backend._uploadDisplayP3('media', source, 2, 2, true, null)
+            assert.throws(upload, /Failed to create/, failure)
+            assert.equal(backend.textures.get('media'), previous)
+            assert.deepEqual([...live], ['previous'])
+        }
+    } finally {
+        if (saved) Object.defineProperty(globalThis, 'HTMLVideoElement', saved)
+        else delete globalThis.HTMLVideoElement
+    }
+})
+
 test('WebGPUBackend rejects Array device and ignores Array options', () => {
     assert.throws(() => new WebGPUBackend([], null), TypeError)
 

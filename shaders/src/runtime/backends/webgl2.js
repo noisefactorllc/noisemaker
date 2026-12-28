@@ -1454,6 +1454,7 @@ ${DISPLAY_P3_GLSL}
         try {
             if (needsCreate) {
                 newHandle = gl.createTexture()
+                if (newHandle === null) throw new Error('Failed to create media texture')
                 gl.bindTexture(gl.TEXTURE_2D, newHandle)
 
                 // Set texture parameters for video/image sampling
@@ -1526,6 +1527,7 @@ ${DISPLAY_P3_GLSL}
 
         const initFloatTexture = (assign) => {
             const handle = gl.createTexture()
+            if (handle === null) throw new Error('Failed to create Display P3 media texture')
             assign(handle)
             gl.bindTexture(gl.TEXTURE_2D, handle)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
@@ -1540,6 +1542,7 @@ ${DISPLAY_P3_GLSL}
             if (needsCreate) {
                 const handle = initFloatTexture((h) => { newHandle = h })
                 newFbo = gl.createFramebuffer()
+                if (newFbo === null) throw new Error('Failed to create Display P3 media framebuffer')
                 gl.bindFramebuffer(gl.FRAMEBUFFER, newFbo)
                 gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, handle, 0)
                 gl.bindFramebuffer(gl.FRAMEBUFFER, null)
