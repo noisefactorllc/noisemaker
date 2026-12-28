@@ -908,25 +908,20 @@ function validateGlobals(globals, errors, context) {
             if (!isObj(specChoices)) {
                 errors.push(`${label}: "choices" must be an object mapping names to values`)
             } else {
-                const numeric = []
+                const values = []
                 const stringType = specType === 'string'
                 for (const [choiceName, value] of Object.entries(specChoices)) {
                     if (value === null) continue // Section headers in dropdown menus.
-                    if (stringType) {
-                        // String-typed globals carry string-valued choices
-                        // (e.g. font families); consumed by the UI control layer.
-                        if (typeof value !== 'string') {
-                            errors.push(`${label}: choices['${choiceName}'] must be a string for type 'string'`)
-                        }
-                        continue
-                    }
-                    if (!isFiniteNumber(value)) {
+                    if (stringType && typeof value !== 'string') {
+                        errors.push(`${label}: choices['${choiceName}'] must be a string for type 'string'`)
+                    } else if (!stringType && !isFiniteNumber(value)) {
                         errors.push(`${label}: choices['${choiceName}'] must be a number or null`)
                     } else {
-                        numeric.push(value)
+                        values.push(value)
                     }
                 }
-                if (numeric.length > 0 && isFiniteNumber(specDefault) && !numeric.includes(specDefault)) {
+                const hasDefault = stringType ? typeof specDefault === 'string' : isFiniteNumber(specDefault)
+                if (values.length > 0 && hasDefault && !values.includes(specDefault)) {
                     errors.push(`${label}: default ${specDefault} is not among the declared choice values`)
                 }
             }
@@ -1143,6 +1138,17 @@ function validatePass(source, pass, index, errors, context) {
     if (passStorageBuffers !== undefined && !isObj(passStorageBuffers)) {
         errors.push(`${label}: "storageBuffers" must be an object`)
     }
+    const sourceTextures = nonObjectProtoProp(source, 'textures')
+    const sourceTextures3d = nonObjectProtoProp(source, 'textures3d')
+    const sourceExternalTexture = nonObjectProtoProp(source, 'externalTexture')
+    const declaredTextures = new Set([
+        ...(isObj(sourceTextures) ? Object.keys(sourceTextures) : []),
+        ...(isObj(sourceTextures3d) ? Object.keys(sourceTextures3d) : [])
+    ])
+    const isTextureTarget = ref => declaredTextures.has(ref) ||
+        (ref.startsWith(FEEDBACK_PREFIX) && ref.length > FEEDBACK_PREFIX.length) ||
+        (ref.startsWith('global_') && ref.length > 'global_'.length)
+
     const passStorageTextures = ownProp(pass, 'storageTextures')
     if (passStorageTextures !== undefined) {
         if (!isObj(passStorageTextures)) {
@@ -1151,6 +1157,8 @@ function validatePass(source, pass, index, errors, context) {
             for (const [binding, texRef] of Object.entries(passStorageTextures)) {
                 if (typeof texRef !== 'string' || !texRef) {
                     errors.push(`${label}: storageTextures['${binding}'] must be a non-empty texture reference string`)
+                } else if (texRef !== 'outputTex' && !isTextureTarget(texRef)) {
+                    errors.push(`${label}: storageTextures['${binding}'] references unsupported output '${texRef}'`)
                 }
             }
         }
@@ -1161,9 +1169,9 @@ function validatePass(source, pass, index, errors, context) {
             errors.push(`${label}: "viewport" must be an object`)
         } else {
             for (const key of Object.keys(passViewport)) {
-                if (key === 'width' || key === 'height') {
+                if (['width', 'height', 'w', 'h'].includes(key)) {
                     validateDimSpec(passViewport[key], errors, `${label}.viewport.${key}`)
-                } else if (['x', 'y', 'w', 'h'].includes(key)) {
+                } else if (key === 'x' || key === 'y') {
                     if (!isFiniteNumber(passViewport[key])) {
                         errors.push(`${label}.viewport.${key} must be a finite number`)
                     }
@@ -1242,14 +1250,6 @@ function validatePass(source, pass, index, errors, context) {
         }
     }
 
-    const sourceTextures = nonObjectProtoProp(source, 'textures')
-    const sourceTextures3d = nonObjectProtoProp(source, 'textures3d')
-    const sourceExternalTexture = nonObjectProtoProp(source, 'externalTexture')
-    const declaredTextures = new Set([
-        ...(isObj(sourceTextures) ? Object.keys(sourceTextures) : []),
-        ...(isObj(sourceTextures3d) ? Object.keys(sourceTextures3d) : [])
-    ])
-
     const passInputs = ownProp(pass, 'inputs')
     if (passInputs !== undefined) {
         if (!isObj(passInputs)) {
@@ -1262,9 +1262,7 @@ function validatePass(source, pass, index, errors, context) {
                 }
                 if (PIPELINE_INPUTS.has(texRef)) continue
                 if (/^o[0-7]$/.test(texRef)) continue
-                if (texRef.startsWith(FEEDBACK_PREFIX) && texRef.length > FEEDBACK_PREFIX.length) continue
-                if (texRef.startsWith('global_') && texRef.length > 'global_'.length) continue
-                if (declaredTextures.has(texRef)) continue
+                if (isTextureTarget(texRef)) continue
                 if (context.globalKeys.has(texRef)) continue
                 if (typeof sourceExternalTexture === 'string' && texRef === sourceExternalTexture) continue
                 errors.push(`${label}: inputs['${uniformName}'] references unsupported texture '${texRef}'`)
@@ -1282,10 +1280,7 @@ function validatePass(source, pass, index, errors, context) {
                     errors.push(`${label}: outputs['${attachment}'] must be a non-empty texture reference string`)
                     continue
                 }
-                if (PIPELINE_OUTPUTS.has(texRef)) continue
-                if (texRef.startsWith(FEEDBACK_PREFIX) && texRef.length > FEEDBACK_PREFIX.length) continue
-                if (texRef.startsWith('global_') && texRef.length > 'global_'.length) continue
-                if (declaredTextures.has(texRef)) continue
+                if (PIPELINE_OUTPUTS.has(texRef) || isTextureTarget(texRef)) continue
                 errors.push(`${label}: outputs['${attachment}'] references unsupported output '${texRef}'`)
             }
         }

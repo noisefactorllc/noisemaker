@@ -267,6 +267,38 @@ test('pass conditions resolve global names and their uniform names and accept ze
     }
 })
 
+test('storage targets must resolve and viewport aliases use the same dimension grammar', () => {
+    const check = fields => validateEffectDefinition({
+        ...effect, textures: { cache: {} }, textures3d: { volume: { depth: 8 } },
+        passes: [{ ...pass, ...fields }]
+    })
+    for (const target of ['outputTex', 'feedback_color', 'global_o0', 'cache', 'volume']) {
+        assert.deepEqual(check({ storageTextures: { target } }), [])
+    }
+    for (const target of ['absent', 'global_', 'feedback_']) {
+        assert.match(check({ storageTextures: { target } }).join(), /storageTextures.*unsupported/)
+    }
+    assert.deepEqual(check({ viewport: { x: 0, y: 0, w: '50%', h: { param: 'size' } } }), [])
+    for (const [short, long] of [['w', 'width'], ['h', 'height']]) {
+        for (const value of [0, -1, 'bad']) {
+            const errors = check({ viewport: { [long]: value } })
+            assert.ok(errors.length)
+            assert.deepEqual(check({ viewport: { [short]: value } }), errors.map(e => e.replace(long, short)))
+        }
+    }
+})
+
+test('string choice defaults match values instead of labels or section headers', () => {
+    const check = value => validateEffectDefinition({
+        ...effect, globals: { family: {
+            type: 'string', choices: { 'Families:': null, Sans: 'sans-serif', Serif: 'serif' }, default: value
+        } }
+    })
+    assert.deepEqual(check('sans-serif'), [])
+    assert.match(check('Sans').join(), /not among the declared choice values/)
+    assert.match(check('Families:').join(), /not among the declared choice values/)
+})
+
 test('pass dispatch fields reject unusable sizes and bindings', () => {
     const check = fields => validateEffectDefinition({ ...effect, passes: [{ ...pass, ...fields }] })
     assert.deepEqual(check({ workgroups: [1, 2, 'size'], repeat: 1, viewport: { x: 0, width: '50%' } }), [])
