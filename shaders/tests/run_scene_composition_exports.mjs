@@ -89,6 +89,7 @@ export function needsCubemapPriming(dsl) {
     // advance the simulation. A density atlas needs priming even when tileable.
     const scene = compileScene(compile(dsl))
     if (!scene) return false
+    if (scene.environment?.surface) return true
     return scene.nodes.some(node => node.type === 'volume' || node.deform?.heightMap ||
         (node.type === 'scatter' && node.source)) ||
         Object.values(scene.materials).some(material => material.albedoSurface)

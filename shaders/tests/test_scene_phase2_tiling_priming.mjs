@@ -21,7 +21,7 @@ registerStudyOps((key, spec) => { ops[key] = spec }, names => names.forEach(name
 function checkScene(child, upstream = '') {
   const dsl = `search synth, synth3d
 ${upstream}
-scene(group(${child})).write(o0)
+scene(${child}).write(o0)
 render(o0)`
   const program = withOpsMap(ops, () => withStarterOps(starters, () => compile(dsl)))
   assert.deepEqual(program.diagnostics, [])
@@ -34,8 +34,9 @@ const density = 'noise3d().write3d(vol0, geo0)'
 const slots = 'gradient().write(xyz0)'
 
 for (const [child, upstream, reason] of [
+  ['environment(o1), mesh("box")', image, 'environment(o1)'],
   ['mesh("plane").deform(mode: "heightMap", heightMap: o1, strength: 1)', image, 'deform heightMap(o1)'],
-  ['scatter(layout: "mask", source: o1, sprite())', image, 'scatter source(o1)'],
+  ['group(scatter(layout: "mask", source: o1, sprite()))', image, 'scatter source(o1)'],
   ['scatter(layout: "height", source: o1, mesh("box"))', image, 'scatter source(o1)'],
   ['scatter(layout: "volume", source: vol0, mesh("box"))', density, 'scatter source(vol0)'],
   ['scatter(layout: "points", source: xyz0, sprite())', slots, 'scatter source(xyz0)']
