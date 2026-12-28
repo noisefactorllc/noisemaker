@@ -833,6 +833,19 @@ function extractBody(src, signature) {
   }
 }
 
+// A parallel ray can start exactly on a wall. Keep both the slab intersection
+// and the next crossing finite without changing the shared cell centres.
+for (const [src, choose, vec] of [
+  [GLSL_FRAGMENTS.voxelTrace, 'mix', 'vec3'],
+  [WGSL_FRAGMENTS.voxelTrace, 'select', 'vec3<f32>']
+]) {
+  assert.ok(src.includes(`invRd = 1.0 / ${choose}(${vec}(1.0), rd, marching);`))
+  assert.ok(src.includes(`${choose}(${vec}(-DDA_HUGE), min(t0, t1), marching);`))
+  assert.ok(src.includes(`${choose}(${vec}(DDA_HUGE), max(t0, t1), marching);`))
+  assert.ok(src.includes(`tMaxVec = ${choose}(${vec}(DDA_HUGE), (voxelBounds - ro) * invRd, marching);`))
+  assert.ok(src.includes(`tDelta = ${choose}(${vec}(DDA_HUGE), abs(`))
+}
+
 // voxelTrace: the one function that must NOT converge. render3d takes the next
 // wall from voxelToWorld(), a cell CENTRE — half a cell past the wall. That bias
 // is invisible where the hit only feeds shading and dist/MAX_DIST, and wrong

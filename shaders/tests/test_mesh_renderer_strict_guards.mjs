@@ -21,6 +21,28 @@ function mockBoxNode(extra = {}) {
   }
 }
 
+test('an excluded instance cannot shorten a later view of the same frame', () => {
+  const uploadedX = []
+  const renderer = new MeshRenderer({
+    uploadMeshData() {},
+    uploadDataTexture(id, data) { uploadedX.push(data[12]) }
+  })
+  const nodes = [1, 2].map(x => {
+    const worldMatrix = mat4.create()
+    worldMatrix[12] = x
+    return mockBoxNode({ id: 'box_' + x, instances: [{ worldMatrix }] })
+  })
+  const camera = mockCamera()
+  const materials = []
+  const count = excludeNode => renderer.buildMeshPasses(nodes, materials, camera, 320, 240, { frame: 1, excludeNode })
+    .reduce((sum, pass) => sum + pass.instanceCount, 0)
+  assert.equal(count(null), 2)
+  assert.equal(count(nodes[0]), 1)
+  assert.equal(count(null), 2)
+  assert.equal(count(null), 2)
+  assert.deepEqual(uploadedX, [1, 2, 1])
+})
+
 for (const failure of ['geometry', 'instance']) {
   for (const retry of ['same frame', 'next frame', 'dispose']) {
     test(`instance texture after a failed ${failure} upload on ${retry}`, () => {

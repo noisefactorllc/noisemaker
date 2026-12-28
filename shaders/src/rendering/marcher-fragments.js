@@ -186,12 +186,19 @@ struct VoxelHit {
     int volSize = volumeSize;
     float voxelSize = 2.0 / float(volSize);  // world-space size of one voxel
 
-    // Ray-box intersection with the volume bounds [-1, 1]
-    vec3 invRd = 1.0 / rd;
+    // A parallel ray must start inside the slab and never cross its walls.
+    const float DDA_EPSILON = 1e-8;
+    const float DDA_HUGE = 1e30;
+    bvec3 marching = greaterThan(abs(rd), vec3(DDA_EPSILON));
+    vec3 fixedAxes = mix(ro, vec3(0.0), marching);
+    if (!any(marching) || any(greaterThan(abs(fixedAxes), vec3(1.0)))) {
+        return result;
+    }
+    vec3 invRd = 1.0 / mix(vec3(1.0), rd, marching);
     vec3 t0 = (-1.0 - ro) * invRd;
     vec3 t1 = (1.0 - ro) * invRd;
-    vec3 tmin = min(t0, t1);
-    vec3 tmax = max(t0, t1);
+    vec3 tmin = mix(vec3(-DDA_HUGE), min(t0, t1), marching);
+    vec3 tmax = mix(vec3(DDA_HUGE), max(t0, t1), marching);
     float tEnter = max(max(tmin.x, tmin.y), tmin.z);
     float tExit = min(min(tmax.x, tmax.y), tmax.z);
 
@@ -212,10 +219,10 @@ struct VoxelHit {
 
     // Distance to next voxel boundary in each axis
     vec3 voxelBounds = voxelToWorld(voxel + max(step, ivec3(0)));
-    vec3 tMaxVec = (voxelBounds - ro) * invRd;
+    vec3 tMaxVec = mix(vec3(DDA_HUGE), (voxelBounds - ro) * invRd, marching);
 
     // Distance to cross one voxel in each axis
-    vec3 tDelta = abs(voxelSize * invRd);
+    vec3 tDelta = mix(vec3(DDA_HUGE), abs(voxelSize * invRd), marching);
 
     // Traverse voxels
     vec3 lastNormal = vec3(0.0);
@@ -565,12 +572,19 @@ fn voxelTrace(ro: vec3<f32>, rd: vec3<f32>) -> VoxelHit {
     let volSize = volumeSize;
     let voxelSize = 2.0 / f32(volSize);  // world-space size of one voxel
 
-    // Ray-box intersection with the volume bounds [-1, 1]
-    let invRd = 1.0 / rd;
+    // A parallel ray must start inside the slab and never cross its walls.
+    const DDA_EPSILON: f32 = 1e-8;
+    const DDA_HUGE: f32 = 1e30;
+    let marching = abs(rd) > vec3<f32>(DDA_EPSILON);
+    let fixedAxes = select(ro, vec3<f32>(0.0), marching);
+    if (!any(marching) || any(abs(fixedAxes) > vec3<f32>(1.0))) {
+        return result;
+    }
+    let invRd = 1.0 / select(vec3<f32>(1.0), rd, marching);
     let t0 = (-1.0 - ro) * invRd;
     let t1 = (1.0 - ro) * invRd;
-    let tminV = min(t0, t1);
-    let tmaxV = max(t0, t1);
+    let tminV = select(vec3<f32>(-DDA_HUGE), min(t0, t1), marching);
+    let tmaxV = select(vec3<f32>(DDA_HUGE), max(t0, t1), marching);
     let tEnter = max(max(tminV.x, tminV.y), tminV.z);
     let tExit = min(min(tmaxV.x, tmaxV.y), tmaxV.z);
 
@@ -591,10 +605,10 @@ fn voxelTrace(ro: vec3<f32>, rd: vec3<f32>) -> VoxelHit {
 
     // Distance to next voxel boundary in each axis
     let voxelBounds = voxelToWorld(voxel + max(step, vec3<i32>(0)));
-    var tMaxVec = (voxelBounds - ro) * invRd;
+    var tMaxVec = select(vec3<f32>(DDA_HUGE), (voxelBounds - ro) * invRd, marching);
 
     // Distance to cross one voxel in each axis
-    let tDelta = abs(vec3<f32>(voxelSize) * invRd);
+    let tDelta = select(vec3<f32>(DDA_HUGE), abs(vec3<f32>(voxelSize) * invRd), marching);
 
     // Traverse voxels
     var lastNormal = vec3<f32>(0.0);

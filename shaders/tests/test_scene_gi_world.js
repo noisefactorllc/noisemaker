@@ -15,7 +15,7 @@ import { compileScene } from '../src/rendering/scene-compiler.js'
 import { BODY_TEXELS, MAX_WORLD_BODIES, WorldBodies } from '../src/rendering/world-bodies.js'
 import { LoopBoxes, MAX_PROBES, WorldGrid } from '../src/rendering/world-grid.js'
 import { measureLoop, WorldLight } from '../src/rendering/world-light.js'
-import { worldGatherShader } from '../src/rendering/world-shaders.js'
+import { worldGatherShader, worldJoinShader, worldSpreadShader } from '../src/rendering/world-shaders.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GI_MODES } from '../src/scene/gi.js'
 import { SceneTree } from '../src/scene/tree.js'
@@ -408,6 +408,22 @@ test('the grid stands still during the loop, and only a value from outside moves
         seen.add(told(grid))
     }
     assert.ok(seen.size > 3 && seen.size < 30, `${seen.size} grids in 200 frames`)
+})
+
+test('world light handles cancelling normals and a point exactly on a probe', () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        const view = guideView(lang)
+        for (const picture of ['none', 'frame', 'cube']) {
+            const join = worldJoinShader(lang, view, picture)
+            assert.match(join, /if \(far <= 0\.0 \|\| dot\(normal, normal\) <= 0\.0\) \{ return( out)?; \}\s+.*spread.*\s+normal = normalize\(normal\);/)
+        }
+        for (const shader of [worldGatherShader, worldSpreadShader]) {
+            for (const split of [false, true]) {
+                const source = shader(lang, view, split)
+                assert.match(source, /toward = worldPlace\(low \+ \w+\(corner\)\) - at;\s+\w+ above = 0\.5;\s+if \(dot\(toward, toward\) > 0\.0\) \{ above \+= dot\(normalize\(toward\), normal\) \* 0\.5; \}/)
+            }
+        }
+    }
 })
 
 test('the filters take each choice of a probe and of its rays equally often, wherever a pixel lies', () => {

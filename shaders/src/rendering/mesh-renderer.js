@@ -743,9 +743,9 @@ export class MeshRenderer {
     // Checking, inverting and packing the copies again for each view of a frame
     // cost more than drawing them.
     const last = this._framePlan
-    const planned = frame !== undefined && last !== null && last.frame === frame &&
-      last.meshNodes === meshNodes && last.materials === materials && last.emitters === emitters &&
-      !Array.isArray(excludeNode?.instances)
+    const cacheable = frame !== undefined && !Array.isArray(excludeNode?.instances)
+    const planned = cacheable && last !== null && last.frame === frame &&
+      last.meshNodes === meshNodes && last.materials === materials && last.emitters === emitters
     const ordinaryNodes = []
     const instancedEntries = []
     const preparedByKey = planned ? last.preparedByKey : new Map()
@@ -790,7 +790,7 @@ export class MeshRenderer {
       // Packing already changed the reusable buffer. If a mesh or instance
       // upload fails, the next plan can match that buffer but not the GPU.
       if (instancedPlan.dirty) this._instanceUploadPending = true
-      this._framePlan = frame !== undefined ? { frame, meshNodes, materials, emitters, plan: instancedPlan, preparedByKey } : null
+      this._framePlan = cacheable ? { frame, meshNodes, materials, emitters, plan: instancedPlan, preparedByKey } : null
     }
 
     passes.length = 0

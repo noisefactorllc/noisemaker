@@ -528,6 +528,7 @@ fn fs_main(@builtin(position) position: vec4f) -> Patch {
   if (total <= 0.0) { return out; }
   let middle = place / total;
   let far = dot(middle, middle);
+  if (far <= 0.0 || dot(normal, normal) <= 0.0) { return out; }
   let spread = max(square / total - far, 0.0);
   normal = normalize(normal);
   let leaves = -dot(middle, normal) * inverseSqrt(far);
@@ -575,6 +576,7 @@ void main() {
   if (total <= 0.0) return;
   vec3 middle = place / total;
   float far = dot(middle, middle);
+  if (far <= 0.0 || dot(normal, normal) <= 0.0) { return; }
   float spread = max(square / total - far, 0.0);
   normal = normalize(normal);
   float leaves = -dot(middle, normal) * inversesqrt(far);
@@ -721,7 +723,9 @@ vec4 worldArrive(ivec2 p, ivec2 place) {
   for (int i = 0; i < 8; i++) {
     vec3 corner = vec3(i & 1, (i >> 1) & 1, i >> 2);
     vec3 near = mix(1.0 - part, part, corner);
-    float above = dot(normalize(worldPlace(low + ivec3(corner)) - at), normal) * 0.5 + 0.5;
+    vec3 toward = worldPlace(low + ivec3(corner)) - at;
+    float above = 0.5;
+    if (dot(toward, toward) > 0.0) { above += dot(normalize(toward), normal) * 0.5; }
     weights[i] = near.x * near.y * near.z * (above * above + 0.05);
     total += weights[i];
   }
@@ -872,7 +876,9 @@ fn worldArrive(p: vec2i, place: vec2i) -> vec4f {
   for (var i = 0; i < 8; i++) {
     let corner = vec3f(f32(i & 1), f32((i >> 1) & 1), f32(i >> 2));
     let near = mix(1.0 - part, part, corner);
-    let above = dot(normalize(worldPlace(low + vec3i(corner)) - at), normal) * 0.5 + 0.5;
+    let toward = worldPlace(low + vec3i(corner)) - at;
+    var above = 0.5;
+    if (dot(toward, toward) > 0.0) { above += dot(normalize(toward), normal) * 0.5; }
     weights[i] = near.x * near.y * near.z * (above * above + 0.05);
     total += weights[i];
   }
