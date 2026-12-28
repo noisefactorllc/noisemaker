@@ -83,6 +83,29 @@ test('maybe lookahead distinguishes statements and tails within the parser nesti
         error => error instanceof SyntaxError && /Maximum nesting/.test(error.message))
 })
 
+test('arrow division after a keyword property preserves the next DSL argument', () => {
+    for (const property of ['obj.return', 'a?.in', 'obj. new', 'a?. /* c */ typeof', 'obj.delete', 'a?.return']) {
+        const expr = property + ' / 2'
+        const [arrow, comma, next] = lex('() => ' + expr + ', seed: 1 / 2')
+        assert.equal(arrow.type, 'FUNC')
+        assert.equal(arrow.lexeme, expr)
+        assert.equal(comma.lexeme, ',')
+        assert.equal(next.lexeme, 'seed')
+    }
+
+    const visits = []
+    scanArrowSource('obj?. /* c */ in / 2', 0, null, (value, operand) => visits.push([value, operand]))
+    assert.deepEqual(visits, [['obj', true], ['?.', false], ['in', false], ['/', false], ['2', true]])
+})
+
+test('arrow keywords outside member access still allow regular expression operands', () => {
+    for (const expr of ['{ return /a,/ }', 'typeof /a)/', 'a in /b,/', 'void /a,/', 'obj.x in /a,/']) {
+        const [arrow, comma] = lex('() => ' + expr + ', seed: 1')
+        assert.equal(arrow.lexeme, expr)
+        assert.equal(comma.lexeme, ',')
+    }
+})
+
 test('an unfinished regular expression cannot consume the next DSL line', () => {
     for (const newline of ['\n', '\r\n', '\r', '\u2028', '\u2029']) {
         const first = '/abc\\'

@@ -28,6 +28,7 @@ export function scanArrowSource(src, start, fail, visit) {
     const identifier = /[$_\p{ID_Continue}]+/uy
     const stack = []
     let operand = true
+    let member = false
     let hasContent = false
     let resumeTemplate = false
     let j = start
@@ -35,6 +36,7 @@ export function scanArrowSource(src, start, fail, visit) {
         hasContent = true
         visit?.(value, operand)
         operand = nextOperand
+        member = value === '.' || value === '?.'
     }
     while (j < src.length || resumeTemplate) {
         const c = src[j]
@@ -103,7 +105,7 @@ export function scanArrowSource(src, start, fail, visit) {
         identifier.lastIndex = j
         const word = identifier.exec(src)
         if (word) {
-            token(word[0], /^(?:return|throw|case|typeof|void|delete|new|yield|await|in|instanceof)$/.test(word[0]))
+            token(word[0], !member && /^(?:return|throw|case|typeof|void|delete|new|yield|await|in|instanceof)$/.test(word[0]))
             j = identifier.lastIndex
             continue
         }
