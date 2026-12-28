@@ -25,7 +25,8 @@ export const RESERVED_KEYWORDS = Object.freeze({
 // Walk the JavaScript expression once for both delimiter matching and draw checks.
 // With a diagnostic callback, a top-level delimiter belongs to the surrounding DSL.
 export function scanArrowSource(src, start, fail, visit) {
-    const identifier = /[$_\p{ID_Continue}]+/uy
+    // Consume decimal points with the number so only a member dot qualifies a keyword.
+    const wordOrNumber = /(?:[0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9_]+)?|[$_\p{ID_Continue}]+/uy
     const stack = []
     let operand = true
     let member = false
@@ -102,11 +103,11 @@ export function scanArrowSource(src, start, fail, visit) {
                 continue
             }
         }
-        identifier.lastIndex = j
-        const word = identifier.exec(src)
+        wordOrNumber.lastIndex = j
+        const word = wordOrNumber.exec(src)
         if (word) {
             token(word[0], !member && /^(?:return|throw|case|typeof|void|delete|new|yield|await|in|instanceof)$/.test(word[0]))
-            j = identifier.lastIndex
+            j = wordOrNumber.lastIndex
             continue
         }
         if (c === '(' || c === '[' || c === '{') {
@@ -118,7 +119,10 @@ export function scanArrowSource(src, start, fail, visit) {
             if (top?.close !== c) fail?.('L001', "Mismatched '" + c + "' in arrow function", j, j + 1, top?.close)
             resumeTemplate = Boolean(top?.template)
             token(c, false)
-        } else if (c === '?' && src[j + 1] === '.') {
+        } else if (src.startsWith('...', j)) {
+            token('...', true)
+            j += 2
+        } else if (c === '?' && src[j + 1] === '.' && !/[0-9]/.test(src[j + 2])) {
             token('?.', false)
             j++
         } else if ((c === '+' || c === '-') && src[j + 1] === c) {

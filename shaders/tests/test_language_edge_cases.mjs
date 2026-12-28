@@ -84,7 +84,8 @@ test('maybe lookahead distinguishes statements and tails within the parser nesti
 })
 
 test('arrow division after a keyword property preserves the next DSL argument', () => {
-    for (const property of ['obj.return', 'a?.in', 'obj. new', 'a?. /* c */ typeof', 'obj.delete', 'a?.return']) {
+    for (const property of ['obj.return', 'a?.in', 'obj. new', 'a?. /* c */ typeof', 'obj.delete', 'a?.return',
+        '1..return', '1.5.in', 'obj2.new']) {
         const expr = property + ' / 2'
         const [arrow, comma, next] = lex('() => ' + expr + ', seed: 1 / 2')
         assert.equal(arrow.type, 'FUNC')
@@ -99,7 +100,10 @@ test('arrow division after a keyword property preserves the next DSL argument', 
 })
 
 test('arrow keywords outside member access still allow regular expression operands', () => {
-    for (const expr of ['{ return /a,/ }', 'typeof /a)/', 'a in /b,/', 'void /a,/', 'obj.x in /a,/']) {
+    for (const expr of [
+        '{ return /a,/ }', 'typeof /a)/', 'a in /b,/', 'void /a,/', 'obj.x in /a,/',
+        '[...await /a]/]', 'foo(...void /a)/)', '(1. in /a)/)', '[.../a]/]'
+    ]) {
         const [arrow, comma] = lex('() => ' + expr + ', seed: 1')
         assert.equal(arrow.lexeme, expr)
         assert.equal(comma.lexeme, ',')
