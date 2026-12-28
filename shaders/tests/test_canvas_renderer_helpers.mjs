@@ -8,6 +8,8 @@ import {
     CanvasRenderer,
     cloneParamValue,
     getVolGeoParams,
+    is3dGenerator,
+    is3dProcessor,
     isStarterEffect,
     isValidIdentifier,
     needsInputTex3d,
@@ -35,6 +37,46 @@ test('sanitizeEnumName returns null for non-string and invalid inputs', () => {
     assert.equal(sanitizeEnumName('123'), null)
     assert.equal(sanitizeEnumName('Cell Scale'), 'CellScale')
     assert.equal(sanitizeEnumName('my-enum value!'), 'myenumValue')
+})
+
+test('cloneParamValue preserves typed values and cycles without sharing mutable data', () => {
+    const data = new Float32Array([3, NaN])
+    const input = { data, items: [data, NaN] }
+    input.self = input
+    const copy = cloneParamValue(input)
+    assert.notEqual(copy, input)
+    assert.equal(copy.self, copy)
+    assert.deepEqual(copy.data, data)
+    assert.equal(copy.data, copy.items[0])
+    assert.notEqual(copy.data.buffer, data.buffer)
+    assert.ok(Number.isNaN(copy.items[1]))
+    copy.data[0] = 9
+    assert.equal(data[0], 3)
+})
+
+test('3D effect predicates return false without a volume output', () => {
+    assert.equal(is3dGenerator({ instance: { func: 'noise3d' } }), false)
+    assert.equal(is3dProcessor({ instance: { func: 'flow3d' } }), false)
+    assert.equal(is3dGenerator({ instance: { func: 'noise3d', outputTex3d: 'volume' } }), true)
+    assert.equal(is3dProcessor({ instance: { func: 'flow3d', outputTex3d: 'volume' } }), true)
+})
+
+test('stepFrame rejects invalid times before simulation and rendering', () => {
+    const renderer = new CanvasRenderer()
+    const renders = []
+    renderer._renderSingleFrame = time => renders.push(time)
+    renderer._pipeline = { hasSimulation: false }
+    for (const base of [-1, NaN, Infinity, '0']) assert.equal(renderer.stepFrame(base), null)
+    renderer._pipeline = { hasSimulation: true, clock: { seekPending: true }, syncTime: assert.fail }
+    assert.equal(renderer.stepFrame(-0.5), null)
+    assert.deepEqual(renders, [])
+})
+
+test('CanvasRenderer accepts a canvas without a DOM constructor', () => {
+    const canvas = Object.assign(new EventTarget(), { width: 12, height: 8 })
+    const renderer = new CanvasRenderer({ canvas })
+    assert.equal(renderer.canvas, canvas)
+    assert.deepEqual([canvas.width, canvas.height], [12, 8])
 })
 
 test('cloneParamValue deep-clones nested arrays and objects without mutating caller data', () => {

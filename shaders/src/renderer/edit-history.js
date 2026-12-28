@@ -80,7 +80,7 @@ export class EditHistory {
         }
         this.#cursor = this.#records.length
         this.#revision = revision
-        return entry
+        return this.#cursor ? entry : null
     }
 
     async #apply(dsl) {

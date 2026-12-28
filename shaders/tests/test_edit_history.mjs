@@ -179,13 +179,24 @@ test('byte limit measures both full UTF-8 strings and discards oversized entries
     await history.commit('🎨', 'dsl')
     assert.deepEqual(history.entries, [entry])
     const tooSmall = session('雪', { maxBytes: bytes - 1 })
-    await tooSmall.history.commit('🎨', 'dsl')
+    assert.equal(await tooSmall.history.commit('🎨', 'dsl'), null)
+    assert.equal(tooSmall.renderer.currentDsl, '🎨')
+    assert.equal(await tooSmall.history.undo(), null)
     assert.deepEqual(tooSmall.history.entries, [])
     await history.commit(initial, 'dsl')
     assert.equal(renderer.currentDsl, initial)
     assert.deepEqual(history.entries, [])
     assert.equal(history.cursor, 0)
     assert.equal(await history.undo(), null)
+})
+
+test('an oversized gesture applies without returning a discarded history entry', async () => {
+    const { history, renderer } = session('a', { maxBytes: 1 })
+    await history.beginGesture('controls')
+    await history.updateGesture('b')
+    assert.equal(await history.endGesture(), null)
+    assert.equal(renderer.currentDsl, 'b')
+    assert.equal(history.cursor, 0)
 })
 
 test('a gesture replacing redo frees its bytes before enforcing the history limit', async () => {

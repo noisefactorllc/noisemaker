@@ -173,35 +173,13 @@ const CONTEXT_RESTORE_WAIT_MS = 3000
 const CONTEXT_RETRY_MS = 1000
 const CONTEXT_RECOVERY_LIMIT_MS = 120000
 
-function cloneParamValueImpl(value, seen) {
-    if (Array.isArray(value)) {
-        if (seen.has(value)) {
-            return seen.get(value)
-        }
-        const cloned = new Array(value.length)
-        seen.set(value, cloned)
-        for (let i = 0; i < value.length; i++) {
-            cloned[i] = cloneParamValueImpl(value[i], seen)
-        }
-        return cloned
-    }
-    if (value && typeof value === 'object') {
-        try {
-            return JSON.parse(JSON.stringify(value))
-        } catch (_err) {
-            return value
-        }
-    }
-    return value
-}
-
 /**
  * Deep clone a parameter value
  * @param {*} value - Value to clone
  * @returns {*} Cloned value
  */
 export function cloneParamValue(value) {
-    return cloneParamValueImpl(value, new WeakMap())
+    return value && typeof value === 'object' ? structuredClone(value) : value
 }
 
 /**
@@ -298,7 +276,7 @@ export function needsInputTex3d(effect) {
 export function is3dGenerator(effect) {
     if (!effect || !effect.instance) return false
     const func = effect.instance.func
-    return effect.instance.outputTex3d && KNOWN_3D_GENERATORS.includes(func)
+    return Boolean(effect.instance.outputTex3d) && KNOWN_3D_GENERATORS.includes(func)
 }
 
 /**
@@ -309,7 +287,7 @@ export function is3dGenerator(effect) {
 export function is3dProcessor(effect) {
     if (!effect || !effect.instance) return false
     const func = effect.instance.func
-    return effect.instance.outputTex3d && KNOWN_3D_PROCESSORS.includes(func)
+    return Boolean(effect.instance.outputTex3d) && KNOWN_3D_PROCESSORS.includes(func)
 }
 
 /**
@@ -619,7 +597,7 @@ export class CanvasRenderer {
      * @private
      */
     _setupCanvasObserver() {
-        if (!this._canvas) return
+        if (typeof HTMLCanvasElement !== 'function' || !(this._canvas instanceof HTMLCanvasElement)) return
 
         const self = this
         const canvas = this._canvas
@@ -2173,6 +2151,7 @@ export class CanvasRenderer {
         const base = this._isScene
             ? fromTime ?? this._sceneStepTime ?? this.lastTime
             : (fromTime === undefined ? this.lastTime : fromTime)
+        if (!Number.isFinite(base) || base < 0) return null
         // A program with simulation state steps exactly one grid step of the
         // fixed-step clock, from `base`, the last time stepped or queued. After
         // a change of loop duration the clock first seeks there, so the step runs.
