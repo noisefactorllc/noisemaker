@@ -654,13 +654,16 @@ export function measurePipelineBytes(pipeline, options = {}) {
         if (handle) seenHandles.add(handle)
 
         const format = ownProp(record, 'format') || ownProp(record, 'gpuFormat') || 'rgba8'
-        const width = ownProp(record, 'width')
-        const height = ownProp(record, 'height')
-        const depth = ownProp(record, 'depth') || 1
+        const rawWidth = ownProp(record, 'width')
+        const rawHeight = ownProp(record, 'height')
+        const rawDepth = ownProp(record, 'depth')
+        const width = rawWidth === undefined ? 1 : rawWidth
+        const height = rawHeight === undefined ? 1 : rawHeight
+        const depth = rawDepth === undefined ? 1 : rawDepth
         const mipmaps = ownProp(record, 'mipmaps') === true
         let bytes = computeTextureBytes({
-            width: width || 1,
-            height: height || 1,
+            width,
+            height,
             depth,
             format,
             mipmaps,

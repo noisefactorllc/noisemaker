@@ -4,7 +4,7 @@ import test from 'node:test'
 import { planInstancedBatches } from '../src/rendering/mesh-instancing.js'
 import { presentShader } from '../src/rendering/post-shaders.js'
 import { owningPart } from '../src/lang/seeding.js'
-import { writeUniformAliases } from '../src/runtime/uniform-aliases.js'
+import { writeBoundVectorComponents, writeUniformAliases } from '../src/runtime/uniform-aliases.js'
 import { createGaussianGL, createGaussianGPU } from '../src/rendering/gaussian-passes.js'
 
 function withArrayPrototypePollution(entries, fn) {
@@ -115,6 +115,37 @@ test('seeding owningPart ignores Array compiled, Array part entries, and sparse 
 
     const arrayPart = Object.assign([], part)
     assert.equal(owningPart({ parts: [arrayPart] }, target), null)
+})
+
+test('bound vectors do not write through inherited or array uniform records', () => {
+    const record = { p: [1, 'bound'] }
+    const cases = [
+        Object.create({ uniforms: record }),
+        Object.assign([], { uniforms: record }),
+        { uniforms: Object.assign([], record) },
+    ]
+    for (const pass of cases) {
+        writeBoundVectorComponents(pass, 'p', 'p', [2, 3])
+        assert.deepEqual(pass.uniforms.p, [1, 'bound'])
+    }
+})
+
+test('bound vectors skip reserved direct keys while updating safe component aliases', () => {
+    for (const key of ['__proto__', 'prototype', 'constructor']) {
+        const uniforms = { [key]: [1, 'bound'], target: [1, 'bound'] }
+        const pass = { uniforms, uniformAliases: { target: 'param' } }
+        writeBoundVectorComponents(pass, 'param', key, [2, 3])
+        assert.deepEqual(uniforms[key], [1, 'bound'])
+        assert.deepEqual(uniforms.target, [2, 'bound'])
+    }
+})
+
+test('uniform aliases create an own value without invoking an inherited setter', () => {
+    const uniforms = Object.create({ set color(value) { assert.fail(String(value)) } })
+    const pass = { uniforms, uniformAliases: { color: 'base' } }
+    assert.equal(writeUniformAliases(pass, 'base', 'base', 4), true)
+    assert.equal(Object.hasOwn(uniforms, 'color'), true)
+    assert.equal(uniforms.color, 4)
 })
 
 test('writeUniformAliases copies sparse array values without reading Array.prototype entries', () => {

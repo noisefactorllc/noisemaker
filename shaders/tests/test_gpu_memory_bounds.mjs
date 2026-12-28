@@ -28,6 +28,20 @@ test('texture accounting rejects overflow at each level without allocating a tex
     assert.throws(() => computeTextureBytes({ ...chain, width: chain.width + 1 }), RangeError)
 })
 
+test('pipeline dimensions default only when absent and reject invalid supplied extents', () => {
+    const textures = new Map()
+    const pipeline = { backend: { textures } }
+    for (const field of ['width', 'height', 'depth']) {
+        for (const value of [0, NaN, -1, 1.5, Infinity, max + 1]) {
+            textures.set('tex', { ...pixel, [field]: value })
+            assert.throws(() => measurePipelineBytes(pipeline), RangeError, field)
+        }
+    }
+    textures.set('tex', { format: 'r8' })
+    const [texture] = measurePipelineBytes(pipeline).textures
+    assert.deepEqual([texture.width, texture.height, texture.depth, texture.bytes], [1, 1, 1, 1])
+})
+
 test('pipeline accounting counts every cube face at every mip level once per handle', () => {
     const cube = { width: 4, height: 4, format: 'rgba16f', cube: true, handle: {} }
     const textures = new Map([['probe', cube], ['alias', cube]])

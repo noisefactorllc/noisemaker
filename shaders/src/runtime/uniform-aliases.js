@@ -14,6 +14,12 @@
 
 const UNSAFE_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
+function passUniforms(pass) {
+    if (!pass || typeof pass !== 'object' || Array.isArray(pass) || !Object.hasOwn(pass, 'uniforms')) return null
+    const { uniforms } = pass
+    return uniforms && typeof uniforms === 'object' && !Array.isArray(uniforms) ? uniforms : null
+}
+
 /**
  * @param {object} pass - Pipeline graph pass
  * @param {string} paramName - Global parameter name
@@ -25,11 +31,10 @@ const UNSAFE_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
  * @returns {boolean} True if any aliased uniform was written
  */
 export function writeUniformAliases(pass, paramName, uniformName, value, options = {}) {
-    if (!pass || typeof pass !== 'object' || Array.isArray(pass)) return false
+    const uniforms = passUniforms(pass)
+    if (!uniforms) return false
     const aliases = Object.hasOwn(pass, 'uniformAliases') ? pass.uniformAliases : undefined
-    const uniforms = Object.hasOwn(pass, 'uniforms') ? pass.uniforms : undefined
     if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return false
-    if (!uniforms || typeof uniforms !== 'object' || Array.isArray(uniforms)) return false
     const hasParam = typeof paramName === 'string' && paramName.length > 0
     const hasUniform = typeof uniformName === 'string' && uniformName.length > 0
     if (!hasParam && !hasUniform) return false
@@ -51,9 +56,16 @@ export function writeUniformAliases(pass, paramName, uniformName, value, options
             wrote = updateComponents(uniforms, shaderName, value) || wrote
             continue
         }
-        uniforms[shaderName] = Array.isArray(value)
+        const next = Array.isArray(value)
             ? Array.from({ length: value.length }, (_, i) => (Object.hasOwn(value, i) ? value[i] : undefined))
             : value
+        if (Object.hasOwn(uniforms, shaderName)) {
+            uniforms[shaderName] = next
+        } else {
+            Object.defineProperty(uniforms, shaderName, {
+                value: next, writable: true, enumerable: true, configurable: true
+            })
+        }
         wrote = true
     }
     return wrote
@@ -77,7 +89,11 @@ function updateComponents(uniforms, name, value) {
 }
 
 export function writeBoundVectorComponents(pass, paramName, uniformName, value) {
-    if (!Array.isArray(value) || !pass?.uniforms) return
-    updateComponents(pass.uniforms, uniformName, value)
+    if (!Array.isArray(value)) return
+    const uniforms = passUniforms(pass)
+    if (!uniforms) return
+    if (typeof uniformName === 'string' && uniformName && !UNSAFE_ALIAS_KEYS.has(uniformName)) {
+        updateComponents(uniforms, uniformName, value)
+    }
     writeUniformAliases(pass, paramName, uniformName, value, { componentsOnly: true })
 }
