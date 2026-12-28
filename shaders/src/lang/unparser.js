@@ -1160,7 +1160,7 @@ function isLetAstExpression(arg) {
     const type = arg && typeof arg === 'object' && Object.hasOwn(arg, 'type') ? arg.type : undefined
     return type === 'Call' || type === 'Chain' || type === 'Ident' ||
         type === 'Random' || type === 'Binary' || type === 'Unary' ||
-        type === 'ArrayLiteral'
+        type === 'ArrayLiteral' || type === 'Func'
 }
 
 function callHasLetAstExpression(call) {

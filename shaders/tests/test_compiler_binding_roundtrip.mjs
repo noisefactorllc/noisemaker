@@ -32,6 +32,29 @@ function roundTrip(source) {
     return saved
 }
 
+test('saving an effect binding preserves positional and named arrow arguments through an alias', () => {
+    for (const [call, key, expected] of [
+        ['noise(0, 1, () => 75)', 'scaleX', 75],
+        ['noise(speed: () => (1 + 2), octaves: 3)', 'speed', 3],
+    ]) {
+        const source = [
+            'search synth',
+            'seed 7',
+            'let layer = ' + call,
+            'let draw = layer',
+            'draw().write(o0)',
+            'render(o0)',
+        ].join('\n')
+        const saved = save(source)
+        const reloaded = compile(saved)
+        assert.deepEqual(reloaded.diagnostics, [])
+        const argument = reloaded.plans[0].chain[0].args[key]
+        assert.equal(argument.fn({}), expected)
+        assert.deepEqual(argument._ast, compile(source).plans[0].chain[0].args[key]._ast)
+        assert.equal(save(saved), saved)
+    }
+})
+
 test('saving a replacement keeps the supplied color components in plain and inline steps', () => {
     for (const [body, index, color] of [
         ['noise()', 0, [0.1, 0.25, 0.77]],
