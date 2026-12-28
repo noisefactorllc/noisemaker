@@ -9,8 +9,8 @@
  *   node shaders/tests/run_scene_composition_exports.mjs --backend webgpu --workers=1 --retries=0
  */
 import assert from 'node:assert/strict'
-import { lex } from '../src/lang/lexer.js'
-import { parse } from '../src/lang/parser.js'
+import { compile, lex, parse } from '../src/lang/index.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
 import { realpathSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -82,6 +82,16 @@ export function checkForwardMirror(before, after) {
 export function hasSceneFilter(dsl) {
     return parse(lex(dsl)).plans.some(plan =>
         plan.chain?.[0]?.name === 'scene' && plan.chain.slice(1).some(step => step.type === 'Call'))
+}
+
+export function needsCubemapPriming(dsl) {
+    // Inspect resolved scene inputs so unused parts and filter names do not
+    // advance the simulation. A density atlas needs priming even when tileable.
+    const scene = compileScene(compile(dsl))
+    if (!scene) return false
+    return scene.nodes.some(node => node.type === 'volume' || node.deform?.heightMap ||
+        (node.type === 'scatter' && node.source)) ||
+        Object.values(scene.materials).some(material => material.albedoSurface)
 }
 
 export function solidSurfaceControls(fixtures) {
@@ -410,7 +420,10 @@ render(o0)`
             planeFixture('plane-horizontal-edges', 0, 1.90625, 0)
         )
         fixtures.push({ name: 'phase-two-combined', dsl: PHASE_TWO_EXPORT })
-        for (const fix of fixtures) fix.filtered = hasSceneFilter(fix.dsl)
+        for (const fix of fixtures) {
+            fix.filtered = hasSceneFilter(fix.dsl)
+            fix.prime = needsCubemapPriming(fix.dsl)
+        }
         const report = await page.evaluate(async ({ backend, fixtures, forwardMirror }) => {
             const { CanvasRenderer, computeProgramOverlap } = await import('/shaders/src/index.js')
             const { CUBE_FACES, CUBE_FACE_BASES, faceRight } = await import('/shaders/src/renderer/cubeCamera.js')
@@ -529,8 +542,7 @@ render(o0)`
                 const sr = renderer.sceneRenderer
                 let rotatedOrderMaxDelta = 0
                 // Match Pipeline.renderCubemap's priming render after resize.
-                // The scene reads the preceding surface and density atlas.
-                if (/\b(?:surface|volume)\(/.test(fix.dsl)) await renderer.pipeline.renderPaced(time)
+                if (fix.prime) await renderer.pipeline.renderPaced(time)
                 sr.beginCubemapExport()
                 try {
                     for (const fi of [3, 4, 5, 0, 1, 2]) {
@@ -563,7 +575,7 @@ render(o0)`
                     await renderer.compile(rest.replace('scene(', 'scene(' + eye + ','))
                     renderer.stop()
                     if (renderer.pipeline.backend.getName().toLowerCase() !== backend) throw new Error('Reference fallback')
-                    if (/\b(?:surface|volume)\(/.test(fix.dsl)) await renderer.render(time)
+                    if (fix.prime) await renderer.render(time)
                     await renderer.render(time)
                     const surface = renderer.pipeline.surfaces.get('o0')
                     const ref = await renderer.pipeline.backend.readPixels(surface.read)
