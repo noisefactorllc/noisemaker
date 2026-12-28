@@ -875,7 +875,6 @@ export class SceneRenderer {
     }
 
     const camera = cameraOverride || this._mainView
-    if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances()
     let width = this._width
     let height = this._height
     const time = clock?.elapsed || 0
@@ -904,6 +903,14 @@ export class SceneRenderer {
     // can change the set of passes, so plan again after the await. The
     // ordinary frame has no async work between planning and drawing.
     const epoch = this._lifecycleEpoch
+    if (sceneTree.hasReplicateNodes) {
+      const capture = cameraOverride === this._cubeExportCamera && this._probeStateBeforeExport
+      const pending = capture?.scatterFrame ?? sceneTree.readScatterFrame?.(this.pipeline)
+      const frame = pending ? await pending : undefined
+      if (epoch !== this._lifecycleEpoch) return
+      if (capture && frame) capture.scatterFrame = frame
+      sceneTree.expandReplicatedInstances(undefined, frame)
+    }
     const extended = target !== 'screen' && this.pipeline?.graph?.gamut === 'p3'
     let meshNodes, volumeNodes, lights, settings, materials
     for (;;) {
@@ -1995,7 +2002,7 @@ export class SceneRenderer {
    * @param {SceneTree} sceneTree - Scene to export, at the time of the export
    */
   checkCubemapBudget(sceneTree) {
-    if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances()
+    if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances(undefined, undefined, true)
     const meshNodes = sceneTree.getMeshNodes()
     const vertices = this.meshRenderer.countInstancedVertices(meshNodes)
     if (vertices === 0) return

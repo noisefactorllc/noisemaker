@@ -19,7 +19,7 @@ import { SimulationClock, STEPS_PER_SECOND } from './simulation-clock.js'
 import { capabilityUseOf } from '../portable/capabilities.js'
 import { coerceDiscreteInt } from '../lang/discrete-int.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
-import { PointResource, formatValue, parseCanonicalStepKey } from './point-resource.js'
+import { PointResource, formatValue, parseCanonicalStepKey, readRawRgbaTexture } from './point-resource.js'
 import { computeTextureBytes } from './gpu-memory-budget.js'
 import { parseDimensionPercent } from './dimension-percent.js'
 import { writeUniformAliases } from './uniform-aliases.js'
@@ -4267,6 +4267,20 @@ export class Pipeline {
             throw error
         }
         this._closeFrame(presentationTimestamp, passCount)
+    }
+
+    // Read the side published by the scene split. Storage order keeps +Y
+    // and particle slot indices intact, including negative float coordinates.
+    async readScatterSurface(name, limit) {
+        const id = this.surfaces.get(name)?.read
+        const texture = this.backend.textures.get(id)
+        if (!texture) return undefined
+        const { width, height } = texture
+        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) ||
+            width < 1 || height < 1 || width * height > limit) {
+            throw new RangeError(`scatter() source ${name} exceeds the cell budget`)
+        }
+        return readRawRgbaTexture(this.backend, id)
     }
 
     /**

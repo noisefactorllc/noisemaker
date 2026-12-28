@@ -1,5 +1,5 @@
 import { mat4, quat } from './linalg.js'
-import { collectBindings, evaluateBindings } from './bindings.js'
+import { bindScatterSources, collectBindings, evaluateBindings, sampleScatter } from './bindings.js'
 import { expandEcho } from './echo.js'
 import { SCATTER_LAYOUTS } from './scatter.js'
 import { GiNode } from './gi.js'
@@ -437,7 +437,13 @@ function prepareChain(leaf, context, compiling, q) {
 }
 
 function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
-  const { nodeId, chain, multipliers, batchKey, material, hasMaterialExpr } = leaf
+  const { nodeId, chain, batchKey, material, hasMaterialExpr } = leaf
+  const multipliers = leaf.multipliers.slice()
+  let axis = 0
+  for (const part of chain) {
+    if (part.rows) multipliers[axis] = part.rows.length
+    if (part.iterate || part.repeat || part.echo || part.scatter) axis++
+  }
   const compiling = !records
   const indexPath = multipliers.map(() => 0)
   const context = { nodeId, indexPath, bound: false, boundScale: false }
@@ -480,7 +486,14 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
         continue
       }
       if (part.scatter) {
-        mat4.multiply(world, world, part.matrices[indexPath[depth++]])
+        const i = indexPath[depth]
+        if (part.rows) {
+          const row = part.rows[i]
+          indexPath[depth] = row.ordinal
+          if (part.scatter.layout === 'points' && part.scatter.options.space === 'world') world.set(row.worldMatrix)
+          else mat4.multiply(world, world, row.worldMatrix)
+        } else if (part.matrices) mat4.multiply(world, world, part.matrices[i])
+        depth++
         continue
       }
       if (part.repeat) {
@@ -542,6 +555,8 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
     else positive = true
     if (records) {
       const record = records[written++] ??= { indexPath: [...indexPath], worldMatrix: mat4.create() }
+      // A previously dead slot can change the path of a reused record.
+      for (let i = 0; i < indexPath.length; i++) record.indexPath[i] = indexPath[i]
       record.worldMatrix.set(world)
       if (matFields) {
         record.baseColor = matFields.baseColor
@@ -593,6 +608,7 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   // Generate after checking the full nested budget, once per scatter node.
   // Every mesh in the template shares these static transforms across frames.
   const placements = new Map()
+  const sources = new Map()
   const echoes = new Map()
   function sampleEchoes(phase) {
     for (const [spec, parts] of echoes) {
@@ -604,8 +620,21 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
     for (const part of leaf.chain) {
       if (part.scatter) {
         const spec = part.scatter
-        if (!placements.has(spec)) placements.set(spec, scatterMatrices(spec, scratch.q))
-        part.matrices = placements.get(spec)
+        if (ownProp(spec, 'source') !== undefined) {
+          if (!sources.has(spec)) {
+            try {
+              sampleScatter(spec, undefined, [])
+            } catch (error) {
+              error.location = ownProp(spec, 'scatterLoc')
+              throw error
+            }
+            sources.set(spec, [])
+          }
+          sources.get(spec).push(part)
+        } else {
+          if (!placements.has(spec)) placements.set(spec, scatterMatrices(spec, scratch.q))
+          part.matrices = placements.get(spec)
+        }
       } else if (part.echo) {
         if (!echoes.has(part.echo)) echoes.set(part.echo, [])
         echoes.get(part.echo).push(part)
@@ -625,7 +654,14 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   let next = 0
   return {
     budget,
-    expand(phase = 0) {
+    readFrame: sources.size ? pipeline => bindScatterSources(sources.keys(), pipeline) : null,
+    expand(phase = 0, frame, preview = false) {
+      // A preview reserves the declared count before the producer runs.
+      // A live frame with no data draws nothing.
+      for (const [spec, parts] of sources) {
+        const rows = preview ? null : frame?.samples.get(spec) ?? []
+        for (const part of parts) part.rows = rows
+      }
       const buffer = buffers[next]
       keys.clear()
       sampleEchoes(phase)

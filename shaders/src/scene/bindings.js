@@ -17,6 +17,49 @@ import { SCENE_BINDING_RANGES, UNSAFE_CHANNEL_KEYS, validateEvaluatedSceneBindin
 import { REPLICATE_VECTORS } from './replicate.js'
 import { evaluateSignal, hasBinderSignal, isSceneSignal, sampleStateful, statefulNodes } from './signals.js'
 import { SceneSignalClock } from './stateful-signals.js'
+import { MAX_WEIGHT_CELLS, scatterWeighted } from './scatter-weighted.js'
+import { scatterStream } from './scatter-stream.js'
+
+/** A point count bounds the slot range, not the number of survivors. */
+export function sampleScatter(spec, field, diagnostics) {
+    const { layout, options, count, source } = spec
+    if (layout === 'points') {
+        if (!field) diagnostics.push({ severity: 'warning', code: 'missing-source', source })
+        const xyz0 = field ? field.data.subarray(0, count * 4) : new Float32Array(0)
+        const result = scatterStream({
+            space: 'image', boundary: 'open', ...options, owner: 'stream', velocityMode: 'controls',
+            source: { xyz0 }
+        })
+        for (const item of result.diagnostics) diagnostics.push({ ...item, source })
+        return result.instances
+    }
+    let grid
+    if (field) {
+        const { width, height, data } = field
+        grid = { width, height, channels: 4, data }
+        if (layout === 'volume') {
+            if (height !== width * width) throw new RangeError('scatter() requires a cubic volume atlas')
+            grid.depth = grid.height = width
+        }
+    }
+    const messages = []
+    const rows = scatterWeighted({ ...options, mode: layout, count, source: grid, diagnostics: messages })
+    for (const item of messages) diagnostics.push({ ...item, source })
+    return rows
+}
+
+/** One snapshot per surface, one placement per template for this draw. */
+export async function bindScatterSources(specs, pipeline) {
+    const fields = new Map()
+    const samples = new Map()
+    const diagnostics = []
+    for (const spec of specs) {
+        const name = spec.source
+        if (!fields.has(name)) fields.set(name, await pipeline.readScatterSurface(name, MAX_WEIGHT_CELLS))
+        samples.set(spec, sampleScatter(spec, fields.get(name), diagnostics))
+    }
+    return { samples, diagnostics }
+}
 
 const isHoistableBinding = value => isAnimationDescriptor(value) && !hasBinderSignal(value)
 

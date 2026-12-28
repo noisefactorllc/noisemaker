@@ -2860,7 +2860,8 @@ export class CanvasRenderer {
                         if (!current()) return false
                     }
                     nextSceneTree.updateWorldMatrices()
-                    if (nextSceneTree.hasReplicateNodes) nextSceneTree.expandReplicatedInstances()
+                    // Reserve the full layout here. Surface contents belong to the first draw.
+                    if (nextSceneTree.hasReplicateNodes) nextSceneTree.expandReplicatedInstances(undefined, undefined, true)
                     stagedScene = await nextRenderer.prepare(nextSceneTree, nextSceneBindings, graph.gamut === 'p3')
                     if (!current() || !stagedScene) return false
                 }

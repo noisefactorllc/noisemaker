@@ -427,6 +427,132 @@ describe('Scene scatter', () => {
     }
     const positions = matrices => matrices.map(m => m.slice(12, 15))
 
+    const live = (args, mesh = 'mesh("box")') => scene('search synth\nscene(scatter(' + args + ', ' + mesh + ')).write(o0)')
+    const draw = async (tree, field) => {
+        const frame = await tree.readScatterFrame({ readScatterSurface: async () => field })
+        tree.expandReplicatedInstances(0, frame)
+        return tree.getMeshNodes()[0].instances
+    }
+
+    test('weighted templates share the published read side, track moving cells and emit no fallback copies', async () => {
+        const tree = scene('search synth\nscene(scatter(layout: "height", source: o1, count: 2, heightScale: 2, mesh("box"), sprite()), scatter(layout: "mask", source: o1, mesh("plane"))).write(o0)')
+        let reads = 0
+        const field = { width: 2, height: 2, data: new Float32Array(16) }
+        let current
+        const pipeline = { surfaces: new Map(), readScatterSurface(name) {
+            assert.equal(name, 'o1')
+            reads++
+            return current
+        } }
+        const backend = createMockBackend('glsl')
+        backend.executePass = pass => backend.passes.push(pass)
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(64, 64)
+        const render = async () => {
+            backend.passes.length = 0
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+            return tree.getMeshNodes().map(mesh => positions(mesh.instances.map(i => Array.from(i.worldMatrix))))
+        }
+        assert.deepEqual(await render(), [[], [], []])
+        assert.equal(tree.scatterDiagnostics[0].code, 'missing-source')
+        current = field
+        assert.deepEqual(await render(), [[], [], []])
+        assert.equal(tree.scatterDiagnostics[0].code, 'zero-mass')
+        assert.equal(backend.passes.filter(p => p.drawMode === 'triangles').length, 0)
+        field.data[8] = 0.75
+        const point = [-0.25, 0.25, 1.5]
+        assert.deepEqual(await render(), [[point, point], [point, point], [[-0.25, 0.25, 0]]])
+        field.data[8] = 0
+        field.data[4] = 0.25
+        assert.deepEqual((await render())[0][0], [0.25, -0.25, 0.5])
+        assert.deepEqual(tree.scatterDiagnostics, [])
+        assert.equal(reads, 4)
+        renderer.dispose()
+    })
+
+    test('a cubemap takes one signed particle snapshot from the current read texture', async () => {
+        const tree = live('layout: "points", source: xyz0, space: "object"')
+        const backend = createMockBackend('glsl')
+        backend.executePass = pass => backend.passes.push(pass)
+        const pipeline = {
+            backend, readScatterSurface: Pipeline.prototype.readScatterSurface,
+            surfaces: new Map([['xyz0', { read: 'front', write: 'back' }]])
+        }
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(64, 64)
+        backend.textures.set('front', { width: 1, height: 1, format: 'rgba32f', handle: 'current' })
+        let reads = 0
+        backend.gl = {
+            getParameter() { return null },
+            createFramebuffer() { return {} },
+            checkFramebufferStatus() { return 1 },
+            FRAMEBUFFER_COMPLETE: 1, NO_ERROR: 0, FLOAT: 2,
+            getError() { return 0 },
+            bindFramebuffer() {}, pixelStorei() {}, deleteFramebuffer() {},
+            framebufferTexture2D(target, attachment, type, texture) { assert.equal(texture, 'current') },
+            readPixels(x, y, width, height, format, type, out) {
+                assert.equal(type, 2)
+                out.set([-3, 2, ++reads, 1])
+            }
+        }
+        for (const z of [1, 2]) {
+            renderer.checkCubemapBudget(tree)
+            renderer.beginCubemapExport()
+            for (let face = 0; face < 6; face++) {
+                await renderer.renderCubemapFace(tree, { elapsed: 0 }, face, 'scene_color')
+                const matrix = tree.getMeshNodes()[0].instances[0].worldMatrix
+                assert.deepEqual(Array.from(matrix.slice(12, 15)), [-3, 2, z])
+            }
+            renderer.endCubemapExport()
+            assert.equal(reads, z)
+        }
+        renderer.dispose()
+    })
+
+    test('volume atlas slices advance along Z and bad strides reject without replacing the last frame', async () => {
+        const tree = live('layout: "volume", source: vol2, channel: "a"')
+        const field = { width: 2, height: 4, data: new Uint8Array(32) }
+        field.data[19] = 255
+        const [sample] = await draw(tree, field)
+        assert.deepEqual(Array.from(sample.worldMatrix.slice(12, 15)), [-0.25, -0.25, 0.25])
+        await assert.rejects(draw(tree, { ...field, height: 3 }), /cubic volume/)
+        assert.equal(tree.getMeshNodes()[0].instances[0], sample)
+    })
+
+    test('particle slot paths survive recycling and world positions ignore the outer group', async () => {
+        const tree = scene('search synth\nscene(group(pos: [7,0,0], scatter(layout: "points", source: xyz0, space: "world", count: 2, mesh("box", pos: [0,1,0])))).write(o0)')
+        const data = new Float32Array([-3, 4, 1, 1, 2, 1, 0, 0, 3, 2, 1, 1])
+        const field = { width: 3, height: 1, data }
+        const records = await draw(tree, field)
+        assert.equal(records.length, 1)
+        assert.deepEqual(records[0].indexPath, [0])
+        assert.deepEqual(Array.from(records[0].worldMatrix.slice(12, 15)), [-3, 5, 1])
+        await draw(tree, field)
+        data[3] = 0
+        data[7] = 1
+        const [next] = await draw(tree, field)
+        assert.deepEqual(next.indexPath, [1])
+        assert.deepEqual(Array.from(next.worldMatrix.slice(12, 15)), [2, 2, 0])
+        assert.deepEqual(Array.from(data.slice(4, 8)), [2, 1, 0, 1])
+    })
+
+    test('source classes, producer order, readback bounds and layout options are checked', async () => {
+        for (const args of ['layout: "mask"', 'layout: "points", source: o0', 'layout: "height", source: xyz1',
+            'layout: "volume", source: vol8', 'layout: "mask", source: o1, threshold: -1',
+            'layout: "points", source: xyz1, space: "invalid"', 'layout: "grid", source: o1']) {
+            assert.throws(() => live(args), /scatter|weight|particle|scalar/i)
+        }
+        const pipeline = Object.create(Pipeline.prototype)
+        pipeline.surfaces = new Map([['o2', { read: 'front', write: 'back' }]])
+        pipeline.backend = { textures: new Map([['front', { width: 1025, height: 1024 }]]) }
+        await assert.rejects(live('layout: "mask", source: o2').readScatterFrame(pipeline), /cell budget/)
+        const consumer = 'scene(scatter(layout: "mask", source: o1, mesh("box"))).write(o0)'
+        const producer = 'gradient().write(o1)'
+        const warnings = lines => compile(['search synth', ...lines].join('\n')).diagnostics.filter(d => d.code === 'S015')
+        assert.equal(warnings([consumer, producer]).length, 1)
+        assert.equal(warnings([producer, consumer]).length, 0)
+    })
+
     test('grid places each template as a unit, ring uses degrees and nested copies respect the binder', () => {
         const [boxes, sprites] = expand(scene(fixture('grid')))
         assert.deepEqual(positions(boxes), [[-1, -1, 0], [1, -1, 0], [-1, 1, 0], [1, 1, 0]])

@@ -344,9 +344,9 @@ export function validate(ast, options = {}) {
         const visit = (node) => {
             if (!node || typeof node !== 'object') return
             if (Array.isArray(node)) { node.forEach(visit); return }
-            if (node.type === 'Call' && (node.name === 'surface' || node.name === 'environment' || node.name === 'volume' || node.name === 'deform')) {
-                const ref = node.name === 'deform' ? node.kwargs?.heightMap : node.args?.[0]
-                const name = (ref?.type === 'OutputRef' || ref?.type === 'VolRef') ? ref.name : null
+            if (node.type === 'Call' && (node.name === 'surface' || node.name === 'environment' || node.name === 'volume' || node.name === 'deform' || node.name === 'scatter')) {
+                const ref = node.name === 'deform' ? node.kwargs?.heightMap : node.name === 'scatter' ? node.kwargs?.source : node.args?.[0]
+                const name = (ref?.type === 'OutputRef' || ref?.type === 'VolRef' || ref?.type === 'XyzRef') ? ref.name : null
                 if (name && !earlier.has(name) && written.has(name) && !state.has(name) && !reported.has(name)) {
                     reported.add(name)
                     pushDiag('S015', { ...ref, loc: ref.loc ?? node.loc },

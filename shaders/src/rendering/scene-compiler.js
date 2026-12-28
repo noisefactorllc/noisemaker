@@ -1618,12 +1618,32 @@ const SCATTER_KEYS = [
     'center', 'scale', 'rotation', 'scaleVariation', 'rotationVariation'
 ]
 
+const WEIGHT_KEYS = ['source', 'channel', 'threshold', 'curve', 'power', 'extent', 'offset', 'jitter', 'normalOffset']
+const SOURCE_LAYOUTS = {
+    mask: WEIGHT_KEYS,
+    height: [...WEIGHT_KEYS, 'heightScale'],
+    volume: WEIGHT_KEYS,
+    points: ['source', 'space', 'extent', 'pivot', 'boundary']
+}
+
 function buildScatter(call) {
     const layout = kw(call, 'layout') ?? 'grid'
-    if (typeof layout !== 'string' || !Object.hasOwn(SCATTER_LAYOUTS, layout)) {
-        throw sceneError(`Unknown scatter() layout${expected(Object.keys(SCATTER_LAYOUTS))}`, located(call.kwargs?.layout, call))
+    const dynamic = typeof layout === 'string' && Object.hasOwn(SOURCE_LAYOUTS, layout)
+    if (!dynamic && (typeof layout !== 'string' || !Object.hasOwn(SCATTER_LAYOUTS, layout))) {
+        throw sceneError(`Unknown scatter() layout${expected([...Object.keys(SCATTER_LAYOUTS), ...Object.keys(SOURCE_LAYOUTS)])}`, located(call.kwargs?.layout, call))
     }
-    assertKnownKeywords(call, new Set([...SCATTER_KEYS, ...SCATTER_LAYOUTS[layout].keys]))
+    const common = dynamic ? SCATTER_KEYS.filter(k => k !== 'center' && (layout !== 'points' || k !== 'rotation')) : SCATTER_KEYS
+    assertKnownKeywords(call, new Set([...common, ...(dynamic ? SOURCE_LAYOUTS[layout] : SCATTER_LAYOUTS[layout].keys)]))
+    let source
+    if (dynamic) {
+        const ref = call.kwargs?.source
+        const [type, pattern, names] = layout === 'volume' ? ['VolRef', VOLUME_REF, 'vol0..vol7']
+            : layout === 'points' ? ['XyzRef', /^xyz[0-7]$/, 'xyz0..xyz7'] : ['OutputRef', /^o[0-7]$/, 'o0..o7']
+        if (ref?.type !== type || !pattern.test(ref.name)) {
+            throw sceneError(`scatter() ${layout} requires source: ${names}`, located(ref, call))
+        }
+        source = ref.name
+    }
     const count = kw(call, 'count') ?? 1
     if (!Number.isInteger(count) || count < 1 || count > MAX_INSTANCES_PER_SCENE) {
         throw sceneError(`scatter() count must be an integer from 1 to ${MAX_INSTANCES_PER_SCENE}`, located(call.kwargs?.count, call))
@@ -1631,7 +1651,7 @@ function buildScatter(call) {
     if (!call.args?.length) throw sceneError('scatter() requires a mesh or group template', call)
     const options = { seed: activeEvalContext.programSeed, occurrence: activeEvalContext.scatterOrdinal++ }
     for (const key of Object.keys(call.kwargs ?? {})) {
-        if (key === 'id' || key === 'layout' || key === 'count') continue
+        if (key === 'id' || key === 'layout' || key === 'count' || key === 'source') continue
         const value = kw(call, key)
         const anchor = located(call.kwargs[key], call)
         if (['seed', 'appearanceSeed', 'rotationSeed'].includes(key) &&
@@ -1650,7 +1670,7 @@ function buildScatter(call) {
     if (layout === 'path' && (!Array.isArray(options.points) || options.points.length < 2)) {
         throw sceneError('scatter() path requires at least two points', located(call.kwargs?.points, call))
     }
-    return { layout, count, options }
+    return dynamic ? { layout, count, options, source } : { layout, count, options }
 }
 
 /**

@@ -171,11 +171,12 @@ const FEATURE_SPECS = Object.freeze({
         sceneCalls: ['scatter'],
         grammar: ['ScatterCall'],
         nodeTypes: ['scatter'],
-        modules: ['scene/scatter.js'],
+        modules: ['scene/scatter.js', 'scene/scatter-weighted.js', 'scene/scatter-stream.js'],
         fixtures: ['scatter-grid.dsl', 'scatter-ring.dsl', 'scatter-filter.dsl'],
         invalidFixtures: ['scatter-errors.dsl'],
         portAdaptations: [
-            'Sample by seed, scatter occurrence and ordinal. Apply one placement to the whole template and include nested copies in instance limits.'
+            'Sample by seed, scatter occurrence and ordinal. Apply one placement to the whole template and include nested copies in instance limits.',
+            'Preserve storage order, live slot identity and empty weighted selections across draws.'
         ],
         kitAdaptations: [
             'Resolve scatter in its scene context and preserve the 2D filter in ordinary chains.'
@@ -442,6 +443,19 @@ export function runSceneCompositionSurfaceCheck(args) {
             if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
                 const hint = mod.endsWith('light-kernel.js') ? '. Run npm run prepare:effects' : ''
                 errors.push(`Declared module missing on disk: shaders/src/${mod}${hint}`)
+            }
+        }
+
+        if (name === 'scatter') {
+            for (const [layout, source] of [['mask', 'o1'], ['height', 'o1'], ['volume', 'vol1'], ['points', 'xyz0']]) {
+                const code = 'search synth\nscene(scatter(layout: "' + layout + '", source: ' + source + ', count: 2, mesh("box"))).write(o0)'
+                const compiled = compile(code)
+                const reopened = compile(unparse(compiled))
+                const restored = compileScene(reopened)
+                if (compiled.diagnostics.length || reopened.diagnostics.length || restored.nodes[0].layout !== layout ||
+                    restored.nodes[0].source !== source || createReplicationPlan(restored).budget.totalInstances !== 2) {
+                    errors.push('Lost scatter source or count for ' + layout)
+                }
             }
         }
 

@@ -208,6 +208,8 @@ export const SURFACE = Object.freeze({
         'scene/mesh-node.js': 'scene',
         'rendering/deform-shaders.js': 'scene.deform',
         'scene/scatter.js': 'scene.scatter',
+        'scene/scatter-stream.js': 'scene.scatter',
+        'scene/scatter-weighted.js': 'scene.scatter',
         'scene/echo.js': 'scene.echo',
         'scene/replicate.js': 'scene.instancing',
         'scene/signals.js': 'scene.signals',

@@ -573,6 +573,36 @@ in degrees. Layout settings are fixed when the program compiles.
 * ``"mesh"`` samples triangles by area after applying ``meshScale``. Supply
   ``positions`` as a flat list of XYZ triples, three vertices per triangle.
   Both mesh and shell accept a signed ``normalOffset``.
+* ``"mask"`` and ``"height"`` weight placement by ``source: o1``. Choose ``channel``
+  from ``"r"`` (default), ``"g"``, ``"b"``, ``"a"`` or ``"luma"``. Values above
+  ``threshold`` contribute according to ``curve`` (``"linear"``, ``"smoothstep"``
+  or ``"power"`` with an exponent in ``power``). Texture rows advance along Y.
+  Height also raises each sample along Z by the channel value times ``heightScale``.
+* ``"volume"`` takes ``source: vol0`` and the same weight controls as a mask.
+  Each square slice advances along Z. All weighted layouts accept ``extent``,
+  ``offset``, ``normalOffset`` and ``jitter``. Use a separate material to color the mesh.
+* ``"points"`` reads the first ``count`` slots of ``source: xyz0``. The XYZ channels
+  give position and a positive fourth channel marks a live slot. Dead slots
+  leave gaps. The default ``space: "image"`` centers normalized positions about
+  ``pivot: [0.5, 0.5, 0]`` and scales by ``extent``. Use ``"object"`` for local
+  units or ``"world"`` for positions already in world space. The default
+  ``boundary: "open"`` keeps outside points. Choose ``"wrap"`` or ``"discard"``
+  to wrap or drop them. Reading positions never steps the emitter.
+
+.. code-block:: none
+
+   search synth
+   gradient().write(o1)
+   scene(scatter(layout: "height", source: o1, count: 128, extent: [3, 3, 1],
+                 mesh("box", size: [0.05, 0.05, 0.05]))).write(o0)
+   render(o0)
+
+Place the producer before the scene to use its current output. Each draw
+reads each source once and builds one distribution per weighted layout.
+Cube faces share the sample set. Each source can contain up to 1,048,576
+texels. A missing source or a field with no positive weight produces no
+instances. Inspect ``sceneTree.scatterDiagnostics`` for ``missing-source``
+or ``zero-mass``.
 
 .. _shader-scene-non-solid:
 

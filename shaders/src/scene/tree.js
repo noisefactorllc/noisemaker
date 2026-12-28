@@ -324,8 +324,14 @@ export class SceneTree {
     return Boolean(this._replicationPlan)
   }
 
-  expandReplicatedInstances(phase = this.signalPhase ?? 0) {
-    return this._replicationPlan?.expand(phase) ?? new Map()
+  readScatterFrame(pipeline) {
+    return this._replicationPlan?.readFrame?.(pipeline)
+  }
+
+  expandReplicatedInstances(phase = this.signalPhase ?? 0, frame, preview = false) {
+    const records = this._replicationPlan?.expand(phase, frame, preview) ?? new Map()
+    if (frame) this.scatterDiagnostics = frame.diagnostics
+    return records
   }
 
   /**

@@ -101,9 +101,9 @@ Seeded scene placement
 
 ``scene.scatter``
 
-Use ``scatter()`` to place copies of a mesh or group on a grid, along a path, inside a shape or on a triangle surface. Each copy keeps its placement when you vary its rotation or scale.
+Use ``scatter()`` to place copies of a mesh or group on a grid, path or mesh, in a shape or weighted field, or at live particle positions. Each copy keeps its placement when you vary its rotation or scale.
 
-Current limits: Layout parameters are fixed at compile time. The scene instance budget includes every mesh in every copy. Templates cannot contain cameras, lights, reflectors or volumes.
+Current limits: Layout controls are fixed at compile time. Source textures are sampled per draw and require a full frame. The scene instance budget includes every mesh in every copy. Templates cannot contain cameras, lights, reflectors or volumes.
 
 See :ref:`Seeded scene placement <shader-scene-scatter>`.
 

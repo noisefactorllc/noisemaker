@@ -614,7 +614,9 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                             }
                         }
                         for (const node of sceneIR.nodes || []) {
-                            if (node?.type === 'mesh') {
+                            if (node?.type === 'scatter' && node.source) {
+                                readMeshSurface(node.source, 'scatter source')
+                            } else if (node?.type === 'mesh') {
                                 if (typeof node.material === 'string' && node.material && isRecord(sceneIR.materials) &&
                                     Object.hasOwn(sceneIR.materials, node.material)) {
                                     readMeshSurface(sceneIR.materials[node.material]?.albedoSurface, 'material surface')
