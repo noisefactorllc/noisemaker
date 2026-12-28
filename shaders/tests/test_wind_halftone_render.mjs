@@ -235,41 +235,43 @@ function assertWind(result, label) {
 }
 
 function assertRoundDots(result, label, expectedLineHash) {
+    // The grid starts at the full image center. Check the cell that straddles the pivot.
+    const cell = (image, x, y) => rgba(image, width / 2 - 12 + x, height / 2 - 12 + y)
     for (const [name, image] of [['light', result.lightDots]]) {
         // Cell center is between pixels 11/12; edge midpoint and corner are
         // both outside the capped circle and must share the same field tone.
-        const center = luma(rgba(image, 11, 11))
-        const edge = luma(rgba(image, 0, 11))
-        const corner = luma(rgba(image, 0, 0))
+        const center = luma(cell(image, 11, 11))
+        const edge = luma(cell(image, 0, 11))
+        const corner = luma(cell(image, 0, 0))
         assert.ok(Math.abs(edge - corner) <= 3,
             `${label} ${name} dot field must not form square/cross joins; edge=${edge.toFixed(1)} corner=${corner.toFixed(1)}`)
         assert.ok(center < edge - 25,
             `${label} ${name} tone must retain a visible circular dot; center=${center.toFixed(1)} edge=${edge.toFixed(1)}`)
         for (let y = 0; y < 24; y++) {
             for (let x = 0; x < 24; x++) {
-                assert.ok(Math.abs(luma(rgba(image, x, y)) - luma(rgba(image, y, x))) <= 1,
+                assert.ok(Math.abs(luma(cell(image, x, y)) - luma(cell(image, y, x))) <= 1,
                     `${label} ${name} dot cell must be radially symmetric at ${x},${y}`)
             }
         }
     }
-    const darkCenter = luma(rgba(result.darkDots, 11, 11))
-    const darkEdge = luma(rgba(result.darkDots, 0, 11))
-    const darkCorner = luma(rgba(result.darkDots, 0, 0))
+    const darkCenter = luma(cell(result.darkDots, 11, 11))
+    const darkEdge = luma(cell(result.darkDots, 0, 11))
+    const darkCorner = luma(cell(result.darkDots, 0, 0))
     assert.ok(darkCenter < darkEdge - 25,
         `${label} dark tones must retain a visibly round center dot; center=${darkCenter.toFixed(1)} edge=${darkEdge.toFixed(1)}`)
     assert.ok(darkEdge < darkCorner - 25,
         `${label} dark dot edge must remain a radial antialias ramp instead of a hard cell edge; edge=${darkEdge.toFixed(1)} corner=${darkCorner.toFixed(1)}`)
     for (let y = 0; y < 24; y++) {
         for (let x = 0; x < 24; x++) {
-            const xy = luma(rgba(result.darkDots, x, y))
-            const yx = luma(rgba(result.darkDots, y, x))
+            const xy = luma(cell(result.darkDots, x, y))
+            const yx = luma(cell(result.darkDots, y, x))
             assert.ok(Math.abs(xy - yx) <= 2,
                 `${label} dark dot cell must be radially symmetric at ${x},${y}: ${xy}/${yx}`)
         }
     }
-    const center = rgba(result.cyanDots, 11, 11)
-    const edge = rgba(result.cyanDots, 0, 11)
-    const corner = rgba(result.cyanDots, 0, 0)
+    const center = cell(result.cyanDots, 11, 11)
+    const edge = cell(result.cyanDots, 0, 11)
+    const corner = cell(result.cyanDots, 0, 0)
     assert.ok(center[0] + 25 < center[1] && center[0] + 25 < center[2],
         `${label} color screen must retain subtractive cyan ink at dot center: ${center}`)
     assert.ok(Math.max(...edge.slice(0, 3).map((value, channel) => Math.abs(value - corner[channel]))) <= 3,

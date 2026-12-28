@@ -4,15 +4,15 @@ import { execFileSync } from 'node:child_process'
 const BASELINES = new Map([
     ['ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)', {
         plasticDefault: 'c2dd9c18ec53919f94c921968dc3af3f0127acb5dd9bf817bb7975aaecccd8c3',
-        halftoneLine: '842b9a9d8176638ead50666b3f97b0756ab403e129fe46ad007f57c4626bd2ce',
-        mosaic: '2a7eb9e3eb905a62373808471e7f6f1255114c5dc87d01972bcdacecba70ad13',
-        paperWebGPU: 'c7b10f508852415ffb5b947f615b323749530aab1bf0815d4705c92f4c0b6dd6'
+        halftoneLine: 'fb86bd7a3899400c8b3fc7017a53ded8ae4efe784ac43bd0fed8ad0717ebc152',
+        mosaic: '61509a17ea7fedb5dee2635c00417080940d1b4af564f70e0070c7756fa220f4',
+        paperWebGPU: '1f6509f7670feec141e058ce8aea51b977df26793875c7a1df3f7cd35aa15318'
     }],
     ['ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)', {
         plasticDefault: 'a2553a928da58a3a8513306d6c2b9420bf31eef4fdb51687e8dc1b9c6e2f3ccc',
-        halftoneLine: 'ca2097ced765d7e77eaf1904c9f2932892115d4b03974cdad92a94ec1129e102',
-        mosaic: '2a7eb9e3eb905a62373808471e7f6f1255114c5dc87d01972bcdacecba70ad13',
-        paperWebGPU: '1286b203e2811383a996f475762cb266b6e7f771345474f0613eaaaf38bfa858'
+        halftoneLine: 'fb86bd7a3899400c8b3fc7017a53ded8ae4efe784ac43bd0fed8ad0717ebc152',
+        mosaic: '61509a17ea7fedb5dee2635c00417080940d1b4af564f70e0070c7756fa220f4',
+        paperWebGPU: '1f6509f7670feec141e058ce8aea51b977df26793875c7a1df3f7cd35aa15318'
     }]
 ])
 
