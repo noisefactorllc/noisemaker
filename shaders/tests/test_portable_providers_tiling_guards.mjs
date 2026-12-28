@@ -72,6 +72,24 @@ test('createMediaDimensions requires own uniforms/size and never mutates prototy
     assert.deepEqual(lifecycle.onUpdate.call(receiver2), { u_size: [1920, 1080] })
 })
 
+test('createMediaDimensions keeps the latest host size across pipeline initialization', () => {
+    const lifecycle = createMediaDimensions({ uniforms: { size: 'u_size' } })
+    const effect = { state: { frame: 7 } }
+    lifecycle.methods.setMediaDimensions.call(effect, 1080, 1920)
+    lifecycle.onInit.call(effect)
+    assert.deepEqual(lifecycle.onUpdate.call(effect), { u_size: [1080, 1920] })
+
+    lifecycle.methods.setMediaDimensions.call(effect, 640, 360)
+    lifecycle.onInit.call(effect)
+    assert.deepEqual(lifecycle.onUpdate.call(effect), { u_size: [640, 360] })
+    assert.equal(effect.state.frame, 7)
+
+    const other = { state: Object.create(effect.state) }
+    lifecycle.onInit.call(other)
+    assert.deepEqual({ ...other.state }, { imageWidth: 1, imageHeight: 1 })
+    assert.deepEqual(lifecycle.onUpdate.call(other), { u_size: [1, 1] })
+})
+
 test('programCameraProvider ignores prototype uniforms/entries and rejects DataView and BigInt typed arrays', () => {
     const lifecycle = programCameraProvider.create()
     const validUniforms = {

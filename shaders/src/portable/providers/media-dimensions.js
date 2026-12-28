@@ -6,7 +6,7 @@
  * does with imageSize. The state lives on the registered effect's own `state`,
  * as width and height of 1 until the host reports the media's size.
  *
- *   onInit()                  sets the state to 1 by 1, once per effect per pipeline
+ *   onInit()                  defaults missing dimensions to 1 without resetting the host's size
  *   onUpdate()                returns { <size uniform>: [width || 1, height || 1] }
  *   setMediaDimensions(w, h)  the host reports the media's size, before or after onInit
  *
