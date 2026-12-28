@@ -9,6 +9,8 @@
  *   node shaders/tests/run_scene_composition_exports.mjs --backend webgpu --workers=1 --retries=0
  */
 import assert from 'node:assert/strict'
+import { lex } from '../src/lang/lexer.js'
+import { parse } from '../src/lang/parser.js'
 import { realpathSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -32,6 +34,55 @@ const SURFACE_CONTROLS = new Map([
     ['transparency-add.dsl', 'transparency-add-solid'],
     ['scatter-filter.dsl', 'scatter-filter-solid']
 ])
+
+// Both boxes project above the horizon. Forward draws may change their
+// direct footprints but must leave the reflected half of the image intact.
+export const FORWARD_MIRROR = ORTHO_MIRROR.replace('scene(', `scene(
+  mesh("box", size: [0.4, 0.4, 0.4], pos: [-1, 1.8, 0])
+    .material(solid(color: [0, 1, 0]).blend(opacity: 0.75)),
+  iterate(i: 1, mesh("box", size: [0.4, 0.4, 0.4], pos: [1, 1.8, 0])
+    .material(solid(color: [0, 1, 0]).blend(mode: "add", opacity: 0.75))),`)
+
+export const PHASE_TWO_EXPORT = `search synth
+migration 12
+scene(ssao: 0, reflections: 0,
+  scatter(layout: "grid", count: 3, cells: [3, 1, 1], extent: [3, 1, 1],
+    mesh("box", size: [0.5, 0.6, 0.3]).deform(mode: "twist", strength: 0.4)),
+  echo(copies: 3, step: 0.125, opacity: [1, 0.25],
+    sprite(width: 0.25, height: 0.25, pos: [time * 3, -1, 0])
+      .material(solid(color: [0, 0, 1]).blend(opacity: 0.75))),
+  mesh("box", size: [0.4, 0.4, 0.4], pos: [smooth(time, tau: 0.2, _id: "slide"), 1, 0])
+    .material(solid(color: [0, 1, 0]).emit(strength: 1))
+).write(o0)
+render(o0)`
+
+export function checkForwardMirror(before, after) {
+    const size = 128
+    for (const frame of [before, after]) {
+        assert.ok(frame instanceof Uint8Array && frame.length === size * size * 4, 'Expected a full mirror frame')
+    }
+    const gains = [0, 0]
+    let mirrorMaxDelta = 0
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const p = (y * size + x) * 4
+        if (y >= size / 2) {
+            for (let c = 0; c < 4; c++) mirrorMaxDelta = Math.max(mirrorMaxDelta, Math.abs(after[p + c] - before[p + c]))
+        } else if (y >= 10 && y < 26 && Math.abs(x % 64 - 32) < 7 && after[p + 1] > before[p + 1]) {
+            gains[Math.floor(x / 64)]++
+        }
+    }
+    assert.equal(mirrorMaxDelta, 0, 'Transparent draws must leave the mirror unchanged')
+    assert.ok(gains[0] > 0, 'Missing direct alpha mesh above the mirror')
+    assert.ok(gains[1] > 0, 'Missing direct additive instances above the mirror')
+    return { mirrorMaxDelta, alphaPixels: gains[0], additivePixels: gains[1] }
+}
+
+// Distinguish a downstream image filter from an identically named
+// signal inside scene() or an effect on a separate producer chain.
+export function hasSceneFilter(dsl) {
+    return parse(lex(dsl)).plans.some(plan =>
+        plan.chain?.[0]?.name === 'scene' && plan.chain.slice(1).some(step => step.type === 'Call'))
+}
 
 export function solidSurfaceControls(fixtures) {
     return Array.from(SURFACE_CONTROLS, ([source, name]) => {
@@ -334,9 +385,11 @@ async function main() {
             planeFixture('plane-control-1', 0.00390625),
             planeFixture('plane-horizontal-edges', 0, 1.90625, 0)
         )
-        const report = await page.evaluate(async ({ backend, fixtures }) => {
+        fixtures.push({ name: 'phase-two-combined', dsl: PHASE_TWO_EXPORT })
+        for (const fix of fixtures) fix.filtered = hasSceneFilter(fix.dsl)
+        const report = await page.evaluate(async ({ backend, fixtures, forwardMirror }) => {
             const { CanvasRenderer, computeProgramOverlap } = await import('/shaders/src/index.js')
-            const { CUBE_FACES, faceRight } = await import('/shaders/src/renderer/cubeCamera.js')
+            const { CUBE_FACES, CUBE_FACE_BASES, faceRight } = await import('/shaders/src/renderer/cubeCamera.js')
             const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
             const { mat4, quat } = await import('/shaders/src/scene/math.js')
 
@@ -457,8 +510,17 @@ async function main() {
                 sr.beginCubemapExport()
                 try {
                     for (const fi of [3, 4, 5, 0, 1, 2]) {
+                        const pipeline = renderer.pipeline
+                        if (fix.filtered) pipeline.setUniform('cubeBasis', CUBE_FACE_BASES[fi])
                         await sr.renderCubemapFace(renderer.sceneTree, renderer.clock, fi, 'scene_color')
-                        const rotated = await sr.backend.readPixels('scene_color')
+                        // The export reads o0 after its image chain. Replay that
+                        // chain for this face before comparing the same pixels.
+                        let texture = 'scene_color'
+                        if (fix.filtered) {
+                            await pipeline.renderPaced(time)
+                            texture = pipeline.surfaces.get('o0').read
+                        }
+                        const rotated = await sr.backend.readPixels(texture)
                         rotatedOrderMaxDelta = Math.max(rotatedOrderMaxDelta, maxDelta(faces[fi], rotated.data))
                     }
                 } finally {
@@ -657,6 +719,17 @@ async function main() {
                 }
             }
 
+            const mirrorFrame = async dsl => {
+                renderer.clearTileRegion()
+                renderer.resize(W, H)
+                await prepare(dsl)
+                await renderer.render(0.25)
+                const { data } = await renderer.sceneRenderer.backend.readPixels('scene_color')
+                return Array.from(data)
+            }
+            const before = await mirrorFrame(fixtures.find(f => f.name === 'orthographic-mirror').dsl)
+            const after = await mirrorFrame(forwardMirror)
+
             // 3. §2.3 effects-active tile report on fog-linear (ssao: 0.6, reflections: 0.5)
             //    plus tileable ssao: 0, reflections: 0 control on bindings-volume-scene (without environment(o2))
             const fogEffectsActiveDsl = fixtures
@@ -776,6 +849,7 @@ async function main() {
             await renderer.dispose()
             return {
                 realizedBackend,
+                before, after,
                 gpuErrors,
                 summary,
                 geometryActive,
@@ -800,9 +874,13 @@ async function main() {
                 cubemapFaceOrder,
                 cubemapPerspectiveRefs
             }
-        }, { backend: args.backend, fixtures })
+        }, { backend: args.backend, fixtures, forwardMirror: FORWARD_MIRROR })
 
         assert.equal(report.realizedBackend, args.backend)
+        const forwardMirror = checkForwardMirror(Uint8Array.from(report.before), Uint8Array.from(report.after))
+        const combined = report.summary['phase-two-combined']
+        assert.equal(combined.canTile, true, 'The combined scene must exercise all four tiles')
+        assert.equal(combined.faceDeltas.length, 6)
         assert.deepEqual(report.gpuErrors, [], `GPU errors: ${JSON.stringify(report.gpuErrors)}`)
         assert.deepEqual(errors, [], `Page/console errors: ${JSON.stringify(errors)}`)
 
@@ -863,6 +941,7 @@ async function main() {
             runner: 'run_scene_composition_exports',
             backend: report.realizedBackend,
             summary: report.summary,
+            forwardMirror,
             geometryActive: report.geometryActive,
             effectsActiveTileChecks: report.effectsActiveTileChecks,
             cubemapFaceOrder: report.cubemapFaceOrder,
