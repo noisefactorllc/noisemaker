@@ -48,6 +48,21 @@ test('ViewContext ignores prototype tile regions/options and does not mutate inh
     assert.deepEqual(protoViewPos, [9, 9, 9])
 })
 
+test('worldDirection normalizes an invertible parent even when its inverse exceeds float32', () => {
+    const parent = mat4.create()
+    const out = new Float32Array(3)
+    for (const scale of [1e-40, -1e-40]) {
+        parent[0] = scale
+        worldDirection(out, parent, [1, 0, 0])
+        assert.deepEqual([...out], [Math.sign(scale), 0, 0])
+        worldDirection(out, parent, [0, 1, 0])
+        assert.deepEqual([...out], [0, 1, 0])
+    }
+    parent[0] = 0
+    assert.throws(() => worldDirection(out, parent, [1, 0, 0]), /Singular/)
+    assert.deepEqual([...out], [0, 1, 0])
+})
+
 test('worldDirection handles extreme finite vectors without overflow/underflow and sceneCameras ignores inherited properties', () => {
     const halfScale = mat4.create()
     halfScale[0] = 0.5

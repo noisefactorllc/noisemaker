@@ -68,12 +68,15 @@ export function worldPoint(out, m, v) {
     return out
 }
 
-const inverse = mat4.create()
+const inverse32 = mat4.create()
+const inverse64 = new Float64Array(16)
 
 /** Directions use the inverse transpose, including for negative scales. */
 export function worldDirection(out, m, v) {
     assertTransformArgs(out, m, v, 'worldDirection')
-    if (!mat4.invert(inverse, m)) throw new RangeError('Singular camera or light parent transform')
+    // A tiny nonzero parent scale can have a finite inverse outside float32.
+    const inverse = mat4.invert(inverse32, m) ?? mat4.invert(inverse64, m)
+    if (!inverse) throw new RangeError('Singular camera or light parent transform')
     const vMax = Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]))
     if (vMax === 0) throw new RangeError('Invalid transformed direction')
     const x = v[0] / vMax, y = v[1] / vMax, z = v[2] / vMax
