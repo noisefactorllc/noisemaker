@@ -390,7 +390,7 @@ function bindingPlace(b) {
     if (transform || kind === 'light-vector' || kind === 'vector' || channel === 'color') {
         const arrKey = transform || position ? `_${channel}` : channel
         const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
-        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return null
+        if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length || !Object.hasOwn(arr, index)) return null
         return { holder: arr, key: index, node: transform || position ? target : null, value: arr[index] }
     }
     return Object.hasOwn(target, channel) ? { holder: target, key: channel, node: null, value: target[channel] } : null

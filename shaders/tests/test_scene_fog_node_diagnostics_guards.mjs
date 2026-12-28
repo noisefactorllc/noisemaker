@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { FogNode, FOG_MODE_CODE, FOG_DISTANCE_CODE, computeFogDistance, applyFogLinear } from '../src/scene/fog.js'
+import { FogNode, FOG_MODE_CODE, FOG_DISTANCE_CODE, computeFogDistance, computeFogWeight, applyFogLinear } from '../src/scene/fog.js'
 import { SceneNode, isVectorLike } from '../src/scene/node.js'
 import { CameraNode } from '../src/scene/camera.js'
 import { LightNode } from '../src/scene/light.js'
@@ -11,6 +11,13 @@ import {
     parseWebGPUCompilationMessages,
     toDiagnostic,
 } from '../src/runtime/backends/diagnostics.js'
+
+test('radial fog stays opaque when the finite view coordinates overflow the distance', () => {
+    const d = computeFogDistance([Number.MAX_VALUE, 0, -Number.MAX_VALUE])
+    assert.equal(d, Number.MAX_VALUE)
+    assert.equal(computeFogWeight(d, { mode: 'linear', near: 1, far: 10 }), 1)
+    assert.equal(computeFogWeight(d, { mode: 'exp', density: 0.5 }), 1)
+})
 
 test('fog helpers reject string inputs, Symbol/null-prototype components, and null/short colors', () => {
     assert.equal(computeFogDistance('123'), 0)

@@ -12,6 +12,9 @@
  */
 
 import { SCENE_BINDING_RANGES } from './binding-specs.js'
+import { sceneAncestry } from './hierarchy.js'
+import { ownOption } from './node.js'
+import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
 import { bindSignal, hasBinderSignal, hasTimeSignal, isSceneSignal } from './signals.js'
 
 export const GI_MODES = Object.freeze(['screen', 'world', 'full'])
@@ -33,6 +36,23 @@ export function strengthVaries(value) {
     return Boolean(value && typeof value === 'object') && (!isSceneSignal(value) || hasTimeSignal(value))
 }
 
+function meshCopies(nodes, ancestry, index, scopes = null) {
+    let copies = 1
+    for (const i of ancestry(index)) {
+        const scope = nodes[i]
+        const type = ownOption(scope, 'type')
+        if (type !== 'replicate' && type !== 'iterate') continue
+        const size = ownOption(scope, type === 'replicate' ? 'copies' : 'count')
+        if (!Number.isSafeInteger(size) || size < 1) {
+            throw new RangeError('Scene copies must be a positive safe integer')
+        }
+        copies *= size
+        if (copies > MAX_INSTANCES_PER_SCENE) throw new RangeError('Scene copies exceed the instance limit')
+        scopes?.push({ size, binder: type === 'iterate' ? ownOption(scope, 'binder') : null })
+    }
+    return copies
+}
+
 /**
  * How many meshes and copies of a scene can glow.
  * @param {object} ir - Scene IR
@@ -40,17 +60,13 @@ export function strengthVaries(value) {
  * @returns {number}
  */
 export function countGlowing(ir, counts) {
+    const ancestry = sceneAncestry(ir.nodes, 'countGlowing')
     let total = 0
-    for (const node of ir.nodes) {
+    for (const [index, node] of ir.nodes.entries()) {
         const emission = node.type === 'mesh' && counts(node.meshType) ? ir.materials[node.material]?.emission : undefined
         if (!emission) continue
         const scopes = []
-        for (let index = node.parent; index !== null && index !== undefined; index = ir.nodes[index].parent) {
-            const scope = ir.nodes[index]
-            const size = scope.type === 'replicate' ? scope.copies : scope.type === 'iterate' ? scope.count : 1
-            if (size !== 1 || scope.type === 'iterate') scopes.push({ size, binder: scope.type === 'iterate' ? scope.binder : null })
-        }
-        const copies = scopes.reduce((product, { size }) => product * size, 1)
+        const copies = meshCopies(ir.nodes, ancestry, index, scopes)
         if (!hasBinderSignal(emission)) {
             total += copies
             continue
@@ -78,15 +94,11 @@ export function countGlowing(ir, counts) {
  * @returns {number}
  */
 export function countCopies(ir, counts) {
+    const ancestry = sceneAncestry(ir.nodes, 'countCopies')
     let total = 0
-    for (const node of ir.nodes) {
+    for (const [index, node] of ir.nodes.entries()) {
         if (node.type !== 'mesh' || !counts(node.meshType)) continue
-        let copies = 1
-        for (let index = node.parent; index !== null && index !== undefined; index = ir.nodes[index].parent) {
-            const scope = ir.nodes[index]
-            copies *= scope.type === 'replicate' ? scope.copies : scope.type === 'iterate' ? scope.count : 1
-        }
-        total += copies
+        total += meshCopies(ir.nodes, ancestry, index)
     }
     return total
 }

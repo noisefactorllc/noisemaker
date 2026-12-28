@@ -616,7 +616,8 @@ export function toWebGPUClip(m) {
     for (let column = 0; column < 4; column++) {
         const i = column * 4
         m[i + 1] = -m[i + 1]
-        m[i + 2] = (m[i + 2] + m[i + 3]) * 0.5
+        const sum = m[i + 2] + m[i + 3]
+        m[i + 2] = Number.isFinite(sum) ? sum * 0.5 : m[i + 2] * 0.5 + m[i + 3] * 0.5
     }
     return m
 }

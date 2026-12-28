@@ -315,14 +315,14 @@ test('the flags of copies follow the copies that light in each frame', () => {
 test('a dark mesh is not an area light, and a flat box is', () => {
     assert.equal(emitters(lamp('"box"', { strength: 0 })).list.length, 0)
     assert.equal(emitters(BOX).list.length, 0)
-    const [{ axes }] = emitters(lamp('"box", size: [2, 2, 0]')).list
+    const [{ axes }] = emitters(lamp('"box", scale: [2, 2, 0]')).list
     assert.ok(Math.hypot(...axes[2]) > 0 && Math.hypot(...axes[2]) < 0.001)
 })
 
 test('a thin bar sends the light of its own surface, and a mesh without a surface none', () => {
     const boxArea = axes => 8 * (Math.hypot(...cross(axes[0], axes[1])) + Math.hypot(...cross(axes[1], axes[2])) + Math.hypot(...cross(axes[2], axes[0])))
     for (const size of [[1, 0.00005, 0.00005], [0.00003, 2, 0.00001], [0.00005, 0, 3], [1, 0.01, 0.00001], [1, 1, 0]]) {
-        const [{ axes, radiance }] = emitters(lamp(`"box", size: [${size}], rot: [10, 20, 30]`)).list
+        const [{ axes, radiance }] = emitters(lamp(`"box", ${size.includes(0) ? 'scale' : 'size'}: [${size}], rot: [10, 20, 30]`)).list
         const area = 2 * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0])
         close(boxArea(axes) * radiance[0] / (2 * area), 1, 1e-4, `size ${size}`)
         const least = Math.max(...size) * 1e-4
@@ -340,7 +340,7 @@ test('a thin bar sends the light of its own surface, and a mesh without a surfac
             if (kind !== 'ring' && radiance[0] > 0) close(boxArea(axes), 0, 1e-3, `${type} turned by ${turn}`)
         }
     }
-    const empty = ['"box", size: [2, 0, 0]', '"box", size: [0, 0, 0]', '"box", scale: [0, 0, 1]', '"sphere", scale: [0, 0, 0]', '"plane", scale: [0, 1, 1]', '"torus", scale: [0, 0, 0]', '"torus", scale: [1, 0, 0]', '"torus", scale: [0, 1, 0]', '"cone", scale: [1, 0, 0]']
+    const empty = ['"box", scale: [2, 0, 0]', '"box", scale: [0, 0, 0]', '"box", scale: [0, 0, 1]', '"sphere", scale: [0, 0, 0]', '"plane", scale: [0, 1, 1]', '"torus", scale: [0, 0, 0]', '"torus", scale: [1, 0, 0]', '"torus", scale: [0, 1, 0]', '"cone", scale: [1, 0, 0]']
     for (const mesh of empty) {
         const { list } = emitters(`${lamp(mesh)}, ${lamp('"box", id: "next"')}`)
         assert.deepEqual([list.length, list[0].radiance, list[1].id], [2, [0, 0, 0], 'next'], mesh)
@@ -437,7 +437,8 @@ test('the guide counts in the instanced vertex budget', () => {
 
 test('the compiler counts the meshes that take a place', () => {
     const scenes = [
-        `iterate(i: 9, ${lamp('"box", size: [0, 0, 1]')}), ${lamp('"sphere"')}`,
+        `${Array(9).fill(lamp('"box", scale: [0, 0, 1]')).join(', ')}, ${lamp('"sphere"')}`,
+        `iterate(i: 9, ${lamp('"box", size: [0.000001, 0.000001, 1]')}), ${lamp('"sphere"')}`,
         `iterate(i: 9, ${lamp('"box"', { strength: 'i.index' })})`,
         `iterate(i: 9, ${lamp('"box"', { strength: 'i.index * time' })})`,
         `iterate(i: 9, ${lamp('"box"', { strength: 'max(i.index - 4, 0)' })})`,
@@ -446,7 +447,7 @@ test('the compiler counts the meshes that take a place', () => {
         `group(${lamp('"sphere", scale: [0, 0, 0]')}, ${lamp('"box"')}, scale: [1, 0, 1]), ${lamp('"capsule"')}`
     ]
     const counts = scenes.map(children => countGlowing(ir(children), isAreaLight))
-    assert.deepEqual(counts, [10, 8, 9, 4, 6, 6, 3])
+    assert.deepEqual(counts, [10, 10, 8, 9, 4, 6, 6, 3])
     for (const phase of [0, 0.3]) assert.deepEqual(scenes.map(children => emitters(children, { phase }).set.count), counts, `at ${phase}`)
 })
 

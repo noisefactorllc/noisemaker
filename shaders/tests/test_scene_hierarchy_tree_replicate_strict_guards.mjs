@@ -4,7 +4,8 @@ import { mat4 } from '../src/scene/math.js'
 import { worldDirection, worldPoint } from '../src/scene/hierarchy.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { createReplicationPlan } from '../src/scene/replicate.js'
-import { SceneInstancingError } from '../src/rendering/mesh-instancing.js'
+import { countCopies, countGlowing } from '../src/scene/gi.js'
+import { MAX_INSTANCES_PER_SCENE, SceneInstancingError } from '../src/rendering/mesh-instancing.js'
 
 function validReplicateIR(overrides = {}, meshOverrides = {}) {
   return {
@@ -39,6 +40,46 @@ function validReplicateIR(overrides = {}, meshOverrides = {}) {
     ],
   }
 }
+
+test('GI counts use the same children-only ancestry as replicated instances', () => {
+  const ir = validReplicateIR({ children: [0] }, { material: 'lamp' })
+  ir.materials.lamp = { emission: 1 }
+  ir.nodes.reverse()
+  delete ir.nodes[0].parent
+  const tree = SceneTree.fromIR(ir)
+  const copies = tree.expandReplicatedInstances().get(tree.getById('box')).length
+  assert.equal(countCopies(ir, () => true), copies)
+  assert.equal(countGlowing(ir, () => true), copies)
+})
+
+test('GI counts reject parent cycles and invalid copy counts before enumeration', () => {
+  for (const count of [countCopies, countGlowing]) {
+    const ir = validReplicateIR({}, { material: 'lamp' })
+    ir.materials.lamp = { emission: 1 }
+    const read = () => count(ir, () => true)
+    let reads = 0
+    Object.defineProperty(ir.nodes[0], 'parent', { configurable: true, get() {
+      if (++reads > ir.nodes.length) throw new Error('unbounded traversal')
+      return 0
+    } })
+    assert.throws(read, /parent cycle/)
+    delete ir.nodes[0].parent
+    ir.nodes[1].parent = 4
+    assert.throws(read, /out of bounds/)
+    ir.nodes[1].parent = 0
+    for (const copies of [0, NaN, Infinity, 1.5]) {
+      ir.nodes[0].copies = copies
+      assert.throws(read, /copies|multiplier/)
+    }
+    ir.nodes[0].copies = 2
+    assert.equal(read(), 2)
+    ir.nodes.push({ type: 'iterate', binder: 'i', count: 3 })
+    ir.nodes[0].parent = 2
+    assert.equal(read(), 6)
+    ir.nodes[2].count = MAX_INSTANCES_PER_SCENE
+    assert.throws(read, /instance limit/)
+  }
+})
 
 test('a mesh listed before its replicate parent still contributes both copies', () => {
   const ir = validReplicateIR({ children: [0] }, { parent: 1 })

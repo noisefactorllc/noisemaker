@@ -149,7 +149,7 @@ export function computeFogDistance(viewPos, distanceMode = 'radial') {
     if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) return 0
     if (distanceMode === 'plane') return Math.max(-vz, 0)
     if (distanceMode === 'planeAbs') return Math.abs(vz)
-    return Math.hypot(vx, vy, vz)
+    return Math.min(Number.MAX_VALUE, Math.hypot(vx, vy, vz))
 }
 
 function normalizeFogParams(params) {

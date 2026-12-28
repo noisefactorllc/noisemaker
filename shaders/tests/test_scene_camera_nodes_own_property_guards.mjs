@@ -15,8 +15,18 @@ import {
     programCameraState,
     programCameraWrites,
     projectionMatrix,
+    toWebGPUClip,
     validateProgramCamera,
 } from '../src/scene/camera-contract.js'
+
+test('WebGPU clip conversion keeps finite depth midpoints at both numeric extremes', () => {
+    const m = new Float64Array(16)
+    m[2] = m[3] = Number.MAX_VALUE
+    m[6] = m[7] = -Number.MAX_VALUE
+    m[10] = m[11] = Number.MIN_VALUE
+    assert.equal(toWebGPUClip(m), m)
+    assert.deepEqual([m[2], m[6], m[10]], [Number.MAX_VALUE, -Number.MAX_VALUE, Number.MIN_VALUE])
+})
 
 test('SceneNode constructor and setters require own options and dense vector elements', () => {
     const protoOpts = Object.create({

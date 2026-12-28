@@ -114,13 +114,17 @@ function assertNonZeroDirection(dir, scope) {
     const fy = Math.fround(dir[1])
     const fz = Math.fround(dir[2])
     const lenSq = Math.fround(Math.fround(fx * fx) + Math.fround(fy * fy) + Math.fround(fz * fz))
+    assertFiniteScalar(lenSq, scopeText, 'dir length squared')
     if (!(Math.fround(Math.hypot(fx, fy, fz)) > 0) || lenSq === 0) {
         throw new RangeError(`Scene binding ${scopeText}.dir evaluated to a zero-length direction vector`)
     }
 }
 
 function isInsideIteratedScope(node) {
+    const seen = new Set()
     for (let cur = node; cur && typeof cur === 'object'; cur = cur.parent) {
+        if (seen.has(cur)) throw new RangeError('Scene binding detected a parent cycle')
+        seen.add(cur)
         if (cur.iteration) return true
     }
     for (const key of ['_position', '_rotation', '_scale']) {
@@ -172,7 +176,7 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
     const list = Array.isArray(bindings) ? bindings : []
     const checkedLights = new Set()
     const checkedParents = new Set()
-    let checkedFog = false
+    const fogTargets = new Set()
 
     for (let i = 0; i < list.length; i++) {
         if (!Object.hasOwn(list, i)) continue
@@ -241,23 +245,15 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         if (typeof max === 'number' && val > max) {
             throw new RangeError(`Scene binding ${scope}.${fieldLabel} evaluated above maximum ${max} (got ${val})`)
         }
-        if ((channel === 'near' || channel === 'far') && kind === 'fog' && !checkedFog) {
-            checkedFog = true
-            const fog = target
-            if (fog.mode === 'linear') {
-                assertFiniteScalar(fog.near, 'fog', 'near')
-                assertFiniteScalar(fog.far, 'fog', 'far')
-                if (!(fog.far > fog.near)) {
-                    throw new RangeError(`Scene binding fog.far must be greater than fog.near (got near=${fog.near}, far=${fog.far})`)
-                }
-            }
-        }
+        if ((channel === 'near' || channel === 'far') && kind === 'fog') fogTargets.add(target)
     }
 
-    // Also verify fog if passed explicitly on tree without linear near/far binding tag
-    if (!checkedFog && tree?.fog && tree.fog.mode === 'linear') {
-        const fog = tree.fog
-        if (typeof fog.near === 'number' && typeof fog.far === 'number' && !(fog.far > fog.near)) {
+    if (tree?.fog) fogTargets.add(tree.fog)
+    for (const fog of fogTargets) {
+        if (fog.mode !== 'linear') continue
+        assertFiniteScalar(fog.near, 'fog', 'near')
+        assertFiniteScalar(fog.far, 'fog', 'far')
+        if (!(fog.far > fog.near)) {
             throw new RangeError(`Scene binding fog.far must be greater than fog.near (got near=${fog.near}, far=${fog.far})`)
         }
     }

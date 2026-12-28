@@ -1,5 +1,34 @@
 import { mat4 } from './math.js'
-import { isVectorLike } from './node.js'
+import { formatNodeId, isVectorLike } from './node.js'
+
+// Index children first: a mesh can precede its ancestors and omit its parent.
+export function sceneAncestry(nodes, caller) {
+    const parents = new Map()
+    for (let index = 0; index < nodes.length; index++) {
+        const node = Object.hasOwn(nodes, index) ? nodes[index] : null
+        if (!node || typeof node !== 'object' || Array.isArray(node)) {
+            throw new TypeError(`${caller} ir.nodes[${index}] must be an object`)
+        }
+        const children = Object.hasOwn(node, 'children') ? node.children : null
+        if (!Array.isArray(children)) continue
+        for (let i = 0; i < children.length; i++) {
+            if (Object.hasOwn(children, i)) parents.set(children[i], index)
+        }
+    }
+    return function* ancestry(index) {
+        const seen = new Set()
+        while (index != null) {
+            if (!Number.isInteger(index) || index < 0 || index >= nodes.length) {
+                throw new RangeError(`${caller} parent index ${formatNodeId(index)} out of bounds for ${nodes.length} nodes`)
+            }
+            if (seen.has(index)) throw new RangeError(`${caller} detected a parent cycle at node index ${index}`)
+            seen.add(index)
+            yield index
+            const node = nodes[index]
+            index = Object.hasOwn(node, 'parent') ? node.parent : parents.get(index)
+        }
+    }
+}
 
 function* walkSceneCameras(scene, seen) {
     if (!scene || typeof scene !== 'object' || Array.isArray(scene) || seen.has(scene)) return
