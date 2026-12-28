@@ -101,7 +101,7 @@ function segmentCount(n, fallback = 32, max = MAX_PRIMITIVE_COUNTS.segments) {
 export function createSphere(options = {}) {
   const radiusIn = ownOption(options, 'radius', 1)
   const segments = ownOption(options, 'segments', 32)
-  const radius = finiteDimension(radiusIn, 1)
+  const radius = Math.abs(finiteDimension(radiusIn, 1))
   const widthSegments = segmentCount(segments, 32)
   const heightSegments = Math.max(2, Math.floor(widthSegments / 2))
 
@@ -566,9 +566,9 @@ export function createCapsule(options = {}) {
   const heightIn = ownOption(options, 'height', 2)
   const segmentsIn = ownOption(options, 'segments', 32)
   const ringsIn = ownOption(options, 'rings', 8)
-  const r = Number.isFinite(radiusIn) ? radiusIn : 0.5
+  const r = Number.isFinite(radiusIn) ? Math.abs(radiusIn) : 0.5
   const h = Number.isFinite(heightIn) ? heightIn : 2
-  const [radius, height] = fitDimensions(r, h, Math.abs(r) + Math.max(0, h / 2 - r))
+  const [radius, height] = fitDimensions(r, h, r + Math.max(0, h / 2 - r))
   const segments = segmentCount(segmentsIn, 32)
   // One ring per hemisphere is the minimum: fewer leaves no latitude band at
   // all, and row/rings divides by zero.

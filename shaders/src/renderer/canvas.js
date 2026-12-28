@@ -5067,7 +5067,8 @@ export class CanvasRenderer {
             normals.set(geo.normals.subarray(0, count * 3), vertexBase * 3)
             uvs.set(geo.uvs.subarray(0, count * 2), vertexBase * 2)
             for (let i = 0; i < geo.indices.length; i++) {
-                indices[indexBase + i] = geo.indices[i] + vertexBase
+                const index = geo.indices[i]
+                indices[indexBase + i] = index < count ? index + vertexBase : 0xffffffff
             }
             vertexBase += geo.vertexCount
             indexBase += geo.indices.length

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { Geometry } from '../src/geometry/geometry.js'
 import {
   createMeshGeometry,
@@ -11,6 +12,35 @@ import {
   createCapsule,
   createIcosphere
 } from '../src/geometry/primitives.js'
+
+test('sparse indices stay invalid instead of selecting the first vertex', () => {
+  const indices = [0, 1, 0]
+  delete indices[1]
+  const geometry = new Geometry({ positions: [1, 2, 3], indices })
+  assert.deepEqual([...geometry.indices], [0, 0xffffffff, 0])
+})
+
+test('merging geometry keeps invalid indices outside all primitives', () => {
+  const first = new Geometry({ positions: [1, 2, 3], indices: [0, 1, 0] })
+  const second = new Geometry({ positions: [4, 5, 6], indices: [0, 0xffffffff, 0] })
+  const merged = CanvasRenderer.prototype._mergeGeometries([first, second], Geometry)
+  assert.deepEqual([...merged.indices], [0, 0xffffffff, 0, 1, 0xffffffff, 1])
+  const packed = merged.toPackedTextures(6, 1)
+  assert.deepEqual([...packed.positionData], [
+    1, 2, 3, 1, 0, 0, 0, 0, 1, 2, 3, 1,
+    4, 5, 6, 1, 0, 0, 0, 0, 4, 5, 6, 1
+  ])
+})
+
+test('sphere and capsule radii preserve outward normals and total height for either sign', () => {
+  for (const build of [createSphere, createCapsule]) {
+    const options = { radius: 0.75, segments: 6, rings: 2, height: 2 }
+    const positive = build(options)
+    const negative = build({ ...options, radius: -options.radius })
+    assert.deepEqual(negative.positions, positive.positions, build.name)
+    assert.deepEqual(negative.normals, positive.normals, build.name)
+  }
+})
 
 test('invalid indices cannot wrap or truncate to a valid vertex', () => {
   const indices = [NaN, Infinity, 2 ** 32, 0.8, -(2 ** 32), 0]

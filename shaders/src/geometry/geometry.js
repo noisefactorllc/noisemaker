@@ -46,7 +46,7 @@ function copyFloat32FromArray(input) {
 function copyIndices(input) {
   const out = new Uint32Array(input.length)
   for (let i = 0; i < input.length; i++) {
-    const index = Object.hasOwn(input, i) ? input[i] : 0
+    const index = Object.hasOwn(input, i) ? input[i] : undefined
     // Keep invalid references out of bounds instead of wrapping to a real vertex.
     out[i] = Number.isInteger(index) && index >= 0 && index <= 0xffffffff ? index : 0xffffffff
   }
