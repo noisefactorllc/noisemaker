@@ -1,11 +1,14 @@
 import test from 'node:test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import * as tiling from '../../scripts/check-w25-tiling.mjs'
 import { parseDiscreteIntArgs } from '../../scripts/check-w25-discrete-ints.mjs'
 import { parseLoopCheckArgs } from '../../scripts/check-w25-loops.mjs'
-import { scanShaderLoopTerms } from '../../scripts/lib/w25-loop-check.mjs'
+import { quantizedLoopRates, scanEffectLoopTerms, scanPlaybackTerms, scanShaderLoopTerms } from '../../scripts/lib/w25-loop-check.mjs'
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
 
 test('tiling only accepts a complete renderable selection', () => {
@@ -20,6 +23,44 @@ test('tiling only accepts a complete renderable selection', () => {
 test('tiling surfaces backend errors even after a successful comparison', () => {
     assert.doesNotThrow(() => tiling.assertTilingPageClean('webgl2', []))
     assert.throws(() => tiling.assertTilingPageClean('webgpu', ['shader error']), /webgpu.*shader error/)
+})
+
+test('loop terms distinguish exact zero comparisons and inspect time initializers', () => {
+    for (const comparison of ['time == 0.5', '0.50 == time', 'time == 0.01', '10.0 == time']) {
+        assert.deepEqual(scanShaderLoopTerms(comparison), [])
+        assert.deepEqual(scanPlaybackTerms(comparison), [])
+    }
+    for (const comparison of ['time == 0.0', '0.00 == time', '0 == u.time']) {
+        assert.deepEqual(scanShaderLoopTerms(comparison).map(hit => hit.rule), ['time-zero-branch'])
+        assert.deepEqual(scanPlaybackTerms(comparison), ['frame-zero-branch'])
+    }
+    assert.deepEqual(scanShaderLoopTerms('0.0 != time').map(hit => hit.rule), ['time-zero-branch'])
+    assert.deepEqual(scanShaderLoopTerms('let time = floor(u.time);').map(hit => hit.rule), ['monotonic-integer-time'])
+    assert.deepEqual(scanShaderLoopTerms('float time = hash(uniforms.time);').map(hit => hit.rule), ['linear-time-in-noise-or-hash'])
+})
+
+test('loop terms label findings with their program and stage source paths', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'loop-terms-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const id = 'synth/probe'
+    for (const file of ['glsl/main.frag', 'wgsl/main.wgsl']) {
+        const target = path.join(root, 'shaders/effects', id, file)
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.writeFileSync(target, 'if (time == 0.0) {}')
+    }
+    assert.deepEqual(scanEffectLoopTerms(root, id).map(hit => hit.file), [
+        'synth/probe/glsl/main.frag', 'synth/probe/wgsl/main.wgsl',
+    ])
+})
+
+test('playback terms inspect each balanced blend and both quantization orders', () => {
+    const envelope = 'float s = sin(time * PI); float e = s * s; '
+    assert.deepEqual(scanPlaybackTerms(envelope + 'x = mix(a, vec2(1, 2), e) + mix(c, d, t);'), ['seam-envelope'])
+    assert.deepEqual(scanPlaybackTerms(envelope + 'x = mix(a, b, mix(c, e, t));'), [])
+    assert.deepEqual(quantizedLoopRates({ main: {
+        glsl: 'int x = int(fract(time) * 4.0);',
+        wgsl: 'let y = floor(8.0 * fract(u.time)); // floor(9 * fract(time))',
+    } }), [4, 8])
 })
 
 test('loop terms retain source lines across nested and line comments', () => {

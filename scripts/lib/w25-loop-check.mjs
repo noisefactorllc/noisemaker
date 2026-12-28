@@ -181,7 +181,7 @@ export function scanShaderLoopTerms(source, file = 'shader') {
     for (let idx = 0; idx < lines.length; idx++) {
         const line = lines[idx]
         if (!/\btime\b/.test(line)) continue
-        if (/^\s*(?:uniform\s+|time\s*:\s*f32|let\s+time\b|float\s+time\b|var\s+time\b)/.test(line)) continue
+        if (/^\s*(?:uniform\s+|time\s*:\s*f32)/.test(line)) continue
 
         const rules = new Set()
 
@@ -197,7 +197,9 @@ export function scanShaderLoopTerms(source, file = 'shader') {
         }
 
         // 2. Endpoint branch that differs between time == 0.0 and time == 1.0.
-        if (/\btime\s*(?:==|!=)\s*0(?:\.0)?\b/.test(line) || /\btime\s*<\s*0\.0*\d+\b/.test(line)) {
+        if (/\btime\s*(?:==|!=)\s*0(?:\.0+)?(?![\w.])/.test(line) ||
+            /(?<![\w.])0(?:\.0+)?\s*(?:==|!=)\s*(?:\w+\.)?time\b/.test(line) ||
+            /\btime\s*<\s*0\.0*\d+\b/.test(line)) {
             rules.add('time-zero-branch')
         }
 
@@ -262,18 +264,12 @@ export function scanEffectLoopTerms(repoRoot, effectId) {
     const shaders = readShaderFiles(dir)
     const findings = []
     if (!isPlainRecord(shaders)) return findings
-    for (const [lang, programs] of Object.entries(shaders)) {
-        if (!isPlainRecord(programs)) continue
-        for (const [program, value] of Object.entries(programs)) {
-            if (typeof value === 'string') {
-                findings.push(...scanShaderLoopTerms(value, `${effectId}/${lang}/${program}`))
-            } else if (isPlainRecord(value)) {
-                for (const [stage, stageSrc] of Object.entries(value)) {
-                    if (typeof stageSrc === 'string') {
-                        findings.push(...scanShaderLoopTerms(stageSrc, `${effectId}/${lang}/${program}.${stage}`))
-                    }
-                }
-            }
+    for (const [program, stages] of Object.entries(shaders)) {
+        if (!isPlainRecord(stages)) continue
+        for (const [stage, source] of Object.entries(stages)) {
+            const language = stage === 'wgsl' ? 'wgsl' : 'glsl'
+            const extension = stage === 'vertex' ? 'vert' : stage === 'fragment' ? 'frag' : stage
+            findings.push(...scanShaderLoopTerms(source, `${effectId}/${language}/${program}.${extension}`))
         }
     }
     return findings
@@ -388,12 +384,15 @@ export function scanPlaybackTerms(source) {
             const square = value.match(/^(\w+)\s*\*\s*\1\s*$/)
             if (square && halfSines.has(square[1])) envelopes.add(name)
         }
-        for (const match of statement.matchAll(/\b(\w+)\s*==\s*0(?:\.0+)?\b/g)) {
-            if (aliases.has(match[1])) rules.add('frame-zero-branch')
+        for (const match of statement.matchAll(/\b(\w+)\s*==\s*0(?:\.0+)?(?![\w.])|(?<![\w.])0(?:\.0+)?\s*==\s*(?:\w+\.)?(\w+)\b/g)) {
+            if (aliases.has(match[1] ?? match[2])) rules.add('frame-zero-branch')
         }
         const blend = statement.match(/\b(\w+)\s*\+\s*\([^;]+-\s*\1\s*\)\s*\*\s*(\w+)\b/)
-        const mix = statement.match(/\bmix\s*\([^;]*,\s*(\w+)\s*\)/)
-        if (envelopes.has(blend?.[2]) || envelopes.has(mix?.[1])) rules.add('seam-envelope')
+        if (envelopes.has(blend?.[2])) rules.add('seam-envelope')
+        for (const call of statement.matchAll(/\bmix\s*\(/g)) {
+            const args = extractBalancedArgs(statement, call.index + call[0].length - 1)
+            if (envelopes.has(args.slice(args.lastIndexOf(',') + 1).trim())) rules.add('seam-envelope')
+        }
         for (const call of statement.matchAll(NOISE_OR_HASH_CALL)) {
             const args = extractBalancedArgs(statement, call.index + call[0].length - 1)
             if (/\bfract\s*\(\s*(?:\w+\.)?time\s*\)/.test(args) && !/\b(?:sin|cos)\s*\(/.test(args)) {
@@ -408,12 +407,12 @@ export function scanPlaybackTerms(source) {
 export function quantizedLoopRates(shaders) {
     if (!shaders || typeof shaders !== 'object' || Array.isArray(shaders)) return []
     const rates = new Set()
-    const bucket = /\b(?:uint|u32|int|i32|floor)\s*\(\s*fract\s*\(\s*(?:\w+\.)?time\s*\)\s*\*\s*(\d+)(?:\.0+)?\s*\)/g
+    const bucket = /\b(?:uint|u32|int|i32|floor)\s*\(\s*(?:fract\s*\(\s*(?:\w+\.)?time\s*\)\s*\*\s*(\d+)(?:\.0+)?|(\d+)(?:\.0+)?\s*\*\s*fract\s*\(\s*(?:\w+\.)?time\s*\))\s*\)/g
     for (const stages of Object.values(shaders)) {
         if (!stages || typeof stages !== 'object' || Array.isArray(stages)) continue
         for (const source of Object.values(stages)) {
             if (typeof source !== 'string') continue
-            for (const [, rate] of stripShaderComments(source).matchAll(bucket)) rates.add(Number(rate))
+            for (const [, right, left] of stripShaderComments(source).matchAll(bucket)) rates.add(Number(right ?? left))
         }
     }
     return [...rates].sort((a, b) => a - b)
