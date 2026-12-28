@@ -209,6 +209,51 @@ function packGLB(gltf, binData) {
   }
 }
 
+// The same upright quad must sample a surface the same way with authored
+// glTF coordinates (origin at the upper left) and generated planar UVs.
+for (const normalized of [false, true]) {
+  const UV = normalized ? Uint16Array : Float32Array
+  const raw = [0, 1, 1, 1, 1, 0, 0, 0]
+  const bytes = new ArrayBuffer(48 + raw.length * UV.BYTES_PER_ELEMENT + 12)
+  new Float32Array(bytes, 0, 12).set([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0])
+  const uv = new UV(bytes, 48, raw.length)
+  uv.set(raw.map(value => normalized ? value * 65535 : value))
+  new Uint16Array(bytes, 48 + uv.byteLength).set([0, 1, 2, 0, 2, 3])
+  const json = {
+    asset: { version: '2.0' },
+    meshes: [{ primitives: [
+      { attributes: { POSITION: 0, TEXCOORD_0: 1 }, indices: 2 },
+      { attributes: { POSITION: 0 }, indices: 2 }
+    ] }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3', min: [-1, -1, 0], max: [1, 1, 0] },
+      { bufferView: 1, componentType: normalized ? 5123 : 5126, count: 4, type: 'VEC2', normalized },
+      { bufferView: 2, componentType: 5123, count: 6, type: 'SCALAR' }
+    ],
+    bufferViews: [
+      { buffer: 0, byteLength: 48 },
+      { buffer: 0, byteOffset: 48, byteLength: uv.byteLength },
+      { buffer: 0, byteOffset: 48 + uv.byteLength, byteLength: 12 }
+    ],
+    buffers: [{ byteLength: bytes.byteLength }]
+  }
+  const original = bytes.slice(0)
+  for (const scene of [parseGLTF(json, [bytes]), parseGLB(packGLB(json, bytes))]) {
+    const [authored, projected] = scene.toGeometries()
+    assert.deepStrictEqual(Array.from(projected.uvs), [0, 0, 1, 0, 1, 1, 0, 1])
+    assert.deepStrictEqual(authored.uvs, projected.uvs, 'authored top edge must face up')
+    assert.deepStrictEqual(Array.from(scene.meshes[0].uvs), raw, 'preserve glTF coordinates')
+    assert.deepStrictEqual(scene.toGeometries()[0].uvs, authored.uvs, 'repeatable conversion')
+  }
+  assert.deepStrictEqual(bytes, original, 'preserve the source buffer')
+  if (!normalized) {
+    uv.set([-0.25, 1.5, 1.25, 1.5, 1.25, -0.5, -0.25, -0.5])
+    const [tiled] = parseGLTF(json, [bytes]).toGeometries()
+    assert.deepStrictEqual(Array.from(tiled.uvs), [-0.25, -0.5, 1.25, -0.5, 1.25, 1.5, -0.25, 1.5],
+      'preserve tiling until the material samples the surface')
+  }
+}
+
 // An accessor without a bufferView reads as zeros rather than throwing
 {
   const result = parseGLB(buildMissingBufferViewGLB())

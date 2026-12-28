@@ -407,7 +407,12 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         }
         const indices = mesh.indices || generateIndices(Math.floor(positions.length / 3))
         const normals = mesh.normals || generateNormals(positions, indices)
-        const uvs = mesh.uvs || generateUVs(positions)
+        // glTF puts the image origin at the upper left. Surface textures
+        // and generated UVs use the lower left. Keep the parsed mesh intact.
+        const uvs = mesh.uvs ? mesh.uvs.slice() : generateUVs(positions)
+        if (mesh.uvs) {
+          for (let i = 1; i < uvs.length; i += 2) uvs[i] = 1 - uvs[i]
+        }
 
         return new Geometry({
           positions,
