@@ -42,7 +42,7 @@ function meshCopies(nodes, ancestry, index, scopes = null) {
         const scope = nodes[i]
         const type = ownOption(scope, 'type')
         if (!isInstanceContainer(type)) continue
-        const size = ownOption(scope, type === 'replicate' ? 'copies' : 'count')
+        const size = ownOption(scope, type === 'replicate' || type === 'echo' ? 'copies' : 'count')
         if (!Number.isSafeInteger(size) || size < 1) {
             throw new RangeError('Scene copies must be a positive safe integer')
         }

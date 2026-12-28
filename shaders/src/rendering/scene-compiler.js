@@ -33,6 +33,7 @@ import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
 import { GI_DEFAULTS, GI_KEYWORD_ORDER, GI_MODES, countCopies, countGlowing } from '../scene/gi.js'
 import { MAX_EMITTERS, isAreaLight } from './gi-emitters.js'
 import { DEFORM_MODES } from './deform-shaders.js'
+import { echoParameters } from '../scene/echo.js'
 import { SCATTER_LAYOUTS } from '../scene/scatter.js'
 import { degToRad } from '../scene/math.js'
 import { hasRayShape } from './ray-shapes.js'
@@ -81,6 +82,7 @@ export const SCENE_CALL_KINDS = Object.freeze({
     line: 'node',
     ribbon: 'node',
     scatter: 'node',
+    echo: 'node',
     wireframe: 'link',
     deform: 'link',
     material: 'link',
@@ -296,7 +298,7 @@ function located(node, fallback) {
 const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
 const RESERVED_BINDER_NAMES = new Set([
     // Preserve binder names that predate the corresponding calls.
-    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && name !== 'scatter' && name !== 'deform' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
+    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && name !== 'scatter' && name !== 'echo' && name !== 'deform' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
     ...Object.keys(SURFACE.sceneValues),
     'vec3', 'Math', 'time', 'true', 'false', 'null'
 ])
@@ -1295,10 +1297,8 @@ function buildTransform(call) {
     return transform
 }
 
-const REPLICATE_KEYS = new Set(['id', 'copies', ...REPLICATE_VECTORS, 'curve', 'mode'])
-
 function buildReplicate(call) {
-    assertKnownKeywords(call, REPLICATE_KEYS)
+    assertKnownKeywords(call, new Set(['id', 'copies', ...REPLICATE_VECTORS, 'curve', 'mode']))
     const { copies, curve, mode } = withForbidBinders('replicate() copies, curve, or mode', () => ({
         copies: kw(call, 'copies') ?? 1,
         curve: kw(call, 'curve') ?? 'linear',
@@ -1587,6 +1587,30 @@ function buildDeform(call) {
     return deform
 }
 
+const ECHO_KEYS = new Set(['copies', 'step', 'span', 'boundary', 'order', 'curve', 'opacity', 'scale', 'id'])
+
+function buildEcho(call) {
+    assertKnownKeywords(call, ECHO_KEYS)
+    if (!call.args?.length) throw sceneError('echo() requires a mesh or group template', call)
+    const settings = {}
+    for (const key of ECHO_KEYS) {
+        if (key !== 'id' && Object.hasOwn(call.kwargs ?? {}, key)) settings[key] = kw(call, key)
+    }
+    try {
+        echoParameters(settings)
+        const { copies = 1, ...options } = settings
+        return { copies, options }
+    } catch (error) {
+        throw sceneError(error.message, call)
+    }
+}
+
+function externalBinding(value) {
+    if (!value || typeof value !== 'object') return false
+    if (value.type === 'Midi' || value.type === 'Audio') return true
+    return Object.values(value).some(externalBinding)
+}
+
 const SCATTER_KEYS = [
     'layout', 'count', 'id', 'seed', 'rotationSeed', 'appearanceSeed',
     'center', 'scale', 'rotation', 'scaleVariation', 'rotationVariation'
@@ -1642,10 +1666,11 @@ function walkNode(
     replicationDepth = 0,
     scopeBinders = EMPTY_SET,
     partsMap = null,
-    inScatter = false
+    inScatter = false,
+    echo = null
 ) {
     const { nodes, materials } = ir
-    const container = inScatter ? 'scatter()' : 'replicate()/iterate()'
+    const container = echo ? 'echo()' : inScatter ? 'scatter()' : 'replicate()/iterate()'
     if (replicationDepth > 0 && child?.type === 'Use') {
         const targetName = child.target?.type === 'Ident' ? child.target.name : null
         const partDecl = targetName ? partsMap?.get(targetName) : null
@@ -1675,6 +1700,9 @@ function walkNode(
 
     const { head, links } = resolved
     if (replicationDepth > 0) {
+        if (echo && (head.name === 'echo' || head.name === 'volume')) {
+            throw sceneError(head.name + '() is not allowed inside echo()', head)
+        }
         if (head.name === 'volume') {
             throw sceneError(inScatter ? 'scatter() does not support volume()' : 'replicate()/iterate() does not support volume() in Phase 1', head)
         }
@@ -1758,6 +1786,10 @@ function walkNode(
     }
 
     if (head.name === 'replicate') Object.assign(node, buildReplicate(head))
+    if (head.name === 'echo') {
+        Object.assign(node, withForbidBinders('echo() settings', () => buildEcho(head)))
+        echo = node
+    }
     if (head.name === 'scatter') {
         Object.assign(node, withForbidBinders('scatter() layout', () => buildScatter(head)))
         Object.defineProperty(node, 'scatterLoc', { value: locOf(head) })
@@ -1833,6 +1865,15 @@ function walkNode(
         reflectorState.seen = true
     }
     if (material !== undefined) node.material = material
+    if (echo) {
+        const mat = material === undefined ? null : materials[material]
+        if (externalBinding(node) || externalBinding(mat)) {
+            throw sceneError('echo() requires deterministic bindings without audio() or midi()', head)
+        }
+        if (node.type === 'mesh' && echo.options.opacity?.some(v => v !== 1) && !mat?.blend) {
+            throw sceneError('echo() opacity decay requires a blend() material', head)
+        }
+    }
 
     const index = nodes.length
     nodes.push(node)
@@ -1856,7 +1897,8 @@ function walkNode(
                     replicationDepth,
                     childBinders,
                     partsMap,
-                    inScatter || head.name === 'scatter'
+                    inScatter || head.name === 'scatter',
+                    echo
                 )
                 if (childIndex !== null) node.children.push(childIndex)
             }
@@ -1868,7 +1910,7 @@ function walkNode(
     return index
 }
 
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate', ...NON_SOLID_NODES, 'scatter']
+const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate', ...NON_SOLID_NODES, 'scatter', 'echo']
 
 /**
  * Compile a validated program into scene IR.
@@ -2072,6 +2114,7 @@ export function compileScene(compilationResult) {
                 case 'mesh':
                 case 'volume':
                 case 'group':
+                case 'echo':
                 case 'scatter':
                 case 'replicate':
                 case 'iterate':

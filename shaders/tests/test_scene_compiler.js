@@ -51,6 +51,27 @@ function irFor(src) {
   assert.ok(compile('search synth\ndeform().write(o0)').diagnostics.some(d => d.code === 'S001'))
 }
 
+// Echo timing and decay are deterministic and bounded before any sampling.
+{
+  const scene = child => irFor('search synth\nscene(' + child + ').write(o0)')
+  const invalid = readFileSync(new URL('./fixtures/scene-composition/echo-errors.dsl', import.meta.url), 'utf8')
+  assert.throws(() => irFor(invalid), /step or span.*line 4 col 7/)
+  for (const field of [
+    'copies: 0', 'copies: 1.5', 'copies: 65536', 'step: -1', 'span: true', 'boundary: "repeat"',
+    'order: "first"', 'curve: "constructor"', 'opacity: [1, 2]', 'scale: [1]', 'scale: [-1, 1]', 'lag: 2'
+  ]) assert.throws(() => scene('echo(' + field + ', mesh("box"))'), /at line 2 col [1-9]/, field)
+  for (const child of ['volume(vol0)', 'camera()', 'group(light())', 'mesh("plane").reflector()', 'group(echo(mesh("box")))']) {
+    assert.throws(() => scene('echo(' + child + ')'), /echo\(\).*line 2/, child)
+  }
+  assert.throws(() => scene('echo(group(pos: [midi(1), 0, 0], mesh("box")))'), /deterministic.*line 2/)
+  assert.throws(() => scene('echo(sprite().material(solid().blend(opacity: audio(audioBand.vol))))'), /deterministic.*line 2/)
+  assert.throws(() => scene('echo(opacity: [1, 0], mesh("box"))'), /requires a blend\(\).*line 2/)
+  assert.throws(() => scene('echo(copies: 256, scatter(count: 256, sprite()))'), /65535/)
+  assert.throws(() => scene('echo()'), /template/)
+  assert.doesNotThrow(() => scene('iterate(echo: 2, mesh("box", pos: [echo.index, 0, 0]))'))
+  assert.ok(compile('search synth\necho(mesh("box")).write(o0)').diagnostics.some(d => d.code === 'S001'))
+}
+
 // Static layouts are checked at the scatter call, before a frame can be drawn.
 {
   const scene = child => irFor('search synth\nscene(' + child + ').write(o0)')
@@ -1444,7 +1465,7 @@ function irFor(src) {
   assert.throws(() => irFor(`
     search synth
     scene(group("oops", mesh("box"))).write(o0)
-  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), replicate\(\), iterate\(\), billboard\(\), sprite\(\), line\(\), ribbon\(\), scatter\(\), camera\(\), light\(\) children.*line/s,
+  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), replicate\(\), iterate\(\), billboard\(\), sprite\(\), line\(\), ribbon\(\), scatter\(\), echo\(\), camera\(\), light\(\) children.*line/s,
     'bare positional in group() rejected')
 
   // A loc-less positional (a surface reference) anchors to the group instead

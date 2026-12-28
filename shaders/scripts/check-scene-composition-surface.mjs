@@ -139,6 +139,21 @@ const FEATURE_SPECS = Object.freeze({
             'Retain the deformation link on the mesh in opaque and forward draws.'
         ]
     },
+    echo: {
+        stabilityId: 'scene.echo',
+        sceneCalls: ['echo'],
+        grammar: ['EchoCall'],
+        nodeTypes: ['echo'],
+        modules: ['scene/echo.js'],
+        fixtures: ['echo-trail.dsl', 'echo-clamp.dsl'],
+        invalidFixtures: ['echo-errors.dsl'],
+        portAdaptations: [
+            'Sample the template at each lagged loop phase. Preserve draw order, decay and nested instance limits.'
+        ],
+        kitAdaptations: [
+            'Retain echo timing and isolated material and transform bindings when exporting a scene.'
+        ]
+    },
     scatter: {
         stabilityId: 'scene.scatter',
         sceneCalls: ['scatter'],
@@ -490,6 +505,20 @@ export function runSceneCompositionSurfaceCheck(args) {
                 }[fixture]
                 if (modes.join() !== expected.join()) errors.push(`Fixture ${fixture} lost its deformation`)
                 fixtureResults.push({ fixture, modes })
+                continue
+            }
+            if (name === 'echo') {
+                const text = unparse(compiled)
+                const reopened = compile(text)
+                const restored = compileScene(reopened)
+                const node = restored.nodes[0]
+                const count = createReplicationPlan(restored).budget.totalInstances
+                if (reopened.diagnostics.length || unparse(reopened) !== text ||
+                    node.type !== 'echo' || JSON.stringify(node.options) !== JSON.stringify(ir.nodes[0].options) ||
+                    count !== (fixture === 'echo-clamp.dsl' ? 6 : 3)) {
+                    errors.push('Lost echo options or copies on round trip in ' + fixture)
+                }
+                fixtureResults.push({ fixture, count })
                 continue
             }
             if (name === 'scatter') {

@@ -113,11 +113,12 @@ function formatOscillator(osc) {
  * effect. A scene is routinely thirty lines of nodes; joined with ', ' it came
  * back from the demo's parameter round-trip as a single unreadable line.
  */
-const SCENE_BLOCK_CALLS = new Set(['scene', 'group', 'replicate', 'iterate', 'scatter'])
+const SCENE_BLOCK_CALLS = new Set(['scene', 'group', 'replicate', 'iterate', 'scatter', 'echo'])
 const REPLICATE_KEY_RANK = new Map(['copies', 'origin', 'translation', 'rotation', 'orientation', 'scale', 'curve', 'mode', 'id'].map((key, i) => [key, i]))
 const FOG_CANONICAL_KEYS = Object.freeze(['mode', 'distance', 'color', 'near', 'far', 'density'])
 const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
 const GI_KEY_RANK = new Map(['mode', 'intensity', 'radius'].map((k, i) => [k, i]))
+const ECHO_KEY_RANK = new Map(['copies', 'step', 'span', 'boundary', 'order', 'curve', 'opacity', 'scale', 'id'].map((k, i) => [k, i]))
 const DEFORM_KEY_RANK = new Map(['mode', 'strength', 'frequency', 'phase', 'seed', 'heightMap'].map((k, i) => [k, i]))
 const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'].map((key, i) => [key, i]))
 const SIGNAL_KEY_RANK = new Map(Object.entries(SIGNAL_PARAMETERS)
@@ -141,6 +142,7 @@ function canonicalSceneKeywords(callName, kwargs) {
     const ranks = callName === 'fog' ? FOG_KEY_RANK
         : callName === 'gi' ? GI_KEY_RANK
         : callName === 'replicate' ? REPLICATE_KEY_RANK
+        : callName === 'echo' ? ECHO_KEY_RANK
         : callName === 'deform' ? DEFORM_KEY_RANK
         : callName === 'camera' && ownProp(record, 'projection') ? CAMERA_KEY_RANK : SIGNAL_KEY_RANK.get(callName)
     if (!ranks || entries.length <= 1) return entries
@@ -285,7 +287,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                     }
                     return `${callName}(\n${blockLines(entries, node, inner)}\n${indent})`
                 }
-                const parts = rawName === 'iterate' || rawName === 'scatter'
+                const parts = rawName === 'iterate' || rawName === 'scatter' || rawName === 'echo'
                     ? [
                         ...keywords.map(([key, value]) => `${key}: ${argText(value, null)}`),
                         ...positionals.map(arg => argText(arg, null))

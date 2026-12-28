@@ -186,8 +186,9 @@ Structure
    GroupCall      ::= 'group' '(' ( GroupArg ( ',' GroupArg )* ','? )? ')'
    GroupArg       ::= Kwarg | NodeChain | CameraCall | LightCall
    NonSolidCall   ::= ( 'billboard' | 'sprite' | 'line' | 'ribbon' ) '(' ArgList? ')'
-   NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall | ScatterCall ) ( '.' NodeLink )*
+   NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall | ScatterCall | EchoCall ) ( '.' NodeLink )*
    ScatterCall    ::= 'scatter' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'
+   EchoCall       ::= 'echo' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'
    VolumeCall     ::= 'volume' '(' ArgList ')'
    NodeLink       ::= MaterialCall | 'reflector' '(' ')' | WireframeLink | DeformLink
    DeformLink     ::= 'deform' '(' Kwarg ( ',' Kwarg )* ','? ')'
@@ -490,6 +491,41 @@ Frequency defaults to one for waves, noise and height maps. The parameters
 are constant for a draw. Blended meshes and copies use the same deformation
 as opaque meshes. Deformed meshes receive lighting but cannot act as planar
 reflectors, analytic world bodies or area lights.
+
+.. _shader-scene-echo:
+
+Scene echoes
+^^^^^^^^^^^^
+
+.. stability:begin scene.echo
+
+.. stability:end scene.echo
+
+.. code-block:: none
+
+   scene(
+     echo(copies: 5, span: 0.25, opacity: [1, 0.15], scale: [1, 0.5],
+       sprite(pos: [4 * time - 2, 0, 0]).material(solid(color: [1, 0.4, 0.1]).blend())
+     )
+   ).write(o0)
+
+The current pose counts as one copy. Use ``step`` for the time between
+copies or ``span`` for the interval from newest to oldest, in fractions
+of a loop. With neither, all copies sample the current pose. The default
+``boundary: "wrap"`` samples across the loop seam. Use ``"clamp"`` to
+stop at the start. The default ``order: "oldestFirst"`` draws the current
+pose last. Use ``"newestFirst"`` to reverse the order.
+
+Both decay pairs run from newest to oldest, independently of draw order.
+``curve`` uses the same choices as ``replicate()`` and defaults to
+``"linear"``. Scale acts about each mesh origin. A zero scale omits that
+copy. Opacity multiplies the material's ``.blend()`` opacity. Both pairs
+default to ``[1, 1]``.
+
+Use a mesh, sprite, billboard, line, ribbon, group or a template with
+``replicate()``, ``scatter()`` or ``iterate()``. Outer transforms stay
+at the current time. Cameras, lights, volumes, reflectors, nested echoes
+and live MIDI or audio inputs cannot appear inside the template.
 
 .. _shader-scene-scatter:
 
@@ -800,7 +836,7 @@ Groups and transforms
 ---------------------
 
 ``group()`` nests nodes. Its positional arguments are child ``mesh()``,
-``volume()``, ``replicate()``, ``iterate()``, ``scatter()`` or ``group()`` chains, and its transform applies to the whole
+``volume()``, ``replicate()``, ``iterate()``, ``scatter()``, ``echo()`` or ``group()`` chains, and its transform applies to the whole
 subtree. Its only keywords are the four transform keywords below. Anything
 else raises ``Unknown keyword '<name>' for group()``. An ``environment()``,
 ``fog()`` or ``gi()`` inside a group is an error.

@@ -27,6 +27,7 @@ export const FEATURE_DETAILS = Object.freeze({
     'scene.transparency': feature('experimental', false),
     'scene.deform': feature('experimental', false),
     'scene.scatter': feature('experimental', false),
+    'scene.echo': feature('experimental', false),
     'scene.nonSolid': feature('experimental', false),
     'scene.hierarchy2': feature('experimental', false),
     'scene.bindings2': feature('experimental', false),
@@ -68,6 +69,7 @@ export const SURFACE = Object.freeze({
         line: 'scene.nonSolid',
         ribbon: 'scene.nonSolid',
         scatter: 'scene.scatter',
+        echo: 'scene.echo',
         wireframe: 'scene.nonSolid',
         deform: 'scene.deform',
         material: 'scene',
@@ -102,6 +104,7 @@ export const SURFACE = Object.freeze({
         LightShadow: 'scene.shadow',
         MaterialBlend: 'scene.transparency',
         ScatterCall: 'scene.scatter',
+        EchoCall: 'scene.echo',
         NonSolidCall: 'scene.nonSolid',
         WireframeLink: 'scene.nonSolid',
         DeformLink: 'scene.deform',
@@ -128,7 +131,8 @@ export const SURFACE = Object.freeze({
         gi: 'scene.gi',
         volume: 'scene.volume',
         iterate: 'scene.instancing',
-        scatter: 'scene.scatter'
+        scatter: 'scene.scatter',
+        echo: 'scene.echo'
     }),
 
     // Members of CanvasRenderer that exist only for a feature.
@@ -194,6 +198,7 @@ export const SURFACE = Object.freeze({
         'scene/mesh-node.js': 'scene',
         'rendering/deform-shaders.js': 'scene.deform',
         'scene/scatter.js': 'scene.scatter',
+        'scene/echo.js': 'scene.echo',
         'scene/replicate.js': 'scene.instancing',
         'scene/signals.js': 'scene.signals',
         'scene/signal-noise.js': 'scene.signals',

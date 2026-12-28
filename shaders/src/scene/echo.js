@@ -36,10 +36,8 @@ function snapshot(capture) {
   return Float32Array.from(values, v => finite(v, 'binding value'))
 }
 
-// Expand one frame in draw order. Ordinal zero is the current copy. The
-// caller supplies the same bindings as the scene and a synchronous reader
-// for the numeric attributes it needs. Each sample owns its snapshot.
-export function expandEcho(options = {}, capture) {
+// Validate before allocating any copies, even for nested templates.
+export function echoParameters(options) {
   const copies = ownOption(options, 'copies', 1)
   if (!Number.isInteger(copies) || copies < 1 || copies > MAX_INSTANCES_PER_SCENE) {
     throw new RangeError('Invalid echo copies')
@@ -59,6 +57,14 @@ export function expandEcho(options = {}, capture) {
   const ease = REPLICATE_CURVES[curve]
   const opacity = decay(options, 'opacity', 1)
   const scale = decay(options, 'scale', Infinity)
+  return { copies, phase, step, span, boundary, order, ease, opacity, scale }
+}
+
+// Expand one frame in draw order. Ordinal zero is the current copy. The
+// caller supplies the same bindings as the scene and a synchronous reader
+// for the numeric attributes it needs. Each sample owns its snapshot.
+export function expandEcho(options = {}, capture) {
+  const { copies, phase, step, span, boundary, order, ease, opacity, scale } = echoParameters(options)
   const bindings = ownOption(options, 'bindings', [])
   if (!Array.isArray(bindings)) throw new TypeError('Expected scene bindings')
   for (const binding of bindings) {

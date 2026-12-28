@@ -12,6 +12,7 @@ import { registerStarterOps } from '../src/lang/validator.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { CameraNode } from '../src/scene/camera.js'
 import { SceneTree } from '../src/scene/tree.js'
+import { countCopies, countGlowing } from '../src/scene/gi.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
@@ -289,6 +290,77 @@ describe('Scene deformation', () => {
                     assert.equal(p.uniforms.u_deformStrength, 0.4)
                 }
             })
+        })
+    }
+})
+
+describe('Scene echo', () => {
+    const scene = source => SceneTree.fromIR(compileScene(compile(source)))
+    const fixture = name => scene(readFileSync(new URL('./fixtures/scene-composition/echo-' + name + '.dsl', import.meta.url), 'utf8'))
+
+    test('wrap, seek and decay preserve the live transform and material', () => {
+        const tree = fixture('trail')
+        const [mesh] = tree.getMeshNodes()
+        const bindings = collectBindings(tree)
+        for (const phase of [0.125, 0.625, 0.125]) {
+            evaluateBindings(bindings, phase)
+            tree.expandReplicatedInstances(phase)
+            const expected = phase === 0.125 ? [0.875, 0, 0.125] : [0.375, 0.5, 0.625]
+            assert.deepEqual(mesh.instances.map(i => i.indexPath), [[2], [1], [0]])
+            assert.deepEqual(mesh.instances.map(i => i.worldMatrix[12]), expected)
+            assert.deepEqual(mesh.instances.map(i => i.baseColor[0]), expected)
+            assert.deepEqual(mesh.instances.map(i => i.worldMatrix[0]), [0.5, 0.75, 1])
+            assert.deepEqual(mesh.instances.map(i => i.opacity), [0.125, 0.3125, 0.5])
+            assert.equal(mesh.position[0], phase)
+            assert.equal(tree.materials[mesh.materialId].baseColor[0], phase)
+        }
+    })
+
+    test('a glowing group counts all echoes and each template follows the same clock', () => {
+        const ir = compileScene(compile('search synth\nscene(echo(copies: 3, span: 0.5, group(' +
+            'mesh("box", pos: [time, 0, 0]), mesh("sphere", pos: [time, 1, 0])' +
+            ').material(solid().emit(strength: 1)))).write(o0)'))
+        assert.equal(countCopies(ir, () => true), 6)
+        assert.equal(countGlowing(ir, () => true), 6)
+        const tree = SceneTree.fromIR(ir)
+        tree.expandReplicatedInstances(0.75)
+        for (const mesh of tree.getMeshNodes()) {
+            assert.deepEqual(mesh.instances.map(i => i.worldMatrix[12]), [0.25, 0.5, 0.75])
+        }
+    })
+
+    test('clamp keeps the binder inside each newest-first timestamp', () => {
+        const tree = fixture('clamp')
+        tree.expandReplicatedInstances(0.375)
+        const [mesh] = tree.getMeshNodes()
+        assert.deepEqual(mesh.instances.map(i => i.worldMatrix[12]), [0.375, 1.375, 0.125, 1.125, 0, 1])
+    })
+
+    test('lag applies only inside the echo and collapsed copies never upload a singular matrix', () => {
+        const tree = scene('search synth\nscene(group(pos: [time, 0, 0], echo(copies: 3, span: 0.5, scale: [1, 0], ' +
+            'replicate(copies: 2, translation: [time, 0, 0], mesh("box"))))).write(o0)')
+        evaluateBindings(collectBindings(tree), 0.75)
+        tree.expandReplicatedInstances(0.75)
+        const [mesh] = tree.getMeshNodes()
+        assert.deepEqual(mesh.instances.map(i => i.worldMatrix[12]), [0.75, 1.25, 0.75, 1.5])
+        assert.deepEqual(mesh.instances.map(i => i.indexPath), [[1, 0], [1, 1], [0, 0], [0, 1]])
+    })
+
+    for (const lang of ['glsl', 'wgsl']) {
+        test(lang + ' submits decayed opacity in draw order', async () => {
+            const backend = createMockBackend(lang)
+            if (lang === 'wgsl') backend.device = {}
+            backend.uploadDataTexture = id => backend.textures.set(id, {})
+            backend.executePass = pass => backend.passes.push(pass)
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 64)
+            const tree = fixture('trail')
+            tree.signalPhase = 0.125
+            evaluateBindings(collectBindings(tree), tree.signalPhase)
+            await renderer.render(tree, { elapsed: tree.signalPhase }, 'scene_color')
+            const forward = backend.passes.filter(p => p.program.startsWith('scene_forward_'))
+            assert.deepEqual(forward.map(p => p.uniforms.u_opacity), [0.125, 0.3125, 0.5])
+            renderer.dispose()
         })
     }
 })

@@ -70,8 +70,9 @@ Grammar
    FogCall        ::= 'fog' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
    GiCall         ::= 'gi' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
    NonSolidCall   ::= ( 'billboard' | 'sprite' | 'line' | 'ribbon' ) '(' ArgList? ')'  (experimental)
-   NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall | ReplicateCall | IterateCall | ScatterCall ) ( '.' NodeLink )*
+   NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall | ReplicateCall | IterateCall | ScatterCall | EchoCall ) ( '.' NodeLink )*
    ScatterCall    ::= 'scatter' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'  (experimental)
+   EchoCall       ::= 'echo' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'  (experimental)
    ReplicateCall  ::= 'replicate' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'  (experimental)
    IterateCall    ::= 'iterate' '(' IterateBinder ( ',' NodeChain )* ','? ')'  (experimental)
    IterateBinder  ::= Ident ':' Expr  (experimental)

@@ -1,7 +1,9 @@
 import { mat4, quat } from './linalg.js'
+import { collectBindings, evaluateBindings } from './bindings.js'
+import { expandEcho } from './echo.js'
 import { SCATTER_LAYOUTS } from './scatter.js'
 import { GiNode } from './gi.js'
-import { isVectorLike } from './node.js'
+import { isVectorLike, SceneNode } from './node.js'
 import { sceneAncestry } from './hierarchy.js'
 import { bindSignal, evaluateSignal, hasBinderSignal, isSceneSignal } from './signals.js'
 import { createMeshGeometry } from '../geometry/primitives.js'
@@ -101,6 +103,26 @@ function formatNodeId(nodeId) {
   return formatValue(nodeId)
 }
 
+// A template can share a material with a mesh outside the echo. Give the
+// binding evaluator private targets so neither a seek nor a failed sample
+// can overwrite the live pose, replication vectors or material.
+function echoTargets(chain, material) {
+  const children = []
+  for (const part of chain) {
+    if (part.transform) {
+      const { position, rotation, scale } = part.transform
+      part.transform = new SceneNode({ position, rotation, scale })
+      children.push(part.transform)
+    } else if (part.repeat) {
+      part.repeat = { ...part.repeat }
+      for (const field of REPLICATE_VECTORS) part.repeat[field] = [...part.repeat[field]]
+      children.push({ replication: part.repeat })
+    } else continue
+    part.hasBinder = true
+  }
+  return collectBindings({ root: { children }, materials: material ? { echo: material } : {} })
+}
+
 function collectLeaves(ir, nodes, materials = null) {
   if (!isPlainRecord(ir)) {
     throw new TypeError('createReplicationPlan requires an IR object')
@@ -119,7 +141,7 @@ function collectLeaves(ir, nodes, materials = null) {
   const empty = new Set()
   for (let index = 0; index < irNodes.length; index++) {
     const type = ownProp(irNodes[index], 'type')
-    if (type === 'replicate' || type === 'scatter') empty.add(index)
+    if (type === 'replicate' || type === 'scatter' || type === 'echo') empty.add(index)
   }
   for (let index = 0; index < irNodes.length; index++) {
     const desc = irNodes[index]
@@ -159,6 +181,11 @@ function collectLeaves(ir, nodes, materials = null) {
           repeat,
           hasBinder: REPLICATE_VECTORS.some(field => hasBinderSignal(ownProp(repeat, field)))
         })
+      } else if (partType === 'echo') {
+        empty.delete(i)
+        if (chain.some(p => p.echo)) throw new RangeError('Nested echo() is not supported')
+        multipliers.unshift(ownProp(part, 'copies'))
+        chain.unshift({ echo: part })
       } else if (partType === 'scatter') {
         empty.delete(i)
         const count = ownProp(part, 'count')
@@ -220,16 +247,23 @@ function collectLeaves(ir, nodes, materials = null) {
     const params = mesh?.meshParams ?? descParams
     const geometry = meshType === 'loaded' ? [params?.meshId ?? meshRef, params?.generation, ownProp(params, 'wireframe')] : params
     const descMaterial = ownProp(desc, 'material')
-    const material = isPlainRecord(activeMaterials) && typeof descMaterial === 'string' && Object.hasOwn(activeMaterials, descMaterial)
+    let material = isPlainRecord(activeMaterials) && typeof descMaterial === 'string' && Object.hasOwn(activeMaterials, descMaterial)
       ? activeMaterials[descMaterial]
       : null
     const irMaterial = isPlainRecord(irMaterials) && typeof descMaterial === 'string' && Object.hasOwn(irMaterials, descMaterial)
       ? irMaterials[descMaterial]
       : null
     const surface = ownProp(material, 'albedoSurface') ?? ownProp(irMaterial, 'albedoSurface')
+    const start = chain.findIndex(part => part.echo)
+    let bindings = null
+    if (nodes && start >= 0) {
+      material = structuredClone(material)
+      bindings = echoTargets(chain.slice(start + 1), material)
+    }
     leaves.push({
+      bindings,
       nodeId: ownProp(desc, 'id'), chain, mesh, multipliers,
-      material, hasMaterialExpr: materialHasBinderSignal(material),
+      material, hasMaterialExpr: bindings !== null || materialHasBinderSignal(material),
       meshType, params, geometryKey: JSON.stringify([meshType, geometry]),
       batchKey: JSON.stringify([meshType, geometry, surface, ownProp(desc, 'deform'), Boolean(ownProp(desc, 'planarReflection'))])
     })
@@ -382,7 +416,7 @@ function scatterMatrices(spec, q) {
 // is bound. A complete live matrix is checked after all bindings have run.
 function prepareChain(leaf, context, compiling, q) {
   for (const part of leaf.chain) {
-    if (part.iterate || part.scatter) continue
+    if (part.iterate || part.scatter || part.echo || (leaf.bindings && part.hasBinder)) continue
     if (part.repeat) {
       for (const field of REPLICATE_VECTORS) {
         const value = checkVector(context, field, ownProp(part.repeat, field), compiling)
@@ -402,7 +436,7 @@ function prepareChain(leaf, context, compiling, q) {
   }
 }
 
-function expandLeaf(leaf, scratch, keys, records, phase = 0) {
+function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
   const { nodeId, chain, multipliers, batchKey, material, hasMaterialExpr } = leaf
   const compiling = !records
   const indexPath = multipliers.map(() => 0)
@@ -414,6 +448,8 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
   const signalCache = new Map()
   let positive = false
   let negative = false
+  let written = 0
+  let previous
   for (let slot = 0; slot < count; slot++) {
     signalCache.clear()
     context.bound = chainBound
@@ -424,6 +460,8 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
       indexPath[i] = remainder % multipliers[i]
       remainder = Math.floor(remainder / multipliers[i])
     }
+    let phase = framePhase
+    let sample
     const world = mat4.identity(scratch.world)
     let depth = 0
     for (const part of chain) {
@@ -431,6 +469,14 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
         const k = indexPath[depth++]
         const n = part.iterate.count
         env[part.iterate.binder] = { index: k, pos: n > 1 ? k / (n - 1) : 0, count: n }
+        continue
+      }
+      if (part.echo) {
+        sample = part.samples[indexPath[depth]]
+        indexPath[depth++] = sample.ordinal
+        phase = sample.phase
+        if (leaf.bindings?.length && sample !== previous) evaluateBindings(leaf.bindings, phase)
+        previous = sample
         continue
       }
       if (part.scatter) {
@@ -464,6 +510,11 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
       }
       mat4.multiply(world, world, part.matrix)
     }
+    if (sample) {
+      // Scale each pose about its local origin, preserving its trajectory.
+      if (sample.scale === 0) continue
+      for (let i = 0; i < 12; i++) world[i] *= sample.scale
+    }
     // Only unresolved transforms can defer matrix validation for this slot.
     const { bound, boundScale } = context
     let matFields = null
@@ -478,7 +529,10 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
       const emission = resolveMaterialScalar(ownProp(material, 'emission'), 0, env, context, 'emission', 0, undefined, compiling, phase, signalCache)
       matFields = { baseColor, uvScale: [uvScale[0], uvScale[1]], uvOffset: [uvOffset[0], uvOffset[1]], metallic, roughness, emission }
       const blend = ownProp(material, 'blend')
-      if (blend) matFields.opacity = resolveMaterialScalar(ownProp(blend, 'opacity'), 1, env, context, 'opacity', 0, 1, compiling, phase, signalCache)
+      if (blend) {
+        const opacity = resolveMaterialScalar(ownProp(blend, 'opacity'), 1, env, context, 'opacity', 0, 1, compiling, phase, signalCache)
+        matFields.opacity = sample ? opacity * sample.opacity : opacity
+      }
     }
     if (boundScale) continue
     const negativeDeterminant = bound
@@ -487,7 +541,7 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
     if (negativeDeterminant) negative = true
     else positive = true
     if (records) {
-      const record = records[slot] ??= { indexPath: [...indexPath], worldMatrix: mat4.create() }
+      const record = records[written++] ??= { indexPath: [...indexPath], worldMatrix: mat4.create() }
       record.worldMatrix.set(world)
       if (matFields) {
         record.baseColor = matFields.baseColor
@@ -500,6 +554,7 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
       }
     }
   }
+  if (records) records.length = written
   if (positive) keys.add(batchKey + ':back')
   if (negative) keys.add(batchKey + ':front')
   if (keys.size > MAX_INSTANCED_BATCH_KEYS) {
@@ -538,17 +593,30 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   // Generate after checking the full nested budget, once per scatter node.
   // Every mesh in the template shares these static transforms across frames.
   const placements = new Map()
+  const echoes = new Map()
+  function sampleEchoes(phase) {
+    for (const [spec, parts] of echoes) {
+      const samples = expandEcho({ ...spec.options, copies: spec.copies, phase })
+      for (const part of parts) part.samples = samples
+    }
+  }
   for (const leaf of leaves) {
     for (const part of leaf.chain) {
       if (part.scatter) {
         const spec = part.scatter
         if (!placements.has(spec)) placements.set(spec, scatterMatrices(spec, scratch.q))
         part.matrices = placements.get(spec)
+      } else if (part.echo) {
+        if (!echoes.has(part.echo)) echoes.set(part.echo, [])
+        echoes.get(part.echo).push(part)
       } else if (!part.iterate) part.matrix = mat4.create()
     }
-    if (!nodes) expandLeaf(leaf, scratch, keys, null)
   }
-  if (!nodes) return { budget }
+  if (!nodes) {
+    sampleEchoes(0)
+    for (const leaf of leaves) expandLeaf(leaf, scratch, keys, null)
+    return { budget }
+  }
 
   // Only publish a complete frame. Reuse the two sets of records alternately
   // so an invalid late copy cannot change the previously published records.
@@ -560,6 +628,7 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
     expand(phase = 0) {
       const buffer = buffers[next]
       keys.clear()
+      sampleEchoes(phase)
       for (const leaf of leaves) expandLeaf(leaf, scratch, keys, buffer.get(leaf.mesh), phase)
       for (const [mesh, records] of buffer) mesh.instances = records
       next = 1 - next

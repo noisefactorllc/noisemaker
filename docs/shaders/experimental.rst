@@ -107,6 +107,17 @@ Current limits: Layout parameters are fixed at compile time. The scene instance 
 
 See :ref:`Seeded scene placement <shader-scene-scatter>`.
 
+Scene echoes
+------------
+
+``scene.echo``
+
+Use ``echo()`` to draw a moving template at earlier positions in its loop. Vary the scale and opacity of the copies to leave a trail.
+
+Current limits: Echoes sample deterministic bindings only. Opacity decay requires a blended material. Each mesh copy counts toward the scene instance limit.
+
+See :ref:`Scene echoes <shader-scene-echo>`.
+
 Sprites, billboards, paths and wireframes
 -----------------------------------------
 

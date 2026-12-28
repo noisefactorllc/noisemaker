@@ -62,6 +62,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-deform"
     }
   },
+  "scene.echo": {
+    "title": "Scene echoes",
+    "does": "Use `echo()` to draw a moving template at earlier positions in its loop. Vary the scale and opacity of the copies to leave a trail.",
+    "limits": "Echoes sample deterministic bindings only. Opacity decay requires a blended material. Each mesh copy counts toward the scene instance limit.",
+    "page": {
+      "label": "shader-scene-echo",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-echo"
+    }
+  },
   "scene.scatter": {
     "title": "Seeded scene placement",
     "does": "Use `scatter()` to place copies of a mesh or group on a grid, along a path, inside a shape or on a triangle surface. Each copy keeps its placement when you vary its rotation or scale.",
