@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createPointView, unchargedBytes } from '../src/renderer/point-view.js'
 import { GpuMemoryBudget } from '../src/runtime/gpu-memory-budget.js'
+import { MidiState } from '../src/runtime/external-input.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 
 function mockPipelineAndResource() {
     const budget = new GpuMemoryBudget()
@@ -182,6 +184,61 @@ test('a failed point view resize aborts the frame and keeps the last targets unt
     for (const id of original) assert.ok(!live.has(id))
     view.dispose()
     assert.deepEqual([live.size, budget.liveCount, resource._views.size], [0, 0, 0])
+})
+
+for (const phase of ['first draw', 'reuse', 'resize', 'backend loss']) {
+    test(`point view disposal during uniform resolution releases targets on ${phase}`, () => {
+        const { pipeline, resource, budget } = mockPipelineAndResource()
+        const { backend } = pipeline
+        const live = new Set()
+        const destroyed = []
+        backend.createTexture = id => live.add(id)
+        backend.destroyTexture = id => {
+            destroyed.push(id)
+            live.delete(id)
+        }
+        backend.executePass = pass => assert.ok(live.has(pass.outputs.fragColor), 'keep the active target until the frame ends')
+        const view = createPointView(pipeline, resource)
+        const camera = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+        pipeline.graph.passes[0].uniforms.pointSize = { type: 'Midi', channel: 1, min: 0, max: 1 }
+        if (phase !== 'first draw') view.render(camera)
+        const backendLost = phase === 'backend loss'
+        class HostInput extends MidiState {
+            getPortState() {
+                view.dispose({ backendLost })
+                return null
+            }
+        }
+        Pipeline.prototype.setMidiState.call(pipeline, new HostInput())
+        const width = phase === 'resize' || backendLost ? 8 : 4
+        assert.throws(() => view.render(camera, { width }), /no longer active/)
+        assert.deepEqual([budget.liveBytes, budget.liveCount, resource._views.size], [0, 0, 0])
+        if (backendLost) assert.deepEqual(destroyed, [])
+        else assert.equal(live.size, 0)
+        assert.equal(new Set(destroyed).size, destroyed.length, 'each texture retired once')
+        assert.throws(() => view.render(camera), /no longer active/)
+    })
+}
+
+test('a nested point view render cannot replace the outer draw targets', () => {
+    const { pipeline, resource, budget } = mockPipelineAndResource()
+    const camera = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+    const view = createPointView(pipeline, resource)
+    pipeline.graph.passes[0].uniforms.pointSize = { type: 'Midi', channel: 1, min: 0, max: 1 }
+    let attempted = false
+    pipeline.externalState.midi = {
+        getPortState() {
+            if (attempted) return null
+            attempted = true
+            assert.throws(() => view.render(camera, { width: 8 }), /during a frame/)
+            return null
+        },
+    }
+    const first = view.render(camera)
+    assert.ok(attempted)
+    assert.equal(view.render(camera).color, first.color)
+    view.dispose()
+    assert.equal(budget.liveCount, 0)
 })
 
 test('PointView rejects invalid cameras before allocating resized targets', () => {

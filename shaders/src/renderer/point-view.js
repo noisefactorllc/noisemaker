@@ -148,6 +148,8 @@ export function createPointView(pipeline, resource, options = {}) {
     const owner = `pointCamera:${++nextView}`
     let current = null
     let disposed = false
+    let rendering = false
+    let backendLost = false
 
     function draw(targets, camera) {
         const { width, height, surface, passes } = targets
@@ -179,6 +181,7 @@ export function createPointView(pipeline, resource, options = {}) {
     }
 
     function destroy(targets) {
+        if (backendLost) return
         const records = Array.isArray(targets?.records) ? targets.records : []
         for (let i = 0; i < records.length; i++) {
             if (!Object.hasOwn(records, i)) continue
@@ -201,11 +204,23 @@ export function createPointView(pipeline, resource, options = {}) {
         const rawHeight = Object.hasOwn(options, 'height') ? options.height : undefined
         const height = rawHeight === undefined ? pipeline.height : rawHeight
         if (disposed || pipeline.graph !== frame.graph || resource.disposed) throw new Error('Point view is no longer active')
-        if (pipeline._frameOpen || pipeline.isCompiling) throw new Error('Cannot render a point view during a frame or compilation')
+        if (rendering || pipeline._frameOpen || pipeline.isCompiling) throw new Error('Cannot render a point view during a frame or compilation')
         validateProgramCamera(camera)
         if (![width, height].every(n => Number.isSafeInteger(n) && n > 0)) {
             throw new RangeError('Point view dimensions must be positive integers')
         }
+        rendering = true
+        try {
+            const result = renderTargets(camera, width, height)
+            if (disposed) throw new Error('Point view is no longer active')
+            return result
+        } finally {
+            rendering = false
+            if (disposed) releaseTargets()
+        }
+    }
+
+    function renderTargets(camera, width, height) {
         if (current && width === current.width && height === current.height &&
             resource.width === current.pointWidth && resource.height === current.pointHeight) {
             return draw(current, camera)
@@ -235,18 +250,24 @@ export function createPointView(pipeline, resource, options = {}) {
         return result
     }
 
+    function releaseTargets() {
+        destroy(current)
+        current = null
+        budget.releaseOwner(owner)
+    }
+
     function dispose(options = {}) {
         if (!isPlainOptionsObject(options)) {
             throw new TypeError('PointView.dispose options must be an object')
         }
         const rawBackendLost = Object.hasOwn(options, 'backendLost') ? options.backendLost : undefined
-        const backendLost = rawBackendLost === undefined ? false : rawBackendLost
         if (disposed) return
         disposed = true
-        if (!backendLost) destroy(current)
-        current = null
-        budget.releaseOwner(owner)
+        backendLost = Boolean(rawBackendLost)
         resource._views.delete(view)
+        // A host can close the view while resolving a pass uniform. Retire
+        // the targets after the draw and its allocation transaction unwind.
+        if (!rendering) releaseTargets()
     }
 
     const view = { render, dispose }
