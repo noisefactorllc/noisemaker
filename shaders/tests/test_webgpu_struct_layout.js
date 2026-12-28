@@ -436,6 +436,25 @@ struct SceneLights {
     assert.strictEqual(cycLayout, null, 'cyclic struct must bail to null without stack overflow')
 })
 
+test('parsePackedUniformLayout keeps the first unpacked field across WGSL line endings', () => {
+    const b = backend()
+    const source = `struct Uniforms { data: array<vec4f, 2>, }
+@group(0) @binding(0) var<uniform> uniforms: Uniforms;
+@fragment
+fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let resolution: vec2f = uniforms.data[0].xy;
+    let steps = max(1, i32(uniforms.data[1].z));
+    return vec4f(pos.xy / resolution, f32(steps), 1.0);
+}`
+    for (const newline of ['\n', '\r\n', '\r']) {
+        const layout = b.parsePackedUniformLayout(source.replaceAll('\n', newline))
+        assert.deepStrictEqual(layout, [
+            { name: 'resolution', slot: 0, components: 'xy' },
+            { name: 'steps', slot: 1, components: 'z' }
+        ], `line ending ${JSON.stringify(newline)}`)
+    }
+})
+
 test('parsePackedUniformLayout skips unsafe uniforms.data slot indices', () => {
     const b = backend()
     b.parseWgslStructByteLayout = () => null

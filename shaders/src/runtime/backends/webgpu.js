@@ -2781,8 +2781,8 @@ export class WebGPUBackend extends Backend {
         // - varName = uniforms.data[N].xyz > 0.5; (for booleans)
         // - varName = max(1, i32(uniforms.data[N].w)); (for clamped values)
         // The regex captures the variable name (which may follow 'let' and have a type annotation)
-        // IMPORTANT: [^\n=]+ prevents matching across newlines/equals, avoiding greedy struct field capture
-        const unpackRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*)?uniforms\.data\[(\d+)\]\.([xyzw]+)/g
+        // Keep the type on one line so an earlier struct field cannot capture the assignment.
+        const unpackRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\r\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*)?uniforms\.data\[(\d+)\]\.([xyzw]+)/g
 
         let match
         while ((match = unpackRegex.exec(source)) !== null) {
