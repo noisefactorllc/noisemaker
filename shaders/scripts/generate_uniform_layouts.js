@@ -457,6 +457,7 @@ if (isDirectEntry()) {
                 }
             }
         } else {
+            if (!isDirectory(resolveEffectDir(effectId, EFFECTS_ROOT))) process.exitCode = 1
             console.log('No layout generated')
         }
     }

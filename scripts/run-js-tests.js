@@ -40,6 +40,7 @@ const testEntries = [
   { file: 'shaders/tests/test_loop_seam_manifest_guards.mjs', parity: false },
   { file: 'shaders/tests/test_bundler_site_schema_guards.mjs', parity: false },
   { file: 'shaders/tests/test_pin_corpus_guards.mjs', parity: false },
+  { file: 'shaders/tests/test_shader_script_files.mjs', parity: false },
   { file: 'shaders/tests/test_stability_uniform_intmath_guards.mjs', parity: false },
   { file: 'shaders/tests/test_noise_range_heightmap_guards.mjs', parity: false },
   { file: 'shaders/tests/test_loop_seam_serve_guards.mjs', parity: false },

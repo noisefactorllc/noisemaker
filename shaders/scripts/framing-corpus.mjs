@@ -23,6 +23,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { childPath } from './script-files.mjs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
@@ -1649,7 +1650,7 @@ export function addShaders1Pragma(program) {
 }
 
 export const sha256 = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
-const readJson = file => JSON.parse(fs.readFileSync(path.join(repoRoot, file), 'utf8'))
+const readJson = file => JSON.parse(fs.readFileSync(childPath(repoRoot, file), 'utf8'))
 const show = (repository, commit, file) => execFileSync('git', ['-C', repository, 'show', `${commit}:${file}`], { maxBuffer: 1 << 28 })
 const list = (repository, commit, dir) => execFileSync('git', ['-C', repository, 'ls-tree', '-r', '--name-only', commit, '--', dir], { encoding: 'utf8' })
     .split('\n').filter(Boolean)
@@ -2027,15 +2028,27 @@ function programsOfList(json, label) {
  * template, and bound to the hash fixture that the test records them in. Returns the programs, or throws.
  */
 export function legacyPrograms(legacy, read) {
+    const bounds = ownProp(legacy, 'tableLines')
+    const hashesFile = ownProp(legacy, 'hashFixture')
+    const nonempty = value => typeof value === 'string' && value.trim() && !value.includes('\0')
+    const backends = ownProp(hashesFile, 'backends')
+    if (typeof read !== 'function' || !nonempty(ownProp(legacy, 'test')) || !nonempty(ownProp(legacy, 'testSha256')) ||
+        !nonempty(ownProp(hashesFile, 'path')) || !nonempty(ownProp(hashesFile, 'sha256')) ||
+        (backends !== undefined && (!isDenseArray(backends) || !backends.every(nonempty))) ||
+        !isPlainObject(ownProp(legacy, 'cases')) || !['entries', 'array'].includes(ownProp(legacy, 'tableForm')) ||
+        !Number.isSafeInteger(ownProp(legacy, 'templateLine')) || legacy.templateLine < 1 ||
+        !isDenseArray(bounds) || bounds.length !== 2 || !bounds.every(Number.isSafeInteger) || bounds[0] < 1 || bounds[1] < bounds[0]) {
+        throw new TypeError('legacyPrograms requires a recorded case table, template, hash fixture and reader')
+    }
     const test = read(legacy.test)
     if (sha256(test) !== legacy.testSha256) throw new Error(`${legacy.test} is not the pinned test`)
     const hashes = read(legacy.hashFixture.path)
     if (sha256(hashes) !== legacy.hashFixture.sha256) throw new Error(`${legacy.hashFixture.path} is not the pinned hash fixture`)
     const lines = test.toString('utf8').split('\n')
-    const template = /^const dsl = `(.*)`$/.exec(lines[legacy.templateLine - 1].trim())?.[1]
+    const template = /^const dsl = `(.*)`$/.exec(lines[legacy.templateLine - 1]?.trim() ?? '')?.[1]
     if (!template) throw new Error(`${legacy.test}:${legacy.templateLine} is not the program template`)
     // The case table, as the test writes it, between its recorded lines.
-    const table = lines.slice(legacy.tableLines[0] - 1, legacy.tableLines[1]).join('\n')
+    const table = lines.slice(bounds[0] - 1, bounds[1]).join('\n')
     const literal = legacy.tableForm === 'entries'
         ? /Object\.entries\((\{[\s\S]*\})\)\)/.exec(table)?.[1]
         : /of (\[[\s\S]*\])\)\s*\{/.exec(table)?.[1]
@@ -2341,9 +2354,9 @@ export function checkFixture(fixture, readCase, listCaseDir) {
 export function checkCases() {
     const fixture = readJson(FIXTURE)
     return checkFixture(fixture, file => {
-        const full = path.join(repoRoot, file)
+        const full = childPath(repoRoot, file)
         return fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null
-    }, () => fs.readdirSync(path.join(repoRoot, CASE_DIR)))
+    }, () => fs.readdirSync(childPath(repoRoot, CASE_DIR)))
 }
 
 const CLI_USAGE = 'Usage: framing-corpus.mjs cases|verify --ports <dir> --noisedeck <repository> | check [--help]'

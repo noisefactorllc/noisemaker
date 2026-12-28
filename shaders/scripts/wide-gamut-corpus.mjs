@@ -56,6 +56,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { childPath } from './script-files.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { extractEffectNamesFromDsl } from '../../demo/shaders/lib/demo-ui.js'
@@ -1370,11 +1371,7 @@ export function sha256File(file) {
     if (typeof file !== 'string' || !file.trim() || file.includes('\0')) {
         throw new TypeError('sha256File requires a non-empty relative file path without NUL bytes')
     }
-    const resolved = path.resolve(repoRoot, file)
-    const relative = path.relative(repoRoot, resolved)
-    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
-        throw new Error(`sha256File refused path outside repoRoot: ${file}`)
-    }
+    const resolved = childPath(repoRoot, file)
     let stat
     try {
         stat = fs.statSync(resolved)

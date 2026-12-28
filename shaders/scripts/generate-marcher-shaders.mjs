@@ -41,6 +41,7 @@
  *   node shaders/scripts/generate-marcher-shaders.mjs --out-dir X  # write to Hub
  */
 import fs from 'node:fs'
+import { childPath, generatedText } from './script-files.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -700,7 +701,8 @@ export function parseMarcherArgs(argv = []) {
       throw new Error(`Unknown argument: ${arg}`)
     }
   }
-  if (!checkOnly && (!outDir || outDir === repoRoot)) {
+  const inPlace = outDir && fs.existsSync(outDir) && fs.realpathSync(outDir) === fs.realpathSync(repoRoot)
+  if (!checkOnly && (!outDir || inPlace)) {
     throw new Error('Specify the Hub checkout with --out-dir to write shader sources')
   }
   return { checkOnly, outDir: outDir ?? repoRoot }
@@ -741,7 +743,7 @@ if (isDirectEntry()) {
       process.exit(2)
     }
     for (const file of files) {
-      const target = path.join(outDir, file.path)
+      const target = childPath(outDir, file.path)
       const targetStat = statIfExists(target)
       if (targetStat && !targetStat.isFile()) {
         console.error(`Generated shader target is not a regular file: ${target}`)
@@ -756,7 +758,7 @@ if (isDirectEntry()) {
 
   for (const file of files) {
     const target = path.join(outDir, file.path)
-    const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : null
+    const current = generatedText(target)
     if (checkOnly) {
       if (current !== file.source) {
         console.error(`DRIFT: ${file.path} differs from the generator output`)

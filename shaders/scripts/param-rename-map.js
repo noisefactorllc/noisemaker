@@ -34,11 +34,6 @@
  *   - cellScale is NOT renamed in cellNoise, cellRefract, or synth/cell
  *     because those effects already have a separate 'scale' param (noise scale).
  *   - cellSmooth and cellVariation ARE renamed since no collisions exist.
- *
- * Generated from:
- *   - scratchpad/param-analysis.md (Sections 1-4)
- *   - scratchpad/all-params.tsv (1,235 params, collision-checked)
- *   - docs/plans/2026-02-05-shader-param-standardization-design.md
  */
 
 export const renameMap = {

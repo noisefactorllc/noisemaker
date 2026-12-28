@@ -56,16 +56,14 @@ Primary source roots:
 - definition and graph runtime: `shaders/src/runtime/`.
 - effect loading and DSL registration: `shaders/src/renderer/canvas.js`.
 - backend behavior: `shaders/src/runtime/backends/webgl2.js` and `webgpu.js`.
-- repository validation policy: `shaders/tests/test-harness.js`.
+- effect lifecycle fixture: `shaders/tests/test_harness.js`.
 - Shade MCP source for the pinned snapshot:
   `https://github.com/noisefactorllc/shade-mcp/tree/d2108cbb9e16a4a1bba1826647eafdfcdba92bba/src`.
 
 ## Freshness and maintenance
 
-This file is hand-maintained; no generator produces it. Five repository
-contract tests, run by `scripts/run-js-tests.js`, check parts of it against
-source: `shaders/tests/test_contract_graph_shape.mjs` (the `CompiledGraph`
-type block against `compileGraph()` output),
+This file is hand-maintained. The contract tests in `scripts/run-js-tests.js`
+check sections of this guide against source. They include
 `shaders/tests/test_contract_delivery_pair.mjs` (the snapshot block and pin
 against `.mcp.json` and `vendor/`),
 `shaders/tests/test_contract_parity_session.mjs` (the parity statement
@@ -1027,7 +1025,7 @@ Sources: `shaders/src/lang/diagnostics.js` - default export;
 <!-- SURFACE:EFFECT -->
 ## Portable effect authoring
 
-For an authored environment with a moving camera, use the [Noisemaker scenery skill](https://raw.githubusercontent.com/noisefactorllc/noisemaker/main/.agents/skills/noisemaker-scenery/SKILL.md) alongside this contract. Start from the silhouette and parallax, keep sampled depth with the scene, then check particles, glow and lens effects at matched loop phases. The skill describes a Portable starter made from render passes. For native `scene()` programs consult the scene graph specification.
+For an authored environment with a moving camera, use the [Noisemaker scenery skill](https://raw.githubusercontent.com/noisefactorllc/noisemaker/2.x/.agents/skills/noisemaker-scenery/SKILL.md) alongside this contract. Start from the silhouette and parallax, keep sampled depth with the scene, then check particles, glow and lens effects at matched loop phases. The skill describes a Portable starter made from render passes. For native `scene()` programs consult the scene graph specification.
 
 ### Introspect
 
@@ -3225,9 +3223,7 @@ readback — the same value handed to `setPausedTime`, which is what a paused
 single-frame render draws. A time-less request keeps the historical
 live-frame readback (the last frame the running loop drew), which is
 nondeterministic with the capture moment; a timed request reproduces
-byte-identically per requested time. The repository harness
-(`shaders/tests/test-harness.js`) renders through this verb on both backends
-and adds its temporal metrics to the result.
+byte-identically per requested time.
 
 For direct rendering, use `CanvasRenderer`/`Pipeline`.
 Then read `pipeline.getOutput()` with backend readback.
@@ -3379,25 +3375,11 @@ white image satisfies it. The harness exemptions are:
 - low-luma-variance: `synth/solid`.
 - transparency: none.
 
-There is no implemented no-animation pass threshold and no default
-low-variety gate. The harness `renderEffectFrame` wrapper
-(`shaders/tests/test-harness.js`) additionally returns three additive
-metrics on every successful frame: `temporal_diff` (normalized mean
-absolute RGB difference between two renders at normalized times 0 and 0.5,
-so a looping effect cannot alias to "static" through phase alignment),
-`is_no_animation` = `temporal_diff <= 0.01`, and `is_low_variety` =
-`unique_sampled_colors <= 5`. These are repository-local diagnostic
-thresholds; Shade MCP's filter modification tool now uses a different
-output-to-input pixel comparison. The probe is an external two-frame
-comparison; if pixel readback
-fails, the three metrics are `null` and `metrics.temporal_probe_error`
-names the failure. The harness exposes an explicit opt-in `--low-variety`
-gate with exemptions `filter/shape`, `filter/solid`, and `synth/solid`; the
-default run applies no low-variety or no-animation rejection, and static
-output is deliberately never gated (legitimate for many effects).
-Regressions: `shaders/tests/test_frame_metrics.js`, registered in
-`scripts/run-js-tests.js`. These metrics are returned by this repository's
-harness wrapper, not by the upstream Shade MCP verb.
+The repository provides frame analysis helpers in `shaders/tests/frame-metrics.js`.
+Use `computeTemporalDiff()` to compare the normalized mean absolute RGB
+difference between two frames. `isNoAnimation()` accepts differences up to
+`0.01` and `isLowVariety()` accepts up to five unique colors. These are
+local diagnostics. The upstream Shade MCP verb does not return them.
 
 The separate filter modification tool compares the rendered output with its
 consumed input at one paused time. It passes only when normalized mean
@@ -3438,8 +3420,7 @@ attempts rejected before acceptance, so stats alone do not identify which
 accepted frame was canceled.
 
 Sources: Shade MCP `src/tools/browser/render.ts`, `passthrough.ts`,
-`benchmark.ts`; `shaders/tests/test-harness.js` - metric gates, exemptions, and
-sustained benchmark; `shaders/src/runtime/sink.js`;
+`benchmark.ts`; `shaders/tests/frame-metrics.js` - frame predicates; `shaders/src/runtime/sink.js`;
 `shaders/src/runtime/pipeline.js` - `reportSinkError()`;
 `shaders/src/runtime/frame-export.js`.
 
@@ -3509,8 +3490,7 @@ phase field. On reconfigure/close, accepted pending frames suppress their
 callbacks and increment `dropped` once before their records are released.
 
 Sources: Shade MCP `src/tools/browser/render.ts`; `src/harness/pixel-reader.ts` -
-`computeImageMetrics()`; `shaders/tests/test-harness.js` -
-WebGPU render wrapper; `shaders/src/runtime/sink.js`;
+`computeImageMetrics()`; `shaders/src/runtime/sink.js`;
 `shaders/src/runtime/frame-export.js`; backend frame-export adapters.
 
 <!-- SURFACE:PARITY -->
@@ -4603,11 +4583,8 @@ set and is not a plain object, a parameter or pass that is not a plain object
 `Object.prototype` key or `prototype`; `analyzeEffect` then returns
 `{ error }` with that message.
 Shader reads ignore split `.vert`/`.frag` files.
-The repository's harness exposes the complete live schema:
-`node shaders/tests/test-harness.js --describe <patterns>` (see below) returns
-every authored definition field per effect, imported live, plus an audit of
-what the Shade projection leaves out, with a corpus gate pinning that the
-projection never contradicts the live definition.
+For the complete definition, read the effect’s `definition.json` under
+`shaders/effects/<namespace>/<effect>/` after running `npm run prepare:effects`.
 
 Source: Shade MCP `src/tools/knowledge/analyze-effect.ts`;
 `src/formats/index.ts` - `loadEffectDefinition()`;
@@ -5504,9 +5481,8 @@ render(o0)
 `pattern` is a DSL `Identifier`, not the string literal `"checkerboard"`.
 `gridSize` is a numeric expression. `compileGraph()` registers nothing: with
 the checked-in effect registered first (`registerEffect()`, `registerOp()`,
-`registerStarterOps()` and `mergeIntoEnums()`, as
-`shaders/tests/test_contract_graph_shape.mjs` does), it expands this exact
-program to two expanded passes:
+`registerStarterOps()` and `mergeIntoEnums()`), it expands this program
+to two passes:
 
 ```json
 [

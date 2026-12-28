@@ -65,6 +65,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
+import { childPath, isRelativeName } from './script-files.mjs'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { feedMidiInputs, matchesTargetEffectPass, midiNoteOnMessages, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
@@ -80,6 +81,7 @@ const repoRoot = path.resolve(__dirname, '..', '..')
 const CONTENT_TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.obj': 'text/plain', '.wasm': 'application/wasm' }
 
 const BUNDLE_MOUNT = '/__bundles/'
+const isRemoteBundle = value => /^https?:/i.test(value)
 
 function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -212,7 +214,8 @@ export function serveCheckoutAndBundles(checkout, bundleRoot) {
  * core, manifest and effect bundles of a dist/ directory or published version.
  */
 export function bundleSources(base, bundles) {
-    const dist = !/^https?:/.test(bundles) && fs.existsSync(path.join(bundles, 'shaders', 'noisemaker-shaders-core.esm.js'))
+    base = base.replace(/\/+$/, '')
+    const dist = !isRemoteBundle(bundles) && fs.existsSync(path.join(bundles, 'shaders', 'noisemaker-shaders-core.esm.js'))
     const engineBase = dist ? `${base}/shaders` : base
     return { core: `${engineBase}/noisemaker-shaders-core.esm.js`, basePath: base, bundlePath: `${base}/effects` }
 }
@@ -689,6 +692,9 @@ export function parsePinCliArgs(argv = process.argv.slice(2)) {
         if (rawEntries.some(item => item.startsWith('-'))) {
             throw new Error(`--entries items must not start with a flag prefix\n${PIN_USAGE}`)
         }
+        if (!rawEntries.every(isRelativeName)) {
+            throw new Error(`--entries must name relative pin identifiers\n${PIN_USAGE}`)
+        }
         entries = [...new Set(rawEntries)]
     }
     const pinsDir = flags['--pins'] ?? null
@@ -793,7 +799,7 @@ async function main() {
     process.env.SHADE_PROJECT_ROOT = repoRoot
     const { acquireServer, releaseServer } = await import('../../vendor/shade-mcp/harness/index.js')
     // A bundle directory is served with the checkout from one origin.
-    const bundleServer = bundles !== null && !/^https?:/.test(bundles) ? await serveCheckoutAndBundles(repoRoot, path.resolve(bundles)) : null
+    const bundleServer = bundles !== null && !isRemoteBundle(bundles) ? await serveCheckoutAndBundles(repoRoot, path.resolve(bundles)) : null
     const baseUrl = bundleServer ? bundleServer.url : await acquireServer(undefined, repoRoot, effectsDir)
     let browser
 
@@ -808,7 +814,7 @@ async function main() {
         })
         let sources = null
         if (bundles !== null) {
-            sources = bundleSources(bundleServer ? `${bundleServer.url}${BUNDLE_MOUNT.slice(0, -1)}` : bundles.replace(/\/+$/, ''), bundles)
+            sources = bundleSources(bundleServer ? `${bundleServer.url}${BUNDLE_MOUNT}` : bundles, bundles)
             console.log(`Rendering from the bundles at ${bundles}`)
         }
         // The pin of a case: its frame on each backend this run renders.
@@ -848,7 +854,7 @@ async function main() {
         if (batch) {
             // Every case in this one browser, each on a page of its own.
             const ok = await checkPinBatch(entries, verify, async name => {
-                const file = path.join(pinsDir, `${name}.pin.json`)
+                const file = childPath(pinsDir, `${name}.pin.json`)
                 if (!fs.existsSync(file)) throw new Error(`it has no pin (${path.relative(repoRoot, file)})`)
                 const failures = pinChanges(await renderPin(prepareCase(caseFile, name, casePath)), file)
                 if (failures.length) throw new Error(`PIXEL PIN FAILED: ${failures.join('; ')}`)

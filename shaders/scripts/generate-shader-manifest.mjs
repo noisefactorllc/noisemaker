@@ -5,7 +5,8 @@
  * definition.json as from its legacy definition.js.
  */
 
-import { readdirSync, readFileSync, realpathSync, writeFileSync, statSync } from 'fs';
+import { childPath } from './script-files.mjs';
+import { readdirSync, readFileSync, realpathSync, writeFileSync, lstatSync } from 'fs';
 import { resolve, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { assertNativeCatalogIfRetired, baselineExportShapes, readCatalogMetadata } from '../../scripts/lib/portable-catalog.mjs';
@@ -72,7 +73,7 @@ const text = value => (typeof value === 'string' && value.trim() ? value : null)
 
 function isDirectory(targetPath) {
     try {
-        return statSync(targetPath).isDirectory();
+        return lstatSync(targetPath).isDirectory();
     } catch {
         return false;
     }
@@ -80,7 +81,7 @@ function isDirectory(targetPath) {
 
 function isRegularFile(targetPath) {
     try {
-        return statSync(targetPath).isFile();
+        return lstatSync(targetPath).isFile();
     } catch {
         return false;
     }
@@ -188,15 +189,15 @@ export async function buildManifest(effectsRoot = EFFECTS_ROOT, options = {}) {
     ];
 
     for (const namespace of namespaces) {
-        const nsDir = join(effectsRoot, namespace);
+        const nsDir = childPath(effectsRoot, namespace);
         if (!isDirectory(nsDir)) continue;
 
         const entries = readdirSync(nsDir).sort();
         for (const entry of entries) {
-            const effectDir = join(nsDir, entry);
+            const effectDir = childPath(nsDir, entry);
             if (!isDirectory(effectDir)) continue;
-            const defJsPath = join(effectDir, 'definition.js');
-            const defJsonPath = join(effectDir, 'definition.json');
+            const defJsPath = childPath(effectDir, 'definition.js');
+            const defJsonPath = childPath(effectDir, 'definition.json');
             const hasDefJs = isRegularFile(defJsPath);
             const hasDefJson = isRegularFile(defJsonPath);
             if (!hasDefJs && !hasDefJson) continue;

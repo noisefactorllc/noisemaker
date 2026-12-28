@@ -15,6 +15,7 @@
  *                                                           fails when it differs
  */
 import fs from 'node:fs'
+import { generatedText } from './script-files.mjs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -32,6 +33,7 @@ const MODULES = Object.freeze([
 
 /** The shader text without comment lines, blank lines and indentation. */
 export function stripShaderComments(text, name) {
+    if (typeof text !== 'string') throw new TypeError('Shader text must be a string')
     const lines = text.split('\n').map(line => line.trim()).filter(line => line !== '' && !line.startsWith('//'))
     const body = `${lines.join('\n')}\n`
     if (/\/\/|\/\*|`|\\|\$\{/.test(body)) {
@@ -55,10 +57,21 @@ export function renderLightKernel(sharedDir = SHARED_DIR) {
 /** Write the module where it differs from the shared shaders, whole or not at all. */
 export function writeLightKernel(sharedDir = SHARED_DIR, target = KERNEL_PATH) {
     const text = renderLightKernel(sharedDir)
-    if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === text) return
+    if (generatedText(target) === text) return
+    fs.mkdirSync(path.dirname(target), { recursive: true })
     const next = `${target}.${process.pid}`
-    fs.writeFileSync(next, text)
-    fs.renameSync(next, target)
+    const fd = fs.openSync(next, 'wx')
+    try {
+        try {
+            fs.writeFileSync(fd, text)
+        } finally {
+            fs.closeSync(fd)
+        }
+        fs.renameSync(next, target)
+    } catch (error) {
+        fs.rmSync(next, { force: true })
+        throw error
+    }
 }
 
 function isDirectEntry() {
@@ -80,7 +93,7 @@ if (isDirectEntry()) {
     const shown = path.relative(repoRoot, KERNEL_PATH)
     if (args[0] === '--check') {
         const text = renderLightKernel()
-        const current = fs.existsSync(KERNEL_PATH) ? fs.readFileSync(KERNEL_PATH, 'utf8').replace(/\r\n/g, '\n') : null
+        const current = generatedText(KERNEL_PATH)
         if (current !== text) {
             console.error(`${shown} is stale: run npm run prepare:effects`)
             process.exit(1)

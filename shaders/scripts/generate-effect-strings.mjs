@@ -21,7 +21,8 @@
  *   @ns/<namespace>                     -> namespace label
  */
 
-import { readdirSync, readFileSync, realpathSync, writeFileSync, statSync } from 'fs'
+import { childPath } from './script-files.mjs'
+import { readdirSync, readFileSync, realpathSync, writeFileSync, lstatSync } from 'fs'
 import { resolve, dirname, join } from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 
@@ -72,7 +73,7 @@ function extractErrorMessage(err) {
 
 function isRegularFile(targetPath) {
     try {
-        return statSync(targetPath).isFile()
+        return lstatSync(targetPath).isFile()
     } catch {
         return false
     }
@@ -80,7 +81,7 @@ function isRegularFile(targetPath) {
 
 function isDirectory(targetPath) {
     try {
-        return statSync(targetPath).isDirectory()
+        return lstatSync(targetPath).isDirectory()
     } catch {
         return false
     }
@@ -122,15 +123,13 @@ function sortKeys(obj) {
     return sorted
 }
 
-async function loadEffect(effectDir) {
-    const defFile = join(effectDir, 'definition.js')
+async function loadEffect(defFile, jsonFile) {
     if (isRegularFile(defFile)) {
         const mod = await import(pathToFileURL(defFile).href)
         const exported = mod.default
         if (!exported) return null
         return (typeof exported === 'function') ? new exported() : exported
     }
-    const jsonFile = join(effectDir, 'definition.json')
     if (isRegularFile(jsonFile)) {
         const parsed = JSON.parse(readFileSync(jsonFile, 'utf8'))
         return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
@@ -169,19 +168,21 @@ export async function buildCatalog(effectsRoot = EFFECTS_ROOT) {
     const catalog = {}
 
     for (const namespace of NAMESPACES) {
-        const nsDir = join(effectsRoot, namespace)
+        const nsDir = childPath(effectsRoot, namespace)
         if (!isDirectory(nsDir)) continue
         defineOwn(catalog, `@ns/${namespace}`, camelToSpaceCase(namespace))
 
         for (const entry of readdirSync(nsDir).sort()) {
-            const effectDir = join(nsDir, entry)
+            const effectDir = childPath(nsDir, entry)
             if (!isDirectory(effectDir)) continue
-            if (!isRegularFile(join(effectDir, 'definition.js')) && !isRegularFile(join(effectDir, 'definition.json'))) continue
+            const defFile = childPath(effectDir, 'definition.js')
+            const jsonFile = childPath(effectDir, 'definition.json')
+            if (!isRegularFile(defFile) && !isRegularFile(jsonFile)) continue
 
             const effectId = `${namespace}/${entry}`
             let eff
             try {
-                eff = await loadEffect(effectDir)
+                eff = await loadEffect(defFile, jsonFile)
             } catch (err) {
                 const msg = extractErrorMessage(err).split('\n')[0]
                 console.error(`[strings] skipped ${effectId}: ${msg}`)

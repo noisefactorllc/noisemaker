@@ -314,7 +314,7 @@ export function readDocumentation(root = repoRoot) {
         if (!isRegularFile(full)) {
             throw new Error(`${file} must be a regular file`)
         }
-        return [file, fs.readFileSync(full, 'utf8')]
+        return [file, fs.readFileSync(full, 'utf8').replaceAll('\r\n', '\n')]
     }))
     const page = path.join(root, PAGE_FILE)
     let pageStat = null
@@ -327,7 +327,7 @@ export function readDocumentation(root = repoRoot) {
         if (!pageStat.isFile()) {
             throw new Error(`${PAGE_FILE} must be a regular file`)
         }
-        texts.set(PAGE_FILE, fs.readFileSync(page, 'utf8'))
+        texts.set(PAGE_FILE, fs.readFileSync(page, 'utf8').replaceAll('\r\n', '\n'))
     } else {
         texts.set(PAGE_FILE, '')
     }
