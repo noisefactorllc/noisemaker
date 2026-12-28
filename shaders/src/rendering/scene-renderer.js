@@ -811,9 +811,9 @@ export class SceneRenderer {
     if (!Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {
       throw new RangeError(`SceneRenderer resize dimensions must be positive safe integers, got ${formatDiagnosticValue(width)}x${formatDiagnosticValue(height)}`)
     }
+    this._resizeTargets(width, height)
     this._width = width
     this._height = height
-    this._resizeTargets(width, height)
   }
 
   _resizeTargets(width, height) {
