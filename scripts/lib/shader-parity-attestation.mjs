@@ -744,7 +744,8 @@ function sampledTextureBindings(source) {
     return bindings
 }
 
-export function validateWgslTextureBindings(repoRoot, effectId, effect, effectsRoot = null) {
+export function validateWgslTextureBindings(repoRoot, effectId, definition, effectsRoot = null) {
+    const effect = typeof definition === 'function' ? new definition() : definition
     const dir = effectDirectory(repoRoot, effectId, effectsRoot)
     const errors = []
 

@@ -59,15 +59,20 @@ test('parity wrappers use verified external definitions and stable source names'
     }
 })
 
-test('texture validation reads bindings after a carriage return', t => {
+test('texture validation reads class and instance bindings after a carriage return', t => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'texture-bindings-'))
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
     const dir = path.join(tmp, 'shaders', 'effects', 'filter', 'blur', 'wgsl')
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'blur.wgsl'), '// inputs\r@group(0) @binding(1) var source: texture_2d<f32>;')
-    const errors = validateWgslTextureBindings(tmp, 'filter/blur', { passes: [{ program: 'blur' }] })
-    assert.equal(errors.length, 1)
-    assert.match(errors[0], /texture source/)
+    class Blur {
+        passes = [{ program: 'blur' }]
+    }
+    for (const definition of [new Blur(), Blur]) {
+        const errors = validateWgslTextureBindings(tmp, 'filter/blur', definition)
+        assert.equal(errors.length, 1)
+        assert.match(errors[0], /texture source/)
+    }
 })
 
 test('texture validation handles either attribute order and restricts programs to the shader directory', t => {
