@@ -108,6 +108,38 @@ test('drawWormOverlay preserves receiver binding for ES6 class-instance host and
     assert.ok(ctx.cancelChecks >= 1)
 })
 
+test('computeProgramOverlap follows reachable branches and joins their surface writes', () => {
+    const getEffect = name => name === 'blocked' ? { tiling: 'none' } : { tiling: 'overlap', samplingRadius: { px: Number(name) } }
+    const write = (op, input) => ({ chain: [{ temp: 0, op, args: input ? { tex: input } : {} }], write: 'o0' })
+    const overlap = (branch, ...rest) => computeProgramOverlap({ plans: [write('2'), branch, ...rest], render: 'o0' }, { getEffect })
+    const branch = {
+        type: 'Branch', cond: false, then: [write('blocked')],
+        elif: [{ cond: true, then: [write('5', 'o0')] }], else: [write('blocked')],
+    }
+    assert.equal(overlap(branch).overlap, 7)
+    assert.equal(overlap({ ...branch, cond: true }).canTile, false)
+    assert.equal(overlap({ ...branch, elif: [] }).canTile, false)
+    const dynamic = {
+        type: 'Branch', cond: { fn() { throw new Error('cannot sample live state') } },
+        then: [branch], else: [write('3', 'o0')],
+    }
+    assert.equal(overlap(dynamic, write('1', 'o0')).overlap, 8)
+    assert.equal(overlap({ ...dynamic, else: [write('blocked')] }).canTile, false)
+    assert.equal(overlap({ ...dynamic, else: [write('blocked')] }, write('4')).overlap, 4)
+    assert.equal(overlap({ ...dynamic, then: [write('1')], else: [] }).overlap, 2)
+})
+
+test('computeProgramOverlap propagates missing branch writes only to dependent outputs', () => {
+    const write = (target, tex) => ({ chain: [{ temp: 1, op: 'source', args: { tex } }], write: target })
+    const conditional = { type: 'Branch', cond: {}, then: [write('o0')], elif: [], else: [] }
+    const plans = [conditional, write('o1', 'o0'), write('o2')]
+    const options = { getEffect: () => ({ tiling: 'exact' }) }
+    assert.equal(computeProgramOverlap({ plans, render: 'o1' }, options).canTile, false)
+    assert.equal(computeProgramOverlap({ plans, render: 'o2' }, options).canTile, true)
+    conditional.else = [write('o0')]
+    assert.equal(computeProgramOverlap({ plans, render: 'o1' }, options).canTile, true)
+})
+
 test('computeProgramOverlap ignores Array plans, inherited plan.chain, and Array steps', () => {
     const arrayPlan = Object.assign([], { chain: [{ temp: 0, op: 'synth.unknown', args: {} }] })
     const resArrayPlan = computeProgramOverlap({ plans: [arrayPlan] })

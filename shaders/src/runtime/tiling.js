@@ -402,17 +402,13 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
     const blockers = []
     const stepRadii = {}
 
-    const surfaceRadius = new Map()
-    const surfaceBlockers = new Map()
     const planTailRadii = []
     const planTailBlockers = []
-    let activeSceneCount = 0
 
-    for (let planIndex = 0; planIndex < plans.length; planIndex++) {
-        if (!Object.hasOwn(plans, planIndex)) continue
-        const plan = plans[planIndex]
+    function visitChain(plan, planIndex, state) {
+        const { surfaceRadius, surfaceBlockers } = state
         const chain = ownProp(plan, 'chain')
-        if (!isRecord(plan) || !Array.isArray(chain)) continue
+        if (!Array.isArray(chain)) return
         const tempRadius = new Map()
         const tempBlockers = new Map()
 
@@ -531,8 +527,8 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                 let maxUpstream = baseUpstream
                 const stepOp = step.op || '_scene.scene'
 
-                activeSceneCount += 1
-                if (activeSceneCount > 1) {
+                state.scenes += 1
+                if (state.scenes > 1) {
                     const dupBlocker = {
                         step: temp ?? null,
                         op: stepOp,
@@ -746,6 +742,73 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             }
         }
     }
+
+    // Each reachable arm starts with the same inputs. A dynamic condition
+    // needs enough overlap for any arm, without running the host's function.
+    function visitBranch(plan, planIndex, state) {
+        const arms = [plan]
+        const elif = ownProp(plan, 'elif')
+        if (Array.isArray(elif)) {
+            for (let i = 0; i < elif.length; i++) {
+                if (Object.hasOwn(elif, i) && isRecord(elif[i])) arms.push(elif[i])
+            }
+        }
+        arms.push({ cond: true, then: ownProp(plan, 'else') })
+        const paths = []
+        for (const arm of arms) {
+            const cond = ownProp(arm, 'cond')
+            if (cond === false) continue
+            const body = ownProp(arm, 'then')
+            if (cond === true && !paths.length) {
+                visitPlans(body, state, planIndex)
+                return
+            }
+            const path = {
+                surfaceRadius: new Map(state.surfaceRadius),
+                surfaceBlockers: new Map(state.surfaceBlockers),
+                scenes: state.scenes
+            }
+            visitPlans(body, path, planIndex)
+            paths.push(path)
+            if (cond === true) break
+        }
+        const targets = new Set()
+        for (const path of paths) {
+            state.scenes = Math.max(state.scenes, path.scenes)
+            for (const target of path.surfaceRadius.keys()) targets.add(target)
+        }
+        for (const target of targets) {
+            let radius = 0
+            const reasons = []
+            for (const path of paths) {
+                if (!path.surfaceRadius.has(target)) {
+                    addBlocker(reasons, { step: null, op: 'render', reason: `surface '${target}' is not written on every branch` })
+                    continue
+                }
+                radius = Math.max(radius, path.surfaceRadius.get(target))
+                for (const b of path.surfaceBlockers.get(target) || []) addBlocker(reasons, b)
+            }
+            state.surfaceRadius.set(target, radius)
+            state.surfaceBlockers.set(target, reasons)
+        }
+    }
+
+    const active = new Set()
+    function visitPlans(list, state, topIndex) {
+        if (!Array.isArray(list) || active.has(list)) return
+        active.add(list)
+        for (let i = 0; i < list.length; i++) {
+            if (!Object.hasOwn(list, i) || !isRecord(list[i])) continue
+            const plan = list[i]
+            if (ownProp(plan, 'type') === 'Branch') visitBranch(plan, topIndex ?? i, state)
+            else visitChain(plan, topIndex ?? i, state)
+        }
+        active.delete(list)
+    }
+
+    const surfaceRadius = new Map()
+    const surfaceBlockers = new Map()
+    visitPlans(plans, { surfaceRadius, surfaceBlockers, scenes: 0 })
 
     const renderKey = surfaceKeyForRef(ownProp(compiled, 'render'))
     let maxOverlap = 0
