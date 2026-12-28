@@ -64,7 +64,7 @@ function jsonEffects(effectsRoot) {
     return found.sort((a, b) => (a.effectId < b.effectId ? -1 : a.effectId > b.effectId ? 1 : 0))
 }
 
-const EFFECT_ID_PATTERN = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
+export const EFFECT_ID_PATTERN = /^[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/
 
 function isPlainRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -243,7 +243,7 @@ export function unheldMembers(module, exported, instance) {
  * declared starter, unless the Effect keeps every key of its config, and
  * unless the module holds nothing that its metadata does not (unheldMembers).
  */
-function stripInertDimKeys(declaration) {
+export function stripInertDimKeys(declaration) {
     const copy = JSON.parse(JSON.stringify(declaration))
     const scrub = (spec, dimensions) => {
         if (!isPlainRecord(spec)) return
@@ -262,10 +262,9 @@ function stripInertDimKeys(declaration) {
         for (const tex of Object.values(textures3d)) scrub(tex, ['width', 'height', 'depth'])
     }
     const passes = ownProp(copy, 'passes')
-    if (Array.isArray(passes)) {
-        for (let i = 0; i < passes.length; i++) {
-            if (!Object.hasOwn(passes, i)) continue
-            scrub(ownProp(passes[i], 'viewport'), ['width', 'height'])
+    if (Array.isArray(passes) || isPlainRecord(passes)) {
+        for (const pass of Object.values(passes)) {
+            scrub(ownProp(pass, 'viewport'), ['width', 'height'])
         }
     }
     return copy
@@ -446,7 +445,7 @@ async function main(argv) {
 }
 
 export function isDirectEntry(argv1 = process.argv[1]) {
-    if (typeof argv1 !== 'string' || !argv1) return false
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
     try {
         return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
     } catch {

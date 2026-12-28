@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { extractTarArchive } from './audit-portable-migration.mjs'
 import { computeDirectoryGitTreeId, hashGitBlobEntry, verifyEffectsTree } from './lib/effects-tree.mjs'
 import { baselineExportShapes } from './lib/portable-catalog.mjs'
-import { writeWrappers } from './migrate-portable-effects.mjs'
+import { EFFECT_ID_PATTERN, writeWrappers } from './migrate-portable-effects.mjs'
 import { KERNEL_PATH, LIGHT_KERNEL, writeLightKernel } from '../shaders/scripts/generate-light-kernel.mjs'
 import { buildManifest } from '../shaders/scripts/generate-shader-manifest.mjs'
 
@@ -34,10 +34,12 @@ export const inputs = [
 ]
 
 export function pinnedCommit(pin) {
-    if (typeof pin?.commit !== 'string' || !/^(?!0{40}$)[0-9a-f]{40}$/.test(pin.commit) || Object.keys(pin).length !== 1) {
+    const commit = pin && typeof pin === 'object' && !Array.isArray(pin) && Object.hasOwn(pin, 'commit')
+        ? pin.commit : undefined
+    if (typeof commit !== 'string' || !/^(?!0{40}$)[0-9a-f]{40}$/.test(commit) || Object.keys(pin).length !== 1) {
         throw new Error('hub.json must name a single full Hub commit')
     }
-    return pin.commit
+    return commit
 }
 
 function git(cwd, ...args) {
@@ -77,14 +79,16 @@ function extractInputs(repo, commit, stage, names = inputs) {
         return [name, entry]
     }))
     extractTarArchive(git(repo, 'archive', '--format=tar', commit, '--', ...names), stage)
-    for (const name of names) {
-        const file = path.join(stage, name)
-        const [mode, type, id] = objects.get(name)?.split(' ') ?? []
-        if (type === 'tree' && !path.extname(name)) {
-            verifyEffectsTree(file, id, { gitCwd: repo })
-        } else if (type !== 'blob' || !path.extname(name) || hashGitBlobEntry(file) !== `${mode} ${id}`) {
-            throw new Error(`Missing or mismatched Hub input: ${name}`)
-        }
+    for (const name of names) verifyHubInput(stage, name, objects.get(name), repo)
+}
+
+export function verifyHubInput(stage, name, entry, repo) {
+    const file = path.join(stage, name)
+    const [mode, type, id] = entry?.split(' ') ?? []
+    if (type === 'tree') {
+        verifyEffectsTree(file, id, { gitCwd: repo })
+    } else if (type !== 'blob' || hashGitBlobEntry(file) !== `${mode} ${id}`) {
+        throw new Error(`Missing or mismatched Hub input: ${name}`)
     }
 }
 
@@ -291,11 +295,20 @@ function checkParity(stage, temp, attest) {
     run('scripts/verify-shader-parity-attestations.mjs')
 }
 
-export async function prepareHubEffects(mode = null, ids = [], { parityDirectory, log = console.log } = {}) {
+export function validateCatalogCommand(mode, ids) {
     if (![null, '--check', '--parity', '--pins', '--attest', '--kernel'].includes(mode)) throw new Error('Unexpected catalog command')
-    if (mode === '--attest' ? !ids.length || ids.some(id => !/^\w+\/\w+$/.test(id)) : ids.length) {
+    if (!Array.isArray(ids) || (mode === '--attest' ? !ids.length : ids.length)) {
         throw new Error('Only --attest takes a list of catalog IDs')
     }
+    for (const id of ids) {
+        if (typeof id !== 'string' || id.startsWith('-') || !EFFECT_ID_PATTERN.test(id)) {
+            throw new Error('Invalid --attest catalog IDs')
+        }
+    }
+}
+
+export async function prepareHubEffects(mode = null, ids = [], { parityDirectory, log = console.log } = {}) {
+    validateCatalogCommand(mode, ids)
     const commit = pinnedCommit(JSON.parse(fs.readFileSync(path.join(root, 'hub.json'), 'utf8')))
     const tracked = git(root, 'ls-files', '--', ...inputs, LIGHT_KERNEL).toString().split('\n')[0]
     if (tracked) throw new Error(`Hub inputs must not be tracked by the engine. Remove ${tracked} from the index with git rm --cached`)
@@ -338,6 +351,15 @@ export async function prepareHubEffects(mode = null, ids = [], { parityDirectory
     }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+export function isDirectEntry(argv1 = process.argv[1]) {
+    if (typeof argv1 !== 'string' || !argv1 || argv1.includes('\0')) return false
+    try {
+        return fs.realpathSync(argv1) === fs.realpathSync(fileURLToPath(import.meta.url))
+    } catch {
+        return false
+    }
+}
+
+if (isDirectEntry()) {
     await prepareHubEffects(process.argv[2], process.argv.slice(3))
 }

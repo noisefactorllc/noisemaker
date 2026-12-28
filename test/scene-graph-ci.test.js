@@ -1043,6 +1043,48 @@ test('2.x jobs and development commands prepare the pinned Hub catalog before us
   assert.doesNotMatch(jobBlock(text, 'docs'), /cp shaders\/effects\/manifest\.json/)
 })
 
+test('Hub pins require a single own commit and attest accepts catalog hyphens', async () => {
+  const { pinnedCommit, validateCatalogCommand, isDirectEntry } = await import('../scripts/prepare-hub-effects.mjs')
+  const commit = 'a'.repeat(40)
+  assert.equal(pinnedCommit({ commit }), commit)
+  assert.throws(() => pinnedCommit(Object.assign([], { commit })), /single full Hub commit/)
+  assert.throws(() => pinnedCommit(Object.assign(Object.create({ commit }), { other: 1 })), /single full Hub commit/)
+  assert.doesNotThrow(() => validateCatalogCommand('--attest', ['filter-3d/foo-bar']))
+  for (const ids of [[], ['a/../b'], ['--a/b'], ['a/b\0'], ['a/b', null]]) {
+    assert.throws(() => validateCatalogCommand('--attest', ids), /catalog IDs/)
+  }
+  assert.equal(isDirectEntry('bad\0path'), false)
+  assert.equal(isDirectEntry(join(import.meta.dirname, '../scripts/prepare-hub-effects.mjs')), true)
+})
+
+test('Hub input verification follows the Git object type for extensionless blobs and dotted trees', async t => {
+  const { verifyHubInput } = await import('../scripts/prepare-hub-effects.mjs')
+  const { hashGitBlobEntry, computeDirectoryGitTreeId } = await import('../scripts/lib/effects-tree.mjs')
+  const stage = mkdtempSync(join(tmpdir(), 'hub-inputs-'))
+  t.after(() => rmSync(stage, { recursive: true, force: true }))
+  const folder = join(stage, 'data.v2')
+  mkdirSync(folder)
+  const file = join(folder, 'data')
+  writeFileSync(file, 'content')
+  const [mode, id] = hashGitBlobEntry(file).split(' ')
+  verifyHubInput(stage, 'data.v2/data', `${mode} blob ${id}`)
+  verifyHubInput(stage, 'data.v2', '040000 tree ' + computeDirectoryGitTreeId(folder).treeId)
+  writeFileSync(file, 'changed')
+  assert.throws(() => verifyHubInput(stage, 'data.v2/data', `${mode} blob ${id}`), /mismatched Hub input/)
+  assert.throws(() => verifyHubInput(stage, 'data.v2', undefined), /mismatched Hub input/)
+})
+
+test('Portable migration strips inert viewport keys on named passes as well as arrays', async () => {
+  const { stripInertDimKeys, isDirectEntry } = await import('../scripts/migrate-portable-effects.mjs')
+  const pass = { viewport: { width: { value: 2, inherit: true }, height: { inputOverride: true } } }
+  for (const passes of [{ draw: pass }, [pass]]) {
+    const converted = stripInertDimKeys({ passes })
+    assert.deepEqual(Object.values(converted.passes)[0].viewport, { width: { value: 2 }, height: {} })
+    assert.equal(pass.viewport.width.inherit, true)
+  }
+  assert.equal(isDirectEntry('bad\0path'), false)
+})
+
 test('Hub inputs reject a floating pin and generate wrappers only from Portable 2.x', async t => {
   const { pinnedCommit, generateCatalog } = await import('../scripts/prepare-hub-effects.mjs')
   for (const commit of [null, 'main', 'latest', 'abcd', '0'.repeat(40)]) {
