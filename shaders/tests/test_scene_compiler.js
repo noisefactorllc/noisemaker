@@ -2,6 +2,7 @@
 import assert from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { compile } from '../src/lang/index.js'
+import { unparse } from '../src/lang/unparser.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
 import { resolveDescriptorEnum } from '../src/lang/descriptorEnums.js'
@@ -9,6 +10,35 @@ import { compileProgramCamera, compileProgramCameraCall, compileScene, isAnimati
 
 function irFor(src) {
   return compileScene(compile(src))
+}
+
+// Material blending preserves the authored surface, binder and explicit defaults.
+{
+  const fixture = name => readFileSync(new URL('./fixtures/scene-composition/transparency-' + name + '.dsl', import.meta.url), 'utf8')
+  for (const name of ['alpha', 'add']) {
+    const compiled = compile(fixture(name))
+    assert.deepStrictEqual(compiled.diagnostics, [])
+    const ir = compileScene(compiled)
+    const text = unparse(compiled)
+    const reopened = compile(text)
+    assert.strictEqual(unparse(reopened), text)
+    assert.deepStrictEqual(compileScene(reopened).materials, ir.materials)
+    const materials = Object.values(ir.materials)
+    if (name === 'alpha') {
+      assert.deepStrictEqual(materials.map(m => m.blend), [{ mode: 'alpha', opacity: 1 }, { mode: 'alpha', opacity: 0.5 }])
+    } else {
+      assert.strictEqual(materials[0].blend.mode, 'add')
+      assert.strictEqual(materials[0].albedoSurface, 'o1')
+      assert.match(text, /i\.pos/)
+    }
+  }
+  assert.throws(() => irFor(fixture('errors')), /one blend\(\).*line \d+ col \d+/)
+  for (const args of ['mode: "multiply"', 'opacity: -0.1', 'opacity: 1.1', 'extra: 1', '0.5']) {
+    assert.throws(() => irFor('search synth\nscene(mesh("box").material(solid().blend(' + args + '))).write(o0)'),
+      /at line 2 col [1-9]/)
+  }
+  assert.throws(() => irFor('search synth\nscene(mesh("box").blend()).write(o0)'), /Unknown link.*line 2/)
+  assert.ok(compile('search synth\nblend().write(o0)').diagnostics.some(d => d.code === 'S001'))
 }
 
 // Every scene contributes its own previous-frame reads in program order.

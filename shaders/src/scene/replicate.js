@@ -45,6 +45,7 @@ function materialHasBinderSignal(mat) {
     hasBinderSignal(ownProp(mat, 'uvOffset')) ||
     hasBinderSignal(ownProp(pbr, 'metallic')) ||
     hasBinderSignal(ownProp(pbr, 'roughness')) ||
+    hasBinderSignal(ownProp(ownProp(mat, 'blend'), 'opacity')) ||
     hasBinderSignal(ownProp(mat, 'emission'))
 }
 
@@ -443,6 +444,8 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
       const roughness = resolveMaterialScalar(ownProp(pbr, 'roughness'), 1, env, context, 'roughness', 0, 1, compiling, phase, signalCache)
       const emission = resolveMaterialScalar(ownProp(material, 'emission'), 0, env, context, 'emission', 0, undefined, compiling, phase, signalCache)
       matFields = { baseColor, uvScale: [uvScale[0], uvScale[1]], uvOffset: [uvOffset[0], uvOffset[1]], metallic, roughness, emission }
+      const blend = ownProp(material, 'blend')
+      if (blend) matFields.opacity = resolveMaterialScalar(ownProp(blend, 'opacity'), 1, env, context, 'opacity', 0, 1, compiling, phase, signalCache)
     }
     if (boundScale) continue
     const negativeDeterminant = bound
@@ -460,6 +463,7 @@ function expandLeaf(leaf, scratch, keys, records, phase = 0) {
         record.metallic = matFields.metallic
         record.roughness = matFields.roughness
         record.emission = matFields.emission
+        if (matFields.opacity !== undefined) record.opacity = matFields.opacity
       }
     }
   }

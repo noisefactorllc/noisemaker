@@ -122,6 +122,22 @@ const FEATURE_SPECS = Object.freeze({
             'Universal kits consuming scene DSL / deferred renderer: forward `gi` IR; no Portable v2 schema expansion (scene-only experimental feature under `scene.gi`).'
         ]
     },
+    transparency: {
+        stabilityId: 'scene.transparency',
+        sceneCalls: ['blend'],
+        grammar: ['MaterialBlend'],
+        nodeTypes: [],
+        modules: ['rendering/forward-shaders.js'],
+        fixtures: ['transparency-alpha.dsl', 'transparency-add.dsl'],
+        invalidFixtures: ['transparency-errors.dsl'],
+        portAdaptations: [
+            'Scene materials: retain alpha or additive blending and bound opacity on meshes and copies.',
+            'Draw in scene order after reflections and before tone mapping. Test against opaque depth without writing it.'
+        ],
+        kitAdaptations: [
+            'Preserve the blend term on solid and surface materials in scene DSL. No Portable v2 schema change.'
+        ]
+    },
     shadow: {
         stabilityId: 'scene.shadow',
         sceneCalls: [],
@@ -415,6 +431,13 @@ export function runSceneCompositionSurfaceCheck(args) {
                     templateCount: meshes.length,
                     instanceCount: budget.totalInstances
                 })
+                continue
+            }
+            if (name === 'transparency') {
+                const modes = Object.values(ir.materials).filter(m => m.blend).map(m => m.blend.mode)
+                const expected = fixture === 'transparency-add.dsl' ? 'add' : 'alpha'
+                if (!modes.includes(expected)) errors.push(`Fixture ${fixture} lost its ${expected} blend`)
+                fixtureResults.push({ fixture, modes })
                 continue
             }
             if (name === 'gi' && !ir.gi) errors.push(`Fixture ${fixture} lost its gi()`)

@@ -24,6 +24,7 @@ export const FEATURE_DETAILS = Object.freeze({
     'scene.fog': feature('experimental', false),
     'scene.gi': feature('experimental', false),
     'scene.shadow': feature('experimental', false),
+    'scene.transparency': feature('experimental', false),
     'scene.hierarchy2': feature('experimental', false),
     'scene.bindings2': feature('experimental', false),
     'scene.signals': feature('experimental', false),
@@ -64,7 +65,8 @@ export const SURFACE = Object.freeze({
         solid: 'scene',
         surface: 'scene',
         pbr: 'scene',
-        emit: 'scene'
+        emit: 'scene',
+        blend: 'scene.transparency'
     }),
 
     // The value sources a scene accepts in place of a number.
@@ -88,6 +90,7 @@ export const SURFACE = Object.freeze({
         FogCall: 'scene.fog',
         GiCall: 'scene.gi',
         LightShadow: 'scene.shadow',
+        MaterialBlend: 'scene.transparency',
         SceneProjection: 'scene.hierarchy2',
         GroupView: 'scene.hierarchy2',
         ExtendedMeshPrimitive: 'scene.geometry2',
@@ -157,6 +160,7 @@ export const SURFACE = Object.freeze({
         'rendering/post-shaders.js': 'scene.deferred',
         'rendering/scene-compiler.js': 'scene',
         'rendering/scene-renderer.js': 'scene.deferred',
+        'rendering/forward-shaders.js': 'scene.transparency',
         'rendering/shadow-fit.js': 'scene.shadow',
         'rendering/shadow-renderer.js': 'scene.shadow',
         'rendering/shadow-shaders.js': 'scene.shadow',

@@ -26,6 +26,7 @@ export const SCENE_BINDING_RANGES = Object.freeze({
         uvOffset: range(-16, 16),
         metallic: range(0, 1),
         roughness: range(0, 1),
+        opacity: range(0, 1),
         emission: range(0, 16)
     }),
     environment: Object.freeze({

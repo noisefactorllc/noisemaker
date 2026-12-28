@@ -286,6 +286,11 @@ export function collectBindings(tree) {
                     max: 1
                 }, now)
             }
+            if (Object.hasOwn(mat, 'blend')) {
+                hoistScalar(bindings, mat.blend, 'opacity', SCENE_BINDING_RANGES.material.opacity, {
+                    kind: 'scalar', scope: matKey, field: 'blend.opacity', min: 0, max: 1
+                }, now)
+            }
             hoistScalar(bindings, mat, 'emission', SCENE_BINDING_RANGES.material.emission, {
                 kind: 'scalar',
                 scope: matKey,

@@ -176,12 +176,14 @@ export class SceneTree {
         const uvScale = ownProp(mat, 'uvScale')
         const uvOffset = ownProp(mat, 'uvOffset')
         const pbr = ownProp(mat, 'pbr')
+        const blend = ownProp(mat, 'blend')
         clonedMaterials[k] = {
           ...safeMat,
           ...(Array.isArray(baseColor) && { baseColor: cloneOwnArray(baseColor) }),
           ...(Array.isArray(uvScale) && { uvScale: cloneOwnArray(uvScale) }),
           ...(Array.isArray(uvOffset) && { uvOffset: cloneOwnArray(uvOffset) }),
-          ...(isPlainRecord(pbr) && { pbr: cloneSafeShallowObject(pbr) })
+          ...(isPlainRecord(pbr) && { pbr: cloneSafeShallowObject(pbr) }),
+          ...(isPlainRecord(blend) && { blend: cloneSafeShallowObject(blend) })
         }
       }
       tree.materials = clonedMaterials

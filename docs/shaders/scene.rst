@@ -190,7 +190,8 @@ Structure
    NodeLink       ::= MaterialCall | 'reflector' '(' ')'
    MaterialCall   ::= 'material' '(' MaterialSpec ')'
    MaterialSpec   ::= ( 'solid' | 'surface' ) '(' ArgList? ')' ( '.' MaterialTerm )*
-   MaterialTerm   ::= 'pbr' '(' ArgList? ')' | 'emit' '(' ArgList? ')'
+   MaterialTerm   ::= 'pbr' '(' ArgList? ')' | 'emit' '(' ArgList? ')' | MaterialBlend
+   MaterialBlend  ::= 'blend' '(' ArgList? ')'
 
 Only one ``scene()`` is permitted per program. Scene children are positional
 arguments; settings are keyword arguments, and the two may be interleaved.
@@ -445,6 +446,34 @@ Only a directional light with ``shadow: true`` is blocked by what stands in its
 way. Under every other light a mesh does not darken the floor beneath it, and
 one object does not shade another. Contact darkening then comes from
 screen-space ambient occlusion on the ambient terms only.
+
+.. _shader-scene-transparency:
+
+Transparent meshes
+^^^^^^^^^^^^^^^^^^
+
+.. stability:begin scene.transparency
+
+.. stability:end scene.transparency
+
+.. code-block:: none
+
+   scene(
+     mesh("box"),
+     mesh("plane", pos: [0, 0, 1]).material(solid(color: [0, 1, 0]).blend(opacity: 0.5)),
+     mesh("sphere").material(surface(o1).blend(mode: "add", opacity: 0.35))
+   ).write(o0)
+
+Append ``.blend()`` once to a ``solid()`` or ``surface()`` material. The default
+``mode: "alpha"`` mixes the mesh colour over the existing image. Use
+``mode: "add"`` to add the colour scaled by opacity. Opacity defaults to 1
+and accepts a number from 0 to 1 or a live binding, including an iterator's
+``i.pos``.
+
+Draw distant transparent meshes first. They draw in scene order after
+reflections, with fog and without deferred lighting. Opaque surfaces hide
+fragments behind them. Blended meshes leave depth unchanged and stay out
+of shadows, indirect lighting, mirrors and reflection probes.
 
 .. _shader-scene-shadow:
 

@@ -735,6 +735,9 @@ export function planInstancedBatches(entries, options = {}) {
     const nodeRoughness = ownProp(material, 'roughness') ?? 1
     const nodeEmission = ownProp(material, 'emission') ?? 0
     const nodeAlbedoSurface = ownProp(material, 'albedoSurface')
+    const blend = ownProp(material, 'blend')
+    let previousRun = null
+    let runStart = 0
     const nodeNestingDepth = ownProp(node, 'instanceNestingDepth')
     const reflectorMode = ownProp(node, 'planarReflection') ? 'reflector' : 'mesh'
     const reflectorClipMode = `${reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
@@ -818,11 +821,21 @@ export function planInstancedBatches(entries, options = {}) {
       const strictBaseCull = recordCullOverride ?? 'back'
       const strictEffectiveCull = negativeDeterminant ? flipCullMode(strictBaseCull) : strictBaseCull
 
-      const groupKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${reflectorMode}\0${recordCullOverride ?? ''}`
+      let groupKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${reflectorMode}\0${recordCullOverride ?? ''}`
       const activeBatchKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${cullForDraw}\0${reflectorClipMode}`
       const strictBatchKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${strictEffectiveCull}\0${reflectorClipMode}`
 
-      activeBatchKeys.add(activeBatchKey)
+      // Only consecutive copies with identical state can share a forward
+      // draw. Grouping by winding or geometry across a gap changes the image.
+      let opacity
+      if (blend) {
+        opacity = readBoundedScalar(ownProp(record, 'opacity'), blend.opacity, 0, 1, 'opacity', node.id, indexPath)
+        const run = `${groupKey}:${negativeDeterminant}:${opacity}`
+        if (run !== previousRun) runStart = k
+        previousRun = run
+        groupKey += `\0forward:${e}:${runStart}`
+      }
+      activeBatchKeys.add(blend ? groupKey : activeBatchKey)
       strictCullBatchKeys.add(strictBatchKey)
       const effectiveKeyCount = Math.max(activeBatchKeys.size, strictCullBatchKeys.size)
       if (effectiveKeyCount > MAX_INSTANCED_BATCH_KEYS) {
@@ -837,6 +850,7 @@ export function planInstancedBatches(entries, options = {}) {
       if (!group) {
         group = {
           groupKey,
+          ...(blend && { forward: { node, opacity } }),
           handle,
           materialShader,
           albedoSurface,
@@ -916,6 +930,7 @@ export function planInstancedBatches(entries, options = {}) {
   const packedGroups = []
   for (const group of groups.values()) {
     packedGroups.push({
+      ...(group.forward && { forward: group.forward }),
       handle: group.handle,
       materialShader: group.materialShader,
       albedoSurface: group.albedoSurface,
@@ -962,6 +977,7 @@ export function instancedDraws(groups, baseCullMode, clipEnabled) {
     for (let done = 0; done < count; done += MAX_INSTANCES_PER_DRAW) {
       draws.push({
         batchKey,
+        ...(group.forward && { forward: group.forward }),
         handle: group.handle,
         program: group.materialShader,
         albedoSurface: group.albedoSurface,

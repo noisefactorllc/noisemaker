@@ -26,7 +26,7 @@ The scene vocabulary
 
 ``scene()`` adds a third dimension to the Polymorphic DSL. A scene program describes a camera, lights, and a hierarchy of meshes and volumes with PBR materials.
 
-Current limits: One ``scene()`` per program, one ``environment()``. An outermost array or object literal may read at most 4096 syntax nodes from ``let`` values, including stored call arguments and repeated written and resolved array elements. Nested literals share the count; separate outer literals have separate counts. Above the limit the literal stays as written; only scene consumption raises ``Array too large for scene(): the lets it names hold more than 4096 nodes at line N col M``. Primitives only; no loaded models inside ``scene()``. A program re-emitted from its parsed form comes back with the whole ``scene()`` on one line and its interior comments removed.
+Current limits: One ``scene()`` per program, one ``environment()``. An outermost array or object literal may read at most 4096 syntax nodes from ``let`` values, including stored call arguments and repeated written and resolved array elements. Nested literals share the count; separate outer literals have separate counts. Above the limit the literal stays as written; only scene consumption raises ``Array too large for scene(): the lets it names hold more than 4096 nodes at line N col M``. Loaded models use the mesh slots ``mesh0`` through ``mesh7``. A program re-emitted from its parsed form comes back with the whole ``scene()`` on one line and its interior comments removed.
 
 See :ref:`The scene vocabulary <shader-scene>`.
 
@@ -73,6 +73,17 @@ Cast shadows
 Current limits: At most two shadowed lights, directional only; ``shadow`` is a written ``true`` or ``false``; one map of 2048 by 2048 texels for each light, fitted to the scene.
 
 See :ref:`Cast shadows <shader-scene-shadow>`.
+
+Transparent meshes
+------------------
+
+``scene.transparency``
+
+A mesh with a ``.blend()`` material mixes or adds its colour over the lit scene before tone mapping. Opacity accepts live bindings.
+
+Current limits: Blended meshes draw in scene order. They cannot be reflectors and do not contribute to shadows, indirect light or reflection captures.
+
+See :ref:`Transparent meshes <shader-scene-transparency>`.
 
 Orthographic and parented cameras and lights
 --------------------------------------------

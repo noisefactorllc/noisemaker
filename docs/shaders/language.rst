@@ -81,7 +81,8 @@ Grammar
    NodeLink       ::= MaterialCall | 'reflector' '(' ')'
    MaterialCall   ::= 'material' '(' MaterialSpec ')'
    MaterialSpec   ::= ( 'solid' | 'surface' ) '(' ArgList? ')' ( '.' MaterialTerm )*
-   MaterialTerm   ::= ( 'pbr' | 'emit' ) '(' ArgList? ')'
+   MaterialTerm   ::= ( 'pbr' | 'emit' ) '(' ArgList? ')' | MaterialBlend
+   MaterialBlend  ::= 'blend' '(' ArgList? ')'  (experimental)
    Func           ::= '(' ')' '=>' Expr
    SurfaceRef     ::= OutputRef | SourceRef | VolRef | GeoRef | XyzRef | VelRef | RgbaRef | MeshRef
    OutputRef      ::= 'o' OutputDigit

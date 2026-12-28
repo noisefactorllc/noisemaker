@@ -200,6 +200,86 @@ test('geometry2 uploads complete outward triangles with matching normals, bounds
     meshes.dispose()
 })
 
+describe('Forward scene transparency', () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        test(lang + ' draws transparent surfaces and copies in order between reflections and present', async () => {
+            const backend = createMockBackend(lang)
+            if (lang === 'wgsl') backend.device = {}
+            backend.uploadDataTexture = id => backend.textures.set(id, {})
+            backend.executePass = pass => backend.passes.push(pass)
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 64)
+            const tree = SceneTree.fromIR(compileScene(compile(`search synth
+scene(
+  reflectionProbe: [0, 0, 0], reflectionProbeSize: 32,
+  fog(mode: "exp2", density: 0.15),
+  iterate(k: 2, mesh("sphere", pos: [k.index, 0, 0])),
+  mesh("plane").material(solid().blend(opacity: osc(type: saw))),
+  iterate(i: 3, mesh("box", pos: [i.index, 0, 0]).material(surface(o1).blend(mode: "add", opacity: i.pos))),
+  mesh("sphere").material(solid().blend())
+).write(o0)`)))
+            evaluateBindings(collectBindings(tree), 0.5)
+            await renderer.render(tree, { elapsed: 0.5 }, 'scene_color')
+            const passes = backend.passes
+            const forward = passes.filter(p => p.program.startsWith('scene_forward_'))
+            assert.deepEqual(forward.map(p => p.uniforms.u_opacity), [0.5, 0, 0.5, 1, 1])
+            assert.deepEqual(passes.slice(-6, -1), forward)
+            assert.equal(passes.at(-7).outputs.color, 'scene_reflect_color')
+            assert.equal(passes.at(-1).inputs.u_texture, 'scene_reflect_color')
+            for (const pass of forward) {
+                assert.equal(pass.uniforms.u_fogDensity, 0.15)
+                assert.equal(pass.clear, false)
+                assert.equal(pass.depthWrite, false)
+                assert.equal(pass.inputs.u_depth, 'scene_gbuf_depth')
+                assert.deepEqual(pass.outputs, { color: 'scene_reflect_color' })
+                assert.equal(pass.drawBuffers, 1)
+                assert.ok(backend.programs.has(pass.program))
+            }
+            assert.deepEqual(forward[0].blend, ['ONE', 'ONE_MINUS_SRC_ALPHA'])
+            assert.deepEqual(forward[1].blend, ['ONE', 'ONE'])
+            assert.equal(forward[1].inputs.u_albedoTexture, 'global_o1')
+            const opaque = passes.find(p => p.instanceCount === 2)
+            assert.ok(opaque.inputs.u_instanceData)
+            assert.notEqual(opaque.inputs.u_instanceData, forward[1].inputs.u_instanceData)
+            assert.ok(passes.slice(0, -6).every(p => !p.inputs?.u_albedoTexture?.endsWith('_o1')))
+            renderer.dispose()
+            assert.equal(backend.textures.size, 0)
+            assert.equal(backend.programs.size, 0)
+        })
+    }
+
+    test('a transparent-only view clears opaque depth and loads the lit target', async () => {
+        const backend = createMockBackend()
+        const clears = []
+        backend.clearTexture = id => clears.push(id)
+        backend.executePass = pass => backend.passes.push(pass)
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(64, 64)
+        const tree = SceneTree.fromIR(compileScene(compile(
+            'search synth\nscene(reflections: 0, mesh("box").material(solid().blend())).write(o0)'
+        )))
+        await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+        assert.ok(clears.includes('scene_gbuf_depth'))
+        assert.deepEqual(backend.passes.at(-2).outputs, { color: 'scene_lit_color' })
+        assert.equal(backend.passes.at(-2).uniforms.u_opacity, 1)
+        assert.equal(backend.passes.at(-1).inputs.u_texture, 'scene_lit_color')
+        renderer.dispose()
+    })
+
+    test('WebGPU forward and depth-writing draws use separate pipelines', () => {
+        const backend = Object.create(WebGPUBackend.prototype)
+        backend._makeRenderPipeline = (program, key, spec) => program.pipelineCache.set(key, spec)
+        const program = { pipelineCache: new Map(), vertexModule: {}, fragmentModule: {} }
+        const options = { format: 'rgba16float', cullMode: 'front', blend: ['ONE', 'ONE'] }
+        const opaque = backend.resolve3DRenderPipeline(program, options)
+        const forward = backend.resolve3DRenderPipeline(program, { ...options, depthWrite: false })
+        assert.equal(opaque.depthStencil.depthWriteEnabled, true)
+        assert.equal(forward.depthStencil, undefined)
+        assert.equal(forward.primitive.cullMode, 'front')
+        assert.equal(forward.fragment.targets[0].blend.color.dstFactor, 'one')
+    })
+})
+
 function createMockBackend(lang = 'glsl') {
     const textures = new Map()
     const cubeTextures = new Map()
@@ -1621,6 +1701,16 @@ describe('Scene instancing substrate resource contract', () => {
                 ),
                 RangeError
             )
+            backend.fbos.set('lit', {})
+            backend.ensureDepthBuffer = () => assert.fail('forward draw allocated depth')
+            gl.clear = () => assert.fail('forward draw cleared the target')
+            gl.enable = cap => assert.notEqual(cap, gl.DEPTH_TEST)
+            backend.executePass(
+                { id: 'scene_forward', program: INSTANCED_MESH_PROGRAM, drawMode: 'triangles', depthWrite: false,
+                    clear: false, count: 12, instanceCount: 4, outputs: { color: 'lit' } },
+                { scenePasses: true }
+            )
+            assert.equal(drawCalls[1].instanceCount, 4)
         }
 
         {
@@ -1657,6 +1747,22 @@ describe('Scene instancing substrate resource contract', () => {
                 ),
                 RangeError
             )
+            backend.getDepthTexture = () => assert.fail('forward draw allocated depth')
+            backend.resolve3DRenderPipeline = (_, opts) => {
+                assert.equal(opts.depthWrite, false)
+                return 'forward_pipeline'
+            }
+            backend.commandEncoder.beginRenderPass = descriptor => {
+                assert.equal(descriptor.depthStencilAttachment, undefined)
+                assert.equal(descriptor.colorAttachments[0].loadOp, 'load')
+                return passEncoder
+            }
+            backend.executeRenderPass(
+                { id: 'scene_forward', drawMode: 'triangles', depthWrite: false, clear: false,
+                    count: 12, instanceCount: 4, outputs: { color: 'c0' } },
+                {}, { scenePasses: true }
+            )
+            assert.equal(drawCalls[1].instanceCount, 4)
         }
     })
 })

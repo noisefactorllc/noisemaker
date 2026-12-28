@@ -58,10 +58,9 @@ one in GLSL and one in WGSL. The test compares the output of the two versions.
 Frame order
 -----------
 
-The scene renders **before** the 2D pipeline's own frame each tick. That
-ordering has one visible consequence: ``surface(oN)`` materials and
-``environment(oN)`` sample the surface's **previous-frame** content, because the
-pipeline has not yet written this frame's.
+A scene runs in program order. A ``surface(oN)`` material or
+``environment(oN)`` reads this frame's content when an earlier chain wrote
+that surface. Otherwise it reads the previous frame's content.
 
 Passes run in this order.
 
@@ -119,6 +118,10 @@ Passes run in this order.
      - ``scene_reflect_color``
      - ``reflections > 0``
    * - 10
+     - Forward mesh blending against opaque depth in scene order
+     - ``scene_reflect_color`` or ``scene_lit_color``
+     - A mesh uses :ref:`blend() <shader-scene-transparency>`
+   * - 11
      - Reinhard tonemap, exposure and gamma
      - ``scene_color``
      - always

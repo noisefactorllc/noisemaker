@@ -78,7 +78,8 @@ export const SCENE_CALL_KINDS = Object.freeze({
     solid: 'materialSpec',
     surface: 'materialSpec',
     pbr: 'materialTerm',
-    emit: 'materialTerm'
+    emit: 'materialTerm',
+    blend: 'materialTerm'
 })
 
 function sceneCallsOfKind(kind) {
@@ -141,6 +142,7 @@ const GI_MODE_SET = new Set(GI_MODES)
 const SOLID_KEYS = new Set(['color'])
 const PBR_KEYS = new Set(['metallic', 'roughness'])
 const EMIT_KEYS = new Set(['strength'])
+const BLEND_KEYS = new Set(['mode', 'opacity'])
 /**
  * volume() takes placement, the iso level and the marching mode. `threshold`
  * matches the range render3d's own uniform declares (0..1, default 0.5) so a
@@ -280,9 +282,8 @@ function located(node, fallback) {
 
 const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
 const RESERVED_BINDER_NAMES = new Set([
-    // Programs could name a binder gi before the call existed. gi.index and gi()
-    // cannot be confused, so they still can.
-    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi'),
+    // Preserve binder names that predate the corresponding calls.
+    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend'),
     ...Object.keys(SURFACE.sceneValues),
     'vec3', 'Math', 'time', 'true', 'false', 'null'
 ])
@@ -1199,6 +1200,19 @@ function resolveMaterialSpec(materialCall) {
                 min: 0,
                 max: 1
             })
+        } else if (link.name === 'blend') {
+            if (!sourceSeen) throw sceneError('blend() must follow solid() or surface()', link)
+            if (Object.hasOwn(material, 'blend')) throw sceneError('A material accepts only one blend()', link)
+            assertKeywordsOnly(link, BLEND_KEYS)
+            assertKnownKeywords(link, BLEND_KEYS)
+            const mode = kw(link, 'mode')
+            if (mode !== undefined && mode !== 'alpha' && mode !== 'add') {
+                throw sceneError('blend() mode must be "alpha" or "add"', located(link.kwargs?.mode, link))
+            }
+            material.blend = {
+                mode: mode ?? 'alpha',
+                opacity: bindableScalarKw(link, 'opacity', 1, SCENE_BINDING_RANGES.material.opacity)
+            }
         } else if (link.name === 'emit') {
             assertKeywordsOnly(link, EMIT_KEYS)
             assertKnownKeywords(link, EMIT_KEYS)
@@ -1588,6 +1602,9 @@ function walkNode(
         : undefined
     const material = ownMaterial ?? inheritedMaterial
     const reflectorLinks = links.filter(link => link.name === 'reflector')
+    if (material && materials[material].blend && (head.name === 'volume' || reflectorLinks.length)) {
+        throw sceneError('blend() requires a mesh without a reflector()', reflectorLinks[0] ?? head)
+    }
     if (reflectorLinks.length > 0 && replicationDepth > 0) {
         throw sceneError('reflector() is not allowed inside replicate()/iterate()', located(reflectorLinks[0], head))
     }

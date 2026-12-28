@@ -3072,17 +3072,21 @@ ${MEDIA_DISPLAY_P3_GLSL}
             const vpWidth = viewportTex?.width || gl.drawingBufferWidth
             const vpHeight = viewportTex?.height || gl.drawingBufferHeight
 
-            // Ensure FBO has depth buffer (null = default framebuffer, already has depth)
-            if (fbo) {
+            // Forward scene draws sample opaque depth in the fragment shader.
+            const useDepth = !(scenePass && effectivePass.depthWrite === false)
+            if (useDepth && fbo) {
                 this.ensureDepthBuffer(fbo, vpWidth, vpHeight)
                 // Initial depth allocation unbinds the framebuffer.
                 gl.bindFramebuffer(gl.FRAMEBUFFER, fbo)
             }
 
-            // Enable depth testing (closer fragments win)
-            gl.enable(gl.DEPTH_TEST)
-            gl.depthFunc(gl.LESS)
-            gl.depthMask(true)
+            if (useDepth) {
+                gl.enable(gl.DEPTH_TEST)
+                gl.depthFunc(gl.LESS)
+                gl.depthMask(true)
+            } else {
+                gl.disable(gl.DEPTH_TEST)
+            }
 
             // A scene pass states its cull mode. Mirrored cameras reverse
             // winding, and reflection passes request two-sided rasterization
@@ -3104,7 +3108,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
             // definition (e.g. render/meshRender) clears each time, the stable
             // behaviour, otherwise stale depth from prior frames breaks
             // occlusion.
-            if (!scenePass || effectivePass.clear !== false) {
+            if (useDepth && (!scenePass || effectivePass.clear !== false)) {
                 gl.clear(gl.DEPTH_BUFFER_BIT)
             }
 

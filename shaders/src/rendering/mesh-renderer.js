@@ -258,6 +258,16 @@ function vertexBounds({ positionData, vertexCount }) {
     : { middle: [0, 0, 0], half: [0, 0, 0] }
 }
 
+function initializeStream(stream, id) {
+  stream._instanceTextureId = id
+  stream._instanceCapacity = 0
+  stream._instanceBuffer = null
+  stream._instanceTextureUploaded = false
+  stream._instanceUploadPending = false
+  stream._lastInstanceCount = 0
+  return stream
+}
+
 export class MeshRenderer {
   constructor(backend) {
     this.backend = backend
@@ -270,12 +280,8 @@ export class MeshRenderer {
     this._meshIdCounter = 0
     /** The plan of the frame's copies, which its views share. */
     this._framePlan = null
-    this._instanceTextureId = DEFAULT_INSTANCE_TEXTURE_ID
-    this._instanceCapacity = 0
-    this._instanceBuffer = null
-    this._instanceTextureUploaded = false
-    this._instanceUploadPending = false
-    this._lastInstanceCount = 0
+    initializeStream(this, DEFAULT_INSTANCE_TEXTURE_ID)
+    this._forwardStream = null
     this.lastInstancingStats = null
   }
 
@@ -302,6 +308,7 @@ export class MeshRenderer {
         destroySafe(`global_${handle.meshId}_normals`)
         destroySafe(`global_${handle.meshId}_uvs`)
       }
+      if (this._forwardStream?._instanceTextureUploaded) destroySafe(this._forwardStream._instanceTextureId)
       if (this._instanceTextureUploaded) {
         destroySafe(this._instanceTextureId)
       }
@@ -312,6 +319,7 @@ export class MeshRenderer {
     this._passStates.clear()
     this._instancedPassStates.clear()
     this._variantStates.clear()
+    this._forwardStream = null
     this._instanceCapacity = 0
     this._instanceBuffer = null
     this._instanceTextureUploaded = false
@@ -585,6 +593,7 @@ export class MeshRenderer {
     const mat = (rawMaterial && typeof rawMaterial === 'object') ? rawMaterial : EMPTY_MATERIAL
     const pbr = mat.pbr || EMPTY_PBR
     return {
+      ...(ownProp(mat, 'blend') && { blend: mat.blend }),
       baseColor: finiteVector(mat.baseColor, 3, DEFAULT_COLOR),
       uvScale: finiteVector(mat.uvScale, 2, DEFAULT_UV_SCALE),
       uvOffset: finiteVector(mat.uvOffset, 2, DEFAULT_UV_OFFSET),
@@ -612,6 +621,7 @@ export class MeshRenderer {
   buildMeshPasses(meshNodes, materials, camera, width, height, opts = {}) {
     const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
     const passId = ownProp(safeOpts, 'passId') ?? SCENE_GBUFFER_PASS_ID
+    const forward = passId === 'scene_forward'
     const planeCoverage = ownProp(safeOpts, 'planeCoverage') !== false
     // Reused across frames. The caller consumes the list before asking for the
     // same variant again — each executePass runs synchronously inside the
@@ -734,6 +744,7 @@ export class MeshRenderer {
         uniforms.u_meshTexWidth = handle.texWidth
         setPlaneCoverage(state, node, camera, width, height, planeCoverage)
 
+        if (forward) pass.forwardIndex = i
         passes.push(pass)
       }
       return passes
@@ -745,6 +756,11 @@ export class MeshRenderer {
     // resources and scene state untouched.
     // Checking, inverting and packing the copies again for each view of a frame
     // cost more than drawing them.
+    // Both instance textures must survive until the frame is submitted.
+    const stream = forward
+      ? (this._forwardStream ??= initializeStream({}, this._instanceTextureId + '_forward'))
+      : this
+    const order = forward ? new Map(meshNodes.map((node, i) => [node, i])) : null
     const last = this._framePlan
     const cacheable = frame !== undefined && !Array.isArray(excludeNode?.instances)
     const planned = cacheable && last !== null && last.frame === frame &&
@@ -785,14 +801,14 @@ export class MeshRenderer {
         clipEnabled,
         viewCount,
         maxSubmittedVertices,
-        currentCapacity: this._instanceCapacity,
-        reusableBuffer: this._instanceBuffer,
-        previousCount: this._lastInstanceCount,
-        forceUpload: !this._instanceTextureUploaded
+        currentCapacity: stream._instanceCapacity,
+        reusableBuffer: stream._instanceBuffer,
+        previousCount: stream._lastInstanceCount,
+        forceUpload: !stream._instanceTextureUploaded
       })
       // Packing already changed the reusable buffer. If a mesh or instance
       // upload fails, the next plan can match that buffer but not the GPU.
-      if (instancedPlan.dirty) this._instanceUploadPending = true
+      if (instancedPlan.dirty) stream._instanceUploadPending = true
       this._framePlan = cacheable ? { frame, meshNodes, materials, emitters, plan: instancedPlan, preparedByKey } : null
     }
 
@@ -856,6 +872,7 @@ export class MeshRenderer {
       uniforms.u_meshTexWidth = handle.texWidth
       setPlaneCoverage(state, node, camera, width, height, planeCoverage)
 
+      if (forward) pass.forwardIndex = order.get(node)
       passes.push(pass)
     }
 
@@ -866,20 +883,20 @@ export class MeshRenderer {
         realHandleByKey.set(key, this._materializeGeometry(prepared))
       }
 
-      this._instanceBuffer = instancedPlan.packedData
-      this._instanceCapacity = instancedPlan.layout.capacity
-      this._lastInstanceCount = instancedPlan.totalInstances
+      stream._instanceBuffer = instancedPlan.packedData
+      stream._instanceCapacity = instancedPlan.layout.capacity
+      stream._lastInstanceCount = instancedPlan.totalInstances
 
-      if (this._instanceUploadPending || !this._instanceTextureUploaded) {
+      if (stream._instanceUploadPending || !stream._instanceTextureUploaded) {
         if (this.backend && typeof this.backend.uploadDataTexture === 'function') {
           this.backend.uploadDataTexture(
-            this._instanceTextureId,
+            stream._instanceTextureId,
             instancedPlan.packedData,
             instancedPlan.layout.width,
             instancedPlan.layout.height
           )
-          this._instanceTextureUploaded = true
-          this._instanceUploadPending = false
+          stream._instanceTextureUploaded = true
+          stream._instanceUploadPending = false
         }
       }
 
@@ -892,7 +909,7 @@ export class MeshRenderer {
         inputs.u_positions = `global_${handle.meshId}_positions`
         inputs.u_normals = `global_${handle.meshId}_normals`
         inputs.u_uvs = `global_${handle.meshId}_uvs`
-        inputs.u_instanceData = this._instanceTextureId
+        inputs.u_instanceData = stream._instanceTextureId
 
         let hasAlbedoTexture = 0
         if (draw.albedoSurface) {
@@ -904,6 +921,10 @@ export class MeshRenderer {
           delete inputs.u_albedoTexture
         }
 
+        if (forward) {
+          pass.forwardIndex = order.get(draw.forward.node)
+          uniforms.u_opacity = draw.forward.opacity
+        }
         pass.program = draw.program
         pass.cullMode = draw.cullMode
         pass.count = handle.vertexCount
@@ -927,7 +948,7 @@ export class MeshRenderer {
         drawCount: instancedPlan.draws.length,
         instanceCount: instancedPlan.totalInstances,
         batchKeyCount: instancedPlan.batchKeyCount,
-        textureId: this._instanceTextureId,
+        textureId: stream._instanceTextureId,
         textureWidth: instancedPlan.layout.width,
         textureHeight: instancedPlan.layout.height,
         textureBytes: instancedPlan.layout.byteLength,
@@ -938,6 +959,7 @@ export class MeshRenderer {
       this.lastInstancingStats = null
     }
 
+    if (forward) passes.sort((a, b) => a.forwardIndex - b.forwardIndex)
     return passes
   }
 }

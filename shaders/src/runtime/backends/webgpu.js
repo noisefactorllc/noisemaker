@@ -2379,7 +2379,7 @@ export class WebGPUBackend extends Backend {
             const formats = target.formats.map(format => this.resolveFormat(format))
             const options = { ...target, formats, format: formats[0] }
             if (formats.length > 1) return this.resolveMRTRenderPipeline(programInfo, options, id)
-            if (target.depth) return this.resolve3DRenderPipeline(programInfo, options, id)
+            if (target.depth || target.depthWrite === false) return this.resolve3DRenderPipeline(programInfo, options, id)
             return this.resolveRenderPipeline(programInfo, options, id)
         })
         const ready = await Promise.all(pending)
@@ -3403,10 +3403,11 @@ export class WebGPUBackend extends Backend {
         let depthTex = null
 
         if (is3DPass) {
-            // 3D mesh rendering: use depth buffer and back-face culling
-            depthTex = this.getDepthTexture(outputTex.width, outputTex.height)
+            const depthWrite = !(state?.scenePasses === true && pass.depthWrite === false)
+            if (depthWrite) depthTex = this.getDepthTexture(outputTex.width, outputTex.height)
 
             pipeline = this.resolve3DRenderPipeline(program, {
+                depthWrite,
                 blend: pass.blend,
                 format: resolvedFormat,
                 cullMode: pass.cullMode
@@ -3706,8 +3707,8 @@ export class WebGPUBackend extends Backend {
     /**
      * Get or create a render pipeline for 3D mesh rendering with depth test and back-face culling.
      */
-    resolve3DRenderPipeline(program, { blend, format, cullMode }, buildId) {
-        const key = `3d|${format || 'rgba16float'}|${blend ? JSON.stringify(blend) : 'noblend'}|${cullMode || 'back'}`
+    resolve3DRenderPipeline(program, { blend, format, cullMode, depthWrite = true }, buildId) {
+        const key = `${depthWrite ? '3d' : '3d-forward'}|${format || 'rgba16float'}|${blend ? JSON.stringify(blend) : 'noblend'}|${cullMode || 'back'}`
 
         if (!program.pipelineCache.has(key)) {
             this._makeRenderPipeline(program, key, {
@@ -3730,11 +3731,11 @@ export class WebGPUBackend extends Backend {
                     // WebGL2 enables culling, so 'back' stays the default.
                     ...resolveCullState(cullMode, 'back')
                 },
-                depthStencil: {
+                depthStencil: depthWrite ? {
                     format: 'depth24plus',
                     depthWriteEnabled: true,
                     depthCompare: 'less'
-                }
+                } : undefined
             }, buildId)
         }
 

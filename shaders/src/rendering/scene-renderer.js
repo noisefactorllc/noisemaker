@@ -4,6 +4,7 @@
 // and executing them via the existing WebGL2 backend. Never calls gl.* directly.
 
 import { depthFormat, GBufferConfig, geometryTargets } from './gbuffer.js'
+import { buildForwardMeshShaders, forwardBlendState } from './forward-shaders.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
 import {
   composeWorldMatrix, DEFAULT_MAX_SUBMITTED_VERTICES, determinant3x3,
@@ -355,6 +356,26 @@ function asksForProbe({ reflectionProbe: position, reflectionProbeSize }) {
   }
   return true
 }
+
+function partitionMeshes(nodes, materials) {
+  let split = null
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]
+    const material = node && Object.hasOwn(materials, node.materialId) && materials[node.materialId]
+    if (material && Object.hasOwn(material, 'blend') && material.blend) {
+      split ??= { opaque: nodes.slice(0, i), forward: [] }
+      split.forward.push(node)
+    } else if (split) {
+      split.opaque.push(node)
+    }
+  }
+  return split
+}
+
+function forwardId(instanced, surface, fog, mode) {
+  return `scene_forward_${mode}_${Number(instanced)}${Number(surface)}${Number(fog)}`
+}
+
 const HAS_INSTANCES = node => Boolean(node && Array.isArray(node.instances) && node.instances.length > 0)
 
 /**
@@ -898,6 +919,8 @@ export class SceneRenderer {
       }
       programs.install()
     }
+    const split = partitionMeshes(meshNodes, materials)
+    if (split) meshNodes = split.opaque
     const reflStrength = settings.reflections ?? 1
     const probeActive = reflStrength > 0 && this._prepareReflectionProbe(settings)
     if (probeActive) this._ensureReflectionProbeResources(this._resolvedProbeSize)
@@ -1055,7 +1078,8 @@ export class SceneRenderer {
         height,
         probeActive,
         gi,
-        shadows
+        shadows,
+        split?.forward
       )
       this.backend.endFrame()
     } catch (error) {
@@ -1079,7 +1103,7 @@ export class SceneRenderer {
    * is built once (in the constructor, or by the mesh and volume renderers)
    * and rewritten in place here.
    */
-  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive, gi = null, shadows = null) {
+  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive, gi = null, shadows = null, forward = null) {
     const reflStrength = settings.reflections ?? 1
     const aspect = width / height
     const reflector = reflStrength > 0
@@ -1373,6 +1397,29 @@ export class SceneRenderer {
     // the corresponding rectangle of a full-frame present of the same input.
     const present = this._presentPass
     present.inputs.u_texture = reflStrength > 0 ? 'scene_reflect_color' : 'scene_lit_color'
+    if (forward) {
+      const passes = this.meshRenderer.buildMeshPasses(forward, materials, camera, width, height, {
+        passId: 'scene_forward', planeCoverage: false, outputs: { color: present.inputs.u_texture }
+      })
+      for (const pass of passes) {
+        const { blend } = materials[forward[pass.forwardIndex].materialId]
+        const instanced = pass.instanceCount !== undefined
+        pass.program = forwardId(instanced, Boolean(pass.inputs.u_albedoTexture), Boolean(fog), blend.mode)
+        pass.drawBuffers = 1
+        pass.inputs.u_depth = 'scene_gbuf_depth'
+        pass.blend = forwardBlendState(blend.mode)
+        pass.depthWrite = false
+        pass.clear = false
+        if (!instanced) pass.uniforms.u_opacity = blend.opacity
+        pass.uniforms.u_extendedColor = frameState.globalUniforms.u_extendedColor
+        if (fog) {
+          for (const key of ['u_fogMode', 'u_fogDistanceMode', 'u_fogColor', 'u_fogNear', 'u_fogFar', 'u_fogDensity']) {
+            pass.uniforms[key] = lighting.pass.uniforms[key]
+          }
+        }
+      }
+      this.backend.executePasses(passes, frameState)
+    }
     present.outputs.color = target
     present.uniforms.u_exposure = settings.exposure ?? 1
     this.backend.executePass(present, frameState)
@@ -1559,6 +1606,8 @@ export class SceneRenderer {
   }
 
   _plan(tree, bindings, extended, cube, nodes, volumeNodes) {
+    const split = partitionMeshes(nodes, tree.materials || {})
+    if (split) nodes = split.opaque
     const volumes = volumeNodes.length > 0
     const lights = Array.isArray(tree.lights) ? tree.lights : []
     const count = Math.max(lights.length, 1)
@@ -1578,6 +1627,24 @@ export class SceneRenderer {
       ssao: (settings.ssao ?? 1) > 0 || driven(settings, 'ssao'),
       reflections
     })
+    if (split) {
+      const hasFog = Boolean(tree.fog)
+      for (const node of split.forward) {
+        const material = tree.materials[node.materialId]
+        const instanced = HAS_INSTANCES(node)
+        const hasSurface = Boolean(material.albedoSurface)
+        const blendMode = material.blend.mode
+        const id = forwardId(instanced, hasSurface, hasFog, blendMode)
+        if (this._basePrograms.has(id) || specs.has(id)) continue
+        const shader = buildForwardMeshShaders({ instanced, hasSurface, hasFog, blendMode })
+        specs.set(id, {
+          ...shader[this._shaderLang],
+          targets: ['back', 'front', 'none'].map(cullMode => ({
+            formats: ['rgba16f'], cullMode, blend: shader.blend, depthWrite: shader.depthWrite
+          }))
+        })
+      }
+    }
     const batch = { specs, accept: [], extend: [] }
     for (const id of specs.keys()) batch.accept.push(() => this._basePrograms.add(id))
     if (!shadowed && direct) this._planLighting(batch, count)
@@ -2323,7 +2390,8 @@ export class SceneRenderer {
     destroySafe(REFLECTION_PROBE_TEXTURE)
     destroySafe(REFLECTION_PROBE_FALLBACK)
     destroySafe(FILTERED_ENV_TEXTURE)
-    for (const id of SCENE_PROGRAM_IDS) {
+    const forwardPrograms = [...(this._basePrograms ?? [])].filter(id => id.startsWith('scene_forward_'))
+    for (const id of [...SCENE_PROGRAM_IDS, ...forwardPrograms]) {
       try {
         this._releaseProgram(id)
       } catch {
