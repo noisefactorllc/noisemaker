@@ -133,6 +133,46 @@ test('portable reloads use a complete backend and keep polls behind pending manu
     accept(3, 5)
     assert.deepEqual(await next, { ok: true })
     assert.equal(window.__portableCurrentBackend(), 'wgsl')
+
+    // Hold a file reload in its realm, then edit the same file again.
+    version++
+    await poll()
+    await advance()
+    assert.equal(frames.length, 5)
+    version++
+    await poll()
+    await advance()
+    // Settle every outstanding realm even when the supersession guard fails.
+    accept(4, 6)
+    if (frames[5]) accept(5, 7)
+    await advance()
+    assert.equal(frames.length, 6)
+    assert.ok(frames[4].removed)
+    assert.ok(!frames[5].removed)
+    assert.equal(window.__portablePipelineGeneration, 5)
+
+    // A slow read of the next edit must not be restarted by the same stamp.
+    const get = globalThis.fetch
+    let reads = 0
+    let release
+    const pending = new Promise(resolve => { release = resolve })
+    globalThis.fetch = async (url, options) => {
+        if (options?.method !== 'HEAD' && url.pathname.endsWith('/definition.json')) {
+            reads++
+            await pending
+        }
+        return get(url, options)
+    }
+    await poll()
+    version++
+    await poll()
+    await poll()
+    release()
+    await advance()
+    accept(6, 7 + reads)
+    await advance()
+    assert.equal(reads, 1)
+    assert.equal(window.__portablePipelineGeneration, 6)
 })
 
 test('readPackage normalizes non-slash directory URLs and ignores traversal program/capability names', async () => {

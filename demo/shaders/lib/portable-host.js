@@ -366,7 +366,8 @@ export function startPortableHost() {
     // been rebased against a HEAD response (see checkForChanges).
     let stamps = new Map()
     let headSeen = new Set()
-    let reloading = false
+    let manualLoads = 0
+    let readingPackage = false
     let polling = false
 
     function resolvePackageUrl(value) {
@@ -435,6 +436,7 @@ function loadLatest(requiredBackend) {
 
 async function loadRevision(revision, requiredBackend) {
     let read
+    readingPackage = true
     try {
         read = await readPackage(packageUrl)
     } catch (error) {
@@ -446,6 +448,8 @@ async function loadRevision(revision, requiredBackend) {
         const message = `Failed to load effect: ${errorText(error)}`
         setStatus(message, 'error')
         return { error: message }
+    } finally {
+        if (revision === latestRevision) readingPackage = false
     }
     if (revision !== latestRevision) return SUPERSEDED
     const { files } = read
@@ -552,16 +556,17 @@ if (typeof window.addEventListener === 'function') {
     })
 }
 
-// Manual loads and file changes share the same queue.
+// A manual selection waits for the latest file load. Keep polling out of
+// that queue until all pending selections have finished.
 let queue = Promise.resolve()
 function runLoad(prepare, requiredBackend) {
+    manualLoads++
     const run = queue.then(async () => {
-        reloading = true
         try {
             prepare?.()
             return await loadLatest(requiredBackend)
         } finally {
-            reloading = false
+            manualLoads--
         }
     })
     queue = run.catch(() => {})
@@ -569,8 +574,11 @@ function runLoad(prepare, requiredBackend) {
 }
 
 function reloadOnChange(statusMessage) {
-    if (reloading) return
-    runLoad(() => setStatus(statusMessage, 'success'))
+    if (manualLoads) return
+    setStatus(statusMessage, 'success')
+    // A file edit can supersede a pending file revision, even when its
+    // realm is still compiling. Manual selections still wait on this load.
+    queue = loadLatest().catch(() => {})
 }
 
 // A HEAD stamp that differs from the stored GET stamp is an edit, or a
@@ -580,7 +588,9 @@ async function stampDiffers(url, stored) {
 }
 
 async function checkForChanges() {
-    if (reloading || polling) return
+    // Poll the new stamps once the package is read, without waiting for
+    // its realm to start or finish compiling.
+    if (manualLoads || readingPackage || polling) return
     polling = true
     // The stamps of the revision read last. A newer read replaces the map;
     // this tick then writes only into the one it is reading.
