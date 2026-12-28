@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
+import { effectFileMap } from '../src/portable/workspace.js'
+import { loadPortablePackage } from '../src/portable/package.js'
 import { mergeIntoIsolatedEnumStore } from '../src/lang/enums.js'
 
 import {
@@ -52,6 +54,12 @@ test('cloneParamValue preserves typed values and cycles without sharing mutable 
     assert.ok(Number.isNaN(copy.items[1]))
     copy.data[0] = 9
     assert.equal(data[0], 3)
+})
+
+test('cloneParamValue keeps non-cloneable host parameters usable', () => {
+    for (const value of [{ callback() {} }, { handle: Symbol('handle') }]) {
+        assert.equal(cloneParamValue(value), value)
+    }
 })
 
 test('3D effect predicates return false without a volume output', () => {
@@ -472,6 +480,42 @@ function branchWorkspace(dsl) {
         composition: { dsl: 'search user\n' + dsl + '\nrender(o0)', effectIds: ['probe'] }
     }
 }
+
+test('renderer rejects a supplied v2 definition that differs from its package files', async () => {
+    const renderer = new CanvasRenderer()
+    const workspace = branchWorkspace('probe().write(o0)')
+    const files = effectFileMap(workspace.effects[0])
+    const { definition, shaders } = loadPortablePackage(files)
+    const store = renderer._createCompositionStore()
+    await assert.rejects(renderer._validateAndRegisterEffect(
+        { ...definition, name: 'Changed', shaders }, { files }, store, { instantiate: false }
+    ), error => error.diagnostics?.[0]?.code === 'definition-mismatch')
+    assert.equal(store.effects.size, 0)
+})
+
+test('string choices retain their string type on the original and sanitized keys', () => {
+    const renderer = new CanvasRenderer()
+    const result = renderer.registerEffectWithRuntime({
+        namespace: 'user', name: 'stringChoiceProbe',
+        instance: { func: 'stringChoiceProbe', globals: {
+            mode: { type: 'string', default: 'a', choices: { 'Mode A': 'a' } }
+        } }
+    })
+    const entries = Object.values(result.user.stringChoiceProbe.mode)
+    assert.equal(entries.length, 2)
+    for (const entry of entries) assert.deepEqual(entry, { type: 'String', value: 'a' })
+})
+
+test('uniform conversion parses vec2 and fills sparse vectors and invalid colors', () => {
+    const renderer = new CanvasRenderer()
+    assert.deepEqual(renderer.convertParameterForUniform(['1.5', '2'], { type: 'vec2' }), [1.5, 2])
+    const sparse = ['1', '2', '3']
+    delete sparse[1]
+    for (const type of ['vec3', 'color']) {
+        assert.deepEqual(renderer.convertParameterForUniform(sparse, { type }), [1, 0, 3])
+    }
+    assert.deepEqual(renderer.convertParameterForUniform('invalid', { type: 'color', default: '#f00' }), [1, 0, 0])
+})
 
 test('composition validation and registration accept backend and shader language names', async () => {
     const renderer = new CanvasRenderer()

@@ -50,6 +50,7 @@ import { normalizePortableDefinition } from '../portable/definition.js'
 import { defaultCapabilityRegistry } from '../portable/capabilities.js'
 import { abortPortableEffect, instantiatePortableEffect } from '../portable/instantiate.js'
 import { loadPortablePackage } from '../portable/package.js'
+import { sameDescriptor } from '../portable/descriptor.js'
 import { resolvePackageIncludes, scanIncludeDirectives } from '../portable/includes.js'
 import { checkComposition, compareEngineVersion, compositionDigest, effectFileMap, isImageBytes } from '../portable/workspace.js'
 import {
@@ -179,7 +180,13 @@ const CONTEXT_RECOVERY_LIMIT_MS = 120000
  * @returns {*} Cloned value
  */
 export function cloneParamValue(value) {
-    return value && typeof value === 'object' ? structuredClone(value) : value
+    if (!value || typeof value !== 'object') return value
+    try {
+        return structuredClone(value)
+    } catch {
+        // Host parameters may include handles or callbacks that cannot be copied.
+        return value
+    }
 }
 
 /**
@@ -404,6 +411,10 @@ function parseFloatSafely(value) {
     } catch {
         return NaN
     }
+}
+
+function parseVectorComponents(value, length) {
+    return Array.from({ length }, (_, i) => Object.hasOwn(value, i) ? parseFloatSafely(value[i]) : 0)
 }
 
 /**
@@ -3679,7 +3690,7 @@ export class CanvasRenderer {
         const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
         const fail = message => { throw new Error(`Portable effect: ${message}`) }
         if (!isRecord(definition)) fail('expected a definition object')
-        const rawIncludes = definition.includes
+        const supplied = definition
         // A version 2 package (with the format marker) is read into the runtime
         // form here, before any registry changes. A package without the marker
         // is returned as it is, and the checks below apply as before.
@@ -3736,18 +3747,25 @@ export class CanvasRenderer {
         // - Include-free packages refuse any active raw `#include` line in supplied
         //   shader strings, even without `{ files }`.
         if (normalized.profile === 'v2') {
-            const declaredIncludes = Array.isArray(rawIncludes) ? rawIncludes : []
-            if (declaredIncludes.length > 0) {
-                if (!files) {
-                    refuse('missing-dependency-files', 'includes',
-                        'include-bearing version 2 packages require { files: loaded.files }')
-                }
-                const fromFiles = loadPortablePackage(files)
+            const declaredIncludes = Array.isArray(supplied.includes) ? supplied.includes : []
+            if (declaredIncludes.length > 0 && !files) {
+                refuse('missing-dependency-files', 'includes',
+                    'include-bearing version 2 packages require { files: loaded.files }')
+            }
+            const fromFiles = files ? loadPortablePackage(files) : null
+            if (fromFiles) {
                 if (fromFiles.diagnostics.length > 0) {
                     const error = new Error(`Portable effect: ${fromFiles.diagnostics.map(entry => `${entry.message} (${entry.path})`).join('; ')}`)
                     error.diagnostics = fromFiles.diagnostics
                     throw error
                 }
+                const declared = { ...supplied }
+                delete declared.shaders
+                if (!sameDescriptor(declared, fromFiles.definition)) {
+                    refuse('definition-mismatch', 'definition.json', 'supplied definition does not match the package files')
+                }
+            }
+            if (declaredIncludes.length > 0) {
                 const expectedShaders = fromFiles.shaders || {}
                 const expectedPrograms = Object.keys(expectedShaders).sort()
                 const actualPrograms = Object.keys(shaders).sort()
@@ -4342,10 +4360,11 @@ export class CanvasRenderer {
 
                     for (const [name, val] of Object.entries(spec.choices)) {
                         if (val === null || name.endsWith(':')) continue
-                        choicesToRegister[namespace][instance.func][key][name] = { type: 'Number', value: val }
+                        const type = typeof val === 'string' ? 'String' : 'Number'
+                        choicesToRegister[namespace][instance.func][key][name] = { type, value: val }
                         const sanitized = sanitizeEnumName(name)
                         if (sanitized && sanitized !== name) {
-                            choicesToRegister[namespace][instance.func][key][sanitized] = { type: 'Number', value: val }
+                            choicesToRegister[namespace][instance.func][key][sanitized] = { type, value: val }
                         }
                     }
                 }
@@ -5351,13 +5370,9 @@ export class CanvasRenderer {
             case 'color': {
                 // Color type: convert hex strings to vec3 array, pass arrays through
                 if (Array.isArray(value)) {
-                    // Already an array - ensure it's a vec3 (take first 3 components)
-                    const result = value.slice(0, 3).map(parseFloatSafely)
-                    // Pad to 3 components if needed
-                    while (result.length < 3) result.push(0)
-                    return result
+                    return parseVectorComponents(value, 3)
                 }
-                if (typeof value === 'string' && value.startsWith('#')) {
+                if (typeof value === 'string') {
                     const parseHexRgb = (str) => {
                         if (typeof str !== 'string' || !str.startsWith('#')) return null
                         const hex = str.slice(1)
@@ -5399,10 +5414,11 @@ export class CanvasRenderer {
                 }
                 break
             }
+            case 'vec2':
             case 'vec3':
             case 'vec4':
                 if (Array.isArray(value)) {
-                    return value.map((component) => parseFloatSafely(component))
+                    return parseVectorComponents(value, value.length)
                 }
                 break
             default:
