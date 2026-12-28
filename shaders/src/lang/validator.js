@@ -996,7 +996,7 @@ export function validate(ast, options = {}) {
     // A surface argument can be substituted before scene() consumes it.
     // Preserve its private use-site position when rebuilding that value.
     function withLiteralSource(node, result) {
-        const source = sceneProgram && literalSources.get(node)
+        const source = resolveArrays && literalSources.get(node)
         if (source) literalSources.set(result, source)
         return carrySourceInfo(node, result)
     }
@@ -1007,7 +1007,7 @@ export function validate(ast, options = {}) {
     // that a negative zero keeps its sign.
     function clone(node) {
         if (!node || typeof node !== 'object') return node
-        if (!sceneProgram) return withNegativeZeros(node, JSON.parse(JSON.stringify(node)))
+        if (!resolveArrays) return withNegativeZeros(node, JSON.parse(JSON.stringify(node)))
         const copies = new Map()
         function copy(value) {
             if (typeof value === 'number') return Number.isFinite(value) ? value : null
@@ -1231,10 +1231,7 @@ export function validate(ast, options = {}) {
     const reportedAutomationCycles = new Set()
 
     const isLegacy1x = typeof ast.shaders?.value === 'string' && /^1(?:\.(?:0|[1-9][0-9]*)){0,2}$/.test(ast.shaders.value)
-    // Whether the program names scene() anywhere, as a call or as the value
-    // of a `let`. Only such a program resolves the elements of its array
-    // literals; in every other program substitute() leaves an array literal
-    // untouched, the stable behaviour.
+    // A scene can be called directly or through a binding.
     function namesScene(node) {
         if (!node || typeof node !== 'object') return false
         if (Array.isArray(node)) return node.some(namesScene)
@@ -1242,6 +1239,11 @@ export function validate(ast, options = {}) {
         return Object.values(node).some(namesScene)
     }
     const sceneProgram = namesScene(ast)
+    const programCameraStatements = Array.isArray(ast.cameraStatements)
+        ? ast.cameraStatements.filter(s => s && typeof s === 'object')
+        : []
+    // A program camera needs the same declaration-time array capture as a scene.
+    const resolveArrays = sceneProgram || programCameraStatements.length > 0
 
     // What substitute() is in: the names it is reading through their `let`
     // (innermost last), the depth of the array and object literals around the
@@ -1301,7 +1303,7 @@ export function validate(ast, options = {}) {
     }
 
     function chargeLiteralRead(value) {
-        if (!sceneProgram || literalDepth === 0) return
+        if (!resolveArrays || literalDepth === 0) return
         const { size, limited } = storedSize(value)
         if (limited || size > literalReadLimit - literalReadCount) {
             // Objects outside scene() still copy their properties eagerly. Keep
@@ -1402,7 +1404,7 @@ export function validate(ast, options = {}) {
             if (result && typeof result === 'object') {
                 result._varRef = node.name
                 if (blockedForOuterLet) markOuterBinders(result, blockedForOuterLet)
-                if (sceneProgram && literalSource(node)) literalSources.set(result, literalSource(node))
+                if (resolveArrays && literalSource(node)) literalSources.set(result, literalSource(node))
             }
             return result
         }
@@ -1520,10 +1522,10 @@ export function validate(ast, options = {}) {
         // literal is substituted, so a name takes the value it has at the
         // literal's `let`, or at the first later use where it has one.
         if (node.type === 'ArrayLiteral' || node.type === 'Object') {
-            if (node.type === 'ArrayLiteral' && !sceneProgram) return node
+            if (node.type === 'ArrayLiteral' && !resolveArrays) return node
             const eagerObjectRead = node.type === 'Object' && !inScene && (literalDepth === 0 || eagerObject)
             if (node._sceneLiteralLimit && !eagerObjectRead) {
-                if (literalDepth > 0 && sceneProgram) {
+                if (literalDepth > 0 && resolveArrays) {
                     if (eagerObject && !inScene) eagerObject.limited = true
                     else throw literalLimitReached
                 }
@@ -1955,7 +1957,7 @@ export function validate(ast, options = {}) {
         } else {
             symbols.set(v.name, expr)
         }
-        if (sceneProgram) storedSize(symbols.get(v.name))
+        if (resolveArrays) storedSize(symbols.get(v.name))
         if (nextLetBinding) symbolLets.set(v.name, nextLetBinding)
         else symbolLets.delete(v.name)
     }
@@ -3140,7 +3142,7 @@ export function validate(ast, options = {}) {
                             continue
                         }
                         let value
-                        if (node && node.type === 'Call' && node.name === 'vec3' && node.args && node.args.length === 3) {
+                        if (node && node.type === 'Call' && node.name === 'vec3' && !node.kwargs && node.args && node.args.length === 3) {
                             // A component is a number literal or a binding:
                             // osc(), midi(), audio(), or a name a let binds to
                             // one of them (substitute() has already put the
@@ -3185,7 +3187,7 @@ export function validate(ast, options = {}) {
                             continue
                         }
                         let value
-                        if (node && node.type === 'Call' && node.name === 'vec4' && node.args && node.args.length === 4) {
+                        if (node && node.type === 'Call' && node.name === 'vec4' && !node.kwargs && node.args && node.args.length === 4) {
                             let hasNonFinite = false
                             value = []
                             for (const arg of node.args) {
@@ -3483,6 +3485,14 @@ export function validate(ast, options = {}) {
                             }
                             return { ok: true, value: coerced.value }
                         }
+                        const coerceChoice = raw => {
+                            if (def.type === 'int') return coerceIntArg(raw).value
+                            const clamped = clamp(raw, def.min, def.max)
+                            if (clamped !== raw) {
+                                pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${raw}, clamped to ${clamped})`)
+                            }
+                            return clamped
+                        }
                         if (node && (node.type === 'Number' || node.type === 'Boolean')) {
                             const raw = node.type === 'Boolean' ? (node.value ? 1 : 0) : node.value
                             if (def.type === 'int') {
@@ -3534,25 +3544,8 @@ export function validate(ast, options = {}) {
                         } else if (node && node.type === 'Member') {
                             const member = bareMemberName(node, def)
                             const cur = member === undefined ? resolveEnum(node.path) : choiceValue(parameterChoices(def), member)
-                            if (typeof cur === 'number') {
-                                if (def.type === 'int') {
-                                    value = coerceIntArg(cur).value
-                                } else {
-                                    value = clamp(cur, def.min, def.max)
-                                    if (value !== cur) {
-                                        pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${cur}, clamped to ${value})`)
-                                    }
-                                }
-                            } else if (typeof cur === 'boolean') {
-                                const num = cur ? 1 : 0
-                                if (def.type === 'int') {
-                                    value = coerceIntArg(num).value
-                                } else {
-                                    value = clamp(num, def.min, def.max)
-                                    if (value !== num) {
-                                        pushDiag('S002', node, `Argument out of range for '${def.name}' in ${call.name}() (got ${num}, clamped to ${value})`)
-                                    }
-                                }
+                            if (typeof cur === 'number' || typeof cur === 'boolean') {
+                                value = coerceChoice(Number(cur))
                             } else {
                                 pushDiag('S001', node, `Cannot resolve enum value for '${def.name}': '${node?.path?.join('.') || node?.name || 'unknown'}'`)
                                 value = def.default
@@ -3566,7 +3559,7 @@ export function validate(ast, options = {}) {
                         } else if (node?.type === 'Ident' && (def.enum || def.enumPath || def.choices)) {
                             const resolved = choiceValue(parameterChoices(def), node.name)
                             if (typeof resolved === 'number') {
-                                value = def.type === 'int' ? coerceIntArg(resolved).value : clamp(resolved, def.min, def.max)
+                                value = coerceChoice(resolved)
                             } else {
                                 unknownChoice(node, def)
                                 value = def.default
@@ -3842,12 +3835,7 @@ export function validate(ast, options = {}) {
     function declareCameraStatement(stmt) {
         const call = stmt.chain[0]
         reportReadsBeforeLet(stmt.chain)
-        const resolved = substitute(clone(call))
-        for (const [key, value] of Object.entries(resolved.kwargs ?? {})) {
-            if (value?.type === 'ArrayLiteral') {
-                defineOwnProp(resolved.kwargs, key, { ...value, elements: (value.elements ?? []).map(element => substitute(element)) })
-            }
-        }
+        const resolved = useResolvedElements(substitute(clone(call)))
         cameraDeclarations.push({ node: call, kind: 'statement' })
         if (!cameraStatement) {
             // Its statement order, as the parser counted it: the plans, lets
@@ -3986,9 +3974,6 @@ export function validate(ast, options = {}) {
     // it keeps its lets. Each one is declared in statement order: after the
     // lets written before it and before those written after it, so a name it
     // reads takes the value it has where the camera is written.
-    const programCameraStatements = Array.isArray(ast.cameraStatements)
-        ? ast.cameraStatements.filter(s => s && typeof s === 'object')
-        : []
     let nextCamera = 0
     function declareCamerasBefore(planIndex) {
         while (nextCamera < programCameraStatements.length &&

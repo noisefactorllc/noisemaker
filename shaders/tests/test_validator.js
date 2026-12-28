@@ -88,6 +88,32 @@ test('direct MIDI nodes diagnose incompatible zone selectors', 'search synth\nno
     }
 })
 
+test('program camera array bindings keep the values at their declaration',
+    'search synth\nlet x = 1\nlet p = [x, 0, 5]\nlet x = 3\ncamera(pos: p, target: [x, 0, 0])\nnoise().write(o0)', result => {
+        assert.deepEqual(result.diagnostics, [])
+        const { pos, target } = result.cameraStatement.call.kwargs
+        assert.deepEqual(pos.elements.map(el => el.value), [1, 0, 5])
+        assert.deepEqual(target.elements.map(el => el.value), [3, 0, 0])
+    })
+
+test('vector calls reject stray keywords and named float choices report clamping', 'search synth', () => {
+    registerOp('synth.vectorChoice', {
+        name: 'vectorChoice',
+        args: [
+            { name: 'amount', type: 'float', choices: { high: 3 }, min: 0, max: 1, default: 0 },
+            { name: 'position', type: 'vec3', default: [0, 0, 0] },
+            { name: 'tint', type: 'vec4', default: [0, 0, 0, 1] }
+        ]
+    })
+    registerStarterOps(['synth.vectorChoice'])
+    const result = compile('search synth\nvectorChoice(amount: high, position: vec3(1, 2, 3, stray: 4), tint: vec4(1, 2, 3, 4, stray: 5)).write(o0)')
+    assert.deepEqual(result.diagnostics.map(d => d.code), ['S002', 'S002', 'S002'])
+    const args = result.plans[0].chain[0].args
+    assert.equal(args.amount, 1)
+    assert.deepEqual(args.position, [0, 0, 0])
+    assert.deepEqual(args.tint, [0, 0, 0, 1])
+})
+
 test('Valid Chain', 'search synth, filter\nnoise(10).write(o0)', (result) => {
     if (result.diagnostics.length > 0) {
         throw new Error(`Expected no diagnostics, got ${JSON.stringify(result.diagnostics)}`)
