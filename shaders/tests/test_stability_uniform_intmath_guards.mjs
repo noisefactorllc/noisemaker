@@ -174,6 +174,44 @@ test('generate-stability-docs validates file, id/key, and optional limits/guideL
     )
 })
 
+test('uniform layout generation ignores nested WGSL comments and keeps declarations after line comments', () => {
+    for (const ending of ['\r', '\r\n', '\n']) {
+        const source = [
+            '// controls',
+            'let gain = uniforms.data[0].x; // /*',
+            'let exposure = uniforms.data[2].w; // */',
+            '/* outer /* inner */ let ghost = uniforms.data[0].y; */',
+        ].join(ending)
+        assert.deepEqual(parseUniformLayout(source), {
+            gain: { slot: 0, components: 'x' },
+            exposure: { slot: 2, components: 'w' },
+        })
+    }
+})
+
+test('uniform layout generation preserves a typed vector swizzle beside an unswizzled vector', () => {
+    const source = 'let color: vec4<f32> = uniforms.data[3].wzyx;\nlet raw: vec4<f32> = uniforms.data[4];'
+    assert.deepEqual(parseUniformLayout(source), {
+        color: { slot: 3, components: 'wzyx' },
+        raw: { slot: 4, components: 'xyzw' },
+    })
+})
+
+test('uniform layout generation keeps swizzles separated by comments', () => {
+    assert.deepEqual(parseUniformLayout('let tint = uniforms.data[1]/* tint */. /* RGB */ xyz;'), {
+        tint: { slot: 1, components: 'xyz' },
+    })
+})
+
+test('uniform layout formatting rejects swizzles the packed uniform writer cannot represent', () => {
+    for (const components of ['wzyx', 'xz', 'xx']) {
+        const programs = { main: { color: { slot: 3, components } } }
+        assert.throws(() => formatLayouts({ programs, isSingleProgram: true }), /Invalid uniform layout spec for color/)
+    }
+    const programs = { main: { color: { slot: 3, components: 'yzw' } } }
+    assert.match(formatLayouts({ programs, isSingleProgram: true }), /components: 'yzw'/)
+})
+
 test('generate_uniform_layouts validates CLI args, roots, formatLayouts inputs, and own __proto__ properties', () => {
     assert.deepEqual(parseGenerateUniformLayoutsArgs(['--all']), { all: true, effectId: null })
     assert.deepEqual(parseGenerateUniformLayoutsArgs(['synth/noise']), { all: false, effectId: 'synth/noise' })

@@ -23,6 +23,7 @@
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -50,12 +51,6 @@ function isSafeJsPropertyIdent(name) {
     return JS_IDENT_RE.test(name) && name !== '__proto__'
 }
 
-function stripWgslComments(source) {
-    return String(source)
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/\/\/[^\n]*/g, '')
-}
-
 /**
  * Parse a WGSL shader and extract uniform layout from uniforms.data[N] patterns.
  */
@@ -73,7 +68,7 @@ export function parseUniformLayout(source) {
     if (source.includes('\0')) {
         throw new TypeError('parseUniformLayout source must not contain NUL bytes')
     }
-    const cleaned = stripWgslComments(source)
+    const cleaned = WebGPUBackend.prototype.stripWGSLComments(source)
     const layout = {}
 
     // Match swizzled access patterns:
@@ -82,7 +77,7 @@ export function parseUniformLayout(source) {
     // - varName = i32(uniforms.data[N].x);
     // - varName = uniforms.data[N].xyz > 0.5; (for booleans)
     // - varName = max(1, i32(uniforms.data[N].w)); (for clamped values)
-    const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*)?uniforms\.data\[(\d+)\]\.([xyzw]+)/g
+    const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*)?uniforms\.data\[(\d+)\]\s*\.\s*([xyzw]+)/g
 
     let match
     while ((match = swizzleRegex.exec(cleaned)) !== null) {
@@ -104,7 +99,7 @@ export function parseUniformLayout(source) {
 
     // Match full vec4 access (no swizzle):
     // - let varName: vec4<f32> = uniforms.data[N];
-    const fullVec4Regex = /let\s+(\w+)\s*:\s*vec4<f32>\s*=\s*uniforms\.data\[(\d+)\]/g
+    const fullVec4Regex = /let\s+(\w+)\s*:\s*vec4<f32>\s*=\s*uniforms\.data\[(\d+)\](?!\s*\.)/g
 
     while ((match = fullVec4Regex.exec(cleaned)) !== null) {
         const name = match[1]
@@ -301,7 +296,7 @@ function formatLayoutEntries(layout, indent = '        ') {
             || !Number.isSafeInteger(slot)
             || slot < 0
             || typeof components !== 'string'
-            || !/^[xyzw]{1,4}$/.test(components)
+            || !components || !'xyzw'.includes(components)
         ) {
             throw new TypeError(`Invalid uniform layout spec for ${name}`)
         }
