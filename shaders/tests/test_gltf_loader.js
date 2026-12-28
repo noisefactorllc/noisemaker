@@ -196,6 +196,29 @@ function packGLB(gltf, binData) {
   return new Uint8Array(glb)
 }
 
+// A later chunk must not replace a previously decoded JSON document or BIN payload.
+{
+  const badUtf8 = packGLB({ name: 'x' }, new ArrayBuffer(0))
+  badUtf8[badUtf8.indexOf('x'.charCodeAt(0))] = 0xff
+  assert.throws(() => parseGLB(badUtf8), /utf-8/i)
+
+  const duplicateJson = packGLB({}, new TextEncoder().encode('{}  '))
+  new DataView(duplicateJson.buffer).setUint32(duplicateJson.length - 8, 0x4E4F534A, true)
+  assert.throws(() => parseGLB(duplicateJson), /JSON chunk.*first/)
+
+  const duplicateBin = packGLB({}, new ArrayBuffer(8))
+  const binOffset = duplicateBin.length - 16
+  const reversed = duplicateBin.slice()
+  reversed.set(duplicateBin.subarray(binOffset), 12)
+  reversed.set(duplicateBin.subarray(12, binOffset), 12 + 16)
+  assert.throws(() => parseGLB(reversed), /JSON chunk.*first/)
+
+  const view = new DataView(duplicateBin.buffer)
+  view.setUint32(binOffset, 0, true)
+  view.setUint32(binOffset + 12, 0x004E4942, true)
+  assert.throws(() => parseGLB(duplicateBin), /duplicate BIN chunk/)
+}
+
 // Normalized UVs are rescaled to [0, 1], not widened verbatim
 {
   const result = parseGLB(buildNormalizedUvGLB())

@@ -49,6 +49,42 @@ test('Geometry leaves non-finite mesh texels invalid without shifting neighbouri
     }
 })
 
+test('glTF keeps bufferViews inside the declared buffer, excluding padding', () => {
+    const bytes = new Float32Array([1, 2, 3])
+    const json = {
+        buffers: [{ byteLength: 12 }],
+        bufferViews: [{ buffer: 0, byteLength: 12 }],
+        accessors: [{ bufferView: 0, componentType: 5126, count: 1, type: 'VEC3' }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    }
+    assert.deepEqual(parseGLTF(json, bytes).meshes[0].positions, bytes)
+    for (const byteLength of [11, 13, -1, 12.5, '12']) {
+        json.buffers[0].byteLength = byteLength
+        assert.throws(() => parseGLTF(json, bytes), /buffer 0.*(bounds|byteLength)/, String(byteLength))
+    }
+})
+
+test('glTF refuses index accessors that would silently change vertex references', () => {
+    const indices = { bufferView: 0, componentType: 5121, count: 3, type: 'SCALAR' }
+    const json = {
+        bufferViews: [{ buffer: 0, byteLength: 12 }],
+        accessors: [indices],
+        meshes: [{ primitives: [{ attributes: {}, indices: 0 }] }],
+    }
+    const bytes = new Uint8Array(12)
+    bytes.set([0, 1, 2])
+    assert.deepEqual([...parseGLTF(json, bytes).meshes[0].indices], [0, 1, 2])
+    for (const change of [
+        { componentType: 5126 },
+        { componentType: 5122 },
+        { type: 'VEC3', count: 1 },
+        { normalized: true },
+    ]) {
+        json.accessors[0] = { ...indices, ...change }
+        assert.throws(() => parseGLTF(json, bytes), /indices.*unsigned.*SCALAR/)
+    }
+})
+
 test('parseGLTF requires own JSON properties and produces finite fallback UVs when positions contain Infinity', () => {
     const inheritedAccessor = Object.create({
         componentType: 5126,

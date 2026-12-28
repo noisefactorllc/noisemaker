@@ -143,11 +143,11 @@ export function parseGLB(data) {
     }
 
     if (chunkType === 0x4E4F534A) {
-      // JSON chunk
+      if (offset !== 12) throw new Error('GLB JSON chunk must be first and unique')
       const jsonBytes = new Uint8Array(buffer, chunkDataOffset, chunkLength)
-      jsonChunk = JSON.parse(new TextDecoder().decode(jsonBytes))
+      jsonChunk = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(jsonBytes))
     } else if (chunkType === 0x004E4942) {
-      // BIN chunk
+      if (binChunk !== null) throw new Error('GLB duplicate BIN chunk')
       binChunk = buffer.slice(chunkDataOffset, chunkDataOffset + chunkLength)
     }
 
@@ -248,6 +248,16 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
       throw new Error(`glTF buffer ${formatGltfValue(bufferIndex)} is missing`)
     }
 
+    // GLB padding is outside the logical buffer, even when the backing view includes it.
+    const declaration = getArrayElement(ownProp(jsonChunk, 'buffers'), bufferIndex)
+    const declaredLength = ownProp(declaration, 'byteLength')
+    const bufferLength = declaredLength === undefined ? binChunk.byteLength : declaredLength
+    if (!Number.isSafeInteger(bufferLength) || bufferLength < 0) {
+      throw new Error(`glTF buffer ${bufferIndex} has invalid byteLength: ${formatGltfValue(bufferLength)}`)
+    }
+    if (bufferLength > binChunk.byteLength) {
+      throw new Error(`glTF buffer ${bufferIndex} byteLength exceeds buffer bounds (${bufferLength} > ${binChunk.byteLength})`)
+    }
     const viewOffset = ownProp(bufferView, 'byteOffset') ?? 0
     const viewLength = ownProp(bufferView, 'byteLength')
     if (!Number.isSafeInteger(viewOffset) || viewOffset < 0) {
@@ -256,10 +266,10 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
     if (!Number.isSafeInteger(viewLength) || viewLength < 0) {
       throw new Error(`glTF bufferView ${formatGltfValue(bufferViewIdx)} has invalid byteLength: ${formatGltfValue(viewLength)}`)
     }
-    if (viewOffset > binChunk.byteLength || viewLength > binChunk.byteLength - viewOffset) {
+    if (viewOffset > bufferLength || viewLength > bufferLength - viewOffset) {
       throw new Error(
         `glTF bufferView ${formatGltfValue(bufferViewIdx)} exceeds buffer ${formatGltfValue(bufferIndex)} bounds ` +
-        `(${viewOffset + viewLength} > ${binChunk.byteLength})`
+        `(${viewOffset + viewLength} > ${bufferLength})`
       )
     }
 
@@ -384,12 +394,12 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         const indicesIdx = ownProp(primitive, 'indices')
         if (indicesIdx !== undefined) {
           const rawIndices = readAccessor(indicesIdx)
-          // Normalize to Uint16Array or Uint32Array
-          if (rawIndices instanceof Uint16Array || rawIndices instanceof Uint32Array) {
-            entry.indices = rawIndices
-          } else {
-            entry.indices = new Uint32Array(rawIndices)
+          const accessor = getArrayElement(accessors, indicesIdx)
+          if (ownProp(accessor, 'type') !== 'SCALAR' || ownProp(accessor, 'normalized') ||
+              !(rawIndices instanceof Uint8Array || rawIndices instanceof Uint16Array || rawIndices instanceof Uint32Array)) {
+            throw new Error('glTF indices must use an unnormalized unsigned SCALAR accessor')
           }
+          entry.indices = rawIndices instanceof Uint8Array ? new Uint32Array(rawIndices) : rawIndices
         }
 
         meshes.push(entry)
