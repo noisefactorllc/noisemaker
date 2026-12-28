@@ -87,6 +87,7 @@ export function lex(src) {
     const isDigit = c => c >= '0' && c <= '9'
     const isLetter = c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
     const isIdentifierPart = c => isLetter(c) || isDigit(c) || c === '_'
+    const isCRLF = offset => src[offset] === '\r' && src[offset + 1] === '\n'
     const keywords = RESERVED_KEYWORDS
 
     while (i < src.length) {
@@ -282,7 +283,7 @@ export function lex(src) {
                         while (j < src.length && src[j] !== quote && (quote === '`' || src[j] !== '\n')) {
                             if (src[j] === '\\' && j + 1 < src.length) {
                                 // A JavaScript line continuation can escape a CRLF pair.
-                                if (src[j + 1] === '\r' && src[j + 2] === '\n') j++
+                                if (isCRLF(j + 1)) j++
                                 if (src[j + 1] === '\n') { scanLine++; scanCol = 1 }
                                 else { scanCol += 2 }
                                 j += 2
@@ -397,7 +398,7 @@ export function lex(src) {
             while (j < src.length && src[j] !== quote && src[j] !== '\n') {
                 // Handle escape sequences (preserving escaped-LF continuation contract)
                 if (src[j] === '\\' && j + 1 < src.length) {
-                    j += 2
+                    j += isCRLF(j + 1) ? 3 : 2
                 } else {
                     j++
                 }

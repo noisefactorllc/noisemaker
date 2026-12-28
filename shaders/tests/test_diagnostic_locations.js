@@ -174,6 +174,21 @@ test('valid source retains its compiled effect and builtin indexes', () => {
     assert.deepEqual(Object.keys(result).sort(), ['diagnostics', 'plans', 'render', 'searchNamespaces', 'vars'])
 })
 
+test('quoted strings preserve escaped CRLF and the following token position', () => {
+    for (const quote of ['"', "'"]) {
+        const text = 'one\\\r\ntwo'
+        const literal = quote + text + quote
+        const [string, next] = lex(literal + ' x')
+        assert.equal(string.lexeme, text)
+        assert.deepEqual(next.position, { line: 2, column: 6, start: literal.length + 1, end: literal.length + 2 })
+        assert.equal(next.line, 2)
+        assert.equal(next.col, 6)
+        for (const separator of ['\r\n', '\\\\\r\n']) {
+            assert.throws(() => lex(quote + 'one' + separator + 'two' + quote), error => error.diagnostic?.code === 'L002')
+        }
+    }
+})
+
 test('arrow strings keep escaped CRLF and locate the next mismatched delimiter', () => {
     for (const quote of ["'", '"']) {
         const prefix = 'search synth\r\nlet x = () => ('
