@@ -1,0 +1,176 @@
+import { STEPS_PER_SECOND } from '../runtime/simulation-clock.js'
+import { ownOption } from './node.js'
+import { REPLICATE_CURVES } from './replicate.js'
+
+function finite(value, name) {
+  if (typeof value !== 'number' || !Number.isFinite(Math.fround(value))) {
+    throw new RangeError('Expected a finite signal ' + name)
+  }
+  return value
+}
+
+function scalar(node, key, fallback) {
+  return finite(ownOption(node, key, fallback), key)
+}
+
+function nonnegative(node, key) {
+  const value = scalar(node, key)
+  if (value < 0) throw new RangeError('Expected nonnegative ' + key)
+  return value
+}
+
+function integer(node, key, fallback) {
+  const value = scalar(node, key, fallback)
+  if (!Number.isSafeInteger(value)) throw new RangeError('Expected integer ' + key)
+  return value
+}
+
+function flag(node, key) {
+  const value = ownOption(node, key, false)
+  if (typeof value !== 'boolean') throw new TypeError('Expected boolean ' + key)
+  return value
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value))
+}
+
+// Counter endpoints are inclusive. Continuous wraps exclude the upper endpoint.
+function bounded(node, value, min, max, discrete) {
+  if (min > max) throw new RangeError('Invalid signal bounds')
+  if (!flag(node, 'wrap')) return clamp(value, min, max)
+  const width = max - min + (discrete ? 1 : 0)
+  if (!Number.isFinite(width) || width <= 0 ||
+      (discrete && (!Number.isSafeInteger(width) || !Number.isSafeInteger(value - min)))) {
+    throw new RangeError('Invalid signal wrap interval')
+  }
+  if (value >= min && (discrete ? value <= max : value < max)) return value
+  const offset = (value - min) % width
+  const wrapped = min + (offset < 0 ? offset + width : offset)
+  return !discrete && wrapped >= max ? min : wrapped
+}
+
+function evaluate(node, op, prev, dt) {
+  switch (op) {
+    case 'interp': {
+      const from = scalar(node, 'from')
+      const to = scalar(node, 'to')
+      const t = clamp(scalar(node, 't'), 0, 1)
+      const curve = ownOption(node, 'curve', 'linear')
+      if (typeof curve !== 'string' || !Object.hasOwn(REPLICATE_CURVES, curve)) {
+        throw new RangeError('Unknown interpolation curve')
+      }
+      return { value: t === 1 ? to : from + (to - from) * REPLICATE_CURVES[curve](t) }
+    }
+    case 'smooth': {
+      const input = scalar(node, 'input')
+      const tau = nonnegative(node, 'tau')
+      const start = prev?.value ?? scalar(node, 'initial', 0)
+      return { value: tau === 0 ? input : start + (input - start) * -Math.expm1(-dt / tau) }
+    }
+    case 'inertia': {
+      const input = scalar(node, 'input')
+      const stiffness = nonnegative(node, 'stiffness')
+      const damping = nonnegative(node, 'damping')
+      const start = prev?.value ?? scalar(node, 'initial', 0)
+      // Implicit Euler for a unit mass keeps a stiff spring stable at fixed dt.
+      const velocity = ((prev?.velocity ?? 0) + dt * stiffness * (input - start)) /
+        (1 + dt * (damping + dt * stiffness))
+      return { value: start + dt * velocity, velocity: finite(velocity, 'velocity') }
+    }
+    case 'pulse': {
+      const input = scalar(node, 'input')
+      const last = prev?.input ?? 0
+      const edge = ownOption(node, 'edge', 'rising')
+      if (edge === 'change') return { input, value: Number(input !== last) }
+      if (edge === 'rising') return { input, value: Number(last <= 0 && input > 0) }
+      if (edge === 'falling') return { input, value: Number(last > 0 && input <= 0) }
+      throw new RangeError('Unknown pulse edge')
+    }
+    case 'hold':
+    case 'counter': {
+      const high = scalar(node, 'trigger') > 0
+      const rising = high && !prev?.high
+      if (op === 'hold') {
+        const input = scalar(node, 'input')
+        return { high, value: rising ? input : prev?.value ?? scalar(node, 'initial', 0) }
+      }
+      const min = integer(node, 'min', 0)
+      const max = integer(node, 'max', Number.MAX_SAFE_INTEGER - 1)
+      const initial = integer(node, 'initial', min)
+      const step = integer(node, 'step', 1)
+      const next = flag(node, 'reset') ? initial : (prev?.value ?? initial) + (rising ? step : 0)
+      if (!Number.isSafeInteger(next)) throw new RangeError('Unsafe counter step')
+      return { high, value: bounded(node, next, min, max, true) }
+    }
+    case 'integrate': {
+      const min = ownOption(node, 'min') === undefined ? -Infinity : scalar(node, 'min')
+      const max = ownOption(node, 'max') === undefined ? Infinity : scalar(node, 'max')
+      const next = (prev?.value ?? scalar(node, 'initial', 0)) + dt * scalar(node, 'input')
+      return { value: bounded(node, next, min, max, false) }
+    }
+    case 'select': {
+      const values = ownOption(node, 'values')
+      if (!Array.isArray(values) || !values.length) throw new TypeError('Expected signal values')
+      for (let i = 0; i < values.length; i++) {
+        if (!Object.hasOwn(values, i)) throw new TypeError('Missing signal candidate')
+        finite(values[i], 'candidate')
+      }
+      return { value: values[clamp(integer(node, 'index'), 0, values.length - 1)] }
+    }
+    default:
+      throw new TypeError('Unknown stateful signal operator')
+  }
+}
+
+/**
+ * One store per simulation. Supply the fixed step duration in seconds.
+ * Each tick takes an array of scalar samples keyed by the pipeline _id.
+ * Reset both clock and store before replaying a recorded input trace.
+ */
+export class StatefulSignalStore {
+  #states = new Map()
+  #dt
+
+  constructor(dt = 1 / STEPS_PER_SECOND) {
+    this.#dt = finite(dt, 'dt')
+    if (dt <= 0) throw new RangeError('Expected positive signal dt')
+  }
+
+  reset() {
+    this.#states.clear()
+  }
+
+  /** Paused redraws read the last output without sampling or advancing. */
+  get(id) {
+    return this.#states.get(id)?.value
+  }
+
+  /**
+   * Consume SimulationClock.advance() directly. Wraps retain state, seeks run
+   * no steps and a discontinuity runs only the clock's new anchor step.
+   */
+  advance(tick, sample) {
+    for (const g of tick.steps) this.step(sample(g))
+  }
+
+  /** Commit one explicit tick atomically, leaving omitted siblings intact. */
+  step(nodes) {
+    if (!Array.isArray(nodes)) throw new TypeError('Expected signal samples')
+    const next = new Map()
+    for (const node of nodes) {
+      const id = ownOption(node, '_id')
+      if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id)) {
+        throw new TypeError('Missing or invalid signal _id')
+      }
+      if (next.has(id)) throw new RangeError('Duplicate signal _id ' + id)
+      const op = ownOption(node, 'op')
+      const prev = this.#states.get(id)
+      if (prev && prev.op !== op) throw new TypeError('Changed operator for signal _id ' + id)
+      const state = evaluate(node, op, prev, this.#dt)
+      finite(state.value, 'output')
+      next.set(id, { op, ...state })
+    }
+    for (const [id, state] of next) this.#states.set(id, state)
+  }
+}
