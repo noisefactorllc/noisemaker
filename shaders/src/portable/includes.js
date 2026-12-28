@@ -243,10 +243,12 @@ function scanPhysicalLines(source, options = {}) {
 export function scanIncludeDirectives(source, language, stagePath, options = {}) {
     const rawIsIncluded = ownProp(options, 'isIncluded')
     const isIncluded = rawIsIncluded === undefined ? false : rawIsIncluded
-    if (typeof source !== 'string') {
+    const text = decodeUtf8(source)
+    if (text === null) {
         return { lines: [], directives: [], diagnostics: [] }
     }
-    const { lines, unclosedLine } = scanPhysicalLines(source, { nestedBlockComments: language === 'wgsl' })
+    // Normalize only the scanned text. Include digests use the original bytes.
+    const { lines, unclosedLine } = scanPhysicalLines(text.replace(/^\uFEFF+/, ''), { nestedBlockComments: language === 'wgsl' })
     const directives = []
     const diagnostics = []
 

@@ -154,6 +154,35 @@ test('swapGraph rejects array pipelines and tolerates thrown errors with throwin
     }
 })
 
+test('a leading BOM does not hide stage or shared include directives', () => {
+    const stagePath = 'glsl/main.glsl'
+    const source = '\uFEFF#include "shared/a.glsl"\r\nvoid main() {}'
+    const declaredIncludes = ['shared/a.glsl', 'shared/b.glsl']
+    const content = ['\uFEFF#include "shared/b.glsl"', '\uFEFFfloat b;']
+    const encoder = new TextEncoder()
+    const digests = []
+    for (const encode of [text => text, text => encoder.encode(text)]) {
+        const fileMap = new Map(declaredIncludes.map((path, i) => [path, encode(content[i])]))
+        const stageEntries = [{ stagePath, source: encode(source), language: 'glsl' }]
+        const result = resolvePackageIncludes({ stageEntries, declaredIncludes, fileMap })
+        assert.deepEqual(result.diagnostics, [])
+        assert.equal(result.expandedByStagePath.get(stagePath), 'float b;\r\nvoid main() {}')
+        assert.deepEqual(result.reachableByStagePath.get(stagePath), declaredIncludes)
+        digests.push(computeStageIncludeDigest({ stagePath, sourceBytes: encode(source), reachableIncludes: declaredIncludes, fileMap }))
+    }
+    assert.equal(digests[0], digests[1])
+})
+
+test('a leading BOM does not hide forbidden shared shader directives', () => {
+    for (const [language, line] of [['glsl', '#version 300 es'], ['wgsl', 'enable f16;'], ['wgsl', 'requires foo;']]) {
+        const text = '\uFEFF' + line
+        for (const source of [text, new TextEncoder().encode(text)]) {
+            const result = scanIncludeDirectives(source, language, 'shared/a.' + language, { isIncluded: true })
+            assert.deepEqual(result.diagnostics.map(d => d.code), ['forbidden-include-directive'])
+        }
+    }
+})
+
 test('GAP-793: scanIncludeDirectives requires own isIncluded option property', () => {
     const inherited = scanIncludeDirectives('#version 300 es\n', 'glsl', 'main.glsl', Object.create({ isIncluded: true }))
     assert.deepEqual(inherited.diagnostics, [])
