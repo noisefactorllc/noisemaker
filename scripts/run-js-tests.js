@@ -385,6 +385,7 @@ export function parseChangedPaths(value) {
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
+    .map((file) => path.relative(repoRoot, path.resolve(repoRoot, file.replaceAll('\\', '/'))).split(path.sep).join('/'))
 }
 
 export function shardSpec(env = process.env) {
@@ -441,10 +442,8 @@ export function isDirectEntry(argv1 = process.argv[1]) {
   }
 }
 
-function changedPathKeys(changedPath) {
-  const segments = path.relative(repoRoot, path.resolve(repoRoot, changedPath)).split(path.sep)
-  const relative = segments.join('/')
-  const base = segments[segments.length - 1]
+function changedPathKeys(relative) {
+  const base = path.posix.basename(relative)
 
   return [relative, relative.replace(/\.[^.]+$/, ''), base, base.replace(/\.[^.]+$/)]
 }

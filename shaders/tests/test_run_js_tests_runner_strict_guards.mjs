@@ -52,6 +52,19 @@ test('parseRunnerFlags rejects sparse arrays under Array.prototype pollution and
     assert.throws(() => parseRunnerFlags(['--skip-parity\0']), TypeError)
 })
 
+test('parseChangedPaths uses repository paths for the runner and individual test modules', async () => {
+    const { parseChangedPaths } = await import(RUNNER_URL)
+    const module = 'test/cli.test.js'
+    for (const runner of [
+        './scripts/run-js-tests.js',
+        'test/../scripts/run-js-tests.js',
+        'scripts\\run-js-tests.js',
+        path.join(REPO_ROOT, 'scripts/run-js-tests.js'),
+    ]) {
+        assert.deepEqual(parseChangedPaths(runner + '\r\n.\\test\\cli.test.js'), ['scripts/run-js-tests.js', module])
+    }
+})
+
 test('parseChangedPaths requires string or undefined and rejects Symbol, null-prototype, array, and NUL-byte inputs', async () => {
     const { parseChangedPaths } = await import(RUNNER_URL)
     assert.equal(parseChangedPaths(undefined), null)
