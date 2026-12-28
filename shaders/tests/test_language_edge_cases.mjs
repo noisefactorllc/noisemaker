@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import enums, { createIsolatedEnumStore, mergeIntoEnums, withEnumsStore } from '../src/lang/enums.js'
+import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
+import { lex, scanArrowSource } from '../src/lang/lexer.js'
+import { migrate, migrateMeshAndLitCamera } from '../src/lang/migration.js'
+import { MIGRATION_REVISION } from '../src/lang/migration-entries.js'
+import { parse } from '../src/lang/parser.js'
+import { RandomCallError, resolveRandom } from '../src/lang/randomize.js'
+import { predictReplacement } from '../src/lang/transform.js'
+
+test('a parameter named type coexists with other enum tables', () => {
+    const colorMode = { rgb: { type: 'Number', value: 1 } }
+    const store = createIsolatedEnumStore({ synth: { noise: { colorMode } } })
+    withEnumsStore(store, () => {
+        mergeIntoEnums({ synth: { noise: { type: { simplex: { type: 'Number', value: 10 } } } } })
+        assert.deepEqual(enums.synth.noise.colorMode, colorMode)
+        assert.equal(enums.synth.noise.type.simplex.value, 10)
+    })
+})
+
+test('isolated enum snapshots survive nested scopes and callback errors', () => {
+    const original = enums
+    const outer = createIsolatedEnumStore()
+    const inner = createIsolatedEnumStore()
+    assert.throws(() => withEnumsStore(outer, () => {
+        mergeIntoEnums({ first: { type: 'Number', value: 3 } })
+        assert.equal(outer.frozen, enums)
+        withEnumsStore(inner, () => {
+            mergeIntoEnums({ second: { type: 'Number', value: 4 } })
+            assert.equal(inner.frozen, enums)
+            assert.equal(enums.first, undefined)
+        })
+        assert.equal(enums, outer.frozen)
+        throw new Error('return from callback')
+    }), /return from callback/)
+    assert.equal(enums, original)
+    assert.ok(Object.isFrozen(inner.frozen.second))
+    withEnumsStore(inner, () => assert.equal(enums.second.value, 4))
+})
+
+test('texture migration removes adjacent aliases together and preserves named inputs', () => {
+    const examples = [
+        ['mashup', 'baseTex: read(o0), layer0Tex: read(o1)', 'source: read(o2), layer0_tex: read(o3)'],
+        ['blendMode', 'blendTex: read(o0)', 'tex: read(o1), tex: read(o2)'],
+    ]
+    for (const [name, kept, dropped] of examples) {
+        for (const args of [kept + ', ' + dropped, dropped + ', ' + kept]) {
+            const source = 'search mixer\nmigration 3\n' + name + '(' + args + ').write(o4)\nrender(o4)'
+            const result = migrate(source)
+            assert.ok(result.source.includes(name + '(' + kept + ')'), result.source)
+            assert.equal(result.revision.to, MIGRATION_REVISION)
+            assert.equal(migrate(result.source).changed, false)
+        }
+    }
+})
+
+test('a parse failure preserves the original program and its saved migration revision', () => {
+    const broken = 'noise(.write(o0)'
+    assert.throws(() => migrate('search synth\n' + broken), SyntaxError)
+    for (let from = 1; from < MIGRATION_REVISION; from++) {
+        const source = 'search synth\nmigration ' + from + '\n' + broken
+        const result = migrate(source)
+        assert.equal(result.source, source)
+        assert.equal(result.changed, false)
+        assert.deepEqual(result.revision, { from, to: from })
+        assert.ok(result.report.some(entry => entry.kind === 'failed'))
+    }
+})
+
+test('the mesh camera migration validates its program argument', () => {
+    assert.throws(() => migrateMeshAndLitCamera(null), TypeError)
+    assert.equal(migrateMeshAndLitCamera('search synth\nmigration 4\nnoise(').failed, true)
+})
+
+test('maybe lookahead distinguishes statements and tails within the parser nesting limit', () => {
+    const block = body => 'maybe(0.5) { /* nested */ ' + body + ' }'
+    const read = body => parse(lex('search synth\n' + body + '\nrender(o0)')).plans[0]
+    assert.equal(read(block(block('foo().write(o0)'))).body[0].type, 'MaybeStmt')
+    assert.equal(read('foo() ' + block(block('.bar()')) + '.write(o0)').chain[1].body[0].type, 'MaybeTail')
+    assert.throws(() => read('maybe(0.5) {'.repeat(513) + '.bar()' + '}'.repeat(513)),
+        error => error instanceof SyntaxError && /Maximum nesting/.test(error.message))
+})
+
+test('an unfinished regular expression cannot consume the next DSL line', () => {
+    for (const newline of ['\n', '\r\n', '\r', '\u2028', '\u2029']) {
+        const first = '/abc\\'
+        const text = first + newline + 'xyz/;'
+        assert.equal(scanArrowSource(text, 0, assert.fail).end, first.length)
+    }
+    const complete = '/a\\/b/.test(s)'
+    assert.equal(scanArrowSource(complete, 0, assert.fail).end, complete.length)
+})
+
+test('deferred unary plus checks numeric values and preserves their sign', () => {
+    const expr = arg => parse(lex('search synth\nfoo(' + arg + ').write(o0)')).plans[0].chain[0].args[0]
+    assert.equal(expr('+pick(1, 2)').op, '+')
+    assert.throws(() => resolveRandom(expr('+pick("a", "b")'), { seed: 1 }), RandomCallError)
+    assert.equal(resolveRandom(expr('+pick(3, 3)'), { seed: 1 }).value, 3)
+    assert.equal(resolveRandom(expr('-pick(3, 3)'), { seed: 1 }).value, -3)
+})
+
+test('unary plus keeps the seeded draw path of a numeric expression', () => {
+    const draw = sign => {
+        const program = parse(lex('search synth\nnoise(' + sign + 'rand(1, 10)).write(o0)'))
+        return resolveRandom(program.plans[0].chain[0].args[0], { seed: 3, key: 'scale' }).value
+    }
+    assert.equal(draw('+'), draw(''))
+})
+
+test('the random resolver checks the unary operator', () => {
+    const unary = op => resolveRandom({ type: 'Unary', op, arg: { type: 'Number', value: 5 } })
+    assert.equal(unary('+').value, 5)
+    assert.equal(unary('-').value, -5)
+    assert.throws(() => unary('~'), RandomCallError)
+})
+
+test('replacement ranges exclude enum section dividers and retain zero', () => {
+    const spec = { args: [{ name: 'kind', type: 'int', choices: { group: null, a: 0, b: 1 } }] }
+    const prediction = predictReplacement('synth.noise', spec, { kind: 5 }, null)
+    assert.deepEqual(prediction.ranges[0].choices, [0, 1])
+})
+
+test('diagnostic coordinates start at one and Windows lines render without carriage returns', () => {
+    for (const location of ['line 0 col 1', 'line 1 column 0']) {
+        const error = new SyntaxError('bad at ' + location)
+        assert.equal(isDslSyntaxError(error), false)
+        assert.doesNotMatch(formatDslError('source', error), /source|\^/)
+    }
+    assert.equal(formatDslError('source', new SyntaxError('bad at line 1 column 0')), 'SyntaxError: bad')
+    const error = new SyntaxError('bad at line 2 col 2')
+    assert.equal(formatDslError('a\r\nbc\r\nd', error), formatDslError('a\nbc\nd', error))
+})

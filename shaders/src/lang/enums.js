@@ -1,6 +1,7 @@
 const legacyEnums = {}
 let mutableEnums = legacyEnums
 let frozenEnums = null
+let activeStore = null
 
 function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -27,10 +28,10 @@ function deepMerge(target, source, seen = new WeakSet()) {
       const sourceVal = source[key]
       const targetVal = Object.hasOwn(target, key) ? target[key] : undefined
 
-      // If both are plain objects (not arrays, not enum entries with 'type'), recurse
+      // A string type marks a leaf. A parameter named type holds another choice table.
       if (sourceVal && typeof sourceVal === 'object' && !Array.isArray(sourceVal) &&
           targetVal && typeof targetVal === 'object' && !Array.isArray(targetVal) &&
-          !Object.hasOwn(sourceVal, 'type')) {
+          !(Object.hasOwn(sourceVal, 'type') && typeof sourceVal.type === 'string')) {
         // Create a new object if target is frozen
         if (Object.isFrozen(targetVal)) {
           target[key] = deepMerge(deepClone(targetVal), sourceVal, seen)
@@ -93,6 +94,7 @@ function deepFreezeEnumTree(node) {
 function rebuildFrozenEnums(mergeEnumsFn) {
   const clone = cloneEnumTree(mutableEnums, mergeEnumsFn)
   frozenEnums = deepFreezeEnumTree(clone)
+  if (activeStore) activeStore.frozen = frozenEnums
 }
 
 export async function mergeIntoEnums(source, mergeEnumsFn) {
@@ -125,6 +127,7 @@ export function mergeIntoIsolatedEnumStore(store, source) {
   if (!isPlainRecord(source)) return Object.hasOwn(store, 'frozen') ? store.frozen : null
   deepMerge(store.mutable, source)
   store.frozen = deepFreezeEnumTree(deepClone(store.mutable))
+  if (store === activeStore) frozenEnums = store.frozen
   return store.frozen
 }
 
@@ -137,15 +140,18 @@ export function withEnumsStore(store, fn) {
   if (typeof fn !== 'function') {
     throw new TypeError('withEnumsStore requires a callback function')
   }
+  const prevStore = activeStore
   const prevMutable = mutableEnums
   const prevFrozen = frozenEnums
+  activeStore = store
   mutableEnums = store.mutable
   frozenEnums = store.frozen
   try {
     return fn()
   } finally {
+    activeStore = prevStore
     mutableEnums = prevMutable
-    frozenEnums = prevFrozen
+    frozenEnums = prevStore ? prevStore.frozen : prevFrozen
   }
 }
 

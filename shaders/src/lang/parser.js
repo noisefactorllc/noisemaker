@@ -189,11 +189,14 @@ export function parse(tokens, options = {}) {
     // productions, so a flat chain does not consume the budget.
     const maxNesting = 512
     let nesting = 0
-    function enter(token) {
-        if (++nesting > maxNesting) {
+    function checkNesting(depth, token) {
+        if (depth > maxNesting) {
             throw parserError('P001',
                 `Maximum nesting of ${maxNesting} exceeded at line ${token.line} col ${token.col}`, token)
         }
+    }
+    function enter(token) {
+        checkNesting(++nesting, token)
     }
     const advance = () => {
         if (current >= tokens.length) return eofToken
@@ -1199,19 +1202,23 @@ export function parse(tokens, options = {}) {
     // Whether the block after `maybe(...)` at `index` is a chain tail, that
     // is, whether its first token after comments is '.' or a nested maybe tail.
     function maybeBodyIsTail(index) {
-        let i = index + 1
-        let depth = 0
-        for (; i < tokens.length; i++) {
-            const type = tokens[i].type
-            if (type === 'LPAREN') depth++
-            else if (type === 'RPAREN' && --depth === 0) break
+        let i = index
+        let level = nesting
+        while (isMaybeStart(i)) {
+            checkNesting(++level, tokens[i])
+            let depth = 0
+            for (i++; i < tokens.length; i++) {
+                const type = tokens[i].type
+                if (type === 'LPAREN') depth++
+                else if (type === 'RPAREN' && --depth === 0) break
+            }
+            i++
+            while (tokens[i]?.type === 'COMMENT') i++
+            if (tokens[i]?.type !== 'LBRACE') return false
+            i++
+            while (tokens[i]?.type === 'COMMENT') i++
         }
-        i++
-        while (tokens[i] && tokens[i].type === 'COMMENT') i++
-        if (tokens[i]?.type !== 'LBRACE') return false
-        i++
-        while (tokens[i] && tokens[i].type === 'COMMENT') i++
-        return tokens[i]?.type === 'DOT' || (isMaybeStart(i) && maybeBodyIsTail(i))
+        return tokens[i]?.type === 'DOT'
     }
 
     function toUse(call) {
@@ -1926,7 +1933,7 @@ export function parse(tokens, options = {}) {
             const val = parseUnary()
             nesting--
             if (isDeferred(val)) {
-                return token.type === 'PLUS' ? val : {type: 'Unary', op: '-', arg: val, loc: exprLoc(val)}
+                return {type: 'Unary', op: token.type === 'PLUS' ? '+' : '-', arg: val, loc: exprLoc(val)}
             }
             const number = toNumber(val)
             return {type: 'Number', value: token.type === 'PLUS' ? number : -number, loc: val.loc}

@@ -525,7 +525,7 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
         }
         const defChoices = ownProp(def, 'choices')
         if (isRecord(defChoices) && typeof value === 'number' && Number.isFinite(value)) {
-            const allowed = Object.values(defChoices)
+            const allowed = Object.values(defChoices).filter(choice => choice !== null)
             if (!allowed.includes(value)) {
                 prediction.ranges.push({ arg: canonical, value, choices: allowed })
             }

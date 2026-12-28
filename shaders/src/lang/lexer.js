@@ -39,7 +39,7 @@ export function scanArrowSource(src, start, fail, visit) {
     while (j < src.length || resumeTemplate) {
         const c = src[j]
         if (!resumeTemplate) {
-            if (fail && !stack.length && (c === ',' || c === ';' || c === '\n' || c === '\r')) break
+            if (fail && !stack.length && (c === ',' || c === ';' || /[\r\n\u2028\u2029]/.test(c))) break
             if (/\s/.test(c)) { j++; continue }
             if (c === '/' && src[j + 1] === '/') {
                 if (fail && !stack.length) break
@@ -86,8 +86,10 @@ export function scanArrowSource(src, start, fail, visit) {
             let inClass = false
             let end = j + 1
             for (; end < src.length && !/[\r\n\u2028\u2029]/.test(src[end]); end++) {
-                if (src[end] === '\\') end++
-                else if (src[end] === '[') inClass = true
+                if (src[end] === '\\') {
+                    if (/[\r\n\u2028\u2029]/.test(src[end + 1])) break
+                    end++
+                } else if (src[end] === '[') inClass = true
                 else if (src[end] === ']') inClass = false
                 else if (src[end] === '/' && !inClass) break
             }

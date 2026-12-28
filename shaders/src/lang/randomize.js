@@ -319,8 +319,17 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
                 }
                 return withLoc({ type: 'Number', value }, node)
             }
-            case 'Unary':
-                return withLoc({ type: 'Number', value: -numberOf(resolveRandom(ownProp(node, 'arg'), safeCtx, [...safePath, pathSegment.operand(0)], active), "'-'") }, node)
+            case 'Unary': {
+                const op = ownProp(node, 'op')
+                if (op !== '+' && op !== '-') {
+                    throw new RandomCallError(node, `unsupported operator '${formatDiagnosticValue(op)}'`)
+                }
+                // Only unary minus adds an operand segment to a seeded draw key.
+                const argPath = op === '+' ? safePath : [...safePath, pathSegment.operand(0)]
+                const arg = resolveRandom(ownProp(node, 'arg'), safeCtx, argPath, active)
+                const value = numberOf(arg, `'${op}'`)
+                return withLoc({ type: 'Number', value: op === '-' ? -value : value }, node)
+            }
             case 'ArrayLiteral': {
                 const rawElements = ownProp(node, 'elements')
                 const elements = Array.isArray(rawElements) ? rawElements : []

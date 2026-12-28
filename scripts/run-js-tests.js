@@ -317,6 +317,7 @@ const testEntries = [
   { file: 'test/portable-package-own-guards.test.js', parity: false },
   { file: 'shaders/tests/test_remap_render_guards.mjs', parity: false },
   { file: 'shaders/tests/test_parser_depth.js', parity: false },
+  { file: 'shaders/tests/test_language_edge_cases.mjs', parity: false },
   { file: 'shaders/tests/test_part_limits.js', parity: false },
   { file: 'shaders/tests/test_media_part_bindings.mjs', parity: false },
   { file: 'shaders/tests/test_tiling_layout_guards.mjs', parity: false },

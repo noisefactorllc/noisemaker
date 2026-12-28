@@ -9,16 +9,21 @@
  * @param {string} message - Error message
  * @returns {{line: number, col: number}|null}
  */
-function parseLocation(message) {
+function messageCoordinates(message) {
     const match = message.match(/at line (\d+) col(?:umn)? (\d+)/)
     if (match) {
         const line = Number(match[1])
         const col = Number(match[2])
-        if (Number.isSafeInteger(line) && Number.isSafeInteger(col)) {
+        if (Number.isSafeInteger(line) && Number.isSafeInteger(col) && col > 0) {
             return { line, col }
         }
     }
     return null
+}
+
+function parseLocation(message) {
+    const loc = messageCoordinates(message)
+    return loc?.line > 0 ? loc : null
 }
 
 function readErrorMessage(error) {
@@ -42,7 +47,7 @@ function readContextLines(options) {
 
 // Multiline tokens can put legacy message coordinates behind the source.
 // Some parser errors carry a location only on the structured diagnostic.
-function errorLocation(error, source, message = readErrorMessage(error)) {
+function errorLocation(error, source, message, parseMessage = parseLocation) {
     const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
     try {
         const loc = error.diagnostic?.location
@@ -54,7 +59,7 @@ function errorLocation(error, source, message = readErrorMessage(error)) {
     } catch {
         // A caller-supplied error can have an unreadable diagnostic.
     }
-    return typeof message === 'string' ? parseLocation(message) : null
+    return typeof message === 'string' ? parseMessage(message) : null
 }
 
 /**
@@ -99,7 +104,8 @@ export function formatDslError(source, error, options = {}) {
         return error ? safeErrorString(error) : 'Unknown error'
     }
 
-    const loc = errorLocation(error, source, message)
+    // A line-zero header can be printed but never identifies a source location.
+    const loc = errorLocation(error, source, message, messageCoordinates)
     const coreMessage = extractMessage(message)
 
     if (!loc || typeof source !== 'string' || !source) {
@@ -107,7 +113,7 @@ export function formatDslError(source, error, options = {}) {
         return `SyntaxError: ${coreMessage}`
     }
 
-    const lines = source.split('\n')
+    const lines = source.split(/\r?\n/)
     const errorLine = loc.line
     const errorCol = loc.col
 

@@ -282,6 +282,25 @@ export function migrate(source, options = {}) {
     return { source: text, report, revision: { from, to: current }, changed: text !== source }
 }
 
+function tryParseMigration(text) {
+    try {
+        return parse(lex(text))
+    } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error
+        return null
+    }
+}
+
+function unparsedMigration(text, header) {
+    // The initial camera rule owns syntax errors for unversioned programs.
+    if (!header.migration?.value) return { source: text, report: [] }
+    return {
+        source: text,
+        failed: true,
+        report: [{ kind: 'failed', note: 'The program could not be parsed. Its migration revision is unchanged.' }]
+    }
+}
+
 // ------------------------------------------------------------------ the header
 
 // The header directives: search, then gamut, seed, migration and the shader
@@ -1535,12 +1554,8 @@ function migrateMoveEffects(text, { entries = MIGRATION_ENTRIES, revision } = {}
 
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
@@ -1891,12 +1906,8 @@ const STANDARD_SLOTS = freezeTable({
 function migrateBareEnumMembers(text) {
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
     const edits = new Map()
     let src
     walkWithLets(ast, (call, lets) => {
@@ -1938,12 +1949,8 @@ function isPlainNumberSpan(tokens, startIndex, endIndex) {
 function migrateDiscreteInts(text) {
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
@@ -2033,6 +2040,24 @@ function migrateDiscreteInts(text) {
     return { source: applyEdits(parseable, edits, text, header), report }
 }
 
+function removeArgumentRuns(src, span, removed, edits) {
+    // Delete a run of adjacent arguments together so its separators
+    // cannot overlap. Keep untouched arguments and their comments.
+    for (let i = 0; i < span.items.length; i++) {
+        const first = span.items[i]
+        if (!removed.has(first)) continue
+        const prev = span.items[i - 1]
+        while (removed.has(span.items[i + 1])) i++
+        const next = span.items[i + 1]
+        if (next) edits.push({ start: src.start(first.lead), end: src.start(next.lead), text: '' })
+        else if (prev) {
+            const start = src.start(previousSignificant(src.tokens, first.lead, true))
+            edits.push({ start, end: src.end(span.items[i].last), text: '' })
+        } else edits.push({ start: src.end(span.open), end: src.start(span.close), text: '' })
+    }
+    return span.items.filter(item => !removed.has(item))
+}
+
 /**
  * Rename input-texture keyword arguments declared as `renameParam` entries at
  * this revision. Rewrites only keyword identifier tokens so all formatting,
@@ -2057,12 +2082,8 @@ function migrateInputTextures(text, { entries = MIGRATION_ENTRIES, revision } = 
 
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
@@ -2107,21 +2128,13 @@ function migrateInputTextures(text, { entries = MIGRATION_ENTRIES, revision } = 
         const paramMap = nsMap.get(matchedNs)
         const presentNames = new Set(span.items.filter(item => item.name).map(item => item.name))
 
-        for (let idx = 0; idx < span.items.length; idx++) {
-            const item = span.items[idx]
+        const removed = new Set()
+        for (const item of span.items) {
             if (!item.name) continue
             const to = paramMap.get(item.name)
             if (!to) continue
             if (presentNames.has(to)) {
-                const prevItem = idx > 0 ? span.items[idx - 1] : null
-                const nextItem = idx + 1 < span.items.length ? span.items[idx + 1] : null
-                if (nextItem) {
-                    edits.push({ start: src.start(item.lead), end: src.start(nextItem.lead), text: '' })
-                } else if (prevItem) {
-                    edits.push({ start: src.end(prevItem.last), end: src.end(item.last), text: '' })
-                } else {
-                    edits.push({ start: src.start(item.lead), end: src.end(item.last), text: '' })
-                }
+                removed.add(item)
             } else {
                 edits.push({ start: src.start(item.first), end: src.end(item.first), text: to })
                 presentNames.add(to)
@@ -2135,6 +2148,7 @@ function migrateInputTextures(text, { entries = MIGRATION_ENTRIES, revision } = 
                 note: `Renamed '${item.name}' to '${to}' on ${matchedNs}.${node.name}.`
             })
         }
+        removeArgumentRuns(src, span, removed, edits)
     })
 
     return { source: applyEdits(parseable, edits, text, header), report }
@@ -2244,12 +2258,8 @@ function migrateCollectionInputs(text, { entries, revision }) {
 
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
@@ -2338,21 +2348,7 @@ function migrateCollectionInputs(text, { entries, revision }) {
                 note: `Renamed '${from}' to '${to}' on ${matchedNs}.${name}.`
             })
         }
-        // Delete a run of adjacent arguments together so its separators
-        // cannot overlap. Keep untouched arguments and their comments.
-        for (let i = 0; i < span.items.length; i++) {
-            const first = span.items[i]
-            if (!removed.has(first)) continue
-            const prev = span.items[i - 1]
-            while (removed.has(span.items[i + 1])) i++
-            const next = span.items[i + 1]
-            if (next) edits.push({ start: src.start(first.lead), end: src.start(next.lead), text: '' })
-            else if (prev) {
-                const start = src.start(previousSignificant(src.tokens, first.lead, true))
-                edits.push({ start, end: src.end(span.items[i].last), text: '' })
-            } else edits.push({ start: src.end(span.open), end: src.start(span.close), text: '' })
-        }
-        return span.items.filter(item => !removed.has(item))
+        return removeArgumentRuns(src, span, removed, edits)
     }
 
     walkWithLets(ast, (statement, lets) => {
@@ -2552,14 +2548,11 @@ function readTopLevelCamera(cameraStatements, src, letValue) {
  * @returns {{source: string, report: object[], failed?: boolean}}
  */
 export function migrateMeshAndLitCamera(text) {
+    if (typeof text !== 'string') throw new TypeError('migrateMeshAndLitCamera() takes the program text')
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
     const src = new Source(parseable)
     const report = []
     const edits = []
@@ -3702,12 +3695,8 @@ function editsOverlap(edits) {
 function migrateMergeClassicNoise(text) {
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
@@ -4187,12 +4176,8 @@ const RETIRED_CLASSIC_EFFECTS = new Set(['caustic', 'moodscape', 'noise3d', 'spl
 function migrateRetireClassicEffects(text, { from = 0 } = {}) {
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
@@ -4283,12 +4268,8 @@ const CLASSIC_SHAPES_ARG_NAMES = Object.freeze([
 function migrateMergeClassicShapes(text) {
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
@@ -4634,12 +4615,8 @@ const CLASSIC_CELL_NOISE_UNSUPPORTED_TEX_PARAMS = Object.freeze([
 function migrateMergeClassicCellNoise(text) {
     const header = readHeader(text)
     const parseable = parseableText(text, header)
-    let ast
-    try {
-        ast = parse(lex(parseable))
-    } catch {
-        return { source: text, report: [] }
-    }
+    const ast = tryParseMigration(parseable)
+    if (!ast) return unparsedMigration(text, header)
 
     const src = new Source(parseable)
     const searchOrder = ast.namespace?.searchOrder ?? []
