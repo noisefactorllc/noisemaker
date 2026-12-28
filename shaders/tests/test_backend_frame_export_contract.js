@@ -610,9 +610,11 @@ test('adapter source preserves the non-blocking, top-down, product-neutral bound
     assert.match(gpuBegin, /mapPromise\.then\s*\(/)
     assert.match(gpuSource, /new WeakMap\s*\(\s*\)/)
     assert.match(gpuSource, /this\._bindGroups\s*=\s*new WeakMap\s*\(\s*\)/)
-    assert.match(gpuRead, /for\s*\(let row = 1; row < slot\.height; row\+\+\)/)
-    assert.match(gpuRead, /source\.copyWithin\s*\(/)
-    assert.doesNotMatch(gpuRead, /for\s*\(let row = 0; row < slot\.height; row\+\+\)/)
+    assert.match(gpuRead, /new Uint32Array\(mappedRange\)/)
+    assert.match(gpuRead, /new Uint32Array\(slot\.data\.buffer\)/)
+    assert.match(gpuRead, /for\s*\(let row = 0; row < slot\.height; row\+\+\)/)
+    assert.match(gpuRead, /packed\[dest\+\+\] = source\[start \+ i\]/)
+    assert.doesNotMatch(gpuRead, /\.(copyWithin|subarray)\s*\(/)
 
     const productPolicy = /https?:|localhost|127\.0\.0\.1|loopback|WebSocket|pairing|authToken|senderToken|allowedOrigin|Noisedeck|Spout|Syphon|\bNDI\b/
     assert.doesNotMatch(glSource, productPolicy)
