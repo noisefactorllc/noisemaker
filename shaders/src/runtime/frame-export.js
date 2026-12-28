@@ -28,6 +28,7 @@ export class FrameExportQueue {
                 adapterSlot: null,
                 created: false,
                 pending: false,
+                sequence: 0,
                 textureId: null,
                 timestamp: undefined,
                 onFrame: null,
@@ -38,6 +39,7 @@ export class FrameExportQueue {
         this._closed = false
         this._backendLost = false
         this._generation = 0
+        this._sequence = 0
         this.stats = { accepted: 0, dropped: 0, completed: 0, failed: 0 }
     }
 
@@ -111,6 +113,7 @@ export class FrameExportQueue {
 
         const gen = this._generation
         record.pending = true
+        record.sequence = ++this._sequence
         record.textureId = textureId
         record.timestamp = timestamp
         record.onFrame = onFrame
@@ -135,9 +138,19 @@ export class FrameExportQueue {
 
         const gen = this._generation
         const adapter = this.adapter
-        for (let i = 0; i < this._slots.length; i++) {
-            const record = this._slots[i]
-            if (!record.pending) continue
+        // Slot reuse changes physical order. Walk this bounded ring in capture order
+        // without allocating a sorted copy or visiting replacements from callbacks.
+        const last = this._sequence
+        let visited = 0
+        while (visited < last) {
+            let record = null
+            for (let i = 0; i < this._slots.length; i++) {
+                const slot = this._slots[i]
+                if (!slot.pending || slot.sequence <= visited || slot.sequence > last) continue
+                if (!record || slot.sequence < record.sequence) record = slot
+            }
+            if (!record) break
+            visited = record.sequence
 
             let frame
             let timestamp

@@ -119,7 +119,8 @@ export class SinkManager {
     }
 
     _removeRegistration(registration) {
-        if (!registration || !registration.active) return
+        // During shutdown close() owns the remaining callbacks and their loss options.
+        if (this._closed || !registration || !registration.active) return
 
         const sink = registration.sink
         registration.active = false
