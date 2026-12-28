@@ -10,7 +10,7 @@ import {
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
-import { Pipeline } from '../src/runtime/pipeline.js'
+import { Pipeline, evaluateAudio } from '../src/runtime/pipeline.js'
 
 function withArrayPrototypePollution(entries, fn) {
     const previous = new Map()
@@ -232,6 +232,64 @@ test('WebGPUBackend rejects Array device and ignores Array options', () => {
 
     const queue = backend.createFrameExportQueue(Object.assign([], { slots: 5 }))
     assert.equal(queue._slots.length, 3)
+})
+
+test('pipeline clamps volume aliases and updates only the consumers that inherit a size', () => {
+    const scoped = 'volumeSize_chain_0'
+    const makePass = () => ({
+        uniforms: { volumeSize: 256, size: 256, [scoped]: 256, sizeScoped: 256 },
+        uniformAliases: { size: 'volumeSize', sizeScoped: scoped },
+    })
+    const source = makePass()
+    const consumer = { ...makePass(), inheritsVolumeSize: true }
+    const local = makePass()
+    const pipeline = new Pipeline({ passes: [source, consumer, local] }, { textures: new Map() })
+    pipeline.clampVolumeSize = value => Math.min(value, 128)
+    pipeline.clampGraphVolumeSizes()
+    assert.equal(source.uniforms.size, 128)
+    assert.equal(source.uniforms.sizeScoped, 128)
+    pipeline.clampVolumeSize = value => Math.min(value, 64)
+    pipeline.broadcastChainScopedParam(source, 'volumeSize', scoped)
+    assert.equal(source.uniforms.size, 64)
+    assert.equal(source.uniforms.sizeScoped, 64)
+    assert.equal(consumer.uniforms.size, 64)
+    assert.equal(consumer.uniforms.sizeScoped, 64)
+    assert.equal(local.uniforms.size, 128)
+    assert.equal(local.uniforms.sizeScoped, 64)
+})
+
+test('resource plans keep ordinary global-prefixed names and storage-only texture keys', () => {
+    const textures = new Map([['globalNoise', {}], ['global_o0', {}]])
+    const passes = [{ storageTextures: { target: 'storageOnly' } }]
+    const pipeline = new Pipeline({ passes, textures }, { textures })
+    assert.equal(pipeline.isCurrentKey('storageOnly'), true)
+    assert.deepEqual(pipeline.getResourcePlan().textures.map(tex => tex.id), ['globalNoise'])
+})
+
+test('regular global-prefixed textures can be allocated and pooled while global surfaces stay separate', () => {
+    const names = ['globalNoise', 'second', 'global_o0']
+    const textures = new Map(names.map(id => [id, { width: 8, height: 8, format: 'rgba8' }]))
+    const allocations = new Map(names.map(id => [id, 1]))
+    const passes = names.map(id => ({ outputs: { color: id } }))
+    const pipeline = new Pipeline({ passes, textures, allocations }, { textures: new Map() })
+    const pooled = pipeline.buildTexturePoolingPlan()
+    assert.equal(pooled.get('second'), 'globalNoise')
+    assert.equal(pooled.has('global_o0'), false)
+    const created = []
+    pipeline.texturePooling = false
+    pipeline.recreateTexturePreserving = id => created.push(id)
+    pipeline.recreateGraphTextures()
+    assert.deepEqual(created, ['globalNoise', 'second'])
+})
+
+test('runtime audio selection accepts a device ID and channel without a display name', () => {
+    const signal = { type: 'Audio', id: 'device', channel: 2, band: 0 }
+    const state = { getDeviceChannelState: ({ id, channel }) => id === 'device' && channel === 2 ? { low: 0.75 } : null }
+    assert.equal(evaluateAudio(signal, state), 0.75)
+    assert.equal(evaluateAudio({ ...signal, name: '' }, state), 0)
+    assert.equal(evaluateAudio({ ...signal, _ast: { type: 'Audio', name: 'missing' } }, state), 0)
+    const pipeline = new Pipeline({ passes: [{ uniforms: { signal } }] }, { textures: new Map() })
+    assert.deepEqual(pipeline.getAudioInputRequirements().selected, [{ id: 'device', channel: 2, name: null, needsRaw: false }])
 })
 
 test('CanvasRenderer ignores Array constructor options and sparse color default arrays', () => {

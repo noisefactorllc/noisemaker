@@ -713,7 +713,7 @@ function isValidAudioSelector(config) {
         (source.id !== undefined && config.id === undefined) ||
         (source.channel !== undefined && config.channel === undefined)) return false
     if (config.name !== undefined && (typeof config.name !== 'string' || !config.name)) return false
-    if (config.id !== undefined && (typeof config.id !== 'string' || !config.id || !config.name)) return false
+    if (config.id !== undefined && (typeof config.id !== 'string' || !config.id || (source !== config && !config.name))) return false
     return Number.isInteger(config.channel) && config.channel >= 1 && config.channel <= 32
 }
 
@@ -2105,6 +2105,9 @@ export class Pipeline {
                 const clamped = this.clampVolumeSize(value)
                 if (clamped !== value) {
                     pass.uniforms[key] = clamped
+                    writeUniformAliases(pass, key, key, clamped, {
+                        shouldSkip: current => this.isAutomationConfig(current)
+                    })
                 }
             }
         }
@@ -2842,7 +2845,7 @@ export class Pipeline {
             // Check if this is a global surface (double-buffered)
             // Global surfaces use naming like "global_node_X_caState" in textures map
             // but the surface is stored as "caState" with read/write variants
-            const isGlobalSurface = texId.startsWith('global_') || texId.startsWith('global')
+            const isGlobalSurface = texId.startsWith('global_')
 
             // For global surfaces, only resize if they have dynamic dimensions
             // (screen-relative, percentage, or parameter-based)
@@ -3075,7 +3078,7 @@ export class Pipeline {
         for (const [texId, physicalId] of allocations) {
             if (!physicalId || !textures.has(texId)) continue
             // Global surfaces are double-buffered and never pooled
-            if (texId.startsWith('global')) continue
+            if (texId.startsWith('global_')) continue
             // A texture a simulation step writes holds its value between steps.
             if (this._simulation?.heldTextures.has(texId)) continue
             if (firstTouchIsWrite.get(texId) === false) continue
@@ -3226,7 +3229,7 @@ export class Pipeline {
 
         const records = new Map() // backend record object -> { id, members }
         for (const [texId] of textures) {
-            if (texId.startsWith('global')) continue
+            if (texId.startsWith('global_')) continue
             const record = this.backend?.textures?.get?.(texId)
             if (!record) continue
             if (!records.has(record)) records.set(record, { id: texId, members: [] })
@@ -3525,7 +3528,8 @@ export class Pipeline {
     isCurrentKey(key) {
         if (this.graph?.textures?.has?.(key)) return true
         return (this.graph?.passes || []).some(pass =>
-            Object.values(pass.inputs || {}).includes(key) || Object.values(pass.outputs || {}).includes(key))
+            Object.values(pass.inputs || {}).includes(key) || Object.values(pass.outputs || {}).includes(key) ||
+            Object.values(pass.storageTextures || {}).includes(key))
     }
 
     /**
@@ -3725,6 +3729,9 @@ export class Pipeline {
                     sourcePass.uniforms[scopedName] = resolved
                 }
             }
+            writeUniformAliases(sourcePass, uniformName, scopedName, value, {
+                shouldSkip: current => this.isAutomationConfig(current)
+            })
         }
         for (const otherPass of this.graph.passes) {
             if (otherPass === sourcePass || !otherPass.uniforms) continue
@@ -3742,6 +3749,11 @@ export class Pipeline {
                  (uniformName === 'stateSize' && otherPass.inheritsStateSize)) &&
                 Object.hasOwn(otherPass.uniforms, uniformName)) {
                 otherPass.uniforms[uniformName] = value
+            }
+            if (uniformName === 'volumeSize') {
+                writeUniformAliases(otherPass, otherPass.inheritsVolumeSize ? uniformName : null, scopedName, value, {
+                    shouldSkip: current => this.isAutomationConfig(current)
+                })
             }
         }
     }
