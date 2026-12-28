@@ -56,6 +56,39 @@ scene(ssao: 0, reflections: 0,
 ).write(o0)
 render(o0)`
 
+// Keep the material independent of o1 so only the geometry can change.
+export function surfaceInputFixtures() {
+    const red = '.material(solid(color: [1, 0, 0]).emit(strength: 1))'
+    const box = 'mesh("box", size: [1, 1, 1])' + red
+    const children = {
+        deform: 'mesh("box", pos: [0, -1, 0]).deform(mode: "heightMap", heightMap: o1, strength: 2)' + red,
+        mask: `scatter(layout: "mask", source: o1, seed: 7, count: 1, extent: [0.25, 0.25, 1], ${box})`,
+        height: `scatter(layout: "height", source: o1, seed: 7, count: 1, extent: [0.25, 0.25, 1], heightScale: 2, ${box})`
+    }
+    return Object.entries(children).flatMap(([name, child]) => [0, 1].map(value => ({
+        name: `input-${name}-${value}`,
+        blocker: name === 'deform' ? 'deform heightMap(o1)' : 'scatter source(o1)',
+        dsl: `search synth
+migration 12
+solid(color: [${value}, 0, 0]).write(o1)
+scene(background: [0, 0, 0], ssao: 0, reflections: 0, ${child}).write(o0)
+render(o0)`
+    })))
+}
+
+export function checkSurfaceInputs(summary) {
+    for (const view of ['direct', 'cube']) {
+        const pixels = name => summary['input-' + name].coverage[view]
+        const total = name => pixels(name).upper + pixels(name).lower
+        assert.ok(pixels('deform-0').lower > 0 && pixels('deform-0').upper === 0, view + ' unraised box')
+        assert.ok(pixels('deform-1').upper > 0 && pixels('deform-1').lower === 0, view + ' raised box')
+        assert.equal(total('mask-0'), 0, view + ' empty mask')
+        assert.equal(total('height-0'), 0, view + ' empty height field')
+        assert.ok(total('mask-1') > 0, view + ' mask must place a box')
+        assert.ok(total('height-1') > total('mask-1'), view + ' height must move the box closer')
+    }
+}
+
 export function checkForwardMirror(before, after) {
     const size = 128
     for (const frame of [before, after]) {
@@ -421,13 +454,14 @@ render(o0)`
             planeFixture('plane-horizontal-edges', 0, 1.90625, 0)
         )
         fixtures.push({ name: 'phase-two-combined', dsl: PHASE_TWO_EXPORT })
+        fixtures.push(...surfaceInputFixtures())
         for (const fix of fixtures) {
             fix.filtered = hasSceneFilter(fix.dsl)
             fix.prime = needsCubemapPriming(fix.dsl)
         }
         const report = await page.evaluate(async ({ backend, fixtures, forwardMirror }) => {
             const { CanvasRenderer, computeProgramOverlap } = await import('/shaders/src/index.js')
-            const { CUBE_FACES, CUBE_FACE_BASES, faceRight } = await import('/shaders/src/renderer/cubeCamera.js')
+            const { CUBE_FACES, CUBE_FACE_BASES, FACE_NZ, faceRight } = await import('/shaders/src/renderer/cubeCamera.js')
             const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
             const { mat4, quat } = await import('/shaders/src/scene/math.js')
 
@@ -674,6 +708,15 @@ render(o0)`
 
             let realizedBackend = null
             const summary = {}
+            const redCoverage = data => {
+                let upper = 0, lower = 0
+                for (let i = 0; i < data.length; i += 4) {
+                    if (data[i] <= 0 || data[i + 1] || data[i + 2]) continue
+                    if (i < data.length / 2) upper++
+                    else lower++
+                }
+                return { upper, lower }
+            }
 
             const { loadSceneTriangles, instanceGeometry, replaceDuringExport } = await import('/shaders/tests/helpers/scene-geometry.mjs')
             for (const fix of fixtures) {
@@ -763,6 +806,7 @@ render(o0)`
                 const hasActiveScreenSpace = SCREEN_SPACE_ACTIVE_FIXTURES.has(fix.name)
                 summary[fix.name] = {
                     ...refs,
+                    coverage: fix.blocker ? { direct: redCoverage(tiled.direct), cube: redCoverage(faces1[FACE_NZ]) } : undefined,
                     seekMaxDelta,
                     canTile: tiling.canTile,
                     tileBlockers: tiling.canTile ? undefined : tiling.blockers.map(b => b.reason),
@@ -943,6 +987,7 @@ render(o0)`
         assert.deepEqual(errors, [], `Page/console errors: ${JSON.stringify(errors)}`)
 
         assert.ok(report.summary['signals-smooth-filter.dsl'].filterDelta > 0, 'The cubemap control must visibly filter a face')
+        checkSurfaceInputs(report.summary)
         for (const [name, deltas] of Object.entries(report.geometryActive)) {
             assert.deepEqual(deltas, { fullMaxDelta: 0, seamMaxDelta: 0, interiorMaxDelta: 0 }, name + ' with SSAO and reflections')
         }
@@ -953,9 +998,13 @@ render(o0)`
             assert.equal(solid.canTile, true, control + ' must exercise tiled export')
             assert.ok(original.faceDeltas && solid.faceDeltas, source + ' and its control require cube references')
         }
+        const inputBlockers = new Map(fixtures.filter(f => f.blocker).map(f => [f.name, f.blocker]))
         for (const [name, s] of Object.entries(report.summary)) {
             if (s.faceDeltas !== undefined) {
-                if (!s.canTile && (SURFACE_CONTROLS.has(name) || ['camera-relief.dsl', 'iterate-print.dsl'].includes(name))) {
+                if (inputBlockers.has(name)) {
+                    assert.equal(s.canTile, false, name + ' requires the full-frame surface')
+                    assert.ok(s.tileBlockers.some(reason => reason.includes(inputBlockers.get(name))), name)
+                } else if (!s.canTile && (SURFACE_CONTROLS.has(name) || ['camera-relief.dsl', 'iterate-print.dsl'].includes(name))) {
                     assert.ok(s.tileBlockers.some(reason => reason.includes('surface(')), name + ' reads a surface texture')
                 } else {
                     assert.equal(s.tileFullMaxDelta, 0, name + ' full frame')

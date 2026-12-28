@@ -31,6 +31,32 @@ test('cube references distinguish image filters from signals and earlier chains'
     assert.equal(hasSceneFilter(source.replace('.write(o0)', '.smooth().write(o0)')), true)
 })
 
+test('surface inputs must change the geometry in both the main view and the cube', async () => {
+    const { surfaceInputFixtures, checkSurfaceInputs, needsCubemapPriming } = await import(EXPORTS_URL)
+    const fixtures = surfaceInputFixtures()
+    const summary = {}
+    for (const { name, dsl } of fixtures) {
+        assert.equal(needsCubemapPriming(dsl), true, name)
+        const upper = ['input-deform-1', 'input-mask-1'].includes(name) ? 1 : name === 'input-height-1' ? 2 : 0
+        const lower = name === 'input-deform-0' ? 1 : 0
+        summary[name] = { coverage: { direct: { upper, lower }, cube: { upper, lower } } }
+    }
+    checkSurfaceInputs(summary)
+    for (const view of ['direct', 'cube']) {
+        for (const [target, source, reason] of [
+            ['deform-1', 'deform-0', /raised box/],
+            ['mask-0', 'mask-1', /empty mask/],
+            ['mask-1', 'mask-0', /place a box/],
+            ['height-0', 'height-1', /empty height/],
+            ['height-1', 'mask-1', /move the box closer/]
+        ]) {
+            const copy = structuredClone(summary)
+            copy['input-' + target].coverage[view] = copy['input-' + source].coverage[view]
+            assert.throws(() => checkSurfaceInputs(copy), reason)
+        }
+    }
+})
+
 test('forward mirror comparison requires both direct draws and rejects reflected changes', async () => {
     const { checkForwardMirror } = await import(EXPORTS_URL)
     const control = new Uint8Array(128 * 128 * 4)
