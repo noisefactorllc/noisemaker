@@ -888,6 +888,8 @@ async function main() {
 
         if (!specificNamespace && !specificEffect) {
             copyEffectCatalogAssets(activeEffectsRoot, activeOutRoot)
+        } else if (builtEffects === 0) {
+            throw new Error(`No effects matched ${specificNamespace ?? '*'}/${specificEffect ?? '*'}`)
         }
 
         console.log(`\n✓ Built ${builtEffects} effect bundles in ${activeOutRoot}`)
@@ -922,7 +924,6 @@ export function isDirectEntry(argv1 = process.argv[1]) {
 if (isDirectEntry()) {
     main().catch((err) => {
         console.error(err)
-        cleanup()
         process.exit(1)
     })
 }

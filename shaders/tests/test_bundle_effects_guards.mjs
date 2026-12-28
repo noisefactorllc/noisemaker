@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -50,6 +51,26 @@ test('loadEffectShaders guards null manifests, prototype keys, and null glsl sta
         loadEffectShaders('synth', 'probe', { 'synth/probe': { glsl: { main: null } } }, false),
         { main: {} }
     )
+})
+
+test('bundle-effects reports a failed build when an explicit selection matches no effects', () => {
+    const script = fileURLToPath(new URL('../../scripts/bundle-effects.js', import.meta.url))
+    const out = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-selection-'))
+    try {
+        for (const filters of [
+            ['--namespace', 'nonexistentNamespace'],
+            ['--effect', 'nonexistentEffect'],
+            ['--namespace', 'synth', '--effect', 'nonexistentEffect'],
+        ]) {
+            const result = spawnSync(process.execPath, [script, ...filters, '--out', out], { encoding: 'utf8' })
+            assert.equal(result.status, 1, result.stdout)
+            assert.match(result.stderr, /No effects matched/)
+            assert.doesNotMatch(result.stdout, /Built 0 effect bundles/)
+        }
+        assert.deepEqual(fs.readdirSync(out), [])
+    } finally {
+        fs.rmSync(out, { recursive: true, force: true })
+    }
 })
 
 test('parseBundleEffectsArgs validates required option values and unknown flags', () => {
