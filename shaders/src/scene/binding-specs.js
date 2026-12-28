@@ -253,6 +253,8 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         if (fog.mode !== 'linear') continue
         assertFiniteScalar(fog.near, 'fog', 'near')
         assertFiniteScalar(fog.far, 'fog', 'far')
+        if (fog.near < 0) throw new RangeError('Scene binding fog.near evaluated below minimum 0')
+        if (fog.far < 0) throw new RangeError('Scene binding fog.far evaluated below minimum 0')
         if (!(fog.far > fog.near)) {
             throw new RangeError(`Scene binding fog.far must be greater than fog.near (got near=${fog.near}, far=${fog.far})`)
         }

@@ -12,6 +12,13 @@ import {
     toDiagnostic,
 } from '../src/runtime/backends/diagnostics.js'
 
+test('default fog mode interpolates like linear at nonpositive distances', () => {
+    const params = { near: -2, far: 2 }
+    assert.equal(computeFogWeight(0, params), 0.5)
+    assert.equal(computeFogWeight(-1, params), 0.25)
+    assert.equal(computeFogWeight(-1, { ...params, mode: 'exp' }), 0)
+})
+
 test('radial fog stays opaque when the finite view coordinates overflow the distance', () => {
     const d = computeFogDistance([Number.MAX_VALUE, 0, -Number.MAX_VALUE])
     assert.equal(d, Number.MAX_VALUE)

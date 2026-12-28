@@ -14,7 +14,9 @@ import { GiRenderer, guideSize } from '../src/rendering/gi-renderer.js'
 import { giCubeGatherShader, giGatherShader } from '../src/rendering/gi-shaders.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { CameraNode } from '../src/scene/camera.js'
-import { countGlowing } from '../src/scene/gi.js'
+import { countGlowing, GiNode, GI_DEFAULTS } from '../src/scene/gi.js'
+import { createReplicationPlan } from '../src/scene/replicate.js'
+import { binderSignal } from '../src/scene/signals.js'
 import { AudioState, MidiState } from '../src/runtime/external-input.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { BOX, GI_REFUSALS } from './helpers/scene-gi-refusals.mjs'
@@ -22,6 +24,32 @@ import { BOX, GI_REFUSALS } from './helpers/scene-gi-refusals.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const program = (children, before = '') => `search synth, render\n${before}scene(\n  ${children}\n).write(o0)\nrender(o0)\n`
 const ir = (children, before) => compileScene(compile(program(children, before)))
+
+test('replication budgets include the default GI pass only when enabled', () => {
+    const scene = ir('replicate(copies: 2, mesh("box"))')
+    const budget = gi => createReplicationPlan({ ...scene, gi }).budget
+    const plain = budget(null).totalSubmittedVertices
+    assert.ok(plain > 0)
+    assert.equal(budget({}).totalSubmittedVertices, 2 * plain)
+    assert.equal(budget({ intensity: 0 }).totalSubmittedVertices, plain)
+})
+
+test('GI ignores invalid descriptors and keeps animated fields', () => {
+    const animation = { type: 'Oscillator', oscType: 1 }
+    assert.equal(new GiNode({ radius: animation }).radius, animation)
+    assert.equal(new GiNode({ intensity: [] }).intensity, GI_DEFAULTS.intensity)
+    assert.equal(new GiNode({ radius: { type: 'Audio' } }).radius, GI_DEFAULTS.radius)
+})
+
+test('glowing copies use the closest iterate binding when a name is shadowed', () => {
+    const nodes = [
+        { type: 'iterate', count: 2, binder: 'i', children: [1] },
+        { type: 'iterate', count: 3, binder: 'i', children: [2] },
+        { type: 'mesh', meshType: 'box', material: 0 }
+    ]
+    const materials = [{ emission: binderSignal('i', 'index') }]
+    assert.equal(countGlowing({ nodes, materials }, () => true), 4)
+})
 
 function refusal(children, before) {
     try {

@@ -15,7 +15,7 @@ import { SCENE_BINDING_RANGES } from './binding-specs.js'
 import { sceneAncestry } from './hierarchy.js'
 import { ownOption } from './node.js'
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
-import { bindSignal, hasBinderSignal, hasTimeSignal, isSceneSignal } from './signals.js'
+import { bindSignal, hasBinderSignal, hasTimeSignal, isAnimationDescriptor, isSceneSignal } from './signals.js'
 
 export const GI_MODES = Object.freeze(['screen', 'world', 'full'])
 
@@ -26,7 +26,7 @@ export const GI_KEYWORD_ORDER = Object.freeze(['mode', 'intensity', 'radius'])
 function field(options, name) {
     const value = Object.hasOwn(options, name) ? options[name] : undefined
     // An animation descriptor. collectBindings() replaces it with its value.
-    if (value && typeof value === 'object') return value
+    if (isAnimationDescriptor(value)) return value
     const { min, max } = SCENE_BINDING_RANGES.gi[name]
     return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : GI_DEFAULTS[name]
 }
@@ -72,6 +72,8 @@ export function countGlowing(ir, counts) {
             continue
         }
         // The strength depends on the copy. Count those that are ever above 0.
+        // Ancestry starts at the mesh. Bind the outer scopes first so the nearest name wins.
+        scopes.reverse()
         const env = Object.create(null)
         for (let copy = 0; copy < copies; copy++) {
             let rest = copy

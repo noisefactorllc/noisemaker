@@ -16,6 +16,34 @@ export function isSceneSignal(value) {
     )
 }
 
+/** The canonical field each descriptor kind is identified by once compiled. */
+const DESCRIPTOR_DISCRIMINANT = Object.freeze(Object.assign(Object.create(null), {
+    Oscillator: 'oscType',
+    Midi: 'channel',
+    Audio: 'band'
+}))
+
+/**
+ * Is this compiled value one of the three animation descriptors?
+ *
+ * Shared with scene/bindings.js so the compiler and the per-frame evaluator
+ * cannot disagree about what animates: a value the compiler let through but
+ * bindings did not recognize would sit in a transform as an object and reach
+ * the matrix math as NaN.
+ *
+ * @param {*} value - A value produced by litValue()
+ * @returns {boolean}
+ */
+export function isAnimationDescriptor(value) {
+    if (isSceneSignal(value)) return true
+    if (value === null || typeof value !== 'object') return false
+    if (!Object.hasOwn(value, 'type') || typeof value.type !== 'string') return false
+    if (value.type === 'Midi' && Object.hasOwn(value, 'zone') && Number.isFinite(value.zone)) return true
+    if (!Object.hasOwn(DESCRIPTOR_DISCRIMINANT, value.type)) return false
+    const discriminant = DESCRIPTOR_DISCRIMINANT[value.type]
+    return Object.hasOwn(value, discriminant) && Number.isFinite(value[discriminant])
+}
+
 function diagnostic(ErrorType, message, loc) {
     const line = loc?.line ?? 0
     const col = loc?.col ?? 0

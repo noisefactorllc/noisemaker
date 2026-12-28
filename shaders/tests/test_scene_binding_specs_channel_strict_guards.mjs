@@ -1,9 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { evaluateBindings, keepBindingValues } from '../src/scene/bindings.js'
+import { collectBindings, evaluateBindings, keepBindingValues } from '../src/scene/bindings.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 
 const descriptor = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
+
+test('animated fog near and far retain their minimum distances', () => {
+  const fog = { mode: 'linear', near: descriptor, far: descriptor }
+  const bindings = collectBindings({ fog })
+  assert.deepEqual(bindings.map(b => [b.channel, b.min]), [['near', 0], ['far', 0]])
+  assert.throws(() => validateEvaluatedSceneBindings({ fog: { mode: 'linear', near: 0, far: -1 } }, []), /fog.far/)
+})
+
+test('keeping absent bindings returns a usable restore callback', () => {
+  keepBindingValues(null)()
+  keepBindingValues(undefined)()
+})
+
+test('linear fog binding distances cannot be negative', () => {
+  const fog = { mode: 'linear', near: -1, far: 1 }
+  assert.throws(() => validateEvaluatedSceneBindings({ fog }, []), /fog.near/)
+})
 
 test('binding evaluation does not create missing vector components', () => {
   const target = { _position: [, 0, 0] }

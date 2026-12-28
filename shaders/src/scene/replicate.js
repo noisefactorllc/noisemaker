@@ -1,4 +1,5 @@
 import { mat4, quat } from './linalg.js'
+import { GiNode } from './gi.js'
 import { isVectorLike } from './node.js'
 import { sceneAncestry } from './hierarchy.js'
 import { bindSignal, evaluateSignal, hasBinderSignal, isSceneSignal } from './signals.js'
@@ -480,10 +481,11 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   }
   const irSettings = ownProp(ir, 'settings')
   const reflected = ownProp(irSettings, 'reflections') !== 0
-  const giIntensity = ownProp(ownProp(ir, 'gi'), 'intensity')
+  const gi = ownProp(ir, 'gi')
+  const giIntensity = gi ? new GiNode(gi).intensity : 0
   const irLights = ownProp(ir, 'lights')
   const shadowMaps = Array.isArray(irLights) ? irLights.filter(light => ownProp(light, 'shadow') === true && ownProp(light, 'intensity') !== 0).length : 0
-  const viewCount = 1 + shadowMaps + (giIntensity !== undefined && giIntensity !== 0 ? 1 : 0) + (reflected && ownProp(irSettings, 'reflectionProbe') ? 6 : 0) +
+  const viewCount = 1 + shadowMaps + (giIntensity !== 0 ? 1 : 0) + (reflected && ownProp(irSettings, 'reflectionProbe') ? 6 : 0) +
     (reflected && ir.nodes.some(node => ownProp(node, 'planarReflection')) ? 1 : 0)
   const budget = validateSceneInstancingBudget({ leaves, viewCount })
   const scratch = {

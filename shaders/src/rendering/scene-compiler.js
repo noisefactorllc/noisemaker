@@ -18,7 +18,7 @@ import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
 import { sceneCameras } from '../scene/hierarchy.js'
-import { binderSignal, compileSignal, isSceneSignal } from '../scene/signals.js'
+import { binderSignal, compileSignal, isAnimationDescriptor, isSceneSignal } from '../scene/signals.js'
 import { isSignalCall } from '../scene/signal-specs.js'
 import { MAX_PRIMITIVE_COUNTS } from '../geometry/primitives.js'
 import {
@@ -35,6 +35,8 @@ import { hasRayShape } from './ray-shapes.js'
 import { MAX_WORLD_BODIES } from './world-bodies.js'
 import { SCENE_BINDING_RANGES } from '../scene/binding-specs.js'
 import { MAX_INSTANCES_PER_SCENE, MAX_INSTANCE_NESTING_DEPTH } from './mesh-instancing.js'
+
+export { isAnimationDescriptor }
 
 /** Texture the scene renderer presents into. */
 export const SCENE_COLOR_TEXTURE = 'scene_color'
@@ -347,34 +349,6 @@ const DESCRIPTOR_FUNCTION = Object.freeze(Object.assign(Object.create(null), {
 /** A value source is accepted in a scene only if the stability registry lists it. */
 function isSceneValueSource(type) {
     return Object.hasOwn(DESCRIPTOR_FUNCTION, type) && Object.hasOwn(SURFACE.sceneValues, DESCRIPTOR_FUNCTION[type])
-}
-
-/** The canonical field each descriptor kind is identified by once compiled. */
-const DESCRIPTOR_DISCRIMINANT = Object.freeze(Object.assign(Object.create(null), {
-    Oscillator: 'oscType',
-    Midi: 'channel',
-    Audio: 'band'
-}))
-
-/**
- * Is this compiled value one of the three animation descriptors?
- *
- * Shared with scene/bindings.js so the compiler and the per-frame evaluator
- * cannot disagree about what animates: a value the compiler let through but
- * bindings did not recognize would sit in a transform as an object and reach
- * the matrix math as NaN.
- *
- * @param {*} value - A value produced by litValue()
- * @returns {boolean}
- */
-export function isAnimationDescriptor(value) {
-    if (isSceneSignal(value)) return true
-    if (value === null || typeof value !== 'object') return false
-    if (!Object.hasOwn(value, 'type') || typeof value.type !== 'string') return false
-    if (value.type === 'Midi' && Object.hasOwn(value, 'zone') && Number.isFinite(value.zone)) return true
-    if (!Object.hasOwn(DESCRIPTOR_DISCRIMINANT, value.type)) return false
-    const discriminant = DESCRIPTOR_DISCRIMINANT[value.type]
-    return Object.hasOwn(value, discriminant) && Number.isFinite(value[discriminant])
 }
 
 function descriptorNumber(node, name, fallback, descriptorNode) {

@@ -187,17 +187,9 @@ function linearFogWeight(d, params) {
  */
 export function computeFogWeight(d, params = {}) {
     const safeParams = normalizeFogParams(params)
-    const rawMode = ownProp(safeParams, 'mode')
-    if (!Number.isFinite(d) || d <= 0) {
-        if (rawMode === 'linear') {
-            return linearFogWeight(d, safeParams)
-        }
-        return 0
-    }
-    const mode = rawMode ?? FOG_DEFAULTS.mode
-    if (mode === 'linear') {
-        return linearFogWeight(d, safeParams)
-    }
+    const mode = ownProp(safeParams, 'mode') ?? FOG_DEFAULTS.mode
+    if (mode === 'linear') return linearFogWeight(d, safeParams)
+    if (!Number.isFinite(d) || d <= 0) return 0
     const rawDensity = ownProp(safeParams, 'density')
     const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity) && rawDensity > 0 ? rawDensity : 0
     if (mode === 'exp') {

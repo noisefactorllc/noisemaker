@@ -343,7 +343,7 @@ export function collectBindings(tree) {
                 kind: 'fog',
                 scope: 'fog',
                 field,
-                ...(field === 'density' && { min: 0 })
+                min: 0
             }, now)
         }
         hoistVector(bindings, fog, 'color', Object.hasOwn(fog, 'color') ? fog.color : null, SCENE_BINDING_RANGES.fog.color, {
@@ -412,7 +412,7 @@ function restorePlaces(kept) {
  * @returns {() => void} Gives them back, without evaluating or checking anything
  */
 export function keepBindingValues(bindings) {
-    const kept = bindings.map(bindingPlace).filter(Boolean)
+    const kept = Array.isArray(bindings) ? bindings.map(bindingPlace).filter(Boolean) : []
     return () => restorePlaces(kept)
 }
 
