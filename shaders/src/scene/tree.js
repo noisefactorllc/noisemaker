@@ -244,6 +244,7 @@ export class SceneTree {
             meshType,
             meshParams: snapshot && wireframe !== undefined ? Object.freeze({ ...snapshot, wireframe }) : snapshot ?? meshParams,
             material: ownProp(desc, 'material'),
+            deform: ownProp(desc, 'deform'),
             planarReflection: ownProp(desc, 'planarReflection')
           })
         } else if (descType === 'volume') {

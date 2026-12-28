@@ -85,6 +85,17 @@ Current limits: Blended meshes draw in scene order. They cannot be reflectors an
 
 See :ref:`Transparent meshes <shader-scene-transparency>`.
 
+Mesh deformation
+----------------
+
+``scene.deform``
+
+Use ``mesh().deform()`` to twist, bend, taper or displace vertices in object space. The renderer adjusts the normals before it places each copy.
+
+Current limits: Each mesh takes one deformation with constant parameters. A height map reads a full-frame surface. Deformed meshes cannot be planar reflectors or act as analytic world bodies or area lights.
+
+See :ref:`Mesh deformation <shader-scene-deform>`.
+
 Seeded scene placement
 ----------------------
 

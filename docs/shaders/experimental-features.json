@@ -53,6 +53,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-gi"
     }
   },
+  "scene.deform": {
+    "title": "Mesh deformation",
+    "does": "Use `mesh().deform()` to twist, bend, taper or displace vertices in object space. The renderer adjusts the normals before it places each copy.",
+    "limits": "Each mesh takes one deformation with constant parameters. A height map reads a full-frame surface. Deformed meshes cannot be planar reflectors or act as analytic world bodies or area lights.",
+    "page": {
+      "label": "shader-scene-deform",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-deform"
+    }
+  },
   "scene.scatter": {
     "title": "Seeded scene placement",
     "does": "Use `scatter()` to place copies of a mesh or group on a grid, along a path, inside a shape or on a triangle surface. Each copy keeps its placement when you vary its rotation or scale.",

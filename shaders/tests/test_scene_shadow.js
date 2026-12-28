@@ -104,6 +104,19 @@ function fits(children, time = 0) {
         return { view, boxes, used, aside: view.aside.map(i => boxes.owners[i].id), idle: [...view.idle].map(node => node.id) }
     })
 }
+test('shadow fitting encloses vertex deformation without changing the source mesh box', () => {
+    const source = 'mesh("box", size: [2, 4, 6])'
+    for (const [mode, x, y, z] of [
+        ['twist', Math.sqrt(10), 2, Math.sqrt(10)], ['bend', 3, 3, 3],
+        ['taper', 2, 2, 6], ['wave', 1, 2.5, 3], ['noise', 1, 2.5, 3]
+    ]) {
+        const [fit] = fits(SUN + ', ' + source + '.deform(mode: "' + mode + '", strength: 0.5), ' + source)
+        const reach = i => [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(axis => fit.boxes.reach(i, ...axis))
+        assert.deepEqual(reach(0), [x, y, z])
+        assert.deepEqual(reach(1), [1, 2, 3])
+    }
+})
+
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const plane = (id, size, rest = '') => `mesh("plane", id: "${id}", width: ${size}, height: ${size}${rest})`
 const GROUP = 'mesh("sphere", id: "ball", radius: 0.7, pos: [-1.2, 0.7, 0.4]), mesh("box", id: "crate", size: [1, 1.4, 1], pos: [0.7, 0.7, -0.5], rot: [0, 25, 0])'

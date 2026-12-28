@@ -11,6 +11,7 @@
 import { CameraNode } from '../scene/camera.js'
 import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
 import { INSTANCED_MESH_PROGRAM } from './mesh-instancing.js'
+import { deformProgram, deformVertexStage } from './deform-shaders.js'
 import { geometryTargets } from './gbuffer.js'
 import { OwnPrograms } from './own-programs.js'
 import { CasterBoxes, SHADOW_MAP_SIZE, ShadowView } from './shadow-fit.js'
@@ -133,7 +134,7 @@ export class ShadowRenderer {
    *   when the frame lights with a program of gi()
    * @param {object} batch - Programs and state to install together
    */
-  plan(config, { lightCount, meshes, copies, volumes }, batch) {
+  plan(config, { lightCount, meshes, copies, volumes, nodes = [] }, batch) {
     const lang = this._shaderLang
     const wgsl = lang === 'wgsl'
     const volume = options => wgsl ? volumeFragmentWGSL(options) : volumeFragmentGLSL(options)
@@ -152,6 +153,24 @@ export class ShadowRenderer {
       this._programs.plan(batch, id, wgsl
         ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
         : { vertex: vertex(), fragment: fragment() })
+    }
+    for (const node of nodes) {
+      if (!node?.deform) continue
+      const copies = Boolean(node.instances?.length)
+      const receiver = this.receiverFor(copies ? INSTANCED_MESH_PROGRAM : MESH_PROGRAM)
+      for (const base of [copies ? casters.copies : casters.mesh, receiver]) {
+        const id = deformProgram(base, node.deform)
+        if (this._programs.has(id) || batch.specs.has(id)) continue
+        const read = base === receiver
+        const fragment = read
+          ? (copies ? config.getInstancedMeshFragmentShader(lang, true) : config.getMeshFragmentShader(lang, true))
+          : shadowDepthShader(lang)
+        this._programs.plan(batch, id, {
+          ...deformVertexStage(lang, node.deform, copies, read),
+          fragment,
+          ...(wgsl && (read ? { targets: geometryTargets(true) } : map('none')))
+        })
+      }
     }
     if (lightCount === 0 || this._programs.has(this.lightingProgram, lightCount)) return
     this._programs.plan(batch, this.lightingProgram, {
@@ -261,7 +280,7 @@ export class ShadowRenderer {
       })
       for (const pass of meshPasses) {
         pass.uniforms.u_shadowScale = view.range / view.texel
-        pass.program = pass.instanceCount === undefined ? this._casters.mesh : this._casters.copies
+        pass.program = deformProgram(pass.instanceCount === undefined ? this._casters.mesh : this._casters.copies, pass.deform)
       }
       this._drawPasses(meshPasses, frameState)
       const volumePasses = volumeRenderer.buildVolumePasses(volumeNodes, materials, camera, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, {
@@ -285,7 +304,7 @@ export class ShadowRenderer {
    */
   receive(pass) {
     const { inputs, uniforms } = pass
-    pass.program = this.receiverFor(pass.program)
+    pass.program = deformProgram(this.receiverFor(pass.program), pass.deform)
     for (let i = 0; i < MAX_SHADOWED_LIGHTS; i++) {
       const { slot, side, over, depth, from, read } = this._maps[i]
       uniforms[slot.side] = side

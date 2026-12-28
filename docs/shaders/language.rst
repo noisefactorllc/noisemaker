@@ -80,7 +80,8 @@ Grammar
    ExtendedMeshPrimitive ::= '"cone"' | '"capsule"' | '"icosphere"' | '"grid"'  (experimental)
    LoadedMeshRef  ::= 'mesh' ( '0'…'7' )  (experimental)
    VolumeCall     ::= 'volume' '(' ArgList ')'  (experimental)
-   NodeLink       ::= MaterialCall | 'reflector' '(' ')' | WireframeLink
+   NodeLink       ::= MaterialCall | 'reflector' '(' ')' | WireframeLink | DeformLink
+   DeformLink     ::= 'deform' '(' Kwarg ( ',' Kwarg )* ','? ')'  (experimental)
    WireframeLink  ::= 'wireframe' '(' ArgList? ')'  (experimental)
    MaterialCall   ::= 'material' '(' MaterialSpec ')'
    MaterialSpec   ::= ( 'solid' | 'surface' ) '(' ArgList? ')' ( '.' MaterialTerm )*

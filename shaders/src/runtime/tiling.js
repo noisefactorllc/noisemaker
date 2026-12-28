@@ -593,31 +593,33 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
                             }
                         }
 
-                        const seenAlbedoSurfaces = new Set()
+                        const seenMeshSurfaces = new Set()
                         const seenVolumeSurfaces = new Set()
+                        const readMeshSurface = (surface, source) => {
+                            if (typeof surface !== 'string' || !surface.length || seenMeshSurfaces.has(surface)) return
+                            seenMeshSurfaces.add(surface)
+                            addBlocker(inheritedBlockers, {
+                                step: temp ?? null,
+                                op: stepOp,
+                                reason: `scene ${source}(${surface}) samples full-frame 2D surface '${surface}'`
+                            })
+                            if (surfaceRadius.has(surface)) {
+                                for (const b of surfaceBlockers.get(surface) || []) addBlocker(inheritedBlockers, b)
+                            } else {
+                                addBlocker(inheritedBlockers, {
+                                    step: temp ?? null,
+                                    op: stepOp,
+                                    reason: `reads surface '${surface}' before it is written in the current frame`
+                                })
+                            }
+                        }
                         for (const node of sceneIR.nodes || []) {
-                            if (node?.type === 'mesh' && typeof node.material === 'string' && node.material) {
-                                const mat = isRecord(sceneIR.materials) && Object.hasOwn(sceneIR.materials, node.material)
-                                    ? sceneIR.materials[node.material]
-                                    : null
-                                const albedoSurface = mat?.albedoSurface
-                                if (typeof albedoSurface === 'string' && albedoSurface.length > 0 && !seenAlbedoSurfaces.has(albedoSurface)) {
-                                    seenAlbedoSurfaces.add(albedoSurface)
-                                    addBlocker(inheritedBlockers, {
-                                        step: temp ?? null,
-                                        op: stepOp,
-                                        reason: `scene material surface(${albedoSurface}) samples full-frame 2D surface '${albedoSurface}'`
-                                    })
-                                    if (surfaceRadius.has(albedoSurface)) {
-                                        for (const b of surfaceBlockers.get(albedoSurface) || []) addBlocker(inheritedBlockers, b)
-                                    } else {
-                                        addBlocker(inheritedBlockers, {
-                                            step: temp ?? null,
-                                            op: stepOp,
-                                            reason: `reads surface '${albedoSurface}' before it is written in the current frame`
-                                        })
-                                    }
+                            if (node?.type === 'mesh') {
+                                if (typeof node.material === 'string' && node.material && isRecord(sceneIR.materials) &&
+                                    Object.hasOwn(sceneIR.materials, node.material)) {
+                                    readMeshSurface(sceneIR.materials[node.material]?.albedoSurface, 'material surface')
                                 }
+                                readMeshSurface(node.deform?.heightMap, 'deform heightMap')
                             } else if (node?.type === 'volume' && typeof node.surface === 'string' && node.surface.length > 0 && !seenVolumeSurfaces.has(node.surface)) {
                                 seenVolumeSurfaces.add(node.surface)
                                 if (surfaceRadius.has(node.surface)) {

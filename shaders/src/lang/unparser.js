@@ -118,6 +118,7 @@ const REPLICATE_KEY_RANK = new Map(['copies', 'origin', 'translation', 'rotation
 const FOG_CANONICAL_KEYS = Object.freeze(['mode', 'distance', 'color', 'near', 'far', 'density'])
 const FOG_KEY_RANK = new Map(FOG_CANONICAL_KEYS.map((k, i) => [k, i]))
 const GI_KEY_RANK = new Map(['mode', 'intensity', 'radius'].map((k, i) => [k, i]))
+const DEFORM_KEY_RANK = new Map(['mode', 'strength', 'frequency', 'phase', 'seed', 'heightMap'].map((k, i) => [k, i]))
 const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'].map((key, i) => [key, i]))
 const SIGNAL_KEY_RANK = new Map(Object.entries(SIGNAL_PARAMETERS)
     .map(([name, keys]) => [name, new Map(keys.map((key, i) => [key, i]))]))
@@ -140,6 +141,7 @@ function canonicalSceneKeywords(callName, kwargs) {
     const ranks = callName === 'fog' ? FOG_KEY_RANK
         : callName === 'gi' ? GI_KEY_RANK
         : callName === 'replicate' ? REPLICATE_KEY_RANK
+        : callName === 'deform' ? DEFORM_KEY_RANK
         : callName === 'camera' && ownProp(record, 'projection') ? CAMERA_KEY_RANK : SIGNAL_KEY_RANK.get(callName)
     if (!ranks || entries.length <= 1) return entries
     return entries.sort(([a], [b]) => (ranks.get(a) ?? Infinity) - (ranks.get(b) ?? Infinity))

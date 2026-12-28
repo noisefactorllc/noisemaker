@@ -174,7 +174,7 @@ export class WorldBodies {
     this.count = 0
     for (let i = 0; i < meshNodes.length; i++) {
       const node = meshNodes[i]
-      if (!node || !rayShapeOf(node.meshType, node.meshParams, this._shape)) continue
+      if (!node || node.deform || !rayShapeOf(node.meshType, node.meshParams, this._shape)) continue
       const material = materialOf && materialOf(node)
       const mean = material?.albedoSurface ? meanOf(material.albedoSurface) : -1
       const matrix = node.getWorldMatrix()

@@ -16,6 +16,25 @@ import {
   planInstancedBatches
 } from './mesh-instancing.js'
 
+// Instanced passes are reused by draw index, which can change between frames.
+function setDeformation(pass, deform) {
+  if (pass.deform === deform) return
+  const { uniforms, inputs } = pass
+  if (pass.deform) {
+    delete uniforms.u_deformStrength
+    delete uniforms.u_deformFrequency
+    delete uniforms.u_deformPhase
+    delete inputs.u_deformHeight
+    delete pass.deform
+  }
+  if (!deform) return
+  pass.deform = deform
+  uniforms.u_deformStrength = deform.strength
+  if (deform.frequency !== undefined) uniforms.u_deformFrequency = deform.frequency
+  if (deform.phase !== undefined) uniforms.u_deformPhase = deform.phase
+  if (deform.heightMap) inputs.u_deformHeight = `global_${deform.heightMap}`
+}
+
 /**
  * Shared stand-ins for "this node has no material" / "no pbr block".
  *
@@ -67,7 +86,7 @@ function setPlaneCoverage(state, node, camera, width, height, enabled) {
   const u = state.uniforms
   u.u_planeEdges = NO_PLANE_EDGES
   u.u_planeBounds = NO_PLANE_EDGES
-  if (!enabled) return
+  if (!enabled || node.deform) return
   const tile = camera.tile
   if (camera.projection !== 'orthographic' || node.meshType !== 'plane' || isTwoSidedMesh(node)) return
 
@@ -753,6 +772,8 @@ export class MeshRenderer {
         uniforms.u_meshTexWidth = handle.texWidth
         setPlaneCoverage(state, node, camera, width, height, planeCoverage)
 
+        pass.program = 'scene_mesh_gbuf'
+        setDeformation(pass, node.deform)
         if (forward) pass.forwardIndex = i
         passes.push(pass)
       }
@@ -883,6 +904,8 @@ export class MeshRenderer {
       uniforms.u_meshTexWidth = handle.texWidth
       setPlaneCoverage(state, node, camera, width, height, planeCoverage)
 
+      pass.program = 'scene_mesh_gbuf'
+      setDeformation(pass, node.deform)
       if (forward) pass.forwardIndex = order.get(node)
       passes.push(pass)
     }
@@ -937,6 +960,7 @@ export class MeshRenderer {
           uniforms.u_opacity = draw.forward.opacity
         }
         pass.program = draw.program
+        setDeformation(pass, draw.deform)
         pass.cullMode = draw.cullMode
         pass.count = handle.vertexCount
         pass.instanceCount = draw.instanceCount

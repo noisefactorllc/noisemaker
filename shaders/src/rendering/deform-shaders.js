@@ -3,7 +3,10 @@ import { latticeOffset, snoise } from '../scene/signal-noise.js'
 import { SIGNAL_GLSL, SIGNAL_WGSL } from '../scene/signal-shaders.js'
 
 const geometry = new GBufferConfig(1, 1)
-const modes = ['twist', 'bend', 'taper', 'wave', 'noise', 'heightMap']
+export const DEFORM_MODES = Object.freeze({
+  twist: [], bend: [], taper: [], wave: ['frequency', 'phase'],
+  noise: ['frequency', 'seed'], heightMap: ['frequency', 'heightMap']
+})
 const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1]
 const step = 1 / 1024
 const f = Math.fround
@@ -14,7 +17,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const clampUV = x => Math.min(1, Math.max(0, x))
 
 function validate(mode, seed) {
-  if (!modes.includes(mode)) throw new RangeError('Unknown deformation')
+  if (typeof mode !== 'string' || !Object.hasOwn(DEFORM_MODES, mode)) throw new RangeError('Unknown deformation')
   if (mode === 'noise' && (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) {
     throw new RangeError('Noise seed must be uint32')
   }
@@ -109,8 +112,8 @@ function helpers(mode, wgsl, seed) {
   const variable = wgsl ? 'var' : 'vec3'
   const u = wgsl ? 'uniforms.' : ''
   const params = ['u_deformStrength']
-  if (['wave', 'noise', 'heightMap'].includes(mode)) params.push('u_deformFrequency')
-  if (mode === 'wave') params.push('u_deformPhase')
+  if (DEFORM_MODES[mode].includes('frequency')) params.push('u_deformFrequency')
+  if (DEFORM_MODES[mode].includes('phase')) params.push('u_deformPhase')
   let field = ''
   let body
   if (mode === 'twist' || mode === 'bend') {
@@ -193,14 +196,26 @@ function insert(source, anchor, replacement) {
   return source.replace(anchor, replacement)
 }
 
+// The mode and the noise seed change the shader source. Other parameters
+// are uniforms or texture inputs and only separate draws, not programs.
+export function deformProgram(base, deform) {
+  if (!deform) return base
+  return `${base}_deform_${deform.mode}${deform.mode === 'noise' ? '_' + deform.seed : ''}`
+}
+
+export function deformVertexStage(lang, deform, instanced, shadows = false) {
+  const source = buildDeformVertexShader(lang, deform.mode, { instanced, shadows, seed: deform.seed })
+  return lang === 'wgsl' ? { vertexWGSL: source, perBindingUniforms: true } : { vertex: source }
+}
+
 // Inject before the canonical model and normal transforms. Keep the vertex
 // inputs, instance packing, varyings and backend clip-space rules unchanged.
-export function buildDeformVertexShader(language, mode, { instanced = false, seed = 0 } = {}) {
+export function buildDeformVertexShader(language, mode, { instanced = false, seed = 0, shadows = false } = {}) {
   validate(mode, seed)
   if (language !== 'glsl' && language !== 'wgsl') throw new RangeError('Unknown shader language')
   const wgsl = language === 'wgsl'
   const { params, code } = helpers(mode, wgsl, seed)
-  let source = instanced ? geometry.getInstancedMeshVertexShader(language) : geometry.getMeshVertexShader(language)
+  let source = instanced ? geometry.getInstancedMeshVertexShader(language, shadows) : geometry.getMeshVertexShader(language, shadows)
   if (wgsl) {
     const fields = params.map(name => '  ' + name + ': f32,').join('\n')
     source = insert(source, '  u_meshTexWidth: i32,', '  u_meshTexWidth: i32,\n' + fields)

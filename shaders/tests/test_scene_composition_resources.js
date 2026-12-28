@@ -202,6 +202,97 @@ test('geometry2 uploads complete outward triangles with matching normals, bounds
     meshes.dispose()
 })
 
+describe('Scene deformation', () => {
+    const mesh = args => 'mesh("box").deform(' + args + ')'
+    const copies = node => 'scatter(count: 2, ' + node + ')'
+
+    test('deformed surfaces cannot emit or block light as their undeformed analytic shape', () => {
+        const source = 'search synth\nscene(gi(mode: "world"), ' +
+            copies(mesh('mode: "bend", strength: 0.5') + '.material(solid(color: [1, 1, 1]).emit(strength: 2))') +
+            ').write(o0)'
+        const tree = SceneTree.fromIR(compileScene(compile(source)))
+        tree.expandReplicatedInstances()
+        const nodes = tree.getMeshNodes()
+        assert.equal(new WorldBodies().collect(nodes).count, 0)
+        assert.equal(new EmitterSet().collect(nodes, tree.materials, [0, 0, 0]).count, 0)
+    })
+
+    for (const lang of ['glsl', 'wgsl']) {
+        const draw = async (source, inspect) => {
+            const backend = createMockBackend(lang)
+            if (lang === 'wgsl') backend.device = {}
+            const renderer = new SceneRenderer(backend, null)
+            backend.executePass = pass => backend.passes.push(pass)
+            await renderer.initialize(64, 64)
+            const render = async body => {
+                backend.passes.length = 0
+                const compiled = compile('search synth\nread(o2).write(o1)\nscene(' + body + ').write(o0)')
+                assert.deepEqual(compiled.diagnostics, [])
+                await renderer.render(SceneTree.fromIR(compileScene(compiled)), { elapsed: 0 }, 'scene_color')
+                return backend.passes.filter(p => p.drawMode === 'triangles')
+            }
+            const vertex = pass => {
+                const program = backend.programs.get(pass.program)
+                assert.ok(program, pass.program)
+                return lang === 'wgsl' ? program.vertexWGSL : program.vertex
+            }
+            await inspect(await render(source), vertex, render)
+            renderer.dispose()
+            assert.equal(backend.programs.size, 0)
+        }
+
+        test(lang + ' separates shader variants from draw settings and clears reused inputs', async () => {
+            const field = copies(mesh('mode: "heightMap", heightMap: o1, strength: 2'))
+            const noise = (seed, strength) => copies(mesh('mode: "noise", strength: ' + strength + ', seed: ' + seed))
+            await draw([field, noise(7, 1), noise(7, 2), noise(8, 1), copies('mesh("box")')].join(', '),
+                async (passes, vertex, render) => {
+                    assert.equal(passes.length, 5)
+                    const [height, a, b, c, plain] = passes
+                    assert.ok(passes.every(p => p.instanceCount === 2))
+                    assert.equal(height.inputs.u_deformHeight, 'global_o1')
+                    assert.match(vertex(height), lang === 'wgsl' ? /@binding\(11\).*u_deformHeight.*\n.*@binding\(12\).*u_deformSampler/ : /textureLod\(u_deformHeight/)
+                    assert.equal(a.program, b.program)
+                    assert.notEqual(a.program, c.program)
+                    assert.notEqual(vertex(a), vertex(c))
+                    assert.equal(a.uniforms.u_deformStrength, 1)
+                    assert.equal(b.uniforms.u_deformStrength, 2)
+                    assert.equal(a.uniforms.u_deformFrequency, 1)
+                    assert.doesNotMatch(vertex(plain), /nm_deform/)
+                    const [next] = await render(copies('mesh("box")'))
+                    assert.doesNotMatch(vertex(next), /nm_deform/)
+                    assert.ok(!('u_deformStrength' in next.uniforms) && !('u_deformHeight' in next.inputs))
+                })
+        })
+
+        test(lang + ' deforms opaque and forward geometry with and without copies', async () => {
+            const wave = mesh('mode: "wave", frequency: 4, phase: 0.5, strength: 0.25')
+            const forward = wave + '.material(solid(color: [1, 0, 0]).blend())'
+            await draw([wave, copies(wave), forward, copies(forward)].join(', '), (passes, vertex) => {
+                assert.equal(new Set(passes.map(p => p.program)).size, 4)
+                assert.equal(passes.filter(p => p.program.startsWith('scene_forward_')).length, 2)
+                for (const p of passes) {
+                    assert.match(vertex(p), /deformed\.normal/)
+                    assert.match(vertex(p), /deformed\.position/)
+                    assert.equal(p.uniforms.u_deformFrequency, 4)
+                    assert.equal(p.uniforms.u_deformPhase, 0.5)
+                    assert.equal(p.uniforms.u_deformStrength, 0.25)
+                }
+            })
+        })
+
+        test(lang + ' deforms caster and receiver in the same space', async () => {
+            const object = mesh('mode: "twist", strength: 0.4')
+            await draw('light(shadow: true), ' + object + ', ' + copies(object), (passes, vertex) => {
+                assert.equal(passes.length, 4)
+                for (const p of passes) {
+                    assert.match(vertex(p), /nm_deform/)
+                    assert.equal(p.uniforms.u_deformStrength, 0.4)
+                }
+            })
+        })
+    }
+})
+
 describe('Scene scatter', () => {
     const fixture = name => readFileSync(new URL('./fixtures/scene-composition/scatter-' + name + '.dsl', import.meta.url), 'utf8')
     const scene = source => SceneTree.fromIR(compileScene(compile(source)))

@@ -55,7 +55,7 @@ function meshCopies(nodes, ancestry, index, scopes = null) {
 
 // An edge mesh has no filled volume or solid emitting face.
 function countsMesh(node, counts) {
-    return node.type === 'mesh' && ownOption(node.meshParams, 'wireframe') === undefined && counts(node.meshType)
+    return node.type === 'mesh' && !ownOption(node, 'deform') && ownOption(node.meshParams, 'wireframe') === undefined && counts(node.meshType)
 }
 
 /**

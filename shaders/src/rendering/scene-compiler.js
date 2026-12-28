@@ -32,6 +32,7 @@ import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '
 import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
 import { GI_DEFAULTS, GI_KEYWORD_ORDER, GI_MODES, countCopies, countGlowing } from '../scene/gi.js'
 import { MAX_EMITTERS, isAreaLight } from './gi-emitters.js'
+import { DEFORM_MODES } from './deform-shaders.js'
 import { SCATTER_LAYOUTS } from '../scene/scatter.js'
 import { degToRad } from '../scene/math.js'
 import { hasRayShape } from './ray-shapes.js'
@@ -81,6 +82,7 @@ export const SCENE_CALL_KINDS = Object.freeze({
     ribbon: 'node',
     scatter: 'node',
     wireframe: 'link',
+    deform: 'link',
     material: 'link',
     reflector: 'link',
     solid: 'materialSpec',
@@ -294,7 +296,7 @@ function located(node, fallback) {
 const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
 const RESERVED_BINDER_NAMES = new Set([
     // Preserve binder names that predate the corresponding calls.
-    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && name !== 'scatter' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
+    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && name !== 'scatter' && name !== 'deform' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
     ...Object.keys(SURFACE.sceneValues),
     'vec3', 'Math', 'time', 'true', 'false', 'null'
 ])
@@ -1554,6 +1556,37 @@ function parseNonSolid(head) {
     return params
 }
 
+function buildDeform(call) {
+    const mode = kw(call, 'mode')
+    if (typeof mode !== 'string' || !Object.hasOwn(DEFORM_MODES, mode)) {
+        throw sceneError(`Unknown deform() mode${expected(Object.keys(DEFORM_MODES))}`, located(call.kwargs?.mode, call))
+    }
+    const allowed = new Set(['mode', 'strength', ...DEFORM_MODES[mode]])
+    assertKeywordsOnly(call, allowed)
+    assertKnownKeywords(call, allowed)
+    const deform = { mode }
+    for (const name of ['strength', ...DEFORM_MODES[mode]]) {
+        const arg = call.kwargs?.[name]
+        const anchor = located(arg, call)
+        if (name === 'heightMap') {
+            if (arg?.type !== 'OutputRef' || !/^o[0-7]$/.test(arg.name)) {
+                throw sceneError('deform() heightMap expects a surface reference (o0..o7)', anchor)
+            }
+            deform.heightMap = arg.name
+            continue
+        }
+        const value = arg === undefined && name !== 'strength' ? (name === 'frequency' ? 1 : 0) : kw(call, name)
+        if (name === 'seed' && (!Number.isInteger(value) || value < 0 || value > 0xffffffff)) {
+            throw sceneError('deform() noise seed must be an unsigned 32-bit integer', anchor)
+        }
+        if (typeof value !== 'number' || !Number.isFinite(Math.fround(value))) {
+            throw sceneError(`deform() ${name} requires a finite constant`, anchor)
+        }
+        deform[name] = value
+    }
+    return deform
+}
+
 const SCATTER_KEYS = [
     'layout', 'count', 'id', 'seed', 'rotationSeed', 'appearanceSeed',
     'center', 'scale', 'rotation', 'scaleVariation', 'rotationVariation'
@@ -1690,7 +1723,7 @@ function walkNode(
         if (!NODE_LINKS.has(link.name)) {
             throw sceneError(
                 `Unknown link '${link.name}()' on ${head.name}(); ` +
-                `a scene node accepts .material(), .reflector() or .wireframe()`,
+                `a scene node accepts .material(), .reflector(), .wireframe() or .deform()`,
                 located(link, head)
             )
         }
@@ -1741,6 +1774,14 @@ function walkNode(
     } else if (NON_SOLID_NODES.has(head.name)) {
         node.meshType = head.name
         node.meshParams = withForbidBinders(`${head.name}() geometry`, () => parseNonSolid(head))
+    }
+    const deformation = links.filter(link => link.name === 'deform')
+    if (deformation.length) {
+        if (deformation.length > 1) throw sceneError('A mesh accepts only one deform()', deformation[1])
+        if (head.name !== 'mesh' || reflectorLinks.length) {
+            throw sceneError('deform() requires a mesh without a reflector()', deformation[0])
+        }
+        node.deform = withForbidBinders('deform()', () => buildDeform(deformation[0]))
     }
     const wire = links.filter(link => link.name === 'wireframe')
     if (wire.length) {

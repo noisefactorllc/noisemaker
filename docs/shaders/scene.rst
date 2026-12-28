@@ -189,7 +189,8 @@ Structure
    NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall | ScatterCall ) ( '.' NodeLink )*
    ScatterCall    ::= 'scatter' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'
    VolumeCall     ::= 'volume' '(' ArgList ')'
-   NodeLink       ::= MaterialCall | 'reflector' '(' ')' | WireframeLink
+   NodeLink       ::= MaterialCall | 'reflector' '(' ')' | WireframeLink | DeformLink
+   DeformLink     ::= 'deform' '(' Kwarg ( ',' Kwarg )* ','? ')'
    WireframeLink  ::= 'wireframe' '(' ArgList? ')'
    MaterialCall   ::= 'material' '(' MaterialSpec ')'
    MaterialSpec   ::= ( 'solid' | 'surface' ) '(' ArgList? ')' ( '.' MaterialTerm )*
@@ -449,6 +450,46 @@ Only a directional light with ``shadow: true`` is blocked by what stands in its
 way. Under every other light a mesh does not darken the floor beneath it, and
 one object does not shade another. Contact darkening then comes from
 screen-space ambient occlusion on the ambient terms only.
+
+.. _shader-scene-deform:
+
+Mesh deformation
+^^^^^^^^^^^^^^^^
+
+.. stability:begin scene.deform
+
+.. stability:end scene.deform
+
+.. code-block:: none
+
+   scene(
+     mesh("grid", segX: 32, segY: 32).deform(mode: "wave", strength: 0.2, frequency: 5, phase: 0.5),
+     mesh("box").deform(mode: "twist", strength: 1)
+   ).write(o0)
+
+Use one ``.deform()`` link on a mesh. Give it a ``mode`` and a finite
+``strength``. A strength of zero leaves the mesh unchanged. The modifier
+moves existing vertices, so use enough subdivisions to describe the curve.
+It runs in object space before the mesh transform and any copies. The
+renderer reconstructs normals from the local change in the surface.
+
+* ``"twist"`` rotates around Y. ``"bend"`` curves the Y axis toward X.
+  Strength is in radians per unit of Y. ``"taper"`` scales X and Z by
+  one plus strength times Y.
+* ``"wave"`` adds a sine wave to Y. Its angle is X times ``frequency`` plus
+  ``phase`` in radians. Phase defaults to zero.
+* ``"noise"`` displaces Y by signed noise sampled at the scaled position.
+  Set ``seed`` to an unsigned 32-bit integer. The default is zero.
+* ``"heightMap"`` reads the red channel of a surface such as ``heightMap: o1``.
+  Write the surface earlier in the program to use the current frame.
+  X and Z, scaled by frequency and offset by half a unit, give the texture
+  coordinates. Samples clamp to the edge. Keep the red channel in the
+  zero to one range for shadow bounds.
+
+Frequency defaults to one for waves, noise and height maps. The parameters
+are constant for a draw. Blended meshes and copies use the same deformation
+as opaque meshes. Deformed meshes receive lighting but cannot act as planar
+reflectors, analytic world bodies or area lights.
 
 .. _shader-scene-scatter:
 

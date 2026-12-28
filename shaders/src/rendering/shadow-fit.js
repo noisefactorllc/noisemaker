@@ -45,7 +45,8 @@ const EDGE_ON = 1e-3
  * differ, and the edge of its light would change at the edge of the square. The normals
  * of a box with a negative size point inward.
  */
-function isFlat({ meshType, meshParams }) {
+function isFlat({ meshType, meshParams, deform }) {
+  if (deform) return false
   if (meshType !== 'box') return meshType === 'plane' || meshType === 'grid'
   const size = meshParams?.size
   return !(size?.[0] < 0 || size?.[1] < 0 || size?.[2] < 0)
@@ -108,6 +109,29 @@ function hasSurface(m, half) {
   return false
 }
 
+// Fit a conservative local box before multiplying by the instance transform.
+// Height maps use the normalized red channel. Never mutate a cached mesh box.
+function casterBounds(bounds, deform) {
+  if (!bounds || !deform || !deform.strength) return bounds
+  const k = Math.abs(deform.strength)
+  const [x, y, z] = bounds.half.map((h, i) => h + Math.abs(bounds.middle[i]))
+  if (deform.mode === 'twist') {
+    const radius = Math.hypot(x, z)
+    return { middle: [0, bounds.middle[1], 0], half: [radius, bounds.half[1], radius] }
+  }
+  if (deform.mode === 'bend') {
+    // Both |sin(ky)/k| and |(1 - cos(ky))/k| are bounded by |y|.
+    return { middle: [0, 0, bounds.middle[2]], half: [x + y, x + y, bounds.half[2]] }
+  }
+  if (deform.mode === 'taper') {
+    const factor = 1 + k * y
+    return { middle: [0, bounds.middle[1], 0], half: [factor * x, bounds.half[1], factor * z] }
+  }
+  const half = bounds.half.slice()
+  half[1] += k
+  return { middle: bounds.middle, half }
+}
+
 const CUBE = Object.freeze({ middle: Object.freeze([0, 0, 0]), half: Object.freeze([1, 1, 1]) })
 
 /** The boxes of everything in a scene that can cast a shadow. */
@@ -132,7 +156,7 @@ export class CasterBoxes {
     this.count = 0
     for (let i = 0; i < meshNodes.length; i++) {
       const node = meshNodes[i]
-      const bounds = node && boundsOf(node)
+      const bounds = node && casterBounds(boundsOf(node), node.deform)
       if (!bounds || !keepsFace(node, bounds.half)) continue
       const matrix = node.getWorldMatrix()
       if (!Array.isArray(node.instances)) {

@@ -2,6 +2,7 @@
 import assert from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { compile } from '../src/lang/index.js'
+import { computeProgramOverlap } from '../src/runtime/tiling.js'
 import { unparse } from '../src/lang/unparser.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
@@ -10,6 +11,44 @@ import { compileProgramCamera, compileProgramCameraCall, compileScene, isAnimati
 
 function irFor(src) {
   return compileScene(compile(src))
+}
+
+// A deformation is a mesh link. Preserve its output reference and static parameters.
+{
+  const fixture = name => readFileSync(new URL('./fixtures/scene-composition/deform-' + name + '.dsl', import.meta.url), 'utf8')
+  const height = 'search synth\nread(o2).write(o1)\nscene(mesh("plane").deform(heightMap: o1, strength: 1, mode: "heightMap")).write(o0)\nrender(o0)'
+  for (const name of ['twist', 'wave', 'noise', 'height']) {
+    const compiled = compile(name === 'height' ? height : fixture(name))
+    assert.deepStrictEqual(compiled.diagnostics, [])
+    const text = unparse(compiled)
+    const reopened = compile(text)
+    assert.strictEqual(unparse(reopened), text)
+    assert.deepStrictEqual(compileScene(reopened).nodes, compileScene(compiled).nodes)
+    if (name === 'wave') {
+      assert.match(text, /deform\(mode: "wave", strength: 0.25, frequency: 4, phase: 0.5\)/)
+    }
+    if (name === 'height') {
+      assert.deepStrictEqual(compileScene(reopened).nodes[0].deform, { mode: 'heightMap', strength: 1, frequency: 1, heightMap: 'o1' })
+      const tiled = computeProgramOverlap(reopened)
+      assert.strictEqual(tiled.canTile, false)
+      assert.match(JSON.stringify(tiled.blockers), /deform heightMap/)
+      const late = compile(height.replace('read(o2).write(o1)\n', '').replace('render(o0)', 'read(o2).write(o1)\nrender(o0)'))
+      assert.ok(late.diagnostics.some(d => d.code === 'S015' && d.identifier === 'o1'))
+    }
+  }
+  assert.throws(() => irFor(fixture('errors')), /noise seed.*line 4 col/)
+  const read = child => irFor('search synth\nscene(' + child + ').write(o0)')
+  const link = '.deform(mode: "wave", strength: 1)'
+  for (const child of [
+    'mesh("box").deform(mode: "constructor", strength: 1)', 'mesh("box").deform(mode: "noise", strength: 1, seed: 4294967296)',
+    'mesh("box").deform(mode: "noise", strength: 1, seed: 1.2)', 'mesh("box").deform(mode: "heightMap", strength: 1)',
+    'mesh("box").deform(mode: "heightMap", strength: 1, heightMap: "o1")', 'mesh("box").deform(mode: "bend")',
+    'mesh("box").deform(mode: "taper", strength: false)', 'mesh("box").deform(mode: "bend", strength: 1, frequency: 2)',
+    'mesh("box").deform(mode: "noise", strength: 1, phase: 1)', 'mesh("box")' + link + link,
+    ...['camera()', 'light()', 'group()', 'sprite()', 'mesh("plane").reflector()', 'volume(vol0)'].map(s => s + link)
+  ]) assert.throws(() => read(child), /at line 2 col [1-9]/, child)
+  assert.doesNotThrow(() => read('iterate(deform: 2, mesh("box", pos: [deform.index, 0, 0]))'))
+  assert.ok(compile('search synth\ndeform().write(o0)').diagnostics.some(d => d.code === 'S001'))
 }
 
 // Static layouts are checked at the scatter call, before a frame can be drawn.

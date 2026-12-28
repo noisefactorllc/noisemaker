@@ -5,6 +5,7 @@
 
 import { isTwoSidedMesh } from '../geometry/primitives.js'
 import { depthFormat, GBufferConfig, geometryTargets } from './gbuffer.js'
+import { deformProgram, deformVertexStage } from './deform-shaders.js'
 import { buildForwardMeshShaders, forwardBlendState } from './forward-shaders.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
 import {
@@ -1407,7 +1408,7 @@ export class SceneRenderer {
       for (const pass of passes) {
         const { blend } = materials[forward[pass.forwardIndex].materialId]
         const instanced = pass.instanceCount !== undefined
-        pass.program = forwardId(instanced, Boolean(pass.inputs.u_albedoTexture), Boolean(fog), blend.mode)
+        pass.program = deformProgram(forwardId(instanced, Boolean(pass.inputs.u_albedoTexture), Boolean(fog), blend.mode), pass.deform)
         pass.drawBuffers = 1
         pass.inputs.u_depth = 'scene_gbuf_depth'
         pass.blend = forwardBlendState(blend.mode)
@@ -1634,6 +1635,20 @@ export class SceneRenderer {
       ssao: (settings.ssao ?? 1) > 0 || driven(settings, 'ssao'),
       reflections
     })
+    if (!shadowed) {
+      for (const node of nodes) {
+        if (!node?.deform) continue
+        const instanced = HAS_INSTANCES(node)
+        const id = deformProgram(instanced ? INSTANCED_MESH_PROGRAM : 'scene_mesh_gbuf', node.deform)
+        if (this._basePrograms.has(id) || specs.has(id)) continue
+        const lang = this._shaderLang
+        specs.set(id, {
+          ...deformVertexStage(lang, node.deform, instanced),
+          fragment: instanced ? this.gbufferConfig.getInstancedMeshFragmentShader(lang) : this.gbufferConfig.getMeshFragmentShader(lang),
+          targets: geometryTargets(false)
+        })
+      }
+    }
     if (split) {
       const hasFog = Boolean(tree.fog)
       for (const node of split.forward) {
@@ -1641,11 +1656,12 @@ export class SceneRenderer {
         const instanced = HAS_INSTANCES(node)
         const hasSurface = Boolean(material.albedoSurface)
         const blendMode = material.blend.mode
-        const id = forwardId(instanced, hasSurface, hasFog, blendMode)
+        const id = deformProgram(forwardId(instanced, hasSurface, hasFog, blendMode), node.deform)
         if (this._basePrograms.has(id) || specs.has(id)) continue
         const shader = buildForwardMeshShaders({ instanced, hasSurface, hasFog, blendMode })
         specs.set(id, {
           ...shader[this._shaderLang],
+          ...(node.deform && deformVertexStage(this._shaderLang, node.deform, instanced)),
           targets: ['back', 'front', 'none'].map(cullMode => ({
             formats: ['rgba16f'], cullMode, blend: shader.blend, depthWrite: shader.depthWrite
           }))
@@ -1658,7 +1674,7 @@ export class SceneRenderer {
     if (!shadowed && copies) this._planInstances(batch)
     if (shadowed) {
       const shadows = this._shadows ?? new ShadowRenderer(this.backend, this._shaderLang)
-      shadows.plan(this.gbufferConfig, { lightCount: direct ? count : 0, meshes, copies, volumes }, batch)
+      shadows.plan(this.gbufferConfig, { lightCount: direct ? count : 0, meshes, copies, volumes, nodes }, batch)
       if (shadows !== this._shadows) batch.accept.push(() => { this._shadows = shadows })
       this._planWinding(batch, nodes, bindings, reflections, shadows)
     } else {
@@ -1760,6 +1776,7 @@ export class SceneRenderer {
   _fill(passes, frameState, shadows) {
     for (const pass of passes) {
       if (shadows) shadows.receive(pass)
+      else if (pass.deform) pass.program = deformProgram(pass.program, pass.deform)
       else if (pass.program === INSTANCED_MESH_PROGRAM) pass.program = this._instancedMeshProgram
     }
     this.backend.executePasses(passes, frameState)
@@ -2397,8 +2414,8 @@ export class SceneRenderer {
     destroySafe(REFLECTION_PROBE_TEXTURE)
     destroySafe(REFLECTION_PROBE_FALLBACK)
     destroySafe(FILTERED_ENV_TEXTURE)
-    const forwardPrograms = [...(this._basePrograms ?? [])].filter(id => id.startsWith('scene_forward_'))
-    for (const id of [...SCENE_PROGRAM_IDS, ...forwardPrograms]) {
+    const variants = [...(this._basePrograms ?? [])].filter(id => id.startsWith('scene_forward_') || id.includes('_deform_'))
+    for (const id of [...SCENE_PROGRAM_IDS, ...variants]) {
       try {
         this._releaseProgram(id)
       } catch {

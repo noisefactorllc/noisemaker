@@ -744,6 +744,8 @@ export function planInstancedBatches(entries, options = {}) {
       )
     }
 
+    const deform = ownProp(node, 'deform')
+    const deformationKey = deform ? '\0' + JSON.stringify(deform) : ''
     const nodeWorldMatrix = node.getWorldMatrix()
     const billboardView = ownProp(entry, 'billboardView')
     const twoSided = ownProp(entry, 'twoSided')
@@ -841,9 +843,9 @@ export function planInstancedBatches(entries, options = {}) {
       const strictBaseCull = recordCullOverride ?? 'back'
       const strictEffectiveCull = negativeDeterminant ? flipCullMode(strictBaseCull) : strictBaseCull
 
-      let groupKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${reflectorMode}\0${recordCullOverride ?? ''}`
-      const activeBatchKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${cullForDraw}\0${reflectorClipMode}`
-      const strictBatchKey = `${handle.meshId}\0${materialShader}\0${albedoSurface ?? ''}\0${strictEffectiveCull}\0${reflectorClipMode}`
+      let groupKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurface ?? ''}\0${reflectorMode}\0${recordCullOverride ?? ''}`
+      const activeBatchKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurface ?? ''}\0${cullForDraw}\0${reflectorClipMode}`
+      const strictBatchKey = `${handle.meshId}${deformationKey}\0${materialShader}\0${albedoSurface ?? ''}\0${strictEffectiveCull}\0${reflectorClipMode}`
 
       // Only consecutive copies with identical state can share a forward
       // draw. Grouping by winding or geometry across a gap changes the image.
@@ -870,6 +872,8 @@ export function planInstancedBatches(entries, options = {}) {
       if (!group) {
         group = {
           groupKey,
+          deformationKey,
+          ...(deform && { deform }),
           ...(blend && { forward: { node, opacity } }),
           handle,
           materialShader,
@@ -952,6 +956,8 @@ export function planInstancedBatches(entries, options = {}) {
     packedGroups.push({
       ...(group.forward && { forward: group.forward }),
       handle: group.handle,
+      deformationKey: group.deformationKey,
+      ...(group.deform && { deform: group.deform }),
       materialShader: group.materialShader,
       albedoSurface: group.albedoSurface,
       reflectorMode: group.reflectorMode,
@@ -993,13 +999,14 @@ export function planInstancedBatches(entries, options = {}) {
 export function instancedDraws(groups, baseCullMode, clipEnabled) {
   const draws = []
   const push = (group, start, count, cullMode) => {
-    const batchKey = `${group.handle.meshId}\0${group.materialShader}\0${group.albedoSurface ?? ''}\0${cullMode}\0${group.reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
+    const batchKey = `${group.handle.meshId}${group.deformationKey ?? ''}\0${group.materialShader}\0${group.albedoSurface ?? ''}\0${cullMode}\0${group.reflectorMode}:${clipEnabled ? 'clipped' : 'unclipped'}`
     for (let done = 0; done < count; done += MAX_INSTANCES_PER_DRAW) {
       draws.push({
         batchKey,
         ...(group.forward && { forward: group.forward }),
         handle: group.handle,
         program: group.materialShader,
+        ...(group.deform && { deform: group.deform }),
         albedoSurface: group.albedoSurface,
         cullMode,
         instanceOffset: start + done,

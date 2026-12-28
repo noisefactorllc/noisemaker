@@ -123,6 +123,22 @@ const FEATURE_SPECS = Object.freeze({
             'Universal kits consuming scene DSL / deferred renderer: forward `gi` IR; no Portable v2 schema expansion (scene-only experimental feature under `scene.gi`).'
         ]
     },
+    deform: {
+        stabilityId: 'scene.deform',
+        sceneCalls: ['deform'],
+        grammar: ['DeformLink'],
+        nodeTypes: [],
+        modules: ['rendering/deform-shaders.js'],
+        fixtures: ['deform-twist.dsl', 'deform-wave.dsl', 'deform-noise.dsl'],
+        invalidFixtures: ['deform-errors.dsl'],
+        portAdaptations: [
+            'Transform positions and reconstruct normals in object space before applying the model or instance matrix.',
+            'Preserve independent draw settings, static noise seeds and height map surface reads.'
+        ],
+        kitAdaptations: [
+            'Retain the deformation link on the mesh in opaque and forward draws.'
+        ]
+    },
     scatter: {
         stabilityId: 'scene.scatter',
         sceneCalls: ['scatter'],
@@ -463,6 +479,17 @@ export function runSceneCompositionSurfaceCheck(args) {
                     templateCount: meshes.length,
                     instanceCount: budget.totalInstances
                 })
+                continue
+            }
+            if (name === 'deform') {
+                const modes = ir.nodes.filter(n => n.deform).map(n => n.deform.mode)
+                const expected = {
+                    'deform-twist.dsl': ['twist', 'bend', 'taper'],
+                    'deform-wave.dsl': ['wave'],
+                    'deform-noise.dsl': ['noise']
+                }[fixture]
+                if (modes.join() !== expected.join()) errors.push(`Fixture ${fixture} lost its deformation`)
+                fixtureResults.push({ fixture, modes })
                 continue
             }
             if (name === 'scatter') {

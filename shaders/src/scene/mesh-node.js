@@ -26,6 +26,8 @@ export class MeshNode extends SceneNode {
     this.meshType = meshType
     this.meshParams = meshParams
     this.materialId = material
+    const deform = ownOption(options, 'deform')
+    if (deform) this.deform = Object.freeze({ ...deform })
     this.planarReflection = planarReflection === true
     if (instances !== null && instances !== undefined) {
       this.instances = instances

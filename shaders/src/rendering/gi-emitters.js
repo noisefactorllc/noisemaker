@@ -280,7 +280,7 @@ export class EmitterSet {
   }
 
   _shapeOf(node) {
-    return localShape(node.meshType, node.meshParams, this._shape)
+    return !node.deform && localShape(node.meshType, node.meshParams, this._shape)
   }
 
   _add(node, index, world, material, record, origin) {

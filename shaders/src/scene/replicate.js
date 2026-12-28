@@ -231,7 +231,7 @@ function collectLeaves(ir, nodes, materials = null) {
       nodeId: ownProp(desc, 'id'), chain, mesh, multipliers,
       material, hasMaterialExpr: materialHasBinderSignal(material),
       meshType, params, geometryKey: JSON.stringify([meshType, geometry]),
-      batchKey: JSON.stringify([meshType, geometry, surface, Boolean(ownProp(desc, 'planarReflection'))])
+      batchKey: JSON.stringify([meshType, geometry, surface, ownProp(desc, 'deform'), Boolean(ownProp(desc, 'planarReflection'))])
     })
   }
   if (empty.size) {
