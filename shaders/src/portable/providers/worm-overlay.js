@@ -266,6 +266,9 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
             'tileOffset[1]'
         )
     }
+    if (tileX > drawWidth - width || tileY > drawHeight - height) {
+        throw new RangeError('drawWormOverlay tile lies outside the full resolution')
+    }
     const tiled = drawWidth !== width || drawHeight !== height ||
         tileX !== 0 || tileY !== 0
     const safeParameters = isRecord(parameters) ? parameters : {}
@@ -273,6 +276,11 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
     const seedKey = ownProp(safeParameters, 'seed')
     const rawSeed = typeof seedKey === 'string' && Object.hasOwn(safeParams, seedKey) ? safeParams[seedKey] : undefined
     const seed = (typeof rawSeed === 'number' && Number.isFinite(rawSeed) ? rawSeed : undefined) || 1
+    const layerSeedAt = layer => seed * recipe.layerSeed.multiply + layer * recipe.layerSeed.step + recipe.layerSeed.offset
+    // The layer seed is linear. Check its extrema before creating or publishing a canvas.
+    if (!Number.isFinite(layerSeedAt(0)) || !Number.isFinite(layerSeedAt(recipe.layers - 1))) {
+        throw new RangeError('drawWormOverlay layer seed must be finite')
+    }
     const densityKey = ownProp(safeParameters, 'density')
     const rawDensity = typeof densityKey === 'string' && Object.hasOwn(safeParams, densityKey) ? safeParams[densityKey] : undefined
     const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity)
@@ -282,6 +290,8 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         ? (w, h) => host.createCanvas(w, h)
         : defaultCreateCanvas
     const cancelCheck = hasIsCancelled ? () => context.isCancelled() : () => false
+    const checkEachLayer = Boolean(ownProp(recipe, 'checkEachLayer'))
+    if ((tiled || !checkEachLayer) && cancelCheck()) return
 
     // The upload is the tile's window of the trace. The texture y axis runs
     // from the bottom (uploadOrientation 'flipY'), as the tile offset does.
@@ -328,8 +338,7 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
 
     const traceDensity = recipe.density.base + density * recipe.density.scale
     const colorFn = colorFnOf(recipe.color)
-    // Track cancellation without an extra check: the tracer's own checks set
-    // this flag, so a stopped trace is not cached.
+    // A stopped trace must not be cached, even if the next check is false.
     let cancelledSeen = false
     const checkCancelled = () => {
         const stop = cancelCheck()
@@ -337,11 +346,10 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
         return stop
     }
 
-    const checkEachLayer = Boolean(ownProp(recipe, 'checkEachLayer'))
     for (let layer = 0; layer < recipe.layers; layer++) {
-        if (checkEachLayer && cancelCheck()) return
+        if (cancelledSeen || (checkEachLayer && cancelCheck())) return
 
-        const layerSeed = seed * recipe.layerSeed.multiply + layer * recipe.layerSeed.step + recipe.layerSeed.offset
+        const layerSeed = layerSeedAt(layer)
 
         await traceWorms(ctx, {
             width: drawWidth, height: drawHeight,
@@ -359,7 +367,7 @@ export async function drawWormOverlay(recipe, parameters, texture, context, host
             onProgress: tiled ? undefined : () => publish(canvas)
         })
     }
-    if (cancelledSeen) return
+    if (cancelledSeen || cancelCheck()) return
     if (cacheRecord) {
         cacheRecord.key = key
         cacheRecord.canvas = canvas
@@ -534,10 +542,13 @@ export function createWormOverlay(input) {
     const safeHost = isRecord(rawHost) ? rawHost : {}
     // One full-resolution trace serves every tile of the current seed,
     // density and image size.
-    const cache = { key: null, canvas: null }
+    let cache = { key: null, canvas: null }
     return {
         asyncInit(context) {
             return drawWormOverlay(recipe, parameters, texture, context, safeHost, cache)
+        },
+        onDestroy() {
+            cache = { key: null, canvas: null }
         }
     }
 }

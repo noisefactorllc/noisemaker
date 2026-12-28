@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   WORM_OVERLAY_RECIPES,
   checkWormOverlayRecipe,
+  createWormOverlay,
   drawWormOverlay,
 } from '../src/portable/providers/worm-overlay.js'
 
@@ -27,6 +28,54 @@ function createFakeHost() {
   }
   return { host, getCanvasCount: () => canvasCount }
 }
+
+test('drawWormOverlay rejects tiles outside the full trace and overflowing seeds before allocation', async () => {
+  const { host, getCanvasCount } = createFakeHost()
+  const recipe = WORM_OVERLAY_RECIPES.strayHair
+  const base = { width: 4, height: 4, fullResolution: [8, 8], updateTexture: assert.fail }
+  for (const extra of [{ tileOffset: [5, 0] }, { tileOffset: [0, 5] }, { params: { seed: Number.MAX_VALUE } }]) {
+    await assert.rejects(drawWormOverlay(recipe, { seed: 'seed' }, 'tex', { ...base, ...extra }, host), RangeError)
+  }
+  assert.equal(getCanvasCount(), 0)
+})
+
+test('cancelled tiles neither publish nor reuse a cache even without per-layer checks', async () => {
+  const { host } = createFakeHost()
+  const recipe = { ...WORM_OVERLAY_RECIPES.strayHair, checkEachLayer: false }
+  const context = {
+    width: 4, height: 4, fullResolution: [8, 8], tileOffset: [4, 4],
+    isCancelled: () => true, updateTexture: assert.fail
+  }
+  const cache = {}
+  await drawWormOverlay(recipe, {}, 'overlay', context, host, cache)
+  assert.equal(cache.canvas, undefined)
+  await drawWormOverlay(recipe, {}, 'overlay', { ...context, isCancelled: () => false, updateTexture() {} }, host, cache)
+  assert.ok(cache.canvas)
+  await drawWormOverlay(recipe, {}, 'overlay', context, host, cache)
+})
+
+test('a cancelled single pass without layer checks never uploads a cleared trace', async () => {
+  const { host } = createFakeHost()
+  await drawWormOverlay({ ...WORM_OVERLAY_RECIPES.strayHair, checkEachLayer: false }, {}, 'tex', {
+    width: 4, height: 4, isCancelled: () => true, updateTexture: assert.fail
+  }, host)
+})
+
+test('the overlay releases its cached trace on destroy', async () => {
+  const { host, getCanvasCount } = createFakeHost()
+  const overlay = createWormOverlay({
+    options: { recipe: WORM_OVERLAY_RECIPES.strayHair },
+    bindings: { textures: { overlay: 'tex' } }, host
+  })
+  const context = { width: 4, height: 4, fullResolution: [8, 8], updateTexture() {} }
+  await overlay.asyncInit(context)
+  assert.equal(getCanvasCount(), 2)
+  await overlay.asyncInit(context)
+  assert.equal(getCanvasCount(), 3)
+  overlay.onDestroy()
+  await overlay.asyncInit(context)
+  assert.equal(getCanvasCount(), 5)
+})
 
 test('drawWormOverlay validates recipe upfront before creating canvas or publishing', async () => {
   const { host, getCanvasCount } = createFakeHost()
