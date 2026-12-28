@@ -8,6 +8,7 @@ import { registerHooks } from 'node:module'
 import {
     collectRequiredCatalogEffects,
     computeReferenceTolerance,
+    decodeFloat16,
     decodeRawTextureValues,
     encodeFloat16,
     evaluateNoiseRangeGrid,
@@ -54,6 +55,36 @@ test('noise range loads the catalog at the harness effects mount', async () => {
             if (saved[i] === undefined) delete globalThis[key]
             else globalThis[key] = saved[i]
         }
+    }
+})
+
+test('noise templates count write and read steps across chains and ignore comments and strings', () => {
+    const dslTemplate = [
+        'search synth, // generators',
+        '  filter // transforms',
+        '// bad().write(o0)',
+        'noise(seed: {seed}, label: "x).fake(").write(o0)',
+        'read(o0)',
+        '  .blur(radius: {octaves})',
+        '  .write(o1)',
+        'render(o1)',
+    ].join('\n')
+    assert.deepEqual(parseStepPlaceholderBindings(dslTemplate), [
+        { stepKey: 'step_0', paramName: 'seed', placeholder: 'seed' },
+        { stepKey: 'step_3', paramName: 'radius', placeholder: 'octaves' },
+    ])
+    const cases = { 'synth/noise': { dslTemplate } }
+    assert.deepEqual(collectRequiredCatalogEffects(['synth/noise'], { cases }),
+        ['filter/blur', 'filter/noise', 'synth/blur', 'synth/noise'])
+})
+
+test('noise templates reject missing substitutions and invalid binary16 inputs', () => {
+    assert.throws(() => renderNoiseCaseDsl({ dslTemplate: '{seed}' }, {}), /seed/)
+    assert.equal(renderNoiseCaseDsl({ dslTemplate: '{ridges}' }, { ridges: false }), 'false')
+    assert.throws(() => encodeFloat16('1'), TypeError)
+    for (const value of [-1, 65536, NaN, 1.1, '1']) assert.throws(() => decodeFloat16(value))
+    for (const value of [NaN, Infinity, -Infinity, -0, 1]) {
+        assert.ok(Object.is(decodeFloat16(encodeFloat16(value)), value))
     }
 })
 

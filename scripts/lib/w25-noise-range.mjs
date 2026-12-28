@@ -107,6 +107,9 @@ function formatValue(value) {
  * Preserves signed zero, subnormals, negative values, values > 1, Inf and NaN.
  */
 export function decodeFloat16(bits) {
+    if (!Number.isInteger(bits) || bits < 0 || bits > 0xffff) {
+        throw new RangeError('decodeFloat16 requires an unsigned 16-bit integer')
+    }
     const sign = (bits & 0x8000) ? -1 : 1
     const exp = (bits >> 10) & 0x1f
     const frac = bits & 0x03ff
@@ -124,6 +127,7 @@ export function decodeFloat16(bits) {
  * Encode a JS number into IEEE-754 binary16 (used in unit tests for round-trip checks).
  */
 export function encodeFloat16(value) {
+    if (typeof value !== 'number') throw new TypeError('encodeFloat16 requires a number')
     if (Number.isNaN(value)) return 0x7e00
     const sign = value < 0 || Object.is(value, -0) ? 0x8000 : 0
     const abs = Math.abs(value)
@@ -440,6 +444,9 @@ export function renderNoiseCaseDsl(caseSpec, params) {
     const octaves = ownProp(params, 'octaves')
     const ridges = ownProp(params, 'ridges')
     for (const [name, value] of [['seed', seed], ['octaves', octaves], ['ridges', ridges]]) {
+        if (value === undefined && dslTemplate.includes('{' + name + '}')) {
+            throw new TypeError(`renderNoiseCaseDsl requires ${name}`)
+        }
         if (typeof value === 'number' && !Number.isFinite(value)) {
             throw new RangeError(`renderNoiseCaseDsl ${name} must be finite (got ${value})`)
         }
@@ -518,6 +525,46 @@ export function resolveActiveTolerances(effectId, backendName, options = {}) {
     return { ok: true, tolerances: measuredTolerances, violation: null }
 }
 
+function noiseTemplateCalls(dslTemplate) {
+    let tokens
+    try {
+        tokens = lex(dslTemplate).filter(token => token.type !== 'COMMENT')
+    } catch {
+        return null
+    }
+    const namespaces = []
+    const calls = []
+    let chain = []
+    let depth = 0
+    let start = 0
+    for (let i = 0; i < tokens.length; i++) {
+        const { type } = tokens[i]
+        if (type === 'SEARCH') {
+            while (tokens[i + 1]?.type === 'IDENT') {
+                namespaces.push(tokens[++i].lexeme)
+                if (tokens[i + 1]?.type !== 'COMMA') break
+                i++
+            }
+        } else if (type === 'LPAREN') {
+            if (depth++ === 0) start = i
+        } else if (type === 'RPAREN') {
+            if (--depth < 0) return null
+            if (depth !== 0) continue
+            const name = tokens[start - 1]?.lexeme
+            if (!name) return null
+            const qualifier = tokens[start - 2]?.type === 'DOT' && tokens[start - 3]?.type === 'IDENT'
+                ? tokens[start - 3].lexeme : null
+            chain.push({ name, qualifier, args: tokens.slice(start + 1, i) })
+            if (tokens[i + 1]?.type !== 'DOT') {
+                if (name === 'write') calls.push(...chain)
+                chain = []
+            }
+        }
+    }
+    if (depth || !calls.length) return null
+    return { namespaces, calls, tokens }
+}
+
 /**
  * Parse `{seed}`, `{octaves}`, `{ridges}` placeholder bindings from a chain DSL
  * template into `{ stepKey, paramName, placeholder }` entries. Returns null if
@@ -526,60 +573,29 @@ export function resolveActiveTolerances(effectId, backendName, options = {}) {
  */
 export function parseStepPlaceholderBindings(dslTemplate) {
     if (typeof dslTemplate !== 'string' || !dslTemplate.includes('{')) return null
-    let tokens
-    try {
-        tokens = lex(dslTemplate)
-    } catch {
-        return null
-    }
-    let code = ''
-    let cursor = 0
-    for (const token of tokens) {
-        if (token.type !== 'COMMENT' && token.type !== 'STRING') continue
-        const { start, end } = token.position
-        code += dslTemplate.slice(cursor, start) + dslTemplate.slice(start, end).replace(/[^\r\n]/g, ' ')
-        cursor = end
-    }
-    code += dslTemplate.slice(cursor)
-    const lines = code.split(/\r\n|\r|\n/).map((l) => l.trim()).filter(Boolean)
-    const chainLine = lines.find((l) => l.includes('.write('))
-    if (!chainLine) return null
-    const withoutWrite = chainLine.replace(/\.write\([^)]*\)\s*$/, '')
-    // Split chained calls at `).` boundaries outside parentheses.
-    const calls = []
-    let depth = 0
-    let start = 0
-    for (let i = 0; i < withoutWrite.length; i++) {
-        const ch = withoutWrite[i]
-        if (ch === '(') depth++
-        else if (ch === ')') {
-            depth--
-            if (depth < 0) return null
-        } else if (ch === '.' && depth === 0 && withoutWrite.slice(start, i).trimEnd().endsWith(')')) {
-            calls.push(withoutWrite.slice(start, i))
-            start = i + 1
-        }
-    }
-    if (depth !== 0) return null
-    calls.push(withoutWrite.slice(start))
-
+    const template = noiseTemplateCalls(dslTemplate)
+    if (!template) return null
     const bindings = []
-    const phRe = /(\w+)\s*:\s*\{(seed|octaves|ridges)\}/g
-    for (let stepIdx = 0; stepIdx < calls.length; stepIdx++) {
-        const call = calls[stepIdx]
-        let match
-        phRe.lastIndex = 0
-        while ((match = phRe.exec(call)) !== null) {
-            bindings.push({
-                stepKey: `step_${stepIdx}`,
-                paramName: match[1],
-                placeholder: match[2],
-            })
+    const placeholderAt = (tokens, i) => {
+        if (tokens[i]?.type !== 'LBRACE' || tokens[i + 2]?.type !== 'RBRACE') return null
+        const name = tokens[i + 1].lexeme
+        return ['seed', 'octaves', 'ridges'].includes(name) ? name : null
+    }
+    // Read and write also consume a step index in the compiled chain.
+    for (const [index, { args }] of template.calls.entries()) {
+        let depth = 0
+        for (let i = 0; i < args.length; i++) {
+            if (args[i].type === 'LPAREN') depth++
+            if (args[i].type === 'RPAREN') depth--
+            if (depth || args[i].type !== 'COLON' || args[i - 1]?.type !== 'IDENT') continue
+            const placeholder = placeholderAt(args, i + 1)
+            if (placeholder && (!args[i + 4] || args[i + 4].type === 'COMMA')) {
+                bindings.push({ stepKey: `step_${index}`, paramName: args[i - 1].lexeme, placeholder })
+            }
         }
     }
-    // Confirm every `{seed|octaves|ridges}` placeholder in the template was mapped.
-    const totalPlaceholders = (code.match(/\{(seed|octaves|ridges)\}/g) || []).length
-    return bindings.length === totalPlaceholders ? bindings : null
+    const total = template.tokens.filter((_, i) => placeholderAt(template.tokens, i)).length
+    return bindings.length === total ? bindings : null
 }
 
 /**
@@ -607,18 +623,12 @@ export function collectRequiredCatalogEffects(effectIds, doc) {
         const spec = cases ? ownProp(cases, id) : undefined
         const dslTemplate = ownProp(spec, 'dslTemplate')
         if (typeof dslTemplate !== 'string') continue
-        const searchMatch = /^search\s+([^\n]+)/m.exec(dslTemplate)
-        const namespaces = searchMatch
-            ? searchMatch[1].split(',').map((s) => s.trim()).filter(Boolean)
-            : []
-        const chainLine = dslTemplate.split('\n').map((l) => l.trim()).find((l) => l.includes('.write('))
-        if (!chainLine) continue
-        const callNames = [...chainLine.matchAll(/(?:^|\.)([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)]
-            .map((m) => m[1])
-            .filter((name) => name !== 'write' && name !== 'read' && name !== 'read3d')
-        for (const callName of callNames) {
-            for (const ns of namespaces) {
-                if (ns !== 'user') needed.add(`${ns}/${callName}`)
+        const template = noiseTemplateCalls(dslTemplate)
+        if (!template) continue
+        for (const { name, qualifier } of template.calls) {
+            if (name === 'write' || name === 'read' || name === 'read3d') continue
+            for (const ns of qualifier ? [qualifier] : template.namespaces) {
+                if (ns !== 'user') needed.add(`${ns}/${name}`)
             }
         }
     }
