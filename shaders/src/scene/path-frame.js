@@ -1,0 +1,169 @@
+import { hasOwnVec3Elements, ownOption } from './node.js'
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+const cross = (a, b) => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0]
+]
+const same = (a, b) => a.every((v, i) => v === b[i])
+const mix = (a, b, t) => a.map((v, i) => (1 - t) * v + t * b[i])
+
+function scalar(value) {
+  if (typeof value !== 'number' || !Number.isFinite(Math.fround(value))) {
+    throw new RangeError('Expected a finite Float32 path parameter')
+  }
+  return value
+}
+
+function point(value) {
+  if (!hasOwnVec3Elements(value) || value.length !== 3) throw new TypeError('Expected an XYZ point')
+  return [0, 1, 2].map(i => Math.fround(scalar(value[i])))
+}
+
+function unit(v) {
+  const length = Math.hypot(...v)
+  return v.map(x => x / length)
+}
+
+// Parallel transport through the shortest turn. At a reversal the turn
+// axis is ambiguous, so retain the width axis on both sides of the cusp.
+function transport(normal, from, to) {
+  const axis = cross(from, to)
+  const sine = Math.hypot(...axis)
+  if (sine > 1e-10) {
+    const n = unit(axis)
+    const cosine = dot(from, to)
+    const along = dot(normal, n) * (1 - cosine)
+    const turn = cross(n, normal)
+    normal = normal.map((v, i) => cosine * v + sine * turn[i] + along * n[i])
+  }
+  return unit(cross(cross(to, normal), to))
+}
+
+/**
+ * Prepare an arc-length table for repeated sampling. The normal points
+ * across a ribbon, the binormal out of its face. Twist is in radians.
+ */
+export function buildPathFrames(points, options = {}) {
+  if (!Array.isArray(points) || !points.length) throw new RangeError('Expected a nonempty path')
+  const closed = ownOption(options, 'closed', false)
+  if (typeof closed !== 'boolean') throw new TypeError('Expected a boolean closed option')
+  const twist = scalar(ownOption(options, 'twist', 0))
+  const knots = []
+  for (let i = 0; i < points.length; i++) {
+    if (!Object.hasOwn(points, i)) throw new TypeError('Missing path point')
+    const position = point(points[i])
+    if (!knots.length || !same(knots.at(-1).position, position)) {
+      knots.push({ position: Object.freeze(position) })
+    }
+  }
+  if (closed && knots.length > 1 && same(knots[0].position, knots.at(-1).position)) knots.pop()
+  const count = knots.length
+  const directions = []
+  let length = 0
+  for (let i = 0; i < count; i++) {
+    const knot = knots[i]
+    knot.distance = length
+    if (count === 1 || (!closed && i === count - 1)) break
+    const next = knots[(i + 1) % count].position
+    const delta = next.map((v, k) => v - knot.position[k])
+    const end = scalar(length + Math.hypot(...delta))
+    if (end === length) throw new RangeError('Path span below arc-length precision')
+    length = end
+    directions.push(unit(delta))
+  }
+
+  for (let i = 0; i < count; i++) {
+    const incoming = directions[i - 1] ?? (closed ? directions.at(-1) : directions[0]) ?? [1, 0, 0]
+    const outgoing = directions[i] ?? incoming
+    const bisector = incoming.map((v, k) => v + outgoing[k])
+    const tangent = Math.hypot(...bisector) > 1e-8 ? unit(bisector) : outgoing
+    const previous = knots[i - 1]
+    const normal = previous ? transport(previous.normal, previous.tangent, tangent)
+      : unit(cross(Math.abs(tangent[2]) < 0.999 ? [0, 0, 1] : [0, 1, 0], tangent))
+    knots[i].tangent = Object.freeze(tangent)
+    knots[i].normal = Object.freeze(normal)
+    Object.freeze(knots[i])
+  }
+
+  let correction = 0
+  if (closed && count > 1) {
+    const start = knots[0], last = knots.at(-1)
+    const end = transport(last.normal, last.tangent, start.tangent)
+    const gap = Math.atan2(dot(start.tangent, cross(end, start.normal)), dot(end, start.normal)) - twist
+    // Distribute only the shortest residual rotation, preserving whole turns.
+    correction = Math.atan2(Math.sin(gap), Math.cos(gap))
+    knots.push(Object.freeze({ ...start, distance: length }))
+  }
+  return Object.freeze({ knots: Object.freeze(knots), closed, length: Math.fround(length), twist, correction })
+}
+
+/** Sample by normalized arc length. A closed endpoint retains u=1 for UVs. */
+export function samplePathAt(path, u) {
+  const { knots, closed, twist, correction } = path
+  scalar(u)
+  if (closed && (u < 0 || u > 1)) u -= Math.floor(u)
+  else u = Math.max(0, Math.min(1, u))
+  const distance = knots.at(-1).distance * u
+  let low = 0, high = knots.length - 1
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2)
+    if (knots[mid].distance > distance) high = mid - 1
+    else low = mid
+  }
+  const a = knots[low], b = knots[low + 1]
+  let { position, tangent, normal } = a
+  if (b && distance > a.distance) {
+    const t = (distance - a.distance) / (b.distance - a.distance)
+    position = mix(a.position, b.position, t)
+    // A reversal changes direction at the knot, not halfway along the span.
+    if (dot(a.tangent, b.tangent) > -1 + 1e-12) {
+      tangent = unit(mix(a.tangent, b.tangent, t))
+      normal = transport(a.normal, a.tangent, tangent)
+    }
+  }
+  // Match the ribbon's eased correction with zero extra roll rate at the seam.
+  const angle = closed && u === 1 ? 0 : twist * u + correction * u * u * (3 - 2 * u)
+  if (angle) {
+    const side = cross(tangent, normal)
+    const c = Math.cos(angle), s = Math.sin(angle)
+    normal = normal.map((v, i) => c * v + s * side[i])
+  }
+  return {
+    position: new Float32Array(position),
+    tangent: new Float32Array(tangent),
+    normal: new Float32Array(normal),
+    binormal: new Float32Array(cross(tangent, normal)),
+    arcLength: Math.fround(distance),
+    u: Math.fround(u)
+  }
+}
+
+/** Convert full width to world half-width at the sample's projected scale.
+ * Positive strokes cover at least a pixel. Zero stays invisible.
+ */
+export function pathHalfWidth(width, options = {}) {
+  const units = ownOption(options, 'units', 'world')
+  const pixel = scalar(ownOption(options, 'worldUnitsPerPixel'))
+  if (units !== 'pixels' && units !== 'world') throw new RangeError('Unknown width units')
+  if (scalar(width) < 0 || Math.fround(pixel / 2) <= 0) throw new RangeError('Invalid path width or scale')
+  if (width === 0) return 0
+  const world = units === 'pixels' ? width * pixel : width
+  return Math.fround(scalar(Math.max(world, pixel) / 2))
+}
+
+/** Clip ordered view-space endpoints against z = -near before projection. */
+export function clipPathSegmentNear(start, end, near) {
+  let a = point(start), b = point(end)
+  const plane = -Math.fround(scalar(near))
+  if (plane >= 0) throw new RangeError('Expected positive near distance')
+  if (a[2] > plane && b[2] > plane) return null
+  if (a[2] > plane || b[2] > plane) {
+    const hit = point(mix(a, b, (plane - a[2]) / (b[2] - a[2])))
+    hit[2] = plane
+    if (a[2] > plane) a = hit
+    else b = hit
+  }
+  return same(a, b) ? null : [new Float32Array(a), new Float32Array(b)]
+}
