@@ -172,6 +172,18 @@ test('the frame export conversion reads stored surface values as premultiplied a
     assert.throws(() => exportDisplayP3([0.5, 0.5, 0.5, 1], { alphaMode: 'invalid' }), TypeError)
 })
 
+test('both shader languages factor out the peak before decoding very small alpha', () => {
+    for (const [present, exports] of [[DISPLAY_P3_GLSL, EXPORT_DISPLAY_P3_GLSL], [DISPLAY_P3_WGSL, EXPORT_DISPLAY_P3_WGSL]]) {
+        const body = (source, name) => source.split(name + '(')[1].split('\n}')[0]
+        assert.match(body(present, 'nmConvertDisplayP3'), /nmExtendedP3\(premultiplied, a, false\)/)
+        assert.match(body(exports, 'nmExportDisplayP3Straight'), /nmExtendedP3\(premultiplied, a, true\)/)
+        assert.match(body(exports, 'nmExportDisplayP3Premultiplied'), /nmExtendedP3\(premultiplied, a, false\)/)
+        for (const source of [present, exports]) {
+            assert.doesNotMatch(source, /nmDecodeSrgb\(premultiplied \/ a\)/)
+        }
+    }
+})
+
 test('the frame export shaders share the present curves and carry straight and premultiplied Display P3 helpers', () => {
     const shared = source => source.slice(0, source.indexOf('vec4 nmConvertDisplayP3') === -1 ? source.indexOf('fn nmConvertDisplayP3') : source.indexOf('vec4 nmConvertDisplayP3'))
     assert.ok(EXPORT_DISPLAY_P3_GLSL.startsWith(shared(DISPLAY_P3_GLSL)))

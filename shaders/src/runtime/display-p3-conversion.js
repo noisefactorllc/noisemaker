@@ -253,9 +253,8 @@ vec3 nmExtendedP3(vec3 c, float a, bool straight) {
  */
 export const DISPLAY_P3_GLSL = `${CURVES_GLSL}vec4 nmConvertDisplayP3(vec3 premultiplied, float alpha) {
     float a = clamp(alpha, 0.0, 1.0);
-    if (a <= 0.0) return vec4(clamp(nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied)), 0.0, 1.0), 0.0);
-    vec3 rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
-    return vec4(clamp(rgb * a, 0.0, 1.0), a);
+    vec3 rgb = nmExtendedP3(premultiplied, a, false);
+    return vec4(clamp(rgb, 0.0, 1.0), a);
 }
 vec4 nmPresentDisplayP3(vec4 c) {
     return nmConvertDisplayP3(clamp(c.rgb, 0.0, 1.0), c.a);
@@ -303,12 +302,8 @@ fn nmExtendedP3(c: vec3f, a: f32, straight: bool) -> vec3f {
  */
 export const DISPLAY_P3_WGSL = `${CURVES_WGSL}fn nmConvertDisplayP3(premultiplied: vec3<f32>, alpha: f32) -> vec4<f32> {
     let a = clamp(alpha, 0.0, 1.0);
-    if (a <= 0.0) {
-        let shown = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied));
-        return vec4<f32>(clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0)), 0.0);
-    }
-    let rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
-    return vec4<f32>(clamp(rgb * a, vec3<f32>(0.0), vec3<f32>(1.0)), a);
+    let rgb = nmExtendedP3(premultiplied, a, false);
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), a);
 }
 fn nmPresentDisplayP3(c: vec4<f32>) -> vec4<f32> {
     return nmConvertDisplayP3(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), c.a);
@@ -374,20 +369,14 @@ export function exportDisplayP3(rgba, options = {}) {
 export const EXPORT_DISPLAY_P3_GLSL = `${CURVES_GLSL}vec4 nmExportDisplayP3Straight(vec4 c, bool clampToSrgb) {
     float a = clamp(c.a, 0.0, 1.0);
     vec3 premultiplied = clampToSrgb ? clamp(c.rgb, 0.0, 1.0) : c.rgb;
-    if (a <= 0.0) {
-        return vec4(clamp(nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied)), 0.0, 1.0), 0.0);
-    }
-    vec3 rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
+    vec3 rgb = nmExtendedP3(premultiplied, a, true);
     return vec4(clamp(rgb, 0.0, 1.0), a);
 }
 vec4 nmExportDisplayP3Premultiplied(vec4 c, bool clampToSrgb) {
     float a = clamp(c.a, 0.0, 1.0);
     vec3 premultiplied = clampToSrgb ? clamp(c.rgb, 0.0, 1.0) : c.rgb;
-    if (a <= 0.0) {
-        return vec4(clamp(nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied)), 0.0, 1.0), 0.0);
-    }
-    vec3 rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
-    return vec4(clamp(rgb * a, 0.0, 1.0), a);
+    vec3 rgb = nmExtendedP3(premultiplied, a, false);
+    return vec4(clamp(rgb, 0.0, 1.0), a);
 }
 `
 
@@ -398,22 +387,14 @@ vec4 nmExportDisplayP3Premultiplied(vec4 c, bool clampToSrgb) {
 export const EXPORT_DISPLAY_P3_WGSL = `${CURVES_WGSL}fn nmExportDisplayP3Straight(c: vec4<f32>, clampToSrgb: bool) -> vec4<f32> {
     let a = clamp(c.a, 0.0, 1.0);
     let premultiplied = select(c.rgb, clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clampToSrgb);
-    if (a <= 0.0) {
-        let shown = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied));
-        return vec4<f32>(clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0)), 0.0);
-    }
-    let rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
+    let rgb = nmExtendedP3(premultiplied, a, true);
     return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), a);
 }
 fn nmExportDisplayP3Premultiplied(c: vec4<f32>, clampToSrgb: bool) -> vec4<f32> {
     let a = clamp(c.a, 0.0, 1.0);
     let premultiplied = select(c.rgb, clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clampToSrgb);
-    if (a <= 0.0) {
-        let shown = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied));
-        return vec4<f32>(clamp(shown, vec3<f32>(0.0), vec3<f32>(1.0)), 0.0);
-    }
-    let rgb = nmEncodeSrgb(NM_SRGB_TO_DISPLAY_P3 * nmDecodeSrgb(premultiplied / a));
-    return vec4<f32>(clamp(rgb * a, vec3<f32>(0.0), vec3<f32>(1.0)), a);
+    let rgb = nmExtendedP3(premultiplied, a, false);
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), a);
 }
 `
 
