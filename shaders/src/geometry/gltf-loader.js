@@ -206,7 +206,7 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
   const bufferViews = ownProp(jsonChunk, 'bufferViews')
 
   // Helper: read an accessor's data as a typed array
-  function readAccessor(accessorIndex) {
+  function readAccessor(accessorIndex, attribute, expectedType) {
     const accessor = getArrayElement(accessors, accessorIndex)
     if (!isRecord(accessor)) {
       throw new Error(`glTF accessor ${formatGltfValue(accessorIndex)} not found`)
@@ -224,6 +224,9 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
       : undefined
     if (!numComponents) {
       throw new Error(`Unknown accessor type: ${formatGltfValue(accessorType)}`)
+    }
+    if (expectedType && accessorType !== expectedType) {
+      throw new Error(`glTF ${attribute} must use a ${expectedType} accessor`)
     }
     const accessorCount = ownProp(accessor, 'count')
     if (!Number.isSafeInteger(accessorCount) || accessorCount < 0 || accessorCount > Math.floor(Number.MAX_SAFE_INTEGER / numComponents)) {
@@ -329,8 +332,8 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
    * lookup wraps to noise, so the rescale happens here, once, for every
    * attribute rather than only for uvs.
    */
-  function readAttributeAsFloat(accessorIndex) {
-    const raw = readAccessor(accessorIndex)
+  function readAttributeAsFloat(accessorIndex, attribute, expectedType) {
+    const raw = readAccessor(accessorIndex, attribute, expectedType)
     const accessor = getArrayElement(accessors, accessorIndex)
     const componentType = ownProp(accessor, 'componentType')
     const divisor = ownProp(accessor, 'normalized') && Object.hasOwn(NORMALIZE_DIVISOR, componentType)
@@ -381,13 +384,13 @@ function parseGLTFInternal(jsonChunk, bufferChunks) {
         // Normals (optional)
         const normalIdx = ownProp(attributes, 'NORMAL')
         if (normalIdx !== undefined) {
-          entry.normals = readAttributeAsFloat(normalIdx)
+          entry.normals = readAttributeAsFloat(normalIdx, 'NORMAL', 'VEC3')
         }
 
         // UVs (optional)
         const uvIdx = ownProp(attributes, 'TEXCOORD_0')
         if (uvIdx !== undefined) {
-          entry.uvs = readAttributeAsFloat(uvIdx)
+          entry.uvs = readAttributeAsFloat(uvIdx, 'TEXCOORD_0', 'VEC2')
         }
 
         // Indices (optional but common)

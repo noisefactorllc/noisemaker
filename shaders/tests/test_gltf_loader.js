@@ -62,6 +62,17 @@ function buildMinimalGLB() {
   return new Uint8Array(glb)
 }
 
+// A valid count of components can still give the wrong stride for the attribute.
+for (const [attribute, expected, wrong] of [['NORMAL', 'VEC3', 'VEC2'], ['TEXCOORD_0', 'VEC2', 'VEC3']]) {
+  const json = {
+    accessors: [{ componentType: 5126, type: wrong, count: 3 }],
+    meshes: [{ primitives: [{ attributes: { [attribute]: 0 } }] }]
+  }
+  const message = new RegExp(attribute + '.*' + expected)
+  assert.throws(() => parseGLTF(json), message)
+  assert.throws(() => parseGLB(packGLB(json, new ArrayBuffer(0))), message)
+}
+
 // Parse GLB
 {
   const glbData = buildMinimalGLB()
