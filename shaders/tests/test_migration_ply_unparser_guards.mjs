@@ -5,7 +5,7 @@ import { lex } from '../src/lang/lexer.js'
 import { migrate, migrateMeshAndLitCamera, writeMigrationDirective } from '../src/lang/migration.js'
 import { parse } from '../src/lang/parser.js'
 import { encodeGaussianPly, GAUSSIAN_PLY_PROPERTIES } from '../src/runtime/gaussian-ply.js'
-import { unparse } from '../src/lang/unparser.js'
+import { formatValue, unparse } from '../src/lang/unparser.js'
 
 function withArrayPrototypePollution(entries, fn) {
     const previous = new Map()
@@ -172,6 +172,19 @@ test('encodeGaussianPly rejects sparse propertyOrder holes under Array.prototype
             (err) => err && err.code === 'invalid-property-order'
         )
     })
+})
+
+test('string literals round-trip raw content or report an unrepresentable value', () => {
+    for (const value of ['say "hello"', "isn't", 'tail\\', '"quoted" and \'quoted\'!', 'x\ny', '"""\\"', '"""\\\r\nline']) {
+        const source = formatValue(value, { type: 'string' })
+        const tokens = lex(source)
+        assert.equal(tokens[0].type, 'STRING')
+        assert.equal(tokens[0].lexeme, value)
+        assert.equal(tokens[1].type, 'EOF')
+    }
+    for (const value of ['it\'s "hi"', 'line\n"""', '""" and \'']) {
+        assert.throws(() => formatValue(value, { type: 'string' }), /cannot represent.*string/)
+    }
 })
 
 test('unparse rejects Array compiled input and ignores Array options/overrides', () => {

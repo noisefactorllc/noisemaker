@@ -530,7 +530,11 @@ function quotedScanEndsAtClose(value, quote) {
     const text = value + quote
     let i = 0
     while (i < text.length && text[i] !== quote && text[i] !== '\n') {
-        i += text[i] === '\\' && i + 1 < text.length ? 2 : 1
+        if (text[i] === '\\' && i + 1 < text.length) {
+            i += text.startsWith('\r\n', i + 1) ? 3 : 2
+        } else {
+            i++
+        }
     }
     return i === value.length
 }
@@ -546,31 +550,11 @@ function stringQuoteFor(value) {
         : quotedScanEndsAtClose(value, form)) ?? null
 }
 
-/**
- * Format a string value as a DSL string literal.
- *
- * The lexer keeps the content of a string literal as written and does not
- * decode escapes, so `"a\"b"` gives the value a, \, ", b. The value is
- * written back with that same content, which compiles to the same value.
- * A value that no quote form holds (for example it's "hi") gets a backslash
- * before each double quote and newline that would end a double-quoted
- * string, and before a last lone backslash. That text then stays the same.
- */
+// The lexer retains escapes verbatim. Inserting one here would change the value.
 function formatStringLiteral(value) {
-    let content = value
-    if (!stringQuoteFor(content)) {
-        content = ''
-        for (let i = 0; i < value.length; i++) {
-            const char = value[i]
-            if (char === '\\') {
-                content += i + 1 < value.length ? char + value[++i] : '\\\\'
-            } else {
-                content += char === '"' || char === '\n' ? `\\${char}` : char
-            }
-        }
-    }
-    const quote = stringQuoteFor(content)
-    return `${quote}${content}${quote}`
+    const quote = stringQuoteFor(value)
+    if (!quote) throw new Error('unparse: cannot represent value as a DSL string literal')
+    return `${quote}${value}${quote}`
 }
 
 /**
