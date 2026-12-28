@@ -632,12 +632,12 @@ export class CanvasRenderer {
         let resizeScheduled = false
 
         function scheduleResize() {
-            if (resizeScheduled) return
+            if (resizeScheduled || self._isDisposed || self._canvas !== canvas) return
             resizeScheduled = true
             // Use microtask to batch width+height changes set in same synchronous block
             queueMicrotask(() => {
                 resizeScheduled = false
-                self._onCanvasDimensionsChanged()
+                if (self._canvas === canvas) self._onCanvasDimensionsChanged()
             })
         }
 
@@ -700,6 +700,7 @@ export class CanvasRenderer {
      * @private
      */
     _onCanvasDimensionsChanged() {
+        if (this._isDisposed) return
         const newWidth = this._canvas.width
         const newHeight = this._canvas.height
 
@@ -2483,9 +2484,7 @@ export class CanvasRenderer {
      * Reset the canvas element (for backend switching)
      */
     resetCanvas() {
-        if (this._canvasContainer) {
-            this._replaceCanvas(this._canvasContainer)
-        }
+        this._replaceCanvas(this._canvasContainer || this._canvas?.parentNode || null)
     }
 
     /**
@@ -2879,10 +2878,8 @@ export class CanvasRenderer {
                     pipeline.setLoopRunning?.(this._isRunning)
                     if (this._tileRegion) pipeline.setTileRegion?.(this._tileRegion)
                     this._watchDeviceLoss(pipeline)
-                    if (!previousPipeline || nextSceneTree) {
-                        if (this._midiState) pipeline.setMidiState(this._midiState)
-                        if (this._audioState) pipeline.setAudioState(this._audioState)
-                    }
+                    if (this._midiState) pipeline.setMidiState(this._midiState)
+                    if (this._audioState) pipeline.setAudioState(this._audioState)
                 }
                 if (pipeline.width !== this._width || pipeline.height !== this._height) {
                     pipeline.resize?.(this._width, this._height)
@@ -3179,12 +3176,6 @@ export class CanvasRenderer {
             loseContext: previousBackend === 'glsl',
             resetCanvas: true
         })
-
-        // dispose() replaces the canvas only inside a canvasContainer. The old
-        // canvas cannot take the new context type, so replace it in its parent.
-        if (!this._canvasContainer && this._canvas?.parentNode) {
-            this._replaceCanvas(this._canvas.parentNode)
-        }
     }
 
     // =========================================================================
@@ -3612,6 +3603,18 @@ export class CanvasRenderer {
         }
     }
 
+    /** @private Layer composition choices over the same base for compilation and uniform lookup. */
+    _compositionEnumStore(store, base) {
+        if (Object.keys(store.enumStore.mutable).length === 0) return null
+        if (store._cachedEnumBase !== base || !store._cachedEnumStore) {
+            const merged = createIsolatedEnumStore(base)
+            mergeIntoIsolatedEnumStore(merged, store.enumStore.mutable)
+            store._cachedEnumBase = base
+            store._cachedEnumStore = merged
+        }
+        return store._cachedEnumStore
+    }
+
     /** @private Run `fn` synchronously with an isolated composition scope layered over active registries. */
     _withCompositionScope(store, fn) {
         if (!store) return fn()
@@ -3626,17 +3629,7 @@ export class CanvasRenderer {
         for (const key of Reflect.ownKeys(ops)) mergedOps[key] = ops[key]
         for (const key of Object.keys(store.ops)) mergedOps[key] = store.ops[key]
         const mergedStarterOps = new Set([...getStarterOps(), ...store.starterOps])
-        const hasScopedEnums = Object.keys(store.enumStore.mutable).length > 0
-        let activeEnumStore = null
-        if (hasScopedEnums) {
-            if (store._cachedEnumBase !== globalEnums || !store._cachedEnumStore) {
-                const merged = createIsolatedEnumStore(globalEnums)
-                mergeIntoIsolatedEnumStore(merged, store.enumStore.mutable)
-                store._cachedEnumBase = globalEnums
-                store._cachedEnumStore = merged
-            }
-            activeEnumStore = store._cachedEnumStore
-        }
+        const activeEnumStore = this._compositionEnumStore(store, globalEnums)
         const run = () => withEffectsMap(mergedEffects, () =>
             withOpsMap(mergedOps, () =>
                 withStarterOps(mergedStarterOps, fn)
@@ -4216,7 +4209,18 @@ export class CanvasRenderer {
         }
 
         const store = this._createCompositionStore()
-        const instantiated = []
+        const disposeStore = () => {
+            store.disposed = true
+            for (const instance of store.instances) {
+                try {
+                    abortPortableEffect(instance)
+                } catch (abortError) {
+                    console.warn('Failed to abort portable effect during composition cleanup', abortError)
+                }
+            }
+            store.effects.clear()
+            store.instances.clear()
+        }
         try {
             for (const member of workspace.effects) {
                 const files = effectFileMap(member)
@@ -4230,25 +4234,15 @@ export class CanvasRenderer {
                     }))
                     throw error
                 }
-                const registered = await this._validateAndRegisterEffect(
+                await this._validateAndRegisterEffect(
                     { ...loaded.definition, shaders: loaded.shaders },
                     { capabilities, host, files, backend },
                     store,
                     { instantiate: true }
                 )
-                instantiated.push(registered.instance)
             }
         } catch (error) {
-            for (const instance of instantiated) {
-                try {
-                    abortPortableEffect(instance)
-                } catch (abortError) {
-                    console.warn('Failed to abort portable effect during composition rollback', abortError)
-                }
-            }
-            store.disposed = true
-            store.effects.clear()
-            store.instances.clear()
+            disposeStore()
             throw error
         }
 
@@ -4265,9 +4259,7 @@ export class CanvasRenderer {
                     error.code = 'scope-in-use'
                     throw error
                 }
-                store.disposed = true
-                store.effects.clear()
-                store.instances.clear()
+                disposeStore()
                 this._compositionScopes.delete(handle)
             },
         }
@@ -5278,6 +5270,11 @@ export class CanvasRenderer {
                     return legacyEnums
                 }
             }
+        }
+        if (this._currentScope) {
+            const store = this._resolveCompositionScope(this._currentScope)
+            const merged = this._compositionEnumStore(store, this._enums)
+            if (merged) return merged.frozen
         }
         return this._enums || null
     }

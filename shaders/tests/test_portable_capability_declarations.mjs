@@ -21,6 +21,7 @@ import { checkCapabilityDeclarations, normalizeCapabilityDescriptor, normalizeCa
 import { createCapabilityRegistry } from '../src/portable/capabilities.js'
 import { composeCatalogCapabilities, instantiatePortableEffect } from '../src/portable/instantiate.js'
 import { loadPortablePackage } from '../src/portable/package.js'
+import { workspaceFromEffect } from '../src/portable/workspace.js'
 import { PORTABLE_FORMAT, PORTABLE_VERSION } from '../src/portable/grammar.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
 
@@ -185,6 +186,34 @@ test('without its descriptor, a declaration passes the structural check only, an
     assert.deepEqual(checked.unresolved, [{ id: 'example/stripes', version: 1 }])
     const malformed = checkCapabilityDeclarations(definition, [{ id: 'example/stripes', version: 1, create() {} }])
     assert.ok(codes(malformed).includes('function-value'), 'a malformed descriptor input is a diagnostic, not a descriptor')
+})
+
+test('disposing a composition aborts its capability creation signal exactly once', async () => {
+    const capabilities = createCapabilityRegistry()
+    let signal
+    let aborted = 0
+    capabilities.register({
+        id: 'example/stripes',
+        version: 1,
+        descriptor: descriptor(),
+        create(context) {
+            signal = context.signal
+            signal.addEventListener('abort', () => aborted++)
+            return { methods: { setStripeCount() {} } }
+        },
+    })
+    const loaded = loadPortablePackage(files({ 'definition.json': pkg(), 'glsl/blend.glsl': FRAGMENT }))
+    const workspace = workspaceFromEffect(loaded, {
+        id: 'composition', effectId: 'overlay', engine: { noisemaker: '2.0.0' },
+        dsl: 'search synth\nread(o0).write(o0)\nrender(o0)',
+    })
+    const renderer = new CanvasRenderer()
+    const handle = await renderer.registerComposition(workspace, { engineVersion: '2.0.0', capabilities })
+    assert.equal(signal.aborted, false)
+    handle.dispose()
+    handle.dispose()
+    assert.equal(signal.aborted, true)
+    assert.equal(aborted, 1)
 })
 
 test('registration refuses a package that declares a capability no provider serves, and changes no registry', async () => {

@@ -216,7 +216,7 @@ const MESH_PARAM_SPEC = {
     segX: { kind: 'int', min: 1, max: MAX_PRIMITIVE_COUNTS.segX, label: `an integer between 1 and ${MAX_PRIMITIVE_COUNTS.segX}` },
     segY: { kind: 'int', min: 1, max: MAX_PRIMITIVE_COUNTS.segY, label: `an integer between 1 and ${MAX_PRIMITIVE_COUNTS.segY}` },
     tubeSegments: { kind: 'int', min: 3, max: MAX_PRIMITIVE_COUNTS.tubeSegments, label: `an integer between 3 and ${MAX_PRIMITIVE_COUNTS.tubeSegments}` },
-    size: { kind: 'vec3', label: 'a vec3 of finite numbers' }
+    size: { kind: 'vec3', min: 1e-6, label: 'a vec3 of positive finite numbers' }
 }
 
 /** Shape parameters per mesh type, mirroring geometry/primitives.js. */
@@ -766,12 +766,12 @@ function numberKw(call, name, fallback, { min = -Infinity, max = Infinity, range
     return value
 }
 
-function validateMeshParam(name, value, node, meshType) {
+function validateMeshParam(name, value, node) {
     const spec = MESH_PARAM_SPEC[name]
     if (!spec) return value
     if (spec.kind === 'vec3') {
         if (!Array.isArray(value) || value.length !== 3 ||
-            !value.every(c => typeof c === 'number' && Number.isFinite(c))) {
+            ![0, 1, 2].every(i => Object.hasOwn(value, i) && Number.isFinite(value[i]) && value[i] >= spec.min)) {
             throw sceneError(`${name} must be ${spec.label}`, node)
         }
         return value
@@ -782,8 +782,7 @@ function validateMeshParam(name, value, node, meshType) {
     if (spec.kind === 'int' && !Number.isInteger(value)) {
         throw sceneError(`${name} must be ${spec.label}`, node)
     }
-    const min = GEOMETRY_DEFAULTS[meshType] && spec.kind === 'number' ? Number.MIN_VALUE : spec.min
-    if (value < (min ?? -Infinity) || value > (spec.max ?? Infinity)) {
+    if (value < (spec.min ?? -Infinity) || value > (spec.max ?? Infinity)) {
         throw sceneError(`${name} must be ${spec.label}`, node)
     }
     return value
@@ -1489,7 +1488,7 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
         const paramVal = forbidBinders
             ? withForbidBinders(`mesh() geometry parameter '${key}'`, () => litValue(val, head))
             : litValue(val, head)
-        meshParams[key] = validateMeshParam(key, paramVal, anchor, meshType)
+        meshParams[key] = validateMeshParam(key, paramVal, anchor)
     }
     if (meshType === 'capsule' && meshParams.height < 2 * meshParams.radius) {
         throw sceneError('capsule height must be at least twice its radius', located(head.kwargs?.height, head))

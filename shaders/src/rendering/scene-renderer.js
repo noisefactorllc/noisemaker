@@ -5,7 +5,10 @@
 
 import { depthFormat, GBufferConfig, geometryTargets } from './gbuffer.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
-import { DEFAULT_MAX_SUBMITTED_VERTICES, determinant3x3, INSTANCED_MESH_PROGRAM, SceneInstancingError } from './mesh-instancing.js'
+import {
+  composeWorldMatrix, DEFAULT_MAX_SUBMITTED_VERTICES, determinant3x3,
+  effectiveCullMode, INSTANCED_MESH_PROGRAM, SceneInstancingError
+} from './mesh-instancing.js'
 import { CUBE_DIRECTIONS, GiRenderer, GUIDE_GBUF_OUTPUTS, GUIDE_GBUFFER_PASS_ID } from './gi-renderer.js'
 import { GI_MODE } from './gi-shaders.js'
 import { HIT_LIGHT, HIT_OUTPUTS } from './world-light.js'
@@ -1460,7 +1463,7 @@ export class SceneRenderer {
     const mesh = new Set()
     const copies = new Set()
     const mirrored = reflections && nodes.some(IS_PLANAR_REFLECTOR)
-    const side = m => m && determinant3x3(m) < 0 ? 'front' : 'back'
+    const instanceWorld = mat4.create()
     for (const node of nodes) {
       if (!node) continue
       const instanced = HAS_INSTANCES(node)
@@ -1474,11 +1477,22 @@ export class SceneRenderer {
           }
         }
       }
-      if (modes.size === 2) continue
-      if (!instanced) modes.add(side(node.getWorldMatrix()))
-      else for (const instance of node.instances) {
-        modes.add(side(instance?.worldMatrix))
-        if (modes.size === 2) break
+      if (!instanced) {
+        if (modes.size < 2) {
+          const world = node.getWorldMatrix()
+          modes.add(world && determinant3x3(world) < 0 ? 'front' : 'back')
+        }
+        continue
+      }
+      // An instance can disable culling even after both winding directions are known.
+      const world = node.getWorldMatrix()
+      for (let i = 0; i < node.instances.length && modes.size < 3; i++) {
+        const instance = node.instances[i]
+        if (!instance || !Object.hasOwn(node.instances, i)) continue
+        const mode = Object.hasOwn(instance, 'cullMode') ? instance.cullMode : undefined
+        const indexPath = Array.isArray(instance.indexPath) ? instance.indexPath : [i]
+        composeWorldMatrix(instanceWorld, world, instance, node.id, indexPath)
+        modes.add(effectiveCullMode(mode, instanceWorld))
       }
     }
     for (const [name, modes] of [['scene_mesh_gbuf', mesh], [this._instancedMeshProgram, copies]]) {

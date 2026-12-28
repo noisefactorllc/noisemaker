@@ -14,7 +14,8 @@ function safeNumber(value, fallback = 0) {
     if (typeof value === 'number') return Number.isFinite(value) ? value : fallback
     if (typeof value === 'symbol' || typeof value === 'bigint' || value === null || value === undefined) return fallback
     try {
-        return Number(value)
+        const number = Number(value)
+        return Number.isFinite(number) ? number : fallback
     } catch {
         return fallback
     }

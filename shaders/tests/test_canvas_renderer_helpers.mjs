@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ProgramState } from '../../demo/shaders/lib/program-state.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
+import { mergeIntoIsolatedEnumStore } from '../src/lang/enums.js'
 
 import {
     CanvasRenderer,
@@ -410,6 +411,103 @@ test('setLocale uses null-prototype catalogs, isolates prototype names, and canc
     } finally {
         globalThis.fetch = prevFetch
     }
+})
+
+test('CanvasRenderer resolves active composition choices without masking other enum entries', () => {
+    const renderer = new CanvasRenderer()
+    renderer._enums = { user: { other: 3 }, standard: { value: 1 } }
+    const scope = {}
+    const store = renderer._createCompositionStore()
+    mergeIntoIsolatedEnumStore(store.enumStore, { user: { scoped: { pick: { value: 4 } } } })
+    renderer._compositionScopes.set(scope, store)
+    renderer._commitCurrentScope(scope, store)
+    assert.equal(renderer.resolveEnumValue('user.scoped.pick'), 4)
+    assert.equal(renderer.resolveEnumValue('user.other'), 3)
+    assert.equal(renderer.resolveEnumValue('standard'), 1)
+    renderer._commitCurrentScope(null, null)
+    assert.equal(renderer.resolveEnumValue('user.scoped.pick'), null)
+})
+
+test('CanvasRenderer replays MIDI and audio state on a replacement 2D runtime', async () => {
+    const renderer = new CanvasRenderer()
+    renderer._createRuntime = async () => ({
+        setMidiState(state) { this.midi = state },
+        setAudioState(state) { this.audio = state },
+        async compilePrograms() {},
+        restorePrograms() {},
+        dispose() {},
+        backend: { programs: new Map(), textures: new Map(), releaseProgram() {} },
+        graph: { passes: [], textures: new Map(), mediaSteps: [] },
+    })
+    const dsl = 'search synth\nread(o0).write(o0)\nrender(o0)'
+    await renderer.compile(dsl)
+    const first = renderer._pipeline
+    renderer.setMidiState({})
+    renderer.setAudioState({})
+    await renderer.compile(dsl)
+    assert.notEqual(renderer._pipeline, first)
+    assert.equal(renderer._pipeline.midi, first.midi)
+    assert.equal(renderer._pipeline.audio, first.audio)
+    await renderer.dispose()
+})
+
+test('CanvasRenderer replaces detached canvases on backend switch and attached ones on reset', async () => {
+    const renderer = new CanvasRenderer({ preferWebGPU: true })
+    renderer._setupCanvasObserver = () => {}
+    renderer._setupContextLossHandlers = () => {}
+    const original = { width: 10, height: 20, cloneNode() { return { ...this } } }
+    renderer._canvas = original
+    await renderer.switchBackend('glsl')
+    assert.notEqual(renderer.canvas, original)
+    const current = renderer.canvas
+    const swaps = []
+    current.parentNode = { replaceChild: (next, old) => swaps.push([next, old]) }
+    await renderer.dispose({ resetCanvas: true })
+    assert.notEqual(renderer.canvas, current)
+    assert.deepEqual(swaps, [[renderer.canvas, current]])
+})
+
+test('CanvasRenderer only processes queued dimension changes from its current live canvas', async t => {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'HTMLCanvasElement')
+    t.after(() => {
+        if (previous) Object.defineProperty(globalThis, 'HTMLCanvasElement', previous)
+        else delete globalThis.HTMLCanvasElement
+    })
+    class Canvas {
+        get width() { return this.w ?? 16 }
+        set width(value) { this.w = value }
+        get height() { return this.h ?? 16 }
+        set height(value) { this.h = value }
+    }
+    globalThis.HTMLCanvasElement = Canvas
+    const renderer = new CanvasRenderer({ width: 16, height: 16 })
+    const original = new Canvas()
+    renderer._canvas = original
+    renderer._setupCanvasObserver()
+    const calls = []
+    renderer.resize = (w, h) => calls.push([w, h])
+    original.width = 20
+    original.height = 18
+    await Promise.resolve()
+    assert.deepEqual(calls, [[20, 18]])
+
+    original.width = 22
+    renderer._canvas = new Canvas()
+    renderer._setupCanvasObserver()
+    await Promise.resolve()
+    renderer._canvas.height = 20
+    await renderer.dispose()
+    renderer._canvas.width = 24
+    await Promise.resolve()
+    assert.deepEqual(calls, [[20, 18]])
+})
+
+test('CanvasRenderer ignores pending dimension changes after disposal', async () => {
+    const renderer = new CanvasRenderer({ width: 16, height: 16 })
+    renderer._canvas = { width: 24, height: 32 }
+    await renderer.dispose()
+    renderer._onCanvasDimensionsChanged()
+    assert.deepEqual([renderer._width, renderer._height], [16, 16])
 })
 
 test('CanvasRenderer ignores empty drawing buffers until both observed dimensions recover', () => {

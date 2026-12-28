@@ -14,12 +14,35 @@ import {
     planInstancedBatches,
 } from '../src/rendering/mesh-instancing.js'
 
+import { SceneRenderer } from '../src/rendering/scene-renderer.js'
+
 const ID_MAT = new Float32Array([
     1, 0, 0, 0,
     0, 1, 0, 0,
     0, 0, 1, 0,
     0, 0, 0, 1,
 ])
+
+test('scene winding prepares the same cull modes as transformed instance draws', () => {
+    const mirrored = ID_MAT.slice()
+    mirrored[0] = -1
+    const modes = (world, instances, animated = false) => {
+        const node = { getWorldMatrix: () => world, instances }
+        const renderer = Object.create(SceneRenderer.prototype)
+        renderer.backend = { prepareGeometryTargets() {}, programs: new Map() }
+        renderer._instancedMeshProgram = 'copies'
+        const spec = {}
+        const batch = { specs: new Map([['copies', spec]]), accept: [] }
+        renderer._planWinding(batch, [node], animated ? [{ target: node, channel: 'scale' }] : [])
+        return spec.targets.map(t => t.cullMode).sort()
+    }
+    assert.deepEqual(modes(ID_MAT, [{ scale: [-1, 1, 1] }]), ['front'])
+    assert.deepEqual(modes(mirrored, [{}]), ['front'])
+    assert.deepEqual(modes(mirrored, [{ scale: -1 }]), ['back'])
+    assert.deepEqual(modes(mirrored, [{ worldMatrix: ID_MAT }]), ['back'])
+    assert.deepEqual(modes(ID_MAT, [{ cullMode: 'front' }, {}, { cullMode: 'none' }]), ['back', 'front', 'none'])
+    assert.deepEqual(modes(ID_MAT, [{ cullMode: 'none' }, {}], true), ['back', 'front', 'none'])
+})
 
 function makeEntry(overrides = {}) {
     return {

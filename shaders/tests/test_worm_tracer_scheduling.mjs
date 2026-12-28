@@ -213,6 +213,14 @@ test('with the real event loop, a trace completes without zero-delay timers', as
     assert.equal(timers, 0)
 })
 
+test('SeededRNG.normal falls back after non-finite numeric coercion', () => {
+    for (const input of ['bad', 'Infinity', { valueOf: () => -Infinity }]) {
+        const rng = new tracer.SeededRNG(5)
+        assert.equal(rng.normal(input, input), new tracer.SeededRNG(5).normal())
+    }
+    assert.equal(new tracer.SeededRNG(5).normal('7', '0'), 7)
+})
+
 test('SeededRNG.int normalizes reversed and adjacent bounds without NaN (GAP-236)', () => {
     const rng = new tracer.SeededRNG(1)
     for (let i = 0; i < 32; i++) {

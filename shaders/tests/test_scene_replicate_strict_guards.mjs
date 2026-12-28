@@ -14,6 +14,23 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const REPLICATE_URL = pathToFileURL(path.join(REPO_ROOT, 'shaders/src/scene/replicate.js')).href
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
+test('scene mesh dimensions reject collapsed boxes and subminimum primitive sizes', () => {
+    const scene = args => compileScene(compile(`search synth\nscene(mesh(${args})).write(o0)\nrender(o0)`))
+    for (const args of [
+        '"box", size: [1, 0, 1]',
+        '"box", size: [-1, 1, 1]',
+        '"box", size: [1, 1, 0.0000001]',
+        `"cone", height: 0.${'0'.repeat(45)}1`,
+        '"capsule", radius: 0.0000001',
+        '"grid", width: 0.0000001',
+        '"icosphere", radius: 0.0000001',
+    ]) {
+        assert.throws(() => scene(args), /(?:size|height|radius|width) must be/, args)
+    }
+    assert.doesNotThrow(() => scene('"box", size: [1, 0.000001, 1]'))
+    assert.doesNotThrow(() => scene('"cone", height: 0.000001'))
+})
+
 function validReplicateIR(overrides = {}, meshOverrides = {}) {
     return {
         settings: {},
