@@ -10,12 +10,10 @@
     // Resolve base paths relative to the current page, matching shader-viewer.js.
     // Handle both root-hosted dirhtml builds (/_static) and ReadTheDocs versioned paths.
     function getBasePath() {
-        const pathname = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
-        const rtdMatch = pathname.match(/^(\/[a-z]{2}\/[^\/]+\/)/);
-        if (rtdMatch) {
-            return rtdMatch[1] + '_static';
-        }
-        return '/_static';
+        const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
+        if (/^\/2\.x(?:\/|$)/.test(path)) return '/2.x/_static';
+        const version = path.match(/^\/[a-z]{2}\/(?:latest|stable|v?\d[\w.-]*)(?=\/|$)/);
+        return (version?.[0] ?? '') + '/_static';
     }
 
     function getBundlePath() {
@@ -373,27 +371,29 @@
         const effects = [];
         if (!dsl || typeof dsl !== 'string' || !manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return effects;
 
-        const lines = dsl.split('\n');
+        const lines = dsl.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ').split('\n');
         let searchNamespaces = [];
         const seen = new Set();
 
         for (const line of lines) {
             const trimmed = line.trim();
-            if (trimmed.startsWith('search ')) {
-                searchNamespaces = trimmed.slice(7).split(',').map((s) => s.trim()).filter(Boolean);
+            if (/^search\s/.test(trimmed)) {
+                searchNamespaces = trimmed.slice(6).split(',').map((s) => s.trim()).filter(Boolean);
                 continue;
             }
             if (!trimmed || trimmed.startsWith('//')) continue;
 
-            const callPattern = /\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g;
+            const callPattern = /\b(?:from\s*\(\s*(\w+)\s*,\s*)?([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g;
             let match;
             while ((match = callPattern.exec(trimmed)) !== null) {
-                const name = match[1];
-                for (const ns of searchNamespaces) {
+                const [, namespace, name] = match;
+                for (const ns of namespace ? [namespace] : searchNamespaces) {
                     const effectId = `${ns}/${name}`;
-                    if (Object.hasOwn(manifest, effectId) && manifest[effectId] && !seen.has(effectId)) {
-                        seen.add(effectId);
-                        effects.push({ effectId, namespace: ns, name });
+                    if (Object.hasOwn(manifest, effectId) && manifest[effectId]) {
+                        if (!seen.has(effectId)) {
+                            seen.add(effectId);
+                            effects.push({ effectId, namespace: ns, name });
+                        }
                         break;
                     }
                 }

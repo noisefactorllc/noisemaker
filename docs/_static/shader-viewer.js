@@ -11,23 +11,10 @@
     // basePath must point to the directory containing effects/ folder
     // bundlePath must point to the effects/ folder itself
     function getBasePath() {
-        const pathname = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
-        
-        // Find the _static directory relative to current page
-        // Handle both local builds and ReadTheDocs versioned paths
-        // ReadTheDocs paths: /en/latest/shaders/smrticles.html -> /en/latest/_static
-        // Local paths: /shaders/smrticles.html -> /_static
-        
-        // Try to detect ReadTheDocs versioned path pattern (e.g., /en/latest/)
-        const rtdMatch = pathname.match(/^(\/[a-z]{2}\/[^\/]+\/)/);
-        if (rtdMatch) {
-            // ReadTheDocs: base is the versioned root
-            return rtdMatch[1] + '_static';
-        }
-        
-        // Local or simple hosting: use absolute path to _static
-        // This avoids issues with relative path resolution from within _static/
-        return '/_static';
+        const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
+        if (/^\/2\.x(?:\/|$)/.test(path)) return '/2.x/_static';
+        const version = path.match(/^\/[a-z]{2}\/(?:latest|stable|v?\d[\w.-]*)(?=\/|$)/);
+        return (version?.[0] ?? '') + '/_static';
     }
     
     function getBundlePath() {
@@ -254,7 +241,7 @@
 
     function buildControlsForEffect(container, effect, onChange) {
         if (!container) return { values: Object.create(null), uniformMap: Object.create(null) };
-        container.innerHTML = '';
+        // The caller clears the controls before adding any section headings.
 
         if (!effect || !Object.hasOwn(effect, 'globals') || !effect.globals || typeof effect.globals !== 'object' || Array.isArray(effect.globals)) {
             const msg = document.createElement('div');
@@ -274,14 +261,15 @@
             if (isPlainRecord(ui) && ownProp(ui, 'control') === false) continue;
             if (ownProp(spec, 'type') === 'surface') continue;
 
-            values[key] = ownProp(spec, 'default');
-            const rawUniform = ownProp(spec, 'uniform');
-            uniformMap[key] = typeof rawUniform === 'string' && rawUniform ? rawUniform : key;  // Use spec.uniform if available
-
-            createControl(container, key, spec, values[key], (k, v) => {
+            const initial = ownProp(spec, 'default');
+            const control = createControl(container, key, spec, initial, (k, v) => {
                 values[k] = v;
                 if (typeof onChange === 'function') onChange(values, uniformMap);
             });
+            if (!control) continue;
+            values[key] = initial;
+            const rawUniform = ownProp(spec, 'uniform');
+            uniformMap[key] = typeof rawUniform === 'string' && rawUniform ? rawUniform : key;
         }
 
         if (Object.keys(values).length === 0) {
@@ -468,6 +456,7 @@
             const [namespace, name] = pathStr.split('/');
             
             const placeholderEntry = effects.find(e => e.namespace === namespace && e.name === name);
+            if (placeholderEntry) select.value = pathStr;
             
             if (!placeholderEntry) {
                 paramsContainer.innerHTML = `<div class="shader-viewer-error">Effect ${escapeHtml(safeErrorText(effectPath))} not found</div>`;

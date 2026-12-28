@@ -8,22 +8,29 @@
 (function() {
     'use strict';
     
-    // Root-absolute so they resolve the same from any page depth. The
-    // dirhtml builder puts non-index pages one level down
-    // (/composer-api/), where a bare '_static/...' would resolve to
-    // /composer-api/_static/... and 404.
+    function getBasePath() {
+        const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
+        if (/^\/2\.x(?:\/|$)/.test(path)) return '/2.x/_static';
+        const version = path.match(/^\/[a-z]{2}\/(?:latest|stable|v?\d[\w.-]*)(?=\/|$)/);
+        return (version?.[0] ?? '') + '/_static';
+    }
+
     const BUNDLE_CANDIDATES = [
-        '/_static/noisemaker.min.js',
-        '/_static/noisemaker.bundle.js',
-        '/_static/noisemaker.umd.js',
-        '/_static/noisemaker.js',
-    ];
+        'noisemaker.min.js',
+        'noisemaker.bundle.js',
+        'noisemaker.umd.js',
+        'noisemaker.js',
+    ].map(file => getBasePath() + '/' + file);
     const BUNDLE_MAX_ATTEMPTS = 50;
     const BUNDLE_WAIT_DELAY_MS = 100;
     let bundleReadyPromise = null;
 
     function hasOwn(obj, key) {
         return obj != null && Object.prototype.hasOwnProperty.call(obj, key);
+    }
+
+    function ownValue(obj, key) {
+        return hasOwn(obj, key) ? obj[key] : undefined;
     }
 
     function safeErrorMessage(error) {
@@ -401,7 +408,7 @@
 
         if (enumSource) {
             const parsedEnumValue = Number(normalizedValue);
-            if (Number.isNaN(parsedEnumValue)) {
+            if (!Number.isFinite(parsedEnumValue)) {
                 return undefined;
             }
             return Math.round(parsedEnumValue);
@@ -430,7 +437,7 @@
 
         if (resolvedTypeHint === 'int' || resolvedTypeHint === 'float') {
             const parsedNumber = Number(normalizedValue);
-            if (Number.isNaN(parsedNumber)) {
+            if (!Number.isFinite(parsedNumber)) {
                 return undefined;
             }
             return resolvedTypeHint === 'int' ? Math.round(parsedNumber) : parsedNumber;
@@ -452,7 +459,7 @@
             }
             const parsedFallback = Number(normalizedValue);
             if (!Number.isNaN(parsedFallback)) {
-                return parsedFallback;
+                return Number.isFinite(parsedFallback) ? parsedFallback : undefined;
             }
         }
 
@@ -539,12 +546,12 @@
             }
             
             // Generate parameter controls for effects or generators
-            const effectName = canvas.dataset.effect;
-            const generatorName = canvas.dataset.generator;
+            const effectName = ownValue(canvas.dataset, 'effect');
+            const generatorName = ownValue(canvas.dataset, 'generator');
             
             if (effectName && controlsContainer && nm?.EFFECTS) {
                 const effectNameSnake = effectName.replace(/-/g, '_');
-                const effect = nm.EFFECTS[effectName] || nm.EFFECTS[effectNameSnake];
+                const effect = ownValue(nm.EFFECTS, effectName) || ownValue(nm.EFFECTS, effectNameSnake);
                 
                 if (effect) {
                     // Clear existing controls (except structure)
@@ -560,7 +567,7 @@
                         paramNames.forEach(paramName => {
                             const defaultValue = effectDefaults[paramName] ?? effect[paramName];
                             const { dataset } = canvas;
-                            const rawDatasetValue = dataset[paramName];
+                            const rawDatasetValue = ownValue(dataset, paramName);
 
                             const control = document.createElement('div');
                             control.className = 'noisemaker-live-control';
@@ -780,7 +787,7 @@
                 }
             } else if (generatorName && controlsContainer && nm) {
                 // Generator controls
-                const generator = nm[generatorName];
+                const generator = ownValue(nm, generatorName);
                 
                 if (generator) {
                     const GENERATOR_PARAMS = {
@@ -826,7 +833,7 @@
                         }
                     };
 
-                    const params = GENERATOR_PARAMS[generatorName];
+                    const params = ownValue(GENERATOR_PARAMS, generatorName);
                     if (params) {
                         controlsContainer.innerHTML = '';
                         const FORCE_NUMERIC_PARAMS = new Set(['hue_rotation', 'brightness_freq']);
@@ -834,11 +841,11 @@
                         Object.keys(params).forEach(paramName => {
                             const defaultValue = params[paramName];
                             const { dataset } = canvas;
-                            const rawDatasetValue = dataset[paramName];
+                            const rawDatasetValue = ownValue(dataset, paramName);
                             const normalizedParamName = paramName.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
                             const lowerParamName = normalizedParamName.toLowerCase();
                             const shouldForceNumeric = FORCE_NUMERIC_PARAMS.has(paramName);
-                            const typeHint = GENERATOR_PARAM_TYPE_HINTS[paramName] ?? (shouldForceNumeric ? (paramName === 'brightness_freq' ? 'int' : 'float') : undefined);
+                            const typeHint = ownValue(GENERATOR_PARAM_TYPE_HINTS, paramName) ?? (shouldForceNumeric ? (paramName === 'brightness_freq' ? 'int' : 'float') : undefined);
 
                             const control = document.createElement('div');
                             control.className = 'noisemaker-live-control';
@@ -1014,18 +1021,27 @@
         }
     }
     
+    const currentRenders = new WeakMap();
+
     async function renderCanvas(canvas) {
+        const generation = Symbol();
+        currentRenders.set(canvas, generation);
+        const isCurrent = () => currentRenders.get(canvas) === generation;
         const wrapper = canvas.closest('.noisemaker-live-canvas-wrapper');
         const loadingDiv = wrapper?.querySelector('.noisemaker-live-loading');
         const errorDiv = wrapper?.querySelector('.noisemaker-live-error');
+        if (errorDiv) {
+            errorDiv.textContent = '';
+            errorDiv.style.display = 'none';
+        }
         
         try {
             // Get parameters from data attributes
-            const presetName = canvas.dataset.preset;
-            const effectName = canvas.dataset.effect;
-            const generatorName = canvas.dataset.generator;
+            const presetName = ownValue(canvas.dataset, 'preset');
+            const effectName = ownValue(canvas.dataset, 'effect');
+            const generatorName = ownValue(canvas.dataset, 'generator');
             const showPercent = !generatorName && !effectName;
-            const inputName = canvas.dataset.input || 'basic';
+            const inputName = ownValue(canvas.dataset, 'input') || 'basic';
             const parsedSeed = parseInt(canvas.dataset.seed, 10);
             const seed = Number.isFinite(parsedSeed) ? parsedSeed : 42;
             const parsedWidth = parseInt(canvas.dataset.width, 10);
@@ -1075,7 +1091,7 @@
 
             // Update progress callback - exactly like demo/js
             function updateRenderProgress(percent) {
-                if (!loadingDiv) {
+                if (!isCurrent() || !loadingDiv) {
                     return;
                 }
                 if (showPercent && Number.isFinite(percent)) {
@@ -1104,7 +1120,7 @@
             
             // If rendering a generator directly
             if (generatorName) {
-                const generator = window.Noisemaker[generatorName];
+                const generator = ownValue(window.Noisemaker, generatorName);
                 if (!generator) {
                     throw new Error(`Generator "${generatorName}" not found`);
                 }
@@ -1118,9 +1134,9 @@
                     multires: ['freq', 'octaves', 'ridges', 'sin', 'spline_order', 'distrib', 'corners', 'mask', 'mask_inverse', 'mask_static', 'lattice_drift', 'color_space', 'hue_range', 'hue_rotation', 'saturation', 'hue_distrib', 'saturation_distrib', 'brightness_distrib', 'brightness_freq']
                 };
                 
-                const paramNames = GENERATOR_PARAMS[generatorName] || [];
+                const paramNames = ownValue(GENERATOR_PARAMS, generatorName) || [];
                 paramNames.forEach(paramName => {
-                    if (dataset[paramName] === undefined) {
+                    if (ownValue(dataset, paramName) === undefined) {
                         return;
                     }
                     
@@ -1144,7 +1160,7 @@
                                        paramName === 'brightness_freq' ? null :
                                        paramName === 'saturation_distrib' ? null : null;
                     const enumSource = getEnumForParam(paramName, generatorName, defaultValue);
-                    const typeHint = GENERATOR_PARAM_TYPE_HINTS[paramName];
+                    const typeHint = ownValue(GENERATOR_PARAM_TYPE_HINTS, paramName);
                     const coercedValue = coerceParamValue(dataset[paramName], defaultValue, enumSource, paramName, typeHint);
                     
                     if (coercedValue !== undefined && coercedValue !== null) {
@@ -1180,12 +1196,13 @@
                 
                 // Try both dash and underscore versions (e.g., "adjust-hue" and "adjust_hue")
                 const effectNameSnake = effectName.replace(/-/g, '_');
-                if (!EFFECTS || (!EFFECTS[effectName] && !EFFECTS[effectNameSnake])) {
+                const effect = ownValue(EFFECTS, effectName) || ownValue(EFFECTS, effectNameSnake);
+                if (!effect) {
                     throw new Error(`Effect "${effectName}" is not available in the JavaScript implementation yet. This effect exists in Python but hasn't been ported.`);
                 }
                 
                 // Step 1: Render the input preset to get a tensor
-                if (!PRESET_TABLE[inputName]) {
+                if (!ownValue(PRESET_TABLE, inputName)) {
                     throw new Error(`Input preset "${inputName}" not found. Available presets: ${Object.keys(PRESET_TABLE).slice(0, 5).join(', ')}...`);
                 }
                 
@@ -1201,13 +1218,13 @@
                 updateRenderProgress(70);
                 
                 // Step 2: Collect custom parameters from canvas dataset
-                const effect = EFFECTS[effectName] || EFFECTS[effectNameSnake];
+                if (!isCurrent()) return;
                 const customParams = {};
 
                 // Get all parameter names from the effect (excluding 'func')
                 const paramNames = Object.keys(effect).filter(k => k !== 'func');
                 paramNames.forEach(paramName => {
-                    const rawValue = canvas.dataset[paramName];
+                    const rawValue = ownValue(canvas.dataset, paramName);
                     if (rawValue === undefined) {
                         return;
                     }
@@ -1234,7 +1251,7 @@
                 }
             } else {
                 // Just render a preset directly
-                if (!PRESET_TABLE[presetName]) {
+                if (!ownValue(PRESET_TABLE, presetName)) {
                     throw new Error(`Preset "${presetName}" not found. Available presets: ${Object.keys(PRESET_TABLE).slice(0, 5).join(', ')}...`);
                 }
                 
@@ -1252,6 +1269,7 @@
 
             
             // Convert tensor to ImageData and draw on canvas
+            if (!isCurrent()) return;
             const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
             if (!ctx) {
                 throw new Error('Could not acquire 2D canvas context');
@@ -1261,6 +1279,7 @@
             const data = dataMaybe && typeof dataMaybe.then === 'function'
                 ? await dataMaybe
                 : dataMaybe;
+            if (!isCurrent()) return;
             const channels = tensor.shape?.[2] || 3;
             
             for (let i = 0; i < width * height; i++) {
@@ -1278,6 +1297,8 @@
                 imageData.data[i * 4 + 3] = 255;
             }
             
+            if (canvas.width !== width) canvas.width = width;
+            if (canvas.height !== height) canvas.height = height;
             ctx.putImageData(imageData, 0, 0);
             
             // Show canvas, hide loading
@@ -1288,6 +1309,7 @@
             canvas.style.opacity = '1';
             
         } catch (error) {
+            if (!isCurrent()) return;
             console.error(`Error rendering canvas:`, error);
             const message = safeErrorMessage(error);
             

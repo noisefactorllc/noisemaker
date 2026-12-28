@@ -10,15 +10,10 @@
 
     // Resolve base paths relative to the current page
     function getBasePath() {
-        const pathname = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
-        
-        // Try to detect ReadTheDocs versioned path pattern (e.g., /en/latest/)
-        const rtdMatch = pathname.match(/^(\/[a-z]{2}\/[^\/]+\/)/);
-        if (rtdMatch) {
-            return rtdMatch[1] + '_static';
-        }
-        
-        return '/_static';
+        const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
+        if (/^\/2\.x(?:\/|$)/.test(path)) return '/2.x/_static';
+        const version = path.match(/^\/[a-z]{2}\/(?:latest|stable|v?\d[\w.-]*)(?=\/|$)/);
+        return (version?.[0] ?? '') + '/_static';
     }
     
     function getBundlePath() {
@@ -281,14 +276,15 @@
             if (isPlainRecord(ui) && ownProp(ui, 'control') === false) continue;
             if (ownProp(spec, 'type') === 'surface') continue;
 
-            values[key] = ownProp(spec, 'default');
-            const rawUniform = ownProp(spec, 'uniform');
-            uniformMap[key] = typeof rawUniform === 'string' && rawUniform ? rawUniform : key;
-
-            createControl(container, key, spec, values[key], (k, v) => {
+            const initial = ownProp(spec, 'default');
+            const control = createControl(container, key, spec, initial, (k, v) => {
                 values[k] = v;
                 if (typeof onChange === 'function') onChange(values, uniformMap);
             });
+            if (!control) continue;
+            values[key] = initial;
+            const rawUniform = ownProp(spec, 'uniform');
+            uniformMap[key] = typeof rawUniform === 'string' && rawUniform ? rawUniform : key;
         }
 
         if (Object.keys(values).length === 0) {
@@ -331,7 +327,13 @@
         if (window.marked && typeof window.marked.parse === 'function') {
             try {
                 const rendered = window.marked.parse(markdown);
-                if (typeof rendered === 'string') return rendered;
+                if (typeof rendered === 'string') {
+                    const content = document.createElement('div');
+                    if (typeof content.setHTML === 'function') {
+                        content.setHTML(rendered);
+                        return content.innerHTML;
+                    }
+                }
             } catch {
                 // Fall through to escaped preformatted fallback.
             }

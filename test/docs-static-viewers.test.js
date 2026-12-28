@@ -66,6 +66,74 @@ function flushMicrotasks() {
   return new Promise((resolve) => setImmediate(resolve))
 }
 
+test('viewer assets follow the docs version root and ignore ordinary two-letter paths', () => {
+  for (const file of ['effect-reference', 'shader-viewer', 'scene-viewer', 'preset-viewer', 'noisemaker-live']) {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static', file + '.js'), 'utf8')
+    const fn = src.match(/function getBasePath\(\) \{[\s\S]*?\n {4}\}/)
+    assert.ok(fn, file)
+    for (const [pathname, expected] of [
+      ['/2.x/guide/', '/2.x/_static'], ['/2.x', '/2.x/_static'],
+      ['/js/presets/', '/_static'], ['/en/latest/guide/', '/en/latest/_static'],
+    ]) {
+      assert.equal(vm.runInNewContext(fn[0] + '\ngetBasePath()', { window: { location: { pathname } } }), expected, file)
+    }
+  }
+})
+
+test('version switch for a bare version prefix can be cancelled by selecting the current version', async () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/version-switcher.js'), 'utf8')
+  let select
+  let resolveHead
+  const requested = []
+  const location = { pathname: '/2.x', href: 'https://docs.noisemaker.graphics/2.x' }
+  vm.runInNewContext(src, {
+    DOCUMENTATION_OPTIONS: { VERSION: 'v2.0' },
+    document: {
+      readyState: 'complete',
+      documentElement: { dataset: { content_root: '/' } },
+      querySelector: () => new MockElement(),
+      createElement: tag => {
+        const el = new MockElement(tag)
+        if (tag === 'select') select = el
+        return el
+      },
+    },
+    window: { location }, URL,
+    Option: function Option(text, value, _def, selected) { return { text, value, selected } },
+    fetch: target => { requested.push(target); return new Promise(resolve => { resolveHead = resolve }) },
+  })
+  assert.equal(select.children.find(opt => opt.selected).value, '2.x')
+  select.value = '1.x'
+  select.dispatch('change')
+  assert.deepEqual(requested, ['/'])
+  select.value = '2.x'
+  select.dispatch('change')
+  resolveHead({ ok: true })
+  await flushMicrotasks()
+  assert.equal(location.href, 'https://docs.noisemaker.graphics/2.x')
+})
+
+test('viewer controls report only globals that have an interactive control', () => {
+  for (const file of ['effect-reference', 'shader-viewer']) {
+    const src = fs.readFileSync(path.join(repoRoot, 'docs/_static', file + '.js'), 'utf8')
+    const ctx = { document: { createElement: tag => new MockElement(tag) } }
+    for (const name of ['isPlainRecord', 'ownProp', 'camelToSpaceCase', 'createControl', 'buildControlsForEffect']) {
+      const start = src.indexOf('function ' + name + '(')
+      vm.runInNewContext(src.slice(start, src.indexOf('\n    }', start) + 6), ctx)
+    }
+    const container = new MockElement()
+    const heading = new MockElement('h4')
+    if (file === 'shader-viewer') container.appendChild(heading)
+    const result = ctx.buildControlsForEffect(container, { globals: {
+      rgb: { type: 'color', default: [1, 0, 0] }, dir: { type: 'vec3', default: [0, 1, 0] },
+    } })
+    assert.deepEqual(Object.keys(result.values), [])
+    assert.deepEqual(Object.keys(result.uniformMap), [])
+    if (file === 'shader-viewer') assert.equal(container.children[0], heading)
+    assert.equal(container.children.at(-1).textContent, 'No adjustable parameters')
+  }
+})
+
 test('version-switcher handles null DOCUMENTATION_OPTIONS and missing documentElement.dataset', () => {
   const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/version-switcher.js'), 'utf8')
   const brand = new MockElement('a')
@@ -101,6 +169,10 @@ test('scene-viewer formatError and fallbackExtractEffectNamesFromDsl handle malf
     'Unknown error\n[object Object]\nboom')
   assert.equal(ctx.formatError(Object.create(null)), '[object Object]')
   assert.equal(ctx.formatError(Symbol('err')), 'Symbol(err)')
+  const calls = ctx.fallbackExtractEffectNamesFromDsl(
+    'search synth // source\nnoise().write(o0) // other()\nfrom(filter, blur())',
+    { 'synth/noise': {}, 'synth/other': {}, 'synth/blur': {}, 'filter/blur': {} })
+  assert.deepEqual(Array.from(calls, e => e.effectId), ['synth/noise', 'filter/blur'])
 
   assert.deepEqual(
     JSON.parse(JSON.stringify(ctx.fallbackExtractEffectNamesFromDsl('search synth\nnoise()', null))),
@@ -368,6 +440,7 @@ test('shader-viewer escapes init errors, formats cyclic/BigInt errors safely, an
   await flushMicrotasks()
 
   assert.ok(select.children.some(group => group.children.some(option => option.value === 'flows/apertureInk')))
+  assert.ok(select.value)
 
   // Rejecting with a cyclic + BigInt object must format cleanly without throwing inside catch
   rejectLoad(cyclicErr)
@@ -1568,17 +1641,18 @@ test('docs/_static viewers enforce own-property, non-array, and constructor guar
       assert.ok(loadedEffects.includes('render/pointsRender'))
       assert.ok(!loadedEffects.includes('render/pointsBillboardRender'))
       assert.deepEqual(loadedDeps, [])
-      assert.equal(params.children[0].children[0].className, 'no-params-message')
+      assert.deepEqual(params.children.map(section => section.children[0].tagName), ['H4', 'H4', 'H4'])
+      assert.equal(params.children[0].children[1].className, 'no-params-message')
 
       // Points render viewMode kept its own default 'ortho', not inherited 'polluted'
       const renderSection = params.children[2]
-      const viewModeSelect = renderSection.children[0].children.find((c) => c.tagName === 'SELECT')
+      const viewModeSelect = renderSection.children[1].children.find((c) => c.tagName === 'SELECT')
       const selectedOption = viewModeSelect.children.find((o) => o.selected)
       assert.equal(selectedOption?.textContent, 'Ortho')
 
       // Behavior speed ignored inherited ui/choices/uniform/min/max/default
       const behaviorSection = params.children[1]
-      const speedInput = behaviorSection.children[0].children[1].children[0]
+      const speedInput = behaviorSection.children[1].children[1].children[0]
       assert.equal(speedInput.type, 'range')
       assert.equal(speedInput.min, 0)
       speedInput.value = '0.6'
@@ -1757,6 +1831,26 @@ print(json.dumps(out))
   assert.ok(out.generator.includes('data-generator="basic&quot; autofocus=&quot;c()"'), out.generator)
 })
 
+test('preset source keeps comments and ignores their braces and quoted keys', () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/preset-viewer.js'), 'utf8')
+  const fn = src.match(/function extractPresetSource\(source, name\) \{[\s\S]*?\n {16}\}/)
+  const ctx = {}
+  vm.runInNewContext(fn[0], ctx)
+  const entry = '"sky": {\n// }\n"cloud": "/* {", /* } */ "blue": {}\n}'
+  assert.equal(ctx.extractPresetSource('{\n// "sky": {}\n' + entry + '\n}', 'sky'), entry)
+})
+
+test('marked help uses the sanitized output or escaped markdown when no sanitizer is available', () => {
+  const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/effect-reference.js'), 'utf8')
+  const escape = src.match(/function escapeHtml\(str\) \{[\s\S]*?\n {4}\}/)
+  const render = src.match(/function renderHelp\(markdown\) \{[\s\S]*?\n {4}\}/)
+  const ctx = { window: { marked: { parse: () => '<p>help</p>' } } }
+  vm.runInNewContext(escape[0] + '\n' + render[0], ctx)
+  assert.equal(ctx.renderHelp('help'), '<pre>help</pre>')
+  ctx.document = { createElement: () => ({ setHTML(html) { this.innerHTML = html.replace('help', 'checked') } }) }
+  assert.equal(ctx.renderHelp('help'), '<p>checked</p>')
+})
+
 test('preset-viewer handles cyclic/BigInt/Symbol formatPreset, null serializePreset/toSnakeKeys, cache eviction, own-property lookups, non-finite progress, stale renders, and non-Error failures', async () => {
   const src = fs.readFileSync(path.join(repoRoot, 'docs/_static/preset-viewer.js'), 'utf8')
 
@@ -1923,6 +2017,7 @@ test('preset-viewer handles cyclic/BigInt/Symbol formatPreset, null serializePre
     pendingRenders[2].reject(null)
     for (let i = 0; i < 4; i++) await flushMicrotasks()
     assert.match(codeArea.textContent, /Error rendering preset:\nnull/)
+    assert.equal(canvas.style.opacity, '1')
 
     select.value = 'alpha'
     select.dispatch('change')
@@ -2068,6 +2163,7 @@ test('noisemaker-live preserves zero seed/time, rejects non-positive dimensions,
     assert.equal(observedRenders.length, 1)
     assert.equal(capturedSeed, 0)
     assert.equal(capturedOpts.time, 0)
+    assert.deepEqual([canvas.width, canvas.height], [4, 4])
 
     // Non-positive width/height rejected cleanly
     canvas.dataset.width = '0'
@@ -2094,6 +2190,14 @@ test('noisemaker-live preserves zero seed/time, rejects non-positive dimensions,
     returnNullCtx = false
     await assert.doesNotReject(() => win.renderNoisemakerCanvas(canvas))
     assert.match(errorDiv.textContent, /plain string failure/)
+    await win.renderNoisemakerCanvas(canvas)
+    assert.equal(errorDiv.style.display, 'none')
+    assert.equal(errorDiv.textContent, '')
+    const first = win.renderNoisemakerCanvas(canvas)
+    const second = win.renderNoisemakerCanvas(canvas)
+    const before = observedRenders.length
+    await Promise.all([first, second])
+    assert.equal(observedRenders.length, before + 1)
   }
 
   // 3. ENUM_PARAM_MAP own-property guard

@@ -15,16 +15,19 @@
     let presetSource = {};
     const bundleDslCache = new Map();
 
-    // Root-absolute so they resolve the same from any page depth. The
-    // dirhtml builder puts non-index pages one level down
-    // (/composer-api/), where a bare '_static/...' would resolve to
-    // /composer-api/_static/... and 404.
+    function getBasePath() {
+        const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
+        if (/^\/2\.x(?:\/|$)/.test(path)) return '/2.x/_static';
+        const version = path.match(/^\/[a-z]{2}\/(?:latest|stable|v?\d[\w.-]*)(?=\/|$)/);
+        return (version?.[0] ?? '') + '/_static';
+    }
+
     const BUNDLE_CANDIDATES = [
-        '/_static/noisemaker.min.js',
-        '/_static/noisemaker.bundle.js',
-        '/_static/noisemaker.umd.js',
-        '/_static/noisemaker.js',
-    ];
+        'noisemaker.min.js',
+        'noisemaker.bundle.js',
+        'noisemaker.umd.js',
+        'noisemaker.js',
+    ].map(file => getBasePath() + '/' + file);
 
     const BUNDLE_MAX_ATTEMPTS = 50;
     const BUNDLE_WAIT_DELAY_MS = 100;
@@ -324,82 +327,31 @@
 
                 // Extract preset source exactly like demo/js does
                 function extractPresetSource(source, name) {
-                    const quotedName = `"${name}"`;
-                    let searchStart = 0;
-
-                    while (searchStart < source.length) {
-                        const nameIdx = source.indexOf(quotedName, searchStart);
-                        if (nameIdx === -1) return '';
-
-                        let idx = nameIdx + quotedName.length;
-                        while (idx < source.length && /\s/.test(source[idx])) idx++;
-
-                        if (idx >= source.length || source[idx] !== ':') {
-                            searchStart = nameIdx + quotedName.length;
-                            continue;
+                    // Preserve source offsets while skipping comments, strings and nested objects.
+                    const tokens = /"(?:\\.|[^"\\])*"|\/\/[^\n]*|\/\*[\s\S]*?\*\/|[^\s]/g;
+                    const quotedName = JSON.stringify(name);
+                    let depth = 0;
+                    let start = -1;
+                    let colon = false;
+                    let match;
+                    while ((match = tokens.exec(source))) {
+                        const token = match[0];
+                        if (token.startsWith('//') || token.startsWith('/*')) continue;
+                        if (depth === 1 && token === quotedName) {
+                            start = match.index;
+                            colon = false;
+                        } else if (depth === 1 && start >= 0 && token === ':') {
+                            colon = true;
+                        } else if (token === '{') {
+                            if (depth === 1 && !colon) start = -1;
+                            depth++;
+                        } else if (token === '}') {
+                            depth--;
+                            if (depth === 1 && start >= 0 && colon) return source.slice(start, tokens.lastIndex);
+                        } else if (depth === 1) {
+                            start = -1;
+                            colon = false;
                         }
-
-                        idx++;
-                        let braceIdx = idx;
-                        while (braceIdx < source.length) {
-                            const ch = source[braceIdx];
-                            if (/\s/.test(ch)) {
-                                braceIdx++;
-                                continue;
-                            }
-                            if (ch === '/' && source[braceIdx + 1] === '/') {
-                                braceIdx += 2;
-                                while (braceIdx < source.length && source[braceIdx] !== '\n') braceIdx++;
-                                continue;
-                            }
-                            if (ch === '/' && source[braceIdx + 1] === '*') {
-                                braceIdx += 2;
-                                while (braceIdx + 1 < source.length &&
-                                    !(source[braceIdx] === '*' && source[braceIdx + 1] === '/')) {
-                                    braceIdx++;
-                                }
-                                if (braceIdx + 1 < source.length) braceIdx += 2;
-                                continue;
-                            }
-                            break;
-                        }
-
-                        if (braceIdx >= source.length || source[braceIdx] !== '{') {
-                            searchStart = nameIdx + quotedName.length;
-                            continue;
-                        }
-
-                        let end = braceIdx;
-                        let depth = 0;
-                        let inString = false;
-                        let escaped = false;
-
-                        while (end < source.length) {
-                            const ch = source[end++];
-                            if (inString) {
-                                if (escaped) {
-                                    escaped = false;
-                                    continue;
-                                }
-                                if (ch === '\\') {
-                                    escaped = true;
-                                } else if (ch === '"') {
-                                    inString = false;
-                                }
-                                continue;
-                            }
-                            if (ch === '"') {
-                                inString = true;
-                            } else if (ch === '{') {
-                                depth++;
-                            } else if (ch === '}') {
-                                depth--;
-                                if (depth === 0) {
-                                    return source.slice(nameIdx, end);
-                                }
-                            }
-                        }
-                        return '';
                     }
                     return '';
                 }
@@ -555,7 +507,6 @@
                 
                 codeArea.textContent = sourceText;
 
-                canvas.style.opacity = '1';
             } catch (error) {
                 if (currentGeneration !== renderGeneration) {
                     return;
@@ -563,8 +514,9 @@
                 console.error('Render error:', error);
                 codeArea.textContent = `Error rendering preset:\n${safeErrorMessage(error)}`;
             } finally {
-                if (currentGeneration === renderGeneration && loadingIndicator) {
-                    loadingIndicator.style.display = 'none';
+                if (currentGeneration === renderGeneration) {
+                    canvas.style.opacity = '1';
+                    if (loadingIndicator) loadingIndicator.style.display = 'none';
                 }
             }
         }

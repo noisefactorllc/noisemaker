@@ -69,6 +69,9 @@ test('demo/shaders/index.html guards needsMidi/needsAudio regex/null entries, se
   assert.equal(ctx.needsAudio('aud+fx()'), true)
   assert.equal(ctx.needsMidi(null), false)
   assert.equal(ctx.needsAudio(undefined), false)
+  assert.equal(ctx.needsMidi('noise() // midi()'), false)
+  assert.equal(ctx.needsAudio('/* audio() */ noise()'), false)
+  assert.equal(ctx.needsAudio('audio() // active'), true)
 
   // Non-positive loopDuration defaults pausedNormalizedTime cleanly to 0 instead of NaN
   ctx.setPaused(true)
@@ -89,6 +92,41 @@ test('demo/shaders/index.html guards needsMidi/needsAudio regex/null entries, se
   assert.ok(!initSection.includes('t.dataset.backend === urlBackend'), initSection)
   const manifestLookups = html.match(/Object\.hasOwn\(renderer\.manifest,\s*id\)/g) || []
   assert.equal(manifestLookups.length, 2, 'both pipeline loaders must use Object.hasOwn on renderer.manifest')
+})
+
+test('backend switches serialize and redraw paused frames after restoring media', async () => {
+  const html = fs.readFileSync(path.join(repoRoot, 'demo/shaders/index.html'), 'utf8')
+  const dialog = html.slice(html.indexOf('<dialog id="loading-dialog"'), html.indexOf('</dialog>'))
+  assert.equal(dialog.match(/<div\b/g).length, dialog.match(/<\/div>/g).length)
+  const actions = []
+  let click, release
+  const tab = {
+    dataset: { backend: 'wgsl' }, classList: { remove() {}, add() {} },
+    addEventListener(_, handler) { click = handler },
+  }
+  const ctx = {
+    document: { querySelectorAll: () => [tab], getElementById: () => ({}) },
+    renderer: {
+      backend: 'glsl', pipeline: {},
+      switchBackend: () => {
+        actions.push('switch')
+        return new Promise(resolve => { release = resolve })
+      },
+      render: time => actions.push(time),
+    },
+    ui: { getDsl: () => 'search synth', reuploadAllMediaTextures: () => actions.push('media'), showStatus() {} },
+    rebuildPipelineFromDsl: async () => actions.push('compile'),
+    isPaused: true, pausedNormalizedTime: 0.25, syncBackendTabs: () => actions.push('tabs'),
+  }
+  const render = html.match(/function renderSingleFrameIfPaused\(\) \{[\s\S]*?\n {8}\}/)
+  const tabs = html.slice(html.indexOf('// Backend selector (pill tabs)'), html.indexOf('// Duration input'))
+  vm.runInNewContext(render[0] + '\n' + tabs, ctx)
+  const first = click()
+  const duplicate = click()
+  assert.deepEqual(actions, ['switch'])
+  release()
+  await Promise.all([first, duplicate])
+  assert.deepEqual(actions, ['switch', 'compile', 'media', 0.25, 'tabs'])
 })
 
 test('demo/shaders/index.html guards computeCanvasSize unset padding, selectEffect async races, OBJ null results, and backend tab error sync', async () => {
@@ -165,7 +203,7 @@ test('demo/shaders/index.html guards computeCanvasSize unset padding, selectEffe
 
   // Backend tab click handler reconciles tabs in finally on switch errors without adding a new status banner
   const tabSection = html.slice(html.indexOf('// Backend selector (pill tabs)'), html.indexOf('// Duration input'))
-  assert.match(tabSection, /finally\s*\{\s*syncBackendTabs\(\);\s*\}/)
+  assert.match(tabSection, /finally\s*\{\s*switchingBackend = false;\s*syncBackendTabs\(\);\s*\}/)
   assert.ok(!tabSection.includes('backend switch failed:'), tabSection)
 })
 

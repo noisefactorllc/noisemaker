@@ -34,7 +34,7 @@
                 rawVersion = '';
             }
         }
-        const major = rawVersion.split('.')[0];
+        const major = rawVersion.trim().replace(/^v/i, '').split('.')[0];
         return VERSIONS.find((version) => version.major === major) || VERSIONS[0];
     }
 
@@ -54,6 +54,8 @@
             return '';
         }
         const path = typeof window.location?.pathname === 'string' ? window.location.pathname : '';
+        if (path === '/2.x') return '';
+        if (path.startsWith('/2.x/')) return path.slice('/2.x/'.length).replace(/^\/+/, '');
         const normalizedRoot = root.endsWith('/') ? root : root + '/';
         return path.startsWith(normalizedRoot) ? path.slice(normalizedRoot.length).replace(/^\/+/, '') : '';
     }
@@ -95,6 +97,7 @@
         select.addEventListener('change', () => {
             const version = VERSIONS.find((candidate) => candidate.label === select.value);
             if (version && version !== current) open(version);
+            else openSequence++;
         });
 
         label.append(select);

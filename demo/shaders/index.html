@@ -81,11 +81,12 @@
 
     <dialog id="loading-dialog" class="hf-dialog">
         <div class="hf-dialog-body">
-        <h3 id="loading-dialog-title">loading effect...</h3>
-        <div id="loading-dialog-status" class="loading-status">preparing...</div>
-        <div id="loading-dialog-queue" class="loading-queue"></div>
-        <div class="loading-progress">
-            <div id="loading-dialog-progress" class="loading-progress-bar"></div>
+            <h3 id="loading-dialog-title">loading effect...</h3>
+            <div id="loading-dialog-status" class="loading-status">preparing...</div>
+            <div id="loading-dialog-queue" class="loading-queue"></div>
+            <div class="loading-progress">
+                <div id="loading-dialog-progress" class="loading-progress-bar"></div>
+            </div>
         </div>
     </dialog>
 
@@ -292,29 +293,24 @@
 
         // Check if DSL needs MIDI or audio (by function call or effect tag)
         function needsMidi(dsl) {
+            return needsInput(dsl, 'midi');
+        }
+        function needsInput(dsl, tag) {
             if (typeof dsl !== 'string') return false;
-            if (/\bmidi\s*\(/.test(dsl)) return true;
-            // Check for effects tagged "midi" (e.g. roll)
+            const source = dsl.replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g, ' ');
+            const called = func => new RegExp('\\b' + escapeRegExp(func) + '\\s*\\(').test(source);
+            if (called(tag)) return true;
             if (renderer.manifest && typeof renderer.manifest === 'object') {
                 for (const [id, info] of Object.entries(renderer.manifest)) {
-                    if (!info || !Array.isArray(info.tags) || !info.tags.includes('midi')) continue;
+                    if (!info || !Array.isArray(info.tags) || !info.tags.includes(tag)) continue;
                     const func = id.split('/').pop();
-                    if (func && new RegExp('\\b' + escapeRegExp(func) + '\\s*\\(').test(dsl)) return true;
+                    if (func && called(func)) return true;
                 }
             }
             return false;
         }
         function needsAudio(dsl) {
-            if (typeof dsl !== 'string') return false;
-            if (/\baudio\s*\(/.test(dsl)) return true;
-            if (renderer.manifest && typeof renderer.manifest === 'object') {
-                for (const [id, info] of Object.entries(renderer.manifest)) {
-                    if (!info || !Array.isArray(info.tags) || !info.tags.includes('audio')) continue;
-                    const func = id.split('/').pop();
-                    if (func && new RegExp('\\b' + escapeRegExp(func) + '\\s*\\(').test(dsl)) return true;
-                }
-            }
-            return false;
+            return needsInput(dsl, 'audio');
         }
 
         // Status notifications
@@ -804,8 +800,10 @@
         }
 
         // Backend selector (pill tabs)
+        let switchingBackend = false;
         document.querySelectorAll('#backend-tabs .hf-tab').forEach(tab => {
             tab.addEventListener('click', async () => {
+                if (switchingBackend) return;
                 const nextBackend = tab.dataset.backend;
                 const currentBackend = renderer.backend;
 
@@ -817,6 +815,7 @@
                     return;
                 }
 
+                switchingBackend = true;
                 try {
                     await renderer.switchBackend(nextBackend);
 
@@ -833,12 +832,14 @@
 
                     // Re-upload media textures — old backend's GPU resources were destroyed
                     ui.reuploadAllMediaTextures();
+                    renderSingleFrameIfPaused();
 
                     // After the rebuild, backend names the backend that renders.
                     ui.showStatus(`switched to ${renderer.backend}`, 'success');
                 } catch (err) {
                     console.error('Backend switch failed:', err);
                 } finally {
+                    switchingBackend = false;
                     syncBackendTabs();
                 }
             });
@@ -927,12 +928,10 @@
                 let selectedEffect = null;
 
                 if (urlEffect) {
-                    const [namespace, name] = urlEffect.split('/');
-                    const effect = effects.find(e => e.namespace === namespace && e.name === name);
+                    const effect = effects.find(e => `${e.namespace}/${e.name}` === urlEffect);
                     
                     if (effect) {
                         selectedEffect = urlEffect;
-                        ui.setSelectedEffect(urlEffect);
                     } else {
                         console.warn(`Effect "${urlEffect}" from URL not found`);
                     }
@@ -944,6 +943,7 @@
                 }
 
                 if (selectedEffect) {
+                    ui.setSelectedEffect(selectedEffect);
                     await selectEffect(selectedEffect, effects);
                 }
                 
@@ -959,7 +959,7 @@
                     loadingEl.style.color = '#d44';
                 }
                 // A realm of the package viewer tells the viewer it did not start.
-                if (params.has('package') && window.parent !== window) {
+                if (params.has('package') && window.parent !== window && location.origin && location.origin !== 'null') {
                     window.parent.postMessage({ source: 'portable-viewer', type: 'failed', revision: null,
                         error: `The viewer frame did not start: ${errMsg}` }, location.origin);
                 }
