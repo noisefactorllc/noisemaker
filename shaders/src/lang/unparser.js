@@ -530,7 +530,7 @@ function formatNumberText(value) {
 function quotedScanEndsAtClose(value, quote) {
     const text = value + quote
     let i = 0
-    while (i < text.length && text[i] !== quote && text[i] !== '\n') {
+    while (i < text.length && text[i] !== quote && text[i] !== '\n' && text[i] !== '\r') {
         if (text[i] === '\\' && i + 1 < text.length) {
             i += text.startsWith('\r\n', i + 1) ? 3 : 2
         } else {

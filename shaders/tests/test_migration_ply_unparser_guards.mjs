@@ -202,6 +202,17 @@ test('unary expressions keep their operator and group binary operands', () => {
     }
 })
 
+test('string output preserves raw and escaped carriage returns through the lexer', () => {
+    for (const [value, quote] of [['a\rb', '"""'], ['a\\\rb', '"'], ['a\\\\\rb', '"""']]) {
+        const literal = formatValue(value)
+        assert.equal(literal, quote + value + quote)
+        assert.equal(lex(literal)[0].lexeme, value)
+        const program = unparse({ plans: [], vars: [{ name: 'x', expr: { type: 'String', value } }] })
+        assert.equal(lex(program).find(token => token.type === 'STRING').lexeme, value)
+    }
+    assert.throws(() => formatValue('a"""\rb'), /cannot represent value as a DSL string literal/)
+})
+
 test('string literals round-trip raw content or report an unrepresentable value', () => {
     for (const value of ['say "hello"', "isn't", 'tail\\', '"quoted" and \'quoted\'!', 'x\ny', '"""\\"', '"""\\\r\nline']) {
         const source = formatValue(value, { type: 'string' })
