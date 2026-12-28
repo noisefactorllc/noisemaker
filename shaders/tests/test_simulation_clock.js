@@ -15,6 +15,57 @@ function run(clock, times, options) {
     return times.map(t => clock.advance(t, options).steps)
 }
 
+test('a growing live backlog advances to the current tick without replaying missed frames', () => {
+    const clock = new SimulationClock(10)
+    const live = { stopped: false }
+    const at = tick => clock.advance((tick % 600) / 600, live)
+    assert.deepEqual(at(0).steps, [0])
+    assert.deepEqual(at(4).steps, [4], 'slow start')
+    assert.deepEqual(at(7).steps, [7], 'still behind')
+    assert.equal(clock.stepsSinceStart, 3, 'count executed steps only')
+    assert.deepEqual(at(8).steps, [8])
+    assert.deepEqual(at(10).steps, [10], 'a single fast submission does not end the overload')
+    for (let i = 11; i <= 41; i++) assert.deepEqual(at(i).steps, [i])
+    assert.deepEqual(at(43).steps, [42, 43], 'ordinary catch-up after recovery')
+    const late = at(47)
+    assert.deepEqual(late.steps, [47])
+    assert.equal(late.discontinuity, false)
+    assert.equal(clock.lastStep, 47)
+    assert.deepEqual(clock.advance(51 / 600).steps, [48, 49, 50, 51], 'offline rendering')
+    clock.reset()
+    assert.deepEqual(at(598).steps, [598])
+    assert.deepEqual(at(602).steps, [602])
+    clock.seek(0)
+    assert.deepEqual(at(2).steps, [1, 2])
+})
+
+test('stable live playback and isolated stalls keep their fixed steps', () => {
+    for (const fps of [24, 30, 60]) {
+        for (const phase of [0, 0.75]) {
+            const clock = new SimulationClock(10)
+            const samples = Array.from({ length: fps + 1 }, (_, i) => (phase + i * 60 / fps) / 600)
+            assert.deepEqual(run(clock, samples, { stopped: false }).flat(), Array.from({ length: 61 }, (_, i) => i))
+        }
+    }
+    assert.deepEqual(run(new SimulationClock(10), [0, 1 / 600, 5 / 600, 6 / 600], { stopped: false }),
+        [[0], [1], [2, 3, 4, 5], [6]])
+})
+
+test('starting playback after preview renders avoids a catch-up burst', () => {
+    const clock = new SimulationClock(10)
+    run(clock, [0, 1 / 600, 2 / 600])
+    assert.deepEqual(clock.advance(9 / 600, { stopped: false }).steps, [9])
+    assert.deepEqual(clock.advance(12 / 600).steps, [10, 11, 12])
+})
+
+test('queued GPU submissions between delayed frames do not hide repeated catch-up', () => {
+    const ticks = [0, 1, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 18]
+    const steps = run(new SimulationClock(10), ticks.map(t => t / 600), { stopped: false })
+    assert.deepEqual(steps[2], [2, 3], 'first isolated hitch')
+    assert.deepEqual(steps[7], [10])
+    assert.deepEqual(steps[12], [18])
+})
+
 test('a loop of L seconds has round(60 L) steps, and the jump limit is min(30, ceil(N / 2))', () => {
     assert.equal(stepsPerLoop(10), 600)
     assert.equal(stepsPerLoop(30), 1800)

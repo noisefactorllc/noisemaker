@@ -4,10 +4,11 @@
  * A loop of L seconds has N = max(1, round(60 * L)) steps, at loop positions
  * g / N. The loop position tau counts whole loops (tau = loops + t), and a
  * render at tau shows the state after grid step G(tau) = floor(tau * N + EPS).
- * Each render runs every grid step after the last one it ran, up to G(tau), so
+ * Offline renders run every grid step since the last one, up to G(tau), so
  * the state at a loop position does not depend on the display, the render
- * speed, the frame rate or the number of renders. The wrap continues the grid:
- * there is no reset and no odd-sized step. The clock keeps an integer step
+ * speed, the frame rate or the number of renders. During live overload only,
+ * the clock can advance to the newest tick without replaying the backlog.
+ * A wrap continues the grid without a reset. The clock keeps an integer step
  * counter and never accumulates a float time.
  *
  * A render whose due steps number more than K = min(30, ceil(N / 2)) is a
@@ -116,6 +117,8 @@ export class SimulationClock {
 
     /** Make the next render a start. */
     reset() {
+        this._wasLive = false
+        this._liveDelay = null
         this._anchored = false
         this._seekPending = false
         this._editPending = false
@@ -134,6 +137,7 @@ export class SimulationClock {
     seek(t) {
         if (!this._anchored || !this._isUsableTime(t)) return
         this._seekPending = false
+        this._liveDelay = null
         this._loops = 0
         this._lastTime = t
         this._lastStep = this._gridStep(t)
@@ -167,7 +171,7 @@ export class SimulationClock {
      * Advance to loop time `t` and return the grid steps to run, in order.
      * @param {number} t - Loop time in [0, 1)
      * @param {object} [options]
-     * @param {boolean} [options.stopped=true] - Whether the host's loop is stopped (for the edit mark)
+     * @param {boolean} [options.stopped=true] - Whether the host's loop is stopped
      * @returns {{steps: number[], start: boolean, discontinuity: boolean, seek: boolean, edit: boolean, deltaTime: number}}
      *   `steps` are grid indices g (step time (g mod N) / N). `deltaTime` is the
      *   loop time since the previous render, with the wrap counted as +1, and 0
@@ -179,6 +183,9 @@ export class SimulationClock {
         const stopped = rawStopped === undefined ? true : rawStopped
         const result = { steps: [], start: false, discontinuity: false, seek: false, edit: false, deltaTime: 0 }
         if (!this._isUsableTime(t)) return result
+        const live = stopped === false
+        const startingPlayback = live && !this._wasLive
+        this._wasLive = live
         const edit = this._editPending
         this._editPending = false
 
@@ -219,7 +226,25 @@ export class SimulationClock {
             this._lastTime = t
         }
         result.deltaTime = deltaTime
-        for (let g = this._lastStep + 1; g <= target; g++) result.steps.push(g)
+        // A slow start or repeated catch-up can make each live frame more
+        // expensive than the last. Queued draws may hide the pressure for
+        // several frames, so remember delays within the clock's jump window.
+        // Compare elapsed intervals rather than rounded step counts: a steady
+        // display can alternate between adjacent counts at the same cadence.
+        const interval = deltaTime * this._n
+        if (!live || (this._liveDelay && target - this._liveDelay.tick > this.jumpLimit)) {
+            this._liveDelay = null
+        }
+        let first = this._lastStep + 1
+        if (live && due > 1 && interval > 1.5) {
+            const previous = this._liveDelay
+            const slowStart = (startingPlayback || this._stepsSinceStart === 1) && interval >= 3 - STEP_EPSILON
+            const overloaded = slowStart || (previous !== null && (previous.overloaded ||
+                previous.tick < this._lastStep || interval > previous.interval + 0.5))
+            this._liveDelay = { tick: target, interval, overloaded }
+            if (overloaded) first = target
+        }
+        for (let g = first; g <= target; g++) result.steps.push(g)
         if (result.steps.length) {
             this._lastStep = result.steps[result.steps.length - 1]
         } else if (edit && stopped) {
@@ -256,6 +281,7 @@ export class SimulationClock {
     _anchor(t) {
         this._anchored = true
         this._seekPending = false
+        this._liveDelay = null
         this._loops = 0
         this._lastTime = t
         this._lastStep = this._gridStep(t)

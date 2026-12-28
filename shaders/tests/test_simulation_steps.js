@@ -83,6 +83,47 @@ const passesRun = (backend, id) => backend.log.filter(entry => entry.kind === 'p
 const tests = []
 const test = (name, fn) => tests.push({ name, fn })
 
+test('live motion blur blends displayed frames without replaying Black Millet for missed ticks', async () => {
+    const { CanvasRenderer, compileGraph, instantiatePortableEffect, mergeIntoEnums, registerStarterOps } = await import('../src/index.js')
+    const { CATALOG_CONTEXT } = await import('../src/portable/instantiate.js')
+    const { EFFECTS_ROOT, readDefinitionJson } = await import('../../scripts/lib/portable-catalog.mjs')
+    const renderer = new CanvasRenderer()
+    for (const [namespace, name] of [['scenery', 'blackMillet'], ['filter', 'motionBlur'], ['filter', 'feedback']]) {
+        const pkg = readDefinitionJson(`${EFFECTS_ROOT}/${namespace}/${name}`, { catalog: true })
+        assert.deepEqual(pkg.diagnostics, [])
+        const instance = instantiatePortableEffect(pkg, { registrationContext: CATALOG_CONTEXT })
+        const effect = { namespace, name, instance }
+        await mergeIntoEnums(renderer.registerEffectWithRuntime(effect))
+        if (pkg.definition.starter) registerStarterOps([name, `${namespace}.${name}`])
+    }
+    const { blackMilletMotionBlur: source } = await import('./helpers/motion-blur.mjs')
+    const graph = compileGraph(source)
+    const { pipeline, backend } = await pipelineFor(graph)
+    pipeline.setLoopRunning(true)
+    pipeline.render(0)
+    backend.log = []
+    pipeline.render(4 / 600)
+    const calls = passesRun(backend)
+    assert.deepEqual(calls.map(p => p.id), graph.passes.map(p => p.id), 'one full chain per displayed frame')
+    assert.equal(calls[0].time, 4 / 600)
+    assert.equal(calls[0].frame, 1)
+    backend.log = []
+    pipeline.render(4 / 600)
+    assert.equal(passesRun(backend, calls[0].id).length, 0)
+    pipeline.setLoopRunning(false)
+    pipeline.render(8 / 600)
+    assert.deepEqual(passesRun(backend, calls[0].id).map(p => p.frame), [2, 3, 4, 5])
+
+    const feedback = source.replace(/\.motionBlur\(.*\)/, '.feedback()')
+    const other = await pipelineFor(compileGraph(feedback))
+    other.pipeline.setLoopRunning(true)
+    other.pipeline.render(0)
+    other.pipeline.render(2 / 600)
+    other.backend.log = []
+    other.pipeline.render(6 / 600)
+    assert.equal(passesRun(other.backend, calls[0].id).length, 1, 'growing feedback backlog')
+})
+
 test('the step set holds state writers, readers before a write, and their producers', async () => {
     const sets = async graph => {
         const { pipeline } = await pipelineFor(graph)
