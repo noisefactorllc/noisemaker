@@ -133,6 +133,23 @@ test('descriptor validation reports sparse holes in descriptor lists, capability
     assert.equal(sameDescriptor(sparseWeights, [1, undefined]), false)
 })
 
+test('a CR-terminated include preserves the following blank line in an LF or CRLF stage', () => {
+    for (const language of ['glsl', 'wgsl']) {
+        const dependency = 'shared/header.' + language
+        for (const eol of ['\n', '\r\n']) {
+            const result = resolveStageIncludes({
+                language,
+                stagePath: language + '/main.' + language,
+                source: '#include "' + dependency + '"' + eol + eol + '// main',
+                declaredIncludes: [dependency],
+                fileMap: new Map([[dependency, '// header\r']]),
+            })
+            assert.deepEqual(result.diagnostics, [])
+            assert.equal(result.expanded, '// header\r\n' + eol + '// main')
+        }
+    }
+})
+
 test('nested shader includes preserve physical line numbers with each line ending', () => {
     for (const language of ['glsl', 'wgsl']) {
         const outer = 'shared/outer.' + language

@@ -404,11 +404,12 @@ export function resolveStageIncludes(options = {}) {
             }
             includedInStage.add(target)
             const expandedDep = expand(target, depText, [...stack, target], true)
-            // Keep the directive terminator only when the included text lacks one.
-            if (expandedDep.endsWith('\n') || expandedDep.endsWith('\r')) {
-                output += expandedDep
-            } else {
-                output += expandedDep + line.eol
+            output += expandedDep
+            if (expandedDep.endsWith('\r')) {
+                // Complete the CRLF here so a following blank line keeps its LF.
+                if (line.eol.endsWith('\n')) output += '\n'
+            } else if (!expandedDep.endsWith('\n')) {
+                output += line.eol
             }
         }
         return output
