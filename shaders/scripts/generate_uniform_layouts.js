@@ -77,7 +77,7 @@ export function parseUniformLayout(source) {
     // - varName = i32(uniforms.data[N].x);
     // - varName = uniforms.data[N].xyz > 0.5; (for booleans)
     // - varName = max(1, i32(uniforms.data[N].w)); (for clamped values)
-    const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*)?uniforms\.data\[(\d+)\]\s*\.\s*([xyzw]+)/g
+    const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*)?uniforms\.data\[\s*(\d+)[ui]?\s*\]\s*\.\s*([xyzw]+)/g
 
     let match
     while ((match = swizzleRegex.exec(cleaned)) !== null) {
@@ -99,7 +99,7 @@ export function parseUniformLayout(source) {
 
     // Match full vec4 access (no swizzle):
     // - let varName: vec4<f32> = uniforms.data[N];
-    const fullVec4Regex = /let\s+(\w+)\s*:\s*vec4<f32>\s*=\s*uniforms\.data\[(\d+)\](?!\s*\.)/g
+    const fullVec4Regex = /let\s+(\w+)\s*:\s*vec4(?:<f32>|f)\s*=\s*uniforms\.data\[\s*(\d+)[ui]?\s*\](?!\s*\.)/g
 
     while ((match = fullVec4Regex.exec(cleaned)) !== null) {
         const name = match[1]

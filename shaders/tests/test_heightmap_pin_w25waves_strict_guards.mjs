@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import * as waves from '../../scripts/lib/w25-waves.mjs'
 
 import {
     evaluateParticleHeightmapComparison,
@@ -14,6 +15,27 @@ import {
     buildW25WaveDocument,
     parseGenerateW25WavesArgs,
 } from '../../shaders/scripts/generate-w25-waves.mjs'
+
+test('wave classification ignores nested comment bodies and keeps code after line comments', () => {
+    for (const ending of ['\n', '\r', '\r\n']) {
+        const active = ['// /*', 'let n = fract(sin(time));', '/* end */'].join(ending)
+        const hidden = '/* outer /* inner */ let n = fract(sin(time)); */'
+        for (const detect of [waves.hasFloatHash, waves.readsTimeUniform]) {
+            assert.equal(detect(active), true)
+            assert.equal(detect(hidden), false)
+        }
+    }
+})
+
+test('wave classification accounts for storage texture writes in pass order', () => {
+    const write = { storageTextures: { dst: 'buf' } }
+    const read = { inputs: { src: 'buf' } }
+    const stateful = (...passes) => waves.effectHoldsState({ textures: { buf: {} }, passes })
+    assert.equal(stateful({ storageTextures: { dst: 'global_mask' } }), true)
+    assert.equal(stateful(write, read), false)
+    assert.equal(stateful(read, write), true)
+    assert.equal(stateful({ outputs: { out: 'buf' } }, read), false)
+})
 
 test('particle-heightmap-near.mjs rejects NUL-byte policy paths, negative metrics, and array nearEntry/bounds', () => {
     assert.throws(() => readParticleHeightmapNearPolicy('/tmp/near\0.json'), /without NUL bytes/i)

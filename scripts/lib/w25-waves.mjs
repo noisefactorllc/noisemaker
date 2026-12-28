@@ -13,6 +13,7 @@ import {
     readShaderFiles,
 } from './portable-catalog.mjs'
 import { assertDirectoryPath, hashGitBlobEntry, resolveEffectsRootOptions } from './effects-tree.mjs'
+import { WebGPUBackend } from '../../shaders/src/runtime/backends/webgpu.js'
 import { stdEnums } from '../../shaders/src/lang/std_enums.js'
 import {
     computeFileHash,
@@ -161,10 +162,8 @@ function sortedUnique(values) {
     return [...new Set(values)].sort(compareNames)
 }
 
-function stripShaderComments(source) {
-    return String(source)
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/\/\/[^\n]*/g, '')
+export function stripShaderComments(source) {
+    return WebGPUBackend.prototype.stripWGSLComments(String(source))
 }
 
 function collectShaderTexts(shaders) {
@@ -179,7 +178,7 @@ function collectShaderTexts(shaders) {
     return texts
 }
 
-function effectHoldsState(definition) {
+export function effectHoldsState(definition) {
     const rawTextures = ownProp(definition, 'textures')
     const textures = new Set(isPlainRecord(rawTextures) ? Object.keys(rawTextures) : [])
     for (const name of textures) {
@@ -198,11 +197,13 @@ function effectHoldsState(definition) {
                 return true
             }
         }
-        const outputs = ownProp(pass, 'outputs')
-        for (const dst of isPlainRecord(outputs) ? Object.values(outputs) : []) {
-            if (typeof dst !== 'string') continue
-            if (dst.startsWith('global_')) return true
-            written.add(dst)
+        for (const outputs of [ownProp(pass, 'outputs'), ownProp(pass, 'storageTextures')]) {
+            if (!isPlainRecord(outputs)) continue
+            for (const dst of Object.values(outputs)) {
+                if (typeof dst !== 'string') continue
+                if (dst.startsWith('global_')) return true
+                written.add(dst)
+            }
         }
     }
     return false

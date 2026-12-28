@@ -5,7 +5,25 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as tiling from '../../scripts/check-w25-tiling.mjs'
 import { parseDiscreteIntArgs } from '../../scripts/check-w25-discrete-ints.mjs'
 import { parseLoopCheckArgs } from '../../scripts/check-w25-loops.mjs'
+import { scanShaderLoopTerms } from '../../scripts/lib/w25-loop-check.mjs'
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
+
+test('loop terms retain source lines across nested and line comments', () => {
+    for (const ending of ['\n', '\r', '\r\n']) {
+        const source = [
+            '// /*',
+            'let n = floor(time);',
+            '/* outer',
+            '/* inner */ floor(time);',
+            '*/',
+            'let x = bitcast<u32>(time);',
+        ].join(ending)
+        assert.deepEqual(scanShaderLoopTerms(source).map(({ line, rule }) => [line, rule]), [
+            [2, 'monotonic-integer-time'],
+            [6, 'raw-time-bitcast'],
+        ])
+    }
+})
 
 test('check-w25-tiling.mjs rejects NaN pixels in comparePixels and malformed --effects entries', () => {
     assert.equal(typeof tiling.comparePixels, 'function')

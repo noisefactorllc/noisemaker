@@ -174,6 +174,22 @@ test('generate-stability-docs validates file, id/key, and optional limits/guideL
     )
 })
 
+test('uniform layout reads vec4f and typed decimal indices without losing swizzles', () => {
+    const source = [
+        'let color: vec4f = uniforms.data[2u];',
+        'let pos: vec4<f32> = uniforms.data[ 3i ];',
+        'let gain = uniforms.data[4u].y;',
+        'let tint: vec4f = uniforms.data[5i] /* channels */ .wzyx;',
+        'let wrong: vec4f = uniforms.data[6f];',
+    ].join('\r')
+    assert.deepEqual(parseUniformLayout(source), {
+        color: { slot: 2, components: 'xyzw' },
+        pos: { slot: 3, components: 'xyzw' },
+        gain: { slot: 4, components: 'y' },
+        tint: { slot: 5, components: 'wzyx' },
+    })
+})
+
 test('uniform layout generation ignores nested WGSL comments and keeps declarations after line comments', () => {
     for (const ending of ['\r', '\r\n', '\n']) {
         const source = [

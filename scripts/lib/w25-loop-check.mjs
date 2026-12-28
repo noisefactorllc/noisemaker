@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 import { compareSeamFrames, DEFAULT_FRAMES, DEFAULT_SIZE, measureLoopSeam, SETTLE_RENDERS } from './loop-seam.mjs'
 import { readPortableCatalog, readShaderFiles } from './portable-catalog.mjs'
-import { readW25Waves } from './w25-waves.mjs'
+import { readW25Waves, stripShaderComments } from './w25-waves.mjs'
 import { effectiveLoopLevel } from '../../shaders/src/portable/definition.js'
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -156,12 +156,6 @@ function readLoopingScopeIds(waves) {
     return ids
 }
 
-function stripShaderComments(source) {
-    return String(source)
-        .replace(/\/\*[\s\S]*?\*\//g, '')
-        .replace(/\/\/[^\n]*/g, '')
-}
-
 function extractBalancedArgs(line, openParenIndex) {
     let depth = 0
     for (let i = openParenIndex; i < line.length; i++) {
@@ -182,7 +176,7 @@ function extractBalancedArgs(line, openParenIndex) {
 export function scanShaderLoopTerms(source, file = 'shader') {
     if (typeof source !== 'string') return []
     const findings = []
-    const lines = stripShaderComments(source).split('\n')
+    const lines = stripShaderComments(source).split(/\r\n|\r|\n/)
 
     for (let idx = 0; idx < lines.length; idx++) {
         const line = lines[idx]
