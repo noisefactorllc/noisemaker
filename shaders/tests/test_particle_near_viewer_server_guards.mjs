@@ -8,7 +8,7 @@ import {
     matchesNearHost,
     measureParticleHeightmapFrameDiff,
 } from '../../scripts/lib/particle-heightmap-near.mjs'
-import { fileFor } from '../../scripts/lib/portable-viewer-server.mjs'
+import { fileFor, resolveServedFile } from '../../scripts/lib/portable-viewer-server.mjs'
 
 test('particle helpers read flow behaviors only from the requested catalog', async t => {
     const manifest = path.resolve('catalog', 'shaders/effects/manifest.json')
@@ -50,6 +50,18 @@ test('particle-heightmap-near rejects empty or NaN buffers and guards null host/
         }),
         /finite diff metrics/,
     )
+})
+
+test('portable-viewer-server resolves only normalized files inside the selected root', () => {
+    const root = 'shaders/portable/examples/gradient-sweep'
+    for (const pathname of ['/effect/../index.html', '/effect/%2e%2e/index.html', '/x/../dist/effects/definition.json']) {
+        assert.equal(fileFor(pathname), null)
+        assert.equal(resolveServedFile(pathname, root), null)
+    }
+    const definition = fs.realpathSync(path.join(root, 'definition.json'))
+    assert.equal(resolveServedFile('/./effect/definition.json'), definition)
+    assert.equal(resolveServedFile('/dist//effects/definition.json', root), definition)
+    assert.equal(resolveServedFile('/dist/effects/definition.json', 'missing-root'), null)
 })
 
 test('portable-viewer-server fileFor rejects malformed URIs, null bytes, and escapes while normalizing relative paths', () => {

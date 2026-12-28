@@ -64,6 +64,10 @@ const MIME = Object.freeze(Object.assign(Object.create(null), {
 
 /** The checkout file a request path names, or null. */
 export function fileFor(pathname) {
+    return checkoutFile(requestPath(pathname))
+}
+
+function requestPath(pathname) {
     if (typeof pathname !== 'string' || pathname.length === 0 || pathname.includes('\0') || pathname.includes('\\')) return null
     let decoded
     try {
@@ -72,7 +76,12 @@ export function fileFor(pathname) {
         return null
     }
     if (decoded.includes('\0') || decoded.includes('\\')) return null
-    let relative = decoded.startsWith('/') ? decoded : `/${decoded}`
+    if (decoded.split('/').includes('..')) return null
+    return path.posix.normalize(`/${decoded}`)
+}
+
+function checkoutFile(relative) {
+    if (!relative) return null
     for (const [prefix, directory] of Object.entries(PORTABLE_ALIASES)) {
         if (relative.startsWith(prefix)) {
             relative = `/${directory}${relative.slice(prefix.length)}`
@@ -87,9 +96,10 @@ export function fileFor(pathname) {
  * Resolve a request pathname to an existing regular file confined within the
  * checkout's canonical realpath (resolving directories to index.html), or null.
  */
-function resolveConfinedFile(rootReal, relPath) {
-    let target = path.resolve(rootReal, `.${relPath}`)
+function resolveConfinedFile(root, relPath) {
     try {
+        const rootReal = root === ROOT_REAL ? ROOT_REAL : fs.realpathSync(root)
+        let target = path.resolve(rootReal, `.${relPath}`)
         if (fs.statSync(target).isDirectory()) {
             target = path.join(target, 'index.html')
         }
@@ -106,20 +116,13 @@ function resolveConfinedFile(rootReal, relPath) {
 }
 
 export function resolveServedFile(pathname, effectsReal = null) {
-    if (effectsReal && typeof pathname === 'string' && !pathname.includes('\0') && !pathname.includes('\\')) {
-        let decoded
-        try {
-            decoded = decodeURIComponent(pathname)
-        } catch {
-            return null
-        }
-        if (decoded.includes('\0') || decoded.includes('\\')) return null
-        const normalized = decoded.startsWith('/') ? decoded : `/${decoded}`
-        if (normalized.startsWith('/dist/effects/')) {
-            return resolveConfinedFile(effectsReal, normalized.slice('/dist/effects'.length))
-        }
+    const normalized = requestPath(pathname)
+    if (!normalized) return null
+    if (effectsReal !== null && normalized.startsWith('/dist/effects/')) {
+        if (typeof effectsReal !== 'string' || !effectsReal.trim()) return null
+        return resolveConfinedFile(effectsReal, normalized.slice('/dist/effects'.length))
     }
-    const candidate = fileFor(pathname)
+    const candidate = checkoutFile(normalized)
     if (!candidate) return null
     const relFromRoot = `/${path.relative(ROOT, candidate)}`
     return resolveConfinedFile(ROOT_REAL, relFromRoot)
@@ -154,7 +157,7 @@ export function startPortableViewerServer(options = {}) {
             return
         }
         try {
-            const file = resolveServedFile(new URL(rawUrl, 'http://localhost').pathname, effectsReal)
+            const file = resolveServedFile(rawUrl.split(/[?#]/, 1)[0], effectsReal)
             if (!file) throw new Error('outside the checkout')
             const body = await readFile(file)
             const ext = path.extname(file).toLowerCase()
