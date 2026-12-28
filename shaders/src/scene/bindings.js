@@ -371,9 +371,8 @@ export function collectBindings(tree) {
 }
 
 /**
- * Where a binding writes: the object or list that holds the value, its key there, and the
- * node that must hear of the change.
- * @returns {{holder: object, key: string|number, node: object|null}|null} null for a binding without a place
+ * Where a binding writes, the value there before the write, and the node to notify.
+ * @returns {{holder: object, key: string|number, node: object|null, value: unknown}|null} null for a binding without a place
  */
 function bindingPlace(b) {
     if (!b || typeof b !== 'object' || Array.isArray(b)) return null
@@ -392,9 +391,9 @@ function bindingPlace(b) {
         const arrKey = transform || position ? `_${channel}` : channel
         const arr = Object.hasOwn(target, arrKey) ? target[arrKey] : null
         if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) return null
-        return { holder: arr, key: index, node: transform || position ? target : null }
+        return { holder: arr, key: index, node: transform || position ? target : null, value: arr[index] }
     }
-    return Object.hasOwn(target, channel) ? { holder: target, key: channel, node: null } : null
+    return Object.hasOwn(target, channel) ? { holder: target, key: channel, node: null, value: target[channel] } : null
 }
 
 function writePlace({ holder, key, node }, value) {
@@ -402,9 +401,9 @@ function writePlace({ holder, key, node }, value) {
     if (typeof node?._markDirty === 'function') node._markDirty()
 }
 
-function applyBinding(b, normalizedTime, externalState, now, cache) {
-    const place = bindingPlace(b)
-    if (place) writePlace(place, bindingValue(b, normalizedTime, externalState, now, cache))
+function restorePlaces(kept) {
+    // Several bindings can have written the same component.
+    for (let i = kept.length - 1; i >= 0; i--) writePlace(kept[i], kept[i].value)
 }
 
 /**
@@ -413,8 +412,8 @@ function applyBinding(b, normalizedTime, externalState, now, cache) {
  * @returns {() => void} Gives them back, without evaluating or checking anything
  */
 export function keepBindingValues(bindings) {
-    const kept = bindings.map(bindingPlace).filter(Boolean).map(place => [place, place.holder[place.key]])
-    return () => { for (const [place, value] of kept) writePlace(place, value) }
+    const kept = bindings.map(bindingPlace).filter(Boolean)
+    return () => restorePlaces(kept)
 }
 
 /**
@@ -445,10 +444,19 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
     }
     if (!list) return
     const cache = new Map()
-    for (let i = 0; i < list.length; i++) {
-        applyBinding(list[i], normalizedTime, externalState, now, cache)
+    const kept = []
+    try {
+        for (const binding of list) {
+            const place = bindingPlace(binding)
+            if (!place) continue
+            writePlace(place, bindingValue(binding, normalizedTime, externalState, now, cache))
+            kept.push(place)
+        }
+        validateEvaluatedSceneBindings(null, list)
+    } catch (error) {
+        restorePlaces(kept)
+        throw error
     }
-    validateEvaluatedSceneBindings(null, list)
 }
 
 export { validateEvaluatedSceneBindings }

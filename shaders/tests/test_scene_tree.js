@@ -195,6 +195,39 @@ function approx(a, b, eps = 1e-4) {
   node.lookAt([0, 10, 10])
   approx(node.rotation[0], -45)
   approx(node.rotation[1], 0)
+
+  // A finite diagonal can have an unrepresentable horizontal length.
+  for (const distance of [Number.MAX_VALUE, Number.MIN_VALUE]) {
+    for (const sign of [1, -1]) {
+      node.lookAt([distance, sign * distance, -distance])
+      const forward = node.getWorldMatrix().subarray(8, 11)
+      approx(forward[0], 1 / Math.sqrt(3))
+      approx(forward[1], sign / Math.sqrt(3))
+      approx(forward[2], -1 / Math.sqrt(3))
+    }
+  }
+}
+
+// A light follows a moved group, even when the old and new parents have equal matrix versions.
+{
+  const left = new SceneNode({ position: [-3, 0, 0] })
+  const right = new SceneNode({ position: [4, 0, 0], scale: [-2, 1, 1] })
+  const group = new SceneNode({ position: [1, 0, 0] })
+  const light = new LightNode({ position: [1, 2, 3], direction: [1, 0, 0] })
+  light.group = group
+  left.addChild(group)
+  assert.deepStrictEqual(light.worldPosition, [-1, 2, 3])
+  right.getWorldMatrix()
+  right.addChild(group)
+  assert.deepStrictEqual(left.children, [])
+  assert.deepStrictEqual(light.worldPosition, [0, 2, 3])
+  approx(light.worldDirection[0], -1)
+  right.position[0] = 7
+  assert.deepStrictEqual(light.worldPosition, [3, 2, 3])
+  right.removeChild(group)
+  assert.deepStrictEqual(light.worldPosition, [2, 2, 3])
+  approx(light.worldDirection[0], 1)
+  assert.deepStrictEqual(light.position, [1, 2, 3])
 }
 
 // CameraNode with custom id

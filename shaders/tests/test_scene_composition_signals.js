@@ -255,6 +255,24 @@ describe('native signals in scene fields', () => {
         }
     })
 
+    test('a refused scene sample keeps the last complete light and transform until the next seek', () => {
+        for (const [fields, diagnostic] of [
+            ['pos: [time, 1 / (time - 0.5), 3]', /light\[0\]\.pos: .*non-finite/],
+            ['pos: [time, 1, 3], intensity: 0.375 - time', /light\[0\]\.intensity evaluated below minimum/]
+        ]) {
+            const { tree, bindings } = scene(`mesh("box", pos: [time, 0, 0]), light(type: "point", ${fields})`)
+            const [mesh] = tree.getMeshNodes()
+            const [light] = tree.lights
+            const values = () => [mesh.position[0], mesh.getWorldMatrix()[12], ...light.position, light.intensity]
+            evaluateBindings(bindings, 0.25)
+            const before = values()
+            assert.throws(() => evaluateBindings(bindings, 0.5), diagnostic)
+            assert.deepEqual(values(), before)
+            evaluateBindings(bindings, 0.125)
+            assert.deepEqual(values().slice(0, 3), [0.125, 0.125, 0.125])
+        }
+    })
+
     test('camera signals coexist with normalized descriptors and preserve the last valid camera on refusal', () => {
         const { compiled } = scene('camera(pos: [map(time, to: [-1, 1]), osc(type: saw, min: 1 / 4), 5], fov: 50 + 1 / (time - 0.5))')
         const renderer = new CanvasRenderer()
@@ -1134,6 +1152,9 @@ render(o0)`)
         const far = late.tree.fog.far
         const back = keepBindingValues(late.bindings)
         evaluateBindings(late.bindings, 0.75)
+        assert.equal(late.tree.fog.far, 3.5)
+        // A repeated binding must restore the value before the first write.
+        assert.throws(() => evaluateBindings([...late.bindings, ...late.bindings], 0), /fog/i)
         assert.equal(late.tree.fog.far, 3.5)
         back()
         assert.equal(late.tree.fog.far, far)

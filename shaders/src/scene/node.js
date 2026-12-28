@@ -188,9 +188,10 @@ export class SceneNode {
         dz = (t[2] / scale) - (this._position[2] / scale)
       }
     }
-    const dist = Math.hypot(dx, dz)
-    // Pitch (rotation around X): angle from horizontal
-    this._rotation[0] = -Math.atan2(dy, dist) * 180 / Math.PI
+    // Scale the pitch triangle so its horizontal length cannot overflow or lose subnormal components.
+    const span = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) || 1
+    const dist = Math.hypot(dx / span, dz / span)
+    this._rotation[0] = -Math.atan2(dy / span, dist) * 180 / Math.PI
     // Yaw (rotation around Y): angle in XZ plane
     this._rotation[1] = Math.atan2(dx, dz) * 180 / Math.PI
     this._rotation[2] = 0
