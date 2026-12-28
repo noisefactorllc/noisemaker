@@ -434,14 +434,9 @@ export function resolvePackageIncludes(options = {}) {
     const rawFileMap = ownProp(options, 'fileMap')
     const fileMap = rawFileMap === undefined ? new Map() : rawFileMap
     const entries = Array.isArray(stageEntries) ? stageEntries : []
-    const declaredList = []
-    if (Array.isArray(declaredIncludes)) {
-        for (let i = 0; i < declaredIncludes.length; i++) {
-            if (Object.hasOwn(declaredIncludes, i)) declaredList.push(declaredIncludes[i])
-        }
-    }
-    const files = fileMap instanceof Map ? fileMap : new Map()
     const diagnostics = []
+    const declaredList = validateDeclaredIncludes(declaredIncludes, diagnostics)
+    const files = fileMap instanceof Map ? fileMap : new Map()
     const declaredSet = new Set(declaredList)
     const reachedAny = new Set()
     const expandedByStagePath = new Map()

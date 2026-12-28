@@ -340,10 +340,9 @@ function normalizePassesArray(def) {
 }
 
 function dimSpecsEqual(a, b, seen = new WeakMap()) {
-    if (a === b) return true
+    if (typeof a === 'number') return Number.isFinite(a) && a === b
     const norm = v => (v === 'full' || v === '100%') ? 'screen' : v
-    if (norm(a) === norm(b)) return true
-    if (!isRecord(a) || !isRecord(b)) return false
+    if (!isRecord(a) || !isRecord(b)) return norm(a) === norm(b)
     let paired = seen.get(a)
     if (paired && paired.has(b)) return true
     if (!paired) {

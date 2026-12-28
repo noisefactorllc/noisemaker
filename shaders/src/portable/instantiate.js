@@ -236,58 +236,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         throw refuse([{ code: 'failed-provider', path: `capabilities.${lifecycles.length}`, message: `a provider failed to create its lifecycle: ${detail}` }])
     }
 
-    const has = hook => lifecycles.some(lifecycle => typeof lifecycle[hook] === 'function')
-    const fields = { ...definition }
-    delete fields.capabilities
-    delete fields.includes
-    delete fields.pointAttributeLayout
-    delete fields.starter
-    const config = {}
-    if (has('onInit')) {
-        config.onInit = function onInit() {
-            for (const lifecycle of lifecycles) {
-                if (typeof lifecycle.onInit === 'function') lifecycle.onInit.call(this)
-            }
-        }
-    }
-    if (has('onUpdate')) {
-        config.onUpdate = function onUpdate(context) {
-            const uniforms = {}
-            for (const lifecycle of lifecycles) {
-                const returned = typeof lifecycle.onUpdate === 'function' ? lifecycle.onUpdate.call(this, context) : undefined
-                if (isRecord(returned)) {
-                    for (const [key, value] of Object.entries(returned)) {
-                        Object.defineProperty(uniforms, key, {
-                            value,
-                            writable: true,
-                            enumerable: true,
-                            configurable: true,
-                        })
-                    }
-                }
-            }
-            return uniforms
-        }
-    }
-    if (has('asyncInit')) {
-        config.asyncInit = async function asyncInit(context) {
-            for (const [index, lifecycle] of lifecycles.entries()) {
-                // Between providers only: the first checks for itself, as an inline
-                // implementation does, so a single provider makes its own checks alone.
-                if (index > 0 && typeof context?.isCancelled === 'function' && context.isCancelled()) return
-                if (typeof lifecycle.asyncInit === 'function') {
-                    await lifecycle.asyncInit.call(this, providerContext(context, resolved[index].provider.descriptor))
-                }
-            }
-        }
-    }
-    if (has('onDestroy')) {
-        config.onDestroy = function onDestroy() {
-            for (const lifecycle of [...lifecycles].reverse()) {
-                if (typeof lifecycle.onDestroy === 'function') lifecycle.onDestroy.call(this)
-            }
-        }
-    }
+    let fields, config
     // A method a provider adds is a new name on the effect: never one the
     // effect already has, a private one, or one another provider adds.
     const methods = {}
@@ -295,6 +244,12 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     const problems = []
     let use
     try {
+        fields = { ...definition }
+        delete fields.capabilities
+        delete fields.includes
+        delete fields.pointAttributeLayout
+        delete fields.starter
+        config = composeHooks(lifecycles, resolved)
         const probe = new Effect({ ...fields, ...config })
         lifecycles.forEach((lifecycle, index) => {
             const rawLifecycleMethods = ownProp(lifecycle, 'methods')
@@ -342,6 +297,57 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
             creations.set(effect, controllers)
         },
     }
+}
+
+function composeHooks(lifecycles, resolved) {
+    const has = hook => lifecycles.some(lifecycle => typeof lifecycle[hook] === 'function')
+    const config = {}
+    if (has('onInit')) {
+        config.onInit = function onInit() {
+            for (const lifecycle of lifecycles) {
+                if (typeof lifecycle.onInit === 'function') lifecycle.onInit.call(this)
+            }
+        }
+    }
+    if (has('onUpdate')) {
+        config.onUpdate = function onUpdate(context) {
+            const uniforms = {}
+            for (const lifecycle of lifecycles) {
+                const returned = typeof lifecycle.onUpdate === 'function' ? lifecycle.onUpdate.call(this, context) : undefined
+                if (isRecord(returned)) {
+                    for (const [key, value] of Object.entries(returned)) {
+                        Object.defineProperty(uniforms, key, {
+                            value,
+                            writable: true,
+                            enumerable: true,
+                            configurable: true,
+                        })
+                    }
+                }
+            }
+            return uniforms
+        }
+    }
+    if (has('asyncInit')) {
+        config.asyncInit = async function asyncInit(context) {
+            for (const [index, lifecycle] of lifecycles.entries()) {
+                // Between providers only: the first checks for itself, as an inline
+                // implementation does, so a single provider makes its own checks alone.
+                if (index > 0 && typeof context?.isCancelled === 'function' && context.isCancelled()) return
+                if (typeof lifecycle.asyncInit === 'function') {
+                    await lifecycle.asyncInit.call(this, providerContext(context, resolved[index].provider.descriptor))
+                }
+            }
+        }
+    }
+    if (has('onDestroy')) {
+        config.onDestroy = function onDestroy() {
+            for (const lifecycle of [...lifecycles].reverse()) {
+                if (typeof lifecycle.onDestroy === 'function') lifecycle.onDestroy.call(this)
+            }
+        }
+    }
+    return config
 }
 
 export { capabilityUseOf }

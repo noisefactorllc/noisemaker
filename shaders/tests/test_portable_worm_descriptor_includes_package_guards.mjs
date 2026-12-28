@@ -182,6 +182,21 @@ test('nested shader includes preserve physical line numbers with each line endin
     }
 })
 
+test('package include resolution diagnoses invalid declarations before dependency lookup', () => {
+    const name = 'shared/a.wgsl'
+    const result = resolvePackageIncludes({
+        declaredIncludes: [Symbol('bad'), '../outside.wgsl', name, name],
+        stageEntries: [{ stagePath: 'wgsl/main.wgsl', language: 'wgsl', source: `#include "${name}"` }],
+        fileMap: new Map([[name, `#include "${name}"`]]),
+    })
+    assert.deepEqual(result.diagnostics.map(d => [d.code, d.path]), [
+        ['invalid-value', 'includes.0'],
+        ['invalid-include-path', 'includes.1'],
+        ['duplicate-include', 'includes.3'],
+        ['include-cycle', name],
+    ])
+})
+
 test('includes helpers require own option and stage-entry properties and ignore sparse holes in digest deps', () => {
     const inheritedStage = resolveStageIncludes(Object.create({
         stagePath: 'glsl/a.glsl',

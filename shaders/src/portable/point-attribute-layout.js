@@ -345,8 +345,8 @@ export function normalizePointAttributeLayout(rawLayout, options = {}) {
         } else {
             const items = readOwnArrayValues(transformProp.value, `${basePath}.localTransform`, diagnostics)
             if (items.ok) {
-                if (items.values.some(v => typeof v !== 'number' || !Number.isFinite(v))) {
-                    diagnostics.push(diagnostic('invalid-value', `${basePath}.localTransform`, `${basePath}.localTransform must be a 16-element finite number array`))
+                if (items.values.some(v => typeof v !== 'number' || !Number.isFinite(Math.fround(v)))) {
+                    diagnostics.push(diagnostic('invalid-value', `${basePath}.localTransform`, `${basePath}.localTransform must contain 16 finite float32 values`))
                 } else {
                     localTransform = items.values
                 }

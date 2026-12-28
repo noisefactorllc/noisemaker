@@ -424,6 +424,24 @@ test('PointResource exports, reopens in a fresh process, preserves non-zero cust
     assert.equal(backend.textures.size, 0)
 })
 
+test('point transforms must remain finite in the float32 resource matrix', () => {
+    const localTransform = Array.from({ length: 16 }, (_, i) => Number(i % 5 === 0))
+    const read = () => normalizePointAttributeLayout({
+        version: 1, kind: 'points', width: 1, height: 1, capacity: 1, localTransform,
+        attributes: [
+            { name: 'xyz', format: 'rgba32f' },
+            { name: 'vel', format: 'rgba32f' },
+            { name: 'legacyRgba', format: 'rgba8' },
+            { name: 'ids', format: 'rgba32f' },
+        ],
+    })
+    assert.deepEqual(read().layout.localTransform, localTransform)
+    localTransform[12] = Number.MAX_VALUE
+    const result = read()
+    assert.ok(result.diagnostics.some(d => d.path === 'pointAttributeLayout.localTransform' && d.code === 'invalid-value'))
+    assert.equal(result.layout, null)
+})
+
 test('normalizePointAttributeLayout rejects malformed inputs, reserved keys, Gaussian attributes on ordinary points, and partial asset declarations', () => {
     assert.equal(normalizePointAttributeLayout(null).layout, null)
     assert.equal(normalizePointAttributeLayout([]).layout, null)

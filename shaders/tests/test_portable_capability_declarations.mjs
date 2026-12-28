@@ -188,6 +188,34 @@ test('without its descriptor, a declaration passes the structural check only, an
     assert.ok(codes(malformed).includes('function-value'), 'a malformed descriptor input is a diagnostic, not a descriptor')
 })
 
+test('provider creation is aborted if composing hooks or copying fields throws', () => {
+    for (const stage of ['fields', 'hooks']) {
+        const capabilities = createCapabilityRegistry()
+        const definition = pkg()
+        let signal
+        let reads = 0
+        const failure = new Error(stage)
+        capabilities.register({
+            id: 'example/stripes', version: 1, descriptor: descriptor(),
+            create(context) {
+                signal = context.signal
+                if (stage === 'fields') {
+                    Object.defineProperty(definition, 'name', { enumerable: true, get() { throw failure } })
+                }
+                return {
+                    methods: { setStripeCount() {} },
+                    get onUpdate() {
+                        if (stage === 'hooks' && ++reads > 1) throw failure
+                        return undefined
+                    },
+                }
+            },
+        })
+        assert.throws(() => instantiatePortableEffect({ definition }, { capabilities }), error => error === failure)
+        assert.equal(signal.aborted, true, stage)
+    }
+})
+
 test('disposing a composition aborts its capability creation signal exactly once', async () => {
     const capabilities = createCapabilityRegistry()
     let signal

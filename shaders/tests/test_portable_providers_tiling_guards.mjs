@@ -19,6 +19,17 @@ test('media dimensions reported before initialization survive initialization', (
     }
 })
 
+test('matching malformed viewport dimensions do not prove a complete write', () => {
+    const restricted = width => inferEffectTilingRestrictions({
+        textures: { work: { width, height: 10 } },
+        passes: [{ outputs: { out: 'work' }, viewport: { width, height: 10 } }],
+    }).requiresNone
+    for (const multiply of [Infinity, -Infinity, NaN]) {
+        assert.equal(restricted({ param: 'size', multiply }), true)
+    }
+    assert.equal(restricted({ param: 'size', multiply: 2 }), false)
+})
+
 test('viewport dimensions cannot establish full coverage with an invalid extent', () => {
     const restrictions = (width, height) => inferEffectTilingRestrictions({
         textures: { work: { width, height } },
