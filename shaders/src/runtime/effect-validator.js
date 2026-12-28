@@ -361,8 +361,12 @@ function validateLayoutEntry(entry, errors, label) {
     for (let i = 1; i < entryComponents.length; i++) {
         if (COMPONENT_ORDER[entryComponents[i]] <= COMPONENT_ORDER[entryComponents[i - 1]]) {
             errors.push(`${label}: "components" '${entryComponents}' must be in ascending xyzw order`)
-            break
+            return
         }
+    }
+    // Both backends pack successive values from the first component's offset.
+    if (!'xyzw'.includes(entryComponents)) {
+        errors.push(`${label}: "components" '${entryComponents}' must be contiguous`)
     }
 }
 

@@ -181,6 +181,21 @@ test('surface defaults agree with the unset behavior', () => {
     }
 })
 
+test('packed uniform components must occupy consecutive lanes', () => {
+    for (const components of ['xz', 'xw', 'yw', 'xyw', 'xzw']) {
+        const entry = { name: 'position', slot: 0, components }
+        const message = `"components" '${components}' must be contiguous`
+        const uniformLayout = [entry, { name: 'size', slot: 0, components: components.includes('y') ? 'z' : 'y' }]
+        assert.deepEqual(validateEffectDefinition({ ...effect, uniformLayout }), [`uniformLayout[0]: ${message}`])
+        const uniformLayouts = { main: { position: { slot: 0, components } } }
+        assert.deepEqual(validateEffectDefinition({ ...effect, uniformLayouts }), [`uniformLayouts['main']['position']: ${message}`])
+    }
+    for (const components of ['x', 'y', 'z', 'w', 'xy', 'yz', 'zw', 'xyz', 'yzw', 'xyzw']) {
+        const uniformLayout = [{ name: 'position', slot: 0, components }]
+        assert.deepEqual(validateEffectDefinition({ ...effect, uniformLayout }), [])
+    }
+})
+
 test('uniform layout slots can share space only across disjoint components', () => {
     const check = components => validateEffectDefinition({
         ...effect,
