@@ -3,15 +3,36 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
-import { compile, compileGraph, mergeIntoEnums, stdEnums } from '../src/index.js'
+import { compile, compileGraph, expand, mergeIntoEnums, stdEnums } from '../src/index.js'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 mergeIntoEnums(stdEnums)
 await registerCatalogEffect(root, 'synth/noise', true)
 await registerCatalogEffect(root, 'filter/blur')
 await registerCatalogEffect(root, 'filter/feedback')
+await registerCatalogEffect(root, 'filter/convolutionFeedback')
 await registerCatalogEffect(root, 'synth/solid', true)
 await registerCatalogEffect(root, 'mixer/blendMode')
+
+test('plan writes ignore inherited or malformed names for feedback and direct output', () => {
+    const compiled = compile('search synth, filter\nnoise().convolutionFeedback().write(o2)\nrender(o2)')
+    const [plan] = compiled.plans
+    // Exercise the direct output path without a trailing inline write.
+    const chain = plan.chain.slice(0, -1)
+    const check = (target, read, output) => {
+        const { passes, errors } = expand({ ...compiled, plans: [Object.assign(target, { chain })] })
+        assert.deepEqual(errors, [])
+        assert.equal(passes[1].inputs.inputTex, read)
+        assert.equal(passes.at(-1).outputs.fragColor, output)
+    }
+    for (const write of [plan.write, 'o2', Object.assign(Object.create({ kind: 'feedback' }), { name: 'o2' })]) {
+        check({ write }, 'global_o2', 'global_o2')
+    }
+    for (const write of [Object.create(plan.write), { name: 42 }, { name: Symbol('o2') }, 'none']) {
+        check({ write }, 'node_0_out', 'node_1_out')
+    }
+    check(Object.create({ write: plan.write }), 'node_0_out', 'node_1_out')
+})
 
 function checkFeedback(program, expected) {
     const graph = compileGraph('search synth, filter, mixer\n' + program + '\nrender(o0)')

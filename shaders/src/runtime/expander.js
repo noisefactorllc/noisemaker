@@ -541,6 +541,14 @@ export function expand(compilationResult, options = {}) {
         let currentInputRgba = null  // Agent color texture (for particle effects)
         let lastInlineWriteTarget = null  // Track the last inline write target to avoid redundant final blit
 
+        // Resolve the plan's write once for feedback, storage, render passes and the final blit.
+        const write = ownProp(plan, 'write')
+        const outName = typeof write === 'string' ? write : ownProp(write, 'name')
+        const outKind = ownProp(write, 'kind')
+        const planTarget = typeof outName === 'string' && outName.length > 0 && outName !== 'none'
+            ? `${outKind === 'feedback' ? 'feedback' : 'global'}_${outName}`
+            : null
+
         // Track the current particle pipeline scope. When an effect creates particle
         // textures (declares `particles` owner / outputXyz), it becomes the scope owner.
         // Shared particle surfaces (`global_xyz`, `global_vel`, `global_rgba`) suffix
@@ -1912,11 +1920,8 @@ export function expand(compilationResult, options = {}) {
                         } else if (texRef === 'feedback' || texRef === 'selfTex') {
                             // Handle feedback texture (selfTex is an alias for feedback)
                             // Read from the surface we're writing to for this chain
-                            const outName = plan.write ? (typeof plan.write === 'object' ? plan.write.name : plan.write) : null
-                            if (outName && outName !== 'none') {
-                                const outKind = plan.write.kind || 'output'
-                                const prefix = outKind === 'feedback' ? 'feedback' : 'global'
-                                pass.inputs[uniformName] = `${prefix}_${outName}`
+                            if (planTarget) {
+                                pass.inputs[uniformName] = planTarget
                             } else {
                                 // No explicit write target
                                 pass.inputs[uniformName] = currentInput || 'global_inputTex'
@@ -2015,16 +2020,13 @@ export function expand(compilationResult, options = {}) {
                             const inlineWrite = isLastPass && nextStep?.builtin && nextStep.op === '_write'
                                 ? nextStep.args?.tex : null
                             const inlineWriteName = ownProp(inlineWrite, 'name')
-                            const planWriteName = plan.write ? (typeof plan.write === 'object' ? ownProp(plan.write, 'name') : plan.write) : null
                             if (typeof inlineWriteName === 'string' && inlineWriteName.length > 0 && inlineWriteName !== 'none') {
                                 const prefix = ownProp(inlineWrite, 'kind') === 'feedback' ? 'feedback' : 'global'
                                 pass.storageTextures[binding] = `${prefix}_${inlineWriteName}`
                                 lastWrittenSurface = inlineWriteName
-                            } else if (isLastStep && isLastPass && typeof planWriteName === 'string' && planWriteName.length > 0 && planWriteName !== 'none') {
-                                const outKind = (typeof plan.write === 'object' ? ownProp(plan.write, 'kind') : undefined) || 'output'
-                                const prefix = outKind === 'feedback' ? 'feedback' : 'global'
-                                pass.storageTextures[binding] = `${prefix}_${planWriteName}`
-                                lastWrittenSurface = planWriteName
+                            } else if (isLastStep && isLastPass && planTarget) {
+                                pass.storageTextures[binding] = planTarget
+                                lastWrittenSurface = outName
                             } else {
                                 pass.storageTextures[binding] = `${nodeId}_out`
                             }
@@ -2061,14 +2063,11 @@ export function expand(compilationResult, options = {}) {
                             const isLastStep = step === plan.chain[plan.chain.length - 1]
                             const isLastPass = i === effectPasses.length - 1
 
-                            const planWriteName = plan.write ? (typeof plan.write === 'object' ? plan.write.name : plan.write) : null
-                            if (isLastStep && isLastPass && planWriteName && planWriteName !== 'none') {
-                                const outKind = (typeof plan.write === 'object' ? plan.write.kind : null) || 'output'
-                                const prefix = outKind === 'feedback' ? 'feedback' : 'global'
-                                virtualTex = `${prefix}_${planWriteName}`
+                            if (isLastStep && isLastPass && planTarget) {
+                                virtualTex = planTarget
 
                                 // Track this as the last written surface (for render surface determination)
-                                lastWrittenSurface = planWriteName
+                                lastWrittenSurface = outName
                             } else {
                                 virtualTex = `${nodeId}_out`
                             }
@@ -2309,38 +2308,34 @@ export function expand(compilationResult, options = {}) {
         }
 
         // Handle the final output of the chain (.write(o0))
-        if (plan.write && currentInput) {
-            const outName = typeof plan.write === 'object' ? ownProp(plan.write, 'name') : plan.write
-            const outKind = typeof plan.write === 'object' ? (ownProp(plan.write, 'kind') || 'output') : 'output'
-            if (typeof outName === 'string' && outName.length > 0 && outName !== 'none') {
-                // Track the last written surface
-                lastWrittenSurface = outName
+        if (planTarget && currentInput) {
+            // Track the last written surface
+            lastWrittenSurface = outName
 
-                // Skip the final blit if the last step was an inline write to the same surface
-                // This avoids redundant blits when write() is at the end of the chain
-                const alreadyWritten = lastInlineWriteTarget &&
-                    lastInlineWriteTarget.name === outName &&
-                    (lastInlineWriteTarget.kind === 'feedback') === (outKind === 'feedback')
-                if (alreadyWritten) {
-                    continue
+            // Skip the final blit if the last step was an inline write to the same surface
+            // This avoids redundant blits when write() is at the end of the chain
+            const alreadyWritten = lastInlineWriteTarget &&
+                lastInlineWriteTarget.name === outName &&
+                (lastInlineWriteTarget.kind === 'feedback') === (outKind === 'feedback')
+            if (alreadyWritten) {
+                continue
+            }
+
+            const targetSurface = `global_${outName}`
+
+            // Only add blit if the current input is not already the target surface
+            if (currentInput !== targetSurface) {
+                const blitPass = {
+                    id: `final_blit_${outName}`,
+                    program: 'blit',
+                    type: 'render',
+                    inputs: { src: currentInput },
+                    outputs: { color: targetSurface },
+                    uniforms: {}
                 }
+                passes.push(blitPass)
 
-                const targetSurface = `global_${outName}`
-
-                // Only add blit if the current input is not already the target surface
-                if (currentInput !== targetSurface) {
-                    const blitPass = {
-                        id: `final_blit_${outName}`,
-                        program: 'blit',
-                        type: 'render',
-                        inputs: { src: currentInput },
-                        outputs: { color: targetSurface },
-                        uniforms: {}
-                    }
-                    passes.push(blitPass)
-
-                    ensureBlitProgram(programs)
-                }
+                ensureBlitProgram(programs)
             }
         }
     }
