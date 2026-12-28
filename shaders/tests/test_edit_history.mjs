@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { EditHistory } from '../src/index.js'
+import { CanvasRenderer, EditHistory } from '../src/index.js'
 
 const initial = 'search synth\n// keep this comment\nnoise().write(o0)\nrender(o0)\n'
 const changed = initial.replace('noise()', 'noise(scale: 3)')
@@ -233,6 +233,72 @@ test('opening different text outside history keeps stale undo from overwriting i
     assert.equal(history.cursor, 1)
     await history.commit(initial, 'host')
     assert.deepEqual(history.entries, [{ revision: 2, route: 'host', before: extended, after: initial }])
+})
+
+test('late gesture updates leave a program opened outside history in place', async () => {
+    const { history, renderer, calls } = session()
+    await history.beginGesture('controls')
+    await history.updateGesture(changed)
+    await renderer.compile(extended)
+    const late = history.updateGesture(initial)
+    const later = history.updateGesture(changed)
+    const ended = history.endGesture()
+    await Promise.all([late, later])
+    assert.equal(await ended, null)
+    assert.deepEqual(calls, [changed, extended])
+    assert.equal(renderer.currentDsl, extended)
+    assert.deepEqual(history.entries, [])
+    await history.commit(initial, 'host')
+    assert.equal((await history.undo()).before, extended)
+    assert.equal(renderer.currentDsl, extended)
+})
+
+test('a gesture follows the accepted program when a queued open succeeds or fails', async () => {
+    for (const fails of [false, true]) {
+        const renderer = Object.create(CanvasRenderer.prototype)
+        renderer.currentDsl = initial
+        const history = new EditHistory(renderer)
+        const started = Promise.withResolvers()
+        const update = Promise.withResolvers()
+        const open = Promise.withResolvers()
+        // Keep the renderer's compile queue and failure recovery. Only substitute the build.
+        renderer._compileSource = async source => {
+            if (source === changed) {
+                started.resolve()
+                await update.promise
+            }
+            if (source === extended) await open.promise
+            return { source }
+        }
+        await history.beginGesture('controls')
+        const drag = history.updateGesture(changed)
+        await started.promise
+        const opening = renderer.compile(extended)
+        update.resolve()
+        await drag
+        assert.equal(renderer.currentDsl, extended)
+        const late = history.updateGesture(initial)
+        await Promise.resolve()
+        if (fails) {
+            open.reject(new Error('could not open'))
+            await assert.rejects(opening, /could not open/)
+        } else {
+            open.resolve()
+            await opening
+        }
+        await late
+        assert.equal(renderer.currentDsl, fails ? changed : extended)
+        const entry = await history.endGesture()
+        if (fails) {
+            assert.deepEqual(entry, { revision: 1, route: 'controls', before: initial, after: changed })
+            await history.undo()
+            assert.equal(renderer.currentDsl, initial)
+        } else {
+            assert.equal(entry, null)
+            assert.deepEqual(history.entries, [])
+            assert.equal((await history.commit(initial, 'host')).before, extended)
+        }
+    }
 })
 
 test('a cancelled gesture update or replay stops at the last accepted text', async () => {

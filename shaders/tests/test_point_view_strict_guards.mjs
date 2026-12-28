@@ -154,6 +154,36 @@ test('PointView.render and PointView.dispose reject null, primitive, or array op
     assert.equal(resource._views.size, 0)
 })
 
+test('a failed point view resize aborts the frame and keeps the last targets until a successful draw', () => {
+    const { pipeline, resource, budget } = mockPipelineAndResource()
+    const { backend } = pipeline
+    const live = new Set()
+    let aborted = 0
+    backend.createTexture = id => live.add(id)
+    backend.destroyTexture = id => live.delete(id)
+    backend.abortFrame = () => aborted++
+    const view = createPointView(pipeline, resource, { step: 0 })
+    const camera = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+    const first = view.render(camera)
+    const original = new Set(live)
+    const bytes = budget.liveBytes
+    const finish = backend.endFrame
+    backend.endFrame = () => { throw new Error('draw failed') }
+    assert.throws(() => view.render(camera, { width: 8 }), /draw failed/)
+    assert.equal(aborted, 1)
+    assert.deepEqual(live, original)
+    assert.equal(budget.liveBytes, bytes)
+    backend.endFrame = finish
+    assert.equal(view.render(camera).color, first.color)
+    resource.revision++
+    const next = view.render(camera, { width: 8 })
+    assert.equal(next.revision, resource.revision)
+    assert.ok(live.has(next.color))
+    for (const id of original) assert.ok(!live.has(id))
+    view.dispose()
+    assert.deepEqual([live.size, budget.liveCount, resource._views.size], [0, 0, 0])
+})
+
 test('PointView rejects invalid cameras before allocating resized targets', () => {
     const { pipeline, resource } = mockPipelineAndResource()
     const view = createPointView(pipeline, resource, { step: 0 })

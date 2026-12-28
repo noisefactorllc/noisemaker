@@ -107,7 +107,12 @@ export class EditHistory {
 
     updateGesture(dsl) {
         return this.#run(async () => {
-            if (await this.#apply(dsl)) this.#gesture.after = dsl
+            // The host may have opened a different program since the last accepted update.
+            if (this.#renderer.currentDsl !== this.#gesture.after) return
+            // A queued open can already show its proposed text when this compile settles.
+            // Keep the accepted endpoint in case that open fails. endGesture checks it again.
+            const pipeline = await this.#renderer.compile(program(dsl))
+            if (pipeline !== null) this.#gesture.after = dsl
         }, true)
     }
 
