@@ -37,6 +37,29 @@ test('Liveness Analysis - Simple Chain', () => {
     if (lC.start !== 2 || lC.end !== 3) throw new Error(`C lifetime mismatch: ${JSON.stringify(lC)}`)
 })
 
+test('input aliases do not extend the previous chain across a surface write', () => {
+    const producer = { nodeId: 'node_0', outputs: { color: 'node_0_out' } }
+    const consumer = { nodeId: 'node_2', inputs: { color: 'node_2_inputColor' }, outputs: { color: 'node_2_out' } }
+    for (const boundary of [
+        { id: 'final_blit_o0', program: 'blit', outputs: { color: 'global_o0' } },
+        { nodeId: 'node_1', outputs: { color: 'global_o7' } },
+        { nodeId: 'node_1', storageTextures: { out: 'global_o2' } },
+    ]) {
+        const passes = [producer, { ...boundary, inputs: { src: 'node_0_out' } }, consumer]
+        const live = analyzeLiveness(passes)
+        if (live.get('node_0_out').end !== 1 || !live.has('node_2_inputColor')) {
+            throw new Error('The next chain reused a prior chain input alias')
+        }
+    }
+    const inline = { id: 'node_1_write_blit', program: 'blit', outputs: { color: 'global_o0' } }
+    if (analyzeLiveness([producer, inline, consumer]).get('node_0_out').end !== 2) {
+        throw new Error('An inline write broke the chain')
+    }
+    const scratch = { nodeId: 'node_1', outputs: { state: 'global_state_chain_0' } }
+    const live = analyzeLiveness([producer, scratch, consumer])
+    if (live.get('node_0_out').end !== 2) throw new Error('An internal state write broke the chain')
+})
+
 test('Resource Allocation - Reuse', () => {
     // A -> B -> C
     // A and C should share a slot.

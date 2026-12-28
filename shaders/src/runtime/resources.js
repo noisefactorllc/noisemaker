@@ -75,7 +75,16 @@ function findUpstreamChainTexture(passes, index, nodeId) {
     const ownOutput = `${nodeId}_out`
     for (let i = index - 1; i >= 0; i--) {
         if (!Object.hasOwn(passes, i)) continue
-        for (const texId of passOutputTextures(passes[i])) {
+        const pass = passes[i]
+        if (!isRecord(pass)) continue
+        const outputs = passOutputTextures(pass)
+        // A chain can end with a final blit or a direct surface write.
+        // Inline writes copy the current input and leave its chain open.
+        const id = ownProp(pass, 'id')
+        if (typeof id === 'string' && id.startsWith('final_blit_')) return null
+        if (!(typeof id === 'string' && id.endsWith('_write_blit')) &&
+            outputs.some(tex => /^global_o[0-7]$/.test(tex) || tex.startsWith('feedback_'))) return null
+        for (const texId of outputs) {
             if (texId === ownOutput) continue
             if (NODE_OUTPUT_PATTERN.test(texId)) return texId
         }
