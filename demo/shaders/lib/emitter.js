@@ -47,7 +47,7 @@ export class Emitter {
      */
     off(event, callback) {
         const handlers = this.#listeners.get(event)
-        if (!handlers) return
+        if (!handlers || typeof callback !== 'function') return
         handlers.delete(callback)
         for (const handler of [...handlers]) {
             if (this.#onceOriginals.get(handler) === callback) {

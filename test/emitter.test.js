@@ -3,6 +3,19 @@ import test from 'node:test'
 
 import { Emitter } from '../demo/shaders/lib/emitter.js'
 
+test('off without a callback leaves regular and one-time listeners registered', () => {
+    const emitter = new Emitter()
+    const calls = []
+    emitter.on('change', value => calls.push(value))
+    emitter.once('change', value => calls.push('once ' + value))
+
+    emitter.off('change')
+    emitter.emit('change', 'first')
+    emitter.emit('change', 'second')
+
+    assert.deepEqual(calls, ['first', 'once first', 'second'])
+})
+
 test('off removes listeners registered with once before emission', () => {
     const emitter = new Emitter()
     let calls = 0
