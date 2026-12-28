@@ -412,6 +412,50 @@ test('SinkManager.add rejects registration and closes sink if configure re-entra
     assert.deepEqual(receivedClose, [closeOptions])
 })
 
+test('a pending sink receives close options even if configure closes the manager and throws', () => {
+    const manager = new SinkManager()
+    manager.configure({ width: 16, height: 16 })
+    const failure = new Error('configure failed')
+    const options = { backendLost: true }
+    const closed = []
+    const sink = {
+        configure() { manager.close(options); throw failure },
+        submit() { return true },
+        close(value) { closed.push(value); throw new Error('close failed') }
+    }
+    assert.throws(() => manager.add(sink), error => error === failure)
+    assert.deepEqual(closed, [options])
+    assert.equal(manager.stats.size, 0)
+})
+
+test('re-registering a sink during submission or deferral cannot deliver the same frame twice', () => {
+    for (const method of ['submit', 'deferRender']) {
+        const manager = new SinkManager()
+        let calls = 0
+        let next = 0
+        const sink = {
+            configure() {},
+            submit() {},
+            close() {},
+            [method]() {
+                if (++calls === 1) {
+                    manager.remove(sink)
+                    manager.add(sink)
+                }
+                return false
+            }
+        }
+        manager.add(sink)
+        manager.add({ configure() {}, close() {}, submit() {}, [method]() { next++; return false } })
+        for (let frame = 1; frame <= 2; frame++) {
+            if (method === 'submit') manager.submit('color', frame)
+            else assert.equal(manager.shouldDeferRender(), false)
+            assert.equal(calls, frame, method)
+            assert.equal(next, frame, method)
+        }
+    }
+})
+
 test('SinkManager.add rejects re-entrant duplicate registration during configure', () => {
     const manager = new SinkManager()
     manager.configure({ width: 16, height: 16 })

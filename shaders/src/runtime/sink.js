@@ -85,15 +85,15 @@ export class SinkManager {
                 }
             } finally {
                 this._pendingAdds.delete(sink)
-            }
-            if (this._closed) {
-                try {
-                    sink.close(this._closeOptions)
-                } catch {
-                    // Preserve the closed-manager error.
+                if (this._closed) {
+                    try {
+                        sink.close(this._closeOptions)
+                    } catch {
+                        // Preserve the configuration or closed-manager error.
+                    }
                 }
-                throw new Error('SinkManager is closed')
             }
+            if (this._closed) throw new Error('SinkManager is closed')
         }
 
         const registration = {
@@ -204,9 +204,10 @@ export class SinkManager {
     shouldDeferRender() {
         if (this._closed) return false
 
+        const end = this._registrations.length
         this._iterationDepth++
         try {
-            for (let i = 0; i < this._registrations.length; i++) {
+            for (let i = 0; i < end && !this._closed; i++) {
                 const registration = this._registrations[i]
                 if (!registration.active) continue
                 const sink = registration.sink
@@ -236,9 +237,10 @@ export class SinkManager {
     submit(textureId, timestamp) {
         if (this._closed) return
 
+        const end = this._registrations.length
         this._iterationDepth++
         try {
-            for (let i = 0; i < this._registrations.length; i++) {
+            for (let i = 0; i < end && !this._closed; i++) {
                 const registration = this._registrations[i]
                 if (!registration.active) continue
                 const sink = registration.sink
