@@ -64,7 +64,7 @@ function stripShaderComments(text) {
         } else if (ch === '/' && next === '/') {
             out += '  '
             i += 2
-            while (i < text.length && text[i] !== '\n') {
+            while (i < text.length && text[i] !== '\n' && text[i] !== '\r') {
                 out += ' '
                 i++
             }

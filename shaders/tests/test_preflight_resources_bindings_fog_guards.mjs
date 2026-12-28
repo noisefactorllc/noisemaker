@@ -1,12 +1,32 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { preflightEffect } from '../src/runtime/preflight.js'
 import { allocateResources, analyzeLiveness } from '../src/runtime/resources.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { FogNode, applyFogLinear, computeFogDistance } from '../src/scene/fog.js'
 import { mat4 } from '../src/scene/linalg.js'
+
+test('shader selection recognizes GLSL after a line comment with each line ending', () => {
+    const definition = { passes: [{ name: 'main', program: 'p' }] }
+    const gpu = Object.create(WebGPUBackend.prototype)
+    for (const eol of ['\r', '\r\n', '\n']) {
+        const glsl = ['// header', '#version 300 es', 'void main() {}'].join(eol)
+        const wgsl = ['// void main() {}', '@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }'].join(eol)
+        for (const key of ['source', 'fragment']) {
+            const program = { [key]: glsl }
+            const { webgl2, webgpu } = preflightEffect(definition, {}, { p: program }).backends
+            assert.equal(webgl2.authorable, true)
+            assert.equal(webgpu.authorable, false)
+            assert.equal(gpu.resolveWGSLSource(program), null)
+        }
+        const mixed = { source: glsl, fragment: wgsl }
+        assert.equal(preflightEffect(definition, {}, { p: mixed }).backends.webgpu.authorable, true)
+        assert.equal(gpu.resolveWGSLSource(mixed), wgsl)
+    }
+})
 
 function withArrayPrototypePollution(index, value, fn) {
     Object.defineProperty(Array.prototype, index, {
