@@ -39,7 +39,7 @@ import {
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { assertDirectoryPath, resolveEffectsRootOptions } from './lib/effects-tree.mjs'
+import { assertDirectoryPath, isContainedWithin, resolveEffectsRootOptions } from './lib/effects-tree.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
@@ -430,7 +430,13 @@ function resolveTarEntryPath(root, entryPath) {
         if (segment === '..') throw new Error(`Tar entry path escapes destination: ${entryPath}`)
     }
     if (!rawSegments.length) return null
-    const target = path.resolve(root, ...rawSegments)
+    let target = root
+    for (const segment of rawSegments) {
+        target = path.join(target, segment)
+        if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) {
+            throw new Error(`Tar entry contains a symbolic link: ${entryPath}`)
+        }
+    }
     if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
         throw new Error(`Tar entry path escapes destination: ${entryPath}`)
     }
@@ -464,11 +470,12 @@ export function extractTarArchive(archive, destDir) {
     } else {
         throw new TypeError('extractTarArchive requires a Buffer, TypedArray, DataView, or ArrayBuffer')
     }
-    const root = path.resolve(destDir)
-    if (fs.existsSync(root) && !isDirectory(root)) {
-        throw new Error(`extractTarArchive destination exists and is not a directory: ${root}`)
+    const directory = path.resolve(destDir)
+    if (fs.existsSync(directory) && !isDirectory(directory)) {
+        throw new Error(`extractTarArchive destination exists and is not a directory: ${directory}`)
     }
-    fs.mkdirSync(root, { recursive: true })
+    fs.mkdirSync(directory, { recursive: true })
+    const root = assertDirectoryPath(directory, 'archive destination')
     let offset = 0
     let entryPax = null
     let gnuLongName = null
@@ -1340,6 +1347,17 @@ export function v2Probes() {
     ]
 }
 
+export function realmSourceFile(repo, encodedPath) {
+    try {
+        const root = fs.realpathSync(repo)
+        const file = path.resolve(root, decodeURIComponent(encodedPath))
+        if (!['shaders', 'share', 'demo'].some(dir => isContainedWithin(path.join(root, dir), file))) return null
+        return fs.realpathSync(file) === file && isRegularFile(file) ? file : null
+    } catch {
+        return null
+    }
+}
+
 /**
  * `--realms`: what each supported older core, and the source-loaded core,
  * does with the consumer packages and with candidate v2 packages. Each core
@@ -1376,11 +1394,8 @@ export async function realms(repo, versions) {
         let bytes = served.get(url.pathname)
         if (!bytes && url.pathname === '/blank.html') bytes = Buffer.from('<!doctype html><title>realm</title>')
         if (!bytes && url.pathname.startsWith('/source/')) {
-            const file = path.join(repo, decodeURIComponent(url.pathname.slice('/source/'.length)))
-            // The source core imports from shaders/, share/ and demo/shaders/lib/.
-            if (['shaders', 'share', 'demo'].some(root => file.startsWith(path.join(repo, root) + path.sep))) {
-                if (fs.existsSync(file) && fs.statSync(file).isFile()) bytes = fs.readFileSync(file)
-            }
+            const file = realmSourceFile(repo, url.pathname.slice('/source/'.length))
+            if (file) bytes = fs.readFileSync(file)
         }
         if (!bytes) {
             missing.add(url.pathname)

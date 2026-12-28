@@ -18,6 +18,7 @@ import {
     providerPinPath,
     runsTarget,
     readPackageDir,
+    realmSourceFile,
 } from '../../scripts/audit-portable-migration.mjs'
 
 test('audit-portable-migration.mjs validates perfBudget, pinPath, providerPinPath, caseVariants, readPackageDir, isolatedGitEnv, and duplicate CLI flags', () => {
@@ -182,6 +183,34 @@ test('audit-portable-migration.mjs keeps PAX entry headers null-prototype in ext
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('realm source lookups require a canonical file in a served directory', t => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'realm-source-')))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const file = path.join(root, 'shaders', 'test.js')
+    fs.mkdirSync(path.dirname(file))
+    fs.writeFileSync(file, '')
+    assert.equal(realmSourceFile(root, 'shaders/test.js'), file)
+    for (const invalid of ['shaders/%', 'shaders', 'elsewhere/test.js']) {
+        assert.equal(realmSourceFile(root, invalid), null)
+    }
+    const resolve = fs.realpathSync
+    t.mock.method(fs, 'realpathSync', target => target === file ? path.join(root, 'elsewhere.js') : resolve(target))
+    assert.equal(realmSourceFile(root, 'shaders/test.js'), null)
+})
+
+test('extractTarArchive rejects an existing redirected parent before writing', t => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'archive-parent-')))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const dir = path.join(root, 'assets')
+    fs.mkdirSync(dir)
+    const inspect = fs.lstatSync
+    t.mock.method(fs, 'lstatSync', (file, ...args) => file === dir
+        ? { isSymbolicLink: () => true }
+        : inspect(file, ...args))
+    assert.throws(() => extractTarArchive(buildTarRecord('assets/file.js', 'content'), root), /symbolic link/)
+    assert.equal(fs.existsSync(path.join(dir, 'file.js')), false)
 })
 
 test('compiler preparation belongs to the repository being checked', async t => {
