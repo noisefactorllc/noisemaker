@@ -1659,6 +1659,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
     _createFloatTexture(data, width, height, internalFormat, formatName) {
         const gl = this.gl
         const handle = gl.createTexture()
+        if (handle === null) throw new Error(`Failed to create ${formatName} texture`)
         try {
             gl.bindTexture(gl.TEXTURE_2D, handle)
             gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)

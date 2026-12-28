@@ -85,6 +85,30 @@ test('WebGL2Backend rejects Array context and ignores Array options', () => {
     assert.deepEqual(destroyed, ['t0'])
 })
 
+test('WebGL2Backend preserves live float textures when allocation returns null', () => {
+    const staged = {}
+    const deleted = []
+    const handles = [staged, null, null]
+    const backend = new WebGL2Backend({
+        createTexture: () => handles.shift(),
+        deleteTexture: handle => deleted.push(handle),
+        bindTexture() {},
+        texParameteri() {},
+        texImage2D() {},
+    }, null)
+    const previous = { handle: {}, width: 1, height: 1, format: 'rgba32f' }
+    backend.textures.set('global_mesh_positions', previous)
+    const data = new Float32Array(16)
+    assert.throws(() => backend.uploadMeshData('mesh', data, data, data, 2, 2, 3), /Failed to create/)
+    assert.equal(backend.textures.size, 1)
+    assert.equal(backend.textures.get('global_mesh_positions'), previous)
+    assert.equal(deleted.length, 1)
+    assert.equal(deleted[0], staged)
+    assert.throws(() => backend.uploadDataTexture('global_mesh_positions', data, 2, 2), /Failed to create/)
+    assert.equal(backend.textures.get('global_mesh_positions'), previous)
+    assert.equal(deleted.length, 1)
+})
+
 test('WebGPUBackend rejects Array device and ignores Array options', () => {
     assert.throws(() => new WebGPUBackend([], null), TypeError)
 
