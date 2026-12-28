@@ -453,7 +453,8 @@ function formatMidi(midi) {
  */
 function formatAudio(audio) {
     const ownBand = Object.hasOwn(audio, 'band') ? audio.band : undefined
-    if (ownBand && typeof ownBand === 'object') return formatLetExpr(audio)
+    const channel = ownProp(audio, 'channel')
+    if ((ownBand && typeof ownBand === 'object') || (channel && typeof channel === 'object')) return formatLetExpr(audio)
     const ownAst = Object.hasOwn(audio, '_ast') && audio._ast && typeof audio._ast === 'object' ? audio._ast : null
     if (ownAst && Object.hasOwn(ownAst, 'type') && ownAst.type === 'Audio') {
         return formatLetExpr(ownAst)
@@ -589,6 +590,8 @@ function formatValue(value, spec, options = {}, sourceForm) {
         return 'null'
     }
 
+    if (value instanceof DataView) throw new TypeError('unparse: DataView is not a numeric vector')
+
     const isLosslessVector = spec?.type === 'vec4'
         && spec?.ui?.format === 'vector'
         && (Array.isArray(value) || ArrayBuffer.isView(value))
@@ -694,7 +697,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
             return value.name
         }
         if (typeof value !== 'string' || value.length === 0) {
-            return spec?.default
+            return spec?.default || 'none'
         }
         return value
     }
@@ -901,28 +904,11 @@ function formatValue(value, spec, options = {}, sourceForm) {
         }
     }
 
-    // SAFETY: Never let arrays become raw comma-separated strings
-    // This catches any array-like that slipped through earlier checks
-    if (value && typeof value === 'object' && typeof value.length === 'number') {
+    // Array-like numeric inputs use the same formatting as typed vectors.
+    if (value && typeof value === 'object' && Number.isInteger(value.length) && value.length >= 2 && value.length <= 4) {
         const arr = Array.from(value)
-        const isColorControl = spec?.type === 'color'
-        const toHex = (n) => Math.max(0, Math.min(255, Math.round((Number.isFinite(n) ? n : 0) * 255))).toString(16).padStart(2, '0')
-        if (arr.length >= 2 && arr.length <= 4 && arr.every(v => typeof v === 'number')) {
-            if (arr.length === 2) return `vec2(${arr.join(', ')})`
-            if (arr.length === 3) {
-                // If it's a color control, format as hex (6-digit, no alpha)
-                if (isColorControl) {
-                    return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
-                }
-                return `vec3(${arr.join(', ')})`
-            }
-            if (arr.every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
-                return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
-            }
-            if (arr.every(Number.isFinite)) {
-                return `vec4(${arr.map(v => formatValue(v, null, options)).join(', ')})`
-            }
-            return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
+        if (arr.length === value.length && arr.every(v => typeof v === 'number')) {
+            return formatValue(arr, spec, { ...safeOptions, customFormatter: null }, sourceForm)
         }
     }
 
@@ -1170,6 +1156,17 @@ function programDraws(compiled) {
     return compiled.draws === true || compiled.seed !== undefined
 }
 
+// Device selectors require quoted identity fields even for host-supplied identifiers.
+function appendDeviceIdentity(parts, expr) {
+    for (const key of ['name', 'id']) {
+        const node = ownProp(expr, key)
+        const type = ownProp(node, 'type')
+        if (type !== 'String' && type !== 'Ident') continue
+        const text = type === 'String' ? decodeJsonStringLiteralContent(ownProp(node, 'value')) : ownProp(node, 'name')
+        if (typeof text === 'string') parts.push(`${key}: ${JSON.stringify(text)}`)
+    }
+}
+
 /**
  * Format a let expression AST node back to DSL source
  * @param {object} expr - Expression AST node from a VarAssign
@@ -1218,7 +1215,8 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
         case 'Unary': {
             const arg = ownProp(expr, 'arg')
             const text = formatChild(arg)
-            return ownProp(arg, 'type') === 'Binary' && !ownProp(arg, '_varRef') ? `-(${text})` : `-${text}`
+            const op = ownProp(expr, 'op') === '+' ? '+' : '-'
+            return ownProp(arg, 'type') === 'Binary' && !ownProp(arg, '_varRef') ? `${op}(${text})` : `${op}${text}`
         }
         case 'Color': {
             const value = ownProp(expr, 'value')
@@ -1294,8 +1292,6 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             const channel = ownProp(expr, 'channel')
             const modeNode = ownProp(expr, 'mode')
             const zone = ownProp(expr, 'zone')
-            const nameNode = ownProp(expr, 'name')
-            const idNode = ownProp(expr, 'id')
             if (channel) parts.push(`channel: ${formatLetExpr(channel, options)}`)
             if (modeNode) {
                 const mode = formatLetExpr(modeNode, options, { enum: 'midiMode' })
@@ -1314,14 +1310,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             pushMidiField('nrpn', ownProp(expr, 'nrpn'), undefined)
             if (zone) parts.push(`zone: ${formatLetExpr(zone, options, { enum: 'midiZone' })}`)
             pushMidiField('members', ownProp(expr, 'members'), undefined)
-            // MIDI identity accepts either DSL quote style. Normalize the
-            // decoded value through JSON escaping so every result reparses.
-            if (ownProp(nameNode, 'type') === 'String') {
-                parts.push(`name: ${JSON.stringify(decodeJsonStringLiteralContent(ownProp(nameNode, 'value')))}`)
-            }
-            if (ownProp(idNode, 'type') === 'String') {
-                parts.push(`id: ${JSON.stringify(decodeJsonStringLiteralContent(ownProp(idNode, 'value')))}`)
-            }
+            appendDeviceIdentity(parts, expr)
             return `midi(${parts.join(', ')})`
         }
         case 'Audio': {
@@ -1330,8 +1319,6 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
                 ? JSON.stringify(decodeJsonStringLiteralContent(ownProp(node, 'value')))
                 : formatLetExpr(node, options)
             const band = ownProp(expr, 'band')
-            const nameNode = ownProp(expr, 'name')
-            const idNode = ownProp(expr, 'id')
             const bandStr = band ? formatLetExpr(band, options, { enum: 'audioBand' }) : 'low'
             const parts = [`band: ${bandStr}`]
             const pushAudioField = (name, node, defaultValue) => {
@@ -1343,12 +1330,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             pushAudioField('min', ownProp(expr, 'min'), 0)
             pushAudioField('max', ownProp(expr, 'max'), 1)
             pushAudioField('channel', ownProp(expr, 'channel'), undefined)
-            if (ownProp(nameNode, 'type') === 'String') {
-                parts.push(`name: ${formatAudioField(nameNode)}`)
-            }
-            if (ownProp(idNode, 'type') === 'String') {
-                parts.push(`id: ${formatAudioField(idNode)}`)
-            }
+            appendDeviceIdentity(parts, expr)
             return `audio(${parts.join(', ')})`
         }
         case 'Call': {

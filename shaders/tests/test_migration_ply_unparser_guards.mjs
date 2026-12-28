@@ -174,6 +174,34 @@ test('encodeGaussianPly rejects sparse propertyOrder holes under Array.prototype
     })
 })
 
+test('formatValue only emits complete geometry and numeric vector values', () => {
+    assert.equal(formatValue('', { type: 'geometry' }), 'none')
+    assert.equal(formatValue({}, { type: 'geometry', default: 'geo3' }), 'geo3')
+    assert.equal(formatValue({ 0: 1e-8, 1: NaN, length: 2 }), 'vec2(0.00000001, 0 / 0)')
+    assert.equal(formatValue({ 0: 1, 1: Infinity, 2: -0, length: 3 }), 'vec3(1, 1 / 0, -0)')
+    assert.throws(() => formatValue(new DataView(new ArrayBuffer(8)), { type: 'vec3' }), TypeError)
+})
+
+test('raw MIDI and audio identifier text is preserved as a quoted device identity', () => {
+    for (const type of ['Midi', 'Audio']) {
+        const fields = { type, channel: { type: 'Number', value: 1 },
+            name: { type: 'Ident', name: 'Controller' }, id: { type: 'Ident', name: 'port' } }
+        const value = formatValue(fields)
+        assert.match(value, /name: "Controller", id: "port"/)
+        const arg = parse(lex(`search synth\nnoise(scale: ${value}).write(o0)`)).plans[0].chain[0].kwargs.scale
+        assert.equal(arg.name.value, 'Controller')
+        assert.equal(arg.id.value, 'port')
+    }
+})
+
+test('unary expressions keep their operator and group binary operands', () => {
+    const arg = { type: 'Binary', op: '+', left: { type: 'Number', value: 2 }, right: { type: 'Number', value: 1 } }
+    for (const op of ['+', '-']) {
+        const expr = { type: 'Unary', op, arg }
+        assert.equal(unparse({ plans: [], vars: [{ name: 'x', expr }] }).trim(), `let x = ${op}(2 + 1)`)
+    }
+})
+
 test('string literals round-trip raw content or report an unrepresentable value', () => {
     for (const value of ['say "hello"', "isn't", 'tail\\', '"quoted" and \'quoted\'!', 'x\ny', '"""\\"', '"""\\\r\nline']) {
         const source = formatValue(value, { type: 'string' })
