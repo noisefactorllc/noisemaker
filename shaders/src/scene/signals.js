@@ -112,18 +112,24 @@ export function binderSignal(name, prop, loc) {
     return expression('binder', [name, prop], loc)
 }
 
+function containsSignal(value, op, path) {
+    const array = Array.isArray(value)
+    if (!array && !isSceneSignal(value)) return false
+    if (!array && value.op === op) return true
+    if (!path) path = new Set()
+    if (path.has(value)) throw diagnostic(RangeError, 'Scene signal cycle', value.loc)
+    path.add(value)
+    const found = someOwnElement(array ? value : value.args, child => containsSignal(child, op, path))
+    path.delete(value)
+    return found
+}
+
 export function hasBinderSignal(value) {
-    if (Array.isArray(value)) return someOwnElement(value, hasBinderSignal)
-    if (!isSceneSignal(value)) return false
-    if (value.op === 'binder') return true
-    return someOwnElement(value.args, hasBinderSignal)
+    return containsSignal(value, 'binder')
 }
 
 export function hasTimeSignal(value) {
-    if (Array.isArray(value)) return someOwnElement(value, hasTimeSignal)
-    if (!isSceneSignal(value)) return false
-    if (value.op === 'time') return true
-    return someOwnElement(value.args, hasTimeSignal)
+    return containsSignal(value, 'time')
 }
 
 function readBinder(signal, binders) {
@@ -137,37 +143,42 @@ function readBinder(signal, binders) {
     return entry[prop]
 }
 
-export function bindSignal(signal, binders, cache = new Map()) {
-    if (!isSceneSignal(signal)) return signal
-    if (cache.has(signal)) return cache.get(signal)
+const RESOLVING = Symbol('resolving')
+
+function resolveSignal(signal, phase, cache, binders, bindOnly) {
+    if (cache.has(signal)) {
+        const cached = cache.get(signal)
+        if (cached === RESOLVING) throw diagnostic(RangeError, 'Scene signal cycle', signal.loc)
+        return cached
+    }
     let value
-    if (signal.op === 'time') {
-        value = signal
-    } else if (signal.op === 'binder') {
-        value = readBinder(signal, binders)
+    if (signal.op === 'time' || signal.op === 'binder') {
+        if (signal.op === 'time' && bindOnly) return signal
+        value = signal.op === 'time' ? phase : readBinder(signal, binders)
+        if (!Number.isFinite(value)) {
+            throw diagnostic(RangeError, `Scene signal '${signal.op}' produced a non-finite value`, signal.loc)
+        }
     } else {
-        const resolve = v => isSceneSignal(v) ? bindSignal(v, binders, cache) : v
-        const args = mapOwnElements(signal.args, v => Array.isArray(v) ? mapOwnElements(v, resolve) : resolve(v))
-        value = expression(signal.op, args, signal.loc)
+        cache.set(signal, RESOLVING)
+        try {
+            const resolve = v => isSceneSignal(v) ? resolveSignal(v, phase, cache, binders, bindOnly) : v
+            const args = mapOwnElements(signal.args, v => Array.isArray(v) ? mapOwnElements(v, resolve) : resolve(v))
+            value = bindOnly ? expression(signal.op, args, signal.loc) : checked(signal.op, args, signal.loc)
+        } catch (error) {
+            cache.delete(signal)
+            throw error
+        }
     }
     cache.set(signal, value)
     return value
 }
 
+export function bindSignal(signal, binders, cache = new Map()) {
+    return isSceneSignal(signal) ? resolveSignal(signal, undefined, cache, binders, true) : signal
+}
+
 export function evaluateSignal(signal, phase, cache = new Map(), binders = null) {
-    if (cache.has(signal)) return cache.get(signal)
-    let value
-    if (signal.op === 'time') {
-        value = phase
-    } else if (signal.op === 'binder') {
-        value = readBinder(signal, binders)
-    } else {
-        const resolve = v => isSceneSignal(v) ? evaluateSignal(v, phase, cache, binders) : v
-        const args = mapOwnElements(signal.args, v => Array.isArray(v) ? mapOwnElements(v, resolve) : resolve(v))
-        value = checked(signal.op, args, signal.loc)
-    }
-    cache.set(signal, value)
-    return value
+    return resolveSignal(signal, phase, cache, binders, false)
 }
 
 /** Resolve nested AST values through the scene compiler, including lexical binders. */

@@ -5,7 +5,10 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { sceneCameras, worldDirection, worldPoint } from '../src/scene/hierarchy.js'
-import { composeTransform, decomposeTransform, eulerToQuat, quatToEuler } from '../src/scene/math.js'
+import {
+    composeTransform, decomposeTransform, degToRad, eulerToQuat, quatToEuler, radToDeg,
+    reflectDirectionAcrossPlane, reflectPointAcrossPlane,
+} from '../src/scene/math.js'
 import { mat4 } from '../src/scene/linalg.js'
 import { evaluateSamplingRadius } from '../src/runtime/tiling.js'
 
@@ -23,6 +26,25 @@ function withArrayPrototypePollution(index, value, fn) {
         delete Array.prototype[index]
     }
 }
+
+test('finite angle conversions and rotations survive overflowing intermediate products', () => {
+    const hi = Number.MAX_VALUE
+    for (const angle of [hi, -hi]) {
+        assert.equal(degToRad(angle), angle / 180 * Math.PI)
+        assert.equal(radToDeg(angle / 100), (angle / 100) / Math.PI * 180)
+        const reduced = angle % 720
+        assert.deepEqual(eulerToQuat([angle, angle, angle]), eulerToQuat([reduced, reduced, reduced]))
+    }
+})
+
+test('reflecting large finite points and directions preserves tangent components', () => {
+    const hi = Number.MAX_VALUE
+    const normal = [1, 0, 0]
+    const point = [hi, 4, -7]
+    assert.deepEqual(reflectDirectionAcrossPlane([], point, normal), [-hi, 4, -7])
+    assert.deepEqual(reflectPointAcrossPlane([], point, [0, 0, 0], normal), [-hi, 4, -7])
+    assert.deepEqual(reflectPointAcrossPlane(point, point, [-hi, 1, 0], [0, 1, 0]), [hi, -2, -7])
+})
 
 test('scene/hierarchy.js rejects sparse matrix/vector/AST arrays under prototype pollution', () => {
     const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]

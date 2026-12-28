@@ -49,6 +49,10 @@ export const quat = {
   create: () => new Float32Array([0, 0, 0, 1]),
   fromEuler(out, x, y, z) {
     assertNumericBuffer(out, 4, 'quat.fromEuler', 'out')
+    // A full quaternion period preserves the sign as well as the rotation.
+    if (Math.abs(x) > Number.MAX_VALUE / Math.PI) x %= 720
+    if (Math.abs(y) > Number.MAX_VALUE / Math.PI) y %= 720
+    if (Math.abs(z) > Number.MAX_VALUE / Math.PI) z %= 720
     const sx = Math.sin(x * Math.PI / 360), cx = Math.cos(x * Math.PI / 360)
     const sy = Math.sin(y * Math.PI / 360), cy = Math.cos(y * Math.PI / 360)
     const sz = Math.sin(z * Math.PI / 360), cz = Math.cos(z * Math.PI / 360)

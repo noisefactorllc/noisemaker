@@ -154,6 +154,36 @@ test('marcherBodyGLSL and marcherBodyWGSL reject sparse key holes including unde
     })
 })
 
+test('scene signals reject cycles without poisoning the shared expression cache', () => {
+    const loop = { type: 'SceneSignal', op: 'negate', args: [], loc: { line: 8, col: 2 } }
+    loop.args.push(loop)
+    const cache = new Map()
+    const cycle = err => err.code === 'ERR_SCENE_SIGNAL_RANGE' && /cycle.*line 8 col 2/.test(err.message)
+    assert.throws(() => hasTimeSignal(loop), cycle)
+    assert.throws(() => hasBinderSignal(loop), cycle)
+    assert.throws(() => bindSignal(loop, {}, cache), cycle)
+    assert.throws(() => evaluateSignal(loop, 0, cache), cycle)
+    assert.equal(cache.has(loop), false)
+    loop.args[0] = 4
+    const sum = { type: 'SceneSignal', op: '+', args: [loop, loop] }
+    assert.equal(hasTimeSignal(sum), false)
+    assert.equal(evaluateSignal(sum, 0, cache), -8)
+})
+
+test('scene signals reject non-finite time and binder leaves before caching', () => {
+    const cache = new Map()
+    const time = { type: 'SceneSignal', op: 'time', args: [] }
+    const item = binderSignal('item', 'index')
+    for (const value of [NaN, Infinity, -Infinity]) {
+        assert.throws(() => evaluateSignal(time, value, cache), /non-finite/)
+        assert.throws(() => bindSignal(item, { item: { index: value } }, cache), /non-finite/)
+        assert.throws(() => evaluateSignal(item, 0, cache, { item: { index: value } }), /non-finite/)
+    }
+    assert.equal(cache.size, 0)
+    assert.equal(evaluateSignal(time, 0, cache), 0)
+    assert.equal(bindSignal(item, { item: { index: 0 } }, cache), 0)
+})
+
 test('scene/signals ignores Array.prototype entries on sparse arrays in hasBinderSignal, hasTimeSignal, bindSignal, and evaluateSignal', () => {
     const binder = binderSignal('i', 't', { line: 1, col: 1 })
     const timeSig = Object.freeze({ type: 'SceneSignal', op: 'time', args: Object.freeze([]) })

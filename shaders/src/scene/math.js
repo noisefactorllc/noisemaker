@@ -31,11 +31,13 @@ function assertOutBuffer(out, minLen, label) {
 }
 
 export function degToRad(deg) {
-  return deg * Math.PI / 180
+  const product = deg * Math.PI
+  return Number.isFinite(product) ? product / 180 : deg / 180 * Math.PI
 }
 
 export function radToDeg(rad) {
-  return rad * 180 / Math.PI
+  const product = rad * 180
+  return Number.isFinite(product) ? product / Math.PI : rad / Math.PI * 180
 }
 
 export function eulerToQuat(eulerDeg) {
@@ -503,33 +505,37 @@ export function tileOrthographicMatrix(out, height, near, far, tile) {
   return out
 }
 
+function reflectAcrossPlane(out, value, origin, normal) {
+  const x = origin ? origin[0] : 0
+  const y = origin ? origin[1] : 0
+  const z = origin ? origin[2] : 0
+  let twice = 2 * ((value[0] - x) * normal[0] + (value[1] - y) * normal[1] + (value[2] - z) * normal[2])
+  if (Number.isFinite(twice)) {
+    for (let i = 0; i < 3; i++) out[i] = value[i] - twice * normal[i]
+  } else {
+    // Scale before subtracting: even a tangent offset can overflow before the dot product.
+    twice = 2 * ((value[0] / 16 - x / 16) * normal[0] +
+      (value[1] / 16 - y / 16) * normal[1] + (value[2] / 16 - z / 16) * normal[2])
+    for (let i = 0; i < 3; i++) {
+      out[i] = normal[i] === 0 ? value[i] : (value[i] / 16 - twice * normal[i]) * 16
+    }
+  }
+  return out
+}
+
 export function reflectPointAcrossPlane(out, point, planePoint, planeNormal) {
   assertOutBuffer(out, 3, 'reflectPointAcrossPlane out')
   assertVec(point, 3, 'reflectPointAcrossPlane point')
   assertVec(planePoint, 3, 'reflectPointAcrossPlane planePoint')
   assertVec(planeNormal, 3, 'reflectPointAcrossPlane planeNormal')
-  const dx = point[0] - planePoint[0]
-  const dy = point[1] - planePoint[1]
-  const dz = point[2] - planePoint[2]
-  const distance = dx * planeNormal[0] + dy * planeNormal[1] + dz * planeNormal[2]
-  out[0] = point[0] - 2 * distance * planeNormal[0]
-  out[1] = point[1] - 2 * distance * planeNormal[1]
-  out[2] = point[2] - 2 * distance * planeNormal[2]
-  return out
+  return reflectAcrossPlane(out, point, planePoint, planeNormal)
 }
 
 export function reflectDirectionAcrossPlane(out, direction, planeNormal) {
   assertOutBuffer(out, 3, 'reflectDirectionAcrossPlane out')
   assertVec(direction, 3, 'reflectDirectionAcrossPlane direction')
   assertVec(planeNormal, 3, 'reflectDirectionAcrossPlane planeNormal')
-  const projection =
-    direction[0] * planeNormal[0] +
-    direction[1] * planeNormal[1] +
-    direction[2] * planeNormal[2]
-  out[0] = direction[0] - 2 * projection * planeNormal[0]
-  out[1] = direction[1] - 2 * projection * planeNormal[1]
-  out[2] = direction[2] - 2 * projection * planeNormal[2]
-  return out
+  return reflectAcrossPlane(out, direction, null, planeNormal)
 }
 
 export function planeFromWorldMatrix(pointOut, normalOut, worldMatrix) {
