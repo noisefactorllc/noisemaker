@@ -292,6 +292,14 @@ await test('gi() keeps the mean of a still texture until something changes or a 
     assert.deepEqual(five(), kept, 'after a frame that failed')
     p.graph.programs.pattern = { ...PATTERN, glsl: `${PATTERN.glsl}\nuniform float time;` }
     assert.deepEqual(five(), [both, both, both, both, both], 'a texture that moves, in every frame')
+    for (const [language, uniform] of [['glsl', 'uniform float time;'], ['wgsl', '@group(0) @binding(0) var<uniform> time: f32;']]) {
+        p.graph = pipeline().graph
+        p.graph.programs.pattern = { [language]: `// animated\r${uniform}` }
+        assert.deepEqual(five(), [both, both, both, both, both], `${language} time after a lone CR`)
+        p.graph = pipeline().graph
+        p.graph.programs.pattern = { [language]: `// ${uniform}\r` }
+        assert.deepEqual(five(), kept, `${language} time inside the comment`)
+    }
 })
 
 console.log(`\n${passed} passed, ${failed} failed`)

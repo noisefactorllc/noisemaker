@@ -28,7 +28,7 @@ const PLAIN_FIELDS = new Set([
   'samplerTypes', 'drawBuffers', 'clear', 'effectKey', 'effectFunc', 'effectNamespace', 'nodeId', 'stateId', 'stepIndex'
 ])
 
-const withoutComments = text => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ')
+const withoutComments = text => text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, ' ')
 
 /** The names of what a GLSL program takes in, or null when they cannot be read. */
 function namesInGLSL(text) {
