@@ -21,6 +21,13 @@ import {
     loadPortablePackage,
     packageFiles,
 } from '../src/portable/package.js'
+import {
+    effectFileMap,
+    exportEffect,
+    packWorkspace,
+    unpackWorkspace,
+    workspaceFromEffect,
+} from '../src/portable/workspace.js'
 
 function createFakeHost() {
     return {
@@ -224,6 +231,32 @@ test('includes helpers require own option and stage-entry properties and ignore 
         fileMap,
     })
     assert.equal(sparseDigest, denseDigest)
+})
+
+test('a root file named "files" survives workspace export and reload', () => {
+    const original = loadPortablePackage(new Map([
+        ['definition.json', JSON.stringify({
+            name: 'FileDemo',
+            func: 'fileDemo',
+            namespace: 'user',
+            globals: {},
+            passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
+        })],
+        ['glsl/main.glsl', '#version 300 es\nprecision highp float;\nout vec4 fragColor;\nvoid main(){ fragColor = vec4(1.0); }\n'],
+        ['files', new Uint8Array([0, 42, 255])],
+    ]))
+    assert.deepEqual(original.diagnostics, [])
+    const workspace = workspaceFromEffect(original, {
+        id: 'project', effectId: 'demo', engine: { noisemaker: '2.0.0' },
+        dsl: 'search user\nfileDemo().write(o0)\nrender(o0)',
+    })
+    const restored = unpackWorkspace(packWorkspace(workspace))
+    const exported = exportEffect(restored, 'demo')
+    const files = effectFileMap(exported)
+    assert.deepEqual(files, effectFileMap(restored.effects[0]))
+    assert.deepEqual(packageFiles(loadPortablePackage(files)), packageFiles(original))
+    files.get('files')[0] = 1
+    assert.equal(exported.files.data[0], 0)
 })
 
 test('package loader and packageFiles require own option and loaded-package properties', () => {

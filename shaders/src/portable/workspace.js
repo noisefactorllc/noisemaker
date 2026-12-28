@@ -289,8 +289,10 @@ function cloneWorkspace(workspace) {
  * accepted by `loadPortablePackage`. Preserves leading UTF-8 BOM bytes.
  */
 export function effectFileMap(effect) {
-    const filesObj = isRecord(effect) && Object.hasOwn(effect, 'files') && !Object.hasOwn(effect, 'encoding')
-        ? effect.files
+    // In a bare file map, "files" can itself be a file with an encoding.
+    const nested = ownProp(effect, 'files')
+    const filesObj = isRecord(nested) && !Object.hasOwn(effect, 'encoding') && typeof ownProp(nested, 'encoding') !== 'string'
+        ? nested
         : effect
     fileMap(filesObj, 'effect')
     const out = new Map()
