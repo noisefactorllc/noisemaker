@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { Pipeline } from '../src/runtime/pipeline.js'
 import { preflightEffect } from '../src/runtime/preflight.js'
 import { allocateResources, analyzeLiveness } from '../src/runtime/resources.js'
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
@@ -19,6 +20,28 @@ function withArrayPrototypePollution(index, value, fn) {
         delete Array.prototype[index]
     }
 }
+
+test('two-channel render targets keep a full-precision attachment at the exact budget', () => {
+    for (const formats of [
+        ['rgba32f', 'rgba16f', 'rg16f', 'rg16float'],
+        ['rgba32f', 'rgba16f', 'rg8', 'rg8unorm', 'rg16f'],
+    ]) {
+        const outputs = Object.fromEntries(formats.map((_, i) => ['out' + i, 't' + i]))
+        const textures = new Map(formats.map((format, i) => ['t' + i, { format }]))
+        const graph = { passes: [{ program: 'p', outputs }], textures }
+        const capabilities = { maxColorBytesPerSample: 32 }
+        assert.deepEqual(preflightEffect(graph, capabilities).formatChanges, [])
+        const pipeline = Object.create(Pipeline.prototype)
+        pipeline.backend = { capabilities }
+        pipeline.applyMrtFormatBudget(graph)
+        assert.equal(textures.get('t0').format, 'rgba32f')
+
+        textures.set('t1', { format: 'rgba32f' })
+        const changes = preflightEffect(graph, capabilities).formatChanges
+        assert.deepEqual(changes.map(change => change.texture), ['t1'])
+        assert.equal(textures.get('t1').format, 'rgba32f')
+    }
+})
 
 test('preflight.js requires own definition, capabilities, pass, and texture spec fields', () => {
     const def = {

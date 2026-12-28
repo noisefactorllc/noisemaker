@@ -93,9 +93,13 @@ export function mrtFormatBytes(format) {
         case 'rgba8':
         case 'rgba8unorm':
             return 4
+        case 'rg16f':
+        case 'rg16float':
         case 'r32f':
         case 'r32float':
             return 4
+        case 'rg8':
+        case 'rg8unorm':
         case 'r16f':
         case 'r16float':
             return 2
