@@ -1,6 +1,51 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { predictReplacement } from '../shaders/src/lang/transform.js'
+import { listSteps, predictReplacement, replaceEffect } from '../shaders/src/lang/transform.js'
+import { compile, unparse } from '../shaders/src/lang/index.js'
+import { withOpsMap } from '../shaders/src/lang/ops.js'
+import { withStarterOps } from '../shaders/src/lang/validator.js'
+
+function withReplacementOps(run) {
+  const args = [{ name: 'scale', type: 'float', default: 1 }]
+  const ops = { 'synth.first': { name: 'first', args }, 'synth.next': { name: 'next', args } }
+  return withOpsMap(ops, () => withStarterOps(new Set(Object.keys(ops)), run))
+}
+
+test('step listing and replacement traverse each branch while preserving the source', () => withReplacementOps(() => {
+  const original = compile('search synth\nif (true) { first().write(o0) } elif (false) { first().write(o1) } else { first().write(o2) }\nmaybe(1) { first().write(o3) }\nrender(o0)')
+  const list = p => listSteps(p).filter(s => s.kind === 'effect')
+  const steps = list(original)
+  assert.deepEqual(steps.map(s => s.planIndex), [0, 0, 0, 1])
+  for (const step of steps) {
+    const result = replaceEffect(original, step.stepIndex, 'synth.next')
+    assert.equal(result.success, true, result.error)
+    const restored = compile(unparse(result.program))
+    assert.deepEqual(restored.diagnostics, [])
+    for (const p of [result.program, restored]) {
+      assert.deepEqual(list(p).map(s => s.effectName),
+        steps.map(s => s === step ? 'synth.next' : 'synth.first'))
+    }
+  }
+  assert.ok(list(original).every(s => s.effectName === 'synth.first'))
+}))
+
+test('downstream let positional bindings survive an upstream replacement', () => withReplacementOps(() => {
+  const original = compile('search synth\nlet base = first()\nlet layer = base(7)\nbase().write(o0)\nlayer().write(o1)\nrender(o0)')
+  const result = replaceEffect(original, 0, 'synth.next')
+  assert.equal(result.success, true, result.error)
+  for (const p of [result.program, compile(unparse(result.program))]) {
+    assert.deepEqual(p.plans.map(plan => plan.chain[0].args.scale), [1, 7])
+  }
+}))
+
+test('replacement preflight recognizes metadata while reporting unknown arguments', () => withReplacementOps(() => {
+  const original = compile('search synth\nfirst().write(o0)\nrender(o0)')
+  const args = { _id: 'a', _skip: false, _seed: 1, _drawOp: 'first' }
+  const result = replaceEffect(original, 0, 'synth.next', args, { preflight: true })
+  assert.equal(result.success, true, result.error)
+  assert.deepEqual(result.prediction.arguments.unknown, [])
+  assert.equal(replaceEffect(original, 0, 'synth.next', { _other: true }, { preflight: true }).success, false)
+}))
 
 function withProto(proto) {
   return Object.create(proto)
