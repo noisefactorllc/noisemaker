@@ -56,6 +56,11 @@ test('bundle-site strips build-time includes when copying manifest and does not 
     }
 })
 
+test('module and WebAssembly MIME types match browser loaders', () => {
+    assert.equal(getContentType('viewer.mjs'), 'text/javascript; charset=utf-8')
+    assert.equal(getContentType('renderer.wasm'), 'application/wasm')
+})
+
 test('serve.js guards mimeTypes, null bytes, dot-dot-prefixed filenames, missing Host headers, and malformed URIs', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-serve-guard-'))
     try {

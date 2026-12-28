@@ -18,6 +18,7 @@
  * #status (class success or error) and the window.__portable* globals.
  */
 
+import { normalizePointAttributeLayout } from '../../../shaders/src/portable/point-attribute-layout.js'
 import { validateDeclaredIncludes } from '../../../shaders/src/portable/includes.js'
 import { fileMapFromZip } from '../../../shaders/src/portable/package.js'
 
@@ -135,6 +136,21 @@ export function resolvePackageChildUrl(packageUrl, relativePath) {
     return resolved
 }
 
+const isSafeSegment = (value) => typeof value === 'string' && value.length > 0 && !value.includes('/') && !value.includes('\\') && !value.includes('\0') && value !== '.' && value !== '..'
+
+function declaredPrograms(declaredObj) {
+    const rawPasses = ownProp(declaredObj, 'passes')
+    const passes = []
+    if (Array.isArray(rawPasses)) {
+        for (let i = 0; i < rawPasses.length; i++) {
+            if (Object.hasOwn(rawPasses, i)) passes.push(rawPasses[i])
+        }
+    } else if (isRecord(rawPasses)) {
+        for (const value of Object.values(rawPasses)) passes.push(value)
+    }
+    return [...new Set(passes.map(pass => ownProp(pass, 'program')).filter(isSafeSegment))]
+}
+
 async function readFiles(url, files, read, fetchImpl = fetch) {
     if (
         !url ||
@@ -180,26 +196,24 @@ async function readFiles(url, files, read, fetchImpl = fetch) {
         throw new Error(`definition.json is not JSON: ${errorText(error)}`)
     }
     const declaredObj = isRecord(declared) ? declared : null
-    const rawPasses = ownProp(declaredObj, 'passes')
-    const passes = []
-    if (Array.isArray(rawPasses)) {
-        for (let i = 0; i < rawPasses.length; i++) {
-            if (Object.hasOwn(rawPasses, i)) passes.push(rawPasses[i])
-        }
-    } else if (isRecord(rawPasses)) {
-        for (const value of Object.values(rawPasses)) passes.push(value)
-    }
-    const isSafeSegment = (value) => typeof value === 'string' && value.length > 0 && !value.includes('/') && !value.includes('\\') && !value.includes('\0') && value !== '.' && value !== '..'
     const isSafeCapabilityId = (value) => {
         if (typeof value !== 'string') return false
         const parts = value.split('/')
         return parts.length === 2 && parts.every(isSafeSegment)
     }
-    const programs = [...new Set(passes.map(pass => ownProp(pass, 'program')).filter(isSafeSegment))]
+    const programs = declaredPrograms(declaredObj)
     const wanted = new Set(['help.md'])
     for (const program of programs) {
         wanted.add(`glsl/${program}.glsl`)
         wanted.add(`wgsl/${program}.wgsl`)
+    }
+    const layout = ownProp(declaredObj, 'pointAttributeLayout')
+    if (layout !== undefined) {
+        const normalized = normalizePointAttributeLayout(layout).layout
+        for (const attribute of normalized?.attributes ?? []) {
+            const asset = ownProp(attribute, 'asset')
+            if (asset) wanted.add(asset)
+        }
     }
     const rawCapabilities = ownProp(declaredObj, 'capabilities')
     if (Array.isArray(rawCapabilities)) {
@@ -239,13 +253,13 @@ function readDefinition(files) {
 
 // The backend a package can run on: the requested one when every program
 // has its language, else the one language it has.
-function backendFor(files, requested) {
-    const names = [...files.keys()]
-    const has = language => language === 'glsl'
-        ? names.some(name => /^glsl\/.+\.(glsl|frag)$/.test(name))
-        : names.some(name => /^wgsl\/.+\.wgsl$/.test(name))
-    if (has(requested)) return requested
-    return requested === 'glsl' ? (has('wgsl') ? 'wgsl' : 'glsl') : (has('glsl') ? 'glsl' : 'wgsl')
+function backendFor(files, requested, declared) {
+    const programs = declaredPrograms(declared)
+    const has = language => programs.every(program => language === 'glsl'
+        ? files.has(`glsl/${program}.glsl`) || files.has(`glsl/${program}.frag`)
+        : files.has(`wgsl/${program}.wgsl`))
+    const alternate = requested === 'glsl' ? 'wgsl' : 'glsl'
+    return !has(requested) && has(alternate) ? alternate : requested
 }
 
 function safeString(value) {
@@ -436,13 +450,14 @@ async function loadRevision(revision) {
     stamps = read.stamps
     headSeen = new Set()
     definition = readDefinition(files)
-    const backend = backendFor(files, requestedBackend)
+    const backend = backendFor(files, requestedBackend, definition)
     // A newer revision cancels the one still loading.
     if (candidate) {
         const superseded = candidate
         candidate = null
         superseded.cancel()
         await disposeRealm(superseded.frame)
+        if (revision !== latestRevision) return SUPERSEDED
     }
     const frame = createRealm(backend)
     // The edits the realm is given; later ones are sent once it is shown.
@@ -529,9 +544,7 @@ if (typeof window.addEventListener === 'function') {
     })
 }
 
-// The harness's loads run one at a time, and the poll waits for them. A poll
-// that finds an edit while its own reload is still loading starts the newer
-// revision, which cancels the older one.
+// Manual loads and file changes share the same queue.
 let queue = Promise.resolve()
 function runLoad(prepare) {
     const run = queue.then(async () => {
@@ -548,8 +561,8 @@ function runLoad(prepare) {
 }
 
 function reloadOnChange(statusMessage) {
-    setStatus(statusMessage, 'success')
-    loadLatest()
+    if (reloading) return
+    runLoad(() => setStatus(statusMessage, 'success'))
 }
 
 // A HEAD stamp that differs from the stored GET stamp is an edit, or a

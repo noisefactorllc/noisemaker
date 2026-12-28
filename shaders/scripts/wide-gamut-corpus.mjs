@@ -59,6 +59,8 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { extractEffectNamesFromDsl } from '../../demo/shaders/lib/demo-ui.js'
+import { jsonForScript } from './corpus-page.mjs'
+import { lex } from '../src/lang/lexer.js'
 import { MIGRATION_ENTRIES, migrate } from '../src/lang/migration.js'
 import { DISPLAY_P3_TO_SRGB, SRGB_TO_DISPLAY_P3, decodeSrgb, displayP3ToSrgb, encodeSrgb, presentDisplayP3 } from '../src/runtime/display-p3-conversion.js'
 import { matchesTargetEffectPass, timelineTimes, TIMELINE_DEFAULT_LOOP_SECONDS } from '../../scripts/lib/shader-parity-attestation.mjs'
@@ -150,8 +152,17 @@ export function slug(name) {
 
 /** The surface a program renders: the target of its last render(), or o0. */
 export function renderSurface(dsl) {
-    const targets = [...formatValue(dsl).matchAll(/\brender\s*\(\s*(o[0-9]+)\s*\)/g)].map(match => match[1])
-    return targets.at(-1) ?? 'o0'
+    let tokens
+    try {
+        tokens = lex(formatValue(dsl)).filter(token => token.type !== 'COMMENT')
+    } catch {
+        return 'o0'
+    }
+    for (let i = tokens.length - 4; i >= 0; i--) {
+        if (tokens[i].type === 'RENDER' && tokens[i + 1].type === 'LPAREN' &&
+            tokens[i + 2].type === 'OUTPUT_REF' && tokens[i + 3].type === 'RPAREN') return tokens[i + 2].lexeme
+    }
+    return 'o0'
 }
 
 /** The programs of one noisedeck list, in a stable order, each with its key. */
@@ -363,17 +374,17 @@ function caseSetup(baseUrl, rawCase, preferWebGPU, colorOutput) {
     const [width, height] = pinCase.resolution
     const times = pinCase.timeline ? timelineTimes(pinCase.timeline) : [0]
     const loopSeconds = pinCase.timeline?.loopSeconds ?? TIMELINE_DEFAULT_LOOP_SECONDS
-    return `const renderer = new CanvasRenderer({ canvas, width: ${width}, height: ${height}, basePath: '${baseUrl}/shaders', preferWebGPU: ${preferWebGPU}, colorOutput: '${colorOutput}' });
+    return `const renderer = new CanvasRenderer({ canvas, width: ${width}, height: ${height}, basePath: ${jsonForScript(baseUrl + '/shaders')}, preferWebGPU: ${preferWebGPU}, colorOutput: ${jsonForScript(colorOutput)} });
 await renderer.loadManifest();
-for (const definition of ${JSON.stringify(pinCase.userEffects ?? [])}) await renderer.registerPortableEffect(structuredClone(definition));
-await renderer.loadEffects(${JSON.stringify(pinCase.effects)});
-const captureTimes = ${JSON.stringify(times)};
+for (const definition of ${jsonForScript(pinCase.userEffects ?? [])}) await renderer.registerPortableEffect(structuredClone(definition));
+await renderer.loadEffects(${jsonForScript(pinCase.effects)});
+const captureTimes = ${jsonForScript(times)};
 if (${Boolean(pinCase.timeline)}) renderer.setLoopDuration(${loopSeconds});
-await renderer.compile(${JSON.stringify(pinCase.dsl)});
+await renderer.compile(${jsonForScript(pinCase.dsl)});
 renderer.stop();
 await renderer.render(captureTimes[0]);
 const matchesTargetEffectPass = ${matchesTargetEffectPass.toString()};
-for (const texture of ${JSON.stringify(pinCase.textureInputs ?? [])}) {
+for (const texture of ${jsonForScript(pinCase.textureInputs ?? [])}) {
     const source = document.createElement('canvas');
     source.width = texture.width;
     source.height = texture.height;
@@ -387,18 +398,18 @@ for (const texture of ${JSON.stringify(pinCase.textureInputs ?? [])}) {
         if (uploaded?.width !== texture.width || uploaded?.height !== texture.height) throw new Error('Texture fixture upload dimensions differ');
     }
 }
-${pinCase.mediaImages ? `for (const [index, file] of ${JSON.stringify(pinCase.mediaImages)}.entries()) {
+${pinCase.mediaImages ? `for (const [index, file] of ${jsonForScript(pinCase.mediaImages)}.entries()) {
     const image = new Image();
     // A WebGL2 page has an opaque origin, which a CORS request sends as
     // Origin: null; the server allows it, so the image stays untainted.
     image.crossOrigin = 'anonymous';
-    image.src = '${baseUrl}/' + file;
+    image.src = ${jsonForScript(baseUrl + '/')} + file;
     await image.decode();
     const uploaded = renderer.updateTextureFromSource(renderer.getMediaSteps()[index].textureId, image, { flipY: false });
     if (uploaded?.width !== image.naturalWidth || uploaded?.height !== image.naturalHeight) throw new Error('Media image did not upload: ' + file);
 }
-` : ''}for (const mesh of ${JSON.stringify(pinCase.meshInputs ?? [])}) {
-    const loaded = await renderer.loadOBJFromURL('${baseUrl}/' + mesh.path, mesh.mesh);
+` : ''}for (const mesh of ${jsonForScript(pinCase.meshInputs ?? [])}) {
+    const loaded = await renderer.loadOBJFromURL(${jsonForScript(baseUrl + '/')} + mesh.path, mesh.mesh);
     if (!loaded.success || !loaded.vertexCount) throw new Error('Mesh fixture did not load: ' + mesh.path + ' ' + (loaded.error || ''));
 }
 for (const time of captureTimes.slice(1)) await renderer.render(time);
@@ -421,13 +432,13 @@ window.matchMedia = (media) => media === '(color-gamut: p3)' ? p3Query : matchMe
 <link rel="icon" href="data:,">
 <canvas id="canvas" width="${width}" height="${height}"></canvas>
 <script type="module">
-import { CanvasRenderer } from '${baseUrl}/shaders/src/index.js';
+import { CanvasRenderer } from ${jsonForScript(baseUrl + '/shaders/src/index.js')};
 ${stub}
 const canvas = document.getElementById('canvas');
 try {
 ${caseSetup(baseUrl, pinCase, preferWebGPU, colorOutput)}const backend = renderer.pipeline.backend.getName();
 async function readCanvas() {
-    if ('${colorOutput}' === 'display-p3') {
+    if (${jsonForScript(colorOutput)} === 'display-p3') {
         if (renderer.colorOutput !== 'display-p3') throw new Error('The renderer did not take display-p3: ' + renderer.colorOutput);
         // The same frame as the srgb read: after two renders. WebGPU copies at
         // the next present; WebGL2 reads the drawing buffer as it is.
@@ -472,7 +483,7 @@ ${pinCase.displaySpace ? `        // The canvas read back in Display P3, as a di
 }
 const same = (a, b) => { const x = a.bytes ?? a.png ?? a.floats, y = b.bytes ?? b.png ?? b.floats; if (x.length !== y.length) return false; for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false; return true; };
 // A case with settleMs is read once two consecutive readings agree, as the pin tool reads it.
-const settleMs = ${JSON.stringify(pinCase.settleMs || 0)};
+const settleMs = ${jsonForScript(pinCase.settleMs || 0)};
 let result = await readCanvas();
 let settled = settleMs === 0;
 const settleDeadline = Date.now() + settleMs;
@@ -500,11 +511,11 @@ function framesPage(baseUrl, pinCase, preferWebGPU) {
 <link rel="icon" href="data:,">
 <canvas id="canvas" width="${width}" height="${height}"></canvas>
 <script type="module">
-import { CanvasRenderer } from '${baseUrl}/shaders/src/index.js';
+import { CanvasRenderer } from ${jsonForScript(baseUrl + '/shaders/src/index.js')};
 const canvas = document.getElementById('canvas');
 try {
 ${caseSetup(baseUrl, pinCase, preferWebGPU, 'srgb')}const backend = renderer.pipeline.backend.getName();
-const alphaModes = ${JSON.stringify(FRAME_ALPHA_MODES)};
+const alphaModes = ${jsonForScript(FRAME_ALPHA_MODES)};
 const errors = [];
 const queues = alphaModes.map(() => renderer.createFrameExportQueue({ slots: 2, onError: (error) => errors.push(String(error?.message ?? error)) }));
 let capture = false;
@@ -534,7 +545,7 @@ async function readFrames() {
     return { method: 'frameExport', frames: { ...frames } };
 }
 // A case with settleMs is read once two consecutive readings agree, as the pin tool reads it.
-const settleMs = ${JSON.stringify(pinCase.settleMs || 0)};
+const settleMs = ${jsonForScript(pinCase.settleMs || 0)};
 let result = await readFrames();
 let settled = settleMs === 0;
 const settleDeadline = Date.now() + settleMs;
@@ -1243,7 +1254,7 @@ function matrixPage(baseUrl) {
 <link rel="icon" href="data:,">
 <canvas id="webgpu" width="8" height="8"></canvas><canvas id="webgl2" width="8" height="8"></canvas>
 <script type="module">
-import * as colorOutput from '${baseUrl}/shaders/src/runtime/color-output.js';
+import * as colorOutput from ${jsonForScript(baseUrl + '/shaders/src/runtime/color-output.js')};
 const report = { userAgent: navigator.userAgent, display: {
     matchMediaP3: matchMedia('(color-gamut: p3)').matches,
     matchMediaSrgb: matchMedia('(color-gamut: srgb)').matches,
@@ -1284,7 +1295,7 @@ async function recordMatrix() {
         process.platform === 'darwin' ? '--use-angle=metal' : '--use-angle=vulkan'] })
     try {
         const page = await browser.newPage()
-        await page.goto(`${baseUrl}/shaders/manifest.json`, { waitUntil: 'load' })
+        await page.goto(`${baseUrl}/shaders/effects/manifest.json`, { waitUntil: 'load' })
         await page.setContent(matrixPage(baseUrl), { waitUntil: 'load' })
         await page.waitForFunction(() => window.matrixResult, null, { timeout: 60000 })
         const report = await page.evaluate(() => window.matrixResult)

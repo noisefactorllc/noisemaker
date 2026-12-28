@@ -148,6 +148,69 @@ test('EffectSelect.setEffects skips sparse array holes and rejects inherited nam
     }
 })
 
+test('demo automation recognizes nested vectors and ignores cycles', () => {
+    const values = []
+    values.push(values, [{ _ast: { type: 'Midi' } }])
+    assert.equal(UIController.prototype._isAutomationValue(values), true)
+    assert.equal(UIController.prototype._isAutomationValue([0, 1, 2]), false)
+})
+
+test('starter DSL preserves an existing volume size prefix exactly once', () => {
+    const ui = Object.create(UIController.prototype)
+    const inputs = { vol: { type: 'volume' }, geo: { type: 'geometry' } }
+    for (const [func, extra] of [['cell3d', inputs], ['custom3d', inputs], ['flow3d', {}]]) {
+        const globals = { ...extra, volumeSize: { type: 'int' } }
+        const effect = { namespace: 'filter3d', instance: { func, starter: func !== 'flow3d', outputTex3d: 'vol', globals } }
+        for (const value of [64, '64', 'x64']) {
+            ui._parameterValues = { volumeSize: value }
+            assert.match(ui._buildStarterSource(effect), /noise3d\(volumeSize: x64\)/)
+        }
+    }
+})
+
+test('ProgramState keeps starters first and 3D writes last during chain edits', () => {
+    const state = chain => {
+        const ps = new ProgramState({ renderer: { currentDsl: 'search filter\n' + chain + '\nrender(o1)' } })
+        ps.fromDsl = () => {}
+        return ps
+    }
+    const volume = 'read3d(vol0, geo0).write3d(vol1, geo1)'
+    const deleted = state(volume).deleteStep(0)
+    assert.equal(deleted.success, true)
+    assert.doesNotMatch(deleted.newDsl, /write3d/)
+    for (const [chain, index] of [[volume, 1], [volume, -1], ['read(o0).write(o1)', -1]]) {
+        const result = state(chain).insertStep(index, 'filter/blur')
+        assert.equal(result.success, true)
+        assert.equal(result.newStepIndex, 1)
+        assert.match(result.newDsl, /read(?:3d)?\([^)]+\)\s*\.blur\(\)\s*\.write(?:3d)?\(/)
+    }
+})
+
+test('ProgramState emits the routing change for each 3D override', () => {
+    const ps = new ProgramState({})
+    const events = []
+    ps.on('change', event => events.push(event))
+    ps.setRead3dVolume(0, 'vol1')
+    ps.setRead3dGeometry(1, 'geo2')
+    ps.setWrite3dVolume(2, 'vol3')
+    ps.setWrite3dGeometry(3, 'geo4')
+    assert.deepEqual(events, ['read3dVol', 'read3dGeo', 'write3dVol', 'write3dGeo'].map((key, stepIndex) => ({
+        type: 'routing', key, stepIndex, value: ['vol1', 'geo2', 'vol3', 'geo4'][stepIndex],
+    })))
+})
+
+test('ProgramState leaves automated state sizes to the pipeline', () => {
+    const writes = []
+    const pipeline = { graph: { passes: [] }, setUniform: (...args) => writes.push(args) }
+    const ps = new ProgramState({ renderer: { pipeline } })
+    const values = { stateSize: { type: 'Oscillator' } }
+    ps._stepStates.set('step_0', { values })
+    ps._applyToPipeline()
+    values.stateSize = 256
+    ps._applyToPipeline()
+    assert.deepEqual(writes, [['stateSize_node_0', 256]])
+})
+
 test('ProgramState ignores inherited renderer/overrides/_varRef/spec fields and sparse holes during validation and deserialize', () => {
     withPrototypePollution(Object.prototype, {
         renderer: { leaked: true },

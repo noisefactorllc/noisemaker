@@ -43,6 +43,87 @@ test('readPackage records zip URL in error.stamps before awaiting fetchImpl so n
     )
 })
 
+test('directory packages keep binary point attributes and omit unsafe layout paths', async () => {
+    const pointAttributeLayout = {
+        version: 1, kind: 'points', width: 1, height: 1, capacity: 1,
+        attributes: ['xyz', 'vel', 'legacyRgba', 'ids'].map(name => ({
+            name, format: name === 'legacyRgba' ? 'rgba8' : 'rgba32f', asset: `assets/${name}.bin`,
+        })),
+    }
+    const bytes = Uint8Array.of(255, 0, 128, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    const requests = []
+    const load = () => readPackage(new URL('https://example.test/pkg/'), async url => {
+        requests.push(url.pathname)
+        if (url.pathname.endsWith('/definition.json')) return new Response(JSON.stringify({ pointAttributeLayout }))
+        return new Response(bytes)
+    })
+    const { files } = await load()
+    assert.deepEqual(new Uint8Array(files.get('assets/xyz.bin')), bytes)
+    requests.length = 0
+    pointAttributeLayout.attributes[0].asset = 'assets/../bad.bin'
+    await load()
+    assert.ok(!requests.some(path => path.endsWith('.bin')))
+})
+
+test('portable reloads use a complete backend and keep polls behind pending manual loads', async t => {
+    const { startPortableHost } = await import('../../demo/shaders/lib/portable-host.js')
+    const frames = []
+    const listeners = new Set()
+    let poll
+    let version = 1
+    const origin = 'https://example.test'
+    const advance = () => new Promise(resolve => setImmediate(resolve))
+    const saved = new Map(['window', 'location', 'document', 'fetch', 'setInterval'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+    t.after(() => {
+        for (const [key, desc] of saved) {
+            if (desc) Object.defineProperty(globalThis, key, desc)
+            else delete globalThis[key]
+        }
+    })
+    globalThis.window = {
+        addEventListener(type, fn) { if (type === 'message') listeners.add(fn) },
+        removeEventListener(type, fn) { listeners.delete(fn) },
+    }
+    globalThis.location = { href: origin + '/index.html', origin, search: '?package=/pkg/' }
+    globalThis.document = {
+        createElement() {
+            const frame = { contentWindow: {}, remove() { this.removed = true } }
+            frames.push(frame)
+            return frame
+        },
+    }
+    globalThis.setInterval = fn => { poll = fn }
+    globalThis.fetch = async url => {
+        const name = url.pathname.slice('/pkg/'.length)
+        const body = name === 'definition.json'
+            ? JSON.stringify({ passes: [{ program: 'one' }, { program: 'two' }] })
+            : ['glsl/one.glsl', 'wgsl/one.wgsl', 'wgsl/two.wgsl'].includes(name) ? 'shader' : null
+        return new Response(body, { status: body ? 200 : 404, headers: { ETag: String(version) } })
+    }
+    const accept = (index) => {
+        for (const fn of listeners) fn({ origin, source: frames[index].contentWindow,
+            data: { source: 'portable-viewer', type: 'accepted', revision: index + 1, backend: 'wgsl', func: 'fx' } })
+    }
+    startPortableHost()
+    await advance()
+    accept(0)
+    await advance()
+    version++
+    await poll()
+    await advance()
+    const manual = window.__portableSelectEffect('pkg', { url: '/pkg/' })
+    await advance()
+    const beforeAccept = frames.length
+    accept(1)
+    await advance()
+    accept(2)
+    await manual
+    assert.deepEqual(frames.map(f => new URL(f.src).searchParams.get('backend')), ['wgsl', 'wgsl', 'wgsl'])
+    assert.equal(beforeAccept, 2)
+    assert.equal(frames.length, 3)
+    assert.deepEqual(frames.map(f => Boolean(f.removed)), [true, true, false])
+})
+
 test('readPackage normalizes non-slash directory URLs and ignores traversal program/capability names', async () => {
     const fetched = []
     const defFile = ['definition', 'json'].join('.')
@@ -643,6 +724,7 @@ test('startPackageRealm skips invalid stepIndex, rejects detached file buffers, 
         const posted = []
         const setCalls = []
         let changeHandler = null
+        const subscriptions = new Map()
         let messageHandler = null
         const parent = { postMessage(msg) { posted.push(msg) } }
         const fakeWindow = {
@@ -666,8 +748,12 @@ test('startPackageRealm skips invalid stepIndex, rejects detached file buffers, 
             },
             ui: {
                 programState: {
-                    on(evt, fn) { if (evt === 'change') changeHandler = fn },
-                    off() {},
+                    on(evt, fn) {
+                        if (evt === 'change') changeHandler = fn
+                        subscriptions.set(evt, fn)
+                    },
+                    off(evt, fn) { if (subscriptions.get(evt) === fn) subscriptions.delete(evt) },
+                    getStepValues: () => ({ gain: 0.25, _skip: true }),
                     getStructure: () => structure,
                     batch(fn) { fn() },
                     setValue(stepKey, name, value) { setCalls.push({ stepKey, name, value }) },
@@ -688,7 +774,7 @@ test('startPackageRealm skips invalid stepIndex, rejects detached file buffers, 
         for (let i = 0; i < 40 && posted.length < 2; i++) {
             await new Promise(r => setTimeout(r, 5))
         }
-        return { posted, setCalls, changeHandler, dispose: () => fakeWindow.__portableRealm.dispose() }
+        return { posted, setCalls, changeHandler, subscriptions, dispose: () => fakeWindow.__portableRealm.dispose() }
     }
 
     try {
@@ -750,8 +836,18 @@ test('startPackageRealm skips invalid stepIndex, rejects detached file buffers, 
             const editMsgs = rSab.posted.filter(m => m.type === 'edit')
             assert.equal(editMsgs.length, 1)
             assert.equal(editMsgs[0].value, 0.75)
+            const batch = rSab.subscriptions.get('stepchange')
+            const reset = rSab.subscriptions.get('reset')
+            assert.equal(typeof batch, 'function')
+            assert.equal(typeof reset, 'function')
+            batch({ stepKey: 'step_1', values: { gain: 99 } })
+            batch({ stepKey: 'step_2', values: { gain: 0.8, _skip: true } })
+            reset({ stepKey: 'step_2' })
+            assert.deepEqual(rSab.posted.filter(m => m.type === 'edit').map(m => [m.name, m.value]),
+                [['gain', 0.75], ['gain', 0.8], ['gain', 0.25]])
         } finally {
             await rSab.dispose()
+            assert.equal(rSab.subscriptions.size, 0)
         }
 
         // 4. Inherited Object.prototype.globals must not allow unowned edit keys

@@ -2073,7 +2073,7 @@ render(o1)`
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
-                        consumerVolumeSize = value
+                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^x(?=\d)/, '') : value
                     }
 
                     // Skip _skip: false
@@ -2123,7 +2123,7 @@ render(o1)`
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
-                        consumerVolumeSize = value
+                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^x(?=\d)/, '') : value
                     }
 
                     // Skip _skip: false
@@ -2227,7 +2227,7 @@ render(o1)`
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
-                        consumerVolumeSize = value
+                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^x(?=\d)/, '') : value
                     }
 
                     // Skip _skip: false
@@ -5110,12 +5110,8 @@ render(o1)`
      * @private
      */
     _isAutomationValue(value) {
-        if (!isPlainRecord(value)) return false
         try {
-            if (ownProp(value, '_varRef')) return true
-            const ast = ownProp(value, '_ast')
-            const type = ownProp(value, 'type') || ownProp(ast, 'type')
-            return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
+            return isAutomationBound(value)
         } catch {
             return false
         }

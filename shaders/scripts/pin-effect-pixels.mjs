@@ -71,6 +71,8 @@ import { feedMidiInputs, matchesTargetEffectPass, midiNoteOnMessages, timelineTi
 import { readW25Waves, verifyAwaitingReplacement, verifyDependentAwaitingReplacement } from '../../scripts/lib/w25-waves.mjs'
 import { MIGRATION_ENTRIES, migrate } from '../src/lang/migration.js'
 import { baselineForGpu, compareFrame, pinCaseErrors, readbackOrder, withGpuBaseline } from './pin-baselines.mjs'
+import { packageEntries } from '../../scripts/package-portable.mjs'
+import { jsonForScript } from './corpus-page.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '..', '..')
@@ -122,6 +124,10 @@ function formatErr(error) {
 }
 
 export function resolveServedPath(root, relative) {
+    return resolveChild(root, relative, false)
+}
+
+function resolveChild(root, relative, directory) {
     if (typeof root !== 'string' || !root || root.includes('\0') || typeof relative !== 'string' || relative.includes('\0')) {
         return null
     }
@@ -147,7 +153,8 @@ export function resolveServedPath(root, relative) {
         return null
     }
     try {
-        if (!fs.statSync(real).isFile()) return null
+        const stat = fs.statSync(real)
+        if (directory ? !stat.isDirectory() : !stat.isFile()) return null
     } catch {
         return null
     }
@@ -211,14 +218,7 @@ export function bundleSources(base, bundles) {
 }
 
 // A package directory as [path, text] entries, for the page to load.
-function packageEntries(directory, prefix = '', entries = []) {
-    for (const item of fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        const name = prefix ? `${prefix}/${item.name}` : item.name
-        if (item.isDirectory()) packageEntries(path.join(directory, item.name), name, entries)
-        else entries.push([name, fs.readFileSync(path.join(directory, item.name), 'utf8')])
-    }
-    return entries
-}
+
 const EFFECT_RENAMES = new Map(
     MIGRATION_ENTRIES
         .filter((item) => (item.kind === 'renameEffect' || item.kind === 'mergeEffect') && item.from !== item.to)
@@ -349,12 +349,12 @@ export function prepareCase(file, name, casePath) {
             if (typeof id !== 'string' || !id.trim() || typeof directory !== 'string' || !directory.trim() || directory.includes('\0')) {
                 throw new Error('pin case portablePackages entries are { id, path }')
             }
-            const resolvedDir = path.resolve(repoRoot, directory)
-            const relDir = path.relative(repoRoot, resolvedDir)
-            if (!relDir || relDir === '..' || relDir.startsWith(`..${path.sep}`) || path.isAbsolute(relDir)) {
-                throw new Error('pin case portablePackages path must stay within repository')
-            }
-            portablePackages.push({ id, entries: packageEntries(resolvedDir) })
+            const resolvedDir = resolveChild(repoRoot, directory, true)
+            if (!resolvedDir) throw new Error('pin case portablePackages path must stay within repository')
+            const entries = packageEntries(resolvedDir).map(([name, filename]) => [
+                name, name.endsWith('.bin') ? [...fs.readFileSync(filename)] : fs.readFileSync(filename, 'utf8'),
+            ])
+            portablePackages.push({ id, entries })
         }
     }
     return { name, pinCase, timelinePlan, width, height, portablePackages }
@@ -379,40 +379,40 @@ async function renderBackend(browser, baseUrl, preferWebGPU, sources, prepared, 
 <link rel="icon" href="data:,">
 <canvas id="canvas" width="${width}" height="${height}"></canvas>
 <script type="module">
-import * as engine from '${engine.core}';
+import * as engine from ${jsonForScript(engine.core)};
 const { CanvasRenderer, loadPortablePackage } = engine;
 const renderer = new CanvasRenderer({
     canvas: document.getElementById('canvas'),
     width: ${width},
     height: ${height},
-    basePath: '${engine.basePath}',
-    ...(${JSON.stringify(engine.bundlePath)} ? { useBundles: true, bundlePath: ${JSON.stringify(engine.bundlePath)} } : {}),
+    basePath: ${jsonForScript(engine.basePath)},
+    ...(${jsonForScript(engine.bundlePath)} ? { useBundles: true, bundlePath: ${jsonForScript(engine.bundlePath)} } : {}),
     preferWebGPU: ${preferWebGPU}
 });
-const timeline = ${JSON.stringify(timelinePlan)};
+const timeline = ${jsonForScript(timelinePlan)};
 const frames = timeline ? timeline.frames : [0];
 const times = timeline ? timeline.times : [0];
-const textureInputs = ${JSON.stringify(pinCase.textureInputs || [])};
-const midiMessages = ${JSON.stringify(pinCase.midiMessages || [])};
+const textureInputs = ${jsonForScript(pinCase.textureInputs || [])};
+const midiMessages = ${jsonForScript(pinCase.midiMessages || [])};
 await renderer.loadManifest();
-const portablePackages = ${JSON.stringify(portablePackages)};
+const portablePackages = ${jsonForScript(portablePackages)};
 const encoder = new TextEncoder();
 for (const portable of portablePackages) {
-    const loaded = loadPortablePackage(new Map(portable.entries.map(([name, text]) => [name, encoder.encode(text)])));
+    const loaded = loadPortablePackage(new Map(portable.entries.map(([name, value]) => [name, Array.isArray(value) ? Uint8Array.from(value) : encoder.encode(value)])));
     if (loaded.diagnostics.length) throw new Error('Portable package ' + portable.id + ' is refused: ' + JSON.stringify(loaded.diagnostics));
-    await renderer.registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders });
+    await renderer.registerPortableEffect({ ...loaded.definition, shaders: loaded.shaders }, { files: loaded.files });
 }
 const packaged = new Set(portablePackages.map((portable) => portable.id));
-await renderer.loadEffects(${JSON.stringify(pinCase.effects)}.filter((id) => !packaged.has(id)));
+await renderer.loadEffects(${jsonForScript(pinCase.effects)}.filter((id) => !packaged.has(id)));
 if (timeline) renderer.setLoopDuration(timeline.loopSeconds);
-if (${JSON.stringify(pinCase.audio || null)} === 'ramps') {
+if (${jsonForScript(pinCase.audio || null)} === 'ramps') {
     const audio = renderer.setAudioState();
     audio.waveform.set(Float32Array.from({ length: 128 }, (_, i) => i / 127));
     audio.spectrum.set(Float32Array.from({ length: 128 }, (_, i) => (127 - i) / 127));
 }
 // Note activity goes through the engine's own MIDI state, as the recorder sends it.
 const midi = midiMessages.length ? renderer.setMidiState() : null;
-await renderer.compile(${JSON.stringify(pinCase.dsl)});
+await renderer.compile(${jsonForScript(pinCase.dsl)});
 renderer.stop();
 const matchesTargetEffectPass = ${matchesTargetEffectPass.toString()};
 function uploadTexture(texture) {
@@ -445,12 +445,12 @@ function applyInputs(frame) {
 // Each note goes in as a note-on message, as midiMessages do, so every
 // reader of the MIDI state sees it, as the recorder feeds it: one MIDI state
 // for every input, at the fixed time 0.
-(${feedMidiInputs.toString()})(renderer, ${JSON.stringify((pinCase.midiInputs || []).map((midiInput) => midiNoteOnMessages([midiInput])))});
+(${feedMidiInputs.toString()})(renderer, ${jsonForScript((pinCase.midiInputs || []).map((midiInput) => midiNoteOnMessages([midiInput])))});
 // A scene program renders asynchronously, so every render is awaited.
 await renderer.render(times[0]);
 applyInputs(frames[0]);
-for (const mesh of ${JSON.stringify(pinCase.meshInputs || [])}) {
-    const loaded = await renderer.loadOBJFromURL('${baseUrl}/' + mesh.path, mesh.mesh);
+for (const mesh of ${jsonForScript(pinCase.meshInputs || [])}) {
+    const loaded = await renderer.loadOBJFromURL(${jsonForScript(baseUrl + '/')} + mesh.path, mesh.mesh);
     if (!loaded.success || !loaded.vertexCount) throw new Error('Mesh fixture did not load: ' + mesh.path + ' ' + (loaded.error || ''));
 }
 for (let index = 1; index < frames.length; index++) {
@@ -460,8 +460,8 @@ for (let index = 1; index < frames.length; index++) {
 // The capture renders again at the last time, which on the fixed-step clock
 // runs no simulation step.
 const captureTime = times.at(-1);
-const settleMs = ${JSON.stringify(pinCase.settleMs || 0)};
-const surface = renderer.pipeline.surfaces.get(${JSON.stringify(pinCase.surface)});
+const settleMs = ${jsonForScript(pinCase.settleMs || 0)};
+const surface = renderer.pipeline.surfaces.get(${jsonForScript(pinCase.surface)});
 const candidates = [surface?.read, surface?.write].filter(Boolean);
 async function readBest() {
     await renderer.render(captureTime);

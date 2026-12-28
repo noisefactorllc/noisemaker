@@ -1171,9 +1171,10 @@ export function migratedLineOffset(raw1x, migrated2x) {
     }
     const rawLines = raw1x.split('\n')
     const migLines = migrated2x.split('\n')
+    const start = lex(migrated2x).find(token => token.type === 'SEARCH')?.line ?? 1
     let inserted = 0
-    for (let i = 1; i < migLines.length; i++) {
-        if (migLines[i] === rawLines[1]) break
+    for (let i = start; i < migLines.length; i++) {
+        if (migLines[i] === rawLines[start]) break
         if (/^(migration\s+\d+|camera\()/.test(migLines[i])) inserted++
         else break
     }

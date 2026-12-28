@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 
 import {
     checkPinBatch,
     classifyPinReplacement,
     parsePinCliArgs,
+    prepareCase,
 } from '../scripts/pin-effect-pixels.mjs'
 import {
     compareFrame,
@@ -16,7 +18,45 @@ import {
     parseCliArgs,
     pinPath,
     roundTripExcesses,
+    renderSurface,
 } from '../scripts/wide-gamut-corpus.mjs'
+
+test('pin cases retain binary package bytes and reject directories outside the project', () => {
+    const prepare = path => prepareCase({ cases: { 'synth/noise': {
+        effects: ['synth/noise'], resolution: [64, 64], surface: 'o0',
+        dsl: 'search synth\nnoise().write(o0)\nrender(o0)',
+        portablePackages: [{ id: 'user/card', path }],
+    } } }, 'synth/noise', 'cases.json')
+    const { portablePackages } = prepare('shaders/portable/examples/mesh-normal-card')
+    const entries = new Map(portablePackages[0].entries)
+    const bytes = readFileSync(new URL('../portable/examples/mesh-normal-card/assets/palette.bin', import.meta.url))
+    assert.deepEqual(entries.get('assets/palette.bin'), [...bytes])
+    assert.equal(typeof entries.get('definition.json'), 'string')
+    assert.throws(() => prepare('..'), /within repository/)
+})
+
+test('inline corpus data preserves shader text, URL punctuation and binary values', async () => {
+    const { jsonForScript } = await import('../scripts/corpus-page.mjs')
+    const value = { dsl: 'render(o0) // </script>', root: "https://example.test/a'b", bytes: [255, 128] }
+    const encoded = jsonForScript(value)
+    assert.ok(!encoded.includes('<'))
+    assert.deepEqual(JSON.parse(encoded), value)
+})
+
+test('corpus surfaces ignore comments and invalid render targets', () => {
+    assert.equal(renderSurface('render(o3) // render(o6)'), 'o3')
+    assert.equal(renderSurface('/* render(o5) */ render(o2) /* render(o1) */'), 'o2')
+    assert.equal(renderSurface('render(o99)'), 'o0')
+    assert.equal(renderSurface('render( o7 )'), 'o7')
+})
+
+test('framing offsets count inserted directives after a commented header', async () => {
+    const { migratedLineOffset } = await import('../scripts/framing-corpus.mjs')
+    const head = '// example\nsearch synth\n'
+    const body = 'noise().write(o0)\nrender(o0)'
+    assert.equal(migratedLineOffset(head + body, head + 'migration 5\ncamera()\n' + body), 2)
+    assert.equal(migratedLineOffset(head + body, head + body), 0)
+})
 
 test('pin-effect-pixels validates single-dash/blank CLI values, non-string argv, awaitingSet, and checkPinBatch args', async () => {
     assert.throws(() => parsePinCliArgs(['--case', '-x', '--check', 'b.json']), /--case: no value given/)

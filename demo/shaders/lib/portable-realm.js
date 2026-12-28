@@ -235,7 +235,23 @@ export function startPackageRealm(demo) {
         if (ownProp(step, 'effectKey') !== `user.${func}`) return
         post({ type: 'edit', revision, name: paramName, value: ownProp(change, 'value') })
     }
+    const onStepChange = change => {
+        if (disposed || !func) return
+        const stepKey = ownProp(change, 'stepKey')
+        const values = ownProp(change, 'values')
+        if (!stepKey || !isRecord(values)) return
+        for (const [paramName, value] of Object.entries(values)) {
+            if (Object.hasOwn(globals, paramName)) onStateChange({ stepKey, paramName, value })
+        }
+    }
+    const onReset = change => {
+        const stepKey = ownProp(change, 'stepKey')
+        if (disposed || !func || !stepKey || typeof ui.programState.getStepValues !== 'function') return
+        onStepChange({ stepKey, values: ui.programState.getStepValues(stepKey) })
+    }
     ui.programState.on('change', onStateChange)
+    ui.programState.on('stepchange', onStepChange)
+    ui.programState.on('reset', onReset)
 
     async function load({ revision: next, files, edits = {} }) {
         if (disposed) return
@@ -349,6 +365,8 @@ export function startPackageRealm(demo) {
             }
             if (typeof ui.programState.off === 'function') {
                 ui.programState.off('change', onStateChange)
+                ui.programState.off('stepchange', onStepChange)
+                ui.programState.off('reset', onReset)
             }
             try {
                 if (typeof renderer.stop === 'function') {

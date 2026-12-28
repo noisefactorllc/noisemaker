@@ -25,6 +25,21 @@ const SCHEMA_SCRIPT = path.join(REPO_ROOT, 'shaders/scripts/generate-portable-sc
 const TABLES_SCRIPT = path.join(REPO_ROOT, 'shaders/scripts/generate-portable-tables.mjs')
 const STRINGS_SCRIPT = path.join(REPO_ROOT, 'shaders/scripts/generate-effect-strings.mjs')
 
+test('portable schema constrains payload paths, shared paths and top-level metadata', () => {
+    const schema = JSON.parse(renderPortableSchema())
+    const asset = new RegExp(schema.$defs.pointAttributeEntry.properties.asset.pattern)
+    const include = new RegExp(schema.properties.includes.items.pattern)
+    for (const [pattern, base, leaf] of [[asset, 'assets', 'points.bin'], [include, 'shared', 'color.wgsl']]) {
+        assert.ok(pattern.test(`${base}/nested/${leaf}`))
+        for (const segment of ['.', '..', '', 'a\\b']) assert.ok(!pattern.test(`${base}/${segment}/${leaf}`))
+    }
+    for (const [key, rule] of Object.entries(schema.properties)) {
+        assert.ok(Object.keys(rule).length, key)
+    }
+    assert.equal(schema.properties.openCategories.items.type, 'string')
+    assert.equal(schema.properties.externalMesh.type, 'string')
+})
+
 test('generate-portable-schema rejects unknown CLI flags instead of overwriting schema', () => {
     assert.deepEqual(parseGeneratePortableSchemaArgs([]), { check: false })
     assert.deepEqual(parseGeneratePortableSchemaArgs(['--check']), { check: true })

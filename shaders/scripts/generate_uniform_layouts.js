@@ -77,7 +77,7 @@ export function parseUniformLayout(source) {
     // - varName = i32(uniforms.data[N].x);
     // - varName = uniforms.data[N].xyz > 0.5; (for booleans)
     // - varName = max(1, i32(uniforms.data[N].w)); (for clamped values)
-    const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*)?uniforms\.data\[\s*(\d+)[ui]?\s*\]\s*\.\s*([xyzw]+)/g
+    const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*(?:round\s*\(\s*)?)?uniforms\.data\[\s*(\d+)[ui]?\s*\]\s*\.\s*([xyzw]+)/g
 
     let match
     while ((match = swizzleRegex.exec(cleaned)) !== null) {

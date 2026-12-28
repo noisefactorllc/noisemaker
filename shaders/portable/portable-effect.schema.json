@@ -24,7 +24,9 @@
     "description": {
       "type": "string"
     },
-    "feature": {},
+    "feature": {
+      "type": "string"
+    },
     "tags": {
       "type": "array",
       "items": {
@@ -68,25 +70,74 @@
         "$ref": "#/$defs/texture"
       }
     },
-    "uniformLayout": {},
-    "uniformLayouts": {},
-    "openCategories": {},
+    "uniformLayout": {
+      "type": [
+        "object",
+        "array"
+      ]
+    },
+    "uniformLayouts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": [
+          "object",
+          "array"
+        ]
+      }
+    },
+    "openCategories": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "defaultProgram": {
       "type": "string"
     },
     "hidden": {
       "type": "boolean"
     },
-    "deprecatedBy": {},
-    "externalTexture": {},
-    "externalMesh": {},
-    "builtinMeshes": {},
+    "deprecatedBy": {
+      "type": "string"
+    },
+    "externalTexture": {
+      "type": "string"
+    },
+    "externalMesh": {
+      "type": "string"
+    },
+    "builtinMeshes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
     "outputTex": {
       "type": "string",
       "pattern": "\\S"
     },
-    "outputTex3d": {},
-    "outputGeo": {},
+    "outputTex3d": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "outputGeo": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "outputXyz": {
       "type": "string",
       "pattern": "\\S"
@@ -130,7 +181,7 @@
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^shared/.+\\.(?:glsl|wgsl)$"
+        "pattern": "^shared/(?:(?!\\.{1,2}/)[^/\\\\\\x00-\\x1f\\x7f]+/)*[^/\\\\\\x00-\\x1f\\x7f]+\\.(?:glsl|wgsl)$"
       }
     },
     "pointAttributeLayout": {
@@ -847,7 +898,7 @@
         },
         "asset": {
           "type": "string",
-          "pattern": "^assets/(?:[^/]+/)*[^/]+\\.bin$"
+          "pattern": "^assets/(?:(?!\\.{1,2}/)[^/\\\\\\x00-\\x1f\\x7f]+/)*[^/\\\\\\x00-\\x1f\\x7f]+\\.bin$"
         }
       },
       "additionalProperties": false,

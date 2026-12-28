@@ -957,7 +957,7 @@ export class ProgramState extends Emitter {
                         } else {
                             // Check if only _write nodes remain - if so, delete the plan
                             const hasNonWriteStep = plan.chain.some(step =>
-                                !(step.builtin && step.op === '_write')
+                                !(step.builtin && (step.op === '_write' || step.op === '_write3d'))
                             )
                             if (!hasNonWriteStep) {
                                 if (plan.write) {
@@ -1075,7 +1075,7 @@ export class ProgramState extends Emitter {
             // Handle special case: afterStepIndex = -1 means insert at beginning
             if (afterStepIndex < 0) {
                 targetPlanIndex = 0
-                targetChainIndex = -1  // Will insert at position 0
+                targetChainIndex = 0  // Keep the chain starter first.
             }
 
             const targetChain = compiled.plans[targetPlanIndex]?.chain
@@ -1108,7 +1108,7 @@ export class ProgramState extends Emitter {
 
             // Determine insert position (after target, before any _write)
             let insertPosition = targetChainIndex + 1
-            if (targetChain[targetChainIndex]?.builtin && targetChain[targetChainIndex]?.op === '_write') {
+            if (targetChain[targetChainIndex]?.builtin && (targetChain[targetChainIndex].op === '_write' || targetChain[targetChainIndex].op === '_write3d')) {
                 insertPosition = targetChainIndex
             }
 
@@ -1273,6 +1273,7 @@ export class ProgramState extends Emitter {
      */
     setRead3dVolume(stepIndex, volume) {
         this._read3dVolOverrides.set(stepIndex, volume)
+        this.emit('change', { type: 'routing', key: 'read3dVol', stepIndex, value: volume })
     }
 
     /**
@@ -1282,6 +1283,7 @@ export class ProgramState extends Emitter {
      */
     setRead3dGeometry(stepIndex, geometry) {
         this._read3dGeoOverrides.set(stepIndex, geometry)
+        this.emit('change', { type: 'routing', key: 'read3dGeo', stepIndex, value: geometry })
     }
 
     /**
@@ -1291,6 +1293,7 @@ export class ProgramState extends Emitter {
      */
     setWrite3dVolume(stepIndex, volume) {
         this._write3dVolOverrides.set(stepIndex, volume)
+        this.emit('change', { type: 'routing', key: 'write3dVol', stepIndex, value: volume })
     }
 
     /**
@@ -1300,6 +1303,7 @@ export class ProgramState extends Emitter {
      */
     setWrite3dGeometry(stepIndex, geometry) {
         this._write3dGeoOverrides.set(stepIndex, geometry)
+        this.emit('change', { type: 'routing', key: 'write3dGeo', stepIndex, value: geometry })
     }
 
     /**
@@ -1578,7 +1582,7 @@ export class ProgramState extends Emitter {
         // recreateTextures path covers it without needing a broadcast.)
         if (pipeline.setUniform) {
             for (const [stepKey, stepState] of this._stepStates) {
-                if (Object.hasOwn(stepState.values, 'stateSize')) {
+                if (Object.hasOwn(stepState.values, 'stateSize') && !isAutomationBound(stepState.values.stateSize)) {
                     const match = stepKey.match(/^step_(\d+)$/)
                     if (match) {
                         const stepIdx = parseInt(match[1], 10)

@@ -174,6 +174,10 @@ test('generate-stability-docs validates file, id/key, and optional limits/guideL
     )
 })
 
+test('uniform layout reads integer casts around rounded components', () => {
+    assert.deepEqual(parseUniformLayout('let n = i32(round(uniforms.data[2u].y));'), { n: { slot: 2, components: 'y' } })
+})
+
 test('uniform layout reads vec4f and typed decimal indices without losing swizzles', () => {
     const source = [
         'let color: vec4f = uniforms.data[2u];',
