@@ -1543,7 +1543,9 @@ export function parse(tokens, options = {}) {
                         throw parserError('P006', `Expected string value for subchain ${key} at line ${peek().line} col ${peek().col}`, peek())
                     }
                     const value = advance().lexeme
-                    collectComments(header)
+                    // If a line comment swallowed the close, report the
+                    // missing ')' at that comment, as before.
+                    if (afterComments(current)?.type !== 'EOF') collectComments(header)
                     if (!SUBCHAIN_KEYS.includes(key)) {
                         reportArgIssue('P008', `Unknown subchain argument '${key}' at line ${keyToken.line} col ${keyToken.col}. Valid keys: name, id. The value is discarded.`, keyToken)
                     } else if (Object.hasOwn(kwargs, key)) {
