@@ -226,6 +226,53 @@ test('binding layouts pack rectangular matrix columns and half vectors without o
     assert.strictEqual(view.getUint16(102, true), 0x4600)
 })
 
+test('packed names and swizzles use WGSL member offsets inside each slot', () => {
+    const b = backend()
+    const source = `struct Params {
+        first: f32, second: f32,
+        pair: vec2f, // (left, right)
+        vector: vec3f,
+        last: f32,
+    }
+    let uv = params.pair.xy;
+    let weight = params.vector.z;`
+    const values = { first: 1, second: 2, left: 3, right: 4, last: 8 }
+    const named = b.packUniformsWithLayout(values, b.parseNamedStructLayout(source))
+    assert.deepStrictEqual([...new Float32Array(named.buffer, 0, 8)], [1, 2, 3, 4, 0, 0, 0, 8])
+    const access = b.packUniformsWithLayout({ uv: [3, 4], weight: 7 }, b.parseParamsAccessLayout(source))
+    assert.deepStrictEqual([...new Float32Array(access.buffer, 0, 8)], [0, 0, 3, 4, 0, 0, 7, 0])
+})
+
+test('untyped numbers are floats even when their value is integral', () => {
+    const bytes = backend().packUniforms({ gain: 1, offset: -2, enabled: true })
+    const view = new DataView(bytes.buffer)
+    assert.strictEqual(view.getFloat32(0, true), 1)
+    assert.strictEqual(view.getFloat32(4, true), -2)
+    assert.strictEqual(view.getInt32(8, true), 1)
+})
+
+test('single uniforms keep integer vector bits and default a missing mat4 to identity', () => {
+    const b = backend()
+    b._singleUniformInt32 = new Int32Array(4)
+    b._singleUniformFloat32 = new Float32Array(4)
+    b.activeUniformBuffers = []
+    b.getBufferFromPool = size => ({ size })
+    const writes = []
+    b.queue = { writeBuffer(buf, off, data, start, length) { writes.push(data.slice(start, start + length)) } }
+    b.device = { createBindGroup: desc => desc }
+    b.createSingleUniformBuffer([-2, 3], 'vec2i')
+    const bindings = [
+        { group: 0, binding: 0, type: 'uniform', name: 'ids', typeDecl: 'vec3<u32>' },
+        { group: 0, binding: 1, type: 'uniform', name: 'view', typeDecl: 'mat4x4<f32>' }
+    ]
+    const uniforms = { ids: new Uint32Array([1, 0xffffffff, 3]) }
+    const group = b.createBindGroup({ uniforms }, { bindings, pipeline: { getBindGroupLayout: () => ({}) } }, {})
+    assert.deepStrictEqual([...new Int32Array(writes[0])], [-2, 3])
+    assert.deepStrictEqual([...new Uint32Array(writes[1])], [1, 0xffffffff, 3, 0])
+    assert.strictEqual(group.entries[1].resource.buffer.size, 64)
+    assert.deepStrictEqual([...new Float32Array(writes[2])], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+})
+
 test('packUniforms clears alignment gaps and unused words on reuse', () => {
     const b = backend()
     b.packUniforms({ old: [1.5, 2.5, 3.5, 4.5] })

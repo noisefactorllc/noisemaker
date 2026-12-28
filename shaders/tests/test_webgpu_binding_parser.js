@@ -788,7 +788,8 @@ fn f() { let value = params.pair.y; }`
             const layout = backend.parsePackedUniformLayout(source)
             if (layout?.length !== 3 || layout[0].name !== 'width' || layout[0].slot !== 0 ||
                 layout[1].name !== 'height' || layout[1].components !== 'y' ||
-                layout[2].name !== 'extra' || layout[2].slot !== 1) {
+                layout[2].name !== 'extra' || layout[2].slot !== (width === 4 ? 1 : 0) ||
+                layout[2].components !== (width === 2 ? 'z' : width === 3 ? 'w' : 'x')) {
                 throw new Error(`${type} named layout: ${JSON.stringify(layout)}`)
             }
 

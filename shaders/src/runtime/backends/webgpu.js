@@ -2648,7 +2648,7 @@ export class WebGPUBackend extends Backend {
      * doubt, since over-allocation is harmless but under-allocation causes
      * Dawn to reject the bind group.
      */
-    _computeWgslStructLayout(body, source = null, visiting = new Set()) {
+    _computeWgslStructLayout(body, source = null, visiting = new Set(), offsets = null) {
         // Strip comments so they don't interfere with field parsing.
         const cleaned = stripWgslComments(body)
 
@@ -2682,6 +2682,7 @@ export class WebGPUBackend extends Backend {
             const align = Math.max(member.align, natural.align)
             if (size === 0) continue
             offset = Math.ceil(offset / align) * align
+            offsets?.set(member.name, offset)
             offset += size
             if (align > maxAlign) maxAlign = align
         }
@@ -2691,6 +2692,12 @@ export class WebGPUBackend extends Backend {
 
     computeWgslStructSize(body, source = null, visiting = new Set()) {
         return this._computeWgslStructLayout(body, source, visiting).size
+    }
+
+    _wgslFieldOffsets(body, source) {
+        const offsets = new Map()
+        this._computeWgslStructLayout(body, source, new Set(), offsets)
+        return offsets
     }
 
     /**
@@ -2963,7 +2970,7 @@ export class WebGPUBackend extends Backend {
         let structMatch
         while ((structMatch = structRegex.exec(source)) !== null) {
             const structBody = structMatch[2]
-            let slot = 0
+            const offsets = this._wgslFieldOffsets(structBody, source)
 
             // Parse each field in the struct
             // Pattern: fieldName : type, // (name1, name2, name3, name4)
@@ -2976,7 +2983,10 @@ export class WebGPUBackend extends Backend {
                 const fieldType = fieldMatch[2]
                 const commentNames = fieldMatch[3]
 
-                // Determine field size in vec4 slots
+                const offset = offsets.get(fieldName)
+                if (offset === undefined || offset % 4 !== 0) continue
+                const slot = Math.floor(offset / 16)
+                const lane = (offset % 16) / 4
                 let numComponents = 4 // Default to vec4
                 if (fieldType === 'f32' || fieldType === 'i32' || fieldType === 'u32') {
                     numComponents = 1
@@ -3000,7 +3010,7 @@ export class WebGPUBackend extends Backend {
                             layout.push({
                                 name,
                                 slot,
-                                components: componentNames[i]
+                                components: componentNames[lane + i]
                             })
                         }
                     }
@@ -3011,13 +3021,10 @@ export class WebGPUBackend extends Backend {
                         layout.push({
                             name: fieldName,
                             slot,
-                            components: 'x'
+                            components: componentNames[lane]
                         })
                     }
                 }
-
-                // Advance slot counter (each vec4 is one slot, smaller types also take one slot due to WGSL padding)
-                slot++
             }
         }
 
@@ -3038,9 +3045,6 @@ export class WebGPUBackend extends Backend {
     parseParamsAccessLayout(source) {
         source = this.stripWGSLComments(source)
         const layout = []
-        const fieldSlots = new Map() // Map field name to slot index
-
-        // First, parse the struct to get field order
         const structRegex = /struct\s+\w*(?:Params|Uniforms|Config|Settings)\s*\{([^}]+)\}/gi
         const structMatch = structRegex.exec(source)
 
@@ -3048,15 +3052,7 @@ export class WebGPUBackend extends Backend {
             return null
         }
 
-        const structBody = structMatch[1]
-        const fieldOrderRegex = /(\w+)\s*:\s*(?:vec[234](?:[fiu]|<\s*[fiu]32\s*>)|f32|i32|u32|array<[^>]+>)/gi
-
-        let slot = 0
-        let fieldMatch
-        while ((fieldMatch = fieldOrderRegex.exec(structBody)) !== null) {
-            fieldSlots.set(fieldMatch[1], slot)
-            slot++
-        }
+        const offsets = this._wgslFieldOffsets(structMatch[1], source)
 
         // Now parse access patterns: let varName = params.fieldName.component;
         // or: varName = params.fieldName.component;
@@ -3066,16 +3062,11 @@ export class WebGPUBackend extends Backend {
         while ((accessMatch = accessRegex.exec(source)) !== null) {
             const varName = accessMatch[1]
             const fieldName = accessMatch[2]
-            const components = accessMatch[3]
-
-            const fieldSlot = fieldSlots.get(fieldName)
-            if (fieldSlot !== undefined) {
-                layout.push({
-                    name: varName,
-                    slot: fieldSlot,
-                    components
-                })
-            }
+            const offset = offsets.get(fieldName)
+            if (offset === undefined || offset % 4 !== 0) continue
+            const lane = (offset % 16) / 4
+            const components = accessMatch[3].replace(/[xyzw]/g, c => 'xyzw'[lane + 'xyzw'.indexOf(c)])
+            layout.push({ name: varName, slot: Math.floor(offset / 16), components })
         }
 
         // Sort by slot, then by component offset
@@ -4339,7 +4330,7 @@ export class WebGPUBackend extends Backend {
                     // Handle missing, null, or invalid values by providing sensible defaults
                     if (value === undefined || value === null ||
                         (typeof value !== 'number' && typeof value !== 'boolean' &&
-                         !Array.isArray(value) && !(value instanceof Float32Array))) {
+                         !this._isUniformArray(value))) {
                         // Provide sensible defaults based on type
                         if (binding.typeDecl === 'i32' || binding.typeDecl === 'u32') {
                             value = 0
@@ -4369,6 +4360,8 @@ export class WebGPUBackend extends Backend {
                             // mat3x3<f32>: identity is the neutral transform default, and
                             // yields a correct 48-byte buffer instead of a 4-byte scalar.
                             value = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+                        } else if (binding.typeDecl.startsWith('mat4x4')) {
+                            value = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
                         } else {
                             value = 0 // Default for f32 and others
                         }
@@ -4495,25 +4488,17 @@ export class WebGPUBackend extends Backend {
                 data = this._singleUniformFloat32
                 byteLength = 4
             }
-        } else if (Array.isArray(value) || value instanceof Float32Array) {
-            // Reuse pre-allocated float32 array for vectors
-            const arr = this._singleUniformFloat32
-            if (value.length === 2) {
-                arr[0] = safeUniformFloat(value[0])
-                arr[1] = safeUniformFloat(value[1])
-                byteLength = 8
-            } else if (value.length === 3) {
-                arr[0] = safeUniformFloat(value[0])
-                arr[1] = safeUniformFloat(value[1])
-                arr[2] = safeUniformFloat(value[2])
-                arr[3] = 0  // Pad vec3 to vec4
-                byteLength = 16
-            } else if (value.length === 4) {
-                arr[0] = safeUniformFloat(value[0])
-                arr[1] = safeUniformFloat(value[1])
-                arr[2] = safeUniformFloat(value[2])
-                arr[3] = safeUniformFloat(value[3])
-                byteLength = 16
+        } else if (this._isUniformArray(value)) {
+            if (value.length >= 2 && value.length <= 4) {
+                const kind = typeof typeDecl === 'string' && wgslPrimitive(typeDecl.replace(/\s+/g, ''))?.kind
+                const integer = kind === 'i32s' || kind === 'u32s'
+                data = integer ? this._singleUniformInt32 : this._singleUniformFloat32
+                for (let i = 0; i < value.length; i++) {
+                    const component = safeUniformFloat(value[i])
+                    data[i] = integer ? Math.round(component) : component
+                }
+                if (value.length === 3) data[3] = 0
+                byteLength = value.length === 2 ? 8 : 16
             } else if (value.length === 9) {
                 // mat3x3<f32>: 3 columns, each padded to vec4 (16 bytes) = 48 bytes total.
                 // Reuse the pre-allocated buffer to honor this function's no-per-frame-alloc contract.
@@ -4554,7 +4539,6 @@ export class WebGPUBackend extends Backend {
                     byteLength = data.byteLength
                 }
             }
-            if (!data) data = arr
         }
 
         if (!data) return null
@@ -5039,13 +5023,8 @@ export class WebGPUBackend extends Backend {
                 view.setInt32(offset, value ? 1 : 0, true)
                 offset += 4
             } else if (typeof value === 'number') {
-                // Determine if int or float based on whether it's an integer
                 offset = alignTo(offset, 4)
-                if (Number.isInteger(value) && name !== 'time' && name !== 'deltaTime' && name !== 'aspect') {
-                    view.setInt32(offset, value, true)
-                } else {
-                    view.setFloat32(offset, value, true)
-                }
+                view.setFloat32(offset, value, true)
                 offset += 4
             } else if (Array.isArray(value)) {
                 // Handle vectors
