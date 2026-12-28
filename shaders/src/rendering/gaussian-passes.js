@@ -58,12 +58,15 @@ function loadsPreviousRows(name, camera) {
     return name === 'over' || camera?.firstRow[0] > 0
 }
 
-function assertPassIO(table, name, inputs, outputs, maxOutputs) {
+function assertPassIO(table, name, inputs, outputs, camera, maxOutputs) {
     if (typeof name !== 'string' || !Object.hasOwn(table, name)) {
         throw new RangeError(`Unknown Gaussian pass: ${formatValue(name)}`)
     }
     if (!Array.isArray(inputs)) {
         throw new TypeError(`Gaussian pass '${name}' requires an inputs array`)
+    }
+    if (camera && inputs.length === 0) {
+        throw new RangeError(`Gaussian pass '${name}' requires a non-empty inputs array for the camera viewport`)
     }
     for (let i = 0; i < inputs.length; i++) {
         if (!Object.hasOwn(inputs, i) || !inputs[i] || typeof inputs[i] !== 'object' || Array.isArray(inputs[i])) {
@@ -112,7 +115,7 @@ export function createGaussianGL(backend) {
         throw error
     }
     function draw(name, inputs, outputs, camera) {
-        const pass = assertPassIO(programs, name, inputs, outputs, 2)
+        const pass = assertPassIO(programs, name, inputs, outputs, camera, 2)
         gl.useProgram(pass.program)
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo)
         const { width, height } = outputs[0]
@@ -244,7 +247,7 @@ export function createGaussianGPU(backend) {
         // Scene lighting and depth are still in the open frame's command encoder.
         const encoder = backend.commandEncoder ?? device.createCommandEncoder({ label: 'Gaussian projection' })
         const output = render((name, inputs, outputs, camera, buffer) => {
-            const { pipeline, layout } = assertPassIO(pipelines, name, inputs, outputs)
+            const { pipeline, layout } = assertPassIO(pipelines, name, inputs, outputs, camera)
             const entries = inputs.map((input, binding) => ({ binding, resource: input.renderView }))
             if (camera) {
                 const { offset, bytes } = camera

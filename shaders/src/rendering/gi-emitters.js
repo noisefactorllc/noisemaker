@@ -11,7 +11,7 @@
  * stands inside, so it is not an area light.
  */
 
-import { composeWorldMatrix, normalizeCullMode } from './mesh-instancing.js'
+import { composeWorldMatrix, instanceRecordAt, normalizeCullMode } from './mesh-instancing.js'
 import { mat4 } from '../scene/linalg.js'
 
 /** The most area lights in one scene. The cost of each lighting pass grows with them. */
@@ -252,7 +252,7 @@ export class EmitterSet {
         continue
       }
       for (let k = 0; k < node.instances.length && !this.overflow; k++) {
-        const record = node.instances[k]
+        const record = instanceRecordAt(node.instances, k, node.id)
         if (!this._glows(material, own(record, 'emission') ?? material.emission) || !this._shapeOf(node)) continue
         composeWorldMatrix(this._world, node.getWorldMatrix(), record, node.id, record.indexPath ?? [k])
         this._add(node, k, this._world, material, record, origin)

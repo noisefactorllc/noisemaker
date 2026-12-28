@@ -13,7 +13,7 @@
  */
 
 import { mat4 } from '../scene/linalg.js'
-import { composeWorldMatrix, DEFAULT_COLOR, instanceRecordAt } from './mesh-instancing.js'
+import { composeWorldMatrix, DEFAULT_COLOR, instanceRecordAt, readBoundedScalar, readFiniteVec } from './mesh-instancing.js'
 import { rayShapeOf } from './ray-shapes.js'
 
 /** Most meshes and copies of a scene with world light. */
@@ -186,10 +186,12 @@ export class WorldBodies {
       const lights = emitters !== null ? emitters.copies(node) : undefined
       for (let k = 0; k < node.instances.length; k++) {
         const record = instanceRecordAt(node.instances, k, node.id)
-        composeWorldMatrix(this._world, matrix, record, node.id, record.indexPath ?? [k])
+        const indexPath = record.indexPath ?? [k]
+        composeWorldMatrix(this._world, matrix, record, node.id, indexPath)
         // A copy without a value of its own has that of its mesh. With null it has no texture.
         const surface = material ? own(record, 'albedoSurface') : undefined
-        this._add(material, record, surface === undefined ? mean : surface ? meanOf(surface) : -1, Boolean(lights?.[k]))
+        this._add(material, record, surface === undefined ? mean : surface ? meanOf(surface) : -1,
+          Boolean(lights?.[k]), node.id, indexPath)
       }
     }
     if (!materialOf) return this
@@ -201,7 +203,7 @@ export class WorldBodies {
     return this
   }
 
-  _add(material, record, mean, areaLight) {
+  _add(material, record, mean, areaLight, nodeId, indexPath) {
     if (this.count === MAX_WORLD_BODIES) {
       const error = new RangeError(`gi() with world light takes at most ${MAX_WORLD_BODIES} meshes and copies`)
       error.code = 'ERR_SCENE_WORLD_LIMIT'
@@ -229,10 +231,13 @@ export class WorldBodies {
     table[at + 12] = kind
     for (let k = 0; k < 3; k++) table[at + 13 + k] = measures[k]
     if (material) {
-      const color = (record && own(record, 'baseColor')) ?? own(material, 'baseColor') ?? DEFAULT_COLOR
+      const color = readFiniteVec(record && own(record, 'baseColor'), 3,
+        own(material, 'baseColor') ?? DEFAULT_COLOR, 'baseColor', nodeId, indexPath)
       for (let k = 0; k < 3; k++) table[at + 16 + k] = color[k]
-      table[at + 19] = (record && own(record, 'metallic')) ?? own(material, 'metallic') ?? 0
-      const emission = (record && own(record, 'emission')) ?? own(material, 'emission') ?? 0
+      table[at + 19] = readBoundedScalar(record && own(record, 'metallic'),
+        own(material, 'metallic') ?? 0, 0, 1, 'metallic', nodeId, indexPath)
+      const emission = readBoundedScalar(record && own(record, 'emission'),
+        own(material, 'emission') ?? 0, 0, Infinity, 'emission', nodeId, indexPath)
       table[at + 20] = areaLight ? -emission : emission
       table[at + 21] = mean
     }

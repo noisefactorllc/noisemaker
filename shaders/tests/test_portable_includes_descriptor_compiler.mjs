@@ -39,6 +39,25 @@ test('includes helpers handle Symbol, null-prototype, and non-string map keys wi
     assert.match(digest, /^[0-9a-f]{64}$/)
 })
 
+test('descriptor comparisons distinguish non-finite numbers and opaque collections', () => {
+    const set = new Set()
+    assert.equal(sameDescriptor({ v: set }, { v: set }), true)
+    assert.equal(sameDescriptor({ v: NaN }, { v: NaN }), true)
+    for (const [a, b] of [[NaN, null], [Infinity, -Infinity], [set, {}], [new Map(), {}], [set, new Map()]]) {
+        assert.equal(sameDescriptor({ v: a }, { v: b }), false)
+    }
+})
+
+test('declaration options, bindings and role maps report malformed values at their own path', () => {
+    const desc = { id: 'acme/demo', version: 1 }
+    for (const [key, value] of [['options', 5], ['bindings', null], ['bindings.parameters', []], ['options', new Map()]]) {
+        const field = key === 'bindings.parameters' ? { bindings: { parameters: value } } : { [key]: value }
+        const result = checkCapabilityDeclarations({ capabilities: [{ ...desc, ...field }] }, [desc])
+        assert.equal(result.complete, false)
+        assert.deepEqual(result.diagnostics.map(d => [d.code, d.path]), [['invalid-value', 'capabilities.0.' + key]])
+    }
+})
+
 test('descriptor helpers safely format Symbol/null-prototype values and distinguish Symbols in sameDescriptor', () => {
     const symRead = normalizeCapabilityDescriptors([{}], Symbol('caps'))
     assert.ok(symRead.diagnostics.length > 0)

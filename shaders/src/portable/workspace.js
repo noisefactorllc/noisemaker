@@ -190,7 +190,7 @@ function validateEngine(engine, label = 'workspace.engine') {
 
 function safeFilePath(path, label) {
     const normalized = normalizePackagePath(path)
-    fail(normalized !== null && normalized === path.normalize('NFC')
+    fail(normalized !== null && normalized === path
         && path.split('/').every(part => !['__proto__', 'prototype', 'constructor'].includes(part)),
     `${label} has an unsafe path`)
     return normalized

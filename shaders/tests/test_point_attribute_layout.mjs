@@ -775,6 +775,21 @@ test('expectedPointAttributePayloadBytes formats Symbol, null-prototype, and thr
     }
 })
 
+test('payload validation reports invalid dimensions and formats through layout diagnostics', () => {
+    const assets = new Map([['points', new Uint8Array(4)]])
+    for (const [width, height, format, code] of [
+        [0, 1, 'rgba8', 'invalid-value'],
+        [Number.MAX_SAFE_INTEGER, 2, 'rgba8', 'invalid-value'],
+        [1, 1, 'unknown', 'invalid-attribute-format'],
+    ]) {
+        const attributes = [{ asset: 'points', name: 'xyz', format }]
+        const result = validatePackagePointAttributePayloads({ width, height, attributes }, assets)
+        assert.equal(result.length, 1)
+        assert.equal(result[0].code, code)
+        assert.ok(result[0].path.startsWith('pointAttributeLayout'))
+    }
+})
+
 test('GAP-802: validatePackagePointAttributePayloads and checkPointAttributeLayoutCompatibility require own option properties', () => {
     const inh = Object.create({ requireAllPayloads: true, basePath: 'evilBase', requireMatchingDimensions: true })
     assert.deepEqual(

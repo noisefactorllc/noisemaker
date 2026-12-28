@@ -431,7 +431,7 @@ export function validateSceneInstancingBudget(spec) {
   }
 }
 
-function readFiniteVec(value, length, fallback, field, nodeId, indexPath) {
+export function readFiniteVec(value, length, fallback, field, nodeId, indexPath) {
   if (value === undefined || value === null) return fallback
   if (!Array.isArray(value) && !(value instanceof Float32Array) && !(value instanceof Float64Array)) {
     throw new SceneInstancingError(
@@ -461,7 +461,7 @@ function readFiniteVec(value, length, fallback, field, nodeId, indexPath) {
   return value
 }
 
-function readBoundedScalar(value, fallback, min, max, field, nodeId, indexPath) {
+export function readBoundedScalar(value, fallback, min, max, field, nodeId, indexPath) {
   if (value === undefined || value === null) return fallback
   if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
     throw new SceneInstancingError(

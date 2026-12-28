@@ -119,6 +119,12 @@ async function zip(entries, options = {}) {
     return out
 }
 
+test('failed package loads return a null include digest map', () => {
+    const result = loadPortablePackage({}, { backend: 'unknown' })
+    assert.equal(result.diagnostics[0].code, 'unsupported-backend')
+    assert.equal(result.includeDigests, null)
+})
+
 test('package limits reject oversized declarations before inflation', async t => {
     // Only the central directory declares large sizes. No large payload is created.
     const bytes = await zip(['a', 'b'].map(name => ({ name, size: 1024 ** 3 })))

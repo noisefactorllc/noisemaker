@@ -250,6 +250,8 @@ export class ShadowRenderer {
         albedoFallbackTexture: 'scene_albedo_fallback',
         outputs: slot.outputs,
         passId: slot.passId,
+        // The depth fragment shader does not clip the coverage skirt.
+        planeCoverage: false,
         // Both sides of a face block the light.
         cullMode: 'none',
         leaveOut: view.idle,

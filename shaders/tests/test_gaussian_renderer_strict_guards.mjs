@@ -120,6 +120,9 @@ test('GaussianRenderer.render and renderScene validate disposed state, options, 
         getViewMatrix: () => mat4.create(),
         getProjectionMatrix: () => mat4.create(),
     }
+    for (const near of [0, -1]) {
+        assert.throws(() => renderer.renderScene({ ...okSceneCam, near }, 64, 64), /camera\.near/)
+    }
 
     for (const [w, h] of [[0, 64], [64, 0], [-64, 64], [NaN, 64], [64, 1.5]]) {
         assert.throws(

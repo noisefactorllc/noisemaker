@@ -206,10 +206,10 @@ export class GaussianRenderer {
             typeof camera.getProjectionMatrix !== 'function') {
             throw new TypeError('GaussianRenderer.renderScene requires a camera with getViewMatrix() and getProjectionMatrix()')
         }
-        if (typeof camera.near !== 'number' || !Number.isFinite(camera.near) ||
+        if (typeof camera.near !== 'number' || !Number.isFinite(camera.near) || camera.near <= 0 ||
             typeof camera.far !== 'number' || !Number.isFinite(camera.far) ||
             !(camera.far > camera.near)) {
-            throw new RangeError('GaussianRenderer.renderScene requires finite camera.near < camera.far')
+            throw new RangeError('GaussianRenderer.renderScene requires finite 0 < camera.near < camera.far')
         }
         if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
             throw new RangeError('Invalid Gaussian view dimensions')

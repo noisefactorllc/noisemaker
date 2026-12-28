@@ -241,7 +241,7 @@ export function loadPortablePackage(files, options = {}) {
     const requireMatchingPointDimensions = rawRequireMatchingPointDimensions === undefined ? false : rawRequireMatchingPointDimensions
     const failed = (diagnostics, profile = null) => ({
         profile, definition: null, shaders: null, assets: null, help: null, files: null,
-        capabilities: null, capabilityDescriptors: null, pointAttributeLayout: null, diagnostics,
+        capabilities: null, capabilityDescriptors: null, pointAttributeLayout: null, includeDigests: null, diagnostics,
     })
     if (backend !== undefined && (typeof backend !== 'string' || !Object.hasOwn(BACKEND_LANGUAGE, backend))) {
         return failed([diagnostic('unsupported-backend', '', `backend must be ${Object.keys(BACKEND_LANGUAGE).join(' or ')}`)])

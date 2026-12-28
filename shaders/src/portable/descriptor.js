@@ -61,6 +61,12 @@ function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function isPlainRecord(value) {
+    if (!isRecord(value)) return false
+    const prototype = Object.getPrototypeOf(value)
+    return prototype === Object.prototype || prototype === null
+}
+
 function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
@@ -166,9 +172,8 @@ function heightOf(value, state) {
 }
 
 function readObject(value, path, diagnostics, state, depth) {
-    const prototype = Object.getPrototypeOf(value)
     const array = Array.isArray(value)
-    if (!array && prototype !== Object.prototype && prototype !== null) {
+    if (!array && !isPlainRecord(value)) {
         diagnostics.push(diagnostic('invalid-value', path, `${path || 'the descriptor'} is not a plain object`))
         return undefined
     }
@@ -227,33 +232,35 @@ function readObject(value, path, diagnostics, state, depth) {
 
 // A value's JSON form with object keys in sorted order, so that two values
 // compare equal whatever order their keys were written in.
-function canonical(value, active = new Map(), symbols = new Map()) {
+function canonical(value, active = new Map(), identities = new Map()) {
     if (Array.isArray(value)) {
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
             const parts = []
             for (let i = 0; i < value.length; i++) {
-                parts.push(Object.hasOwn(value, i) ? canonical(value[i], active, symbols) : '<hole>')
+                parts.push(Object.hasOwn(value, i) ? canonical(value[i], active, identities) : '<hole>')
             }
             return `[${parts.join(',')}]`
         } finally {
             active.delete(value)
         }
     }
-    if (isRecord(value)) {
+    if (isPlainRecord(value)) {
         if (active.has(value)) return `<Circular:${active.get(value)}>`
         active.set(value, active.size)
         try {
-            return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key], active, symbols)}`).join(',')}}`
+            return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key], active, identities)}`).join(',')}}`
         } finally {
             active.delete(value)
         }
     }
     if (typeof value === 'bigint') return `<BigInt:${value.toString()}>`
-    if (typeof value === 'symbol') {
-        if (!symbols.has(value)) symbols.set(value, symbols.size)
-        return `<Symbol:${symbols.get(value)}:${value.toString()}>`
+    if (typeof value === 'number' && !Number.isFinite(value)) return `<Number:${value}>`
+    if (typeof value === 'symbol' || isRecord(value)) {
+        // Collections have no JSON representation. Only the same object matches.
+        if (!identities.has(value)) identities.set(value, identities.size)
+        return `<Identity:${identities.get(value)}>`
     }
     try {
         const json = JSON.stringify(value)
@@ -512,8 +519,8 @@ export function normalizeCapabilityDescriptor(raw) {
  * @returns {boolean}
  */
 export function sameDescriptor(a, b) {
-    const symbols = new Map()
-    return canonical(a, new Map(), symbols) === canonical(b, new Map(), symbols)
+    const identities = new Map()
+    return canonical(a, new Map(), identities) === canonical(b, new Map(), identities)
 }
 
 /**
@@ -623,17 +630,19 @@ function checkOptionObject(value, properties, path, diagnostics, active = new Se
     }
 }
 
+function declarationRecord(value, path, diagnostics) {
+    if (isPlainRecord(value)) return value
+    if (value !== undefined) diagnostics.push(diagnostic('invalid-value', path, `${path} must be an object`))
+    return {}
+}
+
 function checkBindings(declaration, descriptor, globals, path, diagnostics) {
-    const declBindings = Object.hasOwn(declaration, 'bindings') && isRecord(declaration.bindings)
-        ? declaration.bindings
-        : null
+    const declBindings = declarationRecord(ownProp(declaration, 'bindings'), `${path}.bindings`, diagnostics)
     const descBindings = ownProp(descriptor, 'bindings')
     for (const kind of BINDING_KINDS) {
         const rawSlots = ownProp(descBindings, kind)
         const slots = isRecord(rawSlots) ? rawSlots : {}
-        const bound = declBindings && Object.hasOwn(declBindings, kind) && isRecord(declBindings[kind])
-            ? declBindings[kind]
-            : {}
+        const bound = declarationRecord(ownProp(declBindings, kind), `${path}.bindings.${kind}`, diagnostics)
         for (const [role, name] of Object.entries(bound)) {
             const rolePath = `${path}.bindings.${kind}.${role}`
             if (!Object.hasOwn(slots, role)) {
@@ -702,9 +711,7 @@ export function checkCapabilityDeclarations(definition, descriptors = [], pathOf
             }
             continue
         }
-        const declOptions = Object.hasOwn(declaration, 'options') && isRecord(declaration.options)
-            ? declaration.options
-            : {}
+        const declOptions = declarationRecord(ownProp(declaration, 'options'), `${path}.options`, diagnostics)
         const matchOptions = ownProp(match, 'options')
         checkOptionObject(declOptions, isRecord(matchOptions) ? matchOptions : {}, `${path}.options`, diagnostics)
         checkBindings(declaration, match, ownGlobals, path, diagnostics)

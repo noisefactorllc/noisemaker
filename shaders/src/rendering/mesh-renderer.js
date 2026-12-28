@@ -62,10 +62,11 @@ const SINGULAR_WARNED = new WeakSet()
 // endpoints can move the edge across sample centers far from the tile seam.
 // Apply the same edge rule to the full view and every tile, including
 // uncut planes. Hardware tie-breaking varies across rasterizers.
-function setPlaneCoverage(state, node, camera, width, height) {
+function setPlaneCoverage(state, node, camera, width, height, enabled) {
   const u = state.uniforms
   u.u_planeEdges = NO_PLANE_EDGES
   u.u_planeBounds = NO_PLANE_EDGES
+  if (!enabled) return
   const tile = camera.tile
   if (camera.projection !== 'orthographic' || node.meshType !== 'plane') return
 
@@ -604,12 +605,14 @@ export class MeshRenderer {
    * @param {EmitterSet|null} [opts.emitters] - The area lights of gi(). Their
    *   emission is written below 0, which only the lighting pass of gi() reads.
    * @param {Set<object>} [opts.leaveOut] - Single meshes that this view does not draw
+   * @param {boolean} [opts.planeCoverage] - Expand planes only for shaders that clip their edges.
    * @param {number} [opts.frame] - The frame that this view belongs to. Its views
    *   share one plan of the copies: they pack the same rows in the same order.
    */
   buildMeshPasses(meshNodes, materials, camera, width, height, opts = {}) {
     const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
     const passId = ownProp(safeOpts, 'passId') ?? SCENE_GBUFFER_PASS_ID
+    const planeCoverage = ownProp(safeOpts, 'planeCoverage') !== false
     // Reused across frames. The caller consumes the list before asking for the
     // same variant again — each executePass runs synchronously inside the
     // frame's own loop — so refilling it in place is safe.
@@ -729,7 +732,7 @@ export class MeshRenderer {
         uniforms.u_clipPlane = clipPlane
         uniforms.u_clipEnabled = clipEnabled
         uniforms.u_meshTexWidth = handle.texWidth
-        setPlaneCoverage(state, node, camera, width, height)
+        setPlaneCoverage(state, node, camera, width, height, planeCoverage)
 
         passes.push(pass)
       }
@@ -851,7 +854,7 @@ export class MeshRenderer {
       uniforms.u_clipPlane = clipPlane
       uniforms.u_clipEnabled = clipEnabled
       uniforms.u_meshTexWidth = handle.texWidth
-      setPlaneCoverage(state, node, camera, width, height)
+      setPlaneCoverage(state, node, camera, width, height, planeCoverage)
 
       passes.push(pass)
     }

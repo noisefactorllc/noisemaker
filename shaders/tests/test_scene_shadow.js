@@ -7,6 +7,7 @@ import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { CasterBoxes, SHADOW_MAP_SIZE, ShadowView } from '../src/rendering/shadow-fit.js'
+import { ShadowRenderer } from '../src/rendering/shadow-renderer.js'
 import { shadowDepthShader } from '../src/rendering/shadow-shaders.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from '../src/rendering/volume-shaders.js'
 import { computeProgramOverlap } from '../src/runtime/tiling.js'
@@ -106,6 +107,27 @@ function fits(children, time = 0) {
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const plane = (id, size, rest = '') => `mesh("plane", id: "${id}", width: ${size}, height: ${size}${rest})`
 const GROUP = 'mesh("sphere", id: "ball", radius: 0.7, pos: [-1.2, 0.7, 0.4]), mesh("box", id: "crate", size: [1, 1.4, 1], pos: [0.7, 0.7, -0.5], rot: [0, 25, 0])'
+
+test('the depth pass draws a grazing plane with its original model matrix', () => {
+    const tree = SceneTree.fromIR(ir('light(shadow: true, dir: [0, -1, 0]), ' +
+        plane('sheet', 2, ', rot: [89.99, 0, 0]') + ', ' + BOX))
+    const nodes = tree.getMeshNodes()
+    const sheet = nodes.find(node => node.meshType === 'plane')
+    const model = Array.from(sheet.getWorldMatrix())
+    const drawn = []
+    const backend = {
+        createTexture() {}, uploadMeshData() {},
+        executePasses(passes) { drawn.push(...passes) }
+    }
+    const meshRenderer = new MeshRenderer(backend, 'glsl')
+    const shadows = new ShadowRenderer(backend, 'glsl')
+    shadows.prepare(tree.lights, nodes, [], meshRenderer)
+    shadows.draw({ frameIndex: 1 }, { meshRenderer, volumeRenderer: { buildVolumePasses: () => [] } },
+        nodes, [], tree.materials, null, 1)
+    assert.ok(drawn.some(pass => pass.uniforms.u_modelMatrix[9] !== 0))
+    const pass = drawn.find(p => p.uniforms.u_modelMatrix[9] !== 0)
+    assert.deepEqual(Array.from(pass.uniforms.u_modelMatrix), model)
+})
 
 test('shadow fits retain distant copies through growth and clear the previous frame', () => {
     const boxes = new CasterBoxes()

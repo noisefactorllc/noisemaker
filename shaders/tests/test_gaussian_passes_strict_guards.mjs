@@ -202,6 +202,18 @@ test('createGaussianGPU rejects malformed backend, non-function render, prototyp
     runner.dispose()
 })
 
+test('Gaussian camera passes require a source texture for the viewport height', () => {
+    const camera = { firstRow: [0] }
+    const outputs = [{ width: 4, height: 4, handle: {}, renderView: {} }]
+    for (const runner of [createGaussianGL(makeMockGLBackend()), createGaussianGPU(makeMockGPUBackend())]) {
+        try {
+            assert.throws(() => runner.run(draw => draw('project', [], outputs, camera)), /non-empty inputs array/)
+        } finally {
+            runner.dispose()
+        }
+    }
+})
+
 test('createGaussianGL and createGaussianGPU safely format null-prototype/throwing pass names and reject null IO entries', () => {
     const nullProto = Object.create(null)
     const badName = { toString() { throw new Error('boom') } }

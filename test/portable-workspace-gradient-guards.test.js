@@ -29,6 +29,16 @@ async function withProtoProps(props, fn) {
     }
 }
 
+test('workspace file names must already be in NFC form', () => {
+    const files = {
+        'definition.json': JSON.stringify({ func: 'demoFx', defaultProgram: 'search user\ndemoFx().write(o0)\nrender(o0)' }),
+    }
+    const opts = { workspaceId: 'ws-1', effectId: 'fx-1' }
+    const path = 'glsl/caf\u00e9.glsl'
+    assert.doesNotThrow(() => importSingleEffect({ ...files, [path]: 'void main() {}' }, opts))
+    assert.throws(() => importSingleEffect({ ...files, [path.normalize('NFD')]: 'void main() {}' }, opts), /unsafe path/)
+})
+
 test('workspace.mjs requires own definition/options/revision fields and rejects sparse effectIds', async () => {
     const validFiles = {
         'definition.json': JSON.stringify({

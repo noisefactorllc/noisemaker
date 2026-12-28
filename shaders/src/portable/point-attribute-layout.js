@@ -581,7 +581,19 @@ export function validatePackagePointAttributePayloads(layout, assets, options = 
         const layoutWidth = ownProp(layout, 'width')
         const layoutHeight = ownProp(layout, 'height')
         const attrFormat = ownProp(attr, 'format')
-        const expected = expectedPointAttributePayloadBytes(layoutWidth, layoutHeight, attrFormat)
+        let expected
+        try {
+            expected = expectedPointAttributePayloadBytes(layoutWidth, layoutHeight, attrFormat)
+        } catch (error) {
+            if (error instanceof RangeError) {
+                diagnostics.push(diagnostic('invalid-value', basePath, error.message))
+            } else if (error instanceof TypeError) {
+                diagnostics.push(diagnostic('invalid-attribute-format', `${basePath}.attributes.${index}.format`, error.message))
+            } else {
+                throw error
+            }
+            continue
+        }
         if (bytes.byteLength !== expected) {
             diagnostics.push(diagnostic('attribute-payload-size-mismatch', assetPath,
                 `attribute '${attrName}' payload '${attrAsset}' has ${bytes.byteLength} bytes, expected ${expected} bytes for ${layoutWidth}x${layoutHeight} ${attrFormat}`))

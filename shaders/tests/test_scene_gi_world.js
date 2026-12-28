@@ -275,6 +275,38 @@ test('a scene that stands still changes nothing, and one that grows keeps every 
     assert.equal(bodiesOf(sceneAt(program(FLOOR(1))), bodies).count, 1)
 })
 
+test('world body emission cannot turn a negative instance into a light', () => {
+    const tree = sceneAt(program(mesh('box')))
+    const [node] = tree.getMeshNodes()
+    node.instances = [{ emission: -5, metallic: 3 }, { emission: 2, metallic: -1 }]
+    tree.materials[node.materialId].emissionVaries = true
+    const { table } = bodiesOf(tree)
+    assert.ok(table[20] === 0)
+    assert.equal(table[19], 1)
+    assert.equal(table[BODY_TEXELS * 4 + 19], 0)
+    assert.equal(table[BODY_TEXELS * 4 + 20], -2)
+})
+
+test('world bodies validate instance values before writing the material table', () => {
+    const tree = sceneAt(program(mesh('box')))
+    const [node] = tree.getMeshNodes()
+    for (const record of [{ baseColor: [1, NaN, 1] }, { metallic: NaN }, { emission: Infinity }]) {
+        node.instances = [record]
+        assert.throws(() => new WorldBodies().collect([node], () => tree.materials[node.materialId]),
+            { code: 'ERR_SCENE_INSTANCE_RECORD' })
+    }
+})
+
+test('emitter collection reports missing instance records with a scene error', () => {
+    const tree = sceneAt(program(mesh('box')))
+    const [node] = tree.getMeshNodes()
+    for (const instances of [[null], Array(1)]) {
+        node.instances = instances
+        assert.throws(() => new EmitterSet().collect([node], tree.materials, [0, 0, 0]),
+            { code: 'ERR_SCENE_INSTANCE_RECORD' })
+    }
+})
+
 test('world light cannot turn a negative gather radius into a positive squared reach', () => {
     const frame = sceneAt(program(mesh('box')))
     const meshNodes = frame.getMeshNodes()
