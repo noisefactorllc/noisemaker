@@ -350,7 +350,11 @@ export function evaluateParticleHeightmapComparison(options = {}) {
     if (!Number.isFinite(strictMaxChannels) || strictMaxChannels < 0 || !Number.isFinite(strictMaxDelta) || strictMaxDelta < 0) {
         throw new RangeError('evaluateParticleHeightmapComparison requires non-negative finite strictMaxChannels and strictMaxDelta')
     }
-    if (changedChannels === 0) {
+    const exact = changedChannels === 0
+    if ((changedPixels === 0) !== exact || (maxChannelDelta === 0) !== exact) {
+        throw new RangeError('evaluateParticleHeightmapComparison received inconsistent diff metrics')
+    }
+    if (exact) {
         return { ok: true, mode: 'exact', entry: null, message: null }
     }
     if (changedChannels <= strictMaxChannels && maxChannelDelta <= strictMaxDelta) {

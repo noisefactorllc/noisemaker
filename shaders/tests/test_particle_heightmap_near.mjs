@@ -162,6 +162,18 @@ test('host matching admits only Windows NVIDIA ANGLE D3D11 + hardware WebGPU for
     }
 })
 
+test('comparison rejects diff metrics that disagree on whether pixels changed', () => {
+    for (const [changedChannels, changedPixels, maxChannelDelta] of [
+        [0, 1, 255], [0, 1, 0], [0, 0, 1], [1, 0, 0], [1, 0, 1], [1, 1, 0],
+    ]) {
+        assert.throws(() => evaluateParticleHeightmapComparison({
+            metrics: { changedChannels, changedPixels, maxChannelDelta },
+            strictMaxChannels: 1,
+            strictMaxDelta: 1,
+        }), /inconsistent diff metrics/)
+    }
+})
+
 test('comparison enforces strict limits on non-matching hosts and per-case three-axis NEAR bounds on Windows NVIDIA', () => {
     const record = readParticleHeightmapNearPolicy()
 
