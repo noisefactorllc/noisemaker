@@ -116,7 +116,8 @@ struct FragmentInput {
 
 @fragment
 fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> @location(0) vec4f {
-  let opaqueDepth = textureLoad(u_depth, vec2i(fragCoord.xy), 0).r;
+  let depthRow = i32(textureDimensions(u_depth).y) - 1 - i32(fragCoord.y);
+  let opaqueDepth = textureLoad(u_depth, vec2i(i32(fragCoord.x), depthRow), 0).r;
   if (opaqueDepth > 0.0 && opaqueDepth <= fragCoord.z) { discard; }
 
   var rgb = ${instanced ? 'input.v_colorEmission' : 'material.u_baseColor'}.rgb;${hasSurface ? `
@@ -146,7 +147,7 @@ export function buildForwardMeshShaders({ instanced = false, hasSurface = false,
       fragment: fragmentGLSL(fields, instanced, hasSurface, hasFog, alpha)
     },
     wgsl: {
-      vertexWGSL: geometry[vertex]('wgsl'),
+      vertexWGSL: geometry[vertex]('wgsl', false, true),
       fragment: fragmentWGSL(fields, instanced, hasSurface, hasFog, alpha),
       perBindingUniforms: true
     },

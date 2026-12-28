@@ -1706,7 +1706,7 @@ export class SceneRenderer {
         const shader = buildForwardMeshShaders({ instanced, hasSurface, hasFog, blendMode })
         specs.set(id, {
           ...shader[this._shaderLang],
-          ...(node.deform && deformVertexStage(this._shaderLang, node.deform, instanced)),
+          ...(node.deform && deformVertexStage(this._shaderLang, node.deform, instanced, false, true)),
           targets: ['back', 'front', 'none'].map(cullMode => ({
             formats: ['rgba16f'], cullMode, blend: shader.blend, depthWrite: shader.depthWrite
           }))

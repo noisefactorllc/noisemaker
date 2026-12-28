@@ -324,13 +324,15 @@ function float16ToFloat32(h) {
 /**
  * Translate a pass's cull mode into WebGPU primitive state.
  *
- * WebGL2 culls with frontFace(CCW) + cullFace(BACK) on unflipped geometry. The
- * WGSL mesh vertex shader flips clip-space Y, which reverses triangle winding
- * in framebuffer space, so 'cw' is the WebGPU spelling of WebGL2's CCW. Every
+ * WebGL2 uses CCW for unflipped geometry. WGSL flips clip Y for the
+ * G-buffer, reversing the winding to CW. Forward draws into top-down
+ * color keep the original CCW winding. Every
  * pipeline path derives its state here so the two backends cannot drift: the
  * MRT path previously set no cullMode at all (silently double-sided) while the
  * single-output 3D path hardcoded 'back' and ignored the pass entirely.
  * @param {string|undefined} cullMode - 'none' | 'front' | 'back' | undefined
+ * @param {string} [fallback] - Culling when the pass specifies no side
+ * @param {boolean} [flipped] - Whether the vertex shader flips clip Y
  * @returns {{cullMode: string, frontFace?: string}} WebGPU primitive state
  */
 /** How many distinct viewport sizes keep a depth texture alive. */
@@ -546,10 +548,10 @@ export function countFragmentOutputs(source, entryPoint) {
     return (structBody.match(/@location\s*\(/g) || []).length || 1
 }
 
-export function resolveCullState(cullMode, fallback = 'none') {
+export function resolveCullState(cullMode, fallback = 'none', flipped = true) {
     const mode = cullMode ?? fallback
     if (mode === 'none') return { cullMode: 'none' }
-    return { cullMode: mode === 'front' ? 'front' : 'back', frontFace: 'cw' }
+    return { cullMode: mode === 'front' ? 'front' : 'back', frontFace: flipped ? 'cw' : 'ccw' }
 }
 
 export class WebGPUBackend extends Backend {
@@ -3727,9 +3729,9 @@ export class WebGPUBackend extends Backend {
                 },
                 primitive: {
                     topology: 'triangle-list',
-                    // This path is triangle meshes only, which is exactly where
-                    // WebGL2 enables culling, so 'back' stays the default.
-                    ...resolveCullState(cullMode, 'back')
+                    // Forward draws keep clip Y when writing top-down color.
+                    // Preserve the pass cull side, including mirrored meshes.
+                    ...resolveCullState(cullMode, 'back', depthWrite)
                 },
                 depthStencil: depthWrite ? {
                     format: 'depth24plus',

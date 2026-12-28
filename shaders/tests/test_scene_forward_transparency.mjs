@@ -57,7 +57,8 @@ function checkBindings({ glsl, wgsl }, { instanced, hasSurface, hasFog }) {
 
 function checkFragment(source, { instanced, hasSurface, hasFog, blendMode }, wgsl) {
     const coord = wgsl ? 'fragCoord' : 'gl_FragCoord'
-    const read = wgsl ? 'textureLoad(u_depth, vec2i(fragCoord.xy), 0).r'
+    if (wgsl) assert.ok(source.includes('let depthRow = i32(textureDimensions(u_depth).y) - 1 - i32(fragCoord.y);'))
+    const read = wgsl ? 'textureLoad(u_depth, vec2i(i32(fragCoord.x), depthRow), 0).r'
         : 'texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r'
     assert.ok(source.includes(read))
     assert.ok(source.includes('opaqueDepth > 0.0 && opaqueDepth <= ' + coord + '.z'))
@@ -95,7 +96,11 @@ for (const instanced of flags) for (const hasSurface of flags) for (const hasFog
             const { glsl, wgsl } = shaders
             const getVertex = instanced ? 'getInstancedMeshVertexShader' : 'getMeshVertexShader'
             assert.equal(glsl.vertex, gbuffer[getVertex]('glsl'))
-            assert.equal(wgsl.vertexWGSL, gbuffer[getVertex]('wgsl'))
+            const bottomUp = gbuffer[getVertex]('wgsl')
+            const flip = '  output.position.y = -output.position.y;\n'
+            assert.ok(bottomUp.includes(flip))
+            assert.equal(wgsl.vertexWGSL, bottomUp.replace(flip, ''))
+            assert.ok(wgsl.vertexWGSL.includes('output.position.z = (output.position.z + output.position.w) * 0.5;'))
             assert.equal(wgsl.perBindingUniforms, true)
             assert.equal(shaders.depthWrite, false)
             assert.deepEqual(shaders.blend, forwardBlendState(blendMode))

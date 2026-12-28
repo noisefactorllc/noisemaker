@@ -327,6 +327,10 @@ describe('Scene deformation', () => {
                 for (const p of passes) {
                     assert.match(vertex(p), /deformed\.normal/)
                     assert.match(vertex(p), /deformed\.position/)
+                    if (lang === 'wgsl') {
+                        assert.equal(vertex(p).includes('output.position.y = -output.position.y;'),
+                            !p.program.startsWith('scene_forward_'))
+                    }
                     assert.equal(p.uniforms.u_deformFrequency, 4)
                     assert.equal(p.uniforms.u_deformPhase, 0.5)
                     assert.equal(p.uniforms.u_deformStrength, 0.25)
@@ -780,7 +784,13 @@ scene(
         const forward = backend.resolve3DRenderPipeline(program, { ...options, depthWrite: false })
         assert.equal(opaque.depthStencil.depthWriteEnabled, true)
         assert.equal(forward.depthStencil, undefined)
-        assert.equal(forward.primitive.cullMode, 'front')
+        for (const cullMode of ['back', 'front', 'none']) {
+            for (const depthWrite of [true, false]) {
+                const { primitive } = backend.resolve3DRenderPipeline(program, { ...options, depthWrite, cullMode })
+                assert.equal(primitive.cullMode, cullMode)
+                if (cullMode !== 'none') assert.equal(primitive.frontFace, depthWrite ? 'cw' : 'ccw')
+            }
+        }
         assert.equal(forward.fragment.targets[0].blend.color.dstFactor, 'one')
     })
 })

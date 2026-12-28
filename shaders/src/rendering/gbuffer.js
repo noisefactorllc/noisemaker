@@ -98,10 +98,11 @@ export class GBufferConfig {
    * @param {'glsl'|'wgsl'} backend
    * @param {boolean} [shadows=false] - the variant for a scene with a light that casts shadows,
    *   which finds the normal of each facet. The same choice as for the fragment stage.
+   * @param {boolean} [topDown=false] - draw into the lit color target instead of the G-buffer
    * @returns {string}
    */
-  getMeshVertexShader(backend, shadows = false) {
-    if (backend === 'wgsl') return meshVertexWGSL(shadows)
+  getMeshVertexShader(backend, shadows = false, topDown = false) {
+    if (backend === 'wgsl') return meshVertexWGSL(shadows, topDown)
     return meshVertexGLSL(shadows)
   }
 
@@ -122,10 +123,11 @@ export class GBufferConfig {
    * Reads per-instance transforms and material slots from u_instanceData.
    * @param {'glsl'|'wgsl'} backend
    * @param {boolean} [shadows=false] - see getMeshVertexShader()
+   * @param {boolean} [topDown=false] - draw into the lit color target instead of the G-buffer
    * @returns {string}
    */
-  getInstancedMeshVertexShader(backend, shadows = false) {
-    if (backend === 'wgsl') return instancedMeshVertexWGSL(shadows)
+  getInstancedMeshVertexShader(backend, shadows = false, topDown = false) {
+    if (backend === 'wgsl') return instancedMeshVertexWGSL(shadows, topDown)
     return instancedMeshVertexGLSL(shadows)
   }
 
@@ -1222,7 +1224,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
 // WGSL shaders
 // ---------------------------------------------------------------------------
 
-function meshVertexWGSL(shadows) {
+// Opaque geometry writes the bottom-up G-buffer. Forward geometry writes
+// top-down lit color. Both convert GL clip depth to the WebGPU range.
+function meshClipWGSL(topDown) {
+  const flip = topDown ? '' : '  output.position.y = -output.position.y;\n'
+  return flip + '  output.position.z = (output.position.z + output.position.w) * 0.5;'
+}
+
+function meshVertexWGSL(shadows, topDown) {
   return `struct Uniforms {
   u_modelMatrix: mat4x4f,
   u_viewMatrix: mat4x4f,
@@ -1261,12 +1270,7 @@ fn vs_main(@builtin(vertex_index) vertexIndex: u32) -> VertexOutput {
   output.v_worldNormal = normalize((uniforms.u_normalMatrix * vec4f(norm, 0.0)).xyz);
   output.v_texCoord = uv;${shadows ? '\n  output.v_facet = facetNormal(uniforms.u_modelMatrix, idx);' : ''}
   output.position = uniforms.u_projectionMatrix * uniforms.u_viewMatrix * worldPos;
-  // The projection matrix is GL-convention. WebGPU differs two ways:
-  // clip-space Y is down (flip it so the G-buffer matches WebGL2), and
-  // clip-space Z spans [0, w] instead of [-w, w] (remap, or everything
-  // nearer than the frustum midpoint is clipped away).
-  output.position.y = -output.position.y;
-  output.position.z = (output.position.z + output.position.w) * 0.5;
+${meshClipWGSL(topDown)}
   return output;
 }
 `
@@ -1346,7 +1350,7 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBuffer
 `
 }
 
-function instancedMeshVertexWGSL(shadows) {
+function instancedMeshVertexWGSL(shadows, topDown) {
   return `struct InstancedUniforms {
   u_viewMatrix: mat4x4f,
   u_projectionMatrix: mat4x4f,
@@ -1413,8 +1417,7 @@ fn vs_main(
   output.v_metallicRoughness = textureLoad(u_instanceData, vec2i(instCol + 9, instRow), 0);
   output.v_uvTransform = textureLoad(u_instanceData, vec2i(instCol + 10, instRow), 0);
   output.position = uniforms.u_projectionMatrix * uniforms.u_viewMatrix * worldPos;
-  output.position.y = -output.position.y;
-  output.position.z = (output.position.z + output.position.w) * 0.5;
+${meshClipWGSL(topDown)}
   return output;
 }
 `

@@ -203,19 +203,19 @@ export function deformProgram(base, deform) {
   return `${base}_deform_${deform.mode}${deform.mode === 'noise' ? '_' + deform.seed : ''}`
 }
 
-export function deformVertexStage(lang, deform, instanced, shadows = false) {
-  const source = buildDeformVertexShader(lang, deform.mode, { instanced, shadows, seed: deform.seed })
+export function deformVertexStage(lang, deform, instanced, shadows = false, topDown = false) {
+  const source = buildDeformVertexShader(lang, deform.mode, { instanced, shadows, topDown, seed: deform.seed })
   return lang === 'wgsl' ? { vertexWGSL: source, perBindingUniforms: true } : { vertex: source }
 }
 
 // Inject before the canonical model and normal transforms. Keep the vertex
 // inputs, instance packing, varyings and backend clip-space rules unchanged.
-export function buildDeformVertexShader(language, mode, { instanced = false, seed = 0, shadows = false } = {}) {
+export function buildDeformVertexShader(language, mode, { instanced = false, seed = 0, shadows = false, topDown = false } = {}) {
   validate(mode, seed)
   if (language !== 'glsl' && language !== 'wgsl') throw new RangeError('Unknown shader language')
   const wgsl = language === 'wgsl'
   const { params, code } = helpers(mode, wgsl, seed)
-  let source = instanced ? geometry.getInstancedMeshVertexShader(language, shadows) : geometry.getMeshVertexShader(language, shadows)
+  let source = instanced ? geometry.getInstancedMeshVertexShader(language, shadows, topDown) : geometry.getMeshVertexShader(language, shadows, topDown)
   if (wgsl) {
     const fields = params.map(name => '  ' + name + ': f32,').join('\n')
     source = insert(source, '  u_meshTexWidth: i32,', '  u_meshTexWidth: i32,\n' + fields)
