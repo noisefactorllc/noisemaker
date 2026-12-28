@@ -50,10 +50,11 @@ void main() {
     mat3 axes = mat3(objectView) * mat3(rotation[0] * s.x, rotation[1] * s.y, rotation[2] * s.z);
     float k = projection[2].w;
     vec2 gain = vec2(projection[0].x, projection[1].y);
-    if (outside(clip.w + clip.x, vec3(gain.x, 0, k), axes) ||
-        outside(clip.w - clip.x, vec3(-gain.x, 0, k), axes) ||
-        outside(clip.w + clip.y, vec3(0, gain.y, k), axes) ||
-        outside(clip.w - clip.y, vec3(0, -gain.y, k), axes)) return;
+    vec2 skew = projection[2].xy;
+    if (outside(clip.w + clip.x, vec3(gain.x, 0, k + skew.x), axes) ||
+        outside(clip.w - clip.x, vec3(-gain.x, 0, k - skew.x), axes) ||
+        outside(clip.w + clip.y, vec3(0, gain.y, k + skew.y), axes) ||
+        outside(clip.w - clip.y, vec3(0, -gain.y, k - skew.y), axes)) return;
 
     // Rows of J A R diag(scale), in pixels.
     vec2 pixels = viewport.xy * 0.5 / clip.w;
@@ -132,10 +133,11 @@ fn outside(margin: f32, normal: vec3f, axes: mat3x3f) -> bool {
         mat3x3f(rotation[0] * s.x, rotation[1] * s.y, rotation[2] * s.z);
     let k = p[2].w;
     let gain = vec2f(p[0].x, p[1].y);
-    if (outside(clip.w + clip.x, vec3f(gain.x, 0, k), axes) ||
-        outside(clip.w - clip.x, vec3f(-gain.x, 0, k), axes) ||
-        outside(clip.w + clip.y, vec3f(0, gain.y, k), axes) ||
-        outside(clip.w - clip.y, vec3f(0, -gain.y, k), axes)) { return empty; }
+    let skew = p[2].xy;
+    if (outside(clip.w + clip.x, vec3f(gain.x, 0, k + skew.x), axes) ||
+        outside(clip.w - clip.x, vec3f(-gain.x, 0, k - skew.x), axes) ||
+        outside(clip.w + clip.y, vec3f(0, gain.y, k + skew.y), axes) ||
+        outside(clip.w - clip.y, vec3f(0, -gain.y, k - skew.y), axes)) { return empty; }
 
     let pixels = viewport.xy * 0.5 / clip.w;
     let bx = vec3f(1, 0, -eye.x * k / clip.w) * axes * (pixels.x * gain.x);

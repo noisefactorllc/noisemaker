@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { gaussianPasses } from '../src/rendering/gaussian-shaders.js'
 import { createGaussianGL, createGaussianGPU } from '../src/rendering/gaussian-passes.js'
 
 function makeMockGLBackend() {
@@ -65,6 +66,49 @@ function makeMockGLBackend() {
         getStateReads: () => stateReads,
     }
 }
+
+test('Gaussian culling uses the skewed side planes of a tiled projection', () => {
+    for (const [language, matrix] of [['glsl', 'projection'], ['wgsl', 'p']]) {
+        const source = gaussianPasses.project[language]
+        assert.ok(source.includes(`skew = ${matrix}[2].xy`))
+        for (const axis of ['x', 'y']) {
+            for (const sign of ['+', '-']) {
+                const line = source.split('\n').find(s => s.includes(`outside(clip.w ${sign} clip.${axis}`))
+                assert.ok(line.includes(`k ${sign} skew.${axis}`))
+            }
+        }
+    }
+})
+
+test('Gaussian GL clears both outputs once at the first row and preserves overlays', () => {
+    const backend = makeMockGLBackend()
+    const calls = []
+    const gl = backend.gl
+    Object.assign(gl, {
+        COLOR: 25, NO_ERROR: 0, getError: () => 0,
+        framebufferTexture2D() {}, drawBuffers() {}, checkFramebufferStatus: () => gl.FRAMEBUFFER_COMPLETE,
+        uniform1i() {}, uniformMatrix4fv() {}, uniform4fv() {},
+        blendEquation() {}, blendFunc() {}, blendEquationSeparate() {}, blendFuncSeparate() {},
+        clearBufferfv(kind, index, rgba) {
+            assert.equal(kind, gl.COLOR)
+            assert.deepEqual([...rgba], [0, 0, 0, 0])
+            calls.push(index)
+        },
+        drawArrays() { calls.push('draw') }
+    })
+    const runner = createGaussianGL(backend)
+    const texture = () => ({ width: 2, height: 2, handle: {} })
+    const inputs = gaussianPasses.project.inputs.map(texture)
+    const outputs = [texture(), texture()]
+    runner.run(draw => {
+        for (const row of [0, 1]) {
+            draw('project', inputs, outputs, { firstRow: [row], capacity: [4] })
+        }
+        draw('over', [texture()], [texture()])
+    })
+    assert.deepEqual(calls, [0, 1, 'draw', 'draw', 'draw'])
+    runner.dispose()
+})
 
 function makeMockGPUBackend() {
     let encoderCalls = 0

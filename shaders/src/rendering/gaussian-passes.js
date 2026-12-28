@@ -52,6 +52,12 @@ function formatValue(value) {
     }
 }
 
+const CLEAR_RGBA = new Float32Array(4)
+
+function loadsPreviousRows(name, camera) {
+    return name === 'over' || camera?.firstRow[0] > 0
+}
+
 function assertPassIO(table, name, inputs, outputs, maxOutputs) {
     if (typeof name !== 'string' || !Object.hasOwn(table, name)) {
         throw new RangeError(`Unknown Gaussian pass: ${formatValue(name)}`)
@@ -118,6 +124,9 @@ export function createGaussianGL(backend) {
         gl.drawBuffers(outputs.length === 2 ? [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0])
         if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
             throw new Error(`Incomplete Gaussian framebuffer for ${name}`)
+        }
+        if (!loadsPreviousRows(name, camera)) {
+            for (let i = 0; i < outputs.length; i++) gl.clearBufferfv(gl.COLOR, i, CLEAR_RGBA)
         }
         inputs.forEach((tex, i) => {
             gl.activeTexture(gl.TEXTURE0 + i)
@@ -246,7 +255,7 @@ export function createGaussianGPU(backend) {
                 label: name,
                 colorAttachments: outputs.map(output => ({
                     view: output.renderView, storeOp: 'store',
-                    loadOp: name === 'over' || camera?.firstRow[0] > 0 ? 'load' : 'clear',
+                    loadOp: loadsPreviousRows(name, camera) ? 'load' : 'clear',
                 })),
             })
             if (camera) pass.setViewport(0, camera.firstRow[0], outputs[0].width, inputs[0].height, 0, 1)
