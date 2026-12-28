@@ -16,6 +16,13 @@ import {
     parseGenerateW25WavesArgs,
 } from '../../shaders/scripts/generate-w25-waves.mjs'
 
+test('wave classification distinguishes uniform declarations and attributed hash inputs', () => {
+    assert.equal(waves.readsTimeUniform('uniform highp float phase, time, deltaTime;'), false)
+    assert.equal(waves.readsTimeUniform('uniform float time, speed; float phase = speed * time;'), true)
+    assert.equal(waves.hasFloatHash('fn hash(@location(0) v: vec2<f32>) -> u32 { return 0u; }'), true)
+    assert.equal(waves.hasFloatHash('fn hash(@location(0) v: vec2<u32>) -> f32 { return 1.0; }'), false)
+})
+
 test('wave classification ignores nested comment bodies and keeps code after line comments', () => {
     for (const ending of ['\n', '\r', '\r\n']) {
         const active = ['// /*', 'let n = fract(sin(time));', '/* end */'].join(ending)

@@ -216,7 +216,7 @@ export function hasFloatHash(code) {
     if (/(?:\.1031\b|43758\.5453|12\.9898)/.test(stripped)) return true
     const patterns = [
         /\b(?:float|vec[234]|int|uint|uvec[234]|ivec[234])\s+(\w*(?:hash|rand|prng|pcg|jitter|whitenoise)\w*)\s*\(([^)]*)\)/gi,
-        /\bfn\s+(\w*(?:hash|rand|prng|pcg|jitter|whitenoise)\w*)\s*\(([^)]*)\)/gi,
+        /\bfn\s+(\w*(?:hash|rand|prng|pcg|jitter|whitenoise)\w*)\s*\(((?:[^()]|\([^()]*\))*)\)/gi,
     ]
     const floatArgPattern = /\b(?:float\b|f32\b|vec[234]f\b|vec[234]\s*<\s*f32\s*>|vec[234]\b(?!\s*<))/
     for (const pattern of patterns) {
@@ -234,7 +234,7 @@ export function readsTimeUniform(code) {
     if (typeof code !== 'string' || !code) return false
     const stripped = stripShaderComments(code)
         // GLSL uniform declarations (e.g. uniform float time;).
-        .replace(/\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:float|int|uint)\s+(?:time|deltaTime)\s*;/g, '')
+        .replace(/\buniform\s+(?:(?:lowp|mediump|highp)\s+)?(?:float|int|uint)\s+\w+(?:\s*,\s*\w+)*\s*;/g, '')
         // WGSL uniform variable declarations (e.g. var<uniform> time: f32;).
         .replace(/\bvar\s*<[^>]+>\s*(?:time|deltaTime)\s*:\s*[^;]+;/g, '')
         // WGSL struct field declarations (e.g. time: f32, or deltaTime: f32).

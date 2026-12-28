@@ -602,7 +602,9 @@ export function classifyOrientation(scores, options = {}) {
     others.sort((a, b) => b[1] - a[1])
     const [bestName, bestScore] = others[0]
     if (Math.max(scores.authored, bestScore) === 0) return 'no-image'
+    if (scores.authored === bestScore) return 'inconclusive'
     if (scores.authored >= floor && scores.authored - bestScore >= margin) return 'upright'
+    if (others[1]?.[1] === bestScore) return 'inconclusive'
     if (bestScore >= floor && bestScore - scores.authored >= margin) return `FLIPPED:${bestName}`
     return 'inconclusive'
 }

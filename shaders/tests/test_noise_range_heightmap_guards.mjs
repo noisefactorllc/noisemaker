@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { remapCpuImage } from '../../scripts/lib/w25-coordinates.mjs'
+import { classifyOrientation, remapCpuImage } from '../../scripts/lib/w25-coordinates.mjs'
 import * as noiseCheck from '../../scripts/check-w25-noise-range.mjs'
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
 import {
@@ -37,6 +37,15 @@ test('particle frames reject identical out-of-range channel values', () => {
     }
     const valid = [255, 0, 0, 255]
     assert.equal(measureParticleHeightmapFrameDiff(valid, valid).changedChannels, 0)
+})
+
+test('orientation ties are inconclusive even at zero margin', () => {
+    const options = { margin: 0, floor: 0 }
+    assert.equal(classifyOrientation({ authored: 1, x: 1 }, options), 'inconclusive')
+    assert.equal(classifyOrientation({ authored: 0, x: 1, y: 1 }, options), 'inconclusive')
+    assert.equal(classifyOrientation({ authored: 1, x: 0, y: 0 }, options), 'upright')
+    assert.equal(classifyOrientation({ authored: 0, x: 1, y: 0 }, options), 'FLIPPED:x')
+    assert.equal(classifyOrientation({ authored: 0, x: 0 }, options), 'no-image')
 })
 
 test('remapped images reject non-finite coordinates and blend values', () => {
