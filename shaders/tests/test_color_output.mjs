@@ -51,6 +51,20 @@ test('extended presentation requires a float P3 canvas and verified extended ton
     assert.equal(configureWebGPUCanvas(webgpuContext(), base, { ...options, env: display(false) }).configuration, base)
 })
 
+test('a P3 color space with an 8-bit canvas falls back to the original configuration', () => {
+    const base = { format: 'bgra8unorm' }
+    for (const toneMapping of ['standard', 'extended']) {
+        const context = webgpuContext()
+        const read = context.getConfiguration
+        context.getConfiguration = () => ({ ...read(), format: base.format })
+        const result = configureWebGPUCanvas(context, base, { requested: DISPLAY_P3, env: display(true), toneMapping })
+        assert.equal(result.colorOutput, SRGB)
+        assert.equal(result.configuration, base)
+        assert.equal(context.configures.at(-1), base)
+        assert.equal(context.getConfiguration().colorSpace, SRGB)
+    }
+})
+
 // A WebGL2 context with or without drawingBufferColorSpace.
 function webgl2Context({ hasProperty = true, acceptsP3 = true } = {}) {
     if (!hasProperty) return {}

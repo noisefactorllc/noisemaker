@@ -129,24 +129,21 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
             return { colorOutput: SRGB, configuration }
         }
         const wide = { ...config, format: P3_CANVAS_FORMAT, usage: (config.usage ?? RENDER_ATTACHMENT) | COPY_SRC }
-        if (toneMapping === 'extended') {
-            const hdr = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode: 'extended' } }
+        const modes = toneMapping === 'extended' ? ['extended', 'standard'] : ['standard']
+        for (const mode of modes) {
+            const candidate = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode } }
             try {
-                context.configure(hdr)
+                context.configure(candidate)
                 // WebIDL silently ignores unsupported dictionary members.
                 const actual = context.getConfiguration?.()
                 if (actual?.colorSpace === DISPLAY_P3 && actual.format === P3_CANVAS_FORMAT &&
-                    actual.toneMapping?.mode === 'extended') {
-                    return { colorOutput: DISPLAY_P3, configuration: hdr }
+                    (mode === 'standard' || actual.toneMapping?.mode === 'extended')) {
+                    return { colorOutput: DISPLAY_P3, configuration: candidate }
                 }
             } catch {
-                // Retry standard P3 before falling back to sRGB.
+                // Try the next configuration, ending with the original sRGB canvas.
             }
         }
-        if (configureWebGPUColorOutput(context, wide, config) === DISPLAY_P3) {
-            return { colorOutput: DISPLAY_P3, configuration: { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } } }
-        }
-        return { colorOutput: SRGB, configuration }
     }
     context.configure(configuration)
     return { colorOutput: SRGB, configuration }
