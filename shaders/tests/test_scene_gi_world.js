@@ -198,7 +198,7 @@ test('whatever a transform presses to a sheet stays in the copy, and whatever it
     // [what stands there, whether it has a surface]
     const cases = [
         [`group(scale: [1, 0, 1], ${turned})`, true], [`group(rot: [20, 10, 50], group(scale: [1, 1, 0], ${turned}))`, true], [`mesh("sphere", radius: 2, scale: [1, 0, 1])${WHITE}`, true],
-        [`group(scale: [0, 2, 1], mesh("cylinder", rot: [0, 0, 35])${WHITE})`, true], [`mesh("box", scale: [1, 0, 1])${WHITE}`, true],
+        [`group(scale: [0, 2, 1], mesh("cylinder", rot: [0, 0, 35])${WHITE})`, true], [`mesh("box", size: [1, 0, 1])${WHITE}`, true],
         [`mesh("plane", scale: [1, 0, 1])${WHITE}`, true], [`group(scale: [1, 0, 1], mesh("plane", rot: [30, 0, 0])${WHITE})`, true], [`mesh("grid", scale: [1, 1, 0])${WHITE}`, true],
         [`mesh("plane", scale: [1, 1, 0])${WHITE}`, false], [`mesh("plane", scale: [0, 1, 1])${WHITE}`, false], [`mesh("grid", scale: [1, 0, 1])${WHITE}`, false], [`group(scale: [1, 0, 1], mesh("plane", rot: [90, 0, 0])${WHITE})`, false],
         [`mesh("box", scale: [0, 0, 1])${WHITE}`, false], [`group(scale: [1, 0, 0], ${turned})`, false], [`mesh("box", scale: [0, 0, 0])${WHITE}`, false]
