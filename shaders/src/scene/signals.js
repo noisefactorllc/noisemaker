@@ -1,6 +1,6 @@
 import { colorMix, hexRgb, hsl } from './colors.js'
 import { snoise } from './signal-noise.js'
-import { SIGNAL_PARAMETERS, MATH_ARITY } from './signal-specs.js'
+import { SIGNAL_PARAMETERS, MATH_ARITY, STATEFUL_PARAMETERS, isStatefulSignalCall } from './signal-specs.js'
 
 export function isSceneSignal(value) {
     return Boolean(
@@ -128,10 +128,13 @@ function checked(op, args, loc) {
 // Fold closed subtrees with the same operations used by the live evaluator.
 // Keep data only in the scene IR so a saved tree never carries executable code.
 function expression(op, args, loc) {
-    if (op !== 'time' && op !== 'binder' && !someOwnElement(args, v => Array.isArray(v) ? someOwnElement(v, isSceneSignal) : isSceneSignal(v))) {
+    if (op !== 'stateful' && op !== 'time' && op !== 'binder' && !someOwnElement(args, v => Array.isArray(v) ? someOwnElement(v, isSceneSignal) : isSceneSignal(v))) {
         return checked(op, args, loc)
     }
     const signal = { type: 'SceneSignal', op, args: Object.freeze(args) }
+    if (hasBinderSignal(signal) && containsSignal(signal, 'stateful')) {
+        throw diagnostic(TypeError, 'A stateful signal cannot share an iterate binder across copies', loc)
+    }
     Object.defineProperty(signal, 'loc', { value: Object.freeze({ line: loc?.line ?? 0, col: loc?.col ?? 0 }) })
     return Object.freeze(signal)
 }
@@ -172,6 +175,47 @@ function readBinder(signal, binders) {
 }
 
 const RESOLVING = Symbol('resolving')
+const HISTORY = Symbol('signal history')
+
+// Sample dependencies before their consumers, once per id and simulation step.
+export function statefulNodes(values) {
+    const nodes = new Map()
+    const path = new Set()
+    function visit(value) {
+        if (!Array.isArray(value) && !isSceneSignal(value)) return
+        if (path.has(value)) throw diagnostic(RangeError, 'Scene signal cycle', value.loc)
+        path.add(value)
+        if (Array.isArray(value)) {
+            for (let i = 0; i < value.length; i++) if (Object.hasOwn(value, i)) visit(value[i])
+        } else {
+            visit(value.args)
+            if (value.op === 'stateful') nodes.set(value.args[0], value)
+        }
+        path.delete(value)
+    }
+    visit(values)
+    return [...nodes.values()]
+}
+
+export function sampleStateful(nodes, clock, phase, cache) {
+    let time, stepCache
+    clock.advance(phase, step => {
+        time = step
+        stepCache = new Map()
+        return nodes
+    }, (signal, read) => {
+        stepCache.set(HISTORY, read)
+        const [_id, op, ...args] = signal.args
+        const node = { _id, op }
+        const resolve = arg => isSceneSignal(arg) ? evaluateSignal(arg, time, stepCache) : arg
+        STATEFUL_PARAMETERS[op].forEach((key, i) => {
+            const arg = args[i]
+            if (arg != null) node[key] = Array.isArray(arg) ? arg.map(resolve) : resolve(arg)
+        })
+        return node
+    })
+    cache.set(HISTORY, id => clock.get(id))
+}
 
 function resolveSignal(signal, phase, cache, binders, bindOnly) {
     if (cache.has(signal)) {
@@ -180,7 +224,11 @@ function resolveSignal(signal, phase, cache, binders, bindOnly) {
         return cached
     }
     let value
-    if (signal.op === 'time' || signal.op === 'binder') {
+    if (signal.op === 'stateful') {
+        if (bindOnly) return signal
+        value = cache.get(HISTORY)?.(signal.args[0])
+        if (!Number.isFinite(value)) throw diagnostic(TypeError, 'Missing scene signal history', signal.loc)
+    } else if (signal.op === 'time' || signal.op === 'binder') {
         if (signal.op === 'time' && bindOnly) return signal
         value = signal.op === 'time' ? phase : readBinder(signal, binders)
         if (!Number.isFinite(value)) {
@@ -236,10 +284,12 @@ export function compileSignal(node, read, anchor) {
         if (args.length !== count || Object.keys(kwargs).length) fail(`${name}() expects ${count} positional arguments`)
         return expression(name, args.map(number), loc)
     }
-    if (!Object.hasOwn(SIGNAL_PARAMETERS, name)) fail(`Unknown scene signal '${name}'`)
-    const keys = SIGNAL_PARAMETERS[name]
+    const stateful = isStatefulSignalCall(name)
+    if (!stateful && !Object.hasOwn(SIGNAL_PARAMETERS, name)) fail(`Unknown scene signal '${name}'`)
+    const keys = stateful ? STATEFUL_PARAMETERS[name] : SIGNAL_PARAMETERS[name]
     if (args.length > keys.length) fail(`Too many arguments to ${name}()`)
     for (const key of Object.keys(kwargs)) {
+        if (stateful && key === '_id') continue
         const i = keys.indexOf(key)
         if (i < 0) fail(`Unknown ${name}() argument '${key}'`, kwargs[key])
         if (i < args.length) fail(`Duplicate ${name}() argument '${key}'`, kwargs[key])
@@ -259,6 +309,34 @@ export function compileSignal(node, read, anchor) {
             ? arg.args.map(number) : read(arg, anchor)
         if (!Array.isArray(value) || value.length !== width) fail(`${name}() requires a vec${width}`, arg)
         return Object.freeze(value.map(component => scalar(component, arg)))
+    }
+    if (stateful) {
+        const id = Object.hasOwn(kwargs, '_id') ? kwargs._id : null
+        if (id?.type !== 'String' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id.value)) {
+            fail(name + '() requires a literal _id', id)
+        }
+        const values = fields.map((field, i) => {
+            const key = keys[i]
+            if (!field) {
+                if (['initial', 'step', 'curve', 'edge', 'min', 'max', 'wrap', 'reset'].includes(key)) return null
+                fail(name + '() requires ' + key)
+            }
+            if (key === 'values') {
+                const items = read(field, anchor)
+                if (!Array.isArray(items) || !items.length) fail('select() requires a nonempty array', field)
+                return Object.freeze(items.map(item => scalar(item, field)))
+            }
+            if (key === 'wrap' || key === 'reset') {
+                if (field.type !== 'Boolean') fail(name + '() ' + key + ' must be boolean', field)
+                return field.value
+            }
+            if (key === 'curve' || key === 'edge') {
+                if (field.type !== 'String') fail(name + '() ' + key + ' must be a string', field)
+                return field.value
+            }
+            return number(field)
+        })
+        return expression('stateful', [id.value, name, ...values], loc)
     }
     if (name === 'map') {
         const from = fields[1] ? vector(fields[1], 2) : Object.freeze([0, 1])

@@ -60,6 +60,7 @@ Grammar
    SceneCall      ::= 'scene' '(' SceneArg ( ',' SceneArg )* ')'  (experimental)
    SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | FogCall | GiCall | NodeChain
    SceneSignal    ::= 'time' | ( 'map' | 'snoise' | 'sin' | 'cos' | 'tan' | 'abs' | 'min' | 'max' | 'pow' | 'sqrt' | 'floor' | 'ceil' | 'round' | 'fract' ) '(' ArgList ')'  (experimental)
+   StatefulSignal ::= ( 'interp' | 'smooth' | 'inertia' | 'pulse' | 'hold' | 'counter' | 'integrate' | 'select' ) '(' ArgList ')'  (experimental)
    SceneColor     ::= 'hsl' '(' ArgList? ')' | 'colorMix' '(' ArgList ')'  (experimental)
    CameraCall     ::= 'camera' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'
    SceneProjection ::= 'projection' ':' ( '"perspective"' | '"orthographic"' )  (experimental)

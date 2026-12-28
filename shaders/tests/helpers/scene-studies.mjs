@@ -182,7 +182,7 @@ export function registerStudyOps(registerOp, registerStarterOps, read) {
     if (typeof registerOp !== 'function' || typeof registerStarterOps !== 'function' || typeof read !== 'function') {
         throw new TypeError('registerStudyOps requires registerOp, registerStarterOps, and read functions')
     }
-    for (const id of ['synth3d/noise3d', 'synth/gradient', 'synth/cell', 'filter/halftone', 'filter/scatter']) {
+    for (const id of ['synth3d/noise3d', 'synth/gradient', 'synth/cell', 'filter/halftone', 'filter/scatter', 'filter/smooth']) {
         const def = read(id)
         if (!isPlainObject(def)) {
             throw new TypeError(`registerStudyOps read(${id}) must return an object`)

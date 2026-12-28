@@ -1273,6 +1273,48 @@ Its seed must be a constant unsigned 32-bit integer. A circular path such
 as ``snoise(cos(2 * Math.PI * time), y: sin(2 * Math.PI * time))``
 returns to the starting sample. A linear time input need not loop.
 
+.. _shader-scene-stateful-signals:
+
+Stateful scene signals
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. stability:begin scene.statefulSignals
+
+.. stability:end scene.statefulSignals
+
+Give each signal a distinct literal ``_id``. A signal samples its input on
+the fixed simulation grid. Drawing the same step again reuses the result.
+An explicit clock seek preserves history. A jump beyond the clock's
+catch-up limit starts a fresh sample at the requested step. A newly
+compiled scene also starts with fresh state.
+
+.. code-block:: text
+
+   scene(
+     mesh("box", pos: [smooth(sin(time * 6.28), tau: 0.2, _id: "slide"), 0, 0])
+   ).write(o0)
+
+* ``interp(from, to, t, curve: "linear")`` eases between endpoints using
+  the curves of ``replicate()``. It clamps ``t`` to the unit interval.
+* ``smooth(input, tau)`` filters a scalar with a time constant in seconds.
+  Zero follows the input immediately. The image filter ``.smooth()`` is unchanged.
+* ``inertia(input, stiffness, damping)`` follows a scalar with a spring.
+* ``pulse(input, edge: "rising")`` emits one for a single step on a rising
+  edge. Other edge modes are ``"falling"`` and ``"change"``.
+* ``hold(input, trigger)`` samples the input when the trigger becomes positive.
+* ``counter(trigger, step: 1)`` counts rising edges. An optional ``reset: true``
+  restores the initial count.
+* ``integrate(input)`` adds the input multiplied by the step duration in seconds.
+* ``select(index, values)`` chooses from a nonempty array and clamps the integer
+  index to its endpoints.
+
+Pass ``initial`` to set the starting value of a filter, spring, hold,
+counter or integral. A counter starts at its minimum and the others at zero.
+Counters and integrals accept ``min``, ``max`` and ``wrap``. The counter
+includes the upper bound when wrapping. The integral wraps at that bound.
+Use live signals outside ``echo()``. Historical copies require expressions
+that can be evaluated at any phase without shared state.
+
 .. _shader-scene-colors:
 
 Scene colors

@@ -165,15 +165,19 @@ export class StatefulSignalStore {
    * Consume SimulationClock.advance() directly. Wraps retain state, seeks run
    * no steps and a discontinuity runs only the clock's new anchor step.
    */
-  advance(tick, sample) {
-    for (const g of tick.steps) this.step(sample(g))
+  advance(tick, sample, resolve) {
+    for (const g of tick.steps) this.step(sample(g), resolve)
   }
 
   /** Commit one explicit tick atomically, leaving omitted siblings intact. */
-  step(nodes) {
+  step(nodes, resolve) {
     if (!Array.isArray(nodes)) throw new TypeError('Expected signal samples')
     const next = new Map()
-    for (const node of nodes) {
+    // A nested signal reads its child's value from this tick, before the
+    // complete set is committed. An invalid sibling cannot publish a half tick.
+    const read = id => next.get(id)?.value
+    for (const source of nodes) {
+      const node = resolve ? resolve(source, read) : source
       const id = ownOption(node, '_id')
       if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(id)) {
         throw new TypeError('Missing or invalid signal _id')
@@ -200,16 +204,21 @@ function stepSeconds(seconds) {
 export class SceneSignalClock {
   #clock
   #store
+  #resetOnJump
 
-  constructor(loopDuration = 10) {
+  constructor(loopDuration = 10, { resetOnJump = false } = {}) {
+    this.#resetOnJump = resetOnJump
     this.#clock = new SimulationClock(loopDuration)
     this.#store = new StatefulSignalStore(stepSeconds(loopDuration))
   }
 
   /** Sample the normalized phase of each due step, including across a loop wrap. */
-  advance(phase, sample) {
+  advance(phase, sample, resolve) {
     const tick = this.#clock.advance(phase)
-    this.#store.advance(tick, g => sample(this.#clock.stepTime(g)))
+    // An offline scene can request unrelated frames in any order. A jump
+    // starts a new sample, unlike a continuous wrap or an explicit seek.
+    if (tick.discontinuity && this.#resetOnJump) this.#store.reset()
+    this.#store.advance(tick, g => sample(this.#clock.stepTime(g)), resolve)
     return tick
   }
 

@@ -79,6 +79,95 @@ function approx(actual, expected, eps = 1e-6, label = '') {
     )
 }
 
+describe('Stateful scene expressions', () => {
+    const source = fs.readFileSync(new URL('./fixtures/scene-composition/signals-stateful.dsl', import.meta.url), 'utf8')
+    const make = () => {
+        const result = compile(source)
+        assert.deepEqual(result.diagnostics, [])
+        const tree = SceneTree.fromIR(compileScene(result))
+        const bindings = collectBindings(tree, 1)
+        const box = tree.getById('movement')
+        const draw = phase => {
+            evaluateBindings(bindings, phase)
+            return [...box.position, ...box.rotation]
+        }
+        return { bindings, draw }
+    }
+
+    test('all eight operators share fixed ticks at 24, 30 and 60 fps', () => {
+        const replay = fps => {
+            const { draw } = make()
+            const trace = []
+            for (let i = 0; i <= fps; i++) {
+                const phase = (i % fps) / fps
+                const values = draw(phase)
+                assert.deepEqual(draw(phase), values, 'redraw advanced the simulation')
+                if (i % (fps / 6) === 0) trace.push(...values)
+            }
+            return new Float64Array(trace)
+        }
+        const trace = replay(60)
+        assert.deepEqual(replay(24), trace)
+        assert.deepEqual(replay(30), trace)
+        const { draw } = make()
+        const first = draw(0)
+        const next = draw(1 / 60)
+        approx(first[0], Math.expm1(-1 / 6))
+        assert.ok(next[1] > first[1])
+        approx(next[2], 0.5 / 60)
+        assert.equal(next[3], 45, 'select reads counter and pulse on this step')
+        assert.equal(next[4], 3)
+    })
+
+    test('an offline jump re-anchors at the requested step without stale history', () => {
+        const tree = SceneTree.fromIR(compileScene(compile(source)))
+        const bindings = collectBindings(tree)
+        const draw = phase => {
+            evaluateBindings(bindings, phase)
+            return [...tree.getById('movement').position, ...tree.getById('movement').rotation]
+        }
+        const original = draw(0.25)
+        assert.notDeepEqual(draw(0.75), original)
+        assert.deepEqual(draw(0.25), original)
+    })
+
+    test('reset, seek and restored captures keep independent histories', () => {
+        const { bindings, draw } = make()
+        const control = make()
+        const first = draw(0)
+        control.draw(0)
+        const restore = keepBindingValues(bindings)
+        draw(0.25)
+        restore()
+        const next = control.draw(1 / 60)
+        assert.deepEqual(draw(1 / 60), next)
+        bindings.signalClock.seek(0.5)
+        assert.deepEqual(draw(0.5), next)
+        bindings.signalClock.reset()
+        assert.deepEqual(draw(0), first)
+        assert.deepEqual(control.draw(1 / 60), next)
+    })
+
+    test('history is forbidden inside echo and new spellings remain legal binders', () => {
+        const bad = fs.readFileSync(new URL('./fixtures/scene-composition/signals-stateful-errors.dsl', import.meta.url), 'utf8')
+        assert.throws(() => compileScene(compile(bad)), /echo\(\).*stateful.*line 5 col [1-9]/)
+        for (const name of ['smooth', 'interp', 'inertia', 'pulse', 'hold', 'counter', 'integrate', 'select']) {
+            const ir = compileScene(compile(`search synth\nscene(iterate(${name}: 2, mesh("box", pos: [${name}.index, 0, 0]))).write(o0)`))
+            const tree = SceneTree.fromIR(ir)
+            tree.expandReplicatedInstances()
+            assert.deepEqual(tree.getMeshNodes()[0].instances.map(i => i.worldMatrix[12]), [0, 1])
+        }
+    })
+
+    test('invalid scalar, trigger and array arguments identify the source', () => {
+        for (const expr of ['smooth(time, _id: "s")', 'counter(1, wrap: 4, _id: "c")',
+            'select(0, [], _id: "i")', 'hold("wrong", 0, _id: "h")']) {
+            const dsl = `search synth\nscene(mesh("box", pos: [${expr}, 0, 0])).write(o0)`
+            assert.throws(() => compileScene(compile(dsl)), /line 2 col [1-9]/, expr)
+        }
+    })
+})
+
 function tonemapPixel(linearRgb, exposure = 1) {
     return linearRgb.map(c => {
         const hdr = c * exposure

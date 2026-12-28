@@ -59,6 +59,18 @@ const FEATURE_SPECS = Object.freeze({
         ],
         kitAdaptations: ['Evaluate real-unit signals at the same phase for every exported tile and cubemap face.']
     },
+    statefulSignals: {
+        stabilityId: 'scene.statefulSignals',
+        sceneCalls: [],
+        sceneValues: ['interp', 'smooth', 'inertia', 'pulse', 'hold', 'counter', 'integrate', 'select'],
+        grammar: ['StatefulSignal'],
+        nodeTypes: [],
+        modules: ['scene/stateful-signals.js'],
+        fixtures: ['signals-stateful.dsl', 'signals-smooth-filter.dsl'],
+        invalidFixtures: ['signals-stateful-errors.dsl'],
+        portAdaptations: ['Keep signal history by _id on the fixed simulation grid and preserve the smooth filter.'],
+        kitAdaptations: ['Sample each step once across repeated views, tiles and paused redraws.']
+    },
     colors: {
         stabilityId: 'scene.colors',
         sceneCalls: [],
@@ -520,6 +532,18 @@ export function runSceneCompositionSurfaceCheck(args) {
                 }
                 fixtureResults.push({ fixture, count })
                 continue
+            }
+            if (name === 'statefulSignals') {
+                const text = unparse(compiled)
+                const reopened = compile(text)
+                if (reopened.diagnostics.length || unparse(reopened) !== text ||
+                    JSON.stringify(compileScene(reopened).nodes) !== JSON.stringify(ir.nodes)) {
+                    errors.push('Lost a stateful signal on round trip in ' + fixture)
+                }
+                if (fixture === 'signals-smooth-filter.dsl' &&
+                    !reopened.plans.some(plan => plan.chain?.some(step => step.op === 'filter.smooth'))) {
+                    errors.push('Lost the 2D smooth filter on round trip')
+                }
             }
             if (name === 'scatter') {
                 const text = unparse(compiled)

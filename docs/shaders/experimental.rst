@@ -162,6 +162,17 @@ Current limits: Only bindable scene fields accept live expressions. Noise seeds 
 
 See :ref:`Scene signals <shader-scene-signals>`.
 
+Stateful scene signals
+----------------------
+
+``scene.statefulSignals``
+
+Drive scene fields with eased motion, edge triggers and accumulated values sampled on the simulation clock.
+
+Current limits: Each call needs a distinct literal ``_id``. Historical copies inside ``echo()`` cannot read live signal history.
+
+See :ref:`Stateful scene signals <shader-scene-stateful-signals>`.
+
 Scene colors
 ------------
 

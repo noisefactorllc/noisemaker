@@ -125,6 +125,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-signals"
     }
   },
+  "scene.statefulSignals": {
+    "title": "Stateful scene signals",
+    "does": "Drive scene fields with eased motion, edge triggers and accumulated values sampled on the simulation clock.",
+    "limits": "Each call needs a distinct literal `_id`. Historical copies inside `echo()` cannot read live signal history.",
+    "page": {
+      "label": "shader-scene-stateful-signals",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-stateful-signals"
+    }
+  },
   "scene.colors": {
     "title": "Scene colors",
     "does": "`hsl()` and `colorMix()` build linear RGB scene colors from static or animated inputs.",

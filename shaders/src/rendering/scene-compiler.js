@@ -20,7 +20,7 @@ import { SURFACE } from '../stability.js'
 import { CAMERA_FIELDS } from '../scene/camera-contract.js'
 import { sceneCameras } from '../scene/hierarchy.js'
 import { binderSignal, compileSignal, isAnimationDescriptor, isSceneSignal } from '../scene/signals.js'
-import { isSignalCall } from '../scene/signal-specs.js'
+import { isSignalCall, isStatefulSignalCall } from '../scene/signal-specs.js'
 import { MAX_PRIMITIVE_COUNTS } from '../geometry/primitives.js'
 import {
     REPLICATE_CURVES,
@@ -298,7 +298,7 @@ const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
 const RESERVED_BINDER_NAMES = new Set([
     // Preserve binder names that predate the corresponding calls.
     ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && name !== 'scatter' && name !== 'echo' && name !== 'deform' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
-    ...Object.keys(SURFACE.sceneValues),
+    ...Object.keys(SURFACE.sceneValues).filter(name => !isStatefulSignalCall(name)),
     'vec3', 'Math', 'time', 'true', 'false', 'null'
 ])
 const ITERATE_FORBIDDEN_CALLS = new Set(['volume', 'camera', 'light', 'environment', 'fog', 'gi'])
@@ -1606,6 +1606,9 @@ function buildEcho(call) {
 
 function externalBinding(value) {
     if (!value || typeof value !== 'object') return false
+    if (isSceneSignal(value) && value.op === 'stateful') {
+        throw sceneError('echo() cannot seek a stateful signal', value)
+    }
     if (value.type === 'Midi' || value.type === 'Audio') return true
     return Object.values(value).some(externalBinding)
 }

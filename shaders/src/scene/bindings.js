@@ -15,7 +15,8 @@ import { evaluateOscillator, evaluateMidi, evaluateAudio } from '../runtime/pipe
 import { isAnimationDescriptor } from '../rendering/scene-compiler.js'
 import { SCENE_BINDING_RANGES, UNSAFE_CHANNEL_KEYS, validateEvaluatedSceneBindings } from './binding-specs.js'
 import { REPLICATE_VECTORS } from './replicate.js'
-import { evaluateSignal, hasBinderSignal, isSceneSignal } from './signals.js'
+import { evaluateSignal, hasBinderSignal, isSceneSignal, sampleStateful, statefulNodes } from './signals.js'
+import { SceneSignalClock } from './stateful-signals.js'
 
 const isHoistableBinding = value => isAnimationDescriptor(value) && !hasBinderSignal(value)
 
@@ -53,6 +54,13 @@ function bindingValue(binding, normalizedTime, externalState, nowMs, cache) {
     const descriptor = ownBindingProp(binding, 'descriptor')
     if (isSceneSignal(descriptor)) {
         try {
+            // Hoisting needs a valid scalar before the first frame, but it
+            // must not consume a step on the live clock.
+            if (!cache) {
+                cache = new Map()
+                const nodes = statefulNodes([descriptor])
+                if (nodes.length) sampleStateful(nodes, new SceneSignalClock(), normalizedTime, cache)
+            }
             return evaluateSignal(descriptor, normalizedTime, cache)
         } catch (error) {
             error.message = `${formatNodeScope(ownBindingProp(binding, 'scope'))}.${formatNodeScope(ownBindingProp(binding, 'field'))}: ${error.message}`
@@ -147,7 +155,7 @@ function hoistVector(bindings, target, channel, arr, range, meta, now) {
  * @param {SceneTree} tree - Tree built by SceneTree.fromIR
  * @returns {Array<{target, channel, index, descriptor, range, kind, scope, field}>}
  */
-export function collectBindings(tree) {
+export function collectBindings(tree, loopDuration = 10, camera = null) {
     const bindings = []
     if (!tree || typeof tree !== 'object' || Array.isArray(tree)) return bindings
     const now = Date.now()
@@ -372,6 +380,14 @@ export function collectBindings(tree) {
         }
     }
 
+    const nodes = statefulNodes([...bindings.map(b => b.descriptor), ...Object.values(camera?.fields ?? {})])
+    if (nodes.length) {
+        const clock = new SceneSignalClock(loopDuration, { resetOnJump: true })
+        Object.defineProperty(bindings, 'signalClock', { value: clock })
+        Object.defineProperty(bindings, 'sampleSignals', {
+            value: (phase, cache) => sampleStateful(nodes, clock, phase, cache)
+        })
+    }
     return bindings
 }
 
@@ -418,7 +434,11 @@ function restorePlaces(kept) {
  */
 export function keepBindingValues(bindings) {
     const kept = Array.isArray(bindings) ? bindings.map(bindingPlace).filter(Boolean) : []
-    return () => restorePlaces(kept)
+    const restoreClock = bindings?.signalClock?.keep()
+    return () => {
+        restoreClock?.()
+        restorePlaces(kept)
+    }
 }
 
 /**
@@ -449,6 +469,7 @@ export function evaluateBindings(bindings, normalizedTime, externalState = null)
     }
     if (!list) return
     const cache = new Map()
+    bindings.sampleSignals?.(normalizedTime, cache)
     const kept = []
     try {
         for (const binding of list) {

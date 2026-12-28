@@ -1258,6 +1258,7 @@ export class CanvasRenderer {
         this._loopStartTime = performance.now() // Reset loop
         // The simulation clock's steps per loop; the state is kept.
         this._pipeline?.setLoopDuration?.(duration)
+        this._sceneBindings?.signalClock?.setLoopDuration(duration)
     }
 
     /**
@@ -1719,6 +1720,7 @@ export class CanvasRenderer {
      * @param {number} normalizedTime - The normalized time value (0-1) to sync to
      */
     syncTime(normalizedTime) {
+        this._sceneBindings?.signalClock?.seek(normalizedTime)
         if (this._pipeline) {
             this._pipeline.syncTime(normalizedTime)
         }
@@ -2023,6 +2025,11 @@ export class CanvasRenderer {
         }
         if (pipeline && programCamera.bound.length) {
             const cache = new Map()
+            try {
+                this._sceneBindings?.sampleSignals?.(normalizedTime, cache)
+            } catch (error) {
+                return refuse(error.message)
+            }
             const resolve = v => isSceneSignal(v) ? evaluateSignal(v, normalizedTime, cache) : v
             for (const name of programCamera.bound) {
                 if (hostWritten.has(name)) continue
@@ -2098,7 +2105,7 @@ export class CanvasRenderer {
     _keepScenePhase() {
         const tree = this._sceneTree
         const phase = tree.signalPhase
-        const giveBack = this._sceneBindings?.length > 0 && sceneModules ? sceneModules.keepBindingValues(this._sceneBindings) : null
+        const giveBack = this._sceneBindings && sceneModules ? sceneModules.keepBindingValues(this._sceneBindings) : null
         const publish = tree.hasReplicateNodes ? tree.keepReplicatedInstances() : null
         return () => {
             tree.signalPhase = phase
@@ -2803,7 +2810,7 @@ export class CanvasRenderer {
             const { SceneTree, Clock, collectBindings } = await loadSceneModules()
             nextSceneTree = SceneTree.fromIR(graph.sceneIR, this._meshCache)
             nextSceneTree.loopBoxes = loopBoxesOf(graph.sceneIR, this._meshCache)
-            nextSceneBindings = collectBindings(nextSceneTree)
+            nextSceneBindings = collectBindings(nextSceneTree, this._loopDuration, graph.camera)
             nextClock = new Clock()
         }
 

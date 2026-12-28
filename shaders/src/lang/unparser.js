@@ -6,7 +6,7 @@
  */
 
 import { isBareName } from './descriptorEnums.js'
-import { SIGNAL_PARAMETERS } from '../scene/signal-specs.js'
+import { SIGNAL_PARAMETERS, STATEFUL_PARAMETERS } from '../scene/signal-specs.js'
 import { bareMemberName, enumArguments, parameterChoices, choiceValue } from './enumPaths.js'
 import { stdEnums } from './std_enums.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
@@ -121,7 +121,7 @@ const GI_KEY_RANK = new Map(['mode', 'intensity', 'radius'].map((k, i) => [k, i]
 const ECHO_KEY_RANK = new Map(['copies', 'step', 'span', 'boundary', 'order', 'curve', 'opacity', 'scale', 'id'].map((k, i) => [k, i]))
 const DEFORM_KEY_RANK = new Map(['mode', 'strength', 'frequency', 'phase', 'seed', 'heightMap'].map((k, i) => [k, i]))
 const CAMERA_KEY_RANK = new Map(['projection', 'height', 'fov', 'near', 'far', 'pos', 'target', 'up'].map((key, i) => [key, i]))
-const SIGNAL_KEY_RANK = new Map(Object.entries(SIGNAL_PARAMETERS)
+const SIGNAL_KEY_RANK = new Map(Object.entries({ ...SIGNAL_PARAMETERS, ...STATEFUL_PARAMETERS })
     .map(([name, keys]) => [name, new Map(keys.map((key, i) => [key, i]))]))
 function denseArray(value) {
     if (!Array.isArray(value)) return []
