@@ -390,6 +390,29 @@ test('procedural-vs-ply: seeded procedural Gaussians and equivalent DC-only PLY 
     assert.deepEqual(overlapOrder.map(p => p.id[3]), [0, 1, 2, 3])
 })
 
+function malformedVertexBytes(changes) {
+    const bytes = encodeGaussianPly([makeRawVertex()])
+    const payload = new DataView(bytes.buffer, bytes.byteOffset + bytes.byteLength - GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX)
+    for (const [name, value] of Object.entries(changes)) {
+        payload.setFloat32(GAUSSIAN_PLY_PROPERTIES.indexOf(name) * 4, value, true)
+    }
+    return bytes
+}
+
+test('PLY encoder rejects transforms that cannot decode after float32 conversion', () => {
+    const propertyOrder = [...GAUSSIAN_PLY_PROPERTIES].reverse()
+    for (const [change, code] of [
+        [{ scale_0: 1000 }, 'invalid-scale'],
+        [{ scale_1: -1000 }, 'invalid-scale'],
+        [{ scale_2: -95 }, 'invalid-scale'],
+        [{ rot_0: 0 }, 'zero-quaternion'],
+        [{ rot_0: 1e-50 }, 'zero-quaternion'],
+    ]) {
+        assert.throws(() => encodeGaussianPly([makeRawVertex(), makeRawVertex(change)], { propertyOrder }),
+            err => err instanceof GaussianPlyError && err.code === code)
+    }
+})
+
 test('ply-malformed: narrow DC-only profile refuses every disallowed header, payload, numeric, and budget case', () => {
     const validBytes = encodeGaussianPly([makeRawVertex()])
     const validHeaderEnd = decodeGaussianPly(validBytes).headerBytes
@@ -409,10 +432,10 @@ test('ply-malformed: narrow DC-only profile refuses every disallowed header, pay
     expectReject('Infinity z', () => decodeGaussianPly(encodeGaussianPly([makeRawVertex({ z: Number.POSITIVE_INFINITY })])), 'non-finite-value')
     expectReject('float32 overflow x', () => normalizeGaussianRawVertex(makeRawVertex({ x: 1e39 })), 'non-finite-value')
     expectReject('inherited raw property', () => normalizeGaussianRawVertex(Object.create(makeRawVertex())), 'missing-property')
-    expectReject('scale +1000', () => decodeGaussianPly(encodeGaussianPly([makeRawVertex({ scale_0: 1000 })])), 'invalid-scale')
-    expectReject('scale -1000', () => decodeGaussianPly(encodeGaussianPly([makeRawVertex({ scale_1: -1000 })])), 'invalid-scale')
-    expectReject('scale -95 subnormal', () => decodeGaussianPly(encodeGaussianPly([makeRawVertex({ scale_2: -95 })])), 'invalid-scale')
-    expectReject('zero quaternion', () => decodeGaussianPly(encodeGaussianPly([makeRawVertex({ rot_0: 0, rot_1: 0, rot_2: 0, rot_3: 0 })])), 'zero-quaternion')
+    expectReject('scale +1000', () => decodeGaussianPly(malformedVertexBytes({ scale_0: 1000 })), 'invalid-scale')
+    expectReject('scale -1000', () => decodeGaussianPly(malformedVertexBytes({ scale_1: -1000 })), 'invalid-scale')
+    expectReject('scale -95 subnormal', () => decodeGaussianPly(malformedVertexBytes({ scale_2: -95 })), 'invalid-scale')
+    expectReject('zero quaternion', () => decodeGaussianPly(malformedVertexBytes({ rot_0: 0, rot_1: 0, rot_2: 0, rot_3: 0 })), 'zero-quaternion')
 
     // Payload length rejections.
     expectReject('truncated payload', () => decodeGaussianPly(validBytes.subarray(0, validBytes.byteLength - 1)), 'payload-truncated')
@@ -607,7 +630,7 @@ test('portable-source-roundtrip: fresh-process Portable v2 ZIP preserves source 
         assert.equal(backend.textures.size, priorTextures, `${label}: must not leak textures`)
     }
 
-    const malformed = encodeGaussianPly([makeRawVertex({ scale_0: -95 })])
+    const malformed = malformedVertexBytes({ scale_0: -95 })
     await assert.rejects(
         () => replacePointResourceFromGaussianPly(plyRes, malformed),
         err => err instanceof GaussianPlyError && err.code === 'invalid-scale'

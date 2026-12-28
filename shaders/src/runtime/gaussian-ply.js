@@ -204,6 +204,27 @@ function finiteVertexFloat(value, prop, index) {
     return narrowed
 }
 
+function decodeGaussianTransform(s0, s1, s2, r0, r1, r2, r3, birthId) {
+
+    const sigma0 = Math.fround(Math.exp(s0))
+    const sigma1 = Math.fround(Math.exp(s1))
+    const sigma2 = Math.fround(Math.exp(s2))
+    for (const [idx, sigma] of [[0, sigma0], [1, sigma1], [2, sigma2]]) {
+        if (!Number.isFinite(sigma) || sigma < GAUSSIAN_PLY_MIN_SIGMA) {
+            throw new GaussianPlyError(
+                'invalid-scale',
+                `vertex ${birthId} scale_${idx} decodes to ${sigma}, outside finite normal float32 >= 2^-126`
+            )
+        }
+    }
+
+    const norm = Math.hypot(r0, r1, r2, r3)
+    if (!Number.isFinite(norm) || norm === 0) {
+        throw new GaussianPlyError('zero-quaternion', `vertex ${birthId} has zero or non-finite quaternion norm`)
+    }
+    return { scale: [sigma0, sigma1, sigma2], norm }
+}
+
 /**
  * Normalize one validated raw 14-float DC-only Gaussian record into local-axis
  * storage fields (`center`, `scale`, `rotation` XYZW, straight linear `color`
@@ -236,23 +257,7 @@ export function normalizeGaussianRawVertex(raw, objectId = 0, birthId = 0) {
     }
 
     const [x, y, z, fdc0, fdc1, fdc2, opacityLogit, s0, s1, s2, r0, r1, r2, r3] = f32
-
-    const sigma0 = Math.fround(Math.exp(s0))
-    const sigma1 = Math.fround(Math.exp(s1))
-    const sigma2 = Math.fround(Math.exp(s2))
-    for (const [idx, sigma] of [[0, sigma0], [1, sigma1], [2, sigma2]]) {
-        if (!Number.isFinite(sigma) || sigma < GAUSSIAN_PLY_MIN_SIGMA) {
-            throw new GaussianPlyError(
-                'invalid-scale',
-                `vertex ${birthId} scale_${idx} decodes to ${sigma}, outside finite normal float32 >= 2^-126`
-            )
-        }
-    }
-
-    const norm = Math.hypot(r0, r1, r2, r3)
-    if (!Number.isFinite(norm) || norm === 0) {
-        throw new GaussianPlyError('zero-quaternion', `vertex ${birthId} has zero or non-finite quaternion norm`)
-    }
+    const { scale, norm } = decodeGaussianTransform(s0, s1, s2, r0, r1, r2, r3, birthId)
 
     const color = [
         decodeSrgb(clamp01(0.5 + fdc0 * SH_C0)),
@@ -264,7 +269,7 @@ export function normalizeGaussianRawVertex(raw, objectId = 0, birthId = 0) {
 
     return {
         center: [x, y, z],
-        scale: [sigma0, sigma1, sigma2],
+        scale,
         rotation: [r1 / norm, r2 / norm, r3 / norm, r0 / norm],
         color,
         id: idLimbs,
@@ -528,6 +533,7 @@ export function encodeGaussianPly(rawVertices, options = {}) {
     const out = new Uint8Array(headerBytes.byteLength + payloadBytes)
     out.set(headerBytes, 0)
     const view = new DataView(out.buffer, headerBytes.byteLength, payloadBytes)
+    const fields = Object.create(null)
     for (let i = 0; i < rawVertices.length; i++) {
         const v = Object.hasOwn(rawVertices, i) ? rawVertices[i] : undefined
         if (!v || typeof v !== 'object' || Array.isArray(v)) {
@@ -543,8 +549,11 @@ export function encodeGaussianPly(rawVertices, options = {}) {
             if (typeof value !== 'number') {
                 throw new GaussianPlyError('invalid-input', `raw vertex ${i} property '${prop}' must be a number, got ${describeValue(value)}`)
             }
-            view.setFloat32(base + j * 4, finiteVertexFloat(value, prop, i), true)
+            fields[prop] = finiteVertexFloat(value, prop, i)
+            view.setFloat32(base + j * 4, fields[prop], true)
         }
+        decodeGaussianTransform(fields.scale_0, fields.scale_1, fields.scale_2,
+            fields.rot_0, fields.rot_1, fields.rot_2, fields.rot_3, i)
     }
     return out
 }
