@@ -131,6 +131,23 @@ describe('Stateful scene expressions', () => {
         assert.deepEqual(draw(0.25), original)
     })
 
+    test('a staged camera previews its own history and a refusal rolls the clock back', () => {
+        const program = compile('search synth\nscene(camera(fov: smooth(51, tau: 0, _id: "zoom") + 180 * time), mesh("box")).write(o0)')
+        const camera = compileProgramCamera(program)
+        const bindings = collectBindings(SceneTree.fromIR(compileScene(program)), 10, camera)
+        const renderer = new CanvasRenderer()
+        renderer._pipeline = Object.create(Pipeline.prototype)
+        renderer._commitProgramCamera(camera, bindings)
+        assert.equal(renderer.camera.fov, 51)
+        assert.equal(bindings.signalClock.get('zoom'), undefined)
+        renderer._sceneBindings = bindings
+        assert.equal(renderer._preflightCamera(0.9).code, 'ERR_CAMERA_REFUSED')
+        assert.equal(bindings.signalClock.get('zoom'), undefined)
+        assert.equal(renderer.camera.fov, 51)
+        assert.equal(renderer._preflightCamera(0), null)
+        assert.equal(bindings.signalClock.get('zoom'), 51)
+    })
+
     test('reset, seek and restored captures keep independent histories', () => {
         const { bindings, draw } = make()
         const control = make()

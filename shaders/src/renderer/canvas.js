@@ -1971,7 +1971,7 @@ export class CanvasRenderer {
      * @private
      * @param {{fields: object, bound: string[]}|null|undefined} programCamera
      */
-    _commitProgramCamera(programCamera) {
+    _commitProgramCamera(programCamera, bindings = this._sceneBindings) {
         this._programCamera = programCamera ?? null
         this._cameraRefusing = false
         this._cameraLiteralPending = null
@@ -1982,7 +1982,14 @@ export class CanvasRenderer {
             if (!programCamera.bound.includes(name)) literal[name] = value
         }
         this._cameraLiteralPending = literal
-        this._preflightCamera(this.lastTime ?? 0)
+        // The new scene is still staged. Preview its camera with its own
+        // history, without consuming a step before the first rendered frame.
+        const restore = bindings?.signalClock?.keep()
+        try {
+            this._preflightCamera(this.lastTime ?? 0, bindings)
+        } finally {
+            restore?.()
+        }
     }
 
     /**
@@ -2006,7 +2013,7 @@ export class CanvasRenderer {
      * @param {number} normalizedTime - The requested loop position in [0, 1]
      * @returns {Error|null} The refusal, or null when the frame may proceed
      */
-    _preflightCamera(normalizedTime) {
+    _preflightCamera(normalizedTime, bindings = this._sceneBindings) {
         const programCamera = this._programCamera
         const pending = this._cameraLiteralPending
         if (!programCamera || (programCamera.bound.length === 0 && !pending)) return null
@@ -2017,7 +2024,9 @@ export class CanvasRenderer {
             if (!hostWritten.has(name)) candidate[name] = value
         }
         const pipeline = this._pipeline
+        const restore = bindings?.signalClock?.keep()
         const refuse = message => {
+            restore?.()
             const refusal = new RangeError(`The program camera at time ${normalizedTime} is refused: ${message}`)
             refusal.code = 'ERR_CAMERA_REFUSED'
             refusal.time = normalizedTime
@@ -2026,7 +2035,7 @@ export class CanvasRenderer {
         if (pipeline && programCamera.bound.length) {
             const cache = new Map()
             try {
-                this._sceneBindings?.sampleSignals?.(normalizedTime, cache)
+                bindings?.sampleSignals?.(normalizedTime, cache)
             } catch (error) {
                 return refuse(error.message)
             }
@@ -2899,7 +2908,7 @@ export class CanvasRenderer {
                 this._frameCount = 0
                 this._uniformBindings = new Map()
                 this._reuploadCachedMeshes()
-                this._commitProgramCamera(graph.camera)
+                this._commitProgramCamera(graph.camera, nextSceneBindings)
                 if (nextSceneTree) {
                     nextSceneTree.camera = this._camera
                     this._view.hold()
