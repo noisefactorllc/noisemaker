@@ -230,6 +230,14 @@ export function encodePointIdLimbs(objectId, birthId, target = null, offset = 0)
         if (ArrayBuffer.isView(target) && offset + 4 > target.length) {
             throw new RangeError(`encodePointIdLimbs target length ${target.length} is too small for offset ${offset}`)
         }
+        if (ArrayBuffer.isView(target) && target.BYTES_PER_ELEMENT < 4) {
+            const max = target instanceof Int8Array ? 127 : target instanceof Int16Array ? 32767 :
+                target.BYTES_PER_ELEMENT === 1 ? 255 : 65535
+            const half = typeof Float16Array !== 'undefined' && target instanceof Float16Array
+            if ([r, g, b, a].some(value => half ? Math.f16round(value) !== value : value > max)) {
+                throw new RangeError('encodePointIdLimbs target cannot represent the identity exactly')
+            }
+        }
         target[offset] = r
         target[offset + 1] = g
         target[offset + 2] = b
@@ -464,6 +472,19 @@ export function assertGaussianRenderable(resource) {
     return true
 }
 
+function assertPointAttributeKind(kind, attributes) {
+    if (kind === 'points') {
+        for (const attr of attributes) {
+            if (GAUSSIAN_ATTRIBUTE_NAMES.includes(attr.name)) {
+                throw new PointResourceError(
+                    `Ordinary point resource cannot declare Gaussian attribute "${attr.name}"`,
+                    'POINT_RESOURCE_NOT_GAUSSIAN'
+                )
+            }
+        }
+    }
+}
+
 /**
  * Validate a declared point operator contract against a resource's live attributes.
  * Refuses undeclared attribute loss, invalid topology changes, non-RGBA creates,
@@ -577,6 +598,7 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
         }
     }
 
+    assertPointAttributeKind(kind, creates)
     for (const item of creates) {
         if (dropSet.has(item.name)) {
             throw new PointOperatorContractError(
@@ -676,6 +698,10 @@ export function validatePointOperator(operator, resourceAttributes, options = {}
     }
 }
 
+function isFiniteFloat32(value) {
+    return typeof value === 'number' && Number.isFinite(Math.fround(value))
+}
+
 function normalizeMat4(mat) {
     if (mat === undefined || mat === null) {
         return new Float32Array(IDENTITY_MAT4)
@@ -687,7 +713,7 @@ function normalizeMat4(mat) {
     const out = new Float32Array(16)
     for (let i = 0; i < 16; i++) {
         const value = isArray ? (Object.hasOwn(mat, i) ? mat[i] : undefined) : mat[i]
-        if (typeof value !== 'number' || !Number.isFinite(value)) {
+        if (!isFiniteFloat32(value)) {
             throw new RangeError(`localTransform[${i}] must be a finite number, got ${formatValue(value)}`)
         }
         out[i] = value
@@ -705,7 +731,7 @@ function normalizeDefaultTuple(defaultValue, format, label) {
     const out = new Array(4)
     for (let idx = 0; idx < 4; idx++) {
         const value = Object.hasOwn(defaultValue, idx) ? defaultValue[idx] : undefined
-        if (typeof value !== 'number' || !Number.isFinite(value)) {
+        if (!isFiniteFloat32(value)) {
             throw new RangeError(`${label} defaultValue[${idx}] must be finite`)
         }
         if (format === 'rgba8') {
@@ -732,7 +758,7 @@ function snapshotSlotTuple(tuple, format, label) {
         isArray ? (Object.hasOwn(tuple, 3) ? tuple[3] : undefined) : tuple[3],
     ]
     for (const value of values) {
-        if (typeof value !== 'number' || !Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
+        if (!isFiniteFloat32(value)) {
             throw new RangeError(`${label} must contain finite float32 values`)
         }
         if (format === 'rgba8' && (!Number.isInteger(value) || value < 0 || value > 255)) {
@@ -1680,16 +1706,7 @@ function normalizeCustomAttributes(customAttributes, kind) {
         seen.add(name)
         normalized.push({ name, format, defaultValue, role: 'custom' })
     }
-    if (kind === 'points') {
-        for (const attr of normalized) {
-            if (GAUSSIAN_ATTRIBUTE_NAMES.includes(attr.name)) {
-                throw new PointResourceError(
-                    `Ordinary point resource cannot declare Gaussian attribute "${attr.name}"`,
-                    'POINT_RESOURCE_NOT_GAUSSIAN'
-                )
-            }
-        }
-    }
+    assertPointAttributeKind(kind, normalized)
     return normalized
 }
 
@@ -2847,9 +2864,6 @@ export class PointResource {
                 throw new RangeError(`Duplicate slot ${slot} in writeSlots batch`)
             }
             seenSlots.add(slot)
-            if (!Array.isArray(xyz) || xyz.length !== 4) {
-                throw new TypeError(`Slot ${slot} requires a 4-element xyz array [x, y, z, w]`)
-            }
             const entry = { slot, objectId, birthId, allocateBirthId, xyz: snapshotSlotTuple(xyz, 'rgba32f', `Slot ${slot} xyz`) }
             const alive = entry.xyz[3] >= 0.5
             if (entry.objectId !== undefined && entry.objectId !== null) {
@@ -3163,7 +3177,10 @@ export class PointResource {
         }
         assertValidObjectId(identity.objectId)
         assertValidBirthId(identity.birthId)
-        if (!Array.isArray(newPosition) || newPosition.length !== 3 || !newPosition.every(v => typeof v === 'number' && Number.isFinite(v))) {
+        const position = Array.isArray(newPosition) && newPosition.length === 3
+            ? [0, 1, 2].map(i => Object.hasOwn(newPosition, i) ? newPosition[i] : undefined)
+            : null
+        if (!position || !position.every(isFiniteFloat32)) {
             throw new TypeError('moveCenterByIdentity requires a finite [x, y, z] position')
         }
 
@@ -3200,9 +3217,7 @@ export class PointResource {
 
         const base = foundSlot * 4
         const previousPosition = [xyzData[base], xyzData[base + 1], xyzData[base + 2]]
-        xyzData[base] = newPosition[0]
-        xyzData[base + 1] = newPosition[1]
-        xyzData[base + 2] = newPosition[2]
+        xyzData.set(position, base)
 
         await writeRawRgbaTexture(this._backend, this.getAttributeTextureId('xyz'), xyzData)
         this._dropAttributes(validated.drops)
@@ -3217,7 +3232,7 @@ export class PointResource {
             objectId: identity.objectId,
             birthId: identity.birthId,
             previousPosition,
-            position: [...newPosition],
+            position,
         }
     }
 

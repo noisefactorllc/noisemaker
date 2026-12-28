@@ -1111,6 +1111,44 @@ test('applyOperator rolls back creates and retains drops after a thrown or rejec
     assert.equal(points.budget.liveBytes, 0)
 })
 
+test('point mutations reject sparse or overflowing positions before writes and accept float32 xyz', async () => {
+    const { points, snapshot } = await mutationFixture()
+    const id = decodePointIdLimbs(...(await points.readAttribute('ids')).data.slice(4, 8))
+    const before = snapshot()
+    for (const position of [[1, , 3], [1, 2, 1e39]]) {
+        await assert.rejects(points.moveCenterByIdentity(id, position), TypeError)
+        assert.deepEqual(snapshot(), before)
+    }
+    assert.throws(() => points.setTransform(Array(16).fill(1e39)), RangeError)
+    assert.deepEqual(snapshot(), before)
+    const position = [4, 5, 6]
+    const moving = points.moveCenterByIdentity(id, position)
+    position[0] = Infinity
+    await moving
+    assert.deepEqual([...(await points.readAttribute('xyz')).data.slice(4, 7)], [4, 5, 6])
+    await points.writeSlots([{ slot: 1, xyz: new Float32Array([7, 8, 9, 1]) }])
+    assert.deepEqual([...(await points.readAttribute('xyz')).data.slice(4)], [7, 8, 9, 1])
+    points.dispose()
+})
+
+test('ordinary points reject Gaussian creates and overflowing defaults before allocation', async () => {
+    const backend = createMemoryTrackedWebGpuDouble()
+    const points = PointResource.createStandalone({ backend, width: 1, height: 1 })
+    const before = points.budget.liveBytes
+    for (const name of ['scale', 'rotation']) {
+        await assert.rejects(points.applyOperator({
+            name: 'invalid', topologyChange: 'none', creates: [{ name, format: 'rgba32f' }],
+        }), { code: 'POINT_RESOURCE_NOT_GAUSSIAN' })
+        assert.equal(points.budget.liveBytes, before)
+        assert.equal(points.attributes[name], undefined)
+    }
+    await assert.rejects(points.applyOperator({
+        name: 'invalid', topologyChange: 'none', creates: [{ name: 'weight', format: 'rgba32f', defaultValue: [0, 0, 0, 1e39] }],
+    }), RangeError)
+    assert.equal(points.budget.liveBytes, before)
+    points.dispose()
+})
+
 test('writeSlots and respawnIntoSlot reject malformed tuples before staging, identity allocation or adjacent writes', async () => {
     const { points, backend, snapshot } = await mutationFixture()
     const before = snapshot()

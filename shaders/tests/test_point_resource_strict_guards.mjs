@@ -55,6 +55,18 @@ test('encodePointIdLimbs and comparePointIdLimbs validate target buffers, offset
     assert.throws(() => encodePointIdLimbs(1, 2, new Float32Array(2), 0), RangeError)
     assert.throws(() => encodePointIdLimbs(1, 2, new Float32Array(4), 1), RangeError)
 
+    const narrow = new Uint8Array(4).fill(17)
+    assert.throws(() => encodePointIdLimbs(1, 256, narrow), RangeError)
+    assert.deepEqual([...narrow], [17, 17, 17, 17])
+    assert.equal(encodePointIdLimbs(1, 2, narrow), narrow)
+    assert.deepEqual([...narrow], [0, 1, 0, 2])
+    assert.throws(() => encodePointIdLimbs(128, 2, new Int8Array(4)), RangeError)
+    assert.throws(() => encodePointIdLimbs(1, 65536, new Uint16Array(4)), RangeError)
+    assert.throws(() => encodePointIdLimbs(32768, 2, new Int16Array(4)), RangeError)
+    if (typeof Float16Array !== 'undefined') {
+        assert.throws(() => encodePointIdLimbs(1, 2049, new Float16Array(4)), RangeError)
+    }
+
     const buf = new Float32Array(8)
     assert.equal(encodePointIdLimbs(65537, 16777218, buf, 4), buf)
     assert.deepEqual([...buf.subarray(4, 8)], [1, 1, 1, 2])
