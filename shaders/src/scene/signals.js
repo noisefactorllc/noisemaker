@@ -47,6 +47,14 @@ function compute(op, args, loc) {
                 fraction = (a / scale - b[0] / scale) / (b[1] / scale - b[0] / scale)
             }
             const amount = d ? Math.max(0, Math.min(1, fraction)) : fraction
+            // Outside the interval the two weighted endpoints can cancel or overflow.
+            // Extrapolate from the nearer endpoint when the output span is representable.
+            if (amount < 0 || amount > 1) {
+                const delta = c[1] - c[0]
+                if (Number.isFinite(delta)) {
+                    return amount < 0 ? c[0] + amount * delta : c[1] + (amount - 1) * delta
+                }
+            }
             return (1 - amount) * c[0] + amount * c[1]
         }
         case 'snoise': return snoise(a, b, c, d)

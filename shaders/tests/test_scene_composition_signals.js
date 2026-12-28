@@ -228,6 +228,14 @@ describe('native signals in scene fields', () => {
         approx(scalar('sin(time) + pow(time, 2) + sqrt(time)', 0.25), Math.sin(0.25) + 0.5625)
     })
 
+    test('unclamped map extrapolates small output spans without cancelling their offset', () => {
+        const near = '[1, 1 + pow(2, -52)]'
+        assert.equal(scalar('map(pow(2, 54), to: [1, 1], clamp: false)', 0), 1)
+        assert.equal(scalar(`map(pow(2, 54), to: ${near}, clamp: false)`, 0), 5)
+        assert.equal(scalar(`map(time * pow(2, 55), to: ${near}, clamp: false)`, 0.5), 5)
+        assert.equal(scalar(`map(-time * pow(2, 55), to: ${near}, clamp: false)`, 0.5), -3)
+    })
+
     test('map() handles extreme finite input spans without returning 0 or throwing (GAP-744)', () => {
         const evalMap = (a, from, to = [0, 1], clamp = true) => evaluateSignal({
             type: 'SceneSignal',
