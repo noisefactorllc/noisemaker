@@ -346,7 +346,6 @@ export function loadEffectShaders(
 
     const shaders = {}
     const stageEntries = []
-    const maybeMinify = (src) => (minifyShaders ? minifyShader(src) : src)
 
     const isSafeProgramName = (prog) => (
         isSafeEffectSegment(prog)
@@ -469,10 +468,9 @@ export function loadEffectShaders(
     }
 
     if (minifyShaders) {
-        for (const stages of Object.values(shaders)) {
-            for (const [stageKey, src] of Object.entries(stages)) {
-                stages[stageKey] = maybeMinify(src)
-            }
+        for (const { program, key, language } of stageEntries) {
+            const stages = shaders[program]
+            stages[key] = minifyShader(stages[key], language)
         }
     }
 

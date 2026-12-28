@@ -24,9 +24,10 @@ const OPS1 = new Set('+-*/%<>=!&|^~?:.,;()[]{}')
 /**
  * Replace block comments with whitespace without splitting preprocessor directives.
  * @param {string} src - Source code
+ * @param {boolean} nested - Whether block comments may nest
  * @returns {string} Source without comments
  */
-function stripComments(src) {
+function stripComments(src, nested) {
     const out = []
     let i = 0
     const n = src.length
@@ -83,7 +84,7 @@ function stripComments(src) {
             }
             i++
         } else if (state === 'SLASH_BLOCK') {
-            if (ch === '/' && src[i + 1] === '*') {
+            if (nested && ch === '/' && src[i + 1] === '*') {
                 blockDepth++
                 i += 2
                 continue
@@ -371,16 +372,18 @@ function minifyTokens(tokens) {
 /**
  * Minify GLSL or WGSL shader source code.
  * @param {string} src - Shader source code
+ * @param {'glsl'|'wgsl'} [language] - Shader stage language when known
  * @returns {string} Minified shader source
  */
-export function minifyShader(src) {
+export function minifyShader(src, language) {
     if (typeof src !== 'string') {
         throw new TypeError('minifyShader requires a string input')
     }
     if (src.includes('\0')) {
         throw new TypeError('minifyShader input must not contain NUL bytes')
     }
-    const withoutComments = stripComments(src)
+    const nested = language === undefined ? !/^\s*#\s*version\b/.test(src) : language === 'wgsl'
+    const withoutComments = stripComments(src, nested)
     const tokens = tokenize(withoutComments)
     return minifyTokens(tokens)
 }

@@ -9,6 +9,23 @@ import * as bundleEffectsMod from '../../scripts/bundle-effects.js'
 
 const { buildDslSource, buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } = bundleEffectsMod
 
+test('loadEffectShaders minifies block comments using the stage language', () => {
+    const effectsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-effects-'))
+    try {
+        const dir = path.join(effectsRoot, 'synth', 'probe')
+        fs.mkdirSync(path.join(dir, 'glsl'), { recursive: true })
+        fs.mkdirSync(path.join(dir, 'wgsl'))
+        fs.writeFileSync(path.join(dir, 'glsl/main.frag'), 'float /* outer /* marker */ x = 1.;')
+        fs.writeFileSync(path.join(dir, 'wgsl/main.wgsl'), 'let /* outer /* marker */ hidden */ x = 1.;')
+        const manifest = { 'synth/probe': { glsl: { main: { f: true } }, wgsl: { main: 1 } } }
+        const { main } = loadEffectShaders('synth', 'probe', manifest, true, { effectsRoot })
+        assert.equal(main.fragment, 'float x=1.;\n')
+        assert.equal(main.wgsl, 'let x=1.;\n')
+    } finally {
+        fs.rmSync(effectsRoot, { recursive: true, force: true })
+    }
+})
+
 test('bundle starter inference honors explicit flags, pipeline inputs and agent surfaces', () => {
     const effect = { namespace: 'filter', func: 'probe', tags: ['starter'], starter: false }
     assert.equal(bundleEffectsMod.isStarterEffect(effect), false)

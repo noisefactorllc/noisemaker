@@ -2,6 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { minifyShader } from '../../scripts/shader-minifier.js'
 
+test('GLSL ES block comments close at the first terminator', () => {
+    const src = '#version 300 es\nfloat /* example /* marker */ x = 1.;'
+    assert.equal(minifyShader(src), minifyShader('#version 300 es\nfloat x = 1.;'))
+})
+
 test('minifier removes nested WGSL blocks and keeps neighboring tokens separate', () => {
     for (const ending of ['\n', '\r', '\r\n']) {
         const src = ['let/* start /* nested */ hidden */value = 2u;', '// /*', 'let n = value;'].join(ending)
