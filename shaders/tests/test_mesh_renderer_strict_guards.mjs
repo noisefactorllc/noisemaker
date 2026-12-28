@@ -21,6 +21,50 @@ function mockBoxNode(extra = {}) {
   }
 }
 
+for (const failure of ['geometry', 'instance']) {
+  for (const retry of ['same frame', 'next frame', 'dispose']) {
+    test(`instance texture after a failed ${failure} upload on ${retry}`, () => {
+      const uploadedX = []
+      const destroyed = []
+      let instanceId
+      let refuse = false
+      const renderer = new MeshRenderer({
+        uploadMeshData() {
+          if (refuse && failure === 'geometry') throw new Error('mesh upload failed')
+        },
+        uploadDataTexture(id, data) {
+          if (refuse && failure === 'instance') throw new Error('instance upload failed')
+          instanceId = id
+          uploadedX.push(data[12])
+        },
+        destroyTexture(id) { destroyed.push(id) }
+      })
+      const worldMatrix = mat4.create()
+      const nodes = [mockBoxNode({ instances: [{ worldMatrix }] })]
+      const materials = []
+      const camera = mockCamera()
+      const draw = frame => renderer.buildMeshPasses(nodes, materials, camera, 320, 240, { frame })
+      draw(1)
+      worldMatrix[12] = 9
+      if (failure === 'geometry') nodes.push(mockBoxNode({ id: 'floor', meshType: 'plane' }))
+      refuse = true
+      assert.throws(() => draw(2), /upload failed/)
+      assert.deepEqual(uploadedX, [0])
+      if (retry !== 'dispose') {
+        refuse = false
+        const frame = retry === 'same frame' ? 2 : 3
+        draw(frame)
+        assert.deepEqual(uploadedX, [0, 9], 'retry must send the changed transform')
+        draw(frame)
+        draw(frame + 1)
+        assert.deepEqual(uploadedX, [0, 9], 'unchanged views reuse the successful upload')
+      }
+      renderer.dispose()
+      assert.equal(destroyed.filter(id => id === instanceId).length, 1)
+    })
+  }
+}
+
 test('MeshRenderer.getGeometry rejects incomplete or Symbol loaded-mesh generations', () => {
   const renderer = new MeshRenderer(null)
   const stubPack = () => ({

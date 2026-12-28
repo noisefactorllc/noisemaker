@@ -273,6 +273,7 @@ export class MeshRenderer {
     this._instanceCapacity = 0
     this._instanceBuffer = null
     this._instanceTextureUploaded = false
+    this._instanceUploadPending = false
     this._lastInstanceCount = 0
     this.lastInstancingStats = null
   }
@@ -313,6 +314,7 @@ export class MeshRenderer {
     this._instanceCapacity = 0
     this._instanceBuffer = null
     this._instanceTextureUploaded = false
+    this._instanceUploadPending = false
     this._lastInstanceCount = 0
     this.lastInstancingStats = null
   }
@@ -785,6 +787,9 @@ export class MeshRenderer {
         previousCount: this._lastInstanceCount,
         forceUpload: !this._instanceTextureUploaded
       })
+      // Packing already changed the reusable buffer. If a mesh or instance
+      // upload fails, the next plan can match that buffer but not the GPU.
+      if (instancedPlan.dirty) this._instanceUploadPending = true
       this._framePlan = frame !== undefined ? { frame, meshNodes, materials, emitters, plan: instancedPlan, preparedByKey } : null
     }
 
@@ -862,7 +867,7 @@ export class MeshRenderer {
       this._instanceCapacity = instancedPlan.layout.capacity
       this._lastInstanceCount = instancedPlan.totalInstances
 
-      if (instancedPlan.dirty || !this._instanceTextureUploaded) {
+      if (this._instanceUploadPending || !this._instanceTextureUploaded) {
         if (this.backend && typeof this.backend.uploadDataTexture === 'function') {
           this.backend.uploadDataTexture(
             this._instanceTextureId,
@@ -871,6 +876,7 @@ export class MeshRenderer {
             instancedPlan.layout.height
           )
           this._instanceTextureUploaded = true
+          this._instanceUploadPending = false
         }
       }
 
