@@ -6,7 +6,7 @@ import path from 'node:path'
 import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
 import {
     affectedParityEffectIds as affectedSources, registeredParityEffectIds, normalizeParityPath,
-    effectDirectory, effectSourceFiles as collectEffectSources,
+    canonicalSourceKey, effectDirectory, effectSourceFiles as collectEffectSources,
     paritySourceFiles as collectParitySources, PARITY_ATTESTATION_SCHEMA_VERSION,
 } from './shader-parity-attestation.mjs'
 
@@ -17,9 +17,17 @@ export * from './shader-parity-attestation.mjs'
 
 const renderCasesPath = 'shaders/tests/fixtures/portable/render-cases.json'
 
-function sortSourceFiles(repoRoot, files) {
+// The collectors verify the supplied tree before we use its paths.
+function sourceKey(repoRoot, options) {
+    const root = options && Object.hasOwn(options, 'effectsRoot') && options.effectsRoot
+    const effects = root ? { explicit: true, effectsRoot: fs.realpathSync(root) } : null
+    return file => canonicalSourceKey(repoRoot, file, effects)
+}
+
+function sortSourceFiles(repoRoot, files, options) {
+    const key = sourceKey(repoRoot, options)
     return [...files]
-        .map(file => [path.relative(repoRoot, file).split(path.sep).join('/'), file])
+        .map(file => [key(file), file])
         .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
         .map(([, file]) => file)
 }
@@ -34,8 +42,8 @@ function sharedSources(repoRoot, effectId, options) {
     return includes.map(name => 'shaders/' + name)
 }
 
-function withSharedSources(repoRoot, files, effects) {
-    const shared = [...new Set(effects.flatMap(id => sharedSources(repoRoot, id)))]
+function withSharedSources(repoRoot, files, effects, options) {
+    const shared = [...new Set(effects.flatMap(id => sharedSources(repoRoot, id, options)))]
     if (shared.length && fs.existsSync(path.join(repoRoot, '.git'))) {
         execFileSync('git', ['ls-files', '--error-unmatch', '--', ...shared], { cwd: repoRoot, stdio: 'pipe' })
     }
@@ -45,17 +53,17 @@ function withSharedSources(repoRoot, files, effects) {
         if (fs.realpathSync(file) !== file || !fs.statSync(file).isFile()) throw new Error('Invalid shared shader: ' + name)
         sources.add(file)
     }
-    return sortSourceFiles(repoRoot, sources)
+    return sortSourceFiles(repoRoot, sources, options)
 }
 
-export function paritySourceFiles(repoRoot, parityCase) {
+export function paritySourceFiles(repoRoot, parityCase, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
-    return withSharedSources(repoRoot, collectParitySources(repoRoot, parityCase), parityCase.effects)
+    return withSharedSources(repoRoot, collectParitySources(repoRoot, parityCase, options), parityCase.effects, options)
 }
 
-export function effectSourceFiles(repoRoot, effectId) {
+export function effectSourceFiles(repoRoot, effectId, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
-    return withSharedSources(repoRoot, collectEffectSources(repoRoot, effectId), [effectId])
+    return withSharedSources(repoRoot, collectEffectSources(repoRoot, effectId, options), [effectId], options)
 }
 
 export function affectedParityEffectIds(repoRoot, files, options = {}) {
@@ -82,28 +90,30 @@ function hashEntry(hash, name, bytes) {
     hash.update(name).update('\0').update(String(bytes.length)).update('\0').update(bytes).update('\0')
 }
 
-export function computeEffectSourceHash(repoRoot, effectId) {
+export function computeEffectSourceHash(repoRoot, effectId, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
     const hash = crypto.createHash('sha256')
     hashEntry(hash, 'schema', Buffer.from(String(PARITY_ATTESTATION_SCHEMA_VERSION)))
-    for (const file of effectSourceFiles(repoRoot, effectId)) {
-        const relative = path.relative(repoRoot, file).split(path.sep).join('/')
-        hashEntry(hash, relative, sourceBytes(file))
+    const files = effectSourceFiles(repoRoot, effectId, options)
+    const key = sourceKey(repoRoot, options)
+    for (const file of files) {
+        hashEntry(hash, key(file), sourceBytes(file))
     }
     return hash.digest('hex')
 }
 
-export function computeParitySourceHash(repoRoot, parityCase) {
+export function computeParitySourceHash(repoRoot, parityCase, options = {}) {
     repoRoot = fs.realpathSync(repoRoot)
     const hash = crypto.createHash('sha256')
-    const files = paritySourceFiles(repoRoot, parityCase)
+    const files = paritySourceFiles(repoRoot, parityCase, options)
+    const key = sourceKey(repoRoot, options)
     hashEntry(hash, 'schema', Buffer.from(String(PARITY_ATTESTATION_SCHEMA_VERSION)))
     for (const file of files) {
-        hashEntry(hash, path.relative(repoRoot, file).split(path.sep).join('/'), sourceBytes(file))
+        hashEntry(hash, key(file), sourceBytes(file))
     }
     hashEntry(hash, 'parity-case', Buffer.from(JSON.stringify(parityCase)))
     for (const effectId of [...new Set(parityCase.effects)].sort()) {
-        const definitionPath = path.join(effectDirectory(repoRoot, effectId), 'definition.json')
+        const definitionPath = path.join(effectDirectory(repoRoot, effectId, options), 'definition.json')
         if (fs.existsSync(definitionPath)) {
             const definition = JSON.parse(fs.readFileSync(definitionPath, 'utf8'))
             const normalized = normalizePortableDefinition(definition)

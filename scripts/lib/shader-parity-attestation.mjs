@@ -119,7 +119,7 @@ function moduleDependencies(file) {
     return result
 }
 
-function canonicalSourceKey(repoRoot, file, effects) {
+export function canonicalSourceKey(repoRoot, file, effects) {
     if (effects?.explicit) {
         const prefix = `${effects.effectsRoot}${path.sep}`
         if (file.startsWith(prefix)) {

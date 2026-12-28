@@ -5,7 +5,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { changedEffectIds, comparePixelFrames, validateWgslTextureBindings } from '../../scripts/lib/shader-parity-attestation.mjs'
-import { affectedParityEffectIds } from '../../scripts/lib/shader-parity.mjs'
+import { computeDirectoryGitTreeId } from '../../scripts/lib/effects-tree.mjs'
+import {
+    affectedParityEffectIds, computeEffectSourceHash, computeParitySourceHash, effectSourceFiles, paritySourceFiles,
+} from '../../scripts/lib/shader-parity.mjs'
 import { parseVerifierArgs } from '../../scripts/verify-shader-parity-attestations.mjs'
 
 test('parity helpers normalize relative paths and preserve split catalog options', t => {
@@ -19,6 +22,41 @@ test('parity helpers normalize relative paths and preserve split catalog options
 
 test('parity selection validates a split catalog before reading files', () => {
     assert.throws(() => affectedParityEffectIds(process.cwd(), [], { effectsRoot: 'effects' }), /effectsTreeId/)
+})
+
+test('parity wrappers use verified external definitions and stable source names', t => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-catalog-'))
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+    const root = fs.realpathSync(tmp)
+    const id = 'filter/blur'
+    const parityCase = { effects: [id] }
+    const shared = path.join(root, 'shaders/shared/common.wgsl')
+    fs.mkdirSync(path.dirname(shared), { recursive: true })
+    fs.writeFileSync(shared, '')
+    const effectsRoot = path.join(root, 'external')
+    const dir = path.join(effectsRoot, id)
+    for (const lang of ['glsl', 'wgsl']) {
+        fs.mkdirSync(path.join(dir, lang), { recursive: true })
+        fs.writeFileSync(path.join(dir, lang, 'blur.' + lang), '')
+    }
+    fs.writeFileSync(path.join(dir, 'definition.js'), '')
+    fs.writeFileSync(path.join(dir, 'definition.json'), JSON.stringify({ includes: ['shared/common.wgsl'] }))
+    fs.writeFileSync(path.join(dir, 'parity-case.json'), JSON.stringify(parityCase))
+    const options = { effectsRoot, effectsTreeId: computeDirectoryGitTreeId(effectsRoot).treeId }
+    assert.deepEqual(affectedParityEffectIds(root, ['./shaders/shared/common.wgsl'], options), [id])
+    for (const [read, hash, value] of [
+        [effectSourceFiles, computeEffectSourceHash, id],
+        [paritySourceFiles, computeParitySourceHash, parityCase],
+    ]) {
+        assert.throws(() => read(root, value, { effectsRoot }), /effectsTreeId/)
+        assert.throws(() => hash(root, value, { effectsRoot }), /effectsTreeId/)
+        const files = read(root, value, options)
+        assert.ok(files.includes(shared))
+        assert.ok(files.includes(path.join(dir, 'definition.json')))
+        fs.cpSync(effectsRoot, path.join(root, 'shaders/effects'), { recursive: true })
+        assert.equal(hash(root, value, options), hash(root, value))
+        fs.rmSync(path.join(root, 'shaders/effects'), { recursive: true })
+    }
 })
 
 test('texture validation reads bindings after a carriage return', t => {
