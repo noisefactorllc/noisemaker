@@ -348,6 +348,27 @@ test('loop growth preserves old extents and starts new probe bounds away from th
     assert.equal(grid.fit(loop), true)
 })
 
+test('ray shape distances are nonnegative for mirrored primitive dimensions', () => {
+    const shape = { measures: [0, 0, 0], half: [0, 0, 0] }
+    for (const kind of ['sphere', 'icosphere', 'cylinder', 'cone', 'capsule', 'torus', 'plane', 'grid']) {
+        const dimensions = sign => ({ radius: sign, height: sign * 3, width: sign * 2, tube: sign * 0.25 })
+        assert.ok(rayShapeOf(kind, dimensions(1), shape))
+        const expected = structuredClone(shape)
+        assert.ok(rayShapeOf(kind, dimensions(-1), shape))
+        assert.deepEqual(shape, expected, kind)
+    }
+})
+
+test('the grid rejects overflow without corrupting a previous fit', () => {
+    const grid = gridOf(sceneAt(program(mesh('sphere'))))
+    const previous = told(grid)
+    for (const limit of [Infinity, Number.MAX_VALUE]) {
+        const boxes = new Float64Array([-limit, 0, 0, limit, 1, 1])
+        assert.throws(() => grid.fit({ count: 1, boxes, flats: [0] }), RangeError)
+        assert.equal(told(grid), previous)
+    }
+})
+
 test('the grid keeps to its limits and stands on whole multiples of its cell', () => {
     const things = [mesh('box', 'size: [1, 2, 1], pos: [1, 1, 0]'), mesh('sphere', 'radius: 0.5, pos: [-2, 0.5, 1]')]
     const scenes = {

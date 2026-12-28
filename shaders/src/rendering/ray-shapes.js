@@ -43,7 +43,7 @@ function count(params, name, usual, least) {
 
 function dimension(params, name, usual) {
   const value = params?.[name]
-  return typeof value === 'number' && Number.isFinite(value) ? value : usual
+  return Number.isFinite(value) ? Math.abs(value) : usual
 }
 
 /**
@@ -77,9 +77,9 @@ export function rayShapeOf(meshType, params, out) {
     case 'grid': {
       const across = measures[0] = dimension(params, 'width', 1)
       const along = measures[1] = dimension(params, 'height', 1)
-      half[0] = Math.abs(across) / 2
-      half[1] = meshType === 'grid' ? Math.abs(along) / 2 : 0
-      half[2] = meshType === 'grid' ? 0 : Math.abs(along) / 2
+      half[0] = across / 2
+      half[1] = meshType === 'grid' ? along / 2 : 0
+      half[2] = meshType === 'grid' ? 0 : along / 2
       return true
     }
     case 'sphere': {

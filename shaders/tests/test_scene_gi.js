@@ -498,6 +498,15 @@ test('the compiler warns of a scene with more glowing meshes than area lights', 
     assert.match(text, /S017: gi\(\) at line 3 col 3 has 64 area lights, but 72 meshes can glow\. The last 8 /)
 })
 
+test('the guide rejects invalid frame dimensions before writing output', () => {
+    const out = [12, 13]
+    for (const side of [0, -1, Infinity, NaN]) {
+        assert.throws(() => guideSize(side, 1080, out), RangeError)
+        assert.throws(() => guideSize(1920, side, out), RangeError)
+        assert.deepEqual(out, [12, 13])
+    }
+})
+
 test('the guide keeps up to 360 pixels of the short side, with a margin, and stays bounded', () => {
     const sizes = [[1920, 1080, 800, 450], [1080, 1920, 450, 800], [3840, 2160, 800, 450], [300, 200, 375, 250], [8000, 500, 2048, 128], [1, 1, 1, 1]]
     for (const [width, height, ...expected] of sizes) assert.deepEqual(guideSize(width, height), expected, `${width}x${height}`)

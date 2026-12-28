@@ -66,6 +66,9 @@ const GUIDE_TEXTURES = Object.freeze([
  * @returns {number[]} Width and height in pixels
  */
 export function guideSize(width, height, out = [0, 0]) {
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+    throw new RangeError('Guide dimensions must be positive and finite')
+  }
   const scale = Math.min(
     MARGIN,
     MARGIN * SHORT_SIDE / Math.min(width, height),

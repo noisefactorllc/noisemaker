@@ -123,6 +123,10 @@ export class WorldGrid {
       largest = Math.max(largest, high[k] - low[k])
       farthest = Math.max(farthest, Math.abs(low[k]), Math.abs(high[k]))
     }
+    // Check the bounds before computing the cell size or changing the probe counts.
+    if (!Number.isFinite(Math.fround(farthest))) {
+      throw new RangeError('World grid bounds must fit finite 32-bit coordinates')
+    }
     // A cell stays large enough for 32-bit places.
     let size = Math.ceil(Math.log2(Math.max(largest / MAX_PROBES, farthest * 2 ** -16, 1e-6)) * SIZES)
     while (this._cells(2 ** (size / SIZES)) > MAX_PROBES) size++
