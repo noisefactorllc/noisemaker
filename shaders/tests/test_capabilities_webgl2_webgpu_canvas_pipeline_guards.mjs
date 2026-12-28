@@ -178,6 +178,59 @@ test('CanvasRenderer ignores Array constructor options and sparse color default 
     })
 })
 
+test('Pipeline retains live graph textures on allocation failure and retires them once on retry', () => {
+    for (const is3D of [false, true]) {
+        const deleted = []
+        const backend = new WebGL2Backend({
+            createTexture: () => null,
+            deleteTexture: handle => deleted.push(handle),
+            bindTexture() {}, texParameteri() {}, texImage2D() {}, texImage3D() {},
+        }, null)
+        const previous = { handle: {}, width: 2, height: 2, format: 'rgba8', is3D }
+        backend.textures.set('buf', previous)
+        const spec = { width: 4, height: 4, format: 'rgba8', is3D, depth: 4 }
+        const pipeline = new Pipeline({ passes: [], textures: new Map([['buf', spec]]) }, backend)
+        assert.throws(() => pipeline.recreateGraphTextures(), /Failed to create/)
+        assert.equal(backend.textures.get('buf'), previous)
+        assert.deepEqual(deleted, [])
+
+        const replacement = {}
+        backend.gl.createTexture = () => replacement
+        pipeline.recreateGraphTextures()
+        assert.equal(backend.textures.size, 1)
+        assert.equal(backend.textures.get('buf').handle, replacement)
+        assert.equal(deleted.length, 1)
+        assert.equal(deleted[0], previous.handle)
+    }
+})
+
+test('Pipeline retains persistent contents when a resize copy fails and leaves other textures alone', () => {
+    const backend = new WebGL2Backend({
+        createTexture: () => ({}),
+        deleteTexture: handle => { handle.deleted = true },
+        deleteFramebuffer() {}, bindTexture() {}, texParameteri() {}, texImage2D() {},
+    }, null)
+    backend._buildFBO = () => ({})
+    const previous = { handle: {}, width: 2, height: 2, format: 'rgba8', persistent: true }
+    const neighbor = { handle: {} }
+    backend.textures.set('buf', previous)
+    backend.textures.set('buf__preserve_tmp', neighbor)
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)
+    const spec = { width: 4, height: 4, format: 'rgba8', persistent: true, usage: ['render'] }
+    let staged
+    backend.copyTexture = (src, dst) => {
+        staged = backend.textures.get(dst)
+        if (staged.width === 4) throw new Error('resample failed')
+    }
+    assert.throws(() => pipeline.recreateTexturePreserving('buf', spec), /resample failed/)
+    assert.equal(staged.handle.deleted, true)
+    assert.equal(backend.textures.get('buf'), previous)
+    assert.equal(previous.handle.deleted, undefined)
+    assert.equal(backend.textures.get('buf__preserve_tmp'), neighbor)
+    assert.equal(neighbor.handle.deleted, undefined)
+    assert.equal(backend.textures.size, 2)
+})
+
 test('Pipeline ignores Array constructor options and Array resolveDimension options', () => {
     const pipeline = new Pipeline({}, null, Object.assign([], { texturePooling: true }))
     assert.equal(pipeline.texturePooling, false)

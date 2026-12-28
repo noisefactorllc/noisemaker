@@ -2184,7 +2184,7 @@ export class Pipeline {
     }
 
     /**
-     * Destroy and recreate a 2D texture. When the previous texture record was
+     * Replace a texture. When the previous and new textures are 2D and the previous one was
      * marked `persistent` (opt-in via the texture spec), its contents are
      * resampled into the replacement through backend.copyTexture(), so the
      * texture survives resize and parameter-driven recreation at its new size.
@@ -2193,9 +2193,34 @@ export class Pipeline {
      */
     recreateTexturePreserving(texId, spec) {
         const existingTex = this.backend.textures?.get?.(texId)
+        const preserve = existingTex && !existingTex.is3D && existingTex.persistent && !spec.is3D
+        let tmpId = `${texId}__preserve_tmp`
+        while (this.backend.textures?.has?.(tmpId)) tmpId += '_'
+
+        // WebGL2 and WebGPU can install the completed replacement together
+        // with its attachments. Keep the live record until resampling succeeds.
+        if (existingTex && typeof this.backend.moveTexture === 'function') {
+            if (spec.is3D) this.backend.createTexture3D(tmpId, spec)
+            else this.backend.createTexture(tmpId, spec)
+            try {
+                if (preserve) this.backend.copyTexture(texId, tmpId)
+                if (!this.backend.moveTexture(tmpId, texId)) {
+                    throw new Error(`Failed to replace texture ${texId}`)
+                }
+            } catch (err) {
+                try { this.backend.destroyTexture(tmpId) } catch { /* preserve original error */ }
+                throw err
+            }
+            return
+        }
+        if (spec.is3D) {
+            this.backend.destroyTexture(texId)
+            this.backend.createTexture3D(texId, spec)
+            return
+        }
+
         let preserveId = null
-        if (existingTex && !existingTex.is3D && existingTex.persistent) {
-            const tmpId = `${texId}__preserve_tmp`
+        if (preserve) {
             this.backend.createTexture(tmpId, {
                 width: existingTex.width,
                 height: existingTex.height,
@@ -2910,24 +2935,13 @@ export class Pipeline {
                     continue  // No change needed
                 }
 
-                // Destroy old texture (persistent textures keep their contents through
-                // backend.copyTexture resampling)
                 if (existingTex) destroyedRecords.add(existingTex)
-                if (spec.is3D) {
-                    this.backend.destroyTexture(texId)
-                    this.backend.createTexture3D(texId, {
-                        ...spec,
-                        width,
-                        height,
-                        depth
-                    })
-                } else {
-                    this.recreateTexturePreserving(texId, {
-                        ...spec,
-                        width,
-                        height
-                    })
-                }
+                this.recreateTexturePreserving(texId, {
+                    ...spec,
+                    width,
+                    height,
+                    ...(spec.is3D ? { depth } : {})
+                })
             }
         }
         this.applyTextureAliases(destroyedRecords)
