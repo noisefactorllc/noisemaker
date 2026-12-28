@@ -658,7 +658,7 @@ export function measurePipelineBytes(pipeline, options = {}) {
         const height = ownProp(record, 'height')
         const depth = ownProp(record, 'depth') || 1
         const mipmaps = ownProp(record, 'mipmaps') === true
-        const bytes = computeTextureBytes({
+        let bytes = computeTextureBytes({
             width: width || 1,
             height: height || 1,
             depth,
@@ -666,6 +666,8 @@ export function measurePipelineBytes(pipeline, options = {}) {
             mipmaps,
             rowAlignment,
         })
+        // Cube faces keep their count as the mip levels shrink, unlike volume slices.
+        if (ownProp(record, 'cube') === true) bytes = safeMultiplyBytes(bytes, 6, 'cube texture bytes')
 
         let category = 'target'
         if (explicitView.has(id)) category = 'view'

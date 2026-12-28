@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { computeStagingBufferBytes, computeTextureBytes, GpuMemoryBudget } from '../src/runtime/gpu-memory-budget.js'
+import { computeStagingBufferBytes, computeTextureBytes, GpuMemoryBudget, measurePipelineBytes } from '../src/runtime/gpu-memory-budget.js'
 
 const max = Number.MAX_SAFE_INTEGER
 const pixel = { width: 1, height: 1, format: 'r8' }
@@ -26,6 +26,24 @@ test('texture accounting rejects overflow at each level without allocating a tex
     const chain = { ...pixel, width: 2 ** 52, mipmaps: true }
     assert.equal(computeTextureBytes(chain), max)
     assert.throws(() => computeTextureBytes({ ...chain, width: chain.width + 1 }), RangeError)
+})
+
+test('pipeline accounting counts every cube face at every mip level once per handle', () => {
+    const cube = { width: 4, height: 4, format: 'rgba16f', cube: true, handle: {} }
+    const textures = new Map([['probe', cube], ['alias', cube]])
+    const pipeline = { backend: { textures } }
+    assert.equal(measurePipelineBytes(pipeline).totalBytes, 6 * 4 * 4 * 8)
+
+    cube.mipmaps = true
+    const measured = measurePipelineBytes(pipeline, { rowAlignment: 16 })
+    const expected = 6 * (4 * 32 + 2 * 16 + 16)
+    assert.equal(measured.liveHandles, 1)
+    assert.equal(measured.textures[0].bytes, expected)
+    assert.equal(measured.byCategory.target, expected)
+    assert.equal(measured.totalBytes, expected)
+
+    textures.set('huge', { ...pixel, width: 2 ** 26, height: 2 ** 26, cube: true })
+    assert.throws(() => measurePipelineBytes(pipeline), RangeError)
 })
 
 test('an overflowing replacement leaves the live allocation and its handle intact', () => {
