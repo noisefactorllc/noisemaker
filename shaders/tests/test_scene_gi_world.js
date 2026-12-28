@@ -275,6 +275,28 @@ test('a scene that stands still changes nothing, and one that grows keeps every 
     assert.equal(bodiesOf(sceneAt(program(FLOOR(1))), bodies).count, 1)
 })
 
+test('world light cannot turn a negative gather radius into a positive squared reach', () => {
+    const frame = sceneAt(program(mesh('box')))
+    const meshNodes = frame.getMeshNodes()
+    const emitters = new EmitterSet()
+    emitters.collect(meshNodes, frame.materials, [0, 0, 0])
+    const { light } = worldPrograms('glsl', false)
+    const input = { meshNodes, volumeNodes: [], materials: frame.materials, meshRenderer: renderer, emitters }
+    assert.equal(light.prepare(input, -2), 0)
+    assert.equal(light._read[2], 0)
+})
+
+test('world light compares only own lighting uniforms between frames', () => {
+    const { light } = worldPrograms('glsl', false)
+    const uniforms = Object.assign(Object.create({ get stale() { throw new Error('inherited uniform') } }), { gain: 1 })
+    light._alive = false
+    assert.equal(light.keeps({ uniforms }), false)
+    light.hold()
+    assert.equal(light.keeps({ uniforms }), true)
+    uniforms.gain = 2
+    assert.equal(light.keeps({ uniforms }), false)
+})
+
 test('world light fits the current frame when bodies join or leave a measured loop', () => {
     const single = sceneAt(program(mesh('box')))
     const pair = sceneAt(program([mesh('box'), mesh('sphere', 'pos: [20, 0, 0]')]))

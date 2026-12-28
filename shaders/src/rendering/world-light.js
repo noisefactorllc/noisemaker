@@ -221,7 +221,7 @@ export class WorldLight {
     // A shadow of something that is not in the table can move without a sign here.
     const unseen = shadowed && (volumeNodes.length > 0 || meshNodes.some(node => !hasRayShape(node?.meshType)))
     this._alive = environment || unseen || this._surfaces.length > 0 || emitters.textureCount > 0
-    const reach = Math.min(radius, grid.step)
+    const reach = Math.max(0, Math.min(radius, grid.step))
     this._read[2] = (reach / grid.step) ** 2
     for (let k = 0; k < 3; k++) this._origin[k] = this._guide.origin[k]
     return reach
@@ -375,7 +375,7 @@ export class WorldLight {
       }
     }
     for (const { uniforms } of [this.tracePass, lighting]) {
-      for (const name in uniforms) note(uniforms[name])
+      for (const name in uniforms) if (Object.hasOwn(uniforms, name)) note(uniforms[name])
     }
     note(this._emitters)
     if (at !== this._length) same = false
