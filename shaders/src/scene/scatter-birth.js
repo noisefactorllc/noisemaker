@@ -1,0 +1,258 @@
+import { drawU32, joinKey, randFrom } from '../lang/draws.js'
+import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
+import { worldDirection, worldPoint } from './hierarchy.js'
+import { degToRad, lookAtMatrix, mat4 } from './math.js'
+import { hasOwnVec3Elements, ownOption } from './node.js'
+import { scatterClusters } from './scatter.js'
+import { scatterStream } from './scatter-stream.js'
+import { MAX_WEIGHT_CELLS } from './scatter-weighted.js'
+
+const ZERO = [0, 0, 0]
+const UP = [0, 1, 0]
+
+function scalar(x, min = -Infinity, max = Infinity) {
+  if (typeof x !== 'number' || !Number.isFinite(Math.fround(x)) || x < min || x > max) {
+    throw new RangeError('Invalid seed parameter')
+  }
+  return x
+}
+
+function integer(x, min, max) {
+  if (!Number.isSafeInteger(x) || x < min || x > max) throw new RangeError('Invalid seed integer')
+  return x
+}
+
+function vector(v, min) {
+  if (!hasOwnVec3Elements(v) || v.length !== 3) throw new TypeError('Expected XYZ sample')
+  return [0, 1, 2].map(i => scalar(v[i], min))
+}
+
+function channel(previous, name, Type, size) {
+  if (previous === undefined) return new Type(size)
+  const data = ownOption(previous, name)
+  if (!(data instanceof Type) || data.length !== size || !data.every(Number.isFinite)) {
+    throw new TypeError('Invalid previous birth channel ' + name)
+  }
+  return new Type(data)
+}
+
+// Draw uniformly in solid angle. The transposed view frame points local +Z
+// along the emission axis, including at the poles.
+function launch(axis, speed, spread, seed) {
+  const length = Math.hypot(...axis)
+  if (!speed || !length) return ZERO
+  const direction = axis.map(x => x / length)
+  if (!spread) return direction.map(x => x * speed)
+  const z = randFrom(drawU32(seed, 'cone'), Math.cos(degToRad(spread)), 1)
+  const angle = randFrom(drawU32(seed, 'azimuth'), 0, 2 * Math.PI)
+  const r = Math.sqrt(1 - z * z)
+  const frame = lookAtMatrix(mat4.create(), direction, ZERO, UP)
+  mat4.transpose(frame, frame)
+  return worldPoint([], frame, [r * Math.cos(angle), r * Math.sin(angle), z]).map(x => speed * x)
+}
+
+function initialAxis(direction, v, position, origin, linear) {
+  if (direction === 'radial') return origin.map((x, i) => position[i] - x)
+  if (!linear || !Math.hypot(...v)) return v
+  return direction === 'normal' ? worldDirection([], linear, v) : worldPoint([], linear, v)
+}
+
+function initialPhase(options, lifespan) {
+  const start = ownOption(options, 'start', 'burst')
+  const phase = ownOption(options, 'phase'), age = ownOption(options, 'age')
+  if (start === 'staggered' && phase === undefined && age === undefined) return null
+  if (start !== 'burst' || (phase !== undefined && age !== undefined)) throw new TypeError('Invalid birth timing')
+  const fraction = age === undefined ? scalar(phase === undefined ? 0 : phase, 0) : scalar(age, 0) / lifespan
+  if (Math.fround(fraction) >= 1) throw new RangeError('Initial age must precede expiry')
+  return fraction
+}
+
+/**
+ * Initialize split world-space channels for scatterStream. Supply scatter rows
+ * or source(slot, placementSeed, birthOrdinal). Image positions are normalized,
+ * object and world positions and launch vectors use scene units. A field row
+ * supplies its sampled XYZ vector as field. Speed is in units per second,
+ * spread in degrees, life and age in seconds, phase in [0, 1).
+ *
+ * A burst shares one starting phase. Staggering changes age without integrating
+ * motion. Pass the last owned state as previous and increment just the birth
+ * ordinals to respawn. Omitting previous starts a fresh emission.
+ */
+export function scatterBirth(options = {}) {
+  const get = (key, fallback) => ownOption(options, key, fallback)
+  const source = get('source'), previous = get('previous')
+  const count = integer(get('count', Array.isArray(source) ? source.length : ownOption(previous, 'life')?.length ?? 1),
+    0, MAX_INSTANCES_PER_SCENE)
+  if (source !== undefined && typeof source !== 'function' && (!Array.isArray(source) || source.length !== count)) {
+    throw new TypeError('Expected one birth sample per slot')
+  }
+  const ordinal = get('birthOrdinal', ownOption(previous, 'birthOrdinal', 0))
+  if (ordinal instanceof Uint32Array) {
+    if (ordinal.length !== count) throw new RangeError('Mismatched birth ordinals')
+  } else integer(ordinal, 0, 0xffffffff)
+  const space = get('space'), image = space === 'image'
+  const pivot = vector(get('pivot', image ? [0.5, 0.5, 0] : ZERO)).map(Math.fround)
+  const extent = vector(get('extent', [1, 1, 1]), 0)
+  const direction = get('direction', 'radial')
+  if (!['radial', 'tangent', 'normal', 'field'].includes(direction)) throw new TypeError('Invalid birth direction')
+  const speed = scalar(get('speed', 0), 0), spread = scalar(get('spread', 0), 0, 180)
+  const lifespan = Math.fround(scalar(get('lifespan', 1), 0))
+  if (!lifespan) throw new RangeError('Expected positive lifespan')
+  const phase = initialPhase(options, lifespan)
+  const seed = get('seed', 0), occurrence = integer(get('occurrence', 0), 0, Number.MAX_SAFE_INTEGER)
+  const placement = drawU32(seed, joinKey('scatter', occurrence, 'birth'))
+  const state = {
+    position: channel(previous, 'position', Float32Array, count * 3),
+    velocity: channel(previous, 'velocity', Float32Array, count * 3),
+    life: channel(previous, 'life', Float32Array, count),
+    age: channel(previous, 'age', Float32Array, count),
+    phase: channel(previous, 'phase', Float32Array, count),
+    birthOrdinal: channel(previous, 'birthOrdinal', Uint32Array, count),
+    appearanceSeed: channel(previous, 'appearanceSeed', Uint32Array, count),
+    mask: channel(previous, 'mask', Uint8Array, count)
+  }
+
+  // Reuse the stream's boundary, pivot, emitter transform and per-birth
+  // streams. Retained slots have no input life and never sample the source.
+  const position = new Float32Array(count * 3), life = new Float32Array(count)
+  const axes = new Array(count)
+  for (let i = 0; i < count; i++) {
+    const id = typeof ordinal === 'number' ? ordinal : ordinal[i]
+    if (previous && id === state.birthOrdinal[i]) continue
+    const key = drawU32(placement, joinKey(i, id))
+    if (Array.isArray(source) && !Object.hasOwn(source, i)) throw new TypeError('Missing birth sample')
+    const sample = typeof source === 'function' ? source(i, key, id) : source?.[i]
+    if (source === undefined) {
+      for (let k = 0; k < 3; k++) {
+        const u = randFrom(drawU32(key, String(k)))
+        position[3 * i + k] = image ? (k === 2 ? 0 : u) : pivot[k] + (u - 0.5) * extent[k]
+      }
+    } else {
+      position.set(vector(ownOption(sample, 'position')), i * 3)
+    }
+    if (direction !== 'radial') axes[i] = vector(ownOption(sample, direction))
+    life[i] = lifespan
+    state.birthOrdinal[i] = id
+    if (previous) {
+      // A discarded respawn must not expose the old occupant.
+      state.mask[i] = state.life[i] = state.age[i] = state.phase[i] = state.appearanceSeed[i] = 0
+      state.position.fill(0, i * 3, i * 3 + 3)
+      state.velocity.fill(0, i * 3, i * 3 + 3)
+    }
+  }
+  const emitterMatrix = space === 'world' ? undefined : get('emitterMatrix')
+  const fresh = scatterStream({
+    source: { position, life, birthOrdinal: state.birthOrdinal },
+    space, pivot, extent, boundary: get('boundary'), owner: space === 'world' ? 'stream' : 'emitter',
+    emitterMatrix, seed, occurrence, appearanceSeed: get('appearanceSeed', seed)
+  })
+  if (fresh.diagnostics.some(d => d.code === 'invalid')) throw new RangeError('Unrepresentable birth position')
+  const origin = space === 'world' ? pivot : emitterMatrix ? worldPoint([], emitterMatrix, ZERO).map(Math.fround) : ZERO
+  const linear = emitterMatrix && Array.from(emitterMatrix).fill(0, 12, 15)
+  for (const row of fresh.instances) {
+    const i = row.ordinal
+    const axis = initialAxis(direction, axes[i], row.position, origin, linear)
+    const velocity = launch(axis, speed, spread, row.seeds.velocity)
+    state.position.set(row.position, i * 3)
+    state.velocity.set(velocity.map(x => scalar(x)), i * 3)
+    state.life[i] = lifespan
+    state.phase[i] = phase ?? randFrom(drawU32(placement, joinKey('phase', i, row.birthOrdinal)))
+    state.age[i] = state.phase[i] * lifespan
+    if (state.age[i] >= lifespan) throw new RangeError('Initial age rounds to expiry')
+    state.appearanceSeed[i] = row.seeds.appearance
+    state.mask[i] = 1
+  }
+  return state
+}
+
+function deposit(data, width, height, depth, point) {
+  if (!hasOwnVec3Elements(point) || point.length !== 3) throw new TypeError('Expected XYZ deposit')
+  const x = integer(point[0], 0, width - 1)
+  const y = integer(point[1], 0, height - 1)
+  const z = integer(point[2], 0, depth - 1)
+  data[(z * height + y) * width + x]++
+}
+
+function populate(data, width, height, depth, get) {
+  switch (get('recipe')) {
+    case 'points': {
+      const points = get('points')
+      if (!Array.isArray(points)) throw new TypeError('Expected point deposits')
+      integer(points.length, 1, MAX_INSTANCES_PER_SCENE)
+      for (let i = 0; i < points.length; i++) {
+        if (!Object.hasOwn(points, i)) throw new TypeError('Missing deposit')
+        deposit(data, width, height, depth, points[i])
+      }
+      break
+    }
+    case 'bands': {
+      const layers = integer(get('layers', 1), 1, height)
+      for (let z = 0; z < depth; z++) {
+        for (let i = 0; i < layers; i++) {
+          const y = Math.floor((i + 0.5) * height / layers)
+          const start = (z * height + y) * width
+          data.fill(1, start, start + width)
+        }
+      }
+      break
+    }
+    case 'clusters': {
+      const count = integer(get('count', 1), 1, MAX_INSTANCES_PER_SCENE)
+      const clusters = integer(get('clusters', 1), 1, count)
+      const size = [width, height, depth]
+      const rows = scatterClusters({
+        count, clusters, seed: get('seed', 0), occurrence: get('occurrence', 0), spread: get('spread', 0.25),
+        extent: size, center: size.map(n => n / 2)
+      })
+      for (const row of rows) {
+        const cell = size.map((n, k) => Math.min(n - 1, Math.floor(row.position[k])))
+        deposit(data, width, height, depth, cell)
+      }
+      break
+    }
+    case 'volume': {
+      const source = get('data')
+      if (!(source instanceof Float32Array || source instanceof Uint8Array) || source.length !== data.length) {
+        throw new TypeError('Expected a single-channel volume')
+      }
+      data.set(source)
+      break
+    }
+    default:
+      throw new TypeError('Invalid field recipe')
+  }
+}
+
+/**
+ * Seed a row-major scalar field with a common total mass. Points use integer
+ * cell coordinates. Bands occupy XZ planes. Bounds are inclusive cell indices
+ * measured from the stored Float32 values, as are mass and live fraction.
+ */
+export function seedScatterField(options = {}) {
+  const get = (key, fallback) => ownOption(options, key, fallback)
+  const width = integer(get('width'), 1, MAX_WEIGHT_CELLS)
+  const height = integer(get('height'), 1, MAX_WEIGHT_CELLS)
+  const depth = integer(get('depth', 1), 1, MAX_WEIGHT_CELLS)
+  const count = integer(width * height * depth, 1, MAX_WEIGHT_CELLS)
+  const target = scalar(get('mass', 1), 0)
+  const data = new Float32Array(count)
+  populate(data, width, height, depth, get)
+  const total = data.reduce((sum, v) => sum + scalar(v, 0), 0)
+  if (!total || !target) throw new RangeError('Expected positive field mass')
+  const min = [width, height, depth], max = [0, 0, 0]
+  let mass = 0, live = 0
+  for (let i = 0; i < count; i++) {
+    if (!data[i]) continue
+    data[i] = data[i] / total * target
+    if (!data[i]) continue
+    mass += data[i]
+    live++
+    const cell = [i % width, Math.floor(i / width) % height, Math.floor(i / (width * height))]
+    for (let k = 0; k < 3; k++) {
+      min[k] = Math.min(min[k], cell[k])
+      max[k] = Math.max(max[k], cell[k])
+    }
+  }
+  if (Math.abs(mass - target) > target * 1e-6) throw new RangeError('Field mass outside Float32 precision')
+  return { width, height, depth, channels: 1, data, metrics: { mass, liveFraction: live / count, bounds: { min, max } } }
+}
