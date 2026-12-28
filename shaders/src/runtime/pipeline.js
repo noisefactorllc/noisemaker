@@ -5264,7 +5264,7 @@ export class Pipeline {
             const passVal = pass.uniforms && Object.hasOwn(pass.uniforms, pass.repeat)
                 ? pass.uniforms[pass.repeat]
                 : undefined
-            const value = globalVal ?? passVal
+            const value = passVal ?? globalVal
             if (typeof value === 'number' && Number.isFinite(value)) {
                 return Math.max(1, Math.floor(value))
             }

@@ -77,7 +77,7 @@ struct SceneUniforms {
 
 const UNRESOLVABLE_STRUCT = `
 struct OddUniforms {
-  u_weird: mat2x2f,
+  u_weird: UndeclaredType,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: OddUniforms;
@@ -183,6 +183,82 @@ struct FragOut {
     assert.ok(nestedBody && nestedBody.includes('color') && nestedBody.includes('normal'),
         `nested block comment must not truncate struct body, got: ${JSON.stringify(nestedBody)}`)
     assert.ok(!nestedBody.includes('fake'), 'commented fake member must be stripped')
+})
+
+test('binding offsets and declared size agree for typed array lengths and spaced attributes', () => {
+    for (const [body, size, offsets] of [
+        ['weights: array<vec4f, 4u>,', 64, [['weights[0]', 0], ['weights[3]', 48]]],
+        ['first: f32, @align (16) @size(24) next: f32, tail: f32,', 48, [['first', 0], ['next', 16], ['tail', 40]]],
+        ['first: f32, @size(48) @align(32) a: array<vec4f, 2i>, end: f32,', 96, [['a[1]', 48], ['end', 80]]],
+    ]) {
+        const b = backend()
+        const source = 'struct Params { ' + body + ' } var<uniform> p: Params;'
+        const layout = b.getBindingStructLayout({ _wgslSources: [source] }, 'Params')
+        assert.strictEqual(b.parseDeclaredUniformBufferSize(source), size, body)
+        assert.strictEqual(layout?.structSize, size, body)
+        for (const [name, offset] of offsets) {
+            assert.strictEqual(layout.entries.find(entry => entry.name === name)?.offset, offset, name)
+        }
+    }
+})
+
+test('binding layouts pack rectangular matrix columns and half vectors without overlapping fields', () => {
+    const b = backend()
+    const source = `struct Params {
+        a: mat2x2f, b: mat4x3<f32>, c: vec2h, d: vec3<f16>, e: vec4h,
+    } var<uniform> p: Params;`
+    const layout = b.getBindingStructLayout({ _wgslSources: [source] }, 'Params')
+    assert.strictEqual(b.parseDeclaredUniformBufferSize(source), 112)
+    assert.strictEqual(layout?.structSize, 112)
+    assert.deepStrictEqual(layout.entries.map(entry => entry.offset), [0, 16, 80, 88, 96])
+    const packed = b.packBindingStruct(layout, {
+        a: [1, 2, 3, 4], b: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+        c: [1, -2], d: [0.5, 1, 2], e: [3, 4, 5, 6]
+    })
+    const view = new DataView(packed.buffer, packed.byteOffset, packed.byteLength)
+    assert.strictEqual(view.getFloat32(12, true), 4)
+    assert.strictEqual(view.getFloat32(28, true), 0)
+    assert.strictEqual(view.getFloat32(32, true), 4)
+    assert.strictEqual(view.getFloat32(72, true), 12)
+    assert.strictEqual(view.getUint16(80, true), 0x3c00)
+    assert.strictEqual(view.getUint16(82, true), 0xc000)
+    assert.strictEqual(view.getUint16(88, true), 0x3800)
+    assert.strictEqual(view.getUint16(102, true), 0x4600)
+})
+
+test('packUniforms clears alignment gaps and unused words on reuse', () => {
+    const b = backend()
+    b.packUniforms({ old: [1.5, 2.5, 3.5, 4.5] })
+    const bytes = b.packUniforms({ time: 1 })
+    assert.strictEqual(new DataView(bytes.buffer).getFloat32(0, true), 1)
+    assert.ok(bytes.subarray(4).every(byte => byte === 0))
+})
+
+test('createUniformBuffer clears the declared tail when reusing a larger allocation', () => {
+    const b = backend()
+    const bytes = new Uint8Array(80).fill(255)
+    const buffer = { size: bytes.length }
+    b._mergedUniforms = Object.create(null)
+    b._mergedUniformKeys = []
+    b.uniformBufferPool = [buffer]
+    b.activeUniformBuffers = []
+    b.queue = { writeBuffer(target, offset, data, start, length) {
+        assert.strictEqual(target, buffer)
+        bytes.set(new Uint8Array(data, start, length), offset)
+    } }
+    const program = { declaredUniformBufferSize: 64, packedUniformLayout: [{ name: 'time', slot: 0, components: 'x' }] }
+    assert.strictEqual(b.createUniformBuffer({ uniforms: { time: 1 } }, {}, program), buffer)
+    assert.strictEqual(new DataView(bytes.buffer).getFloat32(0, true), 1)
+    assert.ok(bytes.subarray(4, 64).every(byte => byte === 0))
+})
+
+test('array unpacking ignores commented reads including nested WGSL comments', () => {
+    const layout = backend().parsePackedUniformLayout(`
+        // let removed = uniforms.data[3].x;
+        /* nested /* let old = uniforms.data[9].z; */ let other = uniforms.data[8].w; */
+        let time = uniforms.data[0].y;
+    `)
+    assert.deepStrictEqual(layout, [{ name: 'time', slot: 0, components: 'y' }])
 })
 
 test('parseDeclaredUniformBufferSize ignores commented var<uniform> declarations', () => {

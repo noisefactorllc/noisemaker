@@ -1889,6 +1889,16 @@ test('Pipeline - async param helpers preserve own __proto__ and ignore prototype
     }
 })
 
+test('Pipeline - resolveRepeatCount prefers the pass uniform with a nullish fallback', () => {
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, new MockBackend())
+    pipeline.globalUniforms = { iters: 3 }
+    for (const [iters, expected] of [[8, 8], [0, 1], [null, 3], [undefined, 3]]) {
+        if (pipeline.resolveRepeatCount({ repeat: 'iters', uniforms: { iters } }) !== expected) {
+            throw new Error('Wrong repeat count for pass uniform ' + iters)
+        }
+    }
+})
+
 test('Pipeline - resolveRepeatCount guards non-finite values and prototype keys', () => {
     const backend = new MockBackend()
     const pipeline = new Pipeline({ passes: [], textures: new Map() }, backend)

@@ -17,7 +17,7 @@ import {
 } from '../default-shaders.js'
 import { injectVertexClipWGSL } from '../../scene/camera-contract.js'
 import { WebGPUFrameExportAdapter } from './webgpu-frame-export.js'
-import { parseCanonicalStepKey } from '../point-resource.js'
+import { packPointHalves, parseCanonicalStepKey } from '../point-resource.js'
 import { DISPLAY_P3, SRGB, configureWebGPUCanvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
 import { DISPLAY_P3_WGSL, MEDIA_DISPLAY_P3_WGSL, decodesInDisplayP3, decodePhotoRgba8, rgba8UploadBytes } from '../display-p3-conversion.js'
 import {
@@ -388,6 +388,46 @@ function stripWgslComments(source, keepAnnotations = false) {
     if (cursor === 0) return source
     parts.push(source.slice(cursor))
     return parts.join('')
+}
+
+function wgslMember(field) {
+    const colon = field.indexOf(':')
+    if (colon < 0) return null
+    const attributes = field.slice(0, colon)
+    const name = /(\w+)\s*$/.exec(attributes)?.[1]
+    if (!name) return null
+    let align = 0
+    let size = 0
+    for (const match of attributes.matchAll(/@(align|size)\s*\(\s*(\d+)[iu]?\s*\)/g)) {
+        const value = Number(match[2])
+        if (!Number.isSafeInteger(value)) return null
+        if (match[1] === 'align') align = value
+        else size = value
+    }
+    return { name, align, size, type: field.slice(colon + 1).replace(/\s+/g, '') }
+}
+
+// Use the same primitive sizes for the declared buffer and its write offsets.
+function wgslPrimitive(type) {
+    if (type === 'f32' || type === 'i32' || type === 'u32' || type === 'bool') {
+        return { kind: type === 'bool' ? 'i32' : type, size: 4, align: 4, count: 1 }
+    }
+    if (type === 'f16') return { kind: 'f16', size: 2, align: 2, count: 1 }
+    const vector = /^vec([234])(?:<(f32|i32|u32|f16)>|([fiuh]))$/.exec(type)
+    if (vector) {
+        const count = Number(vector[1])
+        const elem = vector[2] || vector[3]
+        const half = elem === 'f16' || elem === 'h'
+        const bytes = half ? 2 : 4
+        const kind = half ? 'f16' : elem[0] === 'i' ? 'i32s' : elem[0] === 'u' ? 'u32s' : 'floats'
+        return { kind, size: count * bytes, align: (count === 3 ? 4 : count) * bytes, count }
+    }
+    const matrix = /^mat([234])x([234])(?:<f32>|f)$/.exec(type)
+    if (!matrix) return null
+    const columns = Number(matrix[1])
+    const rows = Number(matrix[2])
+    const stride = rows === 2 ? 2 : 4
+    return { kind: rows === 3 ? 'paddedColumns' : 'floats', size: columns * stride * 4, align: stride * 4, count: columns * stride }
 }
 
 function escapeRegExp(text) {
@@ -2432,48 +2472,17 @@ export class WebGPUBackend extends Backend {
         const tail = cleaned.slice(start).trim()
         if (tail) fields.push(tail)
 
-        const SCALARS = {
-            f32: ['f32', 4, 4],
-            i32: ['i32', 4, 4],
-            u32: ['u32', 4, 4],
-            bool: ['i32', 4, 4]
-        }
-        const VECS = { vec2: [8, 8, 2], vec3: [12, 16, 3], vec4: [16, 16, 4] }
-        const MATS = { mat3x3: [48, 16, 12], mat4x4: [64, 16, 16] }
-        const resolvePrimitive = (expr) => {
-            if (Object.hasOwn(SCALARS, expr)) {
-                const [kind, size, align] = SCALARS[expr]
-                return { kind, size, align, count: 1 }
-            }
-            const vecMatch = /^(vec[234])(?:<(f32|i32|u32)>|(f|i|u))$/.exec(expr)
-            if (vecMatch && Object.hasOwn(VECS, vecMatch[1])) {
-                const [size, align, count] = VECS[vecMatch[1]]
-                const elem = vecMatch[2] || vecMatch[3]
-                const kind = elem === 'i32' || elem === 'i'
-                    ? 'i32s'
-                    : (elem === 'u32' || elem === 'u' ? 'u32s' : 'floats')
-                return { kind, size, align, count }
-            }
-            const matMatch = /^(mat[34]x[34])(?:<f32>|f)$/.exec(expr)
-            if (matMatch && Object.hasOwn(MATS, matMatch[1])) {
-                const [size, align, count] = MATS[matMatch[1]]
-                return { kind: 'floats', size, align, count }
-            }
-            return null
-        }
-
         const entries = []
         let offset = 0
         let maxAlign = 4
 
         for (const field of fields) {
-            const colonIdx = field.indexOf(':')
-            if (colonIdx < 0) continue
-            const name = field.slice(0, colonIdx).trim().replace(/^@[^ ]+\s+/, '')
-            const typeExpr = field.slice(colonIdx + 1).trim().replace(/\s+/g, '')
+            const member = wgslMember(field)
+            if (!member) continue
+            const { name, type: typeExpr } = member
             const isPad = name.startsWith('_') || name.toLowerCase().startsWith('pad')
 
-            const arrayMatch = /^array<(.+),(\d+)>$/.exec(typeExpr)
+            const arrayMatch = /^array<(.+),(\d+)[ui]?>$/.exec(typeExpr)
             if (arrayMatch) {
                 const elemType = arrayMatch[1]
                 const count = Number(arrayMatch[2])
@@ -2488,9 +2497,10 @@ export class WebGPUBackend extends Backend {
                     const elemLayout = this._layoutStructBody(elemBody, source, '', nextVisiting)
                     if (!elemLayout) return null
                     // Array element stride rounds up to 16
+                    const align = Math.max(16, elemLayout.align, member.align)
                     const stride = Math.ceil(elemLayout.structSize / 16) * 16
                     const totalBytes = stride * count
-                    offset = Math.ceil(offset / 16) * 16
+                    offset = Math.ceil(offset / align) * align
                     if (!Number.isSafeInteger(totalBytes) || !Number.isSafeInteger(offset + totalBytes)) return null
                     if (!isPad) {
                         for (let i = 0; i < count; i++) {
@@ -2504,15 +2514,16 @@ export class WebGPUBackend extends Backend {
                             }
                         }
                     }
-                    offset += totalBytes
-                    maxAlign = Math.max(maxAlign, 16)
+                    offset += Math.max(totalBytes, member.size)
+                    maxAlign = Math.max(maxAlign, align)
                     continue
                 }
-                const elemPrim = resolvePrimitive(elemType)
+                const elemPrim = wgslPrimitive(elemType)
                 if (!elemPrim) return null
+                const align = Math.max(16, member.align)
                 const stride = Math.ceil(elemPrim.size / 16) * 16
                 const totalBytes = stride * count
-                offset = Math.ceil(offset / 16) * 16
+                offset = Math.ceil(offset / align) * align
                 if (!Number.isSafeInteger(totalBytes) || !Number.isSafeInteger(offset + totalBytes)) return null
                 if (!isPad) {
                     for (let i = 0; i < count; i++) {
@@ -2524,19 +2535,20 @@ export class WebGPUBackend extends Backend {
                         })
                     }
                 }
-                offset += totalBytes
-                maxAlign = Math.max(maxAlign, 16)
+                offset += Math.max(totalBytes, member.size)
+                maxAlign = Math.max(maxAlign, align)
                 continue
             }
 
-            const prim = resolvePrimitive(typeExpr)
+            const prim = wgslPrimitive(typeExpr)
             if (prim) {
-                offset = Math.ceil(offset / prim.align) * prim.align
+                const align = Math.max(member.align, prim.align)
+                offset = Math.ceil(offset / align) * align
                 if (!isPad) {
                     entries.push({ name: `${prefix}${name}`, offset, kind: prim.kind, count: prim.count })
                 }
-                offset += prim.size
-                maxAlign = Math.max(maxAlign, prim.align)
+                offset += Math.max(member.size, prim.size)
+                maxAlign = Math.max(maxAlign, align)
                 continue
             }
 
@@ -2549,7 +2561,8 @@ export class WebGPUBackend extends Backend {
                 nextVisiting.add(typeExpr)
                 const nestedLayout = this._layoutStructBody(nestedBody, source, '', nextVisiting)
                 if (!nestedLayout) return null
-                offset = Math.ceil(offset / 16) * 16
+                const align = Math.max(16, member.align, nestedLayout.align)
+                offset = Math.ceil(offset / align) * align
                 if (!isPad) {
                     for (const e of nestedLayout.entries) {
                         entries.push({
@@ -2560,8 +2573,8 @@ export class WebGPUBackend extends Backend {
                         })
                     }
                 }
-                offset += Math.ceil(nestedLayout.structSize / 16) * 16
-                maxAlign = Math.max(maxAlign, 16)
+                offset += Math.max(member.size, Math.ceil(nestedLayout.structSize / 16) * 16)
+                maxAlign = Math.max(maxAlign, align)
                 continue
             }
 
@@ -2569,7 +2582,7 @@ export class WebGPUBackend extends Backend {
             return null
         }
 
-        return { entries, structSize: Math.ceil(offset / maxAlign) * maxAlign }
+        return { entries, structSize: Math.ceil(offset / maxAlign) * maxAlign, align: maxAlign }
     }
 
     /**
@@ -2606,9 +2619,16 @@ export class WebGPUBackend extends Backend {
             } else {
                 let arr = value
                 if (typeof value === 'number') arr = [value]
-                if (entry.count === 12 && arr.length === 9) {
-                    // mat3x3: three vec3 columns, each padded to 16 bytes
-                    arr = [arr[0], arr[1], arr[2], 0, arr[3], arr[4], arr[5], 0, arr[6], arr[7], arr[8], 0]
+                if (entry.kind === 'f16') {
+                    const halves = packPointHalves(new Float32Array(arr).subarray(0, entry.count))
+                    new Uint8Array(buffer, entry.offset, halves.byteLength).set(new Uint8Array(halves.buffer, halves.byteOffset, halves.byteLength))
+                    continue
+                }
+                if (entry.kind === 'paddedColumns' && arr.length === entry.count / 4 * 3) {
+                    for (let i = 0; i < arr.length; i++) {
+                        view.setFloat32(entry.offset + (i + Math.floor(i / 3)) * 4, arr[i], true)
+                    }
+                    continue
                 }
                 const n = Math.min(entry.count, arr.length)
                 for (let i = 0; i < n; i++) {
@@ -2655,13 +2675,11 @@ export class WebGPUBackend extends Backend {
         let offset = 0
         let maxAlign = 4
         for (const field of fields) {
-            // Each field is `name: type` (possibly with @align/@size attrs).
-            // We don't honor those attrs — over-allocation is harmless, under
-            // is what we're trying to avoid — so just split on the first colon.
-            const colonIdx = field.indexOf(':')
-            if (colonIdx < 0) continue
-            const typeExpr = field.slice(colonIdx + 1).trim()
-            const { size, align } = this.computeWgslTypeSize(typeExpr, source, visiting)
+            const member = wgslMember(field)
+            if (!member) continue
+            const natural = this.computeWgslTypeSize(member.type, source, visiting)
+            const size = Math.max(member.size, natural.size)
+            const align = Math.max(member.align, natural.align)
             if (size === 0) continue
             offset = Math.ceil(offset / align) * align
             offset += size
@@ -2683,7 +2701,7 @@ export class WebGPUBackend extends Backend {
     computeWgslTypeSize(typeExpr, source = null, visiting = new Set()) {
         if (typeof typeExpr !== 'string') return { size: 0, align: 4 }
         // array<T, N> — N is required for uniform-buffer use
-        const arrayMatch = /^array\s*<\s*(.+?)\s*,\s*(\d+)\s*>$/.exec(typeExpr)
+        const arrayMatch = /^array\s*<\s*(.+?)\s*,\s*(\d+)[ui]?\s*>$/.exec(typeExpr)
         if (arrayMatch) {
             const elemType = arrayMatch[1]
             const count = Number(arrayMatch[2])
@@ -2697,36 +2715,9 @@ export class WebGPUBackend extends Backend {
         }
         // Scalars and vectors
         const t = typeExpr.replace(/\s+/g, '')
-        const map = {
-            'f32': { size: 4, align: 4 },
-            'i32': { size: 4, align: 4 },
-            'u32': { size: 4, align: 4 },
-            'f16': { size: 2, align: 2 },
-            'bool': { size: 4, align: 4 },
-            'vec2<f32>': { size: 8, align: 8 },
-            'vec2f': { size: 8, align: 8 },
-            'vec2<i32>': { size: 8, align: 8 },
-            'vec2i': { size: 8, align: 8 },
-            'vec2<u32>': { size: 8, align: 8 },
-            'vec2u': { size: 8, align: 8 },
-            'vec3<f32>': { size: 12, align: 16 },
-            'vec3f': { size: 12, align: 16 },
-            'vec3<i32>': { size: 12, align: 16 },
-            'vec3i': { size: 12, align: 16 },
-            'vec3<u32>': { size: 12, align: 16 },
-            'vec3u': { size: 12, align: 16 },
-            'vec4<f32>': { size: 16, align: 16 },
-            'vec4f': { size: 16, align: 16 },
-            'vec4<i32>': { size: 16, align: 16 },
-            'vec4i': { size: 16, align: 16 },
-            'vec4<u32>': { size: 16, align: 16 },
-            'vec4u': { size: 16, align: 16 },
-            'mat3x3<f32>': { size: 48, align: 16 },
-            'mat3x3f': { size: 48, align: 16 },
-            'mat4x4<f32>': { size: 64, align: 16 },
-            'mat4x4f': { size: 64, align: 16 },
-        }
-        if (Object.hasOwn(map, t)) return map[t]
+        const primitive = wgslPrimitive(t)
+        if (primitive) return { size: primitive.size, align: primitive.align }
+
         if (source && /^[A-Za-z_]\w*$/.test(t) && !visiting.has(t)) {
             const nestedBody = extractWgslStructBody(source, t)
             if (nestedBody !== null) {
@@ -2777,6 +2768,7 @@ export class WebGPUBackend extends Backend {
         }
 
         // Fall back to array-based pattern (uniforms.data[N])
+        source = this.stripWGSLComments(source)
         if (!source.includes('uniforms.data[')) {
             return null
         }
@@ -4957,7 +4949,13 @@ export class WebGPUBackend extends Backend {
             })
         }
 
-        this.queue.writeBuffer(buffer, 0, data.buffer || data, data.byteOffset || 0, data.byteLength)
+        if (data.byteLength < bufferSize) {
+            const padded = new Uint8Array(bufferSize)
+            padded.set(new Uint8Array(data.buffer || data, data.byteOffset || 0, data.byteLength))
+            this.queue.writeBuffer(buffer, 0, padded.buffer, 0, bufferSize)
+        } else {
+            this.queue.writeBuffer(buffer, 0, data.buffer || data, data.byteOffset || 0, data.byteLength)
+        }
         this.activeUniformBuffers.push(buffer)
 
         return buffer
@@ -5018,6 +5016,7 @@ export class WebGPUBackend extends Backend {
         if (bufferSize <= this._uniformBufferSize) {
             buffer = this._uniformBufferData
             view = this._uniformDataView
+            new Uint8Array(buffer, 0, bufferSize).fill(0)
         } else {
             // Need larger buffer - allocate and cache for future reuse
             this._uniformBufferData = new ArrayBuffer(bufferSize)

@@ -783,7 +783,7 @@ function portableColorByte(value) {
 
 // WebGL converts FLOAT transfers for RGBA16F. WebGPU copies the physical
 // bits, including on runtimes predating Float16Array.
-function packPointHalves(data) {
+export function packPointHalves(data) {
     if (globalThis.Float16Array) return new globalThis.Float16Array(data)
     const words = new Uint32Array(data.buffer, data.byteOffset, data.length)
     return Uint16Array.from(words, bits => {

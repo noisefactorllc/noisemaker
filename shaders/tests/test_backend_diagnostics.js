@@ -916,6 +916,45 @@ test('ShaderDiagnostic safely formats null-prototype, symbol, and unformattable 
     assert.equal(new ShaderDiagnostic({ detail: undefined }).detail, '')
 })
 
+test('WebGL2Backend resolves two-channel texture aliases without an RGBA fallback', () => {
+    const backend = Object.create(WebGL2Backend.prototype)
+    const gl = { RG8: 1, RG16F: 2, RG: 3, UNSIGNED_BYTE: 4, HALF_FLOAT: 5 }
+    Object.assign(backend, { gl, _warnedFormatFallbacks: new Set(), diagnostics: new DiagnosticCollector() })
+    for (const format of ['rg8', 'rg8unorm', 'rg16f', 'rg16float']) {
+        const half = format.startsWith('rg16')
+        assert.deepEqual(backend.resolveFormat(format), {
+            internalFormat: half ? gl.RG16F : gl.RG8,
+            format: gl.RG,
+            type: half ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE
+        })
+    }
+    assert.equal(backend._warnedFormatFallbacks.size, 0)
+})
+
+test('WebGL2Backend uploads unsigned scalar and signed, unsigned and boolean vectors', () => {
+    const backend = Object.create(WebGL2Backend.prototype)
+    const calls = []
+    const gl = { UNSIGNED_INT: 1, uniform1ui: (loc, v) => calls.push([loc, v]) }
+    backend._setUniform(gl, { type: gl.UNSIGNED_INT, location: 7 }, -1)
+    assert.deepEqual(calls.shift(), [7, 0xffffffff])
+    for (const kind of ['INT', 'UNSIGNED_INT', 'BOOL']) {
+        for (const n of [2, 3, 4]) {
+            const type = kind + '_VEC' + n
+            gl[type] = type
+            const fn = 'uniform' + n + (kind === 'UNSIGNED_INT' ? 'uiv' : 'iv')
+            gl[fn] = (loc, data) => calls.push([fn, loc, Array.from(data)])
+            const input = kind === 'BOOL' ? [true, false, true, false] : [-1, 1.7, 3, 4]
+            const expected = kind === 'BOOL' ? [1, 0, 1, 0] : [kind === 'INT' ? -1 : 0xffffffff, 2, 3, 4]
+            backend._setUniform(gl, { type, location: n }, input)
+            assert.deepEqual(calls.shift(), [fn, n, expected.slice(0, n)])
+        }
+    }
+    backend._setUniform(gl, { type: gl.INT_VEC2, location: 1 }, new Float32Array([1.9, -2.9]), true, true)
+    assert.deepEqual(calls.shift(), ['uniform2iv', 1, [1, -2]])
+    backend._setUniform(gl, { type: gl.BOOL_VEC3, location: 2 }, true)
+    assert.deepEqual(calls.shift(), ['uniform3iv', 2, [1, 1, 1]])
+})
+
 test('GAP-356: WebGL2Backend.resolveFormat formats null-prototype/unformattable inputs and _setUniform excludes DataView and BigInt typed arrays', () => {
     const calls = []
     const gl = {

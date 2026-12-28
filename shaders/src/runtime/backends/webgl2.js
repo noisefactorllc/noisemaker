@@ -3535,6 +3535,31 @@ ${MEDIA_DISPLAY_P3_GLSL}
                         : (truncateInt ? (value | 0) : Math.round(value))
                 )
                 break
+            case gl.UNSIGNED_INT:
+                gl.uniform1ui(loc, (truncateInt ? value : Math.round(value)) >>> 0)
+                break
+            case gl.INT_VEC2:
+            case gl.INT_VEC3:
+            case gl.INT_VEC4:
+            case gl.UNSIGNED_INT_VEC2:
+            case gl.UNSIGNED_INT_VEC3:
+            case gl.UNSIGNED_INT_VEC4:
+            case gl.BOOL_VEC2:
+            case gl.BOOL_VEC3:
+            case gl.BOOL_VEC4: {
+                const type = uniform.type
+                const unsigned = type === gl.UNSIGNED_INT_VEC2 || type === gl.UNSIGNED_INT_VEC3 || type === gl.UNSIGNED_INT_VEC4
+                const size = type === gl.INT_VEC2 || type === gl.UNSIGNED_INT_VEC2 || type === gl.BOOL_VEC2 ? 2
+                    : type === gl.INT_VEC3 || type === gl.UNSIGNED_INT_VEC3 || type === gl.BOOL_VEC3 ? 3 : 4
+                const vector = Array.isArray(value) || (typedVectors && isNumericTypedArray(value))
+                const data = unsigned ? new Uint32Array(size) : new Int32Array(size)
+                for (let i = 0; i < size; i++) {
+                    const component = vector ? (value[i] ?? 0) : value
+                    data[i] = truncateInt ? component : Math.round(component)
+                }
+                gl[`uniform${size}${unsigned ? 'uiv' : 'iv'}`](loc, data)
+                break
+            }
             case gl.BOOL:
                 gl.uniform1i(loc, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value))
                 break
@@ -3941,6 +3966,16 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 format: gl.RED,
                 type: gl.FLOAT
             },
+            'rg8': {
+                internalFormat: gl.RG8,
+                format: gl.RG,
+                type: gl.UNSIGNED_BYTE
+            },
+            'rg16f': {
+                internalFormat: gl.RG16F,
+                format: gl.RG,
+                type: gl.HALF_FLOAT
+            },
             'rg32f': {
                 internalFormat: gl.RG32F,
                 format: gl.RG,
@@ -3957,6 +3992,8 @@ ${MEDIA_DISPLAY_P3_GLSL}
             'r8unorm': 'r8',
             'r16float': 'r16f',
             'r32float': 'r32f',
+            'rg8unorm': 'rg8',
+            'rg16float': 'rg16f',
             'rg32float': 'rg32f'
         }
 
