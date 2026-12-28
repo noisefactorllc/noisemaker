@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SimulationClock, STEPS_PER_SECOND } from '../src/runtime/simulation-clock.js'
 import { REPLICATE_CURVES } from '../src/scene/replicate.js'
-import { StatefulSignalStore } from '../src/scene/stateful-signals.js'
+import { SceneSignalClock, StatefulSignalStore } from '../src/scene/stateful-signals.js'
 
 function sequence(op, inputs, options = {}) {
   const store = new StatefulSignalStore()
@@ -171,4 +171,65 @@ test('seek keeps state, redraw is inert, edits and discontinuities run exactly t
   store.reset()
   render(0)
   assert.equal(render(2 / 60), past)
+})
+
+test('binding clocks sample each normalized grid phase across wraps at 24, 30 and 60 fps', () => {
+  function replay(fps) {
+    const clock = new SceneSignalClock(1)
+    const trace = []
+    const sample = phase => {
+      assert.equal(phase, (trace.length / 3) % STEPS_PER_SECOND / STEPS_PER_SECOND)
+      trace.push(phase, clock.get('sum') ?? 0, clock.get('spring') ?? 0)
+      return [
+        { _id: 'sum', op: 'integrate', input: phase },
+        { _id: 'spring', op: 'inertia', input: phase, stiffness: 15, damping: 3 }
+      ]
+    }
+    for (let i = 0; i <= 2 * fps; i++) clock.advance(i % fps / fps, sample)
+    assert.equal(trace.length, 3 * (2 * STEPS_PER_SECOND + 1))
+    assert.ok(clock.get('sum') > 0.9)
+    trace.push(clock.get('sum'), clock.get('spring'))
+    return Buffer.from(new Float64Array(trace).buffer)
+  }
+  const expected = replay(60)
+  for (const fps of [24, 30]) assert.deepEqual(replay(fps), expected)
+})
+
+test('binding sets isolate state, skip paused redraws and seek, and reset clock and values together', () => {
+  const a = new SceneSignalClock(), b = new SceneSignalClock()
+  const sample = () => [{ _id: 'sum', op: 'integrate', input: STEPS_PER_SECOND }]
+  const idle = () => assert.fail('unexpected signal sample')
+  assert.equal(a.advance(0, sample).start, true)
+  a.advance(2 / 600, sample)
+  a.advance(2 / 600, idle)
+  assert.equal(a.get('sum'), 3)
+  assert.equal(b.get('sum'), undefined)
+  b.advance(0, sample)
+  a.seek(0.25)
+  a.advance(0.25, idle)
+  a.advance(151 / 600, sample)
+  assert.equal(a.get('sum'), 4)
+  assert.equal(a.advance(0.9, sample).discontinuity, true)
+  assert.equal(a.get('sum'), 5)
+  a.reset()
+  assert.equal(a.get('sum'), undefined)
+  assert.equal(a.advance(0.9, sample).start, true)
+  assert.equal(a.get('sum'), 1)
+  assert.equal(b.get('sum'), 1)
+})
+
+test('duration changes retain signals and use the new step duration even on the same grid', () => {
+  const clock = new SceneSignalClock(0.123)
+  const sample = () => [{ _id: 'sum', op: 'integrate', input: 1 }]
+  clock.advance(0, sample)
+  let expected = 0.123 / 7
+  for (const [duration, steps] of [[0.12, 7], [0.25, 15]]) {
+    clock.setLoopDuration(duration)
+    const tick = clock.advance(0, () => assert.fail('expected seek'))
+    assert.equal(tick.seek, true)
+    assert.ok(Math.abs(clock.get('sum') - expected) < 1e-12)
+    clock.advance(1 / steps, sample)
+    expected += duration / steps
+    assert.ok(Math.abs(clock.get('sum') - expected) < 1e-12)
+  }
 })

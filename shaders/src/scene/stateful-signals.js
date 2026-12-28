@@ -1,4 +1,4 @@
-import { STEPS_PER_SECOND } from '../runtime/simulation-clock.js'
+import { SimulationClock, STEPS_PER_SECOND, stepsPerLoop } from '../runtime/simulation-clock.js'
 import { ownOption } from './node.js'
 import { REPLICATE_CURVES } from './replicate.js'
 
@@ -133,8 +133,13 @@ export class StatefulSignalStore {
   #dt
 
   constructor(dt = 1 / STEPS_PER_SECOND) {
-    this.#dt = finite(dt, 'dt')
+    this.setStepDuration(dt)
+  }
+
+  setStepDuration(dt) {
+    finite(dt, 'dt')
     if (dt <= 0) throw new RangeError('Expected positive signal dt')
+    this.#dt = dt
   }
 
   reset() {
@@ -172,5 +177,47 @@ export class StatefulSignalStore {
       next.set(id, { op, ...state })
     }
     for (const [id, state] of next) this.#states.set(id, state)
+  }
+}
+
+// A fractional loop can round to a different grid interval than 1/60 s.
+// Use one nominal step for the clock's invalid-duration fallback grid.
+function stepSeconds(seconds) {
+  return Number.isFinite(seconds) && seconds > 0 ? seconds / stepsPerLoop(seconds) : 1 / STEPS_PER_SECOND
+}
+
+/** One clock and signal history per scene binding set. */
+export class SceneSignalClock {
+  #clock
+  #store
+
+  constructor(loopDuration = 10) {
+    this.#clock = new SimulationClock(loopDuration)
+    this.#store = new StatefulSignalStore(stepSeconds(loopDuration))
+  }
+
+  /** Sample the normalized phase of each due step, including across a loop wrap. */
+  advance(phase, sample) {
+    const tick = this.#clock.advance(phase)
+    this.#store.advance(tick, g => sample(this.#clock.stepTime(g)))
+    return tick
+  }
+
+  get(id) {
+    return this.#store.get(id)
+  }
+
+  reset() {
+    this.#clock.reset()
+    this.#store.reset()
+  }
+
+  seek(phase) {
+    this.#clock.seek(phase)
+  }
+
+  setLoopDuration(seconds) {
+    this.#store.setStepDuration(stepSeconds(seconds))
+    this.#clock.setLoopDuration(seconds)
   }
 }
