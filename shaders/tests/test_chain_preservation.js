@@ -58,6 +58,27 @@ function test(name, fn) {
     }
 }
 
+test('overrides follow nested conditions and later chains in source order', () => {
+    const compiled = compile(`search synth
+noise().write(o0)
+if (true) {
+  if (false) { noise().write(o1) }
+} elif (false) {
+  noise().write(o2)
+} else {
+  noise().write(o3)
+}
+maybe(0) { noise().write(o6) }
+maybe(1) { noise().write(o4) }
+noise().write(o5)`)
+    if (compiled.diagnostics.length) throw new Error(JSON.stringify(compiled.diagnostics))
+    const overrides = {}
+    for (let i = 0; i < 6; i++) overrides[i * 2] = { freq: 20 + i }
+    const result = unparse(compiled, overrides, { getEffectDef })
+    const values = [...result.matchAll(/freq: (\d+)/g)].map(match => Number(match[1]))
+    if (values.join(',') !== '20,21,22,23,24,25') throw new Error(`Wrong override order:\n${result}`)
+})
+
 // ============ Standalone read() Works Correctly ============
 
 test('Standalone read() starts a new chain', () => {

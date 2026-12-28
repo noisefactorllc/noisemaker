@@ -13,7 +13,7 @@ import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { ops } from './ops.js'
 import { getEffect } from '../runtime/registry.js'
 import { argValueKey } from './argValues.js'
-import { owningPart, partInstanceCount } from './seeding.js'
+import { owningPart, partInstanceCount, visitPlanSteps } from './seeding.js'
 
 /**
  * Map oscillator type number to oscKind enum name
@@ -1550,44 +1550,18 @@ const hasStructure = node => node?.type === 'MaybeStmt' || hasStructureCalls(nod
  * Returns a Map from parser Call node to `{ args, kwargs }` without mutating
  * the parser AST.
  */
-function buildSourceCallEdits(compiled, overrides, options) {
+function buildSourceCallEdits(compiled, overrides, options, stepIndex) {
     const entriesByCall = new Map()
     const recordStep = (step, stepIndex, inStructured) => {
         if (!step?.sourceCall) return
         if (!entriesByCall.has(step.sourceCall)) entriesByCall.set(step.sourceCall, [])
         entriesByCall.get(step.sourceCall).push({ step, stepIndex, inStructured })
     }
-    const visitBranchPlans = (branchPlans) => {
-        for (const sub of branchPlans || []) {
-            if (!sub || typeof sub !== 'object') continue
-            if (Array.isArray(sub.chain)) {
-                for (const step of sub.chain) recordStep(step, null, true)
-            } else {
-                visitBranchPlans(sub.then)
-                for (const b of sub.elif || []) {
-                    if (b && typeof b === 'object') visitBranchPlans(b.then)
-                }
-                visitBranchPlans(sub.else)
-            }
-        }
-    }
-    let stepIndex = 0
-    for (const plan of Array.isArray(compiled?.plans) ? compiled.plans : []) {
-        if (!plan || typeof plan !== 'object') continue
-        if (Array.isArray(plan.chain)) {
-            const structured = hasStructure(plan.source)
-            for (const step of plan.chain) {
-                recordStep(step, stepIndex, structured)
-                stepIndex++
-            }
-        } else {
-            visitBranchPlans(plan.then)
-            for (const b of plan.elif || []) {
-                if (b && typeof b === 'object') visitBranchPlans(b.then)
-            }
-            visitBranchPlans(plan.else)
-        }
-    }
+    const plans = compiled.plans
+    visitPlanSteps(plans, null, (step, topIndex) => {
+        const plan = plans[topIndex]
+        recordStep(step, stepIndex++, !Array.isArray(plan.chain) || hasStructure(plan.source))
+    })
 
     const editsByCall = new Map()
     const getEffectDef = ownProp(options, 'getEffectDef') || null
@@ -1614,7 +1588,7 @@ function buildSourceCallEdits(compiled, overrides, options) {
             }
         }
 
-        const stepOverrides = idx !== null ? (overrides[idx] || {}) : {}
+        const stepOverrides = overrides[idx] || {}
         const changed = new Map()
 
         // In-place host edits/deletions on let-call steps (e.g. deleting _skip).
@@ -1765,12 +1739,12 @@ function buildSourceCallEdits(compiled, overrides, options) {
  * @param {object} options - Unparse options
  * @returns {string|null} DSL source, or null for an unknown plan type
  */
-function unparseControlFlow(plan, searchNamespaces, options) {
+function unparseControlFlow(plan, searchNamespaces, options, overrides, cursor) {
     const source = plan.source
     // `body` is the parser block, which keeps the comments before its '}'
     const block = (plans, body) => {
-        const text = unparse({ searchNamespaces, plans, trailingComments: body?.trailingComments }, {},
-            { ...options, omitSearchDirective: true })
+        const text = unparsePlans({ searchNamespaces, plans, trailingComments: body?.trailingComments }, overrides,
+            { ...options, omitSearchDirective: true }, cursor)
         return text ? `${text}\n` : ''
     }
     let text
@@ -1813,6 +1787,11 @@ function unparseControlFlow(plan, searchNamespaces, options) {
  * @returns {string} Complete DSL source
  */
 export function unparse(compiled, overrides = {}, options = {}) {
+    return unparsePlans(compiled, overrides, options, { index: 0 })
+}
+
+// Branch arms share one step sequence. Standalone and inline programs start at zero.
+function unparsePlans(compiled, overrides, options, cursor) {
     if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return ''
     const safeOverrides = (overrides && typeof overrides === 'object' && !Array.isArray(overrides)) ? overrides : {}
     const rawOptions = (options && typeof options === 'object' && !Array.isArray(options)) ? options : {}
@@ -1824,7 +1803,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
     // would draw as an element of the body.
     const keepLetNames = ownProp(rawOptions, 'keepLetNames') ?? programDraws(compiled)
     options = { ...rawOptions, enums: ownProp(rawOptions, 'enums') || stdEnums, visibleLets, keepLetNames, searchNamespaces: compiled.searchNamespaces }
-    const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options)
+    const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options, cursor.index)
     if (sourceCallEdits.size > 0) {
         options = { ...options, sourceCallEdits }
     }
@@ -1942,9 +1921,6 @@ export function unparse(compiled, overrides = {}, options = {}) {
     // Emit the let declarations written before the first plan
     emitVars(0)
 
-    // Track global step index across all plans
-    let globalStepIndex = 0
-
     // Process each plan
     for (let planIndex = 0; planIndex < plans.length; planIndex++) {
         const plan = plans[planIndex]
@@ -1953,12 +1929,12 @@ export function unparse(compiled, overrides = {}, options = {}) {
         if (hasStructure(plan.source)) {
             lines.push(formatSourceStatement(plan.source, options))
             if (planIndex < plans.length - 1) lines.push('')
-            globalStepIndex += Array.isArray(plan.chain) ? plan.chain.length : 0
+            visitPlanSteps([plan], null, () => { cursor.index++ })
             continue
         }
         if (!Array.isArray(plan.chain)) {
             if (plan.type === 'VarAssign') visibleLets.add(plan.name)
-            const statement = unparseControlFlow(plan, searchNamespaces, options)
+            const statement = unparseControlFlow(plan, searchNamespaces, options, overrides, cursor)
             if (statement !== null) {
                 lines.push(statement)
                 if (planIndex < plans.length - 1) lines.push('')
@@ -1974,7 +1950,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
             const step = plan.chain[index]
             if (!step || typeof step !== 'object') continue
             stepsByTemp.set(step.temp, {
-                step, override: overrides[globalStepIndex + index] || {}
+                step, override: overrides[cursor.index + index] || {}
             })
         }
         const collectDependencies = (index, collected) => {
@@ -2045,11 +2021,11 @@ export function unparse(compiled, overrides = {}, options = {}) {
 
         for (const step of plan.chain) {
             if (!step || typeof step !== 'object') {
-                globalStepIndex++
+                cursor.index++
                 continue
             }
             if (inlineTemps.has(step.temp)) {
-                globalStepIndex++
+                cursor.index++
                 continue
             }
             // Helper to build a chain element with optional comments
@@ -2070,11 +2046,11 @@ export function unparse(compiled, overrides = {}, options = {}) {
                 }
                 const texName = step.args?.tex?.name || step.args?.tex
                 // Check for _skip: overrides take precedence over step.args
-                const hasOverride = overrides[globalStepIndex]?._skip !== undefined
+                const hasOverride = overrides[cursor.index]?._skip !== undefined
                 const isSkipped = hasOverride
-                    ? overrides[globalStepIndex]._skip === true
+                    ? overrides[cursor.index]._skip === true
                     : step.args?._skip === true
-                const idPart = builtinIdPart(step, overrides[globalStepIndex])
+                const idPart = builtinIdPart(step, overrides[cursor.index])
                 // Positional form with neither _skip nor _id, keyword form with
                 // either, so a call never mixes the two forms
                 let readCode
@@ -2084,7 +2060,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
                     readCode = `read(${texName})`
                 }
                 currentChain.push(makeChainElement(readCode))
-                globalStepIndex++
+                cursor.index++
                 continue
             }
             // Handle builtin read3d operations - always starts a new chain
@@ -2097,11 +2073,11 @@ export function unparse(compiled, overrides = {}, options = {}) {
                 const tex3d = step.args?.tex3d?.name || step.args?.tex3d
                 const geo = step.args?.geo?.name || step.args?.geo
                 // Check for _skip: overrides take precedence over step.args
-                const hasOverride = overrides[globalStepIndex]?._skip !== undefined
+                const hasOverride = overrides[cursor.index]?._skip !== undefined
                 const isSkipped = hasOverride
-                    ? overrides[globalStepIndex]._skip === true
+                    ? overrides[cursor.index]._skip === true
                     : step.args?._skip === true
-                const idPart = builtinIdPart(step, overrides[globalStepIndex])
+                const idPart = builtinIdPart(step, overrides[cursor.index])
                 // Positional form with neither _skip nor _id, keyword form with
                 // either, so a call never mixes the two forms
                 let read3dCode
@@ -2111,30 +2087,30 @@ export function unparse(compiled, overrides = {}, options = {}) {
                     read3dCode = `read3d(${tex3d}, ${geo})`
                 }
                 currentChain.push(makeChainElement(read3dCode))
-                globalStepIndex++
+                cursor.index++
                 continue
             }
             // Scene steps carry their original AST rather than validated args.
             if (step.scene && step.args?._ast) {
                 currentChain.push(makeChainElement(formatSceneAst(step.args._ast, '', ownProp(options, 'searchNamespaces'))))
-                globalStepIndex++
+                cursor.index++
                 continue
             }
             // Handle builtin write operations (mid-chain writes)
             if (step.builtin && step.op === '_write') {
                 const texName = step.args?.tex?.name || step.args?.tex
-                const idPart = builtinIdPart(step, overrides[globalStepIndex])
+                const idPart = builtinIdPart(step, overrides[cursor.index])
                 currentChain.push(makeChainElement(`write(${texName}${idPart ? `, ${idPart}` : ''})`))
-                globalStepIndex++
+                cursor.index++
                 continue
             }
             // Handle builtin write3d operations (mid-chain write3d)
             if (step.builtin && step.op === '_write3d') {
                 const tex3dName = step.args?.tex3d?.name || step.args?.tex3d
                 const geoName = step.args?.geo?.name || step.args?.geo
-                const idPart = builtinIdPart(step, overrides[globalStepIndex])
+                const idPart = builtinIdPart(step, overrides[cursor.index])
                 currentChain.push(makeChainElement(`write3d(${tex3dName}, ${geoName}${idPart ? `, ${idPart}` : ''})`))
-                globalStepIndex++
+                cursor.index++
                 continue
             }
 
@@ -2152,7 +2128,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
                 }
                 currentChain.push(elem)
                 inSubchain = true
-                globalStepIndex++
+                cursor.index++
                 continue
             }
 
@@ -2160,12 +2136,12 @@ export function unparse(compiled, overrides = {}, options = {}) {
             if (step.builtin && step.op === '_subchain_end') {
                 currentChain.push({ code: '}', isSubchainEnd: true })
                 inSubchain = false
-                globalStepIndex++
+                cursor.index++
                 continue
             }
 
             // Check for parameter overrides for this step
-            const stepOverrides = overrides[globalStepIndex] || {}
+            const stepOverrides = overrides[cursor.index] || {}
 
             // Get effect definition if callback provided
             let effectDef = null
@@ -2392,7 +2368,7 @@ export function unparse(compiled, overrides = {}, options = {}) {
                 callCode = `from(${fromNamespace}, ${callCode})`
             }
             currentChain.push(makeChainElement(callCode))
-            globalStepIndex++
+            cursor.index++
         }
 
         // Flush final chain
