@@ -47,6 +47,8 @@ const OFFSET = 0.055
 const SCALE = 1.055
 const GAMMA = 2.4
 
+export { DECODE_EDGE, GAMMA, LINEAR_SLOPE, OFFSET, SCALE }
+
 function formatValue(value) {
     if (typeof value === 'symbol') return value.toString()
     try {

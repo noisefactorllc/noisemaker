@@ -1,13 +1,23 @@
 // Post-processing and utility shader generators for the scene renderer.
 // All shaders use the default fullscreen vertex shader (receives v_texCoord).
 
-import { CURVES_GLSL, CURVES_WGSL } from '../runtime/display-p3-conversion.js'
+import { CURVES_GLSL, CURVES_WGSL, DECODE_EDGE, GAMMA, LINEAR_SLOPE, OFFSET, SCALE } from '../runtime/display-p3-conversion.js'
 
 // Surface RGB is premultiplied extended sRGB. Lighting needs the linear
 // contribution, with the transfer curve applied to straight color only.
+// For extreme peaks combine coverage with the power in log space before
+// exponentiating. Limit the exponent to the float32 range.
 export const SCENE_SURFACE_GLSL = `${CURVES_GLSL}
 vec3 nmSceneLinear(vec4 pixel) {
   float coverage = pixel.a > 0.0 ? pixel.a : 1.0;
+  float peak = max(max(abs(pixel.r), abs(pixel.g)), abs(pixel.b));
+  if (peak > 1.0e14 * coverage) {
+    vec3 m = abs(pixel.rgb);
+    vec3 base = (m + ${OFFSET} * coverage) / ${SCALE};
+    vec3 exponent = ${GAMMA} * log2(max(base, vec3(1.17549435e-38))) + (1.0 - ${GAMMA}) * log2(coverage);
+    vec3 hi = sign(pixel.rgb) * exp2(min(exponent, vec3(127.99999)));
+    return mix(hi, pixel.rgb / ${LINEAR_SLOPE}, lessThanEqual(m, vec3(${DECODE_EDGE} * coverage)));
+  }
   return nmDecodeSrgb(pixel.rgb / coverage) * coverage;
 }
 `
@@ -15,6 +25,14 @@ vec3 nmSceneLinear(vec4 pixel) {
 export const SCENE_SURFACE_WGSL = `${CURVES_WGSL}
 fn nmSceneLinear(pixel: vec4f) -> vec3f {
   let coverage = select(1.0, pixel.a, pixel.a > 0.0);
+  let peak = max(max(abs(pixel.r), abs(pixel.g)), abs(pixel.b));
+  if (peak > 1.0e14 * coverage) {
+    let m = abs(pixel.rgb);
+    let base = (m + vec3f(${OFFSET} * coverage)) / ${SCALE};
+    let exponent = ${GAMMA} * log2(max(base, vec3f(1.17549435e-38))) + vec3f((1.0 - ${GAMMA}) * log2(coverage));
+    let hi = sign(pixel.rgb) * exp2(min(exponent, vec3f(127.99999)));
+    return select(hi, pixel.rgb / ${LINEAR_SLOPE}, m <= vec3f(${DECODE_EDGE} * coverage));
+  }
   return nmDecodeSrgb(pixel.rgb / coverage) * coverage;
 }
 `

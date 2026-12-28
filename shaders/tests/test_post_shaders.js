@@ -1,5 +1,35 @@
 import assert from 'assert'
+import { decodeSrgb, DECODE_EDGE, GAMMA, LINEAR_SLOPE, OFFSET, SCALE } from '../src/runtime/display-p3-conversion.js'
 import { presentShader, tonemapPresentShader } from '../src/rendering/post-shaders.js'
+
+// Straight RGB can overflow the power curve before premultiplication.
+for (const language of ['glsl', 'wgsl']) {
+  const source = presentShader(language, { linearize: true })
+  const scene = source.slice(source.indexOf('nmSceneLinear('))
+  assert.match(scene, /if \(peak > 1\.0e14 \* coverage\)/)
+  assert.match(scene, /log2\(coverage\)/)
+  assert.match(scene, /exp2\(min\(exponent,/)
+  assert.match(scene, /sign\(pixel\.rgb\)/)
+  assert.match(scene, /nmDecodeSrgb\(pixel\.rgb \/ coverage\) \* coverage/)
+}
+
+{
+  const f = Math.fround
+  const coverage = f(1e-20)
+  assert.equal(f(decodeSrgb(1 / coverage)), Infinity)
+  for (const c of [1, -0.5, 0, 1e-22, 1e-18, 1e6]) {
+    const magnitude = Math.abs(f(c))
+    const base = f(f(magnitude + f(OFFSET * coverage)) / SCALE)
+    const exponent = f(f(GAMMA * f(Math.log2(Math.max(base, 1.17549435e-38)))) + f((1 - GAMMA) * f(Math.log2(coverage))))
+    const result = magnitude <= DECODE_EDGE * coverage
+      ? f(c / LINEAR_SLOPE)
+      : Math.sign(c) * f(2 ** Math.min(exponent, f(127.99999)))
+    assert.ok(Number.isFinite(result))
+    const expected = decodeSrgb(c / coverage) * coverage
+    if (Number.isFinite(f(expected))) assert.ok(Math.abs(result - expected) <= Math.abs(expected) * 1e-5)
+    else assert.ok(result > 3.4e38)
+  }
+}
 
 // Present shader (GLSL)
 {
