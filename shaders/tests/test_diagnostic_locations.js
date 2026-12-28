@@ -34,6 +34,23 @@ test('formatting uses source locations after multiline functions and without a m
     }
 })
 
+test('formatting keeps tabs aligned before a rejected token and at end of input', () => {
+    for (const [line, column, padding] of [
+        ['\t\trender(1)', 10, '\t\t       '],
+        [' \trender(\t1)', 11, ' \t       \t'],
+        ['\trender(o0', 11, '\t         ']
+    ]) {
+        const source = 'search synth\r\n' + line
+        assert.throws(() => compile(source), error => {
+            assert.deepEqual(error.diagnostic.location, { line: 2, column })
+            const lines = formatDslError(source, error, { contextLines: 0 }).split('\n')
+            assert.equal(lines[3], '  2 | ' + line)
+            assert.equal(lines[4], '      ' + padding + '^-- error here')
+            return true
+        })
+    }
+})
+
 test('incomplete diagnostic metadata falls back to a legacy syntax error location', () => {
     const error = new SyntaxError('Expected expression at line 1 col 4')
     error.diagnostic = { location: { line: 2 } }

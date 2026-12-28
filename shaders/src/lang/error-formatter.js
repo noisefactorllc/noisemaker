@@ -123,10 +123,13 @@ export function formatDslError(source, error, options = {}) {
         return parts.join('\n')
     }
 
-    // The marker's padding: the "  N | " prefix is the line-number width plus
-    // five characters, then one space per column before the reported one.
-    const marker = (lineNumWidth, text) =>
-        `${' '.repeat(lineNumWidth + 5)}${' '.repeat(Math.min(source.length, Math.max(0, errorCol - 1)))}^-- ${text}`
+    // Preserve tab stops under the source without changing the reported column.
+    const marker = (lineNumWidth, text) => {
+        const width = Math.min(source.length, Math.max(0, errorCol - 1))
+        const line = lines[Math.min(errorLine, lines.length) - 1]
+        const padding = line.slice(0, width).replace(/[^\t]/g, ' ').padEnd(width)
+        return `${' '.repeat(lineNumWidth + 5)}${padding}^-- ${text}`
+    }
 
     // A line past the end shows the program's last lines (at least the final
     // one) and marks the end of the program after the final line.
