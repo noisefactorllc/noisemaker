@@ -98,6 +98,7 @@ export class MidiChannelState {
     noteOn(key, velocity, sourceNote, origin = null) {
         if (!Number.isInteger(key) || key < 0 || key > 127 ||
             !Number.isInteger(velocity) || velocity < 0 || velocity > 127) return
+        if (velocity === 0) return this.noteOff(key)
         this.key = key
         this.velocity = velocity
         this.gate = 1
@@ -290,7 +291,7 @@ export class MidiState {
         }
         for (let n = 1; n <= 16; n++) {
             const channel = this.channels[n]
-            this._clearNoteOrigin(channel, id)
+            this._clearNoteOrigin(n, id)
             for (const family of ['nrpn', 'rpn']) {
                 for (const [parameter, origin] of channel[`_${family}Ports`]) {
                     if (origin !== id) continue
@@ -469,13 +470,35 @@ export class MidiState {
         return changed
     }
 
-    _clearNoteOrigin(channel, origin) {
+    _clearNoteOrigin(index, origin, releasedKey) {
+        const channel = this.channels[index]
+        let changed = false
         for (const [key, note] of channel.heldNotes) {
-            if (note.origin !== origin) continue
-            channel.keys[key] = 0
-            channel.heldNotes.delete(key)
+            if (note.origin !== origin || (releasedKey !== undefined && releasedKey !== key)) continue
+            // Another port may still hold this key. Keep its original order
+            // and timestamp so releasing the newer note never retriggers it.
+            let held = this._unscopedState.channels[index].heldNotes.get(key)
+            for (const entry of this._ports.values()) {
+                if (!entry.connected) continue
+                const other = entry.state.channels[index].heldNotes.get(key)
+                if (other && (!held || other.order > held.order)) held = { ...other, origin: entry.id }
+            }
+            if (held) channel.heldNotes.set(key, held)
+            else channel.heldNotes.delete(key)
+            channel.keys[key] = held?.velocity ?? 0
+            changed = true
         }
-        if (!channel.heldNotes.has(channel.key)) channel.gate = 0
+        if (!changed) return
+        let newest
+        for (const note of channel.heldNotes.values()) {
+            if (!newest || note.order > newest.order) newest = note
+        }
+        channel.gate = newest ? 1 : 0
+        if (newest) {
+            channel.key = newest.key
+            channel.velocity = newest.velocity
+            channel.time = newest.time
+        }
     }
 
     _copyControllerReset(channel, source, origin, resetTimbre = false) {
@@ -563,12 +586,12 @@ export class MidiState {
                 channelState[family].set(parameter, value)
                 channelState[`_${family}Ports`].set(parameter, origin)
                 for (const index of parameterChange.resetChannels || []) {
-                    this._clearNoteOrigin(this.channels[index], origin)
+                    this._clearNoteOrigin(index, origin)
                     this._copyControllerReset(this.channels[index], sourceState.channels[index], origin, true)
                 }
             }
             if (key === 120 || key === 123) {
-                this._clearNoteOrigin(channelState, origin)
+                this._clearNoteOrigin(channel, origin)
                 for (let note = 0; note < 128; note++) {
                     if (channelState._polyPressurePorts[note] === origin) channelState.polyPressure[note] = 0
                 }
@@ -584,13 +607,7 @@ export class MidiState {
             if (!source) {
                 channelState.noteOff(key)
             } else {
-                // Preserve legacy aggregate gate behavior without erasing a
-                // same-key held note or pressure supplied by another port.
-                channelState.gate = 0
-                if (channelState.heldNotes.get(key)?.origin === origin) {
-                    channelState.keys[key] = 0
-                    channelState.heldNotes.delete(key)
-                }
+                this._clearNoteOrigin(channel, origin, key)
                 if (channelState._polyPressurePorts[key] === origin) channelState.polyPressure[key] = 0
             }
         }
@@ -964,6 +981,7 @@ export class AudioState {
             frequencyData instanceof BigInt64Array || frequencyData instanceof BigUint64Array ||
             typeof frequencyData.length !== 'number') return
         const len = Math.min(frequencyData.length, 128)
+        this.spectrum.fill(0, len)
         for (let i = 0; i < len; i++) {
             const raw = frequencyData[i]
             this.spectrum[i] = typeof raw === 'number' && Number.isFinite(raw)

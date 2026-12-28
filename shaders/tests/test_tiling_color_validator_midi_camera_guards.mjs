@@ -165,6 +165,67 @@ test('effect-validator rejects sparse arrays in blend, workgroups, openCategorie
     })
 })
 
+test('a zero-velocity note on releases the key without retriggering it', () => {
+    const channel = new MidiState().getChannel(1)
+    channel.noteOn(60, 90)
+    channel.noteOn(60, 0)
+    assert.equal(channel.heldNotes.size, 0)
+    assert.equal(channel.gate, 0)
+    assert.equal(channel.velocity, 90)
+})
+
+test('aggregate MIDI note release restores the newest remaining port without retriggering', () => {
+    const midi = new MidiState()
+    const a = { id: 'a' }
+    const b = { id: 'b' }
+    const channel = midi.getChannel(1)
+    midi.handleMessage([0x90, 60, 80], a)
+    const order = channel.heldNotes.get(60).order
+    midi.handleMessage([0x90, 60, 100], b)
+    midi.handleMessage([0x80, 60, 0], b)
+    assert.equal(channel.keys[60], 80)
+    assert.equal(channel.heldNotes.get(60).order, order)
+    assert.equal(channel.gate, 1)
+    midi.handleMessage([0x90, 62, 110], b)
+    midi.handleMessage([0x90, 60, 0], a)
+    assert.equal(channel.gate, 1)
+    assert.equal(channel.key, 62)
+    midi.handleMessage([0x90, 60, 70], a)
+    midi.disconnectPort('a')
+    assert.equal(channel.key, 62)
+    assert.equal(channel.velocity, 110)
+    assert.equal(channel.gate, 1)
+    midi.handleMessage([0x80, 62, 0], b)
+    assert.equal(channel.gate, 0)
+})
+
+test('aggregate note resets recover held keys from connected and unscoped inputs', () => {
+    const midi = new MidiState()
+    const a = { id: 'a' }
+    const b = { id: 'b' }
+    const channel = midi.getChannel(1)
+    midi.handleMessage([0x90, 60, 55])
+    midi.handleMessage([0x90, 60, 65], a)
+    midi.handleMessage([0x90, 60, 75], b)
+    midi.handleMessage([0xb0, 123, 0], b)
+    assert.equal(channel.keys[60], 65)
+    midi.disconnectPort('a')
+    assert.equal(channel.keys[60], 55)
+    midi.handleMessage([0x90, 60, 0])
+    assert.equal(channel.gate, 0)
+    assert.equal(channel.heldNotes.size, 0)
+})
+
+test('shorter spectrum updates clear bins outside the new input', () => {
+    const audio = new AudioState()
+    audio.setSpectrum(new Uint8Array(128).fill(255))
+    audio.setSpectrum(new Uint8Array([255]))
+    assert.equal(audio.spectrum[0], 1)
+    assert.ok(audio.spectrum.slice(1).every(v => v === 0))
+    audio.setSpectrum(new Uint8Array())
+    assert.equal(audio.spectrum[0], 0)
+})
+
 test('external-input rejects array selectors/options/entries, plain object MIDI data, and sparse inventory holes', () => {
     const midi = new MidiState()
     midi.registerPort({ id: 'p1', name: 'Board' })
