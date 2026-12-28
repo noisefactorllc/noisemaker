@@ -366,17 +366,13 @@ function parseableText(source, header) {
     return source.slice(0, start) + ' '.repeat(end - start) + source.slice(end)
 }
 
-// Where a new header line goes: after the line that ends at token `index`.
-function lineEndAfter(source, offset) {
-    const newline = source.indexOf('\n', offset)
-    return newline === -1 ? -1 : newline + 1
-}
-
 // Insert a header directive cleanly after `tokens[anchorIndex]`.
 // Handles single-line semicolon-separated statements, same-line followers,
 // and multiline block comments that span the anchor's newline without ever
 // placing the directive after a non-header statement or inside a comment.
-function insertDirectiveAfterToken(source, tokens, anchorIndex, directiveText) {
+function headerInsertion(source, tokens, anchorIndex, directiveText) {
+    const insert = (at, text) => ({ start: at, end: at, text })
+    if (anchorIndex === undefined) return insert(0, `${directiveText}\n`)
     const anchorEnd = tokens[anchorIndex].position.end
     const newline = source.indexOf('\n', anchorEnd)
     let lastSemi = null
@@ -394,15 +390,22 @@ function insertDirectiveAfterToken(source, tokens, anchorIndex, directiveText) {
     const mustInsertBeforeNextLine = newlineInComment
         || (nextTok && nextTok.type !== 'EOF' && (newline === -1 || nextTok.position.start < newline))
     if (mustInsertBeforeNextLine) {
-        if (lastSemi) {
-            const at = lastSemi.position.end
-            return `${source.slice(0, at)} ${directiveText};${source.slice(at)}`
-        }
-        return `${source.slice(0, anchorEnd)}\n${directiveText}\n${source.slice(anchorEnd)}`
+        if (lastSemi) return insert(lastSemi.position.end, ` ${directiveText};`)
+        return insert(anchorEnd, `\n${directiveText}\n`)
     }
-    const at = lineEndAfter(source, anchorEnd)
-    if (at === -1) return `${source}\n${directiveText}\n`
-    return `${source.slice(0, at)}${directiveText}\n${source.slice(at)}`
+    if (newline === -1) return insert(source.length, `\n${directiveText}\n`)
+    return insert(newline + 1, `${directiveText}\n`)
+}
+
+function insertDirectiveAfterToken(source, tokens, anchorIndex, directiveText) {
+    const { start, text } = headerInsertion(source, tokens, anchorIndex, directiveText)
+    return source.slice(0, start) + text + source.slice(start)
+}
+
+function bindingIndent(source, start) {
+    let at = start
+    while (at > 0 && (source[at - 1] === ' ' || source[at - 1] === '\t')) at--
+    return source.slice(at, start)
 }
 
 /**
@@ -1243,8 +1246,7 @@ export function migrateCamera(text) {
             let name = `${bound.name}${list[0].suffix}`
             for (let n = 2; letNames.has(name); n++) name = `${bound.name}${list[0].suffix}${n}`
             letNames.add(name)
-            const lineStart = parseable.lastIndexOf('\n', bound.start) + 1
-            const indent = parseable.slice(lineStart, bound.start)
+            const indent = bindingIndent(parseable, bound.start)
             edits.push({ start: bound.end, end: bound.end, text: `\n${indent}let ${name} = ${textOf}` })
             for (const use of list) use.name = name
         }
@@ -1275,9 +1277,7 @@ export function migrateCamera(text) {
             const at = cameraAfter ?? latest.end
             edits.push({ start: at, end: at, text: `\n${statement}` })
         } else {
-            const anchor = header.last >= 0 ? header.tokens[header.last] : null
-            const at = anchor ? lineEndAfter(parseable, anchor.position.end) : 0
-            edits.push({ start: at === -1 ? parseable.length : at, end: at === -1 ? parseable.length : at, text: at === -1 ? `\n${statement}\n` : `${statement}\n` })
+            edits.push(headerInsertion(parseable, header.tokens, header.last, statement))
         }
     } else if (cameraStatements.length && !scene) {
         report.push({ kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
@@ -3145,8 +3145,7 @@ export function migrateMeshAndLitCamera(text) {
             let name = `${bound.name}${list[0].suffix}`
             for (let n = 2; letNames.has(name); n++) name = `${bound.name}${list[0].suffix}${n}`
             letNames.add(name)
-            const lineStart = parseable.lastIndexOf('\n', bound.start) + 1
-            const indent = parseable.slice(lineStart, bound.start)
+            const indent = bindingIndent(parseable, bound.start)
             edits.push({ start: bound.end, end: bound.end, text: `\n${indent}let ${name} = ${textOf}` })
             for (const use of list) use.name = name
         }
@@ -3161,13 +3160,7 @@ export function migrateMeshAndLitCamera(text) {
     }
 
     if (newCameraStatement) {
-        const anchor = header.last >= 0 ? header.tokens[header.last] : null
-        const at = anchor ? lineEndAfter(parseable, anchor.position.end) : 0
-        edits.push({
-            start: at === -1 ? parseable.length : at,
-            end: at === -1 ? parseable.length : at,
-            text: at === -1 ? `\n${newCameraStatement}\n` : `${newCameraStatement}\n`
-        })
+        edits.push(headerInsertion(parseable, header.tokens, header.last, newCameraStatement))
     } else if (cameraStatements.length && !scene) {
         report.push({ kind: 'skipped', note: 'The program already declares its camera, so no camera statement is written.' })
     }

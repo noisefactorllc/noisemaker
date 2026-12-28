@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { lex } from '../src/lang/lexer.js'
 import { migrate } from '../src/lang/migration.js'
+import { parse } from '../src/lang/parser.js'
 import { encodeGaussianPly, GAUSSIAN_PLY_PROPERTIES } from '../src/runtime/gaussian-ply.js'
 import { unparse } from '../src/lang/unparser.js'
 
@@ -28,6 +30,38 @@ function withArrayPrototypePollution(entries, fn) {
         }
     }
 }
+
+test('camera migration inserts a live camera before the program body across header separators', () => {
+    for (const renderer of ['renderLandscape3d()', 'meshRender(rotateX: 0.5)']) {
+        for (const separator of ['; ', '\r', '\r\n', ' /* header\ncomment */\n']) {
+            const source = 'search synth, render' + separator + 'noise().' + renderer + '.write(o0)' + separator + 'render(o0)'
+            parse(lex(source))
+            const { source: result } = migrate(source)
+            assert.equal(parse(lex(result)).cameraStatements?.length, 1)
+            assert.ok(result.indexOf('camera(') < result.indexOf('noise('))
+            assert.equal(migrate(result).source, result)
+        }
+    }
+})
+
+test('camera migration copies only indentation when a shared binding needs a distinct transform', () => {
+    for (const renderer of ['pointsRender', 'meshRender']) {
+        for (const separator of ['; ', '\r', '\n    ']) {
+            const source = [
+                'search synth, render',
+                'let motion = osc()',
+                'noise(scale: motion).' + renderer + '(rotateX: motion).write(o0)',
+                'render(o0)',
+            ].join(separator)
+            const { source: result } = migrate(source)
+            assert.equal(result.match(/search synth, render/g)?.length, 1)
+            assert.deepEqual(parse(lex(result)).vars.map(v => v.name), ['motion', 'motionRotation'])
+            assert.ok(result.includes('noise(scale: motion)'))
+            assert.ok(result.includes('rotation: vec3(motionRotation,'))
+            assert.equal(migrate(result).source, result)
+        }
+    }
+})
 
 test('migrate skips sparse/Array/inherited entries while supporting ES6 class-instance custom rules', () => {
     const src = 'search synth\nnoise().write(o0)\n'
