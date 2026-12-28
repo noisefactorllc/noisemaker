@@ -142,7 +142,9 @@ test('procedural Gaussians and equivalent DC-only PLY render identically, round-
                         measurePipelineBytes,
                     } = await import(`${baseUrl}/shaders/src/index.js`)
                     const {
+                        GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX,
                         GAUSSIAN_PLY_PROFILE,
+                        GAUSSIAN_PLY_PROPERTIES,
                         GaussianPlyError,
                         createGaussianPointResource,
                         decodeGaussianPly,
@@ -439,8 +441,11 @@ test('procedural Gaussians and equivalent DC-only PLY render identically, round-
                         // 3b. Subnormal scale (-95).
                         const subnormalPly = encodeGaussianPly([{
                             x: 0, y: 0, z: -2, f_dc_0: 0, f_dc_1: 0, f_dc_2: 0,
-                            opacity: 0, scale_0: -95, scale_1: 0, scale_2: 0, rot_0: 1, rot_1: 0, rot_2: 0, rot_3: 0,
+                            opacity: 0, scale_0: 0, scale_1: 0, scale_2: 0, rot_0: 1, rot_1: 0, rot_2: 0, rot_3: 0,
                         }])
+                        // Corrupt the encoded payload so the rejection exercises replacement.
+                        const payload = new DataView(subnormalPly.buffer, subnormalPly.byteOffset + subnormalPly.byteLength - GAUSSIAN_PLY_INPUT_BYTES_PER_VERTEX)
+                        payload.setFloat32(GAUSSIAN_PLY_PROPERTIES.indexOf('scale_0') * 4, -95, true)
                         const sSubnormal = snap()
                         let subnormalErr = null
                         try {
