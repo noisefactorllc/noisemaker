@@ -210,7 +210,7 @@ function collectLeaves(ir, nodes, materials = null) {
     const meshRef = ownProp(desc, 'meshRef')
     const descParams = ownProp(desc, 'meshParams')
     const params = mesh?.meshParams ?? descParams
-    const geometry = meshType === 'loaded' ? [params?.meshId ?? meshRef, params?.generation] : params
+    const geometry = meshType === 'loaded' ? [params?.meshId ?? meshRef, params?.generation, ownProp(params, 'wireframe')] : params
     const descMaterial = ownProp(desc, 'material')
     const material = isPlainRecord(activeMaterials) && typeof descMaterial === 'string' && Object.hasOwn(activeMaterials, descMaterial)
       ? activeMaterials[descMaterial]

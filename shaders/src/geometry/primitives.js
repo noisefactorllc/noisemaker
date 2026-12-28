@@ -1,4 +1,36 @@
-import { Geometry } from './geometry.js'
+import { Geometry, meshTextureSize } from './geometry.js'
+import {
+  buildBillboardQuad, buildLineStripGeometry, buildRibbonGeometry, buildWireframeEdgesGeometry
+} from './non-solid.js'
+
+const strips = new Map([
+  ['billboard', buildBillboardQuad], ['sprite', buildBillboardQuad],
+  ['line', buildLineStripGeometry], ['ribbon', buildRibbonGeometry]
+])
+
+export function isTwoSidedMesh(node) {
+  return strips.has(node.meshType) || Boolean(node.meshParams && Object.hasOwn(node.meshParams, 'wireframe'))
+}
+
+// The strip builders return triangle lists. Use the same texture packing
+// and vertex count as every other mesh, including for the instance budget.
+function triangleList(attributes) {
+  const indices = new Uint32Array(attributes.vertexCount)
+  for (let i = 0; i < indices.length; i++) indices[i] = i
+  return { geo: new Geometry({ ...attributes, indices }), vertexCount: attributes.vertexCount }
+}
+
+function trianglePositions(geo) {
+  if (typeof geo.deindex === 'function') return geo.deindex().positions
+  // Loaded slots expose an immutable generation through their packer.
+  const { texWidth, texHeight } = meshTextureSize(geo.vertexCount)
+  const { positionData } = geo.toPackedTextures(texWidth, texHeight)
+  const positions = new Float32Array(geo.vertexCount * 3)
+  for (let i = 0; i < geo.vertexCount; i++) {
+    for (let k = 0; k < 3; k++) positions[i * 3 + k] = positionData[i * 4 + k]
+  }
+  return positions
+}
 
 /**
  * Shared upper tessellation bounds for primitive builders and scene compilation.
@@ -16,6 +48,8 @@ export const MAX_PRIMITIVE_COUNTS = Object.freeze({
 // The renderer and the pre-upload instance budget consume the same
 // de-indexed vertex count, including the seam-split icosphere.
 export function createMeshGeometry(meshType, meshParams) {
+  const build = strips.get(meshType)
+  if (build) return triangleList(build(meshParams))
   let geo
   switch (meshType) {
     case 'sphere': geo = createSphere(meshParams); break
@@ -37,6 +71,11 @@ export function createMeshGeometry(meshType, meshParams) {
       geo = meshParams
       break
     default: return null
+  }
+  if (meshParams && Object.hasOwn(meshParams, 'wireframe')) {
+    const attributes = buildWireframeEdgesGeometry({ positions: trianglePositions(geo), width: meshParams.wireframe })
+    if (!attributes.vertexCount) throw new RangeError('wireframe() requires at least one non-degenerate edge')
+    return triangleList(attributes)
   }
   const vertexCount = meshType === 'loaded' ? geo.vertexCount : geo.indices.length
   return { geo, vertexCount }

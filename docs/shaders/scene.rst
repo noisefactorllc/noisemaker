@@ -185,9 +185,11 @@ Structure
    SceneArg       ::= Kwarg | CameraCall | LightCall | EnvironmentCall | NodeChain
    GroupCall      ::= 'group' '(' ( GroupArg ( ',' GroupArg )* ','? )? ')'
    GroupArg       ::= Kwarg | NodeChain | CameraCall | LightCall
-   NodeChain      ::= ( MeshCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
+   NonSolidCall   ::= ( 'billboard' | 'sprite' | 'line' | 'ribbon' ) '(' ArgList? ')'
+   NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall ) ( '.' NodeLink )*
    VolumeCall     ::= 'volume' '(' ArgList ')'
-   NodeLink       ::= MaterialCall | 'reflector' '(' ')'
+   NodeLink       ::= MaterialCall | 'reflector' '(' ')' | WireframeLink
+   WireframeLink  ::= 'wireframe' '(' ArgList? ')'
    MaterialCall   ::= 'material' '(' MaterialSpec ')'
    MaterialSpec   ::= ( 'solid' | 'surface' ) '(' ArgList? ')' ( '.' MaterialTerm )*
    MaterialTerm   ::= 'pbr' '(' ArgList? ')' | 'emit' '(' ArgList? ')' | MaterialBlend
@@ -196,12 +198,12 @@ Structure
 Only one ``scene()`` is permitted per program. Scene children are positional
 arguments; settings are keyword arguments, and the two may be interleaved.
 
-Permitted direct children are ``camera``, ``light``, ``environment``, ``mesh``,
-``volume`` and ``group``. Anything else — another call, or a bare value such
-as ``scene(0.15, ...)`` — raises ``Unknown scene child '<name>'``.
+The geometry calls, including :ref:`sprites and paths <shader-scene-non-solid>`,
+are children of a scene or group. A bare value such as ``scene(0.15, ...)``
+raises ``Unknown scene child '<name>'``.
 
-``mesh()``, ``volume()`` and ``group()`` accept exactly the two chain links in
-``NodeLink`` — ``.material()`` and ``.reflector()``. Any other link raises
+Geometry and groups accept ``.material()``. A mesh also accepts
+``.wireframe()`` or, for a plane, ``.reflector()``. Any other link raises
 ``Unknown link '<name>()' on <kind>()``; transforms are keyword arguments on the
 node itself, so ``mesh("sphere").pos([0, 0, -4])`` is that error and not a
 placement. ``camera()``, ``light()`` and ``environment()`` take no link, and
@@ -446,6 +448,40 @@ Only a directional light with ``shadow: true`` is blocked by what stands in its
 way. Under every other light a mesh does not darken the floor beneath it, and
 one object does not shade another. Contact darkening then comes from
 screen-space ambient occlusion on the ambient terms only.
+
+.. _shader-scene-non-solid:
+
+Sprites, billboards, paths and wireframes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. stability:begin scene.nonSolid
+
+.. stability:end scene.nonSolid
+
+.. code-block:: none
+
+   scene(
+     billboard(width: 1, height: 2).material(surface(o1).blend(opacity: 0.6)),
+     sprite(pos: [1, 0, 0], rot: [0, 30, 0]),
+     line(points: [[-1, 0, 0], [0, 1, 0], [1, 0, 0]], width: 0.05),
+     ribbon(points: [[0, -1, 0], [1, 0, 1], [2, 1, 0]], widths: [0.2, 0.4, 0.1], twist: 90),
+     mesh("box").wireframe(width: 0.02)
+   ).write(o0)
+
+A ``sprite()`` lies in its local XY plane. A ``billboard()`` aligns that
+plane with the main camera, with the authored rotation relative to the
+camera axes. Both keep their world position. Set ``width`` and ``height``
+in local units. Each defaults to 1.
+
+A ``line()`` or ``ribbon()`` joins a list of distinct XYZ points with a
+two-sided strip. Consecutive duplicate points collapse. Use ``closed: true``
+to join the ends. Width is the full distance across the strip, in local
+units, and defaults to 1. A ribbon accepts a positive width per input
+point in ``widths`` and distributes ``twist`` in degrees along its length.
+
+Append ``.wireframe(width: 0.02)`` to a primitive or loaded mesh to draw
+each triangle edge once, including face diagonals. Choose a positive
+width in local units. The default is 1. A wireframe cannot be a reflector.
 
 .. _shader-scene-transparency:
 

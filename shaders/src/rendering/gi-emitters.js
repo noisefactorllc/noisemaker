@@ -72,6 +72,7 @@ export function isAreaLight(meshType) {
  * @returns {boolean} false for a shape that is not an area light
  */
 function localShape(meshType, params, out) {
+  if (params && Object.hasOwn(params, 'wireframe')) return false
   const { half } = out
   out.kind = BOX
   out.flat = -1

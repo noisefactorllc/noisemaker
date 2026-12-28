@@ -12,6 +12,39 @@ function irFor(src) {
   return compileScene(compile(src))
 }
 
+// Non-solid geometry uses the same mesh IR and material chains after a round trip.
+{
+  const fixture = name => readFileSync(new URL('./fixtures/scene-composition/non-solid-' + name + '.dsl', import.meta.url), 'utf8')
+  for (const [name, types] of [['billboard', ['billboard', 'sprite']], ['ribbon', ['line', 'ribbon']], ['wireframe', ['box', 'plane']]]) {
+    const compiled = compile(fixture(name))
+    assert.deepStrictEqual(compiled.diagnostics, [])
+    const ir = compileScene(compiled)
+    const text = unparse(compiled)
+    const reopened = compile(text)
+    assert.strictEqual(unparse(reopened), text)
+    assert.deepStrictEqual(compileScene(reopened).nodes, ir.nodes)
+    const meshes = ir.nodes.filter(n => n.type === 'mesh')
+    assert.deepStrictEqual(meshes.map(n => n.meshType), types)
+    if (name === 'ribbon') assert.strictEqual(meshes[1].meshParams.twist, Math.PI / 2)
+    if (name === 'wireframe') assert.deepStrictEqual(meshes.map(n => n.meshParams.wireframe), [0.03, 0.01])
+  }
+  assert.throws(() => irFor(fixture('errors')), /widths.*point.*line 4 col [1-9]/)
+  for (const child of [
+    'billboard(width: 0)', 'sprite(height: -1)', 'sprite(radius: 1)', 'line(points: [[0], [1]])',
+    'line(points: [[0, 0, 0], [0, 0, 0]])', 'ribbon(points: [[0, 0, 0], [1, 0, 0]], twist: true)',
+    'line(points: [[0, 0, 0], [1, 0, 0]], closed: 1)', 'ribbon(points: 4)',
+    'mesh("box").wireframe(width: -1)', 'mesh("box").wireframe().wireframe()',
+    'group().wireframe()', 'mesh("plane").wireframe().reflector()'
+  ]) {
+    assert.throws(() => irFor('search synth\nscene(' + child + ').write(o0)'), /at line 2 col [1-9]/, child)
+  }
+  for (const call of ['sprite', 'billboard', 'line', 'ribbon', 'wireframe']) {
+    const scoped = 'iterate(' + call + ': 2, mesh("box", pos: [' + call + '.index, 0, 0]))'
+    assert.doesNotThrow(() => irFor('search synth\nscene(' + scoped + ').write(o0)'))
+    assert.ok(compile('search synth\n' + call + '().write(o0)').diagnostics.some(d => d.code === 'S001'), call)
+  }
+}
+
 // Material blending preserves the authored surface, binder and explicit defaults.
 {
   const fixture = name => readFileSync(new URL('./fixtures/scene-composition/transparency-' + name + '.dsl', import.meta.url), 'utf8')
@@ -1348,7 +1381,7 @@ function irFor(src) {
   assert.throws(() => irFor(`
     search synth
     scene(group("oops", mesh("box"))).write(o0)
-  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), replicate\(\), iterate\(\), camera\(\), light\(\) children.*line/s,
+  `), /Unknown group\(\) child '"oops"'.*accepts only mesh\(\), volume\(\), group\(\), replicate\(\), iterate\(\), billboard\(\), sprite\(\), line\(\), ribbon\(\), camera\(\), light\(\) children.*line/s,
     'bare positional in group() rejected')
 
   // A loc-less positional (a surface reference) anchors to the group instead

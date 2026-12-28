@@ -85,6 +85,17 @@ Current limits: Blended meshes draw in scene order. They cannot be reflectors an
 
 See :ref:`Transparent meshes <shader-scene-transparency>`.
 
+Sprites, billboards, paths and wireframes
+-----------------------------------------
+
+``scene.nonSolid``
+
+Draw a local sprite, a camera-facing billboard, a line or a ribbon in a scene. Use ``.wireframe()`` to draw the edges of a triangle mesh.
+
+Current limits: Widths are local distances. Points and dimensions are fixed at compile time. Wireframes include triangulation edges. These surfaces do not block world light or act as area lights.
+
+See :ref:`Sprites, billboards, paths and wireframes <shader-scene-non-solid>`.
+
 Orthographic and parented cameras and lights
 --------------------------------------------
 

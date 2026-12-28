@@ -236,10 +236,12 @@ export class SceneTree {
           const loaded = meshType === 'loaded'
           const snapshot = loaded && typeof loadedMeshes?.get === 'function' ? loadedMeshes.get(meshRef)?.snapshot : null
           if (loaded && !snapshot) throw new Error(`Mesh ${formatValue(meshRef)} is not loaded`)
+          const meshParams = ownProp(desc, 'meshParams')
+          const wireframe = ownProp(meshParams, 'wireframe')
           return new MeshNode({
             ...opts,
             meshType,
-            meshParams: snapshot ?? ownProp(desc, 'meshParams'),
+            meshParams: snapshot && wireframe !== undefined ? Object.freeze({ ...snapshot, wireframe }) : snapshot ?? meshParams,
             material: ownProp(desc, 'material'),
             planarReflection: ownProp(desc, 'planarReflection')
           })

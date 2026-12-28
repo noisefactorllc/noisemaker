@@ -43,6 +43,19 @@ const _trsLocal = mat4.create()
 const _scratchWorld = mat4.create()
 const _scratchNormal = mat4.create()
 
+// Camera views are rigid. Apply their inverse rotation to the linear part
+// only, leaving the authored world position and the source matrix intact.
+export function faceBillboard(out, model, view) {
+  if (out !== model) mat4.copy(out, model)
+  for (let i = 0; i < 12; i += 4) {
+    const x = model[i], y = model[i + 1], z = model[i + 2]
+    out[i] = view[0] * x + view[1] * y + view[2] * z
+    out[i + 1] = view[4] * x + view[5] * y + view[6] * z
+    out[i + 2] = view[8] * x + view[9] * y + view[10] * z
+  }
+  return out
+}
+
 function formatIndexPath(indexPath) {
   if (!Array.isArray(indexPath) || indexPath.length === 0) return ''
   return `[${indexPath.join(',')}]`
@@ -728,6 +741,8 @@ export function planInstancedBatches(entries, options = {}) {
     }
 
     const nodeWorldMatrix = node.getWorldMatrix()
+    const billboardView = ownProp(entry, 'billboardView')
+    const twoSided = ownProp(entry, 'twoSided')
     const nodeBaseColor = ownProp(material, 'baseColor') ?? DEFAULT_COLOR
     const nodeUvScale = ownProp(material, 'uvScale') ?? DEFAULT_UV_SCALE
     const nodeUvOffset = ownProp(material, 'uvOffset') ?? DEFAULT_UV_OFFSET
@@ -788,6 +803,7 @@ export function planInstancedBatches(entries, options = {}) {
       }
 
       composeWorldMatrix(_scratchWorld, nodeWorldMatrix, record, node.id, indexPath)
+      if (billboardView) faceBillboard(_scratchWorld, _scratchWorld, billboardView)
       const { negativeDeterminant } = validateInstanceTransform(_scratchWorld, _scratchNormal, {
         nodeId: node.id,
         indexPath
@@ -809,7 +825,7 @@ export function planInstancedBatches(entries, options = {}) {
       const albedoSurface = rawAlbedoSurface !== undefined
         ? (typeof rawAlbedoSurface === 'string' && rawAlbedoSurface.length > 0 ? rawAlbedoSurface : null)
         : nodeAlbedoSurface
-      const rawCullMode = ownProp(record, 'cullMode')
+      const rawCullMode = twoSided ? 'none' : ownProp(record, 'cullMode')
       const recordCullOverride = rawCullMode !== undefined && rawCullMode !== null
         ? normalizeCullMode(rawCullMode)
         : null

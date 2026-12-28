@@ -3,6 +3,7 @@
 // Orchestrates the full deferred rendering frame by constructing pass objects
 // and executing them via the existing WebGL2 backend. Never calls gl.* directly.
 
+import { isTwoSidedMesh } from '../geometry/primitives.js'
 import { depthFormat, GBufferConfig, geometryTargets } from './gbuffer.js'
 import { buildForwardMeshShaders, forwardBlendState } from './forward-shaders.js'
 import { MeshRenderer, SCENE_GBUFFER_PASS_ID } from './mesh-renderer.js'
@@ -937,6 +938,8 @@ export class SceneRenderer {
       if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
       else this._mainView.readFrom(view, sceneTree)
     }
+    // Probe, mirror and shadow views must see the same billboard as the main view.
+    this.meshRenderer.billboardView = camera.getViewMatrix()
     const gi = giActive ? this._gi : null
     if (gi) {
       gi.prepare(giNode, meshNodes, materials, camera, width, height, cameraOverride === this._cubeExportCamera, {
@@ -1523,6 +1526,10 @@ export class SceneRenderer {
       if (!node) continue
       const instanced = HAS_INSTANCES(node)
       const modes = instanced ? copies : mesh
+      if (isTwoSidedMesh(node)) {
+        modes.add('none')
+        continue
+      }
       if (bindings?.length) {
         for (let p = node; p; p = p.parent) {
           if (bindings.some(b => b.channel === 'scale' && (b.target === p || b.target === p.replication))) {
@@ -1533,7 +1540,7 @@ export class SceneRenderer {
         }
       }
       if (!instanced) {
-        if (modes.size < 2) {
+        if (!modes.has('back') || !modes.has('front')) {
           const world = node.getWorldMatrix()
           modes.add(world && determinant3x3(world) < 0 ? 'front' : 'back')
         }

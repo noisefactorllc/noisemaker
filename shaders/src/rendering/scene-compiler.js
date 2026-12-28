@@ -32,6 +32,7 @@ import { FOG_DEFAULTS, FOG_MODES, FOG_DISTANCE_MODES, FOG_KEYWORD_ORDER } from '
 import { MAX_SHADOWED_LIGHTS } from '../scene/light.js'
 import { GI_DEFAULTS, GI_KEYWORD_ORDER, GI_MODES, countCopies, countGlowing } from '../scene/gi.js'
 import { MAX_EMITTERS, isAreaLight } from './gi-emitters.js'
+import { degToRad } from '../scene/math.js'
 import { hasRayShape } from './ray-shapes.js'
 import { MAX_WORLD_BODIES } from './world-bodies.js'
 import { SCENE_BINDING_RANGES } from '../scene/binding-specs.js'
@@ -73,6 +74,11 @@ export const SCENE_CALL_KINDS = Object.freeze({
     group: 'node',
     replicate: 'node',
     iterate: 'node',
+    billboard: 'node',
+    sprite: 'node',
+    line: 'node',
+    ribbon: 'node',
+    wireframe: 'link',
     material: 'link',
     reflector: 'link',
     solid: 'materialSpec',
@@ -88,9 +94,12 @@ function sceneCallsOfKind(kind) {
 
 /** The only chain links a mesh/volume/group node accepts. */
 const NODE_LINKS = new Set(sceneCallsOfKind('link'))
+const NON_SOLID_NODES = new Set(sceneCallsOfKind('node').filter(name => SURFACE.sceneCalls[name] === 'scene.nonSolid'))
 
 /** The node kinds a group() nests, named in the diagnostic. */
 const NODE_CHILDREN = [...sceneCallsOfKind('node'), ...sceneCallsOfKind('placement')]
+const COPY_CHILDREN = new Set(sceneCallsOfKind('node').filter(name => name !== 'volume'))
+const COPY_EXPECTED = `replicate()/iterate() accepts only ${[...COPY_CHILDREN].map(name => name + '()').join(', ')} children`
 
 /** Scene children that are legal at scene() level but never inside a group(). */
 const SCENE_LEVEL_ONLY = new Set(sceneCallsOfKind('sceneLevel'))
@@ -283,7 +292,7 @@ function located(node, fallback) {
 const BINDER_PROPERTIES = new Set(['index', 'pos', 'count'])
 const RESERVED_BINDER_NAMES = new Set([
     // Preserve binder names that predate the corresponding calls.
-    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend'),
+    ...Object.keys(SURFACE.sceneCalls).filter(name => name !== 'gi' && name !== 'blend' && SURFACE.sceneCalls[name] !== 'scene.nonSolid'),
     ...Object.keys(SURFACE.sceneValues),
     'vec3', 'Math', 'time', 'true', 'false', 'null'
 ])
@@ -1492,6 +1501,57 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
     return { meshType, meshParams, ...(meshRef !== undefined && { meshRef }) }
 }
 
+const QUAD_KEYS = new Set([...TRANSFORM_KEYS, 'width', 'height'])
+const LINE_KEYS = new Set([...TRANSFORM_KEYS, 'width', 'points', 'closed'])
+const RIBBON_KEYS = new Set([...LINE_KEYS, 'widths', 'twist'])
+const WIRE_KEYS = new Set(['width'])
+
+function nonSolidDimension(value, key, anchor) {
+    const number = validateMeshParam(key, value, anchor)
+    if (!Number.isFinite(Math.fround(number))) throw sceneError(`${key} must fit a finite float`, anchor)
+    return number
+}
+
+function parseNonSolid(head) {
+    const quad = head.name === 'billboard' || head.name === 'sprite'
+    const keys = quad ? QUAD_KEYS : head.name === 'line' ? LINE_KEYS : RIBBON_KEYS
+    assertKeywordsOnly(head, keys)
+    assertKnownKeywords(head, keys)
+    const at = key => located(head.kwargs?.[key], head)
+    const dimension = key => nonSolidDimension(kw(head, key) ?? 1, key, at(key))
+    const width = dimension('width')
+    if (quad) return { width, height: dimension('height') }
+
+    const points = kw(head, 'points')
+    if (!Array.isArray(points) || points.length < 2) throw sceneError(`${head.name}() requires at least two points`, at('points'))
+    for (const [i, point] of points.entries()) {
+        if (!Array.isArray(point) || point.length !== 3 ||
+            !point.every(v => typeof v === 'number' && Number.isFinite(Math.fround(v)))) {
+            throw sceneError('Each point must be a finite [x, y, z] triple', located(head.kwargs.points.elements?.[i], at('points')))
+        }
+    }
+    if (!points.some(p => p.some((v, i) => Math.fround(v) !== Math.fround(points[0][i])))) {
+        throw sceneError('A path needs distinct points', at('points'))
+    }
+    const closed = kw(head, 'closed') ?? false
+    if (typeof closed !== 'boolean') throw sceneError('closed must be true or false', at('closed'))
+    const params = { points, width, closed }
+    if (head.name === 'ribbon') {
+        const widths = kw(head, 'widths')
+        if (widths !== undefined) {
+            if (!Array.isArray(widths) || widths.length !== points.length) {
+                throw sceneError('widths must have one value per point', at('widths'))
+            }
+            params.widths = widths.map((v, i) =>
+                nonSolidDimension(v, 'width', located(head.kwargs.widths.elements?.[i], at('widths'))))
+        }
+        const twist = kw(head, 'twist') ?? 0
+        if (!Number.isFinite(twist)) throw sceneError('twist must be a finite angle in degrees', at('twist'))
+        params.twist = degToRad(twist)
+    }
+    return params
+}
+
 /**
  * Flatten a mesh/volume/group/replicate/iterate child into the node array,
  * returning its index. Nodes are pushed before recursing so parent indices
@@ -1520,7 +1580,7 @@ function walkNode(
             )
         }
         throw sceneError(
-            'use() is not allowed inside replicate()/iterate(); replicate()/iterate() accepts only mesh(), group(), replicate() and iterate() children',
+            `use() is not allowed inside replicate()/iterate(); ${COPY_EXPECTED}`,
             located(child, parentCall)
         )
     }
@@ -1541,10 +1601,10 @@ function walkNode(
         if (head.name === 'volume') {
             throw sceneError('replicate()/iterate() does not support volume() in Phase 1', head)
         }
-        if (!['mesh', 'group', 'replicate', 'iterate'].includes(head.name)) {
+        if (!COPY_CHILDREN.has(head.name)) {
             const detail = ITERATE_FORBIDDEN_CALLS.has(head.name)
-                ? `${head.name}() is not allowed inside replicate()/iterate(); replicate()/iterate() accepts only mesh(), group(), replicate() and iterate() children`
-                : `replicate()/iterate() accepts only mesh(), group(), replicate() and iterate() children`
+                ? `${head.name}() is not allowed inside replicate()/iterate(); ${COPY_EXPECTED}`
+                : COPY_EXPECTED
             throw sceneError(detail, head)
         }
     }
@@ -1580,14 +1640,13 @@ function walkNode(
         iterSpec = parseIterateHeader(head, links, scopeBinders)
     }
 
-    // Links are filtered down to the two the scene graph understands, so
-    // anything else used to be dropped without a word: `mesh("sphere")
+    // Catch misplaced transforms. Previously, `mesh("sphere")
     // .pos([0, 0, -4])` compiled clean and left the mesh at the origin.
     for (const link of links) {
         if (!NODE_LINKS.has(link.name)) {
             throw sceneError(
                 `Unknown link '${link.name}()' on ${head.name}(); ` +
-                `a scene node accepts only .material() and .reflector()`,
+                `a scene node accepts .material(), .reflector() or .wireframe()`,
                 located(link, head)
             )
         }
@@ -1615,7 +1674,7 @@ function walkNode(
     const isContainer = head.name === 'replicate' || head.name === 'iterate'
     const node = {
         id: head.name === 'iterate' ? undefined : nodeId(head),
-        type: head.name,
+        type: NON_SOLID_NODES.has(head.name) ? 'mesh' : head.name,
         transform: isContainer ? {} : buildTransform(head),
         children: [],
         parent: parentIndex
@@ -1631,6 +1690,20 @@ function walkNode(
         node.meshType = meshHeader.meshType
         node.meshParams = meshHeader.meshParams
         if (meshHeader.meshRef !== undefined) node.meshRef = meshHeader.meshRef
+    } else if (NON_SOLID_NODES.has(head.name)) {
+        node.meshType = head.name
+        node.meshParams = withForbidBinders(`${head.name}() geometry`, () => parseNonSolid(head))
+    }
+    const wire = links.filter(link => link.name === 'wireframe')
+    if (wire.length) {
+        if (wire.length > 1) throw sceneError('A mesh accepts only one wireframe()', wire[1])
+        const link = wire[0]
+        if (head.name !== 'mesh' || reflectorLinks.length) {
+            throw sceneError('wireframe() requires a mesh without a reflector()', link)
+        }
+        assertKeywordsOnly(link, WIRE_KEYS)
+        assertKnownKeywords(link, WIRE_KEYS)
+        node.meshParams.wireframe = nonSolidDimension(kw(link, 'width') ?? 1, 'width', located(link.kwargs?.width, link))
     }
     if (head.name === 'volume') {
         assertKnownKeywords(head, VOLUME_KEYS)
@@ -1705,7 +1778,7 @@ function walkNode(
     return index
 }
 
-const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate']
+const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate', ...NON_SOLID_NODES]
 
 /**
  * Compile a validated program into scene IR.
@@ -1900,6 +1973,10 @@ export function compileScene(compilationResult) {
                     ir.gi = buildGi(resolved.head)
                     giCall = resolved.head
                     break
+                case 'billboard':
+                case 'sprite':
+                case 'line':
+                case 'ribbon':
                 case 'mesh':
                 case 'volume':
                 case 'group':
@@ -1936,13 +2013,17 @@ export function compileScene(compilationResult) {
                     giCall
                 )
             }
-            const unseen = ir.nodes.filter(node => node.type === 'volume' || (node.type === 'mesh' && !hasRayShape(node.meshType))).length
-            if (unseen > 0 && Array.isArray(compilationResult.diagnostics)) {
+            const unseen = ir.nodes.filter(node => node.type === 'volume' ||
+                (node.type === 'mesh' && (Object.hasOwn(node.meshParams, 'wireframe') || !hasRayShape(node.meshType))))
+            if (unseen.length && Array.isArray(compilationResult.diagnostics)) {
+                const subjects = unseen.some(n => NON_SOLID_NODES.has(n.meshType) || n.meshParams?.wireframe)
+                    ? 'volumes, loaded meshes and non-solid geometry'
+                    : 'volumes and loaded meshes'
                 const { line, col } = locOf(giCall)
                 compilationResult.diagnostics.push({
                     code: 'S018',
-                    message: `gi() at line ${line} col ${col} with mode "${ir.gi.mode}" lights volumes and loaded meshes, ` +
-                        `but they send and stop no world light. This scene has ${unseen}`,
+                    message: `gi() at line ${line} col ${col} with mode "${ir.gi.mode}" lights ${subjects}, ` +
+                        `but they send and stop no world light. This scene has ${unseen.length}`,
                     severity: diagnostics.S018.severity,
                     location: { line, column: col }
                 })

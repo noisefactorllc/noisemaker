@@ -53,6 +53,15 @@
       "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-gi"
     }
   },
+  "scene.nonSolid": {
+    "title": "Sprites, billboards, paths and wireframes",
+    "does": "Draw a local sprite, a camera-facing billboard, a line or a ribbon in a scene. Use `.wireframe()` to draw the edges of a triangle mesh.",
+    "limits": "Widths are local distances. Points and dimensions are fixed at compile time. Wireframes include triangulation edges. These surfaces do not block world light or act as area lights.",
+    "page": {
+      "label": "shader-scene-non-solid",
+      "url": "https://docs.noisemaker.graphics/shaders/scene/#shader-scene-non-solid"
+    }
+  },
   "scene.transparency": {
     "title": "Transparent meshes",
     "does": "A mesh with a `.blend()` material mixes or adds its colour over the lit scene before tone mapping. Opacity accepts live bindings.",

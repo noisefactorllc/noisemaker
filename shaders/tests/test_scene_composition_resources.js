@@ -3,6 +3,7 @@
  */
 import { Backend } from '../src/runtime/backend.js'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, test } from 'node:test'
 
 import { compile } from '../src/lang/index.js'
@@ -15,6 +16,7 @@ import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
+import { EmitterSet } from '../src/rendering/gi-emitters.js'
 import { WorldBodies } from '../src/rendering/world-bodies.js'
 import { LoopBoxes } from '../src/rendering/world-grid.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -198,6 +200,100 @@ test('geometry2 uploads complete outward triangles with matching normals, bounds
     }
     assert.equal(uploads.length, cases.length)
     meshes.dispose()
+})
+
+describe('Non-solid scene geometry', () => {
+    const fixture = name => readFileSync(new URL('./fixtures/scene-composition/non-solid-' + name + '.dsl', import.meta.url), 'utf8')
+    const scene = source => SceneTree.fromIR(compileScene(compile(source)))
+
+    for (const lang of ['glsl', 'wgsl']) {
+        test(lang + ' reuses opaque and forward passes for two-sided quads, paths and wire edges', async () => {
+            const backend = createMockBackend(lang)
+            if (lang === 'wgsl') backend.device = {}
+            backend.executePass = pass => backend.passes.push(pass)
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(64, 64)
+            const draw = async tree => {
+                backend.passes.length = 0
+                await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+                const draws = backend.passes.filter(p => p.drawMode === 'triangles')
+                assert.equal(draws.length, 2)
+                assert.equal(draws[0].program, 'scene_mesh_gbuf')
+                assert.match(draws[1].program, /^scene_forward_/)
+                assert.ok(draws.every(p => p.cullMode === 'none'))
+                return draws
+            }
+
+            const quads = scene(fixture('billboard'))
+            const original = quads.getMeshNodes()[0].getWorldMatrix().slice()
+            const [sprite, billboard] = await draw(quads)
+            assert.equal(sprite.count, 6)
+            assert.equal(billboard.count, 6)
+            assert.equal(billboard.inputs.u_albedoTexture, 'global_o1')
+            const model = billboard.uniforms.u_modelMatrix
+            assert.ok(Math.abs(model[8] - 1) < 1e-6, 'local +Z faces the camera on +X')
+            assert.deepEqual(Array.from(model.slice(12, 15)), [0, 0, 1])
+            assert.deepEqual(quads.getMeshNodes()[0].getWorldMatrix(), original)
+            const [line, ribbon] = await draw(scene(fixture('ribbon')))
+            assert.equal(line.count, 18)
+            assert.equal(ribbon.count, 12)
+            assert.deepEqual(ribbon.blend, ['ONE', 'ONE'])
+            const [box, planes] = await draw(scene(fixture('wireframe')))
+            assert.equal(box.count, 18 * 6, 'the triangulated cube includes its face diagonals')
+            assert.equal(planes.count, 5 * 6)
+            assert.equal(planes.instanceCount, 2)
+            renderer.dispose()
+            assert.equal(backend.textures.size, 0)
+            assert.equal(backend.programs.size, 0)
+        })
+    }
+
+    test('billboard copies change their basis with the view without moving or rewriting their transforms', () => {
+        const backend = createMockBackend()
+        const uploads = []
+        backend.uploadDataTexture = (_, data) => uploads.push(data.slice())
+        const renderer = new MeshRenderer(backend)
+        const tree = scene('search synth\nscene(iterate(i: 2, billboard(pos: [i.index, 1, 0]))).write(o0)')
+        tree.expandReplicatedInstances()
+        const nodes = tree.getMeshNodes()
+        const before = nodes[0].instances[1].worldMatrix.slice()
+        for (const position of [[4, 0, 0], [0, 0, 4]]) {
+            const camera = new CameraNode({ position, target: [0, 0, 0] })
+            const [pass] = renderer.buildMeshPasses(nodes, tree.materials, camera, 64, 64)
+            assert.equal(pass.cullMode, 'none')
+            assert.equal(pass.instanceCount, 2)
+        }
+        assert.equal(uploads.length, 2)
+        assert.ok(Math.abs(uploads[0][8] - 1) < 1e-6)
+        assert.ok(Math.abs(uploads[1][10] - 1) < 1e-6)
+        for (const data of uploads) assert.equal(data[INSTANCE_FLOATS_PER_RECORD + 12], 1)
+        assert.deepEqual(nodes[0].instances[1].worldMatrix, before)
+        renderer.dispose()
+    })
+
+    test('wire edges do not turn into a filled GI body or area light', () => {
+        const compiled = compile('search synth\nscene(gi(mode: "world"), mesh("box").wireframe(width: 0.1).material(solid().emit())).write(o0)')
+        const tree = SceneTree.fromIR(compileScene(compiled))
+        assert.match(compiled.diagnostics.find(d => d.code === 'S018').message, /non-solid geometry/)
+        const nodes = tree.getMeshNodes()
+        assert.equal(new WorldBodies().collect(nodes).count, 0)
+        assert.equal(new EmitterSet().collect(nodes, tree.materials, [0, 0, 0]).count, 0)
+    })
+
+    test('wireframe cache distinguishes the loaded generation, filled mesh and stroke width', async () => {
+        const { renderer } = meshLoader()
+        await loadSceneTriangles(renderer)
+        const ir = compileScene(compile('search synth\nscene(mesh(mesh0), mesh(mesh0).wireframe(width: 0.1), mesh(mesh0).wireframe(width: 0.2)).write(o0)'))
+        const meshes = new MeshRenderer(renderer._pipeline.backend)
+        const handles = () => SceneTree.fromIR(ir, renderer._meshCache).getMeshNodes().map(n => meshes.getGeometry(n.meshType, n.meshParams))
+        const [solid, narrow, wide] = handles()
+        assert.deepEqual([solid.vertexCount, narrow.vertexCount, wide.vertexCount], [3, 18, 18])
+        assert.notEqual(narrow, wide)
+        assert.equal(handles()[1], narrow)
+        await loadSceneTriangles(renderer)
+        assert.notEqual(handles()[1], narrow)
+        meshes.dispose()
+    })
 })
 
 describe('Forward scene transparency', () => {

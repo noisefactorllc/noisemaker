@@ -53,6 +53,11 @@ function meshCopies(nodes, ancestry, index, scopes = null) {
     return copies
 }
 
+// An edge mesh has no filled volume or solid emitting face.
+function countsMesh(node, counts) {
+    return node.type === 'mesh' && ownOption(node.meshParams, 'wireframe') === undefined && counts(node.meshType)
+}
+
 /**
  * How many meshes and copies of a scene can glow.
  * @param {object} ir - Scene IR
@@ -63,7 +68,7 @@ export function countGlowing(ir, counts) {
     const ancestry = sceneAncestry(ir.nodes, 'countGlowing')
     let total = 0
     for (const [index, node] of ir.nodes.entries()) {
-        const emission = node.type === 'mesh' && counts(node.meshType) ? ir.materials?.[node.material]?.emission : undefined
+        const emission = countsMesh(node, counts) ? ir.materials?.[node.material]?.emission : undefined
         if (!emission) continue
         const scopes = []
         const copies = meshCopies(ir.nodes, ancestry, index, scopes)
@@ -99,7 +104,7 @@ export function countCopies(ir, counts) {
     const ancestry = sceneAncestry(ir.nodes, 'countCopies')
     let total = 0
     for (const [index, node] of ir.nodes.entries()) {
-        if (node.type !== 'mesh' || !counts(node.meshType)) continue
+        if (!countsMesh(node, counts)) continue
         total += meshCopies(ir.nodes, ancestry, index)
     }
     return total

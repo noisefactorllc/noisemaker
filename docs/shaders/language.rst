@@ -69,7 +69,8 @@ Grammar
    GroupView      ::= CameraCall | LightCall  (experimental)
    FogCall        ::= 'fog' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
    GiCall         ::= 'gi' '(' ( Kwarg ( ',' Kwarg )* ','? )? ')'  (experimental)
-   NodeChain      ::= ( MeshCall | VolumeCall | GroupCall | ReplicateCall | IterateCall ) ( '.' NodeLink )*
+   NonSolidCall   ::= ( 'billboard' | 'sprite' | 'line' | 'ribbon' ) '(' ArgList? ')'  (experimental)
+   NodeChain      ::= ( MeshCall | NonSolidCall | VolumeCall | GroupCall | ReplicateCall | IterateCall ) ( '.' NodeLink )*
    ReplicateCall  ::= 'replicate' '(' ( Kwarg ',' )* NodeChain ( ',' NodeChain )* ','? ')'  (experimental)
    IterateCall    ::= 'iterate' '(' IterateBinder ( ',' NodeChain )* ','? ')'  (experimental)
    IterateBinder  ::= Ident ':' Expr  (experimental)
@@ -78,7 +79,8 @@ Grammar
    ExtendedMeshPrimitive ::= '"cone"' | '"capsule"' | '"icosphere"' | '"grid"'  (experimental)
    LoadedMeshRef  ::= 'mesh' ( '0'…'7' )  (experimental)
    VolumeCall     ::= 'volume' '(' ArgList ')'  (experimental)
-   NodeLink       ::= MaterialCall | 'reflector' '(' ')'
+   NodeLink       ::= MaterialCall | 'reflector' '(' ')' | WireframeLink
+   WireframeLink  ::= 'wireframe' '(' ArgList? ')'  (experimental)
    MaterialCall   ::= 'material' '(' MaterialSpec ')'
    MaterialSpec   ::= ( 'solid' | 'surface' ) '(' ArgList? ')' ( '.' MaterialTerm )*
    MaterialTerm   ::= ( 'pbr' | 'emit' ) '(' ArgList? ')' | MaterialBlend

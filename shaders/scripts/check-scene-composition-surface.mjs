@@ -122,6 +122,22 @@ const FEATURE_SPECS = Object.freeze({
             'Universal kits consuming scene DSL / deferred renderer: forward `gi` IR; no Portable v2 schema expansion (scene-only experimental feature under `scene.gi`).'
         ]
     },
+    nonSolid: {
+        stabilityId: 'scene.nonSolid',
+        sceneCalls: ['billboard', 'sprite', 'line', 'ribbon', 'wireframe'],
+        grammar: ['NonSolidCall', 'WireframeLink'],
+        nodeTypes: [],
+        modules: ['geometry/non-solid.js'],
+        fixtures: ['non-solid-billboard.dsl', 'non-solid-ribbon.dsl', 'non-solid-wireframe.dsl'],
+        invalidFixtures: ['non-solid-errors.dsl'],
+        portAdaptations: [
+            'Lower quads and path calls to mesh nodes. Keep local widths, degree twist, transported path frames and unique triangle edges.',
+            'Draw both sides with the chosen material. Orient billboards using the main view and preserve sprite transforms.'
+        ],
+        kitAdaptations: [
+            'Preserve scene calls and the wireframe link in the scene DSL, including transparent materials.'
+        ]
+    },
     transparency: {
         stabilityId: 'scene.transparency',
         sceneCalls: ['blend'],
@@ -431,6 +447,18 @@ export function runSceneCompositionSurfaceCheck(args) {
                     templateCount: meshes.length,
                     instanceCount: budget.totalInstances
                 })
+                continue
+            }
+            if (name === 'nonSolid') {
+                const shapes = ir.nodes.filter(n => n.type === 'mesh').map(n =>
+                    n.meshParams.wireframe ? 'wireframe' : n.meshType)
+                const expected = {
+                    'non-solid-billboard.dsl': ['billboard', 'sprite'],
+                    'non-solid-ribbon.dsl': ['line', 'ribbon'],
+                    'non-solid-wireframe.dsl': ['wireframe', 'wireframe']
+                }[fixture]
+                if (shapes.join() !== expected.join()) errors.push(`Fixture ${fixture} lost its geometry`)
+                fixtureResults.push({ fixture, shapes })
                 continue
             }
             if (name === 'transparency') {

@@ -57,7 +57,7 @@ function dimension(params, name, usual) {
  * @returns {boolean} Whether the mesh has one
  */
 export function rayShapeOf(meshType, params, out) {
-  if (!hasRayShape(meshType)) return false
+  if (!hasRayShape(meshType) || (params && Object.hasOwn(params, 'wireframe'))) return false
   const { measures, half } = out
   out.kind = KINDS[meshType]
   out.depth = 0

@@ -1,5 +1,5 @@
 // shaders/src/rendering/mesh-renderer.js
-import { createMeshGeometry } from '../geometry/primitives.js'
+import { createMeshGeometry, isTwoSidedMesh } from '../geometry/primitives.js'
 import { meshTextureSize } from '../geometry/geometry.js'
 import { mat4 } from '../scene/math.js'
 import {
@@ -9,6 +9,7 @@ import {
   DEFAULT_UV_SCALE,
   INSTANCED_MESH_PROGRAM,
   determinant3x3,
+  faceBillboard,
   flipCullMode,
   instancedDraws,
   normalizeCullMode,
@@ -68,7 +69,7 @@ function setPlaneCoverage(state, node, camera, width, height, enabled) {
   u.u_planeBounds = NO_PLANE_EDGES
   if (!enabled) return
   const tile = camera.tile
-  if (camera.projection !== 'orthographic' || node.meshType !== 'plane') return
+  if (camera.projection !== 'orthographic' || node.meshType !== 'plane' || isTwoSidedMesh(node)) return
 
   const fullWidth = tile?.fullWidth ?? width
   const fullHeight = tile?.fullHeight ?? height
@@ -256,6 +257,13 @@ function vertexBounds({ positionData, vertexCount }) {
   return vertexCount > 0
     ? { middle: low.map((v, i) => (v + high[i]) / 2), half: low.map((v, i) => (high[i] - v) / 2) }
     : { middle: [0, 0, 0], half: [0, 0, 0] }
+}
+
+function modelFor(node, state, view) {
+  const world = node.getWorldMatrix()
+  return node.meshType === 'billboard'
+    ? faceBillboard(state.facing ??= mat4.create(), world, view)
+    : world
 }
 
 function initializeStream(stream, id) {
@@ -476,7 +484,8 @@ export class MeshRenderer {
           typeof params.vertexCount !== 'number' || !Number.isSafeInteger(params.vertexCount) || params.vertexCount < 1) {
         throw new Error('Loaded mesh requires a resolved generation')
       }
-      return { key: `loaded\0${params.meshId}\0${params.generation}`, params }
+      const wire = Object.hasOwn(params, 'wireframe') ? `\0wire:${params.wireframe}` : ''
+      return { key: `loaded\0${params.meshId}\0${params.generation}${wire}`, params }
     }
     let paramsKey = this._geometryKeys.get(params)
     if (paramsKey === undefined) {
@@ -689,7 +698,6 @@ export class MeshRenderer {
         if (typeof node.getWorldMatrix !== 'function') {
           throw new TypeError('MeshRenderer.buildMeshPasses requires each mesh node to have getWorldMatrix()')
         }
-        const modelMatrix = node.getWorldMatrix()
         const hasValidMatId = (typeof node.materialId === 'string' && node.materialId.length > 0) ||
           (typeof node.materialId === 'number' && Number.isFinite(node.materialId))
         const rawMaterial = (hasValidMatId && materials && typeof materials === 'object' && Object.hasOwn(materials, node.materialId))
@@ -705,6 +713,7 @@ export class MeshRenderer {
         const emission = boundedNumber(mat.emission, 0, 0, Number.POSITIVE_INFINITY)
 
         const state = this._passState(passId, node, handle)
+        const modelMatrix = modelFor(node, state, this.billboardView ?? viewMatrix)
         const { pass, uniforms, inputs, normalMatrix, baseColorRgba } = state
 
         invertOrIdentity(normalMatrix, modelMatrix, node, 'mesh')
@@ -725,7 +734,7 @@ export class MeshRenderer {
         baseColorRgba[2] = baseColor[2]
         baseColorRgba[3] = 1.0
 
-        pass.cullMode = determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode
+        pass.cullMode = isTwoSidedMesh(node) ? 'none' : (determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode)
         pass.count = handle.vertexCount
         pass.outputs = outputs
         pass.clear = passes.length === 0
@@ -783,6 +792,8 @@ export class MeshRenderer {
           handle: canonicalPrepared.handle,
           prepared: canonicalPrepared,
           material: this.resolveMaterial(node, materials),
+          twoSided: isTwoSidedMesh(node),
+          billboardView: node.meshType === 'billboard' ? this.billboardView ?? viewMatrix : null,
           instances: node.instances,
           areaLights: emitters !== null ? emitters.copies(node) : undefined
         })
@@ -822,7 +833,6 @@ export class MeshRenderer {
       if (typeof node.getWorldMatrix !== 'function') {
         throw new TypeError('MeshRenderer.buildMeshPasses requires each mesh node to have getWorldMatrix()')
       }
-      const modelMatrix = node.getWorldMatrix()
       const resolvedMat = this.resolveMaterial(node, materials)
 
       // The pass, its inputs and its uniform block are built once per node and
@@ -830,6 +840,7 @@ export class MeshRenderer {
       // matrix, four texture-name strings, a base-colour array and three object
       // literals per mesh per frame.
       const state = this._passState(passId, node, handle)
+      const modelMatrix = modelFor(node, state, this.billboardView ?? viewMatrix)
       const { pass, uniforms, inputs, normalMatrix, baseColorRgba } = state
 
       invertOrIdentity(normalMatrix, modelMatrix, node, 'mesh')
@@ -853,7 +864,7 @@ export class MeshRenderer {
       baseColorRgba[2] = resolvedMat.baseColor[2]
       baseColorRgba[3] = 1.0
 
-      pass.cullMode = determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode
+      pass.cullMode = isTwoSidedMesh(node) ? 'none' : (determinant3x3(modelMatrix) < 0 ? flipCullMode(cullMode) : cullMode)
       pass.count = handle.vertexCount
       pass.outputs = outputs
       pass.clear = passes.length === 0  // only first included mesh clears G-buffer
