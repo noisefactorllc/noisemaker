@@ -221,6 +221,44 @@ export function capabilityUseOf(effect) {
     return (effect && typeof effect === 'object' ? capabilityUse.get(effect) : null) ?? null
 }
 
+// Cross-realm marker stamped on effects that declare noisemaker/program-camera@1.
+// Non-enumerable Symbol.for keeps Object.keys(), Object.getOwnPropertyNames(),
+// and definitionSchema() unchanged while working across bundled effect modules.
+const PROGRAM_CAMERA_SYMBOL = Symbol.for('noisemaker.portable.programCamera')
+
+/**
+ * Mark an effect instance as declaring the noisemaker/program-camera capability.
+ * @param {object} effect
+ */
+export function markProgramCamera(effect) {
+    if (!effect || (typeof effect !== 'object' && typeof effect !== 'function')) {
+        throw new TypeError('markProgramCamera requires an effect object')
+    }
+    Object.defineProperty(effect, PROGRAM_CAMERA_SYMBOL, {
+        value: true,
+        enumerable: false,
+        writable: false,
+        configurable: true,
+    })
+}
+
+/**
+ * Whether an effect declares the shared noisemaker/program-camera capability.
+ * Checks only the effect's own non-enumerable symbol marker so inherited
+ * prototype properties cannot spoof capability membership.
+ * @param {unknown} effect
+ * @returns {boolean}
+ */
+export function usesProgramCamera(effect) {
+    return Boolean(
+        effect &&
+        typeof effect === 'object' &&
+        !Array.isArray(effect) &&
+        Object.hasOwn(effect, PROGRAM_CAMERA_SYMBOL) &&
+        effect[PROGRAM_CAMERA_SYMBOL] === true
+    )
+}
+
 /**
  * A provider's view of an asyncInit context: the same context, with an
  * updateTexture that uploads in the provider's declared orientation.

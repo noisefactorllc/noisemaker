@@ -189,7 +189,8 @@ export {
     getPortableCapability,
     createCapabilityRegistry,
     resolvePortableCapabilities,
-    defaultCapabilityRegistry
+    defaultCapabilityRegistry,
+    usesProgramCamera
 } from './portable/capabilities.js'
 export { instantiatePortableEffect } from './portable/instantiate.js'
 export { wormOverlayProvider, mediaDimensionsProvider } from './portable/providers/index.js'

@@ -16,6 +16,7 @@
 import { Effect } from '../runtime/effect.js'
 import {
     capabilityUseOf, defaultCapabilityRegistry, dependencyGlobals, dependencyTextures, providerContext, resolvePortableCapabilities,
+    markProgramCamera,
     setCapabilityUse
 } from './capabilities.js'
 
@@ -243,6 +244,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     const added = new Map()
     const problems = []
     let use
+    let hasProgramCamera = false
     try {
         fields = { ...definition }
         delete fields.capabilities
@@ -277,6 +279,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
         const dependencies = [...new Set(resolved.flatMap(({ declaration, provider }) => dependencyGlobals(declaration, provider.descriptor)))]
         const resources = [...new Set(resolved.flatMap(({ declaration, provider }) => dependencyTextures(declaration, provider.descriptor)))]
         use = resolved.length > 0 && (recordEmptyUse || dependencies.length || resources.length) ? { dependencies, resources } : null
+        hasProgramCamera = resolved.some(({ declaration }) => ownProp(declaration, 'id') === 'noisemaker/program-camera' && ownProp(declaration, 'version') === 1)
     } catch (error) {
         for (const controller of controllers) controller.abort()
         throw error
@@ -294,6 +297,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
                 if (!(name in effect)) effect[name] = method
             }
             if (use) setCapabilityUse(effect, { dependencies: [...use.dependencies], resources: [...use.resources] })
+            if (hasProgramCamera) markProgramCamera(effect)
             creations.set(effect, controllers)
         },
     }
