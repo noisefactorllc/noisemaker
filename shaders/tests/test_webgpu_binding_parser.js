@@ -501,6 +501,32 @@ await testAsync('legacy program without reflected bindings metadata preserves le
     }
 })
 
+test('WGSL line comments end before bindings and entry points on CR, LF and CRLF lines', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    for (const newline of ['\r', '\n', '\r\n']) {
+        const source = [
+            '// @compute @workgroup_size(1) fn ignored() {}',
+            '@group(0) @binding(2) var<uniform> size: f32;',
+            '/* outer /* nested */',
+            'end */',
+            '@fragment fn shade() -> @location(0) vec4f { return vec4f(size); }',
+            '// @binding(9) var fake: sampler;'
+        ].join(newline)
+        const entries = backend.detectEntryPoints(source)
+        if (entries.fragment !== 'shade' || entries.compute !== null) {
+            throw new Error(`unexpected entry points for ${JSON.stringify(newline)}: ${JSON.stringify(entries)}`)
+        }
+        const bindings = backend.parseShaderBindings(source)
+        if (!backend.hasShaderBindings(source) || bindings.length !== 1 || bindings[0].binding !== 2) {
+            throw new Error(`unexpected bindings for ${JSON.stringify(newline)}: ${JSON.stringify(bindings)}`)
+        }
+        const stripped = backend.stripWGSLComments(source)
+        if (stripped.length !== source.length || stripped.split(newline).length !== 6) {
+            throw new Error(`comment stripping changed offsets or lines for ${JSON.stringify(newline)}`)
+        }
+    }
+})
+
 await testAsync('entry-point scanners strip WGSL comments and match @compute attributes containing lowercase f', async () => {
     const backend = new WebGPUBackend({ addEventListener() {} }, {}, {})
 

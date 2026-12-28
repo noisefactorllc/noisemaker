@@ -360,8 +360,7 @@ function stripWgslComments(source) {
         parts.push(source.slice(cursor, slash))
         let end = slash + 2
         if (marker === '/') {
-            const newline = source.indexOf('\n', end)
-            end = newline === -1 ? source.length : newline
+            while (end < source.length && source[end] !== '\n' && source[end] !== '\r') end++
             parts.push(' '.repeat(end - slash))
         } else {
             let depth = 1
@@ -378,7 +377,7 @@ function stripWgslComments(source) {
                     end++
                 }
             }
-            parts.push(source.slice(slash, end).replace(/[^\n]+/g, line => ' '.repeat(line.length)))
+            parts.push(source.slice(slash, end).replace(/[^\r\n]+/g, line => ' '.repeat(line.length)))
         }
         cursor = end
         slash = source.indexOf('/', cursor)
