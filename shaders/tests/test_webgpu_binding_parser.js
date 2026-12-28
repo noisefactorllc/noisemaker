@@ -375,6 +375,90 @@ function createStubBindingBackend() {
     return { backend, bindGroupCalls }
 }
 
+await testAsync('uniform binding size covers both separate shader stages', async () => {
+    const { backend } = createStubBindingBackend()
+    const fragment = `
+struct Params { tint: vec4f, }
+@group(0) @binding(1) var<uniform> c: Params;
+@fragment fn main() -> @location(0) vec4f { return c.tint; }`
+    const vertexWGSL = `
+struct Params { transform: mat4x4f, }
+@group(0) @binding(0) var<uniform> v: Params;
+@vertex fn vs_main() -> @builtin(position) vec4f { return v.transform * vec4f(1); }`
+    const program = await backend.compileRenderProgram('stage-sizes', fragment, { vertexWGSL, targets: [] })
+    if (program.declaredUniformBufferSize !== 64) throw new Error('missing vertex transform size')
+})
+
+test('explicit dispatch resolves own pass uniforms before global uniforms', () => {
+    const { backend } = createStubBindingBackend()
+    const state = { globalUniforms: { width: 5, layers: 2 } }
+    const pass = { uniforms: { width: 7 }, workgroups: ['width', 3, 'layers'] }
+    if (backend.resolveWorkgroups(pass, state).join() !== '7,3,2') throw new Error('wrong dispatch')
+    pass.uniforms.width = 9
+    if (backend.resolveWorkgroups(pass, state)[0] !== 9) throw new Error('cached dispatch')
+    for (const dim of ['constructor', 'missing', 'fraction']) {
+        pass.uniforms.fraction = 1.5
+        try {
+            backend.resolveWorkgroups({ ...pass, workgroups: [dim] }, state)
+            throw new Error('invalid dispatch accepted')
+        } catch (error) {
+            if (error.code !== 'ERR_COMPUTE_DISPATCH_UNRESOLVED') throw error
+        }
+    }
+})
+
+test('compute binds selected uniforms and samplers to the resolved global surface', () => {
+    const { backend } = createStubBindingBackend()
+    backend.samplers.set('mipmap', { label: 'cube' })
+    backend.samplers.set('mipmap2d', { label: 'flat' })
+    backend.createSingleUniformBuffer = value => ({ value })
+    const source = `
+@group(0) @binding(0) var sky: texture_cube<f32>;
+@group(0) @binding(1) var skySampler: sampler;
+@group(0) @binding(2) var<uniform> gain: f32;
+@group(0) @binding(3) var<uniform> params: f32;
+@compute @workgroup_size(1) fn draw() {
+    let c = textureSampleLevel(sky, skySampler, vec3f(1), 0.0) * gain;
+}
+@compute @workgroup_size(1) fn other() { let x = params; }`
+    const bindings = backend.parseShaderBindings(source)
+    const program = {
+        bindings, isCompute: true, pipeline: { getBindGroupLayout: () => ({}) },
+        entryPointBindings: backend.parseEntryPointBindings(source, bindings),
+        samplerTextureNames: backend.parseSamplerTextureUses(source)
+    }
+    const pass = { entryPoint: 'draw', inputs: { sky: 'global_sky' }, uniforms: { gain: 2 } }
+    const surface = { view: {}, mipmaps: true, cube: true }
+    const state = { surfaces: { sky: surface } }
+    const { entries } = backend.createBindGroup(pass, program, state)
+    if (entries.map(e => e.binding).join() !== '0,1,2' || entries[0].resource !== surface.view ||
+        entries[1].resource.label !== 'cube' || entries[2].resource.buffer.value !== 2) {
+        throw new Error('wrong selected bindings or sampler')
+    }
+    surface.cube = false
+    if (backend.createBindGroup(pass, program, state).entries[1].resource.label !== 'flat') {
+        throw new Error('missing surface mipmaps')
+    }
+})
+
+test('scene mip faces truncate and wrap like WebGL', () => {
+    const { backend } = createStubBindingBackend()
+    const views = Array.from({ length: 6 }, (_, i) => [{}, { i }])
+    backend.textures.set('sky', { cube: true, mipmaps: true, mipLevels: 2, mipFaceViews: views })
+    backend.getResamplePipeline = () => ({ getBindGroupLayout: () => ({}) })
+    const faces = []
+    backend.commandEncoder = {
+        beginRenderPass({ colorAttachments }) {
+            faces.push(colorAttachments[0].view.i)
+            return { setPipeline() {}, setBindGroup() {}, draw() {}, end() {} }
+        }
+    }
+    backend.generateSceneSpecularMipmaps('sky', -1.25, 2)
+    backend.generateSceneSpecularMipmaps('sky', 7.5)
+    backend.generateSceneSpecularMipmaps('sky', NaN)
+    if (faces.join() !== '5,0,1,0') throw new Error('wrong face order')
+})
+
 function checkUnboundPass(backend, program, pass, bindGroupCalls) {
     const pipeline = {
         getBindGroupLayout() { throw new Error('a resource-free pipeline has no group 0') }

@@ -1700,10 +1700,11 @@ export class WebGPUBackend extends Backend {
         if (!tex?.mipmaps) return
         const pipeline = this.getResamplePipeline(tex.gpuFormat, 'fsBoxMip')
         const encoder = this.commandEncoder || this.device.createCommandEncoder()
+        const baseFace = Number.isFinite(firstFace) ? Math.trunc(firstFace) : 0
         const faces = tex.cube ? faceCount : 1
         if (!tex.sceneMipBindGroups) tex.sceneMipBindGroups = new Map()
         for (let offset = 0; offset < faces; offset++) {
-            const face = tex.cube ? (firstFace + offset) % 6 : 0
+            const face = tex.cube ? (((baseFace + offset) % 6) + 6) % 6 : 0
             const views = tex.cube ? tex.mipFaceViews[face] : tex.mipViews
             for (let level = 1; level < tex.mipLevels; level++) {
                 const key = face * tex.mipLevels + level
@@ -2363,7 +2364,10 @@ export class WebGPUBackend extends Backend {
             // Dawn rejects with "Binding size (X) is smaller than the minimum
             // binding size (Y)". Catches cases where the packed-layout parser
             // under-estimates because the shader only references a subset of slots.
-            declaredUniformBufferSize: this.parseDeclaredUniformBufferSize(source)
+            declaredUniformBufferSize: Math.max(
+                this.parseDeclaredUniformBufferSize(source),
+                vertexSource ? this.parseDeclaredUniformBufferSize(vertexSource) : 0
+            )
         }
 
         if (batch && !await batch.ready()) return null
@@ -4034,9 +4038,25 @@ export class WebGPUBackend extends Backend {
         return null
     }
 
+    _passUniform(pass, state, name) {
+        if (pass.uniforms && Object.hasOwn(pass.uniforms, name)) return pass.uniforms[name]
+        if (state?.globalUniforms && Object.hasOwn(state.globalUniforms, name)) return state.globalUniforms[name]
+        return undefined
+    }
+
     resolveWorkgroups(pass, state) {
         if (pass.workgroups) {
-            return pass.workgroups
+            if (!pass.workgroups.some(value => typeof value === 'string')) return pass.workgroups
+            return pass.workgroups.map(value => {
+                if (typeof value !== 'string') return value
+                const count = this._passUniform(pass, state, value)
+                if (Number.isSafeInteger(count) && count > 0) return count
+                throw {
+                    code: 'ERR_COMPUTE_DISPATCH_UNRESOLVED',
+                    pass: pass.id,
+                    detail: `Invalid workgroup count for uniform ${value}`
+                }
+            })
         }
 
         if (pass.size) {
@@ -4124,13 +4144,9 @@ export class WebGPUBackend extends Backend {
                 }
             }
 
-            // Always include uniform buffer (params) - it's always needed
-            neededBindingNames.add('params')
-
-            // Always include storage buffers - they're used for compute output
             for (const binding of bindings) {
-                if (binding.type === 'storage') {
-                    neededBindingNames.add(binding.name)
+                if (binding.type === 'storage' || binding.type === 'uniform' || binding.type === 'sampler') {
+                    if (!usedBindings || usedBindings.has(binding.binding)) neededBindingNames.add(binding.name)
                 }
             }
 
@@ -4142,24 +4158,11 @@ export class WebGPUBackend extends Backend {
         if (bindings.length === 0) return null
 
         const entries = []
-        // Helper to get uniform value with proper precedence
-        // Pass uniforms take precedence because they contain resolved automation values (oscillators, midi, audio)
-        // Global uniforms (time, resolution, etc.) are used as fallback
-        const getUniform = (name) => {
-            if (pass.uniforms && Object.hasOwn(pass.uniforms, name)) {
-                return pass.uniforms[name]
-            }
-            if (state.globalUniforms && Object.hasOwn(state.globalUniforms, name)) {
-                return state.globalUniforms[name]
-            }
-            return undefined
-        }
-
-        // Map input names to texture views
+        // Bind each view and choose its sampler from the same resolved texture.
         const textureMap = new Map()
         if (pass.inputs) {
             for (const [inputName, texId] of Object.entries(pass.inputs)) {
-                let textureView
+                let texture
 
                 // Parse global texture reference
                 const surfaceName = this.parseGlobalName(texId)
@@ -4174,40 +4177,19 @@ export class WebGPUBackend extends Backend {
                 const isMeshData = typeof unscopedMeshId === 'string' &&
                     /^global_mesh\d+_(?:positions|normals|uvs)$/.test(unscopedMeshId)
 
-                if (isMeshData) {
-                    const meshTex = this.textures.get(texId) || this.textures.get(unscopedMeshId)
-                    textureView = meshTex?.view
-                } else if (surfaceName) {
-                    // Check if it's a ping-pong global surface (o0-o7, geo0-geo7, vol0-vol7)
-                    const surfaceObj = state.surfaces?.[surfaceName]
-                    if (surfaceObj?.view) {
-                        // Ping-pong surface - use current read texture from state
-                        textureView = surfaceObj.view
-                    } else {
-                        // Not a ping-pong surface - check textures map directly
-                        // This handles mesh textures (global_mesh0_positions etc.) which are
-                        // static data textures uploaded by loadOBJ, not double-buffered surfaces.
-                        // Try scoped name first, then unscoped (strip chain scope suffix)
-                        let tex = this.textures.get(texId)
-                        if (!tex) {
-                            const unscopedId = texId.replace(/(?:_chain_\d+|_id_.+)$/, '')
-                            if (unscopedId !== texId) {
-                                tex = this.textures.get(unscopedId)
-                            }
-                        }
-                        textureView = tex?.view
-                    }
+                if (surfaceName && !isMeshData && state.surfaces?.[surfaceName]?.view) {
+                    texture = state.surfaces[surfaceName]
                 } else {
-                    const tex = this.textures.get(texId)
-                    textureView = tex?.view
+                    texture = this.textures.get(texId)
+                    if (!texture && (surfaceName || isMeshData) && unscopedMeshId !== texId) {
+                        texture = this.textures.get(unscopedMeshId)
+                    }
                 }
-
-                if (textureView) {
-                    textureMap.set(inputName, textureView)
-                    // Also map by common alias patterns
+                if (texture) {
+                    textureMap.set(inputName, texture)
                     if (inputName === 'inputTex') {
-                        textureMap.set('tex0', textureView)
-                        textureMap.set('inputColor', textureView)
+                        textureMap.set('tex0', texture)
+                        textureMap.set('inputColor', texture)
                     }
                 }
             }
@@ -4222,16 +4204,14 @@ export class WebGPUBackend extends Backend {
         // sample 'mipmap2d' (nearest mag, trilinear min), and external (video/image)
         // uploads keep LINEAR. Cube textures (such as the reflection probe) use
         // their own explicit samplerTypes entry and must not flip 2D inputs.
-        const inputSamplerDefault = (pass.inputs && Object.values(pass.inputs).some(texId => {
-            const t = this.textures.get(texId) ||
-                (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
-            return t?.isExternal === true
-        })) ? 'default'
-            : (pass.inputs && Object.values(pass.inputs).some(texId => {
-                const t = this.textures.get(texId) ||
-                    (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
-                return t?.mipmaps === true && !t?.cube
-            })) ? 'mipmap2d' : 'nearest'
+        let inputSamplerDefault = 'nearest'
+        for (const texture of textureMap.values()) {
+            if (texture.isExternal) {
+                inputSamplerDefault = 'default'
+                break
+            }
+            if (texture.mipmaps && !texture.cube) inputSamplerDefault = 'mipmap2d'
+        }
 
         // Create entries based on parsed shader bindings
         for (const binding of bindings) {
@@ -4241,14 +4221,14 @@ export class WebGPUBackend extends Backend {
 
             if (binding.type === 'texture') {
                 // Find the texture view for this binding
-                let view = textureMap.get(binding.name)
+                let view = textureMap.get(binding.name)?.view
                 if (!view) {
                     // Try to find by common patterns
                     if (binding.name.startsWith('tex')) {
                         const idx = parseCanonicalStepKey(binding.name.slice(3))
                         const inputKeys = Object.keys(pass.inputs || {})
                         if (idx !== null && idx < inputKeys.length) {
-                            view = textureMap.get(inputKeys[idx])
+                            view = textureMap.get(inputKeys[idx])?.view
                         }
                     }
                     // Removed aggressive fallback to first available texture
@@ -4269,9 +4249,7 @@ export class WebGPUBackend extends Backend {
                 let samplerType = pass.samplerTypes?.[binding.name]
                 if (!samplerType) {
                     const sampledName = program.samplerTextureNames?.get(binding.name)
-                    const texId = pass.inputs?.[sampledName]
-                    const sampledTexture = this.textures.get(texId) ||
-                        (typeof texId === 'string' ? this.textures.get(texId.replace(/(?:_chain_\d+|_id_.+)$/, '')) : null)
+                    const sampledTexture = textureMap.get(sampledName)
                     samplerType = sampledTexture?.is3D
                         ? (sampledTexture.filter === 'nearest' ? 'nearest' : 'default')
                         : sampledTexture?.cube
@@ -4325,7 +4303,7 @@ export class WebGPUBackend extends Backend {
                 } else {
                     // Individual uniform - create small buffer for this value
                     // Use 0 as default for missing/invalid uniforms to ensure bind group completeness
-                    let value = getUniform(binding.name)
+                    let value = this._passUniform(pass, state, binding.name)
 
                     // Handle missing, null, or invalid values by providing sensible defaults
                     if (value === undefined || value === null ||
