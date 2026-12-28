@@ -1249,6 +1249,13 @@ programs reference only ``user`` effects.
      -
      - Textures handed on to the next effect as agent positions, velocities
        and colors, such as ``global_xyz`` in a particle chain
+   * - ``cooperatingGroups``
+     - array
+     -
+     - In version 2, state textures belong to each effect instance by default.
+       To share a ``global_*`` texture, each participant declares a matching
+       ``group``, its own ``role`` and a ``resources`` map of texture names to
+       access modes. See the ``particles`` example in :doc:`smrticles`.
    * - ``uniformLayout``
      - object or array
      -

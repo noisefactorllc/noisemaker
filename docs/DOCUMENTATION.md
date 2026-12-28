@@ -176,7 +176,7 @@ Automation builds and publishes documentation in two places:
 - **Parallel ReadTheDocs URL**: https://noisemaker.readthedocs.io/
 - **Primary config**: `.github/workflows/docs-site.yml`
 - **ReadTheDocs config**: `.readthedocs.yaml`
-- **Trigger**: Every push to main branch
+- The docs site publishes qualifying pushes to `main` at the site root and to `2.x` under `/2.x/`. Changes confined to Markdown files in `docs/` do not trigger a deployment.
 
 ### Configuration
 

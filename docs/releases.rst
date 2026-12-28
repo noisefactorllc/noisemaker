@@ -22,7 +22,7 @@ Workflows
 Python (``python.yml``)
 ^^^^^^^^^^^^^^^^^^^^^^^
 
-Runs on push/PR to ``main`` when ``noisemaker/``, ``pyproject.toml``, or related files change.
+Runs for pushes to ``main``, ``scene-graph`` and ``2.x`` and pull requests to ``main`` that change ``noisemaker/``, ``pyproject.toml`` or related files.
 
 - **Verify only** -- tests (pytest across Python 3.11-3.13 on Linux/macOS/Windows), lint (black, ruff), and type-check (mypy).
 - No publishing step. Python releases are repo-only for now.
@@ -30,7 +30,7 @@ Runs on push/PR to ``main`` when ``noisemaker/``, ``pyproject.toml``, or related
 JavaScript (``js.yml``)
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
-Runs on push/PR to ``main`` when ``js/``, ``scripts/``, or related files change.
+Runs for pushes to ``main``, ``scene-graph`` and ``2.x`` and pull requests to ``main`` that change ``js/``, ``scripts/``, shader sources or other watched paths.
 
 - **PR / push**: lint (ESLint) and tests run in parallel.
 - **Push to main** (after tests pass): builds browser bundles (``noisemaker.bundle.js``, ``.min.js``, ``.esm.js``, ``.cjs``) and a CLI bundle. It builds standalone executables for Linux x64, macOS arm64, and Windows x64.
@@ -39,7 +39,7 @@ Runs on push/PR to ``main`` when ``js/``, ``scripts/``, or related files change.
 Shaders (``shaders.yml``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Runs on push/PR to ``main`` when ``shaders/``, ``scripts/``, ``demo/``, or related files change.
+Runs for qualifying pushes to ``main`` and ``scene-graph``, pull requests to ``main``, and ``shaders-v*`` tags. Only the ``main`` branch publishes a stable shader release.
 
 - **PR / push**: CPU-only verification that changed dual-language shader sources
   carry current cross-backend parity attestations, DSL language tests,
@@ -57,43 +57,44 @@ Runs on push/PR to ``main`` when ``shaders/``, ``scripts/``, ``demo/``, or relat
   8. Pushes the tag to this repository.
 - **Demo site deploy**: each qualifying push also builds and syncs the noisemaker.graphics demo site, which is separate from the shader CDN.
 
-There is no manual tagging step. There is no ``-SNAPSHOT`` release. Every commit that touches shader code produces a concrete, immutable patch release and a new ``v*`` tag.
+CI creates the tag after a successful release.
+
+2.x shaders (``shaders-2x.yml``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Qualifying pushes to ``2.x`` run CPU tests, a software WebGL2 compile check and a documentation build. After these checks pass, a deep run tests the branch head on GPUs. An active or queued deep run can cover several pushes. The workflow checks for a newer head when the run finishes.
+
+A prerelease requires a separate dispatch naming a commit on ``2.x`` that contains ``main``. Both the JavaScript and Shaders 2.x push runs must have passed on that commit. The workflow can reuse successful deep checks for the same commit and always runs the prerelease checks. A successful release publishes an immutable ``/2.0.0-pre.N/`` directory. The rolling aliases stay unchanged.
 
 Tagged release (``release.yml``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Any ``v*`` tag push triggers this workflow. Under the current tag-on-commit scheme, the automated shader release creates every tag. Humans do not push tags.
+Release tags matching ``v*`` trigger this workflow. The workflow excludes ``v*-pre.*``, so a 2.x prerelease tag creates no GitHub release.
 
 - Builds all artifacts in parallel: JS browser bundles, CLI bundle, standalone executables (Linux/macOS/Windows), and shader bundles.
 - Creates a GitHub release with auto-generated notes and attaches all artifacts.
 
-Downstream triggers (``trigger-noisedeck.yml``)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Downstream notifications
+^^^^^^^^^^^^^^^^^^^^^^^^
 
-Runs on push to ``main``/``master`` when ``shaders/`` or ``demo/shaders/`` change. Also supports manual dispatch.
+- ``downstream.yml`` checks for a 1.x tree on ``main`` and sends a notification for qualifying changes to shaders, shader demos or the Shade MCP integration.
+- ``downstream-2x.yml`` sends a notification for pushes to ``2.x`` that change ``shaders/src/``.
 
-- Sends ``repository_dispatch`` events to downstream consumer repos so they can pull the latest noisemaker changes.
+Both workflows exclude Markdown files and run only on pushes.
 
 CDN Versioning
 --------------
 
-The ``shaders.noisedeck.app`` CDN hosts shader bundles in per-patch directories. Two rolling symlinks track the newest patch in their respective scope:
+For a 2.x prerelease, use the full published version in the CDN path, replacing ``N`` in ``https://shaders.noisedeck.app/2.0.0-pre.N/`` with the release number. Use the same base URL for the core module and effects.
 
-::
+Each stable release has its own immutable ``/MAJOR.MINOR.PATCH/`` directory.
+For a stable series the CDN also provides two rolling aliases.
 
-    shaders.noisedeck.app/
-    ├── 2.0.0/      ← immutable exact release
-    ├── 2.0.1/      ← immutable exact release
-    ├── 2.0   → 2.0.1   ← rolling latest within the 2.0 minor series
-    ├── 2     → 2.0.1   ← rolling latest within major 2
+- ``/MAJOR/`` follows minor and patch releases within that major version.
+- ``/MAJOR.MINOR/`` follows patches within that minor version.
 
-Three pinning levels are available to consumers:
-
-- ``shaders.noisedeck.app/2/`` — rolling latest within **major 2**. It automatically tracks every minor and patch release until ``3.0`` ships. At that point, ``/2/`` freezes and consumers explicitly migrate to ``/3/``. This is the recommended default for most integrations.
-- ``shaders.noisedeck.app/2.0/`` — rolling latest within the **2.0 minor series**. It stays pinned to the 2.0.x line and never automatically crosses a minor boundary.
-- ``shaders.noisedeck.app/2.0.0/`` — **exact pin**, immutable. Required for reproducible builds.
-
-See :doc:`shaders/integration` for usage examples at each pinning level.
+Use the exact version for reproducible builds. See :doc:`shaders/integration`
+for an example that loads a 2.x prerelease.
 
 Release Artifacts
 -----------------
@@ -125,12 +126,12 @@ Release Artifacts
      - Tagged
    * - Shader bundle (on CDN)
      - directory tree
-     - Every commit to ``main``
+     - Successful stable releases and 2.x prereleases
 
 Release Cadence
 ---------------
 
 - **Python**: repo-only (CI verification). No published packages yet.
 - **JavaScript**: bundles and executables ship only in tagged releases.
-- **Shaders**: released automatically on every qualifying push to ``main``. Each release creates a new immutable ``/MAJOR.MINOR.PATCH/`` directory on the CDN and refreshes the rolling ``/MAJOR/`` and ``/MAJOR.MINOR/`` symlinks. CI creates the git ``v*`` tag. The tag triggers the tagged release workflow, which publishes a GitHub release with all artifacts.
+- A qualifying push to ``main`` publishes a stable shader release after verification. On ``2.x``, a push starts verification and only a prerelease dispatch can publish a shader build.
 - **Minor and major bumps**: a human initiates these with a commit that edits ``MAJOR.MINOR`` in metadata. The next automated release produces ``.0`` of the new series. For example, changing ``1.0`` to ``1.1`` produces ``v1.1.0``. Changing ``1.9`` to ``2.0`` produces ``v2.0.0``. The workflow never applies patches to older series.

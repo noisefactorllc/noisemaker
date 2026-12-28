@@ -574,76 +574,44 @@ The runtime automatically ping-pongs state textures between frames. Effects read
 Creating Custom Behaviors
 -------------------------
 
-To create a new SMRTicles behavior:
+Author the behavior in Noisemaker Hub as a Portable version 2
+``definition.json`` file. Start with the ``points/physarum`` definition.
+The following excerpt declares which textures the behavior shares with
+``pointsEmit`` and which outputs it passes to the next effect.
 
-1. **Create effect directory**: ``shaders/effects/points/myeffect/``
+.. code-block:: json
 
-2. **Define the effect** (``definition.js``):
-
-.. code-block:: javascript
-
-   import { Effect } from '../../../src/runtime/effect.js'
-
-   export default new Effect({
-     name: "MyEffect",
-     namespace: "points",
-     func: "myEffect",
-     tags: ["sim", "agents"],
-
-     description: "Custom particle behavior",
-
-     textures: {},  // Use shared global textures
-
-     outputXyz: "global_xyz",
-     outputVel: "global_vel",
-     outputRgba: "global_rgba",
-
-     globals: {
-       myParam: {
-         type: "float",
-         default: 1.0,
-         uniform: "myParam",
-         ui: { label: "my param", control: "slider" }
-       }
-     },
-
-     passes: [
+   {
+     "cooperatingGroups": [
        {
-         name: "agent",
-         program: "agent",
-         drawBuffers: 3,
-         inputs: {
-           xyzTex: "global_xyz",
-           velTex: "global_vel",
-           rgbaTex: "global_rgba"
-         },
-         uniforms: { myParam: "myParam" },
-         outputs: {
-           outXYZ: "global_xyz",
-           outVel: "global_vel",
-           outRGBA: "global_rgba"
+         "group": "particles",
+         "role": "reader-writer",
+         "resources": {
+           "global_xyz": "read-write",
+           "global_vel": "read-write",
+           "global_rgba": "read-write"
          }
-       },
-       {
-         name: "passthrough",
-         program: "passthrough",
-         inputs: { inputTex: "inputTex" },
-         outputs: { fragColor: "outputTex" }
        }
-     ]
-   })
+     ],
+     "outputXyz": "global_xyz",
+     "outputVel": "global_vel",
+     "outputRgba": "global_rgba"
+   }
 
-3. **Implement shaders**: Create ``glsl/agent.glsl`` and ``wgsl/agent.wgsl`` with your behavior logic.
+The emitter owns the particle textures. The behavior's ``agent`` pass reads
+them through ``xyzTex``, ``velTex`` and ``rgbaTex`` and writes the updated
+values through ``outXYZ``, ``outVel`` and ``outRGBA``. Each instance keeps its
+own textures for private state, such as ``global_physarum_pheromone``.
+Only declare shared textures in the group's ``resources`` map.
 
-4. **Test**: Use the MCP tools to check compilation and rendering:
+Define each pass by name in the ``passes`` object. Implement the agent
+program in ``glsl/agent.glsl`` and ``wgsl/agent.wgsl``. Match the shader
+bindings to the pass inputs, outputs and uniforms.
 
-.. code-block:: bash
-
-   # Verify shader compiles
-   mcp compileEffect --effect_id points/myeffect --backend webgl2
-
-   # Check for non-monochrome output
-   mcp renderEffectFrame --effect_id points/myeffect --backend webgl2
+Use the ``shade-mcp`` tools described in :doc:`../coding-agents`.
+Run ``compileEffect`` to check each pass on both backends. Use
+``renderEffectFrame`` to check for a blank or monochrome frame, then
+``runDslProgram`` to exercise the behavior between an emitter and a renderer.
 
 ----
 

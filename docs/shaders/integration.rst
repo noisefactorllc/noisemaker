@@ -52,11 +52,11 @@ Installation
 CDN (recommended)
 ^^^^^^^^^^^^^^^^^
 
-Import directly from the Noisemaker CDN. You do not need a build step or vendored files. This is the same pattern we use for all of our production apps at Noise Factor.
+Import the module directly from the CDN. For a 2.x prerelease, use the full published version for both the core module and the effect bundles. These examples use ``2.0.0-pre.52``.
 
 .. code-block:: javascript
 
-    const SHADER_CDN = 'https://shaders.noisedeck.app/2'
+    const SHADER_CDN = 'https://shaders.noisedeck.app/2.0.0-pre.52'
 
     const { CanvasRenderer, ProgramState, compile, unparse, getEffect } =
         await import(`${SHADER_CDN}/noisemaker-shaders-core.esm.min.js`)
@@ -72,44 +72,13 @@ The CDN serves per-effect bundles from ``${SHADER_CDN}/effects/``. Before each `
 Pinning levels
 """"""""""""""
 
-The CDN exposes three URL shapes for every release. Pick the one that matches how much drift your application can tolerate between deploys.
+A prerelease has its own immutable directory. Replace ``N`` in
+``https://shaders.noisedeck.app/2.0.0-pre.N`` with the published prerelease
+number. When you upgrade, change ``SHADER_CDN`` once so the renderer loads
+the matching core module, manifest and effects.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 35 45 20
-
-   * - URL shape
-     - Meaning
-     - When to use
-   * - ``shaders.noisedeck.app/2``
-     - Rolling latest within **major 2**. It automatically tracks every minor and patch release (e.g., ``2.0.0`` → ``2.0.1`` → ``2.1.0``) until ``3.0`` ships. Then this URL freezes and consumers explicitly migrate to ``/3``.
-     - Most integrations. No code change needed for minor upgrades.
-   * - ``shaders.noisedeck.app/2.0``
-     - Rolling latest within the **2.0 minor series**. Stays on the 2.0.x line even if 2.1 or 3.0 ships.
-     - When you want patch-level updates but explicit control over minor-version changes.
-   * - ``shaders.noisedeck.app/2.0.0``
-     - **Exact pin**, immutable. This directory's contents never change once published.
-     - Reproducible builds, security-audited integrations, and frozen historical versions.
-
-Example — rolling latest within major 2 (recommended default):
-
-.. code-block:: javascript
-
-    const SHADER_CDN = 'https://shaders.noisedeck.app/2'
-
-Example — pinned to the 2.0 minor series:
-
-.. code-block:: javascript
-
-    const SHADER_CDN = 'https://shaders.noisedeck.app/2.0'
-
-Example — exact immutable pin:
-
-.. code-block:: javascript
-
-    const SHADER_CDN = 'https://shaders.noisedeck.app/2.0.0'
-
-All subsequent examples in this guide use ``shaders.noisedeck.app/2`` — substitute any pinning level above.
+Only stable releases update the major and minor aliases. See
+:doc:`../releases` for the distinction between stable and prerelease paths.
 
 Vendored Bundles
 ^^^^^^^^^^^^^^^^
@@ -176,7 +145,7 @@ Minimal (render only)
 
 .. code-block:: javascript
 
-    const SHADER_CDN = 'https://shaders.noisedeck.app/2'
+    const SHADER_CDN = 'https://shaders.noisedeck.app/2.0.0-pre.52'
 
     const { CanvasRenderer } = await import(`${SHADER_CDN}/noisemaker-shaders-core.esm.min.js`)
 
@@ -210,7 +179,7 @@ With State Management
 
 .. code-block:: javascript
 
-    const SHADER_CDN = 'https://shaders.noisedeck.app/2'
+    const SHADER_CDN = 'https://shaders.noisedeck.app/2.0.0-pre.52'
 
     const { CanvasRenderer, ProgramState } =
         await import(`${SHADER_CDN}/noisemaker-shaders-core.esm.min.js`)
@@ -253,7 +222,7 @@ Creates and manages the WebGL2 or WebGPU rendering pipeline.
 
 .. code-block:: javascript
 
-    const SHADER_CDN = 'https://shaders.noisedeck.app/2'
+    const SHADER_CDN = 'https://shaders.noisedeck.app/2.0.0-pre.52'
 
     const renderer = new CanvasRenderer({
         canvas,                            // HTMLCanvasElement (required)
@@ -286,13 +255,12 @@ element's size wins; a diagnostic warns when it differs from the options.
 ``basePath``
     Root URL for shader assets. Use one of these paths:
 
-    - A CDN URL from `Pinning levels`_, such as ``https://shaders.noisedeck.app/2``
-      for rolling latest within major 2
+    - An exact release URL from `Pinning levels`_, such as ``https://shaders.noisedeck.app/2.0.0-pre.52``
     - A local vendor path, such as ``./vendor/noisemaker/shaders`` for the
       layout in `Vendored Bundles`_
     - An absolute URL of ``shaders/`` for source mode (see `Source Imports`_)
 
-    The CDN provides ``/2.0`` for minor pinning and ``/2.0.0`` for an exact immutable pin.
+    Use the same version for ``basePath`` and ``bundlePath``.
 
     The renderer reads ``${basePath}/effects/manifest.json`` with ``fetch()``.
     A relative ``basePath`` therefore resolves against the page URL. In source
@@ -1251,7 +1219,7 @@ Example: Vanilla JS
         </div>
 
         <script type="module">
-            const SHADER_CDN = 'https://shaders.noisedeck.app/2'
+            const SHADER_CDN = 'https://shaders.noisedeck.app/2.0.0-pre.52'
 
             const { CanvasRenderer, ProgramState } =
                 await import(`${SHADER_CDN}/noisemaker-shaders-core.esm.min.js`)
@@ -1296,7 +1264,7 @@ Example: React
 
     import { useEffect, useState, useRef } from 'react'
 
-    const SHADER_CDN = 'https://shaders.noisedeck.app/2'
+    const SHADER_CDN = 'https://shaders.noisedeck.app/2.0.0-pre.52'
 
     function NoiseGenerator() {
         const canvasRef = useRef(null)

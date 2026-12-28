@@ -41,7 +41,7 @@ Export
 Noisedeck has three kinds of export:
 
 * **Image and video**: files from the canvas. [N1]_
-* **Print**: images up to 16384 × 16384 pixels. Print export renders the program in tiles that overlap by 1024 pixels on each side, and then joins the tiles. If the program has any effect that cannot render in tiles, the whole export becomes a bilinear upscale of the current canvas. Free exports carry a small "Made with Noisedeck.app" watermark. Exports with Noisedeck 2.x LTS or Noisedeck Forever have no watermark. [N3]_
+* **Print**: images up to 16384 × 16384 pixels. Noisedeck 2.5 calculates the tile overlap from the program and the print scale, rounds it up to whole pixels and joins the rendered tiles. If the program cannot render in tiles or the overlap leaves no room for a tile, Noisedeck upscales the current canvas instead. Free exports carry a small "Made with Noisedeck.app" watermark. Exports with Noisedeck 2.x LTS or Noisedeck Forever have no watermark. [N3]_
 * **Shader pipeline**: a zip with a project for another engine. [N4]_
 
 A shader-pipeline export always contains: [N4]_

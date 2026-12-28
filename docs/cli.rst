@@ -39,7 +39,7 @@ The ``pip install .`` command installs TensorFlow and the other dependencies. It
 
 The ``animate`` and ``magic-mashup`` commands use ``ffmpeg`` to write MP4 and GIF files. ``pip`` does not install ``ffmpeg``. Install ``ffmpeg`` with the package manager of your operating system. Make sure that the ``ffmpeg`` command is on your ``PATH``. If ``ffmpeg`` is not on your ``PATH``, these commands render all frames and then stop with an error.
 
-The Docker image includes ``ffmpeg``. To use the CLI in a container, see the `Docker guide <https://github.com/noisefactorllc/noisemaker/blob/main/README-DOCKER.md>`_.
+The Docker image includes ``ffmpeg``. To use the CLI in a container, see the `Docker guide <https://github.com/noisefactorllc/noisemaker/blob/2.x/README-DOCKER.md>`_.
 
 Quick Start
 -----------

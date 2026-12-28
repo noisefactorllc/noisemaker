@@ -588,6 +588,6 @@ Custom Effect Pipeline
 Further Reading
 ---------------
 
-* `Vanilla JS Port Specification <https://github.com/noisefactorllc/noisemaker/blob/main/js/doc/VANILLA_JS_PORT_SPEC.md>`_
-* `Python/JS Parity Requirements <https://github.com/noisefactorllc/noisemaker/blob/main/js/doc/PY_JS_PARITY_SPEC.md>`_
-* `Browser Demos <https://github.com/noisefactorllc/noisemaker/tree/main/demo>`_
+* `Vanilla JS Port Specification <https://github.com/noisefactorllc/noisemaker/blob/2.x/js/doc/VANILLA_JS_PORT_SPEC.md>`_
+* `Python/JS Parity Requirements <https://github.com/noisefactorllc/noisemaker/blob/2.x/js/doc/PY_JS_PARITY_SPEC.md>`_
+* `Browser Demos <https://github.com/noisefactorllc/noisemaker/tree/2.x/demo>`_

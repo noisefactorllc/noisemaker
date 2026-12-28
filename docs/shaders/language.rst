@@ -1530,6 +1530,10 @@ Diagnostics
      - Semantic
      - Info
      - Scene reads the previous frame of a surface
+   * - S016
+     - Semantic
+     - Error
+     - Invalid integer parameter value
    * - S017
      - Semantic
      - Warning
@@ -1558,5 +1562,6 @@ Common Errors
 * **S013 (Random call not allowed here):** A random call stands where its value must be fixed: in ``_seed:``, ``_skip:`` or a call-level ``seed:``, as a surface, in an arrow function evaluated at run time, or in an effect held by a ``let``.
 * **S014 (Key name taken by an _id):** An element's occurrence name, such as ``noise_2``, is another element's ``_id:``. The element draws under the name with a ``'`` suffix, such as ``noise_2'``. Give the element an ``_id:`` of its own, or pick a different id, to keep its draws under a name you chose.
 * **S015 (Scene reads the previous frame of a surface), info:** A ``scene()`` reads a surface through ``surface()``, ``environment()`` or ``volume()`` that no chain before the scene writes, and the scene's own chain or a later chain does. The scene renders at its chain's place in the program, so it reads that surface's previous frame. Write the surface in a chain before the scene to read this frame's. A part's ``use()`` stands where it is used. A surface that a chain reads before the program writes it is simulation state, which every render steps before the scene, so S015 does not name it.
+* **S016** reports an invalid integer parameter value. An integer parameter must be finite. Its magnitude must stay below ``2^24`` both before and after rounding. This check runs before the value is clamped to the parameter's range.
 * **S017 (More glowing meshes than area lights):** A scene with ``gi()`` holds more than 64 meshes and copies that can glow. The first 64 in scene order are area lights. The others only add to the bounced light.
 * **S018 (Mesh or volume without a part in world light):** A scene with ``gi(mode: "world")`` or ``gi(mode: "full")`` holds a volume or a loaded mesh. They receive world light, but send none and stop none.

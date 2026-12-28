@@ -10,10 +10,12 @@ A Noisemaker visualizer fills the area behind the cover art and the track list. 
 How it uses Noisemaker
 ----------------------
 
-The visualizer is one DSL program, stored as a constant in the player module: [S1]_
+The player stores the visualizer as a single DSL program. [S1]_
+This 2.x adaptation sets the warp scale to its minimum of zero, the value
+the compiler would use after clamping the original negative scale.
 
 .. code-block:: text
-   :caption: VISUALIZER_DSL in audio-view.js
+   :caption: VISUALIZER_DSL from audio-view.js adapted for 2.x
 
    search synth, filter, render
 
@@ -26,7 +28,7 @@ The visualizer is one DSL program, stored as a constant in the player module: [S
        .loopBegin(alpha: 85)
        .warp(
          strength: 3.49,
-         scale: -0.45,
+         scale: 0,
          speed: 5
        )
        .feedback(

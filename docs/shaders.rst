@@ -118,7 +118,7 @@ Global surfaces (``o0``-``o7``, ``geo0``-``geo7``) are double-buffered. Each has
 
 **State surfaces** (textures with names containing ``xyz``, ``vel``, ``rgba``, ``trail``, or ``state``) persist their bindings for simulation continuity.
 
-See ``shaders/src/runtime/pipeline.js``, specifically ``swapBuffers()`` and the surface creation code around line 376.
+See ``createSurfaces()`` and ``swapBuffers()`` in ``shaders/src/runtime/pipeline.js``.
 
 Multi-Pass Effects
 ------------------
@@ -148,20 +148,22 @@ Iteration
 
 Use ``repeat: "uniformName"`` to run a pass multiple times per frame.
 
-**Example:** ``synth/rd`` uses ``repeat: "iterations"`` on its simulate pass. The pipeline handles buffer swapping when a pass reads and writes the same texture.
+The simulate pass in ``synth/reactionDiffusion`` sets ``repeat: "iterations"``. The pipeline swaps buffers when a pass reads and writes the same texture.
 
 Agent-Based Effects
 -------------------
 
-Shared global textures pass state between effects in a chain.
+In 2.x each effect instance owns its state textures, including those with a
+``global_`` prefix. Effects that share state declare the group, role and
+access to each shared texture in ``cooperatingGroups``.
 
-**Naming:** Textures prefixed with ``global_`` are shared across effects.
+In ``pointsEmit().physarum().pointsRender()`` the effects participate in the
+``particles`` group.
 
-**Example chain:** ``pointsEmit().physarum().pointsRender()``
-
-- ``pointsEmit`` creates ``global_xyz``, ``global_vel``, ``global_rgba``
-- ``physarum`` reads and updates these textures
-- ``pointsRender`` uses ``global_xyz`` to scatter points to ``global_points_trail``
+- ``pointsEmit`` owns ``global_xyz``, ``global_vel`` and ``global_rgba``.
+- ``physarum`` reads and updates all three textures.
+- ``pointsRender`` reads ``global_xyz`` and ``global_rgba`` and draws into its
+  own ``global_points_trail`` texture.
 
 **MRT (Multiple Render Targets):** Use ``drawBuffers: N`` for passes writing multiple textures.
 

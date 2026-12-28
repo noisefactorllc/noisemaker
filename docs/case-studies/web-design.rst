@@ -13,7 +13,7 @@ The helper
 
 ``createBackgroundShader(canvas, program, options)`` runs these steps. ``options`` gives the canvas width and height. [W1]_
 
-#. Import ``CanvasRenderer`` from ``https://shaders.noisedeck.app/1/noisemaker-shaders-core.esm.js``.
+#. Import ``CanvasRenderer`` from the shader core module. The helper in [W1]_ uses the ``/1/`` release. For a 2.x prerelease, load ``noisemaker-shaders-core.esm.min.js`` from the exact version directory described in :doc:`../releases`.
 #. Create a ``CanvasRenderer`` with ``preferWebGPU: false``.
 #. Load the effect manifest.
 #. Load the effects that the program names.
