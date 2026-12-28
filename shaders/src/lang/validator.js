@@ -9,6 +9,7 @@ import { checkEffectAlias } from './effectAliases.js'
 import { decodeJsonStringLiteralContent } from './stringLiterals.js'
 import { SURFACE } from '../stability.js'
 import { sceneCameras } from '../scene/hierarchy.js'
+import { isStatefulSignalCall } from '../scene/signal-specs.js'
 import { chanceFrom, drawU32, joinKey, randIntFrom } from './draws.js'
 import { RandomCallError, containsRandom, resolveRandom, sourceCallsRandom } from './randomize.js'
 import { argValueKey } from './argValues.js'
@@ -433,13 +434,38 @@ export function validate(ast, options = {}) {
         }
     }
 
+    // Collect ids while the part's use path is active. Keep the validator's
+    // string ids separate from the literal nodes consumed by the scene compiler.
+    const sceneIdSteps = new Map()
+    function registerSceneIds(step) {
+        const signals = []
+        function visit(node) {
+            if (!node || typeof node !== 'object') return
+            if (node.type === 'Call' && isStatefulSignalCall(node.name)) {
+                if (!node.kwargs || !Object.hasOwn(node.kwargs, '_id')) {
+                    pushDiag('S001', node, `${node.name}() requires a string literal for _id`)
+                } else {
+                    const args = {}
+                    elementId(node.kwargs._id, node, args)
+                    if (elementIdRecords.has(args)) signals.push({ args, temp: step.temp })
+                }
+            }
+            for (const child of Object.values(node)) visit(child)
+        }
+        visit(step.args._ast)
+        if (signals.length) sceneIdSteps.set(step, signals)
+    }
+
     function settleElementIds(plans) {
         const steps = []
         const visit = (node) => {
             if (!node || typeof node !== 'object') return
             if (Array.isArray(node)) { node.forEach(visit); return }
             if (Array.isArray(node.chain)) {
-                for (const step of node.chain) if (step?.args && elementIdRecords.has(step.args)) steps.push(step)
+                for (const step of node.chain) {
+                    if (step?.args && elementIdRecords.has(step.args)) steps.push(step)
+                    for (const signal of sceneIdSteps.get(step) ?? []) steps.push(signal)
+                }
             }
             for (const key of ['then', 'elif', 'else', 'body']) visit(node[key])
         }
@@ -2703,6 +2729,7 @@ export function validate(ast, options = {}) {
                             temp: idx,
                             scene: true
                         }
+                        registerSceneIds(step)
                         if (original.leadingComments) { step.leadingComments = original.leadingComments }
                         chain.push(step)
                         current = idx
