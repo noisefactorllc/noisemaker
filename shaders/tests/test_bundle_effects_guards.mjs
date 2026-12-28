@@ -9,6 +9,29 @@ import * as bundleEffectsMod from '../../scripts/bundle-effects.js'
 
 const { buildDslSource, buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } = bundleEffectsMod
 
+test('loadEffectShaders reports missing and empty declared stages instead of dropping them', () => {
+    const effectsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-effects-'))
+    try {
+        for (const [stage, declaration] of [
+            ['glsl/main.glsl', { glsl: { main: 'combined' } }],
+            ['glsl/main.vert', { glsl: { main: { v: true } } }],
+            ['glsl/main.frag', { glsl: { main: { f: true } } }],
+            ['wgsl/main.wgsl', { wgsl: { main: 1 } }],
+        ]) {
+            const file = path.join(effectsRoot, 'synth', 'probe', stage)
+            const load = () => loadEffectShaders('synth', 'probe', { 'synth/probe': declaration }, false, { effectsRoot })
+            assert.throws(load, { message: 'synth/probe: missing shader ' + stage })
+            fs.mkdirSync(path.dirname(file), { recursive: true })
+            for (const source of ['', '  \n']) {
+                fs.writeFileSync(file, source)
+                assert.throws(load, { message: 'synth/probe: empty shader ' + stage })
+            }
+        }
+    } finally {
+        fs.rmSync(effectsRoot, { recursive: true, force: true })
+    }
+})
+
 test('loadEffectShaders minifies block comments using the stage language', () => {
     const effectsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-effects-'))
     try {

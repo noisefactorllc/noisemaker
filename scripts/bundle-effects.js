@@ -285,14 +285,6 @@ function discoverEffects(namespace, effectsRoot = effectsDir) {
 }
 
 /**
- * Read shader source from file
- */
-function readShaderSource(filePath) {
-    if (!isRegularFile(filePath)) return null
-    return fs.readFileSync(filePath, 'utf8')
-}
-
-/**
  * Read help.md file for an effect
  */
 function readHelpFile(namespace, effectName, effectsRoot = effectsDir) {
@@ -346,6 +338,17 @@ export function loadEffectShaders(
 
     const shaders = {}
     const stageEntries = []
+    const loadStage = (slot, program, language, key, extension) => {
+        const stagePath = `${language}/${program}.${extension}`
+        const file = path.join(effectDir, stagePath)
+        const stat = statOrNull(file)
+        if (stat?.isDirectory()) return
+        if (!stat?.isFile()) throw new Error(`${effectId}: missing shader ${stagePath}`)
+        const source = fs.readFileSync(file, 'utf8')
+        if (!source.trim()) throw new Error(`${effectId}: empty shader ${stagePath}`)
+        slot[key] = source
+        stageEntries.push({ stagePath, language, program, key, source })
+    }
 
     const isSafeProgramName = (prog) => (
         isSafeEffectSegment(prog)
@@ -378,25 +381,13 @@ export function loadEffectShaders(
             const slot = ensureShaderSlot(prog)
 
             if (info === 'combined') {
-                const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.glsl`))
-                if (src) {
-                    slot.glsl = src
-                    stageEntries.push({ stagePath: `glsl/${prog}.glsl`, language: 'glsl', program: prog, key: 'glsl', source: src })
-                }
+                loadStage(slot, prog, 'glsl', 'glsl', 'glsl')
             } else if (isRecord(info)) {
                 if (ownProp(info, 'v')) {
-                    const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.vert`))
-                    if (src) {
-                        slot.vertex = src
-                        stageEntries.push({ stagePath: `glsl/${prog}.vert`, language: 'glsl', program: prog, key: 'vertex', source: src })
-                    }
+                    loadStage(slot, prog, 'glsl', 'vertex', 'vert')
                 }
                 if (ownProp(info, 'f')) {
-                    const src = readShaderSource(path.join(effectDir, 'glsl', `${prog}.frag`))
-                    if (src) {
-                        slot.fragment = src
-                        stageEntries.push({ stagePath: `glsl/${prog}.frag`, language: 'glsl', program: prog, key: 'fragment', source: src })
-                    }
+                    loadStage(slot, prog, 'glsl', 'fragment', 'frag')
                 }
             }
         }
@@ -412,11 +403,7 @@ export function loadEffectShaders(
             const slot = ensureShaderSlot(prog)
 
             if (info === 1 || info === 'combined') {
-                const src = readShaderSource(path.join(effectDir, 'wgsl', `${prog}.wgsl`))
-                if (src) {
-                    slot.wgsl = src
-                    stageEntries.push({ stagePath: `wgsl/${prog}.wgsl`, language: 'wgsl', program: prog, key: 'wgsl', source: src })
-                }
+                loadStage(slot, prog, 'wgsl', 'wgsl', 'wgsl')
             }
         }
     }
