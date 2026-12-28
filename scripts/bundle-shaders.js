@@ -2,8 +2,7 @@
 /**
  * Build Noisemaker Shader core bundle with esbuild.
  *
- * Produces a core runtime bundle with shared data (palettes, etc.) inlined,
- * plus mini-bundles for each effect.
+ * Produces a core runtime bundle with shared data (palettes, etc.) inlined.
  *
  * Output structure:
  *   dist/shaders/
@@ -16,7 +15,7 @@
  * scripts/bundle-effects.js into dist/effects/.
  *
  * Usage:
- *   node scripts/bundle-shaders.js [--minify-shaders]
+ *   node scripts/bundle-shaders.js
  */
 
 import fs from 'fs'
@@ -201,7 +200,10 @@ export function parseBundleShadersArgs(args = []) {
  */
 async function main() {
     try {
-        parseBundleShadersArgs(process.argv.slice(2))
+        const { minifyShaders } = parseBundleShadersArgs(process.argv.slice(2))
+        if (minifyShaders) {
+            throw new Error('The core bundle contains no effect shaders. Use node scripts/bundle-effects.js --minify-shaders.')
+        }
     } catch (err) {
         console.error(err?.message || String(err))
         process.exit(2)
@@ -226,7 +228,7 @@ async function main() {
             for (const f of objFiles) {
                 fs.copyFileSync(path.join(meshSrcDir, f), path.join(meshDestDir, f))
             }
-            console.log(`  ✓ ${objFiles.length} mesh OBJ files copied to dist/share/meshes/`)
+            console.log(`  ✓ ${objFiles.length} mesh OBJ files copied to dist/shaders/share/meshes/`)
         }
 
         console.log('\n✓ Shader engine bundle written to dist/shaders/')

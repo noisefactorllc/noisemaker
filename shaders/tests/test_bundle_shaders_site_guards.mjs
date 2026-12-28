@@ -31,6 +31,16 @@ test('unused shader analysis rejects missing roots and files instead of reportin
     assert.deepEqual(result.missingPrograms, [])
 })
 
+test('the core-only CLI directs shader minification to the effects bundler before writing', () => {
+    const result = spawnSync(process.execPath, ['--permission', '--allow-fs-read=*', BUNDLE_SHADERS_SCRIPT, '--minify-shaders'], {
+        encoding: 'utf8',
+        timeout: 15000,
+    })
+    assert.equal(result.status, 2, result.stderr)
+    assert.match(result.stderr, /bundle-effects\.js --minify-shaders/)
+    assert.equal(result.stdout, '')
+})
+
 test('bundle-shaders validates CLI flags and quotes import paths safely', () => {
     assert.deepEqual(parseBundleShadersArgs([]), { minifyShaders: false })
     assert.deepEqual(parseBundleShadersArgs(['--minify-shaders']), { minifyShaders: true })
