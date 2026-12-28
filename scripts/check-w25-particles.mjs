@@ -45,9 +45,7 @@ export const PARTICLE_HEIGHT_BEHAVIORS = Object.freeze([
     'points/physarum',
 ])
 
-export const PARTICLE_ALL_BEHAVIORS = Object.freeze([
-    ...Object.keys(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'shaders/effects/manifest.json'), 'utf8')))
-        .filter(id => id.startsWith('flows/')),
+const POINT_BEHAVIORS = Object.freeze([
     'points/attractor',
     'points/buddhabrot',
     'points/dla',
@@ -60,6 +58,12 @@ export const PARTICLE_ALL_BEHAVIORS = Object.freeze([
     'points/physarum',
     'points/physical',
 ])
+
+export function readParticleBehaviors(repoRoot = REPO_ROOT) {
+    const file = path.join(repoRoot, 'shaders/effects/manifest.json')
+    const flows = Object.keys(JSON.parse(fs.readFileSync(file, 'utf8'))).filter(id => id.startsWith('flows/'))
+    return [...flows, ...POINT_BEHAVIORS]
+}
 
 export const PARTICLE_RENDERERS = Object.freeze([
     'render/pointsRender',
@@ -285,6 +289,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     if (!isDirectory(repoRoot)) {
         throw new Error(`checkCatalogParticles requires an existing repoRoot directory: ${repoRoot}`)
     }
+    const behaviors = readParticleBehaviors(repoRoot)
     const failingById = new Map()
     const addFailure = (id, reason) => {
         if (!failingById.has(id)) failingById.set(id, [])
@@ -300,7 +305,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
         addFailure('render/pointsEmit', problem)
     }
 
-    for (const id of [...PARTICLE_ALL_BEHAVIORS, ...PARTICLE_RENDERERS]) {
+    for (const id of [...behaviors, ...PARTICLE_RENDERERS]) {
         const [ns, name] = id.split('/')
         const defPath = path.join(repoRoot, 'shaders/effects', ns, name, 'definition.json')
         if (!isRegularFile(defPath)) {
@@ -317,7 +322,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     await registerCatalogEffect(repoRoot, 'synth/noise', true)
     await registerCatalogEffect(repoRoot, 'render/pointsEmit')
     for (const id of PARTICLE_RENDERERS) await registerCatalogEffect(repoRoot, id)
-    for (const id of PARTICLE_ALL_BEHAVIORS) await registerCatalogEffect(repoRoot, id)
+    for (const id of behaviors) await registerCatalogEffect(repoRoot, id)
 
     // 1. Emitter alone -> both particle renderers via outRGBA
     for (const rendererId of PARTICLE_RENDERERS) {
@@ -344,7 +349,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     }
 
     // 2. Emitter-only surfaces reaching every behavior downstream (both read(oN) and inline subchains)
-    for (const id of PARTICLE_ALL_BEHAVIORS) {
+    for (const id of behaviors) {
         const [namespace, func] = id.split('/')
         const agentSuffix = namespace === 'flows' ? '_advect' : func === 'lenia' ? '_agentField' : '_agent'
         const expectsHeight = PARTICLE_HEIGHT_BEHAVIORS.includes(id)
@@ -437,7 +442,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     //    from its upstream emitter under both 2.x and shaders 1 (no edition branching).
     for (const pragmaLine of ['', 'shaders 1\n']) {
         const editionLabel = pragmaLine ? 'shaders 1' : '2.x'
-        for (const id of [...PARTICLE_ALL_BEHAVIORS, ...PARTICLE_RENDERERS]) {
+        for (const id of [...behaviors, ...PARTICLE_RENDERERS]) {
             const func = id.split('/')[1]
             const tail = PARTICLE_RENDERERS.includes(id)
                 ? `.${func}()`
@@ -471,7 +476,7 @@ export async function checkCatalogParticles(repoRoot = REPO_ROOT) {
     const failingEffects = [...failingById.keys()].sort()
     const violations = failingEffects.map((id) => ({ id, problems: failingById.get(id) }))
     return {
-        checkedEffects: 1 + PARTICLE_ALL_BEHAVIORS.length + PARTICLE_RENDERERS.length,
+        checkedEffects: 1 + behaviors.length + PARTICLE_RENDERERS.length,
         failingEffects,
         violations,
     }

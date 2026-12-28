@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import fs from 'node:fs'
 
 import {
     evaluateParticleHeightmapComparison,
@@ -8,6 +9,26 @@ import {
     measureParticleHeightmapFrameDiff,
 } from '../../scripts/lib/particle-heightmap-near.mjs'
 import { fileFor } from '../../scripts/lib/portable-viewer-server.mjs'
+
+test('particle helpers read flow behaviors only from the requested catalog', async t => {
+    const manifest = path.resolve('catalog', 'shaders/effects/manifest.json')
+    const readFile = fs.readFileSync
+    const requested = []
+    t.mock.method(fs, 'readFileSync', (file, ...args) => {
+        if (typeof file !== 'string' || !file.endsWith(path.join('effects', 'manifest.json'))) {
+            return readFile(file, ...args)
+        }
+        requested.push(file)
+        return JSON.stringify({ 'flows/curl': {}, 'synth/noise': {} })
+    })
+    const particles = await import('../../scripts/check-w25-particles.mjs')
+    assert.deepEqual(requested, [])
+    const ids = particles.readParticleBehaviors(path.resolve('catalog'))
+    assert.deepEqual(requested, [manifest])
+    assert.ok(ids.includes('flows/curl'))
+    assert.ok(ids.includes('points/life'))
+    assert.ok(!ids.includes('synth/noise'))
+})
 
 test('particle-heightmap-near rejects empty or NaN buffers and guards null host/options/metrics', () => {
     assert.equal(matchesNearHost(null, { platform: 'darwin' }), false)
