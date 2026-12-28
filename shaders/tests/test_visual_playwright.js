@@ -2168,32 +2168,53 @@ const measureTileStitch = async ({ full }) => {
   const settle = async () => {
     for (let i = 0; i < 4; i++) await renderer.render(0.25)
   }
-  const read = async () => {
-    const lit = await renderer.sceneRenderer.backend.readPixels('scene_lit_color')
-    const refl = await renderer.sceneRenderer.backend.readPixels('scene_reflect_color')
-    return { width: lit.width, height: lit.height, lit: lit.data, refl: refl.data }
+  const read = async (width, height) => {
+    const scene = renderer.sceneRenderer
+    const presented = await scene.backend.readPixels('scene_color')
+    if (presented.width !== width || presented.height !== height) {
+      return { error: `presented ${presented.width}x${presented.height}, expected ${width}x${height}` }
+    }
+
+    // Reflections keep the occlusion margin active even with SSAO off.
+    const margin = 64
+    const workW = Math.min(W, width + 2 * margin)
+    const workH = Math.min(H, height + 2 * margin)
+    const lit = await scene.backend.readPixels('scene_lit_color')
+    const refl = await scene.backend.readPixels('scene_reflect_color')
+    for (const [name, image] of [['lit', lit], ['SSR', refl]]) {
+      if (image.width !== workW || image.height !== workH || image.data.length !== workW * workH * 4) {
+        return { error: `${name} readback ${image.width}x${image.height}, expected ${workW}x${workH} RGBA` }
+      }
+    }
+
+    // Both readbacks are top-down. Only WebGL2's presentation UV starts at the bottom.
+    const [u, v, du, dv] = scene._presentPass.uniforms.u_sceneWindow
+    const left = Math.round(u * workW)
+    const top = Math.round((scene.backend.getName() === 'WebGL2' ? 1 - v - dv : v) * workH)
+    if (Math.round(du * workW) !== width || Math.round(dv * workH) !== height ||
+        !(left >= 0 && top >= 0 && left + width <= workW && top + height <= workH)) {
+      return { error: `invalid scene window [${u}, ${v}, ${du}, ${dv}] for ${width}x${height} in ${workW}x${workH}` }
+    }
+    return { left, top, workW, lit: lit.data, refl: refl.data }
   }
 
   renderer.clearTileRegion()
   renderer.resize(W, H)
   await settle()
-  const untiled = await read()
+  const untiled = await read(W, H)
 
   renderer.resize(tileW, tileH)
   const tiles = []
   for (const offset of offsets) {
     renderer.setTileRegion({ offset, fullResolution: [W, H] })
     await settle()
-    tiles.push(await read())
+    tiles.push(await read(tileW, tileH))
   }
   renderer.clearTileRegion()
   renderer.resize(W, H)
 
-  const badSize = tiles.find(t => t.width !== tileW || t.height !== tileH)
-  if (badSize || untiled.width !== W || untiled.height !== H) {
-    return { error: `unexpected readback size: untiled ${untiled.width}x${untiled.height}, ` +
-      `tile ${badSize ? `${badSize.width}x${badSize.height}` : 'ok'}` }
-  }
+  const invalid = [untiled, ...tiles].find(image => image.error)
+  if (invalid) return invalid
 
   // readPixels returns TOP-DOWN on both backends; tile offsets are bottom-up,
   // so a tile at offset (ox, oy) starts at row H - oy - tileH.
@@ -2202,9 +2223,10 @@ const measureTileStitch = async ({ full }) => {
     for (let t = 0; t < tiles.length; t++) {
       const [ox, oy] = offsets[t]
       const top = H - oy - tileH
+      const tile = tiles[t]
       for (let y = 0; y < tileH; y++) {
-        const src = y * tileW * 4
-        out.set(tiles[t][key].subarray(src, src + tileW * 4), ((top + y) * W + ox) * 4)
+        const src = ((tile.top + y) * tile.workW + tile.left) * 4
+        out.set(tile[key].subarray(src, src + tileW * 4), ((top + y) * W + ox) * 4)
       }
     }
     return out
