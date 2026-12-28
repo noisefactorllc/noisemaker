@@ -286,6 +286,19 @@ test('world light cannot turn a negative gather radius into a positive squared r
     assert.equal(light._read[2], 0)
 })
 
+test('world light cannot reuse hits across shadow mode changes with identical uniforms', () => {
+    const { light } = worldPrograms('glsl', false)
+    const lighting = { uniforms: {} }
+    light._alive = false
+    light.keeps(lighting)
+    for (const shadowed of [true, false]) {
+        light.hold()
+        assert.equal(light.keeps(lighting), true)
+        light._shadowed = shadowed
+        assert.equal(light.keeps(lighting), false)
+    }
+})
+
 test('world light compares only own lighting uniforms between frames', () => {
     const { light } = worldPrograms('glsl', false)
     const uniforms = Object.assign(Object.create({ get stale() { throw new Error('inherited uniform') } }), { gain: 1 })

@@ -374,6 +374,7 @@ export class WorldLight {
         for (let i = 0; i < value.length; i++) note(value[i])
       }
     }
+    note(Number(this._shadowed))
     for (const { uniforms } of [this.tracePass, lighting]) {
       for (const name in uniforms) if (Object.hasOwn(uniforms, name)) note(uniforms[name])
     }
