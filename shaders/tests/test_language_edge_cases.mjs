@@ -122,6 +122,37 @@ test('replacement ranges exclude enum section dividers and retain zero', () => {
     assert.deepEqual(prediction.ranges[0].choices, [0, 1])
 })
 
+test('unescaped carriage returns terminate single-line strings in DSL and arrow expressions', () => {
+    for (const prefix of ['', '() => ']) {
+        for (const quote of ['"', "'"]) {
+            const start = prefix + quote + 'one'
+            for (const end of ['\r', '\r\n', '\n']) {
+                assert.throws(() => lex(start + end + 'two' + quote), error => {
+                    assert.equal(error.diagnostic.code, 'L002')
+                    assert.deepEqual(error.diagnostic.location, { line: 1, column: prefix.length + 1 })
+                    assert.deepEqual(error.diagnostic.span, { start: prefix.length, end: start.length })
+                    return true
+                })
+            }
+            const continued = quote + 'one\\\rtwo' + quote
+            assert.equal(lex(prefix + continued)[0].lexeme, prefix ? continued : continued.slice(1, -1))
+        }
+    }
+})
+
+test('bare CR counts as one column and CRLF advances one line around multiline tokens', () => {
+    for (const prefix of ['x\ry', '/*x\ry*/', '"""x\ry"""', '() => `x\ry`']) {
+        for (const source of [prefix, prefix.replace('\r', '\r\n')]) {
+            const token = lex(source + ';').at(-2)
+            const line = source.includes('\n') ? 2 : 1
+            const column = source.length - source.lastIndexOf('\n')
+            assert.equal(token.lexeme, ';')
+            assert.deepEqual([token.line, token.col], [line, column])
+            assert.deepEqual(token.position, { line, column, start: source.length, end: source.length + 1 })
+        }
+    }
+})
+
 test('diagnostic coordinates start at one and Windows lines render without carriage returns', () => {
     for (const location of ['line 0 col 1', 'line 1 column 0']) {
         const error = new SyntaxError('bad at ' + location)

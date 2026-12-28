@@ -62,7 +62,7 @@ export function scanArrowSource(src, start, fail, visit) {
             if (!resumeTemplate) token(quote, false)
             resumeTemplate = false
             let interpolation = false
-            while (j < src.length && src[j] !== quote && (quote === '`' || src[j] !== '\n')) {
+            while (j < src.length && src[j] !== quote && (quote === '`' || (src[j] !== '\n' && src[j] !== '\r'))) {
                 if (src[j] === '\\' && j + 1 < src.length) {
                     j += src[j + 1] === '\r' && src[j + 2] === '\n' ? 3 : 2
                 } else if (quote === '`' && src[j] === '$' && src[j + 1] === '{') {
@@ -435,7 +435,7 @@ export function lex(src) {
         if (ch === '"' || ch === '\'') {
             const quote = ch
             let j = i + 1
-            while (j < src.length && src[j] !== quote && src[j] !== '\n') {
+            while (j < src.length && src[j] !== quote && src[j] !== '\n' && src[j] !== '\r') {
                 // Handle escape sequences (preserving escaped-LF continuation contract)
                 if (src[j] === '\\' && j + 1 < src.length) {
                     j += isCRLF(j + 1) ? 3 : 2
@@ -443,7 +443,7 @@ export function lex(src) {
                     j++
                 }
             }
-            if (j >= src.length || src[j] === '\n') {
+            if (src[j] !== quote) {
                 fail('L002', `Unterminated string literal at line ${line} col ${col}`, i, j)
             }
             // Extract string content without quotes
