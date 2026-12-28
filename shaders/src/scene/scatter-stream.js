@@ -1,7 +1,7 @@
 import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
-import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
+import { MAX_INSTANCES_PER_SCENE, validateInstanceTransform } from '../rendering/mesh-instancing.js'
 import { worldPoint } from './hierarchy.js'
-import { degToRad, radToDeg } from './math.js'
+import { composeTransform, degToRad, radToDeg } from './math.js'
 import { hasOwnVec3Elements, isVectorLike, ownOption } from './node.js'
 
 function checked(value, min = -Infinity, max = Infinity) {
@@ -195,9 +195,16 @@ export function scatterStream(options = {}) {
       skipped.invalid++
       continue
     }
+    // Positions and directions are already in scene space. Supply the world
+    // transform so instancing does not apply the mesh parent's transform again.
+    const frame = orientation(space.convert(speed, true), roll)
+    const indexPath = [slot]
+    const worldMatrix = composeTransform(position, frame.rotation, scale)
+    const normalMatrix = new Float32Array(16)
+    const { negativeDeterminant } = validateInstanceTransform(worldMatrix, normalMatrix, { indexPath })
     instances.push({
       ordinal: slot, birthOrdinal, age, life, position, scale, seeds, continuous,
-      ...orientation(space.convert(speed, true), roll)
+      ...frame, indexPath, worldMatrix, normalMatrix, negativeDeterminant
     })
     aliveMask[slot] = 1
   }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_INSTANCES_PER_SCENE } from '../src/rendering/mesh-instancing.js'
+import {
+  INSTANCE_FLOATS_PER_RECORD, MAX_INSTANCES_PER_SCENE, planInstancedBatches
+} from '../src/rendering/mesh-instancing.js'
 import { SimulationClock } from '../src/runtime/simulation-clock.js'
 import { composeTransform } from '../src/scene/math.js'
 import { scatterStream } from '../src/scene/scatter-stream.js'
@@ -22,6 +24,7 @@ const single = (x, y, id = 0) => ({ position: f(x, y, 0), life: f(2), birthOrdin
 
 function checkFrame(row) {
   const matrix = composeTransform(row.position, row.rotation, row.scale)
+  assert.deepEqual(row.worldMatrix, matrix)
   assert.ok(matrix.every(Number.isFinite))
   for (const key of ['position', 'rotation', 'normal', 'tangent', 'scale']) {
     assert.ok(row[key] instanceof Float32Array && row[key].every(Number.isFinite))
@@ -31,6 +34,53 @@ function checkFrame(row) {
     for (let i = 0; i < 3; i++) assert.ok(Math.abs(matrix[start + i] / row.scale[start / 4] - axis[i]) < 2e-6)
   }
 }
+
+function pack(instances) {
+  const parent = composeTransform([11, 12, 13], [0, 0, 90], [-1, 1, 1])
+  const node = { id: 'particles', getWorldMatrix: () => parent }
+  return planInstancedBatches([{ node, handle: { meshId: 'box', vertexCount: 36 }, material: {}, instances }])
+}
+
+test('the mesh packer uses live world frames and inverse-transpose normals across slot gaps', () => {
+  const data = {
+    xyz0: f(0, 0, 0, 1, 0, 0, 0, 0, 3, 2, 1, 1, 4, 5, 6, 1),
+    vel0: f(1, 2, 3, 0, 0, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0),
+    mask: new Uint8Array([1, 1, 1, 0])
+  }
+  for (const y of [3, -3]) {
+    const { instances } = read(data, { scale: [2, y, 4], rotationVariation: 60 })
+    const { packedData, draws, totalInstances } = pack(instances)
+    assert.equal(totalInstances, 2)
+    assert.deepEqual(instances.map(row => row.indexPath), [[0], [2]])
+    assert.deepEqual(draws.map(draw => draw.cullMode), [y < 0 ? 'front' : 'back'])
+    for (const [i, row] of instances.entries()) {
+      checkFrame(row)
+      const offset = i * INSTANCE_FLOATS_PER_RECORD
+      assert.equal(row.negativeDeterminant, y < 0)
+      assert.deepEqual(packedData.slice(offset, offset + 16), row.worldMatrix)
+      assert.deepEqual(packedData.slice(offset + 16, offset + 32), row.normalMatrix)
+      for (let j = 0; j < 3; j++) {
+        assert.ok(Math.abs(row.normalMatrix[8 + j] * 4 - row.normal[j]) < 1e-6)
+        assert.ok(Math.abs(row.worldMatrix[j] / 2 - row.tangent[j]) < 1e-6)
+      }
+    }
+  }
+})
+
+test('compaction keeps the original motion slot and rebirth breaks its packed tangent', () => {
+  const previous = { ...split, position: f(0, 0, 0, 0.25, 0, 0) }
+  const data = { ...split, velocity: undefined, mask: new Uint8Array([0, 1]) }
+  const live = read(data, { previous }).instances
+  const reborn = read({ ...data, birthOrdinal: birth(7, 20) }, { previous }).instances
+  assert.deepEqual(live[0].indexPath, [1])
+  assert.deepEqual(reborn[0].indexPath, [1])
+  assert.equal(live[0].continuous, true)
+  assert.equal(reborn[0].continuous, false)
+  assert.ok(pack(live).packedData[1] > 0.999999)
+  assert.equal(pack(reborn).packedData[0], 1)
+  assert.equal(pack(read({ ...data, life: f(0, 0) }).instances).totalInstances, 0)
+  assert.throws(() => read(data, { scale: [1e-42, 1, 1] }), { code: 'ERR_SCENE_INSTANCE_TRANSFORM' })
+})
 
 test('packed and split channels agree and preserve live origin and z=0 slots', () => {
   const before = structuredClone(source)
