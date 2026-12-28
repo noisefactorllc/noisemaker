@@ -668,6 +668,7 @@ export async function fileMapFromZip(bytes, options = {}) {
         const nameLength = u16(offset + 28)
         const extraLength = u16(offset + 30)
         const commentLength = u16(offset + 32)
+        const startDisk = u16(offset + 34)
         const external = u32(offset + 38)
         const localOffset = u32(offset + 42)
         const nextOffset = offset + 46 + nameLength + extraLength + commentLength
@@ -680,9 +681,10 @@ export async function fileMapFromZip(bytes, options = {}) {
             return refuse('invalid-path', `entry ${index}`, `the name of entry ${index} is not UTF-8`)
         }
         offset = nextOffset
-        if (compressedSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff) {
+        if (startDisk === 0xffff || compressedSize === 0xffffffff || size === 0xffffffff || localOffset === 0xffffffff) {
             return refuse('unsupported-archive', name, 'ZIP64 archives are not read')
         }
+        if (startDisk !== 0) return refuse('unsupported-archive', name, 'multi-disk archives are not read')
         if (flags & 0x1) return refuse('encrypted-entry', name, `${name} is encrypted`)
         if ((madeBy === 3 || madeBy === 19) && (external >>> 16 & S_IFMT) === S_IFLNK) return refuse('link-entry', name, `${name} is a link, not a file`)
         if (name.endsWith('/')) continue

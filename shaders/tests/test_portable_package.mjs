@@ -99,6 +99,7 @@ async function zip(entries, options = {}) {
         record.setUint16(28, entry.nameLength ?? name.length, true)
         record.setUint16(30, entry.extraLength ?? extra.length, true)
         record.setUint16(32, entry.commentLength ?? comment.length, true)
+        record.setUint16(34, entry.disk ?? 0, true)
         record.setUint32(38, (entry.mode ?? 0o100644) << 16 >>> 0, true)
         record.setUint32(42, localOffset, true)
         central.push(new Uint8Array(record.buffer), name, extra, comment)
@@ -406,6 +407,17 @@ test('a ZIP archive reads into the same file map, stored or deflated', async () 
     const loaded = loadPortablePackage(read.files, { backend: 'webgpu' })
     assert.deepEqual(loaded.diagnostics, [])
     assert.equal(loaded.shaders.main.glsl, FRAGMENT)
+})
+
+test('a ZIP entry must start on the archive disk without a ZIP64 disk marker', async () => {
+    const entry = { name: 'definition.json', content: '{}', method: 0 }
+    for (const [disk, reason] of [[1, /multi-disk/], [0xffff, /ZIP64/]]) {
+        const read = await fileMapFromZip(await zip([{ ...entry, disk }]))
+        assert.equal(read.files, null)
+        assert.equal(read.diagnostics[0].code, 'unsupported-archive')
+        assert.equal(read.diagnostics[0].path, entry.name)
+        assert.match(read.diagnostics[0].message, reason)
+    }
 })
 
 test('a ZIP archive is refused for encryption, ZIP64, traversal, duplicate paths, links and damage', async () => {
