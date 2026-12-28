@@ -17,6 +17,30 @@ function irFor(src) {
     'non-scene program yields null IR')
 }
 
+// Scene and camera discovery follow the same compiled branches.
+{
+  const compiled = compile('search synth\nscene(camera(fov: 48), mesh("box")).write(o0)')
+  const expected = compileScene(compiled)
+  const camera = compileProgramCamera(compiled)
+  assert.strictEqual(camera.source, 'scene')
+  for (const arm of [
+    { then: compiled.plans },
+    { then: [], elif: [{ then: compiled.plans }] },
+    { then: [], else: compiled.plans },
+    { then: [{ type: 'Branch', then: [], else: compiled.plans }] }
+  ]) {
+    const nested = { plans: [{ type: 'Branch', ...arm }] }
+    assert.deepStrictEqual(compileScene(nested), expected)
+    assert.deepStrictEqual(compileProgramCamera(nested), camera)
+  }
+  const cyclic = { type: 'Branch', else: compiled.plans }
+  cyclic.then = [cyclic]
+  assert.deepStrictEqual(compileScene({ plans: [cyclic] }), expected)
+  const second = compile('search synth\nscene(mesh("sphere")).write(o0)')
+  assert.throws(() => compileScene({ plans: [{ type: 'Branch', then: compiled.plans, else: second.plans }] }),
+    /Only one scene/)
+}
+
 // Camera, lights and settings
 {
   const ir = irFor(`

@@ -203,7 +203,7 @@ function containsNode(root, target, seen = new Set()) {
     return false
 }
 
-function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
+export function visitPlanSteps(plans, planIndex, visit, seen = new Set()) {
     if (!Array.isArray(plans) || seen.has(plans)) return
     seen.add(plans)
     for (let i = 0; i < plans.length; i++) {

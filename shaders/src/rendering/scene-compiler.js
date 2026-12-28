@@ -12,6 +12,7 @@
  */
 
 import diagnostics, { diagnosticLocation } from '../lang/diagnostics.js'
+import { visitPlanSteps } from '../lang/seeding.js'
 import { stdEnums } from '../lang/std_enums.js'
 import { resolveDescriptorEnum, enumAlternatives } from '../lang/descriptorEnums.js'
 import { decodeJsonStringLiteralContent } from '../lang/stringLiterals.js'
@@ -872,6 +873,16 @@ export function compileProgramCameraCall(call) {
     return { fields, bound }
 }
 
+function compiledSceneSteps(result) {
+    const steps = []
+    if (result && Object.hasOwn(result, 'plans')) {
+        visitPlanSteps(result.plans, null, step => {
+            if (step.op === '_scene.scene') steps.push(step)
+        })
+    }
+    return steps
+}
+
 /**
  * The program's one camera: its camera statement, its scene's camera() node, or
  * the default camera. The validator has already refused a second declaration.
@@ -881,12 +892,9 @@ export function compileProgramCameraCall(call) {
 export function compileProgramCamera(compilationResult) {
     const statement = compilationResult?.cameraStatement
     if (statement) return { source: 'statement', ...compileProgramCameraCall(statement.call) }
-    for (const plan of compilationResult?.plans ?? []) {
-        for (const step of plan.chain ?? []) {
-            if (step.op !== '_scene.scene') continue
-            for (const call of sceneCameras(step.args?._ast)) {
-                return { source: 'scene', ...sceneCameraFields(call) }
-            }
+    for (const step of compiledSceneSteps(compilationResult)) {
+        for (const call of sceneCameras(step.args?._ast)) {
+            return { source: 'scene', ...sceneCameraFields(call) }
         }
     }
     return { source: 'default', ...compileProgramCameraCall({ type: 'Call', name: 'camera', args: [], kwargs: {} }) }
@@ -1691,22 +1699,7 @@ export function compileScene(compilationResult) {
     if (!compilationResult || typeof compilationResult !== 'object' || Array.isArray(compilationResult)) {
         return null
     }
-    const sceneSteps = []
-    const plans = Object.hasOwn(compilationResult, 'plans') && Array.isArray(compilationResult.plans)
-        ? compilationResult.plans
-        : []
-    for (let p = 0; p < plans.length; p++) {
-        if (!Object.hasOwn(plans, p)) continue
-        const plan = plans[p]
-        if (!plan || typeof plan !== 'object' || Array.isArray(plan) || !Array.isArray(plan.chain)) continue
-        for (let s = 0; s < plan.chain.length; s++) {
-            if (!Object.hasOwn(plan.chain, s)) continue
-            const step = plan.chain[s]
-            if (step && typeof step === 'object' && !Array.isArray(step) && step.op === '_scene.scene') {
-                sceneSteps.push(step)
-            }
-        }
-    }
+    const sceneSteps = compiledSceneSteps(compilationResult)
     if (sceneSteps.length === 0) return null
     if (sceneSteps.length > 1) {
         throw sceneError(
