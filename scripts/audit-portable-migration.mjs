@@ -1537,7 +1537,7 @@ export function pinTargets(options) {
     return { targets, problems }
 }
 
-let compilerReady = null
+const compilers = new Map()
 
 /**
  * Registers every effect of the tree, its enums and the starter ops, as the
@@ -1545,7 +1545,9 @@ let compilerReady = null
  * compiles in Node.
  */
 async function prepareCompiler(repo) {
-    compilerReady ??= (async () => {
+    repo = fs.realpathSync(repo)
+    if (compilers.has(repo)) return compilers.get(repo)
+    const compilerReady = (async () => {
         const url = file => pathToFileURL(path.join(repo, file)).href
         const index = await import(url('shaders/src/index.js'))
         const { mergeIntoEnums } = await import(url('shaders/src/lang/enums.js'))
@@ -1569,7 +1571,13 @@ async function prepareCompiler(repo) {
         index.registerStarterOps([...Object.entries(manifest).filter(([, entry]) => entry.starter).flatMap(([id]) => [id.split('/')[1], id.replace('/', '.')]), ...starters])
         return { compile: index.compile, getEffect: index.getEffect }
     })()
-    return compilerReady
+    compilers.set(repo, compilerReady)
+    try {
+        return await compilerReady
+    } catch (error) {
+        compilers.delete(repo)
+        throw error
+    }
 }
 
 /**
@@ -1930,6 +1938,7 @@ export function providerCases(repo) {
     const cases = readJson(path.join(repo, RENDER_CASES_RELATIVE)).cases
     return fs.readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort().map(name => {
         const separator = name.indexOf('-')
+        if (separator <= 0 || separator === name.length - 1) throw new Error(`Invalid provider folder: ${name}`)
         const effectId = `${name.slice(0, separator)}/${name.slice(separator + 1)}`
         const source = cases[effectId]
         if (!source) throw new Error(`${PROVIDERS_RELATIVE}/${name} names ${effectId}, which has no render case`)

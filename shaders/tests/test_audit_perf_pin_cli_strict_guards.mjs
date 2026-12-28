@@ -14,7 +14,9 @@ import {
     perfBudget,
     pinPath,
     pinTargets,
+    providerCases,
     providerPinPath,
+    runsTarget,
     readPackageDir,
 } from '../../scripts/audit-portable-migration.mjs'
 
@@ -180,6 +182,37 @@ test('audit-portable-migration.mjs keeps PAX entry headers null-prototype in ext
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true })
     }
+})
+
+test('compiler preparation belongs to the repository being checked', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'compiler-roots-'))
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    for (const name of ['first', 'second']) {
+        const repo = path.join(root, name)
+        for (const dir of ['effects', 'src/lang', 'src/renderer']) {
+            fs.mkdirSync(path.join(repo, 'shaders', dir), { recursive: true })
+        }
+        const write = (file, source) => fs.writeFileSync(path.join(repo, 'shaders', file), source)
+        write('effects/manifest.json', '{}')
+        write('src/lang/enums.js', 'export function mergeIntoEnums() {}')
+        write('src/lang/std_enums.js', 'export const stdEnums = {}')
+        write('src/renderer/canvas.js', 'export function isStarterEffect() {}')
+        write('src/index.js', `
+            export class CanvasRenderer {}
+            export function registerStarterOps() {}
+            export const compile = () => ({ plans: [{ chain: [{ op: 'filter.${name}' }] }] })
+        `)
+        assert.equal(await runsTarget(repo, 'filter/' + name, ''), true)
+    }
+})
+
+test('provider cases reject folder names without a namespace separator', t => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'provider-folders-'))
+    t.after(() => fs.rmSync(repo, { recursive: true, force: true }))
+    const root = path.join(repo, 'shaders/tests/fixtures/portable')
+    fs.mkdirSync(path.join(root, 'providers/blur'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'render-cases.json'), '{"cases":{}}')
+    assert.throws(() => providerCases(repo), /invalid provider.*blur/i)
 })
 
 test('compareCatalog rejects absent or empty snapshots for listed effects', () => {
