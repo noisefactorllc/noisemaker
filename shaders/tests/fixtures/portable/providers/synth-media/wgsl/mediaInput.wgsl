@@ -151,14 +151,15 @@ fn getImage(pos: vec2<f32>) -> vec4<f32> {
         st.y = st.y - map(offsetY, -100.0, 100.0, -resolution.y / imageSize.y * scale, resolution.y / imageSize.y * scale) * 1.5;
     }
 
+    // Apply the placement correction in source space so it cannot orbit the pivot.
+    st = st + vec2<f32>(select(1.0, scale, posIndex == 4)) / imageSize;
+
     st.x = st.x * (imageSize.x / imageSize.y);
     // Preserve exact texture coordinates for the identity transform.
     if (rotation != 0.0) { st = rotate2D(st); }
     st.x = st.x / (imageSize.x / imageSize.y);
 
     st = tile(st);
-
-    st = st + 1.0 / imageSize;
 
     if (flip == 1) {
         st.x = 1.0 - st.x;

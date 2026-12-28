@@ -181,6 +181,9 @@ vec4 getImage(vec2 st) {
         st.y -= map(offsetY, -100.0, 100.0, -resolution.y / size.y * scale, resolution.y / size.y * scale) * 1.5;
     }
 
+    // Apply the placement correction in source space so it cannot orbit the pivot.
+    st += vec2(position == 4 ? scale : 1.0) / size;
+
     // Correct for aspect ratio before rotation
     st.x *= size.x / size.y;
     // Zero rotation is an exact identity. Avoid backend-dependent rounding
@@ -189,9 +192,6 @@ vec4 getImage(vec2 st) {
     st.x /= size.x / size.y;
 
     st = tile(st);
-
-    // Nudge 1px up and left to center properly
-    st += 1.0 / size;
 
     // Flip and mirror operations
     if (flip == 1) {
