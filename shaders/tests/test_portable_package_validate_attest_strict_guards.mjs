@@ -22,6 +22,7 @@ import {
     readPackageDirectory,
     validatePortable,
 } from '../../scripts/validate-portable.mjs'
+import { generateWrapper } from '../../scripts/lib/portable-catalog.mjs'
 import { attestPortableCatalog } from '../../scripts/attest-portable-catalog.mjs'
 
 test('workspace engine comparisons keep arbitrarily long numeric identifiers ordered', () => {
@@ -154,6 +155,14 @@ test('validate-portable.mjs guards sparse argv, NUL locations, and unformattable
         () => validatePortable(DEFAULT_PACKAGE, { backend: throwingBackend }),
         /--backend must be webgl2 or webgpu/,
     )
+})
+
+test('generated catalog classes require valid module bindings', () => {
+    const shape = { definition: { func: 'probe' }, exportKind: 'class' }
+    for (const className of ['class', 'default', 'await', 'yield', 'let', 'arguments', 'implements', 'Effect']) {
+        assert.throws(() => generateWrapper({ ...shape, className }), /class name/)
+    }
+    assert.match(generateWrapper({ ...shape, className: 'Class' }), /class Class extends Effect/)
 })
 
 test('attest-portable-catalog.mjs explicitly rejects NUL bytes in repoRoot', () => {

@@ -17,6 +17,7 @@
  */
 
 import fs from 'node:fs'
+import { Script } from 'node:vm'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
@@ -1042,8 +1043,16 @@ function definesClass(shape) {
         throw new Error(`${funcName}: unknown export kind ${JSON.stringify(exportKind)}`)
     }
     const named = exportKind === 'class' || className !== undefined
-    if (named && (typeof className !== 'string' || !IDENTIFIER.test(className))) {
-        throw new Error(`${funcName}: class name ${JSON.stringify(className)} is not an identifier`)
+    if (named) {
+        if (typeof className !== 'string' || !IDENTIFIER.test(className)) {
+            throw new Error(`${funcName}: class name ${JSON.stringify(className)} is not an identifier`)
+        }
+        // Parse the binding in strict async scope, including the imported base name, without executing it.
+        try {
+            new Script(`"use strict"; async function wrapper() { const Effect = null; class ${className} {} }`)
+        } catch {
+            throw new Error(`${funcName}: invalid class name ${className}`)
+        }
     }
     return named
 }

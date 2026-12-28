@@ -64,7 +64,8 @@ export function assertNvidiaGpu(identity) {
         : ''
     if (!/nvidia/i.test(webgl2) || software.test(webgl2) ||
         !/nvidia/i.test(vendor) || software.test(webgpu) || fallback !== false) {
-        throw new Error(`NVIDIA hardware required for both backends: ${JSON.stringify(identity)}`)
+        const details = { webgl2, webgpu, fallback: typeof fallback === 'boolean' ? fallback : null }
+        throw new Error(`NVIDIA hardware required for both backends: ${JSON.stringify(details)}`)
     }
 }
 

@@ -338,6 +338,14 @@ test('shader-parity-near recordNearParityEvidence guards resolution, inherited c
   }
 })
 
+test('shader-test-browser reports a hardware mismatch even when identity cannot be serialized', () => {
+  const circular = {}
+  circular.self = circular
+  for (const identity of [circular, { webgpu: { vendor: 1n } }]) {
+    assert.throws(() => assertNvidiaGpu(identity), /NVIDIA hardware required/)
+  }
+})
+
 test('shader-test-browser assertNvidiaGpu enforces own non-array identity fields and launchShaderTestBrowser guards null options', async () => {
   // Null / non-object / array identities must throw clean Error instead of TypeError
   for (const bad of [null, undefined, 'nvidia', [], { webgl2: 'NVIDIA RTX', webgpu: null }]) {
