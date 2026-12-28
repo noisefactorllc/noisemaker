@@ -732,11 +732,11 @@ function stripWgslComments(source) {
 
 function sampledTextureBindings(source) {
     const bindings = []
-    const bindingRegex = /@group\s*\(\s*(\d+)\s*\)\s*@binding\s*\(\s*(\d+)\s*\)\s*var(?:<([^>]+)>)?\s+(\w+)\s*:\s*([^;]+)/g
+    const bindingRegex = /(?:@group\s*\(\s*(\d+)\s*\)\s*@binding\s*\(\s*\d+\s*\)|@binding\s*\(\s*\d+\s*\)\s*@group\s*\(\s*(\d+)\s*\))\s*var(?:<([^>]+)>)?\s+(\w+)\s*:\s*([^;]+)/g
     let match
     while ((match = bindingRegex.exec(stripWgslComments(source))) !== null) {
         const type = match[5].trim()
-        if (Number(match[1]) === 0 && type.startsWith('texture_') &&
+        if (Number(match[1] ?? match[2]) === 0 && type.startsWith('texture_') &&
             !type.startsWith('texture_storage_')) {
             bindings.push(match[4])
         }
@@ -754,6 +754,10 @@ export function validateWgslTextureBindings(repoRoot, effectId, effect, effectsR
         const program = ownProp(pass, 'program')
         if (typeof program !== 'string') continue
         const passName = ownProp(pass, 'name') || program
+        if (!program || path.win32.basename(program) !== program || program.includes('\0')) {
+            errors.push(`invalid program name for pass ${formatDiag(passName)}`)
+            continue
+        }
         const file = path.join(dir, 'wgsl', `${program}.wgsl`)
         if (!fs.existsSync(file)) {
             errors.push(`${program}.wgsl is missing for pass ${formatDiag(passName)}`)

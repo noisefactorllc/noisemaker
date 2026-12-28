@@ -32,10 +32,30 @@ test('texture validation reads bindings after a carriage return', t => {
     assert.match(errors[0], /texture source/)
 })
 
+test('texture validation handles either attribute order and restricts programs to the shader directory', t => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'texture-programs-'))
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+    const dir = path.join(tmp, 'shaders', 'effects', 'filter', 'blur', 'wgsl')
+    fs.mkdirSync(dir, { recursive: true })
+    const check = program => validateWgslTextureBindings(tmp, 'filter/blur', { passes: [{ program }] })
+    fs.writeFileSync(path.join(dir, 'blur.wgsl'), [
+        '@binding(0) @group(1) var other: texture_2d<f32>;',
+        '@binding(2) /* sampled */ @group(0) var source: texture_2d<f32>;',
+    ].join('\n'))
+    assert.deepEqual(check('blur'), ['blur.wgsl declares texture source, but pass blur inputs are (none)'])
+    fs.writeFileSync(path.join(dir, '..', 'outside.wgsl'), '')
+    for (const name of ['../outside', '..\\outside', '/outside']) {
+        assert.match(check(name)[0], /invalid program/)
+    }
+})
+
 test('pixel comparison requires complete finite RGBA frames', () => {
     const frame = { width: 1, height: 1, data: new Uint8Array(4) }
     assert.equal(comparePixelFrames(frame, frame).maxDiff, 0)
-    for (const bad of [{ width: 0 }, { height: 1.5 }, { data: [0] }, { data: [0, 1, NaN, 3] }]) {
+    for (const bad of [
+        { width: 0 }, { width: -1, height: -1 }, { height: 1.5 }, { data: [0] },
+        { data: new Uint8Array(8) }, { data: [0, 1, NaN, 3] },
+    ]) {
         const invalid = { ...frame, ...bad }
         assert.throws(() => comparePixelFrames(invalid, invalid), /frame/)
     }
