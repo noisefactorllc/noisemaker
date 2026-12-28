@@ -78,6 +78,17 @@ test('loop-seam guards throwing Symbol.toStringTag values, Symbol/BigInt/string 
     )
 })
 
+test('compareSeamFrames rejects matching out-of-range channels in either frame', () => {
+    const valid = { width: 1, height: 1, data: [0, 0, 0, 255] }
+    assert.equal(compareSeamFrames(valid, valid).maxDifference, 0)
+    for (const data of [[-1, 0, 0, 255], new Uint16Array([0, 0, 0, 256])]) {
+        const invalid = { width: 1, height: 1, data }
+        assert.throws(() => compareSeamFrames(invalid, invalid), /out of range/)
+        assert.throws(() => compareSeamFrames(invalid, valid), /out of range/)
+        assert.throws(() => compareSeamFrames(valid, invalid), /out of range/)
+    }
+})
+
 test('compareSeamFrames rejects detached typed-array pixel buffers', () => {
     const valid = new Uint8Array([0, 0, 0, 255])
     const detachedA = new Uint8Array(4)

@@ -230,6 +230,9 @@ export function compareSeamFrames(a, b) {
             if (!Number.isFinite(av) || !Number.isFinite(bv)) {
                 throw new Error(`Non-finite pixel channel at index ${idx}`)
             }
+            if (av < 0 || av > 255 || bv < 0 || bv > 255) {
+                throw new Error(`Pixel channel out of range at index ${idx}`)
+            }
             const channel = Math.abs(av - bv)
             total += channel
             difference = Math.max(difference, channel)
