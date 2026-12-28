@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import { packWorkspace } from '../src/portable/workspace.js'
+import { fileMapFromZip } from '../src/portable/package.js'
 import * as packagePortableMod from '../../scripts/package-portable.mjs'
 const {
     collectionPackage,
@@ -154,19 +156,64 @@ test('packagePortable excludes its own previous archive and keeps other ZIP asse
     }
 })
 
+async function unpackFixture(t) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portable-validation-'))
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+    const workspace = JSON.parse(fs.readFileSync(new URL('../portable/fixtures/two-effect-workspace.json', import.meta.url)))
+    workspace.composition = { dsl: 'search synth\nnoise().write(o0)\nrender(o0)', effectIds: [] }
+    const { files } = await fileMapFromZip(packWorkspace(workspace))
+    for (const [name, bytes] of files) {
+        const dest = path.join(tmp, name)
+        fs.mkdirSync(path.dirname(dest), { recursive: true })
+        fs.writeFileSync(dest, bytes)
+    }
+    return tmp
+}
+
+test('workspace validation loads instance exports from the local catalog', async t => {
+    const dir = await unpackFixture(t)
+    assert.deepEqual(await validatePortable(dir), [])
+})
+
+test('workspace directory validation ignores archive metadata', async t => {
+    const dir = await unpackFixture(t)
+    const keys = [...readPackageDirectory(dir).keys()]
+    fs.mkdirSync(path.join(dir, '__MACOSX'))
+    fs.writeFileSync(path.join(dir, '__MACOSX', 'junk'), '')
+    fs.writeFileSync(path.join(dir, 'effects', '.DS_Store'), '')
+    assert.deepEqual([...readPackageDirectory(dir).keys()], keys)
+})
+
+test('workspace packaging excludes only the previous output from its own input', async t => {
+    const dir = await unpackFixture(t)
+    const out = path.join(dir, 'effect.zip')
+    packagePortable(dir, out)
+    const first = fs.readFileSync(out)
+    packagePortable(dir, out)
+    assert.deepEqual(fs.readFileSync(out), first)
+    fs.writeFileSync(path.join(dir, 'unrelated.zip'), '')
+    assert.throws(() => packagePortable(dir, out), /Unexpected file/)
+})
+
 test('collection export rewrites its search and all complete calls without changing siblings', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-portable-tiles-'))
     try {
         const dir = path.join(tmp, 'effect')
         const name = ['definition', 'json'].join('.')
+        fs.mkdirSync(path.join(dir, 'shared'), { recursive: true })
+        fs.writeFileSync(path.join(dir, 'shared', 'grid.glsl'), 'float gridSize;')
+        fs.writeFileSync(path.join(dir, 'shared', 'unused.glsl'), '')
         for (const language of ['glsl', 'wgsl']) fs.mkdirSync(path.join(dir, language), { recursive: true })
         fs.writeFileSync(path.join(dir, name), JSON.stringify({
             namespace: 'tiles',
             func: 'grid',
             passes: { render: { program: 'tileGrid' } },
+            includes: ['shared/grid.glsl'],
             defaultProgram: '// tiles grid()\nsearch synth, tiles\nsubgrid().grid(label: "grid()").grid().write(o0)',
         }))
         const folder = collectionPackage(dir, path.join(tmp, 'out'))
+        assert.equal(fs.readFileSync(path.join(folder, 'shared', 'grid.glsl'), 'utf8'), 'float gridSize;')
+        assert.equal(fs.existsSync(path.join(folder, 'shared', 'unused.glsl')), false)
         const result = JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8'))
         assert.equal(result.defaultProgram, '// tiles grid()\nsearch synth, user\nsubgrid().tileGrid(label: "grid()").tileGrid().write(o0)')
     } finally {

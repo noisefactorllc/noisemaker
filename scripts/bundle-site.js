@@ -243,9 +243,9 @@ function copyFonts() {
  * Copy and transform shader demo lib files (demo-ui.js, effect-select.js, toggle-switch.js)
  * Transforms imports to use bundled core library
  */
-function copyShaderDemoLib() {
+export function copyShaderDemoLib(destination = siteDir) {
     const libDir = path.join(repoRoot, 'demo', 'shaders', 'lib')
-    const destLibDir = path.join(siteDir, 'demo', 'shaders', 'lib')
+    const destLibDir = path.join(destination, 'demo', 'shaders', 'lib')
 
     fs.mkdirSync(destLibDir, { recursive: true })
 
@@ -273,41 +273,10 @@ function copyShaderDemoLib() {
         copyFile(controlFactorySrc, path.join(destLibDir, 'control-factory.js'))
     }
 
-    // Transform demo-ui.js to use bundled imports
-    const demoUiSrc = path.join(libDir, 'demo-ui.js')
-    if (fs.existsSync(demoUiSrc)) {
-        let content = fs.readFileSync(demoUiSrc, 'utf8')
-
-        // Replace the lang import (match any named imports from lang/index.js)
-        content = content.replace(
-            /import \{[^}]+\} from '\.\.\/\.\.\/\.\.\/shaders\/src\/lang\/index\.js'/g,
-            (match) => {
-                // Extract the import names and rewrite to bundled path
-                const names = match.match(/import \{([^}]+)\}/)[1]
-                return `import {${names}} from '../../../lib/shaders/noisemaker-shaders-core.esm.min.js'`
-            }
-        )
-
-        // Replace the canvas.js imports (match any named imports from canvas.js)
-        content = content.replace(
-            /import \{[^}]+\} from '\.\.\/\.\.\/\.\.\/shaders\/src\/renderer\/canvas\.js'/g,
-            (match) => {
-                const names = match.match(/import \{([^}]+)\}/)[1]
-                return `import {${names}} from '../../../lib/shaders/noisemaker-shaders-core.esm.min.js'`
-            }
-        )
-
-        // Replace the effect.js import (match any named imports from effect.js)
-        content = content.replace(
-            /import \{[^}]+\} from '\.\.\/\.\.\/\.\.\/shaders\/src\/runtime\/effect\.js'/g,
-            (match) => {
-                const names = match.match(/import \{([^}]+)\}/)[1]
-                return `import {${names}} from '../../../lib/shaders/noisemaker-shaders-core.esm.min.js'`
-            }
-        )
-
-        fs.writeFileSync(path.join(destLibDir, 'demo-ui.js'), content)
-    }
+    // The core entry already exports demo-ui.js and bundles its dependencies.
+    // Keep the demo path pointing to the same module and its shared state.
+    fs.writeFileSync(path.join(destLibDir, 'demo-ui.js'),
+        "export * from '../../../lib/shaders/noisemaker-shaders-core.esm.min.js'\n")
 
     console.log('  ✓ demo/shaders/lib/')
 }

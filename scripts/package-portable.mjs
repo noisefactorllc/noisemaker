@@ -192,10 +192,11 @@ export function readWorkspaceFromFileMap(fileMap) {
     return workspace
 }
 
-function readWorkspaceDirectory(dir) {
+function readWorkspaceDirectory(dir, previous) {
     const entries = packageEntries(dir)
     const fileMap = new Map()
     for (const [name, fullPath] of entries) {
+        if (name === previous) continue
         fileMap.set(name, new Uint8Array(fs.readFileSync(fullPath)))
     }
     return readWorkspaceFromFileMap(fileMap)
@@ -336,17 +337,14 @@ export function collectionPackage(dir, output) {
     def.namespace = 'user'
     def.func = portableFunc
     const definition = JSON.stringify(def, null, 4) + '\n'
+    const includes = ownProp(def, 'includes')
+    const sources = packageEntries(dir).filter(([name]) => name.startsWith('glsl/') || name.startsWith('wgsl/') ||
+        (name.startsWith('shared/') && Array.isArray(includes) && includes.includes(name)))
     if (!pass) {
         // The definition names its own passes. Check the exported shader
         // stages against those programs before writing any files.
         const files = new Map([['definition.json', new TextEncoder().encode(definition)]])
-        const includes = ownProp(def, 'includes')
-        for (const [name, file] of packageEntries(dir)) {
-            if (name.startsWith('glsl/') || name.startsWith('wgsl/') ||
-                (name.startsWith('shared/') && Array.isArray(includes) && includes.includes(name))) {
-                files.set(name, fs.readFileSync(file))
-            }
-        }
+        for (const [name, file] of sources) files.set(name, fs.readFileSync(file))
         for (const backend of ['webgl2', 'webgpu']) {
             const { diagnostics } = loadPortablePackage(files, { backend })
             if (diagnostics.length) throw new Error(`Invalid ${namespace}/${func} for ${backend}: ${diagnostics[0].message}`)
@@ -360,8 +358,10 @@ export function collectionPackage(dir, output) {
     }
     fs.mkdirSync(folder, { recursive: true })
     fs.writeFileSync(path.join(folder, 'definition.json'), definition)
-    for (const language of ['glsl', 'wgsl']) {
-        fs.cpSync(path.join(dir, language), path.join(folder, language), { recursive: true })
+    for (const [name, file] of sources) {
+        const target = path.join(folder, name)
+        fs.mkdirSync(path.dirname(target), { recursive: true })
+        fs.copyFileSync(file, target)
     }
     return folder
 }
@@ -589,11 +589,14 @@ export function packagePortable(effectDir, outputPath) {
     if (hasWorkspace && hasDefinition) {
         throw new Error('Ambiguous package directory: contains both workspace.json and definition.json')
     }
+    const dir = fs.realpathSync(effectDir)
+    const previous = isRegularFile(outputPath)
+        ? path.relative(dir, fs.realpathSync(outputPath)).split(path.sep).join('/')
+        : null
     if (hasWorkspace) {
-        const workspace = readWorkspaceDirectory(effectDir)
+        const workspace = readWorkspaceDirectory(effectDir, previous)
         archive = Buffer.from(packWorkspace(workspace))
     } else {
-        const dir = fs.realpathSync(effectDir)
         const parent = path.dirname(dir)
         const effectsRoot = path.join(REPO_ROOT, 'shaders', 'effects')
         const resolvedEffectsRoot = fs.existsSync(effectsRoot) ? fs.realpathSync(effectsRoot) : path.resolve(effectsRoot)
@@ -605,9 +608,6 @@ export function packagePortable(effectDir, outputPath) {
                 fs.rmSync(temp, { recursive: true, force: true })
             }
         } else {
-            const previous = isRegularFile(outputPath)
-                ? path.relative(dir, fs.realpathSync(outputPath)).split(path.sep).join('/')
-                : null
             archive = zipEntries(packageEntries(effectDir).filter(([name]) => name !== previous))
         }
     }

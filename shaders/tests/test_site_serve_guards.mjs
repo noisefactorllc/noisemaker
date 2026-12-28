@@ -5,10 +5,24 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { stripBundledManifest, copyShaderManifest } from '../../scripts/bundle-site.js'
+import { generateCoreModule } from '../../scripts/bundle-shaders.js'
+import { stripBundledManifest, copyShaderManifest, copyShaderDemoLib } from '../../scripts/bundle-site.js'
 import * as serveModule from '../scripts/serve.js'
 
 const { createStaticServer, getContentType, safeJoin } = serveModule
+
+test('bundle-site loads every demo UI export with only the core bundle installed', async t => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-ui-'))
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }))
+    const lib = path.join(tmp, 'lib', 'shaders')
+    fs.mkdirSync(lib, { recursive: true })
+    fs.writeFileSync(path.join(lib, 'noisemaker-shaders-core.esm.min.js'),
+        generateCoreModule(file => pathToFileURL(file).href))
+    copyShaderDemoLib(tmp)
+    const bundled = await import(pathToFileURL(path.join(tmp, 'demo', 'shaders', 'lib', 'demo-ui.js')).href)
+    const original = await import('../../demo/shaders/lib/demo-ui.js')
+    for (const name of Object.keys(original)) assert.equal(bundled[name], original[name], name)
+})
 
 test('bundle-site strips build-time includes when copying manifest and does not execute main on import', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-site-'))

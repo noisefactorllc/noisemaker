@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { normalizePortableDefinition } from '../../shaders/src/portable/definition.js'
 import {
-    affectedParityEffectIds as affectedSources, registeredParityEffectIds,
+    affectedParityEffectIds as affectedSources, registeredParityEffectIds, normalizeParityPath,
     effectDirectory, effectSourceFiles as collectEffectSources,
     paritySourceFiles as collectParitySources, PARITY_ATTESTATION_SCHEMA_VERSION,
 } from './shader-parity-attestation.mjs'
@@ -24,8 +24,8 @@ function sortSourceFiles(repoRoot, files) {
         .map(([, file]) => file)
 }
 
-function sharedSources(repoRoot, effectId) {
-    const file = path.join(effectDirectory(repoRoot, effectId), 'definition.json')
+function sharedSources(repoRoot, effectId, options) {
+    const file = path.join(effectDirectory(repoRoot, effectId, options), 'definition.json')
     if (!fs.existsSync(file)) return []
     const definition = JSON.parse(fs.readFileSync(file, 'utf8'))
     const diagnostics = []
@@ -58,14 +58,14 @@ export function effectSourceFiles(repoRoot, effectId) {
     return withSharedSources(repoRoot, collectEffectSources(repoRoot, effectId), [effectId])
 }
 
-export function affectedParityEffectIds(repoRoot, files) {
-    const affected = new Set(affectedSources(repoRoot, files))
-    const changed = new Set(files.map(file => file.split(path.sep).join('/')).filter(file => file.startsWith('shaders/shared/')))
+export function affectedParityEffectIds(repoRoot, files, options = {}) {
+    const affected = new Set(affectedSources(repoRoot, files, options))
+    const changed = new Set(files.map(normalizeParityPath).filter(file => file.startsWith('shaders/shared/')))
     if (changed.size) {
-        for (const id of registeredParityEffectIds(repoRoot)) {
-            const file = path.join(effectDirectory(repoRoot, id), 'parity-case.json')
+        for (const id of registeredParityEffectIds(repoRoot, options)) {
+            const file = path.join(effectDirectory(repoRoot, id, options), 'parity-case.json')
             const { effects } = JSON.parse(fs.readFileSync(file, 'utf8'))
-            if (effects.some(dep => sharedSources(repoRoot, dep).some(name => changed.has(name)))) affected.add(id)
+            if (effects.some(dep => sharedSources(repoRoot, dep, options).some(name => changed.has(name)))) affected.add(id)
         }
     }
     return [...affected].sort()

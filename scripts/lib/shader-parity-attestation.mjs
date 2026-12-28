@@ -300,6 +300,11 @@ export function comparePixelFrames(webgl, webgpu) {
     }
 
     const rowBytes = webgl.width * 4
+    const expected = rowBytes * webgl.height
+    if (!Number.isSafeInteger(webgl.width) || webgl.width < 1 || !Number.isSafeInteger(webgl.height) ||
+        webgl.height < 1 || !Number.isSafeInteger(expected) || webgl.data.length !== expected) {
+        throw new Error('invalid RGBA frame dimensions or length')
+    }
     let maxDiff = 0
     let mismatchCount = 0
     let totalDiff = 0
@@ -307,7 +312,10 @@ export function comparePixelFrames(webgl, webgpu) {
     for (let y = 0; y < webgl.height; y++) {
         const offset = y * rowBytes
         for (let channel = 0; channel < rowBytes; channel++) {
-            const diff = Math.abs(webgl.data[offset + channel] - webgpu.data[offset + channel])
+            const left = webgl.data[offset + channel]
+            const right = webgpu.data[offset + channel]
+            if (!Number.isFinite(left) || !Number.isFinite(right)) throw new Error('non-finite frame channel')
+            const diff = Math.abs(left - right)
             maxDiff = Math.max(maxDiff, diff)
             totalDiff += diff
             if (diff !== 0) mismatchCount++
@@ -332,10 +340,14 @@ export function matchesTargetEffectPass(pass, effectId) {
         (pass.effectNamespace == null || pass.effectNamespace === namespace)
 }
 
+export function normalizeParityPath(file) {
+    return path.posix.normalize(file.replaceAll('\\', '/'))
+}
+
 export function changedEffectIds(files) {
     const ids = new Set()
     for (const file of files) {
-        const normalized = file.split(path.sep).join('/')
+        const normalized = normalizeParityPath(file)
         const match = normalized.match(/^shaders\/effects\/([^/]+)\/([^/]+)\/(.+)/)
         if (match?.[3] === 'help.md') continue
         if (match) ids.add(`${match[1]}/${match[2]}`)
@@ -348,7 +360,7 @@ export function affectedParityEffectIds(repoRoot, files, options = {}) {
     const effectsSpec = resolveEffectsRootOptions(options, path.join(repoRoot, 'shaders/effects'), { gitCwd: repoRoot })
     const changed = changedEffectIds(files)
     const affected = new Set(changed)
-    const changedPaths = new Set(files.map(file => file.split(path.sep).join('/')))
+    const changedPaths = new Set(files.map(normalizeParityPath))
 
     const effectsRoot = effectsSpec.effectsRoot
     for (const casePath of filesRecursively(effectsRoot).filter((file) => path.basename(file) === 'parity-case.json')) {
@@ -702,7 +714,7 @@ function stripWgslComments(source) {
         } else if (char === '/' && next === '/') {
             stripped += '  '
             index += 2
-            while (index < source.length && source[index] !== '\n') {
+            while (index < source.length && source[index] !== '\n' && source[index] !== '\r') {
                 stripped += ' '
                 index++
             }

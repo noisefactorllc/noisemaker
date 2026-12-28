@@ -21,7 +21,7 @@ import path from 'node:path'
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { fileMapFromZip, loadPortablePackage } from '../shaders/src/portable/package.js'
 import { checkComposition, unpackWorkspace } from '../shaders/src/portable/workspace.js'
-import { readWorkspaceFromFileMap } from './package-portable.mjs'
+import { packageEntries, readWorkspaceFromFileMap } from './package-portable.mjs'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const DEFAULT_PACKAGE = path.join(REPO_ROOT, 'shaders/portable/examples/gradient-sweep')
@@ -36,15 +36,9 @@ export function readPackageDirectory(dir) {
         throw new TypeError(`readPackageDirectory path is not a directory: ${dir}`)
     }
     const files = new Map()
-    const walk = (folder, prefix) => {
-        for (const entry of fs.readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-            const relative = prefix + entry.name
-            const full = path.join(folder, entry.name)
-            if (entry.isDirectory()) walk(full, `${relative}/`)
-            else if (entry.isFile()) files.set(relative, new Uint8Array(fs.readFileSync(full)))
-        }
+    for (const [name, file] of packageEntries(dir)) {
+        files.set(name, new Uint8Array(fs.readFileSync(file)))
     }
-    walk(dir, '')
     return files
 }
 
@@ -82,8 +76,8 @@ async function loadLocalEffectForValidation(renderer, effectId) {
     const [namespace, effectName] = effectId.split('/')
     const defUrl = pathToFileURL(path.join(REPO_ROOT, 'shaders', 'effects', namespace, effectName, 'definition.js')).href
     const mod = await import(defUrl)
-    const EffectClass = mod.default
-    const instance = new EffectClass()
+    const exported = mod.default
+    const instance = typeof exported === 'function' ? new exported() : exported
     const effect = { namespace, name: effectName, instance }
     const choices = renderer.registerEffectWithRuntime(effect)
     if (choices && Object.keys(choices).length > 0) {
