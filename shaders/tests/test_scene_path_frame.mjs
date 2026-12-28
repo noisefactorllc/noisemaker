@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildRibbonGeometry } from '../src/geometry/non-solid.js'
 import {
-  buildPathFrames, samplePathAt, pathHalfWidth, clipPathSegmentNear
+  buildGeometryPathFrames, buildPathFrames, samplePathAt, pathHalfWidth, clipPathSegmentNear
 } from '../src/scene/path-frame.js'
 
 const origin = [0, 0, 0]
@@ -89,6 +89,36 @@ test('reversing a path retains the width axis and removes adjacent duplicates', 
     check(frame)
     close(frame.normal[1], 1)
   }
+})
+
+test('a normalized reversal knot that rounds down in distance selects the outgoing direction', () => {
+  const path = buildPathFrames([origin, x, origin, [-47, 0, 0]])
+  const u = 1 / 49
+  assert.ok(u * path.length < 1)
+  assert.equal(samplePathAt(path, u - Number.EPSILON).tangent[0], 1)
+  const knot = samplePathAt(path, u)
+  assert.deepEqual([...knot.position], x)
+  assert.equal(knot.tangent[0], -1)
+  assert.equal(knot.binormal[2], -1)
+  assert.equal(samplePathAt(path, u + Number.EPSILON).tangent[0], -1)
+})
+
+test('discrete geometry frames preserve knots beyond continuous Float32 arc limits', () => {
+  for (const xs of [[1e20, 0, 1], [-3e38, 3e38], [0, 1e-45, 3e38, -3e38]]) {
+    const points = xs.map(v => [v, 0, 0])
+    assert.throws(() => buildPathFrames(points), RangeError)
+    const frames = buildGeometryPathFrames(points)
+    assert.equal(frames.length, points.length)
+    assert.equal(frames[0].u, 0)
+    assert.equal(frames.at(-1).u, 1)
+    for (let i = 0; i < frames.length; i++) {
+      const frame = frames[i]
+      assert.ok(frame.u >= 0 && frame.u <= 1)
+      for (const axis of [frame.tangent, frame.normal, frame.binormal]) close(dot(axis, axis), 1)
+      assert.equal(frame.tangent[0], Math.sign(i + 1 < xs.length ? xs[i + 1] - xs[i] : xs[i] - xs[i - 1]))
+    }
+  }
+  assert.throws(() => buildGeometryPathFrames([origin, [1e80, 0, 0]]), RangeError)
 })
 
 test('stationary paths, vertical runs, near reversals and subnormal spans stay finite', () => {

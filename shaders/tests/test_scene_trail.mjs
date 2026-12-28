@@ -129,6 +129,15 @@ test('fixed-step histories and inert redraws replay byte-for-byte across loops a
   for (const fps of [24, 30, 60]) assert.deepEqual(replay(store, fps), reference)
 })
 
+test('trail reversal retains the outgoing frame when the knot distance rounds down', () => {
+  const store = new Map()
+  for (const position of [origin, x, origin, [-47, 0, 0]]) stepTrail(store, 'a', position)
+  const knot = readTrailStroke(store, 'a')[1]
+  assert.deepEqual(knot.position, x)
+  assert.equal(knot.tangent[0], -1)
+  assert.equal(knot.binormal[2], -1)
+})
+
 test('a step that makes the stroke unrepresentable leaves both views unchanged', () => {
   for (const [a, b, c] of [[0, 2e38, 0], [1e20, 0, 1]]) {
     const store = new Map()

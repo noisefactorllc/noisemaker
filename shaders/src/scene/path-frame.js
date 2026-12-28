@@ -46,10 +46,16 @@ function transport(normal, from, to) {
  * across a ribbon, the binormal out of its face. Twist is in radians.
  */
 export function buildPathFrames(points, options = {}) {
+  return preparePath(points, options, false)
+}
+
+function preparePath(points, options, geometryOnly) {
   if (!Array.isArray(points) || !points.length) throw new RangeError('Expected a nonempty path')
   const closed = ownOption(options, 'closed', false)
   if (typeof closed !== 'boolean') throw new TypeError('Expected a boolean closed option')
-  const twist = scalar(ownOption(options, 'twist', 0))
+  const twist = ownOption(options, 'twist', 0)
+  if (!Number.isFinite(twist)) throw new RangeError('Expected finite path twist')
+  if (!geometryOnly) scalar(twist)
   const knots = []
   for (let i = 0; i < points.length; i++) {
     if (!Object.hasOwn(points, i)) throw new TypeError('Missing path point')
@@ -68,8 +74,11 @@ export function buildPathFrames(points, options = {}) {
     if (count === 1 || (!closed && i === count - 1)) break
     const next = knots[(i + 1) % count].position
     const delta = next.map((v, k) => v - knot.position[k])
-    const end = scalar(length + Math.hypot(...delta))
-    if (end === length) throw new RangeError('Path span below arc-length precision')
+    const end = length + Math.hypot(...delta)
+    if (!geometryOnly) {
+      scalar(end)
+      if (end === length) throw new RangeError('Path span below arc-length precision')
+    }
     length = end
     directions.push(unit(delta))
   }
@@ -96,23 +105,54 @@ export function buildPathFrames(points, options = {}) {
     correction = Math.atan2(Math.sin(gap), Math.cos(gap))
     knots.push(Object.freeze({ ...start, distance: length }))
   }
-  return Object.freeze({ knots: Object.freeze(knots), closed, length: Math.fround(length), twist, correction })
+  return Object.freeze({ knots: Object.freeze(knots), closed, length: geometryOnly ? length : Math.fround(length), twist, correction })
+}
+
+function frameAxes(path, tangent, normal, u) {
+  // Ease the seam correction without adding roll velocity at either end.
+  const angle = path.closed && u === 1 ? 0 : path.twist * u + path.correction * u * u * (3 - 2 * u)
+  if (angle) {
+    const side = cross(tangent, normal)
+    const c = Math.cos(angle), s = Math.sin(angle)
+    normal = normal.map((v, i) => c * v + s * side[i])
+  }
+  return {
+    tangent: new Float32Array(tangent),
+    normal: new Float32Array(normal),
+    binormal: new Float32Array(cross(tangent, normal))
+  }
+}
+
+/**
+ * Geometry consumes knots in order, even when adjacent knots share a UV.
+ * Keep length in double precision and never expose an unrepresentable arc
+ * or use the rounded UV to recover a vertex's frame.
+ */
+export function buildGeometryPathFrames(points, options = {}) {
+  const path = preparePath(points, options, true)
+  return path.knots.map(({ tangent, normal, distance }) => {
+    const u = path.length ? distance / path.length : 0
+    return { ...frameAxes(path, tangent, normal, u), u: Math.fround(u) }
+  })
 }
 
 /** Sample by normalized arc length. A closed endpoint retains u=1 for UVs. */
 export function samplePathAt(path, u) {
-  const { knots, closed, twist, correction } = path
+  const { knots, closed } = path
   scalar(u)
   if (closed && (u < 0 || u > 1)) u -= Math.floor(u)
   else u = Math.max(0, Math.min(1, u))
-  const distance = knots.at(-1).distance * u
+  // Search in the caller's normalized space. Multiplying a knot ratio by
+  // the length can round to the incoming side of a reversal.
+  const length = knots.at(-1).distance
   let low = 0, high = knots.length - 1
   while (low < high) {
     const mid = Math.ceil((low + high) / 2)
-    if (knots[mid].distance > distance) high = mid - 1
+    if (knots[mid].distance / length > u) high = mid - 1
     else low = mid
   }
   const a = knots[low], b = knots[low + 1]
+  const distance = length && u === a.distance / length ? a.distance : length * u
   let { position, tangent, normal } = a
   if (b && distance > a.distance) {
     const t = (distance - a.distance) / (b.distance - a.distance)
@@ -123,18 +163,9 @@ export function samplePathAt(path, u) {
       normal = transport(a.normal, a.tangent, tangent)
     }
   }
-  // Match the ribbon's eased correction with zero extra roll rate at the seam.
-  const angle = closed && u === 1 ? 0 : twist * u + correction * u * u * (3 - 2 * u)
-  if (angle) {
-    const side = cross(tangent, normal)
-    const c = Math.cos(angle), s = Math.sin(angle)
-    normal = normal.map((v, i) => c * v + s * side[i])
-  }
   return {
     position: new Float32Array(position),
-    tangent: new Float32Array(tangent),
-    normal: new Float32Array(normal),
-    binormal: new Float32Array(cross(tangent, normal)),
+    ...frameAxes(path, tangent, normal, u),
     arcLength: Math.fround(distance),
     u: Math.fround(u)
   }
