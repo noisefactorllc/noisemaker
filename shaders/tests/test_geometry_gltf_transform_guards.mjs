@@ -26,6 +26,29 @@ test('Geometry constructor requires own attribute properties', () => {
     assert.equal(g.indices.length, 0)
 })
 
+test('Geometry leaves non-finite mesh texels invalid without shifting neighbouring vertices', () => {
+    for (const [attribute, stride] of [['positions', 3], ['normals', 3], ['uvs', 2]]) {
+        for (let component = 0; component < stride; component++) {
+            const attrs = {
+                positions: [1, 2, 3, 4, 5, 6],
+                normals: [0, 1, 0, 1, 0, 0],
+                uvs: [0.25, 0.5, 0.75, 1],
+                indices: [0, 1, 0],
+            }
+            attrs[attribute][stride + component] = [Number.MAX_VALUE, NaN, -Infinity][component]
+            const packed = new Geometry(attrs).toPackedTextures(2, 2)
+            assert.equal(packed.vertexCount, 3)
+            for (const [data, valid] of [
+                [packed.positionData, [1, 2, 3, 1]],
+                [packed.normalData, [0, 1, 0, 0]],
+                [packed.uvData, [0.25, 0.5, 0, 0]],
+            ]) {
+                assert.deepEqual([...data], [...valid, 0, 0, 0, 0, ...valid, 0, 0, 0, 0])
+            }
+        }
+    }
+})
+
 test('parseGLTF requires own JSON properties and produces finite fallback UVs when positions contain Infinity', () => {
     const inheritedAccessor = Object.create({
         componentType: 5126,

@@ -211,6 +211,11 @@ export class Geometry {
       const vi3 = i * 3
       const vi2 = i * 2
 
+      // Float32 conversion can overflow even when the source values were finite.
+      if (!Number.isFinite(positions[vi3]) || !Number.isFinite(positions[vi3 + 1]) || !Number.isFinite(positions[vi3 + 2]) ||
+          !Number.isFinite(normals[vi3]) || !Number.isFinite(normals[vi3 + 1]) || !Number.isFinite(normals[vi3 + 2]) ||
+          !Number.isFinite(uvs[vi2]) || !Number.isFinite(uvs[vi2 + 1])) continue
+
       // Position: xyz, w=1 (valid vertex flag)
       positionData[pi] = positions[vi3]
       positionData[pi + 1] = positions[vi3 + 1]
