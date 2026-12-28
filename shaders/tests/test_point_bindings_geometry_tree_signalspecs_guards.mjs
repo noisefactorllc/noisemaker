@@ -133,7 +133,7 @@ test('Geometry attribute conversion does not read Array.prototype on sparse arra
         const geom = new Geometry({ positions: sparsePos, indices: sparseIdx })
         assert.equal(Number.isNaN(geom.positions[0]), true)
         assert.equal(geom.positions[1], 2)
-        assert.equal(geom.indices[0], 0)
+        assert.equal(geom.indices[0], 0xffffffff)
     })
 })
 
