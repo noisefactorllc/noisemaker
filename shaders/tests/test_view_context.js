@@ -3,9 +3,9 @@
  *
  * One program camera, one view context, a pipeline and a scene renderer, wired
  * as CanvasRenderer wires them. At 1024 x 1024 and 1920 x 1080, untiled and in
- * a tile, the effect pass's view globals carry the matrices the scene's
- * G-buffer pass draws with: the same GL matrices on WebGL2, and on WebGPU the
- * same matrices in WebGPU clip space. The orthographic form an effect builds
+ * a tile, the effect pass's view globals match the presented scene, including
+ * the crop when screen-space passes draw a wider G-buffer. The matrices are
+ * in each backend's clip space. The orthographic form an effect builds
  * from its globals is the view context's, which is the camera contract's. The
  * pixel and depth conversions invert the projection, a write to the program
  * camera reaches the next frame of both passes, and the view globals can be
@@ -56,6 +56,7 @@ const FRAMES = [
 function sceneBackend(type) {
     return {
         type,
+        device: type === 'webgpu' ? {} : undefined,
         passes: [],
         createTexture() {},
         createCubeTexture() {},
@@ -109,9 +110,11 @@ async function frame({ scene, tree, pipeline, region }) {
     pipeline.updateGlobalUniforms(0, 0)
     const gbuffer = scene.backend.passes.find(p => p.program === 'scene_mesh_gbuf')
     assert.ok(gbuffer, 'the scene drew its G-buffer pass')
+    const present = scene.backend.passes.find(p => p.program === 'scene_tonemap_present')
     return {
         sceneView: Array.from(gbuffer.uniforms.u_viewMatrix),
         sceneProjection: Array.from(gbuffer.uniforms.u_projectionMatrix),
+        sceneWindow: Array.from(present.uniforms.u_sceneWindow),
         globals: pipeline.globalUniforms
     }
 }
@@ -128,14 +131,16 @@ function assertClose(actual, expected, tolerance, label) {
 const f32 = values => Array.from(Float32Array.from(values))
 
 // -----------------------------------------------------------------------------
-// The scene pass and the effect pass receive the same matrices.
+// The presented scene and the effect pass have the same projection.
 // -----------------------------------------------------------------------------
 
 for (const backend of ['webgl2', 'webgpu']) {
     for (const spec of FRAMES) {
         await checkAsync(`${backend}, ${spec.label}: the effect pass receives the scene pass's view, in its backend's clip space`, async () => {
             const wired = await wiredView(spec, backend)
-            const { sceneView, sceneProjection, globals } = await frame(wired)
+            if (spec.region) wired.tree.settings = { ssao: 0, reflections: 0 }
+            const { sceneView, sceneProjection, sceneWindow, globals } = await frame(wired)
+            assert.deepEqual(sceneWindow, [0, 0, 1, 1])
 
             // The scene's vertex stages take GL matrices on both backends and
             // make WebGPU's conversion in their generated code.
@@ -159,6 +164,27 @@ for (const backend of ['webgl2', 'webgpu']) {
             assert.equal(globals.viewFar, CAMERA.far)
             assert.equal(globals.viewTanHalfFov, Math.tan(CAMERA.fov * Math.PI / 360))
             assert.equal(globals.viewOrthoHeight, CAMERA.height)
+
+            if (spec.region) {
+                wired.tree.settings = {}
+                const padded = await frame(wired)
+                assert.deepEqual(padded.sceneView, sceneView)
+                assert.deepEqual(padded.globals.projectionMatrix, expected, 'the margin stays internal to the scene')
+
+                // Invert the presentation shader's UV window in clip space.
+                // In WebGPU clip space the window's origin is at the top.
+                const [x, y, w, h] = padded.sceneWindow
+                assert.ok(w > 0 && w < 1 && h > 0 && h < 1, 'the scene cropped a padded tile')
+                const crop = mat4.create()
+                crop[0] = 1 / w
+                crop[5] = 1 / h
+                crop[12] = (1 - 2 * x - w) / w
+                crop[13] = (1 - 2 * y - h) / h
+                const work = Float32Array.from(padded.sceneProjection)
+                if (backend === 'webgpu') toWebGPUClip(work)
+                const presented = mat4.multiply(mat4.create(), crop, work)
+                assertClose(presented, expected, 1e-6, 'the cropped G-buffer projects onto the requested tile')
+            }
         })
 
         check(`${backend}, ${spec.label}: the orthographic projection an effect builds from its globals is the view context's`, () => {
