@@ -189,7 +189,8 @@ export class SceneNode {
       }
     }
     // Scale the pitch triangle so its horizontal length cannot overflow or lose subnormal components.
-    const span = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz)) || 1
+    const largest = Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dz))
+    const span = Number.isFinite(largest) && largest > 0 ? largest : 1
     const dist = Math.hypot(dx / span, dz / span)
     this._rotation[0] = -Math.atan2(dy / span, dist) * 180 / Math.PI
     // Yaw (rotation around Y): angle in XZ plane

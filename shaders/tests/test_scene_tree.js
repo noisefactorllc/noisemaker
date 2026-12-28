@@ -206,6 +206,16 @@ function approx(a, b, eps = 1e-4) {
       approx(forward[2], -1 / Math.sqrt(3))
     }
   }
+  node.position = [3, -2, 1]
+  node.rotation = [0, 0, 30]
+  node.lookAt([4, -1, 2])
+  approx(node.rotation[0], -Math.atan2(1, Math.sqrt(2)) * 180 / Math.PI)
+  approx(node.rotation[1], 45)
+  approx(node.rotation[2], 0)
+  node.lookAt([Infinity, -2, 1])
+  approx(node.rotation[0], 0)
+  approx(node.rotation[1], 90)
+  assert.ok(node.getWorldMatrix().every(Number.isFinite))
 }
 
 // A light follows a moved group, even when the old and new parents have equal matrix versions.
