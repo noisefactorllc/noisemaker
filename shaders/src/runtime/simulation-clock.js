@@ -115,6 +115,13 @@ export class SimulationClock {
         return this._anchored && this._seekPending
     }
 
+    /** Keep the grid, pending actions and playback history across a capture. */
+    keep() {
+        // The live delay record is replaced as a whole when playback advances.
+        const state = { ...this }
+        return () => { Object.assign(this, state) }
+    }
+
     /** Make the next render a start. */
     reset() {
         this._wasLive = false

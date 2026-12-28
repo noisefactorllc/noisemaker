@@ -233,3 +233,55 @@ test('duration changes retain signals and use the new step duration even on the 
     assert.ok(Math.abs(clock.get('sum') - expected) < 1e-12)
   }
 })
+
+function motion(phase) {
+  const trigger = Number(phase < 0.5)
+  return [
+    { _id: 'total', op: 'integrate', input: 1 },
+    { _id: 'edge', op: 'pulse', input: trigger },
+    { _id: 'count', op: 'counter', trigger },
+    { _id: 'held', op: 'hold', input: phase, trigger },
+    { _id: 'spring', op: 'inertia', input: phase, stiffness: 80, damping: 7 }
+  ]
+}
+
+function values(clock) {
+  return motion(0).map(({ _id }) => clock.get(_id))
+}
+
+test('restoring a capture preserves hidden signal state and the wrapped grid for subsequent steps', () => {
+  const live = new SceneSignalClock(1), control = new SceneSignalClock(1)
+  const compare = t => {
+    assert.deepEqual(live.advance(t, motion), control.advance(t, motion))
+    assert.deepEqual(values(live), values(control))
+  }
+  for (const t of [0.75, 0.95, 0, 0.1]) compare(t)
+  const restore = live.keep()
+  live.reset()
+  live.setLoopDuration(0.123)
+  live.advance(0.6, motion)
+  restore()
+  assert.deepEqual(values(live), values(control))
+  for (const t of [0.1, 7 / 60, 0.5, 0.95, 0]) compare(t)
+})
+
+test('nested captures restore a pending duration seek and the original unstarted state', () => {
+  const clock = new SceneSignalClock(1)
+  const outer = clock.keep()
+  clock.advance(0.2, motion)
+  clock.setLoopDuration(0.123)
+  const before = values(clock)
+  const inner = clock.keep()
+  clock.advance(0.8, motion)
+  clock.advance(0, motion)
+  clock.seek(0.5)
+  inner()
+  assert.deepEqual(values(clock), before)
+  assert.equal(clock.advance(0, () => assert.fail('pending seek must not step')).seek, true)
+  assert.deepEqual(clock.advance(1 / 7, motion).steps, [1])
+  assert.ok(Math.abs(clock.get('total') - before[0] - 0.123 / 7) < 1e-12)
+  outer()
+  assert.equal(clock.get('total'), undefined)
+  assert.equal(clock.advance(0.5, motion).start, true)
+  assert.deepEqual(clock.advance(31 / 60, motion).steps, [31])
+})

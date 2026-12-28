@@ -142,6 +142,16 @@ export class StatefulSignalStore {
     this.#dt = dt
   }
 
+  keep() {
+    // A step replaces each record, including the prior input and velocity.
+    const states = new Map(this.#states)
+    const dt = this.#dt
+    return () => {
+      this.#states = new Map(states)
+      this.#dt = dt
+    }
+  }
+
   reset() {
     this.#states.clear()
   }
@@ -219,5 +229,15 @@ export class SceneSignalClock {
   setLoopDuration(seconds) {
     this.#store.setStepDuration(stepSeconds(seconds))
     this.#clock.setLoopDuration(seconds)
+  }
+
+  /** Restore the live simulation after sampling an offline scene. */
+  keep() {
+    const restoreClock = this.#clock.keep()
+    const restoreSignals = this.#store.keep()
+    return () => {
+      restoreClock()
+      restoreSignals()
+    }
   }
 }
