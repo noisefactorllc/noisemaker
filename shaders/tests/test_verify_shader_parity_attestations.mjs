@@ -11,6 +11,7 @@ test('parity verification matches the Hub pin and shader sources by repository p
     const absolute = expected.map(file => fileURLToPath(new URL('../../' + file, import.meta.url)))
     for (const args of [
         ['--files', './hub.json,./' + shader + ',shaders/effects/../shared/hash.glsl'],
+        ['--files', '.\\hub.json,shaders\\effects\\synth\\noise\\glsl\\noise.glsl,shaders\\effects\\..\\shared\\hash.glsl'],
         ['--files=' + absolute.join(',')],
         ['--files', expected.join(',')],
     ]) {

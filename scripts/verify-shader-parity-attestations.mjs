@@ -76,7 +76,7 @@ export function parseVerifierArgs(argv = process.argv.slice(2)) {
             if (parts.some((file) => file.startsWith('-'))) {
                 throw new Error('--files entries must not start with a flag prefix')
             }
-            files = parts.map(file => path.relative(repoRoot, path.resolve(repoRoot, file)).split(path.sep).join('/'))
+            files = parts.map(file => path.relative(repoRoot, path.resolve(repoRoot, file.replaceAll('\\', '/'))).split(path.sep).join('/'))
         } else {
             throw new Error(`Unknown argument: ${arg}`)
         }
