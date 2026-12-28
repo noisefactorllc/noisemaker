@@ -187,6 +187,14 @@ test('stand-in boxes keep about the surface area of the mesh', () => {
     }
 })
 
+test('a tall narrow cone still lights the scene when scaled back to unit size', () => {
+    const [{ axes, radiance }] = emitters(lamp('"cone", radius: 0.000001, height: 100000000000, scale: [1000000, 0.00000000001, 1000000]')).list
+    assert.deepEqual(radiance, [2, 1, 0.5])
+    // For a cone much taller than its radius, the half width approaches π/4 of the radius.
+    for (const i of [0, 2]) close(axes[i][i], Math.PI / 4, 1e-6, 'half width')
+    close(axes[1][1], 0.25, 1e-6, 'half height')
+})
+
 test('an evenly scaled sphere stays a sphere', () => {
     for (const type of ['sphere', 'icosphere']) {
         const [{ kind, radius, center }] = emitters(lamp(`"${type}", radius: 0.5, pos: [0, 3, 0], rot: [10, 20, 30], scale: [2, 2, 2]`)).list

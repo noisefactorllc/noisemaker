@@ -123,7 +123,9 @@ function localShape(meshType, params, out) {
       const radius = dimension(params, 'radius', 1)
       const height = dimension(params, 'height', 2)
       const low = half[1] = height / 4
-      half[0] = half[2] = Math.sqrt(low * low + Math.PI * radius * (radius + Math.hypot(radius, height)) / 8) - low
+      // Subtracting low from the square root loses the width of a tall, narrow cone.
+      const eighthArea = Math.PI * radius * (radius + Math.hypot(radius, height)) / 8
+      half[0] = half[2] = eighthArea > 0 ? eighthArea / (Math.sqrt(low * low + eighthArea) + low) : 0
       out.lift = -low
       return true
     }
