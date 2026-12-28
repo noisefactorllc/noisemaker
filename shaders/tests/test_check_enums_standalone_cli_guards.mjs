@@ -5,12 +5,22 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stripCliShebang } from '../../scripts/build-cli.js'
 import * as checkEnumsMod from '../../scripts/checkEnums.js'
 
 const { compare, compareMasks } = checkEnumsMod
 import { createSEAConfig, isDirectEntry as isStandaloneDirectEntry, parseBuildStandaloneCliArgs, resolvePostjectCliPath, stripShebang } from '../../scripts/build-standalone-cli.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+
+test('CLI shebang handling accepts each line ending without consuming the bundle', () => {
+    for (const strip of [stripCliShebang, stripShebang]) {
+        for (const ending of ['\r', '\n', '\r\n']) {
+            const code = 'const value = 1;' + ending + 'console.log(value)'
+            assert.equal(strip('#!/usr/bin/env node' + ending + code), code)
+        }
+    }
+})
 
 test('checkEnums and build-standalone-cli import cleanly without executing main', () => {
     for (const rel of ['scripts/checkEnums.js', 'scripts/build-standalone-cli.js']) {

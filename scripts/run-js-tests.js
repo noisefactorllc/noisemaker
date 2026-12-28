@@ -382,7 +382,7 @@ export function parseChangedPaths(value) {
   }
 
   return value
-    .split('\n')
+    .split(/\r\n?|\n/)
     .map((line) => line.trim())
     .filter(Boolean)
     .map((file) => path.relative(repoRoot, path.resolve(repoRoot, file.replaceAll('\\', '/'))).split(path.sep).join('/'))
@@ -481,15 +481,6 @@ export function runTests(testEntries) {
       entries = testEntries.filter((entry) => entryExercises(entry, keys))
     }
 
-    const shard = shardSpec(process.env)
-
-    if (shard) {
-      entries = entries.filter((entry) => (entry.index ?? testEntries.indexOf(entry)) % shard.count === shard.index)
-    }
-
-    const shardNote = shard ? `, shard ${shard.index}/${shard.count}` : ''
-    console.log(`NM_CHANGED_FILES: ${entries.length} of ${testEntries.length} test modules${shardNote}`)
-
     // Zero selected modules would run nothing and exit 0, so a change could
     // receive no coverage and still pass. Fail instead: the caller then fixes
     // the paths or the module mapping. The operator rule requires every changed
@@ -498,6 +489,15 @@ export function runTests(testEntries) {
       console.error(`NM_CHANGED_FILES: no test module exercises the changed paths; fix the paths or the module list in ${runnerPath}`)
       process.exit(1)
     }
+
+    const shard = shardSpec(process.env)
+
+    if (shard) {
+      entries = entries.filter((entry) => (entry.index ?? testEntries.indexOf(entry)) % shard.count === shard.index)
+    }
+
+    const shardNote = shard ? `, shard ${shard.index}/${shard.count}` : ''
+    console.log(`NM_CHANGED_FILES: ${entries.length} of ${testEntries.length} test modules${shardNote}`)
   }
 
   for (const entry of entries) {

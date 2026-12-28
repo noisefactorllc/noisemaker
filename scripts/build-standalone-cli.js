@@ -4,12 +4,13 @@
  * Produces true native binaries for the current platform.
  */
 
-import { readFile, writeFile, mkdir, chmod, stat } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, chmod, stat, copyFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import { stripCliShebang as stripShebang } from './build-cli.js'
 
 const require = createRequire(import.meta.url)
 
@@ -52,12 +53,7 @@ const PLATFORMS = [
   { os: 'win32', arch: 'x64', ext: '.exe' },
 ]
 
-export function stripShebang(code) {
-  if (typeof code !== 'string') return ''
-  if (!code.startsWith('#!')) return code
-  const firstNewline = code.indexOf('\n')
-  return firstNewline === -1 ? '' : code.substring(firstNewline + 1)
-}
+export { stripShebang }
 
 export function parseBuildStandaloneCliArgs(args = []) {
   if (!Array.isArray(args)) {
@@ -163,11 +159,7 @@ async function buildPlatform(platform) {
     )
   }
 
-  // Use cp command to preserve permissions and avoid EACCES
-  const cpResult = spawnSync('cp', [nodeBinaryPath, outputPath], { stdio: 'inherit' })
-  if (cpResult.status !== 0) {
-    throw new Error(`Failed to copy Node binary: exit code ${cpResult.status}`)
-  }
+  await copyFile(nodeBinaryPath, outputPath)
 
   // Ensure output is writable for postject
   await chmod(outputPath, 0o755)

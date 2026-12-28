@@ -18,8 +18,7 @@ const presetsDslPath = path.join(repoRoot, 'share', 'dsl', 'presets.dsl')
 export function stripCliShebang(code) {
   if (typeof code !== 'string') return ''
   if (!code.startsWith('#!')) return code
-  const firstNewline = code.indexOf('\n')
-  return firstNewline === -1 ? '' : code.slice(firstNewline + 1)
+  return code.replace(/^#![^\r\n]*(?:\r\n?|\n|$)/, '')
 }
 
 export function parseBuildCliArgs(args = []) {

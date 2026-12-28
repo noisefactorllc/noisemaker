@@ -2,6 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { minifyShader } from '../../scripts/shader-minifier.js'
 
+test('minifier removes nested WGSL blocks and keeps neighboring tokens separate', () => {
+    for (const ending of ['\n', '\r', '\r\n']) {
+        const src = ['let/* start /* nested */ hidden */value = 2u;', '// /*', 'let n = value;'].join(ending)
+        assert.equal(minifyShader(src), minifyShader('let value = 2u; let n = value;'))
+    }
+})
+
 test('minifyShader keeps code and directives after lone carriage returns', () => {
     const fragment = '@fragment fn draw() -> @location(0) vec4f { return vec4f(1.); }'
     const expected = minifyShader(fragment)

@@ -22,6 +22,7 @@ import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { build } from 'esbuild'
 import { minifyShader } from './shader-minifier.js'
+import { isStarterEffect as manifestStarter } from '../shaders/scripts/generate-shader-manifest.mjs'
 import { assertNativeCatalogIfRetired } from './lib/portable-catalog.mjs'
 import { assertManifestCopyPaths, resolveEffectsRootOptions } from './lib/effects-tree.mjs'
 import { resolvePackageIncludes } from '../shaders/src/portable/includes.js'
@@ -60,25 +61,7 @@ function hasDefTag(effectDef, tag) {
  * Check if effect is a starter (generator) - no input texture required
  */
 export function isStarterEffect(effectDef) {
-    if (!isRecord(effectDef)) return false
-
-    // Check tags for 'starter'
-    if (hasDefTag(effectDef, 'starter')) return true
-
-    // Check if it has no inputTex in passes
-    const passes = readDefProp(effectDef, 'passes')
-    if (Array.isArray(passes)) {
-        for (let i = 0; i < passes.length; i++) {
-            if (!Object.hasOwn(passes, i)) continue
-            const inputs = readDefProp(passes[i], 'inputs')
-            if (isRecord(inputs)) {
-                if (Object.values(inputs).includes('inputTex')) return false
-            }
-        }
-        return true
-    }
-
-    return false
+    return isRecord(effectDef) && manifestStarter(effectDef)
 }
 
 /**

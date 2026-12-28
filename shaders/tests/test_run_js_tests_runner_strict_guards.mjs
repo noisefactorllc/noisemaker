@@ -7,6 +7,24 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const RUNNER_URL = pathToFileURL(path.join(REPO_ROOT, 'scripts/run-js-tests.js')).href
 
+test('runner distinguishes empty shards from missing coverage and splits changed lines', async () => {
+    const run = changed => spawnSync(process.execPath, [
+        '--input-type=module', '-e',
+        `import { runTests } from ${JSON.stringify(RUNNER_URL)}; runTests([{ file: 'test/example.test.js', index: 0 }])`,
+    ], {
+        cwd: REPO_ROOT, encoding: 'utf8', timeout: 10000,
+        env: { ...process.env, NM_CHANGED_FILES: changed, NM_SHARD_COUNT: '2', NM_SHARD_INDEX: '1' },
+    })
+    const missing = run('unmapped-asset.bin')
+    assert.equal(missing.status, 1)
+    assert.match(missing.stderr, /no test module exercises/)
+    const empty = run('./scripts/run-js-tests.js')
+    assert.equal(empty.status, 0, empty.stderr)
+    assert.match(empty.stdout, /0 of 1 test modules, shard 1\/2/)
+    const { parseChangedPaths } = await import(RUNNER_URL)
+    assert.deepEqual(parseChangedPaths('./a.js\rb.js\r\n./c.js\nd.js'), ['a.js', 'b.js', 'c.js', 'd.js'])
+})
+
 test('scripts/run-js-tests.js guards direct entry, slices process.argv, and rejects malformed shard specs', async () => {
     const probe = spawnSync(
         process.execPath,

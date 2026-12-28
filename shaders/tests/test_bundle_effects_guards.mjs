@@ -9,6 +9,21 @@ import * as bundleEffectsMod from '../../scripts/bundle-effects.js'
 
 const { buildDslSource, buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } = bundleEffectsMod
 
+test('bundle starter inference honors explicit flags, pipeline inputs and agent surfaces', () => {
+    const effect = { namespace: 'filter', func: 'probe', tags: ['starter'], starter: false }
+    assert.equal(bundleEffectsMod.isStarterEffect(effect), false)
+    assert.match(buildDslSource(effect), /\.probe\(\)/)
+    for (const input of ['inputColor', 'inputTex3d', 'inputGeo', 'global_xyz0', 'o7']) {
+        const pass = { inputs: { source: input } }
+        for (const passes of [[pass], { main: pass }]) {
+            assert.equal(bundleEffectsMod.isStarterEffect({ passes }), false)
+            assert.equal(bundleEffectsMod.isStarterEffect({ passes, starter: true }), true)
+        }
+    }
+    const passes = { main: { inputs: { position: 'global_xyz0' } } }
+    assert.equal(bundleEffectsMod.isStarterEffect({ passes, textures: { global_xyz0: {} } }), true)
+})
+
 test('loadEffectShaders rejects path traversal and non-shared include paths', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-bundle-effects-'))
     try {

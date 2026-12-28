@@ -30,6 +30,7 @@ function stripComments(src) {
     const out = []
     let i = 0
     const n = src.length
+    let blockDepth = 0
     let state = 'NORMAL' // NORMAL, SLASH_LINE, SLASH_BLOCK, STRING
 
     while (i < n) {
@@ -52,6 +53,7 @@ function stripComments(src) {
                     continue
                 }
                 if (nxt === '*') {
+                    blockDepth = 1
                     state = 'SLASH_BLOCK'
                     i += 2
                     continue
@@ -81,10 +83,18 @@ function stripComments(src) {
             }
             i++
         } else if (state === 'SLASH_BLOCK') {
-            if (ch === '*' && i + 1 < n && src[i + 1] === '/') {
-                out.push(' ')
+            if (ch === '/' && src[i + 1] === '*') {
+                blockDepth++
                 i += 2
-                state = 'NORMAL'
+                continue
+            }
+            if (ch === '*' && src[i + 1] === '/') {
+                blockDepth--
+                if (blockDepth === 0) {
+                    out.push(' ')
+                    state = 'NORMAL'
+                }
+                i += 2
                 continue
             }
             if (ch === '\n') {

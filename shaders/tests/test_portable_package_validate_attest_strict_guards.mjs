@@ -154,6 +154,26 @@ test('packagePortable excludes its own previous archive and keeps other ZIP asse
     }
 })
 
+test('collection export rewrites its search and all complete calls without changing siblings', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-portable-tiles-'))
+    try {
+        const dir = path.join(tmp, 'effect')
+        const name = ['definition', 'json'].join('.')
+        for (const language of ['glsl', 'wgsl']) fs.mkdirSync(path.join(dir, language), { recursive: true })
+        fs.writeFileSync(path.join(dir, name), JSON.stringify({
+            namespace: 'tiles',
+            func: 'grid',
+            passes: { render: { program: 'tileGrid' } },
+            defaultProgram: '// tiles grid()\nsearch synth, tiles\nsubgrid().grid(label: "grid()").grid().write(o0)',
+        }))
+        const folder = collectionPackage(dir, path.join(tmp, 'out'))
+        const result = JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8'))
+        assert.equal(result.defaultProgram, '// tiles grid()\nsearch synth, user\nsubgrid().tileGrid(label: "grid()").tileGrid().write(o0)')
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
 test('collectionPackage exports the passes declared by a scenery effect and checks both languages', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-portable-scenery-'))
     try {

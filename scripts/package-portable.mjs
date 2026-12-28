@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url'
 import { deflateRawSync } from 'node:zlib'
 import { sha256Hex } from '../shaders/src/portable/includes.js'
 import { loadPortablePackage } from '../shaders/src/portable/package.js'
+import { lex } from '../shaders/src/lang/lexer.js'
 import { packWorkspace } from '../shaders/src/portable/workspace.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -308,9 +309,28 @@ export function collectionPackage(dir, output) {
             throw new Error(`Missing required shader directory: ${shaderDir}`)
         }
     }
-    def.defaultProgram = defaultProgram
-        .replace(/^search [^\n]+/, line => line.replace(new RegExp('\\b' + namespace + '\\b'), 'user'))
-        .replace(func + '(', portableFunc + '(')
+    // Replace only the namespace in search and complete call names. Token
+    // offsets leave comments, string arguments and other identifiers intact.
+    const tokens = lex(defaultProgram).filter(token => token.type !== 'COMMENT')
+    let searching = false
+    let cursor = 0
+    let rewritten = ''
+    for (const [i, token] of tokens.entries()) {
+        if (token.type === 'SEARCH') {
+            searching = true
+            continue
+        }
+        if (searching && token.type === 'COMMA') continue
+        const inSearch = searching
+        searching = searching && tokens[i + 1]?.type === 'COMMA'
+        if (token.type !== 'IDENT') continue
+        const replaceNamespace = inSearch && token.lexeme === namespace
+        const replaceCall = token.lexeme === func && tokens[i + 1]?.type === 'LPAREN'
+        if (!replaceNamespace && !replaceCall) continue
+        rewritten += defaultProgram.slice(cursor, token.position.start) + (replaceNamespace ? 'user' : portableFunc)
+        cursor = token.position.end
+    }
+    def.defaultProgram = rewritten + defaultProgram.slice(cursor)
     if (ownProp(def, 'feature') === 'effects.spatialCamera') delete def.feature
     delete def.paramAliases
     def.namespace = 'user'
