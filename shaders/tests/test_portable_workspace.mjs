@@ -28,14 +28,16 @@ const withImages = (bytes = image) => {
     return workspace;
 };
 
-test('gradient sweep uses the saved workspace vertical convention on both backends', () => {
-    const gradient = load().effects.find(effect => effect.id === 'gradient');
-    for (const file of ['wgsl/gradientSweep.wgsl', 'glsl/gradientSweep.glsl']) {
-        const projection = source => source.split('\n').find(line => line.includes(' uv = '))?.trim();
-        const actual = projection(legacy[file]);
-        assert.ok(actual);
-        assert.equal(actual, projection(gradient.files[file].data));
-    }
+test('gradient sweep keeps native fragment coordinates on both backends after save/reload', () => {
+    const workspace = load();
+    const files = exportEffect(workspace, 'gradient');
+    files['glsl/gradientSweep.glsl'].data = legacy['glsl/gradientSweep.glsl'];
+    files['wgsl/gradientSweep.wgsl'].data = legacy['wgsl/gradientSweep.wgsl'];
+    const updated = replaceEffect(workspace, 'gradient', files, { expectedRevision: workspace.revision });
+    const saved = exportEffect(parseWorkspace(serializeWorkspace(updated)), 'gradient');
+    assert.deepEqual(saved, files);
+    assert.match(saved['glsl/gradientSweep.glsl'].data, /vec2 uv = gl_FragCoord\.xy \/ resolution;/);
+    assert.match(saved['wgsl/gradientSweep.wgsl'].data, /let uv = position\.xy \/ resolution;/);
 });
 
 test('two chained effects and parameter values survive save/reload', () => {
