@@ -585,7 +585,10 @@ export function packagePortable(effectDir, outputPath) {
                 fs.rmSync(temp, { recursive: true, force: true })
             }
         } else {
-            archive = zipEntries(packageEntries(effectDir))
+            const previous = isRegularFile(outputPath)
+                ? path.relative(dir, fs.realpathSync(outputPath)).split(path.sep).join('/')
+                : null
+            archive = zipEntries(packageEntries(effectDir).filter(([name]) => name !== previous))
         }
     }
     const fd = fs.openSync(outputPath, 'w')

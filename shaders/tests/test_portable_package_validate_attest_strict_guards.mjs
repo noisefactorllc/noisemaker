@@ -134,6 +134,26 @@ test('attest-portable-catalog.mjs explicitly rejects NUL bytes in repoRoot', () 
     assert.throws(() => attestPortableCatalog('/tmp/repo\0bad'), /without NUL bytes/i)
 })
 
+test('packagePortable excludes its own previous archive and keeps other ZIP assets', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-portable-repeat-'))
+    try {
+        const dir = path.join(tmp, 'effect')
+        fs.cpSync(DEFAULT_PACKAGE, dir, { recursive: true })
+        const assets = path.join(dir, 'assets')
+        fs.mkdirSync(assets, { recursive: true })
+        const output = path.join(assets, 'effect.zip')
+        const asset = path.join(dir, 'effect.zip')
+        fs.writeFileSync(asset, zipEntries([['source.json', path.join(dir, 'definition.json')]]))
+        const expected = zipEntries(packageEntries(dir))
+        packagePortable(dir, output)
+        assert.ok(fs.readFileSync(output).equals(expected))
+        packagePortable(dir, path.relative(process.cwd(), output))
+        assert.ok(fs.readFileSync(output).equals(expected))
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+    }
+})
+
 test('collectionPackage exports the passes declared by a scenery effect and checks both languages', () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pkg-portable-scenery-'))
     try {
