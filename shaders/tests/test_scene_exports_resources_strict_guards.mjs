@@ -1,12 +1,49 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { compile } from '../src/lang/index.js'
+import { compileScene } from '../src/rendering/scene-compiler.js'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url))
 const EXPORTS_URL = pathToFileURL(path.join(TESTS_DIR, 'run_scene_composition_exports.mjs')).href
 const RESOURCES_URL = pathToFileURL(path.join(TESTS_DIR, 'run_scene_composition_resources.mjs')).href
+
+test('Phase 2 lifecycle uses the export scenes and refuses the edited call in each', async () => {
+    const { phaseTwoLifecycleCases } = await import(RESOURCES_URL)
+    const { FORWARD_MIRROR, PHASE_TWO_EXPORT } = await import(EXPORTS_URL)
+    const cases = phaseTwoLifecycleCases()
+    assert.deepEqual(cases.map(c => c.dsl), [PHASE_TWO_EXPORT, FORWARD_MIRROR])
+    for (const { dsl, refused, diagnostic } of cases) {
+        const program = compile(dsl)
+        assert.deepEqual(program.diagnostics, [])
+        assert.ok(compileScene(program).nodes.length)
+        assert.throws(() => compileScene(compile(refused)), error => error.message.includes(diagnostic))
+    }
+})
+
+test('cube references distinguish image filters from signals and earlier chains', async () => {
+    const { hasSceneFilter, PHASE_TWO_EXPORT } = await import(EXPORTS_URL)
+    assert.equal(hasSceneFilter(PHASE_TWO_EXPORT), false)
+    const source = PHASE_TWO_EXPORT.replace('search synth', 'search synth, filter')
+    assert.equal(hasSceneFilter(source.replace('scene(', 'gradient().smooth().write(o1)\nscene(')), false)
+    assert.equal(hasSceneFilter(source.replace('.write(o0)', '.smooth().write(o0)')), true)
+})
+
+test('forward mirror comparison requires both direct draws and rejects reflected changes', async () => {
+    const { checkForwardMirror } = await import(EXPORTS_URL)
+    const control = new Uint8Array(128 * 128 * 4)
+    const frame = control.slice()
+    assert.throws(() => checkForwardMirror(control, frame.subarray(4)), /full mirror frame/)
+    assert.throws(() => checkForwardMirror(control, frame), /alpha/)
+    frame[(18 * 128 + 32) * 4 + 1] = 200
+    assert.throws(() => checkForwardMirror(control, frame), /additive/)
+    frame[(18 * 128 + 96) * 4 + 1] = 200
+    assert.deepEqual(checkForwardMirror(control, frame), { mirrorMaxDelta: 0, alphaPixels: 1, additivePixels: 1 })
+    frame[(109 * 128 + 96) * 4 + 1] = 1
+    assert.throws(() => checkForwardMirror(control, frame), /mirror unchanged/)
+})
 
 test('run_scene_composition_exports imports cleanly and rejects NaN or short RGBA buffers in computeTiledDeltas and checkCubemapEdges', async () => {
     const probe = spawnSync(

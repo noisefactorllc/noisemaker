@@ -20,6 +20,23 @@ import {
     openCleanPage
 } from './scene-composition-harness.mjs'
 
+import { FORWARD_MIRROR, PHASE_TWO_EXPORT } from './run_scene_composition_exports.mjs'
+
+export function phaseTwoLifecycleCases() {
+    return [
+        {
+            dsl: PHASE_TWO_EXPORT,
+            refused: PHASE_TWO_EXPORT.replace('layout: "grid"', 'layout: "invalid"'),
+            diagnostic: 'Unknown scatter() layout'
+        },
+        {
+            dsl: FORWARD_MIRROR,
+            refused: FORWARD_MIRROR.replace('mode: "add"', 'mode: "invalid"'),
+            diagnostic: 'blend() mode must be'
+        }
+    ]
+}
+
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
 function isPlainObject(value) {
@@ -137,7 +154,9 @@ async function main() {
             dsls.push(await fs.readFile(path.join(FIXTURES_DIR, name), 'utf8'))
         }
 
-        const report = await page.evaluate(async ({ backend, cycles, dsls }) => {
+        const phaseTwo = phaseTwoLifecycleCases()
+        dsls.push(...phaseTwo.map(entry => entry.dsl))
+        const report = await page.evaluate(async ({ backend, cycles, dsls, phaseTwo }) => {
             const { CanvasRenderer } = await import('/shaders/src/renderer/canvas.js')
             const { extractEffectNamesFromDsl } = await import('/demo/shaders/lib/demo-ui.js')
             const { mat4 } = await import('/shaders/src/scene/math.js')
@@ -221,6 +240,20 @@ async function main() {
                 }
             }
 
+            const checkRefusal = async (source, diagnostic, time) => {
+                const previous = renderer.sceneTree
+                const before = JSON.stringify(countResources())
+                let error
+                try {
+                    await renderer.compile(source)
+                } catch (cause) { error = cause }
+                if (!error?.message.includes(diagnostic) || !previous || renderer.sceneTree !== previous ||
+                    JSON.stringify(countResources()) !== before) {
+                    throw new Error('Expected refusal (' + diagnostic + ') with the active scene and resources intact: ' + error)
+                }
+                await renderer.render(time)
+            }
+
             // Warm one pass over every fixture shape and record each fixture's
             // exact steady-state resource footprint (different fixtures have
             // different 2D/3D pre-scene pass counts that swapGraph allocates
@@ -249,17 +282,7 @@ async function main() {
                 instanceGeometry(renderer)
                 await renderer.render(0)
                 if (dsl.includes('replicate(copies: 16385,')) {
-                    const previous = renderer.sceneTree
-                    const before = JSON.stringify(countResources())
-                    let error
-                    try {
-                        await renderer.compile(dsl.replace('copies: 16385', 'copies: 65536'))
-                    } catch (cause) { error = cause }
-                    if (!error?.message.includes('65535') || renderer.sceneTree !== previous ||
-                        JSON.stringify(countResources()) !== before) {
-                        throw new Error('Rejected replicate count damaged the active scene or its resources: ' + error)
-                    }
-                    await renderer.render(0)
+                    await checkRefusal(dsl.replace('copies: 16385', 'copies: 65536'), '65535', 0)
                 }
                 renderer.sceneRenderer?.dispose?.()
                 renderer._sceneRenderer = null
@@ -280,7 +303,10 @@ async function main() {
                 if (tmpl) {
                     tmpl.instances = makeInstances(instanceCounts[i % instanceCounts.length])
                 }
-                await renderer.render((i % 10) / 10)
+                const time = (i % 10) / 10
+                await renderer.render(time)
+                const candidate = phaseTwo.find(entry => entry.dsl === dsls[idx])
+                if (candidate) await checkRefusal(candidate.refused, candidate.diagnostic, time)
                 renderer.sceneRenderer.dispose()
                 renderer._sceneRenderer = null
                 const live = countResources()
@@ -297,7 +323,7 @@ async function main() {
             await renderer.dispose()
             const afterDispose = countResources()
             return { realizedBackend, cycles, gpuErrors, baseline, midpoint, afterCycles, afterDispose }
-        }, { backend: args.backend, cycles: args.cycles, dsls })
+        }, { backend: args.backend, cycles: args.cycles, dsls, phaseTwo })
 
         assert.equal(report.realizedBackend, args.backend)
         assert.deepEqual(report.gpuErrors, [], `GPU errors: ${JSON.stringify(report.gpuErrors)}`)
