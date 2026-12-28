@@ -2144,6 +2144,27 @@ async function exportCubemap(renderer, backend, tree, inspect, clock = { elapsed
   }
 }
 
+{
+  const renderer = new SceneRenderer(stubBackend(), null)
+  await renderer.initialize(64, 64)
+  const reflectionProbe = [0, 1, 2]
+  delete reflectionProbe[1]
+  Object.setPrototypeOf(reflectionProbe, Object.assign(Object.create(Array.prototype), { 1: 1 }))
+  assert.strictEqual(renderer._prepareReflectionProbe({ reflectionProbe }), false)
+  assert.strictEqual(renderer._prepareReflectionProbe({ reflectionProbe: new Array(3) }), false)
+  assert.strictEqual(renderer._prepareReflectionProbe({ reflectionProbe: [0, 1, 2] }), true)
+  const context = renderer.viewContext.latch(320, 240, null)
+  const before = [...context.position]
+  const tree = cubeExportTree()
+  await exportCubemap(renderer, renderer.backend, tree, () => {
+    assert.strictEqual(renderer.viewContext, context)
+    assert.strictEqual(context.width, 320)
+    assert.strictEqual(context.height, 240)
+    assert.deepStrictEqual(context.position, before)
+  })
+  renderer.dispose()
+}
+
 // A scene exports a cubemap the way the 2D path does: six faces in GL order,
 // each a square 90-degree view from the SCENE camera's position, each through
 // the full pass stack and presented tonemapped into the target.

@@ -349,7 +349,11 @@ const IS_PLANAR_REFLECTOR = node => Boolean(node && node.planarReflection)
 
 /** Whether the settings ask for a reflection probe, at a place and of a size that can be drawn. */
 function asksForProbe({ reflectionProbe: position, reflectionProbeSize }) {
-  return Array.isArray(position) && position.length === 3 && position.every(Number.isFinite) && Number.isFinite(reflectionProbeSize ?? 128)
+  if (!Array.isArray(position) || position.length !== 3 || !Number.isFinite(reflectionProbeSize ?? 128)) return false
+  for (let i = 0; i < 3; i++) {
+    if (!Object.hasOwn(position, i) || !Number.isFinite(position[i])) return false
+  }
+  return true
 }
 const HAS_INSTANCES = node => Boolean(node && Array.isArray(node.instances) && node.instances.length > 0)
 
@@ -859,8 +863,12 @@ export class SceneRenderer {
     // mirrored planar view, and the view-projection SSAO and SSR reconstruct
     // through — reads this camera, so this tiles all of them. The reflection
     // probe deliberately does NOT: see _renderReflectionProbe.
-    if (!this.viewContext.held) this.viewContext.latch(width, height, tileRegion, sceneTree.camera)
-    const view = this._frameView.copyFrom(this.viewContext)
+    const view = this._frameView
+    // A cube face already latched its own view before aiming the export camera.
+    if (cameraOverride !== this._cubeExportCamera) {
+      if (!this.viewContext.held) this.viewContext.latch(width, height, tileRegion, sceneTree.camera)
+      view.copyFrom(this.viewContext)
+    }
     if (cameraOverride) cameraOverride.tile = resolveTile(tileRegion, width, height)
     else this._mainView.readFrom(view, sceneTree)
 
