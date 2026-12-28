@@ -119,7 +119,7 @@ function findWgslDirectiveInsertOffset(source) {
             if (ch === '/' && p + 1 < len) {
                 if (source[p + 1] === '/') {
                     p += 2
-                    while (p < len && source[p] !== '\n') {
+                    while (p < len && source[p] !== '\n' && source[p] !== '\r') {
                         p++
                     }
                     continue
@@ -166,7 +166,7 @@ function findWgslDirectiveInsertOffset(source) {
             if (ch === '/' && j + 1 < len) {
                 if (source[j + 1] === '/') {
                     j += 2
-                    while (j < len && source[j] !== '\n') {
+                    while (j < len && source[j] !== '\n' && source[j] !== '\r') {
                         j++
                     }
                     continue
@@ -207,7 +207,7 @@ function findWgslDirectiveInsertOffset(source) {
             }
             if (ch === '/' && lineEnd + 1 < len && source[lineEnd + 1] === '*') {
                 const after = skipWgslBlockComment(source, lineEnd)
-                if (after === -1 || source.slice(lineEnd, after).includes('\n')) {
+                if (after === -1 || /[\r\n]/.test(source.slice(lineEnd, after))) {
                     break
                 }
                 lineEnd = after
@@ -219,7 +219,7 @@ function findWgslDirectiveInsertOffset(source) {
         if (lineEnd < len && source[lineEnd] === '\r' && lineEnd + 1 < len && source[lineEnd + 1] === '\n') {
             lastDirectiveEnd = lineEnd + 2
             i = lastDirectiveEnd
-        } else if (lineEnd < len && source[lineEnd] === '\n') {
+        } else if (lineEnd < len && (source[lineEnd] === '\n' || source[lineEnd] === '\r')) {
             lastDirectiveEnd = lineEnd + 1
             i = lastDirectiveEnd
         } else {
@@ -342,9 +342,10 @@ const DEPTH_TEXTURE_CACHE_LIMIT = 4
  * literals and supports nested block comments, so a single lexical pass
  * preserves line structure and token boundaries safely.
  * @param {string} source
+ * @param {boolean} [keepAnnotations] Preserve component lists in line comments.
  * @returns {string}
  */
-function stripWgslComments(source) {
+function stripWgslComments(source, keepAnnotations = false) {
     if (!source) return ''
 
     const parts = []
@@ -361,7 +362,8 @@ function stripWgslComments(source) {
         let end = slash + 2
         if (marker === '/') {
             while (end < source.length && source[end] !== '\n' && source[end] !== '\r') end++
-            parts.push(' '.repeat(end - slash))
+            const annotation = keepAnnotations && /^\/\/[ \t]*\([\w, \t]+\)/.exec(source.slice(slash, end))
+            parts.push(annotation ? annotation[0].padEnd(end - slash) : ' '.repeat(end - slash))
         } else {
             let depth = 1
             while (depth > 0 && end < source.length) {
@@ -2834,7 +2836,11 @@ export class WebGPUBackend extends Backend {
 
         // Find struct definitions named Uniforms, Params, etc.
         const structRegex = /struct\s+(\w*(?:Params|Uniforms|Config|Settings))\s*\{([^}]+)\}/gi
-        const structMatch = structRegex.exec(cleanSource)
+        let structMatch
+        while ((structMatch = structRegex.exec(cleanSource)) !== null) {
+            const binding = new RegExp(`\\bvar\\s*<\\s*uniform\\s*>\\s+(\\w+)\\s*:\\s*${structMatch[1]}\\s*;`).exec(cleanSource)
+            if (binding && new RegExp(`\\b${binding[1]}\\s*\\.\\s*\\w+`).test(cleanSource)) break
+        }
 
         if (!structMatch) {
             return null
@@ -2852,7 +2858,7 @@ export class WebGPUBackend extends Backend {
         // contain parentheses (e.g. "// (metric was here — now a compile-time define)")
         // don't false-trigger the slot-based parser, which would mispack a struct of
         // plain named fields and leave the shader reading garbage uniforms.
-        if (/\/\/\s*\(\s*\w+(?:\s*,\s*\w+)+\s*\)/.test(rawBody)) {
+        if (/\/\/\s*\(\s*\w+(?:\s*,\s*\w+)+\s*\)/.test(stripWgslComments(rawBody, true))) {
             return null
         }
 
@@ -2860,18 +2866,6 @@ export class WebGPUBackend extends Backend {
         if (/\barray\s*</.test(cleanBody)) {
             return null
         }
-
-        // Check if this struct is used as a uniform binding with a simple variable name
-        // Pattern: var<uniform> u: Uniforms; or var<uniform> params: SomeParams;
-        const structName = structMatch[1]
-        const bindingRegex = new RegExp(`var<uniform>\\s+(\\w+)\\s*:\\s*${structName}\\s*;`)
-        const bindingMatch = bindingRegex.exec(cleanSource)
-
-        if (!bindingMatch) {
-            return null
-        }
-
-        const uniformVarName = bindingMatch[1]
 
         // Parse fields with WGSL type syntax
         // Handles: fieldName: f32, fieldName: vec2f, fieldName: vec3<f32>,
@@ -2912,13 +2906,6 @@ export class WebGPUBackend extends Backend {
 
         // WGSL struct size must be multiple of largest member alignment
         const structSize = Math.ceil(offset / maxAlign) * maxAlign
-
-        // Verify that the struct variable is used in shader code
-        // Check for patterns like: u.fieldName
-        const usageRegex = new RegExp(`${uniformVarName}\\.(\\w+)`)
-        if (!usageRegex.test(cleanSource)) {
-            return null
-        }
 
         // Return layout with structSize metadata
         if (layout.length > 0) {
@@ -2974,6 +2961,7 @@ export class WebGPUBackend extends Backend {
      * @returns {Array<{name: string, slot: number, components: string}>|null}
      */
     parseNamedStructLayout(source) {
+        source = stripWgslComments(source, true)
         const layout = []
         const componentNames = ['x', 'y', 'z', 'w']
 
@@ -2988,7 +2976,7 @@ export class WebGPUBackend extends Backend {
             // Parse each field in the struct
             // Pattern: fieldName : type, // (name1, name2, name3, name4)
             // Also handles fields without comments
-            const fieldRegex = /(\w+)\s*:\s*(vec[234]<f32>|f32|i32|u32|array<[^>]+>)[^,;\n]*(?:,|;)?\s*(?:\/\/\s*\(([^)]+)\))?/gi
+            const fieldRegex = /(\w+)\s*:\s*(vec[234](?:[fiu]|<\s*[fiu]32\s*>)|f32|i32|u32|array<[^>]+>)[^,;\r\n]*(?:,|;)?[ \t]*(?:\/\/[ \t]*\(([^)]+)\))?/gi
 
             let fieldMatch
             while ((fieldMatch = fieldRegex.exec(structBody)) !== null) {
@@ -3056,6 +3044,7 @@ export class WebGPUBackend extends Backend {
      * @returns {Array<{name: string, slot: number, components: string}>|null}
      */
     parseParamsAccessLayout(source) {
+        source = this.stripWGSLComments(source)
         const layout = []
         const fieldSlots = new Map() // Map field name to slot index
 
@@ -3068,7 +3057,7 @@ export class WebGPUBackend extends Backend {
         }
 
         const structBody = structMatch[1]
-        const fieldOrderRegex = /(\w+)\s*:\s*(?:vec[234]<f32>|f32|i32|u32|array<[^>]+>)/gi
+        const fieldOrderRegex = /(\w+)\s*:\s*(?:vec[234](?:[fiu]|<\s*[fiu]32\s*>)|f32|i32|u32|array<[^>]+>)/gi
 
         let slot = 0
         let fieldMatch
@@ -3079,7 +3068,7 @@ export class WebGPUBackend extends Backend {
 
         // Now parse access patterns: let varName = params.fieldName.component;
         // or: varName = params.fieldName.component;
-        const accessRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^=\n]+)?\s*=\s*(?:i32\s*\(\s*)?params\.(\w+)\.([xyzw]+)/g
+        const accessRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^={};\r\n]+)?\s*=\s*(?:i32\s*\(\s*)?params\.(\w+)\.([xyzw]+)/g
 
         let accessMatch
         while ((accessMatch = accessRegex.exec(source)) !== null) {
@@ -3118,22 +3107,23 @@ export class WebGPUBackend extends Backend {
         const bindings = []
         const sourceNoComments = this.stripWGSLComments(source)
 
-        // Match @group(N) @binding(M) var<...> name or @group(N) @binding(M) var name
+        // The group and binding attributes can appear in either order.
         // Patterns:
         // @group(0) @binding(0) var<uniform> name: type;
         // @group(0) @binding(0) var name: texture_2d<f32>;
         // @group(0) @binding(0) var name: sampler;
         // @group(0) @binding(0) var name: texture_storage_2d<rgba16float, write>;
-        const bindingRegex = /@group\s*\(\s*(\d+)\s*\)\s*@binding\s*\(\s*(\d+)\s*\)\s*var(?:<([^>]+)>)?\s+(\w+)\s*:\s*([^;]+)/g
+        const bindingRegex = /@(group|binding)\s*\(\s*(\d+)\s*\)\s*@(group|binding)\s*\(\s*(\d+)\s*\)\s*var(?:<([^>]+)>)?\s+(\w+)\s*:\s*([^;]+)/g
 
         let match
         while ((match = bindingRegex.exec(sourceNoComments)) !== null) {
-            const group = Number(match[1])
-            const binding = Number(match[2])
+            if (match[1] === match[3]) continue
+            const group = Number(match[1] === 'group' ? match[2] : match[4])
+            const binding = Number(match[1] === 'binding' ? match[2] : match[4])
             if (!Number.isSafeInteger(group) || !Number.isSafeInteger(binding)) continue
-            const storage = match[3] || '' // e.g., 'uniform', 'storage, read_write'
-            const name = match[4]
-            const typeDecl = match[5].trim()
+            const storage = match[5] || '' // e.g., 'uniform', 'storage, read_write'
+            const name = match[6]
+            const typeDecl = match[7].trim()
 
             // Determine binding type
             let bindingType = 'unknown'
@@ -3262,7 +3252,7 @@ export class WebGPUBackend extends Backend {
 
         const prefix = source.slice(0, insertAt)
         const suffix = source.slice(insertAt)
-        const sep = prefix.endsWith('\n') ? '' : '\n'
+        const sep = /[\r\n]$/.test(prefix) ? '' : '\n'
         return prefix + sep + injected + suffix
     }
 

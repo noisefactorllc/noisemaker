@@ -732,6 +732,27 @@ test('WebGPUBackend.injectDefines places injected consts after leading WGSL glob
     assert.ok(noDirectives.startsWith('const MODE: i32 = 1;\n@diagnostic('))
 })
 
+test('WebGL2Backend.injectDefines preserves the body and a single version across bare CR', () => {
+    const gl2 = Object.create(WebGL2Backend.prototype)
+    for (const banner of ['', '// header\r']) {
+        const result = gl2.injectDefines(banner + '#version 300 es\rvoid main() {}', { MODE: 2 })
+        assert.equal(result.match(/#version/g)?.length, 1)
+        assert.ok(result.endsWith(banner + '\rvoid main() {}'))
+    }
+})
+
+test('WebGPUBackend.injectDefines recognizes bare CR before, inside and between directives', () => {
+    const gpu = Object.create(WebGPUBackend.prototype)
+    for (const prefix of [
+        '// header\renable f16;\r',
+        'enable // comment\rf16;\r',
+        'enable f16;\r// header\rdiagnostic(off, derivative_uniformity); // keep\r'
+    ]) {
+        const result = gpu.injectDefines(prefix + 'fn main() {}', { MODE: 2 })
+        assert.equal(result, prefix + 'const MODE: i32 = 2;\nfn main() {}')
+    }
+})
+
 test('injectDefines rejects invalid keys, non-finite numbers, out-of-range i32, newlines, and non-primitive values with ShaderDiagnostic', () => {
     const gl2 = Object.create(WebGL2Backend.prototype)
     const gpu = Object.create(WebGPUBackend.prototype)

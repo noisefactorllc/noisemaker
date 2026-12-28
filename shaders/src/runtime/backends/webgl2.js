@@ -99,7 +99,7 @@ function stripGlslVersionDirective(source) {
     while (i < len) {
         const ch = source[i]
 
-        if (ch === '\n') {
+        if (ch === '\n' || ch === '\r') {
             i++
             lineStart = true
             onlyWsOnLine = true
@@ -107,7 +107,7 @@ function stripGlslVersionDirective(source) {
             continue
         }
 
-        if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\f' || ch === '\v') {
+        if (ch === ' ' || ch === '\t' || ch === '\f' || ch === '\v') {
             i++
             continue
         }
@@ -116,7 +116,7 @@ function stripGlslVersionDirective(source) {
             const next = source[i + 1]
             if (next === '/') {
                 i += 2
-                while (i < len && source[i] !== '\n') {
+                while (i < len && source[i] !== '\n' && source[i] !== '\r') {
                     i++
                 }
                 onlyWsOnLine = false
@@ -167,10 +167,10 @@ function stripGlslVersionDirective(source) {
                 let directiveEnd = k
                 while (k < len) {
                     const c = source[k]
-                    if (c === '\n' || (c === '\r' && k + 1 < len && source[k + 1] === '\n')) {
+                    if (c === '\n' || c === '\r') {
                         break
                     }
-                    if (c === ' ' || c === '\t' || c === '\f' || c === '\v' || c === '\r') {
+                    if (c === ' ' || c === '\t' || c === '\f' || c === '\v') {
                         k++
                         continue
                     }
@@ -179,7 +179,7 @@ function stripGlslVersionDirective(source) {
                     }
                     if (c === '/' && k + 1 < len && source[k + 1] === '*') {
                         const close = source.indexOf('*/', k + 2)
-                        if (close === -1 || source.slice(k + 2, close).includes('\n')) {
+                        if (close === -1 || /[\r\n]/.test(source.slice(k + 2, close))) {
                             break
                         }
                         k = close + 2

@@ -771,6 +771,67 @@ test('WebGPUBackend _layoutStructBody rejects prototype type names and packBindi
     }
 })
 
+test('packed layouts skip commented fields and preserve vector aliases and component annotations', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    for (const width of [2, 3, 4]) {
+        for (const suffix of ['f', 'i', 'u', '<f32>', '<i32>', '<u32>']) {
+            const type = `vec${width}${suffix}`
+            const source = `/* struct OldParams { dead: f32, } */
+struct Params {
+    // old: f32,
+    /* obsolete: vec4f, /* nested */ bogus: f32, */
+    pair: ${type}, // (width, height, _, _)
+    extra: f32,
+}
+@group(0) @binding(1) var<uniform> params: Params;
+fn f() { let value = params.pair.y; }`
+            const layout = backend.parsePackedUniformLayout(source)
+            if (layout?.length !== 3 || layout[0].name !== 'width' || layout[0].slot !== 0 ||
+                layout[1].name !== 'height' || layout[1].components !== 'y' ||
+                layout[2].name !== 'extra' || layout[2].slot !== 1) {
+                throw new Error(`${type} named layout: ${JSON.stringify(layout)}`)
+            }
+
+            const accesses = backend.parsePackedUniformLayout(`// struct OldParams { ignore: vec4f, }
+struct Params { pair: ${type}, /* ghost: vec4f, */ tail: vec4f, } fn f() { let first = params.pair.y;
+    // let stale = params.tail.z;
+    let second = params.tail.x;
+}`)
+            if (accesses?.length !== 2 || accesses[0].name !== 'first' || accesses[0].slot !== 0 ||
+                accesses[1].name !== 'second' || accesses[1].slot !== 1) {
+                throw new Error(`${type} access layout: ${JSON.stringify(accesses)}`)
+            }
+        }
+    }
+})
+
+test('packed byte layout follows the bound uniform after a helper struct', () => {
+    const backend = Object.create(WebGPUBackend.prototype)
+    const packed = backend.parsePackedUniformLayout(`
+struct HelperParams { placeholder: f32, }
+struct Uniforms { /* // (old, pad) */ x: f32, y: f32, }
+@group(0) @binding(0) var<uniform> u: Uniforms;
+fn f() { let value = u.y; }
+`)
+    if (packed?.type !== 'byte' || packed.layout.length !== 2 || packed.layout[1].offset !== 4 ||
+        packed.layout.structSize !== 8) {
+        throw new Error(`wrong bound layout: ${JSON.stringify(packed)}`)
+    }
+})
+
+test('binding and group attributes work in either order', () => {
+    const bindings = parseBindings(`
+@binding(7) /* slot */ @group(2) var samp: sampler;
+@group(2) @binding(3) var<uniform> params: Params;
+@binding(1) @binding(2) var<storage> incomplete: Data;
+fn f() { let value = textureSample(tex, samp, params.coords); }
+`)
+    if (bindings.length !== 2 || bindings[0].binding !== 3 || bindings[1].group !== 2 ||
+        bindings[1].binding !== 7 || bindings[1].name !== 'samp' || bindings[1].type !== 'sampler') {
+        throw new Error(`wrong attribute order: ${JSON.stringify(bindings)}`)
+    }
+})
+
 test('parseWgslStructByteLayout ignores line, block, and nested comments inside uniform structs', () => {
     const backend = Object.create(WebGPUBackend.prototype)
     const cases = [

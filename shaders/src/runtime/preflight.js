@@ -42,14 +42,14 @@ const GLSL_MAIN_SIGNATURE = /\bvoid\s+main\s*\(/
  * @param {string} text
  * @returns {string}
  */
-function stripShaderComments(text) {
+function stripShaderComments(text, nested = true) {
     let out = ''
     let blockDepth = 0
     for (let i = 0; i < text.length;) {
         const ch = text[i]
         const next = text[i + 1]
         if (blockDepth > 0) {
-            if (ch === '/' && next === '*') {
+            if (nested && ch === '/' && next === '*') {
                 out += '  '
                 blockDepth++
                 i += 2
@@ -77,6 +77,9 @@ function stripShaderComments(text) {
             i++
         }
     }
+    // A literal /* inside a GLSL block is ordinary text. Retry only if
+    // nesting left a block open, so balanced WGSL comments stay hidden.
+    if (nested && blockDepth > 0) return stripShaderComments(text, false)
     return out
 }
 

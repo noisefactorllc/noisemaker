@@ -392,6 +392,8 @@ await test('WGSL-only fragment buckets are webgpu-authorable and not webgl2-auth
 await test('spaced GLSL #version directives and comment-preceded #version are classified as GLSL', () => {
     const gpu = Object.create(WebGPUBackend.prototype)
     const glslSamples = [
+        '/* literal /* marker */ void main() {}',
+        '/* literal /* marker */\n#version 300 es\nout vec4 color;',
         '#  version 300 es\nvoid main() {}',
         '/* header */ # /* c */ version 300 es\nvoid main() {}',
         '// note: /* not a block comment\n#version 300 es\nvoid main() {}',
@@ -414,6 +416,7 @@ await test('spaced GLSL #version directives and comment-preceded #version are cl
 await test('#version inside WGSL comments does not mark WGSL source or fragment as GLSL', () => {
     const gpu = Object.create(WebGPUBackend.prototype)
     const wgslSamples = [
+        '/* outer /* inner */ void main() {} */\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
         '// migrated from #version 300 es\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
         '/* #version 300 es */\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
         '/* outer /* inner */ #version 300 es */\n@fragment fn main() -> @location(0) vec4f { return vec4f(1.0); }',
