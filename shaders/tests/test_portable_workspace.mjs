@@ -28,6 +28,16 @@ const withImages = (bytes = image) => {
     return workspace;
 };
 
+test('gradient sweep uses the saved workspace vertical convention on both backends', () => {
+    const gradient = load().effects.find(effect => effect.id === 'gradient');
+    for (const file of ['wgsl/gradientSweep.wgsl', 'glsl/gradientSweep.glsl']) {
+        const projection = source => source.split('\n').find(line => line.includes(' uv = '))?.trim();
+        const actual = projection(legacy[file]);
+        assert.ok(actual);
+        assert.equal(actual, projection(gradient.files[file].data));
+    }
+});
+
 test('two chained effects and parameter values survive save/reload', () => {
     const source = load();
     const restored = parseWorkspace(serializeWorkspace(source));
