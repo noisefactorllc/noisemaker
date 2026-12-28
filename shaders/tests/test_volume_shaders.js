@@ -835,13 +835,22 @@ function extractBody(src, signature) {
 
 // A parallel ray can start exactly on a wall. Keep both the slab intersection
 // and the next crossing finite without changing the shared cell centres.
-for (const [src, choose, vec] of [
-  [GLSL_FRAGMENTS.voxelTrace, 'mix', 'vec3'],
-  [WGSL_FRAGMENTS.voxelTrace, 'select', 'vec3<f32>']
+for (const [scene, fragments, choose, vec] of [
+  [glsl, GLSL_FRAGMENTS, 'mix', 'vec3'],
+  [wgsl, WGSL_FRAGMENTS, 'select', 'vec3<f32>']
 ]) {
-  assert.ok(src.includes(`invRd = 1.0 / ${choose}(${vec}(1.0), rd, marching);`))
-  assert.ok(src.includes(`${choose}(${vec}(-DDA_HUGE), min(t0, t1), marching);`))
-  assert.ok(src.includes(`${choose}(${vec}(DDA_HUGE), max(t0, t1), marching);`))
+  for (const src of [scene, fragments.voxelTrace, fragments.isosurfaceTrace]) {
+    const v = src === wgsl ? 'vec3f' : vec
+    assert.ok(src.includes('!any(marching)') && src.includes('abs(fixedAxes)'))
+    assert.ok(src.includes(`invRd = 1.0 / ${choose}(${v}(1.0), rd, marching);`))
+    assert.ok(src.includes(`${choose}(${v}(-DDA_HUGE), min(t0, t1), marching);`))
+    assert.ok(src.includes(`${choose}(${v}(DDA_HUGE), max(t0, t1), marching);`))
+  }
+  // The nudge into a grazing cell can already be beyond the exit plane.
+  const src = fragments.voxelTrace
+  assert.match(scene, /if \(t > tExit\) (?:\{ )?break;(?: \})?\s+if \(isCellSolid\(cell\)\)/)
+  assert.ok(src.indexOf('if (tStart > tExit)') >= 0 &&
+    src.indexOf('if (tStart > tExit)') < src.indexOf('if (isVoxelSolid(voxel))'))
   assert.ok(src.includes(`tMaxVec = ${choose}(${vec}(DDA_HUGE), (voxelBounds - ro) * invRd, marching);`))
   assert.ok(src.includes(`tDelta = ${choose}(${vec}(DDA_HUGE), abs(`))
 }

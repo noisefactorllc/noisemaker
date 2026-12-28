@@ -465,18 +465,8 @@ VoxelHit voxelTrace(vec3 ro, vec3 rd, vec3 invRd, vec3 tmin, float tEnter, float
 
   ivec3 step = ivec3(sign(rd));
   vec3 wall = vec3(cell + max(step, ivec3(0))) / n * 2.0 - 1.0;
-  // A ray with a zero component crosses no wall on that axis, and its raw
-  // distance there is unusable rather than merely large: (wall - ro) * (1/0) is
-  // +/-Inf, or NaN where the ray lies exactly on the wall (0 * Inf). NaN loses
-  // every comparison, so the walk below would select that axis, step nowhere,
-  // and never reach its exit test — a full VOXEL_MAX_STEPS of texelFetch for
-  // that fragment, reported as a miss. Exactly axis-aligned rays are not exotic
-  // here: a cubemap export of odd size has one at each face's exact centre.
-  //
-  // Parked at DDA_HUGE those axes lose every comparison instead, which is the
-  // right answer — a ray with no component on an axis never crosses a wall on
-  // it. mix() with a bvec selects rather than blends, so the Inf is discarded
-  // and never multiplied by zero.
+  // The slab test gives parallel axes a finite reciprocal. Park their next
+  // crossings at DDA_HUGE so the walk advances only along moving axes.
   bvec3 marching = greaterThan(abs(rd), vec3(DDA_EPSILON));
   vec3 tMax = mix(vec3(DDA_HUGE), (wall - ro) * invRd, marching);
   vec3 tDelta = mix(vec3(DDA_HUGE), abs(2.0 / n * invRd), marching);
@@ -488,6 +478,7 @@ VoxelHit voxelTrace(vec3 ro, vec3 rd, vec3 invRd, vec3 tmin, float tEnter, float
   else if (tmin.y > tmin.z) normal = vec3(0.0, -sign(rd.y), 0.0);
 
   for (int i = 0; i < VOXEL_MAX_STEPS; i++) {
+    if (t > tExit) break;
     if (isCellSolid(cell)) {
       result.hit = true;
       result.t = t;
@@ -514,7 +505,6 @@ VoxelHit voxelTrace(vec3 ro, vec3 rd, vec3 invRd, vec3 tmin, float tEnter, float
       cell.z += step.z;
       normal = vec3(0.0, 0.0, -float(step.z));
     }
-    if (t > tExit) break;
     if (cell.x < 0 || cell.y < 0 || cell.z < 0 ||
         cell.x >= u_volumeSize || cell.y >= u_volumeSize || cell.z >= u_volumeSize) break;
   }
@@ -540,14 +530,17 @@ void main() {
   vec3 rd = normalize((u_invModelMatrix * vec4(rdWorld, 0.0)).xyz);
 
   // Slab test against the local [-1,1] box.
-  vec3 invRd = 1.0 / rd;
+  bvec3 marching = greaterThan(abs(rd), vec3(DDA_EPSILON));
+  vec3 fixedAxes = mix(ro, vec3(0.0), marching);
+  bool missesSlab = !any(marching) || any(greaterThan(abs(fixedAxes), vec3(1.0)));
+  vec3 invRd = 1.0 / mix(vec3(1.0), rd, marching);
   vec3 t0 = (-1.0 - ro) * invRd;
   vec3 t1 = (1.0 - ro) * invRd;
-  vec3 tmin = min(t0, t1);
-  vec3 tmax = max(t0, t1);
+  vec3 tmin = mix(vec3(-DDA_HUGE), min(t0, t1), marching);
+  vec3 tmax = mix(vec3(DDA_HUGE), max(t0, t1), marching);
   float tEnter = max(max(tmin.x, tmin.y), tmin.z);
   float tExit = min(min(tmax.x, tmax.y), tmax.z);
-  if (tEnter > tExit || tExit < 0.0) discard;
+  if (missesSlab || tEnter > tExit || tExit < 0.0) discard;
 
   // Clamping to 0 is what makes the camera-inside-the-box case work.
   float tStart = max(tEnter, 0.0);
@@ -789,18 +782,8 @@ fn voxelTrace(ro: vec3f, rd: vec3f, invRd: vec3f, tmin: vec3f, tEnter: f32, tExi
 
   let step = vec3i(sign(rd));
   let wall = vec3f(cell + max(step, vec3i(0))) / n * 2.0 - 1.0;
-  // A ray with a zero component crosses no wall on that axis, and its raw
-  // distance there is unusable rather than merely large: (wall - ro) * (1/0) is
-  // +/-Inf, or NaN where the ray lies exactly on the wall (0 * Inf). NaN loses
-  // every comparison, so the walk below would select that axis, step nowhere,
-  // and never reach its exit test — a full VOXEL_MAX_STEPS of textureLoad for
-  // that fragment, reported as a miss. Exactly axis-aligned rays are not exotic
-  // here: a cubemap export of odd size has one at each face's exact centre.
-  //
-  // Parked at DDA_HUGE those axes lose every comparison instead, which is the
-  // right answer — a ray with no component on an axis never crosses a wall on
-  // it. select() picks componentwise, so the Inf is discarded and never
-  // multiplied by zero.
+  // The slab test gives parallel axes a finite reciprocal. Park their next
+  // crossings at DDA_HUGE so the walk advances only along moving axes.
   let marching = abs(rd) > vec3f(DDA_EPSILON);
   var tMax = select(vec3f(DDA_HUGE), (wall - ro) * invRd, marching);
   let tDelta = select(vec3f(DDA_HUGE), abs(2.0 / n * invRd), marching);
@@ -815,6 +798,7 @@ fn voxelTrace(ro: vec3f, rd: vec3f, invRd: vec3f, tmin: vec3f, tEnter: f32, tExi
   }
 
   for (var i = 0; i < VOXEL_MAX_STEPS; i = i + 1) {
+    if (t > tExit) { break; }
     if (isCellSolid(cell)) {
       result.hit = true;
       result.t = t;
@@ -841,7 +825,6 @@ fn voxelTrace(ro: vec3f, rd: vec3f, invRd: vec3f, tmin: vec3f, tEnter: f32, tExi
       cell.z = cell.z + step.z;
       normal = vec3f(0.0, 0.0, -f32(step.z));
     }
-    if (t > tExit) { break; }
     if (cell.x < 0 || cell.y < 0 || cell.z < 0 ||
         cell.x >= u.u_volumeSize || cell.y >= u.u_volumeSize || cell.z >= u.u_volumeSize) { break; }
   }
@@ -872,14 +855,17 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> GBuffer
   let rd = normalize((u.u_invModelMatrix * vec4f(rdWorld, 0.0)).xyz);
 
   // Slab test against the local [-1,1] box.
-  let invRd = 1.0 / rd;
+  let marching = abs(rd) > vec3f(DDA_EPSILON);
+  let fixedAxes = select(ro, vec3f(0.0), marching);
+  let missesSlab = !any(marching) || any(abs(fixedAxes) > vec3f(1.0));
+  let invRd = 1.0 / select(vec3f(1.0), rd, marching);
   let t0 = (-1.0 - ro) * invRd;
   let t1 = (1.0 - ro) * invRd;
-  let tmin = min(t0, t1);
-  let tmax = max(t0, t1);
+  let tmin = select(vec3f(-DDA_HUGE), min(t0, t1), marching);
+  let tmax = select(vec3f(DDA_HUGE), max(t0, t1), marching);
   let tEnter = max(max(tmin.x, tmin.y), tmin.z);
   let tExit = min(min(tmax.x, tmax.y), tmax.z);
-  if (tEnter > tExit || tExit < 0.0) {
+  if (missesSlab || tEnter > tExit || tExit < 0.0) {
     discard;
     return output;
   }
