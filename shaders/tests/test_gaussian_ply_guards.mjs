@@ -6,6 +6,7 @@ import {
     GaussianPlyError,
     computeGaussianStorageDimensions,
     createGaussianPointResource,
+    decodeGaussianPly,
     encodeGaussianPly,
     exportGaussianSourcePackage,
     generateProceduralGaussians,
@@ -67,6 +68,29 @@ test('normalizeGaussianRawVertex and encodeGaussianPly reject non-object records
     expectPlyError(() => encodeGaussianPly([{ ...valid, x: Symbol('x') }]), 'invalid-input')
     expectPlyError(() => encodeGaussianPly([{ ...valid, x: '0' }]), 'invalid-input')
     expectPlyError(() => encodeGaussianPly([{ ...valid, x: 1n }]), 'invalid-input')
+})
+
+test('Gaussian PLY encoding rejects values outside finite float32 before writing a file', () => {
+    const valid = makeValidRawVertex()
+    const propertyOrder = Object.keys(valid).reverse()
+    for (const prop of propertyOrder) {
+        for (const value of [1e39, -1e39, NaN, Infinity, -Infinity]) {
+            expectPlyError(() => encodeGaussianPly([valid, { ...valid, [prop]: value }], { propertyOrder }), 'non-finite-value')
+        }
+    }
+
+    const max = 3.4028234663852886e38
+    const bytes = encodeGaussianPly([{ ...valid, x: max, y: -max }], { propertyOrder })
+    assert.deepEqual(decodeGaussianPly(bytes).points[0].center, [max, -max, -2])
+})
+
+test('Gaussian PLY decoding rejects non-finite floats in external data', () => {
+    const bytes = encodeGaussianPly([makeValidRawVertex()])
+    const { headerBytes } = decodeGaussianPly(bytes)
+    for (const value of [NaN, Infinity, -Infinity]) {
+        new DataView(bytes.buffer, bytes.byteOffset).setFloat32(headerBytes, value, true)
+        expectPlyError(() => decodeGaussianPly(bytes), 'non-finite-value')
+    }
 })
 
 test('generateProceduralGaussians and computeGaussianStorageDimensions reject non-iterable or falsy vector options and unsafe dimension counts/products', () => {

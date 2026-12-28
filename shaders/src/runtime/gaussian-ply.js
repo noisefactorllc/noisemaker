@@ -193,6 +193,17 @@ function assertValidProfile(profile) {
     }
 }
 
+function finiteVertexFloat(value, prop, index) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new GaussianPlyError('non-finite-value', `vertex ${index} property '${prop}' is non-finite`)
+    }
+    const narrowed = Math.fround(value)
+    if (!Number.isFinite(narrowed)) {
+        throw new GaussianPlyError('non-finite-value', `vertex ${index} property '${prop}' overflows float32`)
+    }
+    return narrowed
+}
+
 /**
  * Normalize one validated raw 14-float DC-only Gaussian record into local-axis
  * storage fields (`center`, `scale`, `rotation` XYZW, straight linear `color`
@@ -221,14 +232,7 @@ export function normalizeGaussianRawVertex(raw, objectId = 0, birthId = 0) {
             throw new GaussianPlyError('missing-property', `vertex ${birthId} is missing own property '${prop}'`)
         }
         const value = raw[prop]
-        if (typeof value !== 'number' || !Number.isFinite(value)) {
-            throw new GaussianPlyError('non-finite-value', `vertex ${birthId} property '${prop}' is non-finite`)
-        }
-        const narrowed = Math.fround(value)
-        if (!Number.isFinite(narrowed)) {
-            throw new GaussianPlyError('non-finite-value', `vertex ${birthId} property '${prop}' overflows float32`)
-        }
-        f32[i] = narrowed
+        f32[i] = finiteVertexFloat(value, prop, birthId)
     }
 
     const [x, y, z, fdc0, fdc1, fdc2, opacityLogit, s0, s1, s2, r0, r1, r2, r3] = f32
@@ -539,7 +543,7 @@ export function encodeGaussianPly(rawVertices, options = {}) {
             if (typeof value !== 'number') {
                 throw new GaussianPlyError('invalid-input', `raw vertex ${i} property '${prop}' must be a number, got ${describeValue(value)}`)
             }
-            view.setFloat32(base + j * 4, value, true)
+            view.setFloat32(base + j * 4, finiteVertexFloat(value, prop, i), true)
         }
     }
     return out
