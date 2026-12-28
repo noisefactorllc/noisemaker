@@ -141,3 +141,36 @@ test('runtime/tiling.js evaluateSamplingRadius ignores array paramValues records
     assert.equal(evaluateSamplingRadius({ param: 'radius' }, arrayParams, { renderScale: 1, globals }), 4)
     assert.equal(evaluateSamplingRadius({ param: 'radius' }, { radius: 99 }, { renderScale: 1, globals }), 99)
 })
+
+test('sampling radius ignores inherited and array-backed global defaults', () => {
+    const spec = { param: 'radius' }
+    for (const radius of [Object.create({ default: 9 }), Object.assign([], { default: 9 })]) {
+        const globals = { radius }
+        assert.equal(evaluateSamplingRadius(spec, {}, { globals }), 0)
+        assert.equal(evaluateSamplingRadius(spec, { radius: NaN }, { globals }), 0)
+    }
+})
+
+test('sampling radius uses only the declared choices and bounds of a global', () => {
+    const spec = { param: 'radius' }
+    const radius = Object.assign(Object.create({ choices: { small: 1 }, max: 5 }), {
+        type: 'float', default: 12, min: 0,
+    })
+    const opts = { globals: { radius } }
+    assert.equal(evaluateSamplingRadius(spec, { radius: 'small' }, opts), 12)
+    const automated = { radius: { type: 'Oscillator', min: 0, max: 0.75 } }
+    assert.equal(evaluateSamplingRadius(spec, automated, opts), 75)
+    radius.max = 20
+    assert.equal(evaluateSamplingRadius(spec, automated, opts), 15)
+    radius.choices = { small: 3 }
+    assert.equal(evaluateSamplingRadius(spec, { radius: 'small' }, opts), 3)
+})
+
+test('sampling radius uses own variable bounds when a global inherits a larger maximum', () => {
+    const radius = Object.assign(Object.create({ max: 48 }), { default: 16 })
+    const opts = { globals: { radius } }
+    const params = { radius: { kind: 'var' } }
+    assert.equal(evaluateSamplingRadius({ param: 'radius' }, params, opts), 16)
+    radius.max = 32
+    assert.equal(evaluateSamplingRadius({ param: 'radius' }, params, opts), 32)
+})

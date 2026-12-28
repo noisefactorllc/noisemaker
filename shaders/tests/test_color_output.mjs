@@ -4,11 +4,28 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
     COLOR_OUTPUTS, DISPLAY_P3, SRGB, configureWebGL2Canvas, configureWebGL2ColorOutput,
-    configureWebGPUCanvas, configureWebGPUColorOutput, displaySupportsP3, refuseScreenOutput,
+    configureWebGPUCanvas, configureWebGPUColorOutput, displaySupportsP3, gamutQuery, refuseScreenOutput,
     resolveColorOutput, restoreWebGL2Canvas, webgpuConfiguredColorSpace,
 } from '../src/runtime/color-output.js'
 
 const display = matches => ({ matchMedia: query => ({ media: query, matches: query === '(color-gamut: p3)' && matches }) })
+
+const deniedDisplay = { get matchMedia() { throw new Error('display unavailable') } }
+
+test('display support falls back when reading matchMedia is denied', () => {
+    assert.equal(displaySupportsP3(deniedDisplay), false)
+    assert.equal(resolveColorOutput({ requested: DISPLAY_P3, env: deniedDisplay }), SRGB)
+})
+
+test('gamut observation falls back when reading matchMedia is denied', () => {
+    assert.equal(gamutQuery(deniedDisplay), null)
+    assert.equal(gamutQuery(display(true)).matches, true)
+})
+
+test('WebGPU color readback falls back when accessing getConfiguration throws', () => {
+    const lost = { get getConfiguration() { throw new Error('lost context') } }
+    assert.equal(webgpuConfiguredColorSpace(lost), SRGB)
+})
 
 // A WebGPU context that keeps the members it knows and drops the others, as WebIDL does.
 function webgpuContext({ knowsColorSpace = true, acceptsP3 = true, hasGetConfiguration = true } = {}) {

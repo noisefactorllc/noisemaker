@@ -121,36 +121,38 @@ function resolveAutomationNormalizedBounds(desc, depth = 0, seen = new Set()) {
 
 function resolveParamBounds(paramName, paramValues, globals) {
     if (typeof paramName !== 'string') return [0, 0]
-    const spec = isRecord(globals) && Object.hasOwn(globals, paramName) ? globals[paramName] : null
+    const spec = ownProp(globals, paramName)
     const raw = isRecord(paramValues) && Object.hasOwn(paramValues, paramName)
         ? paramValues[paramName]
-        : spec?.default
+        : ownProp(spec, 'default')
 
     if (typeof raw === 'number' && Number.isFinite(raw)) {
         return [raw, raw]
     }
     if (typeof raw === 'string') {
-        if (isRecord(spec?.choices) && Object.hasOwn(spec.choices, raw) && isFiniteNumber(spec.choices[raw])) {
-            return [spec.choices[raw], spec.choices[raw]]
-        }
+        const choice = ownProp(ownProp(spec, 'choices'), raw)
+        if (isFiniteNumber(choice)) return [choice, choice]
         const enumVal = resolveEnum(raw)
         if (isFiniteNumber(enumVal)) return [enumVal, enumVal]
     }
     if (isRecord(raw)) {
         if (isAutomationDescriptor(raw)) {
             const [nLo, nHi] = resolveAutomationNormalizedBounds(raw)
-            const hasExplicitBounds = isFiniteNumber(spec?.min) && isFiniteNumber(spec?.max)
-            const isNumericRange = (spec?.type === 'float' || spec?.type === 'int') && !spec?.choices
+            const min = ownProp(spec, 'min')
+            const max = ownProp(spec, 'max')
+            const type = ownProp(spec, 'type')
+            const hasExplicitBounds = isFiniteNumber(min) && isFiniteNumber(max)
+            const isNumericRange = (type === 'float' || type === 'int') && !ownProp(spec, 'choices')
             if (hasExplicitBounds || isNumericRange) {
-                const rangeMin = isFiniteNumber(spec?.min) ? spec.min : 0
-                const rangeMax = isFiniteNumber(spec?.max) ? spec.max : 100
+                const rangeMin = isFiniteNumber(min) ? min : 0
+                const rangeMax = isFiniteNumber(max) ? max : 100
                 const lerp = (t) => {
                     const direct = rangeMin + t * (rangeMax - rangeMin)
                     return Number.isFinite(direct) ? direct : rangeMin * (1 - t) + rangeMax * t
                 }
                 let vLo = lerp(nLo)
                 let vHi = lerp(nHi)
-                if (spec?.type === 'int') {
+                if (type === 'int') {
                     const specLo = Math.min(rangeMin, rangeMax)
                     const specHi = Math.max(rangeMin, rangeMax)
                     vLo = Math.min(specHi, Math.max(specLo, Math.round(vLo)))
@@ -158,7 +160,7 @@ function resolveParamBounds(paramName, paramValues, globals) {
                 }
                 return [Math.min(vLo, vHi), Math.max(vLo, vHi)]
             }
-            if (spec?.type === 'int') {
+            if (type === 'int') {
                 const rLo = Math.round(nLo)
                 const rHi = Math.round(nHi)
                 return [Math.min(rLo, rHi), Math.max(rLo, rHi)]
@@ -172,12 +174,16 @@ function resolveParamBounds(paramName, paramValues, globals) {
         const ownType = Object.hasOwn(raw, 'type') ? raw.type : undefined
         const ownKind = Object.hasOwn(raw, 'kind') ? raw.kind : undefined
         if (ownType === 'OscConfig' || ownType === 'MidiConfig' || ownType === 'AudioConfig' || ownKind === 'var') {
-            const min = isFiniteNumber(spec?.min) ? spec.min : (isFiniteNumber(spec?.default) ? spec.default : 0)
-            const max = isFiniteNumber(spec?.max) ? spec.max : min
+            const lower = ownProp(spec, 'min')
+            const upper = ownProp(spec, 'max')
+            const fallback = ownProp(spec, 'default')
+            const min = isFiniteNumber(lower) ? lower : (isFiniteNumber(fallback) ? fallback : 0)
+            const max = isFiniteNumber(upper) ? upper : min
             return [Math.min(min, max), Math.max(min, max)]
         }
     }
-    if (isFiniteNumber(spec?.default)) return [spec.default, spec.default]
+    const fallback = ownProp(spec, 'default')
+    if (isFiniteNumber(fallback)) return [fallback, fallback]
     return [0, 0]
 }
 

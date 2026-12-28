@@ -29,9 +29,8 @@ export const COLOR_OUTPUTS = Object.freeze([SRGB, DISPLAY_P3])
  * @returns {boolean}
  */
 export function displaySupportsP3(env = globalThis) {
-    if (typeof env?.matchMedia !== 'function') return false
     try {
-        return env.matchMedia('(color-gamut: p3)')?.matches === true
+        return gamutQuery(env)?.matches === true
     } catch {
         return false
     }
@@ -43,9 +42,8 @@ export function displaySupportsP3(env = globalThis) {
  * @returns {'srgb'|'display-p3'}
  */
 export function webgpuConfiguredColorSpace(context) {
-    if (typeof context?.getConfiguration !== 'function') return SRGB
     try {
-        return context.getConfiguration()?.colorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
+        return context?.getConfiguration?.()?.colorSpace === DISPLAY_P3 ? DISPLAY_P3 : SRGB
     } catch {
         return SRGB
     }
@@ -155,9 +153,8 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
  * @returns {MediaQueryList|null}
  */
 export function gamutQuery(env = globalThis) {
-    if (typeof env?.matchMedia !== 'function') return null
     try {
-        return env.matchMedia('(color-gamut: p3)') ?? null
+        return env?.matchMedia?.('(color-gamut: p3)') ?? null
     } catch {
         return null
     }
