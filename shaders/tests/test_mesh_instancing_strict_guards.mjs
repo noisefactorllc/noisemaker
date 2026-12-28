@@ -14,6 +14,8 @@ import {
     planInstancedBatches,
 } from '../src/rendering/mesh-instancing.js'
 
+import { WorldBodies } from '../src/rendering/world-bodies.js'
+import { CasterBoxes } from '../src/rendering/shadow-fit.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 
 const ID_MAT = new Float32Array([
@@ -61,6 +63,32 @@ function makeEntry(overrides = {}) {
         ...overrides,
     }
 }
+
+test('world and shadow copies reject sparse instance records like the draw planner', () => {
+    const entry = makeEntry({ instances: new Array(1) })
+    const node = { ...entry.node, meshType: 'box', instances: entry.instances, scale: [1, 1, 1] }
+    const bounds = () => ({ middle: [0, 0, 0], half: [1, 1, 1] })
+    for (const collect of [
+        () => planInstancedBatches([entry]),
+        () => new WorldBodies().collect([node]),
+        () => new CasterBoxes().collect([node], [], bounds),
+    ]) {
+        assert.throws(collect, error => error instanceof SceneInstancingError &&
+            error.code === 'ERR_SCENE_INSTANCE_RECORD' && error.indexPath[0] === 0)
+    }
+})
+
+test('instances without material fields use the mesh color and UV defaults', () => {
+    const entry = makeEntry({ material: {} })
+    const { packedData } = planInstancedBatches([entry])
+    assert.deepEqual([...packedData.slice(32, 44)], [1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0])
+})
+
+test('world light uses the mesh defaults when a material has no fields', () => {
+    const { node, material, instances } = makeEntry({ material: {} })
+    const bodies = new WorldBodies().collect([{ ...node, meshType: 'box', instances }], () => material)
+    assert.deepEqual([...bodies.table.slice(16, 21)], [1, 1, 1, 0, 0])
+})
 
 test('SceneInstancingError, checked arithmetic, and layout handle null details and Symbol values safely', () => {
     const err = new SceneInstancingError('ERR_TEST', 'msg', null)

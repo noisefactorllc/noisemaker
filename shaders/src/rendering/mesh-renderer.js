@@ -3,7 +3,10 @@ import { createMeshGeometry } from '../geometry/primitives.js'
 import { meshTextureSize } from '../geometry/geometry.js'
 import { mat4 } from '../scene/math.js'
 import {
+  DEFAULT_COLOR,
   DEFAULT_INSTANCE_TEXTURE_ID,
+  DEFAULT_UV_OFFSET,
+  DEFAULT_UV_SCALE,
   INSTANCED_MESH_PROGRAM,
   determinant3x3,
   flipCullMode,
@@ -23,9 +26,6 @@ const EMPTY_MATERIAL = Object.freeze({})
 const EMPTY_PBR = Object.freeze({})
 const EMPTY_MESH_PARAMS = Object.freeze({})
 
-const DEFAULT_COLOR = Object.freeze([1, 1, 1])
-const DEFAULT_UV_SCALE = Object.freeze([1, 1])
-const DEFAULT_UV_OFFSET = Object.freeze([0, 0])
 const DEFAULT_CLIP_PLANE = Object.freeze([0, 0, 0, 0])
 const NO_PLANE_EDGES = Object.freeze([0, 0, 0, 0])
 const DEFAULT_OUTPUTS = Object.freeze({

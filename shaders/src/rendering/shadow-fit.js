@@ -7,7 +7,7 @@
  * right angles, because a world transform can shear.
  */
 
-import { composeWorldMatrix } from './mesh-instancing.js'
+import { composeWorldMatrix, instanceRecordAt } from './mesh-instancing.js'
 import { mat4, quat } from '../scene/linalg.js'
 
 /** The size of a shadow map along both sides, in texels. */
@@ -140,7 +140,8 @@ export class CasterBoxes {
         continue
       }
       for (let k = 0; k < node.instances.length; k++) {
-        composeWorldMatrix(this._world, matrix, node.instances[k], node.id, node.instances[k].indexPath)
+        const record = instanceRecordAt(node.instances, k, node.id)
+        composeWorldMatrix(this._world, matrix, record, node.id, record.indexPath ?? [k])
         this._add(node, bounds, this._world)
       }
     }

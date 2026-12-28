@@ -13,7 +13,7 @@
  */
 
 import { mat4 } from '../scene/linalg.js'
-import { composeWorldMatrix } from './mesh-instancing.js'
+import { composeWorldMatrix, DEFAULT_COLOR, instanceRecordAt } from './mesh-instancing.js'
 import { rayShapeOf } from './ray-shapes.js'
 
 /** Most meshes and copies of a scene with world light. */
@@ -185,7 +185,7 @@ export class WorldBodies {
       }
       const lights = emitters !== null ? emitters.copies(node) : undefined
       for (let k = 0; k < node.instances.length; k++) {
-        const record = node.instances[k]
+        const record = instanceRecordAt(node.instances, k, node.id)
         composeWorldMatrix(this._world, matrix, record, node.id, record.indexPath ?? [k])
         // A copy without a value of its own has that of its mesh. With null it has no texture.
         const surface = material ? own(record, 'albedoSurface') : undefined
@@ -229,10 +229,10 @@ export class WorldBodies {
     table[at + 12] = kind
     for (let k = 0; k < 3; k++) table[at + 13 + k] = measures[k]
     if (material) {
-      const color = (record && own(record, 'baseColor')) ?? material.baseColor
+      const color = (record && own(record, 'baseColor')) ?? own(material, 'baseColor') ?? DEFAULT_COLOR
       for (let k = 0; k < 3; k++) table[at + 16 + k] = color[k]
-      table[at + 19] = (record && own(record, 'metallic')) ?? material.metallic
-      const emission = (record && own(record, 'emission')) ?? material.emission
+      table[at + 19] = (record && own(record, 'metallic')) ?? own(material, 'metallic') ?? 0
+      const emission = (record && own(record, 'emission')) ?? own(material, 'emission') ?? 0
       table[at + 20] = areaLight ? -emission : emission
       table[at + 21] = mean
     }

@@ -29,6 +29,9 @@ export const DEFAULT_MAX_SUBMITTED_VERTICES = 268435456
 
 export const INSTANCED_MESH_PROGRAM = 'scene_mesh_instanced_gbuf'
 export const DEFAULT_INSTANCE_TEXTURE_ID = 'scene_mesh_instances'
+export const DEFAULT_COLOR = Object.freeze([1, 1, 1])
+export const DEFAULT_UV_SCALE = Object.freeze([1, 1])
+export const DEFAULT_UV_OFFSET = Object.freeze([0, 0])
 
 const VALID_CULL_MODES = new Set(['back', 'front', 'none'])
 const DEFAULT_POSITION = Object.freeze([0, 0, 0])
@@ -502,6 +505,19 @@ function readScalars(value, nodeId, indexPath) {
   return out
 }
 
+export function instanceRecordAt(instances, k, nodeId) {
+  const record = Object.hasOwn(instances, k) ? instances[k] : undefined
+  if (!record || typeof record !== 'object' || Array.isArray(record)) {
+    const indexPath = [k]
+    throw new SceneInstancingError(
+      'ERR_SCENE_INSTANCE_RECORD',
+      `Instance record '${formatNodeId(nodeId)}'${formatIndexPath(indexPath)} must be an object`,
+      { field: 'instances', nodeId, indexPath }
+    )
+  }
+  return record
+}
+
 export function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
   if (record.worldMatrix !== undefined && record.worldMatrix !== null) {
     const wm = record.worldMatrix
@@ -712,12 +728,12 @@ export function planInstancedBatches(entries, options = {}) {
     }
 
     const nodeWorldMatrix = node.getWorldMatrix()
-    const nodeBaseColor = ownProp(material, 'baseColor')
-    const nodeUvScale = ownProp(material, 'uvScale')
-    const nodeUvOffset = ownProp(material, 'uvOffset')
-    const nodeMetallic = ownProp(material, 'metallic')
-    const nodeRoughness = ownProp(material, 'roughness')
-    const nodeEmission = ownProp(material, 'emission')
+    const nodeBaseColor = ownProp(material, 'baseColor') ?? DEFAULT_COLOR
+    const nodeUvScale = ownProp(material, 'uvScale') ?? DEFAULT_UV_SCALE
+    const nodeUvOffset = ownProp(material, 'uvOffset') ?? DEFAULT_UV_OFFSET
+    const nodeMetallic = ownProp(material, 'metallic') ?? 0
+    const nodeRoughness = ownProp(material, 'roughness') ?? 1
+    const nodeEmission = ownProp(material, 'emission') ?? 0
     const nodeAlbedoSurface = ownProp(material, 'albedoSurface')
     const nodeNestingDepth = ownProp(node, 'instanceNestingDepth')
     const reflectorMode = ownProp(node, 'planarReflection') ? 'reflector' : 'mesh'
@@ -754,16 +770,9 @@ export function planInstancedBatches(entries, options = {}) {
     }
 
     for (let k = 0; k < instances.length; k++) {
-      const record = Object.hasOwn(instances, k) ? instances[k] : undefined
+      const record = instanceRecordAt(instances, k, node.id)
       const rawIndexPath = ownProp(record, 'indexPath')
       const indexPath = Array.isArray(rawIndexPath) ? rawIndexPath : [k]
-      if (!record || typeof record !== 'object' || Array.isArray(record)) {
-        throw new SceneInstancingError(
-          'ERR_SCENE_INSTANCE_RECORD',
-          `Instance record '${formatNodeId(node.id)}'${formatIndexPath(indexPath)} must be an object`,
-          { field: 'instances', nodeId: node.id, indexPath }
-        )
-      }
 
       const rawNestingDepth = ownProp(record, 'nestingDepth')
       const depth = rawNestingDepth ?? (Array.isArray(rawIndexPath) ? rawIndexPath.length : (nodeNestingDepth ?? 1))
