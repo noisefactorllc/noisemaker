@@ -636,6 +636,171 @@ render(o0)`)
         }, { baseUrl, backend })
         assert.deepEqual(aspect, [-1, -1], backend + ': volumetric flock position and velocity ignore aspect')
 
+        // 3D particle semantics across reset transitions, depth transitions,
+        // attractors, orthographic heightGrid framing, and planar perspective framing.
+        const points3d = await page.evaluate(async baseUrl => {
+            const { readRawRgbaTexture } = await import(baseUrl + '/shaders/src/runtime/point-resource.js')
+            const r = window.renderer
+            const failures = []
+            let t = 0
+            const step = async (n) => {
+                for (let i = 0; i < n; i++) { t += 1 / 60; await r.render(t) }
+                await r.pipeline.backend.device?.queue.onSubmittedWorkDone()
+            }
+            const compileClean = async (dsl) => {
+                t = 0
+                await r.compile(dsl)
+                r.stop()
+                r.pipeline.resetSimulation()
+            }
+            const setParams = (func, vals) => {
+                const pass = r.pipeline.graph.passes.find(q => q.effectFunc === func)
+                r.applyStepParameterValues({ [`step_${pass.stepIndex}`]: vals })
+            }
+            const analyzeO0 = async () => {
+                const p = r.pipeline
+                const raw = await p.backend.readPixels(p.surfaces.get('o0').read)
+                let lit = 0, minX = raw.width, minY = raw.height, maxX = -1, maxY = -1
+                for (let y = 0; y < raw.height; y++) {
+                    for (let x = 0; x < raw.width; x++) {
+                        const i = (y * raw.width + x) * 4
+                        if (Math.max(raw.data[i], raw.data[i + 1], raw.data[i + 2]) > 8) {
+                            lit++
+                            if (x < minX) minX = x
+                            if (y < minY) minY = y
+                            if (x > maxX) maxX = x
+                            if (y > maxY) maxY = y
+                        }
+                    }
+                }
+                return { lit, minX, minY, maxX, maxY, bboxW: maxX >= minX ? maxX - minX + 1 : 0, bboxH: maxY >= minY ? maxY - minY + 1 : 0 }
+            }
+
+            // 1. physarum clears its pheromone buffer on particleReset
+            await compileClean(`search synth, points, render
+solid(color: #ffffff).pointsEmit(stateSize: x64, depth: 0.8).physarum(decay: 0, deposit: 1)
+  .pointsRender(viewMode: perspective, density: 100, intensity: 0, inputIntensity: 0).write(o0)
+render(o0)`)
+            await step(4)
+            const pherSurf = [...r.pipeline.surfaces.keys()].find(k => k.includes('physarum_pheromone'))
+            const pherBefore = (await readRawRgbaTexture(r.pipeline.backend, r.pipeline.surfaces.get(pherSurf).read)).data
+            let pherNzBefore = 0
+            for (let i = 0; i < pherBefore.length; i += 4) if (pherBefore[i] > 1e-5) pherNzBefore++
+            setParams('physarum', { deposit: 0 })
+            setParams('pointsEmit', { resetState: true })
+            await step(1)
+            const pherAfter = (await readRawRgbaTexture(r.pipeline.backend, r.pipeline.surfaces.get(pherSurf).read)).data
+            let pherNzAfter = 0
+            for (let i = 0; i < pherAfter.length; i += 4) if (pherAfter[i] > 1e-5) pherNzAfter++
+            if (pherNzBefore < 100 || pherNzAfter !== 0) failures.push({ check: 'physarum-reset', pherNzBefore, pherNzAfter })
+
+            // 2. Particle renderers cut stale trails on reset rising edge and planar/volume crossing
+            for (const rend of ['pointsRender', 'pointsBillboardRender']) {
+                const extra = rend === 'pointsBillboardRender' ? ', pointSize: 6, depositOpacity: 80, aperture: 1.5, focalDistance: 2.0, blendMode: additive' : ''
+                await compileClean(`search synth, points, render
+solid(color: #ffffff).pointsEmit(stateSize: x64, layout: grid, depth: 0).flow()
+  .${rend}(viewMode: perspective, density: 100, intensity: 98, inputIntensity: 0${extra}).write(o0)
+render(o0)`)
+                await step(4)
+                const before = await analyzeO0()
+                setParams(rend, { density: 0 })
+                setParams('pointsEmit', { resetState: true })
+                await step(1)
+                const afterReset = await analyzeO0()
+                setParams('pointsEmit', { resetState: false, depth: 0 })
+                setParams(rend, { density: 100 })
+                await step(3)
+                setParams(rend, { density: 0 })
+                setParams('pointsEmit', { depth: 0.8 })
+                await step(1)
+                const afterDepth = await analyzeO0()
+                if (before.lit < 100 || afterReset.lit !== 0 || afterDepth.lit !== 0) {
+                    failures.push({ check: 'trail-cut', rend, before: before.lit, afterReset: afterReset.lit, afterDepth: afterDepth.lit })
+                }
+            }
+
+            // 3. hydraulic and physical zero Z when depth transitions 0.8 -> 0 without resetState
+            for (const [beh, args] of [['hydraulic', 'inputWeight: 1'], ['physical', 'gravity: 1, wander: 0.5']]) {
+                await compileClean(`search synth, points, render
+noise(seed: 1).write(o1)
+solid(color: #ffffff).pointsEmit(stateSize: x64, depth: 0.8).${beh}(${args})
+  .pointsRender(viewMode: perspective, density: 100, intensity: 0, inputIntensity: 0).write(o0)
+render(o0)`)
+                await step(5)
+                const owner = r.pipeline.graph.passes.find(q => q.effectFunc === 'pointsEmit' && q.outputs.outXYZ)
+                const xyzKey = owner.outputs.outXYZ.slice(7)
+                const beforeZ = (await readRawRgbaTexture(r.pipeline.backend, r.pipeline.surfaces.get(xyzKey).read)).data
+                let maxBefore = 0
+                for (let i = 0; i < beforeZ.length; i += 4) if (beforeZ[i + 3] >= 0.5) maxBefore = Math.max(maxBefore, Math.abs(beforeZ[i + 2]))
+                setParams('pointsEmit', { depth: 0 })
+                await step(2)
+                const afterZ = (await readRawRgbaTexture(r.pipeline.backend, r.pipeline.surfaces.get(xyzKey).read)).data
+                let zLeaks = 0
+                for (let i = 0; i < afterZ.length; i += 4) if (afterZ[i + 3] >= 0.5 && Math.abs(afterZ[i + 2]) > 1e-6) zLeaks++
+                if (maxBefore < 0.05 || zLeaks !== 0) failures.push({ check: 'depth-zero', beh, maxBefore, zLeaks })
+            }
+
+            // 4. All 7 attractor modes stay bounded and visible at depth 0 and depth 0.8
+            for (const depth of [0, 0.8]) {
+                for (const attr of ['lorenz', 'rossler', 'aizawa', 'thomas', 'halvorsen', 'chen', 'dadras']) {
+                    await compileClean(`search synth, points, render
+solid(color: #ffffff).pointsEmit(stateSize: x64, depth: ${depth}).attractor(attractor: ${attr}, speed: 1)
+  .pointsRender(viewMode: perspective, density: 100, intensity: 0, inputIntensity: 0).write(o0)
+render(o0)`)
+                    await step(12)
+                    const owner = r.pipeline.graph.passes.find(q => q.effectFunc === 'pointsEmit' && q.outputs.outXYZ)
+                    const xyz = (await readRawRgbaTexture(r.pipeline.backend, r.pipeline.surfaces.get(owner.outputs.outXYZ.slice(7)).read)).data
+                    let bad = 0, maxCoord = 0
+                    for (let i = 0; i < xyz.length; i += 4) {
+                        if (xyz[i + 3] < 0.5) continue
+                        if (!Number.isFinite(xyz[i]) || !Number.isFinite(xyz[i + 1]) || !Number.isFinite(xyz[i + 2])) { bad++; continue }
+                        maxCoord = Math.max(maxCoord, Math.abs(xyz[i]), Math.abs(xyz[i + 1]), Math.abs(xyz[i + 2]))
+                    }
+                    const stats = await analyzeO0()
+                    if (bad !== 0 || maxCoord >= 90 || stats.bboxW < 15 || stats.bboxH < 15) {
+                        failures.push({ check: 'attractor', depth, attr, bad, maxCoord, stats })
+                    }
+                }
+            }
+
+            // 5. heightGrid in ortho at depth 0 does not trigger the 2D 140x outlier teleport
+            // With zero elevation (solid black heightTex), every vertex sits on y=0 (screen center row);
+            // the legacy is2DSystem heuristic misfired on vertices inside [0,1]x[0,1]x(-1,1) and threw them off-axis.
+            for (const rend of ['pointsRender', 'pointsBillboardRender']) {
+                const extra = rend === 'pointsBillboardRender' ? ', pointSize: 2, depositOpacity: 80' : ''
+                await compileClean(`search synth, points, render
+solid(color: #000000).write(o1)
+solid(color: #ffffff).pointsEmit(stateSize: x64, depth: 0).heightGrid(heightTex: read(o1), heightScale: 1)
+  .${rend}(viewMode: ortho, density: 100, intensity: 0, inputIntensity: 0${extra}).write(o0)
+render(o0)`)
+                await step(3)
+                const stats = await analyzeO0()
+                if (stats.lit < 200 || stats.minX < 10 || stats.maxX > 118 || stats.minY < 44 || stats.maxY > 84 || Math.abs(stats.minX + stats.maxX - 127) > 2 || Math.abs(stats.minY + stats.maxY - 127) > 2) {
+                    failures.push({ check: 'heightGrid-ortho', rend, stats })
+                }
+            }
+
+            // 6. All 9 normalized planar behaviors at depth 0 frame across 2 world units in perspective
+            for (const rend of ['pointsRender', 'pointsBillboardRender']) {
+                const extra = rend === 'pointsBillboardRender' ? ', pointSize: 4, depositOpacity: 80' : ''
+                for (const beh of ['buddhabrot', 'dla', 'flock', 'flow', 'hydraulic', 'lenia', 'life', 'physarum', 'physical']) {
+                    const intensity = beh === 'buddhabrot' ? 95 : 0
+                    const ticks = beh === 'buddhabrot' ? 12 : 4
+                    await compileClean(`search synth, points, render
+solid(color: #ffffff).pointsEmit(stateSize: x64, depth: 0).${beh}()
+  .${rend}(viewMode: perspective, density: 100, intensity: ${intensity}, inputIntensity: 0${extra}).write(o0)
+render(o0)`)
+                    await step(ticks)
+                    const stats = await analyzeO0()
+                    if (stats.bboxW < 20 || stats.bboxH < 20) {
+                        failures.push({ check: 'planar-perspective', rend, beh, stats })
+                    }
+                }
+            }
+            return failures
+        }, baseUrl)
+        assert.deepEqual(points3d, [], backend + ': 3D particle semantics across points effects and renderers')
+
         assert.deepEqual(errors, [], `${backend}: clean browser console after emitter-surface checks`)
         console.log(`PASS ${backend}: emitter-only particle surfaces, inline subchains, toggle, and multi-emitter isolation`)
         await page.close()

@@ -560,6 +560,7 @@ export function expand(compilationResult, options = {}) {
         // with this ID; behavior and renderer private textures keep their own instance scope.
         let currentParticlePipelineId = null
         let particleAdvanced = false
+        let particleCoordMode = 0
         let currentParticleOwner = null
         // Forwarded particle pipeline surfaces set on the owning emitter (render/pointsEmit).
         // Inherited by downstream behaviors unless a behavior explicitly overrides the surface;
@@ -596,6 +597,8 @@ export function expand(compilationResult, options = {}) {
             currentInputVel,
             currentInputRgba,
             currentParticlePipelineId,
+            particleAdvanced,
+            particleCoordMode,
             currentParticleOwner,
             currentParticleHeightTex,
             currentParticleDiffuseTex,
@@ -614,6 +617,8 @@ export function expand(compilationResult, options = {}) {
                 currentInputVel = saved.currentInputVel
                 currentInputRgba = saved.currentInputRgba
                 currentParticlePipelineId = saved.currentParticlePipelineId
+                particleAdvanced = saved.particleAdvanced
+                particleCoordMode = saved.particleCoordMode
                 currentParticleOwner = saved.currentParticleOwner
                 currentParticleHeightTex = saved.currentParticleHeightTex
                 currentParticleDiffuseTex = saved.currentParticleDiffuseTex
@@ -629,6 +634,8 @@ export function expand(compilationResult, options = {}) {
                 currentInputVel = null
                 currentInputRgba = null
                 currentParticlePipelineId = null
+                particleAdvanced = false
+                particleCoordMode = 0
                 currentParticleOwner = null
                 currentParticleHeightTex = null
                 currentParticleDiffuseTex = null
@@ -945,6 +952,7 @@ export function expand(compilationResult, options = {}) {
             if (createsParticleTextures) {
                 currentParticlePipelineId = stateId
                 particleAdvanced = false
+                particleCoordMode = 0
                 currentParticleOwner = {
                     ownerStep: step.temp,
                     ownerOp: step.op,
@@ -2136,9 +2144,21 @@ export function expand(compilationResult, options = {}) {
 
                 // A force modifier following an integrator applies only the
                 // change in displacement. Birth itself never advances a slot.
-                if (currentParticlePipelineId && !createsParticleTextures && passDef.outputs?.outXYZ === 'global_xyz') {
-                    pass.uniforms.particleAdvanced = particleAdvanced ? 1 : 0
-                    particleAdvanced = true
+                // Also record whether global_xyz holds bare emitter data (0),
+                // normalized [0, 1] behavior positions (1), or agent-unit
+                // positions (2) so downstream renderers frame unambiguously.
+                if (currentParticlePipelineId && !createsParticleTextures) {
+                    if (passDef.outputs?.outXYZ === 'global_xyz') {
+                        pass.uniforms.particleAdvanced = particleAdvanced ? 1 : 0
+                        particleAdvanced = true
+                        if (effectDef.namespace === 'points' && (effectDef.func === 'heightGrid' || effectDef.func === 'attractor')) {
+                            particleCoordMode = 2
+                        } else if (particleCoordMode === 0) {
+                            particleCoordMode = 1
+                        }
+                    } else if (findCooperatingGroupResource(effectDef, 'global_xyz')) {
+                        pass.uniforms.particleCoordMode = particleCoordMode
+                    }
                 }
 
                 // Store scoped param mappings on pass so runtime updates
@@ -2168,6 +2188,8 @@ export function expand(compilationResult, options = {}) {
                     currentInputVel = null
                     currentInputRgba = null
                     currentParticlePipelineId = null
+                    particleAdvanced = false
+                    particleCoordMode = 0
                     currentParticleOwner = null
                 }
             }

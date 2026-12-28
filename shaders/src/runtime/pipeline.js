@@ -4493,17 +4493,22 @@ export class Pipeline {
             prior = { deposit, matrix: new Float64Array(16), mode: undefined }
             this._particleTrailViews.set(pass, prior)
         }
-        const mode = this.resolvePassUniforms(prior.deposit, time).uniforms.viewMode
+        const depositUniforms = this.resolvePassUniforms(prior.deposit, time).uniforms
+        const mode = depositUniforms.viewMode
+        const depth = Number(depositUniforms.particleDepth ?? 0) > 0
+        const reset = Boolean(depositUniforms.particleReset)
         const g = this.globalUniforms
         const lens = mode === 2 ? g.viewTanHalfFov : g.viewOrthoHeight
-        let changed = prior.mode !== mode
+        let changed = prior.mode !== mode || prior.depth !== depth || (!prior.reset && reset)
         if (mode !== 0) {
             changed ||= prior.lens !== lens || prior.aspect !== g.aspect
             for (let i = 0; i < 16 && !changed; i++) changed = prior.matrix[i] !== g.viewMatrix[i]
         }
         const cut = prior.mode !== undefined && changed
-        if (!frozen && changed) {
+        if (!frozen && (changed || prior.reset !== reset)) {
             prior.mode = mode
+            prior.depth = depth
+            prior.reset = reset
             prior.lens = lens
             prior.aspect = g.aspect
             if (mode !== 0) prior.matrix.set(g.viewMatrix)
