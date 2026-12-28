@@ -11,6 +11,21 @@ function irFor(src) {
   return compileScene(compile(src))
 }
 
+// Every scene contributes its own previous-frame reads in program order.
+{
+  const named = source => compile('search synth\n' + source).diagnostics
+    .filter(d => d.code === 'S015').map(d => d.identifier)
+  const first = 'scene(mesh("box")).write(o0)'
+  const reader = 'scene(mesh("box").material(surface(o2))).write(o1)'
+  const writer = 'read(o3).write(o2)'
+  const branches = `if (true) { ${first} } elif (false) { ${reader} } else { ${reader} }`
+  assert.deepStrictEqual(named(`${branches}\n${writer}`), ['o2'])
+  assert.deepStrictEqual(named(`if (true) { ${first} } else { ${reader} }\n${writer}`), ['o2'])
+  assert.deepStrictEqual(named(`${writer}\n${branches}`), [])
+  assert.deepStrictEqual(named(`${first}\n${writer}\n${reader}`), [])
+  assert.deepStrictEqual(named(`read(o2).write(o3)\n${branches}\n${writer}`), [])
+}
+
 // Returns null for a non-scene program
 {
   assert.strictEqual(irFor('search synth\nnoise().write(o0)'), null,

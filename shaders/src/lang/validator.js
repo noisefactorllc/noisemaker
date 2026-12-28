@@ -307,8 +307,7 @@ export function validate(ast, options = {}) {
         }
         walk(plans)
         plans = leaves
-        const sceneAt = plans.findIndex(plan => plan?.chain?.some(step => step.op === '_scene.scene'))
-        if (sceneAt < 0) return
+        if (!plans.some(plan => plan?.chain?.some(step => step.op === '_scene.scene'))) return
         const writes = (plan) => {
             const names = []
             if (plan?.write?.name) names.push(plan.write.name)
@@ -319,8 +318,7 @@ export function validate(ast, options = {}) {
             }
             return names
         }
-        const earlier = new Set(plans.slice(0, sceneAt).flatMap(writes))
-        const later = new Set(plans.slice(sceneAt).flatMap(writes))
+        const earlier = new Set()
         // The surfaces a chain other than the scene reads before the program
         // has written them, in program order.
         const surfaceRead = value => (value && typeof value === 'object' && (value.kind === 'output' || value.kind === 'vol') && typeof value.name === 'string') ? value.name : null
@@ -348,7 +346,7 @@ export function validate(ast, options = {}) {
             if (node.type === 'Call' && (node.name === 'surface' || node.name === 'environment' || node.name === 'volume')) {
                 const ref = node.args?.[0]
                 const name = (ref?.type === 'OutputRef' || ref?.type === 'VolRef') ? ref.name : null
-                if (name && !earlier.has(name) && later.has(name) && !state.has(name) && !reported.has(name)) {
+                if (name && !earlier.has(name) && written.has(name) && !state.has(name) && !reported.has(name)) {
                     reported.add(name)
                     pushDiag('S015', { ...ref, loc: ref.loc ?? node.loc },
                         `scene() reads the previous frame of ${name}, because no chain before the scene writes it`)
@@ -357,7 +355,10 @@ export function validate(ast, options = {}) {
             for (const key of ['args', 'chain', 'elements']) visit(node[key])
             for (const key of ['kwargs', 'properties']) if (node[key]) visit(Object.values(node[key]))
         }
-        for (const step of plans[sceneAt].chain) if (step.op === '_scene.scene') visit(step.args?._ast)
+        for (const plan of plans) {
+            for (const step of plan.chain ?? []) if (step.op === '_scene.scene') visit(step.args?._ast)
+            for (const name of writes(plan)) earlier.add(name)
+        }
     }
 
     function formatIdentValue(value) {
