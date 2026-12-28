@@ -179,6 +179,7 @@ function valueNodeFields(node) {
 function sceneChildren(node) {
     if (!node || typeof node !== 'object' || Array.isArray(node)) return []
     switch (ownProp(node, 'type')) {
+        case 'Random':
         case 'Call': {
             const kwargs = ownRecord(ownProp(node, 'kwargs'))
             const kw = kwargs ? Object.values(kwargs) : []
@@ -252,8 +253,9 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
     try {
         const nodeType = ownProp(node, 'type')
         switch (nodeType) {
+            case 'Random':
             case 'Call': {
-                const rawName = ownProp(node, 'name')
+                const rawName = ownProp(node, nodeType === 'Random' ? 'fn' : 'name')
                 const callName = safeSceneToken(rawName)
                 const slots = enumArguments(node, searchOrder)
                 const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??

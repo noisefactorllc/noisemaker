@@ -190,6 +190,18 @@ render(o0)`
     if (roundTrip(result) !== result) throw new Error(`Expected a fixed point. Got:\n${roundTrip(result)}`)
 })
 
+test('Random calls and their argument comments survive a scene round-trip', () => {
+    const source = `search synth
+scene(mesh("box", pos: [rand(-1, 1), pick(0, 1), rand(
+  // lower bound
+  -2, 2)])).write(o0)`
+    const result = roundTrip(source)
+    for (const part of ['rand(-1, 1)', 'pick(0, 1)', '// lower bound', '-2']) {
+        if (!result.includes(part)) throw new Error(`Expected ${part} in output. Got:\n${result}`)
+    }
+    if (roundTrip(result) !== result) throw new Error(`Expected a fixed point. Got:\n${roundTrip(result)}`)
+})
+
 test('Comments inside scene() survive round-trip', () => {
     const source = `search synth
 
