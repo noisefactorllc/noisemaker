@@ -1425,7 +1425,10 @@ export function validate(ast, options = {}) {
             // zero divisor must follow the parameter's invalid-number path,
             // including its default and the reference to a let, if any.
             if (hasZeroDivisor(node)) {
-                return withLiteralSource(node, {type: 'Number', value: null, loc: node.loc})
+                // Inline diagnostics name the non-finite result. A saved
+                // binding still passes through the normal clone on read.
+                const value = node.op === '/' ? node.left.value / node.right.value : node.left.value % node.right.value
+                return withLiteralSource(node, {type: 'Number', value, loc: node.loc})
             }
             return withLiteralSource(node, {...node, left: substitute(node.left, resolving), right: substitute(node.right, resolving)})
         }
