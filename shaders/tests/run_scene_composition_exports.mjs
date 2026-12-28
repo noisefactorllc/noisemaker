@@ -25,6 +25,27 @@ import {
 
 const FIXTURES_DIR = path.join(REPO_ROOT, 'shaders/tests/fixtures/scene-composition')
 
+// Keep the authored image reads for the full-frame and cube checks. Use
+// the same scene with a solid material to measure tile projection.
+const SURFACE_CONTROLS = new Map([
+    ['non-solid-billboard.dsl', 'non-solid-billboard-solid'],
+    ['transparency-add.dsl', 'transparency-add-solid'],
+    ['scatter-filter.dsl', 'scatter-filter-solid']
+])
+
+export function solidSurfaceControls(fixtures) {
+    return Array.from(SURFACE_CONTROLS, ([source, name]) => {
+        const fixture = fixtures.find(f => f.name === source)
+        assert.ok(fixture, 'Missing surface fixture ' + source)
+        assert.match(fixture.dsl, /surface\(o1\)/, source)
+        const dsl = fixture.dsl
+            .replace(/^.*\.write\(o1\)\s*$/m, '')
+            .replace('surface(o1)', 'solid(color: [0.3, 0.7, 0.5])')
+            .replace('scene(', 'scene(ssao: 0, reflections: 0, ')
+        return { name, dsl }
+    })
+}
+
 function isPlainObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -290,6 +311,7 @@ async function main() {
 
         // Keep the authored surface on the full-frame path. Isolate tile
         // projection with the same geometry, density field, light rig and fog.
+        fixtures.push(...solidSurfaceControls(fixtures))
         const relief = fixtures.find(f => f.name === 'camera-relief.dsl')
         const print = fixtures.find(f => f.name === 'iterate-print.dsl')
         fixtures.push({ name: 'print-solid', dsl: print.dsl
@@ -415,7 +437,8 @@ async function main() {
             const checkHierarchyCubemapRefs = async (fix, time, faces) => {
                 const size = 64
                 const { near, far } = renderer.camera
-                const position = fix.name === 'orthographic-mirror' ? [0, 3, 4] : [0, 0, 5]
+                const billboard = fix.name === 'non-solid-billboard.dsl' || fix.name === 'non-solid-billboard-solid'
+                const position = billboard ? [4, 0, 0] : fix.name === 'orthographic-mirror' ? [0, 3, 4] : [0, 0, 5]
                 const maxDelta = (a, b) => {
                     if (a.length !== b.length || a.length !== size * size * 4) throw new Error('Face size mismatch')
                     let delta = 0
@@ -786,9 +809,16 @@ async function main() {
         for (const [name, deltas] of Object.entries(report.geometryActive)) {
             assert.deepEqual(deltas, { fullMaxDelta: 0, seamMaxDelta: 0, interiorMaxDelta: 0 }, name + ' with SSAO and reflections')
         }
+        for (const [source, control] of SURFACE_CONTROLS) {
+            const original = report.summary[source]
+            const solid = report.summary[control]
+            assert.equal(original.canTile, false, source + ' requires the full-frame surface')
+            assert.equal(solid.canTile, true, control + ' must exercise tiled export')
+            assert.ok(original.faceDeltas && solid.faceDeltas, source + ' and its control require cube references')
+        }
         for (const [name, s] of Object.entries(report.summary)) {
             if (s.faceDeltas !== undefined) {
-                if (!s.canTile && ['camera-relief.dsl', 'iterate-print.dsl'].includes(name)) {
+                if (!s.canTile && (SURFACE_CONTROLS.has(name) || ['camera-relief.dsl', 'iterate-print.dsl'].includes(name))) {
                     assert.ok(s.tileBlockers.some(reason => reason.includes('surface(')), name + ' reads a surface texture')
                 } else {
                     assert.equal(s.tileFullMaxDelta, 0, name + ' full frame')
