@@ -413,6 +413,53 @@ test('setLocale uses null-prototype catalogs, isolates prototype names, and canc
     }
 })
 
+function branchWorkspace(dsl) {
+    const source = data => ({ encoding: 'utf8', data })
+    const definition = {
+        format: 'noisemaker-portable-effect', version: 2, name: 'Probe', func: 'probe', namespace: 'user',
+        externalTexture: "inputTex", globals: {}, passes: { main: { type: 'render', program: 'probe', inputs: {}, outputs: { color: 'outputTex' } } }
+    }
+    const files = {
+        'definition.json': source(JSON.stringify(definition)),
+        'glsl/probe.glsl': source('void main() {}'),
+        'wgsl/probe.wgsl': source('@fragment fn main() {}')
+    }
+    return {
+        format: 'noisefactor-workspace', version: 2, id: 'probe', revision: 0,
+        engine: { noisemaker: '2.0.0' }, effects: [{ id: 'probe', files }], assets: {},
+        composition: { dsl: 'search user\n' + dsl + '\nrender(o0)', effectIds: ['probe'] }
+    }
+}
+
+test('composition validation and registration accept backend and shader language names', async () => {
+    const renderer = new CanvasRenderer()
+    const workspace = branchWorkspace('probe().write(o0)')
+    for (const backend of ['glsl', 'wgsl', 'webgl2', 'webgpu']) {
+        const options = { engineVersion: '2.0.0', backend }
+        assert.deepEqual(await renderer.validateComposition(workspace, options), [], backend)
+        const handle = await renderer.registerComposition(workspace, options)
+        assert.deepEqual(handle.functions, ['probe'])
+        handle.dispose()
+    }
+    const invalid = { engineVersion: '2.0.0', backend: 'other' }
+    assert.equal((await renderer.validateComposition(workspace, invalid))[0].code, 'unsupported-backend')
+    await assert.rejects(renderer.registerComposition(workspace, invalid), error => error.diagnostics[0].code === 'unsupported-backend')
+})
+
+test('composition checks declared dependencies and media in conditional and maybe steps', async () => {
+    const renderer = new CanvasRenderer()
+    const options = { engineVersion: '2.0.0' }
+    for (const arm of ['if (true)', 'if (false) {} elif (true)', 'if (false) {} else', 'maybe(1)']) {
+        const workspace = branchWorkspace(arm + ' { probe(_id: "hero").write(o0) }')
+        workspace.assets['image.png'] = { encoding: 'binary', data: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }
+        workspace.composition.media = [{ id: 'hero', asset: 'image.png' }]
+        assert.deepEqual(await renderer.validateComposition(workspace, options), [], arm)
+        workspace.composition.effectIds = []
+        const errors = await renderer.validateComposition(workspace, options)
+        assert.deepEqual(errors.map(error => error.code), ['undeclared-dependency'], arm)
+    }
+})
+
 test('CanvasRenderer resolves active composition choices without masking other enum entries', () => {
     const renderer = new CanvasRenderer()
     renderer._enums = { user: { other: 3 }, standard: { value: 1 } }
@@ -944,6 +991,39 @@ test('registerEffectsFromBundle catches rejected enum merge promises instead of 
     }
     assert.equal(unhandled.length, 0)
     assert.ok(warnings.some(msg => msg.includes('[registerEffectsFromBundle]') && msg.includes('enum merge getter boom')))
+})
+
+test('parameter bindings follow the effect when successive effects share a parameter', () => {
+    const renderer = new CanvasRenderer()
+    const effect = func => ({ instance: { func, globals: { gain: { type: 'float' } } } })
+    const passes = ['first', 'second'].map(effectFunc => ({ effectFunc, uniforms: { gain: 0 } }))
+    renderer._pipeline = { graph: { passes } }
+    renderer.applyParameterValues(effect('first'), { gain: 2 })
+    renderer.applyParameterValues(effect('second'), { gain: 3 })
+    assert.deepEqual(passes.map(pass => pass.uniforms.gain), [2, 3])
+})
+
+test('uniform aliases respect inherited sizes and scene volume constraints on both edit paths', () => {
+    for (const [name, inherited] of [['stateSize', true], ['volumeSize', true], ['volumeSize', false]]) {
+        const renderer = new CanvasRenderer()
+        const effect = {
+            func: 'probe', globals: { [name]: { type: 'int' } },
+            passes: [{ uniforms: { alias: name } }]
+        }
+        const pass = {
+            effectKey: 'probe', stepIndex: 0,
+            inheritsStateSize: inherited, inheritsVolumeSize: inherited,
+            uniforms: { alias: 8 }, uniformAliases: { alias: name }
+        }
+        renderer._pipeline = {
+            graph: { passes: [pass], effectRegistry: new Map([['probe', effect]]) },
+            applySceneVolumeAtlasConstraint: () => 8
+        }
+        renderer.applyParameterValues({ instance: effect }, { [name]: 16 })
+        assert.equal(pass.uniforms.alias, 8, name)
+        renderer.applyStepParameterValues({ step_0: { [name]: 32 } })
+        assert.equal(pass.uniforms.alias, 8, name)
+    }
 })
 
 test('applyParameterValues does not skip prototype-inherited _varRef, type, or _ast (GAP-756)', () => {

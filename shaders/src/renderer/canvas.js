@@ -3645,6 +3645,14 @@ export class CanvasRenderer {
         return null
     }
 
+    /** @private Portable package checks take the backend name, not its shader language. */
+    _compositionBackend(backend) {
+        const language = this._normalizeBackendLanguage(backend)
+        if (language === 'glsl') return 'webgl2'
+        if (language === 'wgsl') return 'webgpu'
+        return backend
+    }
+
     /** @private Map an Error from effect validation/registration to diagnostic entries under a prefix. */
     _diagnosticsWithPrefix(error, prefix) {
         if (Array.isArray(error?.diagnostics) && error.diagnostics.length > 0) {
@@ -3962,7 +3970,7 @@ export class CanvasRenderer {
     async validateComposition(workspace, options = {}) {
         const opts = (options && typeof options === 'object') ? options : {}
         const engineVersion = ownProp(opts, 'engineVersion')
-        const backend = ownProp(opts, 'backend')
+        const backend = this._compositionBackend(ownProp(opts, 'backend'))
         const skipEngineCheck = Boolean(ownProp(opts, 'skipEngineCheck'))
 
         if (!skipEngineCheck && workspace?.version === 2) {
@@ -4175,7 +4183,7 @@ export class CanvasRenderer {
         const capabilities = ownProp(opts, 'capabilities')
         const host = ownProp(opts, 'host')
         const engineVersion = ownProp(opts, 'engineVersion')
-        const backend = ownProp(opts, 'backend')
+        const backend = this._compositionBackend(ownProp(opts, 'backend'))
 
         if (workspace?.version === 2) {
             if (typeof engineVersion !== 'string' || !engineVersion) {
@@ -5445,6 +5453,8 @@ export class CanvasRenderer {
      */
     buildUniformBindings(effect) {
         this._uniformBindings = new Map()
+        this._uniformBindingFunc = effect?.instance?.func
+        this._uniformBindingNamespace = effect?.instance?.namespace || effect?.namespace
 
         if (!this._pipeline || !this._pipeline.graph || !Array.isArray(this._pipeline.graph.passes)) {
             return
@@ -5531,6 +5541,11 @@ export class CanvasRenderer {
         return this._pipeline.applySceneVolumeAtlasConstraint(scopeName, value) !== value
     }
 
+    _sizeWriteRefused(pass, name, value) {
+        if (name === 'stateSize') return pass.inheritsStateSize
+        return name === 'volumeSize' && (pass.inheritsVolumeSize || this._sceneVolumeSizeRefused(pass, name, value))
+    }
+
     /**
      * Apply parameter values to the pipeline
      * @param {object} effect - Current effect
@@ -5544,7 +5559,8 @@ export class CanvasRenderer {
         // An edit: a paused render after it steps a simulation once.
         this._pipeline.markEdit?.()
 
-        if (!this._uniformBindings.size) {
+        if (!this._uniformBindings.size || this._uniformBindingFunc !== effect.instance.func ||
+            this._uniformBindingNamespace !== (effect.instance.namespace || effect.namespace)) {
             this.buildUniformBindings(effect)
         }
 
@@ -5593,7 +5609,7 @@ export class CanvasRenderer {
             // binding and no bridge, so its renamed shader uniform is written
             // here, on this effect's passes only.
             for (const pass of this._pipeline.graph.passes) {
-                if (!this._isEffectPass(pass, effect)) continue
+                if (!this._isEffectPass(pass, effect) || this._sizeWriteRefused(pass, uniformAliasTarget, converted)) continue
                 writeUniformAliases(pass, paramName, uniformAliasTarget, converted)
             }
 
@@ -5605,11 +5621,8 @@ export class CanvasRenderer {
                 // Consumer passes inherit volumeSize/stateSize from upstream — skip the
                 // write so a stale local value doesn't clobber the chain's
                 // source via the scopedParams propagation below.
-                if (binding.uniformName === 'volumeSize' && pass.inheritsVolumeSize) continue
-                if (binding.uniformName === 'stateSize' && pass.inheritsStateSize) continue
-                // A chain a scene volume() marches is pinned to the atlas size
-                // the marcher decodes — see _sceneVolumeSizeRefused.
-                if (this._sceneVolumeSizeRefused(pass, binding.uniformName, converted)) continue
+                if (this._sizeWriteRefused(pass, uniformAliasTarget, converted)) continue
+                if (binding.uniformName !== uniformAliasTarget && this._sizeWriteRefused(pass, binding.uniformName, converted)) continue
                 pass.uniforms[binding.uniformName] = Array.isArray(converted) ? converted.slice() : converted
 
                 // Propagate to chain-scoped variant so resolveDimension() sees the update,
@@ -5696,23 +5709,14 @@ export class CanvasRenderer {
                     writeBoundVectorComponents(pass, paramName, uniformName, value)
                     continue
                 }
+                const converted = this.convertParameterForUniform(value, spec)
+                // Inherited sizes and scene atlas constraints apply even when
+                // the pass only has the renamed shader uniform.
+                if (this._sizeWriteRefused(pass, uniformName, converted)) continue
                 if (!Object.hasOwn(pass.uniforms, uniformName)) {
-                    writeUniformAliases(pass, paramName, uniformName, this.convertParameterForUniform(value, spec))
+                    writeUniformAliases(pass, paramName, uniformName, converted)
                     continue
                 }
-
-                // Consumer passes inherit volumeSize/stateSize from the upstream source
-                // emitter — their own step-state default is stale. Writing it
-                // would clobber the chain-scoped variant via the scopedParams
-                // propagation below, breaking texture sizing for the whole chain.
-                if (uniformName === 'volumeSize' && pass.inheritsVolumeSize) continue
-                if (uniformName === 'stateSize' && pass.inheritsStateSize) continue
-
-                const converted = this.convertParameterForUniform(value, spec)
-
-                // A chain a scene volume() marches is pinned to the atlas size
-                // the marcher decodes — see _sceneVolumeSizeRefused.
-                if (this._sceneVolumeSizeRefused(pass, uniformName, converted)) continue
 
                 pass.uniforms[uniformName] = Array.isArray(converted) ? converted.slice() : converted
                 writeUniformAliases(pass, paramName, uniformName, converted)
