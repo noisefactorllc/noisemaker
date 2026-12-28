@@ -31,7 +31,7 @@ dependencies = [
     "loguru>=0.8.0,<0.9",
     "opensimplex>=0.3,<0.4",
     "pillow>=13.0.0,<14",
-    "protobuf>=7.37.0,<8",
+    "protobuf>=7.37.1,<8",
     "tensorflow>=2.22.0,<3",
 ]
 
