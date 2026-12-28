@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { analyzeUnusedShaders } from '../../scripts/find-unused-shaders.js'
 
 import {
     generateCoreModule,
@@ -19,6 +20,16 @@ import {
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const BUNDLE_SHADERS_SCRIPT = path.join(REPO_ROOT, 'scripts/bundle-shaders.js')
 const BUNDLE_SITE_SCRIPT = path.join(REPO_ROOT, 'scripts/bundle-site.js')
+
+test('unused shader analysis rejects missing roots and files instead of reporting an empty catalog', async () => {
+    const root = path.join(REPO_ROOT, 'shaders/tests/fixtures/portable/catalog/filter3d/fixtureVolume')
+    await assert.rejects(analyzeUnusedShaders(path.join(root, 'absent')), /effectsDir does not exist/)
+    await assert.rejects(analyzeUnusedShaders(path.join(root, 'definition.json')), /effectsDir must be an existing directory/)
+    const result = await analyzeUnusedShaders(root)
+    assert.equal(result.usedWgslFiles.size, 2)
+    assert.deepEqual(result.unused, [])
+    assert.deepEqual(result.missingPrograms, [])
+})
 
 test('bundle-shaders validates CLI flags and quotes import paths safely', () => {
     assert.deepEqual(parseBundleShadersArgs([]), { minifyShaders: false })

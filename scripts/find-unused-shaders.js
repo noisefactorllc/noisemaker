@@ -3,6 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { readCatalogMetadata } from './lib/portable-catalog.mjs'
+import { assertDirectoryPath } from './lib/effects-tree.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -86,7 +87,7 @@ export async function analyzeUnusedShaders(effectsDir = DEFAULT_EFFECTS_DIR) {
     if (typeof effectsDir !== 'string' || !effectsDir.trim() || effectsDir.includes('\0')) {
         throw new TypeError('analyzeUnusedShaders requires a non-empty effectsDir string without NUL bytes')
     }
-    const resolvedRoot = path.resolve(effectsDir)
+    const resolvedRoot = assertDirectoryPath(effectsDir, 'effectsDir')
     const wgslFiles = findWgslFiles(resolvedRoot)
     const defDirs = findDefinitionDirs(resolvedRoot)
 
