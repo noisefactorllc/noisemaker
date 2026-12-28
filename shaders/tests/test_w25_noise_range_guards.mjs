@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { registerHooks } from 'node:module'
 
 import {
     collectRequiredCatalogEffects,
@@ -18,7 +19,59 @@ import {
     readNoiseRangeCases,
     renderNoiseCaseDsl,
     resolveActiveTolerances,
+    setUpNoiseRangePage,
 } from '../../scripts/lib/w25-noise-range.mjs'
+
+test('noise range loads the catalog at the harness effects mount', async () => {
+    const baseUrl = 'https://test.invalid'
+    const hooks = registerHooks({
+        resolve(specifier, context, next) {
+            if (specifier === baseUrl + '/shaders/src/index.js') {
+                return { url: 'test:noise-range', shortCircuit: true }
+            }
+            return next(specifier, context)
+        },
+        load(url, context, next) {
+            if (url === 'test:noise-range') return {
+                format: 'module', shortCircuit: true,
+                source: `export class CanvasRenderer {
+                    constructor({ basePath }) { this.manifest = basePath + '/effects/manifest.json' }
+                    loadManifest() { return {} }
+                }`
+            }
+            return next(url, context)
+        }
+    })
+    const saved = [globalThis.window, globalThis.document]
+    try {
+        globalThis.window = {}
+        globalThis.document = { querySelector: () => ({}) }
+        await setUpNoiseRangePage({ baseUrl, backend: 'webgpu', width: 1, height: 1 })
+        assert.equal(window.w25NoiseRange.r.manifest, baseUrl + '/effects/manifest.json')
+    } finally {
+        hooks.deregister()
+        for (const [i, key] of ['window', 'document'].entries()) {
+            if (saved[i] === undefined) delete globalThis[key]
+            else globalThis[key] = saved[i]
+        }
+    }
+})
+
+test('noise bindings count calls, ignoring qualifiers, comments and quoted text', () => {
+    const dsl = [
+        'search synth',
+        '// noise(seed: {seed}).write(o0)',
+        'synth.noise(seed: {seed}, label: "a).write(o7)").filter.blur(amount: {ridges}).write(o0)',
+        'render(o0)'
+    ].join('\n')
+    assert.deepEqual(parseStepPlaceholderBindings(dsl), [
+        { stepKey: 'step_0', paramName: 'seed', placeholder: 'seed' },
+        { stepKey: 'step_1', paramName: 'amount', placeholder: 'ridges' }
+    ])
+    assert.deepEqual(parseStepPlaceholderBindings('synth.noise(seed: {seed}).write(o0)'), [
+        { stepKey: 'step_0', paramName: 'seed', placeholder: 'seed' }
+    ])
+})
 
 test('encodeFloat16 promotes subnormal values rounding to 1024 to smallest normal and decodeRawTextureValues handles ArrayBuffer and rejects null', () => {
     // 1023.6 * 2^-24 is strictly below 2^-14 but rounds to 1024 * 2^-24 = 2^-14 (0x0400).

@@ -22,7 +22,7 @@ const OPS2 = new Set([
 const OPS1 = new Set('+-*/%<>=!&|^~?:.,;()[]{}')
 
 /**
- * Remove // and /* comments while preserving strings and newlines.
+ * Replace block comments with whitespace without splitting preprocessor directives.
  * @param {string} src - Source code
  * @returns {string} Source without comments
  */
@@ -96,9 +96,6 @@ function stripComments(src) {
                 }
                 i += 2
                 continue
-            }
-            if (ch === '\n') {
-                out.push('\n')
             }
             i++
         }

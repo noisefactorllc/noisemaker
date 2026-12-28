@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { remapCpuImage } from '../../scripts/lib/w25-coordinates.mjs'
+import * as noiseCheck from '../../scripts/check-w25-noise-range.mjs'
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
 import {
     evaluateNoiseRangeGrid,
@@ -13,6 +15,38 @@ import {
     measureParticleHeightmapFrameDiff,
     readParticleHeightmapNearPolicy,
 } from '../../scripts/lib/particle-heightmap-near.mjs'
+
+test('recording a scoped noise measurement preserves other effects, backends and expected failures', () => {
+    const wave = {
+        noiseRangeTolerances: { 'synth/noise': { webgl2: { r: 0.5 } }, 'synth/other': {} },
+        expectedFailures: { noiseRange: ['synth/other'] }
+    }
+    const results = [{ effectId: 'synth/noise', backends: [{ backend: 'webgpu', measuredTolerances: { r: 0.25 } }] }]
+    const next = noiseCheck.withNoiseRangeMeasurements(wave, results)
+    assert.deepEqual(next.noiseRangeTolerances, {
+        'synth/noise': { webgl2: { r: 0.5 }, webgpu: { r: 0.25 } }, 'synth/other': {}
+    })
+    assert.deepEqual(next.expectedFailures.noiseRange, ['synth/other'])
+    assert.deepEqual(wave.noiseRangeTolerances['synth/noise'], { webgl2: { r: 0.5 } })
+    assert.deepEqual(noiseCheck.withNoiseRangeMeasurements(wave, results, []).expectedFailures.noiseRange, [])
+})
+
+test('particle frames reject identical out-of-range channel values', () => {
+    for (const frame of [[-1, 0, 0, 255], [256, 0, 0, 255], [0, 0, 0, 256]]) {
+        assert.throws(() => measureParticleHeightmapFrameDiff(frame, frame), /RGBA/)
+    }
+    const valid = [255, 0, 0, 255]
+    assert.equal(measureParticleHeightmapFrameDiff(valid, valid).changedChannels, 0)
+})
+
+test('remapped images reject non-finite coordinates and blend values', () => {
+    const image = { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) }
+    const point = { u: 0.5, v: 0.5 }
+    assert.deepEqual(remapCpuImage(image, () => point), image)
+    for (const bad of [{ u: NaN }, { v: Infinity }, { whiteMix: NaN }]) {
+        assert.throws(() => remapCpuImage(image, () => ({ ...point, ...bad })), /finite/)
+    }
+})
 
 test('check-w25-noise-range rejects single-dash/blank --effect values and non-string argv entries', () => {
     assert.throws(() => parseNoiseRangeArgs(['--effect', '-x']), /--effect requires a value/)

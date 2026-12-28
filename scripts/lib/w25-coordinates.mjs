@@ -663,8 +663,12 @@ export function remapCpuImage(srcImage, mapPixel) {
         for (let x = 0; x < width; x++) {
             const uvX = (x + 0.5) / width
             const mapped = mapPixel(uvX, uvY, aspect)
-            const rgb = sampleImageBottomLeft(srcImage, mapped.u, mapped.v)
+            const { u, v } = mapped
             const whiteMix = mapped.whiteMix ?? 0
+            if (!Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(whiteMix)) {
+                throw new RangeError('remapCpuImage requires finite coordinates and whiteMix')
+            }
+            const rgb = sampleImageBottomLeft(srcImage, u, v)
             const idx = (y * width + x) * 4
             data[idx] = Math.round(rgb[0] * (1 - whiteMix) + 255 * whiteMix)
             data[idx + 1] = Math.round(rgb[1] * (1 - whiteMix) + 255 * whiteMix)

@@ -136,6 +136,31 @@ export function resolveNoiseRangeTargets(waveFile, options = {}) {
     return targets
 }
 
+export function withNoiseRangeMeasurements(waveFile, results, failingIds) {
+    if (!isPlainRecord(waveFile)) throw new Error(`${W25_WAVES_RELATIVE} must exist and contain a JSON object`)
+    const previous = ownProp(waveFile, 'noiseRangeTolerances')
+    const tolerances = { ...(isPlainRecord(previous) ? previous : {}) }
+    for (const { effectId, backends } of results) {
+        const recorded = ownProp(tolerances, effectId)
+        tolerances[effectId] = {
+            ...(isPlainRecord(recorded) ? recorded : {}),
+            ...Object.fromEntries(backends.map(b => [b.backend, b.measuredTolerances])),
+        }
+    }
+    const updated = { ...waveFile, noiseRangeTolerances: tolerances }
+    // Only a full catalog run on both backends can replace the failure set.
+    if (failingIds !== undefined) {
+        const expected = ownProp(waveFile, 'expectedFailures')
+        updated.expectedFailures = { ...(isPlainRecord(expected) ? expected : {}), noiseRange: failingIds }
+    }
+    return updated
+}
+
+function writeMeasurements(waveFile, results, failingIds) {
+    const updated = withNoiseRangeMeasurements(waveFile, results, failingIds)
+    fs.writeFileSync(path.join(REPO_ROOT, W25_WAVES_RELATIVE), `${JSON.stringify(updated, null, 2)}\n`)
+}
+
 async function main() {
     const { backend, single, recordTolerances, skipGitCheck } = parseNoiseRangeArgs(process.argv.slice(2))
     const casesDoc = readNoiseRangeCases(REPO_ROOT)
@@ -159,6 +184,7 @@ async function main() {
         })
         console.log(JSON.stringify(res, null, 2))
         if (!res.passed) process.exit(1)
+        if (recordTolerances) writeMeasurements(waveFile, [res])
         return
     }
 
@@ -174,26 +200,8 @@ async function main() {
     })
 
     if (recordTolerances) {
-        if (!isPlainRecord(waveFile)) {
-            throw new Error(`${W25_WAVES_RELATIVE} must exist and contain a JSON object`)
-        }
-        const tolerances = { ...(isPlainRecord(recordedTolerances) ? recordedTolerances : {}) }
-        for (const res of run.results) {
-            tolerances[res.effectId] = Object.fromEntries(
-                res.backends.map((b) => [b.backend, b.measuredTolerances]),
-            )
-        }
-        const existingExpected = ownProp(waveFile, 'expectedFailures')
-        const updated = {
-            ...waveFile,
-            expectedFailures: {
-                ...(isPlainRecord(existingExpected) ? existingExpected : {}),
-                noiseRange: run.failingIds,
-            },
-            noiseRangeTolerances: tolerances,
-        }
-        fs.writeFileSync(path.join(REPO_ROOT, W25_WAVES_RELATIVE), `${JSON.stringify(updated, null, 2)}\n`)
-        console.log(`Recorded noiseRangeTolerances (${Object.keys(tolerances).length}) and expectedFailures.noiseRange (${run.failingIds.length})`)
+        writeMeasurements(waveFile, run.results, backend === 'both' ? run.failingIds : undefined)
+        console.log(`Recorded noiseRangeTolerances for ${run.results.length} effects (${backend})`)
         return
     }
 

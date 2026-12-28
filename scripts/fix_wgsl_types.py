@@ -226,17 +226,17 @@ def infer_type(expr: str, env: TypeEnv) -> Optional[str]:
         return literal_type
 
     cast_match = re.match(r'(?:f16|f32|i32|u32|bool)\s*\((.*)\)', expr)
-    if cast_match:
+    if cast_match and _has_enclosing_parens(expr[expr.index('('):]):
         return expr.split('(')[0].strip()
 
     if expr.startswith('vec') and '<' in expr:
         vec_match = re.match(r'(vec[234])<([^>]+)>\s*\(', expr)
-        if vec_match:
+        if vec_match and _has_enclosing_parens(expr[vec_match.end() - 1:]):
             return f"{vec_match.group(1)}<{vec_match.group(2).strip()}>"
 
     if expr.startswith('mat') and '<' in expr:
         mat_match = re.match(r'(mat[234]x?[234]?)<([^>]+)>\s*\(', expr)
-        if mat_match:
+        if mat_match and _has_enclosing_parens(expr[mat_match.end() - 1:]):
             return f"{mat_match.group(1)}<{mat_match.group(2).strip()}>"
 
     swizzle_match = re.match(r'(.+)\.([A-Za-z]{1,4})$', expr)
@@ -277,7 +277,7 @@ def infer_type(expr: str, env: TypeEnv) -> Optional[str]:
             return token_types.pop()
 
     call_match = re.match(r'([A-Za-z_][A-Za-z0-9_]*)\s*\((.*)\)', expr, re.DOTALL)
-    if call_match:
+    if call_match and _has_enclosing_parens(expr[expr.index('('):]):
         func = call_match.group(1)
         args = split_args(call_match.group(2))
         guessed = guess_type_from_call(func, args, env)

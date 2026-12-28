@@ -310,6 +310,20 @@ export function comparePixels(a, b) {
     return { count, max }
 }
 
+export function selectTilingEffects(summary, requested) {
+    const eligible = new Set([...summary.exact, ...summary.overlap])
+    const selected = requested ? new Set(requested) : eligible
+    if (!selected.size) throw new Error('No tileable effects selected')
+    for (const id of selected) {
+        if (!eligible.has(id)) throw new Error(`Unknown or non-tileable effect: ${id}`)
+    }
+    return [...selected].sort(compareIds)
+}
+
+export function assertTilingPageClean(backend, errors) {
+    if (errors.length) throw new Error(`${backend} tiling page: ${errors.join('; ')}`)
+}
+
 /**
  * Dual-backend GPU tiled-vs-single check over all `exact` and `overlap`
  * catalog effects (or a requested subset), plus the required WGSL `tileOffset`
@@ -351,10 +365,7 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
         }
     }
 
-    const subset = validatedEffects ? new Set(validatedEffects) : null
-    const candidates = [...staticReport.summary.exact, ...staticReport.summary.overlap]
-        .filter(id => !subset || subset.has(id))
-        .sort(compareIds)
+    const candidates = selectTilingEffects(staticReport.summary, validatedEffects)
 
     const harnessPath = path.join(repoRoot, 'vendor/shade-mcp/harness/index.js')
     if (!isRegularFile(harnessPath)) {
@@ -587,6 +598,7 @@ export async function checkCatalogTilingRender(repoRoot = REPO_ROOT, options = {
             } finally {
                 await page.close()
             }
+            assertTilingPageClean(backend, pageErrors)
         }
     } finally {
         try {

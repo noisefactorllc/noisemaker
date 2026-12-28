@@ -89,6 +89,11 @@ test('w25-loop-check.mjs guards NUL repoRoot, Symbol/null-proto effectId, unsafe
     }
 })
 
+test('a block comment cannot end a preprocessor definition early', () => {
+    const source = '#define VALUE /* start\n end */ 1.0\nfloat a = VALUE;'
+    assert.match(minifyShader(source), /^#define VALUE[ \t]+1\.0\n/)
+})
+
 test('shader-minifier.js minifyShader rejects embedded NUL bytes', () => {
     assert.throws(() => minifyShader('void main() {\0}'), TypeError)
 })

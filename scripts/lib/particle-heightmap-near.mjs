@@ -293,6 +293,9 @@ export function measureParticleHeightmapFrameDiff(
             if (!Number.isFinite(wgVal) || !Number.isFinite(glVal)) {
                 throw new Error(`Non-finite RGBA channel at index ${i}`)
             }
+            if (wgVal < 0 || wgVal > 255 || glVal < 0 || glVal > 255) {
+                throw new RangeError(`RGBA channel out of range at index ${i}`)
+            }
             // Rotated quads can differ at partially covered boundary pixels.
             // Compare their visible premultiplied contribution.
             const a = rotatedSprite && c !== 3

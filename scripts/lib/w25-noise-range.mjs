@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { lex } from '../../shaders/src/lang/lexer.js'
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const NOISE_RANGE_CASES_RELATIVE = 'shaders/tests/fixtures/w25/noise-range-cases.json'
@@ -525,7 +526,22 @@ export function resolveActiveTolerances(effectId, backendName, options = {}) {
  */
 export function parseStepPlaceholderBindings(dslTemplate) {
     if (typeof dslTemplate !== 'string' || !dslTemplate.includes('{')) return null
-    const lines = dslTemplate.split('\n').map((l) => l.trim()).filter(Boolean)
+    let tokens
+    try {
+        tokens = lex(dslTemplate)
+    } catch {
+        return null
+    }
+    let code = ''
+    let cursor = 0
+    for (const token of tokens) {
+        if (token.type !== 'COMMENT' && token.type !== 'STRING') continue
+        const { start, end } = token.position
+        code += dslTemplate.slice(cursor, start) + dslTemplate.slice(start, end).replace(/[^\r\n]/g, ' ')
+        cursor = end
+    }
+    code += dslTemplate.slice(cursor)
+    const lines = code.split(/\r\n|\r|\n/).map((l) => l.trim()).filter(Boolean)
     const chainLine = lines.find((l) => l.includes('.write('))
     if (!chainLine) return null
     const withoutWrite = chainLine.replace(/\.write\([^)]*\)\s*$/, '')
@@ -539,7 +555,7 @@ export function parseStepPlaceholderBindings(dslTemplate) {
         else if (ch === ')') {
             depth--
             if (depth < 0) return null
-        } else if (ch === '.' && depth === 0) {
+        } else if (ch === '.' && depth === 0 && withoutWrite.slice(start, i).trimEnd().endsWith(')')) {
             calls.push(withoutWrite.slice(start, i))
             start = i + 1
         }
@@ -562,7 +578,7 @@ export function parseStepPlaceholderBindings(dslTemplate) {
         }
     }
     // Confirm every `{seed|octaves|ridges}` placeholder in the template was mapped.
-    const totalPlaceholders = (dslTemplate.match(/\{(seed|octaves|ridges)\}/g) || []).length
+    const totalPlaceholders = (code.match(/\{(seed|octaves|ridges)\}/g) || []).length
     return bindings.length === totalPlaceholders ? bindings : null
 }
 
@@ -1077,14 +1093,14 @@ export async function measureCatalogNoiseRange(options = {}) {
     return { targets, failingIds, results }
 }
 
-async function setUpNoiseRangePage({ baseUrl, backend, width, height, effectIdsToLoad, packageOverrides }) {
+export async function setUpNoiseRangePage({ baseUrl, backend, width, height, effectIdsToLoad, packageOverrides }) {
     const { CanvasRenderer, getEffect } = await import(`${baseUrl}/shaders/src/index.js`)
     const errors = []
     const r = new CanvasRenderer({
         canvas: document.querySelector('canvas'),
         width,
         height,
-        basePath: `${baseUrl}/shaders`,
+        basePath: baseUrl,
         preferWebGPU: backend === 'webgpu',
         onError: (error) => errors.push(error.message || String(error)),
     })

@@ -8,6 +8,20 @@ import { parseLoopCheckArgs } from '../../scripts/check-w25-loops.mjs'
 import { scanShaderLoopTerms } from '../../scripts/lib/w25-loop-check.mjs'
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
 
+test('tiling only accepts a complete renderable selection', () => {
+    const summary = { exact: ['a/z'], overlap: ['a/b'], none: ['a/c'] }
+    assert.deepEqual(tiling.selectTilingEffects(summary, null), ['a/b', 'a/z'])
+    assert.deepEqual(tiling.selectTilingEffects(summary, ['a/b']), ['a/b'])
+    for (const ids of [[], ['a/c'], ['a/b', 'a/missing']]) {
+        assert.throws(() => tiling.selectTilingEffects(summary, ids), /tileable/)
+    }
+})
+
+test('tiling surfaces backend errors even after a successful comparison', () => {
+    assert.doesNotThrow(() => tiling.assertTilingPageClean('webgl2', []))
+    assert.throws(() => tiling.assertTilingPageClean('webgpu', ['shader error']), /webgpu.*shader error/)
+})
+
 test('loop terms retain source lines across nested and line comments', () => {
     for (const ending of ['\n', '\r', '\r\n']) {
         const source = [

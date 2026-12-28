@@ -40,6 +40,12 @@ assert mod.infer_type('idx + 1u', env) == 'u32'
 assert mod.infer_type('(1.0) + (2.0)', env) == 'f32'
 assert mod.infer_type('(x) + (tau)', env) == 'f32'
 
+# A constructor or call prefix does not determine a compound expression's type.
+assert mod.infer_type('f32(x) > 0.0', env) == 'bool'
+assert mod.infer_type('sin(x) == sin(tau)', env) == 'bool'
+assert mod.infer_type('vec2<f32>(x, tau).x', env) == 'f32'
+assert mod.infer_type('vec2<f32>(x, tau)', env) == 'vec2<f32>'
+
 # Zero-arg calls must not crash with IndexError
 assert mod.guess_type_from_call('sin', [], env) == 'f32'
 assert mod.guess_type_from_call('min', [], env) is None
