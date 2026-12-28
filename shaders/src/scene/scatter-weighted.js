@@ -1,6 +1,7 @@
 import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
-import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
+import { MAX_INSTANCES_PER_SCENE, validateInstanceTransform } from '../rendering/mesh-instancing.js'
 import { mapFieldToInstances } from './instance-sample.js'
+import { composeTransform } from './math.js'
 import { hasOwnVec3Elements, ownOption } from './node.js'
 import { scatterBox } from './scatter.js'
 
@@ -118,6 +119,14 @@ function place(rows, field, table, key, options) {
     row.position.set(position.map((p, i) => scalar(p + offset[i] + normalOffset * row.normal[i])))
     row.uv = new Float32Array([u, v])
     row.cell = cell
+    // The surface normal controls placement. The seeded rotation orients the mesh.
+    row.indexPath = [row.ordinal]
+    row.worldMatrix = composeTransform(row.position, row.rotation, row.scale)
+    row.normalMatrix = new Float32Array(16)
+    const { negativeDeterminant } = validateInstanceTransform(row.worldMatrix, row.normalMatrix, {
+      indexPath: row.indexPath
+    })
+    row.negativeDeterminant = negativeDeterminant
   }
 }
 

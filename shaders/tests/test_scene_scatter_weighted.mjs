@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_INSTANCES_PER_SCENE } from '../src/rendering/mesh-instancing.js'
+import {
+  INSTANCE_FLOATS_PER_RECORD, MAX_INSTANCES_PER_SCENE, planInstancedBatches
+} from '../src/rendering/mesh-instancing.js'
+import { composeTransform } from '../src/scene/math.js'
 import { scatterBox } from '../src/scene/scatter.js'
 import { createWeightedScatter, scatterWeighted, MAX_WEIGHT_CELLS } from '../src/scene/scatter-weighted.js'
 
@@ -21,6 +24,61 @@ function checkFrame(row) {
   close(Math.hypot(...row.tangent), 1)
   close(row.normal.reduce((a, v, i) => a + v * row.tangent[i], 0), 0)
 }
+
+function pack(instances) {
+  const parent = composeTransform([8, 9, 10], [30, 60, 90], [1, -1, 1])
+  const node = { id: 'weighted', getWorldMatrix: () => parent }
+  return planInstancedBatches([{ node, handle: { meshId: 'box', vertexCount: 36 }, material: {}, instances }])
+}
+
+test('weighted transforms pack the final placement and seeded orientation with signed scale', () => {
+  for (const [mode, source] of [
+    ['mask', bright],
+    ['height', field(2, [0.25, 0.75, 0, 1])],
+    ['volume', { ...field(1, [1, 1]), height: 1, depth: 2 }]
+  ]) {
+    const options = {
+      mode, source, count: 8, revision: 1, seed: 7, offset: [1, 2, -3], normalOffset: 0.5,
+      rotation: [30, 0, 90], rotationVariation: 45, scaleVariation: 0.25, albedo: bright
+    }
+    const scatter = createWeightedScatter({ maxRebuilds: 1 })
+    for (const y of [3, -3]) {
+      const rows = scatter({ ...options, scale: [2, y, 4] })
+      const plan = pack(rows)
+      assert.equal(plan.totalInstances, options.count)
+      assert.deepEqual(plan.draws.map(draw => draw.cullMode), [y < 0 ? 'front' : 'back'])
+      for (const [i, row] of rows.entries()) {
+        assert.deepEqual(row.indexPath, [i])
+        assert.equal(row.negativeDeterminant, y < 0)
+        assert.deepEqual(row.worldMatrix, composeTransform(row.position, row.rotation, row.scale))
+        const k = i * INSTANCE_FLOATS_PER_RECORD
+        assert.deepEqual(plan.packedData.slice(k, k + 16), row.worldMatrix)
+        assert.deepEqual(plan.packedData.slice(k + 16, k + 32), row.normalMatrix)
+        for (let axis = 0; axis < 3; axis++) {
+          for (let j = 0; j < 3; j++) {
+            const index = 4 * axis + j
+            close(row.normalMatrix[index] * row.scale[axis], row.worldMatrix[index] / row.scale[axis])
+          }
+        }
+      }
+    }
+  }
+})
+
+test('invalid transforms leave rebuild capacity intact and zero mass packs no instances', () => {
+  const scatter = createWeightedScatter({ maxRebuilds: 1 })
+  for (const x of [0, 1e-42]) {
+    assert.throws(() => scatter({ source: bright, scale: [x, 1, 1] }), { code: 'ERR_SCENE_INSTANCE_TRANSFORM' })
+  }
+  const diagnostics = []
+  const rows = scatter({ source: field(1, [0]), count: 8, diagnostics })
+  assert.equal(pack(rows).totalInstances, 0)
+  assert.equal(diagnostics.length, 1)
+  assert.equal(diagnostics[0].code, 'zero-mass')
+  assert.equal(diagnostics[0].severity, 'warning')
+  assert.match(diagnostics[0].message, /weight/)
+  assert.throws(() => scatter({ source: bright }), /budget/)
+})
 
 test('missing inherits only a declared source, none disconnects and zero mass never falls back', () => {
   const diagnostics = []
@@ -147,7 +205,7 @@ test('ordinal prefixes and byte replay survive appearance changes and match scat
     assert.equal(row.ordinal, i)
     assert.deepEqual(row.rotation, box[i].rotation)
     assert.deepEqual(row.scale, box[i].scale)
-    for (const key of ['position', 'tangent', 'normal', 'scale', 'rotation', 'uv']) {
+    for (const key of ['position', 'tangent', 'normal', 'scale', 'rotation', 'uv', 'worldMatrix', 'normalMatrix']) {
       assert.deepEqual(Buffer.from(row[key].buffer), Buffer.from(rerun[i][key].buffer))
     }
   }
