@@ -56,6 +56,40 @@ render(o0)`)
     assert.equal(textureSpecs.global_vol1.height.power, 2)
 })
 
+test('a copied volume and geometry keep their producer when the source is overwritten', () => {
+    const { passes, textureSpecs } = expandProgram(`search synth3d, render
+noise3d(volumeSize: x32, _id: "first").write3d(vol0, geo0)
+read3d(vol0, geo0).write3d(vol1, geo1)
+noise3d(volumeSize: x16, _id: "second").write3d(vol0, geo0)
+read3d(vol1, geo1).render3d().write(o0)
+render(o0)`)
+    const [first, second] = passes.filter(pass => pass.effectKey === 'synth3d.noise3d')
+    const reader = passes.find(pass => pass.effectKey === 'render.render3d')
+    assert.equal(reader.inputs.volumeCache, 'global_vol1')
+    assert.equal(reader.uniforms.volumeSize, 32)
+    assert.equal(reader.uniforms[first.scopedParams.volumeSize], 32)
+    assert.notEqual(first.scopedParams.volumeSize, second.scopedParams.volumeSize)
+    for (const [surface, output] of [['vol', 'color'], ['geo', 'geoOut']]) {
+        const source = 'global_' + surface + '0'
+        const copy = 'global_' + surface + '1'
+        assert.equal(passes.find(pass => pass.outputs.color === copy).inputs.src, source)
+        assert.deepEqual(textureSpecs[source], textureSpecs[second.outputs[output]])
+        assert.deepEqual(textureSpecs[copy], textureSpecs[first.outputs[output]])
+    }
+})
+
+test('a copy before the first volume writer still inherits its atlas dimensions', () => {
+    const { passes, textureSpecs } = expandProgram(`search synth3d, render
+read3d(vol0, geo0).write3d(vol1, geo1)
+noise3d(volumeSize: x32).write3d(vol0, geo0)
+read3d(vol1, geo1).render3d().write(o0)
+render(o0)`)
+    const writer = passes.find(pass => pass.effectKey === 'synth3d.noise3d')
+    assert.deepEqual(textureSpecs.global_vol1, textureSpecs[writer.outputs.color])
+    assert.deepEqual(textureSpecs.global_geo1, textureSpecs[writer.outputs.geoOut])
+    assert.equal(passes.find(pass => pass.effectKey === 'render.render3d').uniforms.volumeSize, 32)
+})
+
 test('apertureInk and billboard passes share only their own emitter textures', () => {
     const { passes, stepStateKeys } = expandProgram(`search synth, render, points, flows
 gradient().pointsEmit(stateSize: x128).apertureInk().pointsBillboardRender().write(o1)

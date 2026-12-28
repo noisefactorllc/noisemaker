@@ -430,6 +430,12 @@ export function expand(compilationResult, options = {}) {
     const writtenVolumes = new Map() // exported volume -> source sizing uniform
     const readVolumes = new Map() // reader sizing scope -> volume and preceding writer
     const exportedTextures = new Map() // exported atlas -> source texture
+    const recordExport = (target, source) => {
+        // Keep the producer visible at the copy. Only forward reads need
+        // to follow the surface name after another writer replaces it.
+        exportedTextures.set(target, exportedTextures.get(source) ?? source)
+        if (textureSpecs[source]) textureSpecs[target] = { ...textureSpecs[source] }
+    }
     // Media steps bound to per-step external textures (imageTex_step_N, where
     // N is the step's node index, or `<key>_imageTex` for an element keyed by
     // its `_id:`). One entry per distinct texture id so hosts can upload
@@ -759,10 +765,7 @@ export function expand(compilationResult, options = {}) {
                 const tex3dName = ownProp(tex3d, 'name')
                 if (typeof tex3dName === 'string' && tex3dName.length > 0 && tex3dName !== 'none' && currentInput3d) {
                     const targetVol = `global_${tex3dName}`
-                    exportedTextures.set(targetVol, currentInput3d)
-                    if (textureSpecs[currentInput3d]) {
-                        textureSpecs[targetVol] = { ...textureSpecs[currentInput3d] }
-                    }
+                    recordExport(targetVol, currentInput3d)
                     if (pipelineUniforms.volumeSize !== undefined) {
                         writtenVolumes.set(targetVol, { param: currentVolumeSizeParam, value: pipelineUniforms.volumeSize })
                     }
@@ -789,10 +792,7 @@ export function expand(compilationResult, options = {}) {
                 const geoName = ownProp(geo, 'name')
                 if (typeof geoName === 'string' && geoName.length > 0 && geoName !== 'none' && currentInputGeo) {
                     const targetGeo = `global_${geoName}`
-                    exportedTextures.set(targetGeo, currentInputGeo)
-                    if (textureSpecs[currentInputGeo]) {
-                        textureSpecs[targetGeo] = { ...textureSpecs[currentInputGeo] }
-                    }
+                    recordExport(targetGeo, currentInputGeo)
 
                     // Only add blit if the current input is not already the target
                     if (currentInputGeo !== targetGeo) {
