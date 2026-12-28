@@ -24,6 +24,15 @@ function parseFiniteFloat(token) {
     return parseStrictFiniteFloat(token) ?? 0
 }
 
+// Compute face normals from the original coordinates before narrowing for upload.
+function finiteCoordinates(values) {
+    const coordinates = new Float32Array(values)
+    for (let i = 0; i < coordinates.length; i++) {
+        if (!Number.isFinite(coordinates[i])) coordinates[i] = 0
+    }
+    return coordinates
+}
+
 /**
  * Parse OBJ file content into geometry.
  *
@@ -189,9 +198,9 @@ export function parseOBJ(objText) {
     for (let i = 0; i < vertexCount; i++) indices[i] = i
 
     return new Geometry({
-        positions: new Float32Array(positions),
+        positions: finiteCoordinates(positions),
         normals: new Float32Array(normals),
-        uvs: new Float32Array(uvs),
+        uvs: finiteCoordinates(uvs),
         indices
     })
 }

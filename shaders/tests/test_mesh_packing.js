@@ -662,6 +662,18 @@ function assertSameFloats(actual, expected, label) {
   assertSameFloats(geo.normals, new Float32Array([...normal, ...normal, ...normal]), 'tilted face')
 }
 
+// Resolve normals before applying the invalid-coordinate fallback to Float32 overflows.
+{
+  const geo = parseOBJ([
+    'v 0 0 0', 'v 0 0 1e200', 'v -1e200 0 0',
+    'vt 0.25 -1e39', 'vt 1e39 0.5', 'vt 0 1',
+    'f -3/-3 -2/-2 -1/-1'
+  ].join('\r'))
+  assert.deepStrictEqual(Array.from(geo.positions), Array(9).fill(0))
+  assert.deepStrictEqual(Array.from(geo.uvs), [0.25, 0, 0, 1, 0, 0.5])
+  assert.deepStrictEqual(Array.from(geo.normals), [0, 1, 0, 0, 1, 0, 0, 1, 0])
+}
+
 // parseOBJ rejects trailing garbage in v, vt, and vn float tokens (GAP-717)
 {
   const malformed = parseOBJ('v 1.5foo 2bar 3baz\nvn 0bad 1junk 0\nvt 0.5x 0.25y\nf 1/1/1 1/1/1 1/1/1\n')
