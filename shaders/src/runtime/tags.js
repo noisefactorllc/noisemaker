@@ -201,10 +201,8 @@ function _lexesAsIdentifier(id) {
 
 /**
  * Read-only object view of all registered namespaces.
- * Mutation traps fire only for registered keys — unknown / Symbol keys
- * fall through to the empty target so primitive coercion (String(),
- * template literals) and `delete obj.notAKey` behave like the previous
- * Object.freeze({...}) shape.
+ * Unknown reads fall through for primitive coercion. The target must stay
+ * empty and extensible so the live namespace keys can be enumerated.
  */
 export const NAMESPACE_DESCRIPTIONS = new Proxy({}, {
     get(target, key, receiver) {
@@ -226,6 +224,9 @@ export const NAMESPACE_DESCRIPTIONS = new Proxy({}, {
         }
         return undefined
     },
+    defineProperty() { return false },
+    setPrototypeOf() { return false },
+    preventExtensions() { return false },
     set(_, key) {
         throw new TypeError(`Cannot mutate NAMESPACE_DESCRIPTIONS directly; use registerNamespace() to add namespace '${String(key)}'`)
     },

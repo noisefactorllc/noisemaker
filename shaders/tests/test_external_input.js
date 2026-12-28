@@ -2181,6 +2181,25 @@ test('evaluateAudio guards non-finite and undefined band fields to 0 before mapp
     }
 })
 
+test('AudioInputManager cancels a pending animation frame with ID zero once', () => {
+    const original = globalThis.cancelAnimationFrame
+    const cancelled = []
+    globalThis.cancelAnimationFrame = id => cancelled.push(id)
+    try {
+        const manager = new AudioInputManager(null)
+        manager._enabled = true
+        manager._animationId = 0
+        manager.disable()
+        manager.disable()
+        assertEqual(cancelled.length, 1)
+        assertEqual(cancelled[0], 0)
+        assertEqual(manager._animationId, null)
+    } finally {
+        if (original === undefined) delete globalThis.cancelAnimationFrame
+        else globalThis.cancelAnimationFrame = original
+    }
+})
+
 test('MidiState.getChannel rejects prototype keys and AudioState/AudioInputManager reject non-finite and short-FFT inputs', () => {
     const midi = new MidiState()
     const ch1 = midi.getChannel(1)

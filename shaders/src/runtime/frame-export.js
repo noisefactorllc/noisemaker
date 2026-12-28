@@ -28,6 +28,7 @@ export class FrameExportQueue {
                 adapterSlot: null,
                 created: false,
                 pending: false,
+                busy: false,
                 sequence: 0,
                 textureId: null,
                 timestamp: undefined,
@@ -113,6 +114,7 @@ export class FrameExportQueue {
 
         const gen = this._generation
         record.pending = true
+        record.busy = true
         record.sequence = ++this._sequence
         record.textureId = textureId
         record.timestamp = timestamp
@@ -129,6 +131,7 @@ export class FrameExportQueue {
         }
         if (this._closed || !this._configured || this._generation !== gen) return false
 
+        record.busy = false
         this.stats.accepted++
         return true
     }
@@ -150,6 +153,9 @@ export class FrameExportQueue {
                 if (!record || slot.sequence < record.sequence) record = slot
             }
             if (!record) break
+            // A nested poll cannot consume a slot still being submitted or read.
+            if (record.busy) return
+            record.busy = true
             visited = record.sequence
 
             let frame
@@ -159,7 +165,10 @@ export class FrameExportQueue {
             try {
                 const ready = adapter.poll(record.adapterSlot)
                 if (this._closed || this._generation !== gen) return
-                if (ready === false) continue
+                if (ready === false) {
+                    record.busy = false
+                    continue
+                }
                 if (ready !== true) {
                     throw new TypeError('Frame export adapter poll must return a boolean')
                 }
@@ -210,6 +219,7 @@ export class FrameExportQueue {
     }
 
     _release(record) {
+        record.busy = false
         record.pending = false
         record.textureId = null
         record.timestamp = undefined

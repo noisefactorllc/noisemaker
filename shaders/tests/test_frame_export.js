@@ -79,6 +79,34 @@ class FakeAdapter {
     }
 }
 
+test('FrameExportQueue leaves slots in use by the adapter alone during nested polls', () => {
+    for (const phase of ['begin', 'poll', 'read']) {
+        const adapter = new FakeAdapter()
+        const queue = new FrameExportQueue(adapter)
+        const original = adapter[phase].bind(adapter)
+        let nested = false
+        adapter[phase] = (...args) => {
+            const result = original(...args)
+            if (phase === 'begin') adapter.complete(0, 'first')
+            if (!nested) {
+                nested = true
+                queue.poll()
+            }
+            return result
+        }
+        const frames = []
+        queue.configure({})
+        assert.equal(queue.enqueue('tex', 1, frame => frames.push(frame)), true)
+        assert.deepEqual(frames, [])
+        adapter.complete(0, 'first')
+        queue.poll()
+        assert.deepEqual(frames, ['first'], phase)
+        assert.equal(adapter.slots[0].reads, 1, phase)
+        assert.equal(queue.stats.failed, 0, phase)
+        queue.close()
+    }
+})
+
 test('FrameExportQueue validates its adapter and bounded slot count', () => {
     const adapter = new FakeAdapter()
 

@@ -41,6 +41,38 @@ test('presentDisplayP3, exportDisplayP3, and displayP3ToSrgb reject non-iterable
     assert.ok(p3.every(v => Math.abs(v - 1) < 1e-6))
 })
 
+test('color conversion rejects non-finite channels before matrix arithmetic', () => {
+    for (const value of [NaN, Infinity, -Infinity]) {
+        for (const convert of [presentDisplayP3, exportDisplayP3, displayP3ToSrgb]) {
+            const channels = convert === displayP3ToSrgb ? 3 : 4
+            for (let i = 0; i < channels; i++) {
+                const pixel = new Float64Array(channels).fill(1)
+                pixel[i] = value
+                assert.throws(() => convert(pixel), RangeError)
+            }
+        }
+    }
+})
+
+test('a large blue component cannot change independent red and green rows', () => {
+    for (const blue of [1e120, -1e200, Number.MAX_VALUE]) {
+        const rgb = [0.02, 0.04, blue]
+        const baseline = [0.02, 0.04, 0]
+        assert.deepEqual(displayP3ToSrgb(rgb).slice(0, 2), displayP3ToSrgb(baseline).slice(0, 2))
+        for (const alpha of [0, 0.5, 1]) {
+            for (const alphaMode of ['straight', 'opaque', 'premultiplied']) {
+                const opts = { clampToSrgb: false, alphaMode }
+                for (const convert of [presentDisplayP3, exportDisplayP3]) {
+                    const actual = convert([...rgb, alpha], opts)
+                    const expected = convert([...baseline, alpha], opts)
+                    assert.deepEqual(actual.slice(0, 2), expected.slice(0, 2))
+                    assert.ok(actual.every(Number.isFinite))
+                }
+            }
+        }
+    }
+})
+
 test('decodeSrgb and encodeSrgb reject non-number inputs cleanly', () => {
     for (const bad of [Symbol('x'), 1n, null, undefined, '0.5', {}, Object.create(null)]) {
         assert.throws(() => decodeSrgb(bad), /decodeSrgb requires a numeric value/)

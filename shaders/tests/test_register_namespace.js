@@ -91,6 +91,16 @@ test('NAMESPACE_DESCRIPTIONS direct mutation throws', () => {
     assertThrows(() => { delete NAMESPACE_DESCRIPTIONS.synth }, null, 'delete on proxy')
 })
 
+test('the read-only namespace view rejects shadow keys, prototype replacement and sealing', () => {
+    const view = NAMESPACE_DESCRIPTIONS
+    assertEquals(Reflect.defineProperty(view, 'shadow', { value: 1, configurable: true }), false)
+    assertEquals(Reflect.setPrototypeOf(view, { shadow: 2 }), false)
+    assertEquals(Reflect.preventExtensions(view), false)
+    assertEquals(view.shadow, undefined)
+    assert(Object.keys(view).includes('synth'))
+    assertEquals(String(view), '[object Object]')
+})
+
 test('VALID_NAMESPACES is a live array reflecting all built-ins', () => {
     assert(Array.isArray(VALID_NAMESPACES), 'VALID_NAMESPACES is an array')
     assert(VALID_NAMESPACES.includes('synth'), "'synth' in VALID_NAMESPACES")

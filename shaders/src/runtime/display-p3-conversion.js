@@ -120,7 +120,7 @@ export function invert3(m) {
 /** Linear Display P3 to linear sRGB, row by row: the inverse of SRGB_TO_DISPLAY_P3. */
 export const DISPLAY_P3_TO_SRGB = Object.freeze(invert3(SRGB_TO_DISPLAY_P3).map(row => Object.freeze(row)))
 
-const apply3 = (m, v) => m.map(row => row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
+const dot3 = (row, v) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]
 const clamp01 = v => Math.min(1, Math.max(0, v))
 // Magnitude threshold below which ((m + OFFSET) / SCALE) ** GAMMA stays well
 // within float64 range (overflow occurs near 2.7e128); above it we factor out
@@ -142,50 +142,39 @@ function assertColorVec(vec, minLen, fnName) {
         if ((isArr && !Object.hasOwn(vec, i)) || typeof vec[i] !== 'number') {
             throw new TypeError(`${fnName} requires numeric color channels`)
         }
+        if (!Number.isFinite(vec[i])) throw new RangeError(`${fnName} requires finite color channels`)
     }
 }
 
-function convertScaledRgb(matrix, rgb) {
-    const maxMag = Math.max(Math.abs(rgb[0]), Math.abs(rgb[1]), Math.abs(rgb[2]))
-    if (!Number.isFinite(maxMag) || maxMag < OVERFLOW_SCALE_THRESHOLD) {
-        return apply3(matrix, rgb.map(decodeSrgb)).map(encodeSrgb)
+function convertScaledRgb(matrix, rgb, alpha = 1, premultiply = false) {
+    const straight = rgb.map(c => c / alpha)
+    const factor = premultiply ? alpha : 1
+    if (straight.every(c => Math.abs(c) < OVERFLOW_SCALE_THRESHOLD)) {
+        const linear = straight.map(decodeSrgb)
+        return matrix.map(row => encodeSrgb(dot3(row, linear)) * factor)
     }
-    const scaledLinear = rgb.map(c => {
-        const m = Math.abs(c)
-        if (m <= DECODE_EDGE) return 0
-        return Math.sign(c) * (((m + OFFSET) / maxMag) ** GAMMA)
-    })
-    return apply3(matrix, scaledLinear).map(w => {
+
+    // Normalize each row using only its contributing channels. A huge blue
+    // component has zero weight in the red and green rows of both matrices.
+    return matrix.map(row => {
+        const channels = rgb.map((c, i) => row[i] === 0 ? 0 : c)
+        const peak = Math.max(...channels.map(Math.abs))
+        if (peak / alpha < OVERFLOW_SCALE_THRESHOLD) {
+            return encodeSrgb(dot3(row, channels.map(c => decodeSrgb(c / alpha)))) * factor
+        }
+        // Factor out the peak before the power curve. Cancel alpha before
+        // dividing so subnormal alpha never overflows premultiplied RGB.
+        const scaled = channels.map(c =>
+            Math.sign(c) * (((Math.abs(c) + OFFSET * alpha) / peak) ** GAMMA))
+        const w = dot3(row, scaled)
         if (w === 0) return 0
-        return Math.sign(w) * (maxMag * (Math.abs(w) ** (1 / GAMMA)) - OFFSET)
+        const magnitude = peak * Math.abs(w) ** (1 / GAMMA)
+        return Math.sign(w) * (premultiply ? magnitude - OFFSET * alpha : magnitude / alpha - OFFSET)
     })
 }
 
 function convertPremultipliedToDisplayP3(rawRgb, alpha, premultiply) {
-    const straight = [rawRgb[0] / alpha, rawRgb[1] / alpha, rawRgb[2] / alpha]
-    const maxStraight = Math.max(Math.abs(straight[0]), Math.abs(straight[1]), Math.abs(straight[2]))
-    if (Number.isFinite(maxStraight) && maxStraight < OVERFLOW_SCALE_THRESHOLD) {
-        const p3 = apply3(SRGB_TO_DISPLAY_P3, straight.map(decodeSrgb)).map(encodeSrgb)
-        return premultiply ? p3.map(c => clamp01(c * alpha)) : p3.map(clamp01)
-    }
-    // Unpremultiplied magnitude is huge or overflowed on tiny positive alpha.
-    // Factor out max(|rawRgb|) / alpha so alpha cancels identically without
-    // overflowing decodeSrgb or dividing finite RGB by subnormal alpha.
-    const maxPremul = Math.max(Math.abs(rawRgb[0]), Math.abs(rawRgb[1]), Math.abs(rawRgb[2]))
-    if (maxPremul === 0) return [0, 0, 0]
-    if (!Number.isFinite(maxPremul)) {
-        const p3 = apply3(SRGB_TO_DISPLAY_P3, straight.map(decodeSrgb)).map(encodeSrgb)
-        return premultiply ? p3.map(c => clamp01(c * alpha)) : p3.map(clamp01)
-    }
-    const scaledLinear = rawRgb.map(c => (c === 0 ? 0 : Math.sign(c) * ((Math.abs(c) / maxPremul) ** GAMMA)))
-    const w = apply3(SRGB_TO_DISPLAY_P3, scaledLinear)
-    if (premultiply) {
-        return w.map(v => {
-            if (v === 0) return 0
-            return clamp01(Math.sign(v) * maxPremul * (Math.abs(v) ** (1 / GAMMA)))
-        })
-    }
-    return w.map(v => (v > 0 ? 1 : 0))
+    return convertScaledRgb(SRGB_TO_DISPLAY_P3, rawRgb, alpha, premultiply).map(clamp01)
 }
 
 /**
