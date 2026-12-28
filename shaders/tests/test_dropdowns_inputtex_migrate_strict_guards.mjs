@@ -27,6 +27,26 @@ import {
     wrapperFor,
 } from '../../scripts/migrate-portable-effects.mjs'
 
+test('the dropdown and input checks resolve relative fixtures from the calling directory', t => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-check-fixture-'))
+    t.after(() => fs.rmSync(cwd, { recursive: true, force: true }))
+    fs.writeFileSync(path.join(cwd, 'local.json'), JSON.stringify({ namespace: 'filter', func: 'probe', globals: {} }))
+    for (const script of [DROPDOWNS_SCRIPT, INPUT_TEXTURES_SCRIPT]) {
+        const result = spawnSync(process.execPath, [script, '--fixture', 'local.json'], {
+            cwd, encoding: 'utf8', timeout: 15000,
+        })
+        assert.equal(result.status, 0, result.stderr)
+        assert.match(result.stdout, /PASS: filter\/probe/)
+    }
+})
+
+test('volume and geometry inputs reject underscored suffixes like surface inputs', () => {
+    for (const [type, suffix] of [['volume', 'Vol'], ['geometry', 'Geo'], ['surface', 'Tex']]) {
+        assert.ok(checkInputTextureName('foo_' + suffix, type))
+        assert.equal(checkInputTextureName('foo' + suffix, type), null)
+    }
+})
+
 test('check-w25-dropdowns.mjs rejects duplicate boolean flags and NUL-byte --fixture paths', () => {
     assert.throws(() => parseDropdownArgs(['--write-expected', '--write-expected']), /once|duplicate/i)
     assert.throws(() => parseDropdownArgs(['--skip-git-check', '--skip-git-check']), /once|duplicate/i)

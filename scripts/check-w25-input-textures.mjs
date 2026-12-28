@@ -84,7 +84,7 @@ export function checkInputTextureName(name, type) {
     }
     const suffix = typeof type === 'string' && Object.hasOwn(EXPECTED_SUFFIX, type) ? EXPECTED_SUFFIX[type] : null
     if (!suffix) return null
-    if (!name.endsWith(suffix) || !name.slice(0, -suffix.length).trim()) {
+    if (!name.endsWith(suffix) || name.endsWith(`_${suffix}`) || !name.slice(0, -suffix.length).trim()) {
         return `${type} parameter '${name}' must be named '<role>${suffix}'`
     }
     return null
@@ -349,7 +349,7 @@ async function main() {
     const { writeExpected, skipGitCheck, fixture } = parsed
 
     if (fixture !== null) {
-        const resolvedPath = path.resolve(REPO_ROOT, fixture)
+        const resolvedPath = path.resolve(fixture)
         if (!isRegularFile(resolvedPath)) {
             console.error(`FAIL: ${resolvedPath} must be a regular file`)
             process.exit(1)

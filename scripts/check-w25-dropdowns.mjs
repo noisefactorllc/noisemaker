@@ -488,7 +488,7 @@ async function main() {
     const { writeExpected, skipGitCheck, fixture } = parsed
 
     if (fixture !== null) {
-        const resolvedPath = path.resolve(REPO_ROOT, fixture)
+        const resolvedPath = path.resolve(fixture)
         if (!isRegularFile(resolvedPath)) {
             console.error(`FAIL: ${resolvedPath} must be a regular file`)
             process.exit(1)
