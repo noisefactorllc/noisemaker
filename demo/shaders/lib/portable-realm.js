@@ -21,9 +21,11 @@
  */
 
 import { loadPortablePackage } from '../../../shaders/src/portable/package.js'
+import { IDENTIFIER_PATTERN } from '../../../shaders/src/portable/grammar.js'
 import { writeMigrationDirective } from '../../../shaders/src/lang/index.js'
 
 const SOURCE = 'portable-viewer'
+const IDENTIFIER = new RegExp(IDENTIFIER_PATTERN)
 
 /** The language a backend name of the demo selects in a package. */
 const PACKAGE_BACKEND = { glsl: 'webgl2', wgsl: 'webgpu' }
@@ -55,10 +57,12 @@ export function packageProgram(definition, isStarter) {
         if (defaultProgram.trim()) return writeMigrationDirective(defaultProgram)
     }
     if (!isStarter) throw new Error('A portable filter or volume renderer needs a defaultProgram with its input chain.')
-    const func = ownProp(definition, 'func')
-    if (typeof func !== 'string' || !func.trim() || func.includes('\0')) {
+    const rawFunc = ownProp(definition, 'func')
+    const func = typeof rawFunc === 'string' ? rawFunc.trim() : ''
+    if (!func || func.includes('\0')) {
         throw new TypeError('packageProgram requires a non-empty string definition.func without NUL bytes for a starter without defaultProgram')
     }
+    if (!IDENTIFIER.test(func)) throw new TypeError('packageProgram definition.func must be an identifier')
     const renderVolume = ownProp(definition, 'outputTex3d') ? '.render3d()' : ''
     return writeMigrationDirective(`search user, render\n${func}()${renderVolume}.write(o0)\nrender(o0)`)
 }

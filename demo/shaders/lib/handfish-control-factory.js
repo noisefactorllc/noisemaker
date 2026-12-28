@@ -162,12 +162,17 @@ export class HandfishControlFactory extends ControlFactory {
         // Set options after connected without overwriting newer setChoices() calls
         let currentChoices = choices
         let choicesVersion = 0
+        let pending = true
+        const currentIndex = () => pending && currentChoices.length
+            ? selectedIndex
+            : parseChoiceIndex(dropdown.value, currentChoices.length)
         const initialVersion = choicesVersion
         const applyInitialOptions = () => {
             if (choicesVersion !== initialVersion) return
             if (dropdown.setOptions) {
                 dropdown.setOptions(items)
                 if (choices.length) dropdown.value = String(selectedIndex)
+                pending = false
             }
         }
         if (typeof requestAnimationFrame === 'function') {
@@ -179,7 +184,7 @@ export class HandfishControlFactory extends ControlFactory {
         return {
             element: dropdown,
             getValue: () => {
-                const idx = parseChoiceIndex(dropdown.value, currentChoices.length)
+                const idx = currentIndex()
                 return idx >= 0 ? ownProp(currentChoices[idx], 'value') : undefined
             },
             setValue: (v) => {
@@ -192,7 +197,7 @@ export class HandfishControlFactory extends ControlFactory {
                 }
             },
             getSelectedData: () => {
-                const idx = parseChoiceIndex(dropdown.value, currentChoices.length)
+                const idx = currentIndex()
                 const choice = idx >= 0 ? currentChoices[idx] : null
                 const data = ownProp(choice, 'data')
                 return isRecord(data) ? data : {}
@@ -201,6 +206,7 @@ export class HandfishControlFactory extends ControlFactory {
                 choicesVersion++
                 const safeChoices = filterChoiceRecords(newChoices)
                 currentChoices = safeChoices
+                selectedIndex = 0
                 const newItems = safeChoices.map((choice, i) => ({
                     value: String(i),
                     text: safeText(ownProp(choice, 'label'))
@@ -208,6 +214,7 @@ export class HandfishControlFactory extends ControlFactory {
                 if (dropdown.setOptions) {
                     dropdown.setOptions(newItems)
                     dropdown.value = safeChoices.length ? '0' : ''
+                    pending = false
                 }
             }
         }

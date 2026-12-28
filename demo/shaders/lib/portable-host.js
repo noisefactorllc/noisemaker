@@ -253,13 +253,15 @@ function readDefinition(files) {
 
 // The backend a package can run on: the requested one when every program
 // has its language, else the one language it has.
-function backendFor(files, requested, declared) {
+function backendFor(files, requested, declared, required) {
     const programs = declaredPrograms(declared)
     const has = language => programs.every(program => language === 'glsl'
         ? files.has(`glsl/${program}.glsl`) || files.has(`glsl/${program}.frag`)
         : files.has(`wgsl/${program}.wgsl`))
+    if (has(requested)) return requested
+    if (required) throw new Error(`This effect has no ${requested === 'wgsl' ? 'WGSL' : 'GLSL'} shader for every pass`)
     const alternate = requested === 'glsl' ? 'wgsl' : 'glsl'
-    return !has(requested) && has(alternate) ? alternate : requested
+    return has(alternate) ? alternate : requested
 }
 
 function safeString(value) {
@@ -423,15 +425,15 @@ let latestLoad = null
  * the latest revision is accepted and shown, or { error } when it is refused
  * or fails.
  */
-function loadLatest() {
+function loadLatest(requiredBackend) {
     const revision = ++revisionCounter
     latestRevision = revision
-    const run = loadRevision(revision).then(result => (result === SUPERSEDED ? latestLoad : result))
+    const run = loadRevision(revision, requiredBackend).then(result => (result === SUPERSEDED ? latestLoad : result))
     latestLoad = run
     return run
 }
 
-async function loadRevision(revision) {
+async function loadRevision(revision, requiredBackend) {
     let read
     try {
         read = await readPackage(packageUrl)
@@ -447,10 +449,11 @@ async function loadRevision(revision) {
     }
     if (revision !== latestRevision) return SUPERSEDED
     const { files } = read
+    const nextDefinition = readDefinition(files)
+    const backend = backendFor(files, requiredBackend ?? requestedBackend, nextDefinition, Boolean(requiredBackend))
     stamps = read.stamps
     headSeen = new Set()
-    definition = readDefinition(files)
-    const backend = backendFor(files, requestedBackend, definition)
+    definition = nextDefinition
     // A newer revision cancels the one still loading.
     if (candidate) {
         const superseded = candidate
@@ -504,6 +507,10 @@ async function loadRevision(revision) {
         await disposeRealm(frame)
         return SUPERSEDED
     }
+    if (requiredBackend && outcome.ok && outcome.backend !== requiredBackend) {
+        await disposeRealm(frame)
+        throw new Error(`The effect did not load on the requested ${requiredBackend} backend`)
+    }
     if (outcome.error) {
         await disposeRealm(frame)
         setStatus(outcome.error, 'error')
@@ -514,6 +521,7 @@ async function loadRevision(revision) {
     visible = { frame, revision }
     if (typeof frame.classList?.add === 'function') frame.classList.add('active')
     currentBackend = outcome.backend
+    if (requiredBackend) requestedBackend = requiredBackend
     // Edits made in the previous realm while this one compiled.
     if (edits !== sentEdits && typeof frame.contentWindow?.postMessage === 'function') {
         frame.contentWindow.postMessage({ source: SOURCE, type: 'edits', edits: { ...edits } }, location.origin)
@@ -546,12 +554,12 @@ if (typeof window.addEventListener === 'function') {
 
 // Manual loads and file changes share the same queue.
 let queue = Promise.resolve()
-function runLoad(prepare) {
+function runLoad(prepare, requiredBackend) {
     const run = queue.then(async () => {
         reloading = true
         try {
             prepare?.()
-            return await loadLatest()
+            return await loadLatest(requiredBackend)
         } finally {
             reloading = false
         }
@@ -642,7 +650,9 @@ window.__portableSelectEffect = (id, options = {}) => runLoad(() => {
     if (!explicitUrl && (typeof id !== 'string' || !id.trim() || id.includes('\0'))) {
         throw new TypeError('__portableSelectEffect requires a non-empty string id or options.url')
     }
-    const url = resolvePackageUrl(explicitUrl || `../${id.trim()}/`)
+    const child = explicitUrl ? null : resolvePackageChildUrl(resolvePackageUrl('../'), id.trim())
+    if (!explicitUrl && !child) throw new TypeError('__portableSelectEffect requires a package id')
+    const url = resolvePackageUrl(explicitUrl || child.href + '/')
     if (url.href !== packageUrl.href) {
         packageUrl = url
         edits = Object.create(null)
@@ -653,11 +663,7 @@ window.__portableSelectEffect = (id, options = {}) => runLoad(() => {
 // every program is refused.
 window.__portableSetBackend = async backend => {
     const requested = backend === 'wgsl' ? 'wgsl' : 'glsl'
-    const result = await runLoad(() => { requestedBackend = requested })
-    if (result?.ok && currentBackend !== requested) {
-        throw new Error(`This effect has no ${requested === 'wgsl' ? 'WGSL' : 'GLSL'} shader for every pass`)
-    }
-    return result
+    return runLoad(null, requested)
 }
 
     setStatus('Loading effect...')

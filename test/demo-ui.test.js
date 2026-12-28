@@ -163,6 +163,62 @@ test('the native selector accepts built-in property names as namespaces', () => 
   assert.deepEqual(values, expectedOptions)
 })
 
+test('effect lookup resolves let aliases at the call site and respects explicit namespaces', () => {
+  const manifest = { 'synth/a': {}, 'synth/b': {}, 'other/b': {}, 'other/c': {}, 'synth/from': {} }
+  const dsl = 'search synth\na()\nlet a = b\nfrom(other, a())\na()\nlet image = from(other, c())\nimage()'
+  assert.deepEqual(extractEffectNamesFromDsl(dsl, manifest).map(f => f.effectId),
+    ['synth/a', 'other/b', 'synth/b', 'other/c'])
+})
+
+test('quoted enum labels preserve escapes and line breaks', () => {
+  for (const label of ['a"b', 'a\\b', 'line\nbreak', 'a\r\nb']) {
+    assert.equal(formatEnumName(label), JSON.stringify(label))
+  }
+})
+
+test('ProgramState keeps edited let arguments and routes through structural edits', () => {
+  registerOp('synth.editDot', { name: 'editDot', args: [{ name: 'power', type: 'float', default: 0 }] })
+  registerOp('filter.editBlur', { name: 'editBlur', args: [{ name: 'amount', type: 'float', default: 0 }] })
+  try {
+    withStarterOps(new Set(['synth.editDot', 'editDot']), () => {
+      const renderer = { currentDsl: 'search synth, filter\nlet v = 0.2\neditDot(power: v).editBlur(amount: v).write(o0)' }
+      const ps = new ProgramState({ renderer })
+      ps.fromDsl(renderer.currentDsl)
+      ps.setValue('step_0', 'power', 0.7)
+      ps.setWriteTarget(0, 'o2')
+      ps.setRenderTarget('o2')
+      const check = dsl => {
+        assert.match(dsl, /power: 0\.7/)
+        assert.match(dsl, /amount: v/)
+        assert.match(dsl, /\.write\(o2\)/)
+        assert.match(dsl, /render\(o2\)/)
+      }
+      check(ps.toDsl())
+      const inserted = ps.insertStep(0, 'filter/editBlur')
+      assert.equal(inserted.newStepIndex, 1)
+      check(inserted.newDsl)
+      renderer.currentDsl = inserted.newDsl
+      ps.setValue('step_0', 'power', 0.8)
+      ps.setWriteTarget(0, 'o3')
+      ps.setRenderTarget('o3')
+      const deleted = ps.deleteStep(1)
+      assert.equal(deleted.success, true)
+      assert.match(deleted.newDsl, /power: 0\.8/)
+      assert.match(deleted.newDsl, /amount: v/)
+      assert.match(deleted.newDsl, /\.write\(o3\)\s+render\(o3\)/)
+      renderer.currentDsl = 'search synth, filter\nif (true) {editDot().write(o0)} elif (false) {editDot().write(o1)} else {editDot().write(o2)}'
+      ps.fromDsl(renderer.currentDsl)
+      ps.setValue('step_4', 'power', 0.4)
+      const inBranch = ps.insertStep(2, 'filter/editBlur')
+      assert.equal(inBranch.newStepIndex, 3)
+      assert.match(inBranch.newDsl, /elif .*\.editBlur\(\)\s*\.write\(o1\).*else .*editDot\(power: 0\.4\)/s)
+    })
+  } finally {
+    delete ops['synth.editDot']
+    delete ops['filter.editBlur']
+  }
+})
+
 test('effect lookup handles a missing manifest', () => {
   const dsl = 'search synth\nnoise().write(o0)'
   assert.deepEqual(extractEffectNamesFromDsl(dsl, null), [])
@@ -1491,19 +1547,22 @@ test('UIController guards _createButtonControl headless/null pipeline, empty str
     ctrl._createButtonControl(btnGroup, 'reset', { uniform: 'uReset' })
     assert.doesNotThrow(() => btnGroup.children[0].dispatchEvent(new Event('click')))
 
-    const pass = { uniforms: {} }
-    ctrl._renderer = { pipeline: { globalUniforms: {}, graph: { passes: [pass] } } }
+    const pass = { uniforms: { uReset: false } }
+    const other = { uniforms: {} }
+    ctrl._renderer = { pipeline: { globalUniforms: {}, graph: { passes: [pass, other] } } }
     assert.doesNotThrow(() => btnGroup.children[0].dispatchEvent(new Event('click')))
     assert.equal(ctrl._renderer.pipeline.globalUniforms.uReset, true)
     assert.equal(pass.uniforms.uReset, true)
+    assert.deepEqual(other.uniforms, {})
     await new Promise((r) => setTimeout(r, 10))
     assert.equal(ctrl._renderer.pipeline.globalUniforms.uReset, false)
     assert.equal(pass.uniforms.uReset, false)
+    assert.deepEqual(other.uniforms, {})
 
-    // 2. _createStringControl preserves existing fallback behavior on empty string
+    // 2. An explicitly empty string overrides the default.
     const strGroup = new Element('div')
     ctrl._createStringControl(strGroup, 'label', { default: 'fallback' }, '', 'step_0')
-    assert.equal(strGroup.children[0].value, 'fallback')
+    assert.equal(strGroup.children[0].value, '')
     strGroup._controlHandle.setValue('')
     assert.equal(strGroup.children[0].value, '')
 

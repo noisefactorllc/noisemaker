@@ -161,7 +161,7 @@ test('starter DSL preserves an existing volume size prefix exactly once', () => 
     for (const [func, extra] of [['cell3d', inputs], ['custom3d', inputs], ['flow3d', {}]]) {
         const globals = { ...extra, volumeSize: { type: 'int' } }
         const effect = { namespace: 'filter3d', instance: { func, starter: func !== 'flow3d', outputTex3d: 'vol', globals } }
-        for (const value of [64, '64', 'x64']) {
+        for (const value of [64, '64', 'x64', 'v64']) {
             ui._parameterValues = { volumeSize: value }
             assert.match(ui._buildStarterSource(effect), /noise3d\(volumeSize: x64\)/)
         }
@@ -184,6 +184,50 @@ test('ProgramState keeps starters first and 3D writes last during chain edits', 
         assert.equal(result.newStepIndex, 1)
         assert.match(result.newDsl, /read(?:3d)?\([^)]+\)\s*\.blur\(\)\s*\.write(?:3d)?\(/)
     }
+})
+
+test('ProgramState edits branch chains in source order and ignores non-string routing', () => {
+    const renderer = { currentDsl: 'search filter\nif (true) {read(o0).write(o1)} else {read(o1).write(o2)}\nread(o2).write(o3)' }
+    const ps = new ProgramState({ renderer })
+    ps.fromDsl(renderer.currentDsl)
+    assert.deepEqual(ps.getStructure().map(s => s.stepIndex), [0, 1, 2, 3, 4, 5])
+    ps.setReadSource(0, null)
+    ps.setWriteStepTarget(1, 7)
+    ps.setWriteTarget(0, {})
+    ps.setReadSource(2, 'o3')
+    ps.setWriteTarget(1, 'o0')
+    ps.setRenderTarget('o3')
+    assert.match(ps.toDsl(), /read\(o0\)\s*\.write\(o1\).*read\(o3\)\s*\.write\(o0\).*read\(o2\)\s*\.write\(o3\).*render\(o3\)/s)
+    const result = ps.deleteStep(2)
+    assert.equal(result.success, true)
+    assert.doesNotMatch(result.newDsl, /read\(o3\)/)
+    assert.match(result.newDsl, /read\(o2\)/)
+})
+
+test('ProgramState accepts typed vectors and keeps explicit color alpha', () => {
+    const ps = new ProgramState({})
+    assert.deepEqual(ps._validateValue(new Float32Array([1, 0.5]), { type: 'vec2' }), [1, 0.5])
+    for (const color of [[1, 0, 0, 0], new Float32Array([1, 0, 0, 0]), '#ff000000']) {
+        assert.deepEqual(ps._validateValue(color, { type: 'color' }), [1, 0, 0, 0])
+    }
+    assert.deepEqual(ps._validateValue('#fff', { type: 'color' }), [1, 1, 1])
+})
+
+test('shader overrides follow surviving steps after deleting a chain and keep empty edits', async () => {
+    const ui = Object.create(UIController.prototype)
+    let steps = [{}, {}, {}]
+    ui._programState = {
+        getStructure: () => steps,
+        deleteStep() { steps = [{}]; return { success: true, newDsl: 'search filter\nread(o0).write(o1)' } },
+    }
+    ui.setDsl = ui.createEffectControlsFromState = ui._recompilePipeline = () => {}
+    ui._renderer = { backend: 'wgsl' }
+    ui._shaderOverrides = { 0: { fx: { wgsl: 'deleted' } }, 2: { fx: { wgsl: '' } } }
+    await ui._deleteStepAtIndex(0)
+    assert.deepEqual(ui._shaderOverrides, { 0: { fx: { wgsl: '' } } })
+    const textarea = {}
+    ui._updateShaderEditorContent({ stepIndex: 0 }, { shaders: { fx: { wgsl: 'original' } } }, 'fx', { querySelector: () => textarea })
+    assert.equal(textarea.value, '')
 })
 
 test('ProgramState emits the routing change for each 3D override', () => {

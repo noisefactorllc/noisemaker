@@ -147,6 +147,12 @@ test('HandfishControlFactory prevents stale rAF choice overwrite and guards vect
         assert.deepEqual(v3.getValue(), [1, 2, 3])
 
         // Calling setValue before initial requestAnimationFrame fires must not be clobbered
+        const early = hcf.createSelect({
+            choices: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b', data: { id: 2 } }],
+            value: 'b',
+        })
+        assert.equal(early.getValue(), 'b')
+        assert.deepEqual(early.getSelectedData(), { id: 2 })
         const selVal = hcf.createSelect({
             choices: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }],
             value: 'a',

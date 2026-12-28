@@ -25,6 +25,27 @@ function isAutomationBinding(value) {
     return astType === 'Oscillator' || astType === 'Midi' || astType === 'Audio'
 }
 
+/** Chain order matches the unparser's global cursor. Keep the owner for structural edits. */
+export function* chainPlans(plans) {
+    if (!Array.isArray(plans)) return
+    for (let index = 0; index < plans.length; index++) {
+        if (!Object.hasOwn(plans, index)) continue
+        const plan = plans[index]
+        if (Array.isArray(ownProp(plan, 'chain'))) {
+            yield { plan, plans, index }
+        } else if (ownProp(plan, 'type') === 'Branch') {
+            yield* chainPlans(ownProp(plan, 'then'))
+            const alternatives = ownProp(plan, 'elif')
+            if (Array.isArray(alternatives)) {
+                for (let i = 0; i < alternatives.length; i++) {
+                    if (Object.hasOwn(alternatives, i)) yield* chainPlans(ownProp(alternatives[i], 'then'))
+                }
+            }
+            yield* chainPlans(ownProp(plan, 'else'))
+        }
+    }
+}
+
 /**
  * @typedef {object} EffectInfo
  * @property {string} effectKey - Full effect identifier (e.g., "synth.noise")
@@ -66,11 +87,8 @@ export function extractEffectsFromDsl(dsl) {
         if (!Array.isArray(plans)) return effects
 
         let globalStepIndex = 0
-        for (let p = 0; p < plans.length; p++) {
-            if (!Object.hasOwn(plans, p)) continue
-            const plan = plans[p]
-            const chain = ownProp(plan, 'chain')
-            if (!Array.isArray(chain)) continue
+        for (const { plan } of chainPlans(plans)) {
+            const chain = plan.chain
             for (let s = 0; s < chain.length; s++) {
                 if (!Object.hasOwn(chain, s)) continue
                 const step = chain[s]

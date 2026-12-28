@@ -11,7 +11,7 @@ import { Emitter } from './emitter.js'
 import { expandPalette } from '../../../shaders/src/runtime/palette-expansion.js'
 import { writeBoundVectorComponents, writeUniformAliases } from '../../../shaders/src/runtime/uniform-aliases.js'
 import { isRuntimeIntegerFunction } from '../../../shaders/src/runtime/pipeline.js'
-import { extractEffectsFromDsl } from './dsl-utils.js'
+import { chainPlans, extractEffectsFromDsl } from './dsl-utils.js'
 import { compile, unparse } from '../../../shaders/src/lang/index.js'
 import { bindingOf, compiledRecompileKey, pinParameter, setProgramSeed, unpinParameter } from '../../../shaders/src/lang/seeding.js'
 import { getEffect, isStarterEffect } from '../../../shaders/src/renderer/canvas.js'
@@ -134,14 +134,23 @@ function formatIdentifier(value) {
  * Restore a Map whose keys are numeric plan or step indices serialized through
  * Object.fromEntries() / JSON. Preserves non-index string keys as strings.
  */
-function restoreIndexMap(source) {
+function restoreIndexMap(source, accept = () => true) {
     const map = new Map()
     if (!source || typeof source !== 'object' || Array.isArray(source)) return map
     for (const [key, value] of Object.entries(source)) {
+        if (!accept(value)) continue
         const parsed = /^(?:0|[1-9]\d*)$/.test(key) ? Number(key) : key
         map.set(Number.isSafeInteger(parsed) ? parsed : key, value)
     }
     return map
+}
+
+function isRoute(value) {
+    return typeof value === 'string' && value.trim().length > 0
+}
+
+function isVector(value) {
+    return Array.isArray(value) || (ArrayBuffer.isView(value) && typeof value.length === 'number' && typeof value[0] !== 'bigint')
 }
 
 function valuesDeepEqual(a, b, seen = new WeakMap()) {
@@ -299,9 +308,12 @@ export class ProgramState extends Emitter {
             value = this._validateValue(value, spec)
         }
 
-        // Preserve automation binding (_varRef) if present (for oscillator, midi, audio)
+        // Editing a literal let use detaches only this argument. Keep live automation bound.
         const currentValue = Object.hasOwn(stepState.values, paramName) ? stepState.values[paramName] : undefined
-        const nextValue = ownProp(currentValue, '_varRef')
+        const original = ownProp(this._structure[stepState.stepIndex]?.args, paramName)
+        const editedLiteral = ownProp(original, '_varRef') && Object.hasOwn(original, 'value') &&
+            !isAutomationDescriptor(original) && !valuesDeepEqual(value, original.value)
+        const nextValue = ownProp(currentValue, '_varRef') && !editedLiteral
             ? { ...currentValue, value }
             : value
         Object.defineProperty(stepState.values, paramName, {
@@ -921,9 +933,10 @@ export class ProgramState extends Emitter {
             let found = false
             let deletedSurfaceName = null
 
-            for (let p = 0; p < compiled.plans.length; p++) {
-                const plan = compiled.plans[p]
-                if (!plan.chain) continue
+            this._applyRoutingOverridesToCompiled(compiled)
+            const overrides = this._buildParameterOverrides()
+            const steps = [...chainPlans(compiled.plans)].flatMap(({ plan }) => plan.chain)
+            for (const { plan, plans, index } of chainPlans(compiled.plans)) {
 
                 for (let s = 0; s < plan.chain.length; s++) {
                     if (globalStepIndex === stepIndex) {
@@ -940,7 +953,7 @@ export class ProgramState extends Emitter {
                                 if (plan.write) {
                                     deletedSurfaceName = typeof plan.write === 'object' ? plan.write.name : plan.write
                                 }
-                                compiled.plans.splice(p, 1)
+                                plans.splice(index, 1)
                                 found = true
                                 break
                             }
@@ -953,7 +966,7 @@ export class ProgramState extends Emitter {
                             if (plan.write) {
                                 deletedSurfaceName = typeof plan.write === 'object' ? plan.write.name : plan.write
                             }
-                            compiled.plans.splice(p, 1)
+                            plans.splice(index, 1)
                         } else {
                             // Check if only _write nodes remain - if so, delete the plan
                             const hasNonWriteStep = plan.chain.some(step =>
@@ -963,7 +976,7 @@ export class ProgramState extends Emitter {
                                 if (plan.write) {
                                     deletedSurfaceName = typeof plan.write === 'object' ? plan.write.name : plan.write
                                 }
-                                compiled.plans.splice(p, 1)
+                                plans.splice(index, 1)
                             }
                         }
                         found = true
@@ -982,7 +995,11 @@ export class ProgramState extends Emitter {
             const enums = legacyEdition?.enumStore?.frozen || this._renderer?.enums || null
             let newDsl
             try {
-                newDsl = unparse(compiled, {}, {
+                const remaining = [...chainPlans(compiled.plans)].flatMap(({ plan }) => plan.chain)
+                const removed = steps.length - remaining.length
+                const values = steps.map((_, i) => overrides[i])
+                values.splice(stepIndex, removed)
+                newDsl = unparse(compiled, { ...values }, {
                     ...(enums ? { enums } : {}),
                     getEffectDef: (name, ns) => this._resolveEffectDef(name, ns)
                 })
@@ -997,7 +1014,7 @@ export class ProgramState extends Emitter {
             return result
         }
 
-        // Update state (this will emit structurechange)
+        this.clearRoutingOverrides()
         this.fromDsl(result.newDsl)
 
         return result
@@ -1053,9 +1070,9 @@ export class ProgramState extends Emitter {
             let targetPlanIndex = -1
             let targetChainIndex = -1
 
-            for (let p = 0; p < compiled.plans.length; p++) {
-                const plan = compiled.plans[p]
-                if (!plan.chain) continue
+            const chains = [...chainPlans(compiled.plans)].map(({ plan }) => plan)
+            for (let p = 0; p < chains.length; p++) {
+                const plan = chains[p]
 
                 for (let s = 0; s < plan.chain.length; s++) {
                     if (globalStepIndex === afterStepIndex) {
@@ -1078,15 +1095,14 @@ export class ProgramState extends Emitter {
                 targetChainIndex = 0  // Keep the chain starter first.
             }
 
-            const targetChain = compiled.plans[targetPlanIndex]?.chain
+            const targetChain = chains[targetPlanIndex]?.chain
             if (!targetChain) {
                 return { success: false, error: 'Target chain not found' }
             }
 
             // Find max temp index for new step
             let maxTemp = 0
-            for (const plan of compiled.plans) {
-                if (!plan.chain) continue
+            for (const plan of chains) {
                 for (const step of plan.chain) {
                     if (typeof step.temp === 'number' && step.temp > maxTemp) {
                         maxTemp = step.temp
@@ -1112,27 +1128,27 @@ export class ProgramState extends Emitter {
                 insertPosition = targetChainIndex
             }
 
-            // Insert the new step
+            let newStepIndex = insertPosition
+            for (let p = 0; p < targetPlanIndex; p++) {
+                newStepIndex += chains[p].chain.length
+            }
+            this._applyRoutingOverridesToCompiled(compiled)
+            const overrides = this._buildParameterOverrides()
+            const values = chains.flatMap(plan => plan.chain).map((_, i) => overrides[i])
+            values.splice(newStepIndex, 0, {})
             targetChain.splice(insertPosition, 0, newStep)
 
             // Regenerate DSL
             const enums = legacyEdition?.enumStore?.frozen || this._renderer?.enums || null
             let newDsl
             try {
-                newDsl = unparse(compiled, {}, {
+                newDsl = unparse(compiled, { ...values }, {
                     ...(enums ? { enums } : {}),
                     getEffectDef: (name, ns) => this._resolveEffectDef(name, ns)
                 })
             } catch (err) {
                 return { success: false, error: `Failed to generate DSL: ${formatErrorMessage(err)}` }
             }
-
-            // Calculate the new step's global index
-            let newStepIndex = 0
-            for (let p = 0; p < targetPlanIndex; p++) {
-                newStepIndex += compiled.plans[p]?.chain?.length || 0
-            }
-            newStepIndex += insertPosition
 
             return { success: true, newDsl, newStepIndex }
         })
@@ -1141,7 +1157,7 @@ export class ProgramState extends Emitter {
             return result
         }
 
-        // Update state (this will emit structurechange)
+        this.clearRoutingOverrides()
         this.fromDsl(result.newDsl)
 
         return result
@@ -1215,6 +1231,7 @@ export class ProgramState extends Emitter {
      * @param {string} target - Target surface name
      */
     setWriteTarget(planIndex, target) {
+        if (!isRoute(target)) return
         this._writeTargetOverrides.set(planIndex, target)
         this.emit('change', { type: 'routing', key: 'writeTarget', planIndex, value: target })
     }
@@ -1234,6 +1251,7 @@ export class ProgramState extends Emitter {
      * @param {string} target - Target surface name
      */
     setWriteStepTarget(stepIndex, target) {
+        if (!isRoute(target)) return
         this._writeStepTargetOverrides.set(stepIndex, target)
         this.emit('change', { type: 'routing', key: 'writeStepTarget', stepIndex, value: target })
     }
@@ -1253,6 +1271,7 @@ export class ProgramState extends Emitter {
      * @param {string} source - Source surface name
      */
     setReadSource(stepIndex, source) {
+        if (!isRoute(source)) return
         this._readSourceOverrides.set(stepIndex, source)
         this.emit('change', { type: 'routing', key: 'readSource', stepIndex, value: source })
     }
@@ -1272,6 +1291,7 @@ export class ProgramState extends Emitter {
      * @param {string} volume - Volume name
      */
     setRead3dVolume(stepIndex, volume) {
+        if (!isRoute(volume)) return
         this._read3dVolOverrides.set(stepIndex, volume)
         this.emit('change', { type: 'routing', key: 'read3dVol', stepIndex, value: volume })
     }
@@ -1282,6 +1302,7 @@ export class ProgramState extends Emitter {
      * @param {string} geometry - Geometry name
      */
     setRead3dGeometry(stepIndex, geometry) {
+        if (!isRoute(geometry)) return
         this._read3dGeoOverrides.set(stepIndex, geometry)
         this.emit('change', { type: 'routing', key: 'read3dGeo', stepIndex, value: geometry })
     }
@@ -1292,6 +1313,7 @@ export class ProgramState extends Emitter {
      * @param {string} volume - Volume name
      */
     setWrite3dVolume(stepIndex, volume) {
+        if (!isRoute(volume)) return
         this._write3dVolOverrides.set(stepIndex, volume)
         this.emit('change', { type: 'routing', key: 'write3dVol', stepIndex, value: volume })
     }
@@ -1302,6 +1324,7 @@ export class ProgramState extends Emitter {
      * @param {string} geometry - Geometry name
      */
     setWrite3dGeometry(stepIndex, geometry) {
+        if (!isRoute(geometry)) return
         this._write3dGeoOverrides.set(stepIndex, geometry)
         this.emit('change', { type: 'routing', key: 'write3dGeo', stepIndex, value: geometry })
     }
@@ -1311,6 +1334,7 @@ export class ProgramState extends Emitter {
      * @param {string} target - Target surface name
      */
     setRenderTarget(target) {
+        if (!isRoute(target)) return
         this._renderTargetOverride = target
         this.emit('change', { type: 'routing', key: 'renderTarget', value: target })
     }
@@ -1658,14 +1682,15 @@ export class ProgramState extends Emitter {
 
         // Restore overrides (JSON/Object.fromEntries stringifies numeric Map keys)
         const overrides = ownProp(data, 'overrides')
-        this._writeTargetOverrides = restoreIndexMap(ownProp(overrides, 'writeTargets'))
-        this._writeStepTargetOverrides = restoreIndexMap(ownProp(overrides, 'writeStepTargets'))
-        this._readSourceOverrides = restoreIndexMap(ownProp(overrides, 'readSources'))
-        this._read3dVolOverrides = restoreIndexMap(ownProp(overrides, 'read3dVol'))
-        this._read3dGeoOverrides = restoreIndexMap(ownProp(overrides, 'read3dGeo'))
-        this._write3dVolOverrides = restoreIndexMap(ownProp(overrides, 'write3dVol'))
-        this._write3dGeoOverrides = restoreIndexMap(ownProp(overrides, 'write3dGeo'))
-        this._renderTargetOverride = ownProp(overrides, 'renderTarget') || null
+        this._writeTargetOverrides = restoreIndexMap(ownProp(overrides, 'writeTargets'), isRoute)
+        this._writeStepTargetOverrides = restoreIndexMap(ownProp(overrides, 'writeStepTargets'), isRoute)
+        this._readSourceOverrides = restoreIndexMap(ownProp(overrides, 'readSources'), isRoute)
+        this._read3dVolOverrides = restoreIndexMap(ownProp(overrides, 'read3dVol'), isRoute)
+        this._read3dGeoOverrides = restoreIndexMap(ownProp(overrides, 'read3dGeo'), isRoute)
+        this._write3dVolOverrides = restoreIndexMap(ownProp(overrides, 'write3dVol'), isRoute)
+        this._write3dGeoOverrides = restoreIndexMap(ownProp(overrides, 'write3dGeo'), isRoute)
+        const renderTarget = ownProp(overrides, 'renderTarget')
+        this._renderTargetOverride = isRoute(renderTarget) ? renderTarget : null
 
         // Restore media/text metadata
         this._mediaInputs = restoreIndexMap(ownProp(data, 'mediaInputs'))
@@ -1745,12 +1770,13 @@ export class ProgramState extends Emitter {
         }
 
         const normalizeVector = (raw, len, fallback) => {
-            const def = Array.isArray(fallback) ? fallback : []
+            const def = isVector(fallback) ? fallback : []
+            const hasVector = isVector(raw)
             const out = new Array(len)
             for (let i = 0; i < len; i++) {
                 const defVal = i < def.length && Object.hasOwn(def, i) ? safeNumber(def[i]) : 0
                 const safeDef = Number.isFinite(defVal) ? defVal : 0
-                if (Array.isArray(raw) && i < raw.length && Object.hasOwn(raw, i)) {
+                if (hasVector && i < raw.length && Object.hasOwn(raw, i)) {
                     const parsed = safeParseFloat(raw[i])
                     out[i] = Number.isFinite(parsed) ? parsed : safeDef
                 } else {
@@ -1810,30 +1836,18 @@ export class ProgramState extends Emitter {
             case 'vec4':
                 return normalizeVector(value, 4, specDefault)
 
-            case 'color':
-                // Color type: ensure value is a finite 3-element array
-                // Handle shorthand (#RGB), full (#RRGGBB), and 8-digit (#RRGGBBAA) hex strings
-                if (Array.isArray(value)) {
-                    return normalizeVector(value, 3, specDefault)
-                }
+            case 'color': {
                 if (typeof value === 'string' && value.startsWith('#')) {
                     const hex = value.slice(1)
                     if (/^[0-9a-fA-F]{3}$/.test(hex)) {
-                        return [
-                            parseInt(hex[0] + hex[0], 16) / 255,
-                            parseInt(hex[1] + hex[1], 16) / 255,
-                            parseInt(hex[2] + hex[2], 16) / 255
-                        ]
-                    }
-                    if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(hex)) {
-                        return [
-                            parseInt(hex.slice(0, 2), 16) / 255,
-                            parseInt(hex.slice(2, 4), 16) / 255,
-                            parseInt(hex.slice(4, 6), 16) / 255
-                        ]
+                        value = [...hex].map(channel => parseInt(channel + channel, 16) / 255)
+                    } else if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(hex)) {
+                        value = hex.match(/../g).map(channel => parseInt(channel, 16) / 255)
                     }
                 }
-                return normalizeVector(null, 3, specDefault)
+                const hasAlpha = (isVector(value) && value.length === 4) || (isVector(specDefault) && specDefault.length === 4)
+                return normalizeVector(value, hasAlpha ? 4 : 3, specDefault)
+            }
 
             default:
                 return value
@@ -2079,9 +2093,10 @@ export class ProgramState extends Emitter {
     _applyRoutingOverridesToCompiled(compiled) {
         if (!compiled?.plans) return
 
+        const plans = [...chainPlans(compiled.plans)].map(({ plan }) => plan)
         // Apply write target overrides (end of chain)
         for (const [planIndex, target] of this._writeTargetOverrides) {
-            const plan = compiled.plans[planIndex]
+            const plan = plans[planIndex]
             if (plan) {
                 const isOutput = target.startsWith('o')
                 const ref = { kind: isOutput ? 'output' : 'feedback', name: target }
@@ -2102,7 +2117,7 @@ export class ProgramState extends Emitter {
         // Apply mid-chain write step target overrides
         if (this._writeStepTargetOverrides.size > 0) {
             let globalStepIndex = 0
-            for (const plan of compiled.plans) {
+            for (const plan of plans) {
                 if (!plan.chain) continue
                 for (const step of plan.chain) {
                     if (step.builtin && step.op === '_write' && this._writeStepTargetOverrides.has(globalStepIndex)) {
@@ -2121,7 +2136,7 @@ export class ProgramState extends Emitter {
         // Apply read source overrides
         if (this._readSourceOverrides.size > 0) {
             let globalStepIndex = 0
-            for (const plan of compiled.plans) {
+            for (const plan of plans) {
                 if (!plan.chain) continue
                 for (const step of plan.chain) {
                     if (step.builtin && step.op === '_read' && this._readSourceOverrides.has(globalStepIndex)) {
@@ -2140,7 +2155,7 @@ export class ProgramState extends Emitter {
         // Apply read3d volume and geometry overrides
         if (this._read3dVolOverrides.size > 0 || this._read3dGeoOverrides.size > 0) {
             let globalStepIndex = 0
-            for (const plan of compiled.plans) {
+            for (const plan of plans) {
                 if (!plan.chain) continue
                 for (const step of plan.chain) {
                     if (step.builtin && step.op === '_read3d') {
@@ -2161,7 +2176,7 @@ export class ProgramState extends Emitter {
         // Apply write3d volume and geometry overrides
         if (this._write3dVolOverrides.size > 0 || this._write3dGeoOverrides.size > 0) {
             let globalStepIndex = 0
-            for (const plan of compiled.plans) {
+            for (const plan of plans) {
                 if (!plan.chain) continue
                 for (const step of plan.chain) {
                     if (step.builtin && step.op === '_write3d') {
@@ -2181,9 +2196,9 @@ export class ProgramState extends Emitter {
 
         // Apply render target override
         if (this._renderTargetOverride) {
-            if (typeof compiled.render === 'string') {
+            if (!compiled.render || typeof compiled.render === 'string') {
                 compiled.render = this._renderTargetOverride
-            } else if (compiled.render) {
+            } else {
                 compiled.render.target = this._renderTargetOverride
             }
         }

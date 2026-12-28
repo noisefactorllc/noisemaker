@@ -82,6 +82,11 @@ test('portable-realm.js validates startPackageRealm args, guards prototype backe
     assert.equal(listeners.get('message')?.size, 0, 'dispose must remove global message listener')
 })
 
+test('portable starter programs use one trimmed function identifier', () => {
+    assert.match(packageProgram({ func: '  wave2  ' }, true), /\nwave2\(\)\.write\(o0\)/)
+    assert.throws(() => packageProgram({ func: 'two words' }, true), /identifier/)
+})
+
 test('portable-realm.js rejects NUL bytes in packageProgram, rejects blank/NUL load file paths, and preserves BigInt suffix in errorText', async (t) => {
     assert.throws(() => packageProgram({ defaultProgram: 'search synth\0bad' }, false), /without NUL bytes|NUL/i)
     assert.throws(() => packageProgram({ func: 'bad\0fx' }, true), /without NUL bytes|NUL/i)

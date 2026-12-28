@@ -94,15 +94,15 @@ test('portable reloads use a complete backend and keep polls behind pending manu
     }
     globalThis.setInterval = fn => { poll = fn }
     globalThis.fetch = async url => {
-        const name = url.pathname.slice('/pkg/'.length)
+        const name = url.pathname.replace(/^\/(?:pkg|group\/package)\//, '')
         const body = name === 'definition.json'
             ? JSON.stringify({ passes: [{ program: 'one' }, { program: 'two' }] })
             : ['glsl/one.glsl', 'wgsl/one.wgsl', 'wgsl/two.wgsl'].includes(name) ? 'shader' : null
         return new Response(body, { status: body ? 200 : 404, headers: { ETag: String(version) } })
     }
-    const accept = (index) => {
+    const accept = (index, revision = index + 1) => {
         for (const fn of listeners) fn({ origin, source: frames[index].contentWindow,
-            data: { source: 'portable-viewer', type: 'accepted', revision: index + 1, backend: 'wgsl', func: 'fx' } })
+            data: { source: 'portable-viewer', type: 'accepted', revision, backend: 'wgsl', func: 'fx' } })
     }
     startPortableHost()
     await advance()
@@ -122,6 +122,17 @@ test('portable reloads use a complete backend and keep polls behind pending manu
     assert.equal(beforeAccept, 2)
     assert.equal(frames.length, 3)
     assert.deepEqual(frames.map(f => Boolean(f.removed)), [true, true, false])
+    const refused = assert.rejects(window.__portableSetBackend('glsl'), /no GLSL shader for every pass/)
+    await advance()
+    if (frames[3]) accept(3)
+    await refused
+    assert.equal(frames.length, 3)
+    assert.ok(!frames[2].removed)
+    const next = window.__portableSelectEffect('group/package')
+    await advance()
+    accept(3, 5)
+    assert.deepEqual(await next, { ok: true })
+    assert.equal(window.__portableCurrentBackend(), 'wgsl')
 })
 
 test('readPackage normalizes non-slash directory URLs and ignores traversal program/capability names', async () => {

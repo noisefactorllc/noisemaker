@@ -57,7 +57,7 @@ export function setToastProvider(provider) {
 }
 
 import { ProgramState } from './program-state.js'
-import { extractEffectsFromDsl } from './dsl-utils.js'
+import { chainPlans, extractEffectsFromDsl } from './dsl-utils.js'
 
 // Re-export for backward compatibility
 export { extractEffectsFromDsl } from './dsl-utils.js'
@@ -202,12 +202,8 @@ function parseHexRgb(hex, requireHash = false) {
  */
 export function formatEnumName(name) {
     const str = typeof name === 'string' ? name : safeString(name)
-    const sanitized = sanitizeEnumName(str)
-    if (sanitized !== null) {
-        return sanitized
-    }
-    // Can't be an identifier - quote it as a string
-    return `"${str.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+    if (/["\\\r\n\t]/.test(str)) return JSON.stringify(str)
+    return sanitizeEnumName(str) ?? JSON.stringify(str)
 }
 
 /**
@@ -278,23 +274,6 @@ export function extractEffectNamesFromDsl(dsl, manifest) {
         }
     }
 
-    // let name = target  or  let name = target(...)
-    const symbols = new Map()
-    for (let i = 0; i + 3 < tokens.length; i++) {
-        if (tokens[i].type === 'LET' && tokens[i + 1].type === 'IDENT' &&
-            tokens[i + 2].type === 'EQUAL' && tokens[i + 3].type === 'IDENT') {
-            symbols.set(tokens[i + 1].lexeme, tokens[i + 3].lexeme)
-        }
-    }
-    const resolveSymbol = (name) => {
-        const seen = new Set()
-        while (symbols.has(name) && !seen.has(name)) {
-            seen.add(name)
-            name = symbols.get(name)
-        }
-        return name
-    }
-
     const seenIds = new Set()
     const addEffect = (name, namespaces) => {
         const namespace = namespaces.find(ns => {
@@ -315,18 +294,31 @@ export function extractEffectNamesFromDsl(dsl, manifest) {
             RESERVED_KEYWORDS[token.lexeme] === token.type &&
             isValidNamespace(token.lexeme))
 
-    // A call site is an identifier followed by '('.
-    for (let i = 0; i + 1 < tokens.length; i++) {
-        if (tokens[i].type !== 'IDENT' || tokens[i + 1].type !== 'LPAREN') continue
-        if (tokens[i].lexeme === 'from' && isFromNamespaceToken(tokens[i + 2]) &&
-            tokens[i + 3]?.type === 'COMMA' && tokens[i + 4]?.type === 'IDENT' &&
-            tokens[i + 5]?.type === 'LPAREN') {
-            // from(namespace, call()) resolves the call in that namespace only.
-            addEffect(tokens[i + 4].lexeme, [tokens[i + 2].lexeme])
-            i += 4
-            continue
+    // Resolve aliases in declaration order, including the namespace of a bound from() call.
+    const scopes = [new Map()]
+    const resolveCall = i => {
+        const symbols = scopes.at(-1)
+        if (tokens[i].lexeme === 'from' && tokens[i + 1]?.type === 'LPAREN' &&
+            isFromNamespaceToken(tokens[i + 2]) && tokens[i + 3]?.type === 'COMMA' &&
+            tokens[i + 4]?.type === 'IDENT' && tokens[i + 5]?.type === 'LPAREN') {
+            const target = tokens[i + 4].lexeme
+            return { name: symbols.get(target)?.name ?? target, namespaces: [tokens[i + 2].lexeme], qualified: true }
         }
-        addEffect(resolveSymbol(tokens[i].lexeme), searchOrder)
+        const name = tokens[i].lexeme
+        return symbols.get(name) ?? { name, namespaces: searchOrder }
+    }
+    for (let i = 0; i + 1 < tokens.length; i++) {
+        if (tokens[i].type === 'LBRACE') scopes.push(new Map(scopes.at(-1)))
+        if (tokens[i].type === 'RBRACE' && scopes.length > 1) scopes.pop()
+        if (tokens[i].type === 'LET' && tokens[i + 1].type === 'IDENT' &&
+            tokens[i + 2]?.type === 'EQUAL' && tokens[i + 3]?.type === 'IDENT') {
+            const { name, namespaces } = resolveCall(i + 3)
+            scopes.at(-1).set(tokens[i + 1].lexeme, { name, namespaces })
+        }
+        if (tokens[i].type !== 'IDENT' || tokens[i + 1].type !== 'LPAREN') continue
+        const call = resolveCall(i)
+        addEffect(call.name, call.namespaces)
+        if (call.qualified) i += 4
     }
 
     return effects
@@ -2073,7 +2065,7 @@ render(o1)`
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
-                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^x(?=\d)/, '') : value
+                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^[xv](?=\d)/, '') : value
                     }
 
                     // Skip _skip: false
@@ -2123,7 +2115,7 @@ render(o1)`
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
-                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^x(?=\d)/, '') : value
+                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^[xv](?=\d)/, '') : value
                     }
 
                     // Skip _skip: false
@@ -2227,7 +2219,7 @@ render(o1)`
                     const value = paramValues[key]
                     if (value === undefined || value === null) continue
                     if (key === 'volumeSize' && ((typeof value === 'number' && Number.isFinite(value)) || typeof value === 'string')) {
-                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^x(?=\d)/, '') : value
+                        consumerVolumeSize = typeof value === 'string' ? value.replace(/^[xv](?=\d)/, '') : value
                     }
 
                     // Skip _skip: false
@@ -2327,13 +2319,13 @@ render(o1)`
         // Build a map of stepIndex -> planIndex for write effect placement
         let globalStepIndex = 0
         const stepToPlan = new Map()
-        for (let planIndex = 0; planIndex < compiled.plans.length; planIndex++) {
-            const plan = compiled.plans[planIndex]
-            if (!plan.chain) continue
+        let planIndex = 0
+        for (const { plan } of chainPlans(compiled.plans)) {
             for (let i = 0; i < plan.chain.length; i++) {
                 stepToPlan.set(globalStepIndex, planIndex)
                 globalStepIndex++
             }
+            planIndex++
         }
 
         // Pre-compute which steps are mid-chain writes and which are followed by mid-chain writes
@@ -2670,13 +2662,14 @@ render(o1)`
                 const isCategoryOpen = openCategories
                     ? openCategories.includes(category)
                     : catIdx === 0
+                let tag
                 if (hasMultipleCategories) {
                     if (!isCategoryOpen) {
                         categoryGroup.classList.add('collapsed')
                     }
 
                     // Create tag for this category
-                    const tag = document.createElement('span')
+                    tag = document.createElement('span')
                     tag.className = 'hf-tag'
                     tag.textContent = category + '…'
                     tag.dataset.category = category
@@ -2713,8 +2706,7 @@ render(o1)`
                             // Collapse this category
                             categoryGroup.classList.add('collapsed')
                             // Show the tag again
-                            const tag = tagBar.querySelector(`[data-category="${category}"]`)
-                            if (tag) tag.style.display = ''
+                            tag.style.display = ''
                             // Show tag bar
                             tagBar.style.display = ''
                         })
@@ -3665,11 +3657,21 @@ render(o1)`
      * @param {number} targetStepIndex - The global step index to delete
      */
     async _deleteStepAtIndex(targetStepIndex) {
+        const previousLength = this._programState.getStructure?.().length
         const result = this._programState.deleteStep(targetStepIndex)
 
         if (!result || !result.success) {
             this.showStatus(`cannot delete: ${(result && result.error) || 'unknown error'}`, 'error')
             return
+        }
+
+        // Deleting a starter can remove its entire chain.
+        const removed = previousLength === undefined ? 1 : previousLength - this._programState.getStructure().length
+        for (const [key, override] of Object.entries(this._shaderOverrides ?? {})) {
+            const index = Number(key)
+            if (!Number.isInteger(index) || index < targetStepIndex) continue
+            delete this._shaderOverrides[key]
+            if (index >= targetStepIndex + removed) this._shaderOverrides[index - removed] = override
         }
 
         // Clear the surface that the deleted chain was writing to
@@ -3823,37 +3825,12 @@ render(o1)`
         const override = hasProgram && stepOverrides && typeof stepOverrides === 'object' && Object.hasOwn(stepOverrides, programName)
             ? stepOverrides[programName]
             : null
-        let source = ''
-
-        if (override) {
-            // Use override source
-            if (backend === 'wgsl' && override.wgsl) {
-                source = override.wgsl
-            } else if (override.glsl) {
-                source = override.glsl
-            } else if (override.fragment) {
-                source = override.fragment
-            }
-        }
-
-        if (!source) {
-            // Use original source from effect definition
-            const defShaders = effectDef?.shaders
-            const shaders = hasProgram && defShaders && typeof defShaders === 'object' && Object.hasOwn(defShaders, programName)
-                ? defShaders[programName]
-                : null
-            if (shaders) {
-                if (backend === 'wgsl' && shaders.wgsl) {
-                    source = shaders.wgsl
-                } else if (shaders.glsl) {
-                    source = shaders.glsl
-                } else if (shaders.fragment) {
-                    source = shaders.fragment
-                }
-            }
-        }
-
-        textarea.value = source || '// No shader source available'
+        const sourceFor = shaders => (backend === 'wgsl' ? shaders?.wgsl : null) ?? shaders?.glsl ?? shaders?.fragment
+        const defShaders = effectDef?.shaders
+        const original = hasProgram && defShaders && typeof defShaders === 'object' && Object.hasOwn(defShaders, programName)
+            ? defShaders[programName]
+            : null
+        textarea.value = sourceFor(override) ?? sourceFor(original) ?? '// No shader source available'
     }
 
     /**
@@ -4158,7 +4135,7 @@ render(o1)`
             // Also set on pass.uniforms for passes that have the uniform
             if (pipeline.graph && Array.isArray(pipeline.graph.passes)) {
                 for (const pass of pipeline.graph.passes) {
-                    if (pass && pass.uniforms && typeof pass.uniforms === 'object') {
+                    if (pass?.uniforms && typeof pass.uniforms === 'object' && Object.hasOwn(pass.uniforms, uniformName)) {
                         pass.uniforms[uniformName] = true
                     }
                 }
@@ -4170,7 +4147,7 @@ render(o1)`
                 }
                 if (pipeline.graph && Array.isArray(pipeline.graph.passes)) {
                     for (const pass of pipeline.graph.passes) {
-                        if (pass && pass.uniforms && typeof pass.uniforms === 'object') {
+                        if (pass?.uniforms && typeof pass.uniforms === 'object' && Object.hasOwn(pass.uniforms, uniformName)) {
                             pass.uniforms[uniformName] = false
                         }
                     }
@@ -4755,7 +4732,7 @@ render(o1)`
         const isMultiline = spec.ui?.multiline !== false
         const input = document.createElement(isMultiline ? 'textarea' : 'input')
         if (!isMultiline) input.type = 'text'
-        input.value = value || spec.default || ''
+        input.value = value ?? spec.default ?? ''
         if (isMultiline) input.rows = 3
         input.style.cssText = 'width: 100%; padding: 0.375rem 0.5rem; background: var(--color1); border: 1px solid var(--color3); border-radius: var(--ui-corner-radius-small); color: var(--color6); font-family: var(--hf-font-family); font-size: 0.75rem; resize: vertical;'
 
