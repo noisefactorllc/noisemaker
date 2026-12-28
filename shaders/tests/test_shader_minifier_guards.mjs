@@ -2,6 +2,19 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { minifyShader } from '../../scripts/shader-minifier.js'
 
+test('minifyShader keeps code and directives after lone carriage returns', () => {
+    const fragment = '@fragment fn draw() -> @location(0) vec4f { return vec4f(1.); }'
+    const expected = minifyShader(fragment)
+    assert.match(expected, /@fragment fn draw/)
+    for (const end of ['\r', '\r\n', '\n']) {
+        assert.equal(minifyShader('// header' + end + fragment), expected)
+    }
+    const lines = ['float x; /* first', 'second */ #define F(x) \\', '    (x + 1.)', 'float y = F(x);']
+    assert.equal(minifyShader(lines.join('\r')), minifyShader(lines.join('\n')))
+    assert.equal(minifyShader('float x;\r#define X 2\rfloat y = X;'), 'float x;\n#define X 2\nfloat y=X;\n')
+    assert.equal(minifyShader('"a\rb"\r// end'), '"a\rb"\n')
+})
+
 test('minifyShader preserves WGSL i and h numeric literal suffixes without inserting spaces', () => {
     const out = minifyShader('let a = 1i + 0x10i; let b = 0.5h + 2.0f + 3u;')
     assert.ok(out.includes('1i+0x10i'), out)

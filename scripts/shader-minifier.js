@@ -33,7 +33,8 @@ function stripComments(src) {
     let state = 'NORMAL' // NORMAL, SLASH_LINE, SLASH_BLOCK, STRING
 
     while (i < n) {
-        const ch = src[i]
+        // Let both comment handling and tokenization see lone CR as a newline.
+        const ch = src[i] === '\r' && src[i + 1] !== '\n' && state !== 'STRING' ? '\n' : src[i]
 
         if (state === 'NORMAL') {
             if (ch === '"') {
