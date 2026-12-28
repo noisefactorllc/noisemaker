@@ -2079,34 +2079,12 @@ async function testVolumeSamplingConvention(browser, port) {
  */
 const TILE_FULL = [320, 240]
 
-/**
- * Ceilings for the stitched tiled render. All MEASURED on real GPU hardware
- * (`npm run test:shaders:visual`, system Chrome), identically on both backends.
- *
- * SEAM_BAND is the distance from an interior seam beyond which a pixel counts
- * as interior. 32px is the SSAO kernel's reach in this scene: a 0.75 world-unit
- * radius on the floor, about 5 units from a 55-degree camera over 240 rows,
- * projects to roughly 34px of diameter. Nothing else here samples that far.
- * Measured with the tile-corrected dither seed, the SSAO seam collapses from
- * 156 inside 24px to 12 beyond 32px — exactly where the kernel stops reaching
- * across. (Pre-fix it flattened at 32 beyond the band: the residual dither
- * phase, since removed.)
- *
- * EXACT_* apply with SSAO off, where tiling is genuinely exact: the mesh
- * rasterizer, the volume marcher and the deferred lighting all reconstruct the
- * frame from the sub-frustum with nothing left over. Measured maxDelta 1 over
- * 0.04% of pixels, at every distance from the seam — half-float rounding, not
- * a seam.
- *
- * SSAO_* apply with SSAO on, where they are a gross-regression net rather than
- * a parity claim. See testSceneTileStitch for why the residual beyond the band
- * is not a seam at all.
- */
+// Measure the interior separately from the band reached by the SSAO kernel.
+// The lighting pass without SSAO has no neighbourhood reads. The presented
+// image also includes screen-space reflections in both configurations.
 const TILE_SEAM_BAND = 32
 const TILE_EXACT_INTERIOR_TOL = 2
 const TILE_EXACT_MAX_TOL = 4
-// Measured 12 (lit) with the tile-corrected dither phase; was 32-48 before the
-// u_tileOffset seed fix, when every tile re-dithered. 16 pins the fix.
 const TILE_SSAO_INTERIOR_TOL = 16
 
 /**
@@ -2148,7 +2126,7 @@ render(o0)`
  * export drives, plus a resize to the tile size — stitches the tiles and
  * profiles the difference by distance from an interior seam.
  *
- * All arithmetic happens in the page on purpose. Shipping five 320x240 RGBA
+ * All arithmetic happens in the page on purpose. Shipping the RGBA
  * buffers per configuration back over the CDP bridge to diff them in node
  * costs seconds and buys nothing.
  */
@@ -2195,7 +2173,8 @@ const measureTileStitch = async ({ full }) => {
         !(left >= 0 && top >= 0 && left + width <= workW && top + height <= workH)) {
       return { error: `invalid scene window [${u}, ${v}, ${du}, ${dv}] for ${width}x${height} in ${workW}x${workH}` }
     }
-    return { left, top, workW, lit: lit.data, refl: refl.data }
+    if (presented.data.length !== width * height * 4) return { error: 'invalid presented RGBA readback' }
+    return { left, top, workW, lit: lit.data, refl: refl.data, presented: presented.data }
   }
 
   renderer.clearTileRegion()
@@ -2215,6 +2194,9 @@ const measureTileStitch = async ({ full }) => {
 
   const invalid = [untiled, ...tiles].find(image => image.error)
   if (invalid) return invalid
+  if (!untiled.presented.some((v, i, pixels) => i % 4 !== 3 && v !== pixels[i % 4])) {
+    return { error: 'the untiled scene has no colour variation' }
+  }
 
   // readPixels returns TOP-DOWN on both backends; tile offsets are bottom-up,
   // so a tile at offset (ox, oy) starts at row H - oy - tileH.
@@ -2225,7 +2207,8 @@ const measureTileStitch = async ({ full }) => {
       const top = H - oy - tileH
       const tile = tiles[t]
       for (let y = 0; y < tileH; y++) {
-        const src = ((tile.top + y) * tile.workW + tile.left) * 4
+        // Only the intermediates still contain the margin.
+        const src = key === 'presented' ? y * tileW * 4 : ((tile.top + y) * tile.workW + tile.left) * 4
         out.set(tile[key].subarray(src, src + tileW * 4), ((top + y) * W + ox) * 4)
       }
     }
@@ -2272,7 +2255,8 @@ const measureTileStitch = async ({ full }) => {
     backend: renderer.pipeline?.backend?.getName?.() ?? 'unknown',
     bands,
     lit: compare(untiled.lit, stitch('lit')),
-    refl: compare(untiled.refl, stitch('refl'))
+    refl: compare(untiled.refl, stitch('refl')),
+    presented: compare(untiled.presented, stitch('presented'))
   }
 }
 
@@ -2292,30 +2276,10 @@ const measureTileStitch = async ({ full }) => {
  * bottom-left offset convention or the mirrored camera's projection cannot
  * survive it.
  *
- * SSAO ON is reported and loosely bounded, and the reason is worth stating
- * exactly. Two separate effects, measured on GPU hardware:
- *
- *   1. A genuine seam, and a strong one. Occluders outside the tile are not in
- *      the tile's G-buffer, so pixels within the kernel's projected radius of a
- *      seam darken less than they would in a full frame: up to 156/255 within
- *      24px of a seam, collapsing to 32/255 beyond 32px. That distance is the
- *      kernel's reach, so the band is as wide as SSAO can see and no wider.
- *      Unavoidable for any screen-space pass, and the same trade the 2D
- *      pipeline accepts for its neighbourhood effects (test_tiling_parity gates
- *      the tile INTERIOR and skips an 18px border of a 64px tile).
- *
- *   2. Dither phase, FIXED: SSAO rotates its kernel per pixel by hashing the
- *      fragment coordinate, which in a tile is tile-local — so before the
- *      u_tileOffset seed correction (gbuffer.js, wired from scene-renderer)
- *      every tile realised the AO noise with a different phase, 28-32/255
- *      flat across the image. The hash now seeds from the tile-offset pixel
- *      coordinate, tiles share one phase, and the interior residual measured
- *      12/255 — which TILE_SSAO_INTERIOR_TOL pins.
- *
- * The post-SSR colour is reported for both configurations and gated in neither:
- * local SSR marches in screen space, so a ray leaving the tile has nothing to
- * hit and its `edgeFade` covers a tenth of the tile. That is a property of
- * screen-space reflection, not of tiling.
+ * SSAO ON checks the kernel and its dither phase. A margin supplies nearby
+ * occluders, but the reflection march can still leave the padded surface.
+ * Measure lighting and reflections within the presentation window and gate
+ * the actual output separately so a bad crop cannot pass on lighting alone.
  */
 async function testSceneTileStitch(browser, port, backendName) {
   const sceneName = 'tiled hi-res export stitches back to the untiled frame'
@@ -2330,6 +2294,7 @@ async function testSceneTileStitch(browser, port, backendName) {
 
   let exact
   let withSSAO
+  let fullMargin
   try {
     await page.goto(`http://127.0.0.1:${port}/demo/shaders/index.html?bundles=1&backend=${backendQuery}`,
       { waitUntil: 'domcontentloaded', timeout: 15000 })
@@ -2339,26 +2304,30 @@ async function testSceneTileStitch(browser, port, backendName) {
     exact = await page.evaluate(measureTileStitch, { full: TILE_FULL })
     await loadSceneSource(page, tileStitchScene(1))
     withSSAO = await page.evaluate(measureTileStitch, { full: TILE_FULL })
+    // Here the margin covers the entire frame. Even the reflection march
+    // sees the same neighbours before and after tiling.
+    fullMargin = await page.evaluate(measureTileStitch, { full: [256, 240] })
   } finally {
     await context.close()
   }
 
-  const metrics = { exact, withSSAO }
+  const metrics = { exact, withSSAO, fullMargin }
   const fail = (reason) => ({ scene: sceneName, backend: backendName, status: 'fail', reason, metrics })
 
   if (exact.error) return fail(`SSAO off: ${exact.error}`)
   if (withSSAO.error) return fail(`SSAO on: ${withSSAO.error}`)
+  if (fullMargin.error) return fail(`Full margin: ${fullMargin.error}`)
   if (errors.length) return fail(errors.slice(0, 3).join(' / '))
 
   // Both backends must genuinely be exercised; a silent fallback would make one
   // of these two cases a duplicate of the other.
   const expectedBackend = backendName === 'webgpu' ? 'WebGPU' : 'WebGL2'
-  if (exact.backend !== expectedBackend) {
-    return fail(`expected the ${expectedBackend} backend, got ${exact.backend}`)
+  for (const result of [exact, withSSAO, fullMargin]) {
+    if (result.backend !== expectedBackend) return fail(`expected the ${expectedBackend} backend, got ${result.backend}`)
   }
 
   const report = (label, result) => {
-    for (const [key, stats] of [['lit', result.lit], ['SSR', result.refl]]) {
+    for (const [key, stats] of [['lit', result.lit], ['SSR', result.refl], ['presented', result.presented]]) {
       const profile = result.bands
         .map((band, i) => `>=${band}px:${stats.maxAtBand[i]}`)
         .join(' ')
@@ -2369,6 +2338,7 @@ async function testSceneTileStitch(browser, port, backendName) {
   }
   report('SSAO off', exact)
   report('SSAO on ', withSSAO)
+  report('Full margin', fullMargin)
 
   const bandIndex = exact.bands.indexOf(TILE_SEAM_BAND)
   const nearIndex = exact.bands.indexOf(2)
@@ -2388,13 +2358,16 @@ async function testSceneTileStitch(browser, port, backendName) {
       `(ceiling ${TILE_EXACT_MAX_TOL})`)
   }
 
-  // The loose net: SSAO's dither phase is expected to differ, a broken frustum
-  // is not.
+  // A tile must preserve the full-frame SSAO dither phase.
   if (withSSAO.lit.maxAtBand[bandIndex] > TILE_SSAO_INTERIOR_TOL) {
     return fail(
       `SSAO on: the stitch differs by ${withSSAO.lit.maxAtBand[bandIndex]} at ` +
       `${TILE_SEAM_BAND}px from a seam (ceiling ${TILE_SSAO_INTERIOR_TOL}) — ` +
       'larger than the AO dither alone can account for')
+  }
+
+  if (fullMargin.presented.maxAll !== 0) {
+    return fail(`Full margin: presented tile differs by ${fullMargin.presented.maxAll}`)
   }
 
   return {
