@@ -1,3 +1,4 @@
+import { buildGeometryPathFrames } from '../scene/path-frame.js'
 import { Geometry } from './geometry.js'
 
 const Y = [0, 1, 0]
@@ -20,7 +21,6 @@ function pointAt(values, offset) {
   return point
 }
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a, b) => [
   a[1] * b[2] - a[2] * b[1],
   a[2] * b[0] - a[0] * b[2],
@@ -37,20 +37,6 @@ function unit(v) {
 // An XY path starts facing +Z. Use a different reference near the pole.
 function firstSide(tangent) {
   return unit(cross(Math.abs(tangent[2]) < 0.999 ? Z : Y, tangent))
-}
-
-// Rotate through the shortest arc between successive tangents. At an
-// exact reversal keep the width axis fixed rather than exchanging rails.
-function transport(side, from, to) {
-  const axis = cross(from, to)
-  const sine = Math.hypot(...axis)
-  if (sine > 1e-10) {
-    const n = unit(axis)
-    const cosine = dot(from, to)
-    const turn = cross(n, side)
-    side = offset(side.map((v, i) => v * cosine + turn[i] * sine), n, dot(n, side) * (1 - cosine))
-  }
-  return unit(offset(side, to, -dot(side, to)))
 }
 
 // Each section is a pair of vertices across the width. U advances along
@@ -109,48 +95,15 @@ export function buildRibbonGeometry({ points = [], width, widths, closed = false
   if (closed && path.length > 1 && same(path[0].point, path[path.length - 1].point)) path.pop()
   const count = path.length
   if (count < 2) return stripMesh(0, 0).finish()
-  const loop = closed && count > 2
-  const segments = loop ? count : count - 1
-  const directions = []
-  const distance = [0]
-  for (let i = 0; i < segments; i++) {
-    const delta = offset(path[(i + 1) % count].point, path[i].point, -1)
-    directions.push(unit(delta))
-    distance.push(distance[i] + Math.hypot(...delta))
-  }
-
-  const tangents = []
-  const sides = []
-  for (let i = 0; i < count; i++) {
-    const incoming = directions[i - 1] ?? directions[loop ? segments - 1 : 0]
-    const outgoing = directions[i] ?? incoming
-    const bisector = offset(incoming, outgoing, 1)
-    const tangent = Math.hypot(...bisector) > 1e-8 ? unit(bisector) : outgoing
-    tangents.push(tangent)
-    sides.push(i ? transport(sides[i - 1], tangents[i - 1], tangent) : firstSide(tangent))
-  }
-
-  const angle = Number.isFinite(twist) ? twist : 0
-  let correction = 0
-  if (loop) {
-    // Transport around the final bend, then unwind the residual roll and
-    // fractional turn smoothly over arc length. Keep full authored turns.
-    const end = transport(sides[count - 1], tangents[count - 1], tangents[0])
-    const roll = Math.atan2(dot(tangents[0], cross(end, sides[0])), dot(end, sides[0]))
-    const gap = roll - angle
-    correction = Math.atan2(Math.sin(gap), Math.cos(gap))
-  }
-
-  const mesh = stripMesh(segments + 1, segments)
-  for (let i = 0; i <= segments; i++) {
-    const j = i % count
-    const u = distance[i] / distance[segments]
-    const spin = j === 0 ? 0 : angle * u + correction * u * u * (3 - 2 * u)
-    const normal = cross(tangents[j], sides[j])
-    const cosine = Math.cos(spin)
-    const sine = Math.sin(spin)
-    const side = sides[j].map((v, k) => v * cosine + normal[k] * sine)
-    mesh.section(path[j].point, side, cross(tangents[j], side), path[j].width, u, i > 0)
+  const frames = buildGeometryPathFrames(path.map(entry => entry.point), {
+    closed: Boolean(closed && count > 2),
+    twist: Number.isFinite(twist) ? twist : 0
+  })
+  const mesh = stripMesh(frames.length, frames.length - 1)
+  for (let i = 0; i < frames.length; i++) {
+    const { point, width } = path[i % count]
+    const { normal, binormal, u } = frames[i]
+    mesh.section(point, normal, binormal, width, u, i > 0)
   }
   return mesh.finish()
 }

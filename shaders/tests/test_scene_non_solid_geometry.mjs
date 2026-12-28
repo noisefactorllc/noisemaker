@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { buildPathFrames, samplePathAt } from '../src/scene/path-frame.js'
 import {
   buildBillboardQuad, buildLineStripGeometry, buildRibbonGeometry, buildWireframeEdgesGeometry
 } from '../src/geometry/non-solid.js'
@@ -98,6 +99,50 @@ test('nonplanar loop closes both rails and normals with an explicit UV seam', ()
     }
     assert.equal(mesh.uvs[0], 0)
     assert.equal(mesh.uvs[(mesh.vertexCount - 5) * 2], 1)
+  }
+})
+
+test('ribbon rails, normals and UVs use shared path frames at the original width indices', () => {
+  const bend = [1, 2, -1]
+  const cases = [
+    { points: [origin, x, bend, [0, 3, 1]], indices: [0, 1, 2, 3], twist: Math.PI / 2 },
+    { points: [origin, x, x, origin, [0, 0, 1]], indices: [0, 1, 3, 4], twist: 0 },
+    { points: [origin, x, origin, [-47, 0, 0]], indices: [0, 1, 2, 3], twist: 0 },
+    { points: [origin, x, bend, [-1, 1, 2], [-1, 0, 1], origin], indices: [0, 1, 2, 3, 4],
+      closed: true, twist: 2 * Math.PI + 0.5 }
+  ]
+  for (const { points, indices, closed = false, twist } of cases) {
+    const widths = points.map((_, i) => (i + 1) / 2)
+    const path = buildPathFrames(points, { closed, twist })
+    const mesh = buildRibbonGeometry({ points, closed, twist, widths })
+    check(mesh, path.knots.length - 1)
+    const length = path.knots.at(-1).distance
+    for (let i = 0; i < mesh.vertexCount; i++) {
+      const section = Math.floor(i / 6) + [0, 1, 1, 0, 1, 0][i % 6]
+      const rail = [0, 0, 1, 0, 1, 1][i % 6]
+      const frame = samplePathAt(path, path.knots[section].distance / length)
+      const source = indices[section % indices.length]
+      const offset = (rail - 0.5) * widths[source]
+      const expected = points[source].map((v, k) => Math.fround(v + offset * frame.normal[k]))
+      assert.deepEqual(vertex(mesh.positions, i), expected)
+      assert.deepEqual(vertex(mesh.normals, i), [...frame.binormal])
+      assert.equal(mesh.uvs[2 * i], frame.u)
+      assert.equal(mesh.uvs[2 * i + 1], rail)
+    }
+  }
+})
+
+test('ribbons preserve individual sections when spans cannot share a Float32 arc table', () => {
+  for (const xs of [[1e20, 0, 1], [0, 1e-45, 3e38, -3e38]]) {
+    const points = xs.map(v => [v, 0, 0])
+    const ribbon = buildRibbonGeometry({ points, width: 2 })
+    check(ribbon, points.length - 1)
+    for (let i = 0; i < points.length; i++) {
+      const index = i === 0 ? 0 : (i - 1) * 6 + 1
+      assert.equal(ribbon.positions[index * 3], Math.fround(xs[i]))
+      const sign = Math.sign(i + 1 < xs.length ? xs[i + 1] - xs[i] : xs[i] - xs[i - 1])
+      assert.equal(ribbon.normals[index * 3 + 2], sign * Math.sign(xs[1] - xs[0]))
+    }
   }
 })
 
