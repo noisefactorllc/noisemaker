@@ -5,6 +5,7 @@ Noisemaker's shader effects build on work generously shared by the creative codi
 - [Bit fields](https://twitter.com/aemkei/status/1378106731386040322) — inspiration from @aemkei
 - [CGA and bloom effects](https://github.com/spite/Wagner) by Jasper St. Pierre (Spite)
 - [Dark Eclipse fractals](https://github.com/darkeclipz/fractals) — fractal shader reference
+- [Filling Arbitrary Shapes with Non-Overlapping Procedural Floral Patterns](https://www.media.mit.edu/projects/non-overlapping-floral-patterns/overview/) by Lingdong Huang, MIT Media Lab — inspiration for `floral()`
 - [glfx.js zoom blur](https://github.com/evanw/glfx.js) by Evan Wallace
 - [glsl-voronoi-noise](https://github.com/MaxBittker/glsl-voronoi-noise) by Max Bittker
 - [Julia fractal reference](http://nuclear.mutantstargoat.com/articles/sdr_fract/) by Nuclear / Mutant Stargoat
