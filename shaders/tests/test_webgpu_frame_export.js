@@ -549,6 +549,7 @@ test('read compacts padded rows with at most one whole-frame subarray view and p
     slot.buffer.bytes.set([11, 12, 13, 14, 15, 16, 17, 18], 256)
     slot.buffer.bytes.set([21, 22, 23, 24, 25, 26, 27, 28], 512)
     slot.buffer.bytes.set([31, 32, 33, 34, 35, 36, 37, 38], 768)
+    const mappedBytes = slot.buffer.bytes.slice()
     await fulfillLastMap(slot)
     assert.equal(adapter.poll(slot), true)
 
@@ -565,6 +566,7 @@ test('read compacts padded rows with at most one whole-frame subarray view and p
         Uint8Array.prototype.subarray = originalSubarray
     }
 
+    assert.deepEqual(slot.buffer.bytes, mappedBytes, 'MAP_READ bytes must remain unchanged')
     assert.ok(subarrayCalls <= 1, `expected at most one subarray view, got ${subarrayCalls}`)
     assert.equal(frame, stableFrame)
     assert.equal(frame.data, stableData)

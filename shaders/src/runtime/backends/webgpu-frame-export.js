@@ -403,20 +403,20 @@ export class WebGPUFrameExportAdapter {
 
         try {
             const mappedRange = slot.buffer.getMappedRange()
-            const source = new Uint8Array(mappedRange)
             if (slot.bytesPerRow === slot.rowStride) {
-                slot.data.set(source)
+                slot.data.set(new Uint8Array(mappedRange))
             } else {
-                for (let row = 1; row < slot.height; row++) {
-                    const sourceOffset = row * slot.bytesPerRow
-                    const destinationOffset = row * slot.rowStride
-                    source.copyWithin(
-                        destinationOffset,
-                        sourceOffset,
-                        sourceOffset + slot.rowStride
-                    )
+                // Both pixel formats are word-aligned. Copy into the packed
+                // frame without writing to MAP_READ or creating per-row views.
+                const source = new Uint32Array(mappedRange)
+                const packed = new Uint32Array(slot.data.buffer)
+                const stride = slot.bytesPerRow / 4
+                const width = slot.rowStride / 4
+                let dest = 0
+                for (let row = 0; row < slot.height; row++) {
+                    const start = row * stride
+                    for (let i = 0; i < width; i++) packed[dest++] = source[start + i]
                 }
-                slot.data.set(source.subarray(0, slot.data.length))
             }
             return slot.frame
         } finally {
