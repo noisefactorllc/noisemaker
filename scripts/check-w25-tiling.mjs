@@ -139,7 +139,7 @@ export function buildTilingCheckDsl(effectId, instance) {
         return [
             'search synth',
             'testPattern(pattern: uvMap).write(o1)',
-            'remap(zoneCount: 1, zone0_count: 4, zone0_v0: [0.08, 0.12, 0.85, 0.12], zone0_v1: [0.85, 0.72, 0.08, 0.72], zone0_alpha: 1, zone0_tex: read(o1), smoothEdge: 0, bgColor: #102030, bgAlpha: 1).write(o0)',
+            'remap(zoneCount: 1, zone0_count: 4, zone0_v0: [0.08, 0.12, 0.85, 0.12], zone0_v1: [0.85, 0.72, 0.08, 0.72], zone0_alpha: 1, zone0Tex: read(o1), smoothEdge: 0, bgColor: #102030, bgAlpha: 1).write(o0)',
             'render(o0)',
         ].join('\n')
     }
@@ -153,7 +153,7 @@ export function buildTilingCheckDsl(effectId, instance) {
         return `search synth, mixer\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).write(o2)\nchannelCombine(rTex: read(o1), gTex: read(o2), bTex: read(o1)).write(o0)\nrender(o0)`
     }
     if (effectId === 'mixer/mashup') {
-        return `search synth, mixer\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).write(o2)\nmashup(source: read(o1), layer0_tex: read(o2)).write(o0)\nrender(o0)`
+        return `search synth, mixer\ntestPattern(pattern: uvMap).write(o1)\ntestPattern(pattern: checkerboard).write(o2)\nmashup(baseTex: read(o1), layer0Tex: read(o2)).write(o0)\nrender(o0)`
     }
     if (ns === 'synth3d' || is3dGeneratorDef(instance)) {
         if (is3dConsumerDef(instance)) {

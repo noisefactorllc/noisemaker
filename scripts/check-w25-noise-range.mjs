@@ -17,7 +17,6 @@ import {
 } from './lib/w25-noise-range.mjs'
 import {
     W25_WAVES_RELATIVE,
-    evaluateCheckResults,
     readW25Waves,
     validateW25Ratchet,
 } from './lib/w25-waves.mjs'
@@ -161,6 +160,10 @@ function writeMeasurements(waveFile, results, failingIds) {
     fs.writeFileSync(path.join(REPO_ROOT, W25_WAVES_RELATIVE), `${JSON.stringify(updated, null, 2)}\n`)
 }
 
+export function noiseRangeProblems(waveFile, failingIds, skipGitCheck) {
+    return validateW25Ratchet(REPO_ROOT, { waveFile, skipGitCheck, checkFailures: { noiseRange: failingIds } })
+}
+
 async function main() {
     const { backend, single, recordTolerances, skipGitCheck } = parseNoiseRangeArgs(process.argv.slice(2))
     const casesDoc = readNoiseRangeCases(REPO_ROOT)
@@ -205,9 +208,7 @@ async function main() {
         return
     }
 
-    const problems = skipGitCheck
-        ? evaluateCheckResults(waveFile, { noiseRange: run.failingIds })
-        : await validateW25Ratchet(REPO_ROOT, { checkFailures: { noiseRange: run.failingIds } })
+    const problems = await noiseRangeProblems(waveFile, run.failingIds, skipGitCheck)
     console.log(`Checked ${run.targets.length} noise-range effects (${backend}): ${run.failingIds.length} failing IDs`)
     if (problems.length > 0) {
         for (const p of problems) console.error(`FAILED: ${p}`)

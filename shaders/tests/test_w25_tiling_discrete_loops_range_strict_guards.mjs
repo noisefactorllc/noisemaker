@@ -11,6 +11,13 @@ import { parseLoopCheckArgs } from '../../scripts/check-w25-loops.mjs'
 import { quantizedLoopRates, scanEffectLoopTerms, scanPlaybackTerms, scanShaderLoopTerms } from '../../scripts/lib/w25-loop-check.mjs'
 import { parseNoiseRangeArgs } from '../../scripts/check-w25-noise-range.mjs'
 
+test('tiling programs bind the canonical mashup and remap textures', () => {
+    const mashup = tiling.buildTilingCheckDsl('mixer/mashup', { func: 'mashup' })
+    assert.ok(mashup.includes('mashup(baseTex: read(o1), layer0Tex: read(o2))'))
+    const remap = tiling.buildTilingCheckDsl('synth/remap', { func: 'remap' })
+    assert.ok(remap.includes('zone0Tex: read(o1)'))
+})
+
 test('tiling only accepts a complete renderable selection', () => {
     const summary = { exact: ['a/z'], overlap: ['a/b'], none: ['a/c'] }
     assert.deepEqual(tiling.selectTilingEffects(summary, null), ['a/b', 'a/z'])

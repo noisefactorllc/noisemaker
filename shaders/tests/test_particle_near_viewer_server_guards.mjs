@@ -30,6 +30,18 @@ test('particle helpers read flow behaviors only from the requested catalog', asy
     assert.ok(!ids.includes('synth/noise'))
 })
 
+test('particle reports retain failure details only when the wave check fails', async () => {
+    const { particleProblems } = await import('../../scripts/check-w25-particles.mjs')
+    const { evaluateCheckResults } = await import('../../scripts/lib/w25-waves.mjs')
+    const report = { violations: [{ id: 'flows/curl', problems: ['field mismatch'] }] }
+    const failures = { particles: ['flows/curl'] }
+    const expected = evaluateCheckResults({ expectedFailures: failures }, failures)
+    assert.deepEqual(particleProblems(report, expected), [])
+    const unexpected = evaluateCheckResults({ expectedFailures: {} }, failures)
+    assert.deepEqual(particleProblems(report, unexpected), ['flows/curl: field mismatch', ...unexpected])
+    assert.deepEqual(particleProblems({ violations: [] }, ['invalid wave']), ['invalid wave'])
+})
+
 test('particle-heightmap-near rejects empty or NaN buffers and guards null host/options/metrics', () => {
     assert.equal(matchesNearHost(null, { platform: 'darwin' }), false)
     assert.throws(() => measureParticleHeightmapFrameDiff(null, new Uint8Array(4)), TypeError)

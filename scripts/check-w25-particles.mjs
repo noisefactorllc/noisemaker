@@ -531,6 +531,12 @@ export function parseParticleArgs(args = []) {
     return { fixture }
 }
 
+export function particleProblems(report, ratchetProblems) {
+    if (!ratchetProblems.length) return []
+    const details = report.violations.flatMap(({ id, problems }) => problems.map(problem => `${id}: ${problem}`))
+    return [...details, ...ratchetProblems]
+}
+
 async function main() {
     let fixture
     try {
@@ -561,11 +567,9 @@ async function main() {
         checkFailures: { particles: report.failingEffects },
     })
 
-    if (report.violations.length || ratchetProblems.length) {
-        for (const v of report.violations) {
-            for (const p of v.problems) console.error(`FAIL: ${v.id}: ${p}`)
-        }
-        for (const p of ratchetProblems) console.error(`FAIL: ${p}`)
+    const problems = particleProblems(report, ratchetProblems)
+    if (problems.length) {
+        for (const problem of problems) console.error(`FAIL: ${problem}`)
         process.exit(1)
     }
 

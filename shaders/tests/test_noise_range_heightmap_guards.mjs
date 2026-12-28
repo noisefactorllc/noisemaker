@@ -16,6 +16,11 @@ import {
     readParticleHeightmapNearPolicy,
 } from '../../scripts/lib/particle-heightmap-near.mjs'
 
+test('skipping Git still validates the noise range wave file', async () => {
+    const problems = await noiseCheck.noiseRangeProblems([], [], true)
+    assert.ok(problems.some(problem => problem.includes('wave file is missing or invalid')))
+})
+
 test('recording a scoped noise measurement preserves other effects, backends and expected failures', () => {
     const wave = {
         noiseRangeTolerances: { 'synth/noise': { webgl2: { r: 0.5 } }, 'synth/other': {} },
