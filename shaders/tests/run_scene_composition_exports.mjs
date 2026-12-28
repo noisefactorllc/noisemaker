@@ -56,24 +56,36 @@ scene(ssao: 0, reflections: 0,
 ).write(o0)
 render(o0)`
 
-// Keep the material independent of o1 so only the geometry can change.
+// Keep the material independent of the source so only the geometry can change.
 export function surfaceInputFixtures() {
     const red = '.material(solid(color: [1, 0, 0]).emit(strength: 1))'
     const box = 'mesh("box", size: [1, 1, 1])' + red
-    const children = {
-        deform: 'mesh("box", pos: [0, -1, 0]).deform(mode: "heightMap", heightMap: o1, strength: 2)' + red,
-        mask: `scatter(layout: "mask", source: o1, seed: 7, count: 1, extent: [0.25, 0.25, 1], ${box})`,
-        height: `scatter(layout: "height", source: o1, seed: 7, count: 1, extent: [0.25, 0.25, 1], heightScale: 2, ${box})`
-    }
-    return Object.entries(children).flatMap(([name, child]) => [0, 1].map(value => ({
+    const image = value => `solid(color: [${value}, 0, 0]).write(o1)`
+    const slots = life => `solid(color: [0, 1, 0], alpha: ${life}).write(xyz0)`
+    // A black atlas forces the sampler to use occupancy, not brightness.
+    const volume = scale => `heightmap3d(heightTex: solid(color: #ffffff), colorTex: solid(color: #000000),
+  volumeSize: x16, heightScale: ${scale}).write3d(vol0, geo0)`
+    const pair = (name, write, blocker, child) => [0, 1].map(value => ({
         name: `input-${name}-${value}`,
-        blocker: name === 'deform' ? 'deform heightMap(o1)' : 'scatter source(o1)',
-        dsl: `search synth
+        blocker,
+        dsl: `search synth, synth3d
 migration 12
-solid(color: [${value}, 0, 0]).write(o1)
+${write(value)}
 scene(background: [0, 0, 0], ssao: 0, reflections: 0, ${child}).write(o0)
 render(o0)`
-    })))
+    }))
+    return [
+        ...pair('deform', image, 'deform heightMap(o1)',
+            'mesh("box", pos: [0, -1, 0]).deform(mode: "heightMap", heightMap: o1, strength: 2)' + red),
+        ...pair('mask', image, 'scatter source(o1)',
+            `scatter(layout: "mask", source: o1, seed: 7, count: 1, extent: [0.25, 0.25, 1], ${box})`),
+        ...pair('height', image, 'scatter source(o1)',
+            `scatter(layout: "height", source: o1, seed: 7, count: 1, extent: [0.25, 0.25, 1], heightScale: 2, ${box})`),
+        ...pair('points', slots, 'scatter source(xyz0)',
+            `scatter(layout: "points", source: xyz0, space: "object", count: 1, ${box})`),
+        ...pair('volume', volume, 'scatter source(vol0)',
+            `scatter(layout: "volume", source: vol0, channel: "a", seed: 7, count: 1, ${box})`)
+    ]
 }
 
 export function checkSurfaceInputs(summary) {
@@ -86,6 +98,10 @@ export function checkSurfaceInputs(summary) {
         assert.equal(total('height-0'), 0, view + ' empty height field')
         assert.ok(total('mask-1') > 0, view + ' mask must place a box')
         assert.ok(total('height-1') > total('mask-1'), view + ' height must move the box closer')
+        assert.equal(total('points-0'), 0, view + ' dead slot')
+        assert.ok(pixels('points-1').upper > 0 && pixels('points-1').lower === 0, view + ' live slot above origin')
+        assert.equal(total('volume-0'), 0, view + ' empty volume')
+        assert.ok(total('volume-1') > 0, view + ' occupied volume')
     }
 }
 

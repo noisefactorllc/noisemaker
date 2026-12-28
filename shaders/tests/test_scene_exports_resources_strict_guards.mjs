@@ -37,7 +37,7 @@ test('surface inputs must change the geometry in both the main view and the cube
     const summary = {}
     for (const { name, dsl } of fixtures) {
         assert.equal(needsCubemapPriming(dsl), true, name)
-        const upper = ['input-deform-1', 'input-mask-1'].includes(name) ? 1 : name === 'input-height-1' ? 2 : 0
+        const upper = name === 'input-height-1' ? 2 : Number(name.endsWith('-1'))
         const lower = name === 'input-deform-0' ? 1 : 0
         summary[name] = { coverage: { direct: { upper, lower }, cube: { upper, lower } } }
     }
@@ -48,7 +48,11 @@ test('surface inputs must change the geometry in both the main view and the cube
             ['mask-0', 'mask-1', /empty mask/],
             ['mask-1', 'mask-0', /place a box/],
             ['height-0', 'height-1', /empty height/],
-            ['height-1', 'mask-1', /move the box closer/]
+            ['height-1', 'mask-1', /move the box closer/],
+            ['points-0', 'points-1', /dead slot/],
+            ['points-1', 'deform-0', /live slot above origin/],
+            ['volume-0', 'volume-1', /empty volume/],
+            ['volume-1', 'volume-0', /occupied volume/]
         ]) {
             const copy = structuredClone(summary)
             copy['input-' + target].coverage[view] = copy['input-' + source].coverage[view]
