@@ -157,6 +157,26 @@ test('valid source retains its compiled effect and builtin indexes', () => {
     assert.deepEqual(Object.keys(result).sort(), ['diagnostics', 'plans', 'render', 'searchNamespaces', 'vars'])
 })
 
+test('arrow strings keep escaped CRLF and locate the next mismatched delimiter', () => {
+    for (const quote of ["'", '"']) {
+        const prefix = 'search synth\r\nlet x = () => ('
+        const body = quote + 'one\\\r\ntwo' + quote + '.length'
+        const source = prefix + body
+        assert.equal(compile(source + ')').vars[0].expr.src, '(' + body + ')')
+        assert.throws(() => compile(source + ']'), error => {
+            assert.equal(error.diagnostic.code, 'L001')
+            assert.match(error.message, /Mismatched ']' in arrow function at line 3 col 12/)
+            assert.deepEqual(error.diagnostic.location, { line: 3, column: 12 })
+            assert.deepEqual(error.diagnostic.span, { start: source.length, end: source.length + 1 })
+            return true
+        })
+        for (const suffix of ['\r\n', '\\\\\r\n']) {
+            assert.throws(() => lex(prefix + quote + 'one' + suffix + 'two' + quote + ')'),
+                error => error.diagnostic?.code === 'L002')
+        }
+    }
+})
+
 const lexerFailures = [
     {
         name: 'unexpected character after CRLF, tab, and UTF-16 text',

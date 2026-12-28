@@ -281,6 +281,8 @@ export function lex(src) {
                         scanCol++
                         while (j < src.length && src[j] !== quote && (quote === '`' || src[j] !== '\n')) {
                             if (src[j] === '\\' && j + 1 < src.length) {
+                                // A JavaScript line continuation can escape a CRLF pair.
+                                if (src[j + 1] === '\r' && src[j + 2] === '\n') j++
                                 if (src[j + 1] === '\n') { scanLine++; scanCol = 1 }
                                 else { scanCol += 2 }
                                 j += 2
