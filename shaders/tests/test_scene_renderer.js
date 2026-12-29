@@ -4748,10 +4748,8 @@ render(o0)`)))
       assert.strictEqual(backend.built.length, builtBefore, 'spec conflict refuses before compiling any shader')
       assert.strictEqual(renderer._programRevision, revBefore)
 
-      // Refuse shadowed, gi(), cube=true, >8 light counts, and malformed/sparse inputs cleanly.
-      const shadowTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(light(type: "directional", dir: [0, -1, -1], shadow: true), mesh("box")).write(o0)\nrender(o0)')))
+      // Refuse unsupported layouts and malformed inputs before building any shader.
       const giTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(gi(), mesh("box")).write(o0)\nrender(o0)')))
-      await assert.rejects(() => renderer.prepareSequence([entries[0], { tree: shadowTree, bindings: [] }], false), /shadowed lights/)
       await assert.rejects(() => renderer.prepareSequence([entries[0], { tree: giTree, bindings: [] }], false), /gi\(\)/)
       await assert.rejects(() => renderer.prepareSequence(entries, false, true), /cubemap export/)
       await assert.rejects(() => renderer.prepareSequence([], false), TypeError)
@@ -4763,7 +4761,30 @@ render(o0)`)))
         return { tree: SceneTree.fromIR(compileScene(compile(`search synth\nscene(${decls}, mesh("box")).write(o0)\nrender(o0)`))), bindings: [] }
       })
       await assert.rejects(() => renderer.prepareSequence(nineEntries, false), /direct lighting shader cache limit/)
+      const shadowEntries = nineEntries.map((_, i) => {
+        const lights = ['light(type: "directional", dir: [0, -1, -1], shadow: true)',
+          ...Array.from({ length: i }, (__, j) => `light(type: "point", pos: [${j}, 2, 1])`)]
+        return { tree: SceneTree.fromIR(compileScene(compile(`search synth\nscene(${lights.join(', ')}, mesh("box")).write(o0)\nrender(o0)`))) }
+      })
+      await assert.rejects(() => renderer.prepareSequence(shadowEntries, false), /shadow lighting shader cache limit/)
+      await assert.rejects(() => renderer.prepareSequence([shadowEntries[0], { tree: giTree }], false), /gi\(\)/)
       assert.strictEqual(backend.built.length, builtBefore, 'all incompatible refusals perform zero builds')
+      assert.strictEqual(renderer._shadows, null)
+
+      // Direct and shadowed layouts have independent limits. An outside draw ends retention.
+      const mixed = [...nineEntries.slice(0, 8), shadowEntries[8]]
+      const prepared = await renderer.prepareSequence(mixed, false)
+      prepared.install()
+      const owner = renderer._shadows
+      assert.ok(owner)
+      const installed = backend.built.length
+      for (const { tree } of [shadowEntries[8], nineEntries[0], shadowEntries[8]]) {
+        await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+        assert.strictEqual(renderer._shadows, owner)
+      }
+      assert.strictEqual(backend.built.length, installed)
+      await renderer.render(entries[0].tree, { elapsed: 0 }, 'scene_color')
+      assert.strictEqual(renderer._shadows, null)
 
       // Single-entry prepareSequence delegates directly to single-tree prepare() (including gi()/shadow).
       const soloGi = await renderer.prepareSequence([{ tree: giTree, bindings: [] }], false)

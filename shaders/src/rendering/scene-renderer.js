@@ -579,8 +579,9 @@ export class SceneRenderer {
     // What gi() adds, and its lighting passes. Null in a scene without gi().
     this._gi = null
     this._giLighting = null
-    // The maps of the lights that cast shadows. Null in a scene without one.
+    // The maps of the lights that cast shadows, shared by an installed sequence.
     this._shadows = null
+    this._shadowSequenceTrees = null
     // Whether the depth of the G-buffers has room for the shares of the lights that cast shadows.
     this._holdsShares = false
     // Settles when the frame that is being drawn ends. Null between frames.
@@ -1100,7 +1101,8 @@ export class SceneRenderer {
       })
       gi.allocate()
     }
-    if (!shadowed) this._releaseShadows()
+    if (this._shadowSequenceTrees && !this._shadowSequenceTrees.has(sceneTree)) this._shadowSequenceTrees = null
+    if (!shadowed) this._releaseShadows(this._shadowSequenceTrees !== null)
     this._holdShares(shadowed)
     const shadows = shadowed ? this._shadows : null
     if (shadows) {
@@ -1887,6 +1889,7 @@ export class SceneRenderer {
   async prepare(tree, bindings, extended, cube = false) {
     const batch = this._plan(tree, bindings, extended, cube, tree.getMeshNodes() || [], tree.getVolumeNodes() || [])
     batch.onInstall = () => {
+      this._shadowSequenceTrees = null
       this._filteredEnvSequenceTokens = null
       if (!tree?.environment) this._releaseFilteredEnvironment()
     }
@@ -1938,6 +1941,7 @@ export class SceneRenderer {
       ? new Set(validated.map(entry => this._probeTokenFor(entry.tree)))
       : null
     batch.onInstall = () => {
+      this._shadowSequenceTrees = batch.shadowTrees
       this._filteredEnvSequenceTokens = sequenceTokens
       if (!sequenceTokens) this._releaseFilteredEnvironment()
     }
@@ -2006,18 +2010,16 @@ export class SceneRenderer {
       const rawNodes = tree.getMeshNodes() || []
       const volumeNodes = tree.getVolumeNodes() || []
       const lights = Array.isArray(tree.lights) ? tree.lights : []
-      if (lights.some(castsShadow)) {
-        throw new Error('Joint scene staging does not support shadowed lights')
-      }
+      const shadowed = lights.some(castsShadow)
       if (tree.gi) {
         throw new Error('Joint scene staging does not support gi()')
       }
       const lightCount = Math.max(lights.length, 1)
-      distinctLightCounts.add(lightCount)
+      if (!shadowed) distinctLightCounts.add(lightCount)
       const split = partitionMeshes(rawNodes, tree.materials || {})
       const opaqueNodes = split ? split.opaque : rawNodes
       const copies = opaqueNodes.some(HAS_INSTANCES)
-      plans.push({ tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies })
+      plans.push({ tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies, shadowed })
     }
     if (distinctLightCounts.size > MAX_DIRECT_LIGHTING_PROGRAMS) {
       throw new Error('Joint scene staging exceeds the direct lighting shader cache limit')
@@ -2029,12 +2031,15 @@ export class SceneRenderer {
     const cachedLightCounts = new Set()
     const meshWinding = new Set()
     const copyWinding = new Set()
+    const shadowMeshWinding = new Set()
+    const shadowCopyWinding = new Set()
+    let shadows = null
     let plannedInstances = false
 
     // Collect and validate all non-lighting specs before allocating generation IDs.
     for (const plan of plans) {
-      const { specs, reflections } = this._collectTreeSpecs(
-        plan.tree, plan.bindings, extended, plan.opaqueNodes, plan.split, plan.volumeNodes, false
+      const { specs, meshes, volumes, reflections } = this._collectTreeSpecs(
+        plan.tree, plan.bindings, extended, plan.opaqueNodes, plan.split, plan.volumeNodes, plan.shadowed
       )
       for (const [id, spec] of specs) {
         mergeBatchSpec(batch.specs, id, spec)
@@ -2043,7 +2048,11 @@ export class SceneRenderer {
           batch.accept.push(() => this._basePrograms.add(id))
         }
       }
-      if (plan.copies && !this._instancedMeshProgramCompiled) {
+      if (plan.shadowed) {
+        plan.shadowNeeds = {
+          lightCount: plan.lightCount, meshes, copies: plan.copies, volumes, nodes: plan.opaqueNodes
+        }
+      } else if (plan.copies && !this._instancedMeshProgramCompiled) {
         mergeBatchSpec(batch.specs, this._instancedMeshProgram, this._instancedMeshSpec())
         if (!plannedInstances) {
           plannedInstances = true
@@ -2051,12 +2060,18 @@ export class SceneRenderer {
         }
       }
       if (this.backend.prepareGeometryTargets) {
-        this._collectWindingModes(plan.opaqueNodes, plan.bindings, reflections, meshWinding, copyWinding)
+        this._collectWindingModes(plan.opaqueNodes, plan.bindings, reflections,
+          plan.shadowed ? shadowMeshWinding : meshWinding, plan.shadowed ? shadowCopyWinding : copyWinding)
       }
     }
 
-    // Deduplicate direct lighting shaders by light count with exact spec checks.
+    // Each lighting owner reserves the counts required by all of its trees.
     for (const plan of plans) {
+      if (plan.shadowed) {
+        shadows ??= this._shadows ?? new ShadowRenderer(this.backend, this._shaderLang)
+        shadows.plan(this.gbufferConfig, plan.shadowNeeds, batch)
+        continue
+      }
       const count = plan.lightCount
       if (this._hasLightingProgram(count)) {
         cachedLightCounts.add(count)
@@ -2089,6 +2104,11 @@ export class SceneRenderer {
     }
 
     this._applyWinding(batch, meshWinding, copyWinding, null)
+    if (shadows) {
+      if (shadows !== this._shadows) batch.accept.push(() => { this._shadows = shadows })
+      this._applyWinding(batch, shadowMeshWinding, shadowCopyWinding, shadows)
+    }
+    batch.shadowTrees = shadows ? new WeakSet(entries.map(entry => entry.tree)) : null
     return batch
   }
 
@@ -2203,11 +2223,14 @@ export class SceneRenderer {
     gi.release(id => this._releaseProgram(id))
   }
 
-  _releaseShadows() {
+  _releaseShadows(retain = false) {
     if (!this._shadows) return
-    this._programRevision++
+    if (retain && this._holdsShares === false) return
     const shadows = this._shadows
-    this._shadows = null
+    if (!retain) {
+      this._programRevision++
+      this._shadows = null
+    }
     const gi = this._giLighting
     for (const lighting of [
       this._lightingPassState, this._planarLightingPassState, ...this._probeLightingPassStates,
@@ -2216,7 +2239,7 @@ export class SceneRenderer {
     // The passes that filled a G-buffer hold its maps and programs.
     this.meshRenderer.forgetPasses()
     this.volumeRenderer.forgetPasses()
-    shadows.release(id => this._releaseProgram(id))
+    if (!retain) shadows.release(id => this._releaseProgram(id))
   }
 
   /** Run the passes that fill a G-buffer. In a scene with shadows they read the maps. */
@@ -2778,6 +2801,7 @@ export class SceneRenderer {
    * after its lifecycle cannot touch the programs of a later one, here or in another renderer.
    */
   _renewPrograms() {
+    this._shadowSequenceTrees = null
     for (const entry of this._lightingPrograms.values()) {
       try { this._releaseProgram(entry.id) } catch { /* best-effort cleanup */ }
     }
@@ -2886,6 +2910,7 @@ export class SceneRenderer {
   releaseGeometry(next = null) {
     // Keep the allocation, but refresh every face before lighting the new scene.
     this._primeProbe()
+    this._shadowSequenceTrees = null
     this._filteredEnvSequenceTokens = null
     this._filteredEnvLastNoEnvToken = null
     if (next !== null && !next?.environment) this._releaseFilteredEnvironment()

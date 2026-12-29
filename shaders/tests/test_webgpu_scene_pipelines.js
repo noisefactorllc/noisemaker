@@ -263,12 +263,10 @@ async function checkRepeatedShadowWindingPlanning() {
     ]) {
         const { state, backend, renderer } = await createHarness()
         const trees = sources.map(buildTree)
-        // Admission guard for prepareSequence stays intact.
-        await assert.rejects(
-            renderer.prepareSequence([{ tree: trees[0] }, { tree: trees[1] }], false),
-            /Joint scene staging does not support shadowed lights/
-        )
-        assert.equal(renderer._shadows, null, `${label}: refused sequence creates no shadow state`)
+        const entries = trees.map(tree => ({ tree }))
+        const candidate = await renderer.prepareSequence(entries, false)
+        candidate.discard()
+        assert.equal(renderer._shadows, null, `${label}: discarded sequence creates no shadow state`)
 
         const { batch, shadows } = planShadowBatch(renderer, trees)
         const meshId = shadows.receiverFor('scene_mesh_gbuf')
@@ -286,9 +284,10 @@ async function checkRepeatedShadowWindingPlanning() {
         assert.ok(!backend.programs.has(meshId) && !backend.programs.has(instId), `${label}: discard releases fresh receiver programs`)
 
         // Re-plan, install, and draw both disjoint trees with zero draw-time links.
-        const { batch: liveBatch, shadows: liveShadows } = planShadowBatch(renderer, trees)
-        const staged = await renderer._stage(liveBatch)
+        const staged = await renderer.prepareSequence(entries, false)
         staged.install()
+        const liveShadows = renderer._shadows
+        assert.equal([...backend.programs.keys()].filter(id => id.startsWith('scene_shadow_lighting@')).length, 1)
         const liveMeshId = liveShadows.receiverFor('scene_mesh_gbuf')
         const liveInstId = liveShadows.receiverFor(INSTANCED_MESH_PROGRAM)
         assert.deepEqual([...renderer._winding.get(backend.programs.get(liveMeshId))].sort(), ['back', 'front'], `${label}: _winding retains both mesh modes`)
@@ -301,6 +300,53 @@ async function checkRepeatedShadowWindingPlanning() {
         }
         assert.equal(state.pipelines.length, countAfterInstall, `${label}: zero draw-time pipeline links`)
         assert.equal(renderer._programRevision, revAfterInstall, `${label}: zero revision bumps during draws`)
+        renderer.dispose()
+    }
+
+    for (const directFirst of [true, false]) {
+        const { state, device, backend, renderer } = await createHarness()
+        const direct = buildTree(program(`${sun(false)}, ${box('plain')}, ${copies}`))
+        const shadow = buildTree(frontSource)
+        const trees = directFirst ? [direct, shadow] : [shadow, direct]
+        const entries = trees.map(tree => ({ tree }))
+        const stage = () => renderer.prepareSequence(entries, false)
+        const plain = await renderer.prepare(direct, [], false)
+        plain.install()
+        const live = new Map(backend.programs)
+        const revision = renderer._programRevision
+        const link = device.createRenderPipelineAsync
+        device.createRenderPipelineAsync = async () => { throw new Error('refused receiver') }
+        await assert.rejects(stage, error => error.code === 'ERR_SHADER_LINK')
+        device.createRenderPipelineAsync = link
+        const discarded = await stage()
+        discarded.discard()
+        assert.equal(renderer._shadows, null)
+        assert.equal(renderer._programRevision, revision)
+        assert.deepEqual(backend.programs, live)
+        const staged = await stage()
+        staged.install()
+        const owner = renderer._shadows
+        assert.ok(owner)
+        for (const id of ['scene_mesh_gbuf', INSTANCED_MESH_PROGRAM]) {
+            const directId = id === INSTANCED_MESH_PROGRAM ? renderer._instancedMeshProgram : id
+            assert.deepEqual([...renderer._winding.get(backend.programs.get(directId))], ['back'])
+            assert.deepEqual([...renderer._winding.get(backend.programs.get(owner.receiverFor(id)))], ['front'])
+        }
+        const links = state.pipelines.length
+        const installed = renderer._programRevision
+        for (const tree of [...trees, ...trees]) {
+            state.frame++
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+            assert.equal(renderer._shadows, owner)
+            assert.equal(renderer._holdsShares, tree === shadow)
+            assert.equal('u_shadowLights' in renderer._lightingPassState.pass.uniforms, tree === shadow)
+        }
+        assert.equal(state.pipelines.length, links)
+        assert.equal(renderer._programRevision, installed)
+        const solo = await renderer.prepare(direct, [], false)
+        solo.install()
+        await renderer.render(direct, { elapsed: 0 }, 'scene_color')
+        assert.equal(renderer._shadows, null)
         renderer.dispose()
     }
 
