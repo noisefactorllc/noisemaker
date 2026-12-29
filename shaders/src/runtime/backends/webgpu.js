@@ -548,6 +548,12 @@ export function countFragmentOutputs(source, entryPoint) {
     return (structBody.match(/@location\s*\(/g) || []).length || 1
 }
 
+function canReuseFloatTexture(texture, width, height, usage) {
+    return texture && texture.width === width && texture.height === height &&
+        texture.gpuFormat === 'rgba32float' && !texture.is3D && !texture.cube &&
+        (texture.usage & usage) === usage
+}
+
 export function resolveCullState(cullMode, fallback = 'none', flipped = true) {
     const mode = cullMode ?? fallback
     if (mode === 'none') return { cullMode: 'none' }
@@ -1067,17 +1073,15 @@ export class WebGPUBackend extends Backend {
             )
         }
 
+        const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST |
+            GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.STORAGE_BINDING
         const createdHandles = []
         const staged = []
         const inPlace = []
         try {
             for (const [id, data, format, gpuFormat] of specs) {
                 const existing = this.textures.get(id)
-                if (!existing || existing.width !== width || existing.height !== height) {
-                    const usage = GPUTextureUsage.TEXTURE_BINDING |
-                                  GPUTextureUsage.COPY_DST |
-                                  GPUTextureUsage.RENDER_ATTACHMENT |
-                                  GPUTextureUsage.STORAGE_BINDING
+                if (!canReuseFloatTexture(existing, width, height, usage)) {
                     const handle = device.createTexture({
                         size: { width, height, depthOrArrayLayers: 1 },
                         format: gpuFormat,
@@ -1110,7 +1114,7 @@ export class WebGPUBackend extends Backend {
         }
 
         for (const { id, existing, entry } of staged) {
-            if (existing) existing.handle.destroy()
+            if (existing) this.destroyTexture(id)
             this.textures.set(id, entry)
         }
 
@@ -1141,8 +1145,8 @@ export class WebGPUBackend extends Backend {
         }
 
         const existing = this.textures.get(id)
-        if (!existing || existing.width !== width || existing.height !== height) {
-            const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+        const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+        if (!canReuseFloatTexture(existing, width, height, usage)) {
             const handle = device.createTexture({
                 size: [width, height],
                 format: 'rgba32float',
@@ -1165,7 +1169,7 @@ export class WebGPUBackend extends Backend {
                 }
                 throw err
             }
-            if (existing) existing.handle.destroy()
+            if (existing) this.destroyTexture(id)
             this.textures.set(id, {
                 handle, width, height, format: 'rgba32float', gpuFormat: 'rgba32float', usage, view
             })

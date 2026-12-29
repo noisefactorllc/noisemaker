@@ -284,6 +284,38 @@ test('readPixels destroys stagingBuffer on mapAsync rejection, getMappedRange fa
     }
 })
 
+test('scene float uploads only reuse compatible sampled 2D textures', () => {
+    const { device, liveTextures, doubleDestroys } = createTrackingDevice()
+    const backend = new WebGPUBackend(device, null)
+    const data = new Float32Array(16)
+    const positions = 'global_m0_positions'
+    const normals = 'global_m0_normals'
+    const uvs = 'global_m0_uvs'
+    backend.createTexture(positions, { width: 2, height: 2, format: 'rgba8' })
+    backend.createTexture3D(normals, { width: 2, height: 2, depth: 2, format: 'rgba32f' })
+    backend.createTexture(uvs, { width: 2, height: 2, format: 'rgba32f', usage: ['sample'] })
+    backend.createCubeTexture('emitters', { size: 2, format: 'rgba32f' })
+    const staging = device.createTexture({})
+    backend.textures.get(positions).displayP3 = { staging }
+    const upload = () => {
+        backend.uploadMeshData('m0', data, data, data, 2, 2, 3)
+        backend.uploadDataTexture('emitters', data, 2, 2)
+    }
+    upload()
+    const first = new Map(backend.textures)
+    for (const [id, tex] of first) {
+        assertEqual(tex.gpuFormat, 'rgba32float', id)
+        assert(!tex.is3D && !tex.cube, id + ' must be 2D')
+        assert(tex.usage & GPUTextureUsage.COPY_DST, id + ' must accept writes')
+    }
+    assert(!liveTextures.has(staging), 'replacing a color texture must release its staging surface')
+    upload()
+    for (const [id, tex] of first) assertEqual(backend.textures.get(id), tex, id + ' should reuse storage')
+    backend.destroy()
+    assertEqual(liveTextures.size, 0, 'all textures released')
+    assertEqual(doubleDestroys.length, 0, 'every texture destroyed once')
+})
+
 test('uploadMeshData and uploadDataTexture destroy staged textures and preserve existing entries on error', () => {
     let viewCalls = 0
     let failViewAt = 0
