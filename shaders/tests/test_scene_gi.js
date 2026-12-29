@@ -13,7 +13,7 @@ import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { EmitterSet, EMITTER_ROWS, isAreaLight, MAX_EMITTERS } from '../src/rendering/gi-emitters.js'
 import { GiRenderer, guideSize } from '../src/rendering/gi-renderer.js'
 import { giCubeGatherShader, giGatherShader } from '../src/rendering/gi-shaders.js'
-import { GiLightingPrograms } from '../src/rendering/own-programs.js'
+import { GiLightingPrograms, OwnPrograms } from '../src/rendering/own-programs.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { CameraNode } from '../src/scene/camera.js'
 import { countGlowing, GiNode, GI_DEFAULTS } from '../src/scene/gi.js'
@@ -26,6 +26,30 @@ import { BOX, GI_REFUSALS } from './helpers/scene-gi-refusals.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const program = (children, before = '') => `search synth, render\n${before}scene(\n  ${children}\n).write(o0)\nrender(o0)\n`
 const ir = (children, before) => compileScene(compile(program(children, before)))
+
+test('releasing an older scene preserves a replacement under the same program id', () => {
+    const programs = new Map()
+    const previous = new OwnPrograms({ programs })
+    const current = new OwnPrograms({ programs })
+    const install = (owner, id) => {
+        const batch = { specs: new Map(), accept: [] }
+        owner.plan(batch, id, {}, 1)
+        programs.set(id, { id })
+        batch.accept[0]()
+    }
+    install(previous, 'shared')
+    install(previous, 'other')
+    install(current, 'shared')
+    assert.equal(previous.has('shared', 1), false)
+    const released = []
+    const release = id => { released.push(id); programs.delete(id) }
+    previous.release(release)
+    previous.release(release)
+    assert.deepEqual(released, ['other'])
+    assert.equal(current.has('shared', 1), true)
+    current.release(release)
+    assert.deepEqual(released, ['other', 'shared'])
+})
 
 function lightingBatch() {
     const programs = new Map()

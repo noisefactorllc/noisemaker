@@ -30,7 +30,9 @@ export class OwnPrograms {
 
   /** @param {(id: string) => void} releaseProgram */
   release(releaseProgram) {
-    for (const id of this._compiled.keys()) releaseProgram(id)
+    for (const [id, { version }] of this._compiled) {
+      if (this.has(id, version)) releaseProgram(id)
+    }
     this._compiled.clear()
   }
 }
