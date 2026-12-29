@@ -35,9 +35,16 @@ export function withEffectAliasRegistry(nextRegistry, fn) {
  * @param {string} oldOpName  Fully-qualified old op name
  * @param {string} newName    Human-readable replacement name, e.g. 'adjust'
  */
+function effectLeafName(opName) {
+    const leaf = opName.includes('.') ? opName.split('.').pop() : opName
+    return leaf || opName
+}
+
 export function registerEffectAlias(oldOpName, newName) {
     if (typeof oldOpName !== 'string' || !oldOpName) return
     if (typeof newName !== 'string' || !newName) return
+    const oldName = effectLeafName(oldOpName)
+    if (newName === oldOpName || newName === oldName) return
     Object.defineProperty(registry, oldOpName, {
         value: newName,
         writable: true,
@@ -56,7 +63,7 @@ export function checkEffectAlias(opName) {
     if (typeof opName !== 'string' || !opName) return null
     const newName = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     if (typeof newName !== 'string' || !newName) return null
-    const leaf = opName.includes('.') ? opName.split('.').pop() : opName
-    const oldName = leaf || opName
+    const oldName = effectLeafName(opName)
+    if (newName === opName || newName === oldName) return null
     return `effect '${oldName}' is deprecated, use '${newName}' instead.`
 }

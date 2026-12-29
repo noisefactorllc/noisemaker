@@ -2,21 +2,22 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { argValueKey } from '../src/lang/argValues.js'
-import { resolveDescriptorEnum, resolveStdEnumPath } from '../src/lang/descriptorEnums.js'
-import { diagnosticLocation, rememberSourceLocation } from '../src/lang/diagnostics.js'
+import { descriptorEnumFields, resolveDescriptorEnum, resolveStdEnumPath } from '../src/lang/descriptorEnums.js'
+import diagnostics, { diagnosticLocation, rememberSourceLocation } from '../src/lang/diagnostics.js'
 import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
 import { checkEffectAlias, registerEffectAlias, withEffectAliasRegistry } from '../src/lang/effectAliases.js'
 import { createIsolatedEnumStore, mergeIntoIsolatedEnumStore } from '../src/lang/enums.js'
 import {
     applyEnumPrefix,
     bareMemberName,
+    choiceValue,
     enumArguments,
     normalizeMemberPath,
     parameterChoices,
     pathStartsWith,
 } from '../src/lang/enumPaths.js'
 import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
-import { getParamAliases, withParamAliasRegistry } from '../src/lang/paramAliases.js'
+import { getParamAliases, registerParamAliases, resolveParamAliases, withParamAliasRegistry } from '../src/lang/paramAliases.js'
 import { stdEnums } from '../src/lang/std_enums.js'
 
 function withArrayPrototypePollution(index, value, fn) {
@@ -263,4 +264,59 @@ test('std_enums.js deeply freezes stdEnums tables and leaf entries', () => {
     assert.throws(() => {
         stdEnums.oscKind.sine.value = 99
     }, TypeError)
+})
+
+test('paramAliases.js rejects empty alias keys across register, get, and resolve', () => {
+    withParamAliasRegistry(Object.create(null), () => {
+        registerParamAliases('synth.noise', { '': 'scale', oldScale: 'scale' })
+        assert.deepEqual(getParamAliases('synth.noise'), { oldScale: 'scale' })
+    })
+    withParamAliasRegistry({ 'synth.noise': { '': 'scale' } }, () => {
+        assert.deepEqual(getParamAliases('synth.noise'), {})
+        const kwargs = { '': 1 }
+        assert.deepEqual(resolveParamAliases('synth.noise', kwargs), [])
+        assert.deepEqual(kwargs, { '': 1 })
+    })
+})
+
+test('effectAliases.js rejects self-referential leaf and full-name aliases', () => {
+    withEffectAliasRegistry(Object.create(null), () => {
+        registerEffectAlias('synth.noise', 'noise')
+        registerEffectAlias('synth.noise', 'synth.noise')
+        assert.equal(checkEffectAlias('synth.noise'), null)
+    })
+    withEffectAliasRegistry({ 'synth.noise': 'noise' }, () => {
+        assert.equal(checkEffectAlias('synth.noise'), null)
+    })
+})
+
+test('enumPaths.js stops parameterChoices at leaf nodes, validates choiceValue AST nodes, and guards non-string bareMemberName roots', () => {
+    assert.equal(parameterChoices({ enum: 'oscKind.sine.value' }), undefined)
+    assert.equal(parameterChoices({ enum: 'oscKind.sine' }), undefined)
+    assert.equal(choiceValue({ badNum: { type: 'Number', value: NaN } }, 'badNum'), undefined)
+    assert.equal(choiceValue({ badBool: { type: 'Boolean', value: 'yes' } }, 'badBool'), undefined)
+    assert.equal(choiceValue({ okBool: { type: 'Boolean', value: true } }, 'okBool'), true)
+    assert.equal(
+        bareMemberName({ type: 'Member', path: [{ toString() { throw new Error('boom') } }, 'sine'] }, { enum: 'oscKind' }),
+        undefined
+    )
+})
+
+test('descriptorEnums.js deeply freezes descriptorEnumFields nested maps', () => {
+    assert.equal(Object.isFrozen(descriptorEnumFields), true)
+    assert.equal(Object.isFrozen(descriptorEnumFields.Oscillator), true)
+    assert.equal(Object.isFrozen(descriptorEnumFields.Midi), true)
+    assert.equal(Object.isFrozen(descriptorEnumFields.Audio), true)
+})
+
+test('diagnostics.js deeply freezes diagnostic code metadata', () => {
+    assert.equal(Object.isFrozen(diagnostics), true)
+    assert.equal(Object.isFrozen(diagnostics.P001), true)
+    assert.equal(Object.isFrozen(diagnostics.S001), true)
+})
+
+test('argValues.js handles Map iterators that yield non-pair entries without throwing', () => {
+    const badMap = new Map()
+    badMap[Symbol.iterator] = function* () { yield null }
+    assert.equal(argValueKey(badMap), JSON.stringify('\u0000error:iterator'))
 })

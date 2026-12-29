@@ -107,9 +107,9 @@ export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEn
 
 // Fields are named as they appear on the parser nodes.
 export const descriptorEnumFields = Object.freeze({
-    Oscillator: { oscType: 'oscKind' },
-    Midi: { mode: 'midiMode', zone: 'midiZone' },
-    Audio: { band: 'audioBand' }
+    Oscillator: Object.freeze({ oscType: 'oscKind' }),
+    Midi: Object.freeze({ mode: 'midiMode', zone: 'midiZone' }),
+    Audio: Object.freeze({ band: 'audioBand' })
 })
 
 export function isBareName(name) {

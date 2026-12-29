@@ -42,6 +42,11 @@ const diagnostics = {
   R001: { stage: 'runtime', severity: 'error', message: 'Runtime error' }
 }
 
+for (const entry of Object.values(diagnostics)) {
+  Object.freeze(entry)
+}
+Object.freeze(diagnostics)
+
 // Migration and let expansion key off the parser's legacy line/col pair.
 // Preserve a distinct source position for diagnostics only when it differs,
 // without adding fields to the public AST or its serialized form.

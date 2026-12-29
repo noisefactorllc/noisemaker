@@ -58,11 +58,17 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 } catch {
                     return JSON.stringify('\u0000error:iterator')
                 }
-                const entries = pairs.map(([entryKey, entryVal]) => {
+                const entries = []
+                for (const pair of pairs) {
+                    if (!Array.isArray(pair) || pair.length < 2) {
+                        return JSON.stringify('\u0000error:iterator')
+                    }
+                    const entryKey = Object.hasOwn(pair, 0) ? pair[0] : undefined
+                    const entryVal = Object.hasOwn(pair, 1) ? pair[1] : undefined
                     const k = serializeArgValue(entryKey, '0', active, toJsonDepth)
                     const val = serializeArgValue(entryVal, '1', active, toJsonDepth)
-                    return `[${k === undefined ? 'null' : k},${val === undefined ? 'null' : val}]`
-                })
+                    entries.push(`[${k === undefined ? 'null' : k},${val === undefined ? 'null' : val}]`)
+                }
                 return `{${JSON.stringify('\u0000map')}:[${entries.join(',')}]}`
             }
             if (v instanceof Set) {

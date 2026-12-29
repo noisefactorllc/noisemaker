@@ -99,9 +99,12 @@ export function parameterChoices(spec, registry = enums) {
     let table = isPlainRecord(registry) && Object.hasOwn(registry, path[0]) ? registry
         : Object.hasOwn(enums, path[0]) ? enums : stdEnums
     for (const segment of path) {
-        if (!isPlainRecord(table) || !Object.hasOwn(table, segment)) return choices
+        if (!isPlainRecord(table) || typeof ownProp(table, 'type') === 'string' || !Object.hasOwn(table, segment)) {
+            return choices
+        }
         table = table[segment]
     }
+    if (!isPlainRecord(table) || typeof ownProp(table, 'type') === 'string') return choices
     return table
 }
 
@@ -109,7 +112,15 @@ export function choiceValue(table, name) {
     if (!isPlainRecord(table) || typeof name !== 'string' || !Object.hasOwn(table, name) || name.endsWith(':')) return undefined
     const entry = table[name]
     const entryType = ownProp(entry, 'type')
-    return entryType === 'Number' || entryType === 'Boolean' ? ownProp(entry, 'value') : entry ?? undefined
+    if (entryType === 'Number') {
+        const val = ownProp(entry, 'value')
+        return typeof val === 'number' && Number.isFinite(val) ? val : undefined
+    }
+    if (entryType === 'Boolean') {
+        const val = ownProp(entry, 'value')
+        return typeof val === 'boolean' ? val : undefined
+    }
+    return entry ?? undefined
 }
 
 // Only shorten a member in the slot that gives it meaning. Older programs
@@ -123,7 +134,7 @@ export function bareMemberName(node, spec) {
     const prefix = normalizeMemberPath(ownProp(spec, 'enum') || ownProp(spec, 'enumPath'))
     if (prefix && path.length === prefix.length + 1 && pathStartsWith(path, prefix) &&
         choiceValue(table, name) !== undefined) return name
-    if (path.length !== 2 || !Object.hasOwn(path, 0) || !Object.hasOwn(stdEnums, path[0])) return undefined
+    if (path.length !== 2 || !Object.hasOwn(path, 0) || typeof path[0] !== 'string' || !Object.hasOwn(stdEnums, path[0])) return undefined
     const value = choiceValue(stdEnums[path[0]], name)
     if (value === undefined) return undefined
     if (choiceValue(table, name) === value) return name
