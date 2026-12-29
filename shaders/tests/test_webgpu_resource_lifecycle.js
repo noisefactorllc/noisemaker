@@ -751,6 +751,30 @@ test('present/_encodeCanvasCopy, retireDepthTexture, endFrame, and createStorage
     }
 })
 
+test('throwing texture metadata leaves the original allocation intact without leaking a replacement', () => {
+    const { device, liveTextures, doubleDestroys } = createTrackingDevice()
+    const backend = new WebGPUBackend(device, null)
+    const spec = { width: 4, height: 4, depth: 4, format: 'rgba8' }
+    for (const [method, field] of [['createTexture', 'persistent'], ['createTexture3D', 'filter']]) {
+        const original = backend[method]('target', spec)
+        const failure = new Error(field)
+        let caught
+        try {
+            backend[method]('target', { ...spec, get [field]() { throw failure } })
+        } catch (error) {
+            caught = error
+        }
+        assertEqual(caught, failure, method + ' must propagate the metadata error')
+        assertEqual(backend.textures.get('target').handle, original, method + ' must keep the original entry')
+        assert(liveTextures.has(original), method + ' must keep the original handle live')
+        assertEqual(liveTextures.size, 1, method + ' must not leak a replacement texture')
+        backend.destroyTexture('target')
+    }
+    backend.destroy()
+    assertEqual(liveTextures.size, 0, 'all textures released')
+    assertEqual(doubleDestroys.length, 0, 'no duplicate texture cleanup')
+})
+
 test('createTexture, createTexture3D, and createCubeTexture destroy textures when createView throws', () => {
     let viewCalls = 0
     let failViewAt = 0

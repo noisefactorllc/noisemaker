@@ -819,7 +819,8 @@ export class WebGPUBackend extends Backend {
         if (!spec || typeof spec !== 'object') {
             throw new TypeError('createTexture requires a texture spec object')
         }
-        const format = this.resolveFormat(spec.format)
+        const { width, height, format: requestedFormat, mipmaps, persistent, rowOrder } = spec
+        const format = this.resolveFormat(requestedFormat)
         // Include copySrc + copyDst in default usage so the texture can serve as
         // both the source and destination of copyTextureToTexture (used by the
         // chain-handoff path at line ~480). Without copyDst Dawn rejects the
@@ -829,12 +830,12 @@ export class WebGPUBackend extends Backend {
 
         // Opt-in mip chain: allocate the full chain up front; the Pipeline
         // calls generateMipmaps() with mipmapped texture ids after each frame.
-        const mipLevels = spec.mipmaps ? mipLevelCount(spec.width, spec.height) : 1
+        const mipLevels = mipmaps ? mipLevelCount(width, height) : 1
 
         const texture = this.device.createTexture({
             size: {
-                width: spec.width,
-                height: spec.height,
+                width,
+                height,
                 depthOrArrayLayers: 1
             },
             format,
@@ -868,19 +869,19 @@ export class WebGPUBackend extends Backend {
             view,
             renderView: mipViews[0],
             mipViews,
-            width: spec.width,
-            height: spec.height,
-            format: spec.format,
+            width,
+            height,
+            format: requestedFormat,
             gpuFormat: format,
             usage,  // Store the usage flags for later checks
             mipmaps: mipLevels > 1,
             mipLevels,
-            persistent: !!spec.persistent,
+            persistent: !!persistent,
             // The order the texture holds the image's rows in. A 2D surface
             // holds its bottom row first, as on WebGL2; a target that the
             // scene's deferred fullscreen passes write holds its top row first,
             // and its creator says so. readPixels() turns the first kind over.
-            rowOrder: spec.rowOrder === 'top-down' ? 'top-down' : 'bottom-up'
+            rowOrder: rowOrder === 'top-down' ? 'top-down' : 'bottom-up'
         })
         if (previous) {
             previous.handle?.destroy?.()
@@ -898,16 +899,17 @@ export class WebGPUBackend extends Backend {
         if (!spec || typeof spec !== 'object') {
             throw new TypeError('createTexture3D requires a texture spec object')
         }
-        const format = this.resolveFormat(spec.format)
+        const { width, height, depth, format: requestedFormat, filter } = spec
+        const format = this.resolveFormat(requestedFormat)
         // Include storage usage for compute shader write access. copyDst lets
         // the chain-handoff path target this texture without Dawn rejecting.
         const usage = this.resolveUsage(spec.usage || ['storage', 'sample', 'copySrc', 'copyDst'])
 
         const texture = this.device.createTexture({
             size: {
-                width: spec.width,
-                height: spec.height,
-                depthOrArrayLayers: spec.depth
+                width,
+                height,
+                depthOrArrayLayers: depth
             },
             dimension: '3d',
             format,
@@ -930,14 +932,14 @@ export class WebGPUBackend extends Backend {
         this.textures.set(id, {
             handle: texture,
             view,
-            width: spec.width,
-            height: spec.height,
-            depth: spec.depth,
-            format: spec.format,
+            width,
+            height,
+            depth,
+            format: requestedFormat,
             gpuFormat: format,
             usage,
             is3D: true,
-            filter: spec.filter || 'linear'
+            filter: filter || 'linear'
         })
         if (previous) {
             previous.handle?.destroy?.()
