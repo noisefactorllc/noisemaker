@@ -121,16 +121,19 @@ function resolveStdEnum(pathStr) {
     if (typeof pathStr !== 'string' || pathStr.length === 0) return null
     let node = stdEnums
     for (const part of pathStr.split('.')) {
-        if (node && typeof node === 'object' && Object.hasOwn(node, part) && node[part] !== undefined) {
+        if (!isObj(node)) return null
+        if (Object.hasOwn(node, 'type') && typeof node.type === 'string') return null
+        if (Object.hasOwn(node, part) && node[part] !== undefined) {
             node = node[part]
         } else {
             return null
         }
     }
-    if (node && typeof node === 'object' && Object.hasOwn(node, 'value') && node.value !== undefined) {
+    if (isObj(node) && Object.hasOwn(node, 'type') && typeof node.type === 'string' &&
+        Object.hasOwn(node, 'value') && node.value !== undefined) {
         return { kind: 'leaf', value: node.value }
     }
-    if (node && typeof node === 'object') {
+    if (isObj(node)) {
         return { kind: 'table', node }
     }
     return null
@@ -1587,8 +1590,12 @@ function validateEffectDefinitionBody(def, errors) {
             errors.push('"paramAliases" must be an object mapping aliases to global names')
         } else {
             for (const [alias, target] of Object.entries(sourceParamAliases)) {
-                if (typeof target !== 'string' || !target) {
+                if (!alias) {
+                    errors.push('paramAliases key must be a non-empty string')
+                } else if (typeof target !== 'string' || !target) {
                     errors.push(`paramAliases['${alias}'] must be a non-empty string`)
+                } else if (alias === target) {
+                    errors.push(`paramAliases['${alias}'] cannot alias itself (self-referential alias)`)
                 } else if (!context.globalKeys.has(target)) {
                     errors.push(`paramAliases['${alias}'] references unknown global '${target}'`)
                 }

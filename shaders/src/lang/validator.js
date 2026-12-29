@@ -87,7 +87,7 @@ const AUTOMATION_FIELDS = Object.freeze(Object.assign(Object.create(null), {
 const MAX_AUTOMATION_DEPTH = 8
 
 export function registerValidatorHook(name, hook) {
-    if (typeof name === 'string' && typeof hook === 'function') {
+    if (typeof name === 'string' && name && typeof hook === 'function') {
         validatorHooks[name] = hook
     }
 }
@@ -134,8 +134,11 @@ export function isStarterOp(name) {
 
 export function clamp(value, min, max) {
     if (typeof value !== 'number') return value
-    if (typeof min === 'number' && value < min) return min
-    if (typeof max === 'number' && value > max) return max
+    const hasMin = typeof min === 'number' && Number.isFinite(min)
+    const hasMax = typeof max === 'number' && Number.isFinite(max)
+    if (hasMin && hasMax && min > max) return value
+    if (hasMin && value < min) return min
+    if (hasMax && value > max) return max
     return value
 }
 
@@ -208,24 +211,45 @@ function callToSurface(node) {
 
 // Share the vocabulary and source positions used by S015 and the multi-scene
 // dependency analysis. A scene's inputs live in its resolved argument tree.
-function visitSceneReads(node, visit) {
-    if (!node || typeof node !== 'object') return
-    if (Array.isArray(node)) {
-        for (const value of node) visitSceneReads(value, visit)
-        return
-    }
-    if (node.type === 'Call') {
-        let ref
-        if (node.name === 'surface' || node.name === 'environment' || node.name === 'volume') ref = node.args?.[0]
-        else if (node.name === 'deform') ref = node.kwargs?.heightMap
-        else if (node.name === 'scatter') ref = node.kwargs?.source
-        if (ref?.type === 'OutputRef' || ref?.type === 'VolRef' || ref?.type === 'XyzRef') {
-            visit(ref, ref.loc ?? node.loc)
+function visitSceneReads(node, visit, seen = new Set()) {
+    if (!node || typeof node !== 'object' || seen.has(node)) return
+    seen.add(node)
+    try {
+        if (Array.isArray(node)) {
+            for (let i = 0; i < node.length; i++) {
+                if (Object.hasOwn(node, i)) visitSceneReads(node[i], visit, seen)
+            }
+            return
         }
-    }
-    for (const key of ['args', 'chain', 'elements']) visitSceneReads(node[key], visit)
-    for (const key of ['kwargs', 'properties']) {
-        if (node[key]) visitSceneReads(Object.values(node[key]), visit)
+        if (node.type === 'Call') {
+            let ref
+            if (node.name === 'surface' || node.name === 'environment' || node.name === 'volume') {
+                ref = Array.isArray(node.args) && Object.hasOwn(node.args, 0) ? node.args[0] : undefined
+            } else if (node.name === 'deform') {
+                ref = node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs) && Object.hasOwn(node.kwargs, 'heightMap')
+                    ? node.kwargs.heightMap
+                    : undefined
+            } else if (node.name === 'scatter') {
+                ref = node.kwargs && typeof node.kwargs === 'object' && !Array.isArray(node.kwargs) && Object.hasOwn(node.kwargs, 'source')
+                    ? node.kwargs.source
+                    : undefined
+            }
+            if (ref && typeof ref === 'object' && !Array.isArray(ref) &&
+                (ref.type === 'OutputRef' || ref.type === 'VolRef' || ref.type === 'XyzRef')) {
+                visit(ref, ref.loc ?? node.loc)
+            }
+        }
+        for (const key of ['args', 'chain', 'elements']) {
+            if (Object.hasOwn(node, key)) visitSceneReads(node[key], visit, seen)
+        }
+        for (const key of ['kwargs', 'properties']) {
+            const container = Object.hasOwn(node, key) ? node[key] : undefined
+            if (container && typeof container === 'object' && !Array.isArray(container)) {
+                visitSceneReads(Object.values(container), visit, seen)
+            }
+        }
+    } finally {
+        seen.delete(node)
     }
 }
 
@@ -303,13 +327,32 @@ export function resolveActivePlans(plans) {
  * Neither the plans used by the unparser nor the steps used as keys move.
  */
 export function analyzeSceneDependencies(plans, isFeedback) {
-    const indices = plans.map((_, index) => index)
-    const connected = new Set(indices.filter(i => plans[i].chain?.some(step =>
-        step.op === '_scene.scene' && step.args?._skip !== true)))
+    if (!Array.isArray(plans)) return { order: [], diagnostics: [] }
+    const feedbackFn = typeof isFeedback === 'function' ? isFeedback : null
+    const indices = []
+    const connected = new Set()
+    for (let i = 0; i < plans.length; i++) {
+        indices.push(i)
+        if (!Object.hasOwn(plans, i)) continue
+        const plan = plans[i]
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan)) continue
+        const chain = Object.hasOwn(plan, 'chain') && Array.isArray(plan.chain) ? plan.chain : null
+        if (!chain) continue
+        for (let j = 0; j < chain.length; j++) {
+            if (!Object.hasOwn(chain, j)) continue
+            const step = chain[j]
+            if (!step || typeof step !== 'object' || Array.isArray(step)) continue
+            const stepArgs = Object.hasOwn(step, 'args') && step.args && typeof step.args === 'object' && !Array.isArray(step.args) ? step.args : null
+            if (step.op === '_scene.scene' && stepArgs?._skip !== true) {
+                connected.add(i)
+                break
+            }
+        }
+    }
     if (connected.size < 2) return { order: indices, diagnostics: [] }
 
-    const incoming = plans.map(() => new Map())
-    const outgoing = plans.map(() => new Set())
+    const incoming = indices.map(() => new Map())
+    const outgoing = indices.map(() => new Set())
     function precede(before, after, read) {
         if (read || !incoming[after].has(before)) incoming[after].set(before, read)
         outgoing[before].add(after)
@@ -320,32 +363,40 @@ export function analyzeSceneDependencies(plans, isFeedback) {
         if (!surfaces.has(name)) surfaces.set(name, { writers: [], reads: [] })
         return surfaces.get(name)
     }
-    for (const [index, plan] of plans.entries()) {
+    for (let index = 0; index < plans.length; index++) {
+        if (!Object.hasOwn(plans, index)) continue
+        const plan = plans[index]
+        if (!plan || typeof plan !== 'object' || Array.isArray(plan)) continue
         function write(ref) {
-            if (!ref?.name || ref.name === 'none') return
+            if (!ref || typeof ref !== 'object' || !ref.name || ref.name === 'none') return
             const { writers } = surface(ref.name)
             if (writers.at(-1) === index) return
             if (writers.length) precede(writers.at(-1), index)
             writers.push(index)
         }
-        for (const step of plan.chain ?? []) {
-            if (step.args?._skip === true) continue
+        const chain = Object.hasOwn(plan, 'chain') && Array.isArray(plan.chain) ? plan.chain : []
+        for (let j = 0; j < chain.length; j++) {
+            if (!Object.hasOwn(chain, j)) continue
+            const step = chain[j]
+            if (!step || typeof step !== 'object' || Array.isArray(step)) continue
+            const stepArgs = Object.hasOwn(step, 'args') && step.args && typeof step.args === 'object' && !Array.isArray(step.args) ? step.args : {}
+            if (stepArgs._skip === true) continue
             const read = (ref, loc) => {
-                if (!ref.name || ref.name === 'none' || isFeedback?.(step, ref)) return
+                if (!ref || typeof ref !== 'object' || !ref.name || ref.name === 'none' || feedbackFn?.(step, ref)) return
                 const { writers, reads } = surface(ref.name)
                 // Inline writes are already visible within their own chain.
                 if (writers.at(-1) === index) return
                 reads.push({ index, name: ref.name, loc, version: Math.max(0, writers.length - 1) })
             }
             if (step.op === '_scene.scene') {
-                visitSceneReads(step.args._ast, read)
+                visitSceneReads(stepArgs._ast, read)
             } else if (step.op === '_write' || step.op === '_write3d') {
-                write(step.args.tex)
-                write(step.args.tex3d)
-                write(step.args.geo)
+                write(stepArgs.tex)
+                write(stepArgs.tex3d)
+                write(stepArgs.geo)
             } else {
-                for (const [key, ref] of Object.entries(step.args ?? {})) {
-                    if (ref && ['output', 'vol', 'tex3d', 'geo', 'xyz', 'vel', 'rgba'].includes(ref.kind)) {
+                for (const [key, ref] of Object.entries(stepArgs)) {
+                    if (ref && typeof ref === 'object' && ['output', 'vol', 'tex3d', 'geo', 'xyz', 'vel', 'rgba'].includes(ref.kind)) {
                         read(ref, step.rawKwargs?.[key]?.loc ?? step.sourceCall?.loc ?? step.sourceLoc)
                     }
                 }

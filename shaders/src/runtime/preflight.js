@@ -43,6 +43,7 @@ const GLSL_MAIN_SIGNATURE = /\bvoid\s+main\s*\(/
  * @returns {string}
  */
 export function stripShaderComments(text, nested = true) {
+    if (typeof text !== 'string') return ''
     let out = ''
     let blockDepth = 0
     for (let i = 0; i < text.length;) {
@@ -119,8 +120,10 @@ export function mrtFormatBytes(format, backend) {
 
 // WebGPU aligns each attachment in output order, before adding its cost.
 export function mrtAttachmentBytes(formats, backend) {
+    if (!Array.isArray(formats)) return 0
     let total = 0
-    for (const format of formats) {
+    for (let i = 0; i < formats.length; i++) {
+        const format = Object.hasOwn(formats, i) ? formats[i] : undefined
         if (backend === 'WebGPU') {
             switch (format) {
                 case 'r32f': case 'r32float':
@@ -234,11 +237,19 @@ function definitionTextures(definition) {
     if (!textures2d && !textures3d) return null
     const combined = new Map()
     if (textures2d) {
-        for (const [texId, spec] of textures2d) combined.set(texId, spec)
+        try {
+            for (const [texId, spec] of textures2d) combined.set(texId, spec)
+        } catch {
+            // Malformed iterable Map
+        }
     }
     if (textures3d) {
         // The expander registers textures3d last, overriding a matching 2D id.
-        for (const [texId, spec] of textures3d) combined.set(texId, spec)
+        try {
+            for (const [texId, spec] of textures3d) combined.set(texId, spec)
+        } catch {
+            // Malformed iterable Map
+        }
     }
     return combined
 }
@@ -324,7 +335,7 @@ export function preflightEffect(definition, capabilities, shaders, backend) {
             if (total > budget) {
                 for (let i = entries.length - 1; i >= 0 && total > budget; i--) {
                     const spec = entries[i].spec
-                    if (!spec) continue
+                    if (!isPlainRecord(spec)) continue
                     const currentFormat = formatOf(entries[i].texId, spec)
                     if (currentFormat === 'rgba32f' || currentFormat === 'rgba32float') {
                         formatChanges.push({

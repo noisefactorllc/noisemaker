@@ -6,6 +6,9 @@ import {
     invert3,
 } from '../src/runtime/display-p3-conversion.js'
 import { validateEffectDefinition } from '../src/runtime/effect-validator.js'
+import { loadOBJ, parseOBJ } from '../src/runtime/obj-parser.js'
+import { mrtAttachmentBytes, preflightEffect, stripShaderComments } from '../src/runtime/preflight.js'
+import { analyzeSceneDependencies, clamp } from '../src/lang/validator.js'
 import {
     classifySoftwareRendering,
     resolveSoftwareRendering,
@@ -165,4 +168,103 @@ test('cubeCamera directionToFaceUV rejects inherited vector elements on plain ob
     const typedVec = new Float32Array([1, 0, 0])
     const res = directionToFaceUV(typedVec)
     assert.equal(res.face, 0)
+})
+
+test('validator.js analyzeSceneDependencies guards malformed plans/cycles/isFeedback and clamp ignores invalid bounds', () => {
+    assert.deepEqual(analyzeSceneDependencies(null), { order: [], diagnostics: [] })
+    assert.deepEqual(analyzeSceneDependencies({}), { order: [], diagnostics: [] })
+
+    const cyclicAst = { type: 'Call', name: 'scene', args: [] }
+    cyclicAst.args.push(cyclicAst)
+    const plans = [
+        null,
+        { chain: [null, { op: '_scene.scene', args: { _ast: cyclicAst } }, { op: '_write', args: { tex: { kind: 'output', name: 'o0' } } }] },
+        { chain: [{ op: '_scene.scene', args: { _ast: { type: 'Call', name: 'surface', args: [{ type: 'OutputRef', name: 'o0' }] } } }] },
+    ]
+    const deps = analyzeSceneDependencies(plans, 'not-a-function')
+    assert.deepEqual(deps.diagnostics, [])
+    assert.deepEqual(deps.order, [0, 1, 2])
+
+    assert.equal(clamp(5, 10, 2), 5)
+    assert.equal(clamp(5, Infinity, 10), 5)
+    assert.equal(clamp(5, 0, -Infinity), 5)
+    assert.equal(clamp(1, 2, 10), 2)
+    assert.equal(clamp(15, 2, 10), 10)
+})
+
+test('effect-validator rejects empty and self-referential paramAliases and stops std enum lookup at leaf nodes', () => {
+    const errors = validateEffectDefinition({
+        name: 'AliasGuard',
+        func: 'aliasGuard',
+        namespace: 'synth',
+        tags: ['color'],
+        globals: {
+            amount: { type: 'float', default: 0.5 },
+            kind: { type: 'member', default: 'oscKind.sine.value' },
+        },
+        paramAliases: {
+            '': 'amount',
+            amount: 'amount',
+        },
+        passes: [{ name: 'main', program: 'main', outputs: { fragColor: 'outputTex' } }],
+    })
+    assert.ok(
+        errors.some((e) => e.includes('paramAliases') && e.includes('non-empty')),
+        `expected empty alias key error, got: ${JSON.stringify(errors)}`
+    )
+    assert.ok(
+        errors.some((e) => e.includes('paramAliases') && e.includes('self')),
+        `expected self-alias error, got: ${JSON.stringify(errors)}`
+    )
+    assert.ok(
+        errors.some((e) => e.includes("Global 'kind'")),
+        `expected leaf traversal rejection, got: ${JSON.stringify(errors)}`
+    )
+})
+
+test('preflight.js guards non-string comments, non-array/sparse mrtAttachmentBytes, and throwing texture iterators', () => {
+    assert.equal(stripShaderComments(null), '')
+    assert.equal(stripShaderComments(undefined), '')
+    assert.equal(stripShaderComments(123), '')
+
+    assert.equal(mrtAttachmentBytes(null), 0)
+    assert.equal(mrtAttachmentBytes('rgba32f'), 0)
+
+    Object.defineProperty(Array.prototype, '1', {
+        value: 'rgba32f',
+        configurable: true,
+        writable: true,
+    })
+    try {
+        const sparseFormats = ['rgba8', , 'rgba8']
+        assert.equal(mrtAttachmentBytes(sparseFormats, 'WebGL2'), 16)
+    } finally {
+        delete Array.prototype['1']
+    }
+
+    const badMap = new Map([['t0', { format: 'rgba32f', width: 512 }]])
+    badMap[Symbol.iterator] = () => { throw new Error('broken texture map iterator') }
+    const report = preflightEffect(
+        { passes: [{ program: 'p', outputs: { a: 't0', b: 't1' } }], textures: badMap },
+        { maxColorBytesPerSample: 8, maxTextureSize: 64 }
+    )
+    assert.equal(report.backends.webgl2.authorable, false)
+    assert.deepEqual(report.clamps, [])
+})
+
+test('obj-parser.js rejects >3-segment face tokens, handles odd trailing backslashes, and validates loadOBJ url', async () => {
+    const overSegmented = parseOBJ('v 1 2 3\nv 4 5 6\nv 7 8 9\nvt 0.5 0.5\nvn 0 1 0\nf 1/1/1/99 2/1/1/99 3/1/1/99\n')
+    assert.deepEqual(Array.from(overSegmented.positions), [0, 0, 0, 0, 0, 0, 0, 0, 0])
+    assert.deepEqual(Array.from(overSegmented.uvs), [0, 0, 0, 0, 0, 0])
+    assert.deepEqual(Array.from(overSegmented.normals), [0, 0, 1, 0, 0, 1, 0, 0, 1])
+
+    // Even trailing backslashes end the record; odd trailing backslashes continue onto the next line.
+    const evenBackslash = parseOBJ('g foo\\\\\nv 1 2 3\nv 4 5 6\nv 7 8 9\nf 1 2 3\n')
+    assert.deepEqual(Array.from(evenBackslash.positions.slice(0, 3)), [1, 2, 3])
+    const oddBackslash = parseOBJ('g foo\\\\\\\nv 1 2 3\nv 4 5 6\nv 7 8 9\nf 1 2 3\n')
+    assert.deepEqual(Array.from(oddBackslash.positions.slice(0, 3)), [4, 5, 6])
+
+    for (const badUrl of [null, undefined, '', '   ', 123]) {
+        await assert.rejects(() => loadOBJ(badUrl), TypeError)
+    }
 })

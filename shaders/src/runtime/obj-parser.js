@@ -66,7 +66,8 @@ export function parseOBJ(objText) {
         const commentIdx = rawLine.indexOf('#')
         let line = (commentIdx >= 0 ? rawLine.slice(0, commentIdx) : rawLine).trim()
         // A literal backslash or one inside a comment must not eat the next record.
-        if (commentIdx < 0 && i + 1 < lines.length && line.endsWith('\\') && !line.endsWith('\\\\')) {
+        const trailingBackslashes = commentIdx < 0 ? line.match(/\\+$/) : null
+        if (trailingBackslashes && (trailingBackslashes[0].length % 2 === 1) && i + 1 < lines.length) {
             continued.push(line.slice(0, -1))
             continue
         }
@@ -127,6 +128,10 @@ export function parseOBJ(objText) {
 
                 for (let i = 1; i < parts.length; i++) {
                     const indices = parts[i].split('/')
+                    if (indices.length > 3) {
+                        faceVerts.push({ vIdx: -1, vtIdx: -1, vnIdx: -1 })
+                        continue
+                    }
 
                     // OBJ indices are 1-based when positive, or relative to current count when negative
                     const vIdx = resolveObjIndex(indices[0], rawPositions.length)
@@ -339,6 +344,9 @@ function computeFaceNormals(positions, normals, hasExplicitNormal = null) {
  * @returns {Promise<Geometry>}
  */
 export async function loadOBJ(url) {
+    if (typeof url !== 'string' || !url.trim()) {
+        throw new TypeError(`loadOBJ: url must be a non-empty string, got ${url === null ? 'null' : typeof url}`)
+    }
     const response = await fetch(url)
     if (!response.ok) {
         throw new Error(`Failed to load OBJ: ${response.status} ${response.statusText}`)
