@@ -1,6 +1,7 @@
 // shaders/tests/test_scene_camera_nodes_own_property_guards.mjs
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { SceneNode } from '../src/scene/node.js'
 import { CameraNode } from '../src/scene/camera.js'
@@ -26,6 +27,30 @@ test('WebGPU clip conversion keeps finite depth midpoints at both numeric extrem
     m[10] = m[11] = Number.MIN_VALUE
     assert.equal(toWebGPUClip(m), m)
     assert.deepEqual([m[2], m[6], m[10]], [Number.MAX_VALUE, -Number.MAX_VALUE, Number.MIN_VALUE])
+})
+
+test('scene vectors distinguish numeric typed arrays from other views across realms', () => {
+    const [data, signed, unsigned, numeric] = runInNewContext(`[
+        new DataView(new ArrayBuffer(24)),
+        new BigInt64Array([1n, 2n, 3n]),
+        new BigUint64Array([1n, 2n, 3n]),
+        new Float32Array([1, 2, 3])
+    ]`)
+    for (const view of [data, signed, unsigned]) {
+        const camera = new CameraNode({ position: [0, 0, 5], target: view, up: view })
+        assert.deepEqual(camera.target, [0, 0, 0])
+        assert.deepEqual(camera.up, [0, 1, 0])
+        assert.ok(camera.getViewMatrix().every(Number.isFinite))
+        const light = new LightNode({ direction: view, color: view })
+        assert.deepEqual(light.direction, [0, -1, 0])
+        assert.deepEqual(light.color, [1, 1, 1])
+        const volume = new VolumeNode({ scale: view })
+        assert.deepEqual(volume.scale, [1, 1, 1])
+        assert.throws(() => { volume.position = view }, TypeError)
+    }
+    const camera = new CameraNode({ target: numeric })
+    numeric[0] = 9
+    assert.deepEqual(camera.target, [1, 2, 3])
 })
 
 test('SceneNode constructor and setters require own options and dense vector elements', () => {

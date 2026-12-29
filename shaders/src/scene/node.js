@@ -31,13 +31,16 @@ export function formatNodeId(value) {
   }
 }
 
+// Use the intrinsic tag so views from other realms follow the same vector checks.
+const typedArrayTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag
+).get
+
 export function isVectorLike(v) {
-  return Array.isArray(v) || (
-    ArrayBuffer.isView(v) &&
-    !(v instanceof DataView) &&
-    !(v instanceof BigInt64Array) &&
-    !(v instanceof BigUint64Array)
-  )
+  if (Array.isArray(v)) return true
+  if (!ArrayBuffer.isView(v)) return false
+  const tag = typedArrayTag.call(v)
+  return tag !== undefined && tag !== 'BigInt64Array' && tag !== 'BigUint64Array'
 }
 
 export function hasOwnVec3Elements(v) {
