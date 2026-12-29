@@ -548,6 +548,22 @@ describe('Scene scatter', () => {
         assert.equal(tree.getMeshNodes()[0].instances[0], sample)
     })
 
+    test('live scatter rejects extra rows before replacing the committed instances', async () => {
+        const tree = live('layout: "points", source: xyz0, space: "world", count: 1')
+        const field = { width: 1, height: 1, data: new Float32Array([0, 0, 0, 1]) }
+        const frame = await tree.readScatterFrame({ readScatterSurface: async () => field })
+        tree.expandReplicatedInstances(0, frame)
+        const mesh = tree.getMeshNodes()[0]
+        const published = mesh.instances
+        const [rows] = frame.samples.values()
+        rows.push({ ...rows[0], ordinal: 1 })
+        assert.throws(() => tree.expandReplicatedInstances(0, frame), /scatter.*count/i)
+        assert.equal(mesh.instances, published)
+        rows.pop()
+        tree.expandReplicatedInstances(0, frame)
+        assert.equal(mesh.instances.length, 1)
+    })
+
     test('particle slot paths survive recycling and world positions ignore the outer group', async () => {
         const tree = scene('search synth\nscene(group(pos: [7,0,0], scatter(layout: "points", source: xyz0, space: "world", count: 2, mesh("box", pos: [0,1,0])))).write(o0)')
         const data = new Float32Array([-3, 4, 1, 1, 2, 1, 0, 0, 3, 2, 1, 1])

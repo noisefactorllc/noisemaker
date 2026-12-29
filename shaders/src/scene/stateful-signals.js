@@ -214,11 +214,20 @@ export class SceneSignalClock {
 
   /** Sample the normalized phase of each due step, including across a loop wrap. */
   advance(phase, sample, resolve) {
+    const restoreClock = this.#clock.keep()
     const tick = this.#clock.advance(phase)
-    // An offline scene can request unrelated frames in any order. A jump
-    // starts a new sample, unlike a continuous wrap or an explicit seek.
-    if (tick.discontinuity && this.#resetOnJump) this.#store.reset()
-    this.#store.advance(tick, g => sample(this.#clock.stepTime(g)), resolve)
+    const reset = tick.discontinuity && this.#resetOnJump
+    // A single step commits atomically. A jump or catch-up can change history
+    // before a later sample fails, so preserve the state needed for a retry.
+    const restoreSignals = reset || tick.steps.length > 1 ? this.#store.keep() : null
+    try {
+      if (reset) this.#store.reset()
+      this.#store.advance(tick, g => sample(this.#clock.stepTime(g)), resolve)
+    } catch (error) {
+      restoreSignals?.()
+      restoreClock()
+      throw error
+    }
     return tick
   }
 

@@ -249,6 +249,23 @@ function values(clock) {
   return motion(0).map(({ _id }) => clock.get(_id))
 }
 
+test('a failed signal sample can retry the same phase without losing or duplicating ticks', () => {
+  for (const phase of [1 / 60, 3 / 60, 0.8]) {
+    const clock = new SceneSignalClock(1, { resetOnJump: true })
+    const control = new SceneSignalClock(1, { resetOnJump: true })
+    for (const c of [clock, control]) c.advance(0, motion)
+    const before = values(clock)
+    assert.throws(() => clock.advance(phase, time => {
+      const nodes = motion(time)
+      if (time >= phase) nodes[0].input = NaN
+      return nodes
+    }), /finite signal input/)
+    assert.deepEqual(values(clock), before)
+    assert.deepEqual(clock.advance(phase, motion), control.advance(phase, motion))
+    assert.deepEqual(values(clock), values(control))
+  }
+})
+
 test('restoring a capture preserves hidden signal state and the wrapped grid for subsequent steps', () => {
   const live = new SceneSignalClock(1), control = new SceneSignalClock(1)
   const compare = t => {

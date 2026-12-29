@@ -443,7 +443,13 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
   const multipliers = leaf.multipliers.slice()
   let axis = 0
   for (const part of chain) {
-    if (part.rows) multipliers[axis] = part.rows.length
+    if (part.rows != null) {
+      // A live source may omit slots, but cannot grow the validated axis.
+      if (!Array.isArray(part.rows) || part.rows.length > multipliers[axis]) {
+        throw new RangeError('scatter() samples exceed the planned count')
+      }
+      multipliers[axis] = part.rows.length
+    }
     if (part.iterate || part.repeat || part.echo || part.scatter) axis++
   }
   const compiling = !records
