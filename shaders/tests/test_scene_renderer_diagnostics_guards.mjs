@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import {
@@ -47,6 +48,21 @@ function stubBackend() {
         endFrame() {},
     }
 }
+
+test('foreign BigInt light directions use the same fallback as local views', () => {
+    const sr = new SceneRenderer(stubBackend(), null)
+    const [signed, unsigned, numeric] = runInNewContext(`[
+        new BigInt64Array([1n, 0n, 0n]), new BigUint64Array([1n, 0n, 0n]), new Float32Array([1, 0, 0])
+    ]`)
+    const lightDirection = direction => {
+        const state = { pass: { uniforms: {} } }
+        sr._buildLightingUniforms(state, [0, 0, 5], [{ intensity: 1, direction }], [0, 0, 0], [0, 0, 0], [0, 0, 0], 0, 0)
+        return Array.from(state.pass.uniforms['u_lights[0].direction'])
+    }
+    assert.deepEqual(lightDirection(signed), [0, -1, 0])
+    assert.deepEqual(lightDirection(unsigned), [0, -1, 0])
+    assert.deepEqual(lightDirection(numeric), [1, 0, 0])
+})
 
 test('SceneRenderer rejects Array sceneTree and guards sparse fog.color, lights, and light.direction', async () => {
     const sr = new SceneRenderer(stubBackend(), null)

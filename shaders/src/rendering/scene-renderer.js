@@ -34,6 +34,7 @@ import {
   reflectPointAcrossPlane,
   viewUp
 } from '../scene/math.js'
+import { isVectorLike } from '../scene/node.js'
 
 const GBUF_TEXTURES = [
   { id: 'scene_gbuf_albedo_metallic', format: 'rgba16f' },
@@ -311,10 +312,11 @@ const DEFAULT_LIGHT_DIRECTION = Object.freeze([0, -1, 0])
 
 function safeLightDirection(dir) {
   if (!dir || typeof dir !== 'object' || !(dir.length >= 3)) return DEFAULT_LIGHT_DIRECTION
-  if (dir instanceof DataView || dir instanceof BigInt64Array || dir instanceof BigUint64Array) {
+  const view = ArrayBuffer.isView(dir)
+  if (view && !isVectorLike(dir)) {
     return DEFAULT_LIGHT_DIRECTION
   }
-  if (!ArrayBuffer.isView(dir) && (!Object.hasOwn(dir, 0) || !Object.hasOwn(dir, 1) || !Object.hasOwn(dir, 2))) {
+  if (!view && (!Object.hasOwn(dir, 0) || !Object.hasOwn(dir, 1) || !Object.hasOwn(dir, 2))) {
     return DEFAULT_LIGHT_DIRECTION
   }
   let x, y, z
