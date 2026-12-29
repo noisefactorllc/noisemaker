@@ -810,6 +810,16 @@ const [chessOut] = maskValues(ValueMask.chess, callerShape)
 assert.deepStrictEqual(callerShape, [4, 4, 3])
 assert.deepStrictEqual(chessOut.shape, [4, 4, 1])
 
+const inheritedNoise = Object.setPrototypeOf(Array(1), Object.assign(Object.create(Array.prototype), { 0: [0.5] }))
+for (const uvNoise of [Array(1), inheritedNoise]) {
+  assert.throws(
+    () => maskValues(ValueMask.halftone, [4, 4, 1], { uvNoise }),
+    err => err instanceof RangeError && /uvNoise override/.test(err.message),
+  )
+}
+const [typedNoise] = maskValues(ValueMask.halftone, [4, 4, 1], { uvNoise: [Float32Array.of(0.5)] })
+assert.ok(Array.from(typedNoise.read()).every(Number.isFinite))
+
 const [halftoneNan] = maskValues(ValueMask.halftone, [4, 4, 1], { uvNoise: [[Number.NaN]] })
 assert.ok(Array.from(halftoneNan.read()).every((v) => Number.isFinite(v)))
 

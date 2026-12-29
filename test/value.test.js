@@ -1,7 +1,7 @@
 import assert from 'assert'
 import { values, valueNoise, downsample, upsample, blend, sobel, valueMap, hsvToRgb, rgbToHsv, warp, fft, ifft, refract, convolution, ridge, rotate, zoom, fxaa, gaussianBlur, freqForShape, normalize, distance, resample, adjustHue } from '../js/noisemaker/value.js'
 import * as valueMod from '../js/noisemaker/value.js'
-import { pow32 } from '../js/noisemaker/float32.js'
+import { fma32, pow32 } from '../js/noisemaker/float32.js'
 import { rgbToOklab, oklabToRgb } from '../js/noisemaker/oklab.js'
 import { ValueDistribution, ValueMask, InterpolationType, DistanceMetric } from '../js/noisemaker/constants.js'
 import { Tensor } from '../js/noisemaker/tensor.js'
@@ -474,6 +474,15 @@ assert.throws(() => downsample(dsInput, -2), RangeError)
 assert.throws(() => downsample(dsInput, 1.5), RangeError)
 assert.throws(() => downsample(dsInput, Infinity), RangeError)
 assert.throws(() => downsample(dsInput, NaN), RangeError)
+
+// The exact product is halfway between the largest finite Float32 and overflow.
+for (const sign of [1, -1]) {
+  const a = sign * 31 * 2 ** 51
+  const b = 1082401 * 2 ** 52
+  assert.strictEqual(fma32(a, b, -sign), sign * (2 ** 128 - 2 ** 104))
+  assert.strictEqual(fma32(a, b, 0), sign * Infinity)
+  assert.strictEqual(fma32(a, b, sign), sign * Infinity)
+}
 
 // pow32 overflow/underflow on large finite float32 inputs
 assert.strictEqual(pow32(1e38, 1e38), Infinity)

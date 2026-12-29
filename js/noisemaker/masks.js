@@ -552,13 +552,12 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
   const uvShape = [Math.floor(h / shape[0]) || 1, Math.floor(w / shape[1]) || 1]
   let uvNoise
   if (uvNoiseOverride != null) {
-    if (
-      !Array.isArray(uvNoiseOverride) ||
-      uvNoiseOverride.length < uvShape[0] ||
-      !uvNoiseOverride.slice(0, uvShape[0]).every(
-        (row) => (Array.isArray(row) || ArrayBuffer.isView(row)) && row.length >= uvShape[1],
-      )
-    ) {
+    let valid = Array.isArray(uvNoiseOverride) && uvNoiseOverride.length >= uvShape[0]
+    for (let i = 0; valid && i < uvShape[0]; i++) {
+      const row = Object.hasOwn(uvNoiseOverride, i) ? uvNoiseOverride[i] : null
+      valid = (Array.isArray(row) || ArrayBuffer.isView(row)) && row.length >= uvShape[1]
+    }
+    if (!valid) {
       throw new RangeError(`uvNoise override must be a 2D array of at least [${uvShape[0]}, ${uvShape[1]}]`)
     }
     uvNoise = uvNoiseOverride

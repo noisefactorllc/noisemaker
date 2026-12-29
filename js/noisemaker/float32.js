@@ -37,7 +37,10 @@ export function fma32(a, b, c) {
   const r = Math.fround(s)
   if (err === 0 || r === s) return r
   const other = nextFloat32(r, s)
-  if ((r + other) / 2 !== s) return r
+  // At overflow, use the midpoint between the last finite value and the
+  // next power of two. Averaging with infinity would lose the tie.
+  const midpoint = Number.isFinite(r) ? (r + other) / 2 : Math.sign(r) * (2 ** 128 - 2 ** 103)
+  if (midpoint !== s) return r
   // s lies halfway between two float32 values; the exact sum does not.
   return err > 0 === other > r ? other : r
 }

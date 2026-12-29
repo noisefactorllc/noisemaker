@@ -267,7 +267,7 @@ export function fromSRGB(tensor) {
       throw new RangeError(`fromSRGB tensor data length ${data?.length} is smaller than required ${expectedLength}`)
     }
     const out = new Float32Array(expectedLength)
-    const channels = Math.min(c, 3)
+    const channels = c === 2 ? 1 : Math.min(c, 3)
     for (let i = 0; i < h * w; i++) {
       const base = i * c
       for (let ch = 0; ch < channels; ch++) {
@@ -292,7 +292,7 @@ export function toSRGB(tensor) {
       throw new RangeError(`toSRGB tensor data length ${data?.length} is smaller than required ${expectedLength}`)
     }
     const out = new Float32Array(expectedLength)
-    const channels = Math.min(c, 3)
+    const channels = c === 2 ? 1 : Math.min(c, 3)
     for (let i = 0; i < h * w; i++) {
       const base = i * c
       for (let ch = 0; ch < channels; ch++) {

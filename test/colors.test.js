@@ -58,6 +58,12 @@ for (let i = 0; i < 3; i++) {
 assert.ok(Math.abs(srgbData[3] - rgba[3]) < 1e-6, 'roundtrip alpha')
 
 for (const convert of [fromSRGB, toSRGB]) {
+  const gray = Tensor.fromArray(null, Float32Array.of(0.25, 0.5, 0.75, 0.125), [1, 2, 2])
+  const convertedGray = convert(gray).read()
+  assert.notStrictEqual(convertedGray[0], 0.25)
+  assert.strictEqual(convertedGray[1], 0.5)
+  assert.strictEqual(convertedGray[3], 0.125)
+
   const pixels = new Float32Array([...rgba, ...rgba])
   const shape = [1, 2, 4]
   const pending = convert({ shape, read: async () => pixels })
