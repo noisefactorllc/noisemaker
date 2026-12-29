@@ -56,6 +56,7 @@ export function checkEffectAlias(opName) {
     if (typeof opName !== 'string' || !opName) return null
     const newName = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
     if (typeof newName !== 'string' || !newName) return null
-    const oldName = opName.includes('.') ? opName.split('.').pop() : opName
+    const leaf = opName.includes('.') ? opName.split('.').pop() : opName
+    const oldName = leaf || opName
     return `effect '${oldName}' is deprecated, use '${newName}' instead.`
 }

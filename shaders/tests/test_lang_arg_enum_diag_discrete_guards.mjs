@@ -5,6 +5,8 @@ import { argValueKey } from '../src/lang/argValues.js'
 import { resolveDescriptorEnum, resolveStdEnumPath } from '../src/lang/descriptorEnums.js'
 import { diagnosticLocation, rememberSourceLocation } from '../src/lang/diagnostics.js'
 import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
+import { checkEffectAlias, registerEffectAlias, withEffectAliasRegistry } from '../src/lang/effectAliases.js'
+import { createIsolatedEnumStore, mergeIntoIsolatedEnumStore } from '../src/lang/enums.js'
 import {
     applyEnumPrefix,
     bareMemberName,
@@ -13,8 +15,9 @@ import {
     parameterChoices,
     pathStartsWith,
 } from '../src/lang/enumPaths.js'
-import { withOpsMap } from '../src/lang/ops.js'
+import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
 import { getParamAliases, withParamAliasRegistry } from '../src/lang/paramAliases.js'
+import { stdEnums } from '../src/lang/std_enums.js'
 
 function withArrayPrototypePollution(index, value, fn) {
     Object.defineProperty(Array.prototype, index, {
@@ -142,4 +145,122 @@ test('argValues.js catches throwing Map and Set iterators with error sentinel', 
     const badSet = new Set([1])
     badSet[Symbol.iterator] = () => { throw new Error('set boom') }
     assert.equal(argValueKey(badSet), JSON.stringify('\u0000error:iterator'))
+})
+
+test('descriptorEnums.js requires boolean Boolean values, stops at leaf nodes, and validates Ident/Member before resolving', () => {
+    assert.equal(
+        resolveDescriptorEnum({ type: 'Ident', name: 'flag' }, 'custom', () => ({ type: 'Boolean', value: 'nope' })),
+        undefined
+    )
+    assert.equal(
+        resolveDescriptorEnum({ type: 'Ident', name: 'flag' }, 'custom', () => ({ type: 'Boolean', value: 0 })),
+        undefined
+    )
+    assert.equal(
+        resolveDescriptorEnum({ type: 'Ident', name: 'flag' }, 'custom', () => ({ type: 'Boolean', value: true })),
+        1
+    )
+    assert.equal(
+        resolveDescriptorEnum({ type: 'Ident', name: 'flag' }, 'custom', () => ({ type: 'Boolean', value: false })),
+        0
+    )
+
+    assert.equal(resolveStdEnumPath(['oscKind', 'sine', 'value']), undefined)
+    assert.equal(resolveStdEnumPath(['oscKind', 'sine', 'type']), undefined)
+
+    let resolverCalls = 0
+    const spyResolver = () => {
+        resolverCalls += 1
+        return { type: 'Number', value: 7 }
+    }
+    assert.equal(resolveDescriptorEnum({ type: 'Ident', name: '' }, 'oscKind', spyResolver), undefined)
+    assert.equal(resolveDescriptorEnum({ type: 'Ident', name: 'sine' }, '', spyResolver), undefined)
+    assert.equal(resolveDescriptorEnum({ type: 'Ident', name: 'sine' }, null, spyResolver), undefined)
+    assert.equal(resolveDescriptorEnum({ type: 'Member', path: [] }, 'oscKind', spyResolver), undefined)
+    assert.equal(resolveDescriptorEnum({ type: 'Member', path: 'oscKind.sine' }, 'oscKind', spyResolver), undefined)
+    assert.equal(resolverCalls, 0)
+})
+
+test('diagnostics.js validates positive safe integer coordinates in rememberSourceLocation', () => {
+    const loc = { line: 1, col: 1 }
+    rememberSourceLocation(loc, { line: -5, column: NaN })
+    assert.deepEqual(diagnosticLocation(loc), { line: undefined, col: undefined })
+
+    const locZero = { line: 2, col: 2 }
+    rememberSourceLocation(locZero, { line: 0, column: 1.5 })
+    assert.deepEqual(diagnosticLocation(locZero), { line: undefined, col: undefined })
+
+    const locValid = { line: 3, col: 3 }
+    rememberSourceLocation(locValid, { line: 4, column: 9 })
+    assert.deepEqual(diagnosticLocation(locValid), { line: 4, col: 9 })
+})
+
+test('discrete-int.js ignores inverted min/max bounds in coerceDiscreteInt', () => {
+    assert.deepEqual(coerceDiscreteInt(5, { min: 10, max: 2 }), {
+        ok: true,
+        rounded: 5,
+        value: 5,
+        outOfRange: false,
+    })
+    assert.deepEqual(coerceDiscreteInt(5, { min: 2, max: 10 }), {
+        ok: true,
+        rounded: 5,
+        value: 5,
+        outOfRange: false,
+    })
+    assert.deepEqual(coerceDiscreteInt(1, { min: 2, max: 10 }), {
+        ok: true,
+        rounded: 1,
+        value: 2,
+        outOfRange: true,
+    })
+})
+
+test('effectAliases.js falls back to full opName when trailing dot leaves empty leaf', () => {
+    withEffectAliasRegistry(Object.create(null), () => {
+        registerEffectAlias('synth.', 'modern')
+        registerEffectAlias('.', 'rootModern')
+        registerEffectAlias('synth.legacy', 'modern')
+        assert.equal(checkEffectAlias('synth.'), "effect 'synth.' is deprecated, use 'modern' instead.")
+        assert.equal(checkEffectAlias('.'), "effect '.' is deprecated, use 'rootModern' instead.")
+        assert.equal(checkEffectAlias('synth.legacy'), "effect 'legacy' is deprecated, use 'modern' instead.")
+    })
+})
+
+test('enums.js replaces leaf nodes cleanly instead of creating hybrids during deepMerge', () => {
+    const store = createIsolatedEnumStore({
+        mode: { type: 'Number', value: 1 },
+    })
+    const merged = mergeIntoIsolatedEnumStore(store, {
+        mode: { a: { type: 'Number', value: 2 } },
+    })
+    assert.deepEqual(merged, {
+        mode: { a: { type: 'Number', value: 2 } },
+    })
+    assert.equal(Object.hasOwn(merged.mode, 'type'), false)
+    assert.equal(Object.hasOwn(merged.mode, 'value'), false)
+})
+
+test('ops.js registerOp ignores invalid names and non-object specs', () => {
+    const localOps = Object.create(null)
+    withOpsMap(localOps, () => {
+        registerOp('', { name: 'empty', args: [] })
+        registerOp(123, { name: 'num', args: [] })
+        registerOp(null, { name: 'nil', args: [] })
+        registerOp('synth.badNull', null)
+        registerOp('synth.badArr', [])
+        registerOp('synth.badPrim', 'not-a-spec')
+        registerOp('synth.good', { name: 'good', args: [] })
+        assert.deepEqual(Object.keys(ops), ['synth.good'])
+    })
+})
+
+test('std_enums.js deeply freezes stdEnums tables and leaf entries', () => {
+    assert.equal(Object.isFrozen(stdEnums), true)
+    assert.equal(Object.isFrozen(stdEnums.oscKind), true)
+    assert.equal(Object.isFrozen(stdEnums.oscKind.sine), true)
+    assert.equal(Object.isFrozen(stdEnums.palette), true)
+    assert.throws(() => {
+        stdEnums.oscKind.sine.value = 99
+    }, TypeError)
 })

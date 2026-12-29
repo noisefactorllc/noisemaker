@@ -47,14 +47,18 @@ const diagnostics = {
 // without adding fields to the public AST or its serialized form.
 const sourceLocations = new WeakMap()
 
+function validSourceCoord(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
 export function rememberSourceLocation(loc, position) {
   if (!loc || typeof loc !== 'object' || Array.isArray(loc) || !position || typeof position !== 'object' || Array.isArray(position)) return
   sourceLocations.set(loc, {
     line: Object.hasOwn(loc, 'line') ? loc.line : undefined,
     col: Object.hasOwn(loc, 'col') ? loc.col : undefined,
     source: {
-      line: Object.hasOwn(position, 'line') ? position.line : undefined,
-      col: Object.hasOwn(position, 'column') ? position.column : undefined,
+      line: validSourceCoord(Object.hasOwn(position, 'line') ? position.line : undefined),
+      col: validSourceCoord(Object.hasOwn(position, 'column') ? position.column : undefined),
     }
   })
 }

@@ -38,6 +38,8 @@ export const ops = new Proxy(defaultOps, {
 })
 
 export function registerOp(name, spec) {
+    if (typeof name !== 'string' || !name) return
+    if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return
     ops[name] = spec
 }
 

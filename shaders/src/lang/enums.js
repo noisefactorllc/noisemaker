@@ -31,7 +31,8 @@ function deepMerge(target, source, seen = new WeakSet()) {
       // A string type marks a leaf. A parameter named type holds another choice table.
       if (sourceVal && typeof sourceVal === 'object' && !Array.isArray(sourceVal) &&
           targetVal && typeof targetVal === 'object' && !Array.isArray(targetVal) &&
-          !(Object.hasOwn(sourceVal, 'type') && typeof sourceVal.type === 'string')) {
+          !(Object.hasOwn(sourceVal, 'type') && typeof sourceVal.type === 'string') &&
+          !(Object.hasOwn(targetVal, 'type') && typeof targetVal.type === 'string')) {
         // Create a new object if target is frozen
         if (Object.isFrozen(targetVal)) {
           target[key] = deepMerge(deepClone(targetVal), sourceVal, seen)

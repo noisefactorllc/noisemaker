@@ -47,8 +47,12 @@ export function coerceDiscreteInt(raw, bounds = {}, validateClampedResult = fals
     if (rounded === 0) rounded = 0
 
     let clamped = rounded
-    if (isValidDiscreteIntBound(min) && clamped < min) clamped = min
-    if (isValidDiscreteIntBound(max) && clamped > max) clamped = max
+    const hasMin = isValidDiscreteIntBound(min)
+    const hasMax = isValidDiscreteIntBound(max)
+    if (!(hasMin && hasMax && min > max)) {
+        if (hasMin && clamped < min) clamped = min
+        if (hasMax && clamped > max) clamped = max
+    }
     if (Math.abs(clamped) >= DISCRETE_INT_LIMIT) {
         return { ok: false, reason: 'out-of-precision' }
     }

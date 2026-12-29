@@ -42,7 +42,18 @@ const audioBandEnum = {
     raw: { type: 'Number', value: 4 }     // Bipolar time-domain/DC signal (-1 to 1)
 }
 
-export const stdEnums = {
+function deepFreeze(node) {
+    if (!node || typeof node !== 'object' || Object.isFrozen(node)) return node
+    Object.freeze(node)
+    for (const child of Object.values(node)) {
+        if (child && typeof child === 'object') {
+            deepFreeze(child)
+        }
+    }
+    return node
+}
+
+export const stdEnums = deepFreeze({
     channel: {
         r: { type: 'Number', value: 0 },
         g: { type: 'Number', value: 1 },
@@ -68,4 +79,4 @@ export const stdEnums = {
     midiZone: { lower: { type: 'Number', value: 0 }, upper: { type: 'Number', value: 1 } },
     audioBand: audioBandEnum,
     palette: paletteEnum
-}
+})

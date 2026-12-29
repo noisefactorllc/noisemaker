@@ -34,7 +34,7 @@ function asEnumNumber(resolved) {
     if (type === 'Number') {
         return typeof value === 'number' && Number.isFinite(value) ? value : undefined
     }
-    if (type === 'Boolean') return value ? 1 : 0
+    if (type === 'Boolean') return typeof value === 'boolean' ? (value ? 1 : 0) : undefined
     return undefined
 }
 
@@ -54,7 +54,8 @@ export function resolveStdEnumPath(path) {
         if (!Object.hasOwn(path, i)) return undefined
         const part = path[i]
         if (typeof part !== 'string') return undefined
-        if (!cur || typeof cur !== 'object') return undefined
+        if (!cur || typeof cur !== 'object' || Array.isArray(cur)) return undefined
+        if (Object.hasOwn(cur, 'type') && typeof cur.type === 'string') return undefined
         if (!Object.prototype.hasOwnProperty.call(cur, part)) return undefined
         cur = cur[part]
     }
@@ -91,8 +92,16 @@ export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEn
         const value = Object.hasOwn(node, 'value') ? node.value : undefined
         return typeof value === 'number' && Number.isFinite(value) ? value : undefined
     }
-    if (type === 'Member') return asEnumNumber(resolve(Object.hasOwn(node, 'path') ? node.path : undefined))
-    if (type === 'Ident') return asEnumNumber(resolve([enumName, Object.hasOwn(node, 'name') ? node.name : undefined]))
+    if (type === 'Member') {
+        const path = Object.hasOwn(node, 'path') ? node.path : undefined
+        if (!Array.isArray(path) || path.length === 0) return undefined
+        return asEnumNumber(resolve(path))
+    }
+    if (type === 'Ident') {
+        const name = Object.hasOwn(node, 'name') ? node.name : undefined
+        if (typeof enumName !== 'string' || !enumName || typeof name !== 'string' || !name) return undefined
+        return asEnumNumber(resolve([enumName, name]))
+    }
     return undefined
 }
 
