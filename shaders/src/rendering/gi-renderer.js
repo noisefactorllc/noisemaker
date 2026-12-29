@@ -294,9 +294,16 @@ export class GiRenderer {
    * @param {number} index
    */
   turn(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= CUBE_DIRECTIONS) {
+      throw new RangeError(`Guide cube direction index must be an integer in 0..${CUBE_DIRECTIONS - 1}`)
+    }
     const [right, up, forward] = this._axes
     if (index === 0) {
-      this._extent = Math.hypot(this._up[0], this._up[1], this._up[2])
+      const extent = Math.hypot(this._up[0], this._up[1], this._up[2])
+      if (!Number.isFinite(extent) || extent <= 0) {
+        throw new RangeError('Guide camera up extent must be positive and finite')
+      }
+      this._extent = extent
       for (let i = 0; i < 3; i++) {
         right[i] = this._right[i] / this._extent
         up[i] = this._up[i] / this._extent
@@ -379,18 +386,32 @@ export class GiRenderer {
     const sized = width === this.width && height === this.height && this._guideShadowed !== null
     if (!sized || this.shadowed !== this._guideShadowed) {
       if (!sized) this._releaseGuide()
+      const createdGuide = []
       this.width = width
       this.height = height
       // Until all of them stand the guide fits neither.
       this._guideShadowed = null
-      for (const [id, type] of GUIDE_TEXTURES) {
-        // Only the depth changes with the shadows.
-        if (sized && type !== 'r32f') continue
-        if (sized) this.backend.destroyTexture(id)
-        const format = type === 'r32f' ? depthFormat(this.shadowed) : type
-        const spec = { width, height, format, usage: ['render', 'sample', 'copySrc'] }
-        if (this._shaderLang === 'wgsl' && format === 'rgba32f') spec.rowOrder = 'top-down'
-        this.backend.createTexture(id, spec)
+      try {
+        for (const [id, type] of GUIDE_TEXTURES) {
+          // Only the depth changes with the shadows.
+          if (sized && type !== 'r32f') continue
+          if (sized) this.backend.destroyTexture(id)
+          const format = type === 'r32f' ? depthFormat(this.shadowed) : type
+          const spec = { width, height, format, usage: ['render', 'sample', 'copySrc'] }
+          if (this._shaderLang === 'wgsl' && format === 'rgba32f') spec.rowOrder = 'top-down'
+          this._createTarget(id, spec)
+          if (!sized) createdGuide.push(id)
+        }
+      } catch (error) {
+        if (!sized) {
+          for (const id of createdGuide) {
+            try { this.backend.destroyTexture(id) } catch { /* preserve the allocation error */ }
+          }
+          this.width = 0
+          this.height = 0
+          this._guideShadowed = false
+        }
+        throw error
       }
       this._guideShadowed = this.shadowed
     }
@@ -409,12 +430,21 @@ export class GiRenderer {
       }
       this._cubeWidth = cubeWidth
     }
+    let createdMeanTable = false
     if (!this._hasTables) {
       this._createTarget(MEAN_TEXTURE, { width: MAX_EMITTERS, height: 1, format: 'rgba16f', usage: ['render', 'sample', 'copySrc'] })
-      this._hasTables = true
+      createdMeanTable = true
       this._means.forget()
     }
-    this.backend.uploadDataTexture(EMITTER_TEXTURE, this.emitters.data, MAX_EMITTERS, EMITTER_ROWS)
+    try {
+      this.backend.uploadDataTexture(EMITTER_TEXTURE, this.emitters.data, MAX_EMITTERS, EMITTER_ROWS)
+    } catch (error) {
+      if (createdMeanTable) {
+        try { this.backend.destroyTexture(MEAN_TEXTURE) } catch { /* preserve the upload error */ }
+      }
+      throw error
+    }
+    if (createdMeanTable) this._hasTables = true
     this.world?.allocate(width, height)
   }
 

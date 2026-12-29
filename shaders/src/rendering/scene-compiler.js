@@ -668,7 +668,15 @@ function nodeId(call) {
  * diagnostic quotes what was written and lists the keywords the call takes.
  */
 function assertKeywordsOnly(call, allowed) {
-    const positional = call.args?.[0]
+    const args = ownProperty(call, 'args')
+    if (!Array.isArray(args)) return
+    let positional
+    for (let i = 0; i < args.length; i++) {
+        if (Object.hasOwn(args, i) && args[i] !== undefined) {
+            positional = args[i]
+            break
+        }
+    }
     if (positional === undefined) return
     throw sceneError(
         `${call.name}() takes keyword arguments only; found '${describePositional(positional)}'${expected(allowed)}`,
@@ -799,10 +807,14 @@ function validateMeshParam(name, value, node) {
  * { head, links } where head is the first Call and links are the rest.
  */
 function asCallChain(node) {
-    if (!node) return null
+    if (!isPlainRecord(node)) return null
     if (node.type === 'Call') return { head: node, links: [] }
-    if (node.type === 'Chain' && Array.isArray(node.chain) && node.chain.length > 0) {
-        return { head: node.chain[0], links: node.chain.slice(1) }
+    if (node.type === 'Chain' && Array.isArray(node.chain) && node.chain.length > 0 && Object.hasOwn(node.chain, 0)) {
+        const links = []
+        for (let i = 1; i < node.chain.length; i++) {
+            if (Object.hasOwn(node.chain, i)) links.push(node.chain[i])
+        }
+        return { head: node.chain[0], links }
     }
     return null
 }
@@ -842,7 +854,7 @@ function defaultCamera() {
  *   holding its descriptors, and the names of the bound fields
  */
 export function compileProgramCameraCall(call) {
-    if (!call || typeof call !== 'object') {
+    if (!isPlainRecord(call)) {
         throw sceneError('camera() requires a Call AST node', null)
     }
     assertKeywordsOnly(call, CAMERA_KEYS)
@@ -969,8 +981,8 @@ function compiledSceneSteps(result) {
  * @returns {{source: 'statement'|'scene'|'default', fields: object, bound: string[]}}
  */
 export function compileProgramCamera(compilationResult) {
-    const statement = compilationResult?.cameraStatement
-    if (statement) return { source: 'statement', ...compileProgramCameraCall(statement.call) }
+    const statement = ownProperty(compilationResult, 'cameraStatement')
+    if (isPlainRecord(statement)) return { source: 'statement', ...compileProgramCameraCall(ownProperty(statement, 'call')) }
     for (const step of compiledSceneSteps(compilationResult)) {
         for (const call of sceneCameras(step.args?._ast)) {
             return { source: 'scene', ...sceneCameraFields(call) }
@@ -1871,7 +1883,7 @@ function walkNode(
     if (materialLinks.length > 1) {
         throw sceneError('A node accepts only one material()', materialLinks[1])
     }
-    const ownMaterial = materialLinks[0]
+    const ownMaterial = materialLinks.length > 0
         ? internMaterial(materialLinks[0], materials)
         : undefined
     const material = ownMaterial ?? inheritedMaterial
@@ -1995,8 +2007,11 @@ function walkNode(
         const prevScopeBinders = activeEvalContext?.scopeBinders
         if (activeEvalContext) activeEvalContext.scopeBinders = childBinders
         try {
-            const groupArgs = Array.isArray(head.args) ? head.args : []
-            for (const grandchild of groupArgs) {
+            const rawGroupArgs = ownProperty(head, 'args')
+            const groupArgs = Array.isArray(rawGroupArgs) ? rawGroupArgs : []
+            for (let i = 0; i < groupArgs.length; i++) {
+                if (!Object.hasOwn(groupArgs, i)) continue
+                const grandchild = groupArgs[i]
                 const childIndex = walkNode(
                     grandchild,
                     index,

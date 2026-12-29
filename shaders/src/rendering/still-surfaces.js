@@ -43,6 +43,20 @@ function namesInGLSL(source) {
   return names
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+  return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function hasOwnVec2(vec) {
+  return (Array.isArray(vec) && Object.hasOwn(vec, 0) && Object.hasOwn(vec, 1)) ||
+    (ArrayBuffer.isView(vec) && !(vec instanceof DataView) &&
+      !(vec instanceof BigInt64Array) && !(vec instanceof BigUint64Array) && vec.length >= 2)
+}
+
 /** The same of a WGSL program. The values of a struct count one by one. */
 function namesInWGSL(source, layout) {
   if (/\bvar\s*<\s*storage/.test(source)) return null
@@ -54,12 +68,16 @@ function namesInWGSL(source, layout) {
     } else {
       const struct = new RegExp(`\\bstruct\\s+${type}\\s*\\{([^}]*)\\}`).exec(source)
       if (!struct) names.push(name)
-      else if (layout && Object.keys(layout).length > 0) {
+      else if (layout && (Array.isArray(layout) ? layout.length > 0 : Object.keys(layout).length > 0)) {
         if (typeof layout !== 'object') return null
-        const entries = layout.type === 'byte' ? layout.layout : layout
+        const entries = !Array.isArray(layout) && Object.hasOwn(layout, 'type') && layout.type === 'byte'
+          ? (Object.hasOwn(layout, 'layout') ? layout.layout : undefined)
+          : layout
         if (Array.isArray(entries)) {
-          for (const entry of entries) {
-            if (!entry || !Object.hasOwn(entry, 'name') || typeof entry.name !== 'string' || !entry.name) return null
+          for (let i = 0; i < entries.length; i++) {
+            if (!Object.hasOwn(entries, i)) return null
+            const entry = entries[i]
+            if (!isRecord(entry) || !Object.hasOwn(entry, 'name') || typeof entry.name !== 'string' || !entry.name) return null
             names.push(entry.name)
           }
         } else if (entries === layout) names.push(...Object.keys(layout))
@@ -77,15 +95,16 @@ function namesInWGSL(source, layout) {
  * picture shows what was in the texture before. Nobody sets a field that only pads.
  */
 export function programReads(program) {
-  const glsl = program?.glsl ?? program?.fragment
-  const wgsl = program?.wgsl
+  if (!isRecord(program)) return null
+  const glsl = ownProp(program, 'glsl') ?? ownProp(program, 'fragment')
+  const wgsl = ownProp(program, 'wgsl')
   if (typeof glsl !== 'string' && typeof wgsl !== 'string') return null
-  if (program.vertex !== undefined || program.vertexWGSL !== undefined || program.vertexWgsl !== undefined) return null
+  if (ownProp(program, 'vertex') !== undefined || ownProp(program, 'vertexWGSL') !== undefined || ownProp(program, 'vertexWgsl') !== undefined) return null
   const fragment = typeof glsl === 'string' ? stripShaderComments(glsl, false) : ''
   const shader = typeof wgsl === 'string' ? stripShaderComments(wgsl) : ''
   if (/\bdiscard\b/.test(fragment) || /\bdiscard\b/.test(shader)) return null
   const names = new Set()
-  for (const list of [namesInGLSL(fragment), namesInWGSL(shader, program.uniformLayout)]) {
+  for (const list of [namesInGLSL(fragment), namesInWGSL(shader, ownProp(program, 'uniformLayout'))]) {
     if (!list || list.includes(undefined)) return null
     for (const name of list) if (!name.startsWith('_pad')) names.add(name)
   }
@@ -132,7 +151,7 @@ export class StillSurfaces {
    */
   version(name) {
     const graph = this._pipeline?.graph
-    if (!graph?.passes || this._pipeline.hasSimulation) return 0
+    if (!Array.isArray(graph?.passes) || this._pipeline.hasSimulation) return 0
     if (graph !== this._graph) {
       this._graph = graph
       this._found.clear()
@@ -185,18 +204,35 @@ export class StillSurfaces {
   /** The passes that make a texture before pass number `end`, or null when it is not certain that they are still. */
   _makers(texture, end, found) {
     const { passes } = this._graph
-    const makers = passes.filter(pass => Object.values(pass.outputs ?? {}).includes(texture))
-    if (makers.length !== 1) return null
-    const [pass] = makers
-    const index = passes.indexOf(pass)
-    if (index >= end || (pass.type ?? 'render') !== 'render') return null
-    if (Object.keys(pass).some(field => !PLAIN_FIELDS.has(field) && pass[field] !== undefined && pass[field] !== null && pass[field] !== false)) return null
-    const reads = programReads(this._graph.programs?.[pass.program])
-    if (!reads) return null
-    for (const name of reads) {
-      if (!Object.hasOwn(pass.inputs ?? {}, name) && !Object.hasOwn(pass.uniforms ?? {}, name) && !FROM_PICTURE.has(name)) return null
+    if (!Array.isArray(passes)) return null
+    const makers = []
+    for (let i = 0; i < passes.length; i++) {
+      if (!Object.hasOwn(passes, i)) continue
+      const pass = passes[i]
+      const outputs = ownProp(pass, 'outputs')
+      if (isRecord(outputs) && Object.values(outputs).includes(texture)) {
+        makers.push([pass, i])
+      }
     }
-    for (const input of Object.values(pass.inputs ?? {})) {
+    if (makers.length !== 1) return null
+    const [[pass, index]] = makers
+    if (index >= end || (ownProp(pass, 'type') ?? 'render') !== 'render') return null
+    if (Object.keys(pass).some(field => !PLAIN_FIELDS.has(field) && pass[field] !== undefined && pass[field] !== null && pass[field] !== false)) return null
+    const programs = ownProp(this._graph, 'programs')
+    const programName = ownProp(pass, 'program')
+    const programObj = typeof programName === 'string' && isRecord(programs) && Object.hasOwn(programs, programName)
+      ? programs[programName]
+      : undefined
+    const reads = programReads(programObj)
+    if (!reads) return null
+    const passInputs = ownProp(pass, 'inputs')
+    const passUniforms = ownProp(pass, 'uniforms')
+    const inputsRecord = isRecord(passInputs) ? passInputs : {}
+    const uniformsRecord = isRecord(passUniforms) ? passUniforms : {}
+    for (const name of reads) {
+      if (!Object.hasOwn(inputsRecord, name) && !Object.hasOwn(uniformsRecord, name) && !FROM_PICTURE.has(name)) return null
+    }
+    for (const input of Object.values(inputsRecord)) {
       // The smaller copies of a texture are made at the end of a frame, for the next one.
       if (this._graph.textures?.get?.(input)?.mipmaps || !this._makers(input, index, found)) return null
     }
@@ -233,10 +269,12 @@ export class KeptMeans {
    * @param {object} frameState - The means depend on its color encoding
    */
   due(column, surface, uvScale, uvOffset, frameState) {
+    if (!Number.isSafeInteger(column) || column < 0) return true
+    if (!hasOwnVec2(uvScale) || !hasOwnVec2(uvOffset)) return true
     const version = this._still?.version(surface) ?? 0
     const frame = this._still?.frame
     const extended = frameState?.globalUniforms?.u_extendedColor ?? 0
-    const held = this._columns[column] ??= { takes: 0 }
+    const held = Object.hasOwn(this._columns, column) ? this._columns[column] : (this._columns[column] = { takes: 0 })
     if (version === 0 || held.version !== version || held.extended !== extended ||
       held.width !== uvScale[0] || held.height !== uvScale[1] || held.left !== uvOffset[0] || held.bottom !== uvOffset[1]) {
       // Copies, because a signal writes into the same list in every frame.

@@ -355,7 +355,10 @@ const GBUF_OUTPUTS = Object.freeze({
 const IS_PLANAR_REFLECTOR = node => Boolean(node && node.planarReflection)
 
 /** Whether the settings ask for a reflection probe, at a place and of a size that can be drawn. */
-function asksForProbe({ reflectionProbe: position, reflectionProbeSize }) {
+function asksForProbe(settings) {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return false
+  const position = Object.hasOwn(settings, 'reflectionProbe') ? settings.reflectionProbe : undefined
+  const reflectionProbeSize = Object.hasOwn(settings, 'reflectionProbeSize') ? settings.reflectionProbeSize : undefined
   if (!Array.isArray(position) || position.length !== 3 || !Number.isFinite(reflectionProbeSize ?? 128)) return false
   for (let i = 0; i < 3; i++) {
     if (!Object.hasOwn(position, i) || !Number.isFinite(position[i])) return false
@@ -933,14 +936,23 @@ export class SceneRenderer {
   }
 
   _resizeTargets(width, height) {
+    const prevWidth = this.gbufferConfig?.width
+    const prevHeight = this.gbufferConfig?.height
     if (this.gbufferConfig) this.gbufferConfig.resize(width, height)
     if (!this.backend || !this._initialized) return
 
     // Recreate textures at new size
     this._clearAlternateDepths()
-    for (const tex of ALL_TEXTURES) {
-      this.backend.destroyTexture(tex.id)
-      this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang, this._holdsShares))
+    try {
+      for (const tex of ALL_TEXTURES) {
+        this.backend.destroyTexture(tex.id)
+        this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang, this._holdsShares))
+      }
+    } catch (error) {
+      if (this.gbufferConfig && Number.isSafeInteger(prevWidth) && Number.isSafeInteger(prevHeight)) {
+        try { this.gbufferConfig.resize(prevWidth, prevHeight) } catch { /* preserve allocation error */ }
+      }
+      throw error
     }
   }
 
@@ -1268,6 +1280,10 @@ export class SceneRenderer {
           source.height !== this._filteredEnvHeight ||
           format !== this._filteredEnvFormat) {
         this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
+        this._filteredEnvWidth = 0
+        this._filteredEnvHeight = 0
+        this._filteredEnvFormat = null
+        this._filteredEnvOwnerToken = null
         this.backend.createTexture(FILTERED_ENV_TEXTURE, {
           width: source.width,
           height: source.height,
@@ -2518,6 +2534,11 @@ export class SceneRenderer {
    * @param {SceneTree} sceneTree - Scene to export, at the time of the export
    */
   checkCubemapBudget(sceneTree) {
+    if (!sceneTree || typeof sceneTree !== 'object' || Array.isArray(sceneTree) ||
+        typeof sceneTree.getMeshNodes !== 'function' ||
+        typeof sceneTree.getVolumeNodes !== 'function') {
+      throw new TypeError('SceneRenderer.checkCubemapBudget requires a SceneTree')
+    }
     if (sceneTree.hasReplicateNodes) sceneTree.expandReplicatedInstances(undefined, undefined, true)
     const meshNodes = sceneTree.getMeshNodes()
     const vertices = this.meshRenderer.countInstancedVertices(meshNodes)
@@ -2779,14 +2800,20 @@ export class SceneRenderer {
     uniforms.u_probeEnabled = probeEnabled
     uniforms.u_probeCapture = probeCapture
     if (fog && typeof fog === 'object' && !Array.isArray(fog) && probeCapture <= 0.5) {
-      const modeCode = typeof fog.mode === 'string' && Object.hasOwn(FOG_MODE_CODE, fog.mode)
-        ? FOG_MODE_CODE[fog.mode]
+      const fogMode = Object.hasOwn(fog, 'mode') ? fog.mode : undefined
+      const fogDistance = Object.hasOwn(fog, 'distance') ? fog.distance : undefined
+      const fogColorProp = Object.hasOwn(fog, 'color') ? fog.color : undefined
+      const fogNear = Object.hasOwn(fog, 'near') ? fog.near : undefined
+      const fogFar = Object.hasOwn(fog, 'far') ? fog.far : undefined
+      const fogDensity = Object.hasOwn(fog, 'density') ? fog.density : undefined
+      const modeCode = typeof fogMode === 'string' && Object.hasOwn(FOG_MODE_CODE, fogMode)
+        ? FOG_MODE_CODE[fogMode]
         : FOG_MODE_CODE.linear
-      const distCode = typeof fog.distance === 'string' && Object.hasOwn(FOG_DISTANCE_CODE, fog.distance)
-        ? FOG_DISTANCE_CODE[fog.distance]
+      const distCode = typeof fogDistance === 'string' && Object.hasOwn(FOG_DISTANCE_CODE, fogDistance)
+        ? FOG_DISTANCE_CODE[fogDistance]
         : FOG_DISTANCE_CODE.radial
       const fogColor = this._fogColor
-      const srcColor = Array.isArray(fog.color) ? fog.color : FOG_DEFAULTS.color
+      const srcColor = Array.isArray(fogColorProp) ? fogColorProp : FOG_DEFAULTS.color
       const fc0 = Object.hasOwn(srcColor, 0) ? srcColor[0] : undefined
       const fc1 = Object.hasOwn(srcColor, 1) ? srcColor[1] : undefined
       const fc2 = Object.hasOwn(srcColor, 2) ? srcColor[2] : undefined
@@ -2796,9 +2823,9 @@ export class SceneRenderer {
       uniforms.u_fogMode = modeCode
       uniforms.u_fogDistanceMode = distCode
       uniforms.u_fogColor = fogColor
-      uniforms.u_fogNear = Number.isFinite(fog.near) ? fog.near : FOG_DEFAULTS.near
-      uniforms.u_fogFar = Number.isFinite(fog.far) ? fog.far : FOG_DEFAULTS.far
-      uniforms.u_fogDensity = Number.isFinite(fog.density) && fog.density >= 0 ? fog.density : 0
+      uniforms.u_fogNear = Number.isFinite(fogNear) ? fogNear : FOG_DEFAULTS.near
+      uniforms.u_fogFar = Number.isFinite(fogFar) ? fogFar : FOG_DEFAULTS.far
+      uniforms.u_fogDensity = Number.isFinite(fogDensity) && fogDensity >= 0 ? fogDensity : 0
     } else {
       uniforms.u_fogMode = FOG_MODE_CODE.none
       uniforms.u_fogDistanceMode = FOG_DISTANCE_CODE.radial
