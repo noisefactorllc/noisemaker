@@ -16,7 +16,7 @@ import { giCubeGatherShader, giGatherShader } from '../src/rendering/gi-shaders.
 import { GiLightingPrograms, OwnPrograms } from '../src/rendering/own-programs.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { CameraNode } from '../src/scene/camera.js'
-import { countGlowing, GiNode, GI_DEFAULTS } from '../src/scene/gi.js'
+import { countCopies, countGlowing, GiNode, GI_DEFAULTS, includeGiLayout } from '../src/scene/gi.js'
 import { createReplicationPlan } from '../src/scene/replicate.js'
 import { binderSignal } from '../src/scene/signals.js'
 import { AudioState, MidiState } from '../src/runtime/external-input.js'
@@ -177,6 +177,16 @@ test('GI ignores invalid descriptors and keeps animated fields', () => {
     assert.equal(new GiNode({ radius: animation }).radius, animation)
     assert.equal(new GiNode({ intensity: [] }).intensity, GI_DEFAULTS.intensity)
     assert.equal(new GiNode({ radius: { type: 'Audio' } }).radius, GI_DEFAULTS.radius)
+})
+
+test('GI planning ignores inherited intensity, mesh and material properties', () => {
+    assert.equal(includeGiLayout(null, Object.create({ intensity: 1, mode: 'world' }), false), null)
+    const mesh = { type: 'mesh', meshType: 'box', material: 'm' }
+    assert.equal(countCopies({ nodes: [Object.create(mesh)] }, () => true), 0)
+    const glow = materials => countGlowing({ nodes: [mesh], materials }, () => true)
+    assert.equal(glow(Object.create({ m: { emission: 1 } })), 0)
+    assert.equal(glow({ m: Object.create({ emission: 1 }) }), 0)
+    assert.equal(glow(Object.assign(Object.create(null), { m: { emission: 1 } })), 1)
 })
 
 test('glowing copies use the closest iterate binding when a name is shadowed', () => {

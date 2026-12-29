@@ -80,6 +80,14 @@ function compute(op, args, loc) {
             if (amount < 0 || amount > 1) {
                 const delta = c[1] - c[0]
                 if (Number.isFinite(delta)) {
+                    // A tiny input span can overflow the fraction even when
+                    // the slope and extrapolated value are both finite.
+                    if (!Number.isFinite(amount)) {
+                        const slope = delta / span
+                        const end = amount < 0 ? 0 : 1
+                        const offset = a - b[end]
+                        return c[end] + (Number.isFinite(slope) ? offset * slope : offset * delta / span)
+                    }
                     return amount < 0 ? c[0] + amount * delta : c[1] + (amount - 1) * delta
                 }
             }

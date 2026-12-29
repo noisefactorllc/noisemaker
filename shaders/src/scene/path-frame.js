@@ -87,7 +87,9 @@ function preparePath(points, options, geometryOnly) {
     const incoming = directions[i - 1] ?? (closed ? directions.at(-1) : directions[0]) ?? [1, 0, 0]
     const outgoing = directions[i] ?? incoming
     const bisector = incoming.map((v, k) => v + outgoing[k])
-    const tangent = Math.hypot(...bisector) > 1e-8 ? unit(bisector) : outgoing
+    const reversal = Math.hypot(...bisector) <= 1e-8
+    const tangent = reversal ? outgoing : unit(bisector)
+    if (reversal) knots[i].incoming = Object.freeze(incoming)
     const previous = knots[i - 1]
     const normal = previous ? transport(previous.normal, previous.tangent, tangent)
       : unit(cross(Math.abs(tangent[2]) < 0.999 ? [0, 0, 1] : [0, 1, 0], tangent))
@@ -166,8 +168,9 @@ export function samplePathAt(path, u) {
     const t = (distance - a.distance) / (b.distance - a.distance)
     position = mix(a.position, b.position, t)
     // A reversal changes direction at the knot, not halfway along the span.
-    if (dot(a.tangent, b.tangent) > -1 + 1e-12) {
-      tangent = unit(mix(a.tangent, b.tangent, t))
+    const end = ownOption(b, 'incoming', b.tangent)
+    if (dot(a.tangent, end) > -1 + 1e-12) {
+      tangent = unit(mix(a.tangent, end, t))
       normal = transport(a.normal, a.tangent, tangent)
     }
   }
@@ -199,7 +202,9 @@ export function clipPathSegmentNear(start, end, near) {
   if (plane >= 0) throw new RangeError('Expected positive near distance')
   if (a[2] > plane && b[2] > plane) return null
   if (a[2] > plane || b[2] > plane) {
-    const hit = point(mix(a, b, (plane - a[2]) / (b[2] - a[2])))
+    // Start at the closer endpoint so a tiny offset cannot round away at t=1.
+    const [from, to] = Math.abs(plane - a[2]) <= Math.abs(plane - b[2]) ? [a, b] : [b, a]
+    const hit = point(mix(from, to, (plane - from[2]) / (to[2] - from[2])))
     hit[2] = plane
     if (a[2] > plane) a = hit
     else b = hit

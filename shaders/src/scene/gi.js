@@ -25,12 +25,14 @@ export const GI_KEYWORD_ORDER = Object.freeze(['mode', 'intensity', 'radius'])
 
 // Ordered draws share one GI renderer. A bound intensity can enable it
 // later even if the current frame uses direct lighting alone.
-export function includeGiLayout(layout, gi, shadowed, driven = isAnimationDescriptor(gi?.intensity)) {
-    if (!gi || !(gi.intensity > 0 || driven)) return layout
-    if (layout && layout.mode !== gi.mode) throw new Error('Joint scene staging cannot mix gi() modes')
+export function includeGiLayout(layout, gi, shadowed, driven = isAnimationDescriptor(ownOption(gi, 'intensity'))) {
+    const intensity = ownOption(gi, 'intensity')
+    if (!gi || !(intensity > 0 || driven)) return layout
+    const mode = ownOption(gi, 'mode', GI_DEFAULTS.mode)
+    if (layout && layout.mode !== mode) throw new Error('Joint scene staging cannot mix gi() modes')
     if (layout && layout.shadowed !== shadowed) throw new Error('Joint scene staging cannot mix gi() shadow layouts')
-    layout ??= { mode: gi.mode, shadowed, active: false }
-    if (gi.intensity > 0) layout.active = true
+    layout ??= { mode, shadowed, active: false }
+    if (intensity > 0) layout.active = true
     return layout
 }
 
@@ -66,7 +68,8 @@ function meshCopies(nodes, ancestry, index, scopes = null) {
 
 // An edge mesh has no filled volume or solid emitting face.
 function countsMesh(node, counts) {
-    return node.type === 'mesh' && !ownOption(node, 'deform') && ownOption(node.meshParams, 'wireframe') === undefined && counts(node.meshType)
+    return ownOption(node, 'type') === 'mesh' && !ownOption(node, 'deform') &&
+        ownOption(ownOption(node, 'meshParams'), 'wireframe') === undefined && counts(ownOption(node, 'meshType'))
 }
 
 /**
@@ -77,9 +80,13 @@ function countsMesh(node, counts) {
  */
 export function countGlowing(ir, counts) {
     const ancestry = sceneAncestry(ir.nodes, 'countGlowing')
+    const materials = ownOption(ir, 'materials')
     let total = 0
     for (const [index, node] of ir.nodes.entries()) {
-        const emission = countsMesh(node, counts) ? ir.materials?.[node.material]?.emission : undefined
+        if (!countsMesh(node, counts)) continue
+        const id = ownOption(node, 'material')
+        if (!materials || id === undefined || !Object.hasOwn(materials, id)) continue
+        const emission = ownOption(materials[id], 'emission')
         if (!emission) continue
         const scopes = []
         const copies = meshCopies(ir.nodes, ancestry, index, scopes)

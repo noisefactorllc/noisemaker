@@ -91,6 +91,16 @@ test('reversing a path retains the width axis and removes adjacent duplicates', 
   }
 })
 
+test('a corner before a reversal does not flip the tangent early', () => {
+  const path = buildPathFrames([[0, -1, 0], origin, x, origin])
+  for (const u of [0.5, 2 / 3 - Number.EPSILON]) {
+    const frame = samplePathAt(path, u)
+    check(frame)
+    assert.ok(frame.tangent[0] > 0)
+  }
+  assert.equal(samplePathAt(path, 2 / 3).tangent[0], -1)
+})
+
 test('a normalized reversal knot that rounds down in distance selects the outgoing direction', () => {
   const path = buildPathFrames([origin, x, origin, [-47, 0, 0]])
   const u = 1 / 49
@@ -157,6 +167,13 @@ test('world and pixel widths produce world half-widths with a one-pixel coverage
   for (const bad of [-1, NaN, Infinity]) assert.throws(() => pathHalfWidth(bad, pixels))
   assert.throws(() => pathHalfWidth(1, { ...pixels, units: 'unknown' }))
   assert.throws(() => pathHalfWidth(1, { ...pixels, worldUnitsPerPixel: 0 }))
+})
+
+test('near clipping preserves the intersection in both orders across extreme depths', () => {
+  const a = [1e20, 0, 1e20], b = [0, 0, -2]
+  const visible = [new Float32Array([1, 0, -1]), new Float32Array(b)]
+  assert.deepEqual(clipPathSegmentNear(a, b, 1), visible)
+  assert.deepEqual(clipPathSegmentNear(b, a, 1), [...visible].reverse())
 })
 
 test('clip in negative-Z view space before projection, preserving winding and discarding collapsed segments', () => {

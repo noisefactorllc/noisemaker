@@ -342,6 +342,14 @@ describe('native signals in scene fields', () => {
         assert.equal(scalar(`map(-time * pow(2, 55), to: ${near}, clamp: false)`, 0.5), -3)
     })
 
+    test('unclamped map keeps finite results when only the interpolation fraction overflows', () => {
+        const from = '[0, pow(2, -1022)]'
+        const to = '[0, pow(2, -1021)]'
+        assert.equal(scalar(`map(4, from: ${from}, to: ${to}, clamp: false)`, 0), 8)
+        assert.equal(scalar(`map(time * -8, from: ${from}, to: ${to}, clamp: false)`, 0.5), -8)
+        assert.equal(scalar(`map(4, from: ${from}, to: [1, 1], clamp: false)`, 0), 1)
+    })
+
     test('map() handles extreme finite input spans without returning 0 or throwing (GAP-744)', () => {
         const evalMap = (a, from, to = [0, 1], clamp = true) => evaluateSignal({
             type: 'SceneSignal',
@@ -355,6 +363,7 @@ describe('native signals in scene fields', () => {
         assert.equal(evalMap(-1e308, [1e308, -1e308]), 1)
         assert.equal(evalMap(-1e308, [0, 1e308]), 0)
         assert.equal(evalMap(-1e308, [0, 1e308], [0, 1], false), -1)
+        assert.equal(evalMap(2 ** -50, [0, Number.MIN_VALUE], [0, 0.125], false), 2 ** 1021)
     })
 
     test('a bad sample reports signal, field and scope before upload and does not poison a seek', () => {
