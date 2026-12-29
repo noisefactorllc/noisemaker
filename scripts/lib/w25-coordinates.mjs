@@ -79,10 +79,12 @@ export function wrapOverrideForDefinition(definition) {
     const choices = ownProp(wrap, 'choices')
     if (!isPlainRecord(choices)) return null
     if (!Object.hasOwn(choices, 'mirror')) return null
-    if (Object.hasOwn(choices, 'clamp') && choices.clamp !== null) {
+    const clampChoice = ownProp(choices, 'clamp')
+    if (clampChoice !== undefined && clampChoice !== null) {
         return 'clamp'
     }
-    if (Object.hasOwn(choices, 'repeat') && choices.repeat !== null) {
+    const repeatChoice = ownProp(choices, 'repeat')
+    if (repeatChoice !== undefined && repeatChoice !== null) {
         return 'repeat'
     }
     throw new Error(`Effect ${formatVal(ownProp(definition, 'namespace'))}/${formatVal(ownProp(definition, 'func'))} offers mirror wrap with neither clamp nor repeat choice`)
@@ -275,6 +277,7 @@ function assertValidRgbaImage(image, label = 'image') {
         throw new Error(`${label} data length ${data.length} does not match ${width}x${height}x4`)
     }
     if (Array.isArray(data)) {
+        const snapshot = new Float64Array(expectedLen)
         for (let i = 0; i < expectedLen; i++) {
             if (!Object.hasOwn(data, i)) {
                 throw new RangeError(`${label} data has sparse hole at index ${i}`)
@@ -283,8 +286,11 @@ function assertValidRgbaImage(image, label = 'image') {
             if (typeof value !== 'number' || !Number.isFinite(value)) {
                 throw new RangeError(`${label} data has non-finite sample at index ${i}`)
             }
+            snapshot[i] = value
         }
-    } else if (
+        return { width, height, data: snapshot }
+    }
+    if (
         data instanceof Float32Array ||
         data instanceof Float64Array ||
         (typeof globalThis.Float16Array === 'function' && data instanceof globalThis.Float16Array)
@@ -295,6 +301,7 @@ function assertValidRgbaImage(image, label = 'image') {
             }
         }
     }
+    return { width, height, data }
 }
 
 /**
@@ -304,8 +311,7 @@ function assertValidRgbaImage(image, label = 'image') {
  * @returns {{ width: number, height: number, data: Uint8Array }}
  */
 export function transformImage(image, transformName) {
-    assertValidRgbaImage(image)
-    const { width, height, data } = image
+    const { width, height, data } = assertValidRgbaImage(image)
     if (width !== height && !DIHEDRAL_RECT.includes(transformName)) {
         throw new Error(`Transform ${formatVal(transformName)} requires a square image (got ${width}x${height})`)
     }
@@ -328,26 +334,22 @@ export function transformImage(image, transformName) {
  * Crop a sub-rectangle [x0, y0, x1, y1) from an RGBA image (top row first).
  */
 export function cropImage(image, x0, y0, x1, y1) {
-    assertValidRgbaImage(image)
+    const src = assertValidRgbaImage(image)
     if (
         !Number.isSafeInteger(x0) || !Number.isSafeInteger(y0) ||
         !Number.isSafeInteger(x1) || !Number.isSafeInteger(y1) ||
-        x0 < 0 || y0 < 0 || x1 > image.width || y1 > image.height ||
+        x0 < 0 || y0 < 0 || x1 > src.width || y1 > src.height ||
         x1 <= x0 || y1 <= y0
     ) {
-        throw new Error(`Invalid crop bounds [${formatVal(x0)}, ${formatVal(y0)}, ${formatVal(x1)}, ${formatVal(y1)}) for ${image.width}x${image.height} image`)
+        throw new Error(`Invalid crop bounds [${formatVal(x0)}, ${formatVal(y0)}, ${formatVal(x1)}, ${formatVal(y1)}) for ${src.width}x${src.height} image`)
     }
     const width = x1 - x0
     const height = y1 - y0
     const data = new Uint8Array(width * height * 4)
-    const isArrayData = Array.isArray(image.data)
     for (let y = 0; y < height; y++) {
-        const srcRow = ((y0 + y) * image.width + x0) * 4
+        const srcRow = ((y0 + y) * src.width + x0) * 4
         const dstRow = y * width * 4
-        const rowSlice = isArrayData
-            ? image.data.slice(srcRow, srcRow + width * 4)
-            : image.data.subarray(srcRow, srcRow + width * 4)
-        data.set(rowSlice, dstRow)
+        data.set(src.data.subarray(srcRow, srcRow + width * 4), dstRow)
     }
     return { width, height, data }
 }
@@ -356,29 +358,29 @@ export function cropImage(image, x0, y0, x1, y1) {
  * Resize an RGBA image with bilinear sampling (top row first).
  */
 export function resizeImage(image, dstWidth, dstHeight) {
-    assertValidRgbaImage(image)
+    const src = assertValidRgbaImage(image)
     if (!isSafeRgbaDimensions(dstWidth, dstHeight)) {
         throw new Error(`Invalid resize dimensions: ${formatVal(dstWidth)}x${formatVal(dstHeight)}`)
     }
     const data = new Uint8Array(dstWidth * dstHeight * 4)
     for (let y = 0; y < dstHeight; y++) {
-        const fy = (y + 0.5) / dstHeight * image.height - 0.5
-        const y0 = clamp(Math.floor(fy), 0, image.height - 1)
-        const y1 = clamp(y0 + 1, 0, image.height - 1)
+        const fy = (y + 0.5) / dstHeight * src.height - 0.5
+        const y0 = clamp(Math.floor(fy), 0, src.height - 1)
+        const y1 = clamp(y0 + 1, 0, src.height - 1)
         const wy = clamp(fy - y0, 0, 1)
         for (let x = 0; x < dstWidth; x++) {
-            const fx = (x + 0.5) / dstWidth * image.width - 0.5
-            const x0 = clamp(Math.floor(fx), 0, image.width - 1)
-            const x1 = clamp(x0 + 1, 0, image.width - 1)
+            const fx = (x + 0.5) / dstWidth * src.width - 0.5
+            const x0 = clamp(Math.floor(fx), 0, src.width - 1)
+            const x1 = clamp(x0 + 1, 0, src.width - 1)
             const wx = clamp(fx - x0, 0, 1)
-            const i00 = (y0 * image.width + x0) * 4
-            const i10 = (y0 * image.width + x1) * 4
-            const i01 = (y1 * image.width + x0) * 4
-            const i11 = (y1 * image.width + x1) * 4
+            const i00 = (y0 * src.width + x0) * 4
+            const i10 = (y0 * src.width + x1) * 4
+            const i01 = (y1 * src.width + x0) * 4
+            const i11 = (y1 * src.width + x1) * 4
             const dst = (y * dstWidth + x) * 4
             for (let c = 0; c < 4; c++) {
-                const top = image.data[i00 + c] * (1 - wx) + image.data[i10 + c] * wx
-                const bot = image.data[i01 + c] * (1 - wx) + image.data[i11 + c] * wx
+                const top = src.data[i00 + c] * (1 - wx) + src.data[i10 + c] * wx
+                const bot = src.data[i01 + c] * (1 - wx) + src.data[i11 + c] * wx
                 data[dst + c] = Math.round(top * (1 - wy) + bot * wy)
             }
         }
@@ -422,6 +424,8 @@ function normalizedCrossCorrelation(a, b) {
     }
     const aIsArray = Array.isArray(a)
     const bIsArray = Array.isArray(b)
+    const aVals = aIsArray ? new Float64Array(n) : a
+    const bVals = bIsArray ? new Float64Array(n) : b
     let ma = 0
     let mb = 0
     for (let i = 0; i < n; i++) {
@@ -430,6 +434,8 @@ function normalizedCrossCorrelation(a, b) {
         if (typeof av !== 'number' || typeof bv !== 'number' || !Number.isFinite(av) || !Number.isFinite(bv)) {
             throw new Error(`Non-finite feature sample at index ${i}`)
         }
+        if (aIsArray) aVals[i] = av
+        if (bIsArray) bVals[i] = bv
         ma += av
         mb += bv
     }
@@ -439,8 +445,8 @@ function normalizedCrossCorrelation(a, b) {
     let aa = 0
     let bb = 0
     for (let i = 0; i < n; i++) {
-        const da = a[i] - ma
-        const db = b[i] - mb
+        const da = aVals[i] - ma
+        const db = bVals[i] - mb
         ab += da * db
         aa += da * da
         bb += db * db
@@ -463,30 +469,52 @@ function transformPlane(plane, width, height, transformName) {
  * Precompute RGB, luma and Sobel edge features for an RGBA image.
  */
 export function imageFeatures(image) {
-    assertValidRgbaImage(image)
-    const channels = extractChannels(image)
-    const edge = sobelMagnitude(channels[3], image.width, image.height)
-    return { width: image.width, height: image.height, channels, edge }
+    const validated = assertValidRgbaImage(image)
+    const channels = extractChannels(validated)
+    const edge = sobelMagnitude(channels[3], validated.width, validated.height)
+    return { width: validated.width, height: validated.height, channels, edge }
 }
 
-function assertValidFeatures(feat, fnName) {
-    const channels = ownProp(feat, 'channels')
-    const edge = ownProp(feat, 'edge')
-    if (!Array.isArray(channels) || channels.length === 0 || !isPixelBuffer(edge)) {
+function snapshotFeaturePlane(plane) {
+    if (!Array.isArray(plane)) return plane
+    const n = plane.length
+    const out = new Float64Array(n)
+    for (let i = 0; i < n; i++) {
+        if (!Object.hasOwn(plane, i)) {
+            throw new Error(`Non-finite feature sample at index ${i}`)
+        }
+        const value = plane[i]
+        if (typeof value !== 'number' || !Number.isFinite(value)) {
+            throw new Error(`Non-finite feature sample at index ${i}`)
+        }
+        out[i] = value
+    }
+    return out
+}
+
+function assertValidFeatures(feat, fnName, rawChannels = ownProp(feat, 'channels')) {
+    const rawEdge = ownProp(feat, 'edge')
+    if (!Array.isArray(rawChannels) || rawChannels.length === 0 || !isPixelBuffer(rawEdge)) {
         throw new TypeError(`${fnName} requires precomputed image feature objects`)
     }
-    if (isDetachedView(edge)) {
+    if (isDetachedView(rawEdge)) {
         throw new TypeError(`${fnName} feature buffers must not be detached`)
     }
-    for (let i = 0; i < channels.length; i++) {
-        if (!Object.hasOwn(channels, i) || !isPixelBuffer(channels[i])) {
+    const channels = []
+    for (let i = 0; i < rawChannels.length; i++) {
+        if (!Object.hasOwn(rawChannels, i)) {
             throw new TypeError(`${fnName} requires precomputed image feature objects`)
         }
-        if (isDetachedView(channels[i])) {
+        const channel = rawChannels[i]
+        if (!isPixelBuffer(channel)) {
+            throw new TypeError(`${fnName} requires precomputed image feature objects`)
+        }
+        if (isDetachedView(channel)) {
             throw new TypeError(`${fnName} feature buffers must not be detached`)
         }
+        channels.push(snapshotFeaturePlane(channel))
     }
-    return { channels, edge }
+    return { channels, edge: snapshotFeaturePlane(rawEdge) }
 }
 
 function assertFeaturePlaneLengths(feat, width, height, label) {
@@ -520,6 +548,18 @@ export function featureSimilarity(a, b) {
     return Number(best.toFixed(4))
 }
 
+function resolveFeatureInput(input, fnName) {
+    const rawChannels = ownProp(input, 'channels')
+    if (rawChannels === undefined) return imageFeatures(input)
+    const { channels, edge } = assertValidFeatures(input, fnName, rawChannels)
+    return {
+        width: ownProp(input, 'width'),
+        height: ownProp(input, 'height'),
+        channels,
+        edge,
+    }
+}
+
 /**
  * Score an observed image against a reference image under all dihedral
  * orientations (8 for square images, 4 for non-square images).
@@ -531,16 +571,12 @@ export function orientationScores(observed, reference) {
     if (!isPlainRecord(reference)) {
         throw new TypeError('orientationScores requires a reference image or feature object')
     }
-    const obsFeat = ownProp(observed, 'channels') !== undefined
-        ? (assertValidFeatures(observed, 'orientationScores'), observed)
-        : imageFeatures(observed)
-    const refFeat = ownProp(reference, 'channels') !== undefined
-        ? (assertValidFeatures(reference, 'orientationScores'), reference)
-        : imageFeatures(reference)
-    const obsW = ownProp(obsFeat, 'width')
-    const obsH = ownProp(obsFeat, 'height')
-    const refW = ownProp(refFeat, 'width')
-    const refH = ownProp(refFeat, 'height')
+    const obsFeat = resolveFeatureInput(observed, 'orientationScores')
+    const refFeat = resolveFeatureInput(reference, 'orientationScores')
+    const obsW = obsFeat.width
+    const obsH = obsFeat.height
+    const refW = refFeat.width
+    const refH = refFeat.height
     if (!Number.isSafeInteger(obsW) || obsW < 1 || !Number.isSafeInteger(obsH) || obsH < 1 ||
         !Number.isSafeInteger(refW) || refW < 1 || !Number.isSafeInteger(refH) || refH < 1) {
         throw new TypeError('orientationScores requires positive integer feature dimensions')
@@ -586,11 +622,21 @@ export function classifyOrientation(scores, options = {}) {
     if (!Number.isFinite(margin) || margin < 0 || !Number.isFinite(floor) || floor < 0) {
         throw new RangeError(`Invalid classifyOrientation thresholds: margin=${formatVal(margin)}, floor=${formatVal(floor)}`)
     }
-    if (!Object.hasOwn(scores, 'authored') || !Number.isFinite(scores.authored)) {
+    let hasAuthored = false
+    let authored = Number.NaN
+    const others = []
+    for (const name of Object.keys(scores)) {
+        const value = scores[name]
+        if (name === 'authored') {
+            hasAuthored = true
+            authored = value
+        } else {
+            others.push([name, value])
+        }
+    }
+    if (!hasAuthored || !Number.isFinite(authored)) {
         throw new Error('classifyOrientation requires a finite authored score')
     }
-    const others = Object.entries(scores)
-        .filter(([name]) => name !== 'authored')
     if (others.length === 0) {
         throw new Error('classifyOrientation requires at least one non-authored orientation score')
     }
@@ -601,11 +647,11 @@ export function classifyOrientation(scores, options = {}) {
     }
     others.sort((a, b) => b[1] - a[1])
     const [bestName, bestScore] = others[0]
-    if (Math.max(scores.authored, bestScore) === 0) return 'no-image'
-    if (scores.authored === bestScore) return 'inconclusive'
-    if (scores.authored >= floor && scores.authored - bestScore >= margin) return 'upright'
+    if (Math.max(authored, bestScore) === 0) return 'no-image'
+    if (authored === bestScore) return 'inconclusive'
+    if (authored >= floor && authored - bestScore >= margin) return 'upright'
     if (others[1]?.[1] === bestScore) return 'inconclusive'
-    if (bestScore >= floor && bestScore - scores.authored >= margin) return `FLIPPED:${bestName}`
+    if (bestScore >= floor && bestScore - authored >= margin) return `FLIPPED:${bestName}`
     return 'inconclusive'
 }
 
@@ -613,16 +659,16 @@ export function classifyOrientation(scores, options = {}) {
  * Mean absolute RGB channel difference between two same-sized RGBA images.
  */
 export function meanAbsDiffRgb(a, b) {
-    assertValidRgbaImage(a, 'a')
-    assertValidRgbaImage(b, 'b')
-    if (a.width !== b.width || a.height !== b.height) {
-        throw new Error(`Image dimension mismatch: ${a.width}x${a.height} vs ${b.width}x${b.height}`)
+    const imgA = assertValidRgbaImage(a, 'a')
+    const imgB = assertValidRgbaImage(b, 'b')
+    if (imgA.width !== imgB.width || imgA.height !== imgB.height) {
+        throw new Error(`Image dimension mismatch: ${imgA.width}x${imgA.height} vs ${imgB.width}x${imgB.height}`)
     }
     let sum = 0
-    const len = a.data.length
+    const len = imgA.data.length
     for (let i = 0; i < len; i += 4) {
         for (let c = 0; c < 3; c++) {
-            sum += Math.abs(a.data[i + c] - b.data[i + c])
+            sum += Math.abs(imgA.data[i + c] - imgB.data[i + c])
         }
     }
     return sum / ((len / 4) * 3)
@@ -656,8 +702,11 @@ function sampleImageBottomLeft(image, u, v) {
 }
 
 export function remapCpuImage(srcImage, mapPixel) {
-    assertValidRgbaImage(srcImage, 'srcImage')
-    const { width, height } = srcImage
+    if (typeof mapPixel !== 'function') {
+        throw new TypeError('remapCpuImage requires a mapPixel function')
+    }
+    const src = assertValidRgbaImage(srcImage, 'srcImage')
+    const { width, height } = src
     const data = new Uint8Array(width * height * 4)
     const aspect = width / height
     for (let y = 0; y < height; y++) {
@@ -665,12 +714,14 @@ export function remapCpuImage(srcImage, mapPixel) {
         for (let x = 0; x < width; x++) {
             const uvX = (x + 0.5) / width
             const mapped = mapPixel(uvX, uvY, aspect)
-            const { u, v } = mapped
-            const whiteMix = mapped.whiteMix ?? 0
+            const u = ownProp(mapped, 'u')
+            const v = ownProp(mapped, 'v')
+            const rawWhiteMix = ownProp(mapped, 'whiteMix')
+            const whiteMix = rawWhiteMix == null ? 0 : rawWhiteMix
             if (!Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(whiteMix)) {
                 throw new RangeError('remapCpuImage requires finite coordinates and whiteMix')
             }
-            const rgb = sampleImageBottomLeft(srcImage, u, v)
+            const rgb = sampleImageBottomLeft(src, u, v)
             const idx = (y * width + x) * 4
             data[idx] = Math.round(rgb[0] * (1 - whiteMix) + 255 * whiteMix)
             data[idx + 1] = Math.round(rgb[1] * (1 - whiteMix) + 255 * whiteMix)
@@ -692,23 +743,21 @@ export function remapOrientationScores(observed, cpuReference, remapFn) {
     if (!isPlainRecord(observed)) {
         throw new TypeError('remapOrientationScores requires an observed image or feature object')
     }
-    assertValidRgbaImage(cpuReference, 'cpuReference')
-    const obsFeat = ownProp(observed, 'channels') !== undefined
-        ? (assertValidFeatures(observed, 'remapOrientationScores'), observed)
-        : imageFeatures(observed)
-    const obsW = ownProp(obsFeat, 'width')
-    const obsH = ownProp(obsFeat, 'height')
+    const refImage = assertValidRgbaImage(cpuReference, 'cpuReference')
+    const obsFeat = resolveFeatureInput(observed, 'remapOrientationScores')
+    const obsW = obsFeat.width
+    const obsH = obsFeat.height
     if (!Number.isSafeInteger(obsW) || obsW < 1 || !Number.isSafeInteger(obsH) || obsH < 1) {
         throw new TypeError('remapOrientationScores requires positive integer feature dimensions')
     }
-    if (obsW !== cpuReference.width || obsH !== cpuReference.height) {
-        throw new Error(`Image size mismatch: observed ${obsW}x${obsH} vs reference ${cpuReference.width}x${cpuReference.height}`)
+    if (obsW !== refImage.width || obsH !== refImage.height) {
+        throw new Error(`Image size mismatch: observed ${obsW}x${obsH} vs reference ${refImage.width}x${refImage.height}`)
     }
     assertFeaturePlaneLengths(obsFeat, obsW, obsH, 'observed')
-    const transforms = cpuReference.width === cpuReference.height ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
+    const transforms = refImage.width === refImage.height ? DIHEDRAL_SQUARE : DIHEDRAL_RECT
     const scores = {}
     for (const name of transforms) {
-        const inputVariant = name === 'authored' ? cpuReference : transformImage(cpuReference, name)
+        const inputVariant = name === 'authored' ? refImage : transformImage(refImage, name)
         const expected = remapFn(inputVariant)
         const expectedFeat = imageFeatures(expected)
         if (expectedFeat.width !== obsW || expectedFeat.height !== obsH) {

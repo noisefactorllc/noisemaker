@@ -66,7 +66,8 @@ function formatOptionValue(value) {
 function extractErrorMessage(error) {
     if (error && (typeof error === 'object' || typeof error === 'function')) {
         try {
-            if (typeof error.message === 'string' && error.message) return error.message
+            const msg = error.message
+            if (typeof msg === 'string' && msg) return msg
         } catch {
             // Fall through to safe formatting on throwing message getter.
         }
@@ -148,10 +149,14 @@ function readLoopingScopeIds(waves) {
     }
     const ids = []
     for (let i = 0; i < rawLooping.length; i++) {
-        if (!Object.hasOwn(rawLooping, i) || typeof rawLooping[i] !== 'string' || !rawLooping[i].trim() || rawLooping[i].includes('\0')) {
+        if (!Object.hasOwn(rawLooping, i)) {
             throw new TypeError('waves.scopeSets.looping entries must be non-empty strings without NUL bytes')
         }
-        ids.push(rawLooping[i])
+        const entry = rawLooping[i]
+        if (typeof entry !== 'string' || !entry.trim() || entry.includes('\0')) {
+            throw new TypeError('waves.scopeSets.looping entries must be non-empty strings without NUL bytes')
+        }
+        ids.push(entry)
     }
     return ids
 }
