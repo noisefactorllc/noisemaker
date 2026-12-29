@@ -250,9 +250,10 @@ export function sanitizeEnumName(name) {
 export function getPrimarySurfaceParam(effect) {
     const globals = effect?.instance?.globals ?? effect?.globals
     if (!globals) return null
-    if (globals.tex?.type === 'surface') return 'tex'
+    const tex = ownProp(globals, 'tex')
+    if (tex && ownProp(tex, 'type') === 'surface') return 'tex'
     for (const [key, spec] of Object.entries(globals)) {
-        if (spec?.type === 'surface') return key
+        if (spec && ownProp(spec, 'type') === 'surface') return key
     }
     return null
 }
@@ -266,18 +267,23 @@ export function hasTexSurfaceParam(effect) {
     return getPrimarySurfaceParam(effect) !== null
 }
 
+function hasPassInput(passes, matches) {
+    if (!Array.isArray(passes)) return false
+    for (let i = 0; i < passes.length; i++) {
+        const pass = ownProp(passes, i)
+        const inputs = pass && ownProp(pass, 'inputs')
+        if (inputs && typeof inputs === 'object' && Object.values(inputs).some(matches)) return true
+    }
+    return false
+}
+
 /**
  * Check if effect needs inputTex3d (3D consumer effects)
  * @param {object} effect - Effect object
  * @returns {boolean}
  */
 export function needsInputTex3d(effect) {
-    if (!effect?.instance) return false
-    const passes = effect.instance.passes
-    if (!Array.isArray(passes)) return false
-    return passes.some(pass =>
-        Boolean(pass?.inputs && typeof pass.inputs === 'object' && Object.values(pass.inputs).includes('inputTex3d'))
-    )
+    return hasPassInput(effect?.instance?.passes, value => value === 'inputTex3d')
 }
 
 /**
@@ -357,9 +363,7 @@ export function isStarterEffect(effect) {
         'o0', 'o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7'
     ])
 
-    return !passes.some(pass =>
-        Boolean(pass?.inputs && typeof pass.inputs === 'object' && Object.values(pass.inputs).some(val => pipelineInputs.has(val)))
-    )
+    return !hasPassInput(passes, value => pipelineInputs.has(value))
 }
 
 /**
@@ -2678,9 +2682,6 @@ export class CanvasRenderer {
             return
         }
 
-        // Remove context loss listeners from old canvas
-        this._removeContextLossHandlers()
-
         const newCanvas = this._canvas.cloneNode(false)
         newCanvas.id = this._canvas.id
         newCanvas.width = this._canvas.width
@@ -2689,6 +2690,7 @@ export class CanvasRenderer {
         if (parent) {
             parent.replaceChild(newCanvas, this._canvas)
         }
+        this._removeContextLossHandlers()
         this._canvas = newCanvas
         this._setupCanvasObserver()
 

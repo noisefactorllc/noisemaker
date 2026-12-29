@@ -10,6 +10,7 @@ import { isStarterOp } from '../src/lang/validator.js'
 import {
     CanvasRenderer,
     cloneParamValue,
+    getPrimarySurfaceParam,
     getVolGeoParams,
     is3dGenerator,
     is3dProcessor,
@@ -115,6 +116,28 @@ test('cloneParamValue deep-clones nested arrays and objects without mutating cal
     assert.equal(cloneParamValue(null), null)
     assert.equal(cloneParamValue(5), 5)
     assert.equal(cloneParamValue('ok'), 'ok')
+})
+
+test('effect classification ignores inherited pass slots and input bindings', () => {
+    const inputs = { vol: 'inputTex3d' }
+    for (const passes of [
+        Object.setPrototypeOf(Array(1), [{ inputs }]),
+        [Object.create({ inputs })],
+    ]) {
+        const effect = { instance: { passes } }
+        assert.equal(needsInputTex3d(effect), false)
+        assert.equal(isStarterEffect(effect), true)
+    }
+})
+
+test('only declared surface parameters can take precedence', () => {
+    const globals = Object.assign(Object.create({ tex: { type: 'surface' } }), {
+        indirect: Object.create({ type: 'surface' }),
+        diffuse: { type: 'surface' },
+    })
+    assert.equal(getPrimarySurfaceParam({ globals }), 'diffuse')
+    globals.tex = { type: 'surface' }
+    assert.equal(getPrimarySurfaceParam({ globals }), 'tex')
 })
 
 test('isStarterEffect guards null effects, malformed passes, and null pass entries', () => {
@@ -709,6 +732,24 @@ function installTestCanvas(t) {
     globalThis.HTMLCanvasElement = Canvas
     return Canvas
 }
+
+test('a refused canvas swap preserves context recovery on the original canvas', async t => {
+    const Canvas = installTestCanvas(t)
+    const canvas = new Canvas()
+    const renderer = new CanvasRenderer({ canvas, width: 16, height: 16 })
+    renderer._onBackendLost = () => {}
+    canvas.parentNode = { replaceChild() { throw new Error('swap refused') } }
+    try {
+        assert.throws(() => renderer.resetCanvas(), /swap refused/)
+        assert.equal(renderer.canvas, canvas)
+        const event = new Event('webglcontextlost', { cancelable: true })
+        canvas.dispatchEvent(event)
+        assert.equal(event.defaultPrevented, true)
+    } finally {
+        canvas.parentNode = null
+        await renderer.dispose()
+    }
+})
 
 test('CanvasRenderer compiles at the replacement canvas size after a backend switch', async t => {
     const Canvas = installTestCanvas(t)
