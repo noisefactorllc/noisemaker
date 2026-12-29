@@ -162,6 +162,16 @@ test('host matching admits only Windows NVIDIA ANGLE D3D11 + hardware WebGPU for
     }
 })
 
+test('comparison rejects a channel delta beyond the RGBA byte range', () => {
+    const check = maxChannelDelta => evaluateParticleHeightmapComparison({
+        metrics: { changedChannels: 1, changedPixels: 1, maxChannelDelta },
+        strictMaxChannels: 1,
+        strictMaxDelta: 256,
+    })
+    assert.equal(check(255).ok, true)
+    assert.throws(() => check(256), /inconsistent diff metrics/)
+})
+
 test('comparison rejects impossible RGBA counts before applying thresholds', () => {
     for (const [changedChannels, changedPixels] of [[1, 2], [5, 1], [1.5, 1], [2, 1.5]]) {
         assert.throws(() => evaluateParticleHeightmapComparison({

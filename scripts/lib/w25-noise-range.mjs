@@ -123,6 +123,11 @@ export function decodeFloat16(bits) {
     return sign * Math.pow(2, exp - 15) * (1 + frac / 1024)
 }
 
+function roundToEven(value) {
+    const floor = Math.floor(value)
+    return value - floor === 0.5 && floor % 2 === 0 ? floor : Math.round(value)
+}
+
 /**
  * Encode a JS number into IEEE-754 binary16 (used in unit tests for round-trip checks).
  */
@@ -134,14 +139,14 @@ export function encodeFloat16(value) {
     if (!Number.isFinite(abs)) return sign | 0x7c00
     if (abs === 0) return sign
     if (abs < Math.pow(2, -14)) {
-        const frac = Math.round(abs / Math.pow(2, -24))
+        const frac = roundToEven(abs / Math.pow(2, -24))
         if (frac >= 0x0400) return sign | 0x0400
         return sign | frac
     }
     const exp = Math.floor(Math.log2(abs))
     if (exp > 15) return sign | 0x7c00
     const biased = exp + 15
-    const mantissa = Math.round((abs / Math.pow(2, exp) - 1) * 1024)
+    const mantissa = roundToEven((abs / Math.pow(2, exp) - 1) * 1024)
     if (mantissa === 1024) {
         return biased + 1 >= 31 ? (sign | 0x7c00) : (sign | ((biased + 1) << 10))
     }

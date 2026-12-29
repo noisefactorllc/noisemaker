@@ -110,6 +110,15 @@ test('noise templates reject missing substitutions and invalid binary16 inputs',
     }
 })
 
+test('encodeFloat16 rounds normal and subnormal ties to even', () => {
+    const midpoint = 1 + 2 ** -11
+    assert.equal(encodeFloat16(midpoint), 0x3c00)
+    assert.equal(encodeFloat16(midpoint + Number.EPSILON), 0x3c01)
+    assert.equal(encodeFloat16(1 + 3 * 2 ** -11), 0x3c02)
+    assert.equal(encodeFloat16(-(2 ** -25)), 0x8000)
+    assert.equal(encodeFloat16(3 * 2 ** -25), 0x0002)
+})
+
 test('noise bindings count calls, ignoring qualifiers, comments and quoted text', () => {
     const dsl = [
         'search synth',
