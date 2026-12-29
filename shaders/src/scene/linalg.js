@@ -1,4 +1,5 @@
 // Column-major linear algebra for scene transforms.
+const multiplyAScratch = new Float64Array(16)
 const multiplyScratch = new Float64Array(16)
 const inverseScratch = new Float64Array(32)
 const normalizeScratch = new Float64Array(3)
@@ -157,6 +158,7 @@ export const mat4 = {
     assertNumericBuffer(b, 16, 'mat4.multiply', 'b')
     const isArrA = Array.isArray(a)
     const isArrB = Array.isArray(b)
+    for (let i = 0; i < 16; i++) multiplyAScratch[i] = readAt(a, isArrA, i)
     for (let col = 0; col < 4; col++) {
       const b0 = readAt(b, isArrB, col * 4)
       const b1 = readAt(b, isArrB, col * 4 + 1)
@@ -164,10 +166,10 @@ export const mat4 = {
       const b3 = readAt(b, isArrB, col * 4 + 3)
       for (let row = 0; row < 4; row++) {
         multiplyScratch[col * 4 + row] =
-          readAt(a, isArrA, row) * b0 +
-          readAt(a, isArrA, 4 + row) * b1 +
-          readAt(a, isArrA, 8 + row) * b2 +
-          readAt(a, isArrA, 12 + row) * b3
+          multiplyAScratch[row] * b0 +
+          multiplyAScratch[4 + row] * b1 +
+          multiplyAScratch[8 + row] * b2 +
+          multiplyAScratch[12 + row] * b3
       }
     }
     for (let i = 0; i < 16; i++) out[i] = multiplyScratch[i]
@@ -184,11 +186,16 @@ export const mat4 = {
   invert(out, a) {
     if (!isNumericBuffer(a, 16) || !isNumericBuffer(out, 16)) return null
     const isArrayA = Array.isArray(a)
-    for (let i = 0; i < 16; i++) {
-      if ((isArrayA && !Object.hasOwn(a, i)) || typeof a[i] !== 'number' || !Number.isFinite(a[i])) return null
-    }
     const m = inverseScratch
-    for (let row = 0; row < 4; row++) for (let col = 0; col < 8; col++) m[row * 8 + col] = col < 4 ? a[col * 4 + row] : Number(col - 4 === row)
+    for (let i = 0; i < 16; i++) {
+      if (isArrayA && !Object.hasOwn(a, i)) return null
+      const v = a[i]
+      if (typeof v !== 'number' || !Number.isFinite(v)) return null
+      m[(i & 3) * 8 + (i >> 2)] = v
+    }
+    for (let row = 0; row < 4; row++) {
+      for (let col = 4; col < 8; col++) m[row * 8 + col] = Number(col - 4 === row)
+    }
     for (let col = 0; col < 4; col++) {
       let pivot = col
       for (let row = col + 1; row < 4; row++) if (Math.abs(m[row * 8 + col]) > Math.abs(m[pivot * 8 + col])) pivot = row
@@ -255,22 +262,30 @@ export const mat4 = {
         !Object.hasOwn(m, 0) || !Object.hasOwn(m, 1) || !Object.hasOwn(m, 2) ||
         !Object.hasOwn(m, 4) || !Object.hasOwn(m, 5) || !Object.hasOwn(m, 6) ||
         !Object.hasOwn(m, 8) || !Object.hasOwn(m, 9) || !Object.hasOwn(m, 10)
-      )) ||
-      typeof m[0] !== 'number' || typeof m[1] !== 'number' || typeof m[2] !== 'number' ||
-      typeof m[4] !== 'number' || typeof m[5] !== 'number' || typeof m[6] !== 'number' ||
-      typeof m[8] !== 'number' || typeof m[9] !== 'number' || typeof m[10] !== 'number'
+      ))
     ) {
       out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
       return out
     }
-    const sx = Math.hypot(m[0], m[1], m[2]), sy = Math.hypot(m[4], m[5], m[6]), sz = Math.hypot(m[8], m[9], m[10])
+    const m0 = m[0], m1 = m[1], m2 = m[2]
+    const m4 = m[4], m5 = m[5], m6 = m[6]
+    const m8 = m[8], m9 = m[9], m10 = m[10]
+    if (
+      typeof m0 !== 'number' || typeof m1 !== 'number' || typeof m2 !== 'number' ||
+      typeof m4 !== 'number' || typeof m5 !== 'number' || typeof m6 !== 'number' ||
+      typeof m8 !== 'number' || typeof m9 !== 'number' || typeof m10 !== 'number'
+    ) {
+      out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
+      return out
+    }
+    const sx = Math.hypot(m0, m1, m2), sy = Math.hypot(m4, m5, m6), sz = Math.hypot(m8, m9, m10)
     if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(sz) || (sx === 0 && sy === 0 && sz === 0)) {
       out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1
       return out
     }
-    let a = sx ? m[0] / sx : 0, b = sx ? m[1] / sx : 0, c = sx ? m[2] / sx : 0
-    let d = sy ? m[4] / sy : 0, e = sy ? m[5] / sy : 0, f = sy ? m[6] / sy : 0
-    let g = sz ? m[8] / sz : 0, h = sz ? m[9] / sz : 0, i = sz ? m[10] / sz : 0
+    let a = sx ? m0 / sx : 0, b = sx ? m1 / sx : 0, c = sx ? m2 / sx : 0
+    let d = sy ? m4 / sy : 0, e = sy ? m5 / sy : 0, f = sy ? m6 / sy : 0
+    let g = sz ? m8 / sz : 0, h = sz ? m9 / sz : 0, i = sz ? m10 / sz : 0
     const det = a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e)
     if (sx > 0 && sy > 0 && sz > 0 && Math.abs(det) > 1e-12) {
       if (det < 0) { a = -a; b = -b; c = -c }

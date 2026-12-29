@@ -46,13 +46,12 @@ function stream(seed, occurrence, name) {
   return (ordinal, lane) => randFrom(mix32(mix32(key ^ ordinal) ^ lane))
 }
 
-function generate(options, sample) {
-  const count = ownOption(options, 'count', 1)
+function generate(options, sample, validatedCount = undefined) {
+  const count = validatedCount !== undefined ? validatedCount : countOf(ownOption(options, 'count', 1))
   const seed = ownOption(options, 'seed', 0)
   const occurrence = ownOption(options, 'occurrence', 0)
   const appearanceSeed = ownOption(options, 'appearanceSeed', seed)
   const rotationSeed = ownOption(options, 'rotationSeed', seed)
-  countOf(count)
   if (!Number.isSafeInteger(occurrence) || occurrence < 0) throw new RangeError('Invalid scatter occurrence')
   const center = vector(ownOption(options, 'center') ?? ZERO)
   const scale = vector(ownOption(options, 'scale') ?? ONE)
@@ -98,7 +97,7 @@ function gridShape(count, extent) {
 function stratified(options, defaultJitter, clustered) {
   const extent = vector(ownOption(options, 'extent') ?? ONE, 0)
   const jitter = scalar(ownOption(options, 'jitter') ?? defaultJitter, 0, 1)
-  const count = countOf(ownOption(options, 'count') ?? 1)
+  const count = countOf(ownOption(options, 'count', 1))
   const groups = clustered ? countOf(ownOption(options, 'clusters') ?? 1, 1) : count
   const spread = clustered ? scalar(ownOption(options, 'spread') ?? 0.25, 0, 1) : 1
   const rawCells = ownOption(options, 'cells')
@@ -112,7 +111,7 @@ function stratified(options, defaultJitter, clustered) {
       return length * ((index + 0.5 + (draw(axis) - 0.5) * jitter * spread) / cells[axis] - 0.5)
     })
     return { position }
-  })
+  }, count)
 }
 
 export const scatterGrid = (options = {}) => stratified(options, 0, false)
@@ -127,12 +126,12 @@ export function scatterBox(options = {}) {
 // Closed curves omit the repeated endpoint. Jitter stays inside each
 // sample's half-step on either side of its arc-length coordinate.
 function curve(options, closed, sample) {
-  const count = countOf(ownOption(options, 'count') ?? 1)
+  const count = countOf(ownOption(options, 'count', 1))
   const jitter = scalar(ownOption(options, 'jitter') ?? 0, 0, 1)
   return generate(options, (i, draw) => {
     const t = count < 2 ? 0 : (i + (draw(0) - 0.5) * jitter) / (closed ? count : count - 1)
     return sample(t < 0 && closed ? t + 1 : Math.max(0, Math.min(1, t)), draw)
-  })
+  }, count)
 }
 
 function curvePhase(options) {
@@ -233,7 +232,7 @@ export const scatterSphere = (options = {}) => spherical(options, false)
 export const scatterShell = (options = {}) => spherical(options, true)
 
 export function scatterMeshSurface(options = {}) {
-  countOf(ownOption(options, 'count') ?? 1)
+  const count = countOf(ownOption(options, 'count', 1))
   const positions = ownOption(options, 'positions')
   if (!isVectorLike(positions) || positions.length % 9 !== 0) throw new RangeError('Expected de-indexed triangles')
   const scale = vector(ownOption(options, 'meshScale') ?? ONE)
@@ -264,7 +263,7 @@ export function scatterMeshSurface(options = {}) {
     const v = radius * draw(2)
     const position = a.map((p, i) => p + ab[i] * (radius - v) + ac[i] * v + normal[i] * offset)
     return { position, normal, tangent }
-  })
+  }, count)
 }
 
 // The compiler and the instancing planner share the same layout vocabulary.

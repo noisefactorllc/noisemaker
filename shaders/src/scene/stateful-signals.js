@@ -113,19 +113,22 @@ function evaluate(node, op, prev, dt) {
       return { high, value: bounded(node, next, min, max, true) }
     }
     case 'integrate': {
-      const min = ownOption(node, 'min') === undefined ? -Infinity : scalar(node, 'min')
-      const max = ownOption(node, 'max') === undefined ? Infinity : scalar(node, 'max')
+      const rawMin = ownOption(node, 'min')
+      const rawMax = ownOption(node, 'max')
+      const min = rawMin === undefined ? -Infinity : finite(rawMin, 'min')
+      const max = rawMax === undefined ? Infinity : finite(rawMax, 'max')
       const next = (prev?.value ?? scalar(node, 'initial', 0)) + dt * scalar(node, 'input')
       return { value: bounded(node, next, min, max, false) }
     }
     case 'select': {
       const values = ownOption(node, 'values')
       if (!Array.isArray(values) || !values.length) throw new TypeError('Expected signal values')
+      const candidates = new Array(values.length)
       for (let i = 0; i < values.length; i++) {
         if (!Object.hasOwn(values, i)) throw new TypeError('Missing signal candidate')
-        finite(values[i], 'candidate')
+        candidates[i] = finite(values[i], 'candidate')
       }
-      return { value: values[clamp(integer(node, 'index'), 0, values.length - 1)] }
+      return { value: candidates[clamp(integer(node, 'index'), 0, candidates.length - 1)] }
     }
     default:
       throw new TypeError('Unknown stateful signal operator')

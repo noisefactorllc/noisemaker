@@ -14,11 +14,11 @@ function isUnsafeKey(key) {
   return key === '__proto__' || key === 'constructor' || key === 'prototype'
 }
 
-function cloneSafeShallowObject(source) {
+function cloneSafeShallowObject(source, known = null) {
   const out = {}
-  for (const [k, v] of Object.entries(source)) {
+  for (const k of Object.keys(source)) {
     if (isUnsafeKey(k)) continue
-    out[k] = v
+    out[k] = known && Object.hasOwn(known, k) ? known[k] : source[k]
   }
   return out
 }
@@ -48,14 +48,17 @@ function cloneOwnArray(arr) {
   return Array.from({ length: arr.length }, (_, idx) => (Object.hasOwn(arr, idx) ? arr[idx] : undefined))
 }
 
-function isDenseVector3(v) {
-  if (!isVectorLike(v) || v.length !== 3) return false
+function snapshotDenseVector3(v) {
+  if (!isVectorLike(v) || v.length !== 3) return null
   const isArray = Array.isArray(v)
+  const out = [0, 0, 0]
   for (let i = 0; i < 3; i++) {
-    if (isArray && !Object.hasOwn(v, i)) return false
-    if (typeof v[i] !== 'number' || !Number.isFinite(v[i])) return false
+    if (isArray && !Object.hasOwn(v, i)) return null
+    const coord = v[i]
+    if (typeof coord !== 'number' || !Number.isFinite(coord)) return null
+    out[i] = coord
   }
-  return true
+  return out
 }
 
 /** A scene tree builds only the node types the stability registry lists. */
@@ -84,9 +87,9 @@ function programCameraFromIR(camera) {
     if (value !== undefined && value !== null) fields[to] = value
   }
   for (const [from, to] of [['position', 'pos'], ['target', 'target'], ['up', 'up']]) {
-    const v = ownProp(src, from)
-    if (isDenseVector3(v)) {
-      fields[to] = [v[0], v[1], v[2]]
+    const v = snapshotDenseVector3(ownProp(src, from))
+    if (v) {
+      fields[to] = v
     }
   }
   if (fields.pos.length === 3 && fields.target.length === 3 &&
@@ -172,12 +175,12 @@ export class SceneTree {
           clonedMaterials[k] = mat
           continue
         }
-        const safeMat = cloneSafeShallowObject(mat)
         const baseColor = ownProp(mat, 'baseColor')
         const uvScale = ownProp(mat, 'uvScale')
         const uvOffset = ownProp(mat, 'uvOffset')
         const pbr = ownProp(mat, 'pbr')
         const blend = ownProp(mat, 'blend')
+        const safeMat = cloneSafeShallowObject(mat, { baseColor, uvScale, uvOffset, pbr, blend })
         clonedMaterials[k] = {
           ...safeMat,
           ...(Array.isArray(baseColor) && { baseColor: cloneOwnArray(baseColor) }),
@@ -215,6 +218,8 @@ export class SceneTree {
     // Build scene nodes from flat IR node array
     const rawNodes = ownProp(ir, 'nodes')
     const irNodes = Array.isArray(rawNodes) ? rawNodes : []
+    const descs = new Array(irNodes.length)
+    const descTypes = new Array(irNodes.length)
     let nodes = []
     if (irNodes.length > 0) {
       // First pass: create all nodes
@@ -222,6 +227,7 @@ export class SceneTree {
         if (!Object.hasOwn(irNodes, i)) return null
         const desc = irNodes[i]
         if (!isPlainRecord(desc)) return null
+        descs[i] = desc
         const rawTransform = ownProp(desc, 'transform')
         const transform = isPlainRecord(rawTransform) ? rawTransform : {}
         const opts = {
@@ -232,6 +238,7 @@ export class SceneTree {
         }
 
         const descType = ownProp(desc, 'type')
+        descTypes[i] = descType
         assertNodeType(descType)
         if (descType === 'mesh') {
           const meshType = ownProp(desc, 'meshType')
@@ -281,9 +288,9 @@ export class SceneTree {
       })
 
       // Second pass: wire up parent-child using children arrays
-      for (let i = 0; i < irNodes.length; i++) {
-        if (!Object.hasOwn(irNodes, i) || !nodes[i]) continue
-        const children = ownProp(irNodes[i], 'children')
+      for (let i = 0; i < descs.length; i++) {
+        if (!descs[i] || !nodes[i]) continue
+        const children = ownProp(descs[i], 'children')
         if (!Array.isArray(children)) continue
         for (let c = 0; c < children.length; c++) {
           const childIdx = Object.hasOwn(children, c) ? children[c] : undefined
@@ -295,15 +302,15 @@ export class SceneTree {
       }
 
       // Third pass: attach root-level nodes (those with no parent after pass 2) to synthetic root
-      for (let i = 0; i < irNodes.length; i++) {
+      for (let i = 0; i < nodes.length; i++) {
         if (nodes[i] && nodes[i].parent === null) {
           tree.root.addChild(nodes[i])
         }
       }
 
       let hasContainer = false
-      for (let i = 0; i < irNodes.length; i++) {
-        if (Object.hasOwn(irNodes, i) && isInstanceContainer(ownProp(irNodes[i], 'type'))) {
+      for (let i = 0; i < descTypes.length; i++) {
+        if (descs[i] && isInstanceContainer(descTypes[i])) {
           hasContainer = true
           break
         }
@@ -317,7 +324,7 @@ export class SceneTree {
     // world-space values each view draws with.
     const parentOf = index => {
       if (index == null) return null
-      if (!Number.isInteger(index) || index < 0 || index >= nodes.length || !Object.hasOwn(irNodes, index) || ownProp(irNodes[index], 'type') !== 'group' || !nodes[index]) {
+      if (!Number.isInteger(index) || index < 0 || index >= nodes.length || !descs[index] || descTypes[index] !== 'group' || !nodes[index]) {
         throw new RangeError('A camera or light parent must name a group')
       }
       return nodes[index]
