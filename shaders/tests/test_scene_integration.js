@@ -10,6 +10,11 @@
  */
 
 import assert from 'node:assert'
+import { compile } from '../src/lang/index.js'
+import { analyzeSceneDependencies } from '../src/lang/validator.js'
+import { compileProgramCamera, compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
+import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
+import { SceneTree } from '../src/scene/tree.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compileGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
@@ -29,6 +34,69 @@ async function test(name, fn) {
         failed++
     }
 }
+
+await test('ordered scenes share the loaded mesh and inputs but own their tree and animation targets', () => {
+    const cc = 'midi(channel: 1, mode: cc, cc: 7)'
+    const producer = `scene(camera(fov: 45, pos: [time, 0, 5]),
+        mesh(mesh0, id: "shared", pos: [time, 0, ${cc}]).material(solid(color: [time, 0, 0]))).write(o1)`
+    const consumer = `scene(mesh(mesh0, id: "shared", pos: [0, time, ${cc}])
+        .material(surface(o1, tint: [0, time, 1]))).write(o0)`
+    const snapshot = Object.freeze({ meshId: 'mesh0', generation: 1, vertexCount: 3 })
+    const meshes = new Map([['mesh0', { snapshot }]])
+    const input = { midi: new MidiState() }
+
+    function build(ir, camera) {
+        const tree = SceneTree.fromIR(ir, meshes)
+        const bindings = collectBindings(tree, 10, camera)
+        const mesh = tree.getById('shared')
+        assert.strictEqual(mesh.meshParams, snapshot)
+        assert.strictEqual(mesh.materialId, 'mat_0')
+        const material = tree.materials.mat_0
+        assert.strictEqual(bindings.find(b => b.channel === 'baseColor').target, material)
+        assert.strictEqual(bindings.find(b => b.channel === 'position').target, mesh)
+        const update = phase => evaluateBindings(bindings, phase, input)
+        const values = () => [tree.camera.fov, [...mesh.position], [...material.baseColor], material.albedoSurface]
+        return { tree, mesh, material, update, values }
+    }
+    function pair() {
+        const compiled = compile(['search synth', consumer, producer, 'render(o0)'].join('\n'))
+        assert.deepStrictEqual(compiled.diagnostics.filter(d => d.severity === 'error'), [])
+        const { order, diagnostics } = analyzeSceneDependencies(compiled.plans)
+        assert.deepStrictEqual(diagnostics, [])
+        assert.deepStrictEqual(order, [1, 0])
+        // The program has one camera declaration. Its bound position belongs to
+        // the program even though the two trees have different initial cameras.
+        const camera = compileProgramCamera(compiled)
+        assert.deepStrictEqual(camera.bound, ['pos'])
+        return compileScenes(compiled, { order }).map(({ ir }) => build(ir, camera))
+    }
+    const [box, plane] = pair()
+    assert.notStrictEqual(box.tree.camera, plane.tree.camera)
+    assert.notStrictEqual(box.mesh, plane.mesh)
+    assert.notStrictEqual(box.material.baseColor, plane.material.baseColor)
+    const before = plane.values()
+    input.midi.handleMessage([0xB0, 7, 127])
+    box.update(0.25)
+    assert.deepStrictEqual(plane.values(), before)
+    plane.update(0.75)
+    assert.deepStrictEqual(box.mesh.position, [0.25, 0, 1])
+    assert.deepStrictEqual(plane.mesh.position, [0, 0.75, 1])
+    assert.strictEqual(plane.material.albedoSurface, 'o1')
+    for (const [line, scene, phase] of [[producer, box, 0.25], [consumer, plane, 0.75]]) {
+        const single = compile('search synth\n' + line)
+        const control = build(compileScene(single), compileProgramCamera(single))
+        control.update(phase)
+        assert.deepStrictEqual(scene.values(), control.values())
+    }
+    const [freshBox, freshPlane] = pair()
+    const fresh = [freshBox.values(), freshPlane.values()]
+    box.tree.camera.set({ fov: 35 })
+    box.update(0.5)
+    assert.deepStrictEqual(box.material.baseColor, [0.5, 0, 0])
+    assert.deepStrictEqual(plane.material.baseColor, [0, 0.75, 1])
+    assert.strictEqual(plane.tree.camera.fov, 60)
+    assert.deepStrictEqual([freshBox.values(), freshPlane.values()], fresh)
+})
 
 /** Let queued microtasks and timers drain. */
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
