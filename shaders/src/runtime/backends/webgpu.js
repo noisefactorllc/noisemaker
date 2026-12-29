@@ -899,12 +899,22 @@ export class WebGPUBackend extends Backend {
         if (!spec || typeof spec !== 'object') {
             throw new TypeError('createTexture3D requires a texture spec object')
         }
-        const { width, height, depth, format: requestedFormat, filter } = spec
+        const { width, height, depth, format: requestedFormat } = spec
         const format = this.resolveFormat(requestedFormat)
         // Include storage usage for compute shader write access. copyDst lets
         // the chain-handoff path target this texture without Dawn rejecting.
         const usage = this.resolveUsage(spec.usage || ['storage', 'sample', 'copySrc', 'copyDst'])
 
+        const record = {
+            width,
+            height,
+            depth,
+            format: requestedFormat,
+            gpuFormat: format,
+            usage,
+            is3D: true,
+            filter: spec.filter || 'linear'
+        }
         const texture = this.device.createTexture({
             size: {
                 width,
@@ -916,9 +926,9 @@ export class WebGPUBackend extends Backend {
             usage
         })
 
-        let view
+        record.handle = texture
         try {
-            view = texture.createView({ dimension: '3d' })
+            record.view = texture.createView({ dimension: '3d' })
         } catch (error) {
             try {
                 texture?.destroy?.()
@@ -929,18 +939,7 @@ export class WebGPUBackend extends Backend {
         }
 
         const previous = this.textures.get(id)
-        this.textures.set(id, {
-            handle: texture,
-            view,
-            width,
-            height,
-            depth,
-            format: requestedFormat,
-            gpuFormat: format,
-            usage,
-            is3D: true,
-            filter: filter || 'linear'
-        })
+        this.textures.set(id, record)
         if (previous) {
             previous.handle?.destroy?.()
             previous.displayP3?.staging?.destroy?.()
