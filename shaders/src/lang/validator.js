@@ -205,6 +205,147 @@ function callToSurface(node) {
     return toSurface(target)
 }
 
+// Share the vocabulary and source positions used by S015 and the multi-scene
+// dependency analysis. A scene's inputs live in its resolved argument tree.
+function visitSceneReads(node, visit) {
+    if (!node || typeof node !== 'object') return
+    if (Array.isArray(node)) {
+        for (const value of node) visitSceneReads(value, visit)
+        return
+    }
+    if (node.type === 'Call') {
+        let ref
+        if (node.name === 'surface' || node.name === 'environment' || node.name === 'volume') ref = node.args?.[0]
+        else if (node.name === 'deform') ref = node.kwargs?.heightMap
+        else if (node.name === 'scatter') ref = node.kwargs?.source
+        if (ref?.type === 'OutputRef' || ref?.type === 'VolRef' || ref?.type === 'XyzRef') {
+            visit(ref, ref.loc ?? node.loc)
+        }
+    }
+    for (const key of ['args', 'chain', 'elements']) visitSceneReads(node[key], visit)
+    for (const key of ['kwargs', 'properties']) {
+        if (node[key]) visitSceneReads(Object.values(node[key]), visit)
+    }
+}
+
+// Follow unsatisfied prerequisites until a plan repeats. A dependent waiting
+// on a cycle need not belong to it. Writer-order edges alone are acyclic.
+function sceneCycle(incoming, start) {
+    const path = new Map()
+    let index = start
+    while (!path.has(index)) {
+        const [before, read] = incoming[index].entries().next().value
+        path.set(index, { before, read })
+        index = before
+    }
+    while (!path.get(index).read) index = path.get(index).before
+    const { name, loc } = path.get(index).read
+    const position = diagnosticLocation(loc)
+    return {
+        code: 'S005',
+        severity: diagnostics.S005.severity,
+        message: `Scene dependency cycle at the read of ${name}`,
+        identifier: name,
+        ...(position && { location: { line: position.line, column: position.column ?? position.col } })
+    }
+}
+
+/**
+ * Schedule resolved, active chain plans by original index. The caller marks
+ * explicit history at the read site, never by the relative order of chains.
+ * Neither the plans used by the unparser nor the steps used as keys move.
+ */
+export function analyzeSceneDependencies(plans, isFeedback) {
+    const indices = plans.map((_, index) => index)
+    const connected = new Set(indices.filter(i => plans[i].chain?.some(step =>
+        step.op === '_scene.scene' && step.args?._skip !== true)))
+    if (connected.size < 2) return { order: indices, diagnostics: [] }
+
+    const incoming = plans.map(() => new Map())
+    const outgoing = plans.map(() => new Set())
+    function precede(before, after, read) {
+        if (read || !incoming[after].has(before)) incoming[after].set(before, read)
+        outgoing[before].add(after)
+    }
+
+    const surfaces = new Map()
+    function surface(name) {
+        if (!surfaces.has(name)) surfaces.set(name, { writers: [], reads: [] })
+        return surfaces.get(name)
+    }
+    for (const [index, plan] of plans.entries()) {
+        function write(ref) {
+            if (!ref?.name || ref.name === 'none') return
+            const { writers } = surface(ref.name)
+            if (writers.at(-1) === index) return
+            if (writers.length) precede(writers.at(-1), index)
+            writers.push(index)
+        }
+        for (const step of plan.chain ?? []) {
+            if (step.args?._skip === true) continue
+            const read = (ref, loc) => {
+                if (!ref.name || ref.name === 'none' || isFeedback?.(step, ref)) return
+                const { writers, reads } = surface(ref.name)
+                // Inline writes are already visible within their own chain.
+                if (writers.at(-1) === index) return
+                reads.push({ index, name: ref.name, loc, version: Math.max(0, writers.length - 1) })
+            }
+            if (step.op === '_scene.scene') {
+                visitSceneReads(step.args._ast, read)
+            } else if (step.op === '_write' || step.op === '_write3d') {
+                write(step.args.tex)
+                write(step.args.tex3d)
+                write(step.args.geo)
+            } else {
+                for (const [key, ref] of Object.entries(step.args ?? {})) {
+                    if (ref && ['output', 'vol', 'tex3d', 'geo', 'xyz', 'vel', 'rgba'].includes(ref.kind)) {
+                        read(ref, step.rawKwargs?.[key]?.loc ?? step.sourceCall?.loc ?? step.sourceLoc)
+                    }
+                }
+            }
+        }
+        write(plan.write)
+        write(plan.write3d?.tex3d)
+        write(plan.write3d?.geo)
+    }
+
+    for (const { writers, reads } of surfaces.values()) {
+        if (!writers.length) continue
+        for (const read of reads) {
+            // A forward reference selects the first producer. Otherwise keep
+            // the last preceding write visible until its reader has run.
+            precede(writers[read.version], read.index, read)
+            const next = writers[read.version + 1]
+            if (next !== undefined && next !== read.index) precede(read.index, next, read)
+        }
+    }
+
+    // Leave independent simulation components in program order, including
+    // their read-before-write loops. Only walk edges connected to scenes.
+    for (const index of connected) {
+        for (const before of incoming[index].keys()) connected.add(before)
+        for (const after of outgoing[index]) connected.add(after)
+    }
+    const pending = new Set(indices)
+    const order = []
+    while (pending.size) {
+        let next
+        for (const index of pending) {
+            if (!connected.has(index) || !incoming[index].size) {
+                next = index
+                break
+            }
+        }
+        if (next === undefined) {
+            return { order: [], diagnostics: [sceneCycle(incoming, pending.values().next().value)] }
+        }
+        pending.delete(next)
+        order.push(next)
+        for (const after of outgoing[next]) incoming[after].delete(next)
+    }
+    return { order, diagnostics: [] }
+}
+
 /**
  * Semantic validator producing a flattened chain with temporary surfaces
  * @param {object} ast
@@ -341,23 +482,16 @@ export function validate(ast, options = {}) {
             for (const name of writes(plan)) written.add(name)
         }
         const reported = new Set()
-        const visit = (node) => {
-            if (!node || typeof node !== 'object') return
-            if (Array.isArray(node)) { node.forEach(visit); return }
-            if (node.type === 'Call' && (node.name === 'surface' || node.name === 'environment' || node.name === 'volume' || node.name === 'deform' || node.name === 'scatter')) {
-                const ref = node.name === 'deform' ? node.kwargs?.heightMap : node.name === 'scatter' ? node.kwargs?.source : node.args?.[0]
-                const name = (ref?.type === 'OutputRef' || ref?.type === 'VolRef' || ref?.type === 'XyzRef') ? ref.name : null
-                if (name && !earlier.has(name) && written.has(name) && !state.has(name) && !reported.has(name)) {
-                    reported.add(name)
-                    pushDiag('S015', { ...ref, loc: ref.loc ?? node.loc },
-                        `scene() reads the previous frame of ${name}, because no chain before the scene writes it`)
-                }
+        const visit = (ref, loc) => {
+            const name = ref.name
+            if (name && !earlier.has(name) && written.has(name) && !state.has(name) && !reported.has(name)) {
+                reported.add(name)
+                pushDiag('S015', { ...ref, loc },
+                    `scene() reads the previous frame of ${name}, because no chain before the scene writes it`)
             }
-            for (const key of ['args', 'chain', 'elements']) visit(node[key])
-            for (const key of ['kwargs', 'properties']) if (node[key]) visit(Object.values(node[key]))
         }
         for (const plan of plans) {
-            for (const step of plan.chain ?? []) if (step.op === '_scene.scene') visit(step.args?._ast)
+            for (const step of plan.chain ?? []) if (step.op === '_scene.scene') visitSceneReads(step.args?._ast, visit)
             for (const name of writes(plan)) earlier.add(name)
         }
     }
@@ -2472,6 +2606,7 @@ export function validate(ast, options = {}) {
                         temp: idx,
                         builtin: true
                     }
+                    Object.defineProperty(step, 'sourceLoc', { value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
                     chain.push(step)
                     current = idx
@@ -2532,6 +2667,7 @@ export function validate(ast, options = {}) {
                         temp: idx,
                         builtin: true
                     }
+                    Object.defineProperty(step, 'sourceLoc', { value: original.loc })
                     if (original.leadingComments) { step.leadingComments = original.leadingComments }
                     chain.push(step)
                     current = idx
