@@ -205,15 +205,15 @@ function _lexesAsIdentifier(id) {
  * empty and extensible so the live namespace keys can be enumerated.
  */
 export const NAMESPACE_DESCRIPTIONS = new Proxy({}, {
-    get(target, key, receiver) {
+    get(_, key) {
         if (typeof key === 'string' && _namespaces.has(key)) {
             return _namespaces.get(key)
         }
-        return Reflect.get(target, key, receiver)
+        if (key === 'toString' || key === 'valueOf') return Object.prototype[key]
+        return undefined
     },
-    has(target, key) {
-        if (typeof key === 'string' && _namespaces.has(key)) return true
-        return Reflect.has(target, key)
+    has(_, key) {
+        return _namespaces.has(key)
     },
     ownKeys() {
         return [..._namespaces.keys()]

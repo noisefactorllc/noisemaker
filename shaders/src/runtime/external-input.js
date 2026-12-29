@@ -25,11 +25,20 @@ function formatErrorValue(value) {
 }
 
 function stopStreamTracks(stream) {
-    const tracks = typeof stream?.getTracks === 'function' ? stream.getTracks() : null
+    let tracks
+    try {
+        tracks = stream?.getTracks?.()
+    } catch {
+        return
+    }
     if (Array.isArray(tracks)) {
         for (let i = 0; i < tracks.length; i++) {
             if (!Object.hasOwn(tracks, i)) continue
-            tracks[i]?.stop?.()
+            try {
+                tracks[i]?.stop?.()
+            } catch {
+                // A failed track must not prevent the remaining tracks from stopping.
+            }
         }
     }
 }
@@ -1542,8 +1551,13 @@ export class AudioInputManager {
     _releaseResources() {
         // Stop update loop
         if (this._animationId !== null) {
-            cancelAnimationFrame(this._animationId)
+            const id = this._animationId
             this._animationId = null
+            try {
+                cancelAnimationFrame(id)
+            } catch {
+                // Continue releasing capture resources if the host has gone away.
+            }
         }
         this._syncToken++
 

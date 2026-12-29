@@ -122,11 +122,12 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
     }
     if (requested === DISPLAY_P3 && displaySupportsP3(env)) {
         const config = isRecord(configuration) ? configuration : null
-        if (!config) {
+        const usage = ownProp(config, 'usage') ?? RENDER_ATTACHMENT
+        if (!config || !Number.isInteger(usage) || usage < 0 || usage > 0xffffffff) {
             context.configure(configuration)
             return { colorOutput: SRGB, configuration }
         }
-        const wide = { ...config, format: P3_CANVAS_FORMAT, usage: (config.usage ?? RENDER_ATTACHMENT) | COPY_SRC }
+        const wide = { ...config, format: P3_CANVAS_FORMAT, usage: (usage | COPY_SRC) >>> 0 }
         const modes = toneMapping === 'extended' ? ['extended', 'standard'] : ['standard']
         for (const mode of modes) {
             const candidate = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode } }

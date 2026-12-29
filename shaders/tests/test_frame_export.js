@@ -944,6 +944,16 @@ test('GAP-780: FrameExportQueue ignores inherited prototype slots and onError op
     assert.equal(ownErrorCalls, 1)
 })
 
+test('a failed backendLost read leaves frame export cleanup retryable', () => {
+    const adapter = new FakeAdapter()
+    const queue = new FrameExportQueue(adapter)
+    queue.configure({ width: 4, height: 4 })
+    assert.throws(() => queue.close({ get backendLost() { throw new Error('lost getter') } }), /lost getter/)
+    queue.close()
+    queue.close()
+    assert.deepEqual(adapter.slots.map(slot => slot.destroys), [1, 1, 1])
+})
+
 test('GAP-795: FrameExportQueue.close requires own backendLost option property', () => {
     const run = (closeOpts) => {
         let destroyed = 0

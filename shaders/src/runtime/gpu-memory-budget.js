@@ -664,7 +664,7 @@ export function measurePipelineBytes(pipeline, options = {}) {
         if (handle && seenHandles.has(handle)) continue
         if (handle) seenHandles.add(handle)
 
-        const format = ownProp(record, 'format') || ownProp(record, 'gpuFormat') || 'rgba8'
+        const format = ownProp(record, 'format') ?? ownProp(record, 'gpuFormat') ?? 'rgba8'
         const rawWidth = ownProp(record, 'width')
         const rawHeight = ownProp(record, 'height')
         const rawDepth = ownProp(record, 'depth')

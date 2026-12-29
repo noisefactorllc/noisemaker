@@ -2208,6 +2208,39 @@ test('evaluateAudio guards non-finite and undefined band fields to 0 before mapp
     }
 })
 
+test('AudioInputManager releases remaining resources after host cleanup errors', () => {
+    const original = globalThis.cancelAnimationFrame
+    globalThis.cancelAnimationFrame = () => { throw new Error('cancel failed') }
+    try {
+        for (const failure of ['cancel', 'read', 'stop']) {
+            const manager = new AudioInputManager(null)
+            let stopped = 0, closed = 0
+            manager._enabled = true
+            if (failure === 'cancel') manager._animationId = 0
+            manager._stream = {
+                getTracks() {
+                    if (failure === 'read') throw new Error('stream unavailable')
+                    return [
+                        { stop() { if (failure === 'stop') throw new Error('stop failed') } },
+                        { stop() { stopped++ } }
+                    ]
+                }
+            }
+            manager._audioContext = { close() { closed++ } }
+            manager.disable()
+            manager.disable()
+            assertEqual(stopped, failure === 'read' ? 0 : 1)
+            assertEqual(closed, 1)
+            assertEqual(manager._enabled, false)
+            assertEqual(manager._stream, null)
+            assertEqual(manager._animationId, null)
+        }
+    } finally {
+        if (original === undefined) delete globalThis.cancelAnimationFrame
+        else globalThis.cancelAnimationFrame = original
+    }
+})
+
 test('AudioInputManager cancels a pending animation frame with ID zero once', () => {
     const original = globalThis.cancelAnimationFrame
     const cancelled = []

@@ -42,6 +42,17 @@ test('pipeline dimensions default only when absent and reject invalid supplied e
     assert.deepEqual([texture.width, texture.height, texture.depth, texture.bytes], [1, 1, 1, 1])
 })
 
+test('pipeline accounting rejects invalid formats instead of estimating RGBA8', () => {
+    const measure = record => measurePipelineBytes({ backend: { textures: new Map([['tex', record]]) } })
+    for (const field of ['format', 'gpuFormat']) {
+        for (const value of [NaN, 0, false, '']) {
+            assert.throws(() => measure({ [field]: value }), TypeError)
+        }
+    }
+    assert.equal(measure({ gpuFormat: 'r8' }).textures[0].bytes, 1)
+    assert.equal(measure({}).textures[0].bytes, 4)
+})
+
 test('pipeline accounting counts every cube face at every mip level once per handle', () => {
     const cube = { width: 4, height: 4, format: 'rgba16f', cube: true, handle: {} }
     const textures = new Map([['probe', cube], ['alias', cube]])

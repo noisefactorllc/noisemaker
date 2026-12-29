@@ -46,6 +46,16 @@ function webgpuContext({ knowsColorSpace = true, acceptsP3 = true, hasGetConfigu
     return context
 }
 
+test('WebGPU rejects invalid canvas usage before combining P3 flags', () => {
+    const options = { requested: DISPLAY_P3, env: display(true) }
+    for (const usage of [NaN, Infinity, -1, 1.5, 2 ** 32]) {
+        const context = webgpuContext()
+        const config = { format: 'bgra8unorm', usage }
+        assert.equal(configureWebGPUCanvas(context, config, options).colorOutput, SRGB)
+        assert.deepEqual(context.configures, [config])
+    }
+})
+
 test('extended presentation requires a float P3 canvas and verified extended tone mapping', () => {
     const base = { format: 'bgra8unorm' }
     const options = { requested: DISPLAY_P3, env: display(true), toneMapping: 'extended' }

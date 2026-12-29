@@ -80,6 +80,13 @@ test('Built-in namespaces are still readable through NAMESPACE_DESCRIPTIONS', ()
     assertEquals(NAMESPACE_DESCRIPTIONS.notARealNamespace, undefined, 'unknown key returns undefined')
 })
 
+test('namespace lookup and membership do not expose prototype keys', () => {
+    for (const key of ['constructor', '__proto__', 'hasOwnProperty']) {
+        assertEquals(NAMESPACE_DESCRIPTIONS[key], undefined, key)
+        assertEquals(key in NAMESPACE_DESCRIPTIONS, false, key)
+    }
+})
+
 test('Object.keys(NAMESPACE_DESCRIPTIONS) enumerates all built-ins', () => {
     const keys = Object.keys(NAMESPACE_DESCRIPTIONS).sort()
     const expected = ['abstract', 'classicNoisedeck', 'clouds', 'filter', 'filter3d', 'flows', 'fractals', 'io', 'materials', 'mixer', 'nano', 'points', 'render', 'retro', 'scenery', 'synth', 'synth3d', 'tiles', 'user', 'vj']
