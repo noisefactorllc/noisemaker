@@ -254,9 +254,10 @@ test('a reversed scene → filter → scene program publishes the filtered write
     assert.equal(pipeline._sceneSplit, null)
 })
 
-async function preparedCanvas(source = sceneSource) {
+async function preparedCanvas(source = sceneSource, setup) {
     const shaderOverrides = invertOverrides(compile(source))
     const graph = compileSceneSequenceGraph(source, { shaderOverrides })
+    setup?.(graph)
     const { pipeline, backend } = await pipelineFor(graph)
     const renderer = new CanvasRenderer({ width: 16, height: 16 })
     renderer._pipeline = pipeline
@@ -298,8 +299,8 @@ test('Canvas draws the staged trees through the filter with one clock tick and o
     assert.equal(renderer._sceneRenderPending, null)
 })
 
-async function preparedSceneRenderer(source) {
-    const canvas = await preparedCanvas(source)
+async function preparedSceneRenderer(source, setup) {
+    const canvas = await preparedCanvas(source, setup)
     const { renderer, pipeline, backend } = canvas
     const scenes = new SceneRenderer(backend, pipeline)
     renderer._sceneRenderer = scenes
@@ -360,6 +361,69 @@ test('every scene order samples the current filtered texture as the material buf
             assert.deepEqual(flow, ['producer', 'o1', 'invert', 'o2', 'material', 'o0', 'present'], source)
             if (previous) assert.notEqual(written.o2, previous.o2)
         }
+    }
+})
+
+test('Canvas passes frame-local history to the marked read only, including after an interrupted draw', async () => {
+    const source = sceneSource.replace('scene(mesh("plane")', 'scene(environment(o2), mesh("plane")')
+    for (const priorEnvironment of [true, false]) {
+        const { renderer, backend, pipeline, prepared } = await preparedSceneRenderer(source, graph => {
+            // Exercise the per-read IR independently of DSL admission.
+            const { ir } = graph.sceneDraws[1]
+            const prior = priorEnvironment ? ir.environment : ir.materials.mat_0
+            prior.previousFrame = true
+        })
+        const scenes = renderer.sceneRenderer
+        const render = scenes.render.bind(scenes)
+        const record = backend.executePass.bind(backend)
+        let previous, expired, material, environment, action, before, current
+        backend.copyTexture = src => { environment = backend.textures.get(src) }
+        backend.generateSceneSpecularMipmaps = () => {}
+        backend.executePass = (pass, state) => {
+            if (pass.id === 'scene_gbuf_pass' && pass.inputs.u_albedoTexture) {
+                material = state.surfaces[pass.inputs.u_albedoTexture.slice('global_'.length)]
+            }
+            record(pass, state)
+        }
+        scenes.render = async (...args) => {
+            const [tree, clock, target, tile, camera, lookup] = args
+            assert.equal(clock, prepared.clock)
+            assert.equal(target, SCENE_COLOR_TEXTURE)
+            assert.equal(tile, renderer._tileRegion)
+            assert.equal(typeof lookup, 'function')
+            assert.equal(camera, null)
+            assert.equal(expired?.('o2'), undefined)
+            assert.equal(backend.textures.get(lookup('o2')), before)
+            assert.equal(lookup('o1'), undefined)
+            if (tree === prepared.draws[0].tree) previous = lookup
+            else {
+                assert.equal(previous, lookup)
+                current = pipeline.getOutput('o2')
+                assert.notEqual(current, before)
+            }
+            await render(...args)
+            if (tree === prepared.draws[1].tree) {
+                assert.equal(environment, priorEnvironment ? before : current)
+                assert.equal(material, priorEnvironment ? current : before)
+                if (action === 'cancel') pipeline.cancelSceneSplit()
+                if (action === 'throw') throw new Error('interrupted history draw')
+            }
+        }
+        for (action of ['commit', 'cancel', 'throw', 'commit']) {
+            before = pipeline.getOutput('o2')
+            expired = previous
+            material = undefined
+            environment = undefined
+            current = undefined
+            const frame = renderer._renderPreparedScenes(prepared, 250, 0.25)
+            if (action === 'throw') await assert.rejects(frame, /interrupted history draw/)
+            else assert.equal(await frame, action === 'commit')
+            assert.ok(material && environment && current)
+            assert.equal(previous('o2'), undefined)
+            assert.equal(pipeline.getOutput('o2'), action === 'commit' ? current : before)
+            assert.equal(renderer._sceneRenderPending, null)
+        }
+        assert.equal(pipeline.frameIndex, 2)
     }
 })
 

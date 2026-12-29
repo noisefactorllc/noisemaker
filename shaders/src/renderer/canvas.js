@@ -1987,7 +1987,7 @@ export class CanvasRenderer {
         const previousClock = { ...clock }
         const restore = []
         const ownsFrame = () => this._sceneRenderPending === pending && current()
-        const drawScene = async draw => {
+        const drawScene = async (draw, previousSurface) => {
             const state = states[restore.length]
             if (!ownsFrame() || !matches(state, draw)) return false
             const { tree, bindings } = state
@@ -1999,7 +1999,7 @@ export class CanvasRenderer {
             }
             restore.push(this._keepScenePhase(tree, bindings))
             this._setScenePhase(normalizedTime, tree, bindings)
-            await renderer.render(tree, clock, SCENE_COLOR_TEXTURE, this._tileRegion)
+            await renderer.render(tree, clock, SCENE_COLOR_TEXTURE, this._tileRegion, null, previousSurface)
             return ownsFrame()
         }
 
