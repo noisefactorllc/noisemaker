@@ -3459,20 +3459,33 @@ ${MEDIA_DISPLAY_P3_GLSL}
             return this.packUniformsWithByteLayout(uniforms, byteEntries, minSize)
         }
 
-        const layoutArray = this.normalizePackedUniformLayout(layout)
         let maxSlot = 0
         const resolvedEntries = []
-        for (let idx = 0; idx < layoutArray.length; idx++) {
-            if (!Object.hasOwn(layoutArray, idx)) continue
-            const entry = layoutArray[idx]
-            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
-            if (!this._isValidPackedSlot(slot)) continue
-            maxSlot = Math.max(maxSlot, slot)
-            const components = Object.hasOwn(entry, 'components') ? entry.components : undefined
-            const compOff = this._packedComponentOffset(components)
-            if (compOff < 0) continue
-            const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
-            resolvedEntries.push({ slot, compOff, count: components.length, name })
+        if (Array.isArray(layout)) {
+            for (let idx = 0; idx < layout.length; idx++) {
+                if (!Object.hasOwn(layout, idx)) continue
+                const entry = layout[idx]
+                if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+                const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
+                if (!this._isValidPackedSlot(slot)) continue
+                maxSlot = Math.max(maxSlot, slot)
+                const components = Object.hasOwn(entry, 'components') ? entry.components : undefined
+                const compOff = this._packedComponentOffset(components)
+                if (compOff < 0) continue
+                const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
+                resolvedEntries.push({ slot, compOff, count: components.length, name })
+            }
+        } else if (layout && typeof layout === 'object') {
+            for (const [name, spec] of Object.entries(layout)) {
+                if (!spec || typeof spec !== 'object' || Array.isArray(spec)) continue
+                const slot = Object.hasOwn(spec, 'slot') ? spec.slot : undefined
+                if (!this._isValidPackedSlot(slot)) continue
+                maxSlot = Math.max(maxSlot, slot)
+                const components = Object.hasOwn(spec, 'components') ? spec.components : undefined
+                const compOff = this._packedComponentOffset(components)
+                if (compOff < 0) continue
+                resolvedEntries.push({ slot, compOff, count: components.length, name })
+            }
         }
 
         const bufferSize = Math.max(minSize, (maxSlot + 1) * 16)

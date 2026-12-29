@@ -203,7 +203,16 @@ export function sceneHistoryWriters(draws, passes) {
 // Whole-frame passes cannot supply the scene images between ordered draws.
 function requiresSceneSequence(graph) {
     const draws = ownProp(graph, 'sceneDraws')
-    return Array.isArray(draws) && draws.length > 1
+    if (!Array.isArray(draws)) return false
+    let ownCount = 0
+    for (let i = 0; i < draws.length; i++) {
+        if (!Object.hasOwn(draws, i)) continue
+        if (isPlainRecord(draws[i])) {
+            ownCount += 1
+            if (ownCount > 1) return true
+        }
+    }
+    return false
 }
 
 // A cube face uses a whole-frame render. It cannot refresh the surfaces

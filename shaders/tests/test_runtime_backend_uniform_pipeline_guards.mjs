@@ -142,6 +142,19 @@ test('WebGL2 and WebGPU packUniformsWithLayout guard sparse layout/vector holes 
         assert.equal(slotReads, 1)
         assert.equal(compReads, 1)
         assert.equal(nameReads, 1)
+
+        let entryReads = 0
+        const getterLayout = Object.defineProperty([], 0, {
+            enumerable: true,
+            configurable: true,
+            get() {
+                entryReads += 1
+                return entryReads === 1 ? { slot: 0, components: 'x', name: 'gain' } : undefined
+            },
+        })
+        const getterBytes = backend.packUniformsWithLayout({ gain: 2.0 }, getterLayout)
+        assert.equal(entryReads, 1)
+        assert.equal(new DataView(getterBytes.buffer, getterBytes.byteOffset, getterBytes.byteLength).getFloat32(0, true), 2.0)
     }
 })
 
@@ -250,5 +263,16 @@ test('pipeline sceneHistoryWriters and assertCubemapSupported ignore sparse hole
     const inheritedGraph = Object.create({ sceneDraws: [{}, {}] })
     assert.doesNotThrow(() => assertCubemapSupported(inheritedGraph))
     assert.doesNotThrow(() => assertCubemapSupported({ sceneDraws: { length: 2 } }))
+    Object.defineProperty(Array.prototype, '0', {
+        value: { ir: {} },
+        configurable: true,
+        writable: true,
+    })
+    try {
+        assert.doesNotThrow(() => assertCubemapSupported({ sceneDraws: sparseDraws }))
+    } finally {
+        if (prev0) Object.defineProperty(Array.prototype, '0', prev0)
+        else delete Array.prototype[0]
+    }
     assert.throws(() => assertCubemapSupported({ sceneDraws: [{}, {}] }), /multiple scenes/i)
 })
