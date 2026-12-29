@@ -58,6 +58,10 @@ test('color-output rejects Array options and Array WebGPU configurations', () =>
         'srgb'
     )
 
+    assert.equal(resolveColorOutput({
+        requested: 'display-p3', backend: 'webgpu', env, context: makeCtx(), configuration: arrayCfg,
+    }), 'srgb')
+
     const ctx3 = makeCtx()
     const arrayResolveOpts = Object.assign([], {
         requested: 'display-p3',

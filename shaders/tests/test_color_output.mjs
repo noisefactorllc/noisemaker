@@ -177,6 +177,35 @@ test('the resolved output is display-p3 only when it is requested and every chec
     assert.equal(resolveColorOutput({ requested: 'rec2020', backend: 'webgl2', env: display(true), gl: webgl2Context() }), SRGB, 'only display-p3 asks for wide gamut')
 })
 
+test('unreadable WebGPU configure methods fall back to sRGB', () => {
+    const context = { get configure() { throw new Error('context lost') } }
+    const options = { requested: DISPLAY_P3, env: display(true) }
+    assert.equal(configureWebGPUColorOutput(context, configuration), SRGB)
+    assert.deepEqual(configureWebGPUCanvas(context, configuration, options), { colorOutput: SRGB, configuration })
+    assert.equal(resolveColorOutput({ ...options, backend: 'webgpu', context, configuration }), SRGB)
+})
+
+test('WebGPU fallback reuses the configured method with the original receiver', () => {
+    for (const configure of [
+        ctx => configureWebGPUColorOutput(ctx, configuration),
+        ctx => configureWebGPUCanvas(ctx, configuration, { requested: DISPLAY_P3, env: display(true) }).colorOutput,
+    ]) {
+        let reads = 0
+        const calls = []
+        const context = {
+            get configure() {
+                reads++
+                return function (config) { calls.push([this, config.colorSpace]) }
+            },
+        }
+        assert.equal(configure(context), SRGB)
+        assert.equal(reads, 1)
+        assert.equal(calls.length, 2)
+        assert.ok(calls.every(([receiver]) => receiver === context))
+        assert.equal(calls[0][1], DISPLAY_P3)
+    }
+})
+
 test('color-output helpers fail closed to srgb on null options, primitive contexts, and invalid WebGPU contexts', () => {
     const p3Env = display(true)
 

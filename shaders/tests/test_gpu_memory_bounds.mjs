@@ -53,6 +53,16 @@ test('pipeline accounting rejects invalid formats instead of estimating RGBA8', 
     assert.equal(measure({}).textures[0].bytes, 4)
 })
 
+test('pipeline accounting distinguishes a zero handle from absent handles', () => {
+    for (const [handle, count] of [[0, 1], [null, 2], [undefined, 2]]) {
+        const texture = { width: 1, height: 1, format: 'r8', handle }
+        const textures = new Map([['target', texture], ['alias', texture]])
+        const measured = measurePipelineBytes({ backend: { textures } })
+        assert.equal(measured.liveHandles, count)
+        assert.equal(measured.totalBytes, count)
+    }
+})
+
 test('pipeline accounting counts every cube face at every mip level once per handle', () => {
     const cube = { width: 4, height: 4, format: 'rgba16f', cube: true, handle: {} }
     const textures = new Map([['probe', cube], ['alias', cube]])

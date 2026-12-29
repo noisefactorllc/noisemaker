@@ -282,7 +282,11 @@ export class SimulationClock {
     }
 
     _gridStep(t) {
-        return Math.floor(t * this._n + STEP_EPSILON)
+        const position = t * this._n
+        const nearest = Math.round(position)
+        // On large grids a stepTime round trip can lose more than STEP_EPSILON.
+        if (position < nearest && t === nearest / this._n) return nearest
+        return Math.floor(position + STEP_EPSILON)
     }
 
     _anchor(t) {

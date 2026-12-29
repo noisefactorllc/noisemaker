@@ -49,6 +49,15 @@ export function webgpuConfiguredColorSpace(context) {
     }
 }
 
+function canvasConfigure(context) {
+    try {
+        const configure = context?.configure
+        return typeof configure === 'function' ? configure.bind(context) : null
+    } catch {
+        return null
+    }
+}
+
 /**
  * Configure a WebGPU canvas for Display P3 with standard tone mapping, and
  * report the space in effect. When the read-back is not Display P3, the
@@ -59,14 +68,15 @@ export function webgpuConfiguredColorSpace(context) {
  * @returns {'srgb'|'display-p3'}
  */
 export function configureWebGPUColorOutput(context, configuration, fallback = { ...configuration, colorSpace: SRGB }) {
-    if (typeof context?.configure !== 'function') return SRGB
+    const configure = canvasConfigure(context)
+    if (!configure || !isRecord(configuration)) return SRGB
     try {
-        context.configure({ ...configuration, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } })
+        configure({ ...configuration, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } })
         if (webgpuConfiguredColorSpace(context) === DISPLAY_P3) return DISPLAY_P3
     } catch {
         // A browser that refuses the space falls back like one that drops it.
     }
-    context.configure(fallback)
+    configure(fallback)
     return SRGB
 }
 
@@ -117,14 +127,15 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
     const rawEnv = ownProp(opts, 'env')
     const env = rawEnv === undefined ? globalThis : rawEnv
     const toneMapping = ownProp(opts, 'toneMapping')
-    if (typeof context?.configure !== 'function') {
+    const configure = canvasConfigure(context)
+    if (!configure) {
         return { colorOutput: SRGB, configuration }
     }
     if (requested === DISPLAY_P3 && displaySupportsP3(env)) {
         const config = isRecord(configuration) ? configuration : null
         const usage = ownProp(config, 'usage') ?? RENDER_ATTACHMENT
         if (!config || !Number.isInteger(usage) || usage < 0 || usage > 0xffffffff) {
-            context.configure(configuration)
+            configure(configuration)
             return { colorOutput: SRGB, configuration }
         }
         const wide = { ...config, format: P3_CANVAS_FORMAT, usage: (usage | COPY_SRC) >>> 0 }
@@ -132,7 +143,7 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
         for (const mode of modes) {
             const candidate = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode } }
             try {
-                context.configure(candidate)
+                configure(candidate)
                 // WebIDL silently ignores unsupported dictionary members.
                 const actual = context.getConfiguration?.()
                 if (actual?.colorSpace === DISPLAY_P3 && actual.format === P3_CANVAS_FORMAT &&
@@ -144,7 +155,7 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
             }
         }
     }
-    context.configure(configuration)
+    configure(configuration)
     return { colorOutput: SRGB, configuration }
 }
 

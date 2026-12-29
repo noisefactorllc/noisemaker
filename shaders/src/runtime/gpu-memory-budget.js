@@ -661,8 +661,10 @@ export function measurePipelineBytes(pipeline, options = {}) {
     for (const [id, record] of entriesFn.call(texturesMap)) {
         if (!record || typeof record !== 'object' || Array.isArray(record)) continue
         const handle = ownProp(record, 'handle')
-        if (handle && seenHandles.has(handle)) continue
-        if (handle) seenHandles.add(handle)
+        if (handle != null) {
+            if (seenHandles.has(handle)) continue
+            seenHandles.add(handle)
+        }
 
         const format = ownProp(record, 'format') ?? ownProp(record, 'gpuFormat') ?? 'rgba8'
         const rawWidth = ownProp(record, 'width')

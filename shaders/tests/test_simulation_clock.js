@@ -290,6 +290,16 @@ test('the deltaTime of a render is the loop time since the previous render, with
     assert.ok(Math.abs(next.deltaTime - 1 / 600) < 1e-12, String(next.deltaTime))
 })
 
+test('large grid steps round trip without stalling queued steps', () => {
+    const n = 100 * 2 ** 32
+    const g = 29 * 2 ** 32
+    const clock = new SimulationClock(n / 60)
+    const t = clock.stepTime(g)
+    assert.deepEqual(clock.advance(t).steps, [g])
+    assert.equal(clock.nextStepTime(t), clock.stepTime(g + 1))
+    assert.equal(clock.nextStepTime(t - 0.25 / n), t)
+})
+
 test('nextStepTime() gives the loop time of the grid step after the time it is given', () => {
     const clock = new SimulationClock(7.25)
     assert.equal(clock.nextStepTime(0.5), (Math.floor(0.5 * 435 + 1e-6) + 1) / 435)
