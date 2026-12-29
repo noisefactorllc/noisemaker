@@ -143,8 +143,12 @@ function isAutomationControlled(value, seen = new Set()) {
     return type === 'Oscillator' || type === 'Midi' || type === 'Audio'
 }
 
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function ownProp(obj, key) {
-    return Object.hasOwn(obj, key) ? obj[key] : undefined
+    return obj && typeof obj === 'object' && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
 function isLocaleCode(value) {
@@ -248,12 +252,14 @@ export function sanitizeEnumName(name) {
  * @returns {string|null}
  */
 export function getPrimarySurfaceParam(effect) {
-    const globals = effect?.instance?.globals ?? effect?.globals
-    if (!globals) return null
+    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
+    const instanceGlobals = isRecord(instance) ? ownProp(instance, 'globals') : undefined
+    const globals = instanceGlobals ?? (isRecord(effect) ? ownProp(effect, 'globals') : undefined)
+    if (!isRecord(globals)) return null
     const tex = ownProp(globals, 'tex')
-    if (tex && ownProp(tex, 'type') === 'surface') return 'tex'
+    if (isRecord(tex) && ownProp(tex, 'type') === 'surface') return 'tex'
     for (const [key, spec] of Object.entries(globals)) {
-        if (spec && ownProp(spec, 'type') === 'surface') return key
+        if (isRecord(spec) && ownProp(spec, 'type') === 'surface') return key
     }
     return null
 }
@@ -271,8 +277,8 @@ function hasPassInput(passes, matches) {
     if (!Array.isArray(passes)) return false
     for (let i = 0; i < passes.length; i++) {
         const pass = ownProp(passes, i)
-        const inputs = pass && ownProp(pass, 'inputs')
-        if (inputs && typeof inputs === 'object' && Object.values(inputs).some(matches)) return true
+        const inputs = isRecord(pass) ? ownProp(pass, 'inputs') : undefined
+        if (isRecord(inputs) && Object.values(inputs).some(matches)) return true
     }
     return false
 }
@@ -317,8 +323,11 @@ export function is3dProcessor(effect) {
 export function hasExplicitTexParam(effect) {
     const key = getPrimarySurfaceParam(effect)
     if (!key) return false
-    const globals = effect?.instance?.globals ?? effect?.globals
-    return globals[key]?.default !== 'inputTex'
+    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
+    const instanceGlobals = isRecord(instance) ? ownProp(instance, 'globals') : undefined
+    const globals = instanceGlobals ?? (isRecord(effect) ? ownProp(effect, 'globals') : undefined)
+    const spec = isRecord(globals) ? ownProp(globals, key) : undefined
+    return ownProp(spec, 'default') !== 'inputTex'
 }
 
 /**
@@ -327,18 +336,20 @@ export function hasExplicitTexParam(effect) {
  * @returns {{volParam: string|null, geoParam: string|null}} Parameter names or null
  */
 export function getVolGeoParams(effect) {
-    const globals = effect?.instance?.globals
-    if (!globals || typeof globals !== 'object') {
+    const instance = isRecord(effect) ? ownProp(effect, 'instance') : undefined
+    const globals = isRecord(instance) ? ownProp(instance, 'globals') : undefined
+    if (!isRecord(globals)) {
         return { volParam: null, geoParam: null }
     }
     let volParam = null
     let geoParam = null
     for (const [key, spec] of Object.entries(globals)) {
-        if (!spec || typeof spec !== 'object') continue
-        if (spec.type === 'volume' && !volParam) {
+        if (!isRecord(spec)) continue
+        const specType = ownProp(spec, 'type')
+        if (specType === 'volume' && !volParam) {
             volParam = key
         }
-        if (spec.type === 'geometry' && !geoParam) {
+        if (specType === 'geometry' && !geoParam) {
             geoParam = key
         }
     }

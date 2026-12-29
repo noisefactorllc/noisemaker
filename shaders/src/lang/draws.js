@@ -173,7 +173,7 @@ export function randFrom(u, min = 0, max = 1) {
 /** pick: the index of the chosen item. */
 export function pickIndex(u, length) {
     assertUint32(u, 'draw')
-    if (!Number.isInteger(length) || length < 1) {
+    if (!Number.isSafeInteger(length) || length < 1) {
         throw new RangeError('pick needs at least one value')
     }
     return u % length

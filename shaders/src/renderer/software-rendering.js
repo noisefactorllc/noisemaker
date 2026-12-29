@@ -81,14 +81,22 @@ function rendererName(gl) {
     if (!gl || typeof gl.getParameter !== 'function') return null
     try {
         const info = typeof gl.getExtension === 'function' ? gl.getExtension('WEBGL_debug_renderer_info') : null
-        return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? null
+        const param = info && typeof info === 'object' && typeof info.UNMASKED_RENDERER_WEBGL === 'number'
+            ? info.UNMASKED_RENDERER_WEBGL
+            : gl.RENDERER
+        return gl.getParameter(param) ?? null
     } catch {
         return null
     }
 }
 
 function probeContext(createCanvas, contextAttributes) {
-    const canvas = createCanvas()
+    let canvas
+    try {
+        canvas = createCanvas()
+    } catch {
+        return null
+    }
     if (!canvas || typeof canvas.getContext !== 'function') return null
     try {
         return contextAttributes

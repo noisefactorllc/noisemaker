@@ -1818,7 +1818,7 @@ export function parse(tokens, options = {}) {
         if (nameToken.lexeme === 'osc') {
             const oscKwargs = new Set(['type', 'min', 'max', 'speed', 'offset', 'seed'])
             const hasTypeKwarg = kwargs && Object.hasOwn(kwargs, 'type')
-            const first = args[0]
+            const first = args.length > 0 ? args[0] : undefined
             const firstArgIsOscKind = first?.type === 'Member' && (first.path[0] === 'oscKind' || first.path[0] === 'oscType') ||
                 first?.type === 'Ident' && Object.hasOwn(stdEnums.oscKind, first.name)
             const isBareOsc = args.length === 0 && (!kwargs || Object.keys(kwargs).length === 0)

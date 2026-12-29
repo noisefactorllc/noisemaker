@@ -104,12 +104,22 @@ export async function mergeIntoEnums(source, mergeEnumsFn) {
     throw new TypeError('mergeIntoEnums: mergeEnumsFn must be a function')
   }
   if (mergeEnumsFn) {
-      mergeEnumsFn(mutableEnums, source)
-  } else {
-      // Use deep merge to properly handle nested namespace paths
-      deepMerge(mutableEnums, source)
+      const staged = deepClone(mutableEnums)
+      mergeEnumsFn(staged, source)
+      const nextFrozen = deepFreezeEnumTree(cloneEnumTree(staged, mergeEnumsFn))
+      for (const key of Object.keys(mutableEnums)) {
+          if (!Object.hasOwn(staged, key)) delete mutableEnums[key]
+      }
+      for (const key of Object.keys(staged)) {
+          if (!isUnsafeKey(key)) mutableEnums[key] = staged[key]
+      }
+      frozenEnums = nextFrozen
+      if (activeStore) activeStore.frozen = frozenEnums
+      return frozenEnums
   }
-  rebuildFrozenEnums(mergeEnumsFn)
+  // Use deep merge to properly handle nested namespace paths
+  deepMerge(mutableEnums, source)
+  rebuildFrozenEnums()
   return frozenEnums
 }
 

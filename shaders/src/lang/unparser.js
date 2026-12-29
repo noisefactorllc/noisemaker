@@ -73,20 +73,25 @@ function formatOscillator(osc) {
     const parts = [`type: ${typeName}`]
 
     // Only include non-default values
-    if (osc.min !== 0) {
-        parts.push(`min: ${formatNumberText(osc.min)}`)
+    const ownMin = ownProp(osc, 'min')
+    if (ownMin !== undefined && ownMin !== 0) {
+        parts.push(`min: ${formatNumberText(ownMin)}`)
     }
-    if (osc.max !== 1) {
-        parts.push(`max: ${formatNumberText(osc.max)}`)
+    const ownMax = ownProp(osc, 'max')
+    if (ownMax !== undefined && ownMax !== 1) {
+        parts.push(`max: ${formatNumberText(ownMax)}`)
     }
-    if (osc.speed !== 1) {
-        parts.push(`speed: ${formatNumberText(osc.speed)}`)
+    const ownSpeed = ownProp(osc, 'speed')
+    if (ownSpeed !== undefined && ownSpeed !== 1) {
+        parts.push(`speed: ${formatNumberText(ownSpeed)}`)
     }
-    if (osc.offset !== 0) {
-        parts.push(`offset: ${formatNumberText(osc.offset)}`)
+    const ownOffset = ownProp(osc, 'offset')
+    if (ownOffset !== undefined && ownOffset !== 0) {
+        parts.push(`offset: ${formatNumberText(ownOffset)}`)
     }
-    if (osc.seed !== 1 && (ownOscType === 5 || ownOscType === 6)) {  // Only the noise kinds read the seed
-        parts.push(`seed: ${formatNumberText(osc.seed)}`)
+    const ownSeed = ownProp(osc, 'seed')
+    if (ownSeed !== undefined && ownSeed !== 1 && (ownOscType === 5 || ownOscType === 6)) {  // Only the noise kinds read the seed
+        parts.push(`seed: ${formatNumberText(ownSeed)}`)
     }
 
     return `osc(${parts.join(', ')})`
@@ -547,14 +552,26 @@ function extendedColorLiteral(arr, preserveVector = false) {
     return `vec${arr.length}(${Array.from(arr, formatLosslessNumber).join(', ')})`
 }
 
+function isNumericTypedArray(value) {
+    return ArrayBuffer.isView(value)
+        && !(value instanceof DataView)
+        && !(value instanceof BigInt64Array)
+        && !(value instanceof BigUint64Array)
+        && !value.buffer?.detached
+}
+
+function ownArrayEntries(arr) {
+    return Array.from({ length: arr.length }, (_, i) => (Object.hasOwn(arr, i) ? arr[i] : undefined))
+}
+
 function formatColorLiteral(components) {
     const hex = (v) => {
         const n = typeof v === 'number' && Number.isFinite(v) ? v : 0
         return Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')
     }
-    const arr = Array.isArray(components) || (ArrayBuffer.isView(components) && !(components instanceof DataView))
-        ? components
-        : []
+    const arr = Array.isArray(components)
+        ? ownArrayEntries(components)
+        : (isNumericTypedArray(components) ? Array.from(components) : [])
     const extended = extendedColorLiteral(arr)
     if (extended) return extended
     const r = arr[0] ?? 0
@@ -577,29 +594,37 @@ function formatMidi(midi) {
     const parts = ownZone !== undefined
         ? [`zone: ${ownZone === 0 ? 'lower' : 'upper'}`]
         : [`channel: ${ownChannel}`]
-    if (midi.members !== undefined) parts.push(`members: ${midi.members}`)
+    const ownMembers = ownProp(midi, 'members')
+    if (ownMembers !== undefined) parts.push(`members: ${ownMembers}`)
 
     // Only include non-default values
-    const modeName = indexedName(midiModeNames, midi.mode, 'velocity')
+    const modeName = indexedName(midiModeNames, ownProp(midi, 'mode'), 'velocity')
     if (modeName !== 'velocity') {
         parts.push(`mode: ${modeName}`)
     }
-    if (midi.cc !== undefined) parts.push(`cc: ${midi.cc}`)
-    if (midi.nrpn !== undefined) parts.push(`nrpn: ${midi.nrpn}`)
-    if (midi.min !== 0) {
-        parts.push(`min: ${formatNumberText(midi.min)}`)
+    const ownCc = ownProp(midi, 'cc')
+    if (ownCc !== undefined) parts.push(`cc: ${ownCc}`)
+    const ownNrpn = ownProp(midi, 'nrpn')
+    if (ownNrpn !== undefined) parts.push(`nrpn: ${ownNrpn}`)
+    const ownMin = ownProp(midi, 'min')
+    if (ownMin !== undefined && ownMin !== 0) {
+        parts.push(`min: ${formatNumberText(ownMin)}`)
     }
-    if (midi.max !== 1) {
-        parts.push(`max: ${formatNumberText(midi.max)}`)
+    const ownMax = ownProp(midi, 'max')
+    if (ownMax !== undefined && ownMax !== 1) {
+        parts.push(`max: ${formatNumberText(ownMax)}`)
     }
-    if (midi.sensitivity !== 1) {
-        parts.push(`sensitivity: ${formatNumberText(midi.sensitivity)}`)
+    const ownSensitivity = ownProp(midi, 'sensitivity')
+    if (ownSensitivity !== undefined && ownSensitivity !== 1) {
+        parts.push(`sensitivity: ${formatNumberText(ownSensitivity)}`)
     }
-    if (typeof midi.name === 'string' && midi.name.length > 0) {
-        parts.push(`name: ${JSON.stringify(midi.name)}`)
+    const ownName = ownProp(midi, 'name')
+    if (typeof ownName === 'string' && ownName.length > 0) {
+        parts.push(`name: ${JSON.stringify(ownName)}`)
     }
-    if (typeof midi.id === 'string' && midi.id.length > 0) {
-        parts.push(`id: ${JSON.stringify(midi.id)}`)
+    const ownId = ownProp(midi, 'id')
+    if (typeof ownId === 'string' && ownId.length > 0) {
+        parts.push(`id: ${JSON.stringify(ownId)}`)
     }
 
     return `midi(${parts.join(', ')})`
@@ -622,20 +647,24 @@ function formatAudio(audio) {
     const parts = [`band: ${bandName}`]
 
     // Only include non-default values
-    if (audio.min !== 0) {
-        parts.push(`min: ${formatNumberText(audio.min)}`)
+    const ownMin = ownProp(audio, 'min')
+    if (ownMin !== undefined && ownMin !== 0) {
+        parts.push(`min: ${formatNumberText(ownMin)}`)
     }
-    if (audio.max !== 1) {
-        parts.push(`max: ${formatNumberText(audio.max)}`)
+    const ownMax = ownProp(audio, 'max')
+    if (ownMax !== undefined && ownMax !== 1) {
+        parts.push(`max: ${formatNumberText(ownMax)}`)
     }
-    if (Number.isInteger(audio.channel) && audio.channel >= 1) {
-        parts.push(`channel: ${audio.channel}`)
+    if (Number.isInteger(channel) && channel >= 1) {
+        parts.push(`channel: ${channel}`)
     }
-    if (typeof audio.name === 'string' && audio.name.length > 0) {
-        parts.push(`name: ${JSON.stringify(audio.name)}`)
+    const ownName = ownProp(audio, 'name')
+    if (typeof ownName === 'string' && ownName.length > 0) {
+        parts.push(`name: ${JSON.stringify(ownName)}`)
     }
-    if (typeof audio.id === 'string' && audio.id.length > 0) {
-        parts.push(`id: ${JSON.stringify(audio.id)}`)
+    const ownId = ownProp(audio, 'id')
+    if (typeof ownId === 'string' && ownId.length > 0) {
+        parts.push(`id: ${JSON.stringify(ownId)}`)
     }
 
     return `audio(${parts.join(', ')})`
@@ -727,7 +756,7 @@ function formatStringLiteral(value) {
 function formatValue(value, spec, options = {}, sourceForm) {
     const safeOptions = typeof options === 'function'
         ? { customFormatter: options } // Legacy: 3rd arg was customFormatter
-        : (options && typeof options === 'object' ? options : {})
+        : (options && typeof options === 'object' && !Array.isArray(options) ? options : {})
     // Temporary surfaces represent nested effect chains, not named surfaces.
     const formatTemp = ownProp(safeOptions, 'formatTemp')
     if (value?.kind === 'temp' && formatTemp) {
@@ -750,14 +779,24 @@ function formatValue(value, spec, options = {}, sourceForm) {
     }
 
     if (value instanceof DataView) throw new TypeError('unparse: DataView is not a numeric vector')
+    if (value instanceof BigInt64Array || value instanceof BigUint64Array) {
+        throw new TypeError('unparse: BigInt typed array is not a numeric vector')
+    }
+    if (ArrayBuffer.isView(value) && value.buffer?.detached) {
+        throw new TypeError('unparse: detached typed array buffer')
+    }
+
+    const denseVector = Array.isArray(value)
+        ? ownArrayEntries(value)
+        : (isNumericTypedArray(value) ? Array.from(value) : null)
 
     const isLosslessVector = spec?.type === 'vec4'
         && spec?.ui?.format === 'vector'
-        && (Array.isArray(value) || ArrayBuffer.isView(value))
-        && value.length === 4
-        && Array.from(value).every(Number.isFinite)
+        && denseVector !== null
+        && denseVector.length === 4
+        && denseVector.every(Number.isFinite)
     if (isLosslessVector) {
-        return `[${Array.from(value).map(formatLosslessNumber).join(', ')}]`
+        return `[${denseVector.map(formatLosslessNumber).join(', ')}]`
     }
 
     // Round-trip array literal source form: when the validator tagged an
@@ -766,9 +805,8 @@ function formatValue(value, spec, options = {}, sourceForm) {
     // invisible to every program written before the array-literal
     // feature. The `vecN(...)` and hex-color paths below are not
     // touched.
-    if (sourceForm === 'array' && (Array.isArray(value) || ArrayBuffer.isView(value))) {
-        const arr = Array.isArray(value) ? value : Array.from(value)
-        return `[${arr.map(v => formatValue(v, null, safeOptions)).join(', ')}]`
+    if (sourceForm === 'array' && denseVector !== null) {
+        return `[${denseVector.map(v => formatValue(v, null, safeOptions)).join(', ')}]`
     }
 
     // Handle variable reference marker - output just the variable name
@@ -921,14 +959,12 @@ function formatValue(value, spec, options = {}, sourceForm) {
     }
 
     // Handle both regular arrays and typed arrays (Float32Array, etc.)
-    const isArrayLike = Array.isArray(value) || ArrayBuffer.isView(value)
-    if (isArrayLike) {
-        // Convert typed arrays to regular arrays for processing
-        const arr = Array.isArray(value) ? value : Array.from(value)
+    if (denseVector !== null) {
+        const arr = denseVector
 
         // Handle vec2 explicitly if spec says so
         if (type === 'vec2' && arr.length === 2 && arr.every(v => typeof v === 'number')) {
-            return `vec2(${arr.map(v => formatValue(v, null, options)).join(', ')})`
+            return `vec2(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
         }
 
         // Check if this is a color param (should format as hex regardless of vec3/vec4 type)
@@ -939,7 +975,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
                 return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
             }
             if (arr.every(Number.isFinite)) {
-                return `vec4(${arr.map(v => formatValue(v, null, options)).join(', ')})`
+                return `vec4(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
             }
             return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}${toHex(arr[3])}`
         }
@@ -950,7 +986,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
             if (isColorControl) {
                 return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
             }
-            return `vec3(${arr.map(v => formatValue(v, null, options)).join(', ')})`
+            return `vec3(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
         }
 
         // Handle vec4 explicitly if spec says so: 8-digit hex in [0, 1], lossless vec4(...) outside [0, 1]
@@ -961,14 +997,14 @@ function formatValue(value, spec, options = {}, sourceForm) {
         // Infer type from array length for numeric arrays
         if (arr.every(v => typeof v === 'number')) {
             if (arr.length === 2) {
-                return `vec2(${arr.map(v => formatValue(v, null, options)).join(', ')})`
+                return `vec2(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
             }
             if (arr.length === 3) {
                 // If it's a color control, format as hex (6-digit, no alpha)
                 if (isColorControl) {
                     return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
                 }
-                return `vec3(${arr.map(v => formatValue(v, null, options)).join(', ')})`
+                return `vec3(${arr.map(v => formatValue(v, null, safeOptions)).join(', ')})`
             }
             if (arr.length === 4) {
                 return formatVec4()
@@ -979,7 +1015,7 @@ function formatValue(value, spec, options = {}, sourceForm) {
         if (isColorControl && arr.length >= 3) {
             return `#${toHex(arr[0])}${toHex(arr[1])}${toHex(arr[2])}`
         }
-        return `vec3(${arr.slice(0, 3).map(v => formatValue(v, null, options)).join(', ')})`
+        return `vec3(${arr.slice(0, 3).map(v => formatValue(v, null, safeOptions)).join(', ')})`
     }
 
     if (typeof value === 'object') {
@@ -1286,7 +1322,7 @@ function unparseCall(call, options = {}) {
  */
 function unparseChain(chain, options = {}) {
     if (!Array.isArray(chain)) return ''
-    const parts = chain.map((call, idx) => {
+    const parts = denseArray(chain).map((call, idx) => {
         const rendered = unparseCall(call, { ...options, indent: idx === 0 ? 0 : 2 })
         const nsObj = ownProp(call, 'namespace')
         const ns = ownProp(nsObj, 'fromOverride') ? (ownProp(nsObj, 'resolved') || ownProp(nsObj, 'name')) : null
@@ -1354,7 +1390,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             const fn = ownProp(expr, 'fn')
             const args = ownProp(expr, 'args')
             const kwargs = ownProp(expr, 'kwargs')
-            const entries = (Array.isArray(args) ? args : []).map(node => ({
+            const entries = denseArray(args).map(node => ({
                 node, text: formatLetExpr(node, options, fn === 'pick' ? spec : undefined)
             }))
             for (const [k, node] of Object.entries(kwargs || {})) {
@@ -1431,7 +1467,7 @@ function formatLetExpr(expr, options = {}, spec, formatChild = node => formatLet
             // with formatLetExpr so Random, Binary, Unary, and nested values
             // round-trip without failing in the scene-only AST emitter.
             const elements = ownProp(expr, 'elements')
-            return `[${(Array.isArray(elements) ? elements : []).map(el => formatLetExpr(el, options)).join(', ')}]`
+            return `[${denseArray(elements).map(el => formatLetExpr(el, options)).join(', ')}]`
         }
         case 'Object': {
             // Object literals were added to serve scene(), but they are a
