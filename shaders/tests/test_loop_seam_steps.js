@@ -62,6 +62,25 @@ test('the last frame of a loop is at time 1, and no frame time is accumulated', 
     assert.equal(seamFrameTime(599, 600, 0), 599 / 600)
 })
 
+test('a range past the unwrapped endpoint rejects before advancing the scene', async () => {
+    const pipeline = new Pipeline({ passes: [], textures: new Map() }, new MockBackend())
+    await pipeline.init(8, 8)
+    const frames = 4
+    const warmupLoops = 1
+    const { phase1 } = seamFrames(frames, warmupLoops)
+    const times = []
+    const phase = to => renderSeamFrames({
+        pipeline, frames, warmupLoops, from: phase1 - 1, to,
+        render: time => { times.push(time); pipeline.render(time) },
+    })
+    const before = pipeline.frameIndex
+    await assert.rejects(phase(phase1 + 1), /Invalid frame index/)
+    assert.equal(pipeline.frameIndex, before)
+    assert.deepEqual(times, [])
+    await phase(phase1)
+    assert.deepEqual(times, [0.75, 1])
+})
+
 test('a render that the runtime skips is not a step', async () => {
     const pipeline = { frameIndex: 0, globalUniforms: { deltaTime: 0 }, backend: new MockBackend() }
     let calls = 0

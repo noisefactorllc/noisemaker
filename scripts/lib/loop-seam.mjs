@@ -135,9 +135,11 @@ export async function renderSeamFrames(options) {
     if (typeof pipeline.frameIndex !== 'number' || !Number.isFinite(pipeline.frameIndex)) {
         throw new TypeError('renderSeamFrames requires a finite pipeline.frameIndex')
     }
+    // Validate the entire range before a render advances the simulation.
+    const lastTime = seamFrameTime(to, frames, warmupLoops)
     const steps = []
     for (let k = from; k <= to; k++) {
-        const time = seamFrameTime(k, frames, warmupLoops)
+        const time = k === to ? lastTime : seamFrameTime(k, frames, warmupLoops)
         for (let attempt = 0; ; attempt++) {
             const before = pipeline.frameIndex
             // CanvasRenderer.render() is async for a scene program.
