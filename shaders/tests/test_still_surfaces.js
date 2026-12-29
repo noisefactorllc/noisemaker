@@ -106,6 +106,24 @@ await test('surface comparisons reject DataView and skip inherited uniforms', ()
     assert.equal(still.version('o1'), 0)
 })
 
+await test('a missing uniform component cannot reuse a surface through its prototype', () => {
+    const p = pipeline()
+    const still = new StillSurfaces(p)
+    const uniforms = p.graph.passes[0].uniforms
+    const first = still.version('o1')
+    assert.ok(first > 0)
+    const color = uniforms.color
+    delete color[1]
+    Object.setPrototypeOf(color, [0, 0.5, 0])
+    assert.equal(still.version('o1'), 0)
+    Object.defineProperty(Object.getPrototypeOf(color), 1, { get() { throw new Error('inherited color component') } })
+    assert.equal(still.version('o1'), 0)
+    uniforms.color = new Float32Array([1, 0.5, 0])
+    const next = still.version('o1')
+    assert.ok(next > first)
+    assert.equal(still.version('o1'), next)
+})
+
 await test('a still surface keeps its number, and each change gives it a new one', () => {
     const changes = {
         'a value': p => { p.graph.passes[0].uniforms.size = 5 },

@@ -100,7 +100,9 @@ function putPlain(list, value) {
   }
   if (!Array.isArray(value) && (!ArrayBuffer.isView(value) || typeof value.length !== 'number')) return false
   list.push(value.length)
-  for (const part of value) if (!putPlain(list, part)) return false
+  for (let i = 0; i < value.length; i++) {
+    if (!Object.hasOwn(value, i) || !putPlain(list, value[i])) return false
+  }
   return true
 }
 
