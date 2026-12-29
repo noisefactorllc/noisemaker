@@ -1321,7 +1321,7 @@ function formatLetBinding(expr, options) {
 // decision or an inherited seed, or the program has a seed directive.
 function programDraws(compiled) {
     // The validator's record, and a seed directive a host set afterwards.
-    return compiled.draws === true || compiled.seed !== undefined
+    return ownProp(compiled, 'draws') === true || ownProp(compiled, 'seed') !== undefined
 }
 
 // Device selectors require quoted identity fields even for host-supplied identifiers.
@@ -1977,40 +1977,32 @@ function unparsePlans(compiled, overrides, options, cursor) {
     // key, so a save writes each use of a let by name: written inline, it
     // would draw as an element of the body.
     const keepLetNames = ownProp(rawOptions, 'keepLetNames') ?? programDraws(compiled)
-    options = { ...rawOptions, enums: ownProp(rawOptions, 'enums') || stdEnums, visibleLets, keepLetNames, searchNamespaces: compiled.searchNamespaces }
+    options = { ...rawOptions, enums: ownProp(rawOptions, 'enums') || stdEnums, visibleLets, keepLetNames, searchNamespaces: ownProp(compiled, 'searchNamespaces') }
     const sourceCallEdits = buildSourceCallEdits(compiled, overrides, options, cursor.index)
     if (sourceCallEdits.size > 0) {
         options = { ...options, sourceCallEdits }
     }
     const lines = []
     const getEffectDef = ownProp(options, 'getEffectDef') || null
-    const searchNamespaces = compiled.searchNamespaces || []
+    const searchNamespaces = options.searchNamespaces || []
 
     // Each directive is written after the comments that were written before
     // it, so a program's header comments stay above its `search`.
-    const directiveComments = compiled.directiveComments ?? {}
+    const directiveComments = ownProp(compiled, 'directiveComments')
     const directive = (keyword, text) => {
-        for (const comment of directiveComments[keyword] ?? []) lines.push(comment)
+        for (const comment of ownProp(directiveComments, keyword) ?? []) lines.push(comment)
         lines.push(text)
     }
 
-    // Add search directive if present (with two line breaks after)
     if (searchNamespaces.length > 0 && !ownProp(options, 'omitSearchDirective')) {
         directive('search', `search ${searchNamespaces.join(', ')}`)
-        // The shaders pragma comes right after search, before gamut (and migration/seed).
-        if (compiled.shaders !== undefined) directive('shaders', `shaders ${compiled.shaders}`)
-        if (compiled.migration !== undefined) directive('migration', `migration ${compiled.migration}`)
-        if (compiled.gamut !== undefined) directive('gamut', `gamut ${compiled.gamut}`)
-        // The seed directive comes after every other directive.
-        if (compiled.seed !== undefined) directive('seed', `seed ${compiled.seed}`)
-        lines.push('') // First blank line after search
-    } else if (compiled.seed !== undefined || compiled.gamut !== undefined || compiled.migration !== undefined || compiled.shaders !== undefined) {
-        if (compiled.shaders !== undefined) directive('shaders', `shaders ${compiled.shaders}`)
-        if (compiled.migration !== undefined) directive('migration', `migration ${compiled.migration}`)
-        if (compiled.gamut !== undefined) directive('gamut', `gamut ${compiled.gamut}`)
-        if (compiled.seed !== undefined) directive('seed', `seed ${compiled.seed}`)
-        lines.push('')
     }
+    // Keep the shader pragma after search and the seed last, even in nested programs.
+    for (const keyword of ['shaders', 'migration', 'gamut', 'seed']) {
+        const value = ownProp(compiled, keyword)
+        if (value !== undefined) directive(keyword, `${keyword} ${value}`)
+    }
+    if (lines.length > 0) lines.push('')
 
     // Keep statement order: each let is written before the first remaining
     // plan that followed it in the source. A let's `planIndex` points into
@@ -2041,7 +2033,7 @@ function unparsePlans(compiled, overrides, options, cursor) {
     // The program's camera statement, written as authored
     // where it was written: before the plan that followed it, and among that
     // plan's lets and parts, before the first one written after it.
-    const cameraStatement = compiled.cameraStatement
+    const cameraStatement = ownProp(compiled, 'cameraStatement')
     const cameraAt = cameraStatement ? placeAt(cameraStatement.planIndex) : null
     const writtenAfterCamera = (v) => v.type === 'PartDecl'
         ? (compiled.parts || []).indexOf(v) >= (cameraStatement.partsBefore ?? 0)

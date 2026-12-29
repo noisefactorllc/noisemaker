@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { compile } from '../src/lang/index.js'
 import { lex } from '../src/lang/lexer.js'
 import { migrate, migrateMeshAndLitCamera, writeMigrationDirective } from '../src/lang/migration.js'
 import {
@@ -273,6 +274,41 @@ test('string literals round-trip raw content or report an unrepresentable value'
     for (const value of ['it\'s "hi"', 'line\n"""', '""" and \'']) {
         assert.throws(() => formatValue(value, { type: 'string' }), /cannot represent.*string/)
     }
+})
+
+test('saving a scene keeps only authored header directives and camera statements', () => {
+    const body = 'scene(mesh("box")).write(o0)\nrender(o0)'
+    const plain = compile('search synth\n' + body)
+    const authored = compile('search synth\nmigration 12\nseed 31\ncamera(fov: 37)\n' + body)
+    const expected = unparse(plain)
+    const inherited = Object.assign(Object.create({
+        cameraStatement: authored.cameraStatement,
+        shaders: '2.0',
+        migration: 999,
+        gamut: 'srgb',
+        seed: 12291,
+        directiveComments: { search: ['// absent'] }
+    }), plain)
+    assert.equal(unparse(inherited), expected)
+    assert.equal(migrate(unparse(inherited)).source, migrate(expected).source)
+
+    const saved = unparse(authored)
+    assert.match(saved, /^search synth\nmigration 12\nseed 31\n/)
+    assert.match(saved, /camera\(fov: 37\)/)
+    assert.equal(unparse(compile(saved)), saved)
+    assert.match(unparse(authored, {}, { omitSearchDirective: true }), /^migration 12\nseed 31\n/)
+})
+
+test('saving a scene skips inherited header getters, including directive comments', () => {
+    const trap = () => { throw new Error('inherited header read') }
+    const program = Object.create(null)
+    for (const key of ['searchNamespaces', 'shaders', 'migration', 'gamut', 'seed', 'cameraStatement']) {
+        Object.defineProperty(program, key, { get: trap })
+    }
+    const compiled = Object.assign(Object.create(program), { plans: [] })
+    assert.equal(unparse(compiled), '')
+    const directiveComments = Object.create({ get search() { return trap() } })
+    assert.equal(unparse({ plans: [], searchNamespaces: ['synth'], directiveComments }).trim(), 'search synth')
 })
 
 test('unparse rejects Array compiled input and ignores Array options/overrides', () => {
