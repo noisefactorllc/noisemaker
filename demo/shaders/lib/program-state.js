@@ -788,13 +788,15 @@ export class ProgramState extends Emitter {
             }
         })
         if (failure) throw failure
-        const structureChanged = this.wouldChangeStructure(dsl)
-        const definesBefore = this._defineValues()
+        // The editor lists every branch. Only the compiled key knows which
+        // chains and defines can affect the running program.
+        const structureChanged = !compiledBefore && this.wouldChangeStructure(dsl)
+        const definesBefore = this._defineValues(true)
         this._renderer.currentDsl = dsl
         this.fromDsl(dsl)
         const recompileKeyAfter = this._recompileKeyOf(this._compiled)
         const compiledChanged = recompileKeyBefore !== recompileKeyAfter
-        const recompile = structureChanged || compiledChanged || this._defineValues() !== definesBefore
+        const recompile = structureChanged || compiledChanged || this._defineValues(true) !== definesBefore
         if (recompile) this.emit('recompileNeeded', { reason: 'seed' })
         this.emit('seedchange', { seed: this.getSeed(), dsl, recompile })
         return dsl
@@ -803,16 +805,25 @@ export class ProgramState extends Emitter {
     /**
      * The values of the compile-time define parameters, as one string to
      * compare before and after an edit.
+     * @param {boolean} overridesOnly Exclude values already compared by the compiled key.
      * @returns {string}
      * @private
      */
-    _defineValues() {
+    _defineValues(overridesOnly = false) {
         const values = []
         for (const [stepKey, stepState] of this._stepStates) {
             const globals = ownProp(stepState.effectDef, 'globals')
             if (!isPlainRecord(globals)) continue
             for (const [name, spec] of Object.entries(globals)) {
-                if (ownProp(spec, 'define')) values.push(`${stepKey}.${name}=${formatDefineValue(this.getValue(stepKey, name))}`)
+                if (!ownProp(spec, 'define')) continue
+                if (overridesOnly) {
+                    // Compiled values are already covered by compiledRecompileKey.
+                    // Keep edits and saved values that live outside the DSL.
+                    const arg = ownProp(this._structure[stepState.stepIndex]?.args, name)
+                    const original = arg === undefined ? ownProp(spec, 'default') : arg
+                    if (valuesDeepEqual(ownProp(stepState.values, name), original)) continue
+                }
+                values.push(`${stepKey}.${name}=${formatDefineValue(this.getValue(stepKey, name))}`)
             }
         }
         return values.join('|')
@@ -1678,7 +1689,10 @@ export class ProgramState extends Emitter {
         }
 
         // Saved step values can override compile-time defines even without a DSL change.
-        const definesBefore = this._defineValues()
+        const dataDsl = ownProp(data, 'dsl')
+        const changingDsl = typeof dataDsl === 'string' && dataDsl && this._renderer && this._renderer.currentDsl !== dataDsl
+        const recompileKeyBefore = changingDsl ? this._recompileKeyOf(this._tryCompile(this._renderer.currentDsl)) : null
+        const definesBefore = this._defineValues(recompileKeyBefore !== null)
 
         // Restore overrides (JSON/Object.fromEntries stringifies numeric Map keys)
         const overrides = ownProp(data, 'overrides')
@@ -1703,25 +1717,9 @@ export class ProgramState extends Emitter {
         // describe it, and ask the host to recompile once the state is
         // restored when its structure or a compile-time define differs.
         let programChanged = false
-        let recompileKeyBefore = null
-        const dataDsl = ownProp(data, 'dsl')
         if (typeof dataDsl === 'string' && dataDsl) {
-            if (this._renderer && this._renderer.currentDsl !== dataDsl) {
-                const currentDsl = this._renderer.currentDsl || ''
-                const compiled = this._withEditionForDsl(currentDsl, () => extractEffectsFromDsl(currentDsl)) || []
-                const nextEffects = this._withEditionForDsl(dataDsl, () => extractEffectsFromDsl(dataDsl)) || []
-                const currentCompiled = this._tryCompile(currentDsl)
-                let nextShaders = null
-                try {
-                    nextShaders = extractShadersPragma(dataDsl)
-                } catch {
-                    nextShaders = null
-                }
-                programChanged = (currentCompiled?.shaders ?? null) !== nextShaders ||
-                    !this._structuresMatch(compiled, nextEffects)
-                if (!programChanged) {
-                    recompileKeyBefore = this._recompileKeyOf(currentCompiled)
-                }
+            if (changingDsl) {
+                if (recompileKeyBefore === null) programChanged = this.wouldChangeStructure(dataDsl)
                 this._renderer.currentDsl = dataDsl
             }
             this.fromDsl(dataDsl)
@@ -1738,7 +1736,7 @@ export class ProgramState extends Emitter {
             }
         }
 
-        if (!programChanged && this._defineValues() !== definesBefore) programChanged = true
+        if (!programChanged && this._defineValues(recompileKeyBefore !== null) !== definesBefore) programChanged = true
         if (recompileKeyBefore !== null) {
             const recompileKeyAfter = this._recompileKeyOf(this._compiled)
             if (recompileKeyAfter !== recompileKeyBefore) programChanged = true

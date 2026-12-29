@@ -6,6 +6,9 @@ import { SCENE_SURFACE_GLSL, SCENE_SURFACE_WGSL } from './post-shaders.js'
 const geometry = new GBufferConfig(1, 1)
 const over = Object.freeze(['ONE', 'ONE_MINUS_SRC_ALPHA'])
 const add = Object.freeze(['ONE', 'ONE'])
+// Interpolation at an integer UV can land just below the seam. Wrap the
+// last float32 epsilon to zero so both backends sample the first texel.
+const WRAP_EDGE = 1 - 2 ** -23
 
 export function forwardBlendState(blendMode) {
   if (blendMode === 'alpha') return over
@@ -83,7 +86,8 @@ void main() {
   if (opaqueDepth > 0.0 && opaqueDepth <= gl_FragCoord.z) { discard; }
 
   vec3 rgb = ${instanced ? 'v_colorEmission' : 'u_baseColor'}.rgb;${hasSurface ? `
-  vec2 uv = fract(v_texCoord * ${instanced ? 'v_uvTransform.xy + v_uvTransform.zw' : 'u_uvScale + u_uvOffset'});
+  vec2 wrapped = fract(v_texCoord * ${instanced ? 'v_uvTransform.xy + v_uvTransform.zw' : 'u_uvScale + u_uvOffset'});
+  vec2 uv = mix(wrapped, vec2(0.0), greaterThanEqual(wrapped, vec2(${WRAP_EDGE})));
   vec4 pixel = textureLod(u_albedoTexture, uv, 0.0);
   rgb *= u_extendedColor > 0.5 ? nmSceneLinear(pixel) : pixel.rgb;` : ''}${hasFog ? fogSource(false) : ''}
   float opacity = clamp(u_opacity, 0.0, 1.0);
@@ -121,7 +125,8 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> @locati
   if (opaqueDepth > 0.0 && opaqueDepth <= fragCoord.z) { discard; }
 
   var rgb = ${instanced ? 'input.v_colorEmission' : 'material.u_baseColor'}.rgb;${hasSurface ? `
-  let uv = fract(input.v_texCoord * ${instanced ? 'input.v_uvTransform.xy + input.v_uvTransform.zw' : 'material.u_uvScale + material.u_uvOffset'});
+  let wrapped = fract(input.v_texCoord * ${instanced ? 'input.v_uvTransform.xy + input.v_uvTransform.zw' : 'material.u_uvScale + material.u_uvOffset'});
+  let uv = select(wrapped, vec2f(0.0), wrapped >= vec2f(${WRAP_EDGE}));
   let pixel = textureSampleLevel(u_albedoTexture, u_sampler, uv, 0.0);
   if (material.u_extendedColor > 0.5) {
     rgb *= nmSceneLinear(pixel);
