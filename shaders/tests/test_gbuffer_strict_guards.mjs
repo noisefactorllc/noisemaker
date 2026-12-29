@@ -17,6 +17,26 @@ test('GBufferConfig rejects unsafe integer dimensions in constructor and resize'
     assert.equal(config.height, 128)
 })
 
+test('deferred lighting never takes optional shader fragments from the object prototype', () => {
+    const config = new GBufferConfig(1, 1)
+    for (const key of ['normal', 'place', 'view']) {
+        const saved = Object.getOwnPropertyDescriptor(Object.prototype, key)
+        try {
+            Object.defineProperty(Object.prototype, key, {
+                value: 'inheritedFragment', writable: true, configurable: true
+            })
+            for (const backend of ['glsl', 'wgsl']) {
+                for (const gi of [false, true, 'hits']) {
+                    assert.doesNotMatch(config.getDeferredLightingShader(backend, 1, gi), /inheritedFragment/)
+                }
+            }
+        } finally {
+            if (saved) Object.defineProperty(Object.prototype, key, saved)
+            else delete Object.prototype[key]
+        }
+    }
+})
+
 test('GBufferConfig.getDeferredLightingShader rejects numLights above 32-bit signed integer range', () => {
     const config = new GBufferConfig(64, 64)
     for (const backend of ['glsl', 'wgsl']) {

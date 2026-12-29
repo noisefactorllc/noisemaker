@@ -273,11 +273,13 @@ export class ShadowRenderer {
    * @param {MeshRenderer} meshRenderer
    */
   prepare(lights, meshNodes, volumeNodes, meshRenderer) {
-    this._useLightingProgram(Math.max(Array.isArray(lights) ? lights.length : 0, 1))
+    const lightCount = Array.isArray(lights) ? lights.length : 0
+    this._useLightingProgram(Math.max(lightCount, 1))
     this.count = 0
     let asked = 0
     let collected = false
-    for (let i = 0; i < lights.length && asked < MAX_SHADOWED_LIGHTS; i++) {
+    for (let i = 0; i < lightCount && asked < MAX_SHADOWED_LIGHTS; i++) {
+      if (!Object.hasOwn(lights, i)) continue
       const light = lights[i]
       if (!castsShadow(light)) continue
       asked++

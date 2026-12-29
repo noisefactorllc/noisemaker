@@ -599,6 +599,12 @@ test('world guide shaders accept only own source strings without reading getters
     }
 })
 
+test('world joins reject unknown picture modes before emitting a missing helper', () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        assert.throws(() => worldJoinShader(lang, guideView(lang), 'invalid'), RangeError)
+    }
+})
+
 test('world light handles cancelling normals and a point exactly on a probe', () => {
     for (const lang of ['glsl', 'wgsl']) {
         const view = guideView(lang)

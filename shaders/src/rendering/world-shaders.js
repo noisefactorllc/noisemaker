@@ -495,6 +495,9 @@ fn worldHitLight(p: vec2i) -> vec4f {
  *   guide shows, or for a face of a cubemap that of all six guides
  */
 export function worldJoinShader(lang, view, picture) {
+  if (picture !== 'none' && picture !== 'frame' && picture !== 'cube') {
+    throw new RangeError('Invalid world light picture mode')
+  }
   const split = picture !== 'none'
   if (lang === 'wgsl') {
     return `${guideWGSL(view, { guide: picture === 'frame', more: picture === 'frame' ? SHOWN_WGSL : picture === 'cube' ? shownCubeWGSL(5) : '' })}

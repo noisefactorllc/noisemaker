@@ -18,6 +18,7 @@ import {
   FACET_VERTEX_GLSL, FACET_VERTEX_WGSL, NO_SHADOW_PARTS, SHADOW_LIGHTING_GLSL, SHADOW_LIGHTING_WGSL, SHADOW_READING_GLSL, shadowReadingWGSL
 } from './shadow-shaders.js'
 import { SCENE_SURFACE_GLSL, SCENE_SURFACE_WGSL } from './post-shaders.js'
+import { ownOption } from '../scene/node.js'
 
 function formatDiagnosticArg(value) {
   try {
@@ -585,12 +586,12 @@ void main() {
 
   vec3 albedo = albedoMetallic.rgb;
   float metallic = clamp(albedoMetallic.a, 0.0, 1.0);
-  vec3 normal = normalize(${gi.normal ?? 'normalRoughness.rgb * 2.0 - 1.0'});
+  vec3 normal = normalize(${ownOption(gi, 'normal') ?? 'normalRoughness.rgb * 2.0 - 1.0'});
   float roughness = clamp(normalRoughness.a, 0.045, 1.0);
-  vec3 worldPos = ${gi.place ?? 'positionEmission.rgb'};
+  vec3 worldPos = ${ownOption(gi, 'place') ?? 'positionEmission.rgb'};
   float emission = positionEmission.a;${gi.emission}
 
-  vec3 V = ${gi.view ?? '(dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - worldPos))'};
+  vec3 V = ${ownOption(gi, 'view') ?? '(dot(u_orthoView, u_orthoView) > 0.5 ? u_orthoView : normalize(u_cameraPos - worldPos))'};
 
   // Dielectric base reflectance; blend toward albedo for metals
   vec3 F0 = mix(vec3(0.04), albedo, metallic);
@@ -1671,12 +1672,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4f {
 
   let albedo = albedoMetallic.rgb;
   let metallic = clamp(albedoMetallic.a, 0.0, 1.0);
-  let normal = normalize(${gi.normal ?? 'normalRoughness.rgb * 2.0 - 1.0'});
+  let normal = normalize(${ownOption(gi, 'normal') ?? 'normalRoughness.rgb * 2.0 - 1.0'});
   let roughness = clamp(normalRoughness.a, 0.045, 1.0);
-  let worldPos = ${gi.place ?? 'positionEmission.rgb'};
+  let worldPos = ${ownOption(gi, 'place') ?? 'positionEmission.rgb'};
   ${gi.emission ? 'var' : 'let'} emission = positionEmission.a;${gi.emission}
 
-  let V = ${gi.view ?? 'select(normalize(scene.u_cameraPos - worldPos), scene.u_orthoView, dot(scene.u_orthoView, scene.u_orthoView) > 0.5)'};
+  let V = ${ownOption(gi, 'view') ?? 'select(normalize(scene.u_cameraPos - worldPos), scene.u_orthoView, dot(scene.u_orthoView, scene.u_orthoView) > 0.5)'};
   let F0 = mix(vec3f(0.04), albedo, metallic);
 
   var Lo = vec3f(0.0);${gi.diffuse}${shadow.shares}

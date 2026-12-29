@@ -5,6 +5,7 @@ import { createGaussianGL, createGaussianGPU } from '../src/rendering/gaussian-p
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { GiLightingPrograms, OwnPrograms } from '../src/rendering/own-programs.js'
 import { CasterBoxes, ShadowView } from '../src/rendering/shadow-fit.js'
+import { ShadowRenderer } from '../src/rendering/shadow-renderer.js'
 import { mat4 } from '../src/scene/math.js'
 
 test('own-programs.js handles missing backend.programs on eviction and non-function release callbacks', () => {
@@ -24,6 +25,18 @@ test('own-programs.js handles missing backend.programs on eviction and non-funct
         for (const accept of batch2.accept) accept()
     })
     assert.doesNotThrow(() => gi.release(null))
+})
+
+test('shadow preparation ignores inherited light slots and clears stale maps for absent lights', () => {
+    const renderer = new ShadowRenderer({}, 'glsl')
+    const sun = { lightType: 'directional', shadow: true, intensity: 1, direction: [0, -1, 0] }
+    const volumes = [{ getWorldMatrix: () => mat4.create() }]
+    for (const lights of [Object.setPrototypeOf(Array(1), [sun]), null, undefined]) {
+        renderer.prepare([sun], [], volumes, {})
+        assert.equal(renderer.count, 1)
+        renderer.prepare(lights, [], volumes, {})
+        assert.equal(renderer.count, 0)
+    }
 })
 
 test('shadow-fit.js guards non-array/sparse node lists and skips non-finite casters without poisoning ShadowView', () => {
