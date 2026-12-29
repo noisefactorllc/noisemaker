@@ -14,7 +14,9 @@ import {
     withGpuBaseline,
 } from '../scripts/pin-baselines.mjs'
 import {
+    checkReference,
     frameRecord,
+    p3RoundTrip,
     parseCliArgs,
     pinPath,
     roundTripExcesses,
@@ -121,6 +123,24 @@ test('pin-baselines rejects string/DataView byte buffers, array capture/before/p
         () => withGpuBaseline(null, { case: 'c', resolution: [1, 1], gpu: '   ', webgl2: {}, webgpu: {} }),
         /GPU could not be identified/,
     )
+})
+
+test('P3 round trips reject nonfinite quantizer results before computing error', () => {
+    assert.equal(p3RoundTrip([0, 0, 0], v => v).error, 0)
+    for (const value of [NaN, Infinity, null]) {
+        assert.throws(() => p3RoundTrip([0, 0, 0], () => value), RangeError)
+    }
+})
+
+test('wide gamut reference checks never coerce nonnumeric samples to black', () => {
+    const ref = { id: 'black', expected: [[0, 0, 0]], outsideSrgb: false }
+    const capture = { width: 1, height: 1, floats: [0, 0, 0, 1], displaySpace: [0, 0, 0, 255] }
+    assert.equal(checkReference(ref, capture).ok, true)
+    for (const sample of [null, false, '0']) {
+        assert.equal(checkReference(ref, { ...capture, floats: [sample, 0, 0, 1] }).ok, false)
+        assert.equal(checkReference(ref, { ...capture, displaySpace: [sample, 0, 0, 255] }).ok, false)
+    }
+    assert.equal(checkReference(ref, { ...capture, floats: [0, 0, 0, true] }).ok, false)
 })
 
 test('wide-gamut-corpus validates single-dash/blank CLI values, frameRecord buffers, roundTripExcesses summary, and pinPath', () => {

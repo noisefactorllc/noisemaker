@@ -77,12 +77,12 @@ export function parseUniformLayout(source) {
     // - varName = i32(uniforms.data[N].x);
     // - varName = uniforms.data[N].xyz > 0.5; (for booleans)
     // - varName = max(1, i32(uniforms.data[N].w)); (for clamped values)
-    const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*(?:round\s*\(\s*)?)?uniforms\.data\[\s*(\d+)[ui]?\s*\]\s*\.\s*([xyzw]+)/g
+    const swizzleRegex = /(?:let\s+)?(\w+)(?:\s*:\s*[^\n=]+)?\s*=\s*(?:max\s*\([^,]+,\s*)?(?:i32\s*\(\s*(?:round\s*\(\s*)?)?uniforms\.data\[\s*(0[xX][0-9a-fA-F]+|\d+)[ui]?\s*\]\s*\.\s*([xyzw]+)/g
 
     let match
     while ((match = swizzleRegex.exec(cleaned)) !== null) {
         const name = match[1]
-        const slot = parseInt(match[2], 10)
+        const slot = Number(match[2])
         const components = match[3]
 
         if (!Number.isSafeInteger(slot) || components.length > 4) {
@@ -99,11 +99,11 @@ export function parseUniformLayout(source) {
 
     // Match full vec4 access (no swizzle):
     // - let varName: vec4<f32> = uniforms.data[N];
-    const fullVec4Regex = /let\s+(\w+)\s*:\s*vec4(?:<f32>|f)\s*=\s*uniforms\.data\[\s*(\d+)[ui]?\s*\](?!\s*\.)/g
+    const fullVec4Regex = /let\s+(\w+)\s*:\s*vec4(?:<f32>|f)\s*=\s*uniforms\.data\[\s*(0[xX][0-9a-fA-F]+|\d+)[ui]?\s*\](?!\s*\.)/g
 
     while ((match = fullVec4Regex.exec(cleaned)) !== null) {
         const name = match[1]
-        const slot = parseInt(match[2], 10)
+        const slot = Number(match[2])
 
         if (!Number.isSafeInteger(slot)) {
             continue
@@ -284,8 +284,7 @@ function formatLayoutEntries(layout, indent = '        ') {
     if (!isRecord(layout)) {
         throw new TypeError('formatLayoutEntries requires a plain layout object')
     }
-    const entries = Object.entries(layout)
-    for (const [name, spec] of entries) {
+    const entries = Object.entries(layout).map(([name, spec]) => {
         if (!isSafeJsPropertyIdent(name)) {
             throw new TypeError('Uniform layout name must be a valid JavaScript identifier')
         }
@@ -300,22 +299,17 @@ function formatLayoutEntries(layout, indent = '        ') {
         ) {
             throw new TypeError(`Invalid uniform layout spec for ${name}`)
         }
-    }
+        return { name, slot, components }
+    })
     const compOrder = { x: 0, y: 1, z: 2, w: 3 }
     entries.sort((a, b) => {
         // Sort by slot, then by component
-        const slotA = ownProp(a[1], 'slot')
-        const slotB = ownProp(b[1], 'slot')
-        if (slotA !== slotB) return slotA - slotB
-        const compA = ownProp(a[1], 'components')[0]
-        const compB = ownProp(b[1], 'components')[0]
-        const orderA = Object.hasOwn(compOrder, compA) ? compOrder[compA] : 4
-        const orderB = Object.hasOwn(compOrder, compB) ? compOrder[compB] : 4
-        return orderA - orderB
+        if (a.slot !== b.slot) return a.slot - b.slot
+        return compOrder[a.components[0]] - compOrder[b.components[0]]
     })
 
-    return entries.map(([name, spec]) => {
-        return `${indent}${name}: { slot: ${ownProp(spec, 'slot')}, components: '${ownProp(spec, 'components')}' }`
+    return entries.map(({ name, slot, components }) => {
+        return `${indent}${name}: { slot: ${slot}, components: '${components}' }`
     }).join(',\n')
 }
 

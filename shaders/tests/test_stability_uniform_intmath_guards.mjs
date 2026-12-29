@@ -178,6 +178,20 @@ test('uniform layout reads integer casts around rounded components', () => {
     assert.deepEqual(parseUniformLayout('let n = i32(round(uniforms.data[2u].y));'), { n: { slot: 2, components: 'y' } })
 })
 
+test('uniform layout reads hexadecimal integer slots with and without swizzles', () => {
+    const source = [
+        'let gain = uniforms.data[0xAu].y;',
+        'let color: vec4f = uniforms.data[0Xbi];',
+        'let raw: vec4<f32> = uniforms.data[0x10];',
+        'let invalid = uniforms.data[0x2.0p0].w;',
+    ].join('\n')
+    assert.deepEqual(parseUniformLayout(source), {
+        gain: { slot: 10, components: 'y' },
+        color: { slot: 11, components: 'xyzw' },
+        raw: { slot: 16, components: 'xyzw' },
+    })
+})
+
 test('uniform layout reads vec4f and typed decimal indices without losing swizzles', () => {
     const source = [
         'let color: vec4f = uniforms.data[2u];',
@@ -221,6 +235,20 @@ test('uniform layout generation keeps swizzles separated by comments', () => {
     assert.deepEqual(parseUniformLayout('let tint = uniforms.data[1]/* tint */. /* RGB */ xyz;'), {
         tint: { slot: 1, components: 'xyz' },
     })
+})
+
+test('uniform layout formatting sorts and emits the values it validated', () => {
+    let slotReads = 0
+    let componentReads = 0
+    const gain = {
+        get slot() { return ++slotReads === 1 ? 2 : NaN },
+        get components() { return ++componentReads === 1 ? 'xy' : 'xz' },
+    }
+    const programs = { main: { offset: { slot: 2, components: 'z' }, gain } }
+    const output = formatLayouts({ programs, isSingleProgram: true })
+    assert.match(output, /gain: \{ slot: 2, components: 'xy' \}.*offset:/s)
+    assert.equal(slotReads, 1)
+    assert.equal(componentReads, 1)
 })
 
 test('uniform layout formatting rejects swizzles the packed uniform writer cannot represent', () => {

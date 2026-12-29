@@ -815,6 +815,7 @@ export function p3RoundTrip(rgb, quantize) {
         }
     }
     const p3 = apply3(SRGB_TO_P3, rgb.map(c => decodeSrgb(c / 255))).map(c => quantize(encodeSrgb(clamp01(c))))
+    if (!p3.every(Number.isFinite)) throw new RangeError('p3RoundTrip requires finite numeric quantizer results')
     const back = apply3(P3_TO_SRGB, p3.map(decodeSrgb)).map(c => Math.round(clamp01(encodeSrgb(c)) * 255))
     return { p3, back, error: Math.max(...back.map((c, i) => Math.abs(c - rgb[i]))) }
 }
@@ -1061,21 +1062,22 @@ export function checkReference(reference, capture) {
     let canvasCopyMaxError = 0
     let displaySpaceMaxError = displaySpace ? 0 : Infinity
     let outsideSrgb = false
+    const sample = value => Number.isFinite(value) ? value : Number.NaN
     for (let y = 0; y < height; y++) {
         for (let x = 0; x < width; x++) {
             const i = (y * width + x) * 4
             const expected = refExpected[refExpected.length === 1 ? 0 : x]
-            const alpha = floats[i + 3]
-            const rgb = [0, 1, 2].map(c => (alpha > 0 ? floats[i + c] / alpha : floats[i + c]))
+            const alpha = sample(floats[i + 3])
+            const rgb = [0, 1, 2].map(c => sample(floats[i + c]) / (alpha > 0 ? alpha : 1))
             const errors = [...rgb.map((v, c) => Math.abs(v - expected[c])), Math.abs(alpha - 1)]
             for (const error of errors) canvasCopyMaxError = Math.max(canvasCopyMaxError, Number.isFinite(error) ? error : Infinity)
             if (displaySpace) {
                 for (let c = 0; c < 4; c++) {
-                    const error = Math.abs(displaySpace[i + c] - (c < 3 ? expected[c] : 1) * 255)
+                    const error = Math.abs(sample(displaySpace[i + c]) - (c < 3 ? expected[c] : 1) * 255)
                     displaySpaceMaxError = Math.max(displaySpaceMaxError, Number.isFinite(error) ? error : Infinity)
                 }
             }
-            if (displayP3ToSrgb(rgb).some(v => v < -0.01 || v > 1.01)) outsideSrgb = true
+            if (rgb.every(Number.isFinite) && displayP3ToSrgb(rgb).some(v => v < -0.01 || v > 1.01)) outsideSrgb = true
         }
     }
     const ok = canvasCopyMaxError <= REFERENCE_BOUNDS.canvasCopy && displaySpaceMaxError <= REFERENCE_BOUNDS.displaySpace &&
