@@ -1222,7 +1222,7 @@ export class Pipeline {
             for (const texId of this.graph.textures.keys()) ids.add(texId)
         }
         for (const surface of this.surfaces.values()) {
-            for (const texId of [surface.read, surface.write, surface.positions,
+            for (const texId of [surface.read, surface.write, surface.sceneHistory?.spare, surface.positions,
                 surface.normals, surface.uvs]) {
                 if (typeof texId === 'string') ids.add(texId)
             }
@@ -1245,6 +1245,12 @@ export class Pipeline {
     pruneReplacedResources(previousTextureIds) {
         const backend = this.backend
         if (!backend) return
+        // An ordered draw can temporarily publish its spare between writes.
+        // Restore the committed pair before deciding which textures survived.
+        if (this._sceneSplit?.history && this._sceneSplit.graph !== this.graph) this.cancelSceneSplit()
+        for (const surface of this.surfaces.values()) {
+            if (surface.sceneHistory && surface.sceneHistory.graph !== this.graph) delete surface.sceneHistory
+        }
 
         // 2.x exposes moveState() after recompilation. Keep only state from
         // the immediately preceding program that can be renamed into a current
@@ -4296,6 +4302,71 @@ export class Pipeline {
         return index < 0 ? passes.length : index
     }
 
+    // Keep each marked output's committed read texture out of the write
+    // rotation. With several writes, alternate a spare and the normal write
+    // target, ending on the normal target so presentation owns the swap.
+    _prepareSceneHistory(draws, passes) {
+        const history = new Map()
+        const mark = name => {
+            if (typeof name !== 'string' || !/^o[0-7]$/.test(name)) throw new RangeError('Invalid previous scene output')
+            history.set(name, { remaining: 0 })
+        }
+        for (const { ir } of draws) {
+            for (const material of Object.values(ir?.materials ?? {})) {
+                if (material?.previousFrame === true) mark(material.albedoSurface)
+            }
+            if (ir?.environment?.previousFrame === true) mark(ir.environment.surface)
+        }
+        if (!history.size) return null
+        for (const pass of passes) {
+            const seen = new Set()
+            for (const id of passOutputIds(pass)) {
+                const name = this.parseGlobalName(id)
+                const entry = history.get(name)
+                if (!entry) continue
+                if (seen.has(name) || pass.conditions || Object.values(pass.storageTextures ?? {}).includes(id) ||
+                    (pass.repeat != null && (!Number.isSafeInteger(pass.repeat) || pass.repeat < 1))) {
+                    throw new RangeError(`Unresolved write to previous(${name})`)
+                }
+                seen.add(name)
+                entry.remaining += this.resolveRepeatCount(pass)
+                if (!Number.isSafeInteger(entry.remaining)) throw new RangeError(`Too many writes to previous(${name})`)
+            }
+        }
+        const textures = this.backend.textures
+        for (const [name, entry] of history) {
+            const surface = this.surfaces.get(name)
+            const read = textures.get(surface?.read)
+            const write = textures.get(surface?.write)
+            if (!entry.remaining || !read || !write || read === write || read.is3D || read.mipmaps ||
+                write.width !== read.width || write.height !== read.height || write.format !== read.format) {
+                throw new RangeError(`Missing or incompatible writer for previous(${name})`)
+            }
+            Object.assign(entry, { surface, read, write, readId: surface.read, writeId: surface.write })
+        }
+        for (const [name, entry] of history) {
+            const { surface, read, readId } = entry
+            const saved = (surface.sceneHistory ??= { graph: this.graph })
+            if (saved.committed !== read) {
+                this.backend.clearTexture(readId)
+                saved.committed = read
+            }
+            if (entry.remaining === 1) continue
+            const id = saved.spare ?? `__scene_history_${name}`
+            if (!saved.spare && textures.has(id)) throw new Error(`Texture already in use for previous(${name})`)
+            const spec = { width: read.width, height: read.height, format: read.format,
+                usage: ['render', 'sample', 'copySrc', 'copyDst', 'storage'] }
+            if (!textures.has(id)) this.backend.createTexture(id, spec)
+            else if (!this._textureMatchesSpec(textures.get(id), spec)) this.recreateTexturePreserving(id, spec)
+            saved.spare = id
+            entry.spare = textures.get(id)
+            if (!entry.spare || entry.spare === read || entry.spare === entry.write) {
+                throw new Error(`Invalid spare for previous(${name})`)
+            }
+        }
+        return history
+    }
+
     /**
      * Draw ordered scenes in one non-simulation frame. Each draw owns the
      * shared scene image until its consumer passes finish. A draw can return
@@ -4314,20 +4385,40 @@ export class Pipeline {
             }
             previous = passIndex
         }
-        let split = this.renderBeforeScene(time, sceneDraws[0].passIndex)
+        this.cancelSceneSplit()
+        const history = this._prepareSceneHistory(sceneDraws, passes)
+        let split = this.renderBeforeScene(time, sceneDraws[0].passIndex, history)
         if (!split) return false
+        const current = () => {
+            if (this._sceneSplit !== split || this._disposed || this.isCompiling ||
+                this.graph !== split.graph || this.graph.passes !== split.passes) return false
+            if (history) {
+                const textures = this.backend.textures
+                for (const [name, entry] of history) {
+                    if (this.surfaces.get(name) !== entry.surface || textures.get(entry.readId) !== entry.read ||
+                        textures.get(entry.writeId) !== entry.write ||
+                        (entry.spare && textures.get(entry.surface.sceneHistory?.spare) !== entry.spare)) return false
+                }
+            }
+            return true
+        }
+        const previousSurface = name => current() ? history?.get(name)?.readId : undefined
         try {
             for (let i = 0; i < sceneDraws.length; i++) {
-                if (await drawScene(sceneDraws[i]) === false) return false
-                if (this._sceneSplit !== split || this._disposed || this.isCompiling ||
-                    this.graph !== split.graph || this.graph.passes !== split.passes) return false
+                if (!current() || await drawScene(sceneDraws[i], previousSurface) === false || !current()) return false
                 const next = sceneDraws[i + 1]
-                if (!next) return this.renderAfterScene(split, presentationTimestamp)
+                if (!next) {
+                    const presented = this.renderAfterScene(split, presentationTimestamp)
+                    if (presented && history) {
+                        for (const entry of history.values()) entry.surface.sceneHistory.committed = entry.write
+                    }
+                    return presented
+                }
                 // Restore the frame-start bindings before resuming. The frame
                 // maps retain all writes so far, including repeated writes.
                 this.cancelSceneSplit(split)
                 this._resumeSceneFrame()
-                split = this._runToScene(split.sceneStart, next.passIndex, time, split.passCount)
+                split = this._runToScene(split.sceneStart, next.passIndex, time, split.passCount, history)
             }
         } finally {
             this.cancelSceneSplit(split)
@@ -4351,18 +4442,18 @@ export class Pipeline {
      * @returns {?object} The split, which renderAfterScene() and
      *   cancelSceneSplit() take, or null when none began (while compiling)
      */
-    renderBeforeScene(time, firstPass) {
+    renderBeforeScene(time, firstPass, history) {
         if (this._disposed) return null
         this.cancelSceneSplit()
         if (this.isCompiling) return null
         this._openFrame(time)
-        return this._runToScene(0, firstPass ?? this.sceneStartIndex(), time, 0)
+        return this._runToScene(0, firstPass ?? this.sceneStartIndex(), time, 0, history)
     }
 
-    _runToScene(start, sceneStart, time, passCount) {
+    _runToScene(start, sceneStart, time, passCount, history) {
         const passes = this.graph?.passes || []
         try {
-            passCount += this._runFramePasses(start, sceneStart, time)
+            passCount += this._runFramePasses(start, sceneStart, time, history)
             this.backend.endFrame()
         } catch (error) {
             this.backend.abortFrame?.()
@@ -4379,7 +4470,7 @@ export class Pipeline {
                 surface.write = this.frameWriteTextures.get(name) ?? surface.write
             }
         }
-        this._sceneSplit = { graph: this.graph, time, sceneStart, passCount, frameStart, passes }
+        this._sceneSplit = { graph: this.graph, time, sceneStart, passCount, frameStart, passes, history }
         return this._sceneSplit
     }
 
@@ -4416,7 +4507,7 @@ export class Pipeline {
         this._resumeSceneFrame()
         let passCount
         try {
-            passCount = open.passCount + this._runFramePasses(open.sceneStart, open.passes.length, open.time)
+            passCount = open.passCount + this._runFramePasses(open.sceneStart, open.passes.length, open.time, open.history)
         } catch (err) {
             this.backend.abortFrame?.()
             throw err
@@ -4489,12 +4580,12 @@ export class Pipeline {
      * @private
      * @returns {number} The number of pass executions
      */
-    _runFramePasses(start, end, time) {
+    _runFramePasses(start, end, time, history) {
         let passCount = 0
         const passes = this.graph?.passes || []
         try {
             for (let i = start; i < end; i++) {
-                passCount += this.executeGraphPass(passes[i], time)
+                passCount += this.executeGraphPass(passes[i], time, undefined, false, history)
             }
         } catch (loopErr) {
             console.error(`[Pipeline.render] LOOP ERROR: ${formatPipelineError(loopErr)}`)
@@ -4583,7 +4674,7 @@ export class Pipeline {
      * @param {boolean} [frozen] - Preserve the view of a backed-up particle trail
      * @returns {number} The number of pass executions
      */
-    executeGraphPass(originalPass, time, writtenSurfaces, frozen = false) {
+    executeGraphPass(originalPass, time, writtenSurfaces, frozen = false, history) {
         // Resolve authored viewport specs before the
         // oscillator proxy is built so the proxy can carry the
         // cached resolved box; re-resolve after uniform
@@ -4623,15 +4714,30 @@ export class Pipeline {
 
         // Determine iteration count (repeat N times per frame)
         const repeatCount = this.resolveRepeatCount(pass)
+        const protectedWrites = history && passOutputIds(pass).map(id => this.parseGlobalName(id))
+            .filter(name => history.has(name))
 
         let count = 0
         for (let iter = 0; iter < repeatCount; iter++) {
             // Execute pass
             try {
                 const state = this.getFrameState()
+                if (protectedWrites) {
+                    for (const name of protectedWrites) {
+                        const entry = history.get(name)
+                        if (entry.remaining < 1) throw new RangeError(`Unexpected write to previous(${name})`)
+                        state.writeSurfaces[name] = entry.remaining-- % 2 ? entry.writeId : entry.surface.sceneHistory.spare
+                    }
+                }
                 this.backend.executePass(pass, state)
                 count++
                 this.updateFrameSurfaceBindings(pass, state)
+                if (protectedWrites) {
+                    for (const name of protectedWrites) {
+                        const entry = history.get(name)
+                        if (!entry.remaining) this.frameWriteTextures.set(name, entry.readId)
+                    }
+                }
             } catch (err) {
                 console.error(`[Pipeline.render] ERROR executing pass ${pass.id}: ${formatPipelineError(err)}`)
                 throw err
@@ -4641,7 +4747,7 @@ export class Pipeline {
             // the cross-frame surface record (frame-local maps remain
             // the source of truth -- see adoptIterationBindings() doc).
             if (repeatCount > 1) {
-                this.adoptIterationBindings(pass)
+                this.adoptIterationBindings(pass, history)
             }
         }
         if (writtenSurfaces && count > 0) {
@@ -5392,12 +5498,12 @@ export class Pipeline {
      * the correct binding.
      * @param {Object} pass - The pass that just executed
      */
-    adoptIterationBindings(pass) {
+    adoptIterationBindings(pass, history) {
         for (const outputName of passOutputIds(pass)) {
 
             // Only affects global surfaces (not feedback surfaces)
             const globalName = this.parseGlobalName(outputName)
-            if (!globalName) continue
+            if (!globalName || history?.has(globalName)) continue
 
             const surface = this.surfaces.get(globalName)
             if (!surface) continue

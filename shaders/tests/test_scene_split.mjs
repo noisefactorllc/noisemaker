@@ -21,7 +21,7 @@ import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compile } from '../src/lang/index.js'
 import { analyzeSceneDependencies } from '../src/lang/validator.js'
 import { expandScenePlans } from '../src/runtime/expander.js'
-import { compileSceneSequenceGraph } from '../src/runtime/compiler.js'
+import { compileSceneSequenceGraph, swapGraph } from '../src/runtime/compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
@@ -579,6 +579,133 @@ function sequenceGraph() {
     graph.sceneDraws = [{ passIndex: 1 }, { passIndex: 3 }]
     return graph
 }
+
+function historyGraph(writes) {
+    const graph = sceneGraph()
+    const [write, scene, read] = graph.passes
+    const producer = { ...scene, outputs: { c: 'global_o1' } }
+    const writers = Array.from({ length: writes }, (_, i) => ({ ...write, id: `write_${i}` }))
+    graph.passes = [producer, ...writers, read, scene]
+    graph.sceneDraws = [
+        { passIndex: 0, ir: { environment: { surface: 'o2', previousFrame: true } } },
+        { passIndex: graph.passes.length - 1, ir: { materials: {
+            prior: { albedoSurface: 'o2', previousFrame: true },
+            live: { albedoSurface: 'o2' }
+        } } }
+    ]
+    return graph
+}
+
+test('a marked scene input keeps the last completed contents across writes and retries', async () => {
+    for (const [writers, repeat] of [[1, 1], [2, 1], [3, 1], [1, 2]]) {
+        const graph = historyGraph(writers)
+        const count = writers * repeat
+        if (repeat > 1) graph.passes[1].repeat = repeat
+        if (writers === 2) delete graph.sceneDraws[0].ir.environment.previousFrame
+        if (writers === 3) delete graph.sceneDraws[1].ir.materials.prior.previousFrame
+        const { pipeline, backend } = await pipelineFor(graph)
+        const size = backend.textures.size
+        const start = pipeline.getOutput('o2')
+        const clears = []
+        backend.clearTexture = id => {
+            clears.push(id)
+            backend.textures.get(id).tag = 'clear'
+        }
+        let serial = 0
+        const record = backend.executePass.bind(backend)
+        backend.executePass = (pass, state) => {
+            if (pass.outputs.c === 'global_o2') backend.textures.get(state.writeSurfaces.o2).tag = ++serial
+            record(pass, state)
+        }
+        let submitted = 0
+        pipeline.sinkManager.submit = () => submitted++
+        for (const action of ['ok', 'cancel', 'throw', 'retry']) {
+            const old = pipeline.getOutput('o2')
+            const oldTag = old.tag ?? 'clear'
+            const before = serial
+            let current, lookup
+            const frame = pipeline.renderSceneSequence(0.25, graph.sceneDraws, (draw, previousSurface) => {
+                lookup = previousSurface
+                assert.equal(previousSurface('o1'), undefined)
+                assert.equal(backend.textures.get(previousSurface('o2')), old)
+                assert.equal(old.tag, oldTag)
+                current = pipeline.getOutput('o2')
+                if (draw.passIndex === 0) {
+                    assert.equal(current, old)
+                    return
+                }
+                assert.notEqual(current, old)
+                assert.equal(current.tag, before + count)
+                if (action === 'cancel') pipeline.cancelSceneSplit()
+                if (action === 'throw') throw new Error('consumer rejected')
+            })
+            const publish = action === 'ok' || action === 'retry'
+            if (action === 'throw') await assert.rejects(frame, /consumer rejected/)
+            else assert.equal(await frame, publish)
+            assert.equal(lookup('o2'), undefined)
+            assert.equal(pipeline.getOutput('o2'), publish ? current : old)
+            assert.equal(old.tag, oldTag)
+            assert.equal(backend.textures.size, size + (count > 1 ? 1 : 0))
+            assert.equal(backend.open, 0)
+        }
+        assert.deepEqual(clears, [start.id])
+        assert.equal(submitted, 2)
+        pipeline.dispose()
+        assert.equal(backend.textures.size, 0)
+    }
+})
+
+test('scene history refuses unresolved writes before the frame and leaves ordinary draws alone', async () => {
+    for (const kind of ['absent', 'invalid', 'conditional', 'dynamic']) {
+        const graph = historyGraph(kind === 'absent' ? 0 : 1)
+        if (kind === 'invalid') graph.sceneDraws[0].ir.environment.surface = 'o8'
+        if (kind === 'conditional') graph.passes[1].conditions = { runIf: [{ uniform: 'on', equals: true }] }
+        if (kind === 'dynamic') graph.passes[1].repeat = 'iterations'
+        const { pipeline, backend } = await pipelineFor(graph)
+        const frame = pipeline.renderSceneSequence(0, graph.sceneDraws, () => assert.fail())
+        if (kind === 'conditional') {
+            assert.equal(pipeline.hasSimulation, true)
+            assert.equal(await frame, false)
+        } else await assert.rejects(frame, /previous/i)
+        assert.deepEqual(backend.log, [])
+    }
+    const graph = historyGraph(2)
+    delete graph.sceneDraws[0].ir.environment.previousFrame
+    delete graph.sceneDraws[1].ir.materials.prior.previousFrame
+    const { pipeline, backend } = await pipelineFor(graph)
+    const size = backend.textures.size
+    const prior = pipeline.getOutput('o2')
+    backend.clearTexture = () => assert.fail('unmarked surface was cleared')
+    assert.equal(await pipeline.renderSceneSequence(0, graph.sceneDraws, (draw, previousSurface) => {
+        assert.equal(previousSurface('o2'), undefined)
+        if (draw.passIndex) assert.equal(pipeline.getOutput('o2'), prior)
+    }), true)
+    assert.equal(backend.textures.size, size)
+})
+
+test('scene history expires when the graph or a texture is replaced during a draw', async () => {
+    for (const kind of ['graph', 'intermediate', 'texture']) {
+        const graph = historyGraph(2)
+        if (kind === 'intermediate') graph.sceneDraws[1].passIndex = 2
+        const { pipeline, backend } = await pipelineFor(graph)
+        const ids = new Set(backend.textures.keys())
+        const prior = pipeline.getOutput('o2')
+        const ok = await pipeline.renderSceneSequence(0, graph.sceneDraws, (draw, previousSurface) => {
+            if (!draw.passIndex) return
+            assert.equal(previousSurface('o2'), prior.id)
+            if (kind === 'texture') backend.createTexture(prior.id, prior)
+            else assert.equal(swapGraph(pipeline, sceneGraph()), true)
+            assert.equal(previousSurface('o2'), undefined)
+        })
+        assert.equal(ok, false)
+        assert.equal(pipeline.frameIndex, 0)
+        if (kind === 'texture') assert.notEqual(pipeline.getOutput('o2'), prior)
+        else {
+            assert.equal(pipeline.getOutput('o2'), prior)
+            assert.deepEqual([...backend.textures.keys()].filter(id => !ids.has(id)), [])
+        }
+    }
+})
 
 test('stale boundaries and simulation graphs never open a sequence', async () => {
     const graph = sequenceGraph()
