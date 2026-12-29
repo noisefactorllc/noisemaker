@@ -816,17 +816,23 @@ export class WebGPUBackend extends Backend {
     }
 
     createTexture(id, spec) {
-        if (!spec || typeof spec !== 'object') {
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
             throw new TypeError('createTexture requires a texture spec object')
         }
-        const { width, height, format: requestedFormat, mipmaps, persistent, rowOrder } = spec
+        const width = Object.hasOwn(spec, 'width') ? spec.width : undefined
+        const height = Object.hasOwn(spec, 'height') ? spec.height : undefined
+        const requestedFormat = Object.hasOwn(spec, 'format') ? spec.format : undefined
+        const mipmaps = Object.hasOwn(spec, 'mipmaps') ? spec.mipmaps : undefined
+        const persistent = Object.hasOwn(spec, 'persistent') ? spec.persistent : undefined
+        const rowOrder = Object.hasOwn(spec, 'rowOrder') ? spec.rowOrder : undefined
+        const rawUsage = Object.hasOwn(spec, 'usage') ? spec.usage : undefined
         const format = this.resolveFormat(requestedFormat)
         // Include copySrc + copyDst in default usage so the texture can serve as
         // both the source and destination of copyTextureToTexture (used by the
         // chain-handoff path at line ~480). Without copyDst Dawn rejects the
         // copy with "Destination texture needs to have CopyDst and RenderAttachment
         // usage", which surfaces as a soft validation error per affected effect.
-        const usage = this.resolveUsage(spec.usage || ['render', 'sample', 'copySrc', 'copyDst'])
+        const usage = this.resolveUsage(rawUsage || ['render', 'sample', 'copySrc', 'copyDst'])
 
         // Opt-in mip chain: allocate the full chain up front; the Pipeline
         // calls generateMipmaps() with mipmapped texture ids after each frame.
@@ -896,14 +902,18 @@ export class WebGPUBackend extends Backend {
      * WebGPU has full 3D texture support including storage textures for compute shaders.
      */
     createTexture3D(id, spec) {
-        if (!spec || typeof spec !== 'object') {
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
             throw new TypeError('createTexture3D requires a texture spec object')
         }
-        const { width, height, depth, format: requestedFormat } = spec
+        const width = Object.hasOwn(spec, 'width') ? spec.width : undefined
+        const height = Object.hasOwn(spec, 'height') ? spec.height : undefined
+        const depth = Object.hasOwn(spec, 'depth') ? spec.depth : undefined
+        const requestedFormat = Object.hasOwn(spec, 'format') ? spec.format : undefined
+        const rawUsage = Object.hasOwn(spec, 'usage') ? spec.usage : undefined
         const format = this.resolveFormat(requestedFormat)
         // Include storage usage for compute shader write access. copyDst lets
         // the chain-handoff path target this texture without Dawn rejecting.
-        const usage = this.resolveUsage(spec.usage || ['storage', 'sample', 'copySrc', 'copyDst'])
+        const usage = this.resolveUsage(rawUsage || ['storage', 'sample', 'copySrc', 'copyDst'])
 
         const record = {
             width,
@@ -950,11 +960,20 @@ export class WebGPUBackend extends Backend {
 
     destroyTexture(id) {
         const tex = this.textures.get(id)
-        if (tex) {
-            tex.handle.destroy()
-            tex.displayP3?.staging.destroy()
-            this.textures.delete(id)
+        if (!tex) return
+        this.textures.delete(id)
+        let firstError = null
+        try {
+            tex.handle?.destroy?.()
+        } catch (err) {
+            firstError = err
         }
+        try {
+            tex.displayP3?.staging?.destroy?.()
+        } catch (err) {
+            if (!firstError) firstError = err
+        }
+        if (firstError) throw firstError
     }
 
     /**
@@ -962,12 +981,27 @@ export class WebGPUBackend extends Backend {
      * @param {string} id - Texture identifier
      * @param {{ size: number, format?: string, usage?: string[] }} options - Cube face specification
      */
-    createCubeTexture(id, { size, format = 'rgba8', mipmaps = false, usage: requestedUsage = [] }) {
+    createCubeTexture(id, spec) {
+        if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+            throw new TypeError('createCubeTexture requires a texture spec object')
+        }
+        const size = Object.hasOwn(spec, 'size') ? spec.size : undefined
+        const format = Object.hasOwn(spec, 'format') && spec.format !== undefined ? spec.format : 'rgba8'
+        const mipmaps = Object.hasOwn(spec, 'mipmaps') && spec.mipmaps !== undefined ? spec.mipmaps : false
+        const rawUsage = Object.hasOwn(spec, 'usage') ? spec.usage : undefined
+        const requestedUsage = Array.isArray(rawUsage) ? rawUsage : []
+        let hasRenderUsage = false
+        for (let i = 0; i < requestedUsage.length; i++) {
+            if (Object.hasOwn(requestedUsage, i) && requestedUsage[i] === 'render') {
+                hasRenderUsage = true
+                break
+            }
+        }
         const device = this.device
         const gpuFormat = this.resolveFormat(format)
         const mipLevels = mipmaps ? mipLevelCount(size, size) : 1
         let usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-        if (requestedUsage.includes('render')) usage |= GPUTextureUsage.RENDER_ATTACHMENT
+        if (hasRenderUsage) usage |= GPUTextureUsage.RENDER_ATTACHMENT
         const handle = device.createTexture({
             size: [size, size, 6],
             format: gpuFormat,
@@ -980,7 +1014,7 @@ export class WebGPUBackend extends Backend {
         const mipFaceViews = []
         try {
             view = handle.createView({ dimension: 'cube' })
-            if (requestedUsage.includes('render')) {
+            if (hasRenderUsage) {
                 for (let face = 0; face < 6; face++) {
                     const levels = []
                     for (let level = 0; level < mipLevels; level++) {
@@ -3791,7 +3825,8 @@ export class WebGPUBackend extends Backend {
         }
 
         if (Array.isArray(blend)) {
-            const [srcFactor, dstFactor] = blend
+            const srcFactor = Object.hasOwn(blend, 0) ? blend[0] : undefined
+            const dstFactor = Object.hasOwn(blend, 1) ? blend[1] : undefined
             const toFactor = (factor) => {
                 // Convert uppercase WebGL-style constants to lowercase WebGPU-style
                 if (typeof factor === 'string') {
@@ -4254,7 +4289,12 @@ export class WebGPUBackend extends Backend {
                     entries.push(entry)
                 }
             } else if (binding.type === 'sampler') {
-                let samplerType = pass.samplerTypes?.[binding.name]
+                const samplerTypes = pass.samplerTypes && typeof pass.samplerTypes === 'object' && !Array.isArray(pass.samplerTypes)
+                    ? pass.samplerTypes
+                    : null
+                let samplerType = samplerTypes && Object.hasOwn(samplerTypes, binding.name)
+                    ? samplerTypes[binding.name]
+                    : undefined
                 if (!samplerType) {
                     const sampledName = program.samplerTextureNames?.get(binding.name)
                     const sampledTexture = textureMap.get(sampledName)
@@ -5468,7 +5508,7 @@ export class WebGPUBackend extends Backend {
         }
         this._onUncapturedError = null
 
-        const opts = options && typeof options === 'object' ? options : null
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : null
         const skipTextures = opts && Object.hasOwn(opts, 'skipTextures') ? opts.skipTextures : false
         if (!skipTextures) {
             for (const id of Array.from(this.textures.keys())) {
@@ -5580,7 +5620,7 @@ export class WebGPUBackend extends Backend {
      * @param {boolean} [options.unclamped=false]
      */
     getBlitPipeline(options) {
-        const opts = options && typeof options === 'object' ? options : {}
+        const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const unclamped = Object.hasOwn(opts, 'unclamped') && opts.unclamped !== undefined ? opts.unclamped : false
         const extended = unclamped && this.canvasConfiguration?.toneMapping?.mode === 'extended'
         const conversion = extended ? 'nmPresentDisplayP3Extended' : unclamped ? 'nmPresentDisplayP3Unclamped' : 'nmPresentDisplayP3'
@@ -5880,10 +5920,12 @@ export class WebGPUBackend extends Backend {
     }
 
     resolveUsage(usageArray) {
+        if (!Array.isArray(usageArray)) return 0
         let usage = 0
 
-        for (const u of usageArray) {
-            switch (u) {
+        for (let i = 0; i < usageArray.length; i++) {
+            if (!Object.hasOwn(usageArray, i)) continue
+            switch (usageArray[i]) {
                 case 'render':
                     usage |= GPUTextureUsage.RENDER_ATTACHMENT
                     break

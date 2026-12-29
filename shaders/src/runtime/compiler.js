@@ -16,6 +16,11 @@ function ownProp(obj, key) {
     return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function ownRecord(obj, key) {
+    const val = ownProp(obj, key)
+    return val && typeof val === 'object' && !Array.isArray(val) ? val : undefined
+}
+
 function normalizeOptions(options) {
     return options && typeof options === 'object' && !Array.isArray(options) ? options : {}
 }
@@ -177,7 +182,7 @@ export async function createRuntime(source, options = {}) {
     // Callers that have already compiled the source — CanvasRenderer.compile()
     // builds a graph to detect scene programs — pass it in rather than paying
     // for a second parse, validate, expand and allocation pass on every edit.
-    const graph = ownProp(opts, 'graph') ?? compileGraph(source, opts)
+    const graph = ownRecord(opts, 'graph') ?? compileGraph(source, opts)
     const pipeline = await createPipeline(graph, opts)
     return pipeline
 }
@@ -557,9 +562,9 @@ export function compileGraphFor(pipeline, newSource, options = {}) {
         // Same handoff as createRuntime: CanvasRenderer.compile() has already
         // compiled this source to detect a scene program, and a live edit is
         // one keystroke, so re-parsing it here doubles the cost of every one.
-        return ownProp(opts, 'graph') ?? compileGraph(newSource, {
-            width: pipeline?.width,
-            height: pipeline?.height,
+        return ownRecord(opts, 'graph') ?? compileGraph(newSource, {
+            width: ownProp(pipeline, 'width'),
+            height: ownProp(pipeline, 'height'),
             shaderOverrides: ownProp(opts, 'shaderOverrides')
         })
     } catch (error) {
