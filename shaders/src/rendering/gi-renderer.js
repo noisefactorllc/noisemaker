@@ -358,6 +358,20 @@ export class GiRenderer {
     return this.shadowed === shadowed && (this.width === 0 || this._guideShadowed === shadowed)
   }
 
+  /** A failed target does not yet belong to the cube or the emitter tables. */
+  _createTarget(id, spec) {
+    const previous = this.backend.textures?.get?.(id)
+    try {
+      this.backend.createTexture(id, spec)
+    } catch (error) {
+      const current = this.backend.textures?.get?.(id)
+      if (current && current !== previous) {
+        try { this.backend.destroyTexture(id) } catch { /* preserve the allocation error */ }
+      }
+      throw error
+    }
+  }
+
   /** Create the textures of this frame and send its area lights. */
   allocate() {
     const [width, height] = this._size
@@ -386,9 +400,9 @@ export class GiRenderer {
       // Each keeps the row order of the guide's own target.
       const normal = { ...spec, format: 'rgba16f' }
       if (this._shaderLang === 'wgsl') spec.rowOrder = 'top-down'
-      this.backend.createTexture(CUBE_LIGHT, spec)
+      this._createTarget(CUBE_LIGHT, spec)
       try {
-        this.backend.createTexture(CUBE_NORMAL, normal)
+        this._createTarget(CUBE_NORMAL, normal)
       } catch (error) {
         try { this.backend.destroyTexture(CUBE_LIGHT) } catch { /* preserve the allocation error */ }
         throw error
@@ -396,7 +410,7 @@ export class GiRenderer {
       this._cubeWidth = cubeWidth
     }
     if (!this._hasTables) {
-      this.backend.createTexture(MEAN_TEXTURE, { width: MAX_EMITTERS, height: 1, format: 'rgba16f', usage: ['render', 'sample', 'copySrc'] })
+      this._createTarget(MEAN_TEXTURE, { width: MAX_EMITTERS, height: 1, format: 'rgba16f', usage: ['render', 'sample', 'copySrc'] })
       this._hasTables = true
       this._means.forget()
     }

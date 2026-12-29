@@ -682,30 +682,39 @@ test('the gather of a cube face takes more steps than the shared kernel', () => 
     }
 })
 
-test('a refused cubemap texture leaves no partial pair and the same guide can retry', () => {
-    for (const failed of ['scene_gi_cube_light', 'scene_gi_cube_normal']) {
-        const textures = new Map()
-        let refuse = true
-        const backend = {
-            createTexture(id, spec) {
-                if (refuse && id === failed) throw new Error('cube allocation refused')
-                assert.ok(!textures.has(id), id)
-                textures.set(id, spec)
-            },
-            destroyTexture(id) { textures.delete(id) },
-            uploadDataTexture() {}
+test('a refused GI texture leaves no partial allocation and the same guide can retry', () => {
+    for (const failed of ['scene_gi_cube_light', 'scene_gi_cube_normal', 'scene_gi_emitter_means']) {
+        for (const registered of [false, true]) {
+            const textures = new Map()
+            let refuse = true
+            const failure = new Error('GI allocation refused')
+            const backend = {
+                textures,
+                createTexture(id, spec) {
+                    if (refuse && id === failed && !registered) throw failure
+                    assert.ok(!textures.has(id), id)
+                    textures.set(id, spec)
+                    if (refuse && id === failed) throw failure
+                },
+                destroyTexture(id) { textures.delete(id) },
+                uploadDataTexture() {}
+            }
+            const gi = new GiRenderer(backend, 'wgsl')
+            const camera = new CameraNode({ position: [1, 2, 3], target: [0, 0, 0], fov: 70 })
+            gi.prepare({ intensity: 1, radius: 1 }, [], {}, camera, 64, 64, true)
+            assert.throws(() => gi.allocate(), error => error === failure)
+            assert.ok(!textures.has(failed), failed)
+            if (failed !== 'scene_gi_emitter_means') {
+                assert.ok(!textures.has('scene_gi_cube_light') && !textures.has('scene_gi_cube_normal'))
+            }
+            refuse = false
+            gi.allocate()
+            assert.equal(textures.get('scene_gi_cube_light').width, gi.width * 6)
+            assert.equal(textures.get('scene_gi_cube_normal').width, gi.width * 6)
+            assert.ok(textures.has('scene_gi_emitter_means'))
+            gi.release(() => {})
+            assert.equal(textures.size, 0)
         }
-        const gi = new GiRenderer(backend, 'wgsl')
-        const camera = new CameraNode({ position: [1, 2, 3], target: [0, 0, 0], fov: 70 })
-        gi.prepare({ intensity: 1, radius: 1 }, [], {}, camera, 64, 64, true)
-        assert.throws(() => gi.allocate(), /cube allocation refused/)
-        assert.ok(!textures.has('scene_gi_cube_light') && !textures.has('scene_gi_cube_normal'))
-        refuse = false
-        gi.allocate()
-        assert.equal(textures.get('scene_gi_cube_light').width, gi.width * 6)
-        assert.equal(textures.get('scene_gi_cube_normal').width, gi.width * 6)
-        gi.release(() => {})
-        assert.equal(textures.size, 0)
     }
 })
 
