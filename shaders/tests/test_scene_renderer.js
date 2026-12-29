@@ -2795,6 +2795,34 @@ function recordingBackend() {
     }
   }
 
+  for (const probe of [false, true]) {
+    for (const method of ['createTexture', 'createCubeTexture']) {
+      const backend = makeLifecycleBackend()
+      const renderer = new SceneRenderer(backend, null)
+      if (probe) await renderer.initialize(64, 64)
+      const before = new Map(backend.textures)
+      const create = backend[method]
+      const failure = new Error('texture initialization failed after registration')
+      backend[method] = (id, spec) => {
+        create(id, spec)
+        throw failure
+      }
+      if (probe) {
+        assert.throws(() => renderer._ensureReflectionProbeResources(64), error => error === failure)
+        assert.strictEqual(renderer._probeSize, 0)
+      } else {
+        await assert.rejects(() => renderer.initialize(64, 64), error => error === failure)
+        assert.strictEqual(renderer._initialized, false)
+      }
+      assert.deepStrictEqual(backend.textures, before)
+      backend[method] = create
+      if (probe) renderer._ensureReflectionProbeResources(64)
+      else await renderer.initialize(64, 64)
+      assert.ok(backend.textures.size > before.size)
+      renderer.dispose()
+    }
+  }
+
   // 1. Mid-initialize failure cleans up all created textures and compiled programs.
   {
     const backend = makeLifecycleBackend({ failProgram: 'scene_present' })

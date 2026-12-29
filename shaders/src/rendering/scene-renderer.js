@@ -413,6 +413,20 @@ function textureSpec(tex, width, height, shaderLang, shadowed) {
   return spec
 }
 
+function createSceneTexture(backend, created, id, spec, cube = false) {
+  const previous = backend.textures?.get?.(id)
+  try {
+    if (cube) backend.createCubeTexture(id, spec)
+    else backend.createTexture(id, spec)
+  } catch (error) {
+    // Include a newly registered target in rollback even if initialization failed.
+    const current = backend.textures?.get?.(id)
+    if (current && current !== previous) created.push(id)
+    throw error
+  }
+  created.push(id)
+}
+
 /**
  * WebGPU's sampler for the reflection probe reads its filtered mip chain.
  * WebGL2 takes its filter from the texture and ignores this.
@@ -855,16 +869,14 @@ export class SceneRenderer {
       // Create G-buffer and work textures
       this._holdsShares = false
       for (const tex of ALL_TEXTURES) {
-        this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang, false))
-        createdTextures.push(tex.id)
+        createSceneTexture(this.backend, createdTextures, tex.id, textureSpec(tex, width, height, this._shaderLang, false))
       }
       if (typeof this.backend.createCubeTexture === 'function') {
-        this.backend.createCubeTexture(REFLECTION_PROBE_FALLBACK, {
+        createSceneTexture(this.backend, createdTextures, REFLECTION_PROBE_FALLBACK, {
           size: 1,
           format: 'rgba8',
           usage: ['sample']
-        })
-        createdTextures.push(REFLECTION_PROBE_FALLBACK)
+        }, true)
       }
 
       // Compile static shaders. perBindingUniforms opts scene programs into
@@ -2378,16 +2390,14 @@ export class SceneRenderer {
     const created = []
     try {
       for (const tex of PROBE_GBUF_TEXTURES) {
-        this.backend.createTexture(tex.id, { ...textureSpec(tex, size, size, this._shaderLang, this._holdsShares), ...PROBE_GBUF_USAGE })
-        created.push(tex.id)
+        createSceneTexture(this.backend, created, tex.id, { ...textureSpec(tex, size, size, this._shaderLang, this._holdsShares), ...PROBE_GBUF_USAGE })
       }
-      this.backend.createCubeTexture(REFLECTION_PROBE_TEXTURE, {
+      createSceneTexture(this.backend, created, REFLECTION_PROBE_TEXTURE, {
         size,
         format: 'rgba16f',
         mipmaps: true,
         usage: ['render', 'sample']
-      })
-      created.push(REFLECTION_PROBE_TEXTURE)
+      }, true)
     } catch (error) {
       for (const id of created) {
         try { this.backend.destroyTexture(id) } catch { /* preserve original error */ }
