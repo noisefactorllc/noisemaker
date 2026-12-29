@@ -334,12 +334,46 @@ function validateUniformLayout(layout, errors, label) {
             errors.push(`${entryLabel}: layout entry must be an object`)
             continue
         }
-        if (Object.hasOwn(spec, 'name') && spec.name !== name) {
+        const specHasName = Object.hasOwn(spec, 'name')
+        const specName = specHasName ? spec.name : undefined
+        if (specHasName && specName !== name) {
             errors.push(`${entryLabel}: "name" must match the layout key '${name}'`)
         }
-        validateLayoutEntry({ ...spec, name }, errors, entryLabel)
         const slot = ownProp(spec, 'slot')
         const components = ownProp(spec, 'components')
+        const entryCopy = {}
+        for (const key of Object.keys(spec)) {
+            if (key === 'name' || key === 'slot' || key === 'components') continue
+            Object.defineProperty(entryCopy, key, {
+                value: spec[key],
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            })
+        }
+        Object.defineProperty(entryCopy, 'name', {
+            value: name,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        })
+        if (slot !== undefined) {
+            Object.defineProperty(entryCopy, 'slot', {
+                value: slot,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            })
+        }
+        if (components !== undefined) {
+            Object.defineProperty(entryCopy, 'components', {
+                value: components,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            })
+        }
+        validateLayoutEntry(entryCopy, errors, entryLabel)
         if (Number.isSafeInteger(slot)) {
             entries.push({ name, slot, components })
         }
@@ -472,8 +506,7 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
                     errors.push(`${label}: unknown enabledBy field '${key}'`)
                 }
             }
-            for (const branch of ['and', 'or']) {
-                const list = ownProp(cond, branch)
+            for (const [branch, list] of [['and', condAnd], ['or', condOr]]) {
                 if (list !== undefined) {
                     if (!Array.isArray(list)) {
                         errors.push(`${label}: "enabledBy.${branch}" must be an array`)
@@ -500,15 +533,20 @@ function validateEnabledBy(cond, errors, label, context, visited = new Set()) {
         if (!context.globalKeys.has(condParam)) {
             errors.push(`${label}: enabledBy references unknown global '${condParam}'`)
         }
-        if (!ENABLED_BY_OPS.some(op => ownProp(cond, op) !== undefined)) {
+        const opValues = Object.create(null)
+        let hasOp = false
+        for (const op of ENABLED_BY_OPS) {
+            const val = ownProp(cond, op)
+            opValues[op] = val
+            if (val !== undefined) hasOp = true
+        }
+        if (!hasOp) {
             errors.push(`${label}: "enabledBy" requires one of ${ENABLED_BY_OPS.join('/')}`)
         }
-        const condIn = ownProp(cond, 'in')
-        if (condIn !== undefined && !Array.isArray(condIn)) {
+        if (opValues.in !== undefined && !Array.isArray(opValues.in)) {
             errors.push(`${label}: "enabledBy.in" must be an array`)
         }
-        const condNotIn = ownProp(cond, 'notIn')
-        if (condNotIn !== undefined && !Array.isArray(condNotIn)) {
+        if (opValues.notIn !== undefined && !Array.isArray(opValues.notIn)) {
             errors.push(`${label}: "enabledBy.notIn" must be an array`)
         }
     } finally {
@@ -723,17 +761,14 @@ function validateDisplayOrder(spec, errors, label) {
         errors.push(`${label}: "displayOrder" must be a non-empty array of strings`)
         return
     }
-    let hasInvalidItem = false
+    const orderEntries = []
     for (let i = 0; i < order.length; i++) {
         const entry = Object.hasOwn(order, i) ? order[i] : undefined
         if (typeof entry !== 'string' || entry.length === 0) {
-            hasInvalidItem = true
-            break
+            errors.push(`${label}: "displayOrder" entries must be non-empty strings`)
+            return
         }
-    }
-    if (hasInvalidItem) {
-        errors.push(`${label}: "displayOrder" entries must be non-empty strings`)
-        return
+        orderEntries.push(entry)
     }
 
     let selectableKeys = null
@@ -761,7 +796,7 @@ function validateDisplayOrder(spec, errors, label) {
     let openHeader = null
     let itemsUnderHeader = 0
 
-    for (const entry of order) {
+    for (const entry of orderEntries) {
         if (entry.endsWith(':')) {
             if (entry.slice(0, -1).trim().length === 0) {
                 errors.push(`${label}: "displayOrder" header '${entry}' must have a non-empty label`)
@@ -855,7 +890,10 @@ function validateGlobals(globals, errors, context) {
             validateRangeBounds(spec, errors, label)
         }
 
-        for (const field of ['step', 'zero', 'randMin', 'randMax', 'randChance']) {
+        if (specStep !== undefined && !isFiniteNumber(specStep)) {
+            errors.push(`${label}: "step" must be a finite number`)
+        }
+        for (const field of ['zero', 'randMin', 'randMax', 'randChance']) {
             const val = ownProp(spec, field)
             if (val !== undefined && !isFiniteNumber(val)) {
                 errors.push(`${label}: "${field}" must be a finite number`)
@@ -1105,12 +1143,18 @@ function validatePass(source, pass, index, errors, context) {
     }
     const passBlend = ownProp(pass, 'blend')
     if (passBlend !== undefined) {
-        const validBlendArray = Array.isArray(passBlend) &&
+        let validBlendArray = false
+        if (
+            Array.isArray(passBlend) &&
             passBlend.length === 2 &&
             Object.hasOwn(passBlend, 0) &&
-            Object.hasOwn(passBlend, 1) &&
-            typeof passBlend[0] === 'string' && Boolean(passBlend[0]) &&
-            typeof passBlend[1] === 'string' && Boolean(passBlend[1])
+            Object.hasOwn(passBlend, 1)
+        ) {
+            const srcFactor = passBlend[0]
+            const dstFactor = passBlend[1]
+            validBlendArray = typeof srcFactor === 'string' && Boolean(srcFactor) &&
+                typeof dstFactor === 'string' && Boolean(dstFactor)
+        }
         if (typeof passBlend !== 'boolean' && !validBlendArray) {
             errors.push(`${label}: "blend" must be a boolean or [src, dst] factor strings`)
         }

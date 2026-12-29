@@ -332,7 +332,8 @@ function validateBudgetLimit(value, name) {
  */
 export function decodeGaussianPly(input, options = {}) {
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-    const profile = ownProp(opts, 'profile') === undefined ? GAUSSIAN_PLY_PROFILE : ownProp(opts, 'profile')
+    const rawProfile = ownProp(opts, 'profile')
+    const profile = rawProfile === undefined ? GAUSSIAN_PLY_PROFILE : rawProfile
     assertValidProfile(profile)
 
     const objectId = ownProp(opts, 'objectId') ?? 0
@@ -480,16 +481,16 @@ export function encodeGaussianPly(rawVertices, options = {}) {
         throw new GaussianPlyError('invalid-vertex-count', 'encodeGaussianPly requires a non-empty array of vertices')
     }
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+    const rawOrder = ownProp(opts, 'propertyOrder')
     let order
-    if (ownProp(opts, 'propertyOrder') !== undefined) {
+    if (rawOrder !== undefined) {
         if (
-            typeof ownProp(opts, 'propertyOrder') === 'string' ||
-            !ownProp(opts, 'propertyOrder') ||
-            typeof ownProp(opts, 'propertyOrder')[Symbol.iterator] !== 'function'
+            typeof rawOrder === 'string' ||
+            !rawOrder ||
+            typeof rawOrder[Symbol.iterator] !== 'function'
         ) {
             throw new GaussianPlyError('invalid-property-order', 'propertyOrder must contain the exact 14 unique DC-only properties')
         }
-        const rawOrder = ownProp(opts, 'propertyOrder')
         order = []
         if (Array.isArray(rawOrder)) {
             if (rawOrder.length !== GAUSSIAN_PLY_PROPERTIES.length) {
@@ -657,18 +658,18 @@ export function computeGaussianStorageDimensions(count, options = {}) {
         throw new RangeError(`computeGaussianStorageDimensions requires a positive safe integer count, got ${describeValue(count)}`)
     }
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-    if (ownProp(opts, 'width') !== undefined || ownProp(opts, 'height') !== undefined) {
-        const width = ownProp(opts, 'width')
-        const height = ownProp(opts, 'height')
+    const optWidth = ownProp(opts, 'width')
+    const optHeight = ownProp(opts, 'height')
+    if (optWidth !== undefined || optHeight !== undefined) {
         if (
-            !Number.isSafeInteger(width) || width < 1 ||
-            !Number.isSafeInteger(height) || height < 1 ||
-            !Number.isSafeInteger(width * height) ||
-            width * height < count
+            !Number.isSafeInteger(optWidth) || optWidth < 1 ||
+            !Number.isSafeInteger(optHeight) || optHeight < 1 ||
+            !Number.isSafeInteger(optWidth * optHeight) ||
+            optWidth * optHeight < count
         ) {
-            throw new RangeError(`storage dimensions ${describeValue(width)}x${describeValue(height)} cannot hold ${count} points`)
+            throw new RangeError(`storage dimensions ${describeValue(optWidth)}x${describeValue(optHeight)} cannot hold ${count} points`)
         }
-        return { width, height }
+        return { width: optWidth, height: optHeight }
     }
     const width = Math.ceil(Math.sqrt(count))
     const height = Math.ceil(count / width)
@@ -757,7 +758,7 @@ export async function createGaussianPointResource(backend, points, options = {})
     const entries = pointsToSlotEntries(points, ownProp(opts, 'customSlotValues'))
     const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
     const { width, height } = computeGaussianStorageDimensions(points.length, opts)
-    const objectId = ownProp(opts, 'objectId') ?? ownProp(points[0], 'objectId') ?? 0
+    const objectId = ownProp(opts, 'objectId') ?? entries[0].objectId ?? 0
     if (!Number.isInteger(objectId) || objectId < 0 || objectId > MAX_OBJECT_ID) {
         throw new GaussianPlyError('invalid-object-id', `objectId must be an unsigned 32-bit integer, got ${describeValue(objectId)}`)
     }
@@ -793,9 +794,10 @@ export async function createGaussianPointResource(backend, points, options = {})
 }
 
 function computeRemainingBudget(budget, explicitLimit) {
-    const budgetRemaining = budget && typeof budget === 'object' &&
-        Number.isFinite(budget.limitBytes) && Number.isFinite(budget.liveBytes)
-        ? Math.max(0, budget.limitBytes - budget.liveBytes)
+    const limitBytes = budget && typeof budget === 'object' ? budget.limitBytes : undefined
+    const liveBytes = budget && typeof budget === 'object' ? budget.liveBytes : undefined
+    const budgetRemaining = Number.isFinite(limitBytes) && Number.isFinite(liveBytes)
+        ? Math.max(0, limitBytes - liveBytes)
         : Infinity
     const validatedLimit = validateBudgetLimit(explicitLimit, 'remainingGpuBudgetBytes')
     return Math.min(budgetRemaining, validatedLimit)
@@ -808,16 +810,28 @@ function computeRemainingBudget(budget, explicitLimit) {
 export async function loadGaussianPlyIntoPointResource(backend, bytes, options = {}) {
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const budget = ownProp(opts, 'budget') || new GpuMemoryBudget()
+    const profile = ownProp(opts, 'profile')
+    const inputBudgetBytes = ownProp(opts, 'inputBudgetBytes')
+    const remainingGpuBudgetBytes = ownProp(opts, 'remainingGpuBudgetBytes')
+    const objectId = ownProp(opts, 'objectId') ?? 0
     const decoded = decodeGaussianPly(bytes, {
-        profile: ownProp(opts, 'profile'),
-        inputBudgetBytes: ownProp(opts, 'inputBudgetBytes'),
-        remainingGpuBudgetBytes: computeRemainingBudget(budget, ownProp(opts, 'remainingGpuBudgetBytes')),
-        objectId: ownProp(opts, 'objectId') ?? 0,
+        profile,
+        inputBudgetBytes,
+        remainingGpuBudgetBytes: computeRemainingBudget(budget, remainingGpuBudgetBytes),
+        objectId,
     })
     const resource = await createGaussianPointResource(backend, decoded.points, {
-        ...opts,
+        id: ownProp(opts, 'id'),
         budget,
-        objectId: ownProp(opts, 'objectId') ?? 0,
+        idAllocator: ownProp(opts, 'idAllocator'),
+        width: ownProp(opts, 'width'),
+        height: ownProp(opts, 'height'),
+        capacity: ownProp(opts, 'capacity'),
+        space: ownProp(opts, 'space'),
+        localTransform: ownProp(opts, 'localTransform'),
+        customAttributes: ownProp(opts, 'customAttributes'),
+        customSlotValues: ownProp(opts, 'customSlotValues'),
+        objectId,
     })
     return { resource, decoded }
 }

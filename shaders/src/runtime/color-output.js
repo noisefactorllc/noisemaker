@@ -67,16 +67,18 @@ function canvasConfigure(context) {
  * @param {GPUCanvasConfiguration} [fallback] - The sRGB configuration; by default, the same one in 'srgb'
  * @returns {'srgb'|'display-p3'}
  */
-export function configureWebGPUColorOutput(context, configuration, fallback = { ...configuration, colorSpace: SRGB }) {
+export function configureWebGPUColorOutput(context, configuration, fallback = undefined) {
     const configure = canvasConfigure(context)
     if (!configure || !isRecord(configuration)) return SRGB
+    const base = { ...configuration }
+    const resolvedFallback = fallback === undefined ? { ...base, colorSpace: SRGB } : fallback
     try {
-        configure({ ...configuration, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } })
+        configure({ ...base, colorSpace: DISPLAY_P3, toneMapping: { mode: 'standard' } })
         if (webgpuConfiguredColorSpace(context) === DISPLAY_P3) return DISPLAY_P3
     } catch {
         // A browser that refuses the space falls back like one that drops it.
     }
-    configure(fallback)
+    configure(resolvedFallback)
     return SRGB
 }
 
@@ -100,8 +102,24 @@ function isRecord(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+const WIDE_OVERRIDDEN_KEYS = new Set(['format', 'usage', 'colorSpace', 'toneMapping'])
+
 function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function cloneRecordWithout(record, excluded) {
+    const out = {}
+    for (const key of Object.keys(record)) {
+        if (excluded.has(key)) continue
+        Object.defineProperty(out, key, {
+            value: record[key],
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        })
+    }
+    return out
 }
 
 /**
@@ -138,7 +156,7 @@ export function configureWebGPUCanvas(context, configuration, options = {}) {
             configure(configuration)
             return { colorOutput: SRGB, configuration }
         }
-        const wide = { ...config, format: P3_CANVAS_FORMAT, usage: (usage | COPY_SRC) >>> 0 }
+        const wide = { ...cloneRecordWithout(config, WIDE_OVERRIDDEN_KEYS), format: P3_CANVAS_FORMAT, usage: (usage | COPY_SRC) >>> 0 }
         const modes = toneMapping === 'extended' ? ['extended', 'standard'] : ['standard']
         for (const mode of modes) {
             const candidate = { ...wide, colorSpace: DISPLAY_P3, toneMapping: { mode } }
