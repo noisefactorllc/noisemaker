@@ -250,6 +250,52 @@ function sceneCycle(incoming, start) {
     }
 }
 
+function isStandaloneUseStmt(node) {
+    return Array.isArray(node?.chain) && node.chain.length === 1 &&
+        node.chain[0]?.type === 'Use' && !node.write && !node.write3d
+}
+
+/**
+ * Flatten statically resolved statement-level `use(part)` and `maybe(p) { ... }`
+ * blocks emitted by validate() as Branch plans with source MaybeStmt or
+ * statement Use. Dynamic `if` Branch plans remain intact.
+ * @param {object[]} plans
+ * @returns {object[]}
+ */
+export function resolveActivePlans(plans) {
+    const isResolvedStatementBlock = (entry) => {
+        if (!entry || typeof entry !== 'object' || entry.type !== 'Branch') return false
+        if (typeof entry.cond !== 'boolean') return false
+        const src = entry.source
+        if (!src || typeof src !== 'object') return false
+        if (src.type === 'MaybeStmt') return true
+        return isStandaloneUseStmt(src)
+    }
+    const flattenPlans = (list, out = [], seen = new Set()) => {
+        if (!Array.isArray(list)) return out
+        for (let i = 0; i < list.length; i++) {
+            if (!Object.hasOwn(list, i)) continue
+            const entry = list[i]
+            if (isResolvedStatementBlock(entry)) {
+                if (seen.has(entry)) continue
+                seen.add(entry)
+                if (entry.cond && Array.isArray(entry.then)) {
+                    for (let j = 0; j < entry.then.length; j++) {
+                        if (!Object.hasOwn(entry.then, j)) continue
+                        const child = entry.then[j]
+                        if (child && typeof child === 'object' && child.type === 'VarAssign') continue
+                        flattenPlans([child], out, seen)
+                    }
+                }
+                continue
+            }
+            out.push(entry)
+        }
+        return out
+    }
+    return flattenPlans(plans)
+}
+
 /**
  * Schedule resolved, active chain plans by original index. The caller marks
  * explicit history at the read site, never by the relative order of chains.
@@ -427,14 +473,25 @@ export function validate(ast, options = {}) {
      * own chain or a later one writes. S015 names each surface it reads that
      * way, once.
      *
-     * A part's use and each branch of an if or maybe stand at their place in
-     * the program. A surface that a chain reads before the program writes it
+     * Multi-scene 2.x programs schedule their active plans by dependency order,
+     * so S015 checks reads in that scheduled order and skips cyclic graphs that
+     * fail with S005. Single-scene and legacy 1.x programs check reads in
+     * program order, where a part's use and each branch of an if or maybe stand
+     * at their place. A surface that a chain reads before the program writes it
      * is simulation state: every render steps it before the scene
      * (Pipeline.analyzeSimulation()), so the scene reads this render's state
      * of it, and S015 does not name it.
      * @param {object[]} plans - The plans, in program order
      */
     function reportScenePreviousFrameReads(plans) {
+        const active = isLegacy1x ? plans : resolveActivePlans(plans)
+        const activeScenes = active.filter(plan =>
+            plan?.chain?.some(step => step.op === '_scene.scene' && step.args?._skip !== true)).length
+        if (!isLegacy1x && activeScenes >= 2) {
+            const deps = analyzeSceneDependencies(active)
+            if (deps.diagnostics.length > 0) return
+            plans = deps.order.map(index => active[index])
+        }
         const leaves = []
         const walk = (nodes) => {
             for (const node of nodes ?? []) {
@@ -449,7 +506,7 @@ export function validate(ast, options = {}) {
         }
         walk(plans)
         plans = leaves
-        if (!plans.some(plan => plan?.chain?.some(step => step.op === '_scene.scene'))) return
+        if (!plans.some(plan => plan?.chain?.some(step => step.op === '_scene.scene' && step.args?._skip !== true))) return
         const writes = (plan) => {
             const names = []
             if (plan?.write?.name) names.push(plan.write.name)
@@ -491,7 +548,9 @@ export function validate(ast, options = {}) {
             }
         }
         for (const plan of plans) {
-            for (const step of plan.chain ?? []) if (step.op === '_scene.scene') visitSceneReads(step.args?._ast, visit)
+            for (const step of plan.chain ?? []) {
+                if (step.op === '_scene.scene' && step.args?._skip !== true) visitSceneReads(step.args?._ast, visit)
+            }
             for (const name of writes(plan)) earlier.add(name)
         }
     }
@@ -4097,7 +4156,6 @@ export function validate(ast, options = {}) {
             }
             return withSource({type: 'Branch', cond: evalCondition({type: 'Boolean', value: taken}), then: taken ? body : [], elif: [], else: []}, stmt)
         }
-        const isStandaloneUseStmt = (node) => Array.isArray(node?.chain) && node.chain.length === 1 && node.chain[0]?.type === 'Use' && !node.write && !node.write3d
         if (isStandaloneUseStmt(stmt)) {
             const use = stmt.chain[0]
             const useKey = `use@${useKeyName(use)}`

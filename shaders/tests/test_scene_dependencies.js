@@ -203,3 +203,107 @@ test('previous() requires one output reference at the marked site', () => {
         }
     }
 })
+
+test('reordered multi-scene forward reads do not emit false S015 diagnostics', () => {
+    const s015 = (...lines) => program(...lines).diagnostics.filter(d => d.code === 'S015').map(d => d.identifier)
+
+    // Every permutation of scene -> filter -> scene runs producer before consumer.
+    for (const lines of [
+        [producer, filter, consumer], [producer, consumer, filter],
+        [filter, producer, consumer], [filter, consumer, producer],
+        [consumer, producer, filter], [consumer, filter, producer]
+    ]) {
+        assert.deepEqual(s015(...lines), [])
+    }
+
+    // Forward reads via environment(), deform(heightMap:), scatter(source:),
+    // inline .write(), mixer input, let-bound surface ref, use(part), and maybe(1).
+    assert.deepEqual(s015(
+        'scene(environment(o2), mesh("sphere")).write(o0)',
+        'scene(mesh("box")).write(o2)'
+    ), [])
+    assert.deepEqual(s015(
+        'scene(mesh("plane").deform(mode: "heightMap", heightMap: o2, strength: 0.5)).write(o0)',
+        'scene(mesh("sphere")).write(o2)'
+    ), [])
+    assert.deepEqual(s015(
+        'scene(scatter(layout: "mask", source: o2, count: 3, sprite())).write(o0)',
+        'scene(mesh("sphere")).write(o2)'
+    ), [])
+    assert.deepEqual(s015(
+        'scene(mesh("box").material(surface(o2))).write(o1)',
+        'scene(mesh("sphere")).write(o2).blur().write(o0)'
+    ), [])
+    assert.deepEqual(s015(
+        'scene(mesh("box").material(surface(o3))).write(o0)',
+        'read(o4).mix(tex: read(o2)).write(o3)',
+        'scene(mesh("sphere")).write(o2)'
+    ), [])
+    assert.deepEqual(s015(
+        'let tex = o2',
+        'scene(mesh("box").material(surface(tex))).write(o0)',
+        'scene(mesh("sphere")).write(o2)'
+    ), [])
+    assert.deepEqual(s015(
+        'part bg {',
+        '  scene(mesh("sphere")).write(o2)',
+        '}',
+        'scene(mesh("box").material(surface(o2))).write(o0)',
+        'use(bg)'
+    ), [])
+    assert.deepEqual(s015(
+        'scene(mesh("box").material(surface(o2))).write(o0)',
+        'maybe(1) {',
+        '  scene(mesh("sphere")).write(o2)',
+        '}'
+    ), [])
+
+    // Multi-scene dependency cycles fail with S005 and must not also claim S015.
+    assert.deepEqual(s015(
+        'scene(mesh("box").material(surface(o0))).write(o0)',
+        'scene(mesh("sphere")).write(o1)'
+    ), [])
+    assert.deepEqual(s015(
+        'scene(mesh("box").material(surface(o2))).write(o0)',
+        'scene(mesh("sphere").material(surface(o0))).write(o2)'
+    ), [])
+
+    // Single-scene programs (including dead maybe(0) second scenes) and legacy
+    // shaders 1 programs still emit S015 in authored order.
+    assert.deepEqual(s015(
+        'scene(mesh("box").material(surface(o2))).write(o0)',
+        'maybe(0) {',
+        '  scene(mesh("sphere")).write(o1)',
+        '}',
+        'read(o3).write(o2)'
+    ), ['o2'])
+    assert.deepEqual(s015(
+        'shaders 1',
+        'scene(mesh("box").material(surface(o2))).write(o0)',
+        'scene(mesh("sphere")).write(o2)'
+    ), ['o2'])
+})
+
+test('unparse preserves Use nodes inside scene() and replicate() without throwing', () => {
+    const cases = [
+        'search synth\npart p {\n  mesh("sphere")\n}\nscene(use(p)).write(o0)\nrender(o0)',
+        'search synth\npart p {\n  mesh("sphere")\n}\nscene(replicate(copies: 2, use(p))).write(o0)\nrender(o0)',
+        'search synth\npart p {\n  mesh("sphere")\n}\nscene(group(use(p, scale: 2))).write(o0)\nrender(o0)',
+        'search synth\npart a {\n  mesh("sphere")\n}\npart b {\n  mesh("box")\n}\nscene(use(choose(a, b), scale: 2)).write(o0)\nrender(o0)',
+        'search synth\npart p {\n  mesh("sphere")\n}\nscene(use(p).material(solid(color: [1, 0, 0]))).write(o0)\nrender(o0)',
+        'search synth\npart p {\n  mesh("sphere")\n}\nscene(\n  use(\n    // kept comment\n    p,\n    // kwarg comment\n    scale: 2\n  )\n).write(o0)\nrender(o0)'
+    ]
+    for (const src of cases) {
+        const compiled = compile(src)
+        assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), [])
+        const emitted = unparse(compiled)
+        assert.match(emitted, /\buse\(/)
+        const reparsed = compile(emitted)
+        assert.deepEqual(reparsed.diagnostics.filter(d => d.severity === 'error'), [])
+        assert.equal(unparse(reparsed), emitted)
+        if (src.includes('// kept comment')) {
+            assert.match(emitted, /\/\/ kept comment/)
+            assert.match(emitted, /\/\/ kwarg comment/)
+        }
+    }
+})

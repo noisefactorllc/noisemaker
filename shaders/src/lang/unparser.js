@@ -190,6 +190,12 @@ function sceneChildren(node) {
             const args = denseArray(ownProp(node, 'args'))
             return [...kw, ...args]
         }
+        case 'Use': {
+            const target = ownProp(node, 'target')
+            const kwargs = ownRecord(ownProp(node, 'kwargs'))
+            const kw = kwargs ? Object.values(kwargs) : []
+            return target !== undefined ? [target, ...kw] : kw
+        }
         case 'ArrayLiteral': return denseArray(ownProp(node, 'elements'))
         case 'Object': {
             const props = ownRecord(ownProp(node, 'properties'))
@@ -297,6 +303,30 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                         ...keywords.map(([key, value]) => `${key}: ${argText(value, null)}`)
                     ]
                 return `${callName}(${parts.join(', ')})`
+            }
+            case 'Use': {
+                const target = ownProp(node, 'target')
+                const kwargs = ownRecord(ownProp(node, 'kwargs'))
+                const kwEntries = kwargs ? Object.entries(kwargs) : []
+                if (indent !== null && hasSceneComments(node)) {
+                    const inner = `${indent}  `
+                    const entries = []
+                    if (target !== undefined) {
+                        entries.push({ node: target, text: formatSceneAst(target, inner, searchOrder, active) })
+                    }
+                    for (const [key, value] of kwEntries) {
+                        entries.push({ node: value, text: `${key}: ${formatSceneAst(value, inner, searchOrder, active)}` })
+                    }
+                    return `use(\n${blockLines(entries, node, inner)}\n${indent})`
+                }
+                const parts = []
+                if (target !== undefined) {
+                    parts.push(formatSceneAst(target, null, searchOrder, active))
+                }
+                for (const [key, value] of kwEntries) {
+                    parts.push(`${key}: ${formatSceneAst(value, null, searchOrder, active)}`)
+                }
+                return `use(${parts.join(', ')})`
             }
             case 'Chain':
                 // A comment before a link of the chain goes on its own line, with
