@@ -719,6 +719,77 @@ test('a marked scene input keeps the last completed contents across writes and r
     }
 })
 
+test('whole frames cannot overwrite committed history or present an interrupted sequence', async () => {
+    for (const method of ['render', 'renderPaced']) {
+        for (const writers of [1, 2]) {
+            const graph = historyGraph(writers)
+            const { pipeline, backend } = await pipelineFor(graph)
+            let writes = 0
+            let submitted = 0
+            pipeline.sinkManager.submit = () => submitted++
+            const record = backend.executePass.bind(backend)
+            backend.executePass = (pass, state) => {
+                if (pass.outputs.c === 'global_o2') backend.textures.get(state.writeSurfaces.o2).tag = ++writes
+                record(pass, state)
+            }
+            const sequence = draw => pipeline.renderSceneSequence(0.25, graph.sceneDraws, draw)
+            assert.equal(await sequence(() => {}), true)
+            const committed = pipeline.getOutput('o2')
+            assert.equal(committed.tag, writers)
+            const start = backend.log.length
+            // Two single writes rotate back to the old handle. A double write can overwrite it at once.
+            pipeline[method](0.5)
+            if (writers === 1) pipeline[method](0.6)
+            assert.equal(committed.tag, writers)
+            assert.equal(backend.log.length, start)
+            assert.equal(await sequence(draw => {
+                if (draw === graph.sceneDraws[1]) pipeline[method](0.75)
+            }), false)
+            assert.equal(pipeline.getOutput('o2'), committed)
+            assert.equal(committed.tag, writers)
+            assert.equal(submitted, 1)
+            assert.equal(pipeline.frameIndex, 1)
+            assert.equal(backend.open, 0)
+            assert.equal(await sequence((draw, previous) => {
+                assert.equal(backend.textures.get(previous('o2')), committed)
+                assert.equal(committed.tag, writers)
+            }), true)
+            assert.equal(submitted, 2)
+            assert.equal(backend.open, 0)
+            pipeline.dispose()
+        }
+    }
+})
+
+test('a replaced split or simulation can render a single scene whole but must defer ordered draws', async () => {
+    for (const simulation of [false, true]) {
+        for (const ordered of [false, true]) {
+            const graph = sceneGraph()
+            if (simulation) graph.passes[0].inputs = { previous: 'global_o2' }
+            const { pipeline, backend } = await pipelineFor(graph)
+            assert.equal(pipeline.hasSimulation, simulation)
+            let submitted = 0
+            pipeline.sinkManager.submit = () => submitted++
+            const split = simulation ? pipeline.advance(0.1) : pipeline.renderBeforeScene(0.1)
+            const next = ordered ? sequenceGraph() : sceneGraph()
+            assert.equal(swapGraph(pipeline, next), true)
+            const start = backend.log.length
+            if (simulation) pipeline.draw()
+            else assert.equal(pipeline.renderAfterScene(split), !ordered)
+            assert.equal(backend.open, 0)
+            assert.equal(pipeline.frameIndex, ordered ? 0 : 1)
+            assert.equal(submitted, ordered ? 0 : 1)
+            if (ordered) {
+                assert.ok(backend.log.slice(start).every(entry => entry.kind === 'end'))
+                assert.equal(await pipeline.renderSceneSequence(0.2, next.sceneDraws, () => {}), true)
+                assert.equal(submitted, 1)
+                assert.equal(backend.open, 0)
+            }
+            pipeline.dispose()
+        }
+    }
+})
+
 test('scene history refuses unresolved writes before the frame and leaves ordinary draws alone', async () => {
     for (const kind of ['absent', 'invalid', 'conditional', 'dynamic']) {
         const graph = historyGraph(kind === 'absent' ? 0 : 1)

@@ -114,6 +114,11 @@ function passOutputIds(pass) {
     return ids
 }
 
+// Whole-frame passes cannot supply the scene images between ordered draws.
+function requiresSceneSequence(graph) {
+    return graph?.sceneDraws?.length > 1
+}
+
 function isStateSurfaceName(name) {
     // Exact matches
     if (name === 'xyz' || name === 'vel' || name === 'rgba' || name === 'trail') {
@@ -4254,6 +4259,7 @@ export class Pipeline {
         // ends that split first, so it starts from the frame-start bindings
         // and the split frame cannot finish over it (see renderAfterScene()).
         this.cancelSceneSplit()
+        if (requiresSceneSequence(this.graph)) return
 
         // A graph with simulation state runs on the fixed-step clock. A graph
         // without it renders exactly as before the clock.
@@ -4501,6 +4507,7 @@ export class Pipeline {
         // A recompile during the scene render replaced the graph: render the
         // new graph whole at this time.
         if (this.graph !== open.graph) {
+            if (requiresSceneSequence(this.graph)) return false
             this.render(open.time, presentationTimestamp)
             return true
         }
@@ -5041,6 +5048,7 @@ export class Pipeline {
         const drainAfterDraw = Object.hasOwn(opts, 'drainAfterDraw') && opts.drainAfterDraw !== undefined ? opts.drainAfterDraw : true
         if (this._disposed || this.isCompiling) return null
         this.cancelSceneSplit()
+        if (requiresSceneSequence(this.graph)) return null
         if (!this.hasSimulation) {
             this.render(time, presentationTimestamp)
             return null
