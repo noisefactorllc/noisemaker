@@ -49,37 +49,64 @@ export class GiLightingPrograms {
     this._name = name
     this.id = `${name}@${generation}`
     this._variants = new Map()
+    this._plans = new WeakMap()
     this._shadowed = false
   }
 
   /** Stage a new layout without replacing a live program until acceptance. */
   plan(batch, count, shadowed, source, targets) {
+    let plan = this._plans.get(batch)
+    if (!plan) {
+      plan = { shadowed, cached: new Set(), pending: new Map() }
+      this._plans.set(batch, plan)
+    }
+    if (plan.shadowed !== shadowed) {
+      throw new Error('Joint scene staging cannot mix GI lighting shadow layouts')
+    }
+    if (plan.cached.has(count) || plan.pending.has(count)) return false
+    if (plan.cached.size + plan.pending.size >= MAX_GI_LIGHTING_PROGRAMS) {
+      throw new Error('Joint scene staging exceeds the GI lighting shader cache limit')
+    }
     const cache = this._variants
     const programs = this._backend.programs
     const entry = cache.get(count)
     if (entry && this._shadowed === shadowed && (typeof programs?.get !== 'function' ||
-        (entry.program !== undefined && entry.program === programs.get(entry.id)))) return false
+        (entry.program !== undefined && entry.program === programs.get(entry.id)))) {
+      plan.cached.add(count)
+      return false
+    }
 
-    const id = cache.size ? `${this._name}@${GiLightingPrograms.nextGeneration()}` : this.id
+    const id = cache.size || plan.pending.size ? `${this._name}@${GiLightingPrograms.nextGeneration()}` : this.id
     batch.specs.set(id, { fragment: source(), perBindingUniforms: true, targets })
-    batch.accept.push(() => {
-      // Retire every incompatible layout, or just the least recently used one at capacity.
-      const limit = this._shadowed === shadowed ? MAX_GI_LIGHTING_PROGRAMS : 1
-      if (this._shadowed === shadowed) cache.delete(count)
-      while (cache.size >= limit) {
-        const oldest = cache.keys().next().value
-        const retired = cache.get(oldest)
-        cache.delete(oldest)
-        if (retired.program && this._backend.programs.get(retired.id) === retired.program) {
-          this._backend.programs.delete(retired.id)
-          this._backend.releaseProgram?.(retired.program)
-        }
-      }
-      cache.set(count, { id, program: this._backend.programs?.get?.(id) })
-      this._shadowed = shadowed
-      this.id = id
-    })
+    plan.pending.set(count, id)
+    if (plan.pending.size === 1) batch.accept.push(() => this._install(plan))
     return true
+  }
+
+  _install({ shadowed, cached, pending }) {
+    const cache = this._variants
+    const programs = this._backend.programs
+    // A later tree may need the oldest live variant. Protect hits only on install.
+    for (const count of cached) this.select(count)
+    const compatible = this._shadowed === shadowed
+    if (compatible) {
+      for (const count of pending.keys()) cache.delete(count)
+    }
+    const keep = compatible ? MAX_GI_LIGHTING_PROGRAMS - pending.size : 0
+    while (cache.size > keep) {
+      const oldest = cache.keys().next().value
+      const retired = cache.get(oldest)
+      cache.delete(oldest)
+      if (retired.program && programs.get(retired.id) === retired.program) {
+        programs.delete(retired.id)
+        this._backend.releaseProgram?.(retired.program)
+      }
+    }
+    for (const [count, id] of pending) {
+      cache.set(count, { id, program: programs?.get?.(id) })
+      this.id = id
+    }
+    this._shadowed = shadowed
   }
 
   /** Select at draw time. A cache hit needs no install or program revision. */

@@ -12,6 +12,7 @@ import { createMeshGeometry } from '../src/geometry/primitives.js'
 import { EmitterSet, EMITTER_ROWS, isAreaLight, MAX_EMITTERS } from '../src/rendering/gi-emitters.js'
 import { GiRenderer, guideSize } from '../src/rendering/gi-renderer.js'
 import { giCubeGatherShader, giGatherShader } from '../src/rendering/gi-shaders.js'
+import { GiLightingPrograms } from '../src/rendering/own-programs.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { CameraNode } from '../src/scene/camera.js'
 import { countGlowing, GiNode, GI_DEFAULTS } from '../src/scene/gi.js'
@@ -24,6 +25,83 @@ import { BOX, GI_REFUSALS } from './helpers/scene-gi-refusals.mjs'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const program = (children, before = '') => `search synth, render\n${before}scene(\n  ${children}\n).write(o0)\nrender(o0)\n`
 const ir = (children, before) => compileScene(compile(program(children, before)))
+
+function lightingBatch() {
+    const programs = new Map()
+    const released = []
+    const lighting = new GiLightingPrograms({ programs, releaseProgram: program => released.push(program) },
+        'scene_lighting_gi', GiLightingPrograms.nextGeneration())
+    const plan = (counts, shadowed = false) => {
+        const batch = { specs: new Map(), accept: [] }
+        for (const count of counts) {
+            lighting.plan(batch, count, shadowed, () => `lights ${count}`, [{ formats: ['rgba16f'] }])
+        }
+        return batch
+    }
+    const install = batch => {
+        for (const [id, spec] of batch.specs) programs.set(id, spec)
+        for (const accept of batch.accept) accept()
+    }
+    const select = count => {
+        lighting.select(count)
+        return programs.get(lighting.id)
+    }
+    return { lighting, programs, released, plan, install, select }
+}
+
+test('a GI batch assigns distinct light counts once and selects them without rebuilding', () => {
+    for (const shadowed of [false, true]) {
+        const { lighting, programs, plan, install, select } = lightingBatch()
+        const first = lighting.id
+        const batch = plan([2, 5, 2], shadowed)
+        assert.deepEqual([...batch.specs.values()].map(spec => spec.fragment), ['lights 2', 'lights 5'])
+        assert.equal(batch.specs.keys().next().value, first)
+        assert.equal(lighting.plan(batch, 5, shadowed, () => assert.fail('rebuilt a pending count')), false)
+        assert.equal(batch.accept.length, 1)
+        assert.equal(programs.size, 0)
+        install(batch)
+        for (const count of [2, 5, 2]) assert.equal(select(count).fragment, `lights ${count}`)
+        const hit = plan([5, 2], shadowed)
+        assert.deepEqual([hit.specs.size, hit.accept.length], [0, 0])
+    }
+})
+
+test('a GI batch refuses incompatible shadow layouts and excess counts before install', () => {
+    for (const shadowed of [false, true]) {
+        const { lighting, plan, install, select, released } = lightingBatch()
+        install(plan([1], shadowed))
+        const first = select(1)
+        const batch = plan([1], shadowed)
+        assert.throws(() => lighting.plan(batch, 1, !shadowed, () => assert.fail('mixed layouts')), /GI lighting.*shadow/)
+        assert.throws(() => plan([2, 3, 4, 5, 6, 7, 8, 1, 9], shadowed), /GI lighting.*limit/)
+        assert.equal(select(1), first)
+        assert.deepEqual(released, [])
+        install(plan([1, 2], !shadowed))
+        assert.deepEqual(released, [first])
+        assert.equal(select(1).fragment, 'lights 1')
+        assert.equal(select(2).fragment, 'lights 2')
+    }
+})
+
+test('a GI batch protects live hits only on install, in either planning order', () => {
+    for (const counts of [[9, 1], [1, 9]]) {
+        const { lighting, plan, install, programs, select, released } = lightingBatch()
+        install(plan([1, 2, 3, 4, 5, 6, 7, 8]))
+        const [first, second] = programs.values()
+        const discarded = plan([10, 2])
+        assert.equal(discarded.specs.size, 1)
+        assert.throws(() => lighting.plan(discarded, 11, false, () => { throw new Error('shader failed') }), /shader failed/)
+        const batch = plan(counts)
+        assert.equal(batch.specs.size, 1)
+        assert.equal(programs.size, 8)
+        assert.deepEqual(released, [])
+        install(batch)
+        assert.deepEqual(released, [second])
+        assert.equal(select(1), first)
+        assert.equal(select(9).fragment, 'lights 9')
+        assert.equal(programs.size, 8)
+    }
+})
 
 test('replication budgets include the default GI pass only when enabled', () => {
     const scene = ir('replicate(copies: 2, mesh("box"))')
