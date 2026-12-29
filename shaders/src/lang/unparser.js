@@ -196,6 +196,18 @@ function sceneChildren(node) {
             const kw = kwargs ? Object.values(kwargs) : []
             return target !== undefined ? [target, ...kw] : kw
         }
+        case 'Read':
+            return [ownProp(node, '_id'), ownProp(node, 'surface'), ownProp(node, '_skip')]
+                .filter(value => value && typeof value === 'object')
+        case 'Read3D':
+            return [ownProp(node, '_id'), ownProp(node, 'tex3d'), ownProp(node, 'geo'), ownProp(node, '_skip')]
+                .filter(value => value && typeof value === 'object')
+        case 'MaybeTail': {
+            const prob = ownProp(node, 'probability')
+            const body = denseArray(ownProp(node, 'body'))
+            return prob !== undefined ? [prob, ...body] : body
+        }
+        case 'Subchain': return denseArray(ownProp(node, 'body'))
         case 'ArrayLiteral': return denseArray(ownProp(node, 'elements'))
         case 'Object': {
             const props = ownRecord(ownProp(node, 'properties'))
@@ -220,9 +232,15 @@ function hasSceneComments(node, seen = new Set()) {
     seen.add(node)
     if (commentsAtEnd(node).length) return true
     const nodeType = ownProp(node, 'type')
+    if (nodeType === 'MaybeTail') {
+        const body = ownProp(node, 'body')
+        if (Array.isArray(body) && Object.hasOwn(body, 'trailingComments') &&
+            denseArray(body.trailingComments).length > 0) return true
+    }
     const children = sceneChildren(node)
     return children.some((child, index) => commentsBefore(child).length > 0 ||
-        (nodeType === 'Chain' && index > 0 && denseArray(ownProp(child, 'leadingComments')).length > 0) ||
+        ((nodeType === 'Chain' && index > 0 || nodeType === 'MaybeTail' || nodeType === 'Subchain') &&
+            denseArray(ownProp(child, 'leadingComments')).length > 0) ||
         hasSceneComments(child, seen))
 }
 
@@ -267,6 +285,11 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
             case 'Call': {
                 const rawName = ownProp(node, nodeType === 'Random' ? 'fn' : 'name')
                 const callName = safeSceneToken(rawName)
+                const nsObj = nodeType === 'Call' ? ownRecord(ownProp(node, 'namespace')) : null
+                const fromNs = nsObj && ownProp(nsObj, 'fromOverride')
+                    ? (ownProp(nsObj, 'resolved') || ownProp(nsObj, 'name'))
+                    : null
+                const wrapFrom = text => fromNs ? `from(${safeSceneToken(fromNs)}, ${text})` : text
                 const slots = enumArguments(node, searchOrder)
                 const argText = (value, depth) => bareMemberName(value, slots.get(value)) ??
                     formatSceneAst(value, depth, searchOrder, active)
@@ -291,7 +314,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                     for (const arg of positionals) {
                         entries.push({ node: arg, text: argText(arg, inner) })
                     }
-                    return `${callName}(\n${blockLines(entries, node, inner)}\n${indent})`
+                    return wrapFrom(`${callName}(\n${blockLines(entries, node, inner)}\n${indent})`)
                 }
                 const parts = rawName === 'iterate' || rawName === 'scatter' || rawName === 'echo'
                     ? [
@@ -302,7 +325,7 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                         ...positionals.map(arg => argText(arg, null)),
                         ...keywords.map(([key, value]) => `${key}: ${argText(value, null)}`)
                     ]
-                return `${callName}(${parts.join(', ')})`
+                return wrapFrom(`${callName}(${parts.join(', ')})`)
             }
             case 'Use': {
                 const target = ownProp(node, 'target')
@@ -328,14 +351,105 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 }
                 return `use(${parts.join(', ')})`
             }
+            case 'Read':
+            case 'Read3D': {
+                const is3d = nodeType === 'Read3D'
+                const rawId = ownProp(node, '_id')
+                const rawSkip = ownProp(node, '_skip')
+                const named = rawId !== undefined || rawSkip !== undefined
+                const formatId = (depth) => {
+                    const id = elementIdValue(rawId)
+                    return id !== undefined
+                        ? `_id: ${formatStringLiteral(id)}`
+                        : `_id: ${formatSceneAst(rawId, depth, searchOrder, active)}`
+                }
+                const formatSkip = (depth) => rawSkip === true
+                    ? '_skip: true'
+                    : `_skip: ${formatSceneAst(rawSkip, depth, searchOrder, active)}`
+                const buildEntries = (depth) => {
+                    const entries = []
+                    if (rawId !== undefined) entries.push({ node: rawId, text: formatId(depth) })
+                    if (is3d) {
+                        const tex3d = ownProp(node, 'tex3d')
+                        const geo = ownProp(node, 'geo')
+                        if (tex3d !== undefined) {
+                            const text = formatSceneAst(tex3d, depth, searchOrder, active)
+                            entries.push({ node: tex3d, text: named ? `tex3d: ${text}` : text })
+                        }
+                        if (geo !== undefined && geo !== null) {
+                            const text = formatSceneAst(geo, depth, searchOrder, active)
+                            entries.push({ node: geo, text: named ? `geo: ${text}` : text })
+                        }
+                    } else {
+                        const surface = ownProp(node, 'surface')
+                        if (surface !== undefined) {
+                            const text = formatSceneAst(surface, depth, searchOrder, active)
+                            entries.push({ node: surface, text: named ? `surface: ${text}` : text })
+                        }
+                    }
+                    if (rawSkip !== undefined) entries.push({ node: rawSkip, text: formatSkip(depth) })
+                    return entries
+                }
+                const name = is3d ? 'read3d' : 'read'
+                if (indent !== null && hasSceneComments(node)) {
+                    const inner = `${indent}  `
+                    return `${name}(\n${blockLines(buildEntries(inner), node, inner)}\n${indent})`
+                }
+                return `${name}(${buildEntries(null).map(entry => entry.text).join(', ')})`
+            }
+            case 'MaybeTail': {
+                const prob = formatSceneAst(ownProp(node, 'probability'), null, searchOrder, active)
+                const rawBody = ownProp(node, 'body')
+                const body = denseArray(rawBody)
+                const closeIndent = indent ?? ''
+                const bodyIndent = `${closeIndent}  `
+                const lines = []
+                for (const el of body) {
+                    if (indent !== null) {
+                        for (const comment of denseArray(ownProp(el, 'leadingComments'))) {
+                            lines.push(`${bodyIndent}${comment}`)
+                        }
+                    }
+                    const prefix = ownProp(el, 'type') === 'MaybeTail' ? '' : '.'
+                    lines.push(`${bodyIndent}${prefix}${formatSceneAst(el, bodyIndent, searchOrder, active)}`)
+                }
+                if (indent !== null && Array.isArray(rawBody) && Object.hasOwn(rawBody, 'trailingComments')) {
+                    for (const comment of denseArray(rawBody.trailingComments)) {
+                        lines.push(`${bodyIndent}${comment}`)
+                    }
+                }
+                return `maybe(${prob}) {\n${lines.join('\n')}\n${closeIndent}}`
+            }
+            case 'Subchain': {
+                const meta = []
+                const name = ownProp(node, 'name')
+                const id = ownProp(node, 'id')
+                if (name != null) meta.push(`name: ${formatStringLiteral(name)}`)
+                if (id != null) meta.push(`id: ${formatStringLiteral(id)}`)
+                const body = denseArray(ownProp(node, 'body'))
+                const closeIndent = indent ?? ''
+                const bodyIndent = `${closeIndent}  `
+                const lines = []
+                for (const el of body) {
+                    if (indent !== null) {
+                        for (const comment of denseArray(ownProp(el, 'leadingComments'))) {
+                            lines.push(`${bodyIndent}${comment}`)
+                        }
+                    }
+                    lines.push(`${bodyIndent}.${formatSceneAst(el, bodyIndent, searchOrder, active)}`)
+                }
+                return `subchain(${meta.join(', ')}) {\n${lines.join('\n')}\n${closeIndent}}`
+            }
+            case 'Func':
+                return `() => ${safeSceneToken(ownProp(node, 'src'))}`
             case 'Chain':
                 // A comment before a link of the chain goes on its own line, with
                 // the link on the next.
                 return denseArray(ownProp(node, 'chain')).map((el, index) => {
-                    const text = formatSceneAst(el, indent, searchOrder, active)
                     const comments = index > 0 && indent !== null ? denseArray(ownProp(el, 'leadingComments')) : []
-                    if (!comments.length) return index > 0 ? `.${text}` : text
                     const inner = `${indent}  `
+                    const text = formatSceneAst(el, comments.length ? inner : indent, searchOrder, active)
+                    if (!comments.length) return index > 0 ? `.${text}` : text
                     return `\n${comments.map(comment => `${inner}${comment}`).join('\n')}\n${inner}.${text}`
                 }).join('')
             case 'ArrayLiteral': {

@@ -282,6 +282,14 @@ test('reordered multi-scene forward reads do not emit false S015 diagnostics', (
         'scene(mesh("box").material(surface(o2))).write(o0)',
         'scene(mesh("sphere")).write(o2)'
     ), ['o2'])
+
+    // Single-scene scatter() reading an xyz simulation-state surface must not
+    // emit false S015 when an earlier chain reads xyz0 before writing it.
+    assert.deepEqual(s015(
+        'read(xyz0).write(o3)',
+        'scene(scatter(layout: "stream", source: xyz0, sprite())).write(o0)',
+        'read(o3).write(xyz0)'
+    ), [])
 })
 
 test('unparse preserves Use nodes inside scene() and replicate() without throwing', () => {
@@ -291,7 +299,7 @@ test('unparse preserves Use nodes inside scene() and replicate() without throwin
         'search synth\npart p {\n  mesh("sphere")\n}\nscene(group(use(p, scale: 2))).write(o0)\nrender(o0)',
         'search synth\npart a {\n  mesh("sphere")\n}\npart b {\n  mesh("box")\n}\nscene(use(choose(a, b), scale: 2)).write(o0)\nrender(o0)',
         'search synth\npart p {\n  mesh("sphere")\n}\nscene(use(p).material(solid(color: [1, 0, 0]))).write(o0)\nrender(o0)',
-        'search synth\npart p {\n  mesh("sphere")\n}\nscene(\n  use(\n    // kept comment\n    p,\n    // kwarg comment\n    scale: 2\n  )\n).write(o0)\nrender(o0)'
+        'search synth\npart p {\n  mesh("sphere")\n}\nscene(\n  use(\n    // kept comment\n    p,\n    // kwarg comment\n    scale: 2\n    // end use comment\n  )\n).write(o0)\nrender(o0)'
     ]
     for (const src of cases) {
         const compiled = compile(src)
@@ -304,6 +312,45 @@ test('unparse preserves Use nodes inside scene() and replicate() without throwin
         if (src.includes('// kept comment')) {
             assert.match(emitted, /\/\/ kept comment/)
             assert.match(emitted, /\/\/ kwarg comment/)
+            assert.match(emitted, /\/\/ end use comment/)
         }
+    }
+})
+
+test('unparse preserves MaybeTail, Subchain, Read, Read3D, Func, and from() inside scene()', () => {
+    const cases = [
+        {
+            src: 'search synth\nscene(\n  mesh("box")\n    // before maybe\n    .maybe(0.5) {\n      // inside maybe\n      .material(solid())\n      // end maybe\n    }\n).write(o0)\nrender(o0)',
+            expect: [/maybe\(0\.5\)/, /\/\/ before maybe/, /\/\/ inside maybe/, /\/\/ end maybe/]
+        },
+        {
+            src: 'search synth\nscene(mesh("box").subchain(name: "s", id: "sub1") {\n  // inside subchain\n  .material(solid())\n}).write(o0)\nrender(o0)',
+            expect: [/subchain\(name: "s", id: "sub1"\)/, /\/\/ inside subchain/]
+        },
+        {
+            src: 'search synth\nscene(\n  read(\n    // read arg\n    o1\n    // read end\n  ),\n  read(_id: "r1", surface: o2, _skip: true)\n).write(o0)\nrender(o0)',
+            expect: [/read\(/, /\/\/ read arg/, /\/\/ read end/, /_id: "r1"/, /_skip: true/]
+        },
+        {
+            src: 'search synth\nscene(\n  read3d(\n    // vol arg\n    vol0,\n    geo0\n    // read3d end\n  ),\n  read3d(_id: "v1", tex3d: vol1, _skip: true)\n).write(o0)\nrender(o0)',
+            expect: [/read3d\(/, /\/\/ vol arg/, /\/\/ read3d end/, /_id: "v1"/, /tex3d: vol1/, /_skip: true/]
+        },
+        {
+            src: 'search synth\nscene(mesh("box", fn: () => 1 + 2)).write(o0)\nrender(o0)',
+            expect: [/\(\) => 1 \+ 2/]
+        },
+        {
+            src: 'search synth\nscene(from(synth, mesh("box"))).write(o0)\nrender(o0)',
+            expect: [/from\(synth, mesh\("box"\)\)/]
+        }
+    ]
+    for (const { src, expect } of cases) {
+        const compiled = compile(src)
+        assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), [])
+        const emitted = unparse(compiled)
+        for (const pattern of expect) assert.match(emitted, pattern)
+        const reparsed = compile(emitted)
+        assert.deepEqual(reparsed.diagnostics.filter(d => d.severity === 'error'), [])
+        assert.equal(unparse(reparsed), emitted)
     }
 })

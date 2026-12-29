@@ -1227,7 +1227,7 @@ export function parse(tokens, options = {}) {
         }
         const node = {type: 'Use', target: call.args[0], loc: call.loc}
         if (call.kwargs) node.kwargs = call.kwargs
-        return node
+        return keepCallComments(call, node)
     }
 
     function parseMaybeTail(context = 'statement') {
@@ -1817,7 +1817,7 @@ export function parse(tokens, options = {}) {
             // The element id, checked by the validator
             const rawId = ownProp(kwargs, '_id')
             if (rawId !== undefined) node._id = rawId
-            return node
+            return keepCallComments(call, node)
         }
         // read3d() reads from tex3d (and optionally geo) surfaces
         // 1 arg: read3d(vol0) - returns volume reference for use in params
@@ -1857,7 +1857,7 @@ export function parse(tokens, options = {}) {
             // The element id, checked by the validator
             const rawId = ownProp(kwargs, '_id')
             if (rawId !== undefined) node._id = rawId
-            return node
+            return keepCallComments(call, node)
         }
         return call
     }

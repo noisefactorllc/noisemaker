@@ -146,7 +146,7 @@ export function clamp(value, min, max) {
 // as substitute() keeps it inside scene(); an enumerable one is copied with
 // the node's other fields.
 const KEPT_COMMENTS = [
-    'commentsBefore', 'commentsAtEnd', 'leadingComments', '_choiceLiteral',
+    'commentsBefore', 'commentsAtEnd', 'leadingComments', 'trailingComments', '_choiceLiteral',
     '_positionalBeforeBinder', '_duplicateBinderKey', '_outerBinderNames'
 ]
 function carrySourceInfo(from, to) {
@@ -520,7 +520,7 @@ export function validate(ast, options = {}) {
         const earlier = new Set()
         // The surfaces a chain other than the scene reads before the program
         // has written them, in program order.
-        const surfaceRead = value => (value && typeof value === 'object' && (value.kind === 'output' || value.kind === 'vol') && typeof value.name === 'string') ? value.name : null
+        const surfaceRead = value => (value && typeof value === 'object' && (value.kind === 'output' || value.kind === 'vol' || value.kind === 'xyz') && typeof value.name === 'string') ? value.name : null
         const state = new Set()
         const written = new Set()
         for (const plan of plans) {
@@ -1859,7 +1859,7 @@ export function validate(ast, options = {}) {
     function useResolvedElements(node, source) {
         if (!node || typeof node !== 'object') return node
         source ??= literalSources.get(node)
-        if (Array.isArray(node)) return node.map(value => useResolvedElements(value, source))
+        if (Array.isArray(node)) return carrySourceInfo(node, node.map(value => useResolvedElements(value, source)))
         const mapped = {}
         for (const key of Object.keys(node)) {
             if (node.type === 'ArrayLiteral' && key === '_resolvedElements') continue
