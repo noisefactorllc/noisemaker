@@ -130,6 +130,20 @@ test('bound vectors do not write through inherited or array uniform records', ()
     }
 })
 
+test('bound vector edits store the numeric component that passed validation', () => {
+    for (const direct of [true, false]) {
+        const pass = { uniforms: { light: [0, 'bound'] }, uniformAliases: direct ? {} : { light: 'tint' } }
+        let reads = 0
+        const edit = Object.defineProperties([], {
+            0: { get() { return ++reads === 1 ? 0.5 : NaN } },
+            1: { get() { assert.fail('a bound component must not be read') } },
+        })
+        writeBoundVectorComponents(pass, 'tint', direct ? 'light' : 'other', edit)
+        assert.deepEqual(pass.uniforms.light, [0.5, 'bound'])
+        assert.equal(reads, 1)
+    }
+})
+
 test('bound vectors skip reserved direct keys while updating safe component aliases', () => {
     for (const key of ['__proto__', 'prototype', 'constructor']) {
         const uniforms = { [key]: [1, 'bound'], target: [1, 'bound'] }

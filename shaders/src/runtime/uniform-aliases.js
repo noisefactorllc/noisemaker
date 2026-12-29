@@ -80,9 +80,12 @@ function updateComponents(uniforms, name, value) {
     let next
     for (let i = 0; i < current.length; i++) {
         if (!Object.hasOwn(current, i) || !Object.hasOwn(value, i)) continue
-        if (typeof current[i] !== 'number' || !Number.isFinite(value[i]) || current[i] === value[i]) continue
+        const previous = current[i]
+        if (typeof previous !== 'number') continue
+        const component = value[i]
+        if (!Number.isFinite(component) || previous === component) continue
         next ??= Array.from({ length: current.length }, (_, j) => (Object.hasOwn(current, j) ? current[j] : undefined))
-        next[i] = value[i]
+        next[i] = component
     }
     if (next) uniforms[name] = next
     return Boolean(next)
