@@ -140,6 +140,42 @@ test('WebGPUFrameExportAdapter rejects Array descriptors and descriptors with in
     )
 })
 
+test('Effect dispatch ignores inherited private callbacks and preserves copied class methods', async () => {
+    const calls = []
+    class Probe extends Effect {
+        _configOnInit() { calls.push('init') }
+        _configOnUpdate() { calls.push('update'); return { ghost: 1 } }
+        _configOnDestroy() { calls.push('destroy') }
+        _configAsyncInit() { calls.push('async') }
+    }
+    const effect = new Probe()
+    effect.onInit()
+    await effect.asyncInit({})
+    effect.onDestroy()
+    assert.deepEqual(effect.onUpdate({}), {})
+    assert.deepEqual(calls, [])
+    class Source extends Effect {
+        onUpdate({ time }) { return { time } }
+    }
+    assert.deepEqual(new Effect(new Source()).onUpdate({ time: 3 }), { time: 3 })
+})
+
+test('Backend executes sparse pass lists in order without submitting inherited draws', () => {
+    const backend = new Backend(null)
+    const seen = []
+    const state = {}
+    const first = { id: 'first' }
+    const last = { id: 'last' }
+    backend.executePass = (pass, frame) => seen.push([pass, frame])
+    const passes = [first]
+    passes[2] = last
+    withArrayPrototypePollution({ 1: { id: 'phantom' } }, () => {
+        backend.executePasses(passes, state)
+    })
+    backend.executePasses(new Set([last, first]), state)
+    assert.deepEqual(seen, [[first, state], [last, state], [last, state], [first, state]])
+})
+
 test('Backend byte-layout sizing and uniform writes skip sparse entries/vectors and reject Array entries', () => {
     const backend = new Backend(null)
     backend._resolveUniformAlias = (name, uniforms) => (Object.hasOwn(uniforms, name) ? uniforms[name] : undefined)

@@ -107,7 +107,7 @@ function findUpstreamChainTexture(passes, index, nodeId) {
  * aliases. That excludes real node-local textures (which some pass writes) and
  * CPU-uploaded ones such as `node_3_overlayTex` or `imageTex_step_0`.
  * @param {Array} passes List of render passes
- * @returns {Map<string, string>} Map<aliasId, upstreamTextureId>
+ * @returns {Map<number, Map<string, string>>} Aliases scoped to each reading pass
  */
 function buildInputAliases(passes) {
     const aliases = new Map()
@@ -127,11 +127,14 @@ function buildInputAliases(passes) {
 
         for (const texId of Object.values(inputs)) {
             if (typeof texId !== 'string') continue
-            if (written.has(texId) || aliases.has(texId)) continue
+            if (written.has(texId) || aliases.get(i)?.has(texId)) continue
             if (!PIPELINE_COLOR_INPUTS.some(name => texId === `${ownId}_${name}`)) continue
 
             const upstream = findUpstreamChainTexture(passes, i, nodeId)
-            if (upstream) aliases.set(texId, upstream)
+            if (upstream) {
+                if (!aliases.has(i)) aliases.set(i, new Map())
+                aliases.get(i).set(texId, upstream)
+            }
         }
     }
 
@@ -169,7 +172,8 @@ export function analyzeLiveness(passes) {
         // Inputs are read at this index, through the texture they actually name
         const inputs = ownProp(pass, 'inputs')
         if (isRecord(inputs)) {
-            Object.values(inputs).forEach(tex => touch(aliases.get(tex) ?? tex, index))
+            const local = aliases.get(index)
+            Object.values(inputs).forEach(tex => touch(local?.get(tex) ?? tex, index))
         }
         // Outputs (render targets and compute storage targets) are written at this index
         for (const tex of passOutputTextures(pass)) {
@@ -230,8 +234,9 @@ export function allocateResources(passes) {
         const touched = new Set()
         const inputs = ownProp(pass, 'inputs')
         if (isRecord(inputs)) {
+            const local = aliases.get(i)
             for (const inputId of Object.values(inputs)) {
-                const texId = aliases.get(inputId) ?? inputId
+                const texId = local?.get(inputId) ?? inputId
                 if (typeof texId === 'string') touched.add(texId)
             }
         }

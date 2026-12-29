@@ -167,7 +167,8 @@ export class Effect {
      * Called once when the effect is initialized.
      */
     onInit() {
-        if (typeof this._configOnInit === 'function') this._configOnInit.call(this)
+        const callback = ownProp(this, '_configOnInit')
+        if (typeof callback === 'function') callback.call(this)
     }
 
     /**
@@ -176,7 +177,8 @@ export class Effect {
      * @returns {object} Uniforms to bind
      */
     onUpdate(context) {
-        if (typeof this._configOnUpdate === 'function') return this._configOnUpdate.call(this, context)
+        const callback = ownProp(this, '_configOnUpdate')
+        if (typeof callback === 'function') return callback.call(this, context)
         return {}
     }
 
@@ -184,7 +186,8 @@ export class Effect {
      * Called when the effect is destroyed.
      */
     onDestroy() {
-        if (typeof this._configOnDestroy === 'function') this._configOnDestroy.call(this)
+        const callback = ownProp(this, '_configOnDestroy')
+        if (typeof callback === 'function') callback.call(this)
     }
 
     /**
@@ -194,7 +197,8 @@ export class Effect {
      * @param {Object} context - { updateTexture, width, height, params, isCancelled }
      */
     asyncInit(context) {
-        if (typeof this._configAsyncInit === 'function') return this._configAsyncInit.call(this, context)
+        const callback = ownProp(this, '_configAsyncInit')
+        if (typeof callback === 'function') return callback.call(this, context)
         return Promise.resolve()
     }
 }

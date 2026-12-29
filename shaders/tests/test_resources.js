@@ -37,6 +37,23 @@ test('Liveness Analysis - Simple Chain', () => {
     if (lC.start !== 2 || lC.end !== 3) throw new Error(`C lifetime mismatch: ${JSON.stringify(lC)}`)
 })
 
+test('repeated state input aliases keep each reader distinct from its output', () => {
+    const passes = [
+        { nodeId: 'node_0', outputs: { color: 'node_0_out' } },
+        { nodeId: 'node_1', stateId: 'shared', inputs: { color: 'shared_inputColor' }, outputs: { color: 'node_1_out' } },
+        { nodeId: 'node_2', stateId: 'shared', inputs: { color: 'shared_inputColor' }, outputs: { color: 'node_2_out' } },
+    ]
+    const live = analyzeLiveness(passes)
+    const slots = allocateResources(passes)
+    if (slots.get('node_1_out') === slots.get('node_2_out')) {
+        throw new Error('The second reader overwrote its live input slot')
+    }
+    if (live.get('node_0_out').end !== 1 || live.get('node_1_out').end !== 2 ||
+        slots.get('node_0_out') !== slots.get('node_2_out')) {
+        throw new Error('A shared input alias must release the previous texture after its own read')
+    }
+})
+
 test('input aliases do not extend the previous chain across a surface write', () => {
     const producer = { nodeId: 'node_0', outputs: { color: 'node_0_out' } }
     const consumer = { nodeId: 'node_2', inputs: { color: 'node_2_inputColor' }, outputs: { color: 'node_2_out' } }

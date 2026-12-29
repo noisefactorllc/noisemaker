@@ -205,7 +205,13 @@ export class Backend {
      * @param {object} state - Current frame state
      */
     executePasses(passes, state) {
-        for (const pass of passes) this.executePass(pass, state)
+        if (!Array.isArray(passes)) {
+            for (const pass of passes) this.executePass(pass, state)
+            return
+        }
+        for (let i = 0; i < passes.length; i++) {
+            if (Object.hasOwn(passes, i)) this.executePass(passes[i], state)
+        }
     }
 
     /**
