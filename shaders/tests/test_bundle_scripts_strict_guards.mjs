@@ -15,6 +15,16 @@ const BUNDLE_SITE_SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.u
 test('bundle.js rejects non-string CLI entries with TypeError', () => {
     assert.throws(() => parseBundleArgs([123]), TypeError)
     assert.throws(() => parseBundleArgs([null]), TypeError)
+    assert.throws(() => parseBundleArgs(['--check', null]), TypeError)
+    const trailingSparse = ['--check']
+    trailingSparse.length = 2
+    assert.throws(() => parseBundleArgs(trailingSparse), TypeError)
+})
+
+test('bundle.js rejects NUL bytes before reporting the first unknown argument', () => {
+    assert.throws(() => parseBundleArgs(['--check', 'bad\0flag']), /NUL/)
+    assert.throws(() => parseBundleArgs(['--check', 'valid']), /Unknown argument: --check/)
+    assert.deepEqual(parseBundleArgs([]), {})
 })
 
 test('bundle.js guards isDirectEntry argv1 and preflights input/output paths before building', async () => {
