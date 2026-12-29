@@ -10,6 +10,7 @@ import {
     FULLSCREEN_TRIANGLE_VERTEX_COUNT
 } from '../default-shaders.js'
 import { injectVertexClipGLSL } from '../../scene/camera-contract.js'
+import { isVectorLike } from '../../scene/node.js'
 import { WebGL2FrameExportAdapter } from './webgl2-frame-export.js'
 import { DISPLAY_P3, SRGB, configureWebGL2Canvas, gamutQuery, refuseScreenOutput } from '../color-output.js'
 import { DISPLAY_P3_GLSL, MEDIA_DISPLAY_P3_GLSL, decodesInDisplayP3, decodePhotoRgba8, isCanvasSource, rgba8UploadBytes } from '../display-p3-conversion.js'
@@ -59,13 +60,6 @@ function mipLevelCount(width, height) {
  */
 function mipLevelSize(dim, level) {
     return Math.max(1, Math.floor(dim / Math.pow(2, level)))
-}
-
-function isNumericTypedArray(value) {
-    return ArrayBuffer.isView(value) &&
-        !(value instanceof DataView) &&
-        !(typeof BigInt64Array !== 'undefined' && value instanceof BigInt64Array) &&
-        !(typeof BigUint64Array !== 'undefined' && value instanceof BigUint64Array)
 }
 
 function safeFormatString(value) {
@@ -3565,6 +3559,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
      */
     _setUniform(gl, uniform, value, typedVectors = false, truncateInt = false) {
         const loc = uniform.location
+        const isVector = typedVectors ? isVectorLike : Array.isArray
         switch (uniform.type) {
             case gl.FLOAT:
                 if (value instanceof Float32Array || Array.isArray(value)) {
@@ -3597,7 +3592,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 const unsigned = type === gl.UNSIGNED_INT_VEC2 || type === gl.UNSIGNED_INT_VEC3 || type === gl.UNSIGNED_INT_VEC4
                 const size = type === gl.INT_VEC2 || type === gl.UNSIGNED_INT_VEC2 || type === gl.BOOL_VEC2 ? 2
                     : type === gl.INT_VEC3 || type === gl.UNSIGNED_INT_VEC3 || type === gl.BOOL_VEC3 ? 3 : 4
-                const vector = Array.isArray(value) || (typedVectors && isNumericTypedArray(value))
+                const vector = isVector(value)
                 const data = unsigned ? new Uint32Array(size) : new Int32Array(size)
                 for (let i = 0; i < size; i++) {
                     const component = vector ? (value[i] ?? 0) : value
@@ -3610,7 +3605,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 gl.uniform1i(loc, typeof value === 'boolean' ? (value ? 1 : 0) : Math.round(value))
                 break
             case gl.FLOAT_VEC2: {
-                const v2 = Array.isArray(value) || (typedVectors && isNumericTypedArray(value))
+                const v2 = isVector(value)
                     ? value
                     : [value, value]
                 const arr2 = this._vec2Buf
@@ -3620,7 +3615,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 break
             }
             case gl.FLOAT_VEC3: {
-                const v3 = Array.isArray(value) || (typedVectors && isNumericTypedArray(value))
+                const v3 = isVector(value)
                     ? value
                     : [value, value, value]
                 const arr3 = this._vec3Buf
@@ -3631,7 +3626,7 @@ ${MEDIA_DISPLAY_P3_GLSL}
                 break
             }
             case gl.FLOAT_VEC4: {
-                const v4 = Array.isArray(value) || (typedVectors && isNumericTypedArray(value))
+                const v4 = isVector(value)
                     ? value
                     : [value, value, value, value]
                 const arr4 = this._vec4Buf

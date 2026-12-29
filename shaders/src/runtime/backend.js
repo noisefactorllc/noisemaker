@@ -5,6 +5,8 @@
 
 /* eslint-disable no-unused-vars */
 
+import { isVectorLike } from '../scene/node.js'
+
 const BYTE_LAYOUT_ALIASES = { includeChannelCount: true }
 const SIGNED_UNIFORM = /^(?:int|i32|ivec[234]|vec[234](?:i|<i32>))$/
 const UNSIGNED_UNIFORM = /^(?:uint|u32|uvec[234]|vec[234](?:u|<u32>))$/
@@ -59,13 +61,7 @@ export class Backend {
     }
 
     _isUniformArray(value) {
-        return Array.isArray(value) || (
-            ArrayBuffer.isView(value) &&
-            !value.buffer?.detached &&
-            !(value instanceof DataView) &&
-            !(value instanceof BigInt64Array) &&
-            !(value instanceof BigUint64Array)
-        )
+        return isVectorLike(value) && (Array.isArray(value) || !value.buffer?.detached)
     }
 
     _isValidPackedSlot(slot) {

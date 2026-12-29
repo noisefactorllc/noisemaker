@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { runInNewContext } from 'node:vm'
 
 import { Backend } from '../src/runtime/backend.js'
 import { WebGL2Backend } from '../src/runtime/backends/webgl2.js'
@@ -24,6 +25,34 @@ function makeWebGL2Backend() {
 function makeWebGPUBackend() {
     return new WebGPUBackend({})
 }
+
+test('uniform vectors classify foreign numeric arrays like local ones in both backends', () => {
+    const [data, signed, unsigned, numeric] = runInNewContext(`[
+        new DataView(new ArrayBuffer(16)),
+        new BigInt64Array([1n, 2n, 3n]),
+        new BigUint64Array([1n, 2n, 3n]),
+        new Float32Array([1, 2, 3])
+    ]`)
+    const webgl = makeWebGL2Backend()
+    const webgpu = makeWebGPUBackend()
+    const gl = {
+        FLOAT_VEC3: 1,
+        uniform3fv: (_, values) => { gl.values = Array.from(values) },
+    }
+    const uniform = { type: gl.FLOAT_VEC3, location: 1 }
+    for (const view of [data, signed, unsigned]) {
+        webgl._setUniform(gl, uniform, view, true)
+        assert.ok(gl.values.every(Number.isNaN))
+        assert.equal(webgl._isUniformArray(view), false)
+        assert.equal(webgpu._isUniformArray(view), false)
+    }
+    assert.equal(webgl._isUniformArray(numeric), true)
+    assert.equal(webgpu._isUniformArray(numeric), true)
+    webgl._setUniform(gl, uniform, numeric, true)
+    assert.deepEqual(gl.values, [1, 2, 3])
+    webgl._setUniform(gl, uniform, numeric, false)
+    assert.ok(gl.values.every(Number.isNaN))
+})
 
 test('Backend._isUniformArray rejects detached buffers and _writeByteUniforms tolerates Symbol entry.type', () => {
     const backend = new Backend(null)
