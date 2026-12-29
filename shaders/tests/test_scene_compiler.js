@@ -181,6 +181,38 @@ function irFor(src) {
     'non-scene program yields null IR')
 }
 
+// Camera options and array components come only from the authored scene.
+{
+  const num = value => ({ type: 'Number', value })
+  const pos = { type: 'ArrayLiteral', elements: [num(1), num(2), num(3)], loc: { line: 8, col: 7 } }
+  const readCamera = () => compileProgramCameraCall({ type: 'Call', name: 'camera', args: [], kwargs: { pos } })
+  delete pos.elements[1]
+  assert.throws(readCamera, /Missing scene array component.*line 8 col 7/)
+  Object.setPrototypeOf(pos.elements, Object.assign(Object.create(Array.prototype), { 1: num(42) }))
+  assert.throws(readCamera, /Missing scene array component.*line 8 col 7/)
+  pos.elements = null
+  assert.throws(readCamera, err => err instanceof SyntaxError && /line 8 col 7/.test(err.message))
+
+  const pair = compile([
+    'search synth',
+    'scene(camera(near: 0.2), mesh("box")).write(o1)',
+    'scene(light(type: "point", pos: [1, 2, 3]), mesh("box")).write(o0)',
+    'render(o0)'
+  ].join('\n'))
+  const first = compileScenes(pair)[0].ir
+  const camera = pair.plans[0].chain[0].args._ast.args[0]
+  Object.setPrototypeOf(camera.kwargs, {
+    fov: num(22), height: num(3), up: pos, projection: { type: 'String', value: 'orthographic' }
+  })
+  assert.deepStrictEqual(compileScenes(pair)[0].ir, first)
+  assert.strictEqual(compileProgramCamera(pair).fields.fov, first.camera.fov)
+  const light = pair.plans[1].chain[0].args._ast.args[0]
+  delete light.kwargs.pos.elements[1]
+  Object.setPrototypeOf(light.kwargs.pos.elements, Object.assign(Object.create(Array.prototype), { 1: num(42) }))
+  assert.throws(() => compileScenes(pair), /Missing scene array component.*line 3 col/)
+  assert.deepStrictEqual(compileScenes(pair, { order: [0] })[0].ir, first)
+}
+
 // Scene and camera discovery follow the same compiled branches.
 {
   const compiled = compile('search synth\nscene(camera(fov: 48), mesh("box")).write(o0)')

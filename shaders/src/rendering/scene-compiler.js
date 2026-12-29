@@ -575,8 +575,16 @@ function litValue(node, anchor) {
             }
             throw sceneError(`Unknown identifier '${node.name}' in scene()`, here)
         }
-        case 'ArrayLiteral':
-            return node.elements.map(element => litValue(element, here))
+        case 'ArrayLiteral': {
+            const elements = ownProperty(node, 'elements')
+            if (!Array.isArray(elements)) throw sceneError('Expected an array of scene values', here)
+            const values = []
+            for (let i = 0; i < elements.length; i++) {
+                if (!Object.hasOwn(elements, i)) throw sceneError('Missing scene array component', here)
+                values.push(litValue(elements[i], here))
+            }
+            return values
+        }
         case 'Oscillator':
             if (isSceneValueSource(node.type)) return canonicalOscillator(node)
             break
@@ -834,9 +842,10 @@ export function compileProgramCameraCall(call) {
     assertKnownKeywords(call, CAMERA_KEYS)
     const fields = {}
     const bound = []
-    const at = (name) => located(call.kwargs?.[name], call)
+    const kwargs = ownProperty(call, 'kwargs')
+    const at = (name) => located(ownProperty(kwargs, name), call)
     for (const [name, spec] of Object.entries(CAMERA_FIELDS)) {
-        const node = call.kwargs?.[name]
+        const node = ownProperty(kwargs, name)
         if (node === undefined) {
             fields[name] = spec.type === 'vec3' ? [...spec.default] : spec.default
             continue
@@ -878,12 +887,12 @@ export function compileProgramCameraCall(call) {
     if (literal('near') && !(fields.near > 0)) throw sceneError('near must be greater than zero', at('near'))
     if (literal('far') && !(fields.far > 0)) throw sceneError('far must be greater than zero', at('far'))
     if (literal('near') && literal('far') && !(fields.far > fields.near)) {
-        throw sceneError('far must be greater than near', at(call.kwargs?.far !== undefined ? 'far' : 'near'))
+        throw sceneError('far must be greater than near', at(ownProperty(kwargs, 'far') !== undefined ? 'far' : 'near'))
     }
     // Compared at float32, as validateProgramCamera() and lookAtMatrix() do.
     if (literal('pos') && literal('target') &&
         [0, 1, 2].every(i => Math.fround(fields.pos[i]) === Math.fround(fields.target[i]))) {
-        throw sceneError('camera() pos must not equal its target', at(call.kwargs?.pos !== undefined ? 'pos' : 'target'))
+        throw sceneError('camera() pos must not equal its target', at(ownProperty(kwargs, 'pos') !== undefined ? 'pos' : 'target'))
     }
     return { fields, bound }
 }
@@ -966,9 +975,10 @@ export function compileProgramCamera(compilationResult) {
 // Projection belongs to the scene alone. Keep the program camera contract
 // and its rejection of unknown statement keywords intact.
 function sceneCameraFields(call) {
-    if (call.kwargs?.projection === undefined) return compileProgramCameraCall(call)
-    const { projection, ...kwargs } = call.kwargs
-    if (projection.type !== 'String' || !['perspective', 'orthographic'].includes(projection.value)) {
+    const options = ownProperty(call, 'kwargs')
+    if (ownProperty(options, 'projection') === undefined) return compileProgramCameraCall(call)
+    const { projection, ...kwargs } = options
+    if (projection?.type !== 'String' || !['perspective', 'orthographic'].includes(projection.value)) {
         throw sceneError('camera() projection must be "perspective" or "orthographic"', located(projection, call))
     }
     return compileProgramCameraCall({ ...call, kwargs })
@@ -994,9 +1004,10 @@ function buildCamera(call) {
         position: value('pos'),
         target: value('target')
     }
-    if (call.kwargs?.up !== undefined) camera.up = value('up')
-    if (call.kwargs?.height !== undefined) camera.height = value('height')
-    if (call.kwargs?.projection !== undefined) camera.projection = call.kwargs.projection.value
+    const kwargs = ownProperty(call, 'kwargs')
+    if (ownProperty(kwargs, 'up') !== undefined) camera.up = value('up')
+    if (ownProperty(kwargs, 'height') !== undefined) camera.height = value('height')
+    if (ownProperty(kwargs, 'projection') !== undefined) camera.projection = kwargs.projection.value
     return camera
 }
 
