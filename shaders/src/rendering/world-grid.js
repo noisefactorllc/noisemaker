@@ -63,6 +63,7 @@ export class LoopBoxes {
 
   /** Whether every body lies in its box, but for rounding. */
   holds({ count, boxes }) {
+    if (count > this.count) return false
     for (let i = 0; i < count; i++) {
       for (let k = 0; k < 3; k++) {
         const room = (this.boxes[i * 6 + 3 + k] - this.boxes[i * 6 + k]) * ROOM
