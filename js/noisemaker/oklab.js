@@ -11,6 +11,26 @@ function formatOklabArg(value) {
   }
 }
 
+function colorShape(shape) {
+  if (![0, 1, 2].every(i => Object.hasOwn(shape, i))) {
+    throw new RangeError('Expected a dense [height, width, 3] shape')
+  }
+  return shape
+}
+
+function checkColorData(src, expectedLength, name) {
+  if (!Number.isSafeInteger(src?.length)) {
+    throw new RangeError(`${name} requires a tensor data length of at least ${expectedLength}, got ${formatOklabArg(src?.length)}`)
+  }
+  if (src.length < expectedLength) {
+    throw new RangeError(`${name} tensor data length ${src.length} is smaller than required ${expectedLength}`)
+  }
+  if (ArrayBuffer.isView(src)) return
+  for (let i = 0; i < expectedLength; i++) {
+    if (!Object.hasOwn(src, i)) throw new RangeError(`${name} tensor data is missing channel ${i}`)
+  }
+}
+
 export function rgbToOklab(tensor) {
   if (tensor && typeof tensor.then === 'function') {
     return tensor.then(rgbToOklab)
@@ -21,7 +41,7 @@ export function rgbToOklab(tensor) {
   if (tensor.shape.length !== 3) {
     throw new RangeError(`rgbToOklab requires a 3D [height, width, 3] shape, got length ${tensor.shape.length}`)
   }
-  const [h, w, c] = tensor.shape
+  const [h, w, c] = colorShape(tensor.shape)
   if (c !== 3) throw new Error('rgbToOklab expects 3-channel tensor')
   if (!Number.isSafeInteger(h) || h <= 0 || !Number.isSafeInteger(w) || w <= 0) {
     throw new RangeError(`rgbToOklab requires positive integer dimensions, got [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}]`)
@@ -31,9 +51,7 @@ export function rgbToOklab(tensor) {
     throw new RangeError(`rgbToOklab tensor shape [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}] exceeds safe integer element count`)
   }
   return withTensorData(tensor, (src) => {
-    if (!src || typeof src.length !== 'number' || src.length < expectedLength) {
-      throw new RangeError(`rgbToOklab tensor data length ${src?.length} is smaller than required ${expectedLength}`)
-    }
+    checkColorData(src, expectedLength, 'rgbToOklab')
     const out = new Float32Array(expectedLength)
     // Float32 operations in the reference's order.
     const f32 = Math.fround
@@ -68,7 +86,7 @@ export function oklabToRgb(tensor) {
   if (tensor.shape.length !== 3) {
     throw new RangeError(`oklabToRgb requires a 3D [height, width, 3] shape, got length ${tensor.shape.length}`)
   }
-  const [h, w, c] = tensor.shape
+  const [h, w, c] = colorShape(tensor.shape)
   if (c !== 3) throw new Error('oklabToRgb expects 3-channel tensor')
   if (!Number.isSafeInteger(h) || h <= 0 || !Number.isSafeInteger(w) || w <= 0) {
     throw new RangeError(`oklabToRgb requires positive integer dimensions, got [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}]`)
@@ -78,9 +96,7 @@ export function oklabToRgb(tensor) {
     throw new RangeError(`oklabToRgb tensor shape [${formatOklabArg(h)}, ${formatOklabArg(w)}, ${formatOklabArg(c)}] exceeds safe integer element count`)
   }
   return withTensorData(tensor, (src) => {
-    if (!src || typeof src.length !== 'number' || src.length < expectedLength) {
-      throw new RangeError(`oklabToRgb tensor data length ${src?.length} is smaller than required ${expectedLength}`)
-    }
+    checkColorData(src, expectedLength, 'oklabToRgb')
     const out = new Float32Array(expectedLength)
     const f32 = Math.fround
     const c1 = f32(0.3963377774)

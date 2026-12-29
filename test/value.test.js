@@ -185,6 +185,22 @@ for (const { rgb: vals, lab } of samples) {
   arraysClose(rgbT.read(), rgbRoundTrip.read(), 1e-5)
 }
 
+for (const convert of [rgbToOklab, oklabToRgb]) {
+  const shape = [1, 1, 3]
+  const pixels = [0.6, 0.1, 0.3]
+  const sparse = values => {
+    const result = values.slice()
+    delete result[1]
+    return Object.setPrototypeOf(result, Object.assign(Object.create(Array.prototype), { 1: values[1] }))
+  }
+  assert.throws(() => convert({ shape: sparse(shape), read: () => pixels }), /shape/)
+  assert.throws(() => convert({ shape, read: () => sparse(pixels) }), /missing channel/)
+  await assert.rejects(convert({ shape, read: async () => new Array(3) }), /missing channel/)
+  assert.throws(() => convert({ shape, read: () => ({ length: NaN }) }), /length/)
+  assert.throws(() => convert({ shape, read: () => new Float32Array(2) }), /smaller than required 3/)
+  arraysClose(convert({ shape, read: () => pixels }).read(), convert({ shape, read: () => new Float64Array(pixels) }).read())
+}
+
 // rgbToOklab and oklabToRgb should accept promised tensors
 const promisedRgb = Tensor.fromArray(null, new Float32Array([1, 0, 0]), [1, 1, 3])
 const promisedLab = await rgbToOklab(Promise.resolve(promisedRgb))
