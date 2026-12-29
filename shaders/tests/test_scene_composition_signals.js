@@ -222,6 +222,8 @@ describe('W26 P1-4 fog() analytic distance, weight, and linear mix', () => {
         approx(computeFogWeight(5, { mode: 'linear', near: 10, far: 10 }), 0, 1e-6, 'degenerate span')
 
         // exp: 1 - exp(-density * d)
+        assert.equal(computeFogWeight(2 ** -60, { mode: 'exp', density: 1 }), 2 ** -60)
+        assert.equal(computeFogWeight(2 ** -30, { mode: 'exp2', density: 1 }), 2 ** -60)
         approx(computeFogWeight(0, { mode: 'exp', density: 0.2 }), 0, 1e-6, 'exp d=0')
         approx(computeFogWeight(4, { mode: 'exp', density: 0.2 }), 1 - Math.exp(-0.8), 1e-6, 'exp d=4')
         approx(computeFogWeight(8, { mode: 'exp', density: 0.2 }), 1 - Math.exp(-1.6), 1e-6, 'exp d=8')

@@ -1987,6 +1987,31 @@ test('a swap refused mid-rebuild restores the accepted graph and its GPU resourc
     assertAllReleased(live, doubleDeletes, 'mid-rebuild refusal + destroy')
 })
 
+test('an early lifecycle refusal releases candidate programs and keeps the accepted ones', async () => {
+    const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
+    const backend = new WebGL2Backend(gl, null)
+    await backend.init()
+    const graph = id => ({
+        passes: [{ id, program: id, inputs: {}, outputs: { color: 'o0' } }],
+        programs: new Map([[id, VALID_SPEC]]), textures: new Map()
+    })
+    const current = graph('prog_a'), candidate = graph('prog_b')
+    const pipeline = new Pipeline(current, backend)
+    await pipeline.compilePrograms(current)
+    await pipeline.compilePrograms(candidate)
+    const accepted = backend.programs.get('prog_a')
+    assert(accepted && backend.programs.has('prog_b'), 'both programs are compiled')
+    const refusal = new Error('candidate refused')
+    pipeline.runPendingLifecycleInits = () => { throw refusal }
+    assertEqual(swapGraph(pipeline, candidate), false)
+    assertEqual(pipeline.swapRefusal, refusal)
+    assertEqual(pipeline.graph, current)
+    assertEqual(backend.programs.get('prog_a'), accepted)
+    assert(!backend.programs.has('prog_b'), 'refused program must be released')
+    backend.destroy()
+    assertAllReleased(live, doubleDeletes, 'early refusal + destroy')
+})
+
 test('a repeatable late init-hook failure cannot abort the rollback cleanup', async () => {
     const { gl, live, doubleDeletes } = createTrackingGL({ activeUniformBlocks: 1 })
     const backend = new WebGL2Backend(gl, null)

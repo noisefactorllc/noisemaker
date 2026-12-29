@@ -744,7 +744,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                         // Track last written surface and inline write target even when
                         // currentInput is already targetSurface (e.g. read(o0).write(o0))
                         recordWrite(planIndex, texName)
-                        lastInlineWriteTarget = { kind: ownProp(tex, 'kind'), name: texName }
+                        lastInlineWriteTarget = { kind: ownProp(tex, 'kind'), name: texName, input: currentInput }
 
                         // Only add blit if the current input is not already the target surface
                         if (currentInput !== targetSurface) {
@@ -897,6 +897,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
 
             if (!effectDef) {
                 errors.push({ message: `Effect '${safeText(effectName)}' not found`, step })
+                restoreStepState(null)
                 continue
             }
 
@@ -2345,6 +2346,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // Skip the final blit if the last step was an inline write to the same surface
             // This avoids redundant blits when write() is at the end of the chain
             const alreadyWritten = lastInlineWriteTarget &&
+                lastInlineWriteTarget.input === currentInput &&
                 lastInlineWriteTarget.name === outName &&
                 (lastInlineWriteTarget.kind === 'feedback') === (outKind === 'feedback')
             if (alreadyWritten) {

@@ -6023,7 +6023,11 @@ export async function createPipeline(graph, options = {}) {
                 }
             }
         }
-        if (buildSignal?.aborted) backend.device?.destroy?.()
+        try {
+            backend.device?.destroy?.()
+        } catch {
+            // Preserve the initialization or abort error.
+        }
         throw error
     } finally {
         buildSignal?.removeEventListener('abort', abandon)

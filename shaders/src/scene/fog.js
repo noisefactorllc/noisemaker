@@ -193,11 +193,11 @@ export function computeFogWeight(d, params = {}) {
     const rawDensity = ownProp(safeParams, 'density')
     const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity) && rawDensity > 0 ? rawDensity : 0
     if (mode === 'exp') {
-        return Math.max(0, Math.min(1, 1 - Math.exp(-density * d)))
+        return Math.max(0, Math.min(1, -Math.expm1(-density * d)))
     }
     if (mode === 'exp2') {
         const f = density * d
-        return Math.max(0, Math.min(1, 1 - Math.exp(-(f * f))))
+        return Math.max(0, Math.min(1, -Math.expm1(-(f * f))))
     }
     return 0
 }

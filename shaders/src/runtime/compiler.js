@@ -592,6 +592,12 @@ export function swapGraph(pipeline, newGraph) {
     } catch (error) {
         console.error('Recompilation failed:', formatError(error))
         pipeline.swapRefusal = error
+        // Programs may have been compiled before the candidate ran its hooks.
+        try {
+            pipeline.pruneUnreferencedPrograms?.(pipeline.graph)
+        } catch (cleanupError) {
+            console.error('Recompilation cleanup failed:', formatError(cleanupError))
+        }
         return false
     }
 

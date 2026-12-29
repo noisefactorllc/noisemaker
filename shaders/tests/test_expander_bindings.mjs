@@ -69,6 +69,30 @@ test('scene draws bracket the filter passes in dependency order without changing
     }
 })
 
+test('an intervening read invalidates an earlier inline write to the same target', () => {
+    const read = (name, temp) => ({ builtin: true, op: '_read', temp, from: null, args: { tex: { kind: 'output', name } } })
+    const graph = expand({ plans: [{ chain: [
+        read('o1', 0),
+        { builtin: true, op: '_write', temp: 1, from: 0, args: { tex: { kind: 'output', name: 'o0' } } },
+        read('o2', 2)
+    ], write: 'o0' }] })
+    assert.deepEqual(graph.errors, [])
+    assert.deepEqual(graph.passes.map(p => [p.inputs.src, p.outputs.color]), [
+        ['global_o1', 'global_o0'], ['global_o2', 'global_o0']
+    ])
+})
+
+test('a missing final effect cannot publish its input or replace the implicit display', () => {
+    const read = (name, temp) => ({ builtin: true, op: '_read', temp, from: null, args: { tex: { kind: 'output', name } } })
+    const graph = expand({ plans: [
+        { chain: [read('o1', 0)], write: 'o0' },
+        { chain: [read('o2', 1), { op: 'filter.missing', temp: 2, from: 1 }], write: 'o3' }
+    ] })
+    assert.match(graph.errors[0].message, /filter\.missing.*not found/)
+    assert.deepEqual(graph.passes.map(p => p.outputs.color), ['global_o0'])
+    assert.equal(graph.renderSurface, 'o0')
+})
+
 test('the implicit display follows the last authored write and skipped scenes have no draw', () => {
     const compiled = compile(`search synth
 scene(mesh("plane").material(surface(o1))).write(o0)
