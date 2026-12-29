@@ -2456,7 +2456,9 @@ describe('scene.shadow maps and resources', () => {
         const values = uniforms => Object.fromEntries(Object.entries(uniforms).map(([name, value]) => [name, value?.length ? Array.from(value) : value]))
         backend.executePass = ({ id, program, uniforms, inputs, outputs, clear, cullMode, count, instanceCount }) => {
             assert.ok(backend.programs.has(program), `${id} draws with ${program}, which is not compiled`)
-            backend.passes.push({ id, program: program.split('@')[0], uniforms: values(uniforms), inputs: { ...inputs }, outputs: { ...outputs }, clear, cullMode, count, instanceCount })
+            const entry = { id, program: program.split('@')[0], uniforms: values(uniforms), inputs: { ...inputs }, outputs: { ...outputs }, clear, cullMode, count, instanceCount }
+            Object.defineProperty(entry, 'programId', { value: program })
+            backend.passes.push(entry)
         }
         return backend
     }
@@ -2784,8 +2786,8 @@ render(o0)`)))
         [[`gi(), ${PLAIN}`], [`gi(), ${SUN}`]]
     ]
     // The passes of a frame, each with the text of the program that it draws with.
-    const drawn = backend => backend.passes.map(({ id, program }) => {
-        const [, { vertex, vertexWGSL, fragment }] = [...backend.programs].find(([name]) => name.split('@')[0] === program)
+    const drawn = backend => backend.passes.map(({ id, programId }) => {
+        const { vertex, vertexWGSL, fragment } = backend.programs.get(programId)
         return { id, vertex: vertex ?? vertexWGSL, fragment }
     })
 

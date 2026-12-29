@@ -461,6 +461,13 @@ function lightingPassState(id, gbuf, target, cubeFace) {
 
 let generations = 0
 
+/**
+ * Maximum unshadowed direct lighting shader variants kept per renderer lifecycle
+ * (matching the 8 output surfaces o0..o7). Bounds retained GPU programs while
+ * eliminating steady-state compile churn across alternating multi-scene light counts.
+ */
+const MAX_DIRECT_LIGHTING_PROGRAMS = 8
+
 export class SceneRenderer {
   constructor(backend, existingPipeline) {
     this.backend = backend
@@ -475,6 +482,7 @@ export class SceneRenderer {
     this._height = 0
     this._initialized = false
     // The programs that compile while frames are drawn: see _renewPrograms().
+    this._lightingPrograms = new Map()
     this._lightingProgram = null
     this._lastLightCount = undefined
     this._instancedMeshProgram = null
@@ -945,6 +953,7 @@ export class SceneRenderer {
     const giActive = giNode !== null && giNode.intensity > 0
     if (!giNode || (this._gi !== null && (this._gi.mode !== giNode.mode || (!giActive && !this._gi.fits(shadowed))))) this._releaseGi()
     if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
+    if (!shadowed && !giActive) this._useLightingProgram(Math.max(lights.length, 1))
     if (width !== this._width || height !== this._height) {
       // A resize while the programs compiled replaced every target.
       width = this._width
@@ -2379,21 +2388,62 @@ export class SceneRenderer {
    * after its lifecycle cannot touch the programs of a later one, here or in another renderer.
    */
   _renewPrograms() {
-    for (const id of [this._lightingProgram, this._instancedMeshProgram]) {
-      try { this._releaseProgram(id) } catch { /* best-effort cleanup */ }
+    for (const entry of this._lightingPrograms.values()) {
+      try { this._releaseProgram(entry.id) } catch { /* best-effort cleanup */ }
     }
-    const generation = ++generations
-    this._lightingProgram = `scene_lighting@${generation}`
+    this._lightingPrograms.clear()
+    this._lightingProgram = null
     this._lastLightCount = undefined
+    try { this._releaseProgram(this._instancedMeshProgram) } catch { /* best-effort cleanup */ }
+    const generation = ++generations
     this._instancedMeshProgram = `${INSTANCED_MESH_PROGRAM}@${generation}`
     this._instancedMeshProgramCompiled = false
   }
 
+  _hasLightingProgram(count) {
+    const entry = this._lightingPrograms.get(count)
+    if (!entry) return false
+    const programs = this.backend?.programs
+    return typeof programs?.get !== 'function' ||
+      (entry.program !== undefined && entry.program === programs.get(entry.id))
+  }
+
+  _registerLightingProgram(count, id) {
+    const prev = this._lightingPrograms.get(count)
+    if (prev) {
+      this._lightingPrograms.delete(count)
+      if (prev.id !== id) {
+        try { this._releaseProgram(prev.id) } catch { /* best-effort cleanup */ }
+      }
+    }
+    this._lightingPrograms.set(count, { id, program: this.backend?.programs?.get?.(id) })
+    this._lightingProgram = id
+    this._lastLightCount = count
+    while (this._lightingPrograms.size > MAX_DIRECT_LIGHTING_PROGRAMS) {
+      const oldestCount = this._lightingPrograms.keys().next().value
+      const oldest = this._lightingPrograms.get(oldestCount)
+      this._lightingPrograms.delete(oldestCount)
+      if (oldest && oldest.id !== id) {
+        try { this._releaseProgram(oldest.id) } catch { /* best-effort cleanup */ }
+      }
+    }
+  }
+
+  _useLightingProgram(count) {
+    const entry = this._lightingPrograms.get(count)
+    if (!entry) return
+    this._lightingPrograms.delete(count)
+    this._lightingPrograms.set(count, entry)
+    this._lightingProgram = entry.id
+    this._lastLightCount = count
+  }
+
   _planLighting(batch, count) {
-    if (this._lastLightCount === count) return
+    if (this._hasLightingProgram(count)) return
+    const id = `scene_lighting@${++generations}`
     const fragment = this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count)
-    batch.specs.set(this._lightingProgram, { fragment, perBindingUniforms: true })
-    batch.accept.push(() => { this._lastLightCount = count })
+    batch.specs.set(id, { fragment, perBindingUniforms: true })
+    batch.accept.push(() => { this._registerLightingProgram(count, id) })
   }
 
   _planInstances(batch) {

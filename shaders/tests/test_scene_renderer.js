@@ -3759,6 +3759,9 @@ render(o0)`)))
         cameraPos: pass.uniforms?.u_cameraPos ? [...pass.uniforms.u_cameraPos] : null,
         fogMode: pass.uniforms?.u_fogMode,
         light0Intensity: pass.uniforms?.['u_lights[0].intensity'],
+        lightUniforms: Object.fromEntries(
+          Object.entries(pass.uniforms || {}).filter(([k]) => k.startsWith('u_lights['))
+        ),
         envIntensity: pass.uniforms?.u_envIntensity,
         surfaceHandles: Object.fromEntries(Object.entries(state?.surfaces || {}).map(([k, v]) => [k, v?.handle]))
       })
@@ -3942,31 +3945,187 @@ render(o0)`)))
 
   // 3. Documented current single-slot renderer limitations on asymmetric scene pairs
   // (requiring production caching/isolation before lifting public multi-scene admission):
-  //   (a) differing light counts (>1 vs 1) recompile scene_lighting on every draw;
   //   (b) asymmetric shadows tear down/rebuild shadow renderer & G-buffer depth shares each draw;
   //   (c) asymmetric gi() tears down/rebuilds GI targets/programs each draw;
   //   (d) asymmetric environment() destroys/recreates scene_environment_filtered each draw.
-  {
+
+  // 3a. Unshadowed direct lighting compiles into a bounded LRU cache across
+  // alternating light counts (glsl & wgsl): correct program choice & light slots,
+  // zero steady-state compile churn on repeat frames, bounded retained programs,
+  // stale/failed/discarded prepare() isolation, reset/dispose cleanup, and
+  // unchanged single-scene semantics.
+  for (const lang of ['glsl', 'wgsl']) {
+    const numLightsOf = (backend, programId) => {
+      const spec = backend.programs.get(programId)
+      assert.ok(spec, `${lang} lighting program ${programId} must be live in backend.programs`)
+      const match = /NUM_LIGHTS(?:: u32 =)? (\d+)/.exec(spec.fragment)
+      assert.ok(match, `${lang} lighting shader must declare NUM_LIGHTS`)
+      return Number(match[1])
+    }
+    const lightingIds = (backend) => [...backend.programs.keys()].filter(id => id.split('@')[0] === 'scene_lighting')
+    const treeForCount = (count) => {
+      const lightDecls = Array.from({ length: count }, (_, i) =>
+        i === 0
+          ? `light(type: "directional", dir: [0, -1, 0], intensity: ${count + 0.5})`
+          : `light(type: "point", pos: [${i}, 2, 1], intensity: ${i + 1})`
+      )
+      const args = [...lightDecls, 'mesh("box")'].join(', ')
+      return SceneTree.fromIR(compileScene(compile(`search synth\nscene(${args}).write(o0)\nrender(o0)`)))
+    }
     const asymLights = compileScenes(compile([
       'search synth',
-      'scene(light(type: "directional", dir: [0, -1, 0]), mesh("box")).write(o1)',
-      'scene(light(type: "directional", dir: [0, -1, 0]), light(type: "point", pos: [1, 2, 1]), mesh("sphere")).write(o0)',
+      'scene(light(type: "directional", dir: [0, -1, 0], intensity: 1.5), mesh("box")).write(o1)',
+      'scene(light(type: "directional", dir: [0, -1, 0], intensity: 2), light(type: "point", pos: [1, 2, 1], intensity: 3.5), mesh("sphere")).write(o2)',
+      'scene(mesh("plane")).write(o3)',
+      'scene(light(type: "directional", dir: [0, -1, 0], intensity: 4), light(type: "point", pos: [1, 2, 1], intensity: 5), light(type: "point", pos: [-1, 2, 1], intensity: 6), mesh("box")).write(o0)',
       'render(o0)'
     ].join('\n')))
-    const lA = SceneTree.fromIR(asymLights[0].ir)
-    const lB = SceneTree.fromIR(asymLights[1].ir)
-    const backend = makeAlternatingBackend('glsl')
+    const l1 = SceneTree.fromIR(asymLights[0].ir)
+    const l2 = SceneTree.fromIR(asymLights[1].ir)
+    const l0 = SceneTree.fromIR(asymLights[2].ir)
+    const l3 = SceneTree.fromIR(asymLights[3].ir)
+
+    const backend = makeAlternatingBackend(lang)
     backend.textures.set('scene_color', { handle: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
     const renderer = new SceneRenderer(backend, null)
     await renderer.initialize(32, 32)
-    await renderer.render(lA, { elapsed: 0 }, 'scene_color')
-    await renderer.render(lB, { elapsed: 0 }, 'scene_color')
-    const afterFirstPair = backend.compiled
-    await renderer.render(lA, { elapsed: 1 }, 'scene_color')
-    await renderer.render(lB, { elapsed: 1 }, 'scene_color')
-    assert.strictEqual(backend.compiled, afterFirstPair + 2, 'single _lastLightCount recompiles lighting shader on each asymmetric draw')
+
+    const drawAndInspect = async (tree, elapsed) => {
+      backend.passSnapshots.length = 0
+      const before = backend.compiled
+      await renderer.render(tree, { elapsed }, 'scene_color')
+      const lit = backend.passSnapshots.find(p => p.id === 'scene_lighting')
+      assert.ok(lit, `${lang} draw must execute scene_lighting`)
+      return {
+        compiledDelta: backend.compiled - before,
+        program: lit.program,
+        numLights: numLightsOf(backend, lit.program),
+        lightUniforms: lit.lightUniforms
+      }
+    }
+
+    // Warm distinct effective counts: 1 (for 1 & 0 lights), 2, and 3.
+    const r1 = await drawAndInspect(l1, 0)
+    assert.strictEqual(r1.numLights, 1)
+    assert.strictEqual(r1.lightUniforms['u_lights[0].intensity'], 1.5)
+    assert.strictEqual('u_lights[1].intensity' in r1.lightUniforms, false)
+
+    const r2 = await drawAndInspect(l2, 0)
+    assert.strictEqual(r2.numLights, 2)
+    assert.notStrictEqual(r2.program, r1.program)
+    assert.strictEqual(r2.lightUniforms['u_lights[0].intensity'], 2)
+    assert.strictEqual(r2.lightUniforms['u_lights[1].intensity'], 3.5)
+    assert.strictEqual('u_lights[2].intensity' in r2.lightUniforms, false)
+
+    // 0-light scene reuses the NUM_LIGHTS=1 shader with inert slot 0 and deletes stale slot 1.
+    const r0 = await drawAndInspect(l0, 0)
+    assert.strictEqual(r0.compiledDelta, 0, `${lang} 0-light scene reuses cached NUM_LIGHTS=1 shader`)
+    assert.strictEqual(r0.program, r1.program)
+    assert.strictEqual(r0.numLights, 1)
+    assert.strictEqual(r0.lightUniforms['u_lights[0].intensity'], 0)
+    assert.strictEqual('u_lights[1].intensity' in r0.lightUniforms, false)
+
+    const r3 = await drawAndInspect(l3, 0)
+    assert.strictEqual(r3.numLights, 3)
+    assert.strictEqual(r3.lightUniforms['u_lights[0].intensity'], 4)
+    assert.strictEqual(r3.lightUniforms['u_lights[1].intensity'], 5)
+    assert.strictEqual(r3.lightUniforms['u_lights[2].intensity'], 6)
+
+    // Repeat frames alternating 1 -> 2 -> 0 -> 3 -> 1 -> 2 have zero steady-state compile churn.
+    const compiledAfterWarm = backend.compiled
+    assert.strictEqual(lightingIds(backend).length, 3, `${lang} retains one lighting shader per active count`)
+    for (let frame = 1; frame <= 3; frame++) {
+      const a = await drawAndInspect(l1, frame)
+      const b = await drawAndInspect(l2, frame)
+      const z = await drawAndInspect(l0, frame)
+      const c = await drawAndInspect(l3, frame)
+      assert.strictEqual(a.program, r1.program)
+      assert.strictEqual(a.lightUniforms['u_lights[0].intensity'], 1.5)
+      assert.strictEqual('u_lights[1].intensity' in a.lightUniforms, false)
+      assert.strictEqual(b.program, r2.program)
+      assert.strictEqual(b.lightUniforms['u_lights[1].intensity'], 3.5)
+      assert.strictEqual('u_lights[2].intensity' in b.lightUniforms, false)
+      assert.strictEqual(z.program, r1.program)
+      assert.strictEqual(z.lightUniforms['u_lights[0].intensity'], 0)
+      assert.strictEqual('u_lights[1].intensity' in z.lightUniforms, false)
+      assert.strictEqual(c.program, r3.program)
+      assert.strictEqual(c.lightUniforms['u_lights[2].intensity'], 6)
+    }
+    assert.strictEqual(backend.compiled, compiledAfterWarm, `${lang} repeat alternating frames have zero compile churn`)
+
+    // Bounded retained resources (LRU bound = 8): fill counts 1..8, promote 1, then draw 9.
+    for (let n = 4; n <= 8; n++) {
+      const res = await drawAndInspect(treeForCount(n), 4)
+      assert.strictEqual(res.numLights, n)
+    }
+    assert.strictEqual(lightingIds(backend).length, 8, `${lang} caches up to 8 distinct direct-lighting counts`)
+    // Touch count 1 to promote it above count 2 (oldest remaining).
+    const hit1 = await drawAndInspect(l1, 5)
+    assert.strictEqual(hit1.compiledDelta, 0)
+    assert.strictEqual(hit1.program, r1.program)
+    const count2Program = r2.program
+    assert.ok(backend.programs.has(count2Program))
+
+    const r9 = await drawAndInspect(treeForCount(9), 6)
+    assert.strictEqual(r9.compiledDelta, 1)
+    assert.strictEqual(r9.numLights, 9)
+    assert.strictEqual(lightingIds(backend).length, 8, `${lang} retained direct-lighting shaders stay bounded at 8`)
+    assert.strictEqual(backend.programs.has(count2Program), false, `${lang} LRU eviction releases oldest count (2)`)
+    assert.strictEqual(backend.programs.has(r1.program), true, `${lang} recently used count (1) survives eviction`)
+    assert.strictEqual((await drawAndInspect(l1, 7)).compiledDelta, 0, `${lang} promoted count (1) still hits`)
+
+    // Stale, failed, and discarded prepare() never mutate or evict live cached programs.
+    const liveIdsBeforePrepare = new Set(lightingIds(backend))
+    const liveActiveProgram = renderer._lightingProgram
+    const liveLastCount = renderer._lastLightCount
+
+    // Failed prepare(10) rolls back cleanly with zero eviction.
+    const tree10 = treeForCount(10)
+    const origCompile = backend.compileProgram.bind(backend)
+    backend.compileProgram = async (id, spec) => {
+      if (id.split('@')[0] === 'scene_lighting') throw new Error('direct lighting compile boom')
+      return origCompile(id, spec)
+    }
+    await assert.rejects(() => renderer.prepare(tree10, [], false), /direct lighting compile boom/)
+    backend.compileProgram = origCompile
+    assert.deepStrictEqual(new Set(lightingIds(backend)), liveIdsBeforePrepare, `${lang} failed prepare preserves live cache`)
+    assert.strictEqual(renderer._lightingProgram, liveActiveProgram)
+    assert.strictEqual(renderer._lastLightCount, liveLastCount)
+
+    // Discarded prepare(10) releases staged shader without evicting live programs.
+    const discarded = await renderer.prepare(tree10, [], false)
+    assert.strictEqual(discarded.current(), true)
+    discarded.discard()
+    assert.deepStrictEqual(new Set(lightingIds(backend)), liveIdsBeforePrepare, `${lang} discarded prepare releases staged shader and preserves live cache`)
+    assert.strictEqual(renderer._lightingProgram, liveActiveProgram)
+    assert.strictEqual(renderer._lastLightCount, liveLastCount)
+
+    // Stale prepare(10) superseded by live render(11) reports current() === false and discards cleanly.
+    const stale = await renderer.prepare(tree10, [], false)
+    const r11 = await drawAndInspect(treeForCount(11), 8)
+    assert.strictEqual(r11.numLights, 11)
+    assert.strictEqual(stale.current(), false, `${lang} live compile marks earlier staged prepare stale`)
+    stale.discard()
+    assert.strictEqual(backend.programs.has(r11.program), true, `${lang} discarding stale prepare leaves live count 11 intact`)
+    assert.strictEqual(lightingIds(backend).length, 8, `${lang} retained shaders remain bounded at 8 after stale discard`)
+
+    // releaseGeometry() keeps compiled direct-lighting shaders; re-initialize() and dispose() release all.
+    renderer.releaseGeometry()
+    assert.strictEqual((await drawAndInspect(l1, 9)).compiledDelta, 0, `${lang} releaseGeometry retains cached direct-lighting shaders`)
+
+    await renderer.initialize(32, 32)
+    assert.strictEqual(lightingIds(backend).length, 0, `${lang} re-initialize releases all cached direct-lighting shaders`)
+    assert.strictEqual(renderer._lightingProgram, null)
+    assert.strictEqual(renderer._lastLightCount, undefined)
+    const fresh1 = await drawAndInspect(l1, 10)
+    assert.strictEqual(fresh1.compiledDelta, 1, `${lang} post-reset draw compiles a fresh direct-lighting shader`)
+    assert.notStrictEqual(fresh1.program, r1.program)
+
     renderer.dispose()
+    assert.strictEqual(renderer._lightingProgram, null)
+    assert.strictEqual(renderer._lastLightCount, undefined)
     assert.strictEqual(backend.programs.size, 0)
+    assert.strictEqual(backend.released.size, backend.compiled, `${lang} dispose releases every compiled program once`)
   }
 
   {
