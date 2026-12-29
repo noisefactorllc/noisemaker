@@ -366,6 +366,29 @@ const DRIVERS = [{
 }]
 
 for (const driver of DRIVERS) {
+    test(`${driver.name} export queues reject foreign and copied slots before touching resources`, () => {
+        const harness = driver.make(64, 2)
+        const owner = driver.createQueue(harness)
+        const other = driver.createQueue(harness)
+        owner.configure(descriptor(64))
+        other.configure(descriptor(64))
+        const slot = owner._slots[0].adapterSlot
+        const resources = driver.slotResources(slot)
+
+        for (const [adapter, candidate] of [[other.adapter, slot], [owner.adapter, { ...slot }]]) {
+            assert.throws(() => adapter.destroySlot(candidate), /slot is not usable/)
+            assert.throws(() => adapter.begin(candidate, 'source'), /slot is not usable/)
+            assert.throws(() => adapter.poll(candidate), /slot is not usable/)
+            assert.throws(() => adapter.read(candidate), /slot is not usable/)
+        }
+        assert.equal(driver.workCount(harness), 0)
+        other.close()
+        for (const resource of resources) assert.equal(driver.destroyCount(harness, resource), 0)
+        assert.equal(owner.enqueue('source', 1, () => {}), true)
+        owner.close()
+        for (const resource of resources) assert.equal(driver.destroyCount(harness, resource), 1)
+    })
+
     test(`${driver.name} factory exposes the shared three-slot default and 2-8 overrides`, () => {
         const harness = driver.make(64, 2)
         assert.equal(driver.createQueue(harness)._slots.length, 3)

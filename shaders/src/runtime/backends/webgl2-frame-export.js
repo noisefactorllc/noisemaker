@@ -176,6 +176,7 @@ export class WebGL2FrameExportAdapter {
         this._program = null
         this._displayP3Program = null
         this._floatProgram = null
+        this._registeredSlots = new WeakSet()
         this._slotCount = 0
     }
 
@@ -262,6 +263,7 @@ export class WebGL2FrameExportAdapter {
             gl.bindFramebuffer(gl.FRAMEBUFFER, null)
             gl.bindTexture(gl.TEXTURE_2D, null)
 
+            this._registeredSlots.add(slot)
             slot.registered = true
             this._slotCount++
             return slot
@@ -421,12 +423,12 @@ export class WebGL2FrameExportAdapter {
 
     destroySlot(slot) {
         if (!slot || slot.destroyed) return
+        this._assertUsableSlot(slot)
         slot.destroyed = true
         let error = this._destroyResources(slot)
-        if (slot.registered) {
-            slot.registered = false
-            this._slotCount--
-        }
+        this._registeredSlots.delete(slot)
+        slot.registered = false
+        this._slotCount--
         if (this._slotCount === 0) {
             error = firstError(error, this._destroyProgram())
         }
@@ -434,7 +436,7 @@ export class WebGL2FrameExportAdapter {
     }
 
     _assertUsableSlot(slot) {
-        if (!slot || slot.destroyed || !slot.registered) {
+        if (!this._registeredSlots.has(slot) || slot.destroyed) {
             throw new Error('WebGL2 frame export slot is not usable')
         }
     }

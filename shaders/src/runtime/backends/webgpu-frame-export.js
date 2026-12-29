@@ -197,6 +197,7 @@ export class WebGPUFrameExportAdapter {
         this.gpuConstants = gpuConstants
         this._shared = null
         this._bindGroups = new WeakMap()
+        this._registeredSlots = new WeakSet()
         this._slotCount = 0
     }
 
@@ -274,6 +275,7 @@ export class WebGPUFrameExportAdapter {
                 throw new Error('Failed to create WebGPU frame export staging buffer')
             }
 
+            this._registeredSlots.add(slot)
             slot.registered = true
             this._slotCount++
             return slot
@@ -433,6 +435,7 @@ export class WebGPUFrameExportAdapter {
 
     destroySlot(slot) {
         if (!slot || slot.destroyed) return
+        this._assertUsableSlot(slot)
 
         slot.destroyed = true
         slot.generation++
@@ -461,16 +464,15 @@ export class WebGPUFrameExportAdapter {
             error = firstError(error, bufferError)
         }
 
-        if (slot.registered) {
-            slot.registered = false
-            this._slotCount--
-        }
+        this._registeredSlots.delete(slot)
+        slot.registered = false
+        this._slotCount--
         if (this._slotCount === 0) this._destroyShared()
         if (error !== NO_ERROR) throw error
     }
 
     _assertUsableSlot(slot) {
-        if (!slot || slot.destroyed || !slot.registered) {
+        if (!this._registeredSlots.has(slot) || slot.destroyed) {
             throw new Error('WebGPU frame export slot is not usable')
         }
     }
