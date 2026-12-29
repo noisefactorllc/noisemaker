@@ -5,7 +5,8 @@ import { compile } from '../src/lang/index.js'
 import { unparse } from '../src/lang/unparser.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
+import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { CasterBoxes, SHADOW_MAP_SIZE, ShadowView } from '../src/rendering/shadow-fit.js'
 import { ShadowRenderer } from '../src/rendering/shadow-renderer.js'
 import { shadowDepthShader } from '../src/rendering/shadow-shaders.js'
@@ -427,4 +428,365 @@ test('a caster writes how far it lies before the end of the range, and nothing e
     assert.doesNotMatch(volumeFragmentWGSL({ depthOnly: true }), /@location\([1-3]\) \w+: vec4f,/)
     assert.equal((volumeFragmentGLSL().match(/layout\(location = \d\) out/g) ?? []).length, 4)
     assert.equal(SHADOW_MAP_SIZE, 2048)
+})
+
+function makeShadowBackend(lang) {
+    return {
+        type: lang === 'wgsl' ? 'webgpu' : 'webgl2',
+        device: lang === 'wgsl' ? {} : undefined,
+        textures: new Map(),
+        programs: new Map(),
+        passes: [],
+        compiled: 0,
+        compiledIds: [],
+        released: new Set(),
+        createdTextures: 0,
+        destroyedTextures: 0,
+        createTexture(id, spec) {
+            this.createdTextures++
+            this.textures.set(id, { id, width: spec?.width ?? 64, height: spec?.height ?? 64, format: spec?.format ?? 'rgba16f' })
+        },
+        destroyTexture(id) {
+            if (this.textures.delete(id)) this.destroyedTextures++
+        },
+        clearTexture() {},
+        uploadMeshData(id) {
+            for (const part of ['positions', 'normals', 'uvs']) this.createTexture(`global_${id}_${part}`, { width: 8, height: 8, format: 'rgba32f' })
+            return { success: true }
+        },
+        uploadDataTexture(id, data, width, height) {
+            if (!this.textures.has(id)) this.createTexture(id, { width, height, format: 'rgba32f' })
+        },
+        async compileProgram(id, spec) {
+            const program = { id, vertex: spec.vertex ?? spec.vertexWGSL, fragment: spec.fragment }
+            this.compiled++
+            this.compiledIds.push(id)
+            if (this.programs.has(id)) this.releaseProgram(this.programs.get(id))
+            this.programs.set(id, program)
+            return program
+        },
+        releaseProgram(program) {
+            assert.equal(this.released.has(program), false, `program ${program?.id} released more than once`)
+            this.released.add(program)
+        },
+        executePasses(passes, state) {
+            for (const pass of passes) this.executePass(pass, state)
+        },
+        executePass(pass) {
+            assert.ok(this.programs.has(pass.program), `${pass.id} draws with uncompiled ${pass.program}`)
+            this.passes.push({
+                id: pass.id,
+                program: pass.program,
+                shadowLights: pass.uniforms?.u_shadowLights ? [...pass.uniforms.u_shadowLights] : null,
+                lightUniforms: Object.fromEntries(
+                    Object.entries(pass.uniforms || {}).filter(([k]) => k.startsWith('u_lights['))
+                )
+            })
+        },
+        beginFrame() {},
+        endFrame() {},
+        abortFrame() {}
+    }
+}
+
+const shadowLightingIds = backend =>
+    [...backend.programs.keys()].filter(id => id.split('@')[0] === 'scene_shadow_lighting')
+
+const shadowNumLightsOf = (backend, programId, lang) => {
+    const spec = backend.programs.get(programId)
+    assert.ok(spec, `${lang} shadow lighting program ${programId} must be live in backend.programs`)
+    const match = /NUM_LIGHTS(?:: u32 =)? (\d+)/.exec(spec.fragment)
+    assert.ok(match, `${lang} shadow lighting shader must declare NUM_LIGHTS`)
+    return Number(match[1])
+}
+
+const shadowedTreeForCount = (count, { shadowedCount = 1, extra = '' } = {}) => {
+    const lightDecls = Array.from({ length: count }, (_, i) => {
+        if (i < shadowedCount) {
+            const dir = i === 0 ? '[-1, -2, -1]' : '[1, -2, -1]'
+            return `light(type: "directional", dir: ${dir}, intensity: ${count + 0.5 + i}, shadow: true)`
+        }
+        return `light(type: "point", pos: [${i}, 2, 1], intensity: ${i + 1})`
+    })
+    const args = [extra, 'ssao: 0, reflections: 0', ...lightDecls, 'mesh("box", pos: [0, 1, 0])', 'mesh("plane", width: 20, height: 20)'].filter(Boolean).join(', ')
+    return SceneTree.fromIR(compileScene(compile(`search synth\nscene(${args}).write(o0)\nrender(o0)\n`)))
+}
+
+test('shadow lighting programs stay cached across alternating shadowed light counts', async () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        const compiled = compileScenes(compile([
+            'search synth',
+            'scene(ssao: 0, reflections: 0, light(type: "directional", dir: [-1, -2, -1], intensity: 1.5, shadow: true), mesh("box", pos: [0, 1, 0]), mesh("plane", width: 20, height: 20)).write(o1)',
+            'scene(ssao: 0, reflections: 0, light(type: "directional", dir: [-1, -2, -1], intensity: 2, shadow: true), light(type: "directional", dir: [1, -2, -1], intensity: 3.5, shadow: true), mesh("sphere", pos: [0, 1, 0]), mesh("plane", width: 20, height: 20)).write(o2)',
+            'scene(ssao: 0, reflections: 0, light(type: "directional", dir: [-1, -2, -1], intensity: 4, shadow: true), light(type: "point", pos: [1, 2, 1], intensity: 5), light(type: "point", pos: [-1, 2, 1], intensity: 6), mesh("box", pos: [0, 1, 0]), mesh("plane", width: 20, height: 20)).write(o0)',
+            'render(o0)'
+        ].join('\n')))
+        const s1 = SceneTree.fromIR(compiled[0].ir)
+        const s2 = SceneTree.fromIR(compiled[1].ir)
+        const s3 = SceneTree.fromIR(compiled[2].ir)
+        const s2Mixed = shadowedTreeForCount(2, { shadowedCount: 1 })
+
+        const backend = makeShadowBackend(lang)
+        backend.textures.set('scene_color', { id: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(32, 32)
+
+        const drawAndInspect = async (tree, elapsed) => {
+            backend.passes.length = 0
+            const compiledBefore = backend.compiled
+            const releasedBefore = backend.released.size
+            const revBefore = renderer._programRevision
+            await renderer.render(tree, { elapsed }, 'scene_color')
+            const lit = backend.passes.find(p => p.id === 'scene_lighting')
+            assert.ok(lit, `${lang} draw must execute scene_lighting`)
+            return {
+                compiledDelta: backend.compiled - compiledBefore,
+                releasedDelta: backend.released.size - releasedBefore,
+                revDelta: renderer._programRevision - revBefore,
+                program: lit.program,
+                numLights: shadowNumLightsOf(backend, lit.program, lang),
+                shadowLights: lit.shadowLights,
+                lightUniforms: lit.lightUniforms
+            }
+        }
+
+        const r1 = await drawAndInspect(s1, 0)
+        assert.equal(r1.numLights, 1)
+        assert.deepEqual(r1.shadowLights, [0, -1])
+        assert.equal(r1.lightUniforms['u_lights[0].intensity'], 1.5)
+        assert.equal('u_lights[1].intensity' in r1.lightUniforms, false)
+
+        const r2 = await drawAndInspect(s2, 0)
+        assert.equal(r2.numLights, 2)
+        assert.notEqual(r2.program, r1.program)
+        assert.deepEqual(r2.shadowLights, [0, 1])
+        assert.equal(r2.lightUniforms['u_lights[0].intensity'], 2)
+        assert.equal(r2.lightUniforms['u_lights[1].intensity'], 3.5)
+        assert.equal('u_lights[2].intensity' in r2.lightUniforms, false)
+
+        const r2Mixed = await drawAndInspect(s2Mixed, 0)
+        assert.equal(r2Mixed.compiledDelta, 0, `${lang} mixed shadowed+plain light tree reuses cached count`)
+        assert.equal(r2Mixed.releasedDelta, 0)
+        assert.equal(r2Mixed.revDelta, 0)
+        assert.equal(r2Mixed.program, r2.program)
+        assert.deepEqual(r2Mixed.shadowLights, [0, -1])
+
+        const r3 = await drawAndInspect(s3, 0)
+        assert.equal(r3.numLights, 3)
+        assert.deepEqual(r3.shadowLights, [0, -1])
+        assert.equal(r3.lightUniforms['u_lights[0].intensity'], 4)
+        assert.equal(r3.lightUniforms['u_lights[1].intensity'], 5)
+        assert.equal(r3.lightUniforms['u_lights[2].intensity'], 6)
+
+        assert.equal(shadowLightingIds(backend).length, 3, `${lang} retains one shadow lighting shader per active count`)
+        const warm = {
+            compiled: backend.compiled,
+            released: backend.released.size,
+            rev: renderer._programRevision,
+            createdTextures: backend.createdTextures,
+            destroyedTextures: backend.destroyedTextures
+        }
+
+        // Steady-state alternation in forward and reverse orders: zero compiles, zero releases, zero revision bumps.
+        for (const [frame, order] of [[1, [s1, s2, s3]], [2, [s3, s2, s1]], [3, [s2, s1, s2, s1]]]) {
+            for (const tree of order) {
+                const res = await drawAndInspect(tree, frame)
+                assert.equal(res.compiledDelta, 0, `${lang} frame ${frame} compiles nothing`)
+                assert.equal(res.releasedDelta, 0, `${lang} frame ${frame} releases nothing`)
+                assert.equal(res.revDelta, 0, `${lang} frame ${frame} keeps revision stable`)
+                if (tree === s1) {
+                    assert.equal(res.program, r1.program)
+                    assert.deepEqual(res.shadowLights, [0, -1])
+                    assert.equal(res.lightUniforms['u_lights[0].intensity'], 1.5)
+                    assert.equal('u_lights[1].intensity' in res.lightUniforms, false)
+                } else if (tree === s2) {
+                    assert.equal(res.program, r2.program)
+                    assert.deepEqual(res.shadowLights, [0, 1])
+                    assert.equal(res.lightUniforms['u_lights[1].intensity'], 3.5)
+                    assert.equal('u_lights[2].intensity' in res.lightUniforms, false)
+                } else {
+                    assert.equal(res.program, r3.program)
+                    assert.deepEqual(res.shadowLights, [0, -1])
+                    assert.equal(res.lightUniforms['u_lights[2].intensity'], 6)
+                }
+            }
+        }
+        assert.deepEqual({
+            compiled: backend.compiled,
+            released: backend.released.size,
+            rev: renderer._programRevision,
+            createdTextures: backend.createdTextures,
+            destroyedTextures: backend.destroyedTextures
+        }, warm, `${lang} alternating shadowed counts perform zero resource churn`)
+
+        renderer.dispose()
+        assert.equal(backend.programs.size, 0)
+        assert.deepEqual([...backend.textures.keys()], ['scene_color'])
+        assert.equal(backend.released.size, backend.compiled, `${lang} dispose releases every compiled program once`)
+    }
+})
+
+test('shadow lighting cache enforces bounded LRU eviction and handles live invalidation', async () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        const backend = makeShadowBackend(lang)
+        backend.textures.set('scene_color', { id: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(32, 32)
+
+        const drawCount = async (count, elapsed) => {
+            backend.passes.length = 0
+            const compiledBefore = backend.compiled
+            const revBefore = renderer._programRevision
+            await renderer.render(shadowedTreeForCount(count), { elapsed }, 'scene_color')
+            const lit = backend.passes.find(p => p.id === 'scene_lighting')
+            return {
+                compiledDelta: backend.compiled - compiledBefore,
+                revDelta: renderer._programRevision - revBefore,
+                program: lit.program,
+                numLights: shadowNumLightsOf(backend, lit.program, lang)
+            }
+        }
+
+        const warmed = new Map()
+        for (let n = 1; n <= 8; n++) {
+            const res = await drawCount(n, 0)
+            assert.equal(res.numLights, n)
+            warmed.set(n, res.program)
+        }
+        assert.equal(shadowLightingIds(backend).length, 8, `${lang} caches distinct shadow lighting counts up to bound`)
+
+        // Promote count 1 above oldest remaining count 2.
+        const hit1 = await drawCount(1, 1)
+        assert.equal(hit1.compiledDelta, 0)
+        assert.equal(hit1.revDelta, 0)
+        assert.equal(hit1.program, warmed.get(1))
+
+        const evictedId = warmed.get(2)
+        const evictedHandle = backend.programs.get(evictedId)
+        assert.ok(evictedHandle)
+
+        // Count 9 evicts least-recently-used count 2 while keeping promoted count 1 resident.
+        const r9 = await drawCount(9, 2)
+        assert.equal(r9.compiledDelta, 1)
+        assert.equal(r9.numLights, 9)
+        assert.equal(shadowLightingIds(backend).length, 8, `${lang} cache stays bounded at cap after eviction`)
+        assert.equal(backend.programs.has(evictedId), false, `${lang} evicted program removed from backend.programs`)
+        assert.equal(backend.released.has(evictedHandle), true, `${lang} evicted program released`)
+        assert.equal(backend.programs.has(warmed.get(1)), true, `${lang} promoted count stays resident`)
+        assert.equal((await drawCount(1, 3)).compiledDelta, 0)
+
+        // Live backend deletion forces clean recompile of that count without disturbing other cached entries.
+        const count3Id = warmed.get(3)
+        const count3Handle = backend.programs.get(count3Id)
+        backend.programs.delete(count3Id)
+        const recompiled3 = await drawCount(3, 4)
+        assert.equal(recompiled3.compiledDelta, 1, `${lang} deleted backend entry recompiles cleanly`)
+        assert.notEqual(recompiled3.program, count3Id)
+        assert.equal(recompiled3.numLights, 3)
+        assert.equal(shadowLightingIds(backend).length, 8)
+        assert.equal(backend.released.has(count3Handle), false)
+
+        // Live backend replacement with a foreign handle forces recompile without releasing or deleting the foreign handle.
+        const count4Id = warmed.get(4)
+        const count4Handle = backend.programs.get(count4Id)
+        const foreignHandle = { id: count4Id, foreign: true }
+        backend.programs.set(count4Id, foreignHandle)
+        const recompiled4 = await drawCount(4, 5)
+        assert.equal(recompiled4.compiledDelta, 1, `${lang} replaced backend entry recompiles cleanly`)
+        assert.notEqual(recompiled4.program, count4Id)
+        assert.equal(backend.programs.get(count4Id), foreignHandle, `${lang} foreign program handle untouched`)
+        assert.equal(backend.released.has(foreignHandle), false, `${lang} foreign program handle never released`)
+        assert.equal(backend.released.has(count4Handle), false)
+
+        // Foreign handle at a cached key also survives dispose() untouched.
+        const count5Id = warmed.get(5)
+        const count5Handle = backend.programs.get(count5Id)
+        const foreignAtDispose = { id: count5Id, foreign: true }
+        backend.programs.set(count5Id, foreignAtDispose)
+
+        backend.programs.delete(count4Id)
+        renderer.dispose()
+        assert.deepEqual([...backend.programs.keys()], [count5Id])
+        assert.equal(backend.programs.get(count5Id), foreignAtDispose)
+        assert.equal(backend.released.has(foreignHandle), false)
+        assert.equal(backend.released.has(foreignAtDispose), false)
+        assert.equal(backend.released.has(count5Handle), false)
+        assert.equal(backend.released.size, backend.compiled - 3, `${lang} dispose releases every still-owned compiled program once`)
+    }
+})
+
+test('failed, discarded, and stale prepare() leave cached shadow lighting programs intact', async () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        const backend = makeShadowBackend(lang)
+        backend.textures.set('scene_color', { id: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(32, 32)
+
+        for (let n = 1; n <= 8; n++) {
+            await renderer.render(shadowedTreeForCount(n), { elapsed: 0 }, 'scene_color')
+        }
+        const liveIds = new Set(shadowLightingIds(backend))
+        const liveActive = renderer._shadows.lightingProgram
+        assert.ok(liveActive && backend.programs.has(liveActive))
+
+        const tree10 = shadowedTreeForCount(10)
+        const origCompile = backend.compileProgram.bind(backend)
+        backend.compileProgram = async (id, spec) => {
+            if (id.split('@')[0] === 'scene_shadow_lighting') throw new Error('shadow lighting compile failure')
+            return origCompile(id, spec)
+        }
+        await assert.rejects(() => renderer.prepare(tree10, [], false), /shadow lighting compile failure/)
+        backend.compileProgram = origCompile
+        assert.deepEqual(new Set(shadowLightingIds(backend)), liveIds, `${lang} failed prepare preserves live cache`)
+        assert.equal(renderer._shadows.lightingProgram, liveActive)
+
+        const discarded = await renderer.prepare(tree10, [], false)
+        assert.equal(discarded.current(), true)
+        discarded.discard()
+        assert.deepEqual(new Set(shadowLightingIds(backend)), liveIds, `${lang} discarded prepare preserves live cache`)
+        assert.equal(renderer._shadows.lightingProgram, liveActive)
+
+        const stale = await renderer.prepare(tree10, [], false)
+        await renderer.render(shadowedTreeForCount(11), { elapsed: 1 }, 'scene_color')
+        const live11 = renderer._shadows.lightingProgram
+        assert.equal(stale.current(), false, `${lang} live render marks earlier staged prepare stale`)
+        stale.discard()
+        assert.equal(backend.programs.has(live11), true, `${lang} stale discard leaves live program intact`)
+        assert.equal(shadowLightingIds(backend).length, 8)
+
+        renderer.dispose()
+        assert.equal(backend.programs.size, 0)
+        assert.equal(backend.released.size, backend.compiled)
+    }
+})
+
+test('single-scene shadow lighting lifecycle: gi(), unshadowed release, and dispose', async () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        const backend = makeShadowBackend(lang)
+        backend.textures.set('scene_color', { id: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(32, 32)
+
+        // Active gi() on a shadowed tree compiles no direct shadow lighting program.
+        await renderer.render(shadowedTreeForCount(2, { extra: 'gi(mode: "screen")' }), { elapsed: 0 }, 'scene_color')
+        assert.deepEqual(shadowLightingIds(backend), [], `${lang} active gi() compiles no shadow lighting program`)
+
+        // Direct shadowed draws with multiple counts populate the cache; unshadowed draw releases every cached program.
+        await renderer.render(shadowedTreeForCount(1), { elapsed: 1 }, 'scene_color')
+        await renderer.render(shadowedTreeForCount(2), { elapsed: 1 }, 'scene_color')
+        assert.equal(shadowLightingIds(backend).length, 2)
+
+        const plainTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(ssao: 0, reflections: 0, light(type: "directional", dir: [-1, -2, -1]), mesh("box")).write(o0)\nrender(o0)\n')))
+        await renderer.render(plainTree, { elapsed: 2 }, 'scene_color')
+        assert.deepEqual(shadowLightingIds(backend), [], `${lang} unshadowed transition releases all cached shadow lighting programs`)
+        assert.equal([...backend.textures.keys()].filter(id => id.startsWith('scene_shadow_')).length, 0)
+
+        await renderer.render(shadowedTreeForCount(1, { extra: 'gi(intensity: 0)' }), { elapsed: 3 }, 'scene_color')
+        assert.equal(shadowLightingIds(backend).length, 1, `${lang} idle gi(intensity: 0) uses shadow lighting cleanly`)
+
+        renderer.dispose()
+        assert.equal(backend.programs.size, 0)
+        assert.deepEqual([...backend.textures.keys()], ['scene_color'])
+        assert.equal(backend.released.size, backend.compiled, `${lang} dispose releases every compiled program once`)
+    }
 })

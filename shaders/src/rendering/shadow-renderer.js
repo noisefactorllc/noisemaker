@@ -23,6 +23,7 @@ import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
  * A fixed distance would cost a very small scene the digits of its depth.
  */
 const BEFORE = 2 ** -10
+const MAX_SHADOW_LIGHTING_PROGRAMS = 8
 
 /** The programs of a scene without shadows. */
 const MESH_PROGRAM = 'scene_mesh_gbuf'
@@ -99,8 +100,10 @@ export class ShadowRenderer {
       [VOLUME_PROGRAM, own('receiver_volume')]
     ])
     /** The program of a lighting pass in a scene with shadows and without gi(). */
-    this.lightingProgram = own('lighting')
-    /** What is compiled. The version of the lighting program is its number of lights. */
+    this.lightingProgram = null
+    /** Bounded cache of shadow lighting programs, keyed by light count. */
+    this._lightingPrograms = new Map()
+    /** What is compiled. */
     this._programs = new OwnPrograms(backend)
     this._boxes = new CasterBoxes()
     this._maps = SLOTS.map(slot => ({
@@ -124,6 +127,62 @@ export class ShadowRenderer {
 
   receiverFor(program) {
     return this._receivers.get(program) ?? program
+  }
+
+  _hasLightingProgram(count) {
+    const entry = this._lightingPrograms.get(count)
+    if (!entry) return false
+    const programs = this.backend?.programs
+    return typeof programs?.get !== 'function' ||
+      (entry.program !== undefined && entry.program === programs.get(entry.id))
+  }
+
+  _releaseLightingProgram(entry) {
+    const programs = this.backend?.programs
+    if (!programs) return
+    if (typeof programs.get === 'function') {
+      const program = programs.get(entry.id)
+      if (!program) return
+      if (entry.program !== undefined && program !== entry.program) return
+      programs.delete?.(entry.id)
+      this.backend.releaseProgram?.(program)
+    } else if (typeof programs.delete === 'function') {
+      programs.delete(entry.id)
+    }
+  }
+
+  _registerLightingProgram(count, id) {
+    const prev = this._lightingPrograms.get(count)
+    if (prev) {
+      this._lightingPrograms.delete(count)
+      if (prev.id !== id) {
+        try { this._releaseLightingProgram(prev) } catch { /* best-effort cleanup */ }
+      }
+    }
+    this._lightingPrograms.set(count, { id, program: this.backend?.programs?.get?.(id) })
+    this.lightingProgram = id
+    while (this._lightingPrograms.size > MAX_SHADOW_LIGHTING_PROGRAMS) {
+      const oldestCount = this._lightingPrograms.keys().next().value
+      const oldest = this._lightingPrograms.get(oldestCount)
+      this._lightingPrograms.delete(oldestCount)
+      if (oldest && oldest.id !== id) {
+        try { this._releaseLightingProgram(oldest) } catch { /* best-effort cleanup */ }
+      }
+    }
+  }
+
+  _touchLightingProgram(count) {
+    const entry = this._lightingPrograms.get(count)
+    if (!entry) return
+    this._lightingPrograms.delete(count)
+    this._lightingPrograms.set(count, entry)
+  }
+
+  _useLightingProgram(count) {
+    if (!this._hasLightingProgram(count)) return
+    const entry = this._lightingPrograms.get(count)
+    this._touchLightingProgram(count)
+    this.lightingProgram = entry.id
   }
 
   /**
@@ -172,11 +231,13 @@ export class ShadowRenderer {
         })
       }
     }
-    if (lightCount === 0 || this._programs.has(this.lightingProgram, lightCount)) return
-    this._programs.plan(batch, this.lightingProgram, {
+    if (lightCount === 0 || this._hasLightingProgram(lightCount)) return
+    const id = `scene_shadow_lighting@${++generations}`
+    batch.specs.set(id, {
       fragment: config.getDeferredLightingShader(lang, lightCount, false, true),
       perBindingUniforms: true
-    }, lightCount)
+    })
+    batch.accept.push(() => { this._registerLightingProgram(lightCount, id) })
   }
 
   /**
@@ -191,6 +252,7 @@ export class ShadowRenderer {
    * @param {MeshRenderer} meshRenderer
    */
   prepare(lights, meshNodes, volumeNodes, meshRenderer) {
+    this._useLightingProgram(Math.max(Array.isArray(lights) ? lights.length : 0, 1))
     this.count = 0
     let asked = 0
     let collected = false
@@ -336,6 +398,13 @@ export class ShadowRenderer {
       map.created = false
     }
     this.count = 0
+    const programs = this.backend?.programs
+    for (const entry of this._lightingPrograms.values()) {
+      if (typeof programs?.get === 'function' && entry.program !== undefined && programs.get(entry.id) !== entry.program) continue
+      releaseProgram(entry.id)
+    }
+    this._lightingPrograms.clear()
+    this.lightingProgram = null
     this._programs.release(releaseProgram)
   }
 }

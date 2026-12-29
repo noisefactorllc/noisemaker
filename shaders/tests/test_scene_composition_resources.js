@@ -2591,6 +2591,14 @@ render(o0)`)))
     test('a light without intensity or without a caster has no map and changes no program', async () => {
         const { backend, renderer } = await render(SUN)
         const count = backend.programs.size
+        const initialPrograms = new Map(backend.programs)
+        const initialLighting = backend.passes.find(entry => entry.id === 'scene_lighting').programId
+        const assertSamePrograms = (expected, label) => {
+            assert.equal(backend.programs.size, expected.size, label)
+            for (const [id, program] of expected) assert.equal(backend.programs.get(id), program, `${label}: ${id}`)
+        }
+        let twoLightPrograms = null
+        const activeLighting = []
         for (const [lights, slots] of [
             ['light(dir: [-1, -2, -1], shadow: true, intensity: 0),', [-1, -1]],
             [SUN, [0, -1]],
@@ -2603,8 +2611,16 @@ render(o0)`)))
             assert.deepEqual(pass.uniforms.u_shadowLights, slots, lights)
             const drawn = new Set(backend.passes.filter(entry => entry.id.startsWith('scene_shadow_pass')).map(entry => entry.id))
             assert.equal(drawn.size, slots.filter(slot => slot >= 0).length, lights)
+            activeLighting.push(pass.programId)
+            if (activeLighting.length <= 2) assertSamePrograms(initialPrograms, lights)
+            else if (activeLighting.length === 3) twoLightPrograms = new Map(backend.programs)
+            else assertSamePrograms(twoLightPrograms, lights)
         }
-        assert.equal(backend.programs.size, count)
+        assert.equal(activeLighting[0], initialLighting)
+        assert.equal(activeLighting[1], initialLighting)
+        assert.equal(activeLighting[2], activeLighting[3])
+        assert.notEqual(activeLighting[0], activeLighting[2])
+        assert.equal(backend.programs.size, count + 1)
         backend.passes.length = 0
         const alone = SceneTree.fromIR(compileScene(compile(`search synth\nscene(${SUN} mesh("plane")).write(o0)\nrender(o0)`)))
         await renderer.render(alone, { elapsed: 0 }, 'scene_color')
