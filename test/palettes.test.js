@@ -62,6 +62,23 @@ for (const t of [Symbol('position'), Object.create(null)]) {
 
 try {
   const valid = PALETTES.grayscale
+  let reads = 0
+  const inherited = Object.setPrototypeOf(new Array(3), [99, 0, 0])
+  PALETTES.malformed = {
+    ...valid,
+    get offset() { return ++reads === 1 ? [0, 0, 0] : inherited },
+    amp: [0, 0, 0]
+  }
+  assert.deepStrictEqual(samplePalette('malformed', 0.5), [0, 0, 0])
+  assert.strictEqual(reads, 1)
+
+  PALETTES.malformed = {
+    offset: [0, 0, 0], amp: [1, 1, 1], freq: [1, -1, 2], phase: [0, 0.25, 0.5]
+  }
+  for (const t of [2 ** 1023, -(2 ** 1023)]) {
+    assert.deepStrictEqual(samplePalette('malformed', t), samplePalette('malformed', 0))
+  }
+
   const sparse = [1, 1, 1]
   delete sparse[1]
   for (const bad of [

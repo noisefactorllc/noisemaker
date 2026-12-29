@@ -98,7 +98,10 @@ export class SeededRNG {
         const safeStd = safeNumber(std, 1)
         const u1 = Math.max(this.float(), 1e-10)
         const u2 = this.float()
-        return safeMean + safeStd * Math.sqrt(-2 * Math.log(u1)) * Math.cos(TAU * u2)
+        const radius = Math.sqrt(-2 * Math.log(u1))
+        const cosine = Math.cos(TAU * u2)
+        const scaled = safeStd * radius
+        return safeMean + (Number.isFinite(scaled) ? scaled * cosine : safeStd * (radius * cosine))
     }
 }
 

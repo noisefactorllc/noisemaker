@@ -213,6 +213,15 @@ test('with the real event loop, a trace completes without zero-delay timers', as
     assert.equal(timers, 0)
 })
 
+test('SeededRNG.normal keeps representable samples when the scaled radius overflows', () => {
+    const rng = new tracer.SeededRNG(0)
+    const draws = [0.5, 1 / 6]
+    rng.float = () => draws.shift()
+    const sample = rng.normal(0, Number.MAX_VALUE)
+    assert.ok(Math.abs(sample / Number.MAX_VALUE - Math.sqrt(2 * Math.LN2) / 2) < 1e-15)
+    assert.equal(draws.length, 0)
+})
+
 test('SeededRNG.normal falls back after non-finite numeric coercion', () => {
     for (const input of ['bad', 'Infinity', { valueOf: () => -Infinity }]) {
         const rng = new tracer.SeededRNG(5)
