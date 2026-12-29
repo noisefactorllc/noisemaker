@@ -592,6 +592,9 @@ export class SceneRenderer {
     this._filteredEnvHeight = 0
     this._filteredEnvFormat = null
     this._filteredEnvReady = false
+    this._filteredEnvOwnerToken = null
+    this._filteredEnvLastNoEnvToken = null
+    this._filteredEnvSequenceTokens = null
     this._probeInitialized = false
     this._probeNextFace = 0
     this._probeHasGi = false
@@ -827,6 +830,8 @@ export class SceneRenderer {
     const nextConfig = new GBufferConfig(width, height)
     const epoch = ++this._lifecycleEpoch
     this._renewPrograms()
+    this._filteredEnvSequenceTokens = null
+    this._releaseFilteredEnvironment()
 
     if (!this.backend) {
       this._width = width
@@ -1219,6 +1224,7 @@ export class SceneRenderer {
     // Scene lighting samples the environment surface's read side. Keep its author
     // surface's filtering policy intact: only this scene-owned copy receives
     // box-filtered mips for rough specular integration.
+    const treeToken = this._probeTokenFor(sceneTree)
     const environmentSourceId = environment
       ? (environmentIsPrevious
         ? previousEnvironmentId
@@ -1253,11 +1259,23 @@ export class SceneRenderer {
         this.backend.generateSceneSpecularMipmaps(FILTERED_ENV_TEXTURE)
       }
       this._filteredEnvReady = true
+      this._filteredEnvOwnerToken = treeToken
+      this._filteredEnvLastNoEnvToken = null
     } else if (this._filteredEnvWidth > 0) {
-      this.backend.destroyTexture(FILTERED_ENV_TEXTURE)
-      this._filteredEnvWidth = 0
-      this._filteredEnvHeight = 0
-      this._filteredEnvFormat = null
+      const inSequence = this._filteredEnvSequenceTokens !== null
+      const keepFilteredEnv = !environment &&
+        treeToken !== this._filteredEnvOwnerToken &&
+        (inSequence
+          ? this._filteredEnvSequenceTokens.has(treeToken)
+          : treeToken !== this._filteredEnvLastNoEnvToken)
+      if (keepFilteredEnv) {
+        if (!inSequence) this._filteredEnvLastNoEnvToken = treeToken
+      } else {
+        if (inSequence && !this._filteredEnvSequenceTokens.has(treeToken)) {
+          this._filteredEnvSequenceTokens = null
+        }
+        this._releaseFilteredEnvironment()
+      }
     }
 
     // Bracket all scene passes in a backend frame. WebGL2 treats this as
@@ -1826,6 +1844,10 @@ export class SceneRenderer {
   // the accepted tree. A host may also edit a live tree between frames.
   async prepare(tree, bindings, extended, cube = false) {
     const batch = this._plan(tree, bindings, extended, cube, tree.getMeshNodes() || [], tree.getVolumeNodes() || [])
+    batch.onInstall = () => {
+      this._filteredEnvSequenceTokens = null
+      if (!tree?.environment) this._releaseFilteredEnvironment()
+    }
     return this._stage(batch)
   }
 
@@ -1870,6 +1892,13 @@ export class SceneRenderer {
     }
     const epoch = this._lifecycleEpoch
     const batch = this._planSequence(validated, extended, cube)
+    const sequenceTokens = validated.some(entry => Boolean(entry.tree.environment))
+      ? new Set(validated.map(entry => this._probeTokenFor(entry.tree)))
+      : null
+    batch.onInstall = () => {
+      this._filteredEnvSequenceTokens = sequenceTokens
+      if (!sequenceTokens) this._releaseFilteredEnvironment()
+    }
     const staged = await this._stage(batch)
     if (!staged) return null
     if (epoch !== this._lifecycleEpoch) {
@@ -2069,7 +2098,7 @@ export class SceneRenderer {
     for (const change of changes) change()
   }
 
-  async _stage({ specs, accept, extend }) {
+  async _stage({ specs, accept, extend, onInstall }) {
     const revision = this._programRevision
     let staged
     if (extend.length) {
@@ -2113,6 +2142,7 @@ export class SceneRenderer {
         settled = true
         staged?.install?.(true)
         this._accept(accept)
+        onInstall?.()
       },
       discard: recycle => {
         if (settled) return
@@ -2799,9 +2829,24 @@ export class SceneRenderer {
    * @param {SceneTree|null} [next] - The new tree. With the same mode of gi() it takes over the
    *   programs and targets of that mode.
    */
+  _releaseFilteredEnvironment() {
+    if (this._filteredEnvWidth > 0) {
+      try { this.backend?.destroyTexture?.(FILTERED_ENV_TEXTURE) } catch { /* best-effort cleanup */ }
+    }
+    this._filteredEnvWidth = 0
+    this._filteredEnvHeight = 0
+    this._filteredEnvFormat = null
+    this._filteredEnvReady = false
+    this._filteredEnvOwnerToken = null
+    this._filteredEnvLastNoEnvToken = null
+  }
+
   releaseGeometry(next = null) {
     // Keep the allocation, but refresh every face before lighting the new scene.
     this._primeProbe()
+    this._filteredEnvSequenceTokens = null
+    this._filteredEnvLastNoEnvToken = null
+    if (next !== null && !next?.environment) this._releaseFilteredEnvironment()
     if (this.volumeRenderer) this.volumeRenderer.dispose()
     if (this.meshRenderer) this.meshRenderer.dispose()
     if (this._gi && this._gi.mode === next?.gi?.mode) this._gi.emitters.clear()
@@ -2840,6 +2885,9 @@ export class SceneRenderer {
     this._filteredEnvHeight = 0
     this._filteredEnvFormat = null
     this._filteredEnvReady = false
+    this._filteredEnvOwnerToken = null
+    this._filteredEnvLastNoEnvToken = null
+    this._filteredEnvSequenceTokens = null
     this._renewPrograms()
     if (!this.backend) return
     try { this._releaseShadows() } catch { /* best-effort cleanup */ }

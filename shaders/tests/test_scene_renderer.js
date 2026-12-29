@@ -4270,11 +4270,32 @@ render(o0)`)))
     await renderer.render(eA, { elapsed: 0 }, 'scene_color')
     await renderer.render(eB, { elapsed: 0 }, 'scene_color')
     const afterFirst = { created: backend.createdTextures, destroyed: backend.destroyedTextures }
-    await renderer.render(eA, { elapsed: 1 }, 'scene_color')
-    await renderer.render(eB, { elapsed: 1 }, 'scene_color')
-    assert.strictEqual(backend.createdTextures, afterFirst.created + 1, 'asymmetric environment() recreates scene_environment_filtered each frame')
-    assert.strictEqual(backend.destroyedTextures, afterFirst.destroyed + 1, 'asymmetric environment() destroys scene_environment_filtered on the non-env draw')
+    assert.ok(backend.textures.has('scene_environment_filtered'), 'asymmetric ordered draw keeps bounded scene_environment_filtered across no-env draw')
+    for (let frame = 1; frame < 4; frame++) {
+      backend.copies.length = 0
+      backend.passSnapshots.length = 0
+      await renderer.render(eA, { elapsed: frame }, 'scene_color')
+      assert.deepStrictEqual(backend.copies, [['env_o1', 'scene_environment_filtered']])
+      const lightA = backend.passSnapshots.find(p => p.id === 'scene_lighting')
+      assert.strictEqual(lightA.inputs.u_envTexture, 'scene_environment_filtered')
+      assert.strictEqual(lightA.envIntensity, 0.7)
+
+      backend.copies.length = 0
+      backend.passSnapshots.length = 0
+      await renderer.render(eB, { elapsed: frame }, 'scene_color')
+      assert.deepStrictEqual(backend.copies, [], 'no-environment draw copies no environment texture')
+      const lightB = backend.passSnapshots.find(p => p.id === 'scene_lighting')
+      assert.strictEqual(lightB.inputs.u_envTexture, 'scene_albedo_fallback', 'no-environment draw never binds retained scene_environment_filtered')
+      assert.strictEqual(lightB.envIntensity, 0)
+      assert.ok(
+        !backend.passSnapshots.some(p => Object.values(p.inputs || {}).includes('scene_environment_filtered')),
+        'no pass on a no-environment draw samples scene_environment_filtered'
+      )
+    }
+    assert.strictEqual(backend.createdTextures, afterFirst.created, 'asymmetric ordered draws reuse scene_environment_filtered without recreating it')
+    assert.strictEqual(backend.destroyedTextures, afterFirst.destroyed, 'asymmetric ordered draws do not destroy scene_environment_filtered on the non-env draw')
     renderer.dispose()
+    assert.strictEqual(backend.textures.has('scene_environment_filtered'), false, 'dispose releases retained scene_environment_filtered')
     assert.strictEqual(backend.programs.size, 0)
   }
 
@@ -5014,6 +5035,252 @@ render(o0)`)))
           assert.strictEqual(renderer._frameState.surfaces.o2?.handle, 'o2_cur', 'current o2 remains intact on failure')
           assert.deepStrictEqual(o2Record, { read: 'o2_cur', write: 'o2_wr' })
         }
+
+        renderer.dispose()
+        assert.strictEqual(backend.programs.size, 0)
+      }
+    }
+  }
+
+  // 7. Bounded filtered environment reuse across asymmetric ordered sequences:
+  // sequence lifecycle, SDR/P3, current + marked previous(oN), resize/format swap,
+  // discarded candidate safety, switch back to single scene, live-edit release, and disposal.
+  {
+    const makeSeqBackend = (lang) => {
+      const base = makeAlternatingBackend(lang)
+      base.textures.set('scene_color', { handle: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+      base.buildProgram = async function (id, spec) {
+        return this.compileProgram(id, spec)
+      }
+      return base
+    }
+
+    for (const lang of ['glsl', 'wgsl']) {
+      // 7a. Installed prepareSequence across 3 trees ([noEnvFirst, envTree, noEnvSecond]) in both SDR and P3,
+      // covering current o1 and marked previous(o1), handle rotation, resize/format replacement,
+      // discarded switch safety, and no stale environment sampling on no-environment draws.
+      for (const gamut of [null, 'p3']) {
+        const backend = makeSeqBackend(lang)
+        backend.textures.set('o1_cur', { handle: 'o1_cur', width: 32, height: 32, format: 'rgba8' })
+        backend.textures.set('o1_prev_a', { handle: 'o1_prev_a', width: 32, height: 32, format: 'rgba8' })
+        backend.textures.set('o1_prev_b', { handle: 'o1_prev_b', width: 32, height: 32, format: 'rgba8' })
+        backend.textures.set('o1_resized', { handle: 'o1_resized', width: 64, height: 64, format: 'rgba8' })
+        const o1Record = { read: 'o1_cur' }
+        const pipeline = {
+          surfaces: new Map([['o1', o1Record]]),
+          graph: { gamut }
+        }
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(32, 32, true)
+
+        const seqSrc = [
+          'search synth',
+          'scene(mesh("sphere", id: "pre")).write(o1)',
+          'scene(environment(previous(o1), intensity: 0.6), mesh("box", id: "env_prev")).write(o2)',
+          'scene(environment(o1, intensity: 0.4), mesh("box", id: "env_cur")).write(o3)',
+          'scene(mesh("plane", id: "post")).write(o0)',
+          'render(o0)'
+        ].join('\n')
+        const entries = compileScenes(compile(seqSrc)).map(e => ({ tree: SceneTree.fromIR(e.ir), bindings: [] }))
+        const [noEnvFirst, envPrev, envCur, noEnvSecond] = entries.map(e => e.tree)
+        const extended = gamut === 'p3'
+        const staged = await renderer.prepareSequence(entries, extended)
+        assert.ok(staged)
+        staged.install()
+
+        let activePrior = 'o1_prev_a'
+        const lookupCalls = []
+        const lookupPrev = (name) => {
+          lookupCalls.push(name)
+          return name === 'o1' ? activePrior : undefined
+        }
+
+        const assertNoEnvDrawClean = (label) => {
+          assert.deepStrictEqual(backend.copies, [], `${label}: no SDR env copy`)
+          assert.ok(!backend.mipgenCalls.some(([id]) => id === 'scene_environment_filtered'), `${label}: no env mipgen`)
+          assert.ok(!backend.passSnapshots.some(p => p.id === 'scene_environment_linear'), `${label}: no P3 env linearize`)
+          const light = backend.passSnapshots.find(p => p.id === 'scene_lighting')
+          assert.strictEqual(light.inputs.u_envTexture, 'scene_albedo_fallback', `${label}: lighting uses fallback env`)
+          assert.strictEqual(light.envIntensity, 0, `${label}: lighting envIntensity is 0`)
+          assert.ok(
+            !backend.passSnapshots.some(p => Object.values(p.inputs || {}).includes('scene_environment_filtered')),
+            `${label}: no pass references retained scene_environment_filtered`
+          )
+        }
+
+        // Frame 0: noEnvFirst (before allocation), envPrev (allocates), envCur (reuses), noEnvSecond (retains).
+        backend.copies.length = 0
+        backend.mipgenCalls.length = 0
+        backend.passSnapshots.length = 0
+        await renderer.render(noEnvFirst, { elapsed: 0 }, 'scene_color', null, null, lookupPrev)
+        assertNoEnvDrawClean(`${lang}/${gamut ?? 'sdr'} frame 0 noEnvFirst`)
+        assert.strictEqual(backend.textures.has('scene_environment_filtered'), false)
+
+        backend.copies.length = 0
+        backend.mipgenCalls.length = 0
+        backend.passSnapshots.length = 0
+        await renderer.render(envPrev, { elapsed: 0 }, 'scene_color', null, null, lookupPrev)
+        assert.deepStrictEqual(lookupCalls, ['o1'])
+        assert.ok(backend.textures.has('scene_environment_filtered'))
+        if (extended) {
+          const envPass = backend.passSnapshots.find(p => p.id === 'scene_environment_linear')
+          assert.strictEqual(envPass.inputs.u_texture, 'global_scene_prev_o1')
+          assert.strictEqual(envPass.surfaceHandles.scene_prev_o1, 'o1_prev_a')
+        } else {
+          assert.deepStrictEqual(backend.copies, [['o1_prev_a', 'scene_environment_filtered']])
+        }
+
+        const warmEnvTex = backend.textures.get('scene_environment_filtered')
+
+        backend.copies.length = 0
+        backend.mipgenCalls.length = 0
+        backend.passSnapshots.length = 0
+        await renderer.render(envCur, { elapsed: 0 }, 'scene_color', null, null, lookupPrev)
+        if (extended) {
+          const envPass = backend.passSnapshots.find(p => p.id === 'scene_environment_linear')
+          assert.strictEqual(envPass.inputs.u_texture, 'global_o1')
+          assert.strictEqual(envPass.surfaceHandles.o1, 'o1_cur')
+        } else {
+          assert.deepStrictEqual(backend.copies, [['o1_cur', 'scene_environment_filtered']])
+        }
+        assert.strictEqual(backend.textures.get('scene_environment_filtered'), warmEnvTex)
+
+        // Two consecutive no-env draws across frame boundary (noEnvSecond -> noEnvFirst) still retain inside sequence.
+        for (const [label, tree] of [['noEnvSecond', noEnvSecond], ['noEnvFirst', noEnvFirst]]) {
+          lookupCalls.length = 0
+          backend.copies.length = 0
+          backend.mipgenCalls.length = 0
+          backend.passSnapshots.length = 0
+          await renderer.render(tree, { elapsed: 0.016 }, 'scene_color', null, null, lookupPrev)
+          assert.deepStrictEqual(lookupCalls, [], `${label}: does not invoke previousSurface`)
+          assertNoEnvDrawClean(`${lang}/${gamut ?? 'sdr'} ${label}`)
+          assert.strictEqual(backend.textures.get('scene_environment_filtered'), warmEnvTex, `${label}: retains bounded env texture`)
+          assert.strictEqual(Object.hasOwn(backend.passSnapshots.at(-1).surfaceHandles, 'scene_prev_o1'), false)
+        }
+
+        // All four scenes are now warm; steady-state alternation creates and destroys zero textures.
+        const warmCounts = { created: backend.createdTextures, destroyed: backend.destroyedTextures }
+
+        // Frame 1 with rotated prior handle reuses exact same filtered texture with zero churn.
+        activePrior = 'o1_prev_b'
+        backend.copies.length = 0
+        backend.mipgenCalls.length = 0
+        backend.passSnapshots.length = 0
+        await renderer.render(envPrev, { elapsed: 0.032 }, 'scene_color', null, null, lookupPrev)
+        if (extended) {
+          const envPass = backend.passSnapshots.find(p => p.id === 'scene_environment_linear')
+          assert.strictEqual(envPass.surfaceHandles.scene_prev_o1, 'o1_prev_b')
+        } else {
+          assert.deepStrictEqual(backend.copies, [['o1_prev_b', 'scene_environment_filtered']])
+        }
+        await renderer.render(envCur, { elapsed: 0.032 }, 'scene_color', null, null, lookupPrev)
+        await renderer.render(noEnvSecond, { elapsed: 0.032 }, 'scene_color', null, null, lookupPrev)
+        await renderer.render(noEnvFirst, { elapsed: 0.048 }, 'scene_color', null, null, lookupPrev)
+        assert.strictEqual(backend.textures.get('scene_environment_filtered'), warmEnvTex)
+        assert.strictEqual(backend.createdTextures, warmCounts.created, `${lang}/${gamut ?? 'sdr'} zero filtered env creates in steady state`)
+        assert.strictEqual(backend.destroyedTextures, warmCounts.destroyed, `${lang}/${gamut ?? 'sdr'} zero filtered env destroys in steady state`)
+
+        // Discarding a proposed single-tree no-env prepare does not disturb the live sequence or its texture.
+        const soloNoEnv = SceneTree.fromIR(compileScene(compile('search synth\nscene(mesh("box")).write(o0)\nrender(o0)')))
+        const discardedSolo = await renderer.prepare(soloNoEnv, [], extended)
+        discardedSolo.discard()
+        assert.strictEqual(backend.textures.get('scene_environment_filtered'), warmEnvTex)
+        await renderer.render(noEnvSecond, { elapsed: 0.048 }, 'scene_color', null, null, lookupPrev)
+        assert.strictEqual(backend.textures.get('scene_environment_filtered'), warmEnvTex)
+
+        // Resize replaces filtered texture once, then stabilizes again across asymmetric draws.
+        o1Record.read = 'o1_resized'
+        const beforeResize = { created: backend.createdTextures, destroyed: backend.destroyedTextures }
+        await renderer.render(envCur, { elapsed: 0.064 }, 'scene_color', null, null, lookupPrev)
+        assert.strictEqual(backend.createdTextures, beforeResize.created + 1, 'resize recreates scene_environment_filtered once')
+        assert.strictEqual(backend.destroyedTextures, beforeResize.destroyed + 1, 'resize destroys old scene_environment_filtered once')
+        assert.strictEqual(backend.textures.get('scene_environment_filtered').width, 64)
+        const afterResize = { created: backend.createdTextures, destroyed: backend.destroyedTextures }
+        await renderer.render(noEnvSecond, { elapsed: 0.08 }, 'scene_color', null, null, lookupPrev)
+        await renderer.render(envCur, { elapsed: 0.096 }, 'scene_color', null, null, lookupPrev)
+        assert.strictEqual(backend.createdTextures, afterResize.created)
+        assert.strictEqual(backend.destroyedTextures, afterResize.destroyed)
+
+        // Gamut switch (SDR <-> P3) replaces filtered texture format once and stabilizes.
+        pipeline.graph.gamut = extended ? null : 'p3'
+        const beforeFormat = { created: backend.createdTextures, destroyed: backend.destroyedTextures }
+        await renderer.render(envCur, { elapsed: 0.112 }, 'scene_color', null, null, lookupPrev)
+        assert.strictEqual(backend.createdTextures, beforeFormat.created + 1, 'format switch recreates scene_environment_filtered once')
+        assert.strictEqual(backend.destroyedTextures, beforeFormat.destroyed + 1, 'format switch destroys old scene_environment_filtered once')
+        assert.strictEqual(backend.textures.get('scene_environment_filtered').format, extended ? 'rgba8' : 'rgba16f')
+
+        // Renderer holds no strong SceneTree references.
+        assert.ok(!Object.values(renderer).some(v => entries.some(e => e.tree === v)))
+
+        // Installing single-tree prepare(soloNoEnv) releases retained filtered environment immediately.
+        const switchSolo = await renderer.prepare(soloNoEnv, [], !extended)
+        switchSolo.install()
+        assert.strictEqual(backend.textures.has('scene_environment_filtered'), false, 'switching back to single no-env scene via prepare() releases filtered env')
+
+        renderer.dispose()
+        assert.strictEqual(backend.programs.size, 0)
+      }
+
+      // 7b. Switch back to single scene (without prepare), live-edit removal inside sequence,
+      // missing source release, and releaseGeometry(soloNoEnv) release.
+      {
+        const backend = makeSeqBackend(lang)
+        backend.textures.set('o1_cur', { handle: 'o1_cur', width: 32, height: 32, format: 'rgba8' })
+        const pipeline = { surfaces: new Map([['o1', { read: 'o1_cur' }]]), graph: { gamut: null } }
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(32, 32, true)
+
+        const pair = compileScenes(compile([
+          'search synth',
+          'scene(environment(o1, intensity: 0.5), mesh("box")).write(o2)',
+          'scene(mesh("sphere")).write(o0)',
+          'render(o0)'
+        ].join('\n'))).map(e => ({ tree: SceneTree.fromIR(e.ir), bindings: [] }))
+        const [eA, eB] = pair.map(e => e.tree)
+        const soloNoEnv = SceneTree.fromIR(compileScene(compile('search synth\nscene(mesh("plane")).write(o0)\nrender(o0)')))
+
+        // Drawing an unrelated single scene outside an installed sequence releases on the first draw.
+        ;(await renderer.prepareSequence(pair, false)).install()
+        await renderer.render(eA, { elapsed: 0 }, 'scene_color')
+        await renderer.render(eB, { elapsed: 0 }, 'scene_color')
+        assert.ok(backend.textures.has('scene_environment_filtered'))
+        await renderer.render(soloNoEnv, { elapsed: 0.016 }, 'scene_color')
+        assert.strictEqual(backend.textures.has('scene_environment_filtered'), false, 'unrelated single scene outside sequence releases filtered env on first draw')
+
+        // Live-editing away the owner's environment inside an installed sequence releases immediately.
+        ;(await renderer.prepareSequence(pair, false)).install()
+        await renderer.render(eA, { elapsed: 0.032 }, 'scene_color')
+        assert.ok(backend.textures.has('scene_environment_filtered'))
+        const savedEnv = eA.environment
+        eA.environment = null
+        await renderer.render(eA, { elapsed: 0.048 }, 'scene_color')
+        assert.strictEqual(backend.textures.has('scene_environment_filtered'), false, 'live-editing owner environment to null releases filtered env')
+        eA.environment = savedEnv
+
+        // Installing a no-environment multi-scene sequence releases filtered env immediately.
+        await renderer.render(eA, { elapsed: 0.064 }, 'scene_color')
+        assert.ok(backend.textures.has('scene_environment_filtered'))
+        ;(await renderer.prepareSequence([{ tree: eB, bindings: [] }, { tree: soloNoEnv, bindings: [] }], false)).install()
+        assert.strictEqual(backend.textures.has('scene_environment_filtered'), false, 'installing no-env sequence releases filtered env')
+
+        // Direct un-staged switch to repeated single no-env tree releases on second consecutive draw;
+        // releaseGeometry(soloNoEnv) releases immediately; missing surface source releases immediately.
+        await renderer.render(eA, { elapsed: 0.08 }, 'scene_color')
+        assert.ok(backend.textures.has('scene_environment_filtered'))
+        renderer.releaseGeometry(soloNoEnv)
+        assert.strictEqual(backend.textures.has('scene_environment_filtered'), false, 'releaseGeometry(no-env tree) releases filtered env')
+
+        await renderer.render(eA, { elapsed: 0.096 }, 'scene_color')
+        assert.ok(backend.textures.has('scene_environment_filtered'))
+        await renderer.render(soloNoEnv, { elapsed: 0.112 }, 'scene_color')
+        await renderer.render(soloNoEnv, { elapsed: 0.128 }, 'scene_color')
+        assert.strictEqual(backend.textures.has('scene_environment_filtered'), false, 'repeated un-staged single no-env draw releases filtered env')
+
+        await renderer.render(eA, { elapsed: 0.144 }, 'scene_color')
+        assert.ok(backend.textures.has('scene_environment_filtered'))
+        pipeline.surfaces.delete('o1')
+        await renderer.render(eA, { elapsed: 0.16 }, 'scene_color')
+        assert.strictEqual(backend.textures.has('scene_environment_filtered'), false, 'missing environment source surface releases filtered env')
 
         renderer.dispose()
         assert.strictEqual(backend.programs.size, 0)
