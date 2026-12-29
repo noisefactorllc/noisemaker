@@ -18,7 +18,7 @@ import { LoopBoxes, MAX_PROBES, WorldGrid } from '../src/rendering/world-grid.js
 import { measureLoop, WorldLight } from '../src/rendering/world-light.js'
 import { worldGatherShader, worldJoinShader, worldSpreadShader } from '../src/rendering/world-shaders.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
-import { GI_MODES } from '../src/scene/gi.js'
+import { GI_DEFAULTS, GI_MODES } from '../src/scene/gi.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { cross, sceneAt, sceneTriangles, sub } from './helpers/scene-rays.mjs'
 
@@ -339,6 +339,26 @@ test('world light cannot turn a negative gather radius into a positive squared r
     const { light } = worldPrograms('glsl', false)
     const input = { meshNodes, volumeNodes: [], materials: frame.materials, meshRenderer: renderer, emitters }
     assert.equal(light.prepare(input, -2), 0)
+    assert.equal(light._read[2], 0)
+})
+
+test('world light keeps the gather radius finite when a host replaces a scene value', () => {
+    const frame = sceneAt(program(mesh('box', 'size: [256, 256, 256]')))
+    const meshNodes = frame.getMeshNodes()
+    const emitters = new EmitterSet()
+    emitters.collect(meshNodes, frame.materials, [0, 0, 0])
+    const { light } = worldPrograms('glsl', true)
+    const input = { meshNodes, volumeNodes: [], materials: frame.materials, meshRenderer: renderer, emitters }
+    const fallback = light.prepare(input, GI_DEFAULTS.radius)
+    const weight = light._read[2]
+    assert.ok(fallback > 0 && fallback < light.grid.step)
+    for (const radius of [NaN, Infinity, -Infinity, undefined, { valueOf() { throw new Error('coerced radius') } }]) {
+        assert.equal(light.prepare(input, radius), fallback)
+        assert.equal(light._read[2], weight)
+    }
+    assert.equal(light.prepare(input, light.grid.step * 2), light.grid.step)
+    assert.equal(light._read[2], 1)
+    assert.equal(light.prepare(input, 0), 0)
     assert.equal(light._read[2], 0)
 })
 

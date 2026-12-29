@@ -10,6 +10,7 @@
  * make the same ones again.
  */
 
+import { GI_DEFAULTS } from '../scene/gi.js'
 import { depthFormat, gBufferFormats } from './gbuffer.js'
 import { EMITTER_ROWS, MAX_EMITTERS } from './gi-emitters.js'
 import { GI_MODE, guideView } from './gi-shaders.js'
@@ -223,7 +224,7 @@ export class WorldLight {
     // A shadow of something that is not in the table can move without a sign here.
     const unseen = shadowed && (volumeNodes.length > 0 || meshNodes.some(node => !hasRayShape(node?.meshType)))
     this._alive = environment || unseen || this._surfaces.length > 0 || emitters.textureCount > 0
-    const reach = Math.max(0, Math.min(radius, grid.step))
+    const reach = Math.max(0, Math.min(Number.isFinite(radius) ? radius : GI_DEFAULTS.radius, grid.step))
     this._read[2] = (reach / grid.step) ** 2
     for (let k = 0; k < 3; k++) this._origin[k] = this._guide.origin[k]
     return reach
