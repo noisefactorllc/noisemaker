@@ -13,6 +13,11 @@ const point = (x, y, z = 0) => ({ position: [x, y, z] })
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, a + ' differs from ' + b)
 const xyz = (v, i) => [...v.slice(3 * i, 3 * i + 3)]
 
+test('birth at a fractional lower edge stays on that side of the emitter', () => {
+  const state = birth({ source: [point(0, -0.1)], extent: [1, 0.2, 1], boundary: 'wrap' })
+  assert.deepEqual(xyz(state.position, 0), [0, Math.fround(-0.1), 0])
+})
+
 test('only a new birth samples a moving source and emitter, even after a solver moves a slot', () => {
   const samples = []
   const source = (slot, seed, ordinal) => {

@@ -136,6 +136,21 @@ test('velocity-free tangents use consecutive positions, never controls, stale bi
   checkFrame(stationary)
 })
 
+test('a fractional lower edge is inside the stream and preserves motion', () => {
+  const previous = single(0, -0.1)
+  for (const boundary of ['wrap', 'discard']) {
+    const options = { extent: [1, 0.2, 1], boundary }
+    const edge = read(previous, options)
+    assert.deepEqual(edge.diagnostics, [])
+    assert.deepEqual(edge.instances[0].position, previous.position)
+    const [upper] = read(single(0, 0.1), options).instances
+    assert.deepEqual(upper.position, boundary === 'wrap' ? previous.position : f(0, 0.1, 0))
+    const [next] = read(single(0, -0.09), { ...options, previous }).instances
+    assert.equal(next.continuous, true)
+    assert.deepEqual(next.tangent, f(0, 1, 0))
+  }
+})
+
 test('the normal follows the stored Float32 rotation after many turns', () => {
   read(single(0, 0), { rotationVariation: 50000 }).instances.forEach(checkFrame)
 })

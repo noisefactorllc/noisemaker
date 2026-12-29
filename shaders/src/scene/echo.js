@@ -20,14 +20,16 @@ function decay(options, name, max) {
 }
 
 function samplePhase(phase, lag, boundary) {
-  const time = phase - lag
-  if (boundary === 'clamp') return Math.max(0, Math.min(1, time))
+  if (boundary === 'clamp') return Math.max(0, Math.min(1, phase - lag))
   // Preserve the actual current endpoint for seam checks. Only historical
   // samples need to look back into a prior cycle.
   if (lag === 0 && phase === 1) return 1
+  // Remove whole cycles before subtraction so a large delay cannot absorb
+  // the fractional phase. Decimal steps may approach a seam from either side.
+  const current = phase % 1
+  const time = current - lag % 1
   const wrapped = time - Math.floor(time)
-  // Decimal steps can put an exact historical seam just below zero.
-  return lag > 0 && Math.fround(wrapped) === 1 ? 0 : wrapped
+  return lag > 0 && (Math.fround(wrapped) === 1 || wrapped <= Number.EPSILON * Math.abs(current)) ? 0 : wrapped
 }
 
 function snapshot(capture) {

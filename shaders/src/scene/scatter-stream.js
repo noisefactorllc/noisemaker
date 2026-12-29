@@ -82,10 +82,15 @@ function coordinateSpace(options) {
   if (linear) linear.fill(0, 12, 15)
   const span = image ? [1, 1, 1] : extent
   const lower = image ? [0, 0, 0] : pivot.map((p, k) => p - extent[k] / 2)
+  const upper = image ? [1, 1, 1] : pivot.map((p, k) => p + extent[k] / 2)
   function resolve(sample) {
     if (sample.skip) return sample
     for (let k = 0; k < 3; k++) {
-      const delta = sample.point[k] - lower[k]
+      const value = sample.point[k]
+      // Recognize authored endpoints in buffer precision without rounding
+      // the tile origin or changing the period of the wrap.
+      const delta = value === Math.fround(lower[k]) ? 0
+        : value === Math.fround(upper[k]) ? span[k] : value - lower[k]
       if (boundary === 'discard' && (delta < 0 || delta > span[k])) return { skip: 'outside' }
       if (boundary === 'wrap' && span[k] && (delta < 0 || delta >= span[k])) {
         sample.tile ??= [0, 0, 0]

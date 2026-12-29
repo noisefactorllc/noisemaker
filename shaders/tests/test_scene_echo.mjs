@@ -35,6 +35,15 @@ test('unwrapped current endpoints remain distinguishable while periodic historie
   assert.deepEqual(phases({ ...options, phase: 0.3, step: 0.1 }), [0, 0.1, 0.2, 0.3].map(Math.fround))
 })
 
+test('whole-loop delays preserve fractional phase and decimal steps land on the seam', () => {
+  for (const delay of [{ step: 2 ** 53 }, { span: 2 ** 53 }]) {
+    const opts = { copies: 2, phase: 0.25, ...delay }
+    assert.deepEqual(phases(opts), [0.25, 0.25])
+    assert.deepEqual(phases({ ...opts, boundary: 'clamp' }), [0, 0.25])
+  }
+  assert.equal(phases({ copies: 4, phase: 0.9, step: 0.3 })[0], 0)
+})
+
 test('each decay uses copy age and the canonical replication curves', () => {
   for (const [curve, ease] of Object.entries(REPLICATE_CURVES)) {
     const samples = expandEcho({ ...options, curve, scale: [1, 0.25], opacity: [1, 0] })

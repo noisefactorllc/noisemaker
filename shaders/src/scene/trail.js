@@ -1,7 +1,7 @@
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
 import { STEPS_PER_SECOND } from '../runtime/simulation-clock.js'
 import { isVectorLike, ownOption } from './node.js'
-import { buildPathFrames, samplePathAt } from './path-frame.js'
+import { buildPathFrames, samplePathKnot } from './path-frame.js'
 import { REPLICATE_CURVES } from './replicate.js'
 
 function checkId(id) {
@@ -146,12 +146,10 @@ export function readTrailStroke(store, id) {
   const points = readTrailPoints(store, id)
   if (!points.length) return points
   const path = buildPathFrames(points.map(p => p.position))
-  const total = path.knots.at(-1).distance
   let index = 0
   return Object.freeze(points.map(point => {
     if (point.position.some((v, k) => v !== path.knots[index].position[k])) index++
-    const u = total ? path.knots[index].distance / total : 0
-    const frame = samplePathAt(path, u)
+    const frame = samplePathKnot(path, index)
     return Object.freeze({
       ...point, arcLength: frame.arcLength, u: frame.u,
       tangent: Object.freeze([...frame.tangent]),

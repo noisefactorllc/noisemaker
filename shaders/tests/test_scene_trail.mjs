@@ -129,6 +129,17 @@ test('fixed-step histories and inert redraws replay byte-for-byte across loops a
   for (const fps of [24, 30, 60]) assert.deepEqual(replay(store, fps), reference)
 })
 
+test('distinct trail knots retain their own tangents at a shared normalized distance', () => {
+  const store = new Map()
+  const e = Number.EPSILON
+  for (const p of [[1.75, 0, 0], origin, [e, 0, 0], [e, 1.25, 0]]) stepTrail(store, 'a', p)
+  const [, cusp, turn] = readTrailStroke(store, 'a')
+  assert.equal(cusp.u, turn.u)
+  assert.deepEqual(cusp.tangent, x)
+  const diagonal = Math.fround(Math.SQRT1_2)
+  assert.deepEqual(turn.tangent, [diagonal, diagonal, 0])
+})
+
 test('trail reversal retains the outgoing frame when the knot distance rounds down', () => {
   const store = new Map()
   for (const position of [origin, x, origin, [-47, 0, 0]]) stepTrail(store, 'a', position)

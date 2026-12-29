@@ -136,6 +136,14 @@ export function buildGeometryPathFrames(points, options = {}) {
   })
 }
 
+/** Preserve the exact knot frame when neighboring distances share a ratio. */
+export function samplePathKnot(path, index) {
+  const { distance, tangent, normal } = path.knots[index]
+  const length = path.knots.at(-1).distance
+  const u = length ? distance / length : 0
+  return { ...frameAxes(path, tangent, normal, u), arcLength: Math.fround(distance), u: Math.fround(u) }
+}
+
 /** Sample by normalized arc length. A closed endpoint retains u=1 for UVs. */
 export function samplePathAt(path, u) {
   const { knots, closed } = path

@@ -47,17 +47,24 @@ function distribution(field, channel, threshold, curve, power) {
   const indices = new Uint32Array(cells)
   const divisor = data instanceof Uint8Array ? 255 : 1
   const component = ['r', 'g', 'b', 'a'].indexOf(channel)
-  let total = 0, size = 0
+  let peak = 0
   for (let i = 0; i < cells; i++) {
     const k = i * channels
     for (let j = 0; j < channels; j++) scalar(data[k + j])
     const raw = channels === 1 ? data[k] : component >= 0 ? data[k + component]
       : 0.2126 * data[k] + 0.7152 * data[k + 1] + 0.0722 * data[k + 2]
-    const value = raw / divisor
-    values[i] = value
+    values[i] = raw / divisor
+    if (curve === 'power') peak = Math.max(peak, values[i])
+  }
+  // Rescale before exponentiation if even the largest weight is subnormal.
+  // Otherwise the keyed draw can round to a handful of values or lose all mass.
+  const scale = peak > threshold && peak ** power < 2 ** -1022 ? peak : 1
+  let total = 0, size = 0
+  for (let i = 0; i < cells; i++) {
+    const value = values[i]
     if (value <= threshold) continue
     const t = Math.min(1, value)
-    const weight = curve === 'power' ? value ** power : curve === 'smoothstep' ? t * t * (3 - 2 * t) : value
+    const weight = curve === 'power' ? (value / scale) ** power : curve === 'smoothstep' ? t * t * (3 - 2 * t) : value
     if (!Number.isFinite(weight) || !Number.isFinite(total + weight)) throw new RangeError('Nonfinite weight')
     if (weight === 0) continue
     total += weight

@@ -128,6 +128,19 @@ test('positive weights drive the CDF and the curve changes probability mass', ()
   assert.ok(scatterWeighted({ source, threshold: 0.25, count: 100 }).every(r => r.cell === 1))
 })
 
+test('positive power weights retain their relative mass below the normal range', () => {
+  const source = field(3, [0.5, 0, 0.5])
+  const cells = power => {
+    const diagnostics = []
+    const rows = scatterWeighted({ source, curve: 'power', power, count: 64, diagnostics })
+    assert.deepEqual(diagnostics, [])
+    return rows.map(row => row.cell)
+  }
+  const expected = cells(1)
+  assert.deepEqual(cells(1074), expected)
+  assert.deepEqual(cells(2000), expected)
+})
+
 test('moving masks respect a per-window rebuild budget, atomic failure and a hard cell cap', () => {
   const scatter = createWeightedScatter({ maxRebuilds: 2, maxCells: 2 })
   const source = field(2, [1, 0])
