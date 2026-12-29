@@ -70,7 +70,18 @@ export function registerParamAliases(opName, aliases) {
 export function getParamAliases(opName) {
     if (typeof opName !== 'string' || !opName) return {}
     const aliases = registry && Object.hasOwn(registry, opName) ? registry[opName] : null
-    return aliases && typeof aliases === 'object' && !Array.isArray(aliases) ? { ...aliases } : {}
+    if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) return {}
+    const out = {}
+    for (const [oldName, newName] of Object.entries(aliases)) {
+        if (typeof newName !== 'string' || !newName || oldName === newName) continue
+        Object.defineProperty(out, oldName, {
+            value: newName,
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        })
+    }
+    return out
 }
 
 /**

@@ -278,7 +278,7 @@ function entryList(entries) {
 export function revisionOf(entries) {
     return entryList(entries).reduce((max, e) => {
         const rev = ownProp(e, 'revision')
-        return typeof rev === 'number' && Number.isFinite(rev) ? Math.max(max, rev) : max
+        return typeof rev === 'number' && Number.isSafeInteger(rev) && rev >= 0 ? Math.max(max, rev) : max
     }, 0)
 }
 
@@ -322,6 +322,7 @@ export function drawKeyParamName(op, param, entries = MIGRATION_ENTRIES) {
         // A unit conversion cannot be a parameter alias. It still draws
         // under the saved input's name when its rule is present.
         let from = ownProp(entry, 'from')
+        if (typeof from !== 'string' || !from) from = undefined
         if (!from && Object.hasOwn(TILE_TURN_INPUTS, name) && TILE_TURN_OPS.some(op => ops.has(op)) &&
             only(entries, e => ownProp(e, 'kind') === 'rule' && ownProp(e, 'revision') === 12 && ownProp(e, 'name') === 'collectionInputs')) {
             from = TILE_TURN_INPUTS[name]
@@ -339,7 +340,7 @@ function opChain(op, entries) {
         const name = chain.at(-1)
         const entry = only(entries, e => renamesEffect(e) && ownProp(e, 'to') === name)
         const from = ownProp(entry, 'from')
-        if (!entry || from === undefined || chain.includes(from)) return chain
+        if (!entry || typeof from !== 'string' || !from || chain.includes(from)) return chain
         chain.push(from)
     }
 }
@@ -361,8 +362,9 @@ export function isMergeOrRenameOrigin(originOp, op, entries = MIGRATION_ENTRIES)
         for (const entry of list) {
             if (!renamesEffect(entry) || ownProp(entry, 'from') !== current) continue
             const to = ownProp(entry, 'to')
+            if (typeof to !== 'string' || !to) continue
             if (to === op) return true
-            if (to !== undefined && !visited.has(to)) {
+            if (!visited.has(to)) {
                 visited.add(to)
                 queue.push(to)
             }
@@ -420,5 +422,5 @@ export function drawKeySplitParamName(originOp, op, param, entries = MIGRATION_E
     const list = entryList(entries)
     const entry = list.find(e => ownProp(e, 'kind') === 'splitParam' && matchesSplitTarget(e, originOp, op, list) && ownProp(e, 'toParam') === param)
     const fromParam = ownProp(entry, 'fromParam')
-    return entry && fromParam !== undefined ? drawKeyParamName(originOp, fromParam, list) : drawKeyParamName(originOp, param, list)
+    return entry && typeof fromParam === 'string' && fromParam ? drawKeyParamName(originOp, fromParam, list) : drawKeyParamName(originOp, param, list)
 }

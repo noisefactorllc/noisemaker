@@ -6,12 +6,15 @@ import { resolveDescriptorEnum, resolveStdEnumPath } from '../src/lang/descripto
 import { diagnosticLocation, rememberSourceLocation } from '../src/lang/diagnostics.js'
 import { coerceDiscreteInt } from '../src/lang/discrete-int.js'
 import {
+    applyEnumPrefix,
     bareMemberName,
     enumArguments,
     normalizeMemberPath,
     parameterChoices,
     pathStartsWith,
 } from '../src/lang/enumPaths.js'
+import { withOpsMap } from '../src/lang/ops.js'
+import { getParamAliases, withParamAliasRegistry } from '../src/lang/paramAliases.js'
 
 function withArrayPrototypePollution(index, value, fn) {
     Object.defineProperty(Array.prototype, index, {
@@ -96,4 +99,47 @@ test('enumPaths.js guards sparse arrays, inherited specs, and array calls', () =
 
     const arrayCall = Object.assign([], { type: 'Oscillator', oscType: { type: 'Ident', name: 'sine' } })
     assert.equal(enumArguments(arrayCall).size, 0)
+})
+
+test('enumPaths.js skips sparse args and sparse path/prefix holes under Array.prototype pollution', () => {
+    withArrayPrototypePollution('0', { name: 'mode', enum: 'oscKind' }, () => {
+        const sparseArgs = new Array(2)
+        sparseArgs[1] = { name: 'scale', type: 'float' }
+        withOpsMap({ 'synth.foo': { name: 'foo', args: sparseArgs } }, () => {
+            const call = {
+                type: 'Call',
+                name: 'foo',
+                args: [{ type: 'Ident', name: 'sine' }],
+                kwargs: { mode: { type: 'Ident', name: 'tri' } }
+            }
+            assert.equal(enumArguments(call, ['synth']).size, 0)
+        })
+    })
+
+    withArrayPrototypePollution('0', 'polluted', () => {
+        const sparsePath = new Array(2)
+        sparsePath[1] = 'sine'
+        const sparsePrefix = new Array(2)
+        sparsePrefix[1] = 'oscKind'
+        assert.deepEqual(applyEnumPrefix(sparsePath, ['oscKind']), ['oscKind', 'sine'])
+        assert.deepEqual(applyEnumPrefix(['sine'], sparsePrefix), ['oscKind', 'sine'])
+    })
+})
+
+test('paramAliases.js getParamAliases filters invalid and self-referential custom registry entries', () => {
+    withParamAliasRegistry({
+        'synth.foo': { badNum: 123, empty: '', same: 'same', oldName: 'newName' }
+    }, () => {
+        assert.deepEqual(getParamAliases('synth.foo'), { oldName: 'newName' })
+    })
+})
+
+test('argValues.js catches throwing Map and Set iterators with error sentinel', () => {
+    const badMap = new Map([['a', 1]])
+    badMap[Symbol.iterator] = () => { throw new Error('map boom') }
+    assert.equal(argValueKey(badMap), JSON.stringify('\u0000error:iterator'))
+
+    const badSet = new Set([1])
+    badSet[Symbol.iterator] = () => { throw new Error('set boom') }
+    assert.equal(argValueKey(badSet), JSON.stringify('\u0000error:iterator'))
 })

@@ -52,7 +52,13 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 return `[${items.join(',')}]`
             }
             if (v instanceof Map) {
-                const entries = [...v].map(([entryKey, entryVal]) => {
+                let pairs
+                try {
+                    pairs = [...v]
+                } catch {
+                    return JSON.stringify('\u0000error:iterator')
+                }
+                const entries = pairs.map(([entryKey, entryVal]) => {
                     const k = serializeArgValue(entryKey, '0', active, toJsonDepth)
                     const val = serializeArgValue(entryVal, '1', active, toJsonDepth)
                     return `[${k === undefined ? 'null' : k},${val === undefined ? 'null' : val}]`
@@ -60,7 +66,13 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 return `{${JSON.stringify('\u0000map')}:[${entries.join(',')}]}`
             }
             if (v instanceof Set) {
-                const items = [...v].map((item, index) => {
+                let values
+                try {
+                    values = [...v]
+                } catch {
+                    return JSON.stringify('\u0000error:iterator')
+                }
+                const items = values.map((item, index) => {
                     const encoded = serializeArgValue(item, String(index), active, toJsonDepth)
                     return encoded === undefined ? 'null' : encoded
                 })

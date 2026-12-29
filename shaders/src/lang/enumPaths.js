@@ -40,17 +40,29 @@ export function pathStartsWith(path, prefix) {
     return true
 }
 
+function ownElements(arr) {
+    const out = []
+    for (let i = 0; i < arr.length; i++) {
+        if (Object.hasOwn(arr, i)) out.push(arr[i])
+    }
+    return out
+}
+
 export function applyEnumPrefix(path, prefix) {
     if (!Array.isArray(path) || !path.length) { return path }
-    if (!Array.isArray(prefix) || !prefix.length) { return path.slice ? path.slice() : path }
-    if (pathStartsWith(path, prefix)) { return path.slice() }
-    for (let i = 1; i < prefix.length; i++) {
-        const suffix = prefix.slice(i)
-        if (pathStartsWith(path, suffix)) {
-            return prefix.slice(0, i).concat(path)
+    const densePath = ownElements(path)
+    if (!densePath.length) { return densePath }
+    if (!Array.isArray(prefix) || !prefix.length) { return densePath }
+    const densePrefix = ownElements(prefix)
+    if (!densePrefix.length) { return densePath }
+    if (pathStartsWith(densePath, densePrefix)) { return densePath }
+    for (let i = 1; i < densePrefix.length; i++) {
+        const suffix = densePrefix.slice(i)
+        if (pathStartsWith(densePath, suffix)) {
+            return densePrefix.slice(0, i).concat(densePath)
         }
     }
-    return prefix.concat(path)
+    return densePrefix.concat(densePath)
 }
 
 export function stripEnumPrefix(path, prefix) {
@@ -167,14 +179,24 @@ export function enumArguments(call, searchOrder, fallback) {
                 for (const [key, value] of Object.entries(callKwargs)) {
                     const name = Object.hasOwn(aliases, key) ? aliases[key] : key
                     filled.add(name)
-                    add(value, args.find(arg => ownProp(arg, 'name') === name))
+                    let matchedSpec
+                    for (let j = 0; j < args.length; j++) {
+                        if (!Object.hasOwn(args, j)) continue
+                        if (ownProp(args[j], 'name') === name) {
+                            matchedSpec = args[j]
+                            break
+                        }
+                    }
+                    add(value, matchedSpec)
                 }
             }
             const callArgs = ownProp(call, 'args')
             const positionalsByIndex = Boolean(ownProp(call, 'positionalsByIndex'))
             if (Array.isArray(callArgs)) {
                 let index = 0
-                for (const spec of args) {
+                for (let j = 0; j < args.length; j++) {
+                    if (!Object.hasOwn(args, j)) continue
+                    const spec = args[j]
                     if (!isPlainRecord(spec)) continue
                     if (index >= callArgs.length) break
                     if (filled.has(ownProp(spec, 'name')) && !positionalsByIndex) continue

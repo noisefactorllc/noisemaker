@@ -197,6 +197,16 @@ function ownProp(obj, key) {
     return isRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function ownOrSubclassProp(obj, key) {
+    if (!isRecord(obj)) return undefined
+    let cur = obj
+    while (cur && cur !== Object.prototype) {
+        if (Object.hasOwn(cur, key)) return obj[key]
+        cur = Object.getPrototypeOf(cur)
+    }
+    return undefined
+}
+
 /**
  * Migrate a program to the current revision.
  *
@@ -252,29 +262,32 @@ export function migrate(source, options = {}) {
     for (const rule of rules) {
         const ruleName = ownProp(rule, 'name')
         const ruleRevision = ownProp(rule, 'revision')
-        if (rule.apply != null && typeof rule.apply !== 'function') {
+        const ruleApply = ownOrSubclassProp(rule, 'apply')
+        if (ruleApply != null && typeof ruleApply !== 'function') {
             throw new TypeError(`migration rule '${formatDiagnosticValue(ruleName)}' apply must be a function`)
         }
         const builtinApply = typeof ruleName === 'string' && Object.hasOwn(RULES, ruleName) ? RULES[ruleName] : undefined
-        if (typeof rule.apply !== 'function' && !builtinApply) {
+        if (typeof ruleApply !== 'function' && !builtinApply) {
             throw new Error(`no migration rule named '${formatDiagnosticValue(ruleName)}'`)
         }
-        const result = typeof rule.apply === 'function'
-            ? rule.apply(text, { entries, revision: ruleRevision, from })
+        const result = typeof ruleApply === 'function'
+            ? ruleApply.call(rule, text, { entries, revision: ruleRevision, from })
             : builtinApply(text, { entries, revision: ruleRevision, from })
-        if (!isRecord(result) || typeof result.source !== 'string' || (result.report !== undefined && !Array.isArray(result.report))) {
+        const resultSource = ownProp(result, 'source')
+        const resultReport = ownProp(result, 'report')
+        if (!isRecord(result) || typeof resultSource !== 'string' || (resultReport !== undefined && !Array.isArray(resultReport))) {
             throw new TypeError(`migration rule '${formatDiagnosticValue(ruleName)}' apply must return an object with string source and optional array report`)
         }
-        if (Array.isArray(result.report)) {
-            for (let i = 0; i < result.report.length; i++) {
-                if (Object.hasOwn(result.report, i)) report.push(result.report[i])
+        if (Array.isArray(resultReport)) {
+            for (let i = 0; i < resultReport.length; i++) {
+                if (Object.hasOwn(resultReport, i)) report.push(resultReport[i])
             }
         }
-        text = result.source
-        if (result.pragma) {
+        text = resultSource
+        if (ownProp(result, 'pragma')) {
             return { source: text, report, revision: { from, to: from }, changed: text !== source }
         }
-        if (result.failed) {
+        if (ownProp(result, 'failed')) {
             return { source, report, revision: { from, to: from }, changed: false }
         }
     }

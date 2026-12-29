@@ -3,6 +3,13 @@ import test from 'node:test'
 
 import { lex } from '../src/lang/lexer.js'
 import { migrate, migrateMeshAndLitCamera, writeMigrationDirective } from '../src/lang/migration.js'
+import {
+    drawKeyEffectName,
+    drawKeyParamName,
+    drawKeySplitParamName,
+    isMergeOrRenameOrigin,
+    revisionOf,
+} from '../src/lang/migration-entries.js'
 import { parse } from '../src/lang/parser.js'
 import { encodeGaussianPly, GAUSSIAN_PLY_PROPERTIES } from '../src/runtime/gaussian-ply.js'
 import { formatValue, unparse } from '../src/lang/unparser.js'
@@ -158,6 +165,48 @@ test('migrate skips sparse/Array/inherited entries while supporting ES6 class-in
     assert.equal(classRes.changed, true)
     assert.equal(classRes.revision.to, 1)
     assert.match(classRes.source, /\/\/ class-applied/)
+})
+
+test('migrate ignores Object.prototype pollution on rule.apply and rule result flags', () => {
+    const src = 'search synth\nnoise().write(o0)\n'
+    Object.defineProperty(Object.prototype, 'apply', {
+        value: () => ({ source: 'hijacked', report: [] }),
+        configurable: true,
+        writable: true,
+    })
+    try {
+        assert.throws(
+            () => migrate(src, { entries: [{ revision: 1, kind: 'rule', name: 'unknownRule' }] }),
+            /no migration rule named 'unknownRule'/
+        )
+    } finally {
+        delete Object.prototype.apply
+    }
+
+    Object.defineProperty(Object.prototype, 'pragma', {
+        value: true,
+        configurable: true,
+        writable: true,
+    })
+    try {
+        const res = migrate(src, {
+            entries: [{ revision: 1, kind: 'rule', name: 'custom', apply: (text) => ({ source: text + '// ok\n', report: [] }) }]
+        })
+        assert.equal(res.changed, true)
+        assert.equal(res.revision.to, 1)
+        assert.match(res.source, /migration 1/)
+    } finally {
+        delete Object.prototype.pragma
+    }
+})
+
+test('migration-entries.js validates integer revisions and non-empty string origin fields', () => {
+    assert.equal(revisionOf([{ revision: 12.5 }, { revision: -1 }, { revision: 3 }]), 3)
+    assert.equal(drawKeyEffectName('synth.x', [{ kind: 'renameEffect', from: 123, to: 'synth.x' }]), 'synth.x')
+    assert.equal(drawKeyEffectName('synth.x', [{ kind: 'renameEffect', from: '', to: 'synth.x' }]), 'synth.x')
+    assert.equal(drawKeyParamName('synth.x', 'p', [{ kind: 'renameParam', op: 'synth.x', from: 123, to: 'p' }]), 'p')
+    assert.equal(drawKeySplitParamName('a', 'b', 'p', [{ kind: 'splitParam', fromOp: 'a', toOp: 'b', toParam: 'p', fromParam: 42 }]), 'p')
+    assert.equal(isMergeOrRenameOrigin('a', 'b', [{ kind: 'renameEffect', from: 'a', to: 99 }]), false)
 })
 
 test('encodeGaussianPly rejects sparse propertyOrder holes under Array.prototype pollution', () => {
