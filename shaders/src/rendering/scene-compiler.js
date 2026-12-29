@@ -888,14 +888,62 @@ export function compileProgramCameraCall(call) {
     return { fields, bound }
 }
 
-function compiledSceneSteps(result) {
-    const steps = []
-    if (result && Object.hasOwn(result, 'plans')) {
-        visitPlanSteps(result.plans, null, step => {
-            if (step.op === '_scene.scene') steps.push(step)
+function isPlainRecord(value) {
+    return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function ownProperty(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function isActiveSceneStep(step) {
+    if (!isPlainRecord(step) || !Object.hasOwn(step, 'op') || step.op !== '_scene.scene') return false
+    const stepArgs = ownProperty(step, 'args')
+    return ownProperty(stepArgs, '_skip') !== true
+}
+
+function compiledSceneStepEntries(plans, planOrder = null) {
+    if (!Array.isArray(plans)) return []
+    const entries = []
+    if (planOrder === null || planOrder === undefined) {
+        visitPlanSteps(plans, null, (step, planIndex) => {
+            if (isActiveSceneStep(step)) {
+                entries.push({ step, planIndex })
+            }
+        })
+        return entries
+    }
+    if (!Array.isArray(planOrder)) {
+        throw new TypeError('compileScenes: order must be an array of plan indices')
+    }
+    const seenOrder = new Set()
+    const seenSteps = new Set()
+    for (let i = 0; i < planOrder.length; i++) {
+        if (!Object.hasOwn(planOrder, i)) {
+            throw new TypeError('compileScenes: order must not contain sparse holes')
+        }
+        const planIndex = planOrder[i]
+        if (!Number.isInteger(planIndex) || planIndex < 0 || planIndex >= plans.length) {
+            throw new RangeError(`compileScenes: plan index ${formatValueSafely(planIndex)} out of range`)
+        }
+        if (seenOrder.has(planIndex)) {
+            throw new RangeError(`compileScenes: duplicate plan index ${planIndex}`)
+        }
+        seenOrder.add(planIndex)
+        if (!Object.hasOwn(plans, planIndex)) continue
+        visitPlanSteps([plans[planIndex]], planIndex, (step, idx) => {
+            if (isActiveSceneStep(step) && !seenSteps.has(step)) {
+                seenSteps.add(step)
+                entries.push({ step, planIndex: idx })
+            }
         })
     }
-    return steps
+    return entries
+}
+
+function compiledSceneSteps(result) {
+    const plans = ownProperty(result, 'plans')
+    return Array.isArray(plans) ? compiledSceneStepEntries(plans).map(entry => entry.step) : []
 }
 
 /**
@@ -1934,25 +1982,36 @@ function walkNode(
 
 const SCENE_CHILDREN = ['camera', 'light', 'environment', 'fog', 'gi', 'mesh', 'volume', 'group', 'replicate', 'iterate', ...NON_SOLID_NODES, 'scatter', 'echo']
 
-/**
- * Compile a validated program into scene IR.
- * @param {object} compilationResult - Output of compile() from lang/index.js
- * @returns {object|null} Scene IR, or null when the program has no scene()
- */
-export function compileScene(compilationResult) {
-    if (!compilationResult || typeof compilationResult !== 'object' || Array.isArray(compilationResult)) {
-        return null
+function buildPartsMap(compilationResult) {
+    const partsMap = new Map()
+    const rawParts = ownProperty(compilationResult, 'parts')
+    if (!Array.isArray(rawParts)) return partsMap
+    for (let i = 0; i < rawParts.length; i++) {
+        if (!Object.hasOwn(rawParts, i)) continue
+        const p = rawParts[i]
+        if (isPlainRecord(p) && Object.hasOwn(p, 'name') && typeof p.name === 'string') {
+            partsMap.set(p.name, p)
+        }
     }
-    const sceneSteps = compiledSceneSteps(compilationResult)
-    if (sceneSteps.length === 0) return null
-    if (sceneSteps.length > 1) {
-        throw sceneError(
-            'Only one scene() per program is supported',
-            sceneSteps[1].args?._ast
-        )
+    return partsMap
+}
+
+function resolveDiagnosticsSink(compilationResult, options) {
+    const opts = isPlainRecord(options) ? options : {}
+    const customSink = ownProperty(opts, 'diagnostics')
+    if (Array.isArray(customSink)) return customSink
+    if (ownProperty(opts, 'emitDiagnostics') === false) return null
+    const resultDiagnostics = ownProperty(compilationResult, 'diagnostics')
+    return Array.isArray(resultDiagnostics) ? resultDiagnostics : null
+}
+
+function compileSceneStepCore(step, compilationResult, partsMap) {
+    if (!isPlainRecord(step) || !Object.hasOwn(step, 'op') || step.op !== '_scene.scene') {
+        throw sceneError('scene() step is missing its AST', null)
     }
-    const sceneAst = sceneSteps[0].args?._ast
-    if (!sceneAst || typeof sceneAst !== 'object') {
+    const stepArgs = ownProperty(step, 'args')
+    const sceneAst = ownProperty(stepArgs, '_ast')
+    if (!isPlainRecord(sceneAst)) {
         throw sceneError('scene() step is missing its AST', null)
     }
     const visited = new Set()
@@ -1976,26 +2035,16 @@ export function compileScene(compilationResult) {
     }
     checkLiteralLimit(sceneAst)
 
-    const partsMap = new Map()
-    const rawParts = Object.hasOwn(compilationResult, 'parts') && Array.isArray(compilationResult.parts)
-        ? compilationResult.parts
-        : []
-    for (let i = 0; i < rawParts.length; i++) {
-        if (!Object.hasOwn(rawParts, i)) continue
-        const p = rawParts[i]
-        if (p && typeof p === 'object' && !Array.isArray(p) && typeof p.name === 'string') {
-            partsMap.set(p.name, p)
-        }
-    }
     const evalCtx = {
         scatterOrdinal: 0,
-        programSeed: compilationResult.seed ?? 0,
+        programSeed: ownProperty(compilationResult, 'seed') ?? 0,
         declaredBinders: collectDeclaredBinders(sceneAst),
         scopeBinders: EMPTY_SET,
         forbidBindersReason: null
     }
+    const sceneDiagnostics = []
 
-    return withEvalContext(evalCtx, () => {
+    const ir = withEvalContext(evalCtx, () => {
         const settings = {}
         const sceneKwargs = sceneAst.kwargs && typeof sceneAst.kwargs === 'object' && !Array.isArray(sceneAst.kwargs)
             ? sceneAst.kwargs
@@ -2173,12 +2222,12 @@ export function compileScene(compilationResult) {
             }
             const unseen = ir.nodes.filter(node => node.type === 'volume' ||
                 (node.type === 'mesh' && (Object.hasOwn(node.meshParams, 'wireframe') || !hasRayShape(node.meshType))))
-            if (unseen.length && Array.isArray(compilationResult.diagnostics)) {
+            if (unseen.length) {
                 const subjects = unseen.some(n => NON_SOLID_NODES.has(n.meshType) || n.meshParams?.wireframe)
                     ? 'volumes, loaded meshes and non-solid geometry'
                     : 'volumes and loaded meshes'
                 const { line, col } = locOf(giCall)
-                compilationResult.diagnostics.push({
+                sceneDiagnostics.push({
                     code: 'S018',
                     message: `gi() at line ${line} col ${col} with mode "${ir.gi.mode}" lights ${subjects}, ` +
                         `but they send and stop no world light. This scene has ${unseen.length}`,
@@ -2187,11 +2236,11 @@ export function compileScene(compilationResult) {
                 })
             }
         }
-        if (giCall && Array.isArray(compilationResult.diagnostics)) {
+        if (giCall) {
             const glowing = countGlowing(ir, isAreaLight)
             if (glowing > MAX_EMITTERS) {
                 const { line, col } = locOf(giCall)
-                compilationResult.diagnostics.push({
+                sceneDiagnostics.push({
                     code: 'S017',
                     message: `gi() at line ${line} col ${col} has ${MAX_EMITTERS} area lights, but ${glowing} meshes can glow. ` +
                         `The last ${glowing - MAX_EMITTERS} only add to the bounced light`,
@@ -2203,4 +2252,73 @@ export function compileScene(compilationResult) {
 
         return ir
     })
+
+    return { ir, diagnostics: sceneDiagnostics }
+}
+
+/**
+ * Compile ordered active scene steps of a validated program into isolated
+ * per-step IR. Retains exact step identity and original plan indices without
+ * mutating plans, steps, or temp IDs. Internal multi-scene compiler entry
+ * point; compileScene() retains the single-scene admission guard until
+ * runtime integration.
+ * @param {object} compilationResult - Output of compile() from lang/index.js
+ * @param {object} [options] - Optional { plans, order, emitDiagnostics, diagnostics }
+ * @returns {Array<{step: object, planIndex: number, sceneIndex: number, ir: object, diagnostics: Array<object>}>}
+ */
+export function compileScenes(compilationResult, options = {}) {
+    if (!isPlainRecord(compilationResult)) return []
+    const opts = isPlainRecord(options) ? options : {}
+    const explicitOrder = ownProperty(opts, 'order')
+    const explicitPlans = ownProperty(opts, 'plans')
+    if (explicitPlans !== undefined && !Array.isArray(explicitPlans)) {
+        throw new TypeError('compileScenes: plans must be an array')
+    }
+    const sourcePlans = explicitPlans !== undefined ? explicitPlans : ownProperty(compilationResult, 'plans')
+    const stepEntries = compiledSceneStepEntries(sourcePlans, explicitOrder ?? null)
+    if (stepEntries.length === 0) return []
+
+    const partsMap = buildPartsMap(compilationResult)
+    const compiled = []
+    for (let sceneIndex = 0; sceneIndex < stepEntries.length; sceneIndex++) {
+        const { step, planIndex } = stepEntries[sceneIndex]
+        const { ir, diagnostics: sceneDiagnostics } = compileSceneStepCore(step, compilationResult, partsMap)
+        compiled.push({ step, planIndex, sceneIndex, ir, diagnostics: sceneDiagnostics })
+    }
+
+    const sink = resolveDiagnosticsSink(compilationResult, opts)
+    if (sink) {
+        for (const entry of compiled) {
+            if (entry.diagnostics.length > 0) sink.push(...entry.diagnostics)
+        }
+    }
+
+    return compiled
+}
+
+/**
+ * Compile a validated program into scene IR.
+ * @param {object} compilationResult - Output of compile() from lang/index.js
+ * @returns {object|null} Scene IR, or null when the program has no scene()
+ */
+export function compileScene(compilationResult) {
+    if (!isPlainRecord(compilationResult)) {
+        return null
+    }
+    const sceneSteps = compiledSceneSteps(compilationResult)
+    if (sceneSteps.length === 0) return null
+    if (sceneSteps.length > 1) {
+        throw sceneError(
+            'Only one scene() per program is supported',
+            sceneSteps[1].args?._ast
+        )
+    }
+    const { ir, diagnostics: sceneDiagnostics } = compileSceneStepCore(
+        sceneSteps[0],
+        compilationResult,
+        buildPartsMap(compilationResult)
+    )
+    const sink = resolveDiagnosticsSink(compilationResult, null)
+    if (sink && sceneDiagnostics.length > 0) sink.push(...sceneDiagnostics)
+    return ir
 }

@@ -7,7 +7,7 @@ import { unparse } from '../src/lang/unparser.js'
 import { registerStarterOps } from '../src/lang/validator.js'
 import { registerOp } from '../src/lang/ops.js'
 import { resolveDescriptorEnum } from '../src/lang/descriptorEnums.js'
-import { compileProgramCamera, compileProgramCameraCall, compileScene, isAnimationDescriptor } from '../src/rendering/scene-compiler.js'
+import { compileProgramCamera, compileProgramCameraCall, compileScene, compileScenes, isAnimationDescriptor } from '../src/rendering/scene-compiler.js'
 
 function irFor(src) {
   return compileScene(compile(src))
@@ -2421,6 +2421,268 @@ scene(
   assert.strictEqual(isAnimationDescriptor(Object.assign(Object.create({ oscType: 0 }), { type: 'Oscillator' })), false)
   assert.strictEqual(isAnimationDescriptor(Object.assign(Object.create({ zone: 1 }), { type: 'Midi' })), false)
   assert.strictEqual(isAnimationDescriptor(Object.assign(Object.create({ band: 2 }), { type: 'Audio' })), false)
+}
+
+// Multi-scene compiler isolation and per-step scene IR (internal exports;
+// compileScene retains single-scene behavior and the multi-scene admission guard).
+{
+  // 1. Two scenes in one program: independent cameras, materials, bindings,
+  // reflectors, scatter ordinals, binders, and exact standalone IR parity.
+  const sceneA = `scene(
+  ambient: 0.2,
+  fog(mode: "linear", near: 2, far: 12),
+  camera(fov: 55, pos: [1, 2, 6], target: [0, 0, 0]),
+  light(type: "directional", dir: [0, -1, -1], shadow: true),
+  light(type: "directional", dir: [1, -1, 0], shadow: true),
+  mesh("box", pos: [osc(), 0, 0]).material(solid(color: [1, 0.13, 0]).pbr(roughness: 0.2)),
+  mesh("plane").reflector(),
+  scatter(count: 3, layout: "ring", jitter: 0.25, mesh("sphere")),
+  iterate(i: 2, mesh("box", pos: [i.index, 0, 0]))
+)`
+  const sceneB = `scene(
+  ambient: 0.4,
+  environment(o1, intensity: 0.7),
+  light(type: "directional", dir: [-1, -1, 0], shadow: true),
+  light(type: "directional", dir: [0, -1, 1], shadow: true),
+  mesh("sphere", pos: [0, midi(zone: 1), 0]).material(surface(o1).blend(mode: "alpha", opacity: 0.5)),
+  mesh("plane").reflector(),
+  scatter(count: 3, layout: "ring", jitter: 0.25, mesh("sphere")),
+  iterate(k: 3, mesh("box", pos: [k.pos, 0, 0]))
+)`
+  const soloA = compile(`search synth\nseed 42\n${sceneA}.write(o1)\nrender(o1)`)
+  const soloB = compile(`search synth\nseed 42\nread(o2).write(o1)\n${sceneB}.write(o0)\nrender(o0)`)
+  const both = compile(`search synth\nseed 42\n${sceneA}.write(o1)\n${sceneB}.write(o0)\nrender(o0)`)
+  assert.deepStrictEqual(both.diagnostics, [], 'two scenes with one camera validate cleanly')
+
+  // External multi-scene admission guard stays intact on compileScene().
+  assert.throws(
+    () => compileScene(both),
+    err => err instanceof SyntaxError && /Only one scene\(\) per program is supported/.test(err.message) && /line 14 col 1/.test(err.message),
+    'compileScene keeps multi-scene guard anchored at second scene'
+  )
+
+  const expectedA = compileScene(soloA)
+  const expectedB = compileScene(soloB)
+  const entries = compileScenes(both)
+  assert.strictEqual(entries.length, 2)
+  assert.strictEqual(entries[0].step, both.plans[0].chain[0], 'retains exact step identity for scene 0')
+  assert.strictEqual(entries[1].step, both.plans[1].chain[0], 'retains exact step identity for scene 1')
+  assert.strictEqual(entries[0].planIndex, 0)
+  assert.strictEqual(entries[1].planIndex, 1)
+  assert.strictEqual(entries[0].sceneIndex, 0)
+  assert.strictEqual(entries[1].sceneIndex, 1)
+  assert.deepStrictEqual(entries[0].diagnostics, [])
+  assert.deepStrictEqual(entries[1].diagnostics, [])
+  assert.deepStrictEqual(entries[0].ir, expectedA, 'scene 0 IR equals standalone compileScene IR')
+  assert.deepStrictEqual(entries[1].ir, expectedB, 'scene 1 IR equals standalone compileScene IR')
+  assert.strictEqual(entries[0].ir.camera.fov, 55, 'scene 0 keeps its custom camera')
+  assert.strictEqual(entries[1].ir.camera.fov, 60, 'scene 1 gets default camera without leaking scene 0 camera')
+  assert.deepStrictEqual(Object.keys(entries[0].ir.materials), ['mat_0'], 'scene 0 materials start at mat_0')
+  assert.deepStrictEqual(Object.keys(entries[1].ir.materials), ['mat_0'], 'scene 1 materials start at mat_0 independently')
+  assert.strictEqual(entries[0].ir.lights.filter(l => l.shadow).length, 2, 'scene 0 reaches per-scene shadow cap')
+  assert.strictEqual(entries[1].ir.lights.filter(l => l.shadow).length, 2, 'scene 1 reaches per-scene shadow cap independently')
+
+  // Independent cameras across two scenes compile cleanly per step even while
+  // validator still emits single-camera diagnostic until runtime integration.
+  const camScene1 = 'scene(camera(fov: 35, pos: [0, 1, 5], target: [0, 0, 0]), mesh("box"))'
+  const camScene2 = 'scene(camera(projection: "orthographic", height: 6, pos: [2, 3, -4], target: [0, 0, 0]), mesh("sphere"))'
+  const twoCams = compile(`search synth\n${camScene1}.write(o1)\n${camScene2}.write(o0)\nrender(o0)`)
+  const camEntries = compileScenes(twoCams)
+  assert.strictEqual(camEntries.length, 2)
+  assert.deepStrictEqual(camEntries[0].ir, compileScene(compile(`search synth\n${camScene1}.write(o1)\nrender(o1)`)))
+  assert.deepStrictEqual(camEntries[1].ir, compileScene(compile(`search synth\n${camScene2}.write(o0)\nrender(o0)`)))
+  assert.strictEqual(camEntries[0].ir.camera.fov, 35)
+  assert.strictEqual(camEntries[1].ir.camera.projection, 'orthographic')
+  assert.strictEqual(camEntries[1].ir.camera.height, 6)
+
+  // 2. Ordered compilation matching dependency order (e.g. scene -> filter -> scene
+  // reordered as [2, 1, 0]) preserves exact step identity, original planIndex, and IR.
+  const reorderedSrc = [
+    'search synth',
+    'seed 11',
+    'scene(mesh("plane").material(surface(o2)), scatter(count: 2, layout: "grid", jitter: 0.1, mesh("box"))).write(o0)',
+    'read(o1).write(o2)',
+    'scene(camera(fov: 62, pos: [0, 2, 4]), mesh("sphere").material(solid(color: [0, 0.8, 0.5]))).write(o1)',
+    'render(o0)'
+  ].join('\n')
+  const reorderedCompiled = compile(reorderedSrc)
+  const snapshotPlans = [...reorderedCompiled.plans]
+  const snapshotTemps = reorderedCompiled.plans.map(p => p.chain.map(s => s.temp))
+  const ordered = compileScenes(reorderedCompiled, { plans: reorderedCompiled.plans, order: [2, 1, 0] })
+  assert.strictEqual(ordered.length, 2)
+  assert.strictEqual(ordered[0].planIndex, 2, 'producer scene retains original planIndex 2')
+  assert.strictEqual(ordered[1].planIndex, 0, 'consumer scene retains original planIndex 0')
+  assert.strictEqual(ordered[0].sceneIndex, 0)
+  assert.strictEqual(ordered[1].sceneIndex, 1)
+  assert.strictEqual(ordered[0].step, reorderedCompiled.plans[2].chain[0])
+  assert.strictEqual(ordered[1].step, reorderedCompiled.plans[0].chain[0])
+  assert.deepStrictEqual(reorderedCompiled.plans, snapshotPlans, 'compileScenes never reorders compilationResult.plans')
+  assert.deepStrictEqual(
+    reorderedCompiled.plans.map(p => p.chain.map(s => s.temp)),
+    snapshotTemps,
+    'compileScenes never mutates temp IDs'
+  )
+  const forward = compileScenes(reorderedCompiled)
+  assert.deepStrictEqual(ordered[0].ir, forward[1].ir, 'producer IR identical regardless of compile order')
+  assert.deepStrictEqual(ordered[1].ir, forward[0].ir, 'consumer IR identical regardless of compile order')
+  const singleOrdered = compileScenes(reorderedCompiled, { plans: reorderedCompiled.plans, order: [2] })
+  assert.strictEqual(singleOrdered.length, 1)
+  assert.strictEqual(singleOrdered[0].planIndex, 2)
+  assert.strictEqual(singleOrdered[0].step, reorderedCompiled.plans[2].chain[0])
+  assert.deepStrictEqual(singleOrdered[0].ir, ordered[0].ir, 'single-plan order compiles identical isolated IR')
+
+  // 3. Full program parts resolution & error isolation across two scenes.
+  const withParts = compile([
+    'search synth',
+    'part forbiddenCam {',
+    '  camera()',
+    '}',
+    'scene(mesh("box").material(solid(color: [0.2, 0.4, 1]))).write(o1)',
+    'scene(replicate(copies: 2, use(forbiddenCam))).write(o0)',
+    'render(o0)'
+  ].join('\n'))
+  assert.throws(
+    () => compileScenes(withParts),
+    err => err instanceof SyntaxError && /expanded via part 'forbiddenCam'/.test(err.message) && /line 3 col 3/.test(err.message),
+    'partsMap resolves full program parts for every scene step with exact source location'
+  )
+  assert.deepStrictEqual(
+    compileScenes(withParts, { plans: withParts.plans, order: [0] })[0].ir,
+    compileScene(compile('search synth\nscene(mesh("box").material(solid(color: [0.2, 0.4, 1]))).write(o1)\nrender(o1)')),
+    'scene 0 compiles cleanly after scene 1 part error'
+  )
+
+  // 4. Per-scene S018 diagnostics and atomic error isolation (no leaked diagnostics
+  // or evalCtx when a sibling scene throws).
+  const giBoth = compile([
+    'search synth',
+    'scene(gi(mode: "world"), mesh("box").wireframe()).write(o1)',
+    'scene(gi(mode: "world"), volume(vol0)).write(o0)',
+    'render(o0)'
+  ].join('\n'))
+  const silentGi = compileScenes(giBoth, { emitDiagnostics: false })
+  assert.strictEqual(silentGi.length, 2)
+  assert.strictEqual(silentGi[0].diagnostics.length, 1)
+  assert.strictEqual(silentGi[0].diagnostics[0].code, 'S018')
+  assert.strictEqual(silentGi[0].diagnostics[0].location.line, 2)
+  assert.strictEqual(silentGi[1].diagnostics.length, 1)
+  assert.strictEqual(silentGi[1].diagnostics[0].code, 'S018')
+  assert.strictEqual(silentGi[1].diagnostics[0].location.line, 3)
+  assert.strictEqual(giBoth.diagnostics.filter(d => d.code === 'S018').length, 0, 'emitDiagnostics: false leaves compilationResult.diagnostics untouched')
+
+  const emittedGi = compileScenes(giBoth)
+  assert.strictEqual(emittedGi.length, 2)
+  assert.deepStrictEqual(
+    giBoth.diagnostics.filter(d => d.code === 'S018').map(d => d.location.line),
+    [2, 3],
+    'default emitDiagnostics appends per-scene warnings in compiled order'
+  )
+
+  // Scene 0 emits S018 warning while Scene 1 throws: diagnostics must remain
+  // untouched and activeEvalContext must not leak to subsequent compiles.
+  const warnThenFail = compile([
+    'search synth',
+    'scene(gi(mode: "world"), mesh("box").wireframe()).write(o1)',
+    'scene(iterate(i: 2, mesh("box", pos: [0, 0, 0])), mesh("sphere", pos: [i.index, 0, 0])).write(o0)',
+    'render(o0)'
+  ].join('\n'))
+  const priorDiagCount = warnThenFail.diagnostics.length
+  assert.throws(
+    () => compileScenes(warnThenFail),
+    err => err instanceof SyntaxError && /line 3 col/.test(err.message),
+    'second scene binder error reports exact line/col'
+  )
+  assert.strictEqual(
+    warnThenFail.diagnostics.length,
+    priorDiagCount,
+    'failed compileScenes does not leak scene 0 diagnostics onto compilationResult.diagnostics'
+  )
+  assert.throws(
+    () => compileScenes(warnThenFail, { plans: warnThenFail.plans, order: [1] }),
+    err => err instanceof SyntaxError && /line 3 col/.test(err.message)
+  )
+  assert.deepStrictEqual(
+    compileScenes(warnThenFail, { plans: warnThenFail.plans, order: [0], emitDiagnostics: false })[0].ir,
+    compileScene(compile('search synth\nscene(gi(mode: "world"), mesh("box").wireframe()).write(o1)\nrender(o1)')),
+    'scene 0 compiles identically after sibling scene throws'
+  )
+
+  // Error in scene 0 leaves scene 1 isolated and unaffected.
+  const failThenOk = compile([
+    'search synth',
+    'scene(mesh("box", bogusKw: 1)).write(o1)',
+    'scene(camera(fov: 50), scatter(count: 2, layout: "ring", mesh("sphere"))).write(o0)',
+    'render(o0)'
+  ].join('\n'))
+  assert.throws(
+    () => compileScenes(failThenOk, { plans: failThenOk.plans, order: [0] }),
+    err => err instanceof SyntaxError && /bogusKw/.test(err.message) && /line 2 col/.test(err.message)
+  )
+  assert.deepStrictEqual(
+    compileScenes(failThenOk, { plans: failThenOk.plans, order: [1] })[0].ir,
+    compileScene(compile('search synth\nscene(camera(fov: 50), scatter(count: 2, layout: "ring", mesh("sphere"))).write(o0)\nrender(o0)')),
+    'scene 1 compiles cleanly after scene 0 throws'
+  )
+
+  // 5. Consistent active-step filtering (_skip: true skipped; _skip: false or
+  // inherited _skip remains active) across compileScenes and compileScene.
+  const skippedFirst = compile([
+    'search synth',
+    'scene(mesh("box", bogusKw: 1)).write(o1)',
+    'scene(camera(fov: 52), mesh("sphere")).write(o0)',
+    'render(o0)'
+  ].join('\n'))
+  skippedFirst.plans[0].chain[0].args._skip = true
+  const activeOnly = compileScenes(skippedFirst, { plans: skippedFirst.plans, order: [0, 1] })
+  assert.strictEqual(activeOnly.length, 1, 'skipped scene step is omitted from compileScenes')
+  assert.strictEqual(activeOnly[0].planIndex, 1)
+  assert.strictEqual(activeOnly[0].sceneIndex, 0)
+  assert.strictEqual(activeOnly[0].step, skippedFirst.plans[1].chain[0])
+  assert.strictEqual(activeOnly[0].ir.camera.fov, 52)
+  assert.deepStrictEqual(
+    compileScene(skippedFirst),
+    activeOnly[0].ir,
+    'compileScene shares active-step _skip filtering'
+  )
+  // Both scenes skipped -> empty [] / null.
+  skippedFirst.plans[1].chain[0].args._skip = true
+  assert.deepStrictEqual(compileScenes(skippedFirst), [])
+  assert.strictEqual(compileScene(skippedFirst), null)
+  // Explicit _skip: false and inherited prototype _skip: true remain active.
+  skippedFirst.plans[1].chain[0].args._skip = false
+  assert.strictEqual(compileScenes(skippedFirst).length, 1)
+  const inheritedSkipStep = {
+    op: '_scene.scene',
+    args: Object.assign(Object.create({ _skip: true }), {
+      _ast: skippedFirst.plans[1].chain[0].args._ast
+    })
+  }
+  assert.strictEqual(
+    compileScenes({ plans: [{ chain: [inheritedSkipStep] }] }).length,
+    1,
+    'inherited _skip on prototype does not suppress an active scene step'
+  )
+
+  // 6. Strict input validation and sparse/prototype guards.
+  assert.deepStrictEqual(compileScenes(null), [])
+  assert.deepStrictEqual(compileScenes([]), [])
+  assert.deepStrictEqual(compileScenes({ plans: [] }), [])
+  assert.throws(() => compileScenes(reorderedCompiled, { order: 'bad' }), TypeError)
+  assert.throws(() => compileScenes(reorderedCompiled, { order: [0, 0] }), RangeError)
+  assert.throws(() => compileScenes(reorderedCompiled, { order: [-1] }), RangeError)
+  assert.throws(() => compileScenes(reorderedCompiled, { order: [99] }), RangeError)
+  // eslint-disable-next-line no-sparse-arrays
+  assert.throws(() => compileScenes(reorderedCompiled, { order: [0, , 2] }), TypeError)
+  assert.throws(() => compileScenes(reorderedCompiled, { plans: 'bad' }), TypeError)
+  assert.throws(
+    () => compileScenes({ plans: [{ chain: [{ op: '_scene.scene', args: {} }] }] }),
+    err => err instanceof SyntaxError && /missing its AST/.test(err.message)
+  )
+  assert.deepStrictEqual(
+    compileScenes({ plans: [{ chain: [Object.create({ op: '_scene.scene', args: { _ast: {} } })] }] }),
+    [],
+    'inherited op is not treated as an active scene step'
+  )
 }
 
 console.log('Scene compiler tests passed')
