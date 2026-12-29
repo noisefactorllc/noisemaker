@@ -703,6 +703,13 @@ declares ``imageTex`` and ``filter/text`` declares ``textTex``):
   canvas of its own, from the step's parameters (``text``, ``font``,
   ``size``, ``color`` and the others), and uploads that canvas to the step's
   ``textTex`` id. The demo viewer does this in ``demo/shaders/lib/demo-ui.js``.
+  ``filter/text`` also declares an optional ``baseTex`` surface parameter
+  (default ``none``). Calling ``text().write(o0)`` starts a chain over a
+  transparent surface: pixels outside the text stay transparent at the default
+  ``matteOpacity: 0``, and raising ``matteOpacity`` fills behind the text with
+  ``matteColor``. Chaining ``.text()`` after another effect binds the incoming
+  image to ``baseTex``, and passing ``baseTex: read(oN)`` selects an explicit
+  background surface.
 
 **External meshes** (``externalMesh: "mesh0"`` to ``"mesh7"``, as
 ``render/meshLoader`` declares):
@@ -784,6 +791,32 @@ Connect effects with ``.``. A chain follows this sequence:
 3. The ``.write(oN)`` call assigns the result to a surface.
 
 The ``render(oN)`` directive displays a surface. Multiple chains can write to different surfaces for composition.
+
+Composition Utilities
+^^^^^^^^^^^^^^^^^^^^^
+
+Built-in composition effects combine surfaces written by separate chains:
+
+- ``filter/crop`` (``crop``) fills the output with a normalized sub-rectangle
+  of its input (``x``, ``y``, ``width``, ``height``; defaults ``0``, ``0``,
+  ``1``, ``1``). Samples outside the input image, or with non-positive
+  ``width`` or ``height``, output transparent black.
+- ``mixer/compose`` (``compose``) composites an overlay surface
+  (``overlayTex``, also accepted via the parameter alias ``tex``; default
+  ``none``) over the incoming image with ``anchor`` (default ``[0.5, 0.5]``),
+  ``offset`` (default ``[0, 0]``), ``scale`` (default ``1``), aspect-preserving
+  ``rotation`` in degrees (default ``0``), ``opacity`` (default ``1``), and
+  ``blend`` (default ``mix``). When ``overlayTex`` is ``none``, or when
+  ``scale`` or ``opacity`` is ``0``, the incoming image passes through
+  unchanged.
+- ``mixer/mux`` (``mux``) is a starter effect that selects among the surface
+  inputs ``slot0Tex``, ``slot1Tex``, ``slot2Tex``, and ``slot3Tex`` (each
+  defaulting to ``none``, which reads as black) using ``index`` (``0`` to
+  ``3``, default ``0``) and ``blend`` (``0`` to ``1``, default ``1``). Setting
+  ``blend: 0`` switches directly between adjacent slots; positive ``blend``
+  sets the crossfade width between them.
+- ``filter/text`` (``text``) works either chained over an incoming image or
+  standalone as a starter with optional ``baseTex`` (see :ref:`host-inputs`).
 
 Effect Directory Structure
 --------------------------
