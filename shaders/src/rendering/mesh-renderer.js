@@ -239,7 +239,7 @@ function serializeMeshParams(value, seen = new WeakSet()) {
   }
 }
 
-function finiteVector(value, length, fallback) {
+export function finiteVector(value, length, fallback) {
   if (!Array.isArray(value) || value.length !== length) return fallback
   for (let i = 0; i < length; i++) {
     if (!Object.hasOwn(value, i) || typeof value[i] !== 'number' || !Number.isFinite(Math.fround(value[i]))) return fallback
@@ -247,7 +247,7 @@ function finiteVector(value, length, fallback) {
   return value
 }
 
-function boundedNumber(value, fallback, min, max) {
+export function boundedNumber(value, fallback, min, max) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
   const bounded = Math.min(max, Math.max(min, value))
   return Number.isFinite(Math.fround(bounded)) ? bounded : fallback

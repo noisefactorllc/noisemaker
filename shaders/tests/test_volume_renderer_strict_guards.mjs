@@ -29,6 +29,27 @@ function stubMeshRenderer(handle = { meshId: 'box_0', vertexCount: 36, texWidth:
     }
 }
 
+test('volume camera and material uniforms stay finite in float32 across reused passes', () => {
+    const vr = new VolumeRenderer(stubMeshRenderer())
+    const node = new VolumeNode({ surface: 'vol0', material: 'stone' })
+    const build = (position, stone) =>
+        vr.buildVolumePasses([node], { stone }, stubCamera({ _position: position }), 64, 64)[0].uniforms
+
+    const valid = build([3, 2, 1], { baseColor: [0, 2, 4], emission: 1e30 })
+    assert.deepEqual([...valid.u_cameraPos], [3, 2, 1])
+    assert.deepEqual([...valid.u_baseColor], [0, 2, 4, 1])
+    assert.equal(valid.u_emissionStrength, 1e30)
+
+    const overflow = build([1e39, 0, 0], {
+        baseColor: [0, -1e39, 2], emission: 1e39, pbr: { metallic: 1e39, roughness: -1e39 },
+    })
+    assert.deepEqual([...overflow.u_cameraPos], [0, 0, 5])
+    assert.deepEqual([...overflow.u_baseColor], [1, 1, 1, 1])
+    assert.equal(overflow.u_emissionStrength, 0)
+    assert.equal(overflow.u_metallic, 1)
+    assert.equal(overflow.u_roughness, 0.045)
+})
+
 test('volume camera matrices must remain finite in float32 uniforms', () => {
     const vr = new VolumeRenderer(stubMeshRenderer())
     const node = new VolumeNode({ surface: 'vol0' })
