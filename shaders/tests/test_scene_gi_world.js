@@ -695,13 +695,18 @@ test('world programs are reused only after acceptance and while the backend hold
     replacement(needed(2))
     replacement(needed(1, false, true), [trace])
     assert.deepEqual(needed(1, true), new Set(['scene_world_join_cube@0']))
-    programs.set(trace, {})
+    const replacementTrace = {}
+    programs.set(trace, replacementTrace)
     assert.deepEqual(needed(), new Set([trace]))
     programs.delete(lighting)
     replacement(needed(), [trace])
     const released = []
-    light.release(id => released.push(id))
-    assert.deepEqual(new Set(released), all)
+    light.release(id => {
+        released.push(id)
+        programs.delete(id)
+    })
+    assert.deepEqual(released.sort(), [...all].filter(id => id !== trace).sort())
+    assert.equal(programs.get(trace), replacementTrace)
     assert.deepEqual(needed(), all)
 })
 
