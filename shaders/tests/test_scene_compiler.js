@@ -131,6 +131,8 @@ function irFor(src) {
 
 // Material blending preserves the authored surface, binder and explicit defaults.
 {
+  registerOp('synth.gradient', { name: 'gradient', args: [] })
+  registerStarterOps(['gradient', 'synth.gradient'])
   const fixture = name => readFileSync(new URL('./fixtures/scene-composition/transparency-' + name + '.dsl', import.meta.url), 'utf8')
   for (const name of ['alpha', 'add']) {
     const compiled = compile(fixture(name))
