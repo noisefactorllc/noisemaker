@@ -5,10 +5,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { runRegression } from '../../scripts/regress.js'
+import { compareSimplexValues, runRegression } from '../../scripts/regress.js'
 import { buildEffectBundle, loadEffectShaders, parseBundleEffectsArgs } from '../../scripts/bundle-effects.js'
 import * as effectStringsMod from '../../shaders/scripts/generate-effect-strings.mjs'
 const { buildCatalog, parseGenerateEffectStringsArgs } = effectStringsMod
+
+test('simplex comparisons retain finite means across intermediate overflow', () => {
+    const expected = { meanAbsDiff: 1e308, count: 2 }
+    assert.deepEqual(compareSimplexValues([1e308, 1e308], [0, 0], 1e308), expected)
+    assert.deepEqual(compareSimplexValues([1e308, 0], [-1e308, 0], 1e308), expected)
+    assert.throws(() => compareSimplexValues([1e308, 1e308], [0, 0], 9e307), /Regression mismatch/)
+    assert.throws(() => compareSimplexValues([1e308], [-1e308], Number.MAX_VALUE), /Regression mismatch/)
+})
 
 test('regress.js runRegression validates spawn, python, shape, numeric params, and tolerance upfront', () => {
     let called = false

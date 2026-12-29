@@ -464,9 +464,9 @@ export function isDirectEntry(argv1 = process.argv[1]) {
 }
 
 function changedPathKeys(relative) {
-  const base = path.posix.basename(relative)
-
-  return [relative, relative.replace(/\.[^.]+$/, ''), base, base.replace(/\.[^.]+$/)]
+  const { base, name, ext } = path.posix.parse(relative)
+  const stem = ext ? relative.slice(0, -ext.length) : relative
+  return [relative, stem, base, name].filter(Boolean)
 }
 
 function entryExercises(entry, keys) {

@@ -368,13 +368,17 @@ export function parseSurfaceCheckArgs(argv = []) {
         }
     }
     if (!out.feature) throw new Error('--feature is required (e.g. --feature fog or --feature all)')
-    if (out.ports !== 'maintained' && !MAINTAINED_PORTS.includes(out.ports)) {
-        throw new Error(`Unknown port selector '${out.ports}' (known: ${MAINTAINED_PORTS.join(', ')}, maintained)`)
-    }
-    if (out.kits !== 'universal' && !UNIVERSAL_KITS.includes(out.kits)) {
-        throw new Error(`Unknown kit selector '${out.kits}' (known: ${UNIVERSAL_KITS.join(', ')}, universal)`)
-    }
+    validateSelectors(out.ports, out.kits)
     return out
+}
+
+function validateSelectors(ports, kits) {
+    if (ports !== 'maintained' && !MAINTAINED_PORTS.includes(ports)) {
+        throw new Error(`Unknown port selector '${ports}' (known: ${MAINTAINED_PORTS.join(', ')}, maintained)`)
+    }
+    if (kits !== 'universal' && !UNIVERSAL_KITS.includes(kits)) {
+        throw new Error(`Unknown kit selector '${kits}' (known: ${UNIVERSAL_KITS.join(', ')}, universal)`)
+    }
 }
 
 export function runSceneCompositionSurfaceCheck(args) {
@@ -395,6 +399,7 @@ export function runSceneCompositionSurfaceCheck(args) {
     }
     const ports = rawPorts ?? 'maintained'
     const kits = rawKits ?? 'universal'
+    validateSelectors(ports, kits)
     const selected = feature === 'all' ? Object.keys(FEATURE_SPECS) : [feature]
 
     const errors = []

@@ -97,6 +97,7 @@ export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
   const jsIsArray = Array.isArray(jsVals)
   const pyIsArray = Array.isArray(pyVals)
   let diff = 0
+  let scale = 1
   for (let i = 0; i < jsVals.length; i++) {
     const jsVal = jsIsArray && !Object.hasOwn(jsVals, i) ? undefined : jsVals[i]
     const pyVal = pyIsArray && !Object.hasOwn(pyVals, i) ? undefined : pyVals[i]
@@ -106,9 +107,16 @@ export function compareSimplexValues(jsVals, pyVals, tolerance = 1e-6) {
     if (typeof pyVal !== 'number' || !Number.isFinite(pyVal)) {
       throw new Error(`Non-finite Python simplex sample at index ${i}: ${formatValue(pyVal)}`)
     }
-    diff += Math.abs(jsVal - pyVal)
+    const next = diff + Math.abs(jsVal / scale - pyVal / scale)
+    if (Number.isFinite(next)) {
+      diff = next
+    } else {
+      // Scale by a power of two to leave room for opposite signs and the whole sum.
+      scale = 2 ** (Math.ceil(Math.log2(jsVals.length)) + 1)
+      diff = diff / scale + Math.abs(jsVal / scale - pyVal / scale)
+    }
   }
-  diff /= jsVals.length
+  diff = (diff / jsVals.length) * scale
   if (!Number.isFinite(diff) || diff > tolerance) {
     throw new Error(`Regression mismatch: mean absolute diff ${diff} exceeds ${tolerance}`)
   }

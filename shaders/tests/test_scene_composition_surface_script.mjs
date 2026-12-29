@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { runSceneCompositionSurfaceCheck } from '../scripts/check-scene-composition-surface.mjs'
 
 const script = fileURLToPath(new URL('../scripts/check-scene-composition-surface.mjs', import.meta.url))
 const features = {
@@ -69,6 +70,12 @@ test('aggregate and individual scene reports agree on modules, fixtures and stab
     assert.deepEqual(bad.map(f => f.fixture), [expected.invalid + '.dsl'])
     assert.match(bad[0].diagnostic, /at line \d+ col \d+/)
     assert.deepEqual(report(name).features, { [name]: entry })
+  }
+})
+
+test('surface checks reject unknown selectors when called directly', () => {
+  for (const key of ['ports', 'kits']) {
+    assert.throws(() => runSceneCompositionSurfaceCheck({ feature: 'echo', [key]: 'unknown' }), /Unknown (port|kit) selector/)
   }
 })
 

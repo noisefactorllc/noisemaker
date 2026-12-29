@@ -10,7 +10,7 @@ const RUNNER_URL = pathToFileURL(path.join(REPO_ROOT, 'scripts/run-js-tests.js')
 test('runner distinguishes empty shards from missing coverage and splits changed lines', async () => {
     const run = changed => spawnSync(process.execPath, [
         '--input-type=module', '-e',
-        `import { runTests } from ${JSON.stringify(RUNNER_URL)}; runTests([{ file: 'test/example.test.js', index: 0 }])`,
+        `import { runTests } from ${JSON.stringify(RUNNER_URL)}; runTests([{ file: 'shaders/tests/test_loop_seam_manifest_guards.mjs', index: 0 }])`,
     ], {
         cwd: REPO_ROOT, encoding: 'utf8', timeout: 10000,
         env: { ...process.env, NM_CHANGED_FILES: changed, NM_SHARD_COUNT: '2', NM_SHARD_INDEX: '1' },
@@ -18,6 +18,12 @@ test('runner distinguishes empty shards from missing coverage and splits changed
     const missing = run('unmapped-asset.bin')
     assert.equal(missing.status, 1)
     assert.match(missing.stderr, /no test module exercises/)
+    const dotfile = run('.unmapped-dotfile')
+    assert.equal(dotfile.status, 1)
+    assert.match(dotfile.stderr, /no test module exercises/)
+    const stem = run('scripts/fixture/parseInteger.mjs')
+    assert.equal(stem.status, 0, stem.stderr)
+    assert.match(stem.stdout, /0 of 1 test modules, shard 1\/2/)
     const empty = run('./scripts/run-js-tests.js')
     assert.equal(empty.status, 0, empty.stderr)
     assert.match(empty.stdout, /0 of 1 test modules, shard 1\/2/)
