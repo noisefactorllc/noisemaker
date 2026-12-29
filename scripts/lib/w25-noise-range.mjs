@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { lex } from '../../shaders/src/lang/lexer.js'
+import { lex, RESERVED_KEYWORDS } from '../../shaders/src/lang/lexer.js'
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const NOISE_RANGE_CASES_RELATIVE = 'shaders/tests/fixtures/w25/noise-range-cases.json'
@@ -525,11 +525,12 @@ export function resolveActiveTolerances(effectId, backendName, options = {}) {
     return { ok: true, tolerances: measuredTolerances, violation: null }
 }
 
-// Matches shaders/src/lang/parser.js namespaceTokenTypes so keyword namespace names
-// such as `render` in `search synth3d, render` or `render.render3d()` are preserved.
+// Derive accepted namespace tokens from lexer RESERVED_KEYWORDS (the single source of
+// truth), excluding statement-only keywords that parser.js rejects as namespaces.
+const NON_NAMESPACE_KEYWORDS = new Set(['LET', 'SEARCH', 'SUBCHAIN'])
 const NAMESPACE_TOKEN_TYPES = new Set([
-    'IDENT', 'RENDER', 'WRITE', 'WRITE3D', 'TRUE', 'FALSE',
-    'IF', 'ELIF', 'ELSE', 'BREAK', 'CONTINUE', 'RETURN',
+    'IDENT',
+    ...Object.values(RESERVED_KEYWORDS).filter((tokenType) => !NON_NAMESPACE_KEYWORDS.has(tokenType)),
 ])
 
 function noiseTemplateCalls(dslTemplate) {

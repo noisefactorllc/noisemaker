@@ -658,4 +658,26 @@ test('collectRequiredCatalogEffects preserves keyword namespace names such as re
     }
     const fromQualified = collectRequiredCatalogEffects(['synth3d/noise3d'], qualifiedDoc)
     assert.ok(fromQualified.includes('render/render3d'), 'qualified render.render3d() must include render/render3d')
+
+    // Statement-only keywords excluded by parser.js (let, search, subchain) and non-namespace tokens must not be treated as namespaces
+    const invalidSearchDoc = {
+        cases: {
+            'synth3d/noise3d': {
+                dslTemplate: 'search synth3d, let, search, subchain, 42\nmigration 12\nnoise3d(volumeSize: x32, seed: {seed}, octaves: {octaves}, ridges: {ridges}).render3d().write(o0)\nrender(o0)',
+            },
+        },
+    }
+    const fromInvalidSearch = collectRequiredCatalogEffects(['synth3d/noise3d'], invalidSearchDoc)
+    assert.ok(!fromInvalidSearch.some((id) => /^(let|search|subchain|42)\//.test(id)), 'excluded keywords and literals must not be collected as namespaces')
+
+    const invalidQualifiedDoc = {
+        cases: {
+            'synth3d/noise3d': {
+                dslTemplate: 'search synth3d\nmigration 12\nnoise3d(volumeSize: x32, seed: {seed}, octaves: {octaves}, ridges: {ridges}).let.render3d().subchain.foo().write(o0)\nrender(o0)',
+            },
+        },
+    }
+    const fromInvalidQualified = collectRequiredCatalogEffects(['synth3d/noise3d'], invalidQualifiedDoc)
+    assert.ok(!fromInvalidQualified.includes('let/render3d'), 'excluded keyword let must not qualify a call')
+    assert.ok(!fromInvalidQualified.includes('subchain/foo'), 'excluded keyword subchain must not qualify a call')
 })
