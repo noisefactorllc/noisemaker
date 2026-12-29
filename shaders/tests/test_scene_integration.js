@@ -1052,6 +1052,35 @@ await test('a new ordered graph replaces both trees together and expires the pre
     canvas.dispose()
 })
 
+await test('a same-backend swap retains the filtered environment across an interrupted sequence and retry', async () => {
+    const { canvas, backend, pipeline, submissions } = await orderedCanvas()
+    const refreshed = []
+    backend.copyTexture = (_, target) => refreshed.push(backend.textures.get(target))
+    backend.generateSceneSpecularMipmaps = () => {}
+    const scenes = canvas.sceneRenderer
+    const source = orderedSource.replace('scene(mesh("plane")', 'scene(environment(o1), mesh("plane")')
+    assert.strictEqual(await canvas._installGraph(source, compileSceneSequenceGraph(source)), pipeline)
+    assert.strictEqual(canvas.sceneRenderer, scenes)
+    await canvas.render(0.25)
+    const filtered = backend.textures.get('scene_environment_filtered')
+    assert.ok(filtered)
+
+    const render = scenes.render
+    scenes.render = async (...args) => {
+        await render(...args)
+        if (args[0] === canvas._sceneSequence.draws[0].tree) pipeline.cancelSceneSplit()
+    }
+    await canvas.render(0.5)
+    assert.strictEqual(submissions.length, 1)
+    scenes.render = render
+    await canvas.render(0.5)
+    assert.strictEqual(submissions.length, 2)
+    assert.strictEqual(backend.textures.get('scene_environment_filtered'), filtered)
+    assert.deepStrictEqual(refreshed, [filtered, filtered])
+    canvas.dispose()
+    assert.ok(!backend.textures.has('scene_environment_filtered'))
+})
+
 await test('a stale ordered graph cannot take ownership of a live sequence', async () => {
     const { canvas, backend, pipeline, sequence, submissions } = await orderedCanvas()
     await canvas.render(0.25)

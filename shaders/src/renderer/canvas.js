@@ -3091,6 +3091,9 @@ export class CanvasRenderer {
                     nextRenderer.resize(this._width, this._height)
                 }
                 if (swap && !swap()) return false
+                // Release the old geometry before installing the new sequence's environment owners.
+                const reuseRenderer = nextRenderer && nextRenderer === oldRenderer
+                if (ordered && reuseRenderer) nextRenderer.releaseGeometry()
                 stagedScene?.install()
                 accepted = true
                 pipeline.isCompiling = true
@@ -3122,8 +3125,8 @@ export class CanvasRenderer {
                     this._sceneImage = undefined
                     this._sceneRenderPending = null
                     this._sceneRenderer = nextRenderer
-                    if (nextRenderer && nextRenderer === oldRenderer) {
-                        nextRenderer.releaseGeometry(nextSceneTree)
+                    if (reuseRenderer) {
+                        if (!ordered) nextRenderer.releaseGeometry(nextSceneTree)
                     } else if (oldRenderer) {
                         try { oldRenderer.dispose?.() } catch (err) {
                             console.warn('Failed to dispose previous scene renderer', err)
