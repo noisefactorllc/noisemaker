@@ -14,14 +14,20 @@ import { resolveStaticFilePath } from '../scene-composition-harness.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const MAX_IMAGE_BYTES = 4096 * 4096 * 4 * Float32Array.BYTES_PER_ELEMENT
+export const IMAGE_CHUNK_BYTES = 2 * 1024 * 1024
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.html': 'text/html' }
 
 /** Runs in the page. */
-function install() {
+function install(chunkBytes) {
     const renderers = new Map()
     async function upload(index, pixels) {
-        const response = await fetch(`/image?${index}`, { method: 'POST', body: pixels })
-        if (!response.ok) throw new Error(`Image ${index} upload failed: HTTP ${response.status}`)
+        const bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength)
+        for (let offset = 0; offset < bytes.length; offset += chunkBytes) {
+            const body = bytes.subarray(offset, offset + chunkBytes)
+            const headers = { 'Content-Range': `bytes ${offset}-${offset + body.length - 1}/${bytes.length}` }
+            const response = await fetch(`/image?${index}`, { method: 'POST', headers, body })
+            if (!response.ok) throw new Error(`Image ${index} upload failed: HTTP ${response.status}`)
+        }
     }
     const half = h => {
         const [sign, exponent, fraction] = [h & 0x8000 ? -1 : 1, (h >> 10) & 31, h & 1023]
@@ -194,43 +200,61 @@ function install() {
     }
 }
 
+/** Reassemble sequential byte ranges directly in the target's backing store. */
+export function createImageUploads(count) {
+    const slots = new Array(count)
+    function receive(request, response) {
+        const fail = status => {
+            if (!response.writableEnded) response.writeHead(status).end()
+        }
+        request.on('error', () => fail(400))
+        const match = /^\/image\?(0|[1-9]\d*)$/.exec(request.url)
+        const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(request.headers['content-range'])
+        if (!match || !range) return fail(400)
+        const index = Number(match[1])
+        const [, start, end, total] = range.map(Number)
+        const length = end - start + 1
+        if (total > MAX_IMAGE_BYTES || length > IMAGE_CHUNK_BYTES) return fail(413)
+        if (index >= count || end >= total || length <= 0 || length !== Number(request.headers['content-length']) ||
+            total % Float32Array.BYTES_PER_ELEMENT || length % Float32Array.BYTES_PER_ELEMENT) return fail(400)
+        const slot = slots[index]
+        if (start !== (slot?.next ?? 0) || (slot && slot.bytes.length !== total)) return fail(400)
+
+        const bytes = slot?.bytes ?? new Uint8Array(total)
+        // Another range cannot start until this one has arrived in full.
+        slots[index] = { bytes, next: -1 }
+        let cursor = start
+        request.on('data', chunk => {
+            if (response.writableEnded) return
+            if (cursor + chunk.length > end + 1) return fail(400)
+            bytes.set(chunk, cursor)
+            cursor += chunk.length
+        })
+        request.on('end', () => {
+            if (response.writableEnded) return
+            if (cursor !== end + 1) return fail(400)
+            slots[index].next = cursor
+            response.end()
+        })
+    }
+    function pixels(index) {
+        const slot = slots[index]
+        if (!slot || slot.next !== slot.bytes.length) throw new Error(`Incomplete image ${index}`)
+        return new Float32Array(slot.bytes.buffer)
+    }
+    return { receive, pixels }
+}
+
 /**
  * Opens the page and calls work with { render, cubemap, textures, page }.
  * @param {(tools: object) => Promise<void>} work
  */
 export async function withScenePage(work) {
-    let images = []
+    let uploads
     const server = http.createServer((request, response) => {
         if (request.method === 'POST') {
-            const match = /^\/image\?(0|[1-9]\d*)$/.exec(request.url)
-            const index = match ? Number(match[1]) : -1
-            request.on('error', () => { if (!response.writableEnded) response.writeHead(400).end() })
-            if (!Number.isSafeInteger(index) || index < 0 || index >= images.length) {
-                response.writeHead(400).end()
-                return
-            }
-            const chunks = []
-            let length = 0
-            request.on('data', chunk => {
-                if (response.writableEnded) return
-                length += chunk.length
-                if (length > MAX_IMAGE_BYTES) {
-                    chunks.length = 0
-                    response.writeHead(413).end()
-                    return
-                }
-                chunks.push(chunk)
-            })
-            request.on('end', () => {
-                if (response.writableEnded) return
-                if (!length || length % Float32Array.BYTES_PER_ELEMENT !== 0) {
-                    response.writeHead(400).end()
-                    return
-                }
-                images[index] = new Float32Array(new Uint8Array(Buffer.concat(chunks, length)).buffer)
-                response.end()
-            })
-            return
+            if (!uploads) return response.writeHead(400).end()
+            return uploads.receive(request, response)
         }
         const file = resolveStaticFilePath(request.url, root)
         if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
@@ -253,20 +277,28 @@ export async function withScenePage(work) {
             if (['error', 'warning'].includes(message.type()) && !text.includes('loseContext: context lost')) problems.push(text)
         })
         await page.goto(`http://127.0.0.1:${server.address().port}/shaders/tests/blank.html`)
-        await page.evaluate(install)
+        await page.evaluate(install, IMAGE_CHUNK_BYTES)
         installed = true
         await work({
             page,
             problems,
             async render(options) {
-                images = new Array(options.targets.length)
-                const sizes = await page.evaluate(options => window.sceneGi.render(options), options)
-                return sizes.map((size, i) => typeof size === 'string' ? size : size && { width: size[0], height: size[1], pixels: images[i] })
+                uploads = createImageUploads(options.targets.length)
+                try {
+                    const sizes = await page.evaluate(options => window.sceneGi.render(options), options)
+                    return sizes.map((size, i) => typeof size === 'string' ? size : size && { width: size[0], height: size[1], pixels: uploads.pixels(i) })
+                } finally {
+                    uploads = null
+                }
             },
             async cubemap(options) {
-                images = new Array(6 * options.targets.length)
-                const count = await page.evaluate(options => window.sceneGi.cubemap(options), options)
-                return Array.from({ length: count / options.targets.length }, (_, face) => options.targets.map((_, i) => images[face * options.targets.length + i]))
+                uploads = createImageUploads(6 * options.targets.length)
+                try {
+                    const count = await page.evaluate(options => window.sceneGi.cubemap(options), options)
+                    return Array.from({ length: count / options.targets.length }, (_, face) => options.targets.map((_, i) => uploads.pixels(face * options.targets.length + i)))
+                } finally {
+                    uploads = null
+                }
             },
             textures: (backend, width, height) => page.evaluate(args => window.sceneGi.textures(...args), [backend, width, height])
         })
