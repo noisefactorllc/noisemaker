@@ -9,6 +9,7 @@
  */
 
 import { mat4 } from './linalg.js'
+import { isVectorLike } from './node.js'
 import { hasBinderSignal } from './signals.js'
 
 const range = (min, max) => Object.freeze({ min, max })
@@ -89,13 +90,7 @@ function ownProp(obj, key) {
 }
 
 function isNumericVectorLike(value) {
-    return Array.isArray(value) || (
-        ArrayBuffer.isView(value) &&
-        !(value instanceof DataView) &&
-        !(value instanceof BigInt64Array) &&
-        !(value instanceof BigUint64Array) &&
-        !value.buffer?.detached
-    )
+    return isVectorLike(value) && (Array.isArray(value) || !value.buffer?.detached)
 }
 
 function assertFiniteScalar(value, scope, field) {

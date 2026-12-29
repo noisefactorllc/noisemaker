@@ -1,4 +1,5 @@
 import { decodeSrgb, encodeSrgb } from '../runtime/display-p3-conversion.js'
+import { isVectorLike } from './node.js'
 
 const unit = v => Math.max(0, Math.min(1, v))
 const turn = h => h - Math.floor(h)
@@ -29,17 +30,9 @@ function rgbHsl([r, g, b]) {
     return [turn(h / 6), d / span, l]
 }
 
-function isNumericTypedArray(value) {
-    return ArrayBuffer.isView(value) &&
-        !(value instanceof DataView) &&
-        !(value instanceof BigInt64Array) &&
-        !(value instanceof BigUint64Array) &&
-        !value.buffer?.detached
-}
-
 function ownChannels(color, maxLen) {
     const isArray = Array.isArray(color)
-    if (!isArray && !isNumericTypedArray(color)) {
+    if (!isArray && (!isVectorLike(color) || color.buffer?.detached)) {
         throw new TypeError('scene colors require an array or numeric typed array')
     }
     const len = maxLen === undefined ? color.length : Math.min(color.length, maxLen)

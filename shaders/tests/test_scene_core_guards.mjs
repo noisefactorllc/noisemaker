@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 import { colorMix, hexRgb } from '../src/scene/colors.js'
@@ -53,6 +54,27 @@ test('binding-specs.js rejects detached typed-array scalars and ignores inherite
     assert.doesNotThrow(() => validateEvaluatedSceneBindings({ fog: Object.create(badFog) }, []))
 
     assert.throws(() => validateEvaluatedSceneBindings({ fog: badFog }, []), RangeError)
+})
+
+test('scene bindings and colors apply the same vector checks across realms', () => {
+    const [data, signed, unsigned, numeric] = runInNewContext(`[
+        new DataView(new ArrayBuffer(12)),
+        new BigInt64Array([1n, 2n, 3n]),
+        new BigUint64Array([1n, 2n, 3n]),
+        new Float32Array([0, 1, 0])
+    ]`)
+    const validate = value => validateEvaluatedSceneBindings(null, [
+        { target: { intensity: value }, channel: 'intensity', scope: 'light_0', field: 'intensity' },
+    ])
+    for (const view of [data, signed, unsigned]) {
+        assert.throws(() => validate(view), RangeError)
+        assert.throws(() => colorMix(view, [0, 0, 0], 0, 'linear'), TypeError)
+        assert.throws(() => colorMix([0, 0, 0], view, 1, 'linear'), TypeError)
+        assert.throws(() => hexRgb(view), TypeError)
+    }
+    assert.doesNotThrow(() => validate(numeric))
+    assert.deepEqual(colorMix(numeric, [0, 0, 0], 0, 'linear'), [0, 1, 0])
+    assert.deepEqual(hexRgb(numeric), [0, 1, 0])
 })
 
 test('colors.js rejects null, inherited array-likes, DataView, BigInt, and detached typed arrays', () => {
