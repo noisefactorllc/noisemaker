@@ -210,12 +210,15 @@ scene(mesh("plane").material(surface(o2, tint: [0, time, 1]))).write(o0)
 read(o1).invert().write(o2)
 scene(mesh("box", pos: [time, 0, 0])).write(o1)
 render(o0)`
-const compiled = compile(sceneSource)
-const invert = compiled.plans[1].chain.find(step => step.op === 'filter.invert')
 const fragment = readFileSync(new URL('../effects/filter/invert/glsl/inv.glsl', import.meta.url), 'utf8')
-const shaderOverrides = { [invert.temp]: { inv: { fragment } } }
+function invertOverrides(compiled) {
+    const invert = compiled.plans.flatMap(plan => plan.chain).find(step => step.op === 'filter.invert')
+    return { [invert.temp]: { inv: { fragment } } }
+}
 
 test('a reversed scene → filter → scene program publishes the filtered write before drawing again', async () => {
+    const compiled = compile(sceneSource)
+    const shaderOverrides = invertOverrides(compiled)
     const { order, diagnostics } = analyzeSceneDependencies(compiled.plans)
     assert.deepEqual(diagnostics, [])
     const graph = expandScenePlans(compiled, order, { shaderOverrides })
@@ -252,6 +255,7 @@ test('a reversed scene → filter → scene program publishes the filtered write
 })
 
 async function preparedCanvas(source = sceneSource) {
+    const shaderOverrides = invertOverrides(compile(source))
     const graph = compileSceneSequenceGraph(source, { shaderOverrides })
     const { pipeline, backend } = await pipelineFor(graph)
     const renderer = new CanvasRenderer({ width: 16, height: 16 })
@@ -294,17 +298,78 @@ test('Canvas draws the staged trees through the filter with one clock tick and o
     assert.equal(renderer._sceneRenderPending, null)
 })
 
+async function preparedSceneRenderer(source) {
+    const canvas = await preparedCanvas(source)
+    const { renderer, pipeline, backend } = canvas
+    const scenes = new SceneRenderer(backend, pipeline)
+    renderer._sceneRenderer = scenes
+    scenes.viewContext = renderer._view
+    await scenes.initialize(16, 16)
+    return canvas
+}
+
+test('every scene order samples the current filtered texture as the material buffers rotate', async () => {
+    const [header, plane, filter, box, output] = sceneSource.split('\n')
+    for (const lines of [
+        [box, filter, plane], [box, plane, filter],
+        [filter, box, plane], [filter, plane, box],
+        [plane, box, filter], [plane, filter, box]
+    ]) {
+        const source = [header, ...lines, output].join('\n')
+        const { pipeline, backend, renderer, prepared } = await preparedSceneRenderer(source)
+        const record = backend.executePass.bind(backend)
+        const flow = []
+        let written, inverted
+        // Pass objects and surface maps are reused. Compare the actual texture
+        // objects at execution, before another pass can replace a binding.
+        backend.executePass = (pass, state) => {
+            if (pass.id === 'scene_gbuf_pass') {
+                if (!written.o1) flow.push('producer')
+                else {
+                    assert.equal(pass.inputs.u_albedoTexture, 'global_o2')
+                    assert.equal(state.surfaces.o2, written.o2, 'material must sample this frame’s filtered write')
+                    flow.push('material')
+                }
+            } else if (pass.effectKey === 'filter.invert') {
+                assert.equal(pass.inputs.inputTex, 'global_o1')
+                assert.equal(state.surfaces.o1, written.o1)
+                inverted = pass.outputs.fragColor
+                assert.ok(inverted)
+                flow.push('invert')
+            } else if (pass.outputs?.color?.startsWith('global_')) {
+                const name = pass.outputs.color.slice('global_'.length)
+                assert.equal(pass.inputs.src, name === 'o2' ? inverted : SCENE_COLOR_TEXTURE)
+                const target = backend.textures.get(state.writeSurfaces[name])
+                assert.ok(target)
+                assert.notEqual(target, backend.textures.get(pipeline.surfaces.get(name).read))
+                written[name] = target
+                flow.push(name)
+            }
+            record(pass, state)
+        }
+        pipeline.sinkManager.submit = id => {
+            assert.equal(backend.textures.get(id), written.o0)
+            flow.push('present')
+        }
+        for (const time of [0.25, 0.5]) {
+            const previous = written
+            written = {}
+            inverted = null
+            flow.length = 0
+            assert.equal(await renderer._renderPreparedScenes(prepared, time * 1000, time), true)
+            assert.deepEqual(flow, ['producer', 'o1', 'invert', 'o2', 'material', 'o0', 'present'], source)
+            if (previous) assert.notEqual(written.o2, previous.o2)
+        }
+    }
+})
+
 test('the scene draws, filter and presentation share one program view in either source order', async () => {
     const [header, plane, filter, box, output] = sceneSource.split('\n')
     for (const reverse of [false, true]) {
         const producer = box.replace('scene(', 'scene(camera(pos: [0, 0, 6 + 4 * time], fov: 45), ')
         const lines = reverse ? [plane, filter, producer] : [producer, filter, plane]
         const source = [header, ...lines, output].join('\n')
-        const { pipeline, backend, renderer, prepared } = await preparedCanvas(source)
-        const scenes = new SceneRenderer(backend, pipeline)
-        renderer._sceneRenderer = scenes
-        scenes.viewContext = renderer._view
-        await scenes.initialize(16, 16)
+        const { pipeline, backend, renderer, prepared } = await preparedSceneRenderer(source)
         if (reverse) renderer._view.hold()
         let latches = 0
         let samples = 0
