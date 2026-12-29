@@ -1971,10 +1971,13 @@ export class CanvasRenderer {
         const renderer = this._sceneRenderer
         const graph = pipeline?.graph
         const draws = graph?.sceneDraws
-        if (!renderer || !draws || !prepared || prepared.graph !== graph || this._sceneRenderPending) return false
+        if (!renderer || !draws || draws.length < 2 || !prepared || prepared.graph !== graph ||
+            this._sceneRenderPending || pipeline.hasSimulation) return false
         const { clock, draws: states, generation } = prepared
+        const view = this._view
         const target = pipeline.backend?.textures?.get(SCENE_COLOR_TEXTURE)
         const current = () => this._isLifecycleCurrent(generation) && !this._isDisposed && !this._isContextLost &&
+            !pipeline.isCompiling && this._view === view && pipeline.viewContext === view && renderer.viewContext === view &&
             this._pipeline === pipeline && pipeline.graph === graph && graph.sceneDraws === draws &&
             this._sceneRenderer === renderer && pipeline.backend?.textures?.get(SCENE_COLOR_TEXTURE) === target
         const matches = (state, draw) => draw && state?.draw === draw && state.ir === draw.ir
@@ -1998,8 +2001,21 @@ export class CanvasRenderer {
 
         // Install the shared guard before the first draw. As in _renderScene,
         // observers of the pending frame must not inherit a rejected promise.
-        const frame = Promise.resolve().then(() => current() &&
-            pipeline.renderSceneSequence(normalizedTime, draws, drawScene, presentationTimestamp))
+        let releaseView = false
+        const frame = Promise.resolve().then(() => {
+            if (!current()) return false
+            // The internal sequence has no compile-time camera preview. Sample
+            // the program at this frame's phase before opening the first split.
+            if (this._programCamera !== graph.camera) this._stageProgramCamera(graph.camera)
+            const refusal = this._preflightCamera(normalizedTime, states[0].bindings)
+            if (refusal) throw refusal
+            if (!view.held) {
+                view.hold()
+                releaseView = true
+            }
+            this._beginSceneFrameView(true)
+            return pipeline.renderSceneSequence(normalizedTime, draws, drawScene, presentationTimestamp)
+        })
         const pending = frame.catch(() => false)
         this._sceneRenderPending = pending
         let presented = false
@@ -2007,12 +2023,29 @@ export class CanvasRenderer {
             presented = await frame
             return presented
         } finally {
-            if (this._sceneRenderPending === pending) this._sceneRenderPending = null
+            if (this._sceneRenderPending === pending) {
+                if (releaseView) view.release()
+                this._sceneRenderPending = null
+            }
             if (!presented) {
                 Object.assign(clock, previousClock)
                 for (const undo of restore) undo()
             }
         }
+    }
+
+    /** @private Stage literal fields for the program's first valid camera sample. */
+    _stageProgramCamera(programCamera) {
+        this._programCamera = programCamera ?? null
+        this._cameraRefusing = false
+        this._cameraLiteralPending = null
+        clearProgramCameraWrites(this._camera)
+        if (!programCamera) return
+        const literal = {}
+        for (const [name, value] of Object.entries(programCamera.fields)) {
+            if (!programCamera.bound.includes(name)) literal[name] = value
+        }
+        this._cameraLiteralPending = literal
     }
 
     /**
@@ -2026,16 +2059,8 @@ export class CanvasRenderer {
      * @param {{fields: object, bound: string[]}|null|undefined} programCamera
      */
     _commitProgramCamera(programCamera, bindings = this._sceneBindings) {
-        this._programCamera = programCamera ?? null
-        this._cameraRefusing = false
-        this._cameraLiteralPending = null
-        clearProgramCameraWrites(this._camera)
+        this._stageProgramCamera(programCamera)
         if (!programCamera) return
-        const literal = {}
-        for (const [name, value] of Object.entries(programCamera.fields)) {
-            if (!programCamera.bound.includes(name)) literal[name] = value
-        }
-        this._cameraLiteralPending = literal
         // The new scene is still staged. Preview its camera with its own
         // history, without consuming a step before the first rendered frame.
         const restore = bindings?.signalClock?.keep()

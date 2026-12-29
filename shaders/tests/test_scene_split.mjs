@@ -26,6 +26,7 @@ import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { SCENE_COLOR_TEXTURE } from '../src/rendering/scene-compiler.js'
+import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 
 class RecordingBackend extends Backend {
     constructor() {
@@ -43,6 +44,14 @@ class RecordingBackend extends Backend {
     }
     destroyTexture(id) { this.textures.delete(id) }
     async buildProgram() { return {} }
+    async compileProgram() {}
+    uploadMeshData(meshId) {
+        for (const suffix of ['positions', 'normals', 'uvs']) {
+            const id = `global_${meshId}_${suffix}`
+            this.textures.set(id, { id })
+        }
+        return { success: true }
+    }
     executePass(pass, state) {
         if (pass.id === this.failPass) throw new Error(`pass ${pass.id} failed`)
         const inputs = {}
@@ -242,17 +251,24 @@ test('a reversed scene → filter → scene program publishes the filtered write
     assert.equal(pipeline._sceneSplit, null)
 })
 
-test('Canvas draws the staged trees through the filter with one clock tick and one presentation', async () => {
-    const graph = compileSceneSequenceGraph(sceneSource, { shaderOverrides })
+async function preparedCanvas(source = sceneSource) {
+    const graph = compileSceneSequenceGraph(source, { shaderOverrides })
     const { pipeline, backend } = await pipelineFor(graph)
     const renderer = new CanvasRenderer({ width: 16, height: 16 })
     renderer._pipeline = pipeline
+    pipeline.viewContext = renderer._view
     const prepared = await renderer._prepareSceneState(graph)
+    return { graph, pipeline, backend, renderer, prepared }
+}
+
+test('Canvas draws the staged trees through the filter with one clock tick and one presentation', async () => {
+    const { graph, pipeline, backend, renderer, prepared } = await preparedCanvas()
     const [box, plane] = prepared.draws
     const presented = []
     pipeline.sinkManager.submit = (id, stamp) => presented.push([id, stamp])
     const seen = []
     renderer._sceneRenderer = {
+        viewContext: renderer._view,
         async render(tree, clock, target) {
             assert.equal(tree, prepared.draws[seen.length].tree)
             assert.equal(clock, prepared.clock)
@@ -278,19 +294,83 @@ test('Canvas draws the staged trees through the filter with one clock tick and o
     assert.equal(renderer._sceneRenderPending, null)
 })
 
+test('the scene draws, filter and presentation share one program view in either source order', async () => {
+    const [header, plane, filter, box, output] = sceneSource.split('\n')
+    for (const reverse of [false, true]) {
+        const producer = box.replace('scene(', 'scene(camera(pos: [0, 0, 6 + 4 * time], fov: 45), ')
+        const lines = reverse ? [plane, filter, producer] : [producer, filter, plane]
+        const source = [header, ...lines, output].join('\n')
+        const { pipeline, backend, renderer, prepared } = await preparedCanvas(source)
+        const scenes = new SceneRenderer(backend, pipeline)
+        renderer._sceneRenderer = scenes
+        scenes.viewContext = renderer._view
+        await scenes.initialize(16, 16)
+        if (reverse) renderer._view.hold()
+        let latches = 0
+        let samples = 0
+        const latch = renderer._view.latch.bind(renderer._view)
+        renderer._view.latch = (...args) => { latches++; return latch(...args) }
+        const preflight = renderer._preflightCamera.bind(renderer)
+        renderer._preflightCamera = (...args) => { samples++; return preflight(...args) }
+        const views = []
+        const record = backend.executePass.bind(backend)
+        backend.executePass = (pass, state) => {
+            if (pass.id === 'scene_gbuf_pass') {
+                views.push(['draw', -pass.uniforms.u_viewMatrix[14], pass.uniforms.u_projectionMatrix[5]])
+            } else if (pass.effectKey === 'filter.invert' || pass.outputs?.color === 'global_o0') {
+                const globals = state.globalUniforms
+                views.push([pass.effectKey === 'filter.invert' ? 'filter' : 'output',
+                    globals.viewPosition[2], globals.projectionMatrix[5]])
+            }
+            record(pass, state)
+        }
+        for (const time of [0.25, 0.5]) {
+            views.length = 0
+            assert.equal(await renderer._renderPreparedScenes(prepared, time * 1000, time), true)
+            assert.equal(latches, pipeline.frameIndex)
+            assert.equal(samples, pipeline.frameIndex)
+            assert.equal(renderer._view.held, reverse)
+            assert.deepEqual(views.map(v => v[0]), ['draw', 'filter', 'draw', 'output'])
+            for (const [, z, scale] of views) {
+                assert.equal(z, 6 + 4 * time)
+                assert.ok(Math.abs(scale - 1 / Math.tan(Math.PI / 8)) < 1e-6)
+            }
+        }
+    }
+})
+
+test('a refused program camera leaves the prepared sequence unopened', async () => {
+    const source = sceneSource.replace('scene(mesh("box"', 'scene(camera(fov: 50 + 300 * time), mesh("box"')
+    const { pipeline, backend, renderer, prepared } = await preparedCanvas(source)
+    renderer._sceneRenderer = { viewContext: renderer._view, render: () => assert.fail('unexpected draw') }
+    renderer._view.latch = () => assert.fail('unexpected latch')
+    const frame = () => renderer._renderPreparedScenes(prepared, 500, 0.5)
+    const initial = backend.log.length
+    const split = pipeline._sceneSplit
+    const fov = renderer.camera.fov
+    renderer._sceneRenderer.viewContext = null
+    assert.equal(await frame(), false)
+    renderer._sceneRenderer.viewContext = renderer._view
+    await assert.rejects(frame(), { code: 'ERR_CAMERA_REFUSED' })
+    assert.equal(backend.log.length, initial)
+    assert.equal(prepared.clock.frame, 0)
+    assert.equal(renderer.camera.fov, fov)
+    assert.equal(renderer._view.held, false)
+    assert.equal(renderer._sceneRenderPending, null)
+    assert.equal(pipeline._sceneSplit, split)
+})
+
 test('a rejected Canvas sequence cannot draw stale trees or leave a partial frame', async () => {
-    const graph = compileSceneSequenceGraph(sceneSource, { shaderOverrides })
-    const { pipeline, backend } = await pipelineFor(graph)
-    const renderer = new CanvasRenderer({ width: 16, height: 16 })
-    renderer._pipeline = pipeline
-    const prepared = await renderer._prepareSceneState(graph)
+    const { pipeline, backend, renderer, prepared } = await preparedCanvas()
     const start = bindings(pipeline)
     let calls = 0
     let failure
     pipeline.sinkManager.submit = () => assert.fail('unexpected presentation')
     renderer._sceneRenderer = {
+        viewContext: renderer._view,
         async render(tree) {
             calls++
+            if (failure === 'cancel') return pipeline.cancelSceneSplit()
             if (tree !== prepared.draws[1].tree) return
             if (failure === 'draw') throw new Error('second scene failed')
             renderer._advanceLifecycle()
@@ -300,7 +380,7 @@ test('a rejected Canvas sequence cannot draw stale trees or leave a partial fram
     assert.equal(await frame({ ...prepared, draws: [...prepared.draws].reverse() }), false)
     assert.equal(calls, 0)
     const initial = prepared.draws[0].tree.getMeshNodes()[0].position[0]
-    for (const reason of ['draw', 'lifecycle']) {
+    for (const reason of ['draw', 'cancel', 'lifecycle']) {
         failure = reason
         const running = frame(prepared)
         assert.equal(await frame(prepared), false, 'no overlapping writes to the shared target')
@@ -308,6 +388,7 @@ test('a rejected Canvas sequence cannot draw stale trees or leave a partial fram
         else assert.equal(await running, false)
         assert.equal(prepared.clock.frame, 0)
         assert.equal(prepared.draws[0].tree.getMeshNodes()[0].position[0], initial)
+        assert.equal(renderer._view.held, false)
         assert.equal(renderer._sceneRenderPending, null)
         assert.equal(pipeline._sceneSplit, null)
         assert.equal(pipeline.frameIndex, 0)
@@ -315,7 +396,7 @@ test('a rejected Canvas sequence cannot draw stale trees or leave a partial fram
         assert.deepEqual(bindings(pipeline), start)
     }
     assert.equal(await frame(prepared), false, 'a prior lifecycle cannot be drawn again')
-    assert.equal(calls, 4)
+    assert.equal(calls, 5)
 })
 
 function sequenceGraph() {
