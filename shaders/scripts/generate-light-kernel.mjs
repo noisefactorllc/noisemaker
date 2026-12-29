@@ -34,7 +34,7 @@ const MODULES = Object.freeze([
 /** The shader text without comment lines, blank lines and indentation. */
 export function stripShaderComments(text, name) {
     if (typeof text !== 'string') throw new TypeError('Shader text must be a string')
-    const lines = text.split('\n').map(line => line.trim()).filter(line => line !== '' && !line.startsWith('//'))
+    const lines = text.split(/\r\n?|\n/).map(line => line.trim()).filter(line => line !== '' && !line.startsWith('//'))
     const body = `${lines.join('\n')}\n`
     if (/\/\/|\/\*|`|\\|\$\{/.test(body)) {
         throw new Error(`shaders/shared/${name} must hold only full-line comments, and no backtick, backslash or \${`)

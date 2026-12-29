@@ -287,6 +287,11 @@ export function generateFrom(texts, prose, features = FEATURES) {
     if (!texts || typeof texts === 'string' || typeof texts[Symbol.iterator] !== 'function') {
         throw new TypeError('generateFrom requires an iterable of [file, text] entries')
     }
+    if (Array.isArray(texts)) {
+        for (let i = 0; i < texts.length; i++) {
+            if (!Object.hasOwn(texts, i)) throw new TypeError('generateFrom requires a dense array of [file, text] entries')
+        }
+    }
     const files = new Map()
     for (const item of texts) {
         if (!Array.isArray(item) || item.length < 2 || !Object.hasOwn(item, 0) || !Object.hasOwn(item, 1) || typeof item[0] !== 'string' || typeof item[1] !== 'string') {

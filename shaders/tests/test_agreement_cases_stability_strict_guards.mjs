@@ -68,6 +68,15 @@ test('agreement-cases.mjs compareFrames rejects NaN/non-finite channels, non-saf
     )
 })
 
+test('stability docs reject inherited entries in sparse arrays and accept iterables', () => {
+    const entries = [['one.rst', 'line']]
+    const sparse = Object.setPrototypeOf(Array(1), entries)
+    assert.throws(() => generateFrom(sparse, {}, {}), TypeError)
+    for (const input of [entries, new Map(entries), entries.values()]) {
+        assert.equal(generateFrom(input, {}, {}).get('one.rst'), 'line')
+    }
+})
+
 test('generate-stability-docs.mjs rejects array features/prose and malformed feature prose entries or text tuples', () => {
     assert.throws(() => featureEntry('doc.rst', 'scene.fog', []), TypeError)
     assert.throws(() => featureEntry('doc.rst', 'scene.fog', { 'scene.fog': [] }), TypeError)

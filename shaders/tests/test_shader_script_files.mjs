@@ -91,6 +91,13 @@ test('kernel creation handles new folders, CRLF, and directory targets', t => {
     assert.throws(() => stripShaderComments(null, 'shader'), /string/)
 })
 
+test('shader comments stop at each supported line ending', () => {
+    for (const ending of ['\r', '\r\n', '\n']) {
+        const source = ['// header', '  float gain;', ''].join(ending)
+        assert.equal(stripShaderComments(source, 'gi.glsl'), 'float gain;\n')
+    }
+})
+
 test('a failed kernel replacement leaves the original and no staging file', t => {
     const dir = fixture(t)
     kernelSources(dir)
