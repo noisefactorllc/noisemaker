@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile, unparse } from '../src/lang/index.js'
+import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
+import { compileGraph, compileSceneSequenceGraph } from '../src/runtime/compiler.js'
 import { withOpsMap } from '../src/lang/ops.js'
 import { analyzeSceneDependencies } from '../src/lang/validator.js'
 
@@ -117,4 +119,73 @@ test('ordinary and single-scene programs retain source order, S015 and simulatio
     }
     assert.deepEqual(late.diagnostics.map(d => [d.code, d.identifier]), [['S015', 'o2']])
     assert.deepEqual(state.diagnostics, [])
+})
+
+test('previous() survives save and reopen at one read without hiding a current read of the same output', () => {
+    const writer = 'scene(mesh("box")).write(o2)'
+    for (const priorMaterial of [true, false]) {
+        const env = priorMaterial ? 'o2' : 'previous(o2)'
+        const tex = priorMaterial ? 'previous(o2)' : 'o2'
+        const mixed = `scene(environment(${env}), mesh("plane").material(surface(${tex}))).write(o0)`
+        const result = program(mixed, writer)
+        const saved = unparse(result)
+        assert.ok(saved.includes('previous(o2)'))
+        const reopened = compile(saved)
+        assert.equal(unparse(reopened), saved)
+        for (const compiled of [result, reopened]) {
+            const { order, diagnostics } = analyzeSceneDependencies(compiled.plans)
+            assert.deepEqual(diagnostics, [])
+            assert.deepEqual(order, [1, 0])
+            const [, { ir }] = compileScenes(compiled, { order })
+            assert.equal(ir.environment.surface, 'o2')
+            assert.equal(ir.materials.mat_0.albedoSurface, 'o2')
+            assert.equal(ir.materials.mat_0.previousFrame, priorMaterial ? true : undefined)
+            assert.equal(ir.environment.previousFrame, priorMaterial ? undefined : true)
+        }
+    }
+})
+
+test('only a marked read breaks its own cycle, and current-only execution refuses history', () => {
+    const prior = 'scene(environment(previous(o2))).write(o2)'
+    const marked = program(producer, prior)
+    assert.deepEqual(analyzeSceneDependencies(marked.plans), { order: [0, 1], diagnostics: [] })
+    assert.equal(compileScenes(marked)[1].ir.environment.previousFrame, true)
+    const alsoCurrent = 'scene(environment(previous(o2)), mesh("box").material(surface(o2))).write(o2)'
+    const { diagnostics: [cycle] } = analyzeSceneDependencies(program(producer, alsoCurrent).plans)
+    assert.equal(cycle.code, 'S005')
+    assert.equal(cycle.identifier, 'o2')
+    assert.deepEqual(cycle.location, { line: 3, column: alsoCurrent.indexOf('surface(') + 1 })
+    for (const read of [prior, consumer.replace('o2', 'previous(o2)')]) {
+        const source = ['search synth', producer, read, 'render(o0)'].join('\n')
+        assert.throws(() => compileSceneSequenceGraph(source), /previous\(\).*history/)
+        assert.throws(() => compileGraph(source), /Only one scene/)
+        assert.throws(() => compileScenes(program(read)), /previous\(\).*multiple/)
+        assert.throws(() => compileScene(program(read)), /previous\(\).*multiple/)
+    }
+})
+
+test('material history belongs to a single read and needs another active scene', () => {
+    const pair = 'scene(mesh("box").material(surface(previous(o7))), mesh("plane").material(surface(o7))).write(o0)'
+    const result = program(pair, 'scene(mesh("box")).write(o7)')
+    const reopened = compile(unparse(result))
+    const { order } = analyzeSceneDependencies(reopened.plans)
+    assert.deepEqual(order, [1, 0])
+    const [, { ir }] = compileScenes(reopened, { order })
+    const materials = ir.nodes.map(node => ir.materials[node.material])
+    assert.deepEqual(materials.map(m => [m.albedoSurface, m.previousFrame]), [['o7', true], ['o7', undefined]])
+    reopened.plans[1].chain[0].args._skip = true
+    assert.throws(() => compileScenes(reopened), /previous\(\).*multiple/)
+})
+
+test('previous() requires one output reference at the marked site', () => {
+    for (const args of ['', 's0', 'vol0', 'previous(o2)', 'o2, o3', 'o2, tint: 0']) {
+        for (const read of ['environment', 'surface']) {
+            const wrapped = `previous(${args})`
+            const line = read === 'environment' ? `scene(environment(${wrapped})).write(o0)` : consumer.replace('o2', wrapped)
+            const compiled = program(producer, line)
+            assert.throws(() => compileScenes(compiled), error =>
+                error instanceof SyntaxError && error.message.includes('previous()') &&
+                error.message.includes('at line 3 col ' + (line.indexOf('previous(') + 1)))
+        }
+    }
 })

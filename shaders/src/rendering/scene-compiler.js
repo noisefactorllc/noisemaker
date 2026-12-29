@@ -1138,15 +1138,29 @@ function buildGi(call) {
     }
 }
 
-function buildEnvironment(call) {
+function surfaceInput(call, field) {
     const arg = call.args?.[0]
-    if (!arg || arg.type !== 'OutputRef') {
-        throw sceneError('environment() expects a surface reference (o0..o7)', located(arg, call))
+    const previous = arg?.type === 'Call' && arg.name === 'previous'
+    const ref = previous ? arg.args?.[0] : arg
+    if (previous) {
+        if (!activeEvalContext?.multiple) {
+            throw sceneError('previous() requires multiple active scenes', arg)
+        }
+        if (ref?.type !== 'OutputRef' || arg.args.length !== 1 || Object.keys(arg.kwargs ?? {}).length) {
+            throw sceneError('previous() expects one output reference (o0..o7)', arg)
+        }
+    } else if (ref?.type !== 'OutputRef') {
+        throw sceneError(`${call.name}() expects a surface reference (o0..o7)`, located(arg, call))
     }
     assertOnePositional(call, 'the surface reference')
+    return previous ? { [field]: ref.name, previousFrame: true } : { [field]: ref.name }
+}
+
+function buildEnvironment(call) {
+    const input = surfaceInput(call, 'surface')
     assertKnownKeywords(call, ENVIRONMENT_KEYS)
     return {
-        surface: arg.name,
+        ...input,
         intensity: bindableScalarKw(call, 'intensity', 1, { min: 0, rangeLabel: 'non-negative' })
     }
 }
@@ -1239,12 +1253,7 @@ function resolveMaterialSpec(materialCall) {
                 })
             } else {
                 assertKnownKeywords(link, new Set(['tint', 'uvScale', 'uvOffset']))
-                const arg = link.args?.[0]
-                if (!arg || arg.type !== 'OutputRef') {
-                    throw sceneError('surface() expects a surface reference (o0..o7)', located(arg, link))
-                }
-                assertOnePositional(link, 'the surface reference')
-                material.albedoSurface = arg.name
+                Object.assign(material, surfaceInput(link, 'albedoSurface'))
                 material.baseColor = bindableVectorKw(link, 'tint', material.baseColor, 3, {
                     nonNegative: true
                 })
@@ -2005,7 +2014,7 @@ function resolveDiagnosticsSink(compilationResult, options) {
     return Array.isArray(resultDiagnostics) ? resultDiagnostics : null
 }
 
-function compileSceneStepCore(step, compilationResult, partsMap) {
+function compileSceneStepCore(step, compilationResult, partsMap, multiple = false) {
     if (!isPlainRecord(step) || !Object.hasOwn(step, 'op') || step.op !== '_scene.scene') {
         throw sceneError('scene() step is missing its AST', null)
     }
@@ -2036,6 +2045,7 @@ function compileSceneStepCore(step, compilationResult, partsMap) {
     checkLiteralLimit(sceneAst)
 
     const evalCtx = {
+        multiple,
         scatterOrdinal: 0,
         programSeed: ownProperty(compilationResult, 'seed') ?? 0,
         declaredBinders: collectDeclaredBinders(sceneAst),
@@ -2282,7 +2292,7 @@ export function compileScenes(compilationResult, options = {}) {
     const compiled = []
     for (let sceneIndex = 0; sceneIndex < stepEntries.length; sceneIndex++) {
         const { step, planIndex } = stepEntries[sceneIndex]
-        const { ir, diagnostics: sceneDiagnostics } = compileSceneStepCore(step, compilationResult, partsMap)
+        const { ir, diagnostics: sceneDiagnostics } = compileSceneStepCore(step, compilationResult, partsMap, stepEntries.length > 1)
         compiled.push({ step, planIndex, sceneIndex, ir, diagnostics: sceneDiagnostics })
     }
 
