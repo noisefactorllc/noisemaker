@@ -109,8 +109,8 @@ export class WorldGrid {
    * @returns {boolean} Whether the grid has changed
    */
   fit(bodies) {
-    const { first, many } = this
-    const before = [this.step, ...first, ...many]
+    const first = [0, 0, 0]
+    const many = [0, 0, 0]
     this._setAside(bodies)
     const [low, high] = [this._low, this._high]
     if (!(low[0] <= high[0])) {
@@ -129,19 +129,33 @@ export class WorldGrid {
     }
     // A cell stays large enough for 32-bit places.
     let size = Math.ceil(Math.log2(Math.max(largest / MAX_PROBES, farthest * 2 ** -16, 1e-6)) * SIZES)
-    while (this._cells(2 ** (size / SIZES)) > MAX_PROBES) size++
-    const step = this.step = 2 ** (size / SIZES)
-    for (let k = 0; k < 3; k++) first[k] = (Math.floor(low[k] / step) + 0.5) * step
+    while (this._cells(2 ** (size / SIZES), many) > MAX_PROBES) size++
+    const step = 2 ** (size / SIZES)
+    for (let k = 0; k < 3; k++) {
+      first[k] = (Math.floor(low[k] / step) + 0.5) * step
+      // worldPlace adds a float32 offset to the first probe. Even a point
+      // scene needs room for the next probe along each axis.
+      const offset = Math.fround((many[k] - 1) * Math.fround(step))
+      if (!Number.isFinite(Math.fround(Math.fround(first[k]) + offset))) {
+        throw new RangeError('World grid probes must fit finite 32-bit coordinates')
+      }
+    }
+    const changed = step !== this.step || first.some((value, k) => value !== this.first[k] || many[k] !== this.many[k])
+    this.step = step
+    for (let k = 0; k < 3; k++) {
+      this.first[k] = first[k]
+      this.many[k] = many[k]
+    }
     this.tilesAcross = Math.ceil(Math.sqrt(this.count))
-    return before.some((value, i) => value !== [this.step, ...first, ...many][i])
+    return changed
   }
 
   /** Cells with this side over the box, at least two along each axis. */
-  _cells(step) {
+  _cells(step, many) {
     let product = 1
     for (let k = 0; k < 3; k++) {
-      this.many[k] = Math.max(2, Math.floor(this._high[k] / step) - Math.floor(this._low[k] / step) + 1)
-      product *= this.many[k]
+      many[k] = Math.max(2, Math.floor(this._high[k] / step) - Math.floor(this._low[k] / step) + 1)
+      product *= many[k]
     }
     return product
   }

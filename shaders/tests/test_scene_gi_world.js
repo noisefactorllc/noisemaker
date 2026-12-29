@@ -424,6 +424,21 @@ test('the grid rejects overflow without corrupting a previous fit', () => {
     }
 })
 
+test('finite scene bounds cannot place a probe or its offset outside float32', () => {
+    const grid = gridOf(sceneAt(program(mesh('sphere'))))
+    const previous = told(grid)
+    const limit = (2 - 2 ** -23) * 2 ** 127
+    // The adjacent probe can overflow near the positive limit. A grid spanning
+    // both signs can instead overflow the offset added to the first probe.
+    for (const low of [limit, -limit]) {
+        const boxes = new Float64Array([0, 0, low, 1, 1, limit])
+        assert.throws(() => grid.fit({ count: 1, boxes, flats: [0] }), /finite 32-bit/)
+        assert.equal(told(grid), previous)
+    }
+    grid.fit({ count: 1, boxes: [0, 0, 0, 1, 1, limit], flats: [0] })
+    assert.ok(Number.isFinite(Math.fround(grid.first[2] + (grid.many[2] - 1) * grid.step)))
+})
+
 test('the grid keeps to its limits and stands on whole multiples of its cell', () => {
     const things = [mesh('box', 'size: [1, 2, 1], pos: [1, 1, 0]'), mesh('sphere', 'radius: 0.5, pos: [-2, 0.5, 1]')]
     const scenes = {
