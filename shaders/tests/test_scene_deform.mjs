@@ -111,6 +111,21 @@ test('noise uses the signal lattice and height maps sample rest-space XZ', () =>
   near(height.normal, unit([-2, 1, -4]))
 })
 
+test('deformation ignores vector components on the array prototype', () => {
+  const sparse = Object.setPrototypeOf(Array(3), x)
+  assert.throws(() => deformVertex('twist', sparse, up), RangeError)
+  near(deformVertex('twist', point, sparse).normal, up)
+  near(deformVertex('taper', [2, -1, 3], [1, 0, 0, NaN], { strength: 1 }).normal, x)
+})
+
+test('deformation reads only own options for vertex transforms and code generation', () => {
+  const inherited = Object.create({ instanced: true, seed: -1, shadows: true, topDown: true, strength: 1 })
+  for (const lang of ['glsl', 'wgsl']) {
+    assert.equal(buildDeformVertexShader(lang, 'noise', inherited), buildDeformVertexShader(lang, 'noise'))
+  }
+  near(deformVertex('noise', point, up, inherited).position, point)
+})
+
 test('singular transforms retain a unit fallback and invalid modes fail explicitly', () => {
   const zero = [0, 0, 0]
   near(deformVertex('taper', [2, -1, 3], x, { strength: 1 }).normal, x)

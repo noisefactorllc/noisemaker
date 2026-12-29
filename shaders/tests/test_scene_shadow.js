@@ -9,7 +9,7 @@ import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
 import { CasterBoxes, SHADOW_MAP_SIZE, ShadowView } from '../src/rendering/shadow-fit.js'
 import { ShadowRenderer } from '../src/rendering/shadow-renderer.js'
-import { shadowDepthShader } from '../src/rendering/shadow-shaders.js'
+import { shadowDepthShader, shadowReadingWGSL } from '../src/rendering/shadow-shaders.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from '../src/rendering/volume-shaders.js'
 import { computeProgramOverlap } from '../src/runtime/tiling.js'
 import { MAX_SHADOWED_LIGHTS } from '../src/scene/light.js'
@@ -403,6 +403,14 @@ test('the programs of a G-buffer read the maps only for a scene with a shadowed 
             assert.equal(new Set(numbers).size, numbers.length, numbers.join())
         }
     }
+})
+
+test('shadow samplers require a consecutive range of binding numbers', () => {
+    for (const first of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER, 0xfffffffe]) {
+        assert.throws(() => shadowReadingWGSL(first), RangeError)
+    }
+    const ids = [...shadowReadingWGSL(0).matchAll(/@binding\((\d+)\)/g)].map(m => Number(m[1]))
+    assert.deepEqual(ids, [0, 1, 2])
 })
 
 test('the number beside a depth holds the share of as many lights as can cast shadows', () => {

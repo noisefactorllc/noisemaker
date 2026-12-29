@@ -1,4 +1,5 @@
 import { GBufferConfig } from './gbuffer.js'
+import { hasOwnVec3Elements, ownOption } from '../scene/node.js'
 import { latticeOffset, snoise } from '../scene/signal-noise.js'
 import { SIGNAL_GLSL, SIGNAL_WGSL } from '../scene/signal-shaders.js'
 
@@ -32,14 +33,16 @@ function unit(v, fallback) {
 // curves the Y axis toward +X. Height fields project the rest XZ plane
 // into normalized texture coordinates, with the origin at the center.
 export function deformVertex(mode, position, normal, options = {}) {
-  const { seed = 0, heightMap } = options
+  const seed = ownOption(options, 'seed', 0)
+  const heightMap = ownOption(options, 'heightMap')
   validate(mode, seed)
-  const p = Array.from(position, f)
-  if (p.length !== 3 || !p.every(Number.isFinite)) throw new RangeError('Expected finite float32 XYZ coordinates')
-  const n = unit(Array.from(normal, f), Y)
-  const k = f(options.strength ?? 0)
-  const frequency = f(options.frequency ?? 1)
-  const phase = f(options.phase ?? 0)
+  if (!hasOwnVec3Elements(position) || position.length !== 3) throw new RangeError('Expected XYZ coordinates')
+  const p = [f(position[0]), f(position[1]), f(position[2])]
+  if (!p.every(Number.isFinite)) throw new RangeError('Expected finite float32 XYZ coordinates')
+  const n = hasOwnVec3Elements(normal) ? unit([f(normal[0]), f(normal[1]), f(normal[2])], Y) : Y
+  const k = f(ownOption(options, 'strength') ?? 0)
+  const frequency = f(ownOption(options, 'frequency') ?? 1)
+  const phase = f(ownOption(options, 'phase') ?? 0)
   const [x, y, z] = p
   let q = p, dx = X, dy = Y, dz = Z
 
@@ -210,7 +213,11 @@ export function deformVertexStage(lang, deform, instanced, shadows = false, topD
 
 // Inject before the canonical model and normal transforms. Keep the vertex
 // inputs, instance packing, varyings and backend clip-space rules unchanged.
-export function buildDeformVertexShader(language, mode, { instanced = false, seed = 0, shadows = false, topDown = false } = {}) {
+export function buildDeformVertexShader(language, mode, options = {}) {
+  const instanced = ownOption(options, 'instanced', false)
+  const seed = ownOption(options, 'seed', 0)
+  const shadows = ownOption(options, 'shadows', false)
+  const topDown = ownOption(options, 'topDown', false)
   validate(mode, seed)
   if (language !== 'glsl' && language !== 'wgsl') throw new RangeError('Unknown shader language')
   const wgsl = language === 'wgsl'

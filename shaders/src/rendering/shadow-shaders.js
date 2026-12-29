@@ -260,6 +260,9 @@ float shadowShares(vec3 place, vec3 normal, vec3 facet) {
 
 /** @param {number} binding - The first of three free binding numbers of the program */
 export function shadowReadingWGSL(binding) {
+  if (!Number.isInteger(binding) || binding < 0 || binding + 2 > 0xffffffff) {
+    throw new RangeError('Expected a range of three uint32 shadow bindings')
+  }
   return `
 struct ShadowUniforms {
   // Two maps. The rows take a place to the map, from a point near its middle: two sides

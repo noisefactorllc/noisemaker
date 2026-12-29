@@ -1,6 +1,7 @@
 // Forward draws use the same transforms, vertex textures and instance records
 // as the opaque pass. These vertex sources are independent of target size.
 import { GBufferConfig } from './gbuffer.js'
+import { ownOption } from '../scene/node.js'
 import { SCENE_SURFACE_GLSL, SCENE_SURFACE_WGSL } from './post-shaders.js'
 
 const geometry = new GBufferConfig(1, 1)
@@ -141,7 +142,11 @@ fn fs_main(input: FragmentInput, @builtin(position) fragCoord: vec4f) -> @locati
 
 // Main view only, after reflections and before the output transform. Bind
 // scene_gbuf_depth as u_depth and load the existing lit or reflected color.
-export function buildForwardMeshShaders({ instanced = false, hasSurface = false, hasFog = false, blendMode = 'alpha' } = {}) {
+export function buildForwardMeshShaders(options = {}) {
+  const instanced = ownOption(options, 'instanced', false)
+  const hasSurface = ownOption(options, 'hasSurface', false)
+  const hasFog = ownOption(options, 'hasFog', false)
+  const blendMode = ownOption(options, 'blendMode', 'alpha')
   const blend = forwardBlendState(blendMode)
   const alpha = blendMode === 'alpha' ? 'opacity' : '0.0'
   const fields = materialFields(instanced, hasSurface, hasFog)

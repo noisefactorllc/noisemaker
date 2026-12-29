@@ -8,6 +8,14 @@ const backend = Object.create(WebGPUBackend.prototype)
 const gbuffer = new GBufferConfig(64, 64)
 const flags = [false, true]
 
+test('forward shader options ignore inherited material bindings and blending', () => {
+    const inherited = Object.create({ instanced: true, hasSurface: true, hasFog: true, blendMode: 'add' })
+    const defaults = buildForwardMeshShaders()
+    assert.deepEqual(buildForwardMeshShaders(inherited), defaults)
+    assert.deepEqual(buildForwardMeshShaders({ blendMode: undefined }), defaults)
+    assert.deepEqual(buildForwardMeshShaders(null), defaults)
+})
+
 test('forward blending preserves opaque destination alpha on both backends', () => {
     for (const mode of ['alpha', 'add']) {
         const blend = forwardBlendState(mode)
