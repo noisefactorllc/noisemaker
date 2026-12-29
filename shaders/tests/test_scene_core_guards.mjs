@@ -121,6 +121,19 @@ test('linalg.js validates resolveViewUp buffers, guards sparse inputs against Ar
 
         const resolved = resolveViewUp(vec3.create(), [0, 0, 5], [0, 0, 0], sparseVec)
         assert.deepEqual(Array.from(resolved), [0, 1, 0])
+
+        const partialLeft = new Array(3)
+        partialLeft[1] = 1
+        partialLeft[2] = 0
+        const partialMid = new Array(3)
+        partialMid[0] = 0
+        partialMid[2] = 1
+        const partialRight = new Array(3)
+        partialRight[0] = 0
+        partialRight[1] = 1
+        assert.deepEqual(Array.from(resolveViewUp(vec3.create(), [0, 0, 5], [0, 0, 0], partialLeft)), [0, 1, 0])
+        assert.deepEqual(Array.from(resolveViewUp(vec3.create(), [0, 0, 5], [0, 0, 0], partialMid)), [0, 1, 0])
+        assert.deepEqual(Array.from(resolveViewUp(vec3.create(), [0, 0, 5], [0, 0, 0], partialRight)), [0, 1, 0])
     })
 
     // Aliasing eye as a subarray of out must not corrupt translation in mat4.lookAt.

@@ -48,10 +48,8 @@ export function resolveViewUp(out, eye, center, up) {
     }
     ux = up0; uy = up1; uz = up2
   }
-  const given =
-    (typeof ux === 'number' && ux !== 0) ||
-    (typeof uy === 'number' && uy !== 0) ||
-    (typeof uz === 'number' && uz !== 0)
+  const upComplete = Number.isFinite(up0) && Number.isFinite(up1) && Number.isFinite(up2)
+  const given = upComplete && (ux !== 0 || uy !== 0 || uz !== 0)
   if (!given) { ux = 0; uy = 1; uz = 0 }
   let sfx = fx, sfy = fy, sfz = fz, sux = ux, suy = uy, suz = uz
   if (!f32Valid) {
