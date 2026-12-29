@@ -1093,6 +1093,7 @@ export class SceneRenderer {
         volumeNodes,
         meshRenderer: this.meshRenderer,
         loop: gi.world ? sceneTree.loopBoxes?.() ?? null : null,
+        lightCount: Math.max(lights.length, 1),
         shadowed,
         environment: Boolean(sceneTree.environment)
       })

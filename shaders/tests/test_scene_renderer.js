@@ -4370,6 +4370,81 @@ render(o0)`)))
       return base
     }
 
+    // Screen GI reuses the guide and view shader for each light layout.
+    for (const lang of ['glsl', 'wgsl']) {
+      for (const order of [[1, 2], [2, 1]]) {
+        const backend = makePipelineBackend(lang)
+        const pipeline = new Pipeline({ passes: [], programs: {}, textures: new Map() }, backend)
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(32, 32, true)
+        const scene = (count, shadow = false) => {
+          const lights = Array.from({ length: count }, (_, i) =>
+            `light(type: "directional", dir: [0, -1, 0], shadow: ${shadow && i === 0})`)
+          const source = `search synth\nscene(gi(mode: "screen"), ${lights.join(', ')}, mesh("box")).write(o0)\nrender(o0)`
+          const tree = SceneTree.fromIR(compileScene(compile(source)))
+          tree.updateWorldMatrices()
+          return tree
+        }
+        const draw = async (count, shadow = false) => {
+          backend.passSnapshots.length = 0
+          await renderer.render(scene(count, shadow), { elapsed: 0 }, 'scene_color')
+          const passes = backend.passSnapshots.filter(p => p.id === 'scene_lighting' || p.id === 'scene_gi_source')
+          assert.strictEqual(passes.length, 2)
+          const id = passes[0].program
+          assert.strictEqual(passes[1].program, id)
+          const program = backend.programs.get(id)
+          assert.ok(program && !backend.released.has(program))
+          assert.strictEqual(Number(/NUM_LIGHTS(?:: u32 =)? (\d+)/.exec(program.fragment)[1]), count)
+          assert.strictEqual(program.fragment.includes('u_shadowLights'), shadow)
+          return program
+        }
+        const [a, b] = order
+        const first = await draw(a)
+        const second = await draw(b)
+        const steady = () => [backend.compiled, backend.released.size, renderer._programRevision]
+        const warmed = steady()
+        assert.strictEqual(await draw(a), first)
+        assert.strictEqual(await draw(b), second)
+        assert.deepStrictEqual(steady(), warmed, `${lang} cached lighting must not invalidate a staged scene`)
+
+        for (let count = 3; count <= 8; count++) await draw(count)
+        const active = renderer._gi.lightingProgram
+        const pending = await renderer.prepare(scene(9), [], false)
+        assert.strictEqual(renderer._gi.lightingProgram, active)
+        pending.discard()
+        backend.failBuild = id => !id.startsWith('scene_lighting_gi@')
+        await assert.rejects(renderer.prepare(scene(9), [], false), /build failed/)
+        backend.failBuild = null
+        assert.strictEqual(renderer._gi.lightingProgram, active)
+        assert.strictEqual(backend.programs.get(second.id), second)
+        assert.strictEqual(await draw(a), first)
+        await draw(9)
+        assert.ok(backend.released.has(second), 'least recently used unshadowed layout retired')
+        assert.strictEqual(await draw(a), first)
+        // A handle dropped by the backend must not be selected on a cache hit.
+        backend.programs.delete(first.id)
+        backend.releaseProgram(first)
+        const replacement = await draw(a)
+        assert.notStrictEqual(replacement, first)
+
+        const proposed = await renderer.prepare(scene(a, true), [], false)
+        proposed.discard()
+        assert.strictEqual(await draw(a), replacement)
+        const shadowed = await draw(a, true)
+        assert.ok(backend.released.has(replacement))
+        const other = await draw(b, true)
+        const withShadows = steady()
+        assert.strictEqual(await draw(a, true), shadowed)
+        assert.strictEqual(await draw(b, true), other)
+        assert.deepStrictEqual(steady(), withShadows)
+        await draw(b)
+        assert.ok(backend.released.has(shadowed) && backend.released.has(other))
+        renderer.dispose()
+        assert.strictEqual(backend.programs.size, 0)
+        assert.strictEqual(backend.released.size, backend.compiled)
+      }
+    }
+
     const pairTrees = (prodExtra = '', consExtra = '', reversed = false) => {
       const producer = `scene(${prodExtra}mesh("box", id: "prod")${prodExtra.includes('deform(') ? '' : ''}).write(o1)`
       const consumer = `scene(${consExtra}mesh("plane", id: "cons").material(surface(o2))).write(o0)`

@@ -80,6 +80,8 @@ export function guideSize(width, height, out = [0, 0]) {
 }
 
 let generations = 0
+const MAX_SCREEN_LIGHTING_PROGRAMS = 8
+const lightingVersion = (count, shadowed) => shadowed ? `${count} with shadows` : count
 
 /** The guide's camera draws with the view matrix of the view it surrounds. */
 class GuideCamera extends CameraNode {
@@ -121,6 +123,7 @@ export class GiRenderer {
     }
     /** The program of a lighting pass in a scene with gi(). */
     this.lightingProgram = `scene_lighting_gi@${generation}`
+    this._screenLighting = mode === 'screen' ? new Map() : null
     this.emitters = new EmitterSet()
     this.camera = new GuideCamera({ id: '__scene_gi_guide_camera__' })
     this.width = 0
@@ -230,9 +233,19 @@ export class GiRenderer {
    * @param {number} width - Size of the frame, or of its tile
    * @param {number} height
    * @param {boolean} [cube] - Whether the frame is a face of a cubemap export
-   * @param {object} [scene] - What world light needs besides. See WorldLight.prepare()
+   * @param {object} [scene] - The light layout and any inputs to WorldLight.prepare()
    */
   prepare(gi, meshNodes, materials, camera, width, height, cube = false, scene = undefined) {
+    // Select at draw time. A cached layout needs no program install or revision change.
+    if (this._screenLighting && scene?.lightCount) {
+      const version = lightingVersion(scene.lightCount, scene.shadowed)
+      const entry = this._screenLighting.get(version)
+      if (entry && entry.id !== this.lightingProgram) {
+        this._screenLighting.delete(version)
+        this._screenLighting.set(version, entry)
+        this.lightingProgram = entry.id
+      }
+    }
     this._intensity = gi.intensity
     this.cube = cube && this.gathers
     this._place(camera, width, height)
@@ -327,7 +340,7 @@ export class GiRenderer {
     const light = { formats: ['rgba32f'] }
     const color = { formats: ['rgba16f'] }
     const programs = [
-      [this.lightingProgram, shadowed ? `${lightCount} with shadows` : lightCount, () => config.getDeferredLightingShader(lang, lightCount, true, shadowed), this.gathers ? [color, light] : [color]],
+      [this.lightingProgram, lightingVersion(lightCount, shadowed), () => config.getDeferredLightingShader(lang, lightCount, true, shadowed), this.gathers ? [color, light] : [color]],
       ...(!this.gathers
         ? [[this._names.depth, 0, () => giDepthShader(lang)]]
         : cube
@@ -337,12 +350,44 @@ export class GiRenderer {
       [this._names.mean, 0, () => giMeanShader(lang), [color]]
     ]
     for (const [id, version, source, targets = [light]] of programs) {
+      if (this._screenLighting && id === this.lightingProgram) {
+        this._planScreenLighting(batch, version, source, targets, shadowed)
+        continue
+      }
       if (this._programs.has(id, version)) continue
       if (!mean && id === this._names.mean) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets }, version)
     }
     if (this.world) this.world.plan(config, lightCount, cube, shadowed, this._names.mean, batch)
     if (this.shadowed !== shadowed) batch.accept.push(() => { this.shadowed = shadowed })
+  }
+
+  _planScreenLighting(batch, version, source, targets, shadowed) {
+    const cache = this._screenLighting
+    const programs = this.backend.programs
+    const entry = cache.get(version)
+    if (entry && (typeof programs?.get !== 'function' ||
+        (entry.program !== undefined && entry.program === programs.get(entry.id)))) return
+
+    // A speculative build must not replace an active or evictable program.
+    const id = cache.size ? `scene_lighting_gi@${++generations}` : this.lightingProgram
+    batch.specs.set(id, { fragment: source(), perBindingUniforms: true, targets })
+    batch.accept.push(() => {
+      cache.delete(version)
+      cache.set(version, { id, program: this.backend.programs?.get?.(id) })
+      this.lightingProgram = id
+      // A change of depth format retires every layout of the preceding guide.
+      const limit = this.shadowed === shadowed ? MAX_SCREEN_LIGHTING_PROGRAMS : 1
+      while (cache.size > limit) {
+        const oldest = cache.keys().next().value
+        const retired = cache.get(oldest)
+        cache.delete(oldest)
+        if (retired.program && this.backend.programs.get(retired.id) === retired.program) {
+          this.backend.programs.delete(retired.id)
+          this.backend.releaseProgram?.(retired.program)
+        }
+      }
+    })
   }
 
   /** Whether the programs and the guide that an idle gi() keeps fit a frame with or without shadows. */
@@ -440,6 +485,7 @@ export class GiRenderer {
    * @param {number} mode - One of GI_MODE
    */
   bind(pass, mode) {
+    if (this._screenLighting) pass.program = this.lightingProgram
     const { inputs, uniforms } = pass
     inputs.u_giLight = LIGHT_B
     inputs.u_giNormal = GUIDE_GBUF_OUTPUTS.color1
@@ -484,6 +530,12 @@ export class GiRenderer {
       this.backend.destroyTexture(MEAN_TEXTURE)
       this.backend.destroyTexture(EMITTER_TEXTURE)
       this._hasTables = false
+    }
+    if (this._screenLighting) {
+      for (const { id, program } of this._screenLighting.values()) {
+        if (program === this.backend.programs?.get?.(id)) releaseProgram(id)
+      }
+      this._screenLighting.clear()
     }
     this._programs.release(releaseProgram)
     this.emitters.clear()
