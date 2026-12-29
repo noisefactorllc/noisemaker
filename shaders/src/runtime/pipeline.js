@@ -4456,21 +4456,29 @@ export class Pipeline {
     async renderSceneSequence(time, sceneDraws, drawScene, presentationTimestamp) {
         if (this._disposed || this.isCompiling || this.hasSimulation || sceneDraws.length < 2) return false
         const passes = this.graph?.passes
-        if (!passes || (this.graph.sceneDraws && this.graph.sceneDraws !== sceneDraws)) return false
+        const graphDraws = this.graph?.sceneDraws
+        if (!passes || (graphDraws && graphDraws !== sceneDraws)) return false
+        // A draw can yield while its program changes. Keep the validated
+        // boundaries so a shorter list cannot turn a partial frame into a final one.
+        const sequence = []
         let previous = -1
-        for (const { passIndex } of sceneDraws) {
+        for (const draw of sceneDraws) {
+            const { passIndex } = draw
             if (!Number.isInteger(passIndex) || passIndex <= previous || passIndex >= passes.length) {
                 throw new RangeError('Scene draws must start at increasing pass indices')
             }
+            sequence.push({ draw, passIndex })
             previous = passIndex
         }
         this.cancelSceneSplit()
         const history = this._prepareSceneHistory(sceneDraws, passes)
         this._openFrame(time)
-        let split = this._runToScene(0, sceneDraws[0].passIndex, time, 0, history)
+        let split = this._runToScene(0, sequence[0].passIndex, time, 0, history)
+        const matches = ({ draw, passIndex }, i) => sceneDraws[i] === draw && draw.passIndex === passIndex
         const current = () => {
             if (this._sceneSplit !== split || this._disposed || this.isCompiling ||
-                this.graph !== split.graph || this.graph.passes !== split.passes) return false
+                this.graph !== split.graph || this.graph.passes !== split.passes ||
+                this.graph.sceneDraws !== graphDraws || sceneDraws.length !== sequence.length) return false
             if (history) {
                 const textures = this.backend.textures
                 for (const [name, entry] of history) {
@@ -4483,16 +4491,20 @@ export class Pipeline {
         }
         const previousSurface = name => current() ? history?.get(name)?.readId : undefined
         try {
-            for (let i = 0; i < sceneDraws.length; i++) {
-                if (!current() || await drawScene(sceneDraws[i], previousSurface) === false || !current()) return false
-                const next = sceneDraws[i + 1]
+            for (let i = 0; i < sequence.length; i++) {
+                const entry = sequence[i]
+                if (!current() || !matches(entry, i)) return false
+                if (await drawScene(entry.draw, previousSurface) === false || !current() || !matches(entry, i)) return false
+                const next = sequence[i + 1]
                 if (!next) {
+                    if (!sequence.every(matches)) return false
                     const presented = this._finishSceneSplit(split, presentationTimestamp)
                     if (presented && history) {
                         for (const entry of history.values()) entry.surface.sceneHistory.committed = entry.write
                     }
                     return presented
                 }
+                if (!matches(next, i + 1)) return false
                 // Restore the frame-start bindings before resuming. The frame
                 // maps retain all writes so far, including repeated writes.
                 this.cancelSceneSplit(split)

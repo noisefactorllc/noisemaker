@@ -1022,6 +1022,31 @@ test('stale boundaries and simulation graphs never open a sequence', async () =>
     assert.deepEqual(state.backend.log, [])
 })
 
+test('changing the draw list while a scene renders cannot present a stale sequence', async () => {
+    for (const change of ['replace', 'truncate', 'move', 'redraw', 'earlier']) {
+        const graph = sequenceGraph()
+        const { pipeline, backend } = await pipelineFor(graph)
+        const start = bindings(pipeline)
+        let draws = 0
+        const frame = pipeline.renderSceneSequence(0.2, graph.sceneDraws, async () => {
+            draws++
+            if (change === 'earlier' && draws === 2) graph.sceneDraws[0] = { passIndex: 1 }
+        })
+        assert.equal(draws, 1)
+        if (change === 'replace') graph.sceneDraws = sequenceGraph().sceneDraws
+        if (change === 'truncate') graph.sceneDraws.pop()
+        if (change === 'move') graph.sceneDraws[1].passIndex = 2
+        if (change === 'redraw') graph.sceneDraws[0] = { passIndex: 1 }
+        assert.equal(await frame, false, change)
+        assert.equal(draws, change === 'earlier' ? 2 : 1)
+        assert.deepEqual(bindings(pipeline), start)
+        assert.equal(pipeline._sceneSplit, null)
+        assert.equal(pipeline.frameIndex, 0)
+        assert.equal(backend.open, 0)
+        assert.equal(passes(backend, 'final').length, 0)
+    }
+})
+
 test('a cancelled, failed or recompiled sequence restores bindings without presenting a stale frame', async () => {
     for (const reason of ['cancel', 'throw', 'recompile', 'pass']) {
         const graph = sequenceGraph()
