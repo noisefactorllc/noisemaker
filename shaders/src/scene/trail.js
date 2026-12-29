@@ -52,8 +52,10 @@ function entry(history, index) {
   return history.ring[(history.head + index) % history.ring.length]
 }
 
-function elapsed(tick, sample) {
-  return (tick - sample.tick) / STEPS_PER_SECOND
+function elapsed(tick, sample, lifetime) {
+  const steps = tick - sample.tick
+  // A duration written as steps * dt can differ from steps / rate by one ulp.
+  return lifetime === steps * (1 / STEPS_PER_SECOND) ? lifetime : steps / STEPS_PER_SECOND
 }
 
 /**
@@ -71,7 +73,7 @@ export function stepTrail(store, id, position, options = {}) {
   const capacity = config.maxSamples
   const count = previous?.size ?? 0
   let drop = Math.max(0, count - capacity)
-  while (drop < count && elapsed(tick, entry(previous, drop)) > config.lifetime) drop++
+  while (drop < count && elapsed(tick, entry(previous, drop), config.lifetime) > config.lifetime) drop++
   let emit = point !== null
   let distance = 0
   if (emit && drop < count) {
@@ -131,7 +133,7 @@ export function readTrailPoints(store, id) {
   const points = []
   for (let i = 0; i < size; i++) {
     const sample = entry(history, i)
-    const age = elapsed(tick, sample) / config.lifetime
+    const age = elapsed(tick, sample, config.lifetime) / config.lifetime
     const t = ease(age)
     points.push(Object.freeze({
       position: sample.position, age, opacity: blend(config.opacity, t),

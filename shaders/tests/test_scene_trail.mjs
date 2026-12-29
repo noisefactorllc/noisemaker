@@ -60,6 +60,17 @@ test('distance filtering still ages the trail and lifetime includes its exact en
   assert.deepEqual(xs(store), [1])
 })
 
+test('lifetimes expressed as fixed steps include the final tick exactly', () => {
+  for (const lifetime of [23 * dt, 23 / STEPS_PER_SECOND]) {
+    const store = new Map()
+    stepTrail(store, 'a', origin, { lifetime })
+    for (let i = 0; i < 23; i++) stepTrail(store, 'a', null)
+    assert.deepEqual(readTrailPoints(store, 'a').map(p => p.age), [1])
+    stepTrail(store, 'a', null)
+    assert.deepEqual(xs(store), [])
+  }
+})
+
 test('width and opacity ease independently of normalized age and occlusion', () => {
   const store = new Map()
   const options = { lifetime: 2 * dt, curve: 'quadIn', opacity: [1, 0], width: [2, 6], occlusion: 'none' }

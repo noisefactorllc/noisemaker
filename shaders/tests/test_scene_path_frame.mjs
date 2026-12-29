@@ -176,6 +176,14 @@ test('near clipping preserves the intersection in both orders across extreme dep
   assert.deepEqual(clipPathSegmentNear(b, a, 1), [...visible].reverse())
 })
 
+test('near clipping keeps the plane offset between two distant endpoints', () => {
+  const d = 2 ** 60
+  const a = [d, -d, d], b = [-d, d, -d]
+  const hit = new Float32Array([-1, 1, -1])
+  assert.deepEqual(clipPathSegmentNear(a, b, 1)[0], hit)
+  assert.deepEqual(clipPathSegmentNear(b, a, 1)[1], hit)
+})
+
 test('clip in negative-Z view space before projection, preserving winding and discarding collapsed segments', () => {
   const a = [0, 0, 1], b = [4, 8, -3], hit = [2, 4, -1]
   const visible = [new Float32Array(hit), new Float32Array(b)]

@@ -202,10 +202,17 @@ export function clipPathSegmentNear(start, end, near) {
   if (plane >= 0) throw new RangeError('Expected positive near distance')
   if (a[2] > plane && b[2] > plane) return null
   if (a[2] > plane || b[2] > plane) {
-    // Start at the closer endpoint so a tiny offset cannot round away at t=1.
-    const [from, to] = Math.abs(plane - a[2]) <= Math.abs(plane - b[2]) ? [a, b] : [b, a]
-    const hit = point(mix(from, to, (plane - from[2]) / (to[2] - from[2])))
-    hit[2] = plane
+    const [lo, hi] = a[2] < b[2] ? [a, b] : [b, a]
+    const span = hi[2] - lo[2]
+    const at = i => {
+      // For distant endpoints on opposite sides, retain the plane offset
+      // separately so it survives cancellation of the depth products.
+      if (lo[2] < 2 * plane && hi[2] > -plane) {
+        return (lo[i] * hi[2] - hi[i] * lo[2] + plane * (hi[i] - lo[i])) / span
+      }
+      return ((hi[2] - plane) * lo[i] + (plane - lo[2]) * hi[i]) / span
+    }
+    const hit = point([at(0), at(1), plane])
     if (a[2] > plane) a = hit
     else b = hit
   }

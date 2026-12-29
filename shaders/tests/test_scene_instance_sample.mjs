@@ -54,6 +54,18 @@ test('nearest instance sampling retains the input side of a texel boundary', () 
   assert.equal(record.baseColor[0], sampleField2D(grid, ...uv, options)[0])
 })
 
+test('planar projection keeps positions and bounds precise until sampling', () => {
+  const x = 0.5 - 2 ** -28
+  for (const projection of ['xy', 'xz']) {
+    for (const [position, limit] of [[x, 1], [0.5, 1 + 2 ** -27]]) {
+      const options = { ...nearest, baseColor: 'r', projection, bounds: [[0, 0], [limit, 1]] }
+      const [record] = mapFieldToInstances([{ position: [position, 0.25, 0.25] }], grid, options)
+      assert.equal(record.baseColor[0], sampleField2D(grid, position / limit, 0.25, nearest)[0])
+      assert.deepEqual(record.position, new Float32Array([position, 0.25, 0.25]))
+    }
+  }
+})
+
 test('a scalar field drives geometry and matching ink from the same unmodified UV', () => {
   const instances = [0.25, 0.5, 0.75].map(u => ({ ...item, uv: [u, u] }))
   const mappings = { position: { channel: 'r', axis: 'z' }, baseColor: 'r', opacity: { channel: 'a' } }

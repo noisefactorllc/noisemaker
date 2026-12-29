@@ -8,9 +8,9 @@ function finite(value) {
   return value
 }
 
-function vector(value, size) {
+function vector(value, size, Type = Float32Array) {
   if (!isVectorLike(value) || value.length !== size) throw new TypeError('Invalid instance vector')
-  const out = new Float32Array(size)
+  const out = new Type(size)
   for (let i = 0; i < size; i++) {
     if (!Object.hasOwn(value, i)) throw new TypeError('Missing instance component')
     out[i] = finite(value[i])
@@ -80,8 +80,7 @@ export function sampleField2D(field, u, v, options = {}) {
   return sampler(field, options)(u, v)
 }
 
-function projection(options) {
-  const mode = ownOption(options, 'projection', 'uv')
+function projection(options, mode) {
   if (mode === 'uv') return (record, source) => {
     const uv = ownOption(source, 'uv')
     if (!uv) throw new TypeError('Missing instance UV')
@@ -92,7 +91,7 @@ function projection(options) {
   if (!Array.isArray(bounds) || bounds.length !== 2 || !Object.hasOwn(bounds, 0) || !Object.hasOwn(bounds, 1)) {
     throw new TypeError('Expected planar field bounds')
   }
-  const lo = vector(bounds[0], 2), hi = vector(bounds[1], 2)
+  const lo = vector(bounds[0], 2, Float64Array), hi = vector(bounds[1], 2, Float64Array)
   if (lo[0] >= hi[0] || lo[1] >= hi[1]) throw new RangeError('Invalid planar field bounds')
   const k = mode === 'xy' ? 1 : 2
   return ({ position }) => [
@@ -141,7 +140,9 @@ export function mapFieldToInstances(instances, field, mappings) {
     throw new RangeError('Invalid field instance count')
   }
   const sample = sampler(field, mappings)
-  const project = projection(mappings)
+  const mode = ownOption(mappings, 'projection', 'uv')
+  const project = projection(mappings, mode)
+  const Position = mode === 'uv' ? Float32Array : Float64Array
   const relief = mapping(mappings, 'position')
   const scale = mapping(mappings, 'scale')
   const rotation = mapping(mappings, 'rotation')
@@ -153,12 +154,13 @@ export function mapFieldToInstances(instances, field, mappings) {
   for (let i = 0; i < instances.length; i++) {
     if (!Object.hasOwn(instances, i)) throw new TypeError('Missing instance')
     const source = instances[i]
-    const record = { ...source, position: vector(ownOption(source, 'position'), 3) }
+    const record = { ...source, position: vector(ownOption(source, 'position'), 3, Position) }
     for (const key of ['normal', 'tangent', 'rotation', 'scale', 'baseColor', 'uv']) {
       const value = ownOption(source, key)
       if (value !== undefined) record[key] = vector(value, key === 'uv' ? 2 : 3)
     }
     const [u, v] = project(record, source)
+    if (mode !== 'uv') record.position = new Float32Array(record.position)
     const [r, g = r, b = r, a = 1] = sample(u, v)
     const channels = { r, g, b, a, luma: 0.2126 * r + 0.7152 * g + 0.0722 * b }
     if (relief) {
