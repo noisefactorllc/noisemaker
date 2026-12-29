@@ -190,7 +190,8 @@ export function computeFogWeight(d, params = {}) {
     const mode = ownProp(safeParams, 'mode') ?? FOG_DEFAULTS.mode
     if (mode === 'linear') return linearFogWeight(d, safeParams)
     if (!Number.isFinite(d) || d <= 0) return 0
-    const rawDensity = ownProp(safeParams, 'density')
+    const supplied = ownProp(safeParams, 'density')
+    const rawDensity = supplied === undefined ? FOG_DEFAULTS.density : supplied
     const density = typeof rawDensity === 'number' && Number.isFinite(rawDensity) && rawDensity > 0 ? rawDensity : 0
     if (mode === 'exp') {
         return Math.max(0, Math.min(1, -Math.expm1(-density * d)))

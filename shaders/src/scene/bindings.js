@@ -479,7 +479,14 @@ function restorePlaces(kept) {
  * @returns {() => void} Gives them back, without evaluating or checking anything
  */
 export function keepBindingValues(bindings) {
-    const kept = Array.isArray(bindings) ? bindings.map(bindingPlace).filter(Boolean) : []
+    const kept = []
+    if (Array.isArray(bindings)) {
+        for (let i = 0; i < bindings.length; i++) {
+            if (!Object.hasOwn(bindings, i)) continue
+            const place = bindingPlace(bindings[i])
+            if (place) kept.push(place)
+        }
+    }
     const restoreClock = bindings?.signalClock?.keep()
     return () => {
         restoreClock?.()

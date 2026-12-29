@@ -35,6 +35,13 @@ test('unwrapped current endpoints remain distinguishable while periodic historie
   assert.deepEqual(phases({ ...options, phase: 0.3, step: 0.1 }), [0, 0.1, 0.2, 0.3].map(Math.fround))
 })
 
+test('large fractional steps wrap before the copy ordinal loses precision', () => {
+  const opts = { copies: 4, phase: 0.25, step: 2 ** 51 + 0.5 }
+  assert.deepEqual(phases(opts), [0.75, 0.25, 0.75, 0.25])
+  assert.deepEqual(phases({ ...opts, boundary: 'clamp' }), [0, 0, 0, 0.25])
+  assert.deepEqual(phases({ copies: 2, phase: 1, step: 2 ** 52 }), [0, 1])
+})
+
 test('whole-loop delays preserve fractional phase and decimal steps land on the seam', () => {
   for (const delay of [{ step: 2 ** 53 }, { span: 2 ** 53 }]) {
     const opts = { copies: 2, phase: 0.25, ...delay }

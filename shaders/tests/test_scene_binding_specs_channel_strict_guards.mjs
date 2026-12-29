@@ -5,6 +5,15 @@ import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 
 const descriptor = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
 
+test('restoring a sparse binding list leaves inherited targets alone', () => {
+  const target = { intensity: 1 }
+  const bindings = Object.setPrototypeOf(Array(1), [{ target, channel: 'intensity', descriptor }])
+  const restore = keepBindingValues(bindings)
+  target.intensity = 2
+  restore()
+  assert.equal(target.intensity, 2)
+})
+
 test('binding errors keep zero and false IDs when no scope overrides them', () => {
   for (const id of [0, false]) {
     const target = { id, _position: [NaN, 0, 0] }

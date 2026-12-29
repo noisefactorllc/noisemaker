@@ -12,6 +12,15 @@ import {
     toDiagnostic,
 } from '../src/runtime/backends/diagnostics.js'
 
+test('exponential fog defaults to the node density and honors explicit zero', () => {
+    for (const mode of ['exp', 'exp2']) {
+        const expected = computeFogWeight(100, new FogNode({ mode }))
+        assert.equal(computeFogWeight(100, { mode }), expected)
+        assert.equal(computeFogWeight(100, { mode, density: undefined }), expected)
+        assert.equal(computeFogWeight(100, { mode, density: 0 }), 0)
+    }
+})
+
 test('default fog mode interpolates like linear at nonpositive distances', () => {
     const params = { near: -2, far: 2 }
     assert.equal(computeFogWeight(0, params), 0.5)

@@ -19,7 +19,7 @@ function decay(options, name, max) {
   return t => Math.fround(start * (1 - t) + end * t)
 }
 
-function samplePhase(phase, lag, boundary) {
+function samplePhase(phase, lag, boundary, wrappedLag) {
   if (boundary === 'clamp') return Math.max(0, Math.min(1, phase - lag))
   // Preserve the actual current endpoint for seam checks. Only historical
   // samples need to look back into a prior cycle.
@@ -27,7 +27,7 @@ function samplePhase(phase, lag, boundary) {
   // Remove whole cycles before subtraction so a large delay cannot absorb
   // the fractional phase. Decimal steps may approach a seam from either side.
   const current = phase % 1
-  const time = current - lag % 1
+  const time = current - wrappedLag
   const wrapped = time - Math.floor(time)
   return lag > 0 && (Math.fround(wrapped) === 1 || wrapped <= Number.EPSILON * Math.abs(current)) ? 0 : wrapped
 }
@@ -87,7 +87,9 @@ export function expandEcho(options = {}, capture) {
       const ordinal = order === 'oldestFirst' ? last - i : i
       const age = last ? ordinal / last : 0
       const lag = span === undefined ? ordinal * (step ?? 0) : span * age
-      const time = samplePhase(phase, lag, boundary)
+      // Remove whole cycles before multiplication can round off a fractional step.
+      const wrappedLag = step === undefined ? lag % 1 : (ordinal * (step % 1)) % 1
+      const time = samplePhase(phase, lag, boundary, wrappedLag)
       const t = age === 0 || age === 1 ? age : ease(age)
       const record = { ordinal, phase: Math.fround(time), opacity: opacity(t), scale: scale(t) }
       if (bindings.length) evaluateBindings(bindings, time)
