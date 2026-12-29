@@ -48,6 +48,18 @@ test('capabilities.js rejects Array effects in setCapabilityUse/capabilityUseOf/
     assert.equal(res.diagnostics[0].code, 'missing-provider')
 })
 
+test('sparse capability versions only consult own registry entries', () => {
+    const versions = Object.setPrototypeOf(new Array(1), Object.create(Array.prototype, {
+        0: { get() { throw new Error('inherited version read') } },
+    }))
+    const registry = { get: () => null, versions: () => versions }
+    const definition = { capabilities: [{ id: 'acme/demo', version: 1 }] }
+    const resolve = () => resolvePortableCapabilities(definition, registry).diagnostics[0]
+    assert.equal(resolve().code, 'missing-provider')
+    versions.push(2)
+    assert.equal(resolve().code, 'incompatible-provider')
+})
+
 test('definition.js rejects Array options and detects accessors even under Object.prototype.value pollution', () => {
     const basePkg = {
         format: PORTABLE_FORMAT,

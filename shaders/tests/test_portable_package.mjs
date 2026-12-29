@@ -617,6 +617,19 @@ test('the backend is judged when it is certain: a renderer that prefers WebGPU m
     assert.equal(getEffect('user.fallbackGlsl'), effect.instance, 'a GLSL package registers before the first compile, for the WebGL2 fallback')
 })
 
+test('a shader must still contain source after include expansion', () => {
+    const load = source => loadPortablePackage(files({
+        'definition.json': v2('emptyStage', undefined, { includes: ['shared/a.glsl'] }),
+        'glsl/main.glsl': source,
+        'shared/a.glsl': '  \n',
+    }))
+    const directive = '#include "shared/a.glsl"'
+    refused(load(directive), 'empty-stage', 'glsl/main.glsl')
+    const populated = load(FRAGMENT.replace('void main', directive + '\nvoid main'))
+    assert.deepEqual(populated.diagnostics, [])
+    assert.ok(populated.shaders.main.glsl.includes('void main'))
+})
+
 test('a stage file that holds only white space is refused', () => {
     const definition = v2('emptyStage')
     refused(loadPortablePackage(files({ 'definition.json': definition, 'glsl/main.glsl': '  \n\t' })), 'empty-stage', 'glsl/main.glsl')

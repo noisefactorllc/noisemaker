@@ -215,6 +215,10 @@ function stagesOf(shaders, program) {
     return Object.hasOwn(shaders, program) ? shaders[program] : undefined
 }
 
+function emptyStage(path) {
+    return diagnostic('empty-stage', path, `${path} holds no shader source`)
+}
+
 function complete(language, stages) {
     if (!stages) return false
     return language === 'glsl'
@@ -315,7 +319,7 @@ export function loadPortablePackage(files, options = {}) {
             continue
         }
         if (text.trim().length === 0) {
-            diagnostics.push(diagnostic('empty-stage', path, `${path} holds no shader source`))
+            diagnostics.push(emptyStage(path))
             continue
         }
         const bucket = stagesOf(shaders, program) ?? (shaders[program] = {})
@@ -385,7 +389,12 @@ export function loadPortablePackage(files, options = {}) {
         })
         if (resolved.diagnostics.length > 0) return failed(resolved.diagnostics, normalized.profile)
         for (const entry of stageEntries) {
-            shaders[entry.program][entry.key] = resolved.expandedByStagePath.get(entry.stagePath)
+            const expanded = resolved.expandedByStagePath.get(entry.stagePath)
+            if (expanded.trim().length === 0) {
+                diagnostics.push(emptyStage(entry.stagePath))
+                continue
+            }
+            shaders[entry.program][entry.key] = expanded
             includeDigests[entry.stagePath] = computeStageIncludeDigest({
                 stagePath: entry.stagePath,
                 sourceBytes: entry.rawBytes,
@@ -393,6 +402,7 @@ export function loadPortablePackage(files, options = {}) {
                 fileMap: read.files,
             })
         }
+        if (diagnostics.length > 0) return failed(diagnostics, normalized.profile)
     }
 
     for (const [program, stages] of Object.entries(shaders)) {

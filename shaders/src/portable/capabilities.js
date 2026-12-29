@@ -160,7 +160,13 @@ export function resolvePortableCapabilities(definition, registry = defaultCapabi
             continue
         }
         const rawVersions = typeof activeRegistry.versions === 'function' ? activeRegistry.versions(declId) : []
-        const versions = Array.isArray(rawVersions) ? rawVersions.filter((_, i) => Object.hasOwn(rawVersions, i)) : []
+        const versions = []
+        if (Array.isArray(rawVersions)) {
+            const length = rawVersions.length
+            for (let i = 0; i < length; i++) {
+                if (Object.hasOwn(rawVersions, i)) versions.push(rawVersions[i])
+            }
+        }
         diagnostics.push(versions.length > 0
             ? diagnostic('incompatible-provider', `capabilities.${index}.version`,
                 `${formatValue(declId)} is provided for version ${versions.join(', ')}, not ${formatValue(declVersion)}`)
