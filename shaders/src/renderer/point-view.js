@@ -34,7 +34,7 @@ function billboardStep(pipeline, resource, step) {
         }
     }
     if (matches.length !== 1) throw new RangeError('Select one pointsBillboardRender consumer step')
-    const index = ownProp(matches[0], 'step')
+    const index = step === undefined ? ownProp(matches[0], 'step') : step
     const stepStateKeys = pipeline.graph?.stepStateKeys
     const binding = stepStateKeys && typeof stepStateKeys === 'object' && Object.hasOwn(stepStateKeys, index)
         ? stepStateKeys[index]

@@ -70,6 +70,18 @@ function mockPipelineAndResource() {
     return { pipeline, resource, budget }
 }
 
+test('point views bind the step selected on the first consumer read', () => {
+    const { pipeline, resource } = mockPipelineAndResource()
+    let reads = 0
+    resource.consumers = [{
+        op: 'render.pointsBillboardRender',
+        get step() { return ++reads === 1 ? 0 : 1 },
+    }]
+    const view = createPointView(pipeline, resource, { step: 0 })
+    assert.equal(reads, 1)
+    view.dispose()
+})
+
 test('unchargedBytes and createPointView validate pipeline, resource, budget, step, and options upfront', () => {
     const { pipeline, resource } = mockPipelineAndResource()
 
