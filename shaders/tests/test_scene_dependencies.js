@@ -205,6 +205,46 @@ test('material history belongs to a single read and needs another active scene',
     assert.throws(() => compileScenes(reopened), /previous\(\).*multiple/)
 })
 
+test('compiled scene reads require a single owned output slot in the supported range', () => {
+    const pair = program(producer, 'scene(environment(previous(o7)), mesh("box").material(surface(o7))).write(o0)')
+    const [environment, mesh] = pair.plans[1].chain[0].args._ast.args
+    const previous = environment.args[0]
+    const surface = mesh.chain[1].args[0]
+    const baseline = compileScenes(pair)[1].ir
+    for (const call of [previous, surface]) {
+        const args = call.args
+        const inherited = Object.setPrototypeOf(new Array(1), Object.assign(Object.create(Array.prototype), { 0: args[0] }))
+        for (const invalid of [
+            [{ type: 'OutputRef', name: 'o8' }],
+            [{ type: 'OutputRef', name: ['o7'] }],
+            [Object.create(args[0])],
+            inherited,
+            [args[0], undefined]
+        ]) {
+            call.args = invalid
+            assert.throws(() => compileScenes(pair), error =>
+                error instanceof SyntaxError && error.message.includes(`line 3 col ${call.loc.col}`))
+        }
+        call.args = args
+    }
+    const material = mesh.chain[1]
+    material.args = Object.setPrototypeOf(new Array(1), Object.assign(Object.create(Array.prototype), { 0: surface }))
+    assert.throws(() => compileScenes(pair), /material\(\) takes one positional argument/)
+    material.args = [surface]
+    assert.deepEqual(compileScenes(pair)[1].ir, baseline)
+})
+
+test('only an authored boolean can enable a directional shadow map', () => {
+    const result = program('scene(light(type: "directional"), mesh("box")).write(o0)')
+    const light = result.plans[0].chain[0].args._ast.args[0]
+    Object.setPrototypeOf(light.kwargs, { shadow: { type: 'Boolean', value: true } })
+    assert.equal(compileScene(result).lights[0].shadow, undefined)
+    light.kwargs.shadow = { type: 'Boolean', value: 'false' }
+    assert.throws(() => compileScene(result), /shadow must be true or false/)
+    light.kwargs.shadow.value = true
+    assert.equal(compileScene(result).lights[0].shadow, true)
+})
+
 test('previous() requires one output reference at the marked site', () => {
     for (const args of ['', 's0', 'vol0', 'previous(o2)', 'o2, o3', 'o2, tint: 0']) {
         for (const read of ['environment', 'surface']) {

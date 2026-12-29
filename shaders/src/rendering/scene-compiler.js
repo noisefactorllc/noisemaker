@@ -681,8 +681,9 @@ function assertKeywordsOnly(call, allowed) {
  * nothing after it, so `surface(o2, 5)` compiled clean and dropped the 5.
  */
 function assertOnePositional(call, what) {
-    const extra = call.args?.[1]
-    if (extra === undefined) return
+    const args = ownProperty(call, 'args')
+    if (Array.isArray(args) && args.length === 1 && Object.hasOwn(args, 0)) return
+    const extra = Array.isArray(args) && Object.hasOwn(args, 1) ? args[1] : undefined
     throw sceneError(`${call.name}() takes one positional argument, ${what}`, located(extra, call))
 }
 
@@ -1049,10 +1050,10 @@ function assertNonZeroLightDir(dir, call) {
 
 /** Read a light's `shadow`. Whether it has a map is known when the scene compiles, so nothing animates it. */
 function lightShadow(call) {
-    const node = call.kwargs?.shadow
+    const node = keywordNode(call, 'shadow')
     if (node === undefined) return false
     if (isAnimationDescriptor(kw(call, 'shadow'))) throw descriptorRejection(call, 'shadow')
-    if (node.type !== 'Boolean') {
+    if (ownProperty(node, 'type') !== 'Boolean' || typeof ownProperty(node, 'value') !== 'boolean') {
         throw sceneError(`shadow must be true or false; found '${describePositional(node)}'`, located(node, call))
     }
     return node.value
@@ -1154,21 +1155,25 @@ function buildGi(call) {
 }
 
 function surfaceInput(call, field) {
-    const arg = call.args?.[0]
-    const previous = arg?.type === 'Call' && arg.name === 'previous'
-    const ref = previous ? arg.args?.[0] : arg
+    const args = ownProperty(call, 'args')
+    const arg = Array.isArray(args) && Object.hasOwn(args, 0) ? args[0] : undefined
+    const previous = ownProperty(arg, 'type') === 'Call' && ownProperty(arg, 'name') === 'previous'
+    const inputs = previous ? ownProperty(arg, 'args') : args
+    const ref = Array.isArray(inputs) && Object.hasOwn(inputs, 0) ? inputs[0] : undefined
+    const name = ownProperty(ref, 'name')
+    const valid = ownProperty(ref, 'type') === 'OutputRef' && typeof name === 'string' && /^o[0-7]$/.test(name)
     if (previous) {
         if (!activeEvalContext?.multiple) {
             throw sceneError('previous() requires multiple active scenes', arg)
         }
-        if (ref?.type !== 'OutputRef' || arg.args.length !== 1 || Object.keys(arg.kwargs ?? {}).length) {
+        if (!valid || inputs.length !== 1 || Object.keys(arg.kwargs ?? {}).length) {
             throw sceneError('previous() expects one output reference (o0..o7)', arg)
         }
-    } else if (ref?.type !== 'OutputRef') {
+    } else if (!valid) {
         throw sceneError(`${call.name}() expects a surface reference (o0..o7)`, located(arg, call))
     }
     assertOnePositional(call, 'the surface reference')
-    return previous ? { [field]: ref.name, previousFrame: true } : { [field]: ref.name }
+    return previous ? { [field]: name, previousFrame: true } : { [field]: name }
 }
 
 function buildEnvironment(call) {
