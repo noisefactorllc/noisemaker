@@ -10,6 +10,8 @@
  * triangles by 0.2 percent with 32 segments around it, and by 2 with 9.
  */
 
+import { MAX_PRIMITIVE_COUNTS } from '../geometry/primitives.js'
+
 /** What hit() in the shaders takes for each primitive. */
 const KINDS = Object.freeze({
   box: 0,
@@ -36,13 +38,18 @@ const inner = sides => Math.cos(Math.PI / sides)
 /** The same for the largest triangle of an icosphere. Each step halves how far its corners lean. */
 const icosphereInner = subdivisions => 1 / Math.hypot(1, (3 - Math.sqrt(5)) / 2 ** subdivisions)
 
+function option(params, key) {
+  return params && typeof params === 'object' && !Array.isArray(params) && Object.hasOwn(params, key)
+    ? params[key] : undefined
+}
+
 function count(params, name, usual, least) {
-  const value = params?.[name]
-  return Number.isFinite(value) ? Math.max(least, Math.floor(value)) : usual
+  const value = option(params, name)
+  return Number.isFinite(value) ? Math.min(MAX_PRIMITIVE_COUNTS[name], Math.max(least, Math.floor(value))) : usual
 }
 
 function dimension(params, name, usual) {
-  const value = params?.[name]
+  const value = option(params, name)
   return Number.isFinite(value) ? Math.abs(value) : usual
 }
 
@@ -65,9 +72,9 @@ export function rayShapeOf(meshType, params, out) {
   measures.fill(0)
   switch (meshType) {
     case 'box': {
-      const size = params?.size
+      const size = option(params, 'size')
       for (let i = 0; i < 3; i++) {
-        const side = size?.[i]
+        const side = Array.isArray(size) && Object.hasOwn(size, i) ? size[i] : undefined
         measures[i] = typeof side === 'number' && Number.isFinite(side) ? side : 1
         half[i] = Math.abs(measures[i]) / 2
       }
@@ -102,7 +109,8 @@ export function rayShapeOf(meshType, params, out) {
       const capsule = meshType === 'capsule'
       half[0] = half[2] = measures[0] = dimension(params, 'radius', capsule ? 0.5 : 1)
       measures[1] = dimension(params, 'height', 2)
-      half[1] = measures[1] / 2
+      // The hemispheres meet when the cylinder between them has zero length.
+      half[1] = capsule ? Math.max(measures[0], measures[1] / 2) : measures[1] / 2
       const around = count(params, 'segments', 32, 3)
       out.upright = !capsule
       if (!capsule && around <= FLAT_SIDES) measures[2] = around

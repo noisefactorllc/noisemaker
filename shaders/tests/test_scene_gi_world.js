@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { MAX_PRIMITIVE_COUNTS, createMeshGeometry } from '../src/geometry/primitives.js'
 import { compile } from '../src/lang/index.js'
 import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { EmitterSet } from '../src/rendering/gi-emitters.js'
@@ -401,6 +402,30 @@ test('loop growth preserves old extents and starts new probe bounds away from th
     assert.equal(loop.count, 1)
     assert.deepEqual(loop.boxes, start.boxes.subarray(0, 6))
     assert.equal(grid.fit(loop), true)
+})
+
+test('world rays enclose the rendered capsule even when its hemispheres meet', () => {
+    const params = { radius: 2, height: 1 }
+    const shape = { measures: [0, 0, 0], half: [0, 0, 0] }
+    rayShapeOf('capsule', params, shape)
+    const { geo } = createMeshGeometry('capsule', params)
+    const top = Math.max(...geo.positions.filter((_, i) => i % 3 === 1))
+    assert.equal(shape.half[1], top)
+})
+
+test('world ray depths follow the same tessellation limits as mesh builders', () => {
+    const shape = (kind, params) => {
+        const out = { measures: [0, 0, 0], half: [0, 0, 0] }
+        assert.ok(rayShapeOf(kind, params, out))
+        return out
+    }
+    for (const [kind, key] of [['sphere', 'segments'], ['icosphere', 'subdivisions'],
+        ['capsule', 'rings'], ['torus', 'tubeSegments']]) {
+        const limit = MAX_PRIMITIVE_COUNTS[key]
+        assert.deepEqual(shape(kind, { [key]: 1e9 }), shape(kind, { [key]: limit }), kind)
+    }
+    assert.deepEqual(shape('cylinder', Object.create({ segments: 3, radius: 5 })), shape('cylinder', {}))
+    assert.deepEqual(shape('box', Object.create({ size: [4, 2, 1] })), shape('box', {}))
 })
 
 test('ray shape distances are nonnegative for mirrored primitive dimensions', () => {
