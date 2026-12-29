@@ -908,6 +908,96 @@ async function orderedCanvas(source = orderedSource, options) {
     return { canvas, pipeline, backend, sequence, draws, submissions }
 }
 
+await test('ordered volume and forward draws use the local projection and light on each tile', async () => {
+    const ortho = `scene(ssao: 0, reflections: 0,
+        group(pos: [2, 0, 0],
+            camera(projection: "orthographic", height: 6, pos: [0, 0, 5], target: [0, 0, 0], near: 1, far: 21),
+            light(type: "point", pos: [1, 1, 2])),
+        fog(mode: "exp", density: 0.5), volume(vol0, mode: "smooth"),
+        mesh("box").material(solid(color: [1, 0, 0]).blend(mode: "alpha", opacity: 0.5))).write(o1)`
+    const perspective = `scene(ssao: 0, reflections: 0, mesh("box"), volume(vol1, mode: "voxel"),
+        mesh("plane").material(solid(color: [1, 1, 0]).blend(mode: "add", opacity: 0.25))).write(o0)`
+    const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, `${a} != ${b}`)
+    for (const order of [[ortho, perspective], [perspective, ortho]]) {
+        const { canvas, backend } = await orderedCanvas(['search synth', ...order, 'render(o0)'].join('\n'))
+        for (const x of [8, 0, null]) {
+            if (x === null) canvas.clearTileRegion()
+            else canvas.setTileRegion({ offset: [x, 0], fullResolution: [16, 8] })
+            let index = 0
+            const phases = []
+            backend.executePass = ({ id, uniforms: u, inputs, program }) => {
+                const flat = order[index] === ortho
+                if (id === 'scene_gbuf_pass' && inputs.u_volumeAtlas) {
+                    phases.push('volume')
+                    assert.strictEqual(inputs.u_volumeAtlas, flat ? 'global_vol0' : 'global_vol1')
+                    assert.strictEqual(u.u_mode, flat ? 0 : 1)
+                    assert.deepStrictEqual([...u.u_rayRect], [x ?? 0, 0, x === null ? 8 : 16, 8])
+                    close(u.u_rayHalf[1], flat ? 3 : Math.tan(Math.PI / 6))
+                    close(u.u_rayHalf[0], u.u_rayHalf[1] * (x === null ? 1 : 2))
+                } else if (id === 'scene_lighting') {
+                    phases.push('lighting')
+                    assert.deepStrictEqual([...u.u_cameraPos], [flat ? 2 : 0, 0, 5])
+                    assert.deepStrictEqual([...u.u_orthoView], [0, 0, flat ? 1 : 0])
+                    assert.deepStrictEqual([...u['u_lights[0].position']], flat ? [3, 1, 2] : [0, 0, 0])
+                    assert.strictEqual(u.u_fogMode, flat ? 2 : 0)
+                    return
+                } else if (id === 'scene_forward') {
+                    phases.push('forward')
+                    assert.match(program, flat ? /^scene_forward_alpha/ : /^scene_forward_add/)
+                    index++
+                } else return
+                const p = u.u_projectionMatrix
+                close(u.u_viewMatrix[12], flat ? -2 : 0)
+                close(p[15], flat ? 1 : 0)
+                close(p[10], flat ? -0.1 : -1.1)
+                close(p[14], flat ? -1.1 : -2.1)
+                const shift = x === null ? 0 : x / 4 - 1
+                close(p[flat ? 12 : 8], flat ? -shift : shift)
+            }
+            await canvas.render(0.5)
+            assert.deepStrictEqual(phases, ['volume', 'lighting', 'forward', 'volume', 'lighting', 'forward'])
+        }
+        await canvas.dispose()
+    }
+})
+
+await test('ordered probes capture every face unfogged without inheriting the other environment', async () => {
+    const { canvas, backend, pipeline } = await orderedCanvas(`search synth
+scene(reflections: 1, reflectionProbe: [1, 3, 0], reflectionProbeSize: 32,
+    environment(previous(o0), intensity: 0.75), fog(mode: "exp"), mesh("box")).write(o1)
+scene(reflections: 1, reflectionProbe: [0, 2, 0], reflectionProbeSize: 32, mesh("plane")).write(o0)
+render(o0)`)
+    backend.createCubeTexture = (id, spec) => backend.createTexture(id, spec)
+    backend.generateSceneSpecularMipmaps = () => {}
+    const copies = []
+    backend.copyTexture = (source, target) => copies.push([source, target])
+    for (const time of [0.25, 0.5]) {
+        const prior = pipeline.surfaces.get('o0').read
+        let draw = 0, face = 0
+        backend.executePass = ({ id, uniforms: u, inputs }) => {
+            const capture = id.startsWith('scene_probe_lighting_face_')
+            if (!capture && id !== 'scene_lighting') return
+            assert.strictEqual(u.u_probeCapture, Number(capture))
+            assert.strictEqual(u.u_probeEnabled, Number(!capture))
+            assert.strictEqual(u.u_fogMode, !capture && draw === 0 ? 2 : 0)
+            assert.strictEqual(u.u_envIntensity, draw === 0 ? 0.75 : 0)
+            assert.strictEqual(inputs.u_envTexture, draw === 0 ? 'scene_environment_filtered' : 'scene_albedo_fallback')
+            if (capture) {
+                assert.strictEqual(id, `scene_probe_lighting_face_${face++}`)
+                assert.deepStrictEqual([...u.u_cameraPos], draw === 0 ? [1, 3, 0] : [0, 2, 0])
+            } else {
+                assert.strictEqual(face, 6)
+                face = 0
+                draw++
+            }
+        }
+        await canvas.render(time)
+        assert.strictEqual(draw, 2)
+        assert.deepStrictEqual(copies.splice(0), [[prior, 'scene_environment_filtered']])
+    }
+    await canvas.dispose()
+})
+
 await test('alternating shadow layouts reuse each depth format and release both on resize and disposal', async () => {
     const lit = 'scene(gi(mode: "full"), light(), mesh("box")).write(o1)'
     const shadow = 'scene(light(shadow: true), mesh("box")).write(o0)'
