@@ -12,21 +12,21 @@
  */
 export async function yieldToMain() {
   return new Promise(resolve => {
-    if (typeof scheduler !== 'undefined' && typeof scheduler.yield === 'function') {
-      try {
-        Promise.resolve(scheduler.yield()).then(resolve, () => setTimeout(resolve, 0))
-      } catch {
-        setTimeout(resolve, 0)
+    try {
+      const host = globalThis.scheduler
+      const yieldTask = host?.yield
+      if (typeof yieldTask === 'function') {
+        Promise.resolve(yieldTask.call(host)).then(resolve, () => setTimeout(resolve, 0))
+        return
       }
-    } else if (typeof requestIdleCallback === 'function') {
-      try {
+      if (typeof requestIdleCallback === 'function') {
         requestIdleCallback(() => resolve(), { timeout: 16 })
-      } catch {
-        setTimeout(resolve, 0)
+        return
       }
-    } else {
-      setTimeout(resolve, 0)
+    } catch {
+      // Host scheduling APIs may be present but unavailable.
     }
+    setTimeout(resolve, 0)
   })
 }
 

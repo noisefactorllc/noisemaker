@@ -56,6 +56,10 @@ test('yieldToMain falls back to setTimeout when scheduler.yield rejects', async 
   ])
   assert.equal(settled, 'yielded')
   assert.equal(unhandled, null)
+  globalThis.scheduler = { get yield() { throw new Error('scheduler unavailable') } }
+  await assert.doesNotReject(yieldToMain)
+  globalThis.scheduler = null
+  await assert.doesNotReject(yieldToMain)
 })
 
 test('YieldController ignores non-function progressCallback and non-positive/non-finite thresholds', async () => {

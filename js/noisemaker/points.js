@@ -184,7 +184,7 @@ class PendingPoints {
 }
 
 function validPointInputs(freq, width = 1, height = 1) {
-  return Number.isFinite(freq) && freq > 0 && Number.isFinite(freq * freq) &&
+  return Number.isFinite(freq) && freq > 0 && Number.isFinite(freq * freq) && freq * freq > 0 &&
     Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
 }
 

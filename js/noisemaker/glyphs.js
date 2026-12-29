@@ -44,16 +44,18 @@ export function loadGlyphs(shape) {
   if (shape.length > 3) {
     throw new RangeError(`Glyph shape must have 2 or 3 dimensions, got ${shape.length}`)
   }
-  for (let index = 0; index < shape.length; index++) {
-    const dimension = shape[index]
+  const dimensions = new Array(shape.length)
+  for (let index = 0; index < dimensions.length; index++) {
+    const dimension = Object.hasOwn(shape, index) ? shape[index] : undefined
     if (!Number.isSafeInteger(dimension) || dimension <= 0) {
       throw new RangeError('Glyph shape dimensions must be positive integers')
     }
+    dimensions[index] = dimension
   }
-  if (shape.length === 3 && shape[2] > 4) {
-    throw new RangeError(`Glyph shape channel count must be between 1 and 4, got ${shape[2]}`)
+  if (dimensions.length === 3 && dimensions[2] > 4) {
+    throw new RangeError(`Glyph shape channel count must be between 1 and 4, got ${dimensions[2]}`)
   }
-  const key = shape.join('x')
+  const key = dimensions.join('x')
   if (cache.has(key)) return cache.get(key)
 
   if (typeof document === 'undefined') {
@@ -69,7 +71,7 @@ export function loadGlyphs(shape) {
     return empty
   }
 
-  const [h, w] = shape
+  const [h, w] = dimensions
   const glyphs = []
   const fontFamily = choice(fonts)
 

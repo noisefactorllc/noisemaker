@@ -259,10 +259,11 @@ export function resolveSettingValue(
     if (containerDepth >= MAX_SETTING_CONTAINER_DEPTH) {
       throw new RangeError(`Maximum setting nesting depth (${MAX_SETTING_CONTAINER_DEPTH}) exceeded`)
     }
-    const out = []
+    const out = new Array(value.length)
     seen.set(value, out)
-    for (const v of value) {
-      out.push(resolveSettingValue(v, settings, seen, activeFns, fnDepth, containerDepth + 1))
+    for (let i = 0; i < out.length; i++) {
+      if (!Object.hasOwn(value, i)) continue
+      out[i] = resolveSettingValue(value[i], settings, seen, activeFns, fnDepth, containerDepth + 1)
     }
     return out
   }

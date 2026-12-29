@@ -785,6 +785,10 @@ const invalidGlyphShapes = [
   [Symbol('height'), 8], [2, NaN, 1], [Infinity, 2, 1], [2, -1, 1], [2, 0, 1],
   ['2', 2, 1],
 ]
+const inheritedWidth = [2, 2, 1]
+delete inheritedWidth[1]
+Object.setPrototypeOf(inheritedWidth, [2, 2, 1])
+assert.throws(() => loadGlyphs(inheritedWidth), /Glyph shape/)
 for (const shape of invalidGlyphShapes) {
   assert.throws(() => loadGlyphs(shape), /Glyph shape/)
 }

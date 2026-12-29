@@ -42,6 +42,16 @@ test('enum_range rejects unsafe integers and excessive spans without looping inf
   assert.throws(() => enum_range(0, 1000000), RangeError)
 })
 
+test('resolveSettingValue preserves sparse slots without invoking inherited settings', () => {
+  let calls = 0
+  const input = Object.setPrototypeOf(Array(2), [() => ++calls])
+  input[1] = input
+  const result = resolveSettingValue(input, {})
+  assert.equal(calls, 0)
+  assert.equal(Object.hasOwn(result, 0), false)
+  assert.equal(result[1], result)
+})
+
 test('resolveSettingValue handles cyclic objects, arrays, and functions and preserves typed arrays', () => {
   const cycObj = { name: 'root' }
   cycObj.self = cycObj
