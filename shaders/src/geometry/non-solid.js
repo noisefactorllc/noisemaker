@@ -9,10 +9,14 @@ function dimension(value, fallback) {
   return typeof value === 'number' && Number.isFinite(Math.fround(value)) ? Math.abs(value) : fallback
 }
 
+function ownElement(values, index) {
+  return values != null && Object.hasOwn(values, index) ? values[index] : undefined
+}
+
 function pointAt(values, offset) {
   const point = []
   for (let i = offset; i < offset + 3; i++) {
-    const value = values?.[i]
+    const value = ownElement(values, i)
     if (typeof value !== 'number' || !Number.isFinite(Math.fround(value))) {
       throw new RangeError('Expected finite float32 XYZ coordinates')
     }
@@ -88,9 +92,9 @@ export function buildRibbonGeometry({ points = [], width, widths, closed = false
   const path = []
   const base = dimension(width, 1)
   for (let i = 0; i < points.length; i++) {
-    const point = pointAt(points[i], 0)
+    const point = pointAt(ownElement(points, i), 0)
     if (path.length && same(path[path.length - 1].point, point)) continue
-    path.push({ point, width: dimension(widths?.[i], base) })
+    path.push({ point, width: dimension(ownElement(widths, i), base) })
   }
   if (closed && path.length > 1 && same(path[0].point, path[path.length - 1].point)) path.pop()
   const count = path.length

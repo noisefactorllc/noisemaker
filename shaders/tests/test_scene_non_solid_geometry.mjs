@@ -155,6 +155,21 @@ test('wireframe emits a single quad per undirected edge even across seams', () =
   check(buildWireframeEdgesGeometry({ positions: new Float32Array() }), 0)
 })
 
+test('sparse strips and triangles cannot inherit geometry or per-point widths', () => {
+  function sparse(values, index) {
+    const prototype = Object.create(Array.prototype)
+    prototype[index] = values[index]
+    delete values[index]
+    return Object.setPrototypeOf(values, prototype)
+  }
+  assert.throws(() => buildLineStripGeometry({ points: sparse([origin, x], 1) }), /finite float32 XYZ/)
+  assert.throws(() => buildRibbonGeometry({ points: [origin, sparse([...x], 0)] }), /finite float32 XYZ/)
+  assert.throws(() => buildWireframeEdgesGeometry({ positions: sparse([0, 0, 0, 1, 0, 0, 0, 1, 0], 0) }), /finite float32 XYZ/)
+  const ribbon = buildRibbonGeometry({ points: [origin, x], width: 2, widths: sparse([22, 4], 0) })
+  assert.equal(ribbon.positions[1], -1)
+  assert.equal(ribbon.positions[4], -2)
+})
+
 test('coordinates use float32 precision before deduplication and width expansion', () => {
   const points = [x, [1 + Number.EPSILON, 0, 0], [2, 0, 0]]
   const ribbon = buildRibbonGeometry({ points, widths: [2, 8, 4] })
