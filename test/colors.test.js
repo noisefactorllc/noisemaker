@@ -57,4 +57,19 @@ for (let i = 0; i < 3; i++) {
 }
 assert.ok(Math.abs(srgbData[3] - rgba[3]) < 1e-6, 'roundtrip alpha')
 
+for (const convert of [fromSRGB, toSRGB]) {
+  const pixels = new Float32Array([...rgba, ...rgba])
+  const shape = [1, 2, 4]
+  const pending = convert({ shape, read: async () => pixels })
+  shape[0] = 2
+  shape[1] = 1
+  const converted = await pending
+  assert.deepStrictEqual(converted.shape, [1, 2, 4])
+  assert.strictEqual(converted.read()[7], pixels[7])
+
+  delete shape[1]
+  Object.setPrototypeOf(shape, Object.assign(Object.create(Array.prototype), { 1: 1 }))
+  assert.throws(() => convert({ shape, read: () => pixels }), /shape/)
+}
+
 console.log('Color conversion tests passed')

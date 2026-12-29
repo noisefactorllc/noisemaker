@@ -125,6 +125,9 @@ function validateTensor3dShape(tensor, fnName, { requirePositive = false, maxCha
   if (tensor.shape.length !== 3) {
     throw new RangeError(`${fnName} requires a 3D [height, width, channels] shape, got length ${tensor.shape.length}`)
   }
+  if (![0, 1, 2].every(i => Object.hasOwn(tensor.shape, i))) {
+    throw new RangeError(`${fnName} requires a dense [height, width, channels] shape`)
+  }
   const [h, w, c] = tensor.shape
   const minDim = requirePositive ? 1 : 0
   if (!Number.isSafeInteger(h) || h < minDim || !Number.isSafeInteger(w) || w < minDim) {
@@ -274,7 +277,7 @@ export function fromSRGB(tensor) {
         out[base + ch] = data[base + ch]
       }
     }
-    return Tensor.fromArray(tensor.ctx, out, tensor.shape)
+    return Tensor.fromArray(tensor.ctx, out, [h, w, c])
   })
 }
 
@@ -299,7 +302,7 @@ export function toSRGB(tensor) {
         out[base + ch] = data[base + ch]
       }
     }
-    return Tensor.fromArray(tensor.ctx, out, tensor.shape)
+    return Tensor.fromArray(tensor.ctx, out, [h, w, c])
   })
 }
 
