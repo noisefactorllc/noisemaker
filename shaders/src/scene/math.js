@@ -229,8 +229,8 @@ function assertOrthoPlanes(near, far) {
   if (typeof far !== 'number' || !Number.isFinite(far)) {
     throw new RangeError(`far must be a finite number, got ${formatValue(far)}`)
   }
-  if (far === near || !Number.isFinite(far - near)) {
-    throw new RangeError(`far (${far}) and near (${near}) must be distinct with finite span`)
+  if (far <= near || !Number.isFinite(far - near)) {
+    throw new RangeError(`far (${far}) must be greater than near (${near}) with finite span`)
   }
 }
 

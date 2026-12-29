@@ -471,6 +471,7 @@ console.log('Scene math tests passed')
     [2, -1, 0.1, 100],
     [2, NaN, 0.1, 100],
     [2, 1, 5, 5],
+    [2, 1, 10, 5],
     [2, 1, NaN, 100],
     [2, 1, 0.1, Infinity]
   ]) {
@@ -503,6 +504,9 @@ console.log('Scene math tests passed')
   assert.throws(() => tileFrustumMatrix(sentinel(), 60, 0.1, Infinity, goodTile), RangeError)
   assert.throws(() => tileOrthographicMatrix(sentinel(), 0, 0.1, 100, goodTile), RangeError)
   assert.throws(() => tileOrthographicMatrix(sentinel(), 2, 1, 1, goodTile), RangeError)
+  const crossed = sentinel()
+  assert.throws(() => tileOrthographicMatrix(crossed, 2, 10, 5, goodTile), RangeError)
+  assert.deepStrictEqual(Array.from(crossed), expectedSentinel)
 }
 
 // GAP-281: overflow/underflow hardening across decomposeTransform, viewUp, planeFromWorldMatrix, and projections.

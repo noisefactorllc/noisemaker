@@ -88,7 +88,10 @@ export function worldPoint(out, m, v) {
     const ox = m[0] * x + m[4] * y + m[8] * z + m[12]
     const oy = m[1] * x + m[5] * y + m[9] * z + m[13]
     const oz = m[2] * x + m[6] * y + m[10] * z + m[14]
-    if (!Number.isFinite(ox) || !Number.isFinite(oy) || !Number.isFinite(oz)) {
+    const f32 = out instanceof Float32Array
+    if (!Number.isFinite(f32 ? Math.fround(ox) : ox) ||
+        !Number.isFinite(f32 ? Math.fround(oy) : oy) ||
+        !Number.isFinite(f32 ? Math.fround(oz) : oz)) {
         throw new RangeError('Invalid transformed point')
     }
     out[0] = ox
@@ -97,14 +100,13 @@ export function worldPoint(out, m, v) {
     return out
 }
 
-const inverse32 = mat4.create()
 const inverse64 = new Float64Array(16)
 
 /** Directions use the inverse transpose, including for negative scales. */
 export function worldDirection(out, m, v) {
     assertTransformArgs(out, m, v, 'worldDirection')
-    // A tiny nonzero parent scale can have a finite inverse outside float32.
-    const inverse = mat4.invert(inverse32, m) ?? mat4.invert(inverse64, m)
+    // Keep the inverse in double precision until the direction is normalized.
+    const inverse = mat4.invert(inverse64, m)
     if (!inverse) throw new RangeError('Singular camera or light parent transform')
     const vMax = Math.max(Math.abs(v[0]), Math.abs(v[1]), Math.abs(v[2]))
     if (vMax === 0) throw new RangeError('Invalid transformed direction')

@@ -148,6 +148,10 @@ test('worldPoint and worldDirection reject DataView, BigInt typed arrays, short 
   assert.deepEqual(out, [4, 5, 6])
   assert.throws(() => worldPoint(out, [1e308, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], [1e10, 0, 0]), RangeError)
   assert.deepEqual(out, [4, 5, 6])
+  const point = new Float32Array([4, 5, 6])
+  assert.throws(() => worldPoint(point, identity, [1, 2, 1e39]), RangeError)
+  assert.deepEqual(Array.from(point), [4, 5, 6])
+  assert.equal(worldPoint(new Float64Array(3), identity, [1, 2, 1e39])[2], 1e39)
 
   assert.throws(() => worldDirection(out, nonFiniteM, [0, 1, 0]), RangeError)
   assert.deepEqual(out, [4, 5, 6])

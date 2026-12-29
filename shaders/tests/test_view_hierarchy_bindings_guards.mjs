@@ -48,6 +48,16 @@ test('ViewContext ignores prototype tile regions/options and does not mutate inh
     assert.deepEqual(protoViewPos, [9, 9, 9])
 })
 
+test('worldDirection retains inverse components below float32 range through normalization', () => {
+    const parent = new Float64Array(mat4.create())
+    parent[0] = -1e50
+    const out = new Float32Array(3)
+    worldDirection(out, parent, [1, 1e-50, 0])
+    assert.deepEqual(out, new Float32Array([-Math.SQRT1_2, Math.SQRT1_2, 0]))
+    worldDirection(out, parent, [1, 0, 0])
+    assert.deepEqual([...out], [-1, 0, 0])
+})
+
 test('worldDirection normalizes an invertible parent even when its inverse exceeds float32', () => {
     const parent = mat4.create()
     const out = new Float32Array(3)
