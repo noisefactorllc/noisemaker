@@ -121,6 +121,25 @@ assert.deepStrictEqual(arrConcat, [1, 2, 3, 4])
 let arrAddNum = resolve(evaluate(parse(tokenize('[1,2] + 3'))))
 assert.deepStrictEqual(arrAddNum, [4, 5])
 
+// Array arithmetic preserves holes without reading inherited elements.
+{
+  const hole = new Array(1)
+  const sparse = hole.concat(4)
+  const prototype = Object.create(Array.prototype)
+  Object.defineProperty(prototype, '0', { get() { throw new Error('read inherited element') } })
+  Object.setPrototypeOf(sparse, prototype)
+  const ctx = { surfaces: { x: sparse } }
+  for (const [source, expected] of [
+    ['x + 2', hole.concat(6)], ['2 + x', hole.concat(6)], ['x - 2', hole.concat(2)], ['2 - x', hole.concat(-2)],
+    ['x / 2', hole.concat(2)], ['2 / x', hole.concat(0.5)], ['-x', hole.concat(-4)],
+    ['x + [2]', hole.concat(4, 2)], ['[2] + x', [2].concat(hole, 4)],
+  ]) {
+    assert.deepStrictEqual(evaluate(parse(tokenize(source), false), ctx), expected, source)
+  }
+  const delayed = evaluate(parse(tokenize('settings.x + 2'), false))
+  assert.deepStrictEqual(delayed({ x: sparse }), hole.concat(6))
+}
+
 assert.throws(
   () => resolve(evaluate(parse(tokenize('coin_flip(1)')))),
   /takes no arguments/,

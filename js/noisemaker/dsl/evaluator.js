@@ -84,28 +84,43 @@ function arrayMul(left, right) {
   return out
 }
 
+function appendOwnElements(out, values, transform) {
+  const offset = out.length
+  const length = values.length
+  out.length += length
+  for (let i = 0; i < length; i++) {
+    if (!Object.hasOwn(values, i)) continue
+    const value = values[i]
+    defineOwnDataProperty(out, offset + i, transform ? transform(value) : value)
+  }
+  return out
+}
+
 function applyBinary(L, R, op) {
   switch (op) {
     case '+':
-      if (Array.isArray(L) && Array.isArray(R)) return L.concat(R)
+      if (Array.isArray(L) && Array.isArray(R)) {
+        const out = appendOwnElements([], L)
+        return appendOwnElements(out, R)
+      }
       if (Array.isArray(L) && (typeof R === 'number' || typeof R === 'boolean')) {
         const rNum = assertNumericOperand(R, 'Array addition')
-        return L.map((n) => assertNumericOperand(n, 'Array addition') + rNum)
+        return appendOwnElements([], L, (n) => assertNumericOperand(n, 'Array addition') + rNum)
       }
       if ((typeof L === 'number' || typeof L === 'boolean') && Array.isArray(R)) {
         const lNum = assertNumericOperand(L, 'Array addition')
-        return R.map((n) => lNum + assertNumericOperand(n, 'Array addition'))
+        return appendOwnElements([], R, (n) => lNum + assertNumericOperand(n, 'Array addition'))
       }
       return L + R
     case '-':
       if (Array.isArray(L) && Array.isArray(R)) return arraySub(L, R)
       if (Array.isArray(L) && (typeof R === 'number' || typeof R === 'boolean')) {
         const rNum = assertNumericOperand(R, 'Array subtraction')
-        return L.map((n) => assertNumericOperand(n, 'Array subtraction') - rNum)
+        return appendOwnElements([], L, (n) => assertNumericOperand(n, 'Array subtraction') - rNum)
       }
       if ((typeof L === 'number' || typeof L === 'boolean') && Array.isArray(R)) {
         const lNum = assertNumericOperand(L, 'Array subtraction')
-        return R.map((n) => lNum - assertNumericOperand(n, 'Array subtraction'))
+        return appendOwnElements([], R, (n) => lNum - assertNumericOperand(n, 'Array subtraction'))
       }
       return assertNumericOperand(L, 'Subtraction') - assertNumericOperand(R, 'Subtraction')
     case '*':
@@ -123,11 +138,11 @@ function applyBinary(L, R, op) {
       }
       if (Array.isArray(L) && (typeof R === 'number' || typeof R === 'boolean')) {
         const rNum = assertNumericOperand(R, 'Array division')
-        return L.map((n) => assertNumericOperand(n, 'Array division') / rNum)
+        return appendOwnElements([], L, (n) => assertNumericOperand(n, 'Array division') / rNum)
       }
       if ((typeof L === 'number' || typeof L === 'boolean') && Array.isArray(R)) {
         const lNum = assertNumericOperand(L, 'Array division')
-        return R.map((n) => lNum / assertNumericOperand(n, 'Array division'))
+        return appendOwnElements([], R, (n) => lNum / assertNumericOperand(n, 'Array division'))
       }
       return assertNumericOperand(L, 'Division') / assertNumericOperand(R, 'Division')
     case '<':
@@ -261,7 +276,7 @@ function evalNode(node, ctx, depth = 0) {
           return Array.isArray(val) ? val : +assertUnaryPlusOperand(val)
         }
         return Array.isArray(val)
-          ? val.map((n) => -assertNumericOperand(n, 'Unary -'))
+          ? appendOwnElements([], val, (n) => -assertNumericOperand(n, 'Unary -'))
           : -assertNumericOperand(val, 'Unary -')
       }
       if (hasFunction(v)) {
