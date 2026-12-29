@@ -363,13 +363,16 @@ test('every scene order samples the current filtered texture as the material buf
     }
 })
 
-test('the scene draws, filter and presentation share one program view in either source order', async () => {
+function cameraSource(reverse) {
     const [header, plane, filter, box, output] = sceneSource.split('\n')
+    const producer = box.replace('scene(', 'scene(camera(pos: [0, 0, 6 + 4 * time], fov: 45), ')
+    const lines = reverse ? [plane, filter, producer] : [producer, filter, plane]
+    return [header, ...lines, output].join('\n')
+}
+
+test('the scene draws, filter and presentation share one program view in either source order', async () => {
     for (const reverse of [false, true]) {
-        const producer = box.replace('scene(', 'scene(camera(pos: [0, 0, 6 + 4 * time], fov: 45), ')
-        const lines = reverse ? [plane, filter, producer] : [producer, filter, plane]
-        const source = [header, ...lines, output].join('\n')
-        const { pipeline, backend, renderer, prepared } = await preparedSceneRenderer(source)
+        const { pipeline, backend, renderer, prepared } = await preparedSceneRenderer(cameraSource(reverse))
         if (reverse) renderer._view.hold()
         let latches = 0
         let samples = 0
@@ -402,6 +405,112 @@ test('the scene draws, filter and presentation share one program view in either 
             }
         }
     }
+})
+
+test('an interrupted sequence keeps the committed view separate from the last scene draw', async () => {
+    async function run(reverse, held, failure) {
+        const { pipeline, backend, renderer, prepared } = await preparedSceneRenderer(cameraSource(reverse))
+        if (held) renderer._view.hold()
+        const scenes = renderer.sceneRenderer
+        const submissions = []
+        pipeline.sinkManager.submit = (id, stamp) => submissions.push([id, stamp])
+        const frame = time => renderer._renderPreparedScenes(prepared, time * 1000, time, time * 1000)
+        const outputs = () => ['o0', 'o1', 'o2'].map(name => pipeline.getOutput(name))
+        const view = () => [renderer._view.position[2], renderer._view.fov, pipeline.globalUniforms.viewPosition[2],
+            ...pipeline.globalUniforms.viewMatrix, ...pipeline.globalUniforms.projectionMatrix]
+        assert.equal(await frame(0.25), true)
+        assert.equal(renderer.camera.pos[2], 7)
+        const committed = view()
+        const images = outputs()
+        if (failure) {
+            renderer._sceneImage = backend.textures.get(SCENE_COLOR_TEXTURE)
+            const draw = scenes.render.bind(scenes)
+            const execute = backend.executePass.bind(backend)
+            let filtered = false
+            scenes.render = async (...args) => {
+                await draw(...args)
+                renderer.camera.fov = 55
+                if (failure === 'cancel') pipeline.cancelSceneSplit()
+            }
+            backend.executePass = (pass, state) => {
+                if (pass.effectKey === 'filter.invert') filtered = true
+                if (pass.inputs?.u_albedoTexture === 'global_o2') throw new Error('consumer failed')
+                execute(pass, state)
+            }
+            if (failure === 'cancel') assert.equal(await frame(0.5), false)
+            else await assert.rejects(frame(0.5), /consumer failed/)
+            scenes.render = draw
+            backend.executePass = execute
+            assert.equal(filtered, failure === 'throw')
+            assert.equal(renderer._sceneImage, undefined)
+            assert.equal(scenes.presentedView.position[2], 8, 'scene_color still contains the producer')
+            assert.equal(renderer.camera.pos[2], 7)
+            assert.equal(renderer.camera.fov, 55)
+            assert.equal(renderer._view.held, held)
+            assert.deepEqual(view(), committed)
+            renderer._beginSceneFrameView(false)
+            assert.deepEqual(view(), committed, 'a partial draw is not a complete frame')
+            outputs().forEach((image, i) => assert.equal(image, images[i]))
+            assert.equal(submissions.length, 1)
+            assert.equal(prepared.clock.frame, 1)
+            assert.equal(backend.open, 0)
+        } else renderer.camera.fov = 55
+        assert.equal(await frame(0.75), true)
+        assert.equal(renderer.camera.pos[2], 9)
+        assert.equal(renderer._view.fov, 55)
+        return [view(), submissions, prepared.clock.frame, prepared.clock.elapsed, outputs().map(image => image.id)]
+    }
+    for (const reverse of [false, true]) {
+        for (const held of [false, true]) {
+            const control = await run(reverse, held)
+            for (const failure of ['cancel', 'throw']) assert.deepEqual(await run(reverse, held, failure), control)
+        }
+    }
+})
+
+test('an interrupted sequence preserves host overrides and cannot roll back a replacement view', async () => {
+    const { pipeline, renderer, prepared } = await preparedSceneRenderer(cameraSource(false))
+    const scenes = renderer.sceneRenderer
+    const draw = scenes.render.bind(scenes)
+    const frame = time => renderer._renderPreparedScenes(prepared, 1000 * time, time)
+    assert.equal(await frame(0.25), true)
+    renderer.camera.pos = [0, 0, 12]
+    scenes.render = async (...args) => {
+        await draw(...args)
+        pipeline.cancelSceneSplit()
+    }
+    assert.equal(await frame(0.5), false)
+    scenes.render = draw
+    assert.equal(await frame(0.75), true)
+    assert.equal(renderer._view.position[2], 12, 'host override survives until the next completed frame')
+    const replacement = Promise.resolve()
+    scenes.render = async (...args) => {
+        await draw(...args)
+        renderer._sceneRenderPending = replacement
+        renderer.camera.pos = [0, 0, 14]
+        renderer._view.hold()
+        renderer._beginSceneFrameView(true)
+    }
+    assert.equal(await frame(1), false)
+    assert.equal(renderer._sceneRenderPending, replacement)
+    assert.equal(renderer._view.held, true)
+    assert.equal(renderer._view.position[2], 14)
+})
+
+test('an in-flight host target can rule out restoring the previous camera position', async () => {
+    const { renderer, prepared } = await preparedSceneRenderer(cameraSource(true))
+    assert.equal(await renderer._renderPreparedScenes(prepared, 250, 0.25), true)
+    const scenes = renderer.sceneRenderer
+    const draw = scenes.render.bind(scenes)
+    scenes.render = async (...args) => {
+        await draw(...args)
+        renderer.camera.target = [0, 0, 7]
+        throw new Error('draw interrupted')
+    }
+    await assert.rejects(renderer._renderPreparedScenes(prepared, 500, 0.5), /draw interrupted/)
+    assert.equal(renderer.camera.target[2], 7)
+    assert.equal(renderer.camera.pos[2], 8)
+    assert.equal(renderer._view.position[2], 7)
 })
 
 test('a refused program camera leaves the prepared sequence unopened', async () => {

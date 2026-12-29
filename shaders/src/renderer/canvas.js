@@ -1986,29 +1986,36 @@ export class CanvasRenderer {
 
         const previousClock = { ...clock }
         const restore = []
+        const ownsFrame = () => this._sceneRenderPending === pending && current()
         const drawScene = async draw => {
             const state = states[restore.length]
-            if (!current() || !matches(state, draw)) return false
+            if (!ownsFrame() || !matches(state, draw)) return false
             const { tree, bindings } = state
-            if (!restore.length) clock.tick(timeMs)
+            if (!restore.length) {
+                // The first draw replaces scene_color, even if the final
+                // output is never submitted. It is no longer a fallback.
+                this._sceneImage = undefined
+                clock.tick(timeMs)
+            }
             restore.push(this._keepScenePhase(tree, bindings))
             this._setScenePhase(normalizedTime, tree, bindings)
             await renderer.render(tree, clock, SCENE_COLOR_TEXTURE, this._tileRegion)
-            if (!current()) return false
-            this._presentSceneView()
-            return true
+            return ownsFrame()
         }
 
         // Install the shared guard before the first draw. As in _renderScene,
         // observers of the pending frame must not inherit a rejected promise.
         let releaseView = false
+        let restoreView
         const frame = Promise.resolve().then(() => {
-            if (!current()) return false
+            if (!ownsFrame()) return false
             // The internal sequence has no compile-time camera preview. Sample
             // the program at this frame's phase before opening the first split.
             if (this._programCamera !== graph.camera) this._stageProgramCamera(graph.camera)
+            const keepView = this._keepPreparedView(prepared)
             const refusal = this._preflightCamera(normalizedTime, states[0].bindings)
             if (refusal) throw refusal
+            restoreView = keepView
             if (!view.held) {
                 view.hold()
                 releaseView = true
@@ -2023,14 +2030,43 @@ export class CanvasRenderer {
             presented = await frame
             return presented
         } finally {
-            if (this._sceneRenderPending === pending) {
+            const owner = this._sceneRenderPending === pending
+            if (owner) {
                 if (releaseView) view.release()
                 this._sceneRenderPending = null
             }
             if (!presented) {
                 Object.assign(clock, previousClock)
                 for (const undo of restore) undo()
+                if (owner && current()) restoreView?.()
             }
+        }
+    }
+
+    /** @private Keep the Canvas view of the committed output, independent of scene_color. */
+    _keepPreparedView(prepared) {
+        const camera = this._camera
+        const fields = { ...programCameraState(camera) }
+        const writes = [...programCameraWrites(camera)]
+        const literals = this._cameraLiteralPending
+        const previous = (prepared.previousView ??= new ViewContext(camera))
+        previous.copyFrom(this._view)
+        return () => {
+            this._view.copyFrom(previous)
+            this._pipeline.writeViewGlobals()
+            this._cameraLiteralPending = literals
+            // Never undo a host edit made during the draw. Overrides consumed
+            // by the failed sample still belong to the next successful one.
+            const recent = programCameraWrites(camera)
+            for (const key of recent) delete fields[key]
+            try {
+                commitProgramCamera(camera, fields)
+            } catch (error) {
+                // A new target can coincide with the old position. Keep the
+                // host's valid camera in that case, without masking a draw error.
+                if (!recent.size || !(error instanceof RangeError)) throw error
+            }
+            for (const key of writes) recent.add(key)
         }
     }
 
@@ -2167,6 +2203,9 @@ export class CanvasRenderer {
      * @private
      */
     _presentSceneView() {
+        // Ordered draws share the Canvas latch. Only the single-scene path
+        // composites a completed scene_color image as its fallback.
+        if (this._pipeline?.graph?.sceneDraws?.length > 1) return
         const presented = this._sceneRenderer?.presentedView
         if (presented) this._view.copyFrom(presented)
     }
