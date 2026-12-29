@@ -253,6 +253,13 @@ const declaresCapabilities = definition => {
     const caps = ownProp(definition, 'capabilities')
     return Array.isArray(caps) && caps.length > 0
 }
+
+function catalogProviders(definition) {
+    const capabilities = ownProp(definition, 'capabilities')
+    return PROVIDER_IMPORTS.filter(({ provider }) => capabilities.some(
+        declaration => ownProp(declaration, 'id') === provider.id && ownProp(declaration, 'version') === provider.version))
+}
+
 const plainLiteral = (value, indent = '') => JSON.stringify(value, null, 4).split('\n').join(`\n${indent}`)
 
 const COMPACT_MIN_RUN = 3
@@ -1047,6 +1054,14 @@ function definesClass(shape) {
         if (typeof className !== 'string' || !IDENTIFIER.test(className)) {
             throw new Error(`${funcName}: class name ${JSON.stringify(className)} is not an identifier`)
         }
+        if (declaresCapabilities(definition)) {
+            const providers = catalogProviders(definition)
+            if (className === 'composeCatalogCapabilities' || className === 'capabilities' ||
+                (providers.length && className === 'defaultCapabilityRegistry') ||
+                providers.some(({ name }) => name === className)) {
+                throw new Error(`${funcName}: invalid class name ${className}`)
+            }
+        }
         // Parse the binding in strict async scope, including the imported base name, without executing it.
         try {
             new Script(`"use strict"; async function wrapper() { const Effect = null; class ${className} {} }`)
@@ -1134,9 +1149,7 @@ export function generateWrapper(shape) {
     if (declaresCapabilities(definition)) {
         const { hooks, methods } = capabilityMembers(definition)
         lines.push("import { composeCatalogCapabilities } from '../../../src/portable/instantiate.js'")
-        const capabilities = ownProp(definition, 'capabilities')
-        const providers = PROVIDER_IMPORTS.filter(({ provider }) => capabilities.some(
-            declaration => ownProp(declaration, 'id') === provider.id && ownProp(declaration, 'version') === provider.version))
+        const providers = catalogProviders(definition)
         if (providers.length) {
             lines.push("import { defaultCapabilityRegistry } from '../../../src/portable/capabilities.js'")
             for (const { name, module } of providers) {

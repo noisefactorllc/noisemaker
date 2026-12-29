@@ -22,7 +22,8 @@ import {
     readPackageDirectory,
     validatePortable,
 } from '../../scripts/validate-portable.mjs'
-import { generateWrapper } from '../../scripts/lib/portable-catalog.mjs'
+import { programCameraProvider } from '../src/portable/providers/program-camera.js'
+import { generateWrapper, instantiateCatalogDefinition } from '../../scripts/lib/portable-catalog.mjs'
 import { attestPortableCatalog } from '../../scripts/attest-portable-catalog.mjs'
 
 test('workspace engine comparisons keep arbitrarily long numeric identifiers ordered', () => {
@@ -163,6 +164,18 @@ test('generated catalog classes require valid module bindings', () => {
         assert.throws(() => generateWrapper({ ...shape, className }), /class name/)
     }
     assert.match(generateWrapper({ ...shape, className: 'Class' }), /class Class extends Effect/)
+})
+
+test('generated catalog classes cannot shadow bindings used by their camera capability', () => {
+    const { id, version } = programCameraProvider
+    const shape = { definition: { func: 'probe', capabilities: [{ id, version }] }, exportKind: 'class' }
+    for (const className of ['capabilities', 'composeCatalogCapabilities', 'defaultCapabilityRegistry', 'programCameraProvider']) {
+        const conflict = { ...shape, className }
+        assert.throws(() => generateWrapper(conflict), /invalid class name/)
+        assert.throws(() => instantiateCatalogDefinition(conflict), /invalid class name/)
+        assert.doesNotThrow(() => generateWrapper({ ...conflict, definition: { func: 'probe' } }))
+    }
+    assert.match(generateWrapper({ ...shape, className: 'wormOverlayProvider' }), /class wormOverlayProvider extends Effect/)
 })
 
 test('attest-portable-catalog.mjs explicitly rejects NUL bytes in repoRoot', () => {
