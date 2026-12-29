@@ -309,6 +309,44 @@ async function preparedSceneRenderer(source, setup) {
     return canvas
 }
 
+for (const entry of ['CanvasRenderer', 'Pipeline']) {
+    test(`${entry} refuses cubemap export before disturbing an ordered scene frame`, async () => {
+        const { renderer, pipeline, backend, prepared } = await preparedSceneRenderer(sceneSource)
+        renderer._isScene = true
+        renderer._sceneSequence = prepared
+        const frame = time => renderer._renderPreparedScenes(prepared, time * 1000, time)
+        assert.equal(await frame(0.25), true)
+        const output = pipeline.getOutput('o0')
+        const filtered = pipeline.getOutput('o2')
+        const logLength = backend.log.length
+        backend.readPixels = () => assert.fail('read back a stale face')
+        const target = entry === 'CanvasRenderer' ? renderer : pipeline
+        await assert.rejects(target.renderCubemap({ size: 8 }), /renderCubemap.*multiple scenes/)
+        assert.equal(backend.log.length, logLength)
+        assert.equal(pipeline.getOutput('o0'), output)
+        assert.equal(pipeline.getOutput('o2'), filtered)
+        assert.equal(pipeline.frameIndex, 1)
+        assert.equal(renderer._cubemapExportActive, false)
+        assert.equal(await frame(0.5), true)
+    })
+}
+
+test('a recompile to ordered scenes while a cubemap export drains releases the guard', async () => {
+    const { renderer, pipeline, prepared } = await preparedSceneRenderer(sceneSource)
+    renderer._isScene = true
+    renderer._sceneTree = prepared.draws[0].tree
+    renderer._pipeline = { graph: {} }
+    renderer._sceneRenderPending = Promise.resolve().then(() => {
+        renderer._pipeline = pipeline
+        renderer._sceneTree = null
+        renderer._sceneSequence = prepared
+        renderer._sceneRenderPending = null
+    })
+    await assert.rejects(renderer.renderCubemap(), /renderCubemap.*multiple scenes/)
+    assert.equal(renderer._cubemapExportActive, false)
+    assert.equal(await renderer._renderPreparedScenes(prepared, 250, 0.25), true)
+})
+
 test('every scene order samples the current filtered texture as the material buffers rotate', async () => {
     const [header, plane, filter, box, output] = sceneSource.split('\n')
     for (const lines of [

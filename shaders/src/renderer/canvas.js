@@ -29,7 +29,7 @@ import { registerEffectAlias } from '../lang/effectAliases.js'
 import { getStarterOps, registerStarterOps, validate, withStarterOps } from '../lang/validator.js'
 import { listSteps } from '../lang/transform.js'
 import { createRuntime, compileGraph, compileGraphFor, swapGraph } from '../runtime/compiler.js'
-import { graphPrograms, isRuntimeIntegerFunction } from '../runtime/pipeline.js'
+import { assertCubemapSupported, graphPrograms, isRuntimeIntegerFunction } from '../runtime/pipeline.js'
 import { createPointView } from './point-view.js'
 import { createGaussianEditor, createGaussianView, gaussianEdit } from './gaussian-editor.js'
 import { WebGPUBackend } from '../runtime/backends/webgpu.js'
@@ -1500,6 +1500,7 @@ export class CanvasRenderer {
      * @returns {Promise<Array<{width,height,data}>>} reused buffer — copy if retaining
      */
     async _renderSceneCubemap(config = {}) {
+        assertCubemapSupported(this._pipeline?.graph)
         if (!this._sceneRenderer || !this._sceneTree) return []
         // Reentrancy is not a scheduling question. A second export would
         // overwrite the first's saved probe amortization with the first's own
@@ -1515,6 +1516,7 @@ export class CanvasRenderer {
             // so this drains rather than spins.
             while (this._sceneRenderPending) await this._sceneRenderPending
             // A teardown or a recompile can land during the drain.
+            assertCubemapSupported(this._pipeline?.graph)
             if (!this._sceneRenderer || !this._sceneTree || !this._pipeline) return []
             // A face draws more views than a frame does, so a scene that draws can be
             // too large for an export. The vertex budget and then the camera are

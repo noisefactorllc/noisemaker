@@ -119,6 +119,14 @@ function requiresSceneSequence(graph) {
     return graph?.sceneDraws?.length > 1
 }
 
+// A cube face uses a whole-frame render. It cannot refresh the surfaces
+// between scene draws, so reading back a face could return an earlier frame.
+export function assertCubemapSupported(graph) {
+    if (requiresSceneSequence(graph)) {
+        throw new Error('renderCubemap: programs with multiple scenes are not supported')
+    }
+}
+
 function isStateSurfaceName(name) {
     // Exact matches
     if (name === 'xyz' || name === 'vel' || name === 'rgba' || name === 'trail') {
@@ -3372,6 +3380,7 @@ export class Pipeline {
      * @returns {Promise<Array<{width:number,height:number,data:Uint8Array}>>} reused buffer — copy if retaining
      */
     async renderCubemap(cfg = {}) {
+        assertCubemapSupported(this.graph)
         const { size = 512, outputSurface = 'o0', time = 0, yieldBetweenFaces = false, onFace = null } =
             cfg && typeof cfg === 'object' ? cfg : {}
         // The faces of a capture share one simulation state: a render with no
