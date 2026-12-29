@@ -47,7 +47,15 @@ export function parse(tokens, enforcePresetKeys = true) {
   }
 
   function peek(offset = 0) {
-    return tokens[i + offset]
+    const idx = i + offset
+    if (idx < 0 || idx >= tokens.length || !Object.hasOwn(tokens, idx)) {
+      return undefined
+    }
+    const tok = tokens[idx]
+    if (!tok || typeof tok !== 'object' || Array.isArray(tok) || !Object.hasOwn(tok, 'type') || typeof tok.type !== 'string') {
+      return undefined
+    }
+    return tok
   }
 
   function peekIs(type, offset = 0) {

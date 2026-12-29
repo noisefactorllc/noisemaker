@@ -620,8 +620,15 @@ export function simplex(shape, opts = {}) {
   if (!Array.isArray(shape) || shape.length < 2) {
     throw new TypeError('simplex requires a [height, width, channels?] shape array')
   }
-  const { time = 0, seed, speed = 1 } = opts && typeof opts === 'object' ? opts : {}
-  const [height, width, channels = 1] = shape
+  const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+  const time = Object.hasOwn(safeOpts, 'time') && safeOpts.time !== undefined ? safeOpts.time : 0
+  const seed = Object.hasOwn(safeOpts, 'seed') ? safeOpts.seed : undefined
+  const speed = Object.hasOwn(safeOpts, 'speed') && safeOpts.speed !== undefined ? safeOpts.speed : 1
+  const height = Object.hasOwn(shape, 0) ? shape[0] : undefined
+  const width = Object.hasOwn(shape, 1) ? shape[1] : undefined
+  const channels = shape.length < 3
+    ? 1
+    : (Object.hasOwn(shape, 2) ? (shape[2] === undefined ? 1 : shape[2]) : undefined)
   if (
     !Number.isSafeInteger(height) || height <= 0 ||
     !Number.isSafeInteger(width) || width <= 0 ||

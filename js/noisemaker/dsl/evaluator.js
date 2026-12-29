@@ -34,7 +34,11 @@ function repeatArray(arr, count) {
     throw new RangeError(`Array repeat result length ${count * arr.length} exceeds maximum ${MAX_ARRAY_REPEAT_LENGTH}`)
   }
   const out = []
-  for (let i = 0; i < count; i++) out.push(...arr)
+  for (let i = 0; i < count; i++) {
+    for (let j = 0; j < arr.length; j++) {
+      out.push(Object.hasOwn(arr, j) ? arr[j] : undefined)
+    }
+  }
   return out
 }
 
@@ -58,18 +62,26 @@ function arraySub(left, right) {
   if (left.length !== right.length) {
     throw new RangeError(`Array subtraction requires matching lengths, received ${left.length} and ${right.length}`)
   }
-  return left.map(
-    (n, i) => assertNumericOperand(n, 'Array subtraction') - assertNumericOperand(right[i], 'Array subtraction'),
-  )
+  const out = new Array(left.length)
+  for (let i = 0; i < left.length; i++) {
+    const l = Object.hasOwn(left, i) ? left[i] : undefined
+    const r = Object.hasOwn(right, i) ? right[i] : undefined
+    out[i] = assertNumericOperand(l, 'Array subtraction') - assertNumericOperand(r, 'Array subtraction')
+  }
+  return out
 }
 
 function arrayMul(left, right) {
   if (left.length !== right.length) {
     throw new RangeError(`Array multiplication requires matching lengths, received ${left.length} and ${right.length}`)
   }
-  return left.map(
-    (n, i) => assertNumericOperand(n, 'Array multiplication') * assertNumericOperand(right[i], 'Array multiplication'),
-  )
+  const out = new Array(left.length)
+  for (let i = 0; i < left.length; i++) {
+    const l = Object.hasOwn(left, i) ? left[i] : undefined
+    const r = Object.hasOwn(right, i) ? right[i] : undefined
+    out[i] = assertNumericOperand(l, 'Array multiplication') * assertNumericOperand(r, 'Array multiplication')
+  }
+  return out
 }
 
 function applyBinary(L, R, op) {
@@ -143,10 +155,11 @@ function evalNode(node, ctx, depth = 0) {
   if (depth > MAX_EVAL_DEPTH) {
     throw new RangeError(`Maximum DSL evaluation depth (${MAX_EVAL_DEPTH}) exceeded`)
   }
-  if (!node || typeof node !== 'object') {
+  if (!node || typeof node !== 'object' || Array.isArray(node)) {
     throw new TypeError('AST node must be an object')
   }
-  switch (node.type) {
+  const nodeType = Object.hasOwn(node, 'type') ? node.type : undefined
+  switch (nodeType) {
     case 'NumberLiteral':
       return node.value
     case 'StringLiteral':
@@ -195,12 +208,22 @@ function evalNode(node, ctx, depth = 0) {
       if (!Array.isArray(node.elements)) {
         throw new TypeError('Invalid ArrayExpr node')
       }
-      const arr = node.elements.map((el) => evalNode(el, ctx, depth + 1))
-      const enumNames = node.elements.map((el) => {
-        if (el.type !== 'MemberExpr' || el.object.type !== 'Identifier') return null
-        const name = el.object.name
-        return hasOwn(ctx.enums, name) && ctx.enums[name] && typeof ctx.enums[name] === 'object' ? name : null
-      })
+      const arr = new Array(node.elements.length)
+      const enumNames = new Array(node.elements.length)
+      let literalElements = true
+      for (let i = 0; i < node.elements.length; i++) {
+        const el = Object.hasOwn(node.elements, i) ? node.elements[i] : undefined
+        arr[i] = evalNode(el, ctx, depth + 1)
+        if (el.type === 'MemberExpr' && el.object.type === 'Identifier') {
+          const name = el.object.name
+          enumNames[i] = hasOwn(ctx.enums, name) && ctx.enums[name] && typeof ctx.enums[name] === 'object' ? name : null
+        } else {
+          enumNames[i] = null
+        }
+        if (!['NumberLiteral', 'StringLiteral', 'BooleanLiteral', 'NullLiteral'].includes(el.type)) {
+          literalElements = false
+        }
+      }
       const enumName = enumNames[0]
       if (
         enumName &&
@@ -209,9 +232,6 @@ function evalNode(node, ctx, depth = 0) {
       ) {
         Object.defineProperty(arr, '__enum', { value: enumName })
       }
-      const literalElements = node.elements.every((el) =>
-        ['NumberLiteral', 'StringLiteral', 'BooleanLiteral', 'NullLiteral'].includes(el.type),
-      )
       if (literalElements && !Object.prototype.hasOwnProperty.call(arr, '__literal')) {
         Object.defineProperty(arr, '__literal', { value: true })
       }
@@ -222,8 +242,9 @@ function evalNode(node, ctx, depth = 0) {
         throw new TypeError('Invalid ObjectExpr node')
       }
       const out = {}
-      for (const prop of node.properties) {
-        if (!prop || typeof prop !== 'object' || typeof prop.key !== 'string') {
+      for (let i = 0; i < node.properties.length; i++) {
+        const prop = Object.hasOwn(node.properties, i) ? node.properties[i] : undefined
+        if (!prop || typeof prop !== 'object' || Array.isArray(prop) || typeof prop.key !== 'string') {
           throw new TypeError('Invalid ObjectExpr property')
         }
         defineOwnDataProperty(out, prop.key, evalNode(prop.value, ctx, depth + 1))
@@ -280,7 +301,7 @@ function evalArgs(arglist, ctx, depth = 0) {
   if (!arglist || typeof arglist !== 'object' || Array.isArray(arglist)) {
     throw new TypeError('Invalid CallExpr args')
   }
-  if (arglist.named) {
+  if (hasOwn(arglist, 'named') && arglist.named) {
     if (typeof arglist.named !== 'object' || Array.isArray(arglist.named)) {
       throw new TypeError('Invalid CallExpr named args')
     }
@@ -292,10 +313,14 @@ function evalArgs(arglist, ctx, depth = 0) {
     }
     return { args: [params], params, paramNames: names }
   }
-  if (!Array.isArray(arglist.positional)) {
+  if (!hasOwn(arglist, 'positional') || !Array.isArray(arglist.positional)) {
     throw new TypeError('Invalid CallExpr positional args')
   }
-  const arr = arglist.positional.map((a) => evalNode(a, ctx, depth + 1))
+  const arr = new Array(arglist.positional.length)
+  for (let i = 0; i < arglist.positional.length; i++) {
+    const a = Object.hasOwn(arglist.positional, i) ? arglist.positional[i] : undefined
+    arr[i] = evalNode(a, ctx, depth + 1)
+  }
   return { args: arr, params: null, paramNames: null }
 }
 
@@ -310,7 +335,7 @@ function hasFunction(v, seen = new WeakSet(), depth = 0) {
   try {
     if (Array.isArray(v)) {
       for (let i = 0; i < v.length; i++) {
-        if (hasFunction(v[i], seen, depth + 1)) return true
+        if (Object.hasOwn(v, i) && hasFunction(v[i], seen, depth + 1)) return true
       }
       return false
     }
@@ -335,7 +360,8 @@ function resolveValue(v, settings, seen = new WeakMap(), depth = 0) {
     seen.set(v, out)
     try {
       for (let i = 0; i < v.length; i++) {
-        out.push(resolveValue(v[i], settings, seen, depth + 1))
+        const item = Object.hasOwn(v, i) ? v[i] : undefined
+        out.push(resolveValue(item, settings, seen, depth + 1))
       }
     } finally {
       seen.delete(v)
@@ -398,7 +424,15 @@ function evalCall(node, ctx, depth = 0) {
 }
 
 export function evaluate(ast, ctx = defaultContext) {
-  if (!ast || typeof ast !== 'object' || !ast.body || typeof ast.body !== 'object') {
+  if (
+    !ast ||
+    typeof ast !== 'object' ||
+    Array.isArray(ast) ||
+    !hasOwn(ast, 'body') ||
+    !ast.body ||
+    typeof ast.body !== 'object' ||
+    Array.isArray(ast.body)
+  ) {
     throw new TypeError('evaluate(ast[, ctx]) requires an AST object with a body node')
   }
   if (!ctx || typeof ctx !== 'object' || Array.isArray(ctx)) {

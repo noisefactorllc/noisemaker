@@ -20,7 +20,9 @@ export class Tensor {
     }
 
     // Validate shape values before processing
-    const [rawHeight, rawWidth, rawChannels] = shape
+    const rawHeight = Object.hasOwn(shape, 0) ? shape[0] : undefined
+    const rawWidth = Object.hasOwn(shape, 1) ? shape[1] : undefined
+    const rawChannels = Object.hasOwn(shape, 2) ? shape[2] : undefined
     if (!Number.isFinite(rawHeight) || rawHeight <= 0) {
       throw new Error(`Invalid height in shape: ${formatShapeValue(rawHeight)}. Height must be a positive finite number.`)
     }
@@ -31,7 +33,9 @@ export class Tensor {
       throw new Error(`Invalid channels in shape: ${formatShapeValue(rawChannels)}. Channels must be a positive finite number.`)
     }
 
-    const [height, width, channels] = shape.map((v) => Math.max(1, Math.floor(v)))
+    const height = Math.max(1, Math.floor(rawHeight))
+    const width = Math.max(1, Math.floor(rawWidth))
+    const channels = Math.max(1, Math.floor(rawChannels))
     this.ctx = ctx || null
     this.shape = [height, width, channels]
     const count = height * width * channels
@@ -50,19 +54,24 @@ export class Tensor {
 
     if (data instanceof Float32Array && data.length === count) {
       this.data = data.slice()
-    } else if (Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView))) {
-      const arr = ArrayBuffer.isView(data) ? data : Array.from(data)
-      if (arr.length !== count) {
-        throw new Error(`Tensor data length ${arr.length} does not match shape (${count})`)
+    } else if (Array.isArray(data)) {
+      if (data.length !== count) {
+        throw new Error(`Tensor data length ${data.length} does not match shape (${count})`)
       }
-      if (!ArrayBuffer.isView(arr)) {
-        for (let i = 0; i < arr.length; i++) {
-          if (typeof arr[i] !== 'number') {
-            throw new TypeError(`Tensor data element at index ${i} must be a number`)
-          }
+      const out = new Float32Array(count)
+      for (let i = 0; i < count; i++) {
+        const value = Object.hasOwn(data, i) ? data[i] : undefined
+        if (typeof value !== 'number') {
+          throw new TypeError(`Tensor data element at index ${i} must be a number`)
         }
+        out[i] = value
       }
-      this.data = new Float32Array(arr)
+      this.data = out
+    } else if (ArrayBuffer.isView(data) && !(data instanceof DataView)) {
+      if (data.length !== count) {
+        throw new Error(`Tensor data length ${data.length} does not match shape (${count})`)
+      }
+      this.data = new Float32Array(data)
     } else if (data == null) {
       this.data = new Float32Array(count)
     } else {

@@ -178,31 +178,31 @@ export const enums = { ...constants, PALETTES: _PALETTES }
 // `operations`.  This allows expressions like `DistanceMetric.absolute_members()`
 // to resolve to the appropriate helper without mutating the frozen enum objects.
 export const enumMethods = Object.freeze({
-  DistanceMetric: {
+  DistanceMetric: Object.freeze({
     absolute_members: operations.distance_metric_absolute_members,
     all: operations.distance_metric_all,
-  },
-  PointDistribution: {
+  }),
+  PointDistribution: Object.freeze({
     grid_members: () => operations.grid_members,
     circular_members: () => operations.circular_members,
-  },
-  ColorSpace: {
+  }),
+  ColorSpace: Object.freeze({
     color_members: operations.color_space_members,
-  },
-  ValueMask: {
+  }),
+  ValueMask: Object.freeze({
     procedural_members: () => operations.value_mask_procedural_members,
     grid_members: () => operations.value_mask_grid_members,
     glyph_members: () => operations.value_mask_glyph_members,
     nonprocedural_members: () => operations.value_mask_nonprocedural_members,
     rgb_members: () => operations.value_mask_rgb_members,
-  },
-  WormBehavior: {
+  }),
+  WormBehavior: Object.freeze({
     all: () => operations.worm_behavior_all,
-  },
-  masks: {
+  }),
+  masks: Object.freeze({
     mask_shape: operations.mask_shape,
     square_masks: operations.square_masks,
-  },
+  }),
 })
 
 export const defaultContext = {

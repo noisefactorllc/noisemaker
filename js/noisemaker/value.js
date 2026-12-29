@@ -53,7 +53,9 @@ function assertTensorDataLength(data, shape, fnName) {
 }
 
 function assertPositiveIntShape(shape, fnName, { requireChannels = true } = {}) {
-  const [h, w, c] = shape
+  const h = Object.hasOwn(shape, 0) ? shape[0] : undefined
+  const w = Object.hasOwn(shape, 1) ? shape[1] : undefined
+  const c = Object.hasOwn(shape, 2) ? shape[2] : undefined
   if (!Number.isSafeInteger(h) || h <= 0 || !Number.isSafeInteger(w) || w <= 0) {
     throw new RangeError(
       `${fnName} shape dimensions must be positive safe integers, got [${formatValueArg(h)}, ${formatValueArg(w)}${requireChannels || c !== undefined ? `, ${formatValueArg(c)}` : ''}]`,
@@ -346,7 +348,8 @@ export function freqForShape(freq, shape) {
   if (!Array.isArray(shape) || shape.length < 2) {
     throw new TypeError('freqForShape requires a [height, width] shape array')
   }
-  const [height, width] = shape
+  const height = Object.hasOwn(shape, 0) ? shape[0] : undefined
+  const width = Object.hasOwn(shape, 1) ? shape[1] : undefined
 
   // Validate inputs to prevent NaN
   if (!Number.isFinite(freq) || freq <= 0) {
