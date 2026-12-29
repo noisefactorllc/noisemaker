@@ -103,6 +103,7 @@ export class ShadowRenderer {
     this.lightingProgram = null
     /** Bounded cache of shadow lighting programs, keyed by light count. */
     this._lightingPrograms = new Map()
+    this._lightingPlans = new WeakMap()
     /** What is compiled. */
     this._programs = new OwnPrograms(backend)
     this._boxes = new CasterBoxes()
@@ -208,7 +209,7 @@ export class ShadowRenderer {
       [this._receivers.get(VOLUME_PROGRAM), volumes, () => config.getMeshVertexShader(lang), () => volume({ shadows: true }), { targets: geometryTargets(true, true) }]
     ]
     for (const [id, needed, vertex, fragment, output] of programs) {
-      if (!needed || this._programs.has(id)) continue
+      if (!needed || this._programs.has(id) || batch.specs.has(id)) continue
       this._programs.plan(batch, id, wgsl
         ? { vertexWGSL: vertex(), fragment: fragment(), perBindingUniforms: true, ...output }
         : { vertex: vertex(), fragment: fragment() })
@@ -231,13 +232,33 @@ export class ShadowRenderer {
         })
       }
     }
-    if (lightCount === 0 || this._hasLightingProgram(lightCount)) return
+    if (lightCount === 0) return
+    let plan = this._lightingPlans.get(batch)
+    if (!plan) {
+      plan = { cached: new Set(), pending: new Map() }
+      this._lightingPlans.set(batch, plan)
+    }
+    if (plan.cached.has(lightCount) || plan.pending.has(lightCount)) return
+    if (plan.cached.size + plan.pending.size >= MAX_SHADOW_LIGHTING_PROGRAMS) {
+      throw new Error('Joint scene staging exceeds the shadow lighting shader cache limit')
+    }
+    if (this._hasLightingProgram(lightCount)) {
+      plan.cached.add(lightCount)
+      return
+    }
     const id = `scene_shadow_lighting@${++generations}`
     batch.specs.set(id, {
       fragment: config.getDeferredLightingShader(lang, lightCount, false, true),
       perBindingUniforms: true
     })
-    batch.accept.push(() => { this._registerLightingProgram(lightCount, id) })
+    plan.pending.set(lightCount, id)
+    if (plan.pending.size === 1) {
+      // A later tree may need the oldest live program. Protect it only on install.
+      batch.accept.push(() => {
+        for (const count of plan.cached) this._touchLightingProgram(count)
+        for (const [count, program] of plan.pending) this._registerLightingProgram(count, program)
+      })
+    }
   }
 
   /**

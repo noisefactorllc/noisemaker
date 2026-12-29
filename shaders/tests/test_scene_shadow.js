@@ -626,6 +626,98 @@ test('shadow lighting programs stay cached across alternating shadowed light cou
     }
 })
 
+function shadowBatch(renderer, shadows, counts) {
+    const batch = { specs: new Map(), accept: [], extend: [] }
+    for (const lightCount of counts) {
+        shadows.plan(renderer.gbufferConfig, { lightCount, meshes: true }, batch)
+    }
+    return batch
+}
+
+test('a shadow batch prepares shared casters, receivers and lighting once per variant', async () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        const backend = makeShadowBackend(lang)
+        const renderer = new SceneRenderer(backend, null)
+        await renderer.initialize(32, 32)
+        const shadows = new ShadowRenderer(backend, lang)
+        const single = shadowBatch(renderer, shadows, [2])
+        const pair = shadowBatch(renderer, shadows, [2, 2])
+        assert.equal(pair.specs.size, 3)
+        assert.equal(pair.accept.length, single.accept.length)
+        const staged = await renderer._stage(pair)
+        staged.discard()
+        assert.equal(shadows.lightingProgram, null)
+        assert.equal(shadowLightingIds(backend).length, 0)
+
+        const cold = shadowBatch(renderer, shadows, [0, 2, 1, 2])
+        assert.equal(cold.specs.size, 4)
+        const programs = await renderer._stage(cold)
+        programs.install()
+        assert.equal(shadowLightingIds(backend).length, 2)
+        const warm = shadowBatch(renderer, shadows, [1, 2])
+        assert.equal(warm.specs.size, 0)
+        assert.equal(warm.accept.length, 0)
+        shadows.release(id => renderer._releaseProgram(id))
+        renderer.dispose()
+        assert.equal(backend.released.size, backend.compiled)
+    }
+})
+
+test('a shadow batch reserves its live lighting before eviction in either order', async () => {
+    for (const lang of ['glsl', 'wgsl']) {
+        for (const counts of [[1, 9], [9, 1]]) {
+            const backend = makeShadowBackend(lang)
+            backend.textures.set('scene_color', { id: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+            const renderer = new SceneRenderer(backend, null)
+            await renderer.initialize(32, 32)
+            const draw = n => renderer.render(shadowedTreeForCount(n), { elapsed: 0 }, 'scene_color')
+            for (let n = 1; n <= 8; n++) await draw(n)
+            const shadows = renderer._shadows
+            const plan = values => shadowBatch(renderer, shadows, values)
+            const live = [...shadows._lightingPrograms]
+            const selected = shadows.lightingProgram
+            assert.throws(() => plan([1, 2, 3, 4, 5, 6, 7, 8, 9]), /shadow lighting.*limit/)
+            const discarded = await renderer._stage(plan(counts))
+            discarded.discard()
+            const compile = backend.compileProgram
+            backend.compileProgram = async (id, spec) => {
+                if (shadowLightingIds(backend).length > 8) throw new Error('second lighting build failed')
+                return compile.call(backend, id, spec)
+            }
+            await assert.rejects(renderer._stage(plan([...counts, 10])), /second lighting build failed/)
+            backend.compileProgram = compile
+            assert.deepEqual([...shadows._lightingPrograms], live)
+            assert.equal(shadows.lightingProgram, selected)
+            assert.equal(shadowLightingIds(backend).length, 8)
+
+            const staged = await renderer._stage(plan(counts))
+            staged.install()
+            assert.equal(backend.programs.get(live[0][1].id), live[0][1].program)
+            assert.ok(backend.released.has(live[1][1].program))
+            const compiled = backend.compiled
+            const revision = renderer._programRevision
+            for (const n of counts) {
+                await draw(n)
+                assert.equal(shadowNumLightsOf(backend, shadows.lightingProgram, lang), n)
+            }
+            assert.equal(backend.compiled, compiled)
+            assert.equal(renderer._programRevision, revision)
+            const id = live[0][1].id
+            const foreign = { id }
+            backend.programs.set(id, foreign)
+            const repair = plan([1, 9, 1])
+            assert.equal(repair.specs.size, 1)
+            const replacement = await renderer._stage(repair)
+            replacement.install()
+            assert.ok(shadows._hasLightingProgram(1))
+            renderer.dispose()
+            assert.equal(backend.programs.get(id), foreign)
+            assert.equal(backend.released.has(foreign), false)
+            assert.equal(backend.released.size, backend.compiled - 1)
+        }
+    }
+})
+
 test('shadow lighting cache enforces bounded LRU eviction and handles live invalidation', async () => {
     for (const lang of ['glsl', 'wgsl']) {
         const backend = makeShadowBackend(lang)
