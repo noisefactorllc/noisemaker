@@ -468,6 +468,39 @@ let generations = 0
  */
 const MAX_DIRECT_LIGHTING_PROGRAMS = 8
 
+function specsEqual(a, b) {
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  const aArr = Array.isArray(a)
+  if (aArr !== Array.isArray(b)) return false
+  if (aArr) {
+    if (a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (Object.hasOwn(a, i) !== Object.hasOwn(b, i)) return false
+      if (!specsEqual(a[i], b[i])) return false
+    }
+    return true
+  }
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  for (const key of keysA) {
+    if (!Object.hasOwn(b, key) || !specsEqual(a[key], b[key])) return false
+  }
+  return true
+}
+
+function mergeBatchSpec(specs, id, spec) {
+  if (!specs.has(id)) {
+    specs.set(id, spec)
+    return true
+  }
+  if (!specsEqual(specs.get(id), spec)) {
+    throw new Error(`Incompatible scene program spec for '${id}'`)
+  }
+  return false
+}
+
 export class SceneRenderer {
   constructor(backend, existingPipeline) {
     this.backend = backend
@@ -1574,16 +1607,17 @@ export class SceneRenderer {
 
   // Winding is a property of the complete world matrix. An animated scale
   // on a parent or a repeat can change it without another compile request.
-  _planWinding(batch, nodes, bindings, reflections, shadows) {
-    if (!this.backend.prepareGeometryTargets) return
-    const mesh = new Set()
-    const copies = new Set()
+  _collectWindingModes(nodes, bindings, reflections, mesh, copies) {
     const mirrored = reflections && nodes.some(IS_PLANAR_REFLECTOR)
     const instanceWorld = mat4.create()
+    let hasMesh = false
+    let hasCopies = false
     for (const node of nodes) {
       if (!node) continue
       const instanced = HAS_INSTANCES(node)
       const modes = instanced ? copies : mesh
+      if (instanced) hasCopies = true
+      else hasMesh = true
       if (isTwoSidedMesh(node)) {
         modes.add('none')
         continue
@@ -1615,9 +1649,16 @@ export class SceneRenderer {
         modes.add(effectiveCullMode(mode, instanceWorld))
       }
     }
+    if (mirrored) {
+      if (hasMesh) mesh.add('none')
+      if (hasCopies) copies.add('none')
+    }
+  }
+
+  _applyWinding(batch, mesh, copies, shadows) {
+    if (!this.backend.prepareGeometryTargets) return
     for (const [name, modes] of [['scene_mesh_gbuf', mesh], [this._instancedMeshProgram, copies]]) {
       if (!modes.size) continue
-      if (mirrored) modes.add('none')
       const id = shadows ? shadows.receiverFor(name === this._instancedMeshProgram ? INSTANCED_MESH_PROGRAM : name) : name
       const spec = batch.specs.get(id)
       const program = this.backend.programs.get(id)
@@ -1631,6 +1672,14 @@ export class SceneRenderer {
         if (target) this._winding.set(target, new Set([...(ready || []), ...modes]))
       })
     }
+  }
+
+  _planWinding(batch, nodes, bindings, reflections, shadows) {
+    if (!this.backend.prepareGeometryTargets) return
+    const mesh = new Set()
+    const copies = new Set()
+    this._collectWindingModes(nodes, bindings, reflections, mesh, copies)
+    this._applyWinding(batch, mesh, copies, shadows)
   }
 
   // Keep the standalone initialize() contract. A canvas already has a tree,
@@ -1670,21 +1719,61 @@ export class SceneRenderer {
     return this._stage(batch)
   }
 
-  _plan(tree, bindings, extended, cube, nodes, volumeNodes) {
-    const split = partitionMeshes(nodes, tree.materials || {})
-    if (split) nodes = split.opaque
+  /**
+   * @internal Stage compatible ordered scene trees as one renderer-owned program
+   * batch with a single revision check, deduplicated compatible specs, merged
+   * winding targets, and atomic install/discard semantics.
+   * @param {Array<{tree: SceneTree, bindings?: Array|null}>} entries
+   * @param {boolean} extended
+   * @param {boolean} [cube=false]
+   */
+  async prepareSequence(entries, extended, cube = false) {
+    if (!Array.isArray(entries) || entries.length === 0) {
+      throw new TypeError('SceneRenderer.prepareSequence requires a non-empty array of prepared scenes')
+    }
+    const validated = []
+    for (let i = 0; i < entries.length; i++) {
+      if (!Object.hasOwn(entries, i)) {
+        throw new TypeError('SceneRenderer.prepareSequence does not allow sparse entries')
+      }
+      const entry = entries[i]
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) || !Object.hasOwn(entry, 'tree')) {
+        throw new TypeError('SceneRenderer.prepareSequence entry requires a tree')
+      }
+      const tree = entry.tree
+      if (!tree || typeof tree !== 'object' || Array.isArray(tree) ||
+          typeof tree.getMeshNodes !== 'function' ||
+          typeof tree.getVolumeNodes !== 'function') {
+        throw new TypeError('SceneRenderer.prepareSequence requires valid SceneTree instances')
+      }
+      const bindings = Object.hasOwn(entry, 'bindings') ? entry.bindings : null
+      if (bindings !== null && bindings !== undefined && !Array.isArray(bindings)) {
+        throw new TypeError('SceneRenderer.prepareSequence bindings must be an array or null')
+      }
+      validated.push({ tree, bindings: bindings ?? null })
+    }
+    if (validated.length === 1) {
+      return this.prepare(validated[0].tree, validated[0].bindings, extended, cube)
+    }
+    if (!this._initialized || !this.gbufferConfig || !this.backend) {
+      throw new Error('SceneRenderer.prepareSequence requires an initialized renderer')
+    }
+    const epoch = this._lifecycleEpoch
+    const batch = this._planSequence(validated, extended, cube)
+    const staged = await this._stage(batch)
+    if (!staged) return null
+    if (epoch !== this._lifecycleEpoch) {
+      staged.discard()
+      return null
+    }
+    return staged
+  }
+
+  _collectTreeSpecs(tree, bindings, extended, nodes, split, volumeNodes, shadowed) {
     const volumes = volumeNodes.length > 0
-    const lights = Array.isArray(tree.lights) ? tree.lights : []
-    const count = Math.max(lights.length, 1)
-    const shadowed = lights.some(castsShadow)
-    const copies = nodes.some(HAS_INSTANCES)
     const meshes = nodes.some(node => node && !HAS_INSTANCES(node))
     const settings = tree.settings || {}
     const driven = (target, channel) => bindings?.some(b => b.target === target && b.channel === channel)
-    const indirect = tree.gi
-    const variable = indirect && driven(indirect, 'intensity')
-    const useGi = indirect && (indirect.intensity > 0 || variable)
-    const direct = !indirect || !useGi || variable
     const reflections = (settings.reflections ?? 1) > 0 || driven(settings, 'reflections')
     const specs = this._baseSpecs(this.gbufferConfig, {
       meshes: meshes && !shadowed, volumes: volumes && !shadowed,
@@ -1725,6 +1814,118 @@ export class SceneRenderer {
         })
       }
     }
+    return { specs, meshes, volumes, reflections }
+  }
+
+  _planSequence(entries, extended, cube) {
+    if (cube) throw new Error('Joint scene staging does not support cubemap export')
+    const plans = []
+    const distinctLightCounts = new Set()
+    for (const { tree, bindings } of entries) {
+      const rawNodes = tree.getMeshNodes() || []
+      const volumeNodes = tree.getVolumeNodes() || []
+      const lights = Array.isArray(tree.lights) ? tree.lights : []
+      if (lights.some(castsShadow)) {
+        throw new Error('Joint scene staging does not support shadowed lights')
+      }
+      if (tree.gi) {
+        throw new Error('Joint scene staging does not support gi()')
+      }
+      const lightCount = Math.max(lights.length, 1)
+      distinctLightCounts.add(lightCount)
+      const split = partitionMeshes(rawNodes, tree.materials || {})
+      const opaqueNodes = split ? split.opaque : rawNodes
+      const copies = opaqueNodes.some(HAS_INSTANCES)
+      plans.push({ tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies })
+    }
+    if (distinctLightCounts.size > MAX_DIRECT_LIGHTING_PROGRAMS) {
+      throw new Error('Joint scene staging exceeds the direct lighting shader cache limit')
+    }
+
+    const batch = { specs: new Map(), accept: [], extend: [] }
+    const addedBase = new Set()
+    const plannedLighting = new Map()
+    const cachedLightCounts = new Set()
+    const meshWinding = new Set()
+    const copyWinding = new Set()
+    let plannedInstances = false
+
+    // Collect and validate all non-lighting specs before allocating generation IDs.
+    for (const plan of plans) {
+      const { specs, reflections } = this._collectTreeSpecs(
+        plan.tree, plan.bindings, extended, plan.opaqueNodes, plan.split, plan.volumeNodes, false
+      )
+      for (const [id, spec] of specs) {
+        mergeBatchSpec(batch.specs, id, spec)
+        if (!addedBase.has(id)) {
+          addedBase.add(id)
+          batch.accept.push(() => this._basePrograms.add(id))
+        }
+      }
+      if (plan.copies && !this._instancedMeshProgramCompiled) {
+        mergeBatchSpec(batch.specs, this._instancedMeshProgram, this._instancedMeshSpec())
+        if (!plannedInstances) {
+          plannedInstances = true
+          batch.accept.push(() => { this._instancedMeshProgramCompiled = true })
+        }
+      }
+      if (this.backend.prepareGeometryTargets) {
+        this._collectWindingModes(plan.opaqueNodes, plan.bindings, reflections, meshWinding, copyWinding)
+      }
+    }
+
+    // Deduplicate direct lighting shaders by light count with exact spec checks.
+    for (const plan of plans) {
+      const count = plan.lightCount
+      if (this._hasLightingProgram(count)) {
+        cachedLightCounts.add(count)
+        continue
+      }
+      const spec = {
+        fragment: this.gbufferConfig.getDeferredLightingShader(this._shaderLang, count),
+        perBindingUniforms: true
+      }
+      if (plannedLighting.has(count)) {
+        if (!specsEqual(plannedLighting.get(count).spec, spec)) {
+          throw new Error(`Incompatible scene lighting spec for ${count} lights`)
+        }
+        continue
+      }
+      const id = `scene_lighting@${++generations}`
+      mergeBatchSpec(batch.specs, id, spec)
+      plannedLighting.set(count, { id, spec })
+    }
+
+    if (plannedLighting.size > 0) {
+      if (cachedLightCounts.size > 0) {
+        batch.accept.push(() => {
+          for (const count of cachedLightCounts) this._touchLightingProgram(count)
+        })
+      }
+      for (const [count, { id }] of plannedLighting) {
+        batch.accept.push(() => { this._registerLightingProgram(count, id) })
+      }
+    }
+
+    this._applyWinding(batch, meshWinding, copyWinding, null)
+    return batch
+  }
+
+  _plan(tree, bindings, extended, cube, nodes, volumeNodes) {
+    const split = partitionMeshes(nodes, tree.materials || {})
+    if (split) nodes = split.opaque
+    const lights = Array.isArray(tree.lights) ? tree.lights : []
+    const count = Math.max(lights.length, 1)
+    const shadowed = lights.some(castsShadow)
+    const copies = nodes.some(HAS_INSTANCES)
+    const driven = (target, channel) => bindings?.some(b => b.target === target && b.channel === channel)
+    const indirect = tree.gi
+    const variable = indirect && driven(indirect, 'intensity')
+    const useGi = indirect && (indirect.intensity > 0 || variable)
+    const direct = !indirect || !useGi || variable
+    const { specs, meshes, volumes, reflections } = this._collectTreeSpecs(
+      tree, bindings, extended, nodes, split, volumeNodes, shadowed
+    )
     const batch = { specs, accept: [], extend: [] }
     for (const id of specs.keys()) batch.accept.push(() => this._basePrograms.add(id))
     if (!shadowed && direct) this._planLighting(batch, count)
@@ -1794,13 +1995,20 @@ export class SceneRenderer {
         } }
       }
     }
+    let settled = false
     return {
-      current: () => revision === this._programRevision,
+      current: () => !settled && revision === this._programRevision,
       install: () => {
+        if (settled) return
+        settled = true
         staged?.install?.(true)
         this._accept(accept)
       },
-      discard: recycle => staged?.discard(recycle)
+      discard: recycle => {
+        if (settled) return
+        settled = true
+        staged?.discard(recycle)
+      }
     }
   }
 
@@ -2429,11 +2637,17 @@ export class SceneRenderer {
     }
   }
 
-  _useLightingProgram(count) {
+  _touchLightingProgram(count) {
     const entry = this._lightingPrograms.get(count)
     if (!entry) return
     this._lightingPrograms.delete(count)
     this._lightingPrograms.set(count, entry)
+  }
+
+  _useLightingProgram(count) {
+    const entry = this._lightingPrograms.get(count)
+    if (!entry) return
+    this._touchLightingProgram(count)
     this._lightingProgram = entry.id
     this._lastLightCount = count
   }
@@ -2446,8 +2660,7 @@ export class SceneRenderer {
     batch.accept.push(() => { this._registerLightingProgram(count, id) })
   }
 
-  _planInstances(batch) {
-    if (this._instancedMeshProgramCompiled) return
+  _instancedMeshSpec() {
     const lang = this._shaderLang
     const spec = lang === 'wgsl'
       ? {
@@ -2459,7 +2672,12 @@ export class SceneRenderer {
           vertex: this.gbufferConfig.getInstancedMeshVertexShader(lang),
           fragment: this.gbufferConfig.getInstancedMeshFragmentShader(lang)
         }
-    batch.specs.set(this._instancedMeshProgram, { ...spec, targets: geometryTargets(false) })
+    return { ...spec, targets: geometryTargets(false) }
+  }
+
+  _planInstances(batch) {
+    if (this._instancedMeshProgramCompiled) return
+    batch.specs.set(this._instancedMeshProgram, this._instancedMeshSpec())
     batch.accept.push(() => { this._instancedMeshProgramCompiled = true })
   }
 

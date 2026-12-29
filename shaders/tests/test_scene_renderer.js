@@ -1,4 +1,5 @@
 import { Backend } from '../src/runtime/backend.js'
+import { Pipeline } from '../src/runtime/pipeline.js'
 import assert from 'assert'
 import { readFileSync } from 'fs'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
@@ -4293,6 +4294,403 @@ render(o0)`)))
     renderer.dispose()
     assert.strictEqual(backend.programs.size, 0)
     assert.deepStrictEqual([...backend.textures.keys()], ['scene_color'])
+  }
+
+  // 5. Joint program staging for compatible ordered scene trees (prepareSequence):
+  // reproduce stale second independent prepare() and missing deform on first draw,
+  // then verify one-batch staging, deduplication, conflict refusal, failure/discard,
+  // live revision invalidation, previous-frame retention, direct lighting IDs,
+  // LRU pinning, merged winding, disposal, and single-entry delegation.
+  {
+    const makePipelineBackend = (lang, { withWinding = false } = {}) => {
+      const base = makeAlternatingBackend(lang)
+      base.textures.set('scene_color', { handle: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
+      base.built = []
+      base.discarded = []
+      base.recycled = []
+      base.extendedWinding = []
+      base.failBuild = null
+      base.buildProgram = async function (id, spec) {
+        if (typeof this.failBuild === 'function') {
+          const maybe = await this.failBuild(id, spec)
+          if (maybe === false) throw new Error(`build failed for ${id}`)
+        }
+        const program = { id, vertex: spec.vertex ?? spec.vertexWGSL, fragment: spec.fragment, targets: spec.targets }
+        this.compiled++
+        this.built.push(program)
+        return program
+      }
+      base.discardBuild = function (program) {
+        assert.ok(!this.released.has(program), 'discarded program must be released once')
+        this.released.add(program)
+        this.discarded.push(program)
+      }
+      base.recycleProgram = function (program) {
+        assert.ok(!this.released.has(program), 'recycled program must be released once')
+        this.released.add(program)
+        this.recycled.push(program)
+      }
+      base.compileProgram = async function (id, spec) {
+        const program = await this.buildProgram(id, spec)
+        if (this.programs.has(id)) this.releaseProgram(this.programs.get(id))
+        this.programs.set(id, program)
+        return program
+      }
+      if (withWinding) {
+        base.prepareGeometryTargets = async function (id, program, needed) {
+          this.extendedWinding.push({ id, program, cullModes: needed.map(t => t.cullMode).sort() })
+          return () => {}
+        }
+      }
+      return base
+    }
+
+    const pairTrees = (prodExtra = '', consExtra = '', reversed = false) => {
+      const producer = `scene(${prodExtra}mesh("box", id: "prod")${prodExtra.includes('deform(') ? '' : ''}).write(o1)`
+      const consumer = `scene(${consExtra}mesh("plane", id: "cons").material(surface(o2))).write(o0)`
+      const lines = reversed
+        ? ['search synth', consumer, 'read(o1).write(o2)', producer, 'render(o0)']
+        : ['search synth', producer, 'read(o1).write(o2)', consumer, 'render(o0)']
+      const compiled = compile(lines.join('\n'))
+      const deps = analyzeSceneDependencies(compiled.plans)
+      assert.strictEqual(deps.diagnostics.length, 0)
+      const scenes = compileScenes(compiled, { plans: compiled.plans, order: deps.order })
+      return scenes.map(s => {
+        const tree = SceneTree.fromIR(s.ir)
+        tree.updateWorldMatrices()
+        return { tree, bindings: [] }
+      })
+    }
+
+    const deformPair = (prodDeform, consDeform, reversed = false) => {
+      const prod = `scene(mesh("box", id: "prod")${prodDeform ? `.deform(mode: ${prodDeform}, strength: 1)` : ''}).write(o1)`
+      const cons = `scene(mesh("plane", id: "cons").material(surface(o2))${consDeform ? `.deform(mode: ${consDeform}, strength: 1)` : ''}).write(o0)`
+      const lines = reversed
+        ? ['search synth', cons, 'read(o1).write(o2)', prod, 'render(o0)']
+        : ['search synth', prod, 'read(o1).write(o2)', cons, 'render(o0)']
+      const compiled = compile(lines.join('\n'))
+      const deps = analyzeSceneDependencies(compiled.plans)
+      assert.strictEqual(deps.diagnostics.length, 0)
+      const scenes = compileScenes(compiled, { plans: compiled.plans, order: deps.order })
+      return scenes.map(s => {
+        const tree = SceneTree.fromIR(s.ir)
+        tree.updateWorldMatrices()
+        return { tree, bindings: [] }
+      })
+    }
+
+    // 5a. Baseline reproduction: independent prepare() of two ordered trees leaves
+    // the second plan stale after the first installs, and dropping it forces the
+    // second draw to compile scene_mesh_gbuf_deform_bend on frame 1.
+    {
+      const backend = makePipelineBackend('glsl')
+      const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+      const renderer = new SceneRenderer(backend, pipeline)
+      await renderer.initialize(32, 32, true)
+      const [first, second] = deformPair('"wave"', '"bend"', false)
+      const p1 = await renderer.prepare(first.tree, first.bindings, false)
+      const p2 = await renderer.prepare(second.tree, second.bindings, false)
+      assert.strictEqual(p1.current(), true)
+      assert.strictEqual(p2.current(), true)
+      p1.install()
+      assert.strictEqual(p2.current(), false, 'installing first independent plan invalidates second plan')
+      p2.discard(true)
+      const builtBeforeDraw = backend.built.length
+      await renderer.render(first.tree, { elapsed: 0 }, 'scene_color')
+      assert.strictEqual(backend.built.length, builtBeforeDraw, 'first draw needs no extra links')
+      await renderer.render(second.tree, { elapsed: 0 }, 'scene_color')
+      const missedIds = backend.built.slice(builtBeforeDraw).map(p => p.id)
+      assert.ok(missedIds.includes('scene_mesh_gbuf_deform_bend'),
+        'dropping stale independent second plan forces bend compilation on first draw')
+      renderer.dispose()
+      assert.strictEqual(backend.programs.size, 0)
+    }
+
+    // 5b. Joint prepareSequence across glsl & wgsl, both source orders, plain,
+    // distinct wave/bend, overlapping wave/wave, and differing light counts.
+    for (const lang of ['glsl', 'wgsl']) {
+      for (const reversed of [false, true]) {
+        // Plain overlapping pair: 5 unique links, 1 revision increment, 0 links on frames 1 & 2.
+        {
+          const backend = makePipelineBackend(lang)
+          const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+          const renderer = new SceneRenderer(backend, pipeline)
+          await renderer.initialize(32, 32, true)
+          const entries = deformPair('', '', reversed)
+          const revBefore = renderer._programRevision
+          const staged = await renderer.prepareSequence(entries, false)
+          assert.strictEqual(staged.current(), true)
+          assert.strictEqual(backend.built.length, 5, `${lang} plain pair builds 5 unique programs`)
+          assert.strictEqual(renderer._programRevision, revBefore, `${lang} staging alone does not bump revision`)
+          staged.install()
+          assert.strictEqual(renderer._programRevision, revBefore + 1, `${lang} atomic install bumps revision once`)
+          const afterInstall = backend.built.length
+          for (let frame = 0; frame < 2; frame++) {
+            await renderer.render(entries[0].tree, { elapsed: frame }, 'scene_color')
+            await renderer.render(entries[1].tree, { elapsed: frame }, 'scene_color')
+          }
+          assert.strictEqual(backend.built.length, afterInstall, `${lang} plain rev=${reversed} zero extra links on frames 1 & 2`)
+          renderer.dispose()
+          assert.strictEqual(backend.programs.size, 0)
+        }
+
+        // Distinct wave + bend pair: 7 unique links, 1 revision increment, 0 links on frames 1 & 2.
+        {
+          const backend = makePipelineBackend(lang)
+          const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+          const renderer = new SceneRenderer(backend, pipeline)
+          await renderer.initialize(32, 32, true)
+          const entries = deformPair('"wave"', '"bend"', reversed)
+          const revBefore = renderer._programRevision
+          const staged = await renderer.prepareSequence(entries, false)
+          assert.strictEqual(staged.current(), true)
+          assert.strictEqual(backend.built.length, 7, `${lang} wave+bend rev=${reversed} builds 7 unique programs`)
+          const ids = backend.built.map(p => p.id.split('@')[0]).sort()
+          assert.deepStrictEqual(ids, [
+            'scene_lighting',
+            'scene_mesh_gbuf',
+            'scene_mesh_gbuf_deform_bend',
+            'scene_mesh_gbuf_deform_wave',
+            'scene_ssao',
+            'scene_ssr',
+            'scene_tonemap_present'
+          ])
+          staged.install()
+          assert.strictEqual(renderer._programRevision, revBefore + 1)
+          const afterInstall = backend.built.length
+          for (let frame = 0; frame < 2; frame++) {
+            await renderer.render(entries[0].tree, { elapsed: frame }, 'scene_color')
+            await renderer.render(entries[1].tree, { elapsed: frame }, 'scene_color')
+          }
+          assert.strictEqual(backend.built.length, afterInstall, `${lang} wave+bend rev=${reversed} zero extra links on frames 1 & 2`)
+          renderer.dispose()
+          assert.strictEqual(backend.programs.size, 0)
+        }
+
+        // Overlapping wave + wave pair: 6 unique links (deduplicates shared wave deform).
+        {
+          const backend = makePipelineBackend(lang)
+          const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+          const renderer = new SceneRenderer(backend, pipeline)
+          await renderer.initialize(32, 32, true)
+          const entries = deformPair('"wave"', '"wave"', reversed)
+          const staged = await renderer.prepareSequence(entries, false)
+          assert.strictEqual(backend.built.length, 6, `${lang} wave+wave rev=${reversed} deduplicates to 6 unique programs`)
+          staged.install()
+          const afterInstall = backend.built.length
+          for (let frame = 0; frame < 2; frame++) {
+            await renderer.render(entries[0].tree, { elapsed: frame }, 'scene_color')
+            await renderer.render(entries[1].tree, { elapsed: frame }, 'scene_color')
+          }
+          assert.strictEqual(backend.built.length, afterInstall, `${lang} wave+wave rev=${reversed} zero extra links on frames 1 & 2`)
+          renderer.dispose()
+          assert.strictEqual(backend.programs.size, 0)
+        }
+
+        // Distinct direct-lighting counts (1 light vs 2 lights) share one batch with distinct lighting IDs.
+        {
+          const backend = makePipelineBackend(lang)
+          const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+          const renderer = new SceneRenderer(backend, pipeline)
+          await renderer.initialize(32, 32, true)
+          const entries = pairTrees(
+            'light(type: "directional", dir: [0, -1, 0], intensity: 1.5), ',
+            'light(type: "directional", dir: [0, -1, 0], intensity: 2), light(type: "point", pos: [1, 2, 1], intensity: 3), ',
+            reversed
+          )
+          const staged = await renderer.prepareSequence(entries, false)
+          const builtLighting = backend.built.filter(p => p.id.split('@')[0] === 'scene_lighting')
+          assert.strictEqual(builtLighting.length, 2, `${lang} distinct light counts stage 2 unique lighting shaders`)
+          assert.notStrictEqual(builtLighting[0].id, builtLighting[1].id)
+          assert.strictEqual(backend.built.length, 6, `${lang} 1+2 light pair builds 6 unique programs`)
+          staged.install()
+          const afterInstall = backend.built.length
+          for (let frame = 0; frame < 2; frame++) {
+            await renderer.render(entries[0].tree, { elapsed: frame }, 'scene_color')
+            await renderer.render(entries[1].tree, { elapsed: frame }, 'scene_color')
+          }
+          assert.strictEqual(backend.built.length, afterInstall, `${lang} 1+2 lights rev=${reversed} zero extra links on frames 1 & 2`)
+          renderer.dispose()
+          assert.strictEqual(backend.programs.size, 0)
+        }
+      }
+    }
+
+    // 5c. Failure discard, idempotent double-discard, live revision invalidation, and previous-frame retention.
+    {
+      const backend = makePipelineBackend('glsl')
+      const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+      const renderer = new SceneRenderer(backend, pipeline)
+      await renderer.initialize(32, 32, true)
+      const liveTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(mesh("box")).write(o0)\nrender(o0)')))
+      liveTree.updateWorldMatrices()
+      const liveStaged = await renderer.prepare(liveTree, [], false)
+      liveStaged.install()
+      await renderer.render(liveTree, { elapsed: 0 }, 'scene_color')
+      const livePrograms = new Map(backend.programs)
+      const revLive = renderer._programRevision
+
+      // Force bend to fail: fulfilled wave candidate discarded once; live programs & redraw untouched.
+      const entries = deformPair('"wave"', '"bend"', false)
+      backend.failBuild = (id) => id !== 'scene_mesh_gbuf_deform_bend'
+      await assert.rejects(() => renderer.prepareSequence(entries, false), /build failed for scene_mesh_gbuf_deform_bend/)
+      backend.failBuild = null
+      assert.strictEqual(backend.discarded.filter(p => p.id === 'scene_mesh_gbuf_deform_wave').length, 1,
+        'failed batch discards fulfilled wave candidate once')
+      assert.strictEqual(renderer._programRevision, revLive)
+      for (const [id, prog] of livePrograms) {
+        assert.strictEqual(backend.programs.get(id), prog, `live program ${id} retained by identity after failure`)
+      }
+      assert.strictEqual(backend.programs.size, livePrograms.size)
+      const builtBeforeRedraw = backend.built.length
+      await renderer.render(liveTree, { elapsed: 1 }, 'scene_color')
+      assert.strictEqual(backend.built.length, builtBeforeRedraw, 'live redraw needs zero new links after failed sequence')
+
+      // Live twist edit invalidates waiting wave+bend batch; double discard(true) recycles wave/bend once and keeps twist.
+      const waiting = await renderer.prepareSequence(entries, false)
+      assert.strictEqual(waiting.current(), true)
+      const twistTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(mesh("box").deform(mode: "twist", strength: 1)).write(o0)\nrender(o0)')))
+      twistTree.updateWorldMatrices()
+      const liveTwist = await renderer.prepare(twistTree, [], false)
+      liveTwist.install()
+      assert.strictEqual(waiting.current(), false, 'live revision advance invalidates waiting joint batch')
+      waiting.discard(true)
+      waiting.discard(true)
+      waiting.install() // settled batch must be a no-op
+      const recycledIds = backend.recycled.map(p => p.id).sort()
+      assert.deepStrictEqual(recycledIds, ['scene_mesh_gbuf_deform_bend', 'scene_mesh_gbuf_deform_wave'],
+        'double discard recycles only waiting wave/bend once each')
+      assert.ok(backend.programs.has('scene_mesh_gbuf_deform_twist'), 'live twist program retained')
+      const builtAfterTwist = backend.built.length
+      await renderer.render(twistTree, { elapsed: 2 }, 'scene_color')
+      await renderer.render(liveTree, { elapsed: 2 }, 'scene_color')
+      assert.strictEqual(backend.built.length, builtAfterTwist, 'live frames need zero new links after stale discard')
+      renderer.dispose()
+      assert.strictEqual(backend.programs.size, 0)
+    }
+
+    // 5d. LRU pin-before-register: sequence needing cached oldest count (1) + new count (2) at capacity 8
+    // pins count 1 before registering count 2 so neither tree compiles on frame 1.
+    {
+      const backend = makePipelineBackend('glsl')
+      const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+      const renderer = new SceneRenderer(backend, pipeline)
+      await renderer.initialize(32, 32, true)
+      const countTree = n => {
+        const decls = Array.from({ length: n }, (_, i) => `light(type: "point", pos: [${i}, 2, 1])`).join(', ')
+        const t = SceneTree.fromIR(compileScene(compile(`search synth\nscene(${decls}, mesh("box")).write(o0)\nrender(o0)`)))
+        t.updateWorldMatrices()
+        return t
+      }
+      const tree1 = countTree(1)
+      const tree2 = countTree(2)
+      await renderer.render(tree1, { elapsed: 0 }, 'scene_color')
+      for (let n = 3; n <= 9; n++) await renderer.render(countTree(n), { elapsed: 0 }, 'scene_color')
+      // Cache now holds [1, 3, 4, 5, 6, 7, 8, 9] with 1 as LRU.
+      const staged = await renderer.prepareSequence([{ tree: tree1, bindings: [] }, { tree: tree2, bindings: [] }], false)
+      staged.install()
+      const builtAfterInstall = backend.built.length
+      await renderer.render(tree1, { elapsed: 1 }, 'scene_color')
+      await renderer.render(tree2, { elapsed: 1 }, 'scene_color')
+      assert.strictEqual(backend.built.length, builtAfterInstall, 'pinned cached count 1 and new count 2 both draw with 0 extra links')
+      assert.strictEqual([...backend.programs.keys()].filter(id => id.split('@')[0] === 'scene_lighting').length, 8)
+      renderer.dispose()
+      assert.strictEqual(backend.programs.size, 0)
+    }
+
+    // 5e. Merged WebGPU winding across ordered trees (back + mirrored front) with no overwrite.
+    {
+      const backend = makePipelineBackend('wgsl', { withWinding: true })
+      const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+      const renderer = new SceneRenderer(backend, pipeline)
+      await renderer.initialize(32, 32, true)
+      const normalTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(mesh("box", scale: [1, 1, 1])).write(o0)\nrender(o0)')))
+      const mirroredTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(mesh("box", scale: [-1, 1, 1])).write(o0)\nrender(o0)')))
+      normalTree.updateWorldMatrices()
+      mirroredTree.updateWorldMatrices()
+      const staged = await renderer.prepareSequence([
+        { tree: normalTree, bindings: [] },
+        { tree: mirroredTree, bindings: [] }
+      ], false)
+      const meshBuilt = backend.built.find(p => p.id === 'scene_mesh_gbuf')
+      assert.deepStrictEqual(meshBuilt.targets.map(t => t.cullMode).sort(), ['back', 'front'],
+        'merged winding builds both back and front cull targets in one batch')
+      staged.install()
+      assert.deepStrictEqual([...renderer._winding.get(backend.programs.get('scene_mesh_gbuf'))].sort(), ['back', 'front'])
+      const builtAfterInstall = backend.built.length
+      await renderer.render(normalTree, { elapsed: 0 }, 'scene_color')
+      await renderer.render(mirroredTree, { elapsed: 0 }, 'scene_color')
+      assert.strictEqual(backend.built.length, builtAfterInstall)
+      assert.strictEqual(backend.extendedWinding.length, 0, 'both winding targets already staged, zero runtime extensions')
+      renderer.dispose()
+      assert.strictEqual(backend.programs.size, 0)
+    }
+
+    // 5f. Conflict refusal, unproven incompatible cases, disposal during staging, and single-entry delegation.
+    {
+      const backend = makePipelineBackend('glsl')
+      const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+      const renderer = new SceneRenderer(backend, pipeline)
+      await renderer.initialize(32, 32, true)
+      const entries = deformPair('', '', false)
+
+      // Spec conflict on shared program ID refuses before compiling (no last-write-wins).
+      const origMeshFrag = renderer.gbufferConfig.getMeshFragmentShader.bind(renderer.gbufferConfig)
+      let meshFragCalls = 0
+      renderer.gbufferConfig.getMeshFragmentShader = (lang, shadows) => {
+        meshFragCalls++
+        return `${origMeshFrag(lang, shadows)}\n// variant ${meshFragCalls}`
+      }
+      const revBefore = renderer._programRevision
+      const builtBefore = backend.built.length
+      await assert.rejects(() => renderer.prepareSequence(entries, false), /Incompatible scene program spec for 'scene_mesh_gbuf'/)
+      renderer.gbufferConfig.getMeshFragmentShader = origMeshFrag
+      assert.strictEqual(backend.built.length, builtBefore, 'spec conflict refuses before compiling any shader')
+      assert.strictEqual(renderer._programRevision, revBefore)
+
+      // Refuse shadowed, gi(), cube=true, >8 light counts, and malformed/sparse inputs cleanly.
+      const shadowTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(light(type: "directional", dir: [0, -1, -1], shadow: true), mesh("box")).write(o0)\nrender(o0)')))
+      const giTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(gi(), mesh("box")).write(o0)\nrender(o0)')))
+      await assert.rejects(() => renderer.prepareSequence([entries[0], { tree: shadowTree, bindings: [] }], false), /shadowed lights/)
+      await assert.rejects(() => renderer.prepareSequence([entries[0], { tree: giTree, bindings: [] }], false), /gi\(\)/)
+      await assert.rejects(() => renderer.prepareSequence(entries, false, true), /cubemap export/)
+      await assert.rejects(() => renderer.prepareSequence([], false), TypeError)
+      const sparse = new Array(2)
+      sparse[0] = entries[0]
+      await assert.rejects(() => renderer.prepareSequence(sparse, false), TypeError)
+      const nineEntries = Array.from({ length: 9 }, (_, i) => {
+        const decls = Array.from({ length: i + 1 }, (__, j) => `light(type: "point", pos: [${j}, 2, 1])`).join(', ')
+        return { tree: SceneTree.fromIR(compileScene(compile(`search synth\nscene(${decls}, mesh("box")).write(o0)\nrender(o0)`))), bindings: [] }
+      })
+      await assert.rejects(() => renderer.prepareSequence(nineEntries, false), /direct lighting shader cache limit/)
+      assert.strictEqual(backend.built.length, builtBefore, 'all incompatible refusals perform zero builds')
+
+      // Single-entry prepareSequence delegates directly to single-tree prepare() (including gi()/shadow).
+      const soloGi = await renderer.prepareSequence([{ tree: giTree, bindings: [] }], false)
+      assert.strictEqual(soloGi.current(), true)
+      soloGi.discard(true)
+
+      // Disposal during awaiting standalone prepareSequence discards built programs and returns null.
+      const soloBackend = makePipelineBackend('glsl')
+      const soloRenderer = new SceneRenderer(soloBackend, null)
+      await soloRenderer.initialize(32, 32, true)
+      let releaseCompile
+      soloBackend.failBuild = (id) => {
+        if (id === 'scene_mesh_gbuf_deform_bend') {
+          return new Promise(resolve => { releaseCompile = () => resolve(true) })
+        }
+        return true
+      }
+      const pendingSeq = soloRenderer.prepareSequence(deformPair('"wave"', '"bend"', false), false)
+      while (!releaseCompile) await null
+      soloRenderer.dispose()
+      releaseCompile()
+      assert.strictEqual(await pendingSeq, null, 'disposed prepareSequence returns null')
+      assert.strictEqual(soloBackend.programs.size, 0, 'disposed prepareSequence leaves zero live backend programs')
+
+      renderer.dispose()
+      assert.strictEqual(backend.programs.size, 0)
+    }
   }
 }
 
