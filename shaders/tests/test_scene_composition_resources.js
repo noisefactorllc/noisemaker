@@ -122,6 +122,17 @@ test('loaded geometry rejects overflow and incomplete triangles before packing o
     assert.throws(() => renderer._packCacheAndUploadMesh('mesh0', short), /Incomplete mesh packing/)
     assert.equal(uploads.length, 1)
     assert.equal(renderer._meshCache.get('mesh0'), current)
+    for (const key of ['positionData', 'normalData', 'uvData']) {
+        const truncated = triangle(3)
+        truncated.toPackedTextures = (w, h) => {
+            const packed = triangle(3).toPackedTextures(w, h)
+            packed[key] = packed[key].subarray(0, -1)
+            return packed
+        }
+        assert.throws(() => renderer._packCacheAndUploadMesh('mesh0', truncated), /Incomplete mesh packing/)
+        assert.equal(uploads.length, 1)
+        assert.equal(renderer._meshCache.get('mesh0'), current)
+    }
     renderer._pipeline.backend.uploadMeshData = () => { throw new Error('failed reload') }
     assert.throws(() => renderer._packCacheAndUploadMesh('mesh0', triangle(3)), /failed reload/)
     assert.equal(renderer._meshCache.get('mesh0'), current)
