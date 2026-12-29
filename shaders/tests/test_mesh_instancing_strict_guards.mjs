@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
     SceneInstancingError,
     checkedAdd,
+    composeWorldMatrix,
     checkedMultiply,
     computeInstanceTextureLayout,
     INSTANCE_FLOATS_PER_RECORD,
@@ -24,6 +25,25 @@ const ID_MAT = new Float32Array([
     0, 0, 1, 0,
     0, 0, 0, 1,
 ])
+
+test('inherited instance transforms cannot replace the parent or authored offsets', () => {
+    const parent = ID_MAT.slice()
+    parent[12] = 7
+    const out = new Float32Array(16)
+    const inherited = Object.create({ worldMatrix: ID_MAT, position: [3, 0, 0], scale: -1 })
+    assert.deepEqual(composeWorldMatrix(out, parent, inherited, 'box', [0]), parent)
+
+    const local = Object.create({
+        get worldMatrix() { throw new Error('inherited world matrix') },
+        get rotation() { throw new Error('inherited rotation') },
+        get scale() { throw new Error('inherited scale') },
+    })
+    local.position = [2, 0, 0]
+    const expected = parent.slice()
+    expected[12] += 2
+    assert.deepEqual(composeWorldMatrix(out, parent, local, 'box', [0]), expected)
+    assert.deepEqual(composeWorldMatrix(out, parent, { worldMatrix: ID_MAT }, 'box', [0]), ID_MAT)
+})
 
 test('scene winding prepares the same cull modes as transformed instance draws', () => {
     const mirrored = ID_MAT.slice()

@@ -550,8 +550,8 @@ export function instanceRecordAt(instances, k, nodeId) {
 }
 
 export function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPath) {
-  if (record.worldMatrix !== undefined && record.worldMatrix !== null) {
-    const wm = record.worldMatrix
+  const wm = ownProp(record, 'worldMatrix')
+  if (wm !== undefined && wm !== null) {
     if (!isNumericVectorLike(wm) || wm.length !== 16) {
       throw new SceneInstancingError(
         'ERR_SCENE_INSTANCE_TRANSFORM',
@@ -594,14 +594,16 @@ export function composeWorldMatrix(out, nodeWorldMatrix, record, nodeId, indexPa
     }
   }
 
-  const hasLocal = record.position !== undefined || record.rotation !== undefined || record.scale !== undefined
-  if (!hasLocal) {
+  const position = ownProp(record, 'position')
+  const rotation = ownProp(record, 'rotation')
+  const scaleValue = ownProp(record, 'scale')
+  if (position === undefined && rotation === undefined && scaleValue === undefined) {
     return mat4.copy(out, nodeWorldMatrix)
   }
 
-  const pos = readFiniteVec(record.position, 3, DEFAULT_POSITION, 'position', nodeId, indexPath)
-  const rot = readFiniteVec(record.rotation, 3, DEFAULT_ROTATION, 'rotation', nodeId, indexPath)
-  const scaleRaw = typeof record.scale === 'number' ? [record.scale, record.scale, record.scale] : record.scale
+  const pos = readFiniteVec(position, 3, DEFAULT_POSITION, 'position', nodeId, indexPath)
+  const rot = readFiniteVec(rotation, 3, DEFAULT_ROTATION, 'rotation', nodeId, indexPath)
+  const scaleRaw = typeof scaleValue === 'number' ? [scaleValue, scaleValue, scaleValue] : scaleValue
   const scale = readFiniteVec(scaleRaw, 3, DEFAULT_SCALE, 'scale', nodeId, indexPath)
 
   quat.fromEuler(_trsQuat, rot[0], rot[1], rot[2])
