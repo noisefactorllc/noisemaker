@@ -205,6 +205,32 @@ test('material history belongs to a single read and needs another active scene',
     assert.throws(() => compileScenes(reopened), /previous\(\).*multiple/)
 })
 
+test('scene geometry references cannot be inherited or coerced into resource names', () => {
+    for (const [source, reference] of [
+        ['volume(vol0)', node => node.args[0]],
+        ['mesh(mesh0)', node => node.args[0]],
+        ['mesh("plane").deform(mode: "heightMap", heightMap: o2, strength: 1)', node => node.chain[1].kwargs.heightMap],
+        ['scatter(layout: "mask", source: o2, count: 3, sprite())', node => node.kwargs.source],
+        ['scatter(layout: "volume", source: vol0, count: 3, sprite())', node => node.kwargs.source],
+        ['scatter(layout: "points", source: xyz0, count: 3, sprite())', node => node.kwargs.source]
+    ]) {
+        const compiled = program(`scene(${source}).write(o0)`)
+        const node = compiled.plans[0].chain[0].args._ast.args[0]
+        const ref = reference(node)
+        const expected = compileScene(compiled)
+        const name = ref.name
+        for (const invalid of [[name], Symbol(name)]) {
+            ref.name = invalid
+            assert.throws(() => compileScene(compiled), err => err instanceof SyntaxError && /line 2 col/.test(err.message))
+        }
+        delete ref.name
+        Object.setPrototypeOf(ref, { name })
+        assert.throws(() => compileScene(compiled), SyntaxError)
+        ref.name = name
+        assert.deepEqual(compileScene(compiled), expected)
+    }
+})
+
 test('compiled scene reads require a single owned output slot in the supported range', () => {
     const pair = program(producer, 'scene(environment(previous(o7)), mesh("box").material(surface(o7))).write(o0)')
     const [environment, mesh] = pair.plans[1].chain[0].args._ast.args

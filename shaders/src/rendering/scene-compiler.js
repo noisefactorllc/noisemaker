@@ -1154,22 +1154,26 @@ function buildGi(call) {
     }
 }
 
+function referenceName(ref, type, pattern) {
+    const name = ownProperty(ref, 'name')
+    return ownProperty(ref, 'type') === type && typeof name === 'string' && pattern.test(name) ? name : undefined
+}
+
 function surfaceInput(call, field) {
     const args = ownProperty(call, 'args')
     const arg = Array.isArray(args) && Object.hasOwn(args, 0) ? args[0] : undefined
     const previous = ownProperty(arg, 'type') === 'Call' && ownProperty(arg, 'name') === 'previous'
     const inputs = previous ? ownProperty(arg, 'args') : args
     const ref = Array.isArray(inputs) && Object.hasOwn(inputs, 0) ? inputs[0] : undefined
-    const name = ownProperty(ref, 'name')
-    const valid = ownProperty(ref, 'type') === 'OutputRef' && typeof name === 'string' && /^o[0-7]$/.test(name)
+    const name = referenceName(ref, 'OutputRef', /^o[0-7]$/)
     if (previous) {
         if (!activeEvalContext?.multiple) {
             throw sceneError('previous() requires multiple active scenes', arg)
         }
-        if (!valid || inputs.length !== 1 || Object.keys(arg.kwargs ?? {}).length) {
+        if (!name || inputs.length !== 1 || Object.keys(arg.kwargs ?? {}).length) {
             throw sceneError('previous() expects one output reference (o0..o7)', arg)
         }
-    } else if (!valid) {
+    } else if (!name) {
         throw sceneError(`${call.name}() expects a surface reference (o0..o7)`, located(arg, call))
     }
     assertOnePositional(call, 'the surface reference')
@@ -1191,18 +1195,19 @@ function buildEnvironment(call) {
  * the same reason read3d() checks it — `vol9` names no allocated surface.
  */
 function volumeReference(call) {
-    const args = call.args ?? []
+    const args = ownProperty(call, 'args') ?? []
     if (args.length > 1) {
         throw sceneError(
             'volume() takes one positional argument, the volume reference',
             located(args[1], call)
         )
     }
-    const arg = args[0]
-    if (!arg || arg.type !== 'VolRef' || !VOLUME_REF.test(arg.name)) {
+    const arg = Array.isArray(args) && Object.hasOwn(args, 0) ? args[0] : undefined
+    const name = referenceName(arg, 'VolRef', VOLUME_REF)
+    if (!name) {
         throw sceneError('volume() expects a volume reference (vol0..vol7)', located(arg, call))
     }
-    return arg.name
+    return name
 }
 
 /**
@@ -1537,8 +1542,9 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
     // with none at all the type read as undefined and the author was told
     // "Unknown mesh type 'undefined'", naming a type they never wrote
     // instead of the argument they left out.
-    const meshArgs = Array.isArray(head.args) ? head.args : []
-    if (meshArgs.length !== 1) {
+    const args = ownProperty(head, 'args')
+    const meshArgs = Array.isArray(args) ? args : []
+    if (meshArgs.length !== 1 || !Object.hasOwn(meshArgs, 0)) {
         throw sceneError(
             'mesh() takes one positional argument, the mesh type',
             located(meshArgs[1], head)
@@ -1548,9 +1554,9 @@ function parseMeshHeader(head, { forbidBinders = false } = {}) {
     const meshType = loaded
         ? 'loaded'
         : (forbidBinders ? withForbidBinders('mesh() type', () => litValue(meshArgs[0], head)) : litValue(meshArgs[0], head))
-    const meshRef = loaded ? meshArgs[0].name : undefined
+    const meshRef = loaded ? referenceName(meshArgs[0], 'MeshRef', /^mesh[0-7]$/) : undefined
     if (loaded) {
-        if (!/^mesh[0-7]$/.test(meshRef)) {
+        if (!meshRef) {
             throw sceneError('Expected a mesh reference (mesh0..mesh7)', located(meshArgs[0], head))
         }
     } else if (!MESH_TYPES.has(meshType)) {
@@ -1644,13 +1650,14 @@ function buildDeform(call) {
     assertKnownKeywords(call, allowed)
     const deform = { mode }
     for (const name of ['strength', ...DEFORM_MODES[mode]]) {
-        const arg = call.kwargs?.[name]
+        const arg = keywordNode(call, name)
         const anchor = located(arg, call)
         if (name === 'heightMap') {
-            if (arg?.type !== 'OutputRef' || !/^o[0-7]$/.test(arg.name)) {
+            const surface = referenceName(arg, 'OutputRef', /^o[0-7]$/)
+            if (!surface) {
                 throw sceneError('deform() heightMap expects a surface reference (o0..o7)', anchor)
             }
-            deform.heightMap = arg.name
+            deform.heightMap = surface
             continue
         }
         const value = arg === undefined && name !== 'strength' ? (name === 'frequency' ? 1 : 0) : kw(call, name)
@@ -1715,13 +1722,13 @@ function buildScatter(call) {
     assertKnownKeywords(call, new Set([...common, ...(dynamic ? SOURCE_LAYOUTS[layout] : SCATTER_LAYOUTS[layout].keys)]))
     let source
     if (dynamic) {
-        const ref = call.kwargs?.source
+        const ref = keywordNode(call, 'source')
         const [type, pattern, names] = layout === 'volume' ? ['VolRef', VOLUME_REF, 'vol0..vol7']
             : layout === 'points' ? ['XyzRef', /^xyz[0-7]$/, 'xyz0..xyz7'] : ['OutputRef', /^o[0-7]$/, 'o0..o7']
-        if (ref?.type !== type || !pattern.test(ref.name)) {
+        source = referenceName(ref, type, pattern)
+        if (!source) {
             throw sceneError(`scatter() ${layout} requires source: ${names}`, located(ref, call))
         }
-        source = ref.name
     }
     const count = kw(call, 'count') ?? 1
     if (!Number.isInteger(count) || count < 1 || count > MAX_INSTANCES_PER_SCENE) {
