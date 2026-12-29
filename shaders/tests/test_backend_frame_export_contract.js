@@ -366,6 +366,24 @@ const DRIVERS = [{
 }]
 
 for (const driver of DRIVERS) {
+    test(`${driver.name} export rejects same-size cube and volume sources before GPU work`, () => {
+        const harness = driver.make(64, 2)
+        const errors = []
+        const queue = driver.createQueue(harness, { onError: error => errors.push(error) })
+        queue.configure(descriptor(64))
+        const textures = harness.backend.textures
+        const source = textures.get('source')
+        for (const flag of ['cube', 'is3D']) {
+            textures.set(flag, { ...source, [flag]: true })
+            assert.equal(queue.enqueue(flag, 1, () => assert.fail('unexpected frame')), false)
+            assert.match(errors.at(-1).message, /2D texture/)
+        }
+        assert.equal(queue.stats.failed, 2)
+        assert.equal(driver.workCount(harness), 0)
+        assert.equal(queue.enqueue('source', 2, () => {}), true)
+        queue.close()
+    })
+
     test(`${driver.name} export queues reject foreign and copied slots before touching resources`, () => {
         const harness = driver.make(64, 2)
         const owner = driver.createQueue(harness)

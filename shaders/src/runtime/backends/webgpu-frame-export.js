@@ -305,6 +305,9 @@ export class WebGPUFrameExportAdapter {
         if (!source?.handle || !source?.view) {
             throw new Error(`WebGPU frame export texture ${formatValue(textureId)} not found`)
         }
+        if (source.cube || source.is3D) {
+            throw new TypeError('Frame export requires a 2D texture')
+        }
         if (source.width !== slot.width || source.height !== slot.height) {
             throw new Error(
                 `WebGPU frame export source extent ${formatValue(source.width)}x${formatValue(source.height)} ` +
