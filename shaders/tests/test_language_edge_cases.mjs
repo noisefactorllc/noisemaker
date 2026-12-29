@@ -104,6 +104,18 @@ test('arrow division after a keyword property preserves the next DSL argument', 
     assert.deepEqual(visits, [['obj', true], ['?.', false], ['in', false], ['/', false], ['2', true]])
 })
 
+test('arrow scanning distinguishes a control statement from a keyword method call', () => {
+    for (const expr of [
+        '{ if (ok) /[)]/.test(s) }', '{ while (f(x)) /[)]/.test(s) }',
+        '{ for (const s of items) /[)]/.test(s) }', 'obj.if(ok) / 2', 'obj?.while(ok) / 2'
+    ]) {
+        const [arrow, comma, next] = lex('() => ' + expr + ', seed: 1 / 2')
+        assert.equal(arrow.lexeme, expr)
+        assert.equal(comma.lexeme, ',')
+        assert.equal(next.lexeme, 'seed')
+    }
+})
+
 test('arrow keywords outside member access still allow regular expression operands', () => {
     for (const expr of [
         '{ return /a,/ }', 'typeof /a)/', 'a in /b,/', 'void /a,/', 'obj.x in /a,/',

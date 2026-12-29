@@ -78,6 +78,30 @@ test('transform keeps a registered __proto__ prediction when listing and seriali
     })
 })
 
+test('transform cannot rewrite an inherited chain or a nested inherited plan', () => {
+    withOpsMap({}, () => {
+        registerOp('filter.invert', { args: [] })
+        const chain = [
+            { op: 'synth.noise', temp: 0, args: {} },
+            { op: 'filter.blur', temp: 1, args: {} },
+        ]
+        const nested = [{ chain }]
+        for (const plan of [
+            Object.create({ chain }),
+            Object.create({ then: nested }),
+            Object.create({ else: nested }),
+            Object.create({ elif: [{ then: nested }] }),
+            { elif: [Object.create({ then: nested })] },
+        ]) {
+            const compiled = { plans: [plan] }
+            const result = replaceEffect(compiled, 1, 'filter.invert')
+            assert.equal(chain[1].op, 'filter.blur')
+            assert.equal(result.success, false)
+            assert.deepEqual(listSteps(compiled), [])
+        }
+    })
+})
+
 test('transform listSteps, replaceEffect, and predictReplacement reject Array compiled/newArgs and sparse plans/chains', () => {
     const arrayCompiled = Object.assign([], {
         plans: [{ chain: [{ op: 'synth.noise', temp: 0, args: {} }] }],

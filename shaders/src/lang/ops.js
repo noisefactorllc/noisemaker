@@ -6,7 +6,7 @@ export const ops = new Proxy(defaultOps, {
         return Object.hasOwn(activeOps, prop) ? activeOps[prop] : undefined
     },
     set(_target, prop, value) {
-        if (prop === '__proto__') {
+        if (prop === '__proto__' || !Object.hasOwn(activeOps, prop)) {
             Object.defineProperty(activeOps, prop, {
                 value,
                 writable: true,

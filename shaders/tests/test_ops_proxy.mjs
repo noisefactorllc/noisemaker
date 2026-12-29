@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { ops, withOpsMap } from '../src/lang/ops.js'
+import { ops, registerOp, withOpsMap } from '../src/lang/ops.js'
+
+test('registerOp creates an own entry even over an inherited setter', () => {
+    const scoped = Object.create({ set blur(value) { assert.fail(value) } })
+    withOpsMap(scoped, () => {
+        const spec = { args: [] }
+        registerOp('blur', spec)
+        assert.equal(ops.blur, spec)
+        assert.equal(scoped.blur, spec)
+    })
+})
 
 test('ops Proxy enumerates frozen scoped maps without Proxy invariant TypeError', () => {
     const frozenMap = Object.freeze({

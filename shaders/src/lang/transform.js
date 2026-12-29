@@ -603,26 +603,25 @@ function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set
         if (!isRecord(plan) || seen.has(plan)) continue
         seen.add(plan)
         const topIdx = topPlanIndex === null ? planIndex : topPlanIndex
-        if (Array.isArray(plan.chain)) {
-            for (let chainIndex = 0; chainIndex < plan.chain.length; chainIndex++) {
-                if (!Object.hasOwn(plan.chain, chainIndex)) continue
-                const step = plan.chain[chainIndex]
+        const chain = ownProp(plan, 'chain')
+        if (Array.isArray(chain)) {
+            for (let chainIndex = 0; chainIndex < chain.length; chainIndex++) {
+                if (!Object.hasOwn(chain, chainIndex)) continue
+                const step = chain[chainIndex]
                 if (isRecord(step)) {
                     callback({ plan, planIndex, topPlanIndex: topIdx, chainIndex, step })
                 }
             }
         }
-        if (plan.then) visitCompiledSteps(plan.then, callback, topIdx, seen)
-        if (Array.isArray(plan.elif)) {
-            for (let i = 0; i < plan.elif.length; i++) {
-                if (!Object.hasOwn(plan.elif, i)) continue
-                const branch = plan.elif[i]
-                if (isRecord(branch)) {
-                    visitCompiledSteps(branch.then, callback, topIdx, seen)
-                }
+        visitCompiledSteps(ownProp(plan, 'then'), callback, topIdx, seen)
+        const branches = ownProp(plan, 'elif')
+        if (Array.isArray(branches)) {
+            for (let i = 0; i < branches.length; i++) {
+                if (!Object.hasOwn(branches, i)) continue
+                visitCompiledSteps(ownProp(branches[i], 'then'), callback, topIdx, seen)
             }
         }
-        if (plan.else) visitCompiledSteps(plan.else, callback, topIdx, seen)
+        visitCompiledSteps(ownProp(plan, 'else'), callback, topIdx, seen)
     }
 }
 

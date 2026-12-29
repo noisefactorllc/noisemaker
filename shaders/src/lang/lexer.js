@@ -33,6 +33,7 @@ export function scanArrowSource(src, start, fail, visit) {
     const stack = []
     let operand = true
     let member = false
+    let controlHead = false
     let hasContent = false
     let resumeTemplate = false
     let j = typeof start === 'number' && Number.isFinite(start)
@@ -41,6 +42,7 @@ export function scanArrowSource(src, start, fail, visit) {
     const token = (value, nextOperand) => {
         hasContent = true
         onVisit?.(value, operand)
+        controlHead = !member && /^(?:if|while|for|with)$/.test(value)
         operand = nextOperand
         member = value === '.' || value === '?.'
     }
@@ -116,14 +118,14 @@ export function scanArrowSource(src, start, fail, visit) {
             continue
         }
         if (c === '(' || c === '[' || c === '{') {
-            stack.push({ open: c, close: c === '(' ? ')' : c === '[' ? ']' : '}', offset: j })
+            stack.push({ open: c, close: c === '(' ? ')' : c === '[' ? ']' : '}', offset: j, control: c === '(' && controlHead })
             token(c, true)
         } else if (c === ')' || c === ']' || c === '}') {
             if (!stack.length && onFail) break
             const top = stack.pop()
             if (top?.close !== c) onFail?.('L001', "Mismatched '" + c + "' in arrow function", j, j + 1, top?.close)
             resumeTemplate = Boolean(top?.template)
-            token(c, false)
+            token(c, Boolean(top?.control))
         } else if (src.startsWith('...', j)) {
             token('...', true)
             j += 2
