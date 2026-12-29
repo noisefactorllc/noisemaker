@@ -93,6 +93,25 @@ test('uniform-aliases.js rejects array pass, uniforms, and options', () => {
     assert.equal(uniforms.a, 42)
 })
 
+test('uniform aliases ignore reserved getters and read an own skip callback once', () => {
+    const options = Object.create({ shouldSkip: () => true })
+    Object.defineProperty(options, 'shouldSkip', {
+        configurable: true,
+        get() {
+            delete this.shouldSkip
+            return () => false
+        }
+    })
+    const pass = { uniforms: {}, uniformAliases: { target: 'p' } }
+    assert.equal(writeUniformAliases(pass, 'p', 'p', 2, options), true)
+    assert.equal(pass.uniforms.target, 2)
+    Object.defineProperty(pass.uniformAliases, 'constructor', {
+        enumerable: true, get() { throw new Error('reserved alias read') }
+    })
+    assert.equal(writeUniformAliases(pass, 'p', 'p', 3), true)
+    assert.deepEqual(pass.uniforms, { target: 3 })
+})
+
 test('gpu-memory-budget.js rejects array specs/options/records and inherited transaction callbacks', async () => {
     assert.throws(() => computeTextureBytes(Object.assign([], { width: 4, height: 4, format: 'rgba8' })), TypeError)
     assert.throws(() => computeStagingBufferBytes(Object.assign([], { width: 4, height: 4, format: 'rgba8' })), TypeError)

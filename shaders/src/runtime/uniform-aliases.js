@@ -40,12 +40,12 @@ export function writeUniformAliases(pass, paramName, uniformName, value, options
     if (!hasParam && !hasUniform) return false
     const hasOptions = options && typeof options === 'object' && !Array.isArray(options)
     const componentsOnly = hasOptions && Object.hasOwn(options, 'componentsOnly') && options.componentsOnly === true
-    const shouldSkip = hasOptions && Object.hasOwn(options, 'shouldSkip') && typeof options.shouldSkip === 'function'
-        ? options.shouldSkip
-        : null
+    const skip = hasOptions && Object.hasOwn(options, 'shouldSkip') ? options.shouldSkip : null
+    const shouldSkip = typeof skip === 'function' ? skip : null
     let wrote = false
-    for (const [shaderName, globalName] of Object.entries(aliases)) {
-        if (UNSAFE_ALIAS_KEYS.has(shaderName)) continue
+    for (const shaderName of Object.keys(aliases)) {
+        if (UNSAFE_ALIAS_KEYS.has(shaderName) || !Object.hasOwn(aliases, shaderName)) continue
+        const globalName = aliases[shaderName]
         if (typeof globalName !== 'string' || globalName.length === 0) continue
         if ((!hasParam || globalName !== paramName) && (!hasUniform || globalName !== uniformName)) continue
         if (shouldSkip) {

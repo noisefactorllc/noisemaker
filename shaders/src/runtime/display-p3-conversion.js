@@ -129,7 +129,7 @@ const clamp01 = v => Math.min(1, Math.max(0, v))
 // max(|r|, |g|, |b|) so homogeneous power terms stay in [-1, 1] with zero NaN.
 const OVERFLOW_SCALE_THRESHOLD = 1e100
 
-function assertColorVec(vec, minLen, fnName) {
+function readColorVec(vec, minLen, fnName) {
     const isNumericList = Array.isArray(vec) || (
         ArrayBuffer.isView(vec) &&
         !(vec instanceof DataView) &&
@@ -139,13 +139,16 @@ function assertColorVec(vec, minLen, fnName) {
     if (!isNumericList || !(vec.length >= minLen)) {
         throw new TypeError(`${fnName} requires a ${minLen}-element color array`)
     }
-    const isArr = Array.isArray(vec)
+    const channels = new Array(minLen)
     for (let i = 0; i < minLen; i++) {
-        if ((isArr && !Object.hasOwn(vec, i)) || typeof vec[i] !== 'number') {
+        const value = Object.hasOwn(vec, i) ? vec[i] : undefined
+        if (typeof value !== 'number') {
             throw new TypeError(`${fnName} requires numeric color channels`)
         }
-        if (!Number.isFinite(vec[i])) throw new RangeError(`${fnName} requires finite color channels`)
+        if (!Number.isFinite(value)) throw new RangeError(`${fnName} requires finite color channels`)
+        channels[i] = value
     }
+    return channels
 }
 
 function convertScaledRgb(matrix, rgb, alpha = 1, premultiply = false) {
@@ -187,8 +190,7 @@ function convertPremultipliedToDisplayP3(rawRgb, alpha, premultiply) {
  * @returns {number[]} Premultiplied Display P3
  */
 export function presentDisplayP3(rgba, options = {}) {
-    assertColorVec(rgba, 4, 'presentDisplayP3')
-    const [r, g, b, a] = rgba
+    const [r, g, b, a] = readColorVec(rgba, 4, 'presentDisplayP3')
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const rawClamp = Object.hasOwn(opts, 'clampToSrgb') ? opts.clampToSrgb : undefined
     const clampToSrgb = rawClamp === undefined ? true : rawClamp
@@ -206,8 +208,7 @@ export function presentDisplayP3(rgba, options = {}) {
  * @returns {number[]} sRGB
  */
 export function displayP3ToSrgb(rgb) {
-    assertColorVec(rgb, 3, 'displayP3ToSrgb')
-    return convertScaledRgb(DISPLAY_P3_TO_SRGB, [rgb[0], rgb[1], rgb[2]])
+    return convertScaledRgb(DISPLAY_P3_TO_SRGB, readColorVec(rgb, 3, 'displayP3ToSrgb'))
 }
 
 const glslFloat = n => (Number.isInteger(n) ? n.toFixed(1) : String(n))
@@ -335,8 +336,7 @@ fn nmPresentDisplayP3Extended(c: vec4<f32>) -> vec4<f32> {
  * @returns {number[]} Display P3 RGBA in the requested alpha mode, 0 to 1
  */
 export function exportDisplayP3(rgba, options = {}) {
-    assertColorVec(rgba, 4, 'exportDisplayP3')
-    const [r, g, b, a] = rgba
+    const [r, g, b, a] = readColorVec(rgba, 4, 'exportDisplayP3')
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const rawClamp = Object.hasOwn(opts, 'clampToSrgb') ? opts.clampToSrgb : undefined
     const clampToSrgb = rawClamp === undefined ? true : rawClamp

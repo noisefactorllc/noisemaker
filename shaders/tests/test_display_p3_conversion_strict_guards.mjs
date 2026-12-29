@@ -10,6 +10,18 @@ import {
     rgba8UploadBytes,
 } from '../src/runtime/display-p3-conversion.js'
 
+test('Display P3 conversion uses the validated channels exactly once', () => {
+    for (const convert of [presentDisplayP3, exportDisplayP3, displayP3ToSrgb]) {
+        const input = [0.5, 0.25, 0, 1]
+        const expected = convert(input)
+        let reads = 0
+        Object.defineProperty(input, 0, { get() { return reads++ ? NaN : 0.5 } })
+        input[Symbol.iterator] = function* () { yield* [0, 0, 0, NaN] }
+        assert.deepEqual(convert(input), expected)
+        assert.equal(reads, 1)
+    }
+})
+
 test('presentDisplayP3, exportDisplayP3, and displayP3ToSrgb reject non-iterable array-likes, BigInt typed arrays, and non-numeric channels cleanly', () => {
     const isExplicit = (fnName) => (err) =>
         err instanceof TypeError &&

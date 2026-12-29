@@ -145,7 +145,7 @@ export function resolveShadersPragmaSource(version, options = {}) {
 export function extractShadersPragma(dsl) {
     if (typeof dsl !== 'string' || !/\bshaders\b/.test(dsl)) return null
     const ast = parse(lex(dsl))
-    return ast.shaders ? ast.shaders.value : null
+    return ownProp(ownProp(ast, 'shaders'), 'value') ?? null
 }
 
 /**

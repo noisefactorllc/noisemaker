@@ -98,6 +98,19 @@ test('a program with shaders 1, 1.0, or 1.0.353 compiles with its exact version 
     assert.equal(extractShadersPragma(plainSrc), null)
 })
 
+test('a shaders comment cannot inherit a pragma from the parsed program prototype', () => {
+    const previous = Object.getOwnPropertyDescriptor(Object.prototype, 'shaders')
+    Object.defineProperty(Object.prototype, 'shaders', {
+        configurable: true, writable: true, value: { value: 'inherited' }
+    })
+    try {
+        assert.equal(extractShadersPragma('search synth\n// shaders\nnoise().write(o0)'), null)
+    } finally {
+        if (previous) Object.defineProperty(Object.prototype, 'shaders', previous)
+        else delete Object.prototype.shaders
+    }
+})
+
 test('the shaders directive may sit in any order with migration, gamut, and seed', () => {
     const headers = ['shaders 1.0.353', 'migration 2', 'gamut p3', 'seed 7']
     const perms = [
