@@ -140,24 +140,24 @@ function readFiniteVectorOption(opts, label, defaults) {
     return arr
 }
 
-function readPointTuple(pt, field, length, slot) {
+function readPointTuple(pt, field, length, slot, code = 'invalid-input') {
     const tuple = ownProp(pt, field)
     if (
         (!Array.isArray(tuple) && !(ArrayBuffer.isView(tuple) && !(tuple instanceof DataView) &&
             !(tuple instanceof BigInt64Array) && !(tuple instanceof BigUint64Array))) ||
         tuple.length !== length
     ) {
-        throw new GaussianPlyError('invalid-input', `point ${slot} field '${field}' must be ${length} finite numbers`)
+        throw new GaussianPlyError(code, `point ${slot} field '${field}' must be ${length} finite numbers`)
     }
     const isArray = Array.isArray(tuple)
     const out = new Array(length)
     for (let c = 0; c < length; c++) {
         if (isArray && !Object.hasOwn(tuple, c)) {
-            throw new GaussianPlyError('invalid-input', `point ${slot} field '${field}[${c}]' must be a finite number`)
+            throw new GaussianPlyError(code, `point ${slot} field '${field}[${c}]' must be a finite number`)
         }
         const v = tuple[c]
         if (typeof v !== 'number' || !Number.isFinite(v)) {
-            throw new GaussianPlyError('invalid-input', `point ${slot} field '${field}[${c}]' must be a finite number`)
+            throw new GaussianPlyError(code, `point ${slot} field '${field}[${c}]' must be a finite number`)
         }
         out[c] = v
     }
@@ -711,7 +711,8 @@ function pointsToSlotEntries(points, customSlotValues = null) {
                 }
                 const custom = Object.create(null)
                 for (const key of Object.keys(extra)) {
-                    custom[key] = extra[key]
+                    // The callback may reuse its tuple for the next point.
+                    custom[key] = readPointTuple(extra, key, 4, slot, 'invalid-slot-value')
                 }
                 entry.custom = custom
             }
@@ -731,20 +732,9 @@ function validateCustomSlotEntries(entries, attributes) {
                 throw new GaussianPlyError('invalid-slot-value', `slot ${i} references undeclared custom attribute '${attrName}'`)
             }
             const tuple = custom[attrName]
-            if (
-                (!Array.isArray(tuple) && !(ArrayBuffer.isView(tuple) && !(tuple instanceof DataView) &&
-                    !(tuple instanceof BigInt64Array) && !(tuple instanceof BigUint64Array))) ||
-                tuple.length !== 4
-            ) {
-                throw new GaussianPlyError('invalid-slot-value', `slot ${i} attribute '${attrName}' must be a 4-element tuple`)
-            }
-            const isArray = Array.isArray(tuple)
             for (let c = 0; c < 4; c++) {
-                if (isArray && !Object.hasOwn(tuple, c)) {
-                    throw new GaussianPlyError('invalid-slot-value', `slot ${i} attribute '${attrName}[${c}]' must be finite float32`)
-                }
                 const v = tuple[c]
-                if (typeof v !== 'number' || !Number.isFinite(v) || !Number.isFinite(Math.fround(v))) {
+                if (!Number.isFinite(Math.fround(v))) {
                     throw new GaussianPlyError('invalid-slot-value', `slot ${i} attribute '${attrName}[${c}]' must be finite float32`)
                 }
                 if (desc.format === 'rgba8' && (!Number.isInteger(v) || v < 0 || v > 255)) {

@@ -38,6 +38,10 @@ function ownProp(obj, key) {
     return hasOwn(obj, key) ? obj[key] : undefined
 }
 
+function isSkipped(step) {
+    return ownProp(ownProp(step, 'args'), '_skip') === true
+}
+
 function defineOwnProp(obj, key, value) {
     Object.defineProperty(obj, key, {
         value,
@@ -285,7 +289,7 @@ const LEGACY_PARTICLE_TEX_RE = /^global_(xyz|vel|rgba|points_trail|life_data|[a-
 function collectChainCooperatingGroups(chain, chainScopeId) {
     const groups = new Map()
     for (const step of chain) {
-        if (!step || typeof step !== 'object' || step.builtin || step.args?._skip === true || step.scene) continue
+        if (!step || typeof step !== 'object' || step.builtin || isSkipped(step) || step.scene) continue
         const effectDef = getEffect(step.op)
         const effectGroups = cooperatingGroupsForEffect(effectDef)
         if (!effectGroups) continue
@@ -652,7 +656,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             restoreStepState(step.from)
             // Handle builtin read operations - these just set the current input
             if (step.builtin && step.op === '_read') {
-                if (step.args?._skip === true) {
+                if (isSkipped(step)) {
                     if (step.from !== null && step.from !== undefined) {
                         registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
                     } else {
@@ -674,7 +678,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 continue
             }
             if (step.builtin && step.op === '_read3d') {
-                if (step.args?._skip === true) {
+                if (isSkipped(step)) {
                     if (step.from !== null && step.from !== undefined) {
                         registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
                     } else {
@@ -863,7 +867,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
             // Handle _skip flag - skip this effect in the pipeline
             // When an effect is skipped, we pass through its upstream step.from inputs unchanged.
             // A skipped starter (step.from === null) has no upstream chain input.
-            if (step.args?._skip === true) {
+            if (isSkipped(step)) {
                 if (step.from !== null && step.from !== undefined) {
                     registerPassthrough(`node_${step.temp}`, textureMap, currentInput, currentInput3d, currentInputGeo, currentInputXyz, currentInputVel, currentInputRgba)
                 }

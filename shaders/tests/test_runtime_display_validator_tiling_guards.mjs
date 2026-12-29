@@ -132,6 +132,14 @@ test('software-rendering requires own properties on probe and detect report obje
     assert.equal(resolved.active, false)
 })
 
+test('tiling keeps full-frame restrictions when the skip flag is inherited', () => {
+    const overlap = args => computeProgramOverlap({
+        plans: [{ chain: [{ temp: 0, op: 'mock', args }], write: 'o0' }], render: 'o0',
+    }, { getEffect: () => ({ tiling: 'none', passes: [] }) })
+    assert.equal(overlap(Object.create({ _skip: true })).canTile, false)
+    assert.equal(overlap({ _skip: true }).canTile, true)
+})
+
 test('tiling requires own properties on samplingRadius specs and compiled program metadata', () => {
     const inheritedParamSpec = Object.assign(
         Object.create({ scale: 10, add: 5, renderScale: true }),

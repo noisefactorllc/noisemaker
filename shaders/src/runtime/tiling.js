@@ -496,7 +496,7 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
             const temp = step.temp
             const srcTemp = step.from !== undefined ? step.from : prevTemp
 
-            if (step.args?._skip === true) {
+            if (ownProp(ownProp(step, 'args'), '_skip') === true) {
                 const upstream = srcTemp !== null && tempRadius.has(srcTemp) ? tempRadius.get(srcTemp) : 0
                 const upstreamB = srcTemp !== null && tempBlockers.has(srcTemp) ? [...tempBlockers.get(srcTemp)] : []
                 tempRadius.set(temp, upstream)

@@ -37,6 +37,26 @@ function makeValidRawVertex(overrides = {}) {
     }
 }
 
+test('Gaussian replacement snapshots reusable custom tuples before the next callback', async () => {
+    const bytes = encodeGaussianPly([makeValidRawVertex(), makeValidRawVertex()])
+    for (const tuple of [[0, 0, 0, 0], new Float32Array(4)]) {
+        let written
+        const resource = {
+            kind: 'gaussians', objectId: 0,
+            attributes: { heat: { role: 'custom', format: 'rgba32f' } },
+            stageReplaceOwnedAttributes() { tuple[0] = 9 },
+            writeSlots(rows) { written = rows.map(row => row.custom.heat[0]) },
+        }
+        await replacePointResourceFromGaussianPly(resource, bytes, {
+            customSlotValues(slot) {
+                tuple[0] = slot
+                return { heat: tuple }
+            },
+        })
+        assert.deepEqual(written, [0, 1])
+    }
+})
+
 function expectPlyError(fn, code) {
     assert.throws(
         fn,

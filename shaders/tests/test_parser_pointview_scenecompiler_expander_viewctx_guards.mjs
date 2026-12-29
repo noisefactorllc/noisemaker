@@ -119,6 +119,17 @@ test('scene-compiler reattaches compileScene JSDoc, rejects Array compilationRes
     })
 })
 
+test('a read is skipped only by its own explicit flag', () => {
+    const read = args => expand({ plans: [{
+        chain: [{ builtin: true, op: '_read', temp: 0, from: null, args }],
+        write: 'o0',
+    }] })
+    const tex = { kind: 'output', name: 'o1' }
+    const inherited = Object.assign(Object.create({ _skip: true }), { tex })
+    assert.equal(read(inherited).passes[0]?.inputs.src, 'global_o1')
+    assert.equal(read({ tex, _skip: true }).passes.length, 0)
+})
+
 test('expander elementIdentity and expand reject Array/inherited inputs and skip sparse plans under Array.prototype pollution', () => {
     assert.throws(
         () => elementIdentity(Object.assign([], { args: { _id: 'e1' } })),
