@@ -47,6 +47,13 @@ test('single texel axes do not sample outside the field', () => {
   }
 })
 
+test('nearest instance sampling retains the input side of a texel boundary', () => {
+  const uv = [0.5 - 2 ** -28, 0.25]
+  const options = { filter: 'nearest', baseColor: 'r' }
+  const [record] = mapFieldToInstances([{ ...item, uv }], grid, options)
+  assert.equal(record.baseColor[0], sampleField2D(grid, ...uv, options)[0])
+})
+
 test('a scalar field drives geometry and matching ink from the same unmodified UV', () => {
   const instances = [0.25, 0.5, 0.75].map(u => ({ ...item, uv: [u, u] }))
   const mappings = { position: { channel: 'r', axis: 'z' }, baseColor: 'r', opacity: { channel: 'a' } }

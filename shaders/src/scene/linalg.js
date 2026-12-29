@@ -9,6 +9,7 @@ export function resolveViewUp(out, eye, center, up) {
   const c0 = Math.fround(center[0]), c1 = Math.fround(center[1]), c2 = Math.fround(center[2])
   const u0 = Math.fround(up[0]), u1 = Math.fround(up[1]), u2 = Math.fround(up[2])
   const f32Valid =
+    (e0 !== c0 || e1 !== c1 || e2 !== c2) &&
     Number.isFinite(e0) && Number.isFinite(e1) && Number.isFinite(e2) &&
     Number.isFinite(c0) && Number.isFinite(c1) && Number.isFinite(c2) &&
     Number.isFinite(u0) && Number.isFinite(u1) && Number.isFinite(u2)
@@ -330,7 +331,7 @@ export const mat4 = {
       const m10 = (far + near) * inv
       out[10] = Number.isFinite(m10) ? m10 : far * inv + near * inv
       const m14 = 2 * far * near * inv
-      out[14] = Number.isFinite(m14) ? m14 : 2 * near * (far * inv)
+      out[14] = Number.isFinite(m14) && m14 !== 0 ? m14 : 2 * near * (far / (near - far))
     }
     else { out[10] = -1; out[14] = -2 * near }
     return out
@@ -349,7 +350,7 @@ export const mat4 = {
     out[10] = Number.isFinite(m10) ? m10 : far * nf + near * nf
     out[11] = -1
     const m14 = 2 * far * near * nf
-    out[14] = Number.isFinite(m14) ? m14 : 2 * near * (far * nf)
+    out[14] = Number.isFinite(m14) && m14 !== 0 ? m14 : 2 * near * (far / (near - far))
     return out
   },
   lookAt(out, eye, center, up) {

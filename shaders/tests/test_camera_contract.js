@@ -305,6 +305,9 @@ const refused = [
     [{ far: Infinity }, TypeError, /far must be a finite number/],
     [{ fov: '60' }, TypeError, /fov/],
     [{ pos: [0, 0] }, TypeError, /pos must be three finite numbers/],
+    [{ pos: [1e39, 0, 5] }, RangeError, /pos/],
+    [{ target: [0, -1e39, 0] }, RangeError, /target/],
+    [{ up: [0, 1, 1e39] }, RangeError, /up/],
     [{ up: [0, 1, NaN] }, TypeError, /up/],
     [{ target: null }, TypeError, /target/],
     [{ zoom: 2 }, TypeError, /no field 'zoom'/]

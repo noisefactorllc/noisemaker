@@ -5,6 +5,41 @@ import { validateEvaluatedSceneBindings } from '../src/scene/binding-specs.js'
 
 const descriptor = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
 
+test('binding errors keep zero and false IDs when no scope overrides them', () => {
+  for (const id of [0, false]) {
+    const target = { id, _position: [NaN, 0, 0] }
+    assert.throws(() => validateEvaluatedSceneBindings(null, [
+      { target, channel: 'position', kind: 'transform', index: 0 }
+    ]), error => error.message.includes(`${id}.position[0]`))
+  }
+})
+
+test('material bindings validate unchanged siblings and restore animated values on failure', () => {
+  const mat = { baseColor: [4, descriptor, 1], uvScale: [-2, descriptor] }
+  const bindings = collectBindings({ materials: { mat } })
+  evaluateBindings(bindings, 0.25)
+  const previous = mat.baseColor[1]
+  assert.equal(mat.baseColor[0], 4)
+  assert.equal(mat.uvScale[0], -2)
+  mat.uvScale[0] = Infinity
+  assert.throws(() => evaluateBindings(bindings, 0.5), /uvScale/)
+  assert.equal(mat.baseColor[1], previous)
+  mat.uvScale[0] = -2
+  mat.baseColor[0] = -1
+  assert.throws(() => evaluateBindings(bindings, 0.5), /negative/)
+})
+
+test('scalar bindings cannot replace HDR or mirrored UV vectors', () => {
+  const baseColor = [4, 2, 1], uvScale = [-2, 3]
+  const target = { baseColor, uvScale }
+  evaluateBindings([
+    { target, channel: 'uvScale', kind: 'scalar', descriptor },
+    { target, channel: 'baseColor', descriptor }
+  ], 0.25)
+  assert.equal(target.baseColor, baseColor)
+  assert.equal(target.uvScale, uvScale)
+})
+
 test('animated fog near and far retain their minimum distances', () => {
   const fog = { mode: 'linear', near: descriptor, far: descriptor }
   const bindings = collectBindings({ fog })

@@ -190,7 +190,7 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         const kind = ownProp(b, 'kind')
         const index = ownProp(b, 'index')
         const field = ownProp(b, 'field')
-        const scope = formatDiagnosticValue(ownProp(b, 'scope') || target.id || 'scene')
+        const scope = formatDiagnosticValue(ownProp(b, 'scope') ?? ownProp(target, 'id') ?? 'scene')
 
         if (kind === 'transform' || (kind === undefined && (channel === 'position' || channel === 'rotation' || channel === 'scale'))) {
             const arrKey = `_${channel}`
@@ -226,16 +226,20 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
             const arr = Object.hasOwn(target, channel) ? target[channel] : null
             if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length) continue
             const fieldLabel = formatDiagnosticValue(field || channel)
-            const elem = Object.hasOwn(arr, index) ? arr[index] : undefined
-            assertFiniteScalar(elem, scope, `${fieldLabel}[${index}]`)
-            if (ownProp(b, 'nonNegative') && elem < 0) {
-                throw new RangeError(`Scene binding ${scope}.${fieldLabel}[${index}] evaluated to a negative value (${elem})`)
+            for (let k = 0; k < arr.length; k++) {
+                const elem = Object.hasOwn(arr, k) ? arr[k] : undefined
+                if (k !== index && hasBinderSignal(elem)) continue
+                assertFiniteScalar(elem, scope, `${fieldLabel}[${k}]`)
+                if (ownProp(b, 'nonNegative') && elem < 0) {
+                    throw new RangeError(`Scene binding ${scope}.${fieldLabel}[${k}] evaluated to a negative value (${elem})`)
+                }
             }
             continue
         }
 
         if (!Object.hasOwn(target, channel)) continue
         const val = target[channel]
+        if (isNumericVectorLike(val)) continue
         const fieldLabel = formatDiagnosticValue(field || channel)
         assertFiniteScalar(val, scope, fieldLabel)
         const min = ownProp(b, 'min')

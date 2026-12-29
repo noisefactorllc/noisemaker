@@ -82,8 +82,8 @@ export function sampleField2D(field, u, v, options = {}) {
 
 function projection(options) {
   const mode = ownOption(options, 'projection', 'uv')
-  if (mode === 'uv') return record => {
-    const uv = ownOption(record, 'uv')
+  if (mode === 'uv') return (record, source) => {
+    const uv = ownOption(source, 'uv')
     if (!uv) throw new TypeError('Missing instance UV')
     return uv
   }
@@ -158,7 +158,7 @@ export function mapFieldToInstances(instances, field, mappings) {
       const value = ownOption(source, key)
       if (value !== undefined) record[key] = vector(value, key === 'uv' ? 2 : 3)
     }
-    const [u, v] = project(record)
+    const [u, v] = project(record, source)
     const [r, g = r, b = r, a = 1] = sample(u, v)
     const channels = { r, g, b, a, luma: 0.2126 * r + 0.7152 * g + 0.0722 * b }
     if (relief) {

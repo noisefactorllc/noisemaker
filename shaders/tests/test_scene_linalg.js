@@ -47,6 +47,8 @@ assert.strictEqual(q[3], 1) // identity quaternion w=1
   const above = mat4.lookAt(mat4.create(), [0, 1, 0], [0, 0, 0], [0, 1, 0])
   assert.strictEqual(above[0], 1)
   assert.strictEqual(above[9], -1)
+  const translated = mat4.lookAt(new Float64Array(16), [0, 1 + 1e-8, 0], [0, 1, 0], [0, 1, 0])
+  assert.deepEqual([...translated.slice(0, 12)], [...above.slice(0, 12)])
   const parallel = mat4.lookAt(mat4.create(), [0, 0, 1], [0, 0, 0], [0, 0, 2])
   assert.strictEqual(parallel[0], 1)
 }
@@ -72,6 +74,13 @@ assert.strictEqual(q[3], 1) // identity quaternion w=1
   const f = mat4.frustum(new Float64Array(16), -1, 1, -1, 1, 1e160, 2e160)
   assert.strictEqual(f[10], -3)
   assert.strictEqual(f[14], -4e160)
+
+  const near = 1e-200, far = 2e-200
+  const smallP = mat4.perspective(new Float64Array(16), Math.PI / 2, 1, near, far)
+  const smallF = mat4.frustum(new Float64Array(16), -1, 1, -1, 1, near, far)
+  for (const projection of [smallP, smallF]) {
+    assert.strictEqual(projection[14] / near, -4)
+  }
 
   const look = mat4.lookAt(new Float64Array(16), [1e308, 0, 0], [-1e308, 0, 0], [0, 1, 0])
   assert.deepStrictEqual(Array.from(look.slice(0, 12), v => v + 0), [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0])

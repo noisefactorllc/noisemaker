@@ -363,6 +363,9 @@ export function validateProgramCamera(camera) {
             const valid = isOwnVec3(value) &&
                 [0, 1, 2].every(i => typeof value[i] === 'number' && Number.isFinite(value[i]))
             if (!valid) throw new TypeError(`camera.${name} must be three finite numbers`)
+            if (![0, 1, 2].every(i => Number.isFinite(Math.fround(value[i])))) {
+                throw new RangeError(`camera.${name} must fit the float32 view matrix`)
+            }
         } else if (typeof value !== 'number' || !Number.isFinite(value)) {
             throw new TypeError(`camera.${name} must be a finite number`)
         }

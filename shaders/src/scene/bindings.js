@@ -457,7 +457,10 @@ function bindingPlace(b) {
         if (!Array.isArray(arr) || !Number.isInteger(index) || index < 0 || index >= arr.length || !Object.hasOwn(arr, index)) return null
         return { holder: arr, key: index, node: transform || position ? target : null, value: arr[index] }
     }
-    return Object.hasOwn(target, channel) ? { holder: target, key: channel, node: null, value: target[channel] } : null
+    if (!Object.hasOwn(target, channel)) return null
+    const value = target[channel]
+    if (Array.isArray(value) || ArrayBuffer.isView(value)) return null
+    return { holder: target, key: channel, node: null, value }
 }
 
 function writePlace({ holder, key, node }, value) {
