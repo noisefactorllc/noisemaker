@@ -21,6 +21,7 @@ import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compile } from '../src/lang/index.js'
 import { analyzeSceneDependencies } from '../src/lang/validator.js'
 import { expandScenePlans } from '../src/runtime/expander.js'
+import { compileSceneSequenceGraph } from '../src/runtime/compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
@@ -194,18 +195,21 @@ test('a surface that a recompile replaced keeps its new bindings when a split en
     assert.deepEqual(replaced, { read: 'new_read', write: 'new_write' })
 })
 
-test('a reversed scene → filter → scene program publishes the filtered write before drawing again', async () => {
-    await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'filter/invert')
-    const compiled = compile(`search synth, filter
-scene(mesh("plane").material(surface(o2))).write(o0)
+await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'filter/invert')
+const sceneSource = `search synth, filter
+scene(mesh("plane").material(surface(o2, tint: [0, time, 1]))).write(o0)
 read(o1).invert().write(o2)
-scene(mesh("box")).write(o1)
-render(o0)`)
+scene(mesh("box", pos: [time, 0, 0])).write(o1)
+render(o0)`
+const compiled = compile(sceneSource)
+const invert = compiled.plans[1].chain.find(step => step.op === 'filter.invert')
+const fragment = readFileSync(new URL('../effects/filter/invert/glsl/inv.glsl', import.meta.url), 'utf8')
+const shaderOverrides = { [invert.temp]: { inv: { fragment } } }
+
+test('a reversed scene → filter → scene program publishes the filtered write before drawing again', async () => {
     const { order, diagnostics } = analyzeSceneDependencies(compiled.plans)
     assert.deepEqual(diagnostics, [])
-    const invert = compiled.plans[1].chain.find(step => step.op === 'filter.invert')
-    const fragment = readFileSync(new URL('../effects/filter/invert/glsl/inv.glsl', import.meta.url), 'utf8')
-    const graph = expandScenePlans(compiled, order, { shaderOverrides: { [invert.temp]: { inv: { fragment } } } })
+    const graph = expandScenePlans(compiled, order, { shaderOverrides })
     assert.deepEqual(graph.errors, [])
     const { pipeline, backend } = await pipelineFor({ ...graph, textures: new Map(Object.entries(graph.textureSpecs)) })
     const initial = pipeline.surfaces.get('o2').read
@@ -236,6 +240,82 @@ render(o0)`)
     assert.equal(pipeline.lastPassCount, graph.passes.length)
     assert.equal(backend.open, 0)
     assert.equal(pipeline._sceneSplit, null)
+})
+
+test('Canvas draws the staged trees through the filter with one clock tick and one presentation', async () => {
+    const graph = compileSceneSequenceGraph(sceneSource, { shaderOverrides })
+    const { pipeline, backend } = await pipelineFor(graph)
+    const renderer = new CanvasRenderer({ width: 16, height: 16 })
+    renderer._pipeline = pipeline
+    const prepared = await renderer._prepareSceneState(graph)
+    const [box, plane] = prepared.draws
+    const presented = []
+    pipeline.sinkManager.submit = (id, stamp) => presented.push([id, stamp])
+    const seen = []
+    renderer._sceneRenderer = {
+        async render(tree, clock, target) {
+            assert.equal(tree, prepared.draws[seen.length].tree)
+            assert.equal(clock, prepared.clock)
+            assert.equal(clock.frame, 1)
+            assert.equal(target, SCENE_COLOR_TEXTURE)
+            assert.equal(backend.open, 0)
+            assert.equal(tree.signalPhase, 0.25)
+            seen.push(tree)
+            if (tree === box.tree) {
+                assert.equal(tree.getMeshNodes()[0].position[0], 0.25)
+            } else {
+                assert.deepEqual(tree.materials.mat_0.baseColor, [0, 0.25, 1])
+                assert.equal(tree.materials.mat_0.albedoSurface, 'o2')
+                assert.equal(pipeline.surfaces.get('o2').read, pipeline.frameReadTextures.get('o2'))
+                assert.equal(passes(backend, graph.passes[1].id).length, 1)
+            }
+        }
+    }
+    assert.equal(await renderer._renderPreparedScenes(prepared, 250, 0.25, 42), true)
+    assert.deepEqual(seen, [box.tree, plane.tree])
+    assert.deepEqual(presented, [[pipeline.frameReadTextures.get('o0'), 42]])
+    assert.equal(pipeline.frameIndex, 1)
+    assert.equal(renderer._sceneRenderPending, null)
+})
+
+test('a rejected Canvas sequence cannot draw stale trees or leave a partial frame', async () => {
+    const graph = compileSceneSequenceGraph(sceneSource, { shaderOverrides })
+    const { pipeline, backend } = await pipelineFor(graph)
+    const renderer = new CanvasRenderer({ width: 16, height: 16 })
+    renderer._pipeline = pipeline
+    const prepared = await renderer._prepareSceneState(graph)
+    const start = bindings(pipeline)
+    let calls = 0
+    let failure
+    pipeline.sinkManager.submit = () => assert.fail('unexpected presentation')
+    renderer._sceneRenderer = {
+        async render(tree) {
+            calls++
+            if (tree !== prepared.draws[1].tree) return
+            if (failure === 'draw') throw new Error('second scene failed')
+            renderer._advanceLifecycle()
+        }
+    }
+    const frame = state => renderer._renderPreparedScenes(state, 500, 0.5)
+    assert.equal(await frame({ ...prepared, draws: [...prepared.draws].reverse() }), false)
+    assert.equal(calls, 0)
+    const initial = prepared.draws[0].tree.getMeshNodes()[0].position[0]
+    for (const reason of ['draw', 'lifecycle']) {
+        failure = reason
+        const running = frame(prepared)
+        assert.equal(await frame(prepared), false, 'no overlapping writes to the shared target')
+        if (reason === 'draw') await assert.rejects(running, /second scene failed/)
+        else assert.equal(await running, false)
+        assert.equal(prepared.clock.frame, 0)
+        assert.equal(prepared.draws[0].tree.getMeshNodes()[0].position[0], initial)
+        assert.equal(renderer._sceneRenderPending, null)
+        assert.equal(pipeline._sceneSplit, null)
+        assert.equal(pipeline.frameIndex, 0)
+        assert.equal(backend.open, 0)
+        assert.deepEqual(bindings(pipeline), start)
+    }
+    assert.equal(await frame(prepared), false, 'a prior lifecycle cannot be drawn again')
+    assert.equal(calls, 4)
 })
 
 function sequenceGraph() {

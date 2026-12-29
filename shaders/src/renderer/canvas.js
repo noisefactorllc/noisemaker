@@ -1962,6 +1962,60 @@ export class CanvasRenderer {
     }
 
     /**
+     * Draw an internally staged sequence without installing a scene as the
+     * live tree. The pipeline owns the intervening passes and presentation.
+     * @private
+     */
+    async _renderPreparedScenes(prepared, timeMs, normalizedTime, presentationTimestamp) {
+        const pipeline = this._pipeline
+        const renderer = this._sceneRenderer
+        const graph = pipeline?.graph
+        const draws = graph?.sceneDraws
+        if (!renderer || !draws || !prepared || prepared.graph !== graph || this._sceneRenderPending) return false
+        const { clock, draws: states, generation } = prepared
+        const target = pipeline.backend?.textures?.get(SCENE_COLOR_TEXTURE)
+        const current = () => this._isLifecycleCurrent(generation) && !this._isDisposed && !this._isContextLost &&
+            this._pipeline === pipeline && pipeline.graph === graph && graph.sceneDraws === draws &&
+            this._sceneRenderer === renderer && pipeline.backend?.textures?.get(SCENE_COLOR_TEXTURE) === target
+        const matches = (state, draw) => draw && state?.draw === draw && state.ir === draw.ir
+        if (!target || !current() || states.length !== draws.length ||
+            !draws.every((draw, i) => matches(states[i], draw))) return false
+
+        const previousClock = { ...clock }
+        const restore = []
+        const drawScene = async draw => {
+            const state = states[restore.length]
+            if (!current() || !matches(state, draw)) return false
+            const { tree, bindings } = state
+            if (!restore.length) clock.tick(timeMs)
+            restore.push(this._keepScenePhase(tree, bindings))
+            this._setScenePhase(normalizedTime, tree, bindings)
+            await renderer.render(tree, clock, SCENE_COLOR_TEXTURE, this._tileRegion)
+            if (!current()) return false
+            this._presentSceneView()
+            return true
+        }
+
+        // Install the shared guard before the first draw. As in _renderScene,
+        // observers of the pending frame must not inherit a rejected promise.
+        const frame = Promise.resolve().then(() => current() &&
+            pipeline.renderSceneSequence(normalizedTime, draws, drawScene, presentationTimestamp))
+        const pending = frame.catch(() => false)
+        this._sceneRenderPending = pending
+        let presented = false
+        try {
+            presented = await frame
+            return presented
+        } finally {
+            if (this._sceneRenderPending === pending) this._sceneRenderPending = null
+            if (!presented) {
+                Object.assign(clock, previousClock)
+                for (const undo of restore) undo()
+            }
+        }
+    }
+
+    /**
      * Take a compiled program's camera (compileGraph's graph.camera) as the
      * renderer's camera. Its literal fields commit with the first valid
      * camera; here, when the camera is valid at the last rendered time, so a
@@ -2111,10 +2165,9 @@ export class CanvasRenderer {
      * @private
      * @returns {() => void} Gives them back to the scene
      */
-    _keepScenePhase() {
-        const tree = this._sceneTree
+    _keepScenePhase(tree = this._sceneTree, bindings = this._sceneBindings) {
         const phase = tree.signalPhase
-        const giveBack = this._sceneBindings && sceneModules ? sceneModules.keepBindingValues(this._sceneBindings) : null
+        const giveBack = bindings && sceneModules ? sceneModules.keepBindingValues(bindings) : null
         const publish = tree.hasReplicateNodes ? tree.keepReplicatedInstances() : null
         return () => {
             tree.signalPhase = phase
@@ -2132,18 +2185,18 @@ export class CanvasRenderer {
      * @private
      * @param {number} normalizedTime - Shared animation loop position in [0, 1]
      */
-    _setScenePhase(normalizedTime) {
-        if (this._sceneTree) {
-            this._sceneTree.signalPhase = normalizedTime
+    _setScenePhase(normalizedTime, tree = this._sceneTree, bindings = this._sceneBindings) {
+        if (tree) {
+            tree.signalPhase = normalizedTime
         }
-        if (this._sceneBindings && this._sceneBindings.length > 0 && sceneModules) {
+        if (bindings && bindings.length > 0 && sceneModules) {
             // The third argument is the pipeline's own externalState record —
             // the same object setMidiState/setAudioState write into — so
             // midi()/audio() scene bindings read exactly what effect
             // uniforms read, not a copy that could go stale.
-            sceneModules.evaluateBindings(this._sceneBindings, normalizedTime, this._pipeline?.externalState)
+            sceneModules.evaluateBindings(bindings, normalizedTime, this._pipeline?.externalState)
         }
-        this._sceneTree.updateWorldMatrices()
+        tree.updateWorldMatrices()
     }
 
     /**
@@ -2756,18 +2809,19 @@ export class CanvasRenderer {
 
     /** @private Stage the complete CPU scene state without touching the accepted frame. */
     async _prepareSceneState(graph) {
+        const generation = this._lifecycleGeneration
         const { SceneTree, Clock, collectBindings } = await loadSceneModules()
         const prepare = (ir, draw) => {
             if (!ir) throw new Error('Missing compiled scene for draw')
             const tree = SceneTree.fromIR(ir, this._meshCache)
             tree.loopBoxes = loopBoxesOf(ir, this._meshCache)
             const bindings = collectBindings(tree, this._loopDuration, graph.camera)
-            return { draw, tree, bindings }
+            return { draw, ir, tree, bindings }
         }
         const draws = graph.sceneDraws
             ? graph.sceneDraws.map(draw => prepare(draw.ir, draw))
             : [prepare(graph.sceneIR, null)]
-        return { clock: new Clock(), draws }
+        return { graph, generation, clock: new Clock(), draws }
     }
 
     /** @private Build the pipeline for `dsl`, or recompile the active one. */
