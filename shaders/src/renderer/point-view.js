@@ -234,9 +234,14 @@ export function createPointView(pipeline, resource, options = {}) {
             releaseIds: current?.records.map(entry => entry.id),
             allocate() {
                 for (const { id, spec } of next.records) {
-                    // A backend can register the fresh target before initialization throws.
+                    try {
+                        backend.createTexture(id, spec)
+                    } catch (error) {
+                        // A backend can register the target before initialization fails.
+                        if (backend.textures?.has?.(id)) created.push({ id })
+                        throw error
+                    }
                     created.push({ id })
-                    backend.createTexture(id, spec)
                 }
                 return draw(next, camera)
             },
