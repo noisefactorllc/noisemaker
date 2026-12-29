@@ -40,7 +40,8 @@ export function agreementProgram(effect, params = {}) {
         // generator's own starter so the agreement case still has one target.
         if (plans.some(plan => plan.chain[0]?.name === 'scene') &&
             plans.filter(plan => plan.chain[0]?.name === func).length === targets.length) {
-            ({ source, tokens, targets } = targetCalls({ namespace, instance: { ...instance, defaultProgram: undefined } }))
+            // Effect.starter is non-enumerable, even for a generator that also takes chain input.
+            ({ source, tokens, targets } = targetCalls({ namespace, instance: { ...instance, starter: true, defaultProgram: undefined } }))
         }
     }
     if (targets.length !== 1) throw new Error(`Expected one target call for ${namespace}/${func}`)

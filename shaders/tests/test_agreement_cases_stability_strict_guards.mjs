@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
+import colorChapel from '../effects/scenery/colorChapel/definition.js'
+import { compile } from '../src/lang/index.js'
+import { withOpsMap } from '../src/lang/ops.js'
+import { withStarterOps } from '../src/lang/validator.js'
 import { agreementProgram, compareFrames, effectCases, parameterCases } from './agreement-cases.mjs'
 import {
     computeTemporalDiff,
@@ -27,6 +31,15 @@ test('agreement isolates a generator used on multiple surfaces of a scene', () =
     assert.throws(() => agreementProgram({ ...effect, instance: {
         ...instance, defaultProgram: surfaces + 'render(o1)'
     } }), /Expected one target call/)
+})
+
+test('agreement starts Color Chapel on its own even though it accepts chain input', () => {
+    const source = agreementProgram({ namespace: 'scenery', instance: colorChapel })
+    const op = 'scenery.colorChapel'
+    const program = withOpsMap({ [op]: { name: 'colorChapel', args: [] } }, () =>
+        withStarterOps(new Set([op]), () => compile(source)))
+    assert.deepEqual(program.diagnostics.filter(d => d.severity === 'error'), [])
+    assert.equal(program.plans[0].chain[0].op, op)
 })
 
 test('agreement-cases.mjs compareFrames rejects NaN/non-finite channels, non-safe-integer dimensions, and invalid frame buffers', () => {
