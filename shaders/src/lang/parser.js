@@ -229,9 +229,13 @@ export function parse(tokens, options = {}) {
         return comments
     }
 
-    function afterComments(index) {
+    function nextNonComment(index) {
         while (tokens[index]?.type === 'COMMENT') index++
-        return tokens[index]
+        return index
+    }
+
+    function afterComments(index) {
+        return tokens[nextNonComment(index)]
     }
 
     /**
@@ -687,10 +691,12 @@ export function parse(tokens, options = {}) {
     function parseRenderDirective() {
         advance()
         expect('LPAREN', "Expect '('")
+        collectComments()
         if (peek().type !== 'OUTPUT_REF') {
             throw parserError('P005', 'Expected output reference in render()', peek())
         }
         const out = { type: 'OutputRef', name: advance().lexeme }
+        collectComments()
         expect('RPAREN', "Expect ')'")
         return out
     }
@@ -747,14 +753,17 @@ export function parse(tokens, options = {}) {
         // `part <name> {` declares a part. `part` is not a keyword.
         function isPartDeclStart() {
             const t = peek()
-            return t.type === 'IDENT' && t.lexeme === 'part' &&
-                tokens[current + 1]?.type === 'IDENT' && tokens[current + 2]?.type === 'LBRACE'
+            if (t.type !== 'IDENT' || t.lexeme !== 'part') return false
+            const nameIdx = nextNonComment(current + 1)
+            return tokens[nameIdx]?.type === 'IDENT' && afterComments(nameIdx + 1)?.type === 'LBRACE'
         }
 
         function parsePartDecl() {
             const t = advance() // consume 'part'
+            const header = collectComments()
             const name = advance().lexeme
-            const body = parsePartBody()
+            collectComments(header)
+            const body = parsePartBody(header)
             return {type: 'PartDecl', name, body, loc: locOf(t)}
         }
 
@@ -1105,8 +1114,11 @@ export function parse(tokens, options = {}) {
         }
         if (peek().type === 'LET') {
             advance()
+            collectComments()
             const name = expect('IDENT', 'Expected identifier').lexeme
+            collectComments()
             expect('EQUAL', "Expect '='")
+            collectComments()
             if (!exprStartTokens.has(expressionTokenType())) {
                 const t = peek()
                 throw parserError('P001', `Expected expression after '=' at line ${t.line} col ${t.col}`, t)
@@ -1124,11 +1136,14 @@ export function parse(tokens, options = {}) {
 
         if (isMaybeStart(current) && !maybeBodyIsTail(current)) {
             const t = advance() // consume 'maybe'
+            const comments = collectComments()
             expect('LPAREN', "Expect '('")
+            collectComments(comments)
             const probability = parseAdditive()
+            collectComments(comments)
             expect('RPAREN', "Expect ')'")
-            collectComments()
-            const body = parseBlock()
+            collectComments(comments)
+            const body = parseBlock(comments)
             return {type: 'MaybeStmt', probability, body, loc: locOf(t)}
         }
 
@@ -1196,7 +1211,7 @@ export function parse(tokens, options = {}) {
     // `maybe(` at a token index.
     function isMaybeStart(index) {
         const t = tokens[index]
-        return t?.type === 'IDENT' && t.lexeme === 'maybe' && tokens[index + 1]?.type === 'LPAREN'
+        return t?.type === 'IDENT' && t.lexeme === 'maybe' && afterComments(index + 1)?.type === 'LPAREN'
     }
 
     // Whether the block after `maybe(...)` at `index` is a chain tail, that
@@ -1206,17 +1221,16 @@ export function parse(tokens, options = {}) {
         let level = nesting
         while (isMaybeStart(i)) {
             checkNesting(++level, tokens[i])
+            i = nextNonComment(i + 1)
             let depth = 0
-            for (i++; i < tokens.length; i++) {
+            for (; i < tokens.length; i++) {
                 const type = tokens[i].type
                 if (type === 'LPAREN') depth++
                 else if (type === 'RPAREN' && --depth === 0) break
             }
-            i++
-            while (tokens[i]?.type === 'COMMENT') i++
+            i = nextNonComment(i + 1)
             if (tokens[i]?.type !== 'LBRACE') return false
-            i++
-            while (tokens[i]?.type === 'COMMENT') i++
+            i = nextNonComment(i + 1)
         }
         return tokens[i]?.type === 'DOT'
     }
@@ -1232,13 +1246,16 @@ export function parse(tokens, options = {}) {
 
     function parseMaybeTail(context = 'statement') {
         const t = advance() // consume 'maybe'
+        const comments = collectComments()
         expect('LPAREN', "Expect '('")
+        collectComments(comments)
         const probability = parseAdditive()
+        collectComments(comments)
         expect('RPAREN', "Expect ')'")
-        collectComments()
+        collectComments(comments)
         expect('LBRACE', "Expect '{'")
-        const body = parseChainTail(context)
-        const trailingComments = collectComments()
+        const body = parseChainTail(context, comments)
+        const trailingComments = collectComments(body.length ? [] : [...comments])
         if (trailingComments.length > 0) {
             Object.defineProperty(body, 'trailingComments', { value: trailingComments, enumerable: false })
         }
@@ -1248,11 +1265,11 @@ export function parse(tokens, options = {}) {
 
     // A chain fragment that continues another chain: '.' elements and
     // `maybe` tails, up to a token that cannot continue it.
-    function parseChainTail(context = 'statement') {
+    function parseChainTail(context = 'statement', header = []) {
         const calls = []
         while (true) {
             const savedPos = current
-            const leadingComments = collectComments()
+            const leadingComments = collectComments(calls.length ? [] : [...header])
             if (isMaybeStart(current) && maybeBodyIsTail(current)) {
                 const tail = parseMaybeTail(context)
                 if (leadingComments.length > 0) tail.leadingComments = leadingComments
@@ -1287,12 +1304,17 @@ export function parse(tokens, options = {}) {
         return call.type === 'Call' && call.name === 'use' ? toUse(call) : call
     }
 
-    function parsePartBody() {
+    function parsePartBody(header = []) {
         expect('LBRACE', "Expect '{'")
         const body = []
         while (true) {
-            const leadingComments = collectComments()
-            if (peek().type === 'RBRACE') break
+            const leadingComments = collectComments(body.length ? [] : header)
+            if (peek().type === 'RBRACE') {
+                if (leadingComments.length > 0) {
+                    Object.defineProperty(body, 'trailingComments', { value: leadingComments, enumerable: false })
+                }
+                break
+            }
             let stmt
             if (peek().type === 'DOT' || (isMaybeStart(current) && maybeBodyIsTail(current))) {
                 stmt = {type: 'ChainTail', chain: parseChainTail()}
@@ -1388,6 +1410,7 @@ export function parse(tokens, options = {}) {
         if (tokenType === 'WRITE') {
             advance() // consume 'write'
             expect('LPAREN', "Expect '('")
+            collectComments()
             let surface = null
             if (peek().type === 'OUTPUT_REF') {
                 surface = { type: 'OutputRef', name: advance().lexeme }
@@ -1405,7 +1428,9 @@ export function parse(tokens, options = {}) {
             } else {
                 throw parserError('P005', `write() requires an explicit surface reference (e.g., o0, o1, xyz0, vel0, rgba0, mesh0, none) at line ${peek().line} col ${peek().col}`, peek())
             }
+            collectComments()
             const id = parseWriteId()
+            collectComments()
             expect('RPAREN', "Expect ')'")
             const node = {
                 type: 'Write',
@@ -1417,6 +1442,7 @@ export function parse(tokens, options = {}) {
         } else if (tokenType === 'WRITE3D') {
             advance() // consume 'write3d'
             expect('LPAREN', "Expect '('")
+            collectComments()
             // Parse tex3d reference
             let tex3d = null
             if (peek().type === 'IDENT' || peek().type === 'OUTPUT_REF' || peek().type === 'VOL_REF') {
@@ -1429,7 +1455,9 @@ export function parse(tokens, options = {}) {
             } else {
                 throw parserError('P005', `Expected tex3d reference in write3d() at line ${peek().line} col ${peek().col}`, peek())
             }
+            collectComments()
             expect('COMMA', "Expect ',' between tex3d and geo in write3d()")
+            collectComments()
             // Parse geo reference
             let geo = null
             if (peek().type === 'IDENT' || peek().type === 'OUTPUT_REF' || peek().type === 'GEO_REF') {
@@ -1442,7 +1470,9 @@ export function parse(tokens, options = {}) {
             } else {
                 throw parserError('P005', `Expected geo reference in write3d() at line ${peek().line} col ${peek().col}`, peek())
             }
+            collectComments()
             const id = parseWriteId()
+            collectComments()
             expect('RPAREN', "Expect ')'")
             const node = {
                 type: 'Write3D',
@@ -1464,11 +1494,14 @@ export function parse(tokens, options = {}) {
     function parseWriteId() {
         // Anything else after the targets is left for the closing paren's
         // error, as before element ids.
-        const key = tokens[current + 1]
-        if (peek().type !== 'COMMA' || key?.type !== 'IDENT' || key.lexeme !== '_id' || tokens[current + 2]?.type !== 'COLON') {
+        if (peek().type !== 'COMMA') return undefined
+        const keyIdx = nextNonComment(current + 1)
+        const key = tokens[keyIdx]
+        if (key?.type !== 'IDENT' || key.lexeme !== '_id' || afterComments(keyIdx + 1)?.type !== 'COLON') {
             return undefined
         }
         advance() // consume ','
+        collectComments()
         const kwargs = {}
         parseKwarg(kwargs)
         return kwargs._id
@@ -1580,7 +1613,12 @@ export function parse(tokens, options = {}) {
         while (peek().type !== 'RBRACE') {
             // Collect any leading comments
             const leadingComments = collectComments()
-            if (peek().type === 'RBRACE') break
+            if (peek().type === 'RBRACE') {
+                if (leadingComments.length > 0) {
+                    Object.defineProperty(body, 'trailingComments', { value: leadingComments, enumerable: false })
+                }
+                break
+            }
 
             // Each chain element must start with a dot
             if (peek().type !== 'DOT') {
@@ -1897,6 +1935,7 @@ export function parse(tokens, options = {}) {
         let node = parseMultiplicative()
         while (peek().type === 'PLUS' || peek().type === 'MINUS') {
             const op = advance().type
+            collectComments()
             const right = parseMultiplicative()
             if (isDeferred(node) || isDeferred(right)) {
                 node = {type: 'Binary', op: op === 'PLUS' ? '+' : '-', left: node, right, loc: exprLoc(node)}
@@ -1913,6 +1952,7 @@ export function parse(tokens, options = {}) {
         let node = parseUnary()
         while (peek().type === 'STAR' || peek().type === 'SLASH' || peek().type === 'PERCENT') {
             const op = advance().lexeme
+            collectComments()
             const right = parseUnary()
             const zeroDivisor = op !== '*' && node.type === 'Number' && right.type === 'Number' && right.value === 0
             if (isDeferred(node) || isDeferred(right) || zeroDivisor) {
@@ -1930,6 +1970,7 @@ export function parse(tokens, options = {}) {
         const token = peek()
         if (token.type === 'PLUS' || token.type === 'MINUS') {
             enter(advance())
+            collectComments()
             const val = parseUnary()
             nesting--
             if (isDeferred(val)) {
@@ -2102,7 +2143,9 @@ export function parse(tokens, options = {}) {
                 return {type: 'MeshRef', name: token.lexeme}
             case 'LPAREN': {
                 advance()
+                collectComments()
                 const expr = parseAdditive()
+                collectComments()
                 expect('RPAREN', "Expect ')'")
                 return expr
             }

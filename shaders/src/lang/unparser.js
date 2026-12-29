@@ -232,7 +232,7 @@ function hasSceneComments(node, seen = new Set()) {
     seen.add(node)
     if (commentsAtEnd(node).length) return true
     const nodeType = ownProp(node, 'type')
-    if (nodeType === 'MaybeTail') {
+    if (nodeType === 'MaybeTail' || nodeType === 'Subchain') {
         const body = ownProp(node, 'body')
         if (Array.isArray(body) && Object.hasOwn(body, 'trailingComments') &&
             denseArray(body.trailingComments).length > 0) return true
@@ -426,7 +426,8 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                 const id = ownProp(node, 'id')
                 if (name != null) meta.push(`name: ${formatStringLiteral(name)}`)
                 if (id != null) meta.push(`id: ${formatStringLiteral(id)}`)
-                const body = denseArray(ownProp(node, 'body'))
+                const rawBody = ownProp(node, 'body')
+                const body = denseArray(rawBody)
                 const closeIndent = indent ?? ''
                 const bodyIndent = `${closeIndent}  `
                 const lines = []
@@ -437,6 +438,11 @@ function formatSceneAst(node, indent = null, searchOrder, active = new Set()) {
                         }
                     }
                     lines.push(`${bodyIndent}.${formatSceneAst(el, bodyIndent, searchOrder, active)}`)
+                }
+                if (indent !== null && Array.isArray(rawBody) && Object.hasOwn(rawBody, 'trailingComments')) {
+                    for (const comment of denseArray(rawBody.trailingComments)) {
+                        lines.push(`${bodyIndent}${comment}`)
+                    }
                 }
                 return `subchain(${meta.join(', ')}) {\n${lines.join('\n')}\n${closeIndent}}`
             }
@@ -1631,7 +1637,17 @@ function formatSourceStatement(node, options = {}, indent = '') {
                 const meta = []
                 if (el.name != null) meta.push(`name: ${formatStringLiteral(el.name)}`)
                 if (el.id != null) meta.push(`id: ${formatStringLiteral(el.id)}`)
-                return `subchain(${meta.join(', ')}) {\n${(el.body || []).map(c => `${lineIndent}    .${element(c, lineIndent + '    ')}`).join('\n')}\n${lineIndent}}`
+                const bodyIndent = `${lineIndent}    `
+                const bodyLines = (el.body || []).map(c => {
+                    const lead = (c.leadingComments || []).map(comment => `${bodyIndent}${comment}\n`).join('')
+                    return `${lead}${bodyIndent}.${element(c, bodyIndent)}`
+                })
+                if (Array.isArray(el.body) && Object.hasOwn(el.body, 'trailingComments')) {
+                    for (const comment of denseArray(el.body.trailingComments)) {
+                        bodyLines.push(`${bodyIndent}${comment}`)
+                    }
+                }
+                return `subchain(${meta.join(', ')}) {\n${bodyLines.join('\n')}\n${lineIndent}}`
             }
             default: {
                 // A scene is written as the scene step is, one argument per
@@ -1643,18 +1659,30 @@ function formatSourceStatement(node, options = {}, indent = '') {
         }
     }
     // A chain fragment that continues another chain: one element per line.
-    const tail = (els, lineIndent) => els.map(el => {
-        const lead = (el.leadingComments || []).map(c => `${lineIndent}${c}\n`).join('')
-        return el.type === 'MaybeTail'
-            ? `${lead}${lineIndent}${element(el, lineIndent)}`
-            : `${lead}${lineIndent}.${element(el, lineIndent)}`
-    }).join('\n')
+    const tail = (els, lineIndent) => {
+        const lines = els.map(el => {
+            const lead = (el.leadingComments || []).map(c => `${lineIndent}${c}\n`).join('')
+            return el.type === 'MaybeTail'
+                ? `${lead}${lineIndent}${element(el, lineIndent)}`
+                : `${lead}${lineIndent}.${element(el, lineIndent)}`
+        })
+        if (Array.isArray(els) && Object.hasOwn(els, 'trailingComments')) {
+            for (const c of denseArray(els.trailingComments)) lines.push(`${lineIndent}${c}`)
+        }
+        return lines.join('\n')
+    }
     const chain = (els) => {
         const [head, ...rest] = els
         const text = `${indent}${element(head, indent)}`
         return rest.length ? `${text}\n${tail(rest, indent + '  ')}` : text
     }
-    const block = (body) => body.map(item => formatSourceStatement(item, options, inner)).join('\n')
+    const block = (body) => {
+        const lines = body.map(item => formatSourceStatement(item, options, inner))
+        if (Array.isArray(body) && Object.hasOwn(body, 'trailingComments')) {
+            for (const c of denseArray(body.trailingComments)) lines.push(`${inner}${c}`)
+        }
+        return lines.join('\n')
+    }
     switch (node.type) {
         case 'PartDecl':
             return `${comments}${indent}part ${node.name} {\n${block(node.body)}\n${indent}}`

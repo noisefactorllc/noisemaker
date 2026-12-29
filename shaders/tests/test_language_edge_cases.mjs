@@ -248,3 +248,100 @@ test('automation finite-number diagnostics report NaN for modulo-by-zero consist
         }
     }))
 })
+
+test('part declarations accept inline comments and preserve trailing comments before closing brace', () => {
+    const withInline = compile(`search synth
+part /* pre */ p /* brace */ {
+    scene(mesh("box")).write(o0)
+    // trailing in part
+}
+use(p)
+render(o0)`)
+    assert.deepEqual(withInline.diagnostics, [])
+    const text = unparse(withInline)
+    assert.ok(text.includes('/* pre */'), `expected /* pre */ in:\n${text}`)
+    assert.ok(text.includes('/* brace */'), `expected /* brace */ in:\n${text}`)
+    assert.ok(text.includes('// trailing in part'), `expected trailing part comment in:\n${text}`)
+    assert.equal(unparse(compile(text)), text)
+
+    const emptyPart = compile(`search synth
+part empty {
+    // only comment
+}
+scene(mesh("box")).write(o0)
+render(o0)`)
+    assert.deepEqual(emptyPart.diagnostics, [])
+    const emptyText = unparse(emptyPart)
+    assert.ok(emptyText.includes('// only comment'), `expected comment in empty part:\n${emptyText}`)
+    assert.equal(unparse(compile(emptyText)), emptyText)
+})
+
+test('maybe statements and chain tails accept inline comments around probability and braces', () => {
+    const stmt = compile(`search synth
+maybe /* a */ (/* b */ 1 /* c */) /* d */ {
+    scene(mesh("box")).write(o0)
+}
+render(o0)`)
+    assert.deepEqual(stmt.diagnostics, [])
+    const stmtText = unparse(stmt)
+    for (const marker of ['/* a */', '/* b */', '/* c */', '/* d */']) {
+        assert.ok(stmtText.includes(marker), `expected ${marker} in:\n${stmtText}`)
+    }
+    assert.equal(unparse(compile(stmtText)), stmtText)
+
+    const ops = {
+        'synth.noise': { name: 'noise', args: [{ name: 'scale', type: 'float', default: 1 }] },
+        'filter.blur': { name: 'blur', args: [{ name: 'radius', type: 'float', default: 1 }] }
+    }
+    const starters = new Set(['synth.noise'])
+    withOpsMap(ops, () => withStarterOps(starters, () => {
+        const tail = compile(`search synth, filter
+noise().maybe /* a */ (/* b */ 1 /* c */) /* d */ {
+    .blur()
+    // tail end
+}.write(o0)
+render(o0)`)
+        assert.deepEqual(tail.diagnostics, [])
+        const tailText = unparse(tail)
+        for (const marker of ['/* a */', '/* b */', '/* c */', '/* d */', '// tail end']) {
+            assert.ok(tailText.includes(marker), `expected ${marker} in:\n${tailText}`)
+        }
+        assert.equal(unparse(compile(tailText)), tailText)
+    }))
+})
+
+test('let, grouped arithmetic, render, write, and write3d accept inline comments', () => {
+    const src = `search synth
+let /* name */ x /* eq */ = /* val */ (/* lp */ 1 + /* plus */ 2 /* rp */)
+scene(mesh("box", pos: [- /* neg */ x, 0, 0])).write(/* target */ o0, /* id */ _id: "out" /* end */)
+render(/* out */ o0 /* done */)`
+    const compiled = compile(src)
+    assert.deepEqual(compiled.diagnostics, [])
+    const ast3d = parse(lex('search synth\nscene(mesh("box")).write3d(/* v */ vol0, /* g */ geo0, /* id */ _id: "v" /* end */)\nrender(o0)'))
+    assert.equal(ast3d.plans[0].write3d.tex3d.name, 'vol0')
+    assert.equal(ast3d.plans[0].write3d.geo.name, 'geo0')
+    assert.equal(ast3d.plans[0].chain[1]._id.value, 'v')
+})
+
+test('subchain preserves trailing comments before closing brace through parse and unparse', () => {
+    const ops = {
+        'synth.noise': { name: 'noise', args: [{ name: 'scale', type: 'float', default: 1 }] },
+        'filter.blur': { name: 'blur', args: [{ name: 'radius', type: 'float', default: 1 }] }
+    }
+    const starters = new Set(['synth.noise'])
+    withOpsMap(ops, () => withStarterOps(starters, () => {
+        const compiled = compile(`search synth, filter
+part p {
+    noise().subchain(name: "fx") {
+        .blur()
+        // subchain end
+    }.write(o0)
+}
+use(p)
+render(o0)`)
+        assert.deepEqual(compiled.diagnostics, [])
+        const text = unparse(compiled)
+        assert.ok(text.includes('// subchain end'), `expected trailing subchain comment in:\n${text}`)
+        assert.equal(unparse(compile(text)), text)
+    }))
+})
