@@ -135,7 +135,8 @@ export function createGaussianGL(backend) {
         if (camera) gl.viewport(0, row, width, inputs[0].height)
         else gl.viewport(0, 0, width, height)
         for (const i of [0, 1]) {
-            gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, outputs[i]?.handle ?? null, 0)
+            const handle = Object.hasOwn(outputs, i) ? outputs[i]?.handle : null
+            gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, handle ?? null, 0)
         }
         gl.drawBuffers(outputs.length === 2 ? [gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1] : [gl.COLOR_ATTACHMENT0])
         if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {

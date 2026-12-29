@@ -83,10 +83,12 @@ test('Gaussian culling uses the skewed side planes of a tiled projection', () =>
 test('Gaussian GL clears both outputs once at the first row and preserves overlays', () => {
     const backend = makeMockGLBackend()
     const calls = []
+    const attachments = []
     const gl = backend.gl
     Object.assign(gl, {
         COLOR: 25, NO_ERROR: 0, getError: () => 0,
-        framebufferTexture2D() {}, drawBuffers() {}, checkFramebufferStatus: () => gl.FRAMEBUFFER_COMPLETE,
+        framebufferTexture2D(target, slot, type, handle) { attachments.push(handle) },
+        drawBuffers() {}, checkFramebufferStatus: () => gl.FRAMEBUFFER_COMPLETE,
         uniform1i() {}, uniformMatrix4fv() {}, uniform4fv() {},
         blendEquation() {}, blendFunc() {}, blendEquationSeparate() {}, blendFuncSeparate() {},
         clearBufferfv(kind, index, rgba) {
@@ -106,7 +108,11 @@ test('Gaussian GL clears both outputs once at the first row and preserves overla
         draw('project', inputs, outputs, { firstRow, capacity: [4] })
         assert.equal(reads, 1)
         draw('project', inputs, outputs, { firstRow: new Uint32Array([1]), capacity: [4] })
-        draw('over', [texture()], [texture()])
+        const overlay = [texture()]
+        Object.setPrototypeOf(overlay, Object.assign(Object.create(Array.prototype), { 1: texture() }))
+        draw('over', [texture()], overlay)
+        assert.equal(attachments.at(-2), overlay[0].handle)
+        assert.equal(attachments.at(-1), null)
     })
     assert.deepEqual(calls, [0, 1, 'draw', 'draw', 'draw'])
     runner.dispose()
