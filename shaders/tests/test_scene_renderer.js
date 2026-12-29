@@ -10,6 +10,7 @@ import { PREVIOUS_SURFACE_PREFIX, surfaceBindingKey } from '../src/rendering/mes
 import { VolumeRenderer } from '../src/rendering/volume-renderer.js'
 import { compile } from '../src/lang/index.js'
 import { analyzeSceneDependencies } from '../src/lang/validator.js'
+import { compileGraph } from '../src/runtime/compiler.js'
 import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 import { createReplicationPlan } from '../src/scene/replicate.js'
 
@@ -3790,6 +3791,8 @@ render(o0)`)))
   const dep = analyzeSceneDependencies(compiledOrdered.plans)
   assert.deepStrictEqual(dep.diagnostics, [])
   assert.deepStrictEqual(dep.order, [2, 1, 0])
+  assert.throws(() => compileGraph(orderedSrc), error =>
+    error.code === 'ERR_COMPILATION_FAILED' && error.diagnostics.some(d => d.code === 'S001' && d.location.line === 4))
   const sceneEntries = compileScenes(compiledOrdered, { plans: compiledOrdered.plans, order: dep.order })
   assert.deepStrictEqual(sceneEntries.map(e => e.planIndex), [2, 0])
 

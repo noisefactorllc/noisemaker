@@ -10,13 +10,17 @@
  */
 
 import assert from 'node:assert'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
+import { surfaceBindingKey } from '../src/rendering/mesh-instancing.js'
 import { compile } from '../src/lang/index.js'
 import { analyzeSceneDependencies } from '../src/lang/validator.js'
 import { compileProgramCamera, compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
-import { compileGraph, compileSceneSequenceGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
+import { compileGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
 import { expandScenePlans } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
@@ -821,8 +825,7 @@ await test('Canvas reserves and restages the whole ordered layout without replac
 scene(replicate(copies: 3, mesh("plane").material(surface(o1)).deform(mode: "bend", strength: 1))).write(o0)
 scene(replicate(copies: 2, mesh("box").deform(mode: "wave", strength: 1))).write(o1)
 render(o0)`
-    assert.throws(() => compileGraph(source), /Only one scene/)
-    const prepared = await canvas._prepareSceneState(compileSceneSequenceGraph(source))
+    const prepared = await canvas._prepareSceneState(compileGraph(source))
     const stage = canvas._sceneResourcePlan(renderer, prepared)
     const layouts = () => prepared.draws.map(({ tree }) => tree.getMeshNodes()[0].instances)
     const copies = layouts()
@@ -864,7 +867,7 @@ scene(mesh("plane").material(surface(o1))).write(o0)
 scene(camera(fov: smooth(45, tau: 0, _id: "zoom") + time), mesh("box", pos: [time, 0, 0])).write(o1)
 render(o0)`
 
-async function orderedCanvas() {
+async function orderedCanvas(source = orderedSource, options) {
     const canvas = new CanvasRenderer({ width: 8, height: 8 })
     const draws = []
     const submissions = []
@@ -874,6 +877,9 @@ async function orderedCanvas() {
         destroyTexture(id) { this.textures.delete(id) },
         async init() {}, async compileProgram() {}, async buildProgram(id) { return { id } },
         beginFrame() {}, endFrame() {}, abortFrame() {}, clearTexture() {}, executePass() {},
+        uploadDataTexture(id, width, height) {
+            if (!this.textures.has(id)) this.createTexture(id, { width, height, format: 'rgba32f' })
+        },
         uploadMeshData(id) {
             for (const field of ['positions', 'normals', 'uvs']) {
                 const key = `global_${id}_${field}`
@@ -889,8 +895,7 @@ async function orderedCanvas() {
         pipeline.sinkManager.submit = id => submissions.push(id)
         return pipeline
     }
-    const graph = compileSceneSequenceGraph(orderedSource)
-    const pipeline = await canvas._installGraph(orderedSource, graph)
+    const pipeline = await canvas.compile(source, options)
     const sequence = canvas._sceneSequence
     const scenes = canvas.sceneRenderer
     const render = scenes.render.bind(scenes)
@@ -900,6 +905,55 @@ async function orderedCanvas() {
     }
     return { canvas, pipeline, backend, sequence, draws, submissions }
 }
+
+await test('ordered shadowed scenes filter this frame and sample the marked material from the previous frame', async () => {
+    await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'filter/invert')
+    const fragment = readFileSync(new URL('../effects/filter/invert/glsl/inv.glsl', import.meta.url), 'utf8')
+    const light = 'gi(mode: "full"), light(type: "directional", dir: [0, -1, -1], shadow: true)'
+    const producer = `scene(${light}, mesh("box", pos: [time, 0, 0])).write(o1)`
+    const filter = 'read(o1).invert().write(o2)'
+    const consumer = `scene(${light}, mesh("plane").material(surface(o2)),
+        mesh("box").material(surface(previous(o2)))).write(o0)`
+    for (const lines of [[producer, filter, consumer], [consumer, filter, producer]]) {
+        const source = ['search synth, filter', ...lines, 'render(o0)'].join('\n')
+        const invert = compile(source).plans.flatMap(plan => plan.chain).find(step => step.op === 'filter.invert')
+        const shaderOverrides = { [invert.temp]: { inv: { fragment } } }
+        const { canvas, pipeline, backend, draws, submissions } = await orderedCanvas(source, { shaderOverrides })
+        const renderer = canvas.sceneRenderer
+        const revision = renderer._programRevision
+        assert.strictEqual(renderer._gi.mode, 'full')
+        const samples = new Map()
+        let filtered, traces = 0, shadows = 0
+        backend.executePass = (pass, state) => {
+            if (pass.effectKey === 'filter.invert') filtered = pass.outputs.fragColor
+            if (pass.outputs?.color === 'global_o2') assert.strictEqual(pass.inputs.src, filtered)
+            if (pass.id === 'scene_world_trace_pass') traces++
+            if (pass.program.startsWith('scene_shadow_')) shadows++
+            if (pass.id === 'scene_gbuf_pass' && pass.inputs.u_albedoTexture) {
+                const key = pass.inputs.u_albedoTexture.slice('global_'.length)
+                samples.set(key, state.surfaces[key])
+            }
+        }
+        for (const time of [0.25, 0.5]) {
+            const prior = pipeline.getOutput('o2')
+            samples.clear()
+            filtered = null
+            traces = shadows = 0
+            await canvas.render(time)
+            assert.ok(filtered)
+            const current = pipeline.getOutput('o2')
+            assert.ok(current && prior && prior !== current)
+            assert.strictEqual(samples.get('o2'), current)
+            assert.strictEqual(samples.get(surfaceBindingKey('o2', true)), prior)
+            assert.strictEqual(traces, 2)
+            assert.ok(shadows > 0)
+            assert.strictEqual(renderer._programRevision, revision)
+        }
+        assert.deepStrictEqual(draws, [0, 1, 0, 1])
+        assert.strictEqual(submissions.length, 2)
+        canvas.dispose()
+    }
+})
 
 await test('accepted ordered draws share one clock and one submission per capture or loop frame', async () => {
     const { canvas, pipeline, sequence, draws, submissions } = await orderedCanvas()
@@ -974,7 +1028,7 @@ await test('an interrupted frame and a rejected swap retain the ordered state un
         if (id.endsWith('_deform_bend')) throw new Error('failed replacement')
         return build(id)
     }
-    await assert.rejects(canvas._installGraph(candidate, compileSceneSequenceGraph(candidate)), /failed replacement/)
+    await assert.rejects(canvas._installGraph(candidate, compileGraph(candidate)), /failed replacement/)
     assert.strictEqual(canvas._sceneSequence, sequence)
     assert.strictEqual(pipeline.graph, sequence.graph)
     assert.deepStrictEqual(view(), before)
@@ -1034,7 +1088,7 @@ await test('a new ordered graph replaces both trees together and expires the pre
     const { canvas, pipeline, sequence, submissions } = await orderedCanvas()
     await canvas.render(0.25)
     const source = orderedSource.replace('smooth(45', 'smooth(52')
-    const next = compileSceneSequenceGraph(source)
+    const next = compileGraph(source)
     assert.strictEqual(await canvas._installGraph(source, next), pipeline)
     assert.strictEqual(canvas._sceneSequence.graph, next)
     assert.strictEqual(canvas._clock.frame, 0)
@@ -1059,7 +1113,7 @@ await test('a same-backend swap retains the filtered environment across an inter
     backend.generateSceneSpecularMipmaps = () => {}
     const scenes = canvas.sceneRenderer
     const source = orderedSource.replace('scene(mesh("plane")', 'scene(environment(o1), mesh("plane")')
-    assert.strictEqual(await canvas._installGraph(source, compileSceneSequenceGraph(source)), pipeline)
+    assert.strictEqual(await canvas._installGraph(source, compileGraph(source)), pipeline)
     assert.strictEqual(canvas.sceneRenderer, scenes)
     await canvas.render(0.25)
     const filtered = backend.textures.get('scene_environment_filtered')
@@ -1089,7 +1143,7 @@ await test('a stale ordered graph cannot take ownership of a live sequence', asy
         if (id.endsWith('_deform_wave')) canvas._advanceLifecycle()
         return { id }
     }
-    assert.strictEqual(await canvas._installGraph(candidate, compileSceneSequenceGraph(candidate)), null)
+    assert.strictEqual(await canvas._installGraph(candidate, compileGraph(candidate)), null)
     assert.strictEqual(canvas._sceneSequence, sequence)
     assert.strictEqual(pipeline.graph, sequence.graph)
     assert.strictEqual(canvas._clock, sequence.clock)

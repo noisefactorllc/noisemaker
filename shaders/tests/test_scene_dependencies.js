@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { compile, unparse } from '../src/lang/index.js'
 import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
-import { compileGraph, compileSceneSequenceGraph } from '../src/runtime/compiler.js'
+import { compileGraph } from '../src/runtime/compiler.js'
 import { withOpsMap } from '../src/lang/ops.js'
 import { analyzeSceneDependencies } from '../src/lang/validator.js'
 
@@ -145,7 +145,7 @@ test('previous() survives save and reopen at one read without hiding a current r
     }
 })
 
-test('only a marked read breaks its own cycle and preserves history in the internal sequence', () => {
+test('only a marked read breaks its own cycle and preserves history in the ordered graph', () => {
     const prior = 'scene(environment(previous(o2))).write(o2)'
     const marked = program(producer, prior)
     assert.deepEqual(analyzeSceneDependencies(marked.plans), { order: [0, 1], diagnostics: [] })
@@ -157,9 +157,8 @@ test('only a marked read breaks its own cycle and preserves history in the inter
     assert.deepEqual(cycle.location, { line: 3, column: alsoCurrent.indexOf('surface(') + 1 })
     for (const read of [prior, consumer.replace('o2', 'previous(o2)')]) {
         const source = ['search synth', producer, read, 'render(o0)'].join('\n')
-        const { ir } = compileSceneSequenceGraph(source).sceneDraws[1]
+        const { ir } = compileGraph(source).sceneDraws[1]
         assert.equal((read === prior ? ir.environment : ir.materials.mat_0).previousFrame, true)
-        assert.throws(() => compileGraph(source), /Only one scene/)
         assert.throws(() => compileScenes(program(read)), /previous\(\).*multiple/)
         assert.throws(() => compileScene(program(read)), /previous\(\).*multiple/)
     }

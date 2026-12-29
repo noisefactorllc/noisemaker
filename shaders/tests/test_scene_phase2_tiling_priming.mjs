@@ -29,6 +29,17 @@ render(o0)`
   return { ...overlap, prime: needsCubemapPriming(dsl) }
 }
 
+test('ordered scenes require the whole frame even without a material read', () => {
+  const result = computeProgramOverlap(`search synth
+scene(mesh("box")).write(o1)
+scene(mesh("plane")).write(o0)
+render(o0)`)
+  assert.equal(result.canTile, false)
+  assert.equal(result.blockers.length, 1)
+  assert.equal(result.blockers[0].op, '_scene.scene')
+  assert.match(result.blockers[0].reason, /multiple scenes require a full frame/i)
+})
+
 const image = 'gradient().write(o1)'
 const density = 'noise3d().write3d(vol0, geo0)'
 const slots = 'gradient().write(xyz0)'

@@ -21,7 +21,7 @@ import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compile } from '../src/lang/index.js'
 import { analyzeSceneDependencies } from '../src/lang/validator.js'
 import { expandScenePlans } from '../src/runtime/expander.js'
-import { compileSceneSequenceGraph, swapGraph } from '../src/runtime/compiler.js'
+import { compileGraph, swapGraph } from '../src/runtime/compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
@@ -256,7 +256,7 @@ test('a reversed scene → filter → scene program publishes the filtered write
 
 async function preparedCanvas(source = sceneSource, setup) {
     const shaderOverrides = invertOverrides(compile(source))
-    const graph = compileSceneSequenceGraph(source, { shaderOverrides })
+    const graph = compileGraph(source, { shaderOverrides })
     setup?.(graph)
     const { pipeline, backend } = await pipelineFor(graph)
     const renderer = new CanvasRenderer({ width: 16, height: 16 })

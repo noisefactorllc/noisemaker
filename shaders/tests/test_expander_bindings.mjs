@@ -64,7 +64,8 @@ test('scene draws bracket the filter passes in dependency order without changing
         assert.equal(passes[3].inputs.src, 'scene_color')
         assert.equal(passes[3].outputs.color, 'global_o0')
         assert.deepEqual(Object.keys(textureSpecs).filter(key => key.startsWith('scene_color')), ['scene_color'])
-        assert.throws(() => compileGraph(source), /Only one scene/)
+        const graph = compileGraph(source)
+        assert.deepEqual(graph.sceneDraws.map(draw => [draw.planIndex, draw.passIndex]), [[order[0], 0], [order[2], 3]])
     }
 })
 

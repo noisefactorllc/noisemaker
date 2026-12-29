@@ -535,13 +535,14 @@ export function computeProgramOverlap(compiledOrSource, options = {}) {
 
                 state.scenes += 1
                 if (state.scenes > 1) {
-                    const dupBlocker = {
+                    // Ordered draws share frame-sized targets across pass boundaries.
+                    const sequenceBlocker = {
                         step: temp ?? null,
                         op: stepOp,
-                        reason: 'Only one scene() per program is supported'
+                        reason: 'Multiple scenes require a full frame'
                     }
-                    addBlocker(inheritedBlockers, dupBlocker)
-                    addBlocker(blockers, dupBlocker)
+                    addBlocker(inheritedBlockers, sequenceBlocker)
+                    addBlocker(blockers, sequenceBlocker)
                 } else if (stepOp !== '_scene.scene') {
                     const unknownBlocker = {
                         step: temp ?? null,

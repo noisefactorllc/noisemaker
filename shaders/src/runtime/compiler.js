@@ -6,6 +6,7 @@
 import { compile } from '../lang/index.js'
 import { analyzeSceneDependencies } from '../lang/validator.js'
 import { expand, expandScenePlans, resolveActivePlans } from './expander.js'
+import { isLegacy1xEdition } from './shaders-pragma.js'
 import { allocateResources } from './resources.js'
 import { createPipeline, Pipeline } from './pipeline.js'
 import { compileScene, compileScenes, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
@@ -26,15 +27,6 @@ function normalizeOptions(options) {
  * @returns {object} Compiled graph ready for execution
  */
 export function compileGraph(source, options = {}) {
-    return buildGraph(source, options, false)
-}
-
-/** @internal Compile ordered scene draws with explicit history without changing public admission. */
-export function compileSceneSequenceGraph(source, options = {}) {
-    return buildGraph(source, options, true)
-}
-
-function buildGraph(source, options, sequence) {
     if (typeof source !== 'string') {
         throw new TypeError('compileGraph: source must be a string')
     }
@@ -61,7 +53,7 @@ function buildGraph(source, options, sequence) {
     const known = compilationResult.diagnostics?.length ?? 0
     let scenes
     let order
-    if (sequence) {
+    if (!isLegacy1xEdition(compilationResult)) {
         const plans = resolveActivePlans(compilationResult.plans)
         const dependencies = analyzeSceneDependencies(plans)
         if (dependencies.diagnostics.length) {
@@ -71,7 +63,7 @@ function buildGraph(source, options, sequence) {
         scenes = compileScenes(compilationResult, { plans, order })
     }
     const multiple = scenes?.length > 1
-    const sceneIR = sequence
+    const sceneIR = scenes
         ? (scenes.length === 1 ? scenes[0].ir : null)
         : compileScene(compilationResult)
     for (const w of compilationResult.diagnostics?.slice(known) ?? []) {

@@ -18,7 +18,7 @@ import { launchShaderTestBrowser } from '../../scripts/lib/shader-test-browser.m
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const SIZE = 128
-const EFFECTS = ['synth/solid', 'synth/noise', 'synth/gradient', 'filter/bloom', 'filter/vignette', 'filter/tint']
+const EFFECTS = ['synth/solid', 'synth/noise', 'synth/gradient', 'filter/bloom', 'filter/vignette', 'filter/tint', 'filter/invert']
 
 const materialsLab = fs.readFileSync(path.join(root, 'demo/shaders/scenes/materials-lab.dsl'), 'utf8')
 // A box that fills the view, coloured by a surface. Its ambient light is the
@@ -44,6 +44,14 @@ scene(
 ).write(o1)
 read(o1).tint(color: vec3(0.5, 0.5, 0.5), alpha: 0.5).write(o0)
 render(o0)`
+const filteredScenes = (reversed, surface = 'o2') => {
+    const producer = `scene(
+  ambient: 1, ssao: 0, reflections: 0,
+  mesh("box", size: [2, 2, 2]).material(solid(color: [time, 0.2, 0.1]))
+).write(o1)`
+    const lines = [producer, 'read(o1).invert().write(o2)', boxScene(surface)]
+    return ['search synth, filter', ...(reversed ? lines.reverse() : lines), 'render(o0)'].join('\n')
+}
 const animated = `search synth
 noise(scaleX: 4, scaleY: 4, speed: 1, colorMode: 1).write(o2)
 ${boxScene('o2')}
@@ -118,6 +126,20 @@ try {
             window.programOrder.frames(backend, size, dsl, times), { backend, size: SIZE, dsl, times })
         const centre = data => data.slice(((SIZE / 2) * SIZE + SIZE / 2) * 4, ((SIZE / 2) * SIZE + SIZE / 2) * 4 + 4)
         const differing = (a, b) => a.reduce((count, value, i) => count + (value !== b[i] ? 1 : 0), 0)
+
+        await check(`${backend}: scene materials follow filtered writes and explicit frame history in either order`, async () => {
+            const first = await frames(filteredScenes(false), [0.25])
+            const next = await frames(filteredScenes(false), [0.75])
+            assert.equal(first.backend, backend)
+            assert.ok(centre(first.data)[0] > centre(next.data)[0], 'inversion must darken the rising red channel')
+            const reordered = await frames(filteredScenes(true), [0.75])
+            assert.equal(differing(next.data, reordered.data), 0, 'current material changed with statement order')
+            for (const reversed of [false, true]) {
+                const history = await frames(filteredScenes(reversed, 'previous(o2)'), [0.25, 0.75])
+                assert.equal(history.backend, backend)
+                assert.equal(differing(first.data, history.data), 0, 'material did not sample the preceding filtered frame')
+            }
+        })
 
         await check(`${backend}: materials-lab.dsl's scene reads this frame's o2 and o3 on its first frame`, async () => {
             // Its scene reads surface(o2) and environment(o3), which the chains
