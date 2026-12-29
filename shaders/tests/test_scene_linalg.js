@@ -53,6 +53,17 @@ assert.strictEqual(q[3], 1) // identity quaternion w=1
   assert.strictEqual(parallel[0], 1)
 }
 
+// Scaling a view direction must preserve its axes even when its squared length is subnormal.
+{
+  const view = eye => mat4.lookAt(new Float64Array(16), eye, [0, 0, 0], [0, 1, 0])
+  const straight = view([0, 0, 2e-162])
+  assert.strictEqual(straight[10], 1)
+  assert.strictEqual(straight[14], -2e-162)
+  const reference = view([1, 2, 3])
+  const tiny = view([1e-162, 2e-162, 3e-162])
+  for (let i = 0; i < 12; i++) assert.ok(Math.abs(tiny[i] - reference[i]) < 1e-14)
+}
+
 // GAP-281: mat4.lookAt handles large finite eye/up vectors without overflow collapsing rotation axes.
 {
   const mEye = mat4.lookAt(new Float64Array(16), [0, 0, 1e200], [0, 0, 0], [0, 1, 0])

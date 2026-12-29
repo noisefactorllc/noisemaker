@@ -74,7 +74,8 @@ function assertNumericBuffer(value, minLength, caller, argName) {
 
 function normalize3Into(out, vx, vy, vz) {
   const sq = vx * vx + vy * vy + vz * vz
-  if (sq > 0 && Number.isFinite(sq)) {
+  // Rescale when squaring loses precision in the subnormal range.
+  if (sq >= 2 ** -1022 && Number.isFinite(sq)) {
     const inv = 1 / Math.sqrt(sq)
     out[0] = vx * inv; out[1] = vy * inv; out[2] = vz * inv
     return
