@@ -636,3 +636,26 @@ test('w25-noise-range guards computeReferenceTolerance empty/proto channels and 
     assert.equal(seenArgs[1].low, 0.005)
     assert.equal(seenArgs[1].high, 0.995)
 })
+
+test('collectRequiredCatalogEffects preserves keyword namespace names such as render in search and qualified calls', () => {
+    const searchDoc = {
+        cases: {
+            'synth3d/noise3d': {
+                dslTemplate: 'search synth3d, render\nmigration 12\nnoise3d(volumeSize: x32, seed: {seed}, octaves: {octaves}, ridges: {ridges}).render3d().write(o0)\nrender(o0)',
+            },
+        },
+    }
+    const fromSearch = collectRequiredCatalogEffects(['synth3d/noise3d'], searchDoc)
+    assert.ok(fromSearch.includes('render/render3d'), 'search synth3d, render must include render/render3d')
+    assert.ok(fromSearch.includes('synth3d/noise3d'), 'search synth3d, render must include synth3d/noise3d')
+
+    const qualifiedDoc = {
+        cases: {
+            'synth3d/noise3d': {
+                dslTemplate: 'search synth3d\nmigration 12\nnoise3d(volumeSize: x32, seed: {seed}, octaves: {octaves}, ridges: {ridges}).render.render3d().write(o0)\nrender(o0)',
+            },
+        },
+    }
+    const fromQualified = collectRequiredCatalogEffects(['synth3d/noise3d'], qualifiedDoc)
+    assert.ok(fromQualified.includes('render/render3d'), 'qualified render.render3d() must include render/render3d')
+})

@@ -525,6 +525,13 @@ export function resolveActiveTolerances(effectId, backendName, options = {}) {
     return { ok: true, tolerances: measuredTolerances, violation: null }
 }
 
+// Matches shaders/src/lang/parser.js namespaceTokenTypes so keyword namespace names
+// such as `render` in `search synth3d, render` or `render.render3d()` are preserved.
+const NAMESPACE_TOKEN_TYPES = new Set([
+    'IDENT', 'RENDER', 'WRITE', 'WRITE3D', 'TRUE', 'FALSE',
+    'IF', 'ELIF', 'ELSE', 'BREAK', 'CONTINUE', 'RETURN',
+])
+
 function noiseTemplateCalls(dslTemplate) {
     let tokens
     try {
@@ -540,7 +547,7 @@ function noiseTemplateCalls(dslTemplate) {
     for (let i = 0; i < tokens.length; i++) {
         const { type } = tokens[i]
         if (type === 'SEARCH') {
-            while (tokens[i + 1]?.type === 'IDENT') {
+            while (NAMESPACE_TOKEN_TYPES.has(tokens[i + 1]?.type)) {
                 namespaces.push(tokens[++i].lexeme)
                 if (tokens[i + 1]?.type !== 'COMMA') break
                 i++
@@ -552,7 +559,7 @@ function noiseTemplateCalls(dslTemplate) {
             if (depth !== 0) continue
             const name = tokens[start - 1]?.lexeme
             if (!name) return null
-            const qualifier = tokens[start - 2]?.type === 'DOT' && tokens[start - 3]?.type === 'IDENT'
+            const qualifier = tokens[start - 2]?.type === 'DOT' && NAMESPACE_TOKEN_TYPES.has(tokens[start - 3]?.type)
                 ? tokens[start - 3].lexeme : null
             chain.push({ name, qualifier, args: tokens.slice(start + 1, i) })
             if (tokens[i + 1]?.type !== 'DOT') {
