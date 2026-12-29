@@ -293,8 +293,9 @@ export function register(name, fn, defaults = {}) {
       }
     }
   }
-  EFFECT_METADATA[name] = { ...normalizedDefaults }
-  EFFECTS[name] = { ...normalizedDefaults, func: fn }
+  const defaultsCopy = { ...normalizedDefaults }
+  EFFECT_METADATA[name] = { ...defaultsCopy }
+  EFFECTS[name] = { ...defaultsCopy, func: fn }
 }
 Object.defineProperty(EFFECTS, "list", {
   value: list,

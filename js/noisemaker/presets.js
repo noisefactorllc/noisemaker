@@ -56,11 +56,13 @@ export function random_member(...collections) {
   for (const c of collections) {
     if (Array.isArray(c)) {
       const arr = c.slice()
-      if (c.__enum && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
-        Object.defineProperty(arr, '__enum', { value: c.__enum })
+      const cEnum = c.__enum
+      if (cEnum && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
+        Object.defineProperty(arr, '__enum', { value: cEnum })
       }
-      if (c.__literal && !Object.prototype.hasOwnProperty.call(arr, '__literal')) {
-        Object.defineProperty(arr, '__literal', { value: c.__literal })
+      const cLiteral = c.__literal
+      if (cLiteral && !Object.prototype.hasOwnProperty.call(arr, '__literal')) {
+        Object.defineProperty(arr, '__literal', { value: cLiteral })
       }
       const enumName = arr.__enum || (arr.__literal ? null : inferEnumName(arr))
       if (enumName && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
@@ -70,11 +72,13 @@ export function random_member(...collections) {
       out.push(...arr)
     } else if (c && typeof c[Symbol.iterator] === 'function') {
       const arr = Array.from(c)
-      if (c.__enum && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
-        Object.defineProperty(arr, '__enum', { value: c.__enum })
+      const cEnum = c.__enum
+      if (cEnum && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
+        Object.defineProperty(arr, '__enum', { value: cEnum })
       }
-      if (c.__literal && !Object.prototype.hasOwnProperty.call(arr, '__literal')) {
-        Object.defineProperty(arr, '__literal', { value: c.__literal })
+      const cLiteral = c.__literal
+      if (cLiteral && !Object.prototype.hasOwnProperty.call(arr, '__literal')) {
+        Object.defineProperty(arr, '__literal', { value: cLiteral })
       }
       const enumName = arr.__enum || (arr.__literal ? null : inferEnumName(arr))
       if (enumName && !Object.prototype.hasOwnProperty.call(arr, '__enum')) {
@@ -97,9 +101,9 @@ export function random_member(...collections) {
             out.push(value)
           }
         } else {
-          const keys = entries.map(([k]) => k).sort()
-          for (const key of keys) {
-            out.push(c[key])
+          const sortedEntries = entries.slice().sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          for (const [, value] of sortedEntries) {
+            out.push(value)
           }
         }
       } else {
@@ -340,7 +344,7 @@ let _customPresetsPath = null
  */
 export async function setPresetsPath(path) {
   if (path !== null && path !== undefined) {
-    if (typeof path !== 'string' || path.trim().length === 0) {
+    if (typeof path !== 'string' || path.trim().length === 0 || path.includes('\0')) {
       throw new TypeError('setPresetsPath requires a non-empty file path string or null')
     }
     // Load from the custom path

@@ -489,23 +489,37 @@ function formatMaskArg(value) {
   }
 }
 
+const typedArrayToStringTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)?.get
+
+function ownOpt(opts, key, fallback) {
+  if (!Object.hasOwn(opts, key)) return fallback
+  const value = opts[key]
+  return value === undefined ? fallback : value
+}
+
 export function maskValues(mask, glyphShape = null, opts = {}) {
-  const {
-    atlas = null,
-    inverse = false,
-    time = 0,
-    speed = 1,
-    uvNoise: uvNoiseOverride = null,
-  } = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+  const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+  const atlas = ownOpt(safeOpts, 'atlas', null)
+  const inverse = ownOpt(safeOpts, 'inverse', false)
+  const time = ownOpt(safeOpts, 'time', 0)
+  const speed = ownOpt(safeOpts, 'speed', 1)
+  const uvNoiseOverride = ownOpt(safeOpts, 'uvNoise', null)
   const shape = maskShape(mask)
   if (glyphShape != null) {
     if (!Array.isArray(glyphShape) || glyphShape.length < 2) {
       throw new TypeError('glyphShape must be a [height, width, channels?] array')
     }
-    if (glyphShape.length >= 3 && (!Number.isSafeInteger(glyphShape[2]) || glyphShape[2] <= 0)) {
-      throw new RangeError(`Invalid glyphShape channel count: ${formatMaskArg(glyphShape[2])}`)
+    const rawH = Object.hasOwn(glyphShape, 0) ? glyphShape[0] : undefined
+    const rawW = Object.hasOwn(glyphShape, 1) ? glyphShape[1] : undefined
+    const hasC = glyphShape.length >= 3
+    const rawC = hasC && Object.hasOwn(glyphShape, 2) ? glyphShape[2] : undefined
+    if (hasC && (!Number.isSafeInteger(rawC) || rawC <= 0)) {
+      throw new RangeError(`Invalid glyphShape channel count: ${formatMaskArg(rawC)}`)
     }
-    glyphShape = [...glyphShape]
+    glyphShape = hasC ? [rawH, rawW, rawC] : [rawH, rawW]
   } else {
     glyphShape = [...shape]
   }
@@ -525,7 +539,7 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
       throw new TypeError('maskValues atlas override must be an array of 2D glyph grids')
     }
     for (let i = 0; i < atlas.length; i++) {
-      const tile = atlas[i]
+      const tile = Object.hasOwn(atlas, i) ? atlas[i] : undefined
       if (!Array.isArray(tile)) {
         throw new TypeError(`maskValues atlas entry ${i} must be a 2D array`)
       }
@@ -533,7 +547,7 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
         throw new RangeError(`maskValues atlas entry ${i} height ${tile.length} is smaller than mask height ${shape[0]}`)
       }
       for (let r = 0; r < shape[0]; r++) {
-        const row = tile[r]
+        const row = Object.hasOwn(tile, r) ? tile[r] : undefined
         if (!Array.isArray(row)) {
           throw new TypeError(`maskValues atlas entry ${i} row ${r} must be an array`)
         }
@@ -552,15 +566,31 @@ export function maskValues(mask, glyphShape = null, opts = {}) {
   const uvShape = [Math.floor(h / shape[0]) || 1, Math.floor(w / shape[1]) || 1]
   let uvNoise
   if (uvNoiseOverride != null) {
+    const snapshotNoise = []
     let valid = Array.isArray(uvNoiseOverride) && uvNoiseOverride.length >= uvShape[0]
     for (let i = 0; valid && i < uvShape[0]; i++) {
       const row = Object.hasOwn(uvNoiseOverride, i) ? uvNoiseOverride[i] : null
-      valid = (Array.isArray(row) || ArrayBuffer.isView(row)) && row.length >= uvShape[1]
+      if (Array.isArray(row)) {
+        valid = row.length >= uvShape[1]
+      } else if (ArrayBuffer.isView(row)) {
+        const tag = typedArrayToStringTag ? typedArrayToStringTag.call(row) : undefined
+        valid =
+          tag !== undefined &&
+          tag !== 'BigInt64Array' &&
+          tag !== 'BigUint64Array' &&
+          !row.buffer?.detached &&
+          row.length >= uvShape[1]
+      } else {
+        valid = false
+      }
+      if (valid) {
+        snapshotNoise.push(row)
+      }
     }
     if (!valid) {
       throw new RangeError(`uvNoise override must be a 2D array of at least [${uvShape[0]}, ${uvShape[1]}]`)
     }
-    uvNoise = uvNoiseOverride
+    uvNoise = snapshotNoise
   } else {
     const noiseTensor = simplex([...uvShape, 1], {
       time,

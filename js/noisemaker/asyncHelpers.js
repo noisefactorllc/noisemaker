@@ -36,13 +36,18 @@ export async function yieldToMain() {
 export class YieldController {
   constructor(options = {}) {
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
-    this.yieldIntervalMs = Number.isFinite(opts.yieldIntervalMs) && opts.yieldIntervalMs > 0 ? opts.yieldIntervalMs : 16 // ~60fps
-    this.yieldEveryNOps = Number.isFinite(opts.yieldEveryNOps) && opts.yieldEveryNOps > 0 ? opts.yieldEveryNOps : 100
+    const yieldIntervalMs = Object.hasOwn(opts, 'yieldIntervalMs') ? opts.yieldIntervalMs : undefined
+    const yieldEveryNOps = Object.hasOwn(opts, 'yieldEveryNOps') ? opts.yieldEveryNOps : undefined
+    const enabled = Object.hasOwn(opts, 'enabled') ? opts.enabled : undefined
+    const progressCallback = Object.hasOwn(opts, 'progressCallback') ? opts.progressCallback : undefined
+    const totalSteps = Object.hasOwn(opts, 'totalSteps') ? opts.totalSteps : undefined
+    this.yieldIntervalMs = Number.isFinite(yieldIntervalMs) && yieldIntervalMs > 0 ? yieldIntervalMs : 16 // ~60fps
+    this.yieldEveryNOps = Number.isFinite(yieldEveryNOps) && yieldEveryNOps > 0 ? yieldEveryNOps : 100
     this.lastYieldTime = performance.now()
     this.opCount = 0
-    this.enabled = opts.enabled ?? true
-    this.progressCallback = typeof opts.progressCallback === 'function' ? opts.progressCallback : null
-    this.totalSteps = Number.isFinite(opts.totalSteps) && opts.totalSteps > 0 ? opts.totalSteps : 100
+    this.enabled = enabled ?? true
+    this.progressCallback = typeof progressCallback === 'function' ? progressCallback : null
+    this.totalSteps = Number.isFinite(totalSteps) && totalSteps > 0 ? totalSteps : 100
     this.currentStep = 0
   }
 

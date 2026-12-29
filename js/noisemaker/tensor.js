@@ -1,3 +1,8 @@
+const typedArrayToStringTag = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  Symbol.toStringTag,
+)?.get
+
 function formatShapeValue(value) {
   if (typeof value === 'symbol') {
     return value.toString()
@@ -45,15 +50,19 @@ export class Tensor {
       throw new Error(`Invalid tensor size: ${count} (height=${height}, width=${width}, channels=${channels}). Total size must be a positive safe integer.`)
     }
 
-    if (
-      (typeof BigInt64Array !== 'undefined' && data instanceof BigInt64Array) ||
-      (typeof BigUint64Array !== 'undefined' && data instanceof BigUint64Array)
-    ) {
+    const typedTag =
+      ArrayBuffer.isView(data) && typedArrayToStringTag
+        ? typedArrayToStringTag.call(data)
+        : undefined
+    if (typedTag === 'BigInt64Array' || typedTag === 'BigUint64Array') {
       throw new TypeError('Tensor data cannot be a BigInt typed array')
     }
+    if (typedTag !== undefined && data.buffer?.detached) {
+      throw new TypeError('Tensor data buffer is detached')
+    }
 
-    if (data instanceof Float32Array && data.length === count) {
-      this.data = data.slice()
+    if (typedTag === 'Float32Array' && data.length === count) {
+      this.data = new Float32Array(data)
     } else if (Array.isArray(data)) {
       if (data.length !== count) {
         throw new Error(`Tensor data length ${data.length} does not match shape (${count})`)
@@ -67,7 +76,7 @@ export class Tensor {
         out[i] = value
       }
       this.data = out
-    } else if (ArrayBuffer.isView(data) && !(data instanceof DataView)) {
+    } else if (typedTag !== undefined) {
       if (data.length !== count) {
         throw new Error(`Tensor data length ${data.length} does not match shape (${count})`)
       }
