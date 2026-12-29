@@ -148,6 +148,30 @@ test('MidiState.getChannel falls back to channel 1 for invalid channels', () => 
     assertEqual(invalid.key, 60, 'should fall back to channel 1')
 })
 
+test('invalid channel data cannot introduce or reconnect a duplicate named MIDI input', () => {
+    const midi = new MidiState()
+    const source = { id: 'a', name: 'Controller' }
+    const duplicate = { id: 'b', name: 'Controller' }
+    midi.handleMessage([0x90, 60, 100], source)
+    const named = { name: source.name }
+    const original = midi.getPortState(named)
+    assert(original)
+    for (const data of [[0x90], [0x90, 60], [0xb0, 1, 128], new Uint8Array([0xd0])]) {
+        midi.handleMessage(data, duplicate)
+        assertEqual(midi.getPorts().length, 1)
+        assertEqual(midi.getPortState(named), original)
+    }
+    midi.handleMessage([0xd0, 75], duplicate)
+    assertEqual(midi.getPortState(duplicate).getChannel(1).pressure, 75)
+    assertEqual(midi.getPortState(named), null)
+    midi.disconnectPort(duplicate.id)
+    midi.handleMessage([0x80, 60], duplicate)
+    assertEqual(midi.getPortState(named), original)
+    midi.handleMessage([0xf8], duplicate)
+    assertEqual(midi.getPortState(duplicate).clockCount, 1)
+    assertEqual(midi.clockCount, 1)
+})
+
 test('MidiState.handleMessage processes note on', () => {
     const midi = new MidiState()
     // Note On, channel 1 (0x90), key 60, velocity 100

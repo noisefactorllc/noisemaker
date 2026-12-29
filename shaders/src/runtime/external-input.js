@@ -548,18 +548,21 @@ export class MidiState {
         if (isArrayData && !Object.hasOwn(data, 0)) return
         const status = data[0]
         if (typeof status !== 'number' || !Number.isInteger(status) || status < 0 || status > 255) return
+        const key = isArrayData ? (Object.hasOwn(data, 1) ? data[1] : undefined) : data[1]
+        const velocity = isArrayData ? (Object.hasOwn(data, 2) ? data[2] : undefined) : data[2]
+        const channel = (status & 0x0f) + 1
+        const messageType = status & 0xf0
+        // Registering a source can make a previously unique input name ambiguous.
+        if (status !== 0xf8) {
+            if (!Number.isInteger(key) || key < 0 || key > 127) return
+            if (messageType !== 0xd0 && (!Number.isInteger(velocity) || velocity < 0 || velocity > 127)) return
+        }
         const sourceState = this._ports
             ? (port ? this.registerPort(port) : this._unscopedState)
             : null
         if (port && this._ports && !sourceState) return
         const parameterChange = sourceState?.handleMessage(data)
         if (status === 0xf8) { this.clockCount++; return }
-        const key = isArrayData ? (Object.hasOwn(data, 1) ? data[1] : undefined) : data[1]
-        const velocity = isArrayData ? (Object.hasOwn(data, 2) ? data[2] : undefined) : data[2]
-        const channel = (status & 0x0f) + 1
-        const messageType = status & 0xf0
-        if (!Number.isInteger(key) || key < 0 || key > 127) return
-        if (messageType !== 0xd0 && (!Number.isInteger(velocity) || velocity < 0 || velocity > 127)) return
         const channelState = this.getChannel(channel)
         const source = sourceState?.getChannel(channel)
         const origin = port?.id ?? unscopedMidiOrigin
