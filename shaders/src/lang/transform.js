@@ -201,7 +201,9 @@ function checkIsStarter(effectName, searchOrder = []) {
 
     // Check with each namespace prefix if bare name
     if (!effectName.includes('.') && Array.isArray(searchOrder) && searchOrder.length > 0) {
-        for (const ns of searchOrder) {
+        for (let i = 0; i < searchOrder.length; i++) {
+            if (!Object.hasOwn(searchOrder, i)) continue
+            const ns = searchOrder[i]
             if (typeof ns === 'string' && isStarterOp(`${ns}.${effectName}`)) return true
         }
     }
@@ -223,7 +225,9 @@ function getEffectSpec(effectName, searchOrder = []) {
 
     // Try with namespace prefixes
     if (!effectName.includes('.') && Array.isArray(searchOrder) && searchOrder.length > 0) {
-        for (const ns of searchOrder) {
+        for (let i = 0; i < searchOrder.length; i++) {
+            if (!Object.hasOwn(searchOrder, i)) continue
+            const ns = searchOrder[i]
             if (typeof ns !== 'string') continue
             const namespacedName = `${ns}.${effectName}`
             if (Object.hasOwn(ops, namespacedName)) return ops[namespacedName]
@@ -329,7 +333,7 @@ function collectAcceptedArgNames(spec, instance, aliases) {
         const defName = ownProp(def, 'name')
         if (typeof defName === 'string' && defName) accepted.add(defName)
     }
-    if (instance?.globals && typeof instance.globals === 'object') {
+    if (isRecord(instance?.globals)) {
         for (const key of Object.keys(instance.globals)) accepted.add(key)
     }
     for (const name of Object.keys(aliases)) accepted.add(name)
@@ -355,7 +359,7 @@ function aliasMapFor(resolvedName) {
  * @returns {object|undefined} { webgl2, webgpu } booleans, or undefined when unknown
  */
 function predictBackendSupport(instance, resolvedName, manifest) {
-    if (!manifest || typeof manifest !== 'object' || !instance || !Array.isArray(instance.passes)) return undefined
+    if (!isRecord(manifest) || !isRecord(instance) || !Array.isArray(instance.passes)) return undefined
     const resolvedStr = typeof resolvedName === 'string' ? resolvedName : ''
     const namespace = typeof instance.namespace === 'string' && instance.namespace
         ? instance.namespace
@@ -365,21 +369,27 @@ function predictBackendSupport(instance, resolvedName, manifest) {
     for (const displayName of candidates) {
         if (typeof displayName !== 'string' || !displayName) continue
         const manifestKey = `${namespace}/${displayName}`
-        if (Object.hasOwn(manifest, manifestKey) && manifest[manifestKey] && typeof manifest[manifestKey] === 'object') {
+        if (Object.hasOwn(manifest, manifestKey) && isRecord(manifest[manifestKey])) {
             entry = manifest[manifestKey]
             break
         }
     }
     if (!entry) return { webgl2: false, webgpu: false }
-    const programs = instance.passes.map(p => p?.program).filter(p => typeof p === 'string' && p.length > 0)
+    const programs = []
+    for (let i = 0; i < instance.passes.length; i++) {
+        if (!Object.hasOwn(instance.passes, i)) continue
+        const pass = instance.passes[i]
+        const prog = ownProp(pass, 'program')
+        if (typeof prog === 'string' && prog.length > 0) programs.push(prog)
+    }
     const cover = (table) => {
-        if (!table || typeof table !== 'object') return false
+        if (!isRecord(table)) return false
         if (programs.length === 0) return undefined
         const hits = programs.filter(p => Object.hasOwn(table, p)).length
         if (hits === 0) return false
         return hits === programs.length ? true : 'partial'
     }
-    return { webgl2: cover(entry.glsl), webgpu: cover(entry.wgsl) }
+    return { webgl2: cover(ownProp(entry, 'glsl')), webgpu: cover(ownProp(entry, 'wgsl')) }
 }
 
 /**
@@ -388,13 +398,16 @@ function predictBackendSupport(instance, resolvedName, manifest) {
  * @returns {object|undefined} { internalTextures, passInputs } or undefined
  */
 function predictSamplerTopology(instance) {
-    if (!instance || typeof instance !== 'object') return undefined
-    const internalTextures = instance.textures && typeof instance.textures === 'object' ? Object.keys(instance.textures) : []
+    if (!isRecord(instance)) return undefined
+    const internalTextures = isRecord(instance.textures) ? Object.keys(instance.textures) : []
     const passInputs = []
     const passes = Array.isArray(instance.passes) ? instance.passes : []
-    for (const pass of passes) {
-        if (!pass?.inputs || typeof pass.inputs !== 'object') continue
-        for (const value of Object.values(pass.inputs)) {
+    for (let i = 0; i < passes.length; i++) {
+        if (!Object.hasOwn(passes, i)) continue
+        const pass = passes[i]
+        const inputs = ownProp(pass, 'inputs')
+        if (!isRecord(inputs)) continue
+        for (const value of Object.values(inputs)) {
             if (typeof value === 'string' && !passInputs.includes(value)) {
                 passInputs.push(value)
             }
@@ -409,14 +422,22 @@ function predictSamplerTopology(instance) {
  * @returns {object|undefined} { passes, outputs } or undefined
  */
 function predictPassesAndOutputs(instance) {
-    if (!instance || typeof instance !== 'object') return undefined
-    const passes = (Array.isArray(instance.passes) ? instance.passes : []).map(pass => ({
-        name: pass?.name,
-        program: pass?.program,
-        inputs: pass?.inputs && typeof pass.inputs === 'object' ? { ...pass.inputs } : {},
-        outputs: pass?.outputs && typeof pass.outputs === 'object' ? { ...pass.outputs } : {},
-        drawBuffers: pass?.drawBuffers
-    }))
+    if (!isRecord(instance)) return undefined
+    const rawPasses = Array.isArray(instance.passes) ? instance.passes : []
+    const passes = []
+    for (let i = 0; i < rawPasses.length; i++) {
+        if (!Object.hasOwn(rawPasses, i)) continue
+        const pass = rawPasses[i]
+        const inputs = ownProp(pass, 'inputs')
+        const outputs = ownProp(pass, 'outputs')
+        passes.push({
+            name: ownProp(pass, 'name'),
+            program: ownProp(pass, 'program'),
+            inputs: isRecord(inputs) ? { ...inputs } : {},
+            outputs: isRecord(outputs) ? { ...outputs } : {},
+            drawBuffers: ownProp(pass, 'drawBuffers')
+        })
+    }
     const outputs = {
         geo: instance.outputGeo ?? null,
         tex3d: instance.outputTex3d ?? null
@@ -491,9 +512,9 @@ export function predictReplacement(resolvedName, spec, newArgs, oldInstance, opt
             knownDefs.set(defName, def)
         }
     }
-    if (instance?.globals && typeof instance.globals === 'object') {
+    if (isRecord(instance?.globals)) {
         for (const [key, def] of Object.entries(instance.globals)) {
-            if (def && typeof def === 'object' && !knownDefs.has(key)) knownDefs.set(key, def)
+            if (isRecord(def) && !knownDefs.has(key)) knownDefs.set(key, def)
         }
     }
     for (const [key, def] of knownDefs) {
@@ -593,8 +614,10 @@ function visitCompiledSteps(plans, callback, topPlanIndex = null, seen = new Set
         }
         if (plan.then) visitCompiledSteps(plan.then, callback, topIdx, seen)
         if (Array.isArray(plan.elif)) {
-            for (const branch of plan.elif) {
-                if (branch && typeof branch === 'object') {
+            for (let i = 0; i < plan.elif.length; i++) {
+                if (!Object.hasOwn(plan.elif, i)) continue
+                const branch = plan.elif[i]
+                if (isRecord(branch)) {
                     visitCompiledSteps(branch.then, callback, topIdx, seen)
                 }
             }
@@ -609,8 +632,8 @@ function containsAstNode(root, target, seen = new Set()) {
     if (seen.has(root)) return false
     seen.add(root)
     if (Array.isArray(root)) {
-        for (const item of root) {
-            if (containsAstNode(item, target, seen)) return true
+        for (let i = 0; i < root.length; i++) {
+            if (Object.hasOwn(root, i) && containsAstNode(root[i], target, seen)) return true
         }
         return false
     }
@@ -625,7 +648,9 @@ function collectAstCalls(root, out, seen = new Set()) {
     if (!root || typeof root !== 'object' || seen.has(root)) return
     seen.add(root)
     if (Array.isArray(root)) {
-        for (const item of root) collectAstCalls(item, out, seen)
+        for (let i = 0; i < root.length; i++) {
+            if (Object.hasOwn(root, i)) collectAstCalls(root[i], out, seen)
+        }
         return
     }
     if (root.type === 'Call') out.push(root)
@@ -639,7 +664,9 @@ function collectIdentNames(root, out, excludeNode = null, seen = new Set()) {
     if (!root || typeof root !== 'object' || root === excludeNode || seen.has(root)) return
     seen.add(root)
     if (Array.isArray(root)) {
-        for (const item of root) collectIdentNames(item, out, excludeNode, seen)
+        for (let i = 0; i < root.length; i++) {
+            if (Object.hasOwn(root, i)) collectIdentNames(root[i], out, excludeNode, seen)
+        }
         return
     }
     if (root.type === 'Ident' && typeof root.name === 'string') {
@@ -1257,7 +1284,7 @@ function rebuildReplacedStep(prevStep, {
  *   - error: error message (only if !success)
  */
 export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, options = {}) {
-    if (!isRecord(compiled) || !Array.isArray(compiled.plans)) {
+    if (!isRecord(compiled) || !Array.isArray(ownProp(compiled, 'plans'))) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
     if (typeof newEffectName !== 'string' || newEffectName.trim() === '') {
@@ -1267,7 +1294,7 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
     const optSearchOrder = ownProp(options, 'searchOrder')
     const optPreflight = ownProp(options, 'preflight')
     const optManifest = ownProp(options, 'manifest')
-    const searchOrder = normalizeSearchOrder(optSearchOrder, compiled.searchNamespaces)
+    const searchOrder = normalizeSearchOrder(optSearchOrder, ownProp(compiled, 'searchNamespaces'))
 
     // Find the step to replace
     const location = findStepByIndex(compiled, stepIndex)
@@ -1997,13 +2024,14 @@ export function replaceEffect(compiled, stepIndex, newEffectName, newArgs = {}, 
  * @returns {Array<object>} Array of step info objects
  */
 export function listSteps(compiled, options = {}) {
-    if (!isRecord(compiled) || !Array.isArray(compiled.plans)) return []
+    const plans = ownProp(compiled, 'plans')
+    if (!isRecord(compiled) || !Array.isArray(plans)) return []
 
-    const searchOrder = normalizeSearchOrder(ownProp(options, 'searchOrder'), compiled.searchNamespaces)
+    const searchOrder = normalizeSearchOrder(ownProp(options, 'searchOrder'), ownProp(compiled, 'searchNamespaces'))
     const allowInlineStarters = !isLegacy1xProgram(compiled)
     const steps = []
 
-    visitCompiledSteps(compiled.plans, ({ topPlanIndex: planIndex, chainIndex, step }) => {
+    visitCompiledSteps(plans, ({ topPlanIndex: planIndex, chainIndex, step }) => {
         const isStarter = checkIsStarter(step.op, searchOrder)
         const builtin = isBuiltinOp(step.op)
         const isStarterPosition = chainIndex === 0
@@ -2049,14 +2077,14 @@ export function listSteps(compiled, options = {}) {
  * @returns {object} { success, compatible?, incompatible?, blocked?, predictions?, error? }
  */
 export function getCompatibleReplacements(compiled, stepIndex, options = {}) {
-    if (!Array.isArray(compiled?.plans)) {
+    if (!isRecord(compiled) || !Array.isArray(ownProp(compiled, 'plans'))) {
         return { success: false, error: 'Invalid compiled program: missing plans' }
     }
 
     const optSearchOrder = ownProp(options, 'searchOrder')
     const optPreflight = ownProp(options, 'preflight')
     const optManifest = ownProp(options, 'manifest')
-    const searchOrder = normalizeSearchOrder(optSearchOrder, compiled.searchNamespaces)
+    const searchOrder = normalizeSearchOrder(optSearchOrder, ownProp(compiled, 'searchNamespaces'))
 
     const location = findStepByIndex(compiled, stepIndex)
     if (!location) {

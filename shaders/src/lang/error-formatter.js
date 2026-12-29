@@ -50,11 +50,16 @@ function readContextLines(options) {
 function errorLocation(error, source, message, parseMessage = parseLocation) {
     const maxColumn = typeof source === 'string' ? source.length + 1 : Number.MAX_SAFE_INTEGER
     try {
-        const loc = error.diagnostic?.location
+        const diag = error.diagnostic
+        const loc = diag && typeof diag === 'object' && !Array.isArray(diag) && Object.hasOwn(diag, 'location')
+            ? diag.location
+            : undefined
         if (loc && typeof loc === 'object' && !Array.isArray(loc)) {
-            const line = loc.line
+            const line = Object.hasOwn(loc, 'line') ? loc.line : undefined
             if (Number.isSafeInteger(line) && line > 0) {
-                const col = loc.column ?? loc.col
+                const ownColumn = Object.hasOwn(loc, 'column') ? loc.column : undefined
+                const ownCol = Object.hasOwn(loc, 'col') ? loc.col : undefined
+                const col = ownColumn ?? ownCol
                 if (Number.isSafeInteger(col) && col > 0 && col <= maxColumn) return { line, col }
             }
         }

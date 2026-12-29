@@ -5,9 +5,11 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
+import { scanArrowSource } from '../src/lang/lexer.js'
 import {
     compiledRecompileKey,
     partInstanceCount,
+    pinParameter,
     setProgramSeed,
     stepAt,
 } from '../src/lang/seeding.js'
@@ -17,6 +19,13 @@ import {
     resolveRandom,
 } from '../src/lang/randomize.js'
 import { randColorFrom } from '../src/lang/draws.js'
+import {
+    getCompatibleReplacements,
+    listSteps,
+    predictReplacement,
+    replaceEffect,
+} from '../src/lang/transform.js'
+import { registerEffect, unregisterEffect } from '../src/runtime/registry.js'
 import {
     registerNamespace,
     unregisterNamespace,
@@ -240,4 +249,142 @@ test('randomize resolves random calls and modulo/division expressions inside Obj
     assert.deepEqual(a, b)
     assert.notDeepEqual(a, c)
     assert.equal(containsRandom({ type: 'Object', properties: { x: { type: 'Number', value: 1 } } }), false)
+})
+
+test('lexer.js scanArrowSource guards non-string src, out-of-range start, and non-function callbacks', () => {
+    assert.deepEqual(scanArrowSource(null, 0), { end: 0, hasContent: false })
+    assert.deepEqual(scanArrowSource(undefined, 0), { end: 0, hasContent: false })
+    assert.deepEqual(scanArrowSource('x + 1', NaN, 'bad-fail', 'bad-visit'), { end: 5, hasContent: true })
+    assert.deepEqual(scanArrowSource('x + 1', -5, null, null), { end: 5, hasContent: true })
+    assert.deepEqual(scanArrowSource('abc', 999, null, null), { end: 3, hasContent: false })
+})
+
+test('error-formatter.js ignores prototype-inherited diagnostic location fields and Array diagnostics', () => {
+    const src = 'search synth\nscene(foo()).write(o0)'
+    const inheritedLocErr = Object.assign(new SyntaxError('Bad inherited loc'), {
+        diagnostic: { location: Object.create({ line: 2, column: 7 }) },
+    })
+    assert.equal(isDslSyntaxError(inheritedLocErr), false)
+    assert.equal(formatDslError(src, inheritedLocErr), 'SyntaxError: Bad inherited loc')
+
+    const shadowedColLoc = Object.create({ column: 99 })
+    shadowedColLoc.line = 2
+    shadowedColLoc.col = 7
+    const shadowedColErr = Object.assign(new SyntaxError('Own col wins'), {
+        diagnostic: { location: shadowedColLoc },
+    })
+    assert.equal(isDslSyntaxError(shadowedColErr), true)
+    assert.match(formatDslError(src, shadowedColErr, { contextLines: 0 }), /--> line 2, column 7/)
+
+    const arrayDiagErr = Object.assign(new SyntaxError('Array diag'), {
+        diagnostic: Object.assign([], { location: { line: 2, column: 7 } }),
+    })
+    assert.equal(isDslSyntaxError(arrayDiagErr), false)
+})
+
+test('randomize.js guards sparse path holes, non-string choices entries, and null seed node error attribution', () => {
+    const randNode = { type: 'Random', fn: 'rand', args: [] }
+    const expected = resolveRandom(randNode, { seed: 42, key: 'k' }, [])
+    withArrayPrototypePollution('0', 'polluted-path', () => {
+        const sparsePath = []
+        sparsePath.length = 1
+        assert.deepEqual(resolveRandom(randNode, { seed: 42, key: 'k' }, sparsePath), expected)
+    })
+
+    const pickChoices = {
+        type: 'Random',
+        fn: 'pick',
+        args: [{ type: 'Random', fn: 'choices', args: [{ type: 'Ident', name: 'osc' }, { type: 'Ident', name: 'type' }] }],
+    }
+    const chosen = resolveRandom(pickChoices, {
+        seed: 7,
+        key: 'k',
+        choicesFor: () => [null, 123, '', 'sine'],
+    })
+    assert.equal(chosen.type, 'Ident')
+    assert.equal(chosen.name, 'sine')
+
+    const nullSeedNode = { type: 'Random', fn: 'rand', args: [], kwargs: { seed: null } }
+    assert.throws(
+        () => resolveRandom(nullSeedNode, { seed: 7, key: 'k' }),
+        (err) => err instanceof RandomCallError && err.node === nullSeedNode
+    )
+})
+
+test('seeding.js guards prototype-inherited recompile key fields and sparse seed arrays in pinParameter', () => {
+    const emptyKey = compiledRecompileKey({ plans: [] })
+    const inheritedCompiled = Object.create({
+        render: 'o7',
+        gamut: 'p3',
+        shaders: '2.0',
+        plans: [{ chain: [{ op: 'synth.noise', args: {} }] }],
+    })
+    assert.equal(compiledRecompileKey(inheritedCompiled), emptyKey)
+
+    const arrayArgsKey = compiledRecompileKey({
+        plans: [{ chain: [{ op: 'synth.noise', args: Object.assign([], { _skip: true }) }] }],
+    })
+    assert.equal(arrayArgsKey.includes('"skip":true'), false)
+
+    withArrayPrototypePollution('0', 'pollutedSeedParam', () => {
+        const sparseAuthored = []
+        sparseAuthored.length = 1
+        const sparsePinned = []
+        sparsePinned.length = 1
+        const step = {
+            op: 'synth.noise',
+            args: { seed: 123 },
+            inheritedSeeds: { seed: true },
+            authoredSeeds: sparseAuthored,
+            pinnedSeeds: sparsePinned,
+            sourceCall: { type: 'Call', name: 'noise', args: [], kwargs: {} },
+        }
+        const compiled = { plans: [{ chain: [step] }] }
+        assert.equal(pinParameter(compiled, 0, 'seed'), true)
+        assert.deepEqual(step.authoredSeeds, ['seed'])
+        assert.deepEqual(step.pinnedSeeds, ['seed'])
+    })
+})
+
+test('transform.js rejects Array/inherited compiled programs and guards Array manifest/globals and sparse passes', () => {
+    const arrayCompiled = Object.assign([], {
+        plans: [{ chain: [{ op: 'synth.noise', temp: 0, args: {} }] }],
+    })
+    assert.equal(getCompatibleReplacements(arrayCompiled, 0).success, false)
+
+    const inheritedCompiled = Object.create({
+        plans: [{ chain: [{ op: 'synth.noise', temp: 0, args: {} }] }],
+    })
+    assert.deepEqual(listSteps(inheritedCompiled), [])
+    assert.equal(replaceEffect(inheritedCompiled, 0, 'synth.noise').success, false)
+    assert.equal(getCompatibleReplacements(inheritedCompiled, 0).success, false)
+
+    const effectId = 'test.sparseTransformGuardProbe'
+    const sparsePasses = []
+    sparsePasses.length = 1
+    registerEffect(effectId, {
+        namespace: 'test',
+        name: 'sparseTransformGuardProbe',
+        func: 'sparseTransformGuardProbe',
+        globals: ['bad-array-global'],
+        textures: ['bad-array-tex'],
+        passes: sparsePasses,
+    })
+    try {
+        withArrayPrototypePollution('0', { program: 'leakedProg', inputs: { u: 'leakedTex' } }, () => {
+            const pred = predictReplacement(
+                effectId,
+                { name: 'sparseTransformGuardProbe', args: [] },
+                {},
+                null,
+                { manifest: Object.assign([], { 'test/sparseTransformGuardProbe': { glsl: {}, wgsl: {} } }) }
+            )
+            assert.equal(pred.backendSupport, undefined)
+            assert.deepEqual(pred.samplerTopology, { internalTextures: [], passInputs: [] })
+            assert.deepEqual(pred.passes.passes, [])
+            assert.deepEqual(pred.arguments.missing, [])
+        })
+    } finally {
+        unregisterEffect(effectId)
+    }
 })

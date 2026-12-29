@@ -25,6 +25,9 @@ export const RESERVED_KEYWORDS = Object.freeze({
 // Walk the JavaScript expression once for both delimiter matching and draw checks.
 // With a diagnostic callback, a top-level delimiter belongs to the surrounding DSL.
 export function scanArrowSource(src, start, fail, visit) {
+    if (typeof src !== 'string') return { end: 0, hasContent: false }
+    const onFail = typeof fail === 'function' ? fail : null
+    const onVisit = typeof visit === 'function' ? visit : null
     // Consume decimal points with the number so only a member dot qualifies a keyword.
     const wordOrNumber = /(?:[0-9][0-9_]*\.[0-9_]*|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9_]+)?|[$_\p{ID_Continue}]+/uy
     const stack = []
@@ -32,27 +35,29 @@ export function scanArrowSource(src, start, fail, visit) {
     let member = false
     let hasContent = false
     let resumeTemplate = false
-    let j = start
+    let j = typeof start === 'number' && Number.isFinite(start)
+        ? Math.min(src.length, Math.max(0, Math.trunc(start)))
+        : 0
     const token = (value, nextOperand) => {
         hasContent = true
-        visit?.(value, operand)
+        onVisit?.(value, operand)
         operand = nextOperand
         member = value === '.' || value === '?.'
     }
     while (j < src.length || resumeTemplate) {
         const c = src[j]
         if (!resumeTemplate) {
-            if (fail && !stack.length && (c === ',' || c === ';' || /[\r\n\u2028\u2029]/.test(c))) break
+            if (onFail && !stack.length && (c === ',' || c === ';' || /[\r\n\u2028\u2029]/.test(c))) break
             if (/\s/.test(c)) { j++; continue }
             if (c === '/' && src[j + 1] === '/') {
-                if (fail && !stack.length) break
+                if (onFail && !stack.length) break
                 while (j < src.length && !/[\r\n\u2028\u2029]/.test(src[j])) j++
                 continue
             }
             if (c === '/' && src[j + 1] === '*') {
                 const end = src.indexOf('*/', j + 2)
                 if (end < 0) {
-                    fail?.('L003', 'Unterminated comment', j, src.length)
+                    onFail?.('L003', 'Unterminated comment', j, src.length)
                     break
                 }
                 j = end + 2
@@ -78,7 +83,7 @@ export function scanArrowSource(src, start, fail, visit) {
             }
             if (interpolation) continue
             if (src[j] !== quote) {
-                fail?.('L002', 'Unterminated string literal', offset, j)
+                onFail?.('L002', 'Unterminated string literal', offset, j)
                 break
             }
             j++
@@ -114,9 +119,9 @@ export function scanArrowSource(src, start, fail, visit) {
             stack.push({ open: c, close: c === '(' ? ')' : c === '[' ? ']' : '}', offset: j })
             token(c, true)
         } else if (c === ')' || c === ']' || c === '}') {
-            if (!stack.length && fail) break
+            if (!stack.length && onFail) break
             const top = stack.pop()
-            if (top?.close !== c) fail?.('L001', "Mismatched '" + c + "' in arrow function", j, j + 1, top?.close)
+            if (top?.close !== c) onFail?.('L001', "Mismatched '" + c + "' in arrow function", j, j + 1, top?.close)
             resumeTemplate = Boolean(top?.template)
             token(c, false)
         } else if (src.startsWith('...', j)) {
@@ -132,7 +137,7 @@ export function scanArrowSource(src, start, fail, visit) {
         j++
     }
     const unclosed = stack.at(-1)
-    if (unclosed) fail?.('L001', "Unclosed '" + unclosed.open + "' in arrow function", unclosed.offset, src.length)
+    if (unclosed) onFail?.('L001', "Unclosed '" + unclosed.open + "' in arrow function", unclosed.offset, src.length)
     return { end: j, hasContent }
 }
 

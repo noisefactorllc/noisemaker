@@ -215,7 +215,7 @@ function drawFor(node, ctx, path) {
         const ownVal = ownProp(own, 'value')
         const ownType = ownProp(own, 'type')
         if (!isPlainRecord(own) || ownType !== 'Number' || !Number.isInteger(ownVal) || ownVal < 0 || ownVal > 4294967295) {
-            throw new RandomCallError(own, `${formatDiagnosticValue(ownProp(node, 'fn'))}(seed:) must be a whole number from 0 to 4294967295`, ownType === 'Random' ? 'S013' : 'S012')
+            throw new RandomCallError(isPlainRecord(own) ? own : node, `${formatDiagnosticValue(ownProp(node, 'fn'))}(seed:) must be a whole number from 0 to 4294967295`, ownType === 'Random' ? 'S013' : 'S012')
         }
         return drawU32(ownVal, PIN_KEY)
     }
@@ -256,6 +256,7 @@ function resolveChoices(node, ctx) {
     const out = []
     for (let i = 0; i < names.length; i++) {
         if (!Object.hasOwn(names, i)) continue
+        if (typeof names[i] !== 'string' || !names[i]) continue
         const ident = withLoc({ type: 'Ident', name: names[i] }, node)
         Object.defineProperty(ident, '_choiceLiteral', { value: true, configurable: true, writable: true })
         out.push(ident)
@@ -287,7 +288,12 @@ export function resolveRandom(node, ctx, path = [], active = new Set()) {
             choicesFor: ownProp(ctx, 'choicesFor'),
         }
         : {}
-    const safePath = Array.isArray(path) ? path : []
+    const safePath = []
+    if (Array.isArray(path)) {
+        for (let i = 0; i < path.length; i++) {
+            if (Object.hasOwn(path, i)) safePath.push(path[i])
+        }
+    }
     active.add(node)
     try {
         const nodeType = ownProp(node, 'type')

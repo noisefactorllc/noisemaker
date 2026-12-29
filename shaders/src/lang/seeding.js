@@ -111,7 +111,8 @@ function letFor(compiled, name, planIndex) {
         if (!v || typeof v !== 'object' || Array.isArray(v)) continue
         if (ownProp(v, 'name') === name && (ownProp(v, 'planIndex') ?? 0) <= planIndex) found = v
     }
-    return found && compiled.letSources instanceof Map && compiled.letSources.has(found) ? found : null
+    const letSources = ownProp(compiled, 'letSources')
+    return found && letSources instanceof Map && letSources.has(found) ? found : null
 }
 
 // The random `let` binding visible to `step` (or to an enclosing let's `scope`),
@@ -123,7 +124,8 @@ function letBindingFor(compiled, step, name, planIndex, scope = null) {
     }
     const v = letFor(compiled, name, planIndex)
     if (!v) return null
-    return { decl: v, written: ownProp(v, 'expr'), drawn: compiled.letSources.get(v), useKey: null, scope: null }
+    const letSources = ownProp(compiled, 'letSources')
+    return { decl: v, written: ownProp(v, 'expr'), drawn: letSources.get(v), useKey: null, scope: null }
 }
 
 // Pairs of (node to write, node that drew) for every random call a value
@@ -397,11 +399,20 @@ export function pinParameter(compiled, stepIndex, param) {
             throw new Error(`'${formatValue(param)}' draws in a part that is used more than once; pin it at the use instead`)
         }
         delete inheritedSeeds[param]
+        const denseCopy = (arr) => {
+            const out = []
+            if (Array.isArray(arr)) {
+                for (let i = 0; i < arr.length; i++) {
+                    if (Object.hasOwn(arr, i)) out.push(arr[i])
+                }
+            }
+            return out
+        }
         const authoredSeeds = ownProp(step, 'authoredSeeds')
         const pinnedSeeds = ownProp(step, 'pinnedSeeds')
-        step.authoredSeeds = [...(Array.isArray(authoredSeeds) ? authoredSeeds : []), param]
+        step.authoredSeeds = [...denseCopy(authoredSeeds), param]
         // Pinned here, on this element: a save writes it where a let is called.
-        step.pinnedSeeds = [...(Array.isArray(pinnedSeeds) ? pinnedSeeds : []), param]
+        step.pinnedSeeds = [...denseCopy(pinnedSeeds), param]
         if (sourceCall && typeof sourceCall === 'object' && !Array.isArray(sourceCall)) {
             const rawKwargs = ownProp(sourceCall, 'kwargs')
             const existingKwargs = rawKwargs && typeof rawKwargs === 'object' && !Array.isArray(rawKwargs)
@@ -550,10 +561,11 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
         for (let stepIdx = 0; stepIdx < steps.length; stepIdx++) {
             if (!Object.hasOwn(steps, stepIdx)) continue
             const step = steps[stepIdx]
-            if (!step || typeof step !== 'object' || active.has(step)) continue
+            if (!step || typeof step !== 'object' || Array.isArray(step) || active.has(step)) continue
             active.add(step)
             try {
-                const args = (step.args && typeof step.args === 'object') ? step.args : {}
+                const rawArgs = ownProp(step, 'args')
+                const args = (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) ? rawArgs : {}
                 const automations = []
                 const subchains = []
                 for (const key of Object.keys(args).sort()) {
@@ -562,41 +574,46 @@ function summarizeSteps(steps, getEffect, active = new Set()) {
                     // a change to its binding needs a recompile, as a scalar's does.
                     if (isAutomationValue(val) || hasOwnAutomation(val)) {
                         automations.push([key, normalizeAutomation(val)])
-                    } else if (val && typeof val === 'object' && Object.hasOwn(val, 'type') && val.type === 'subchain' && Object.hasOwn(val, 'steps') && Array.isArray(val.steps)) {
+                    } else if (val && typeof val === 'object' && !Array.isArray(val) && Object.hasOwn(val, 'type') && val.type === 'subchain' && Object.hasOwn(val, 'steps') && Array.isArray(val.steps)) {
                         subchains.push([key, summarizeSteps(val.steps, getEffect, active)])
                     }
                 }
+                const stepOp = ownProp(step, 'op')
+                const stepBuiltin = ownProp(step, 'builtin') === true
                 const defines = []
-                if (typeof getEffect === 'function' && !step.builtin && !(typeof step.op === 'string' && step.op.startsWith('_'))) {
-                    const namespace = step.namespace?.resolved ?? step.namespace?.name ?? step.namespace?.namespace ?? null
-                    const effectDef = getEffect(step.op, namespace)
-                    if (effectDef?.globals) {
-                        for (const name of Object.keys(effectDef.globals).sort()) {
-                            const spec = effectDef.globals[name]
-                            if (!spec?.define) continue
+                if (typeof getEffect === 'function' && !stepBuiltin && !(typeof stepOp === 'string' && stepOp.startsWith('_'))) {
+                    const stepNs = ownProp(step, 'namespace')
+                    const namespace = ownProp(stepNs, 'resolved') ?? ownProp(stepNs, 'name') ?? ownProp(stepNs, 'namespace') ?? null
+                    const effectDef = getEffect(stepOp, namespace)
+                    const effectGlobals = ownProp(effectDef, 'globals')
+                    if (effectGlobals && typeof effectGlobals === 'object' && !Array.isArray(effectGlobals)) {
+                        for (const name of Object.keys(effectGlobals).sort()) {
+                            const spec = effectGlobals[name]
+                            if (!ownProp(spec, 'define')) continue
                             const raw = Object.prototype.hasOwnProperty.call(args, name) && args[name] !== undefined
                                 ? args[name]
-                                : spec.default
+                                : ownProp(spec, 'default')
                             defines.push([name, normalizeAutomation(raw)])
                         }
                     }
                 }
                 const entry = {
-                    op: step.op,
-                    builtin: step.builtin === true,
-                    id: args._id ?? null,
-                    skip: args._skip === true,
+                    op: stepOp,
+                    builtin: stepBuiltin,
+                    id: ownProp(args, '_id') ?? null,
+                    skip: ownProp(args, '_skip') === true,
                     defines,
                     automations,
                     subchains,
                 }
-                if (step.builtin) {
-                    entry.tex = args.tex ?? null
-                    entry.tex3d = args.tex3d ?? null
-                    entry.geo = args.geo ?? null
+                if (stepBuiltin) {
+                    entry.tex = ownProp(args, 'tex') ?? null
+                    entry.tex3d = ownProp(args, 'tex3d') ?? null
+                    entry.geo = ownProp(args, 'geo') ?? null
                 }
-                if (step.op === '_scene.scene' && args._ast !== undefined) {
-                    entry.scene = normalizeAstValue(args._ast)
+                const sceneAst = ownProp(args, '_ast')
+                if (stepOp === '_scene.scene' && sceneAst !== undefined) {
+                    entry.scene = normalizeAstValue(sceneAst)
                 }
                 out.push(entry)
             } finally {
@@ -617,23 +634,26 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
         for (let planIdx = 0; planIdx < plans.length; planIdx++) {
             if (!Object.hasOwn(plans, planIdx)) continue
             const plan = plans[planIdx]
-            if (!plan || typeof plan !== 'object' || active.has(plan)) continue
+            if (!plan || typeof plan !== 'object' || Array.isArray(plan) || active.has(plan)) continue
             active.add(plan)
             try {
-                if (plan.type === 'Branch') {
+                if (ownProp(plan, 'type') === 'Branch') {
                     const reachable = []
                     const elifArms = []
-                    if (Array.isArray(plan.elif)) {
-                        for (let i = 0; i < plan.elif.length; i++) {
-                            if (!Object.hasOwn(plan.elif, i)) continue
-                            const branch = plan.elif[i]
-                            if (branch && typeof branch === 'object') elifArms.push([branch.cond, branch.then])
+                    const planElif = ownProp(plan, 'elif')
+                    if (Array.isArray(planElif)) {
+                        for (let i = 0; i < planElif.length; i++) {
+                            if (!Object.hasOwn(planElif, i)) continue
+                            const branch = planElif[i]
+                            if (branch && typeof branch === 'object' && !Array.isArray(branch)) {
+                                elifArms.push([ownProp(branch, 'cond'), ownProp(branch, 'then')])
+                            }
                         }
                     }
                     const arms = [
-                        [plan.cond, plan.then],
+                        [ownProp(plan, 'cond'), ownProp(plan, 'then')],
                         ...elifArms,
-                        [true, plan.else],
+                        [true, ownProp(plan, 'else')],
                     ]
                     for (const [cond, body] of arms) {
                         if (cond === false) continue
@@ -643,11 +663,12 @@ function summarizeActivePlans(plans, getEffect, active = new Set()) {
                     out.push({ type: 'Branch', active: reachable })
                     continue
                 }
-                if (Array.isArray(plan.chain)) {
+                const planChain = ownProp(plan, 'chain')
+                if (Array.isArray(planChain)) {
                     out.push({
-                        write: plan.write ?? null,
-                        write3d: plan.write3d ?? null,
-                        chain: summarizeSteps(plan.chain, getEffect, active),
+                        write: ownProp(plan, 'write') ?? null,
+                        write3d: ownProp(plan, 'write3d') ?? null,
+                        chain: summarizeSteps(planChain, getEffect, active),
                     })
                 }
             } finally {
@@ -711,14 +732,16 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
 export function compiledRecompileKey(compiled, options = {}) {
     if (!compiled || typeof compiled !== 'object' || Array.isArray(compiled)) return null
     const getEffect = ownProp(options, 'getEffect')
+    const cameraStatement = ownProp(compiled, 'cameraStatement')
+    const cameraCall = ownProp(cameraStatement, 'call')
     return JSON.stringify(sanitizeForKey({
-        decisions: compiled.compileDecisions ?? [],
-        render: compiled.render ?? null,
-        gamut: compiled.gamut ?? null,
-        shaders: compiled.shaders ?? null,
-        cameraStatement: compiled.cameraStatement?.call
-            ? normalizeAstValue(compiled.cameraStatement.call)
-            : (compiled.cameraStatement ? normalizeAstValue(compiled.cameraStatement) : null),
-        plans: summarizeActivePlans(compiled.plans, getEffect),
+        decisions: ownProp(compiled, 'compileDecisions') ?? [],
+        render: ownProp(compiled, 'render') ?? null,
+        gamut: ownProp(compiled, 'gamut') ?? null,
+        shaders: ownProp(compiled, 'shaders') ?? null,
+        cameraStatement: cameraCall
+            ? normalizeAstValue(cameraCall)
+            : (cameraStatement ? normalizeAstValue(cameraStatement) : null),
+        plans: summarizeActivePlans(ownProp(compiled, 'plans'), getEffect),
     }))
 }
