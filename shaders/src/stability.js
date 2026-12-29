@@ -204,6 +204,7 @@ export const SURFACE = Object.freeze({
         'scene/fog.js': 'scene.fog',
         'scene/gi.js': 'scene.gi',
         'scene/hierarchy.js': 'scene.hierarchy2',
+        'scene/instance-sample.js': 'scene.scatter',
         'scene/light.js': 'scene',
         'scene/mesh-node.js': 'scene',
         'rendering/deform-shaders.js': 'scene.deform',
@@ -219,6 +220,8 @@ export const SURFACE = Object.freeze({
         'scene/signal-shaders.js': 'scene.signals',
         'scene/signal-specs.js': 'scene.signals',
         'scene/node.js': 'scene',
+        'scene/path-frame.js': 'scene',
+        'scene/trail.js': 'scene.nonSolid',
         'scene/tree.js': 'scene',
         'scene/volume-node.js': 'scene.volume'
     }),
