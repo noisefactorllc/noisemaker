@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Geometry } from '../src/geometry/geometry.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { mat4 } from '../src/scene/math.js'
 
@@ -124,6 +125,51 @@ test('MeshRenderer.getGeometry rejects incomplete or Symbol loaded-mesh generati
     toPackedTextures: stubPack
   })
   assert.ok(valid && valid.vertexCount === 3)
+})
+
+function loadedTriangle(generation) {
+  const triangle = new Geometry({ positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] })
+  return { meshId: 'mesh7', generation, vertexCount: 3, toPackedTextures: triangle.toPackedTextures.bind(triangle) }
+}
+
+test('loaded triangles must be complete before packing or caching bounds and wireframe edges', () => {
+  const renderer = new MeshRenderer({ uploadMeshData() { assert.fail('unexpected upload') } })
+  const mesh = loadedTriangle(1)
+  const partial = { ...mesh, vertexCount: 4, toPackedTextures() { assert.fail('unexpected pack') } }
+  assert.throws(() => renderer.getBounds('loaded', partial), /complete triangles/)
+  for (const style of [{}, { wireframe: 0.1 }]) {
+    const short = { ...mesh, ...style, vertexCount: 6 }
+    assert.throws(() => renderer.getBounds('loaded', short), /Incomplete mesh packing/)
+    assert.ok(renderer.getBounds('loaded', { ...mesh, ...style }))
+  }
+})
+
+test('a failed scene upload leaves the previous loaded generation usable and the replacement retryable', () => {
+  const uploads = []
+  const destroyed = []
+  let result = { success: true, vertexCount: 3 }
+  const renderer = new MeshRenderer({
+    uploadMeshData(id) { uploads.push(id); return result },
+    destroyTexture(id) { destroyed.push(id) }
+  })
+  const original = loadedTriangle(1)
+  const replacement = loadedTriangle(2)
+  const draw = mesh => renderer.getGeometry('loaded', mesh)
+  const before = draw(original)
+  result = { success: false, error: 'refused' }
+  assert.throws(() => draw(replacement), /refused/)
+  result = { success: true, vertexCount: 2 }
+  assert.throws(() => draw(replacement), /Incomplete mesh upload/)
+  const textures = id => ['positions', 'normals', 'uvs'].map(name => `global_${id}_${name}`)
+  assert.deepEqual(destroyed, uploads.slice(1).flatMap(textures))
+  assert.equal(draw(original), before)
+  result = { success: true, vertexCount: 3 }
+  const after = draw(replacement)
+  assert.notEqual(after, before)
+  assert.equal(draw(replacement), after)
+  assert.equal(uploads.length, 4)
+  renderer.dispose()
+  assert.deepEqual(destroyed.sort(), uploads.flatMap(textures).sort())
 })
 
 test('MeshRenderer.buildMeshPasses validates dimensions, clipPlane, cullMode, node matrix getter, NaN materialId, and ortho tile bounds', () => {

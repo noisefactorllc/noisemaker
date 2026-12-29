@@ -31,6 +31,7 @@ import { listSteps } from '../lang/transform.js'
 import { createRuntime, compileGraph, compileGraphFor, swapGraph } from '../runtime/compiler.js'
 import { assertCubemapSupported, graphPrograms, isRuntimeIntegerFunction } from '../runtime/pipeline.js'
 import { createPointView } from './point-view.js'
+import { packLoadedMesh } from '../geometry/geometry.js'
 import { createGaussianEditor, createGaussianView, gaussianEdit } from './gaussian-editor.js'
 import { WebGPUBackend } from '../runtime/backends/webgpu.js'
 import { resolveSoftwareRendering } from './software-rendering.js'
@@ -5202,9 +5203,7 @@ export class CanvasRenderer {
         const texHeight = 256
         const count = geometry.indices.length
         if (typeof meshId !== 'string' || !/^mesh[0-7]$/.test(meshId)) throw new RangeError('Expected a mesh slot (mesh0..mesh7)')
-        if (!count || count % 3) throw new RangeError('Mesh must contain complete triangles')
-        if (count > texWidth * texHeight) throw new RangeError('Mesh exceeds the loaded mesh slot capacity')
-        const packed = geometry.toPackedTextures(texWidth, texHeight)
+        const packed = packLoadedMesh(geometry, count, texWidth, texHeight)
         const result = this._pipeline.backend.uploadMeshData(
             meshId, packed.positionData, packed.normalData, packed.uvData,
             texWidth, texHeight, packed.vertexCount

@@ -26,6 +26,15 @@ export function meshTextureSize(vertexCount) {
   return { texWidth, texHeight }
 }
 
+// A loaded generation must be drawn in full, including when rebuilding its wireframe.
+export function packLoadedMesh(geometry, count, width, height) {
+  if (!count || count % 3) throw new RangeError('Mesh must contain complete triangles')
+  if (count > width * height) throw new RangeError('Mesh exceeds the loaded mesh slot capacity')
+  const packed = geometry.toPackedTextures(width, height)
+  if (packed.vertexCount !== count) throw new Error('Incomplete mesh packing')
+  return packed
+}
+
 function isNumericArray(value) {
   return Array.isArray(value) || (
     ArrayBuffer.isView(value) &&

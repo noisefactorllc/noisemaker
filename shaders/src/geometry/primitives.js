@@ -1,4 +1,4 @@
-import { Geometry, meshTextureSize } from './geometry.js'
+import { Geometry, meshTextureSize, packLoadedMesh } from './geometry.js'
 import {
   buildBillboardQuad, buildLineStripGeometry, buildRibbonGeometry, buildWireframeEdgesGeometry
 } from './non-solid.js'
@@ -24,7 +24,7 @@ function trianglePositions(geo) {
   if (typeof geo.deindex === 'function') return geo.deindex().positions
   // Loaded slots expose an immutable generation through their packer.
   const { texWidth, texHeight } = meshTextureSize(geo.vertexCount)
-  const { positionData } = geo.toPackedTextures(texWidth, texHeight)
+  const { positionData } = packLoadedMesh(geo, geo.vertexCount, texWidth, texHeight)
   const positions = new Float32Array(geo.vertexCount * 3)
   for (let i = 0; i < geo.vertexCount; i++) {
     for (let k = 0; k < 3; k++) positions[i * 3 + k] = positionData[i * 4 + k]

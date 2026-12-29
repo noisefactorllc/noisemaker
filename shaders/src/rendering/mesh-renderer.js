@@ -1,6 +1,6 @@
 // shaders/src/rendering/mesh-renderer.js
 import { createMeshGeometry, isTwoSidedMesh } from '../geometry/primitives.js'
-import { meshTextureSize } from '../geometry/geometry.js'
+import { meshTextureSize, packLoadedMesh } from '../geometry/geometry.js'
 import { mat4 } from '../scene/math.js'
 import {
   DEFAULT_COLOR,
@@ -279,6 +279,20 @@ function vertexBounds({ positionData, vertexCount }) {
     : { middle: [0, 0, 0], half: [0, 0, 0] }
 }
 
+function destroySafe(backend, id) {
+  try {
+    backend.destroyTexture(id)
+  } catch {
+    // Keep releasing the other textures even after a partial upload.
+  }
+}
+
+function destroyMeshTextures(backend, meshId) {
+  destroySafe(backend, `global_${meshId}_positions`)
+  destroySafe(backend, `global_${meshId}_normals`)
+  destroySafe(backend, `global_${meshId}_uvs`)
+}
+
 function modelFor(node, state, view) {
   const world = node.getWorldMatrix()
   return node.meshType === 'billboard'
@@ -324,21 +338,12 @@ export class MeshRenderer {
    */
   dispose() {
     if (this.backend) {
-      const destroySafe = (id) => {
-        try {
-          this.backend.destroyTexture(id)
-        } catch {
-          // Best-effort cleanup during disposal.
-        }
-      }
       for (const handle of this._geometryCache.values()) {
-        destroySafe(`global_${handle.meshId}_positions`)
-        destroySafe(`global_${handle.meshId}_normals`)
-        destroySafe(`global_${handle.meshId}_uvs`)
+        destroyMeshTextures(this.backend, handle.meshId)
       }
-      if (this._forwardStream?._instanceTextureUploaded) destroySafe(this._forwardStream._instanceTextureId)
+      if (this._forwardStream?._instanceTextureUploaded) destroySafe(this.backend, this._forwardStream._instanceTextureId)
       if (this._instanceTextureUploaded) {
-        destroySafe(this._instanceTextureId)
+        destroySafe(this.backend, this._instanceTextureId)
       }
     }
     this._geometryCache.clear()
@@ -564,7 +569,10 @@ export class MeshRenderer {
   _packGeometry(prepared) {
     let ready = this._packed.get(prepared.key)
     if (!ready) {
-      const packed = prepared.geo.toPackedTextures(prepared.handle.texWidth, prepared.handle.texHeight)
+      const { texWidth, texHeight, vertexCount } = prepared.handle
+      const packed = prepared.meshType === 'loaded'
+        ? packLoadedMesh(prepared.geo, vertexCount, texWidth, texHeight)
+        : prepared.geo.toPackedTextures(texWidth, texHeight)
       ready = { packed, bounds: vertexBounds(packed) }
       this._packed.set(prepared.key, ready)
     }
@@ -594,8 +602,13 @@ export class MeshRenderer {
     if (this.backend) {
       // Half precision loses different amounts of longitude on opposite
       // sides of the icosphere seam when a wrapped U crosses 1.
-      this.backend.uploadMeshData(meshId, packed.positionData, packed.normalData, packed.uvData,
+      const result = this.backend.uploadMeshData(meshId, packed.positionData, packed.normalData, packed.uvData,
         texWidth, texHeight, vertexCount, prepared.meshType === 'icosphere')
+      if (prepared.meshType === 'loaded' && (result?.success === false ||
+          (result?.vertexCount !== undefined && result.vertexCount !== vertexCount))) {
+        destroyMeshTextures(this.backend, meshId)
+        throw new Error(result.error || 'Incomplete mesh upload')
+      }
     }
     const handle = { meshId, texWidth, texHeight, vertexCount, bounds }
     this._geometryCache.set(prepared.key, handle)
