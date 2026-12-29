@@ -91,7 +91,8 @@ function resolveValue(
     const out = []
     seen.set(v, out)
     for (let i = 0; i < v.length; i++) {
-      out.push(resolveValue(v[i], settings, seen, fnSeen, 0, containerDepth + 1))
+      const item = Object.hasOwn(v, i) ? v[i] : undefined
+      out.push(resolveValue(item, settings, seen, fnSeen, 0, containerDepth + 1))
     }
     return out
   }
@@ -160,13 +161,17 @@ function valueToArray(value) {
 
 function cloneStageParams(params = {}) {
   const out = {}
-  if (!params || typeof params !== 'object') {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
     return out
   }
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue
     if (Array.isArray(value)) {
-      defineOwnProp(out, key, value.slice())
+      const copy = new Array(value.length)
+      for (let i = 0; i < value.length; i++) {
+        copy[i] = Object.hasOwn(value, i) ? value[i] : undefined
+      }
+      defineOwnProp(out, key, copy)
     } else if (ArrayBuffer.isView(value)) {
       defineOwnProp(out, key, Array.from(value))
     } else {
@@ -178,10 +183,13 @@ function cloneStageParams(params = {}) {
 
 function gatherStageSnapshots(preset) {
   const stages = []
-  if (!preset) return stages
+  if (!preset || typeof preset !== 'object' || Array.isArray(preset)) return stages
 
-  const generatorParams = cloneStageParams(preset.generator || {})
-  const generatorName = generatorParams.generator || 'multires'
+  const rawGenerator = Object.hasOwn(preset, 'generator') ? preset.generator : undefined
+  const generatorParams = cloneStageParams(rawGenerator || {})
+  const generatorName = Object.hasOwn(generatorParams, 'generator') && generatorParams.generator
+    ? generatorParams.generator
+    : 'multires'
   stages.push({
     signature: `generator:${formatComposerValue(generatorName)}`,
     params: generatorParams,
@@ -194,8 +202,10 @@ function gatherStageSnapshots(preset) {
   ]
 
   for (const [key, category] of buckets) {
-    const effects = Array.isArray(preset[key]) ? preset[key] : []
-    for (const effect of effects) {
+    const effects = Object.hasOwn(preset, key) && Array.isArray(preset[key]) ? preset[key] : []
+    for (let i = 0; i < effects.length; i++) {
+      if (!Object.hasOwn(effects, i)) continue
+      const effect = effects[i]
       let name = 'anonymous'
       let params = {}
       if (typeof effect === 'function' && effect.__effectName) {
@@ -219,17 +229,18 @@ function normalizeUniformComponents(primary, secondary, fallback, components, bo
   const primaryArr = valueToArray(primary)
   const secondaryArr = valueToArray(secondary)
   const fallbackArr = valueToArray(fallback)
+  const elemAt = (arr, index) => (Object.hasOwn(arr, index) ? arr[index] : undefined)
   const count = Number.isInteger(components) && components > 0 ? components : 0
   const result = new Array(count)
   for (let i = 0; i < result.length; i += 1) {
-    let value = primaryArr[i]
-    if (value === undefined) value = secondaryArr[i]
+    let value = elemAt(primaryArr, i)
+    if (value === undefined) value = elemAt(secondaryArr, i)
     if (value === undefined && secondaryArr.length) {
-      value = secondaryArr[Math.min(i, secondaryArr.length - 1)]
+      value = elemAt(secondaryArr, Math.min(i, secondaryArr.length - 1))
     }
-    if (value === undefined) value = fallbackArr[i]
+    if (value === undefined) value = elemAt(fallbackArr, i)
     if (value === undefined && fallbackArr.length) {
-      value = fallbackArr[Math.min(i, fallbackArr.length - 1)]
+      value = elemAt(fallbackArr, Math.min(i, fallbackArr.length - 1))
     }
     if (bool) {
       result[i] = value ? 1 : 0
@@ -253,17 +264,21 @@ function writeUniformLayout(view, layout, params, defaults) {
     return
   }
   const maxViewSlots = Math.floor(view.byteLength / 4)
-  for (const field of layout.fields) {
-    if (!field || typeof field !== 'object' || typeof field.name !== 'string') {
+  for (let f = 0; f < layout.fields.length; f += 1) {
+    if (!Object.hasOwn(layout.fields, f)) {
+      continue
+    }
+    const field = layout.fields[f]
+    if (!field || typeof field !== 'object' || Array.isArray(field) || typeof field.name !== 'string') {
       continue
     }
     if (typeof field.size !== 'number' || !Number.isFinite(field.size) || field.size < 0) {
       continue
     }
-    const paramVal = params && typeof params === 'object' && Object.hasOwn(params, field.name)
+    const paramVal = params && typeof params === 'object' && !Array.isArray(params) && Object.hasOwn(params, field.name)
       ? params[field.name]
       : undefined
-    const defaultVal = defaults && typeof defaults === 'object' && Object.hasOwn(defaults, field.name)
+    const defaultVal = defaults && typeof defaults === 'object' && !Array.isArray(defaults) && Object.hasOwn(defaults, field.name)
       ? defaults[field.name]
       : undefined
     const values = normalizeUniformComponents(
@@ -309,7 +324,15 @@ function writeProgramUniforms(program, stageSnapshots, frameIndex = 0) {
     return
   }
   const stageMap = new Map()
-  if (stageSnapshots && typeof stageSnapshots !== 'string' && typeof stageSnapshots[Symbol.iterator] === 'function') {
+  if (Array.isArray(stageSnapshots)) {
+    for (let i = 0; i < stageSnapshots.length; i += 1) {
+      if (!Object.hasOwn(stageSnapshots, i)) continue
+      const stage = stageSnapshots[i]
+      if (stage && stage.signature) {
+        stageMap.set(stage.signature, stage)
+      }
+    }
+  } else if (stageSnapshots && typeof stageSnapshots !== 'string' && typeof stageSnapshots[Symbol.iterator] === 'function') {
     for (const stage of stageSnapshots) {
       if (stage && stage.signature) {
         stageMap.set(stage.signature, stage)
@@ -344,7 +367,11 @@ function writeProgramUniforms(program, stageSnapshots, frameIndex = 0) {
     descriptor._lastResolvedParams = resolvedParams
     if (
       descriptor.shaderId === 'MULTIRES_WGSL' &&
-      Array.isArray(resolvedParams?.options0)
+      resolvedParams &&
+      typeof resolvedParams === 'object' &&
+      Object.hasOwn(resolvedParams, 'options0') &&
+      Array.isArray(resolvedParams.options0) &&
+      Object.hasOwn(resolvedParams.options0, 2)
     ) {
       const channelCount = resolvedParams.options0[2]
       if (
@@ -375,8 +402,8 @@ export class Preset {
   }
 
   constructor(presetName, presets, settings = {}, seed, opts = {}) {
-    const safeOpts = opts && typeof opts === 'object' ? opts : {}
-    this.debug = Boolean(safeOpts.debug)
+    const safeOpts = opts && typeof opts === 'object' && !Array.isArray(opts) ? opts : {}
+    this.debug = Boolean(Object.hasOwn(safeOpts, 'debug') ? safeOpts.debug : false)
     debugLog(this.debug, 'Constructing preset', presetName)
     this.name = presetName
     if (!presets || typeof presets !== 'object' || Array.isArray(presets)) {
@@ -704,8 +731,12 @@ export async function render(presetOrName, seed = 0, opts = {}) {
   if (Number.isFinite(seed) && seed !== 0) {
     setValueSeed(seed)
   }
+  if (opts !== undefined && opts !== null && (typeof opts !== 'object' || Array.isArray(opts))) {
+    throw new TypeError('render options must be an object')
+  }
   const safeOpts = opts && typeof opts === 'object' ? opts : {}
-  const { presets = {}, settings } = safeOpts
+  const presets = Object.hasOwn(safeOpts, 'presets') && safeOpts.presets !== undefined ? safeOpts.presets : {}
+  const settings = Object.hasOwn(safeOpts, 'settings') ? safeOpts.settings : undefined
   const preset =
     presetOrName instanceof Preset
       ? presetOrName
@@ -726,8 +757,9 @@ function _flattenLayerEntries(value, seen = new Set(), depth = 0) {
     seen.add(value)
     try {
       const out = []
-      for (const item of value) {
-        out.push(..._flattenLayerEntries(item, seen, depth + 1))
+      for (let i = 0; i < value.length; i++) {
+        if (!Object.hasOwn(value, i)) continue
+        out.push(..._flattenLayerEntries(value[i], seen, depth + 1))
       }
       return out
     } finally {
@@ -744,8 +776,9 @@ function _flattenLayerEntries(value, seen = new Set(), depth = 0) {
 function _resolvePresetLayers(presetName, presets, cache) {
   if (cache.has(presetName)) return cache.get(presetName)
   const prototype = (typeof presetName === 'string' && Object.hasOwn(presets, presetName) ? presets[presetName] : null) || {}
+  const rawLayers = Object.hasOwn(prototype, 'layers') ? prototype.layers : undefined
   const resolved = _flattenLayerEntries(
-    resolveValue(prototype.layers ?? [], Object.create(null)),
+    resolveValue(rawLayers ?? [], Object.create(null)),
   )
   cache.set(presetName, resolved)
   return resolved
@@ -771,7 +804,7 @@ function _flattenAncestors(presetName, presets, unique, ancestors, layerCache, s
       throw new Error(`"${formatComposerValue(ancestorName)}" was not found among the available presets.`)
     }
     if (unique[ancestorName]) continue
-    if (presets[ancestorName].unique) unique[ancestorName] = true
+    if (Object.hasOwn(presets[ancestorName], 'unique') && presets[ancestorName].unique) unique[ancestorName] = true
     _flattenAncestors(ancestorName, presets, unique, ancestors, layerCache, stack, debug)
   }
   stack.pop()
@@ -783,7 +816,8 @@ function _flattenAncestorMetadata(preset, settings, key, defaultVal, presets, de
   debugLog(debug, '_flattenAncestorMetadata', key)
   const flattened = Array.isArray(defaultVal) ? [] : {}
   for (const ancestorName of preset.flattened_layers) {
-    const prototype = presets[ancestorName][key]
+    const ancestorProto = presets[ancestorName]
+    const prototype = Object.hasOwn(ancestorProto, key) ? ancestorProto[key] : undefined
     let ancestor
     if (prototype) {
       if (typeof prototype !== 'function') {
@@ -808,7 +842,9 @@ function _flattenAncestorMetadata(preset, settings, key, defaultVal, presets, de
           `${ancestorName}: Key "${key}" should be an array, not ${typeof ancestor}.`
         )
       }
-      flattened.push(...ancestor)
+      for (let i = 0; i < ancestor.length; i++) {
+        if (Object.hasOwn(ancestor, i)) flattened.push(ancestor[i])
+      }
     } else {
       if (!ancestor || typeof ancestor !== 'object' || Array.isArray(ancestor)) {
         const received = ancestor === null ? 'null' : Array.isArray(ancestor) ? 'array' : typeof ancestor

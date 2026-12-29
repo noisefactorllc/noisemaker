@@ -53,7 +53,7 @@ function isPlainObject(value) {
 
 function getParamNames(fn) {
   if (typeof fn !== "function") return []
-  const src = fn.toString()
+  const src = Function.prototype.toString.call(fn)
   let i = 0
   const len = src.length
 
