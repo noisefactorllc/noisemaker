@@ -36,6 +36,22 @@ function withArrayPrototypePollution(index, value, fn) {
     }
 }
 
+test('WebGPU diagnostics read each source position once and reject invalid indices', () => {
+    let reads = 0
+    const [first, second, third] = parseWebGPUCompilationMessages([
+        { get lineNum() { return ++reads === 1 ? 5 : NaN }, linePos: -1 },
+        { lineNum: 1.5, linePos: Number.MAX_SAFE_INTEGER + 1 },
+        { lineNum: 0, linePos: 0 },
+    ])
+    assert.equal(reads, 1)
+    assert.equal(first.line, 5)
+    assert.equal(first.column, undefined)
+    assert.equal(second.line, undefined)
+    assert.equal(second.column, undefined)
+    assert.equal(third.line, 0)
+    assert.equal(third.column, 0)
+})
+
 test('backend diagnostics reattach JSDoc blocks and enforce own/non-array/sparse guards', () => {
     const source = fs.readFileSync(
         path.join(REPO_ROOT, 'shaders/src/runtime/backends/diagnostics.js'),

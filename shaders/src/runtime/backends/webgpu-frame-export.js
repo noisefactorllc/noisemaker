@@ -302,7 +302,9 @@ export class WebGPUFrameExportAdapter {
         }
 
         const source = this.backend.textures.get(textureId)
-        if (!source?.handle || !source?.view) {
+        const handle = source && ownProp(source, 'handle')
+        const view = handle && ownProp(source, 'view')
+        if (!handle || !view) {
             throw new Error(`WebGPU frame export texture ${formatValue(textureId)} not found`)
         }
         if (source.cube || source.is3D) {
@@ -314,12 +316,11 @@ export class WebGPUFrameExportAdapter {
                 `does not match configured extent ${slot.width}x${slot.height}`
             )
         }
-        if ((typeof source.handle !== 'object' || source.handle === null) &&
-            typeof source.handle !== 'function') {
+        if (typeof handle !== 'object' && typeof handle !== 'function') {
             throw new TypeError('WebGPU frame export source texture identity must be an object')
         }
 
-        const bindGroup = this._getBindGroup(source)
+        const bindGroup = this._getBindGroup(handle, view)
         const encoder = this.device.createCommandEncoder()
         const renderPass = encoder.beginRenderPass({
             colorAttachments: [{
@@ -408,6 +409,9 @@ export class WebGPUFrameExportAdapter {
 
         try {
             const mappedRange = slot.buffer.getMappedRange()
+            if (mappedRange.byteLength !== slot.bufferSize) {
+                throw new RangeError('WebGPU frame export mapped size does not match the staging buffer')
+            }
             if (slot.bytesPerRow === slot.rowStride) {
                 slot.data.set(new Uint8Array(mappedRange))
             } else {
@@ -587,14 +591,14 @@ export class WebGPUFrameExportAdapter {
         shared.displayP3[alphaMode] = { clamped: pipeline(true), unclamped: pipeline(false) }
     }
 
-    _getBindGroup(source) {
-        let bindGroup = this._bindGroups.get(source.handle)
+    _getBindGroup(handle, view) {
+        let bindGroup = this._bindGroups.get(handle)
         if (!bindGroup) {
             bindGroup = this.device.createBindGroup({
                 layout: this._shared.bindGroupLayout,
-                entries: [{ binding: 0, resource: source.view }]
+                entries: [{ binding: 0, resource: view }]
             })
-            this._bindGroups.set(source.handle, bindGroup)
+            this._bindGroups.set(handle, bindGroup)
         }
         return bindGroup
     }

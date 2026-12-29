@@ -611,6 +611,13 @@ test('missing or mismatched source textures fail before command encoding and rem
 
     assert.throws(() => adapter.begin(slot, 'missing', 1), /not found/i)
     assert.throws(() => adapter.begin(slot, 'wrong-size', 2), /extent/i)
+    const source = backend.textures.get('source')
+    for (const key of ['handle', 'view']) {
+        const inherited = Object.assign(Object.create({ [key]: source[key] }), source)
+        delete inherited[key]
+        backend.textures.set('inherited', inherited)
+        assert.throws(() => adapter.begin(slot, 'inherited'), /not found/i)
+    }
     assert.equal(callsNamed(device, 'createCommandEncoder').length, 0)
     assert.doesNotThrow(() => adapter.begin(slot, 'source', 3))
 })
@@ -632,6 +639,19 @@ test('encoder, pass, copy, submit, and map initiation failures leave the slot re
         assert.throws(() => adapter.begin(slot, 'source', 1), new RegExp(`${method} failed`))
         assert.equal(slot.state, 'idle')
         assert.doesNotThrow(() => adapter.begin(slot, 'source', 2))
+    }
+})
+
+test('truncated WebGPU maps fail without publishing stale aligned or padded pixels', async () => {
+    for (const descriptor of [DESCRIPTOR, { ...DESCRIPTOR, width: 64 }]) {
+        const { adapter } = makeHarness(descriptor)
+        const slot = adapter.createSlot(0, descriptor)
+        adapter.begin(slot, 'source', 1)
+        await fulfillLastMap(slot)
+        slot.buffer.bytes = new Uint8Array(0)
+        assert.throws(() => adapter.read(slot), RangeError)
+        assert.equal(slot.buffer.unmapCount, 1)
+        assert.equal(slot.state, 'idle')
     }
 })
 

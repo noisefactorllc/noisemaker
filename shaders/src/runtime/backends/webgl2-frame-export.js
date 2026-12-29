@@ -294,7 +294,8 @@ export class WebGL2FrameExportAdapter {
         if (slot.fence) throw new Error('WebGL2 frame export slot is already pending')
 
         const source = this.backend.textures.get(textureId)
-        if (!source?.handle) {
+        const handle = source && ownProp(source, 'handle')
+        if (!handle) {
             throw new Error(`WebGL2 frame export texture ${formatValue(textureId)} not found`)
         }
         if (source.cube || source.is3D) {
@@ -323,7 +324,7 @@ export class WebGL2FrameExportAdapter {
             gl.disable(gl.CULL_FACE)
             gl.useProgram(program.handle)
             gl.activeTexture(gl.TEXTURE0)
-            gl.bindTexture(gl.TEXTURE_2D, source.handle)
+            gl.bindTexture(gl.TEXTURE_2D, handle)
             gl.uniform1i(program.textureLocation, 0)
             gl.uniform1i(program.alphaModeLocation, slot.alphaMode)
             if (slot.half) gl.uniform1i(program.displayP3Location, displayP3 ? 1 : 0)

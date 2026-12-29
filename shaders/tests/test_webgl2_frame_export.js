@@ -430,6 +430,10 @@ test('begin rejects source extent mismatch before GPU work and keeps the slot re
     gl.calls.length = 0
 
     assert.throws(() => adapter.begin(slot, 'wrong-width', 1), /extent|dimension|size/i)
+    const source = backend.textures.get('source')
+    const inherited = Object.create({ handle: source.handle })
+    backend.textures.set('inherited', Object.assign(inherited, { width: source.width, height: source.height }))
+    assert.throws(() => adapter.begin(slot, 'inherited'), /not found/i)
     for (const name of ['drawArrays', 'readPixels', 'fenceSync', 'flush']) {
         assert.equal(callsNamed(gl, name).length, 0)
     }

@@ -184,10 +184,12 @@ export function parseWebGPUCompilationMessages(entries) {
         if (!Object.hasOwn(entries, i)) continue
         const entry = entries[i]
         if (!isRecord(entry)) continue
+        const line = entry.lineNum
+        const column = entry.linePos
         messages.push({
             severity: entry.type,
-            line: typeof entry.lineNum === 'number' && Number.isFinite(entry.lineNum) ? entry.lineNum : undefined,
-            column: typeof entry.linePos === 'number' && Number.isFinite(entry.linePos) ? entry.linePos : undefined,
+            line: Number.isSafeInteger(line) && line >= 0 ? line : undefined,
+            column: Number.isSafeInteger(column) && column >= 0 ? column : undefined,
             message: entry.message
         })
     }
