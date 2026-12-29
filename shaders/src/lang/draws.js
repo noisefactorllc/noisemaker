@@ -267,5 +267,6 @@ export function joinKey(...segments) {
     return segments
         .filter(segment => segment !== undefined && segment !== null && segment !== '')
         .map(formatValue)
+        .filter(segment => segment !== '')
         .join('/')
 }

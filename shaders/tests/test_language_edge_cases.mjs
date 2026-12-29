@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import enums, { createIsolatedEnumStore, mergeIntoEnums, withEnumsStore } from '../src/lang/enums.js'
+import { joinKey } from '../src/lang/draws.js'
 import { formatDslError, isDslSyntaxError } from '../src/lang/error-formatter.js'
 import { compile } from '../src/lang/index.js'
 import { lex, scanArrowSource } from '../src/lang/lexer.js'
@@ -344,4 +345,75 @@ render(o0)`)
         assert.ok(text.includes('// subchain end'), `expected trailing subchain comment in:\n${text}`)
         assert.equal(unparse(compile(text)), text)
     }))
+})
+
+test('expression calls, object literals, return, write, and render accept inline comments', () => {
+    const compiled = compile(`search synth
+let p = vec3 /* pre */ (1, 2, 3)
+scene(mesh /* call */ ("box", pos: p)).write /* w */ (o0)
+render /* r */ (o0)`)
+    assert.deepEqual(compiled.diagnostics, [])
+
+    const objAst = parse(lex(`search synth
+scene(mesh("box", data: { a /* c1 */ : 1, b /* c2 */ : 2 })).write3d /* w3 */ (vol0, geo0)
+render(o0)`))
+    const dataObj = objAst.plans[0].chain[0].args[0].kwargs.data
+    assert.equal(dataObj.type, 'Object')
+    assert.equal(dataObj.properties.a.value, 1)
+    assert.equal(dataObj.properties.b.value, 2)
+
+    const retAst = parse(lex(`search synth
+if (1) {
+    return /* val */ 1
+}
+if (1) {
+    return
+    // keep trailing
+}
+scene(mesh("box")).write(o0)
+render(o0)`))
+    assert.equal(retAst.plans[0].then[0].type, 'Return')
+    assert.equal(retAst.plans[0].then[0].value.value, 1)
+    assert.equal(retAst.plans[1].then[0].type, 'Return')
+    assert.equal(retAst.plans[1].then[0].value, undefined)
+    assert.deepEqual(retAst.plans[1].then.trailingComments, ['// keep trailing'])
+})
+
+test('scene assignment and inline namespace diagnostics still trigger through comments, objects, and groups', () => {
+    assert.throws(
+        () => parse(lex('search synth\nnd.noise /* c */ ().write(o0)\nrender(o0)')),
+        (err) => err.diagnostic?.code === 'P007' && /Inline namespace syntax 'nd\.noise\(\)'/.test(err.message)
+    )
+    assert.throws(
+        () => parse(lex('search synth\nscene(mesh("box", data: { a: x = 1 })).write(o0)\nrender(o0)')),
+        (err) => err.diagnostic?.code === 'P001' && /Cannot assign to 'x' inside scene\(\)/.test(err.message)
+    )
+    assert.throws(
+        () => parse(lex('search synth\nscene(mesh("box", pos: x /* c */ = 1)).write(o0)\nrender(o0)')),
+        (err) => err.diagnostic?.code === 'P001' && /Cannot assign to 'x' inside scene\(\)/.test(err.message)
+    )
+    assert.throws(
+        () => parse(lex('search synth\nscene(iterate(i: 2, mesh("box", pos: (i = 1)))).write(o0)\nrender(o0)')),
+        (err) => err.diagnostic?.code === 'P001' && /Cannot assign to 'i'; iterate\(\) binders are immutable/.test(err.message)
+    )
+})
+
+test('parser rejects prototype-inherited tokens and ignores inherited diagnostic locations', () => {
+    assert.throws(
+        () => parse([Object.create({ type: 'EOF', lexeme: '', line: 9, col: 9 })]),
+        (err) => err.diagnostic?.code === 'P001' && /Invalid token at index 0/.test(err.message)
+    )
+    const spoofed = Object.assign(
+        Object.create({ line: 99, col: 88, position: { line: 99, column: 88, start: 0, end: 1 } }),
+        { type: 'RPAREN', lexeme: ')' }
+    )
+    assert.throws(
+        () => parse([spoofed, { type: 'EOF', lexeme: '' }]),
+        (err) => err.diagnostic?.code === 'P001' && err.diagnostic.location === null && err.diagnostic.span === null
+    )
+})
+
+test('draws joinKey omits segments that format to empty strings', () => {
+    assert.equal(joinKey('a', { toString: () => '' }, 'b'), 'a/b')
+    assert.equal(joinKey('', null, undefined, 'x', 0), 'x/0')
 })

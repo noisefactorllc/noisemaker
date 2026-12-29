@@ -122,11 +122,13 @@ export function parse(tokens, options = {}) {
     }
 
     function validPosition(position) {
-        return position
-            && Number.isInteger(position.line) && position.line > 0
-            && Number.isInteger(position.column) && position.column > 0
-            && Number.isInteger(position.start) && position.start >= 0
-            && Number.isInteger(position.end) && position.end >= position.start
+        return Boolean(position)
+            && typeof position === 'object'
+            && !Array.isArray(position)
+            && Object.hasOwn(position, 'line') && Number.isInteger(position.line) && position.line > 0
+            && Object.hasOwn(position, 'column') && Number.isInteger(position.column) && position.column > 0
+            && Object.hasOwn(position, 'start') && Number.isInteger(position.start) && position.start >= 0
+            && Object.hasOwn(position, 'end') && Number.isInteger(position.end) && position.end >= position.start
     }
 
     const parserError = (code, message, token, severityOverride) => {
@@ -134,10 +136,12 @@ export function parse(tokens, options = {}) {
         // Prefer the lexer's non-enumerable source-derived position when the
         // token came from lex(source). Caller-supplied tokens fall back to
         // their own positive-integer line/col with an explicitly null span.
-        const position = token && typeof token === 'object' ? token.position : null
+        const position = ownProp(token, 'position')
         const hasPosition = validPosition(position)
-        const hasLocation = Number.isInteger(token?.line) && token.line > 0
-            && Number.isInteger(token?.col) && token.col > 0
+        const tokLine = ownProp(token, 'line')
+        const tokCol = ownProp(token, 'col')
+        const hasLocation = Number.isInteger(tokLine) && tokLine > 0
+            && Number.isInteger(tokCol) && tokCol > 0
         Object.defineProperty(error, 'diagnostic', {
             value: {
                 code,
@@ -146,7 +150,7 @@ export function parse(tokens, options = {}) {
                 message: error.message,
                 location: hasPosition
                     ? { line: position.line, column: position.column }
-                    : (hasLocation ? { line: token.line, column: token.col } : null),
+                    : (hasLocation ? { line: tokLine, column: tokCol } : null),
                 span: hasPosition
                     ? { start: position.start, end: position.end }
                     : null
@@ -164,15 +168,22 @@ export function parse(tokens, options = {}) {
         }
         const tok = tokens[i]
         const isTokObj = tok && typeof tok === 'object' && !Array.isArray(tok)
+        const tokType = isTokObj && Object.hasOwn(tok, 'type') ? tok.type : undefined
+        const hasLexeme = isTokObj && Object.hasOwn(tok, 'lexeme')
+        const tokLexeme = hasLexeme ? tok.lexeme : undefined
+        const hasLine = isTokObj && Object.hasOwn(tok, 'line')
+        const tokLine = hasLine ? tok.line : undefined
+        const hasCol = isTokObj && Object.hasOwn(tok, 'col')
+        const tokCol = hasCol ? tok.col : undefined
         const validLexeme = isTokObj && (
-            tok.type === 'EOF'
-                ? (tok.lexeme === undefined || typeof tok.lexeme === 'string')
-                : typeof tok.lexeme === 'string'
+            tokType === 'EOF'
+                ? (!hasLexeme || tokLexeme === undefined || typeof tokLexeme === 'string')
+                : typeof tokLexeme === 'string'
         )
         const validLoc = isTokObj &&
-            (tok.line === undefined || typeof tok.line === 'number') &&
-            (tok.col === undefined || typeof tok.col === 'number')
-        if (!isTokObj || typeof tok.type !== 'string' || !validLexeme || !validLoc) {
+            (!hasLine || tokLine === undefined || typeof tokLine === 'number') &&
+            (!hasCol || tokCol === undefined || typeof tokCol === 'number')
+        if (!isTokObj || typeof tokType !== 'string' || !validLexeme || !validLoc) {
             throw parserError('P001', `Invalid token at index ${i}`, null)
         }
     }
@@ -180,7 +191,7 @@ export function parse(tokens, options = {}) {
         tokens = [SYNTHETIC_EOF]
     } else if (tokens[tokens.length - 1].type !== 'EOF') {
         const last = tokens[tokens.length - 1]
-        tokens = [...tokens, { type: 'EOF', lexeme: '', line: last.line ?? 1, col: last.col ?? 1 }]
+        tokens = [...tokens, { type: 'EOF', lexeme: '', line: ownProp(last, 'line') ?? 1, col: ownProp(last, 'col') ?? 1 }]
     }
     const eofToken = tokens[tokens.length - 1]
     const peek = () => tokens[current] ?? eofToken
@@ -666,7 +677,7 @@ export function parse(tokens, options = {}) {
             if (!segToken || !memberTokenTypes.has(segToken.type)) { return false }
             i += 2
         }
-        return tokens[i]?.type === 'LPAREN'
+        return afterComments(i)?.type === 'LPAREN'
     }
 
     function isPartLetTailDot(index) {
@@ -690,6 +701,7 @@ export function parse(tokens, options = {}) {
 
     function parseRenderDirective() {
         advance()
+        collectComments()
         expect('LPAREN', "Expect '('")
         collectComments()
         if (peek().type !== 'OUTPUT_REF') {
@@ -1044,7 +1056,7 @@ export function parse(tokens, options = {}) {
             while (peek().type === 'SEMICOLON') advance()
         }
         if (isShadersDirectiveStart()) {
-            parseShadersDirective()
+            parseShadersDirective([])
         }
         const eof = expect('EOF', 'Expected end of input')
         if (!programSearchOrder || programSearchOrder.length === 0) {
@@ -1181,10 +1193,13 @@ export function parse(tokens, options = {}) {
             }
             case 'RETURN': {
                 advance()
+                const savedPos = current
+                collectComments()
                 if (exprStartTokens.has(expressionTokenType())) {
                     const value = parseAdditive()
                     return {type: 'Return', value}
                 }
+                current = savedPos
                 return {type: 'Return'}
             }
         }
@@ -1409,6 +1424,7 @@ export function parse(tokens, options = {}) {
 
         if (tokenType === 'WRITE') {
             advance() // consume 'write'
+            collectComments()
             expect('LPAREN', "Expect '('")
             collectComments()
             let surface = null
@@ -1441,6 +1457,7 @@ export function parse(tokens, options = {}) {
             return node
         } else if (tokenType === 'WRITE3D') {
             advance() // consume 'write3d'
+            collectComments()
             expect('LPAREN', "Expect '('")
             collectComments()
             // Parse tex3d reference
@@ -1546,10 +1563,12 @@ export function parse(tokens, options = {}) {
             if (strictSubchainArguments) {
                 throw parserError(code, message, token, 'error')
             }
-            const position = token && typeof token === 'object' ? token.position : null
+            const position = ownProp(token, 'position')
             const hasPosition = validPosition(position)
-            const hasLocation = Number.isInteger(token?.line) && token.line > 0
-                && Number.isInteger(token?.col) && token.col > 0
+            const tokLine = ownProp(token, 'line')
+            const tokCol = ownProp(token, 'col')
+            const hasLocation = Number.isInteger(tokLine) && tokLine > 0
+                && Number.isInteger(tokCol) && tokCol > 0
             argDiagnostics.push({
                 code,
                 message,
@@ -1559,7 +1578,7 @@ export function parse(tokens, options = {}) {
                         location: { line: position.line, column: position.column },
                         span: { start: position.start, end: position.end }
                     }
-                    : (hasLocation ? { location: { line: token.line, column: token.col } } : {}))
+                    : (hasLocation ? { location: { line: tokLine, column: tokCol } } : {}))
             })
         }
 
@@ -1671,8 +1690,7 @@ export function parse(tokens, options = {}) {
         if (peek().type === 'DOT') {
             const next = tokens[current + 1]
             if (next && next.type === 'IDENT') {
-                const after = tokens[current + 2]
-                if (after?.type === 'LPAREN') {
+                if (afterComments(current + 2)?.type === 'LPAREN') {
                     throw parserError(
                         'P007',
                         `Inline namespace syntax '${nameToken.lexeme}.${next.lexeme}()' is not allowed. ` +
@@ -1908,8 +1926,8 @@ export function parse(tokens, options = {}) {
      * parameter — reported "line 0 col 0".
      */
     function locOf(token) {
-        const loc = { line: token.line, col: token.col }
-        const pos = token.position
+        const loc = { line: ownProp(token, 'line'), col: ownProp(token, 'col') }
+        const pos = ownProp(token, 'position')
         if (pos && (pos.line !== loc.line || pos.column !== loc.col) && validPosition(pos)) {
             rememberSourceLocation(loc, pos)
         }
@@ -1918,15 +1936,15 @@ export function parse(tokens, options = {}) {
 
     function parseArg() {
         const expr = parseAdditive()
-        if (sceneExprDepth > 0 && peek().type === 'EQUAL') {
-            const eq = peek()
+        const nextTok = sceneExprDepth > 0 ? afterComments(current) : null
+        if (nextTok?.type === 'EQUAL') {
             const target = expr?.type === 'Member'
                 ? expr.path.join('.')
                 : (expr?.type === 'Ident' ? expr.name : 'expression')
             const detail = iterateExprDepth > 0
-                ? `Cannot assign to '${target}'; iterate() binders are immutable at line ${eq.line} col ${eq.col}`
-                : `Cannot assign to '${target}' inside scene() at line ${eq.line} col ${eq.col}`
-            throw parserError('P001', detail, eq)
+                ? `Cannot assign to '${target}'; iterate() binders are immutable at line ${nextTok.line} col ${nextTok.col}`
+                : `Cannot assign to '${target}' inside scene() at line ${nextTok.line} col ${nextTok.col}`
+            throw parserError('P001', detail, nextTok)
         }
         return expr
     }
@@ -2079,7 +2097,7 @@ export function parse(tokens, options = {}) {
                     keepComments(node, 'commentsAtEnd', call.commentsAtEnd ?? [])
                     return node
                 }
-                if (tokens[current + 1]?.type === 'LPAREN' || hasCallAfterDot(current)) {
+                if (afterComments(current + 1)?.type === 'LPAREN' || hasCallAfterDot(current)) {
                     const chain = parseChain('expression')
                     return chain.length === 1 ? chain[0] : {type: 'Chain', chain}
                 }
@@ -2095,7 +2113,7 @@ export function parse(tokens, options = {}) {
                     if (isPartLetTailDot(current)) break
                     const next = tokens[current + 1]
                     if (!next) break
-                    if (tokens[current + 2]?.type === 'LPAREN') break
+                    if (afterComments(current + 2)?.type === 'LPAREN') break
                     if (!memberTokenTypes.has(next.type)) {
                         throw parserError('P001', `Expected identifier after '.' at line ${next.line} col ${next.col}`, next)
                     }
@@ -2144,7 +2162,7 @@ export function parse(tokens, options = {}) {
             case 'LPAREN': {
                 advance()
                 collectComments()
-                const expr = parseAdditive()
+                const expr = parseArg()
                 collectComments()
                 expect('RPAREN', "Expect ')'")
                 return expr
@@ -2156,9 +2174,10 @@ export function parse(tokens, options = {}) {
                 let pending = collectComments()
                 if (peek().type !== 'RBRACE') {
                     const key = expect('IDENT', 'Expected property name').lexeme
+                    pending.push(...collectComments())
                     expect('COLON', "Expect ':'")
                     pending.push(...collectComments())
-                    const firstVal = defineOwnProp(properties, key, parseAdditive())
+                    const firstVal = defineOwnProp(properties, key, parseArg())
                     keepComments(firstVal, 'commentsBefore', pending)
                     pending = collectComments()
                     while (peek().type === 'COMMA') {
@@ -2166,9 +2185,10 @@ export function parse(tokens, options = {}) {
                         pending.push(...collectComments())
                         if (peek().type === 'RBRACE') break
                         const nextKey = expect('IDENT', 'Expected property name').lexeme
+                        pending.push(...collectComments())
                         expect('COLON', "Expect ':'")
                         pending.push(...collectComments())
-                        const nextVal = defineOwnProp(properties, nextKey, parseAdditive())
+                        const nextVal = defineOwnProp(properties, nextKey, parseArg())
                         keepComments(nextVal, 'commentsBefore', pending)
                         pending = collectComments()
                     }
