@@ -1681,6 +1681,27 @@ function initializeAttributeDefaults(backend, textureId, spec, storageSlots) {
     uploadRawRgbaTexture(backend, textureId, tex, data)
 }
 
+function createAttributeTextures(backend, planned, created, width, height, storageSlots) {
+    for (const { texId, spec } of planned) {
+        const previous = backend.textures.get(texId)
+        try {
+            backend.createTexture(texId, {
+                width,
+                height,
+                format: spec.format,
+                usage: ['render', 'sample', 'copySrc', 'copyDst'],
+            })
+        } catch (error) {
+            // Initialization can fail after the backend registers the new texture.
+            const current = backend.textures.get(texId)
+            if (current && current !== previous) created.push(texId)
+            throw error
+        }
+        created.push(texId)
+        initializeAttributeDefaults(backend, texId, spec, storageSlots)
+    }
+}
+
 function normalizeCustomAttributes(customAttributes, kind) {
     if (customAttributes === undefined || customAttributes === null) return []
     const entries = Array.isArray(customAttributes)
@@ -1933,16 +1954,7 @@ export class PointResource {
             {
                 context: `attach-point-resource:${id}`,
                 allocate: () => {
-                    for (const item of plannedBudgetRecords) {
-                        backend.createTexture(item.texId, {
-                            width,
-                            height,
-                            format: item.spec.format,
-                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
-                        })
-                        createdTexIds.push(item.texId)
-                        initializeAttributeDefaults(backend, item.texId, item.spec, storageSlots)
-                    }
+                    createAttributeTextures(backend, plannedBudgetRecords, createdTexIds, width, height, storageSlots)
                 },
                 rollback: () => {
                     for (const texId of createdTexIds) {
@@ -2084,16 +2096,7 @@ export class PointResource {
             {
                 context: `create-point-resource:${id}`,
                 allocate: () => {
-                    for (const item of plannedBudgetRecords) {
-                        backend.createTexture(item.texId, {
-                            width,
-                            height,
-                            format: item.spec.format,
-                            usage: ['render', 'sample', 'copySrc', 'copyDst'],
-                        })
-                        createdTexIds.push(item.texId)
-                        initializeAttributeDefaults(backend, item.texId, item.spec, storageSlots)
-                    }
+                    createAttributeTextures(backend, plannedBudgetRecords, createdTexIds, width, height, storageSlots)
                 },
                 rollback: () => {
                     for (const texId of createdTexIds) {

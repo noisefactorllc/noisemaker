@@ -447,6 +447,39 @@ function createAttachedEmitterDouble(backend, width, height, budget, colorFormat
     }
 }
 
+for (const attached of [false, true]) {
+    test(`failed ${attached ? 'attached' : 'standalone'} point creation releases only registered textures`, () => {
+        for (const registered of [false, true]) {
+            const backend = createMemoryTrackedWebGpuDouble()
+            const budget = new GpuMemoryBudget()
+            const pipeline = attached ? createAttachedEmitterDouble(backend, 2, 1, budget) : null
+            const original = new Map(backend.textures)
+            const { liveTextureBytes } = backend.getMemoryStats()
+            const bytes = budget.liveBytes
+            const create = backend.createTexture.bind(backend)
+            const destroy = backend.destroyTexture.bind(backend)
+            const destroyed = []
+            const failure = new Error('point texture allocation failed')
+            backend.createTexture = (id, spec) => {
+                if (registered) create(id, spec)
+                throw failure
+            }
+            backend.destroyTexture = id => {
+                destroyed.push(id)
+                destroy(id)
+            }
+            assert.throws(() => attached
+                ? PointResource.attachToLegacyEmitter({ pipeline, budget })
+                : PointResource.createStandalone({ backend, budget, width: 2, height: 1 }),
+            error => error === failure)
+            assert.equal(destroyed.length, registered ? 1 : 0)
+            assert.deepEqual(backend.textures, original)
+            assert.equal(backend.getMemoryStats().liveTextureBytes, liveTextureBytes)
+            assert.equal(budget.liveBytes, bytes)
+        }
+    })
+}
+
 test('standalone Gaussian and custom defaults cover storage beyond capacity and survive partial writes', async () => {
     const backend = createMemoryTrackedWebGpuDouble()
     const tag = [19, 0, 73, 255]
