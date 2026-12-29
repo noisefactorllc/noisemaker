@@ -42,6 +42,13 @@ test('large fractional steps wrap before the copy ordinal loses precision', () =
   assert.deepEqual(phases({ copies: 2, phase: 1, step: 2 ** 52 }), [0, 1])
 })
 
+test('large spans retain fractional delays between whole-loop endpoints', () => {
+  const opts = { copies: 4, phase: 0.25, span: 2 ** 53 }
+  assert.deepEqual(phases(opts), [0.25, 11 / 12, 7 / 12, 0.25].map(Math.fround))
+  assert.deepEqual(phases({ ...opts, boundary: 'clamp' }), [0, 0, 0, 0.25])
+  assert.deepEqual(phases({ ...opts, copies: 1 }), [0.25])
+})
+
 test('whole-loop delays preserve fractional phase and decimal steps land on the seam', () => {
   for (const delay of [{ step: 2 ** 53 }, { span: 2 ** 53 }]) {
     const opts = { copies: 2, phase: 0.25, ...delay }
@@ -83,6 +90,25 @@ test('seeks capture independent binding values without leaving the scene at a pa
   assert.equal(read()[0], 41)
   assert.throws(() => expandEcho({ ...options, bindings: [binding] }, () => { throw Error('sample failed') }), /sample failed/)
   assert.equal(read()[0], 41)
+})
+
+test('echo rejects inherited decay, binding and capture entries and restores live values', () => {
+  const sparse = Object.setPrototypeOf([1, ,], Object.create(Array.prototype, {
+    1: { get() { throw new Error('read an inherited entry') } }
+  }))
+  for (const name of ['scale', 'opacity']) {
+    assert.throws(() => expandEcho({ [name]: sparse }), RangeError)
+  }
+  const binding = timeBinding()
+  assert.throws(() => expandEcho({ ...options, bindings: [binding] }, () => sparse), RangeError)
+  assert.equal(binding.target._position[0], 41)
+  sparse[0] = binding
+  assert.throws(() => expandEcho({ bindings: sparse }, () => [0]), TypeError)
+  const pair = new Float32Array([1, 0.25])
+  const [oldest] = expandEcho({ ...options, scale: pair }, () => pair)
+  assert.equal(oldest.scale, 0.25)
+  assert.deepEqual(oldest.values, pair)
+  assert.notEqual(oldest.values, pair)
 })
 
 test('invalid copies, time, decay, stateful inputs and ambiguous intervals are rejected', () => {

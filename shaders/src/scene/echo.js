@@ -11,11 +11,15 @@ function finite(value, name, min = -Infinity, max = Infinity) {
   return value
 }
 
+function component(values, index, name, min, max) {
+  return finite(Object.hasOwn(values, index) ? values[index] : undefined, name, min, max)
+}
+
 function decay(options, name, max) {
   const pair = ownOption(options, name, [1, 1])
   if (!isVectorLike(pair) || pair.length !== 2) throw new RangeError('Expected [start, end] for echo ' + name)
-  const start = finite(pair[0], name, 0, max)
-  const end = finite(pair[1], name, 0, max)
+  const start = component(pair, 0, name, 0, max)
+  const end = component(pair, 1, name, 0, max)
   return t => Math.fround(start * (1 - t) + end * t)
 }
 
@@ -35,7 +39,9 @@ function samplePhase(phase, lag, boundary, wrappedLag) {
 function snapshot(capture) {
   const values = capture()
   if (!isVectorLike(values)) throw new TypeError('Echo capture must return a numeric vector')
-  return Float32Array.from(values, v => finite(v, 'binding value'))
+  const result = new Float32Array(values.length)
+  for (let i = 0; i < result.length; i++) result[i] = component(values, i, 'binding value')
+  return result
 }
 
 // Validate before allocating any copies, even for nested templates.
@@ -69,7 +75,8 @@ export function expandEcho(options = {}, capture) {
   const { copies, phase, step, span, boundary, order, ease, opacity, scale } = echoParameters(options)
   const bindings = ownOption(options, 'bindings', [])
   if (!Array.isArray(bindings)) throw new TypeError('Expected scene bindings')
-  for (const binding of bindings) {
+  for (let i = 0; i < bindings.length; i++) {
+    const binding = Object.hasOwn(bindings, i) ? bindings[i] : undefined
     const descriptor = ownOption(binding, 'descriptor')
     if (!isSceneSignal(descriptor) && !(isAnimationDescriptor(descriptor) && descriptor.type === 'Oscillator')) {
       throw new TypeError('Echo requires deterministic scene bindings')
@@ -87,8 +94,13 @@ export function expandEcho(options = {}, capture) {
       const ordinal = order === 'oldestFirst' ? last - i : i
       const age = last ? ordinal / last : 0
       const lag = span === undefined ? ordinal * (step ?? 0) : span * age
-      // Remove whole cycles before multiplication can round off a fractional step.
-      const wrappedLag = step === undefined ? lag % 1 : (ordinal * (step % 1)) % 1
+      // A span is divided across the copy intervals. Reduce it modulo the
+      // interval count before multiplication can round away fractional cycles.
+      let wrappedLag = lag % 1
+      if (step !== undefined) wrappedLag = (ordinal * (step % 1)) % 1
+      else if (span !== undefined && ordinal > 0 && ordinal < last) {
+        wrappedLag = ((span % last) * ordinal % last) / last
+      }
       const time = samplePhase(phase, lag, boundary, wrappedLag)
       const t = age === 0 || age === 1 ? age : ease(age)
       const record = { ordinal, phase: Math.fround(time), opacity: opacity(t), scale: scale(t) }
