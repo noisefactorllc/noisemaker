@@ -944,6 +944,23 @@ test('GAP-780: FrameExportQueue ignores inherited prototype slots and onError op
     assert.equal(ownErrorCalls, 1)
 })
 
+test('backend loss during slot destruction abandons the rest of the queue', () => {
+    const adapter = new FakeAdapter()
+    const queue = new FrameExportQueue(adapter)
+    queue.configure({ width: 4, height: 4 })
+    queue.enqueue('first', 1, () => {})
+    queue.enqueue('second', 2, () => {})
+    adapter.destroySlot = slot => {
+        slot.destroys++
+        queue.close({ backendLost: true })
+    }
+    queue.close()
+    queue.close()
+    assert.deepEqual(adapter.slots.map(slot => slot.destroys), [1, 0, 0])
+    assert.equal(queue.stats.dropped, 2)
+    assert.equal(queue.available, false)
+})
+
 test('reentrant loss during close prevents destruction of an in-flight slot', () => {
     const adapter = new FakeAdapter()
     const queue = new FrameExportQueue(adapter)

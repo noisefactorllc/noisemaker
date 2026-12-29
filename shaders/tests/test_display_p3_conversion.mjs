@@ -195,6 +195,14 @@ test('the frame export shaders share the present curves and carry straight and p
     assert.doesNotMatch(EXPORT_DISPLAY_P3_GLSL, /nmConvertDisplayP3/)
 })
 
+test('invert3 preserves representable entries when a cofactor underflows', () => {
+    const s = 2 ** -600
+    const diagonal = invert3([[s, 0, 0], [0, s, 0], [0, 0, 1 / s]])
+    assert.equal(diagonal[2][2], s)
+    const swapped = invert3([[0, s, 0], [s, 0, 0], [0, 0, 1 / s]])
+    assert.equal(swapped[2][2], s)
+})
+
 test('invert3 rejects singular, non-finite, and malformed 3x3 matrices', () => {
     for (const bad of [
         [[1, 0, 0], [0, 0, 0], [0, 0, 1]],

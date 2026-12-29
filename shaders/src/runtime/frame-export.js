@@ -38,6 +38,7 @@ export class FrameExportQueue {
         }
         this._configured = false
         this._closed = false
+        this._closing = false
         this._backendLost = false
         this._generation = 0
         this._sequence = 0
@@ -200,11 +201,18 @@ export class FrameExportQueue {
     }
 
     close(options = {}) {
-        if (this._closed) return
+        if (this._closed && !this._closing) return
 
         const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
         const backendLost = Object.hasOwn(opts, 'backendLost') && opts.backendLost === true
-        if (this._closed) return
+        if (this._closed) {
+            // A destroySlot callback can report loss while teardown is in progress.
+            if (this._closing && backendLost) {
+                this._backendLost = true
+                this._abandonSlots()
+            }
+            return
+        }
         this._closed = true
         this._generation++
         this._backendLost = backendLost
@@ -215,7 +223,12 @@ export class FrameExportQueue {
         if (this._backendLost) {
             this._abandonSlots()
         } else {
-            destroyResult = this._destroySlots(adapter)
+            this._closing = true
+            try {
+                destroyResult = this._destroySlots(adapter)
+            } finally {
+                this._closing = false
+            }
         }
         if (destroyResult && destroyResult.hasError) throw destroyResult.error
     }

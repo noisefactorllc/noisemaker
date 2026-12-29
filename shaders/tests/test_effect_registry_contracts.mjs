@@ -60,6 +60,17 @@ test('a built-in namespace rejects even an identical registration', () => {
 const pass = { program: 'main', outputs: { fragColor: 'outputTex' } }
 const effect = { name: 'Probe', namespace: 'filter', func: 'probe', passes: [pass] }
 
+test('byte layouts require a safe exclusive end offset', () => {
+    const check = offset => validateEffectDefinition({
+        ...effect,
+        uniformLayout: { type: 'byte', layout: [{ name: 'gain', type: 'float', offset, size: 4 }] }
+    })
+    assert.deepEqual(check(Number.MAX_SAFE_INTEGER - 4), [])
+    assert.deepEqual(check(Number.MAX_SAFE_INTEGER - 3), [
+        'uniformLayout.layout[0]: byte range exceeds the safe integer limit'
+    ])
+})
+
 test('effect validation identifies the field responsible for each schema error', () => {
     const scalar = { type: 'float', default: 0.5, uniform: 'amount' }
     const cycle = {}

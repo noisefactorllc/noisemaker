@@ -317,6 +317,10 @@ function validateUniformLayout(layout, errors, label) {
             if (typeof entryName === 'string' && entryName &&
                 Number.isSafeInteger(entryOffset) && entryOffset >= 0 &&
                 Number.isSafeInteger(entrySize) && entrySize > 0) {
+                if (entryOffset > Number.MAX_SAFE_INTEGER - entrySize) {
+                    errors.push(`${entryLabel}: byte range exceeds the safe integer limit`)
+                    continue
+                }
                 byteEntries.push({ name: entryName, offset: entryOffset, size: entrySize })
             }
         }

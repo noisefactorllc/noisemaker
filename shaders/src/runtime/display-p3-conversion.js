@@ -115,8 +115,22 @@ export function invert3(m) {
     if (!Number.isFinite(det) || det === 0) {
         throw new RangeError('invert3 matrix is singular or non-finite')
     }
-    const inv = [[e * i - f * h, c * h - b * i, b * f - c * e], [f * g - d * i, a * i - c * g, c * d - a * f], [d * h - e * g, b * g - a * h, a * e - b * d]]
-        .map(row => row.map(value => value / det))
+    const entry = (x, y, z, w) => {
+        const left = x * y
+        const right = z * w
+        if (Math.abs(det) < 1 && Math.max(Math.abs(left), Math.abs(right)) < 2 ** -1022) {
+            // Scale before the products underflow, using the smaller factor to avoid overflow.
+            const scale = 2 ** 1023
+            const product = (u, v) => Math.abs(u) < Math.abs(v) ? (u * scale) * v : u * (v * scale)
+            return (product(x, y) - product(z, w)) / (det * scale)
+        }
+        return (left - right) / det
+    }
+    const inv = [
+        [entry(e, i, f, h), entry(c, h, b, i), entry(b, f, c, e)],
+        [entry(f, g, d, i), entry(a, i, c, g), entry(c, d, a, f)],
+        [entry(d, h, e, g), entry(b, g, a, h), entry(a, e, b, d)]
+    ]
     if (!inv.every(row => row.every(Number.isFinite))) {
         throw new RangeError('invert3 produced non-finite inverse entries')
     }
