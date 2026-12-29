@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createMediaDimensions } from '../src/portable/providers/media-dimensions.js'
 import { programCameraProvider } from '../src/portable/providers/program-camera.js'
-import { validateTilingDeclaration, inferEffectTilingRestrictions } from '../src/portable/tiling-spec.js'
+import { validateSamplingRadius, validateTilingDeclaration, inferEffectTilingRestrictions } from '../src/portable/tiling-spec.js'
 import { toPortablePackage, effectiveLoopLevel } from '../src/portable/definition.js'
 import { createCapabilityRegistry, setCapabilityUse } from '../src/portable/capabilities.js'
 import { instantiatePortableEffect } from '../src/portable/instantiate.js'
@@ -19,6 +19,13 @@ test('media dimensions reported before initialization survive initialization', (
     }
 })
 
+test('an invalid starting depth cannot disable sampling radius validation', () => {
+    for (const depth of [NaN, -1, 0.5, -Infinity]) {
+        const result = validateSamplingRadius({ sum: [1] }, null, 'radius', depth)
+        assert.deepEqual(result.map(d => [d.code, d.path]), [['invalid-value', 'radius']])
+    }
+})
+
 test('matching malformed viewport dimensions do not prove a complete write', () => {
     const restricted = width => inferEffectTilingRestrictions({
         textures: { work: { width, height: 10 } },
@@ -27,6 +34,8 @@ test('matching malformed viewport dimensions do not prove a complete write', () 
     for (const multiply of [Infinity, -Infinity, NaN]) {
         assert.equal(restricted({ param: 'size', multiply }), true)
     }
+    assert.equal(restricted([NaN]), true)
+    assert.equal(restricted(new Array(1)), true)
     assert.equal(restricted({ param: 'size', multiply: 2 }), false)
 })
 

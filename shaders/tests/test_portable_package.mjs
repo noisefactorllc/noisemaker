@@ -13,7 +13,7 @@ import { normalizeCapabilityDescriptor } from '../src/portable/descriptor.js'
 import { validateDeclaredIncludes } from '../src/portable/includes.js'
 import { instantiatePortableEffect } from '../src/portable/instantiate.js'
 import { fileMapFromZip, loadPortablePackage, normalizePackagePath, packageFiles, readFileMap } from '../src/portable/package.js'
-import { packWorkspace, readPortable, unpackWorkspace } from '../src/portable/workspace.js'
+import { packWorkspace, readPortable, serializeWorkspace, unpackWorkspace } from '../src/portable/workspace.js'
 import { readPackage } from '../../demo/shaders/lib/portable-host.js'
 
 const { INERT_PASS_KEYS, PASS_KEYS, RESOURCE_FORMS } = grammar
@@ -180,6 +180,19 @@ test('package limits check the whole directory before reading the first file', a
         })
     }
     assert.equal(inflate.mock.callCount(), 0)
+})
+
+test('workspace writers reject required fields that serialization would omit', () => {
+    for (const hide of [
+        w => Object.defineProperty(w, 'revision', { enumerable: false }),
+        w => Object.defineProperty(w.effects[0].files['help.md'], 'data', { enumerable: false }),
+    ]) {
+        const source = JSON.parse(fs.readFileSync(new URL('../portable/fixtures/two-effect-workspace.json', import.meta.url), 'utf8'))
+        hide(source)
+        for (const save of [serializeWorkspace, packWorkspace]) {
+            assert.throws(() => save(source), /missing a required field/)
+        }
+    }
 })
 
 test('workspace limits include the manifest and accept an exact fit', async () => {
@@ -1305,6 +1318,20 @@ test('GAP-635: packageFiles rejects non-string paths and non-Uint8Array byte pay
         () => packageFiles({ files: new Map([[123, new Uint8Array([1])]]) }),
         (err) => err instanceof TypeError && /string paths/.test(err.message)
     )
+})
+
+test('file maps reject detached bytes in both copy modes while accepting empty files', () => {
+    const path = 'assets/a.bin'
+    const bytes = new Uint8Array(1)
+    structuredClone(bytes.buffer, { transfer: [bytes.buffer] })
+    const files = { [path]: bytes }
+    for (const copy of [true, false]) {
+        const invalid = readFileMap(files, { copy })
+        assert.equal(invalid.files, null)
+        assert.deepEqual(invalid.diagnostics.map(d => [d.code, d.path]), [['invalid-file', path]])
+        assert.equal(readFileMap({ [path]: new Uint8Array() }, { copy }).files.get(path).length, 0)
+    }
+    assert.equal(loadPortablePackage(files).diagnostics[0].code, 'invalid-file')
 })
 
 test('GAP-793: readFileMap requires own copy option property', () => {

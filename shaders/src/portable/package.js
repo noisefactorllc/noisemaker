@@ -109,7 +109,10 @@ export function foldCase(name) {
 
 // A copy, so that the loaded package does not change when the caller's bytes do.
 function toBytes(content, copy = true) {
-    if (content instanceof Uint8Array) return copy ? new Uint8Array(content) : content
+    if (content instanceof Uint8Array) {
+        if (content.buffer?.detached) return null
+        return copy ? new Uint8Array(content) : content
+    }
     if (typeof content === 'string') return new TextEncoder().encode(content)
     return null
 }

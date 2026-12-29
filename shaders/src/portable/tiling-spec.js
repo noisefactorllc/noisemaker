@@ -40,6 +40,9 @@ function isFiniteNumber(value) {
  */
 export function validateSamplingRadius(spec, globals = null, basePath = 'samplingRadius', depth = 0) {
     const diagnostics = []
+    if (!Number.isInteger(depth) || depth < 0) {
+        return [{ code: 'invalid-value', path: basePath, message: `${basePath} requires a non-negative integer nesting depth` }]
+    }
     if (depth > 8) {
         diagnostics.push({
             code: 'invalid-value',
@@ -340,6 +343,7 @@ function normalizePassesArray(def) {
 }
 
 function dimSpecsEqual(a, b, seen = new WeakMap()) {
+    if (Array.isArray(a) || Array.isArray(b)) return false
     if (typeof a === 'number') return Number.isFinite(a) && a === b
     const norm = v => (v === 'full' || v === '100%') ? 'screen' : v
     if (!isRecord(a) || !isRecord(b)) return norm(a) === norm(b)

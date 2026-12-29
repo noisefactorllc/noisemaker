@@ -52,15 +52,14 @@ function record(value, label) {
 }
 
 function shape(value, fields, label) {
-    record(value, label)
-    fail(Object.keys(value).every(key => fields.includes(key)), `${label} has an unsupported field`)
-    fail(fields.every(key => Object.hasOwn(value, key)), `${label} is missing a required field`)
+    shapeWithOptional(value, fields, fields, label)
 }
 
 function shapeWithOptional(value, required, allowed, label) {
     record(value, label)
-    fail(Object.keys(value).every(key => allowed.includes(key)), `${label} has an unsupported field`)
-    fail(required.every(key => Object.hasOwn(value, key)), `${label} is missing a required field`)
+    const keys = Object.keys(value)
+    fail(keys.every(key => allowed.includes(key)), `${label} has an unsupported field`)
+    fail(required.every(key => keys.includes(key)), `${label} is missing a required field`)
 }
 
 function validId(value, label) {
