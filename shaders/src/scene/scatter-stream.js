@@ -73,7 +73,9 @@ function coordinateSpace(options) {
   const extent = vector(ownOption(options, 'extent', [1, 1, 1]), 0)
   const matrix = ownOption(options, 'emitterMatrix')
   if (matrix !== undefined) {
-    if (!isVectorLike(matrix) || matrix.length !== 16 || matrix[3] !== 0 ||
+    const sparseAffine = Array.isArray(matrix) &&
+      (!Object.hasOwn(matrix, 3) || !Object.hasOwn(matrix, 7) || !Object.hasOwn(matrix, 11) || !Object.hasOwn(matrix, 15))
+    if (!isVectorLike(matrix) || matrix.length !== 16 || sparseAffine || matrix[3] !== 0 ||
         matrix[7] !== 0 || matrix[11] !== 0 || matrix[15] !== 1) throw new TypeError('Expected affine emitter matrix')
     worldPoint([], matrix, [0, 0, 0])
   }

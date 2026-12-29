@@ -213,8 +213,8 @@ export class SceneSignalClock {
   #store
   #resetOnJump
 
-  constructor(loopDuration = 10, { resetOnJump = false } = {}) {
-    this.#resetOnJump = resetOnJump
+  constructor(loopDuration = 10, options = {}) {
+    this.#resetOnJump = Boolean(ownOption(options, 'resetOnJump', false))
     this.#clock = new SimulationClock(loopDuration)
     this.#store = new StatefulSignalStore(stepSeconds(loopDuration))
   }

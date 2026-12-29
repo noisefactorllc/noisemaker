@@ -1,6 +1,6 @@
 import { drawU32, joinKey, mix32, randFrom } from '../lang/draws.js'
 import { MAX_INSTANCES_PER_SCENE } from '../rendering/mesh-instancing.js'
-import { hasOwnVec3Elements, isVectorLike } from './node.js'
+import { hasOwnVec3Elements, isVectorLike, ownOption } from './node.js'
 import { buildPathFrames, samplePathAt } from './path-frame.js'
 
 const ZERO = [0, 0, 0]
@@ -47,14 +47,18 @@ function stream(seed, occurrence, name) {
 }
 
 function generate(options, sample) {
-  const { count = 1, seed = 0, occurrence = 0, appearanceSeed = seed, rotationSeed = seed } = options
+  const count = ownOption(options, 'count', 1)
+  const seed = ownOption(options, 'seed', 0)
+  const occurrence = ownOption(options, 'occurrence', 0)
+  const appearanceSeed = ownOption(options, 'appearanceSeed', seed)
+  const rotationSeed = ownOption(options, 'rotationSeed', seed)
   countOf(count)
   if (!Number.isSafeInteger(occurrence) || occurrence < 0) throw new RangeError('Invalid scatter occurrence')
-  const center = vector(options.center ?? ZERO)
-  const scale = vector(options.scale ?? ONE)
-  const rotation = vector(options.rotation ?? ZERO)
-  const size = scalar(options.scaleVariation ?? 0, 0, 1)
-  const spin = scalar(options.rotationVariation ?? 0, 0)
+  const center = vector(ownOption(options, 'center') ?? ZERO)
+  const scale = vector(ownOption(options, 'scale') ?? ONE)
+  const rotation = vector(ownOption(options, 'rotation') ?? ZERO)
+  const size = scalar(ownOption(options, 'scaleVariation') ?? 0, 0, 1)
+  const spin = scalar(ownOption(options, 'rotationVariation') ?? 0, 0)
   const place = stream(seed, occurrence, 'position')
   const appearance = stream(appearanceSeed, occurrence, 'scale')
   const rotate = stream(rotationSeed, occurrence, 'rotation')
@@ -92,12 +96,13 @@ function gridShape(count, extent) {
 }
 
 function stratified(options, defaultJitter, clustered) {
-  const extent = vector(options.extent ?? ONE, 0)
-  const jitter = scalar(options.jitter ?? defaultJitter, 0, 1)
-  const count = countOf(options.count ?? 1)
-  const groups = clustered ? countOf(options.clusters ?? 1, 1) : count
-  const spread = clustered ? scalar(options.spread ?? 0.25, 0, 1) : 1
-  const cells = options.cells ? vector(options.cells).map(v => countOf(v, 1)) : gridShape(groups, extent)
+  const extent = vector(ownOption(options, 'extent') ?? ONE, 0)
+  const jitter = scalar(ownOption(options, 'jitter') ?? defaultJitter, 0, 1)
+  const count = countOf(ownOption(options, 'count') ?? 1)
+  const groups = clustered ? countOf(ownOption(options, 'clusters') ?? 1, 1) : count
+  const spread = clustered ? scalar(ownOption(options, 'spread') ?? 0.25, 0, 1) : 1
+  const rawCells = ownOption(options, 'cells')
+  const cells = rawCells ? vector(rawCells).map(v => countOf(v, 1)) : gridShape(groups, extent)
   if (groups && cells[0] * cells[1] * cells[2] !== groups) throw new RangeError('Scatter cell count mismatch')
   return generate(options, (ordinal, draw) => {
     let cell = ordinal % groups
@@ -115,15 +120,15 @@ export const scatterCloud = (options = {}) => stratified(options, 1, false)
 export const scatterClusters = (options = {}) => stratified(options, 1, true)
 
 export function scatterBox(options = {}) {
-  const extent = vector(options.extent ?? ONE, 0)
+  const extent = vector(ownOption(options, 'extent') ?? ONE, 0)
   return generate(options, (_, draw) => ({ position: extent.map((length, i) => (draw(i) - 0.5) * length) }))
 }
 
 // Closed curves omit the repeated endpoint. Jitter stays inside each
 // sample's half-step on either side of its arc-length coordinate.
 function curve(options, closed, sample) {
-  const count = countOf(options.count ?? 1)
-  const jitter = scalar(options.jitter ?? 0, 0, 1)
+  const count = countOf(ownOption(options, 'count') ?? 1)
+  const jitter = scalar(ownOption(options, 'jitter') ?? 0, 0, 1)
   return generate(options, (i, draw) => {
     const t = count < 2 ? 0 : (i + (draw(0) - 0.5) * jitter) / (closed ? count : count - 1)
     return sample(t < 0 && closed ? t + 1 : Math.max(0, Math.min(1, t)), draw)
@@ -131,10 +136,10 @@ function curve(options, closed, sample) {
 }
 
 export function scatterRing(options = {}) {
-  const radius = scalar(options.radius ?? 1, 0)
-  const inner = scalar(options.innerRadius ?? radius, 0, radius)
-  const sweep = scalar(options.sweep ?? TAU)
-  const phase = scalar(options.phase ?? 0)
+  const radius = scalar(ownOption(options, 'radius') ?? 1, 0)
+  const inner = scalar(ownOption(options, 'innerRadius') ?? radius, 0, radius)
+  const sweep = scalar(ownOption(options, 'sweep') ?? TAU)
+  const phase = scalar(ownOption(options, 'phase') ?? 0)
   const sign = sweep < 0 ? -1 : 1
   return curve(options, Math.abs(sweep) === TAU, (u, draw) => {
     const angle = phase + sweep * u
@@ -145,11 +150,11 @@ export function scatterRing(options = {}) {
 }
 
 export function scatterSpiral(options = {}) {
-  const radius = scalar(options.radius ?? 1, 0)
-  const turns = scalar(options.turns ?? 1)
-  const phase = scalar(options.phase ?? 0)
+  const radius = scalar(ownOption(options, 'radius') ?? 1, 0)
+  const turns = scalar(ownOption(options, 'turns') ?? 1)
+  const phase = scalar(ownOption(options, 'phase') ?? 0)
   const sweep = TAU * turns
-  const rise = scalar(turns * scalar(options.pitch ?? 0))
+  const rise = scalar(turns * scalar(ownOption(options, 'pitch') ?? 0))
   // Integrate the speed of (r*t*cos(w*t), r*t*sin(w*t), rise*t).
   // Monotone inversion avoids uneven gaps near the center of the spiral.
   const a = Math.hypot(radius, rise)
@@ -192,11 +197,11 @@ function denseElement(values, index) {
 }
 
 export function scatterPath(options = {}) {
-  const source = options.points ?? []
+  const source = ownOption(options, 'points') ?? []
   const points = Array.isArray(source)
     ? Array.from({ length: source.length }, (_, i) => vector(denseElement(source, i)))
     : Array.from(source, p => vector(p))
-  const closed = options.closed === true
+  const closed = ownOption(options, 'closed') === true
   const path = points.length ? buildPathFrames(points, { closed }) : null
   return curve(options, closed, u => path?.length
     ? samplePathAt(path, u)
@@ -204,9 +209,9 @@ export function scatterPath(options = {}) {
 }
 
 function spherical(options, shell) {
-  const radius = scalar(options.radius ?? 1, 0)
-  const inner = shell ? radius - scalar(options.thickness ?? 0, 0, radius) : 0
-  const offset = shell ? scalar(options.normalOffset ?? 0) : 0
+  const radius = scalar(ownOption(options, 'radius') ?? 1, 0)
+  const inner = shell ? radius - scalar(ownOption(options, 'thickness') ?? 0, 0, radius) : 0
+  const offset = shell ? scalar(ownOption(options, 'normalOffset') ?? 0) : 0
   return generate(options, (_, draw) => {
     const z = draw(0) * 2 - 1
     const xy = Math.sqrt(1 - z * z)
@@ -222,11 +227,11 @@ export const scatterSphere = (options = {}) => spherical(options, false)
 export const scatterShell = (options = {}) => spherical(options, true)
 
 export function scatterMeshSurface(options = {}) {
-  countOf(options.count ?? 1)
-  const positions = options.positions
+  countOf(ownOption(options, 'count') ?? 1)
+  const positions = ownOption(options, 'positions')
   if (!isVectorLike(positions) || positions.length % 9 !== 0) throw new RangeError('Expected de-indexed triangles')
-  const scale = vector(options.meshScale ?? ONE)
-  const offset = scalar(options.normalOffset ?? 0)
+  const scale = vector(ownOption(options, 'meshScale') ?? ONE)
+  const offset = scalar(ownOption(options, 'normalOffset') ?? 0)
   const point = i => scale.map((s, k) => scalar(s * scalar(denseElement(positions, i + k))))
   const faces = []
   let total = 0
@@ -241,8 +246,9 @@ export function scatterMeshSurface(options = {}) {
     faces.push({ a, ab, ac, normal: unit(n), tangent: unit(ab), end: total })
   }
   if (!faces.length) {
-    if (Array.isArray(options.diagnostics)) {
-      options.diagnostics.push({ severity: 'warning', message: 'Scatter mesh has no positive-area faces' })
+    const diagnostics = ownOption(options, 'diagnostics')
+    if (Array.isArray(diagnostics)) {
+      diagnostics.push({ severity: 'warning', message: 'Scatter mesh has no positive-area faces' })
     }
     return []
   }
@@ -257,14 +263,14 @@ export function scatterMeshSurface(options = {}) {
 
 // The compiler and the instancing planner share the same layout vocabulary.
 export const SCATTER_LAYOUTS = Object.freeze({
-  grid: { sample: scatterGrid, keys: ['extent', 'cells', 'jitter'] },
-  cloud: { sample: scatterCloud, keys: ['extent', 'cells', 'jitter'] },
-  clusters: { sample: scatterClusters, keys: ['extent', 'cells', 'jitter', 'clusters', 'spread'] },
-  ring: { sample: scatterRing, keys: ['radius', 'innerRadius', 'phase', 'sweep', 'jitter'] },
-  spiral: { sample: scatterSpiral, keys: ['radius', 'turns', 'pitch', 'phase', 'jitter'] },
-  path: { sample: scatterPath, keys: ['points', 'closed', 'jitter'] },
-  box: { sample: scatterBox, keys: ['extent'] },
-  sphere: { sample: scatterSphere, keys: ['radius'] },
-  shell: { sample: scatterShell, keys: ['radius', 'thickness', 'normalOffset'] },
-  mesh: { sample: scatterMeshSurface, keys: ['positions', 'meshScale', 'normalOffset'] }
+  grid: Object.freeze({ sample: scatterGrid, keys: Object.freeze(['extent', 'cells', 'jitter']) }),
+  cloud: Object.freeze({ sample: scatterCloud, keys: Object.freeze(['extent', 'cells', 'jitter']) }),
+  clusters: Object.freeze({ sample: scatterClusters, keys: Object.freeze(['extent', 'cells', 'jitter', 'clusters', 'spread']) }),
+  ring: Object.freeze({ sample: scatterRing, keys: Object.freeze(['radius', 'innerRadius', 'phase', 'sweep', 'jitter']) }),
+  spiral: Object.freeze({ sample: scatterSpiral, keys: Object.freeze(['radius', 'turns', 'pitch', 'phase', 'jitter']) }),
+  path: Object.freeze({ sample: scatterPath, keys: Object.freeze(['points', 'closed', 'jitter']) }),
+  box: Object.freeze({ sample: scatterBox, keys: Object.freeze(['extent']) }),
+  sphere: Object.freeze({ sample: scatterSphere, keys: Object.freeze(['radius']) }),
+  shell: Object.freeze({ sample: scatterShell, keys: Object.freeze(['radius', 'thickness', 'normalOffset']) }),
+  mesh: Object.freeze({ sample: scatterMeshSurface, keys: Object.freeze(['positions', 'meshScale', 'normalOffset']) })
 })

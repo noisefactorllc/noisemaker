@@ -36,7 +36,7 @@ const DESCRIPTOR_DISCRIMINANT = Object.freeze(Object.assign(Object.create(null),
  */
 export function isAnimationDescriptor(value) {
     if (isSceneSignal(value)) return true
-    if (value === null || typeof value !== 'object') return false
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
     if (!Object.hasOwn(value, 'type') || typeof value.type !== 'string') return false
     if (value.type === 'Midi' && Object.hasOwn(value, 'zone') && Number.isFinite(value.zone)) return true
     if (!Object.hasOwn(DESCRIPTOR_DISCRIMINANT, value.type)) return false
@@ -44,9 +44,18 @@ export function isAnimationDescriptor(value) {
     return Object.hasOwn(value, discriminant) && Number.isFinite(value[discriminant])
 }
 
+function ownProp(obj, key) {
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
+function safeLoc(loc) {
+    const line = ownProp(loc, 'line') ?? 0
+    const col = ownProp(loc, 'col') ?? 0
+    return { line, col }
+}
+
 function diagnostic(ErrorType, message, loc) {
-    const line = loc?.line ?? 0
-    const col = loc?.col ?? 0
+    const { line, col } = safeLoc(loc)
     const error = new ErrorType(`${message} at line ${line} col ${col}`)
     error.code = ErrorType === RangeError ? 'ERR_SCENE_SIGNAL_RANGE' : 'ERR_SCENE_SIGNAL_TYPE'
     error.loc = { line, col }
@@ -125,6 +134,14 @@ function mapOwnElements(arr, fn) {
     return out
 }
 
+function mapDense(arr, fn) {
+    const out = new Array(arr.length)
+    for (let i = 0; i < arr.length; i++) {
+        out[i] = fn(Object.hasOwn(arr, i) ? arr[i] : undefined)
+    }
+    return out
+}
+
 function checked(op, args, loc) {
     const value = compute(op, args, loc)
     if (!(Array.isArray(value) ? hasOwnFiniteNumbers(value) : Number.isFinite(value))) {
@@ -143,7 +160,7 @@ function expression(op, args, loc) {
     if (hasBinderSignal(signal) && containsSignal(signal, 'stateful')) {
         throw diagnostic(TypeError, 'A stateful signal cannot share an iterate binder across copies', loc)
     }
-    Object.defineProperty(signal, 'loc', { value: Object.freeze({ line: loc?.line ?? 0, col: loc?.col ?? 0 }) })
+    Object.defineProperty(signal, 'loc', { value: Object.freeze(safeLoc(loc)) })
     return Object.freeze(signal)
 }
 
@@ -217,8 +234,8 @@ export function sampleStateful(nodes, clock, phase, cache) {
         const node = { _id, op }
         const resolve = arg => isSceneSignal(arg) ? evaluateSignal(arg, time, stepCache) : arg
         STATEFUL_PARAMETERS[op].forEach((key, i) => {
-            const arg = args[i]
-            if (arg != null) node[key] = Array.isArray(arg) ? arg.map(resolve) : resolve(arg)
+            const arg = Object.hasOwn(args, i) ? args[i] : undefined
+            if (arg != null) node[key] = Array.isArray(arg) ? mapOwnElements(arg, resolve) : resolve(arg)
         })
         return node
     })
@@ -267,8 +284,8 @@ export function evaluateSignal(signal, phase, cache = new Map(), binders = null)
 
 /** Resolve nested AST values through the scene compiler, including lexical binders. */
 export function compileSignal(node, read, anchor) {
-    const loc = node.loc ?? anchor.loc
-    const fail = (message, arg) => { throw diagnostic(TypeError, message, arg?.loc ?? loc) }
+    const loc = ownProp(node, 'loc') ?? ownProp(anchor, 'loc')
+    const fail = (message, arg) => { throw diagnostic(TypeError, message, ownProp(arg, 'loc') ?? loc) }
     const scalar = (value, arg) => {
         if (!Number.isFinite(value) && !isSceneSignal(value)) fail('Expected a finite scalar scene signal', arg)
         return value
@@ -286,11 +303,15 @@ export function compileSignal(node, read, anchor) {
         return expression(node.op, [a, b], loc)
     }
 
-    const { name, args = [], kwargs = {} } = node
+    const name = ownProp(node, 'name')
+    const rawArgs = ownProp(node, 'args')
+    const args = Array.isArray(rawArgs) ? rawArgs : []
+    const rawKwargs = ownProp(node, 'kwargs')
+    const kwargs = rawKwargs && typeof rawKwargs === 'object' && !Array.isArray(rawKwargs) ? rawKwargs : {}
     if (Object.hasOwn(MATH_ARITY, name)) {
         const count = MATH_ARITY[name]
         if (args.length !== count || Object.keys(kwargs).length) fail(`${name}() expects ${count} positional arguments`)
-        return expression(name, args.map(number), loc)
+        return expression(name, mapDense(args, number), loc)
     }
     const stateful = isStatefulSignalCall(name)
     if (!stateful && !Object.hasOwn(SIGNAL_PARAMETERS, name)) fail(`Unknown scene signal '${name}'`)
@@ -302,7 +323,7 @@ export function compileSignal(node, read, anchor) {
         if (i < 0) fail(`Unknown ${name}() argument '${key}'`, kwargs[key])
         if (i < args.length) fail(`Duplicate ${name}() argument '${key}'`, kwargs[key])
     }
-    const fields = keys.map((k, i) => args[i] ?? kwargs[k])
+    const fields = keys.map((k, i) => (Object.hasOwn(args, i) ? args[i] : undefined) ?? ownProp(kwargs, k))
     const at = (i, fallback) => {
         if (fields[i]) return number(fields[i])
         if (fallback !== undefined) return fallback
@@ -314,9 +335,9 @@ export function compileSignal(node, read, anchor) {
             return Object.freeze(hexRgb(arg.value))
         }
         const value = arg.type === 'Call' && arg.name === 'vec' + width && !arg.kwargs
-            ? arg.args.map(number) : read(arg, anchor)
+            ? mapDense(arg.args, number) : read(arg, anchor)
         if (!Array.isArray(value) || value.length !== width) fail(`${name}() requires a vec${width}`, arg)
-        return Object.freeze(value.map(component => scalar(component, arg)))
+        return Object.freeze(mapDense(value, component => scalar(component, arg)))
     }
     if (stateful) {
         const id = Object.hasOwn(kwargs, '_id') ? kwargs._id : null
@@ -332,7 +353,7 @@ export function compileSignal(node, read, anchor) {
             if (key === 'values') {
                 const items = read(field, anchor)
                 if (!Array.isArray(items) || !items.length) fail('select() requires a nonempty array', field)
-                return Object.freeze(items.map(item => scalar(item, field)))
+                return Object.freeze(mapDense(items, item => scalar(item, field)))
             }
             if (key === 'wrap' || key === 'reset') {
                 if (field.type !== 'Boolean') fail(name + '() ' + key + ' must be boolean', field)
