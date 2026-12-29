@@ -421,6 +421,44 @@ export function elementIdentity(step) {
     return typeof idScope === 'string' && idScope ? `${idScope}/${id}` : id
 }
 
+export function resolveActivePlans(plans) {
+    // Flatten statically resolved statement-level `use(part)` and `maybe(p) { ... }`
+    // blocks emitted by validator.js as Branch plans with source MaybeStmt or
+    // statement Use. Dynamic/if Branch plans remain intact and are rejected below.
+    const isResolvedStatementBlock = (entry) => {
+        if (!entry || typeof entry !== 'object' || entry.type !== 'Branch') return false
+        if (typeof entry.cond !== 'boolean') return false
+        const src = entry.source
+        if (!src || typeof src !== 'object') return false
+        if (src.type === 'MaybeStmt') return true
+        return Array.isArray(src.chain) && src.chain.length === 1 &&
+            src.chain[0]?.type === 'Use' && !src.write && !src.write3d
+    }
+    const flattenPlans = (list, out = [], seen = new Set()) => {
+        if (!Array.isArray(list)) return out
+        for (let i = 0; i < list.length; i++) {
+            if (!Object.hasOwn(list, i)) continue
+            const entry = list[i]
+            if (isResolvedStatementBlock(entry)) {
+                if (seen.has(entry)) continue
+                seen.add(entry)
+                if (entry.cond && Array.isArray(entry.then)) {
+                    for (let j = 0; j < entry.then.length; j++) {
+                        if (!Object.hasOwn(entry.then, j)) continue
+                        const child = entry.then[j]
+                        if (child && typeof child === 'object' && child.type === 'VarAssign') continue
+                        flattenPlans([child], out, seen)
+                    }
+                }
+                continue
+            }
+            out.push(entry)
+        }
+        return out
+    }
+    return flattenPlans(plans)
+}
+
 export function expand(compilationResult, options = {}) {
     return expandScenePlans(compilationResult, null, options)
 }
@@ -503,41 +541,7 @@ export function expandScenePlans(compilationResult, order, options = {}) {
     }
 
     // 1. Expand each plan into passes
-    // Flatten statically resolved statement-level `use(part)` and `maybe(p) { ... }`
-    // blocks emitted by validator.js as Branch plans with source MaybeStmt or
-    // statement Use. Dynamic/if Branch plans remain intact and are rejected below.
-    const isResolvedStatementBlock = (entry) => {
-        if (!entry || typeof entry !== 'object' || entry.type !== 'Branch') return false
-        if (typeof entry.cond !== 'boolean') return false
-        const src = entry.source
-        if (!src || typeof src !== 'object') return false
-        if (src.type === 'MaybeStmt') return true
-        return Array.isArray(src.chain) && src.chain.length === 1 &&
-            src.chain[0]?.type === 'Use' && !src.write && !src.write3d
-    }
-    const flattenPlans = (list, out = [], seen = new Set()) => {
-        if (!Array.isArray(list)) return out
-        for (let i = 0; i < list.length; i++) {
-            if (!Object.hasOwn(list, i)) continue
-            const entry = list[i]
-            if (isResolvedStatementBlock(entry)) {
-                if (seen.has(entry)) continue
-                seen.add(entry)
-                if (entry.cond && Array.isArray(entry.then)) {
-                    for (let j = 0; j < entry.then.length; j++) {
-                        if (!Object.hasOwn(entry.then, j)) continue
-                        const child = entry.then[j]
-                        if (child && typeof child === 'object' && child.type === 'VarAssign') continue
-                        flattenPlans([child], out, seen)
-                    }
-                }
-                continue
-            }
-            out.push(entry)
-        }
-        return out
-    }
-    const plans = Array.isArray(compilationResult.plans) ? flattenPlans(compilationResult.plans) : []
+    const plans = resolveActivePlans(compilationResult.plans)
     const sceneDraws = order === null ? null : []
     if (order !== null) {
         if (!Array.isArray(order) || order.length !== plans.length) {

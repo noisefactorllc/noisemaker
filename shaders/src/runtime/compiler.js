@@ -4,10 +4,11 @@
  */
 
 import { compile } from '../lang/index.js'
-import { expand } from './expander.js'
+import { analyzeSceneDependencies } from '../lang/validator.js'
+import { expand, expandScenePlans, resolveActivePlans } from './expander.js'
 import { allocateResources } from './resources.js'
-import { createPipeline } from './pipeline.js'
-import { compileScene, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
+import { createPipeline, Pipeline } from './pipeline.js'
+import { compileScene, compileScenes, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 
 function ownProp(obj, key) {
     return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
@@ -25,6 +26,15 @@ function normalizeOptions(options) {
  * @returns {object} Compiled graph ready for execution
  */
 export function compileGraph(source, options = {}) {
+    return buildGraph(source, options, false)
+}
+
+/** @internal Compile current-frame scene draws without changing public admission. */
+export function compileSceneSequenceGraph(source, options = {}) {
+    return buildGraph(source, options, true)
+}
+
+function buildGraph(source, options, sequence) {
     if (typeof source !== 'string') {
         throw new TypeError('compileGraph: source must be a string')
     }
@@ -49,7 +59,21 @@ export function compileGraph(source, options = {}) {
     // Stage 1b: Compile any scene() program into scene IR. Null for ordinary
     // effect programs, which are unaffected.
     const known = compilationResult.diagnostics?.length ?? 0
-    const sceneIR = compileScene(compilationResult)
+    let scenes
+    let order
+    if (sequence) {
+        const plans = resolveActivePlans(compilationResult.plans)
+        const dependencies = analyzeSceneDependencies(plans)
+        if (dependencies.diagnostics.length) {
+            throw { code: 'ERR_COMPILATION_FAILED', diagnostics: dependencies.diagnostics }
+        }
+        order = dependencies.order
+        scenes = compileScenes(compilationResult, { plans, order })
+    }
+    const multiple = scenes?.length > 1
+    const sceneIR = sequence
+        ? (scenes.length === 1 ? scenes[0].ir : null)
+        : compileScene(compilationResult)
     for (const w of compilationResult.diagnostics?.slice(known) ?? []) {
         console.warn(`[noisemaker] ${w.code}: ${w.message}`)
     }
@@ -59,10 +83,11 @@ export function compileGraph(source, options = {}) {
     const camera = compileProgramCamera(compilationResult)
 
     // Stage 2: Expand logical graph into render passes
-    const { passes, errors: expandErrors, programs, textureSpecs, renderSurface, mediaSteps, elementKeys, stepStateKeys } = expand(
-        compilationResult,
-        { shaderOverrides: ownProp(opts, 'shaderOverrides') }
-    )
+    const overrides = { shaderOverrides: ownProp(opts, 'shaderOverrides') }
+    const expanded = multiple
+        ? expandScenePlans(compilationResult, order, overrides)
+        : expand(compilationResult, overrides)
+    const { passes, errors: expandErrors, programs, textureSpecs, renderSurface, mediaSteps, elementKeys, stepStateKeys, sceneDraws } = expanded
 
     if (expandErrors?.length > 0) {
         throw {
@@ -73,6 +98,20 @@ export function compileGraph(source, options = {}) {
 
     // Stage 2b: A scene volume() can only read a 64-cube atlas.
     const volumeProducers = findSceneVolumeProducers(sceneIR, passes)
+    if (multiple) {
+        if (sceneDraws.length !== scenes.length) throw new Error('Scene draw count does not match the compiled scenes')
+        let lastPass = -1
+        for (const [index, draw] of sceneDraws.entries()) {
+            const { step, planIndex, ir } = scenes[index]
+            if (draw.step !== step || draw.planIndex !== planIndex ||
+                draw.passIndex <= lastPass || draw.passIndex >= passes.length) {
+                throw new Error('Scene draw does not match its compiled step and pass boundary')
+            }
+            draw.ir = ir
+            lastPass = draw.passIndex
+            volumeProducers.push(...findSceneVolumeProducers(ir, passes, draw.passIndex))
+        }
+    }
     const volumeSizeErrors = checkSceneVolumeAtlasSizes(volumeProducers)
     if (volumeSizeErrors.length > 0) {
         throw {
@@ -93,7 +132,7 @@ export function compileGraph(source, options = {}) {
         allocations,
         textures: extractTextureSpecs(passes, opts, textureSpecs),
         renderSurface, // Which surface to present to screen (e.g., 'o0', 'o2')
-        _isScene: sceneIR !== null,
+        _isScene: multiple || sceneIR !== null,
         sceneIR,
         camera,
         // The same constraint the check above enforced, in the form the runtime
@@ -112,6 +151,17 @@ export function compileGraph(source, options = {}) {
     // Each element's own state by step index, keyed or by position, for a
     // host that names an element and moves its state (CanvasRenderer.stateKeysOf()).
     graph.stepStateKeys = stepStateKeys
+
+    if (multiple) {
+        // Use the same pass analysis as the renderer, without opening a GPU frame.
+        const probe = new Pipeline(graph, null)
+        probe.width = ownProp(opts, 'width') || 800
+        probe.height = ownProp(opts, 'height') || 600
+        if (probe.analyzeSimulation().stepPasses.size) {
+            throw new Error('Multiple scenes cannot run with simulation state')
+        }
+        graph.sceneDraws = sceneDraws
+    }
 
     return graph
 }
@@ -160,9 +210,10 @@ const VOLUME_ATLAS_SIZE = 64
  * `sceneVolumeAtlasConstraint`) are built from this one correlation.
  * @param {object|null} sceneIR - Scene IR, or null for a non-scene program
  * @param {Array} passes - Expanded render passes
+ * @param {number} [drawStart] - Pass boundary of this scene in an ordered sequence
  * @returns {Array<{surface: string, producer: object}>} One entry per marched surface with a producer
  */
-function findSceneVolumeProducers(sceneIR, passes) {
+function findSceneVolumeProducers(sceneIR, passes, drawStart) {
     if (!Array.isArray(sceneIR?.nodes) || !Array.isArray(passes)) return []
 
     const marched = new Set()
@@ -171,7 +222,7 @@ function findSceneVolumeProducers(sceneIR, passes) {
     }
     if (marched.size === 0) return []
 
-    const firstSceneIdx = passes.findIndex(pass => pass && typeof pass === 'object' && Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
+    const firstSceneIdx = drawStart ?? passes.findIndex(pass => pass && typeof pass === 'object' && Object.values(pass.inputs || {}).includes(SCENE_COLOR_TEXTURE))
     const sceneStart = firstSceneIdx < 0 ? passes.length : firstSceneIdx
 
     // Texture id -> the latest pass that produced it up to this point in pass
