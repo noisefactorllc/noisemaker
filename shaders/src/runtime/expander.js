@@ -78,15 +78,18 @@ function vec3UniformRange(def) {
     const components = (bound) => {
         if (Number.isFinite(bound)) return [bound, bound, bound]
         if (Array.isArray(bound) && bound.length === 3 &&
-            Object.hasOwn(bound, 0) && Number.isFinite(bound[0]) &&
-            Object.hasOwn(bound, 1) && Number.isFinite(bound[1]) &&
-            Object.hasOwn(bound, 2) && Number.isFinite(bound[2])) {
-            return [bound[0], bound[1], bound[2]]
+            Object.hasOwn(bound, 0) && Object.hasOwn(bound, 1) && Object.hasOwn(bound, 2)) {
+            const v0 = bound[0]
+            const v1 = bound[1]
+            const v2 = bound[2]
+            if (Number.isFinite(v0) && Number.isFinite(v1) && Number.isFinite(v2)) {
+                return [v0, v1, v2]
+            }
         }
         return null
     }
-    const min = components(def.min)
-    const max = components(def.max)
+    const min = components(ownProp(def, 'min'))
+    const max = components(ownProp(def, 'max'))
     return min && max ? { type: 'vec3', min, max } : null
 }
 
@@ -1723,14 +1726,18 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                 if (effectDef.globals) {
                     pass.uniformSpecs = {}
                     for (const [argName, def] of Object.entries(effectDef.globals)) {
-                        const uniformName = def.uniform || argName
-                        if ((def.type === 'float' || def.type === 'int') && !def.choices) {
+                        const defType = ownProp(def, 'type')
+                        const defChoices = ownProp(def, 'choices')
+                        const uniformName = ownProp(def, 'uniform') || argName
+                        if ((defType === 'float' || defType === 'int') && !defChoices) {
+                            const min = ownProp(def, 'min')
+                            const max = ownProp(def, 'max')
                             pass.uniformSpecs[uniformName] = {
-                                type: def.type,
-                                min: def.min ?? 0,
-                                max: def.max ?? 100
+                                type: defType,
+                                min: min ?? 0,
+                                max: max ?? 100
                             }
-                        } else if (def.type === 'int' && def.choices) {
+                        } else if (defType === 'int' && defChoices) {
                             const isConditional = conditionalUniforms.has(uniformName)
                             if (!legacy1x || isConditional) {
                                 // Integer selectors must resolve to whole numbers in
@@ -1741,12 +1748,14 @@ export function expandScenePlans(compilationResult, order, options = {}) {
                                     type: 'int',
                                     ...(isConditional ? { legacyRound: true } : {})
                                 }
-                                if (Number.isFinite(def.min) && Number.isFinite(def.max)) {
-                                    pass.uniformSpecs[uniformName].min = def.min
-                                    pass.uniformSpecs[uniformName].max = def.max
+                                const min = ownProp(def, 'min')
+                                const max = ownProp(def, 'max')
+                                if (Number.isFinite(min) && Number.isFinite(max)) {
+                                    pass.uniformSpecs[uniformName].min = min
+                                    pass.uniformSpecs[uniformName].max = max
                                 }
                             }
-                        } else if (def.type === 'vec3') {
+                        } else if (defType === 'vec3') {
                             // A bound vec3 component selects within its own
                             // component's range: a scalar bound applies to all
                             // three, an array gives one per component.

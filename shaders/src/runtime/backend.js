@@ -48,13 +48,20 @@ export class Backend {
         }
     }
 
+    _byteLayoutEntries(layout) {
+        if (!isRecord(layout) || ownProp(layout, 'type') !== 'byte') return null
+        const entries = ownProp(layout, 'layout')
+        return Array.isArray(entries) ? entries : null
+    }
+
     _isByteLayout(layout) {
-        return !Array.isArray(layout) && ownProp(layout, 'type') === 'byte' && Array.isArray(ownProp(layout, 'layout'))
+        return this._byteLayoutEntries(layout) !== null
     }
 
     _isUniformArray(value) {
         return Array.isArray(value) || (
             ArrayBuffer.isView(value) &&
+            !value.buffer?.detached &&
             !(value instanceof DataView) &&
             !(value instanceof BigInt64Array) &&
             !(value instanceof BigUint64Array)
@@ -112,16 +119,18 @@ export class Backend {
             if (!vector && typeof value !== 'number' && typeof value !== 'boolean') continue
 
             const capacity = Math.floor(size / 4)
-            const width = /^(?:[iu]?vec)([234])(?:[fiu]|<[fiu]32>)?$/.exec(type)
+            const typeStr = typeof type === 'string' ? type : ''
+            const width = /^(?:[iu]?vec)([234])(?:[fiu]|<[fiu]32>)?$/.exec(typeStr)
             const entryComponents = ownProp(entry, 'components')
             const components = Number.isInteger(entryComponents) && entryComponents > 0
                 ? entryComponents
                 : width ? Number(width[1]) : capacity
-            const count = Math.min(components, capacity, vector ? value.length : 1)
-            const padColumns = vector && value.length <= 9 && capacity >= 12 &&
-                (type === 'mat3' || type === 'mat3x3' || type === 'mat3x3f' || type === 'mat3x3<f32>')
-            const signed = SIGNED_UNIFORM.test(type)
-            const unsigned = UNSIGNED_UNIFORM.test(type)
+            const vecLen = vector ? value.length : 0
+            const count = Math.min(components, capacity, vector ? vecLen : 1)
+            const padColumns = vector && vecLen <= 9 && capacity >= 12 &&
+                (typeStr === 'mat3' || typeStr === 'mat3x3' || typeStr === 'mat3x3f' || typeStr === 'mat3x3<f32>')
+            const signed = SIGNED_UNIFORM.test(typeStr)
+            const unsigned = UNSIGNED_UNIFORM.test(typeStr)
             const isJsArray = Array.isArray(value)
 
             for (let i = 0; i < count; i++) {

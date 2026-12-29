@@ -97,18 +97,38 @@ function computeParamDimension(value, multiplier, exponent) {
     return Math.pow(numeric * multiplier, exponent)
 }
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 /**
  * Whether a surface name is a state surface, which keeps its final bindings at
  * the end of a frame (swapBuffers()).
  * @param {string} name
  * @returns {boolean}
  */
-function passOutputIds(pass) {
+function passOutputIds(pass, storageIds = null) {
     const ids = []
-    for (const map of [pass?.outputs, pass?.storageTextures]) {
-        if (!map || typeof map !== 'object' || Array.isArray(map)) continue
-        for (const value of Object.values(map)) {
+    const outputs = ownProp(pass, 'outputs')
+    if (isPlainRecord(outputs)) {
+        for (const value of Object.values(outputs)) {
             if (typeof value === 'string') ids.push(value)
+        }
+    }
+    if (storageIds !== null) {
+        for (const value of storageIds) {
+            if (typeof value === 'string') ids.push(value)
+        }
+    } else {
+        const storageTextures = ownProp(pass, 'storageTextures')
+        if (isPlainRecord(storageTextures)) {
+            for (const value of Object.values(storageTextures)) {
+                if (typeof value === 'string') ids.push(value)
+            }
         }
     }
     return ids
@@ -126,26 +146,52 @@ export function sceneHistoryWriters(draws, passes) {
         if (typeof name !== 'string' || !/^o[0-7]$/.test(name)) throw new RangeError('Invalid previous scene output')
         history.set(name, { remaining: 0 })
     }
-    for (const { ir } of draws) {
-        for (const material of Object.values(ir?.materials ?? {})) {
-            if (material?.previousFrame === true) mark(material.albedoSurface)
+    if (Array.isArray(draws)) {
+        for (let i = 0; i < draws.length; i++) {
+            if (!Object.hasOwn(draws, i)) continue
+            const ir = ownProp(draws[i], 'ir')
+            const materials = ownProp(ir, 'materials')
+            if (isPlainRecord(materials)) {
+                for (const material of Object.values(materials)) {
+                    if (ownProp(material, 'previousFrame') === true) mark(ownProp(material, 'albedoSurface'))
+                }
+            }
+            const environment = ownProp(ir, 'environment')
+            if (ownProp(environment, 'previousFrame') === true) mark(ownProp(environment, 'surface'))
         }
-        if (ir?.environment?.previousFrame === true) mark(ir.environment.surface)
     }
     if (!history.size) return null
-    for (const pass of passes) {
-        const seen = new Set()
-        for (const id of passOutputIds(pass)) {
-            const name = parseGlobalName(id)
-            const entry = history.get(name)
-            if (!entry) continue
-            if (seen.has(name) || pass.conditions || Object.values(pass.storageTextures ?? {}).includes(id) ||
-                (pass.repeat != null && (!Number.isSafeInteger(pass.repeat) || pass.repeat < 1))) {
-                throw new RangeError(`Unresolved write to previous(${name})`)
+    if (Array.isArray(passes)) {
+        for (let i = 0; i < passes.length; i++) {
+            if (!Object.hasOwn(passes, i)) continue
+            const pass = passes[i]
+            const seen = new Set()
+            const storageTextures = ownProp(pass, 'storageTextures')
+            const storageIds = isPlainRecord(storageTextures) ? Object.values(storageTextures) : []
+            let conditionsChecked = false
+            let hasConditions = false
+            let repeatRead = false
+            let repeat = null
+            for (const id of passOutputIds(pass, storageIds)) {
+                const name = parseGlobalName(id)
+                const entry = history.get(name)
+                if (!entry) continue
+                if (!conditionsChecked) {
+                    conditionsChecked = true
+                    hasConditions = Boolean(ownProp(pass, 'conditions'))
+                }
+                if (!repeatRead) {
+                    repeatRead = true
+                    repeat = ownProp(pass, 'repeat')
+                }
+                if (seen.has(name) || hasConditions || storageIds.includes(id) ||
+                    (repeat != null && (!Number.isSafeInteger(repeat) || repeat < 1))) {
+                    throw new RangeError(`Unresolved write to previous(${name})`)
+                }
+                seen.add(name)
+                entry.remaining += repeat ?? 1
+                if (!Number.isSafeInteger(entry.remaining)) throw new RangeError(`Too many writes to previous(${name})`)
             }
-            seen.add(name)
-            entry.remaining += pass.repeat ?? 1
-            if (!Number.isSafeInteger(entry.remaining)) throw new RangeError(`Too many writes to previous(${name})`)
         }
     }
     for (const [name, entry] of history) {
@@ -156,7 +202,8 @@ export function sceneHistoryWriters(draws, passes) {
 
 // Whole-frame passes cannot supply the scene images between ordered draws.
 function requiresSceneSequence(graph) {
-    return graph?.sceneDraws?.length > 1
+    const draws = ownProp(graph, 'sceneDraws')
+    return Array.isArray(draws) && draws.length > 1
 }
 
 // A cube face uses a whole-frame render. It cannot refresh the surfaces

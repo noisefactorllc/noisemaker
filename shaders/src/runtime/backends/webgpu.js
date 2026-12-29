@@ -5122,14 +5122,18 @@ export class WebGPUBackend extends Backend {
      * @returns {Uint8Array}
      */
     _resolveUniformAlias(name, uniforms, { includeChannelCount = false } = {}) {
-        if (uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, name) && uniforms[name] !== undefined) {
-            return uniforms[name]
+        if (typeof name !== 'string') return undefined
+        const hasRecord = uniforms !== null && typeof uniforms === 'object' && !Array.isArray(uniforms)
+        if (hasRecord && Object.hasOwn(uniforms, name)) {
+            const direct = uniforms[name]
+            if (direct !== undefined) return direct
         }
-        if (name === 'width' && uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, 'resolution') && uniforms.resolution) {
-            return uniforms.resolution[0]
-        }
-        if (name === 'height' && uniforms && typeof uniforms === 'object' && Object.hasOwn(uniforms, 'resolution') && uniforms.resolution) {
-            return uniforms.resolution[1]
+        if ((name === 'width' || name === 'height') && hasRecord && Object.hasOwn(uniforms, 'resolution')) {
+            const resolution = uniforms.resolution
+            const idx = name === 'width' ? 0 : 1
+            if (this._isUniformArray(resolution) && Object.hasOwn(resolution, idx)) {
+                return resolution[idx]
+            }
         }
         if (name === 'channels') return 4.0
         if (includeChannelCount && name === 'channelCount') return 4.0
@@ -5141,33 +5145,38 @@ export class WebGPUBackend extends Backend {
             return new Uint8Array(16)
         }
         // Check for byte-based layout format
-        if (this._isByteLayout(layout)) {
-            const entries = Object.hasOwn(layout, 'layout') ? layout.layout : undefined
-            return this.packUniformsWithByteLayout(uniforms, entries)
+        const byteEntries = this._byteLayoutEntries(layout)
+        if (byteEntries !== null) {
+            return this.packUniformsWithByteLayout(uniforms, byteEntries)
         }
 
-        // Normalize layout to array format without allocating on the already-array hot path
-        let layoutArray = layout
-        if (!Array.isArray(layout)) {
-            // Convert object format to array format
-            layoutArray = []
-            for (const [name, spec] of Object.entries(layout)) {
-                if (!spec || typeof spec !== 'object') continue
-                layoutArray.push({
-                    name,
-                    slot: Object.hasOwn(spec, 'slot') ? spec.slot : undefined,
-                    components: Object.hasOwn(spec, 'components') ? spec.components : undefined
-                })
-            }
-        }
-
-        // Find the maximum slot index to determine buffer size
+        // Snapshot valid entries once and find max slot in a single pass
         let maxSlot = 0
-        for (const entry of layoutArray) {
-            if (!entry || typeof entry !== 'object') continue
-            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
-            if (this._isValidPackedSlot(slot)) {
+        const resolvedEntries = []
+        if (Array.isArray(layout)) {
+            for (let idx = 0; idx < layout.length; idx++) {
+                if (!Object.hasOwn(layout, idx)) continue
+                const entry = layout[idx]
+                if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+                const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
+                if (!this._isValidPackedSlot(slot)) continue
                 maxSlot = Math.max(maxSlot, slot)
+                const components = Object.hasOwn(entry, 'components') ? entry.components : undefined
+                const compOff = this._packedComponentOffset(components)
+                if (compOff < 0) continue
+                const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
+                resolvedEntries.push({ slot, compOff, count: components.length, name })
+            }
+        } else {
+            for (const [name, spec] of Object.entries(layout)) {
+                if (!spec || typeof spec !== 'object' || Array.isArray(spec)) continue
+                const slot = Object.hasOwn(spec, 'slot') ? spec.slot : undefined
+                if (!this._isValidPackedSlot(slot)) continue
+                maxSlot = Math.max(maxSlot, slot)
+                const components = Object.hasOwn(spec, 'components') ? spec.components : undefined
+                const compOff = this._packedComponentOffset(components)
+                if (compOff < 0) continue
+                resolvedEntries.push({ slot, compOff, count: components.length, name })
             }
         }
 
@@ -5176,21 +5185,13 @@ export class WebGPUBackend extends Backend {
         const buffer = new ArrayBuffer(bufferSize)
         const view = new DataView(buffer)
 
-        for (const entry of layoutArray) {
-            if (!entry || typeof entry !== 'object') continue
-            const slot = Object.hasOwn(entry, 'slot') ? entry.slot : undefined
-            if (!this._isValidPackedSlot(slot)) continue
-            const components = Object.hasOwn(entry, 'components') ? entry.components : undefined
-            const compOff = this._packedComponentOffset(components)
-            if (compOff < 0) continue
-            const name = Object.hasOwn(entry, 'name') ? entry.name : undefined
+        for (const { slot, compOff, count, name } of resolvedEntries) {
             const value = this._resolveUniformAlias(name, uniforms)
             if (value === undefined || value === null) {
                 continue
             }
 
             const offset = slot * 16 + compOff
-            const count = components.length
 
             if (count === 1) {
                 if (typeof value === 'boolean') {
@@ -5199,8 +5200,14 @@ export class WebGPUBackend extends Backend {
                     view.setFloat32(offset, value, true)
                 }
             } else if (this._isUniformArray(value)) {
-                for (let i = 0; i < Math.min(value.length, count); i++) {
-                    view.setFloat32(offset + i * 4, value[i], true)
+                const isJsArray = Array.isArray(value)
+                const writeCount = Math.min(value.length, count)
+                for (let i = 0; i < writeCount; i++) {
+                    if (isJsArray && !Object.hasOwn(value, i)) continue
+                    const raw = value[i]
+                    if (typeof raw === 'number' || typeof raw === 'boolean') {
+                        view.setFloat32(offset + i * 4, Number(raw), true)
+                    }
                 }
             } else if (typeof value === 'number') {
                 view.setFloat32(offset, value, true)
