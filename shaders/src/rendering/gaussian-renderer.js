@@ -16,8 +16,8 @@ function isFiniteMat4(value) {
     )
     if (!isNumericList || value.length !== 16) return false
     for (let i = 0; i < 16; i++) {
-        if (isArray && !Object.hasOwn(value, i)) return false
-        if (typeof value[i] !== 'number' || !Number.isFinite(value[i])) return false
+        const component = isArray ? Object.getOwnPropertyDescriptor(value, i)?.value : value[i]
+        if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false
     }
     return true
 }
@@ -206,9 +206,10 @@ export class GaussianRenderer {
             typeof camera.getProjectionMatrix !== 'function') {
             throw new TypeError('GaussianRenderer.renderScene requires a camera with getViewMatrix() and getProjectionMatrix()')
         }
-        if (typeof camera.near !== 'number' || !Number.isFinite(camera.near) || camera.near <= 0 ||
-            typeof camera.far !== 'number' || !Number.isFinite(camera.far) ||
-            !(camera.far > camera.near)) {
+        const { near, far } = camera
+        if (typeof near !== 'number' || typeof far !== 'number' ||
+            !(Math.fround(near) > 0) || !Number.isFinite(Math.fround(far)) ||
+            !(Math.fround(far) > Math.fround(near))) {
             throw new RangeError('GaussianRenderer.renderScene requires finite 0 < camera.near < camera.far')
         }
         if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0) {
@@ -227,7 +228,7 @@ export class GaussianRenderer {
         this.view.set(view)
         block.projection.set(proj)
         if (backend.device) toWebGPUClip(block.projection)
-        return this._draw(camera, width, height, { depth, color })
+        return this._draw({ near, far }, width, height, { depth, color })
     }
 
     _draw(camera, width, height, scene) {

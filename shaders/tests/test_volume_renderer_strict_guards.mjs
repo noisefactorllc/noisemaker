@@ -29,6 +29,19 @@ function stubMeshRenderer(handle = { meshId: 'box_0', vertexCount: 36, texWidth:
     }
 }
 
+test('volume camera matrices must remain finite in float32 uniforms', () => {
+    const vr = new VolumeRenderer(stubMeshRenderer())
+    const node = new VolumeNode({ surface: 'vol0' })
+    for (const method of ['getViewMatrix', 'getProjectionMatrix']) {
+        for (const value of [1e39, Infinity, NaN]) {
+            const matrix = Float64Array.from(stubCamera()[method]())
+            matrix[12] = value
+            const camera = stubCamera({ [method]: () => matrix })
+            assert.throws(() => vr.buildVolumePasses([node], {}, camera, 64, 64), TypeError)
+        }
+    }
+})
+
 test('VolumeRenderer.buildVolumePasses validates width, height, clipPlane, and box geometry handle', () => {
     const vr = new VolumeRenderer(stubMeshRenderer())
     const node = new VolumeNode({ surface: 'vol0' })

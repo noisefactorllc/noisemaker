@@ -442,9 +442,18 @@ fn worldShown(place: vec3f, normal: vec3f) -> bool {
 }
 `
 
+function guideSource(view, key) {
+  const prop = view && typeof view === 'object' && !Array.isArray(view)
+    ? Object.getOwnPropertyDescriptor(view, key) : null
+  if (!prop || !Object.hasOwn(prop, 'value') || typeof prop.value !== 'string') {
+    throw new TypeError(`Expected a guide view with an own ${key} source string`)
+  }
+  return prop.value
+}
+
 /** What the passes that work with the guide have in common. */
 function guideGLSL(view, more = '') {
-  return `${view}
+  return `${guideSource(view, 'functions')}
 uniform vec4 u_giOrigin;
 uniform highp sampler2D u_hitLight;
 uniform highp sampler2D u_hitNormal;
@@ -453,14 +462,14 @@ ${GRID_GLSL}${more}`
 
 function guideWGSL(view, { uniforms = '', guide = true, more = '' } = {}) {
   return `struct GiUniforms {
-${view.fields}  u_giOrigin: vec4f,
+${guideSource(view, 'fields')}  u_giOrigin: vec4f,
 ${GRID_FIELDS_WGSL}${uniforms}}
 @group(0) @binding(0) var<uniform> gi: GiUniforms;
 ${guide ? `@group(0) @binding(1) var u_giLight: texture_2d<f32>;
 @group(0) @binding(2) var u_giNormal: texture_2d<f32>;
 ` : ''}@group(0) @binding(3) var u_hitLight: texture_2d<f32>;
 @group(0) @binding(4) var u_hitNormal: texture_2d<f32>;
-${guide ? view.functions : view.vectors}
+${guideSource(view, guide ? 'functions' : 'vectors')}
 ${gridWGSL('gi')}${more}
 fn worldHitLight(p: vec2i) -> vec4f {
   return textureLoad(u_hitLight, vec2i(p.x, i32(textureDimensions(u_hitLight).y) - 1 - p.y), 0);
@@ -542,7 +551,7 @@ fn fs_main(@builtin(position) position: vec4f) -> Patch {
   return `${HEADER}layout(location = 0) out vec4 o_light;
 layout(location = 1) out vec4 o_place;
 layout(location = 2) out vec4 o_normal;
-${split ? 'layout(location = 3) out vec4 o_hidden;\n' : ''}${guideGLSL(view.functions, picture === 'frame' ? SHOWN_GLSL : picture === 'cube' ? SHOWN_CUBE_GLSL : '')}
+${split ? 'layout(location = 3) out vec4 o_hidden;\n' : ''}${guideGLSL(view, picture === 'frame' ? SHOWN_GLSL : picture === 'cube' ? SHOWN_CUBE_GLSL : '')}
 void main() {
   o_light = o_place = o_normal = vec4(0.0);${split ? '\n  o_hidden = vec4(0.0);' : ''}
   ivec2 p = ivec2(gl_FragCoord.xy);
@@ -931,7 +940,7 @@ fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 }
 `
   }
-  return `${HEADER}${guideGLSL(view.functions)}
+  return `${HEADER}${guideGLSL(view)}
 ${GI_GLSL}
 ${arriveGLSL(split)}
 out vec4 fragColor;
@@ -978,7 +987,7 @@ fn fs_main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 }
 `
   }
-  return `${HEADER}${guideGLSL(view.functions)}
+  return `${HEADER}${guideGLSL(view)}
 uniform highp sampler2D u_worldLight;
 ${split ? 'uniform highp sampler2D u_pictureLight;\n' : ''}${GI_GLSL}
 ${arriveGLSL(split)}

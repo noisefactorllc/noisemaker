@@ -67,14 +67,12 @@ function ownProp(obj, key) {
 }
 
 function isMatrix16(value) {
-  if (value === null || typeof value !== 'object') return false
-  if (ArrayBuffer.isView(value)) {
-    if (value instanceof DataView || value instanceof BigInt64Array || value instanceof BigUint64Array) return false
-    return typeof value.length === 'number' && value.length >= 16
-  }
-  if (!Array.isArray(value) || value.length < 16) return false
+  const isArray = Array.isArray(value)
+  if (!isArray && !ArrayBuffer.isView(value)) return false
+  if (typeof value.length !== 'number' || value.length < 16) return false
   for (let i = 0; i < 16; i++) {
-    if (!Object.hasOwn(value, i)) return false
+    const component = isArray ? Object.getOwnPropertyDescriptor(value, i)?.value : value[i]
+    if (typeof component !== 'number' || !Number.isFinite(Math.fround(component))) return false
   }
   return true
 }

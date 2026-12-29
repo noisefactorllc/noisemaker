@@ -561,6 +561,24 @@ test('the grid stands still during the loop, and only a value from outside moves
     assert.ok(seen.size > 3 && seen.size < 30, `${seen.size} grids in 200 frames`)
 })
 
+test('world guide shaders accept only own source strings without reading getters', () => {
+    for (const [lang, key, build] of [
+        ['glsl', 'functions', view => worldGatherShader('glsl', view, false)],
+        ['wgsl', 'functions', view => worldSpreadShader('wgsl', view, true)],
+        ['wgsl', 'fields', view => worldGatherShader('wgsl', view, false)],
+        ['wgsl', 'vectors', view => worldJoinShader('wgsl', view, 'none')],
+    ]) {
+        const view = guideView(lang)
+        Object.setPrototypeOf(view, { [key]: view[key] })
+        delete view[key]
+        assert.throws(() => build(view), TypeError)
+        let reads = 0
+        Object.defineProperty(view, key, { get() { reads++; return '' } })
+        assert.throws(() => build(view), TypeError)
+        assert.equal(reads, 0)
+    }
+})
+
 test('world light handles cancelling normals and a point exactly on a probe', () => {
     for (const lang of ['glsl', 'wgsl']) {
         const view = guideView(lang)

@@ -143,6 +143,18 @@ test('GaussianRenderer.render and renderScene validate disposed state, options, 
         )
     }
 
+    const overflow = Float64Array.from(mat4.create())
+    overflow[0] = 1e40
+    for (const method of ['getViewMatrix', 'getProjectionMatrix']) {
+        assert.throws(
+            () => renderer.renderScene({ ...okSceneCam, [method]: () => overflow }, 64, 64),
+            /16-element finite/
+        )
+    }
+    for (const planes of [{ near: 1e-50 }, { far: 1e40 }, { near: 1, far: 1 + Number.EPSILON }]) {
+        assert.throws(() => renderer.renderScene({ ...okSceneCam, ...planes }, 64, 64), /camera\.near/)
+    }
+
     // Disposed renderer must fail immediately before reading camera or scene targets
     renderer.dispose()
     assert.throws(
