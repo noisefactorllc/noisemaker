@@ -22,6 +22,7 @@ import { VolumeRenderer } from './volume-renderer.js'
 import { volumeFragmentGLSL, volumeFragmentWGSL } from './volume-shaders.js'
 import { presentShader, tonemapPresentShader } from './post-shaders.js'
 import { CameraNode } from '../scene/camera.js'
+import { includeGiLayout } from '../scene/gi.js'
 import { worldDirection, worldPoint } from '../scene/hierarchy.js'
 import { FOG_DEFAULTS, FOG_MODE_CODE, FOG_DISTANCE_CODE } from '../scene/fog.js'
 import { CUBE_FACES } from '../renderer/cubeCamera.js'
@@ -584,6 +585,7 @@ export class SceneRenderer {
     // The maps of the lights that cast shadows, shared by an installed sequence.
     this._shadows = null
     this._shadowSequenceTrees = null
+    this._alternateDepths = null
     // Whether the depth of the G-buffers has room for the shares of the lights that cast shadows.
     this._holdsShares = false
     // Settles when the frame that is being drawn ends. Null between frames.
@@ -923,6 +925,7 @@ export class SceneRenderer {
     if (!this.backend || !this._initialized) return
 
     // Recreate textures at new size
+    this._clearAlternateDepths()
     for (const tex of ALL_TEXTURES) {
       this.backend.destroyTexture(tex.id)
       this.backend.createTexture(tex.id, textureSpec(tex, width, height, this._shaderLang, this._holdsShares))
@@ -1109,7 +1112,7 @@ export class SceneRenderer {
       })
       gi.allocate()
     }
-    if (this._shadowSequenceTrees && !this._shadowSequenceTrees.has(sceneTree)) this._shadowSequenceTrees = null
+    if (this._shadowSequenceTrees && !this._shadowSequenceTrees.has(sceneTree)) this._setShadowSequence(null)
     if (!shadowed) this._releaseShadows(this._shadowSequenceTrees !== null)
     this._holdShares(shadowed)
     const shadows = shadowed ? this._shadows : null
@@ -1898,7 +1901,7 @@ export class SceneRenderer {
     const batch = this._plan(tree, bindings, extended, cube, tree.getMeshNodes() || [], tree.getVolumeNodes() || [])
     batch.onInstall = () => {
       this._giSequenceTrees = null
-      this._shadowSequenceTrees = null
+      this._setShadowSequence(null)
       this._filteredEnvSequenceTokens = null
       if (!tree?.environment) this._releaseFilteredEnvironment()
     }
@@ -1951,7 +1954,7 @@ export class SceneRenderer {
       : null
     batch.onInstall = () => {
       this._giSequenceTrees = batch.giTrees
-      this._shadowSequenceTrees = batch.shadowTrees
+      this._setShadowSequence(batch.shadowTrees, batch.mixedShadows)
       this._filteredEnvSequenceTokens = sequenceTokens
       if (!sequenceTokens) this._releaseFilteredEnvironment()
     }
@@ -2051,13 +2054,7 @@ export class SceneRenderer {
       const lights = Array.isArray(tree.lights) ? tree.lights : []
       const shadowed = lights.some(castsShadow)
       const needs = this._lightingNeeds(tree, bindings)
-      if (needs.useGi) {
-        const { mode, intensity } = tree.gi
-        if (layout && layout.mode !== mode) throw new Error('Joint scene staging cannot mix gi() modes')
-        if (layout && layout.shadowed !== shadowed) throw new Error('Joint scene staging cannot mix gi() shadow layouts')
-        layout ??= { mode, shadowed, active: false }
-        if (intensity > 0) layout.active = true
-      }
+      layout = includeGiLayout(layout, tree.gi, shadowed, needs.useGi)
       const lightCount = Math.max(lights.length, 1)
       if (needs.direct && !shadowed) distinctLightCounts.add(lightCount)
       const split = partitionMeshes(rawNodes, tree.materials || {})
@@ -2163,6 +2160,7 @@ export class SceneRenderer {
     }
     const trees = shadows || layout ? new WeakSet(entries.map(entry => entry.tree)) : null
     batch.shadowTrees = shadows ? trees : null
+    batch.mixedShadows = Boolean(shadows) && plans.some(plan => !plan.shadowed)
     batch.giTrees = layout ? trees : null
     return batch
   }
@@ -2303,6 +2301,18 @@ export class SceneRenderer {
     this.backend.executePass(pass, frameState)
   }
 
+  _clearAlternateDepths() {
+    if (!this._alternateDepths) return
+    for (const id of this._alternateDepths) this.backend.destroyTexture(id)
+    this._alternateDepths.clear()
+  }
+
+  _setShadowSequence(trees, mixed = false) {
+    this._clearAlternateDepths()
+    this._shadowSequenceTrees = trees
+    this._alternateDepths = mixed && typeof this.backend.moveTexture === 'function' ? new Set() : null
+  }
+
   /**
    * Give the depth of the G-buffers room for the shares of the lights that cast shadows, or
    * take it back. The guide of gi() takes care of its own target.
@@ -2310,11 +2320,25 @@ export class SceneRenderer {
    */
   _holdShares(shadowed) {
     if (this._holdsShares === shadowed) return
+    const previous = this._holdsShares
     // Until every depth stands again they fit neither.
     this._holdsShares = null
     const exchange = (textures, width, height, usage) => {
       const depth = textures.find(tex => tex.format === 'r32f')
-      this.backend.destroyTexture(depth.id)
+      // Keep the inactive layout between ordered draws. Move through the
+      // backend so cached framebuffers follow the change of attachment.
+      const saved = this._alternateDepths
+      if (saved && previous !== null) {
+        const old = `${depth.id}_${depthFormat(previous)}`
+        const next = `${depth.id}_${depthFormat(shadowed)}`
+        if (this.backend.moveTexture(depth.id, old)) saved.add(old)
+        if (saved.has(next) && this.backend.moveTexture(next, depth.id)) {
+          saved.delete(next)
+          return
+        }
+      } else {
+        this.backend.destroyTexture(depth.id)
+      }
       this.backend.createTexture(depth.id, { ...textureSpec(depth, width, height, this._shaderLang, shadowed), ...usage })
     }
     const { width, height } = this.gbufferConfig
@@ -2343,6 +2367,7 @@ export class SceneRenderer {
   _ensureReflectionProbeResources(size) {
     if (this._probeSize === size) return
     if (this._probeSize > 0) {
+      this._clearAlternateDepths()
       for (const tex of PROBE_GBUF_TEXTURES) this.backend.destroyTexture(tex.id)
       this.backend.destroyTexture(REFLECTION_PROBE_TEXTURE)
       this._probeSize = 0
@@ -2846,7 +2871,7 @@ export class SceneRenderer {
    */
   _renewPrograms() {
     this._giSequenceTrees = null
-    this._shadowSequenceTrees = null
+    this._setShadowSequence(null)
     for (const entry of this._lightingPrograms.values()) {
       try { this._releaseProgram(entry.id) } catch { /* best-effort cleanup */ }
     }
@@ -2956,7 +2981,7 @@ export class SceneRenderer {
     // Keep the allocation, but refresh every face before lighting the new scene.
     this._primeProbe()
     this._giSequenceTrees = null
-    this._shadowSequenceTrees = null
+    this._setShadowSequence(null)
     this._filteredEnvSequenceTokens = null
     this._filteredEnvLastNoEnvToken = null
     if (next !== null && !next?.environment) this._releaseFilteredEnvironment()

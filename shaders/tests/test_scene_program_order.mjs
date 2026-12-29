@@ -55,7 +55,7 @@ const filteredScenes = (reversed, surface = 'o2') => {
 ).write(o1)`
     return filterBetweenScenes(producer, boxScene(surface), reversed)
 }
-const litScenes = reversed => {
+const litScenes = (reversed, environment) => {
     const lighting = `ambient: 0.5, ssao: 0, reflections: 0,
   gi(mode: "full"),
   light(type: "directional", dir: [0, -1, -1], shadow: true)`
@@ -63,11 +63,15 @@ const litScenes = reversed => {
   ${lighting},
   mesh("box", size: [2, 2, 2]).material(solid(color: [time, 0.2, 0.1]))
 ).write(o1)`
+    const receiver = environment
+        ? `environment(${environment}),
+  mesh("box", size: [2, 2, 2]).material(solid(color: [0.4, 0.4, 0.4]))`
+        : `mesh("box", size: [1.2, 1.2, 0.2], pos: [-0.8, 0, 0]).material(surface(o2)),
+  mesh("box", size: [1.2, 1.2, 0.2], pos: [0.8, 0, 0]).material(surface(previous(o2)))`
     const consumer = `scene(
   ${lighting},
   camera(pos: [0, 0, 3], target: [0, 0, 0], fov: 60),
-  mesh("box", size: [1.2, 1.2, 0.2], pos: [-0.8, 0, 0]).material(surface(o2)),
-  mesh("box", size: [1.2, 1.2, 0.2], pos: [0.8, 0, 0]).material(surface(previous(o2)))
+  ${receiver}
 ).write(o0)`
     return filterBetweenScenes(producer, consumer, reversed)
 }
@@ -125,9 +129,15 @@ try {
                     return r
                 },
                 // Render the times in order; return o0 after the last, and the backend.
-                async frames(backend, size, dsl, times) {
-                    const r = await this.open(backend, size)
+                async frames(backend, size, dsl, times, initialDsl) {
+                    const r = await this.open(backend, initialDsl ? size / 2 : size)
                     try {
+                        if (initialDsl) {
+                            await r.compile(initialDsl)
+                            r.stop()
+                            await r.render(0.125)
+                            r.resize(size, size)
+                        }
                         await r.compile(dsl)
                         r.stop()
                         for (const time of times) await r.render(time)
@@ -141,10 +151,23 @@ try {
                 }
             }
         }, { baseUrl, effects: EFFECTS })
-        const frames = (dsl, times) => page.evaluate(({ backend, size, dsl, times }) =>
-            window.programOrder.frames(backend, size, dsl, times), { backend, size: SIZE, dsl, times })
+        const frames = (dsl, times, initialDsl) => page.evaluate(({ backend, size, dsl, times, initialDsl }) =>
+            window.programOrder.frames(backend, size, dsl, times, initialDsl), { backend, size: SIZE, dsl, times, initialDsl })
         const centre = data => data.slice(((SIZE / 2) * SIZE + SIZE / 2) * 4, ((SIZE / 2) * SIZE + SIZE / 2) * 4 + 4)
         const differing = (a, b) => a.reduce((count, value, i) => count + (value !== b[i] ? 1 : 0), 0)
+
+        await check(`${backend}: alternating shadow depth formats preserve both scene images`, async () => {
+            const lit = 'scene(gi(mode: "full"), light(dir: [0, -1, -1]), mesh("box", size: [2, 2, 2]))'
+            const shadow = 'scene(light(dir: [0, -1, -1], shadow: true), mesh("box", size: [2, 2, 2]))'
+            for (const [first, last] of [[lit, shadow], [shadow, lit]]) {
+                const tail = `${last}.write(o0)\nrender(o0)`
+                const single = await frames(`search synth\n${tail}`, [0.25, 0.25])
+                const both = await frames(`search synth\n${first}.write(o1)\n${tail}`, [0.25, 0.25])
+                assert.equal(both.backend, backend)
+                assert.ok(centre(single.data)[0] > 0, 'the reference box must be visible')
+                assert.equal(differing(single.data, both.data), 0, 'depth layout switch changed the final draw')
+            }
+        })
 
         await check(`${backend}: scene materials follow filtered writes and explicit frame history in either order`, async () => {
             const first = await frames(filteredScenes(false), [0.25])
@@ -172,6 +195,20 @@ try {
             const previous = red(ordered.data, 3 * SIZE / 4)
             assert.ok(current > 0 && previous > current, `current red ${current}, previous red ${previous}`)
             assert.equal(differing(ordered.data, reversed.data), 0, 'lit materials changed with statement order')
+        })
+
+        await check(`${backend}: filtered environment history survives a resize and a change of scene order`, async () => {
+            const first = await frames(litScenes(false, 'o2'), [0.25])
+            const current = await frames(litScenes(false, 'o2'), [0.75])
+            assert.equal(first.backend, backend)
+            assert.equal(current.backend, backend)
+            assert.ok(centre(first.data)[0] > centre(current.data)[0], 'lighting must follow the inverted red channel')
+            for (const reversed of [false, true]) {
+                const history = await frames(litScenes(reversed, 'previous(o2)'), [0.25, 0.75], litScenes(!reversed, 'o2'))
+                assert.equal(history.backend, backend)
+                assert.equal(history.data.length, first.data.length)
+                assert.equal(differing(history.data, first.data), 0, 'lighting did not sample the previous filtered frame')
+            }
         })
 
         await check(`${backend}: materials-lab.dsl's scene reads this frame's o2 and o3 on its first frame`, async () => {

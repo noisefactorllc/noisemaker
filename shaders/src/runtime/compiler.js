@@ -10,6 +10,7 @@ import { isLegacy1xEdition } from './shaders-pragma.js'
 import { allocateResources } from './resources.js'
 import { createPipeline, Pipeline, sceneHistoryWriters } from './pipeline.js'
 import { compileScene, compileScenes, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
+import { includeGiLayout } from '../scene/gi.js'
 
 function ownProp(obj, key) {
     return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
@@ -61,6 +62,12 @@ export function compileGraph(source, options = {}) {
         }
         order = dependencies.order
         scenes = compileScenes(compilationResult, { plans, order })
+        if (scenes.length > 1) {
+            let layout = null
+            for (const { ir } of scenes) {
+                layout = includeGiLayout(layout, ir.gi, ir.lights.some(light => light.shadow === true))
+            }
+        }
     }
     const multiple = scenes?.length > 1
     const sceneIR = scenes

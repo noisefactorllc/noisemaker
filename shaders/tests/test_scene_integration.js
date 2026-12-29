@@ -24,6 +24,7 @@ import { compileGraph, createRuntime, recompile } from '../src/runtime/compiler.
 import { expandScenePlans } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { Backend } from '../src/runtime/backend.js'
+import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
 import { MidiState } from '../src/runtime/external-input.js'
 
 let passed = 0
@@ -873,6 +874,7 @@ async function orderedCanvas(source = orderedSource, options) {
     const submissions = []
     const backend = Object.assign(new Backend(null), {
         getName: () => 'WebGL2',
+        moveTexture: WebGPUBackend.prototype.moveTexture,
         createTexture(id, spec) { this.textures.set(id, { id, ...spec }) },
         destroyTexture(id) { this.textures.delete(id) },
         async init() {}, async compileProgram() {}, async buildProgram(id) { return { id } },
@@ -905,6 +907,42 @@ async function orderedCanvas(source = orderedSource, options) {
     }
     return { canvas, pipeline, backend, sequence, draws, submissions }
 }
+
+await test('alternating shadow layouts reuse each depth format and release both on resize and disposal', async () => {
+    const lit = 'scene(gi(mode: "full"), light(), mesh("box")).write(o1)'
+    const shadow = 'scene(light(shadow: true), mesh("box")).write(o0)'
+    for (const pair of [[lit, shadow], [shadow, lit]]) {
+        const { canvas, backend } = await orderedCanvas(['search synth', ...pair, 'render(o0)'].join('\n'))
+        const depths = ['scene_gbuf_depth', 'scene_planar_gbuf_depth']
+        const snapshots = []
+        const shadowBindings = []
+        backend.executePass = pass => {
+            if (pass.id === 'scene_gbuf_pass') snapshots.push(depths.map(id => backend.textures.get(id)))
+            if (pass.id === 'scene_lighting') shadowBindings.push(Object.hasOwn(pass.uniforms, 'u_shadowLights'))
+        }
+        await canvas.render(0.25)
+        await canvas.render(0.5)
+        assert.strictEqual(snapshots.length, 4)
+        assert.deepStrictEqual(shadowBindings, [...pair, ...pair].map(draw => draw === shadow))
+        for (const [i, draw] of pair.entries()) {
+            for (const [j, tex] of snapshots[i].entries()) {
+                assert.strictEqual(tex.format, draw === shadow ? 'rg32f' : 'r32f')
+                assert.strictEqual(snapshots[i + 2][j], tex)
+            }
+        }
+        canvas.resize(16, 16)
+        const released = () => {
+            const live = new Set(backend.textures.values())
+            assert.ok(snapshots.flat().every(tex => !live.has(tex)))
+        }
+        released()
+        await canvas.render(0.75)
+        assert.strictEqual(snapshots.length, 6)
+        assert.ok(snapshots.slice(4).flat().every(tex => tex.width === 16 && tex.height === 16))
+        canvas.dispose()
+        released()
+    }
+})
 
 await test('ordered shadowed scenes filter this frame and sample the marked material from the previous frame', async () => {
     await registerCatalogEffect(fileURLToPath(new URL('../../', import.meta.url)), 'filter/invert')

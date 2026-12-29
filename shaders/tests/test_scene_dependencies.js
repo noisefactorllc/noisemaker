@@ -178,6 +178,20 @@ test('history requires a writer in the expanded frame, regardless of declaration
     }
 })
 
+test('ordered scenes reject incompatible active GI layouts before staging', () => {
+    const draw = (gi, shadow, target) => `scene(${gi}light(shadow: ${shadow}), mesh("box")).write(${target})`
+    const full = 'gi(mode: "full"), '
+    const first = draw(full, false, 'o1')
+    const graph = second => compileGraph(['search synth', first, second, 'render(o0)'].join('\n'))
+    assert.throws(() => graph(draw('gi(mode: "world"), ', false, 'o0')), /mix gi\(\) modes/)
+    assert.throws(() => graph(draw(full, true, 'o0')), /mix gi\(\) shadow layouts/)
+    assert.throws(() => graph(draw('gi(mode: "world", intensity: time), ', false, 'o0')), /mix gi\(\) modes/)
+    for (const second of [draw(full, false, 'o0'), draw('', true, 'o0'),
+        draw('gi(mode: "world", intensity: 0), ', true, 'o0')]) {
+        assert.equal(graph(second).sceneDraws.length, 2)
+    }
+})
+
 test('material history belongs to a single read and needs another active scene', () => {
     const pair = 'scene(mesh("box").material(surface(previous(o7))), mesh("plane").material(surface(o7))).write(o0)'
     const result = program(pair, 'scene(mesh("box")).write(o7)')

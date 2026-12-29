@@ -23,6 +23,17 @@ export const GI_DEFAULTS = Object.freeze({ mode: 'screen', intensity: 1, radius:
 
 export const GI_KEYWORD_ORDER = Object.freeze(['mode', 'intensity', 'radius'])
 
+// Ordered draws share one GI renderer. A bound intensity can enable it
+// later even if the current frame uses direct lighting alone.
+export function includeGiLayout(layout, gi, shadowed, driven = isAnimationDescriptor(gi?.intensity)) {
+    if (!gi || !(gi.intensity > 0 || driven)) return layout
+    if (layout && layout.mode !== gi.mode) throw new Error('Joint scene staging cannot mix gi() modes')
+    if (layout && layout.shadowed !== shadowed) throw new Error('Joint scene staging cannot mix gi() shadow layouts')
+    layout ??= { mode: gi.mode, shadowed, active: false }
+    if (gi.intensity > 0) layout.active = true
+    return layout
+}
+
 function field(options, name) {
     const value = Object.hasOwn(options, name) ? options[name] : undefined
     // An animation descriptor. collectBindings() replaces it with its value.

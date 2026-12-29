@@ -27,6 +27,7 @@ import { Backend } from '../src/runtime/backend.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { SCENE_COLOR_TEXTURE } from '../src/rendering/scene-compiler.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
+import { MAX_INSTANCED_BATCH_KEYS, MAX_INSTANCES_PER_DRAW, MAX_INSTANCES_PER_SCENE } from '../src/rendering/mesh-instancing.js'
 
 class RecordingBackend extends Backend {
     constructor() {
@@ -308,6 +309,112 @@ async function preparedSceneRenderer(source, setup) {
     await scenes.initialize(16, 16)
     return canvas
 }
+
+function recordingCanvas() {
+    const renderer = new CanvasRenderer({ width: 16, height: 16 })
+    const backend = new RecordingBackend()
+    const livePrograms = new Set()
+    backend.buildProgram = async id => {
+        const handle = { id }
+        livePrograms.add(handle)
+        return handle
+    }
+    backend.releaseProgram = handle => livePrograms.delete(handle)
+    backend.destroy = () => {
+        for (const handle of backend.programs.values()) backend.releaseProgram(handle)
+        backend.programs.clear()
+    }
+    backend.uploadDataTexture = (id, data, width, height) => {
+        backend.createTexture(id, { width, height, format: 'rgba32f' })
+    }
+    renderer._createRuntime = async (_, { graph, viewContext }) => {
+        const pipeline = new Pipeline(graph, backend)
+        pipeline.viewContext = viewContext
+        await pipeline.init(16, 16)
+        pipeline.sinkManager.submit = () => {}
+        return pipeline
+    }
+    return { renderer, backend, livePrograms }
+}
+
+test('rejected ordered edits preserve the last presented frame, its history and live resources', async () => {
+    const { renderer, backend, livePrograms } = recordingCanvas()
+    const source = (first, last) => `search synth\nscene(${first}).write(o1)\nscene(${last}).write(o0)\nrender(o0)`
+    const box = 'mesh("box")'
+    const prior = 'mesh("plane").material(surface(previous(o1)))'
+    const active = source(box, prior)
+    const pipeline = await renderer.compile(active)
+    await renderer.render(0.25)
+    const sequence = renderer._sceneSequence
+    const history = pipeline.getOutput('o1')
+    const textures = new Map(backend.textures)
+    const programs = new Map(backend.programs)
+    const full = 'gi(mode: "full"), ' + box
+    const meshes = Array.from({ length: MAX_INSTANCED_BATCH_KEYS + 1 }, (_, i) => `mesh("box", size: [${i + 1}, 1, 1])`)
+    for (const [edit, error] of [
+        [source('environment(o0)', 'environment(o1)'), e => e.diagnostics?.some(d => d.code === 'S005')],
+        [source(box, 'environment(previous(o7))'), /writer for previous\(o7\)/],
+        [source(full, 'gi(mode: "world"), ' + box), /mix gi\(\) modes/],
+        [source(full, 'light(shadow: true), ' + full), /mix gi\(\) shadow layouts/],
+        [source(`replicate(copies: ${MAX_INSTANCES_PER_SCENE + 1}, ${box})`, prior), /replicate\(\) copies/],
+        [source(`replicate(copies: 1, ${meshes.join(', ')})`, prior), /batch key count/]
+    ]) {
+        await assert.rejects(renderer.compile(edit), error)
+        assert.equal(renderer.pipeline, pipeline)
+        assert.equal(renderer._sceneSequence, sequence)
+        assert.equal(pipeline.graph, sequence.graph)
+        assert.equal(renderer._acceptedDsl, active)
+        assert.equal(pipeline.getOutput('o1'), history)
+        assert.equal(pipeline.frameIndex, 1)
+        assert.equal(backend.open, 0)
+        assert.equal(livePrograms.size, programs.size)
+        for (const [before, after] of [[textures, backend.textures], [programs, backend.programs]]) {
+            assert.equal(after.size, before.size)
+            for (const [id, handle] of before) assert.equal(after.get(id), handle, id)
+        }
+    }
+    await renderer.render(0.5)
+    assert.equal(pipeline.frameIndex, 2)
+    assert.notEqual(pipeline.getOutput('o1'), history)
+    await renderer.dispose()
+    assert.equal(backend.textures.size, 0)
+    assert.equal(backend.programs.size, 0)
+    assert.equal(backend.uniformBuffers.size, 0)
+    assert.equal(livePrograms.size, 0)
+})
+
+test('each ordered scene starts its own instance range after a batch split and resize', async () => {
+    const { renderer, backend, livePrograms } = recordingCanvas()
+    const limit = MAX_INSTANCES_PER_DRAW
+    const scene = (n, output) => `scene(replicate(copies: ${n}, mesh("box"))).write(${output})`
+    const slices = []
+    const record = backend.executePass.bind(backend)
+    backend.executePass = (pass, state) => {
+        if (pass.id === 'scene_gbuf_pass') {
+            slices.push([pass.uniforms.u_instanceOffset, pass.instanceCount, pass.clear])
+        }
+        record(pass, state)
+    }
+    let baseline
+    for (const count of [limit + 1, limit, limit - 1]) {
+        const source = ['search synth', scene(count, 'o1'), scene(2, 'o0'), 'render(o0)'].join('\n')
+        await renderer.compile(source)
+        renderer.resize(count === limit ? 32 : 16, 16)
+        slices.length = 0
+        await renderer.render(0.5)
+        const expected = [[0, Math.min(count, limit), true]]
+        if (count > limit) expected.push([limit, 1, false])
+        assert.deepEqual(slices, [...expected, [0, 2, true]])
+        assert.equal(backend.open, 0)
+        const resources = [backend.textures.size, livePrograms.size, backend.uniformBuffers.size]
+        baseline ??= resources
+        assert.deepEqual(resources, baseline)
+    }
+    await renderer.dispose()
+    assert.equal(backend.textures.size, 0)
+    assert.equal(backend.uniformBuffers.size, 0)
+    assert.equal(livePrograms.size, 0)
+})
 
 for (const entry of ['CanvasRenderer', 'Pipeline']) {
     test(`${entry} refuses cubemap export before disturbing an ordered scene frame`, async () => {
