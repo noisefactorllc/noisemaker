@@ -270,6 +270,10 @@ function entryList(entries) {
     return out
 }
 
+export function isValidMigrationRevision(revision) {
+    return Number.isInteger(revision) && revision >= 1 && revision <= 4294967295
+}
+
 /**
  * The highest revision among a set of entries, or 0 for none.
  * @param {object[]} entries
@@ -278,7 +282,7 @@ function entryList(entries) {
 export function revisionOf(entries) {
     return entryList(entries).reduce((max, e) => {
         const rev = ownProp(e, 'revision')
-        return typeof rev === 'number' && Number.isSafeInteger(rev) && rev >= 0 ? Math.max(max, rev) : max
+        return isValidMigrationRevision(rev) ? Math.max(max, rev) : max
     }, 0)
 }
 

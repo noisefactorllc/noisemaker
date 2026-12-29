@@ -49,6 +49,26 @@ test('migration directive writer enforces the parser revision range', () => {
     }
 })
 
+test('migration applies only revisions that can be saved and parsed', () => {
+    const src = 'search synth\nscene(mesh("box")).write(o0)\nrender(o0)'
+    const applied = []
+    const entries = [4294967296, 4294967295].map(revision => ({
+        revision,
+        kind: 'rule',
+        apply(source) {
+            applied.push(revision)
+            return { source }
+        },
+    }))
+    const result = migrate(src, { entries })
+    assert.deepEqual(applied, [4294967295])
+    assert.equal(revisionOf(entries), 4294967295)
+    assert.equal(parse(lex(result.source)).migration.value, 4294967295)
+    assert.equal(migrate(result.source, { entries }).changed, false)
+    assert.equal(migrate(src, { entries: [entries[0]] }).source, src)
+    assert.deepEqual(applied, [4294967295])
+})
+
 test('camera migration preserves the program on coincident float32 camera points', () => {
     for (const renderer of ['meshRender', 'renderLit3d']) {
         const src = 'search synth, render\nmigration 4\ncamera(pos: [1, 0, 0], target: [1.000000001, 0, 0])\n' +

@@ -32,7 +32,7 @@ import { parse } from './parser.js'
 import { ops } from './ops.js'
 import { evaluateOscillator } from '../runtime/pipeline.js'
 import { cameraPointsCoincide, viewMatrix } from '../scene/camera-contract.js'
-import { MIGRATION_ENTRIES, MIGRATION_REVISION, TILE_TURN_OPS, TILE_TURN_INPUTS, drawKeyEffectName, drawKeyParamName, revisionOf } from './migration-entries.js'
+import { MIGRATION_ENTRIES, MIGRATION_REVISION, TILE_TURN_OPS, TILE_TURN_INPUTS, drawKeyEffectName, drawKeyParamName, isValidMigrationRevision, revisionOf } from './migration-entries.js'
 import { coerceDiscreteInt } from './discrete-int.js'
 import { enumArguments, bareMemberName } from './enumPaths.js'
 import { stdEnums } from './std_enums.js'
@@ -230,10 +230,7 @@ export function migrate(source, options = {}) {
         const entry = rawEntries[i]
         if (isRecord(entry)) entries.push(entry)
     }
-    const current = revisionOf(entries.filter(e => {
-        const rev = ownProp(e, 'revision')
-        return typeof rev === 'number' && Number.isSafeInteger(rev) && rev >= 0
-    }))
+    const current = revisionOf(entries)
     const header = readHeader(source)
     const from = header.migration ? header.migration.value : 0
     const unchanged = (report) => ({ source, report, revision: { from, to: from }, changed: false })
@@ -253,7 +250,7 @@ export function migrate(source, options = {}) {
     const report = []
     const applicable = entries.filter(e => {
         const rev = ownProp(e, 'revision')
-        return ownProp(e, 'kind') === 'rule' && typeof rev === 'number' && Number.isSafeInteger(rev) && rev > from
+        return ownProp(e, 'kind') === 'rule' && isValidMigrationRevision(rev) && rev > from
     })
     const rules = [
         ...applicable.filter(e => ownProp(e, 'pragmaFirst') === true).sort((a, b) => ownProp(a, 'revision') - ownProp(b, 'revision')),
@@ -457,7 +454,7 @@ export function writeMigrationDirective(source, revision = MIGRATION_REVISION) {
     if (typeof source !== 'string') {
         throw new TypeError('writeMigrationDirective() takes the program text')
     }
-    if (!Number.isInteger(revision) || revision < 1 || revision > 4294967295) {
+    if (!isValidMigrationRevision(revision)) {
         throw new RangeError(`migration revision must be a whole number from 1 to 4294967295, got ${formatDiagnosticValue(revision)}`)
     }
     const header = readHeader(source)
