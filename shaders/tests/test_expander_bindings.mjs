@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { registerCatalogEffect } from '../../scripts/check-w25-particles.mjs'
 import { compile, compileGraph, getEffect, mergeIntoEnums, stdEnums } from '../src/index.js'
-import { expand } from '../src/runtime/expander.js'
+import { expand, expandScenePlans } from '../src/runtime/expander.js'
 
 test('expander loads before the pipeline and shares its scene target with the compiler', () => {
     const entry = new URL('../src/runtime/expander.js', import.meta.url).href
@@ -23,7 +23,7 @@ mergeIntoEnums(stdEnums)
 await registerCatalogEffect(root, 'synth3d/noise3d', true)
 await registerCatalogEffect(root, 'synth/gradient', true)
 for (const id of [
-    'filter3d/palette3d', 'filter3d/blendMode3d', 'render/render3d',
+    'filter/invert', 'filter3d/palette3d', 'filter3d/blendMode3d', 'render/render3d',
     'render/pointsEmit', 'flows/apertureInk', 'render/pointsBillboardRender'
 ]) {
     await registerCatalogEffect(root, id)
@@ -36,6 +36,70 @@ function expandProgram(source) {
     assert.deepEqual(graph.errors, [])
     return graph
 }
+
+test('scene draws bracket the filter passes in dependency order without changing source identity', () => {
+    const producer = 'scene(mesh("box")).write(o1)'
+    const filter = 'read(o1).invert().write(o2)'
+    const consumer = 'scene(mesh("plane").material(surface(o2))).write(o0)'
+    for (const order of [[0, 1, 2], [2, 1, 0]]) {
+        const lines = order.map(index => [producer, filter, consumer][index])
+        const source = ['search synth, filter', ...lines, 'render(o0)'].join('\n')
+        const compiled = compile(source)
+        assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), [])
+        const steps = compiled.plans.map(plan => plan.chain[0])
+        const { sceneDraws, passes, errors, renderSurface, textureSpecs } = expandScenePlans(compiled, order)
+        assert.deepEqual(errors, [])
+        assert.equal(renderSurface, 'o0')
+        assert.deepEqual(sceneDraws.map(draw => [draw.planIndex, draw.passIndex]), [[order[0], 0], [order[2], 3]])
+        assert.equal(sceneDraws[0].step, steps[order[0]])
+        assert.equal(sceneDraws[1].step, steps[order[2]])
+        assert.ok(compiled.plans.every((plan, i) => plan.chain[0] === steps[i]))
+        assert.equal(passes.length, 4)
+        assert.equal(passes[0].inputs.src, 'scene_color')
+        assert.equal(passes[0].outputs.color, 'global_o1')
+        assert.equal(passes[1].effectKey, 'filter.invert')
+        assert.equal(passes[1].inputs.inputTex, passes[0].outputs.color)
+        assert.equal(passes[2].inputs.src, passes[1].outputs.fragColor)
+        assert.equal(passes[2].outputs.color, 'global_o2')
+        assert.equal(passes[3].inputs.src, 'scene_color')
+        assert.equal(passes[3].outputs.color, 'global_o0')
+        assert.deepEqual(Object.keys(textureSpecs).filter(key => key.startsWith('scene_color')), ['scene_color'])
+        assert.throws(() => compileGraph(source), /Only one scene/)
+    }
+})
+
+test('the implicit display follows the last authored write and skipped scenes have no draw', () => {
+    const compiled = compile(`search synth
+scene(mesh("plane").material(surface(o1))).write(o0)
+scene(mesh("box")).write(o1)
+scene(mesh("sphere")).write(o2)`)
+    compiled.plans[2].chain[0].args._skip = true
+    const graph = expandScenePlans(compiled, [1, 0, 2])
+    assert.deepEqual(graph.errors, [])
+    assert.equal(graph.renderSurface, 'o1')
+    assert.deepEqual(graph.sceneDraws.map(draw => draw.planIndex), [1, 0])
+    assert.deepEqual(graph.passes.map(pass => pass.outputs.color), ['global_o1', 'global_o0'])
+})
+
+test('moving a volume producer ahead of both scenes preserves its source chain scope', () => {
+    const compiled = compile(`search synth3d
+scene(volume(vol0)).write(o1)
+scene(mesh("plane").material(surface(o1))).write(o0)
+noise3d(volumeSize: x64).write3d(vol0, none)
+render(o0)`)
+    const graph = expandScenePlans(compiled, [2, 0, 1])
+    assert.deepEqual(graph.errors, [])
+    assert.equal(graph.passes[0].scopedParams.volumeSize, 'volumeSize_chain_2')
+    assert.equal(graph.passes[1].outputs.color, 'global_vol0')
+    assert.deepEqual(graph.sceneDraws.map(draw => [draw.planIndex, draw.passIndex]), [[0, 2], [1, 3]])
+})
+
+test('scene order must cover each active plan exactly once', () => {
+    const compiled = compile('search synth\nscene(mesh("box")).write(o1)\nscene(mesh("plane")).write(o0)')
+    for (const order of [[0], [0, 0], [0, 2], [-1, 0], [0, 0.5], [, 1]]) {
+        assert.throws(() => expandScenePlans(compiled, order), /scene plan order/i)
+    }
+})
 
 test('a scene preserves its volume producer through chained atlas copies', () => {
     const source = size => `search synth3d

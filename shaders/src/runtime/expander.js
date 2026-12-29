@@ -422,6 +422,12 @@ export function elementIdentity(step) {
 }
 
 export function expand(compilationResult, options = {}) {
+    return expandScenePlans(compilationResult, null, options)
+}
+
+// Internal scene scheduling uses indices into the resolved, active plans.
+// The public expander always follows the authored order.
+export function expandScenePlans(compilationResult, order, options = {}) {
     const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
     const shaderOverrides = ownProp(opts, 'shaderOverrides') || {}
     const passes = []
@@ -451,7 +457,15 @@ export function expand(compilationResult, options = {}) {
     // themselves (issue #308).
     const mediaSteps = []
     const mediaStepIds = new Set()
-    let lastWrittenSurface = null // Track the last surface written to
+    // A dependency can run before an earlier statement without changing
+    // which authored write supplies the implicit render surface.
+    let lastWrittenSurface = null
+    let lastWritePlan = -1
+    function recordWrite(planIndex, surface) {
+        if (planIndex < lastWritePlan) return
+        lastWritePlan = planIndex
+        lastWrittenSurface = surface
+    }
 
     if (!compilationResult || typeof compilationResult !== 'object' || Array.isArray(compilationResult)) {
         errors.push({ message: 'Invalid compilation result: expected an object' })
@@ -524,7 +538,22 @@ export function expand(compilationResult, options = {}) {
         return out
     }
     const plans = Array.isArray(compilationResult.plans) ? flattenPlans(compilationResult.plans) : []
-    for (let planIndex = 0; planIndex < plans.length; planIndex++) {
+    const sceneDraws = order === null ? null : []
+    if (order !== null) {
+        if (!Array.isArray(order) || order.length !== plans.length) {
+            throw new RangeError('Scene plan order must cover all active plans')
+        }
+        const seen = new Set()
+        for (let i = 0; i < order.length; i++) {
+            const index = ownProp(order, i)
+            if (!Number.isInteger(index) || index < 0 || index >= plans.length || seen.has(index)) {
+                throw new RangeError('Invalid or repeated index in scene plan order')
+            }
+            seen.add(index)
+        }
+    }
+    for (let position = 0; position < plans.length; position++) {
+        const planIndex = order === null ? position : order[position]
         const plan = plans[planIndex]
         if (!plan || typeof plan !== 'object') {
             errors.push({ message: 'Invalid plan entry: expected an object' })
@@ -745,7 +774,7 @@ export function expand(compilationResult, options = {}) {
 
                         // Track last written surface and inline write target even when
                         // currentInput is already targetSurface (e.g. read(o0).write(o0))
-                        lastWrittenSurface = texName
+                        recordWrite(planIndex, texName)
                         lastInlineWriteTarget = { kind: ownProp(tex, 'kind'), name: texName }
 
                         // Only add blit if the current input is not already the target surface
@@ -879,6 +908,9 @@ export function expand(compilationResult, options = {}) {
             // surface like any other source, so 2D effects can consume it.
             if (step.scene) {
                 if (step.op === '_scene.scene') {
+                    // Draw immediately before this chain consumes the shared
+                    // target. The next scene can reuse it after these passes.
+                    sceneDraws?.push({ step, planIndex, passIndex: passes.length })
                     currentInput = SCENE_COLOR_TEXTURE
                     textureSpecs[SCENE_COLOR_TEXTURE] = {
                         width: 'screen',
@@ -2039,10 +2071,10 @@ export function expand(compilationResult, options = {}) {
                             if (typeof inlineWriteName === 'string' && inlineWriteName.length > 0 && inlineWriteName !== 'none') {
                                 const prefix = ownProp(inlineWrite, 'kind') === 'feedback' ? 'feedback' : 'global'
                                 pass.storageTextures[binding] = `${prefix}_${inlineWriteName}`
-                                lastWrittenSurface = inlineWriteName
+                                recordWrite(planIndex, inlineWriteName)
                             } else if (isLastStep && isLastPass && planTarget) {
                                 pass.storageTextures[binding] = planTarget
-                                lastWrittenSurface = outName
+                                recordWrite(planIndex, outName)
                             } else {
                                 pass.storageTextures[binding] = `${nodeId}_out`
                             }
@@ -2083,7 +2115,7 @@ export function expand(compilationResult, options = {}) {
                                 virtualTex = planTarget
 
                                 // Track this as the last written surface (for render surface determination)
-                                lastWrittenSurface = outName
+                                recordWrite(planIndex, outName)
                             } else {
                                 virtualTex = `${nodeId}_out`
                             }
@@ -2339,8 +2371,7 @@ export function expand(compilationResult, options = {}) {
 
         // Handle the final output of the chain (.write(o0))
         if (planTarget && currentInput) {
-            // Track the last written surface
-            lastWrittenSurface = outName
+            recordWrite(planIndex, outName)
 
             // Skip the final blit if the last step was an inline write to the same surface
             // This avoids redundant blits when write() is at the end of the chain
@@ -2434,6 +2465,7 @@ export function expand(compilationResult, options = {}) {
         mediaSteps,
         elementKeys,
         stepStateKeys,
+        ...(sceneDraws && { sceneDraws }),
         cooperatingBindings
     }
 }
