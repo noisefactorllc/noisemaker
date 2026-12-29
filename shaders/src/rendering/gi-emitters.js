@@ -255,16 +255,18 @@ export class EmitterSet {
       const material = node && materials && Object.hasOwn(materials, node.materialId) ? materials[node.materialId] : null
       if (!material || typeof material !== 'object') continue
       if (!Array.isArray(node.instances)) {
-        if (this._glows(material, material.emission) && this._shapeOf(node)) {
-          this._add(node, -1, node.getWorldMatrix(), material, null, origin)
+        const emission = this._emission(material, null)
+        if (emission !== null && this._shapeOf(node)) {
+          this._add(node, -1, node.getWorldMatrix(), material, null, origin, emission)
         }
         continue
       }
       for (let k = 0; k < node.instances.length && !this.overflow; k++) {
         const record = instanceRecordAt(node.instances, k, node.id)
-        if (!this._glows(material, own(record, 'emission') ?? material.emission) || !this._shapeOf(node)) continue
+        const emission = this._emission(material, record)
+        if (emission === null || !this._shapeOf(node)) continue
         composeWorldMatrix(this._world, node.getWorldMatrix(), record, node.id, record.indexPath ?? [k])
-        this._add(node, k, this._world, material, record, origin)
+        this._add(node, k, this._world, material, record, origin, emission)
       }
     }
     return this
@@ -283,15 +285,18 @@ export class EmitterSet {
     return out
   }
 
-  _glows(material, emission) {
-    return emission > 0 || material.emissionVaries === true
+  _emission(material, record) {
+    const value = own(record, 'emission') ?? own(material, 'emission')
+    if (Number.isFinite(value) && value > 0 && Number.isFinite(Math.fround(value))) return value
+    // Animated emitters retain their slot even when the current frame is dark.
+    return own(material, 'emissionVaries') === true ? 0 : null
   }
 
   _shapeOf(node) {
     return !node.deform && localShape(node.meshType, node.meshParams, this._shape)
   }
 
-  _add(node, index, world, material, record, origin) {
+  _add(node, index, world, material, record, origin, emission) {
     if (this.count === MAX_EMITTERS) {
       this.overflow = true
       return
@@ -360,7 +365,7 @@ export class EmitterSet {
 
     const slot = this.count
     const color = vector(own(record, 'baseColor') ?? material.baseColor, 3, WHITE)
-    const strength = part > 0 ? (Math.max(own(record, 'emission') ?? material.emission, 0) || 0) * part : 0
+    const strength = part > 0 ? emission * part : 0
     const surface = meanSurfaceKey(material, record)
     const { data } = this
     const texel = r => (r * MAX_EMITTERS + slot) * 4

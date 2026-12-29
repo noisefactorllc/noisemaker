@@ -488,6 +488,21 @@ test('the flags of copies follow the copies that light in each frame', () => {
     assert.deepEqual(flags(), [[], [1, 1]])
 })
 
+test('GI emitters ignore inherited or nonfinite material strength and keep animated slots dark', () => {
+    const { tree, set } = emitters(lamp('"box"'))
+    const [node] = tree.getMeshNodes()
+    const collect = material => set.collect([node], { [node.materialId]: material }, [0, 0, 0])
+    assert.equal(collect({ emission: Infinity }).count, 0)
+    assert.equal(collect(Object.create({ emission: 1, emissionVaries: true })).count, 0)
+    const animated = { emission: Infinity, emissionVaries: true, baseColor: [1, 0.5, 0] }
+    const radiance = () => Array.from(set.data.subarray(MAX_EMITTERS * 4, MAX_EMITTERS * 4 + 3))
+    assert.equal(collect(animated).count, 1)
+    assert.deepEqual(radiance(), [0, 0, 0])
+    animated.emission = 2
+    collect(animated)
+    assert.deepEqual(radiance(), [2, 1, 0])
+})
+
 test('a dark mesh is not an area light, and a flat box is', () => {
     assert.equal(emitters(lamp('"box"', { strength: 0 })).list.length, 0)
     assert.equal(emitters(BOX).list.length, 0)
