@@ -113,6 +113,16 @@ test('worldDirection handles extreme finite vectors without overflow/underflow a
     assert.deepEqual([...sceneCameras({ args: [fakeCamera] })], [fakeCamera])
 })
 
+test('sceneCameras keeps source order through deep groups and shared cycles', () => {
+    const first = { type: 'Call', name: 'camera', id: 'first' }
+    const last = { type: 'Call', name: 'camera', id: 'last' }
+    const inner = { type: 'Call', name: 'group', args: [first] }
+    let outer = inner
+    for (let i = 0; i < 20000; i++) outer = { type: 'Call', name: 'group', args: [outer] }
+    inner.args.push(outer)
+    assert.deepEqual([...sceneCameras({ args: [outer, inner, last] })], [first, last])
+})
+
 test('bindings and binding-specs ignore inherited properties and block prototype array mutations and unsafe vector channels', () => {
     const oscDesc = { type: 'Oscillator', oscType: 2, min: 0, max: 1, speed: 1, offset: 0, seed: 1 }
 

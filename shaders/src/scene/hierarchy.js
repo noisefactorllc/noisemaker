@@ -30,12 +30,25 @@ export function sceneAncestry(nodes, caller) {
     }
 }
 
-function* walkSceneCameras(scene, seen) {
-    if (!scene || typeof scene !== 'object' || Array.isArray(scene) || seen.has(scene)) return
-    seen.add(scene)
-    const args = Object.hasOwn(scene, 'args') ? scene.args : null
-    if (!Array.isArray(args)) return
-    for (let i = 0; i < args.length; i++) {
+/** Visit only declarations in scene and group child positions, in source order. */
+export function* sceneCameras(scene) {
+    const seen = new WeakSet()
+    const stack = []
+    function enter(group) {
+        if (!group || typeof group !== 'object' || Array.isArray(group) || seen.has(group)) return
+        seen.add(group)
+        const args = Object.hasOwn(group, 'args') ? group.args : null
+        if (Array.isArray(args)) stack.push({ args, index: 0 })
+    }
+    enter(scene)
+    while (stack.length) {
+        const frame = stack[stack.length - 1]
+        const args = frame.args
+        if (frame.index >= args.length) {
+            stack.pop()
+            continue
+        }
+        const i = frame.index++
         if (!Object.hasOwn(args, i)) continue
         const child = args[i]
         if (!child || typeof child !== 'object' || Array.isArray(child)) continue
@@ -49,13 +62,8 @@ function* walkSceneCameras(scene, seen) {
         if (headType !== 'Call') continue
         const headName = Object.hasOwn(head, 'name') ? head.name : null
         if (headName === 'camera') yield head
-        if (headName === 'group') yield* walkSceneCameras(head, seen)
+        if (headName === 'group') enter(head)
     }
-}
-
-/** Visit only declarations in scene and group child positions, in source order. */
-export function* sceneCameras(scene) {
-    yield* walkSceneCameras(scene, new WeakSet())
 }
 
 function assertTransformArgs(out, m, v, fnName) {

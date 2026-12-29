@@ -564,7 +564,7 @@ describe('Scene scatter', () => {
         assert.equal(tree.getMeshNodes()[0].instances[0], sample)
     })
 
-    test('live scatter rejects extra rows before replacing the committed instances', async () => {
+    test('live scatter rejects extra rows and malformed matrices before replacing the committed instances', async () => {
         const tree = live('layout: "points", source: xyz0, space: "world", count: 1')
         const field = { width: 1, height: 1, data: new Float32Array([0, 0, 0, 1]) }
         const frame = await tree.readScatterFrame({ readScatterSurface: async () => field })
@@ -576,6 +576,16 @@ describe('Scene scatter', () => {
         assert.throws(() => tree.expandReplicatedInstances(0, frame), /scatter.*count/i)
         assert.equal(mesh.instances, published)
         rows.pop()
+        const original = rows[0]
+        const sparse = Array.from(original.worldMatrix)
+        delete sparse[0]
+        Object.setPrototypeOf(sparse, Object.assign(Object.create(Array.prototype), { 0: 1 }))
+        for (const worldMatrix of [new Float32Array([2]), sparse]) {
+            rows[0] = { ...original, worldMatrix }
+            assert.throws(() => tree.expandReplicatedInstances(0, frame), { code: 'ERR_SCENE_INSTANCE_TRANSFORM' })
+            assert.equal(mesh.instances, published)
+        }
+        rows[0] = original
         tree.expandReplicatedInstances(0, frame)
         assert.equal(mesh.instances.length, 1)
     })

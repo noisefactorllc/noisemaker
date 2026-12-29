@@ -392,6 +392,18 @@ test('scene/tree.js rejects array/inherited IR fields and sparse camera/children
     })
 })
 
+test('replication budgets count only own shadow lights in a sparse array', () => {
+    const lights = new Array(2)
+    const shadow = { shadow: true, intensity: 1 }
+    Object.setPrototypeOf(lights, Object.assign(Object.create(Array.prototype), { 1: shadow }))
+    const budget = () => createReplicationPlan(makeReplicateIR({}, {}, { lights })).budget
+    const empty = budget()
+    assert.equal(empty.totalSubmittedVertices, empty.totalVerticesPerView)
+    lights[0] = shadow
+    const one = budget()
+    assert.equal(one.totalSubmittedVertices, 2 * one.totalVerticesPerView)
+})
+
 test('scene/replicate.js requires own IR/node/settings properties and rejects sparse node lists and vectors', () => {
     const valid = makeReplicateIR()
 

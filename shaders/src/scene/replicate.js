@@ -496,10 +496,16 @@ function expandLeaf(leaf, scratch, keys, records, framePhase = 0) {
       if (part.scatter) {
         const i = indexPath[depth]
         if (part.rows) {
-          const row = part.rows[i]
+          const row = Object.hasOwn(part.rows, i) ? part.rows[i] : null
+          const matrix = ownProp(row, 'worldMatrix')
+          // Generated matrices are dense Float32 buffers validated after composition.
+          // Check other inputs before a partial copy can retain the prior transform.
+          if (!(matrix instanceof Float32Array) || matrix.length !== 16) {
+            validateInstanceTransform(matrix, scratch.normal, context)
+          }
           indexPath[depth] = row.ordinal
-          if (part.scatter.layout === 'points' && part.scatter.options.space === 'world') world.set(row.worldMatrix)
-          else mat4.multiply(world, world, row.worldMatrix)
+          if (part.scatter.layout === 'points' && part.scatter.options.space === 'world') world.set(matrix)
+          else mat4.multiply(world, world, matrix)
         } else if (part.matrices) mat4.multiply(world, world, part.matrices[i])
         depth++
         continue
@@ -604,7 +610,14 @@ export function createReplicationPlan(ir, nodes = null, materials = null) {
   const gi = ownProp(ir, 'gi')
   const giIntensity = gi ? new GiNode(gi).intensity : 0
   const irLights = ownProp(ir, 'lights')
-  const shadowMaps = Array.isArray(irLights) ? irLights.filter(light => ownProp(light, 'shadow') === true && ownProp(light, 'intensity') !== 0).length : 0
+  let shadowMaps = 0
+  if (Array.isArray(irLights)) {
+    for (let i = 0; i < irLights.length; i++) {
+      if (!Object.hasOwn(irLights, i)) continue
+      const light = irLights[i]
+      if (ownProp(light, 'shadow') === true && ownProp(light, 'intensity') !== 0) shadowMaps++
+    }
+  }
   const viewCount = 1 + shadowMaps + (giIntensity !== 0 ? 1 : 0) + (reflected && ownProp(irSettings, 'reflectionProbe') ? 6 : 0) +
     (reflected && ir.nodes.some(node => ownProp(node, 'planarReflection')) ? 1 : 0)
   const budget = validateSceneInstancingBudget({ leaves, viewCount })
