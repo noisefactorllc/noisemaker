@@ -1137,6 +1137,14 @@ function authoredColorVector(step, key, value, binding) {
         source.args.every((arg, i) => arg.type === 'Number' && Object.is(arg.value, value[i]))
 }
 
+function formatSpecFor(specs, schemaSpecs, key, rawKwarg) {
+    const spec = ownProp(specs, key)
+    if (spec) return spec
+    const schema = ownProp(schemaSpecs, key)
+    if (schema?.choices || schema?.enum || schema?.enumPath || schema?.type === 'string') return schema
+    return ownProp(rawKwarg, 'type') === 'String' ? { type: 'string' } : null
+}
+
 /**
  * Unparse a Call node
  * @param {object} call - Call AST node
@@ -1201,8 +1209,9 @@ function unparseCall(call, options = {}) {
             // Skip _skip: false, unless it overrides a let that skips
             if (key === '_skip' && value === false && !call.writeSkipFalse) continue
 
-            const schema = ownProp(ownProp(options, 'schemaSpecs'), key)
-            const spec = ownProp(specs, key) || (schema?.choices || schema?.enum || schema?.enumPath ? schema : null)
+            const schemaSpecs = ownProp(options, 'schemaSpecs')
+            const schema = ownProp(schemaSpecs, key)
+            const spec = formatSpecFor(specs, schemaSpecs, key, ownProp(call.step?.rawKwargs, key))
             const defaultSpec = spec || schema || null
             const preserveVector = defaultSpec?.type === 'color' && authoredColorVector(call.step, key, value, call.letBinding)
             const sourceForm = preserveVector ? 'colorVector' : ownProp(call.argSources, key)
@@ -1790,7 +1799,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex) {
                         for (const paramName of names) {
                             const paramVal = ownProp(step.args, paramName)
                             if (!Object.hasOwn(nextKwargs, paramName) && !changed.has(paramName) && paramVal !== undefined) {
-                                const spec = ownProp(specs, paramName) || null
+                                const spec = formatSpecFor(specs, schemaSpecs, paramName, ownProp(step.rawKwargs, paramName))
                                 nextKwargs[paramName] = { type: '_RawDsl', text: formatValue(paramVal, spec, options, ownProp(step.argSources, paramName)) }
                             }
                         }
@@ -1817,7 +1826,7 @@ function buildSourceCallEdits(compiled, overrides, options, stepIndex) {
                 continue
             }
 
-            const spec = ownProp(specs, key) || null
+            const spec = formatSpecFor(specs, schemaSpecs, key, ownProp(step.rawKwargs, key))
             const defaultSpec = spec || ownProp(schemaSpecs, key) || null
             const sourceForm = ownProp(step.argSources, key)
             const formatted = formatValue(val, spec, options, sourceForm)

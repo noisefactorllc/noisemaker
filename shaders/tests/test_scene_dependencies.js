@@ -4,7 +4,7 @@ import { compile, unparse } from '../src/lang/index.js'
 import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 import { compileGraph } from '../src/runtime/compiler.js'
 import { withOpsMap } from '../src/lang/ops.js'
-import { analyzeSceneDependencies } from '../src/lang/validator.js'
+import { analyzeSceneDependencies, resolveActivePlans } from '../src/lang/validator.js'
 
 const producer = 'scene(mesh("box")).write(o1)'
 const filter = 'read(o1).blur().write(o2)'
@@ -353,4 +353,149 @@ test('unparse preserves MaybeTail, Subchain, Read, Read3D, Func, and from() insi
         assert.deepEqual(reparsed.diagnostics.filter(d => d.severity === 'error'), [])
         assert.equal(unparse(reparsed), emitted)
     }
+})
+
+test('unparse preserves quoted string parameters and byte-for-byte idempotence across multi-scene, part/use, and filter collisions', () => {
+    const effects = {
+        'filter.blur': { name: 'blur', args: [] },
+        'filter.scatter': { name: 'scatter', args: [{ name: 'amount', type: 'float', default: 0.5 }] },
+        'filter.smooth': { name: 'smooth', args: [{ name: 'amount', type: 'float', default: 0.5 }] },
+        'filter.text': {
+            name: 'text',
+            args: [
+                { name: 'text', type: 'string', default: '' },
+                { name: 'font', type: 'string', default: 'sans' },
+                { name: 'justify', type: 'string', default: 'left' },
+                { name: 'style', type: 'string', default: '' }
+            ]
+        }
+    }
+    const source = [
+        'search synth, filter',
+        'part fx {',
+        '  .scatter(amount: 0.25)',
+        '  .smooth(amount: 0.4)',
+        '}',
+        'part backdrop {',
+        '  scene(',
+        '    fog(density: 0.15, color: [0.2, 0.3, 0.4]),',
+        '    gi(mode: world, bounces: 1),',
+        '    mesh("sphere").material(solid(color: [1, 0.5, 0]).blend(mode: add, opacity: 0.7))',
+        '  ).write(o1)',
+        '}',
+        'scene(',
+        '  camera(fov: 55, pos: [0, 1, 4]),',
+        '  environment(previous(o1)),',
+        '  volume(previous(vol0)),',
+        '  iterate(i: 3, mesh("box", pos: [i.index, smooth(sin(time), speed: 2, _id: "sm1"), 0]).deform(mode: "heightMap", heightMap: o2, strength: 0.4)),',
+        '  replicate(copies: 2, scale: 2, mesh("sphere")),',
+        '  scatter(layout: "mask", source: o2, count: 4, sprite()),',
+        '  echo(copies: 2, mesh("sphere"))',
+        ').write(o0)',
+        'use(backdrop)',
+        'read(o1).use(fx).text(text: "#ff0000", font: "Inter", justify: "center", style: "Bold").write(o2)',
+        'read(o2).text(text: "#00ff00", font: "Sans", justify: "right", style: "Italic").write(o3)',
+        'read3d(vol1, geo1).write3d(vol0, geo0)',
+        'render(o0)'
+    ].join('\n')
+
+    const compiled = withOpsMap(effects, () => compile(source))
+    assert.deepEqual(compiled.diagnostics.filter(d => d.severity === 'error'), [])
+    const emitted = unparse(compiled)
+    assert.match(emitted, /text: "#ff0000"/)
+    assert.match(emitted, /font: "Inter"/)
+    assert.match(emitted, /justify: "center"/)
+    assert.match(emitted, /style: "Bold"/)
+    assert.match(emitted, /text: "#00ff00"/)
+    assert.match(emitted, /font: "Sans"/)
+    assert.match(emitted, /justify: "right"/)
+    assert.match(emitted, /style: "Italic"/)
+    const reparsed = withOpsMap(effects, () => compile(emitted))
+    assert.deepEqual(reparsed.diagnostics.filter(d => d.severity === 'error'), [])
+    assert.equal(unparse(reparsed), emitted)
+
+    // Host override editing a string parameter on a source-preserved chain must
+    // also keep single-word string values quoted when only ops schema is present.
+    let stepIndex = 0
+    let textOverrideIndex = -1
+    const walkSteps = plans => {
+        for (const plan of plans) {
+            if (plan.type === 'Branch') { walkSteps(plan.then || []); continue }
+            for (const step of plan.chain || []) {
+                if (step.op === 'filter.text' && textOverrideIndex < 0) textOverrideIndex = stepIndex
+                stepIndex++
+            }
+        }
+    }
+    walkSteps(compiled.plans)
+    assert.ok(textOverrideIndex >= 0)
+    const edited = withOpsMap(effects, () => unparse(compiled, { [textOverrideIndex]: { font: 'Mono', text: 'hello' } }))
+    assert.match(edited, /font: "Mono"/)
+    assert.match(edited, /text: "hello"/)
+    const recompiledEdited = withOpsMap(effects, () => compile(edited))
+    assert.deepEqual(recompiledEdited.diagnostics.filter(d => d.severity === 'error'), [])
+})
+
+test('untaken maybe(0) branches do not leak scene/camera declarations while live duplicates keep exact diagnostic locations', () => {
+    const errors = src => compile(src).diagnostics.filter(d => d.severity === 'error')
+
+    // Dead maybe(0) scene/camera branches must not emit false S001 errors.
+    for (const src of [
+        'search synth\nmaybe(0) {\n  scene(camera(fov: 40), mesh("box")).write(o1)\n}\nscene(camera(fov: 60), mesh("sphere")).write(o0)\nrender(o0)',
+        'search synth\ncamera(pos: [0, 0, 5])\nmaybe(0) {\n  scene(mesh("box")).write(o1)\n}\nread(o2).write(o0)\nrender(o0)',
+        'search synth\npart cam {\n  scene(camera(fov: 30), mesh("box")).write(o1)\n}\nmaybe(0) {\n  use(cam)\n}\nscene(camera(fov: 60), mesh("sphere")).write(o0)\nrender(o0)',
+        'search synth\nmaybe(1) {\n  maybe(0) {\n    scene(camera(fov: 30), mesh("box")).write(o1)\n  }\n}\nscene(camera(fov: 60), mesh("sphere")).write(o0)\nrender(o0)'
+    ]) {
+        assert.deepEqual(errors(src), [])
+    }
+
+    // Taken maybe(1) camera + live camera still diagnoses S001 at exact location.
+    const dupMaybe = errors([
+        'search synth',
+        'maybe(1) {',
+        '  scene(camera(fov: 40), mesh("box")).write(o1)',
+        '}',
+        'scene(camera(fov: 60), mesh("sphere")).write(o0)',
+        'render(o0)'
+    ].join('\n'))
+    assert.equal(dupMaybe.length, 1)
+    assert.equal(dupMaybe[0].code, 'S001')
+    assert.deepEqual(dupMaybe[0].location, { line: 5, column: 7 })
+    assert.match(dupMaybe[0].message, /line 3, column 9/)
+
+    // Two distinct parts declaring cameras diagnose S001 at the second part's camera.
+    const dupParts = errors([
+        'search synth',
+        'part a {',
+        '  scene(camera(fov: 40), mesh("box")).write(o1)',
+        '}',
+        'part b {',
+        '  scene(camera(fov: 60), mesh("sphere")).write(o0)',
+        '}',
+        'use(a)',
+        'use(b)',
+        'render(o0)'
+    ].join('\n'))
+    assert.equal(dupParts.length, 1)
+    assert.equal(dupParts[0].code, 'S001')
+    assert.deepEqual(dupParts[0].location, { line: 6, column: 9 })
+    assert.match(dupParts[0].message, /line 3, column 9/)
+
+    // Multi-scene cycle across part-expanded scenes reports S005 at exact read site.
+    const partCycle = compile([
+        'search synth',
+        'part p1 {',
+        '  scene(mesh("box").material(surface(o2))).write(o0)',
+        '}',
+        'part p2 {',
+        '  scene(mesh("sphere").material(surface(o0))).write(o2)',
+        '}',
+        'use(p1)',
+        'use(p2)',
+        'render(o0)'
+    ].join('\n'))
+    const { diagnostics: [cycle] } = analyzeSceneDependencies(resolveActivePlans(partCycle.plans))
+    assert.equal(cycle.code, 'S005')
+    assert.equal(cycle.identifier, 'o2')
+    assert.deepEqual(cycle.location, { line: 3, column: 30 })
 })

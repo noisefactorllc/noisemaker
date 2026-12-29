@@ -4143,6 +4143,8 @@ export function validate(ast, options = {}) {
             compileDecisions.push(['maybe', joinKey(...keyScope, maybeKey), taken])
             const savedTemp = tempIndex
             const savedDecisions = compileDecisions.length
+            const savedProgramHasScene = programHasScene
+            const savedCameras = cameraDeclarations.length
             keyScope.push(maybeKey)
             let body
             try {
@@ -4153,6 +4155,8 @@ export function validate(ast, options = {}) {
             if (!taken) {
                 tempIndex = savedTemp
                 compileDecisions.length = savedDecisions
+                programHasScene = savedProgramHasScene
+                cameraDeclarations.length = savedCameras
             }
             return withSource({type: 'Branch', cond: evalCondition({type: 'Boolean', value: taken}), then: taken ? body : [], elif: [], else: []}, stmt)
         }
