@@ -11,7 +11,7 @@
  * stands inside, so it is not an area light.
  */
 
-import { composeWorldMatrix, instanceRecordAt, normalizeCullMode } from './mesh-instancing.js'
+import { composeWorldMatrix, instanceRecordAt, normalizeCullMode, surfaceBindingKey } from './mesh-instancing.js'
 import { mat4 } from '../scene/linalg.js'
 
 /** The most area lights in one scene. The cost of each lighting pass grows with them. */
@@ -43,6 +43,14 @@ const Z_AXIS = Object.freeze([0, 0, 1])
 
 function own(record, key) {
   return record && Object.hasOwn(record, key) ? record[key] : undefined
+}
+
+// A copy inherits history with its surface. A replacement has its own read.
+export function meanSurfaceKey(material, record) {
+  const surface = own(record, 'albedoSurface')
+  const previous = own(record, 'previousFrame')
+  if (surface !== undefined) return surfaceBindingKey(surface, previous)
+  return surfaceBindingKey(material.albedoSurface, previous === undefined ? own(material, 'previousFrame') : previous)
 }
 
 function dimension(params, key, fallback) {
@@ -353,8 +361,7 @@ export class EmitterSet {
     const slot = this.count
     const color = vector(own(record, 'baseColor') ?? material.baseColor, 3, WHITE)
     const strength = part > 0 ? (Math.max(own(record, 'emission') ?? material.emission, 0) || 0) * part : 0
-    const surface = own(record, 'albedoSurface') !== undefined ? record.albedoSurface : material.albedoSurface
-    const textured = typeof surface === 'string' && surface.length > 0
+    const surface = meanSurfaceKey(material, record)
     const { data } = this
     const texel = r => (r * MAX_EMITTERS + slot) * 4
     for (let k = 0; k < 3; k++) {
@@ -363,7 +370,7 @@ export class EmitterSet {
       data[texel(1) + k] = color[k] * strength
       for (let r = 0; r < 3; r++) data[texel(r + 2) + k] = row[r][k]
     }
-    const column = !textured ? -1 : this._columnOf(surface,
+    const column = !surface ? -1 : this._columnOf(surface,
       vector(own(record, 'uvScale') ?? material.uvScale, 2, UV_ONE),
       vector(own(record, 'uvOffset') ?? material.uvOffset, 2, UV_ZERO))
     data[texel(0) + 3] = form + TEXTURED * (column + 1)

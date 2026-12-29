@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 import { compile } from '../src/lang/index.js'
 import { unparse } from '../src/lang/unparser.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 import { compileGraph } from '../src/runtime/compiler.js'
 import { createMeshGeometry } from '../src/geometry/primitives.js'
 import { EmitterSet, EMITTER_ROWS, isAreaLight, MAX_EMITTERS } from '../src/rendering/gi-emitters.js'
@@ -414,6 +414,21 @@ test('cone copies keep their own centres when the lighting origin moves', () => 
     assert.deepEqual([set.count, set.textureCount, set.copies(node), set.owners[0].node], [0, 0, undefined, null])
     const { surface, uvScale, uvOffset } = set.textures[0]
     assert.deepEqual([surface, ...uvScale, ...uvOffset], [null, 1, 1, 0, 0])
+})
+
+test('lamp means keep previous and current reads separate after a scene is reopened', () => {
+    const prior = 'mesh("box").material(surface(previous(o1)).emit(strength: 2))'
+    const live = 'mesh("sphere").material(surface(o1).emit(strength: 2))'
+    const source = program([prior, live].join(', '), 'scene(mesh("box")).write(o1)\n')
+    const tree = SceneTree.fromIR(compileScenes(compile(unparse(compile(source))))[1].ir)
+    const set = new EmitterSet()
+    const [box, sphere] = tree.getMeshNodes()
+    const means = nodes => {
+        set.collect(nodes, tree.materials, [0, 0, 0])
+        return set.textures.slice(0, set.textureCount).map(entry => entry.surface)
+    }
+    assert.deepEqual(means([box, sphere]), ['scene_prev_o1', 'o1'])
+    assert.deepEqual(means([sphere, box]), ['o1', 'scene_prev_o1'])
 })
 
 test('lamps with the same part of the same texture share its mean', () => {

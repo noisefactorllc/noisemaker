@@ -11,7 +11,7 @@ import { EmitterSet } from '../src/rendering/gi-emitters.js'
 import { guideView } from '../src/rendering/gi-shaders.js'
 import { MeshRenderer } from '../src/rendering/mesh-renderer.js'
 import { hasRayShape, rayShapeOf } from '../src/rendering/ray-shapes.js'
-import { compileScene } from '../src/rendering/scene-compiler.js'
+import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 import { BODY_TEXELS, MAX_WORLD_BODIES, WorldBodies } from '../src/rendering/world-bodies.js'
 import { LoopBoxes, MAX_PROBES, WorldGrid } from '../src/rendering/world-grid.js'
 import { measureLoop, WorldLight } from '../src/rendering/world-light.js'
@@ -285,6 +285,29 @@ test('world body emission cannot turn a negative instance into a light', () => {
     assert.equal(table[19], 1)
     assert.equal(table[BODY_TEXELS * 4 + 19], 0)
     assert.equal(table[BODY_TEXELS * 4 + 20], -2)
+})
+
+test('world means inherit history only for copies that keep the marked read', () => {
+    const copies = 'replicate(copies: 5, mesh("box").material(surface(previous(o1)).emit(strength: 2)))'
+    const source = program(copies, 'search synth\nscene(mesh("box")).write(o1)')
+    const tree = SceneTree.fromIR(compileScenes(compile(source))[1].ir)
+    tree.expandReplicatedInstances(0)
+    const [node] = tree.getMeshNodes()
+    const records = node.instances
+    delete records[0].albedoSurface
+    delete records[0].previousFrame
+    delete records[1].albedoSurface
+    records[1].previousFrame = false
+    Object.assign(records[2], { albedoSurface: 'o1', previousFrame: undefined })
+    Object.assign(records[3], { albedoSurface: 'o2', previousFrame: true })
+    records[4].albedoSurface = null
+    const emitters = new EmitterSet().collect([node], tree.materials, [0, 0, 0])
+    const keys = emitters.textures.slice(0, emitters.textureCount).map(entry => entry.surface)
+    assert.deepEqual(keys, ['scene_prev_o1', 'o1', 'scene_prev_o2'])
+    const bodies = new WorldBodies().collect([node], n => renderer.resolveMaterial(n, tree.materials),
+        emitters, surface => keys.indexOf(surface))
+    assert.equal(bodies.count, records.length)
+    assert.deepEqual(records.map((_, i) => bodies.table[i * BODY_TEXELS * 4 + 21]), [0, 1, 1, 2, -1])
 })
 
 test('world bodies validate instance values before writing the material table', () => {

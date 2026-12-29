@@ -13,6 +13,7 @@
  */
 
 import { mat4 } from '../scene/linalg.js'
+import { meanSurfaceKey } from './gi-emitters.js'
 import { composeWorldMatrix, DEFAULT_COLOR, instanceRecordAt, readBoundedScalar, readFiniteVec } from './mesh-instancing.js'
 import { rayShapeOf } from './ray-shapes.js'
 
@@ -176,7 +177,8 @@ export class WorldBodies {
       const node = meshNodes[i]
       if (!node || node.deform || !rayShapeOf(node.meshType, node.meshParams, this._shape)) continue
       const material = materialOf && materialOf(node)
-      const mean = material?.albedoSurface ? meanOf(material.albedoSurface) : -1
+      const baseSurface = material && meanSurfaceKey(material)
+      const mean = baseSurface ? meanOf(baseSurface) : -1
       const matrix = node.getWorldMatrix()
       if (!Array.isArray(node.instances)) {
         mat4.copy(this._world, matrix)
@@ -188,9 +190,8 @@ export class WorldBodies {
         const record = instanceRecordAt(node.instances, k, node.id)
         const indexPath = record.indexPath ?? [k]
         composeWorldMatrix(this._world, matrix, record, node.id, indexPath)
-        // A copy without a value of its own has that of its mesh. With null it has no texture.
-        const surface = material ? own(record, 'albedoSurface') : undefined
-        this._add(material, record, surface === undefined ? mean : surface ? meanOf(surface) : -1,
+        const surface = material && meanSurfaceKey(material, record)
+        this._add(material, record, surface === baseSurface ? mean : surface ? meanOf(surface) : -1,
           Boolean(lights?.[k]), node.id, indexPath)
       }
     }
