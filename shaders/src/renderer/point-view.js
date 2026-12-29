@@ -234,8 +234,9 @@ export function createPointView(pipeline, resource, options = {}) {
             releaseIds: current?.records.map(entry => entry.id),
             allocate() {
                 for (const { id, spec } of next.records) {
-                    backend.createTexture(id, spec)
+                    // A backend can register the fresh target before initialization throws.
                     created.push({ id })
+                    backend.createTexture(id, spec)
                 }
                 return draw(next, camera)
             },

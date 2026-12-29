@@ -186,6 +186,32 @@ test('a failed point view resize aborts the frame and keeps the last targets unt
     assert.deepEqual([live.size, budget.liveCount, resource._views.size], [0, 0, 0])
 })
 
+test('a failed point view resize releases a partially created texture and preserves the active targets', () => {
+    const { pipeline, resource, budget } = mockPipelineAndResource()
+    const { backend } = pipeline
+    const view = createPointView(pipeline, resource)
+    const camera = { pos: [0, 0, 2], target: [0, 0, 0], up: [0, 1, 0], fov: 60, height: 2, near: 0.1, far: 100 }
+    let fail = false
+    backend.createTexture = id => {
+        backend.textures.set(id, { handle: id })
+        if (fail) throw new Error('texture initialization failed')
+    }
+    backend.destroyTexture = id => backend.textures.delete(id)
+    const first = view.render(camera)
+    const before = new Map(backend.textures)
+    const bytes = budget.liveBytes
+    fail = true
+    assert.throws(() => view.render(camera, { width: 8 }), /texture initialization failed/)
+    assert.deepEqual(backend.textures, before)
+    assert.equal(budget.liveBytes, bytes)
+    assert.equal(view.render(camera).color, first.color)
+    fail = false
+    assert.equal(view.render(camera, { width: 8 }).width, 8)
+    view.dispose()
+    assert.equal(backend.textures.size, 0)
+    assert.equal(budget.liveBytes, 0)
+})
+
 for (const phase of ['first draw', 'reuse', 'resize', 'backend loss']) {
     test(`point view disposal during uniform resolution releases targets on ${phase}`, () => {
         const { pipeline, resource, budget } = mockPipelineAndResource()
