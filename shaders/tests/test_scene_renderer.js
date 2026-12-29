@@ -3945,8 +3945,7 @@ render(o0)`)))
   //   (a) differing light counts (>1 vs 1) recompile scene_lighting on every draw;
   //   (b) asymmetric shadows tear down/rebuild shadow renderer & G-buffer depth shares each draw;
   //   (c) asymmetric gi() tears down/rebuilds GI targets/programs each draw;
-  //   (d) asymmetric environment() destroys/recreates scene_environment_filtered each draw;
-  //   (e) dual reflectionProbe at same size amortizes onto one shared cubemap (1 face on scene B).
+  //   (d) asymmetric environment() destroys/recreates scene_environment_filtered each draw.
   {
     const asymLights = compileScenes(compile([
       'search synth',
@@ -3995,7 +3994,11 @@ render(o0)`)))
     assert.strictEqual(backend.programs.size, 0)
   }
 
-  {
+  // 3b. Shared reflection probe isolates alternating same-size scene trees: full
+  // 6-face refresh on every A -> B and B -> A switch over the single bounded
+  // cubemap target, unchanged single-tree amortization, cleanup/reset, cross-tree
+  // cubemap export safety, and no strong SceneTree retention.
+  for (const lang of ['glsl', 'wgsl']) {
     const dualProbe = compileScenes(compile([
       'search synth',
       'scene(reflectionProbe: [0, 1, 0], mesh("box")).write(o1)',
@@ -4004,18 +4007,85 @@ render(o0)`)))
     ].join('\n')))
     const pA = SceneTree.fromIR(dualProbe[0].ir)
     const pB = SceneTree.fromIR(dualProbe[1].ir)
-    const backend = makeAlternatingBackend('glsl')
+    const backend = makeAlternatingBackend(lang)
     backend.textures.set('scene_color', { handle: 'scene_color', width: 32, height: 32, format: 'rgba16f' })
     const renderer = new SceneRenderer(backend, null)
     await renderer.initialize(32, 32)
-    backend.mipgenCalls.length = 0
-    await renderer.render(pA, { elapsed: 0 }, 'scene_color')
-    assert.strictEqual(backend.mipgenCalls[0][2], 6, 'scene A primes all 6 reflection probe faces')
-    backend.mipgenCalls.length = 0
-    await renderer.render(pB, { elapsed: 0 }, 'scene_color')
-    assert.strictEqual(backend.mipgenCalls[0][2], 1, 'same-size scene B inherits _probeInitialized and captures only 1 of 6 faces')
+
+    const captureFaces = async (tree, elapsed) => {
+      backend.mipgenCalls.length = 0
+      backend.passSnapshots.length = 0
+      await renderer.render(tree, { elapsed }, 'scene_color')
+      const faces = backend.passSnapshots
+        .filter(p => p.id.startsWith('scene_probe_lighting_face_'))
+        .map(p => Number(p.id.slice('scene_probe_lighting_face_'.length)))
+      const positions = backend.passSnapshots
+        .filter(p => p.id.startsWith('scene_probe_lighting_face_'))
+        .map(p => p.cameraPos)
+      return { faces, positions, mipgen: [...backend.mipgenCalls] }
+    }
+
+    // Alternating A -> B -> A -> B refreshes all 6 faces on every switch while
+    // reusing the single bounded reflection probe cubemap with zero extra allocation.
+    const firstA = await captureFaces(pA, 0)
+    assert.deepStrictEqual(firstA.faces, [0, 1, 2, 3, 4, 5], `${lang} initial scene A primes all 6 faces`)
+    assert.strictEqual(firstA.mipgen[0][2], 6)
+    assert.ok(firstA.positions.every(pos => pos[0] === 0 && pos[1] === 1 && pos[2] === 0))
+    const cubeHandle = backend.textures.get('scene_reflection_probe')
+    assert.ok(cubeHandle, `${lang} reflection probe cube allocated once`)
+
+    const firstB = await captureFaces(pB, 0)
+    assert.deepStrictEqual(firstB.faces, [0, 1, 2, 3, 4, 5], `${lang} A -> B refreshes all 6 faces with zero stale faces`)
+    assert.strictEqual(firstB.mipgen[0][2], 6)
+    assert.ok(firstB.positions.every(pos => pos[0] === 5 && pos[1] === 2 && pos[2] === -3))
+    assert.strictEqual(backend.textures.get('scene_reflection_probe'), cubeHandle, `${lang} reuses existing bounded cubemap target`)
+
+    const afterWarm = {
+      created: backend.createdTextures,
+      destroyed: backend.destroyedTextures,
+      textureCount: backend.textures.size
+    }
+    const secondA = await captureFaces(pA, 0.1)
+    assert.deepStrictEqual(secondA.faces, [0, 1, 2, 3, 4, 5], `${lang} B -> A refreshes all 6 faces with zero stale faces`)
+    assert.strictEqual(secondA.mipgen[0][2], 6)
+    const secondB = await captureFaces(pB, 0.1)
+    assert.deepStrictEqual(secondB.faces, [0, 1, 2, 3, 4, 5], `${lang} second A -> B refreshes all 6 faces`)
+    assert.strictEqual(secondB.mipgen[0][2], 6)
+    assert.strictEqual(backend.createdTextures, afterWarm.created, `${lang} alternating probe draws allocate zero extra textures`)
+    assert.strictEqual(backend.destroyedTextures, afterWarm.destroyed)
+    assert.strictEqual(backend.textures.size, afterWarm.textureCount)
+
+    // Unchanged single-tree amortization: consecutive draws of pB rotate 1 face per frame.
+    const amort1 = await captureFaces(pB, 0.2)
+    assert.deepStrictEqual(amort1.faces, [0], `${lang} single-tree amortization resumes at face 0`)
+    assert.strictEqual(amort1.mipgen[0][2], 1)
+    const amort2 = await captureFaces(pB, 0.3)
+    assert.deepStrictEqual(amort2.faces, [1], `${lang} single-tree amortization advances to face 1`)
+    assert.strictEqual(amort2.mipgen[0][2], 1)
+
+    // No retained dead SceneTree reference on the renderer instance.
+    assert.strictEqual(typeof renderer._probeSourceToken, 'symbol', `${lang} probe owner tracked by Symbol token`)
+    assert.ok(!Object.values(renderer).includes(pA) && !Object.values(renderer).includes(pB),
+      `${lang} renderer retains no strong reference to any SceneTree`)
+
+    // Cross-tree cubemap export invalidates live amortization so resuming pB refreshes all 6 faces.
+    renderer.beginCubemapExport()
+    await renderer.renderCubemapFace(pA, { elapsed: 0.4 }, 0, 'scene_color')
+    renderer.endCubemapExport()
+    const resumedB = await captureFaces(pB, 0.4)
+    assert.deepStrictEqual(resumedB.faces, [0, 1, 2, 3, 4, 5], `${lang} resuming pB after exporting pA refreshes all 6 faces`)
+
+    // Cleanup/reset: releaseGeometry forces full 6-face refresh on same tree; dispose clears token & resources.
+    renderer.releaseGeometry()
+    assert.strictEqual(renderer._probeSourceToken, null, `${lang} releaseGeometry clears probe source token`)
+    const afterRelease = await captureFaces(pB, 0.5)
+    assert.deepStrictEqual(afterRelease.faces, [0, 1, 2, 3, 4, 5], `${lang} post-releaseGeometry draw refreshes all 6 faces`)
+    assert.strictEqual(backend.textures.get('scene_reflection_probe'), cubeHandle, `${lang} releaseGeometry keeps bounded cubemap target`)
+
     renderer.dispose()
+    assert.strictEqual(renderer._probeSourceToken, null, `${lang} dispose clears probe source token`)
     assert.strictEqual(backend.programs.size, 0)
+    assert.deepStrictEqual([...backend.textures.keys()], ['scene_color'])
   }
 
   {

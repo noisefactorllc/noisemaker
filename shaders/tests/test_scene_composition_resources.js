@@ -1321,15 +1321,19 @@ render(o0)`)))
         const backend = recording('glsl')
         const renderer = new SceneRenderer(backend, null)
         await renderer.initialize(64, 64)
-        const faces = async gi => {
+        const tree = scene('')
+        const faces = async (gi, targetTree = tree) => {
+            if (targetTree === tree) tree.gi = gi ? scene(gi).gi : null
             backend.passes.length = 0
-            await renderer.render(scene(gi), { elapsed: 0 }, 'scene_color')
+            await renderer.render(targetTree, { elapsed: 0 }, 'scene_color')
             const lit = backend.passes.filter(pass => pass.id.startsWith('scene_probe_lighting'))
             return [lit.length, lit.every(isGi)]
         }
         const drawn = []
         for (const gi of ['', 'gi(),', 'gi(intensity: 2),', 'gi(intensity: 0),', '', 'gi(),']) drawn.push(await faces(gi))
         assert.deepEqual(drawn, [[6, false], [6, true], [1, true], [6, false], [1, false], [6, true]])
+        // A different tree with the same GI state refreshes all six faces rather than reusing the prior tree's probe.
+        assert.deepEqual(await faces('gi(),', scene('gi(),')), [6, true])
         renderer.dispose()
     })
 })
@@ -2894,15 +2898,22 @@ render(o0)`)))
     })
 
     test('shadows leave the schedule of the reflection probe as it is', async () => {
-        const { backend, renderer } = await render(PLAIN, VIEWS)
-        const faces = async lights => {
+        let primed
+        const { backend, renderer } = await render(PLAIN, VIEWS, async (renderer, tree) => {
+            primed = tree
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+        })
+        const faces = async (lights, targetTree = primed) => {
+            if (targetTree === primed) primed.lights = scene(lights, VIEWS).lights
             backend.passes.length = 0
-            await renderer.render(scene(lights, VIEWS), { elapsed: 0 }, 'scene_color')
+            await renderer.render(targetTree, { elapsed: 0 }, 'scene_color')
             return backend.passes.filter(pass => pass.id.startsWith('scene_probe_lighting')).map(pass => pass.id.at(-1)).join('')
         }
         const drawn = []
         for (const lights of [PLAIN, SUN, SUN, PLAIN, SUN]) drawn.push(await faces(lights))
         assert.deepEqual(drawn, ['0', '1', '2', '3', '4'])
+        // A different tree with the same shadow state refreshes all six faces rather than continuing the prior tree's schedule.
+        assert.equal(await faces(SUN, scene(SUN, VIEWS)), '012345')
         renderer.dispose()
     })
 })

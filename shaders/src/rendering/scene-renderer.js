@@ -504,6 +504,8 @@ export class SceneRenderer {
     this._probeInitialized = false
     this._probeNextFace = 0
     this._probeHasGi = false
+    this._probeSourceTokens = new WeakMap()
+    this._probeSourceToken = null
     this._probePosition = new Float32Array(3)
     // Pre-allocated per-frame view-projection (render loops must not allocate)
     this._viewProj = mat4.create()
@@ -1012,13 +1014,24 @@ export class SceneRenderer {
     if (frameState.globalUniforms.u_extendedColor !== Number(extended)) {
       this._probeInitialized = false
       this._probeNextFace = 0
+      this._probeSourceToken = null
       frameState.globalUniforms.u_extendedColor = Number(extended)
     }
     // Nor may the probe keep faces from before gi() started or ended.
     if (this._probeHasGi !== giActive) {
       this._probeInitialized = false
       this._probeNextFace = 0
+      this._probeSourceToken = null
       this._probeHasGi = giActive
+    }
+    // Nor may a different scene tree reuse faces captured for a prior tree on
+    // the shared cubemap target. Token identity avoids retaining dead trees.
+    const probeToken = probeActive ? this._probeTokenFor(sceneTree) : null
+    if (probeActive && probeToken !== this._probeSourceToken) {
+      this._probeFrozen = false
+      this._probeInitialized = false
+      this._probeNextFace = 0
+      this._probeSourceToken = null
     }
     frameState.globalUniforms.u_time = time
     frameState.globalUniforms.u_resolution[0] = width
@@ -1125,11 +1138,17 @@ export class SceneRenderer {
         probeActive,
         gi,
         shadows,
-        split?.forward
+        split?.forward,
+        probeToken
       )
       this.backend.endFrame()
     } catch (error) {
       gi?.forget()
+      if (probeActive) {
+        this._probeInitialized = false
+        this._probeNextFace = 0
+        this._probeSourceToken = null
+      }
       if (typeof this.backend.abortFrame === 'function') {
         try { this.backend.abortFrame() } catch { /* preserve original render error */ }
       }
@@ -1149,7 +1168,7 @@ export class SceneRenderer {
    * is built once (in the constructor, or by the mesh and volume renderers)
    * and rewritten in place here.
    */
-  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive, gi = null, shadows = null, forward = null) {
+  _renderPasses(frameState, meshNodes, volumeNodes, materials, camera, lights, settings, environment, fog, target, width, height, probeActive, gi = null, shadows = null, forward = null, probeToken = null) {
     const reflStrength = settings.reflections ?? 1
     const aspect = width / height
     const reflector = reflStrength > 0
@@ -1202,6 +1221,7 @@ export class SceneRenderer {
         gi,
         shadows
       )
+      this._probeSourceToken = probeToken
     }
 
     // --- 1. Mesh passes ---
@@ -1845,6 +1865,15 @@ export class SceneRenderer {
     return true
   }
 
+  _probeTokenFor(sceneTree) {
+    let token = this._probeSourceTokens.get(sceneTree)
+    if (!token) {
+      token = Symbol('probeSource')
+      this._probeSourceTokens.set(sceneTree, token)
+    }
+    return token
+  }
+
   _ensureReflectionProbeResources(size) {
     if (this._probeSize === size) return
     if (this._probeSize > 0) {
@@ -1853,6 +1882,7 @@ export class SceneRenderer {
       this._probeSize = 0
       this._probeInitialized = false
       this._probeNextFace = 0
+      this._probeSourceToken = null
     }
     const created = []
     try {
@@ -1874,11 +1904,13 @@ export class SceneRenderer {
       this._probeSize = 0
       this._probeInitialized = false
       this._probeNextFace = 0
+      this._probeSourceToken = null
       throw error
     }
     this._probeSize = size
     this._probeInitialized = false
     this._probeNextFace = 0
+    this._probeSourceToken = null
   }
 
   /**
@@ -2038,6 +2070,7 @@ export class SceneRenderer {
       this._probeStateBeforeExport = {
         initialized: this._probeInitialized,
         nextFace: this._probeNextFace,
+        sourceToken: this._probeSourceToken,
         started: false
       }
     }
@@ -2048,6 +2081,7 @@ export class SceneRenderer {
     this._probeFrozen = false
     this._probeInitialized = false
     this._probeNextFace = 0
+    this._probeSourceToken = null
   }
 
   /**
@@ -2106,8 +2140,11 @@ export class SceneRenderer {
     this._gi?.releaseCube()
     const saved = this._probeStateBeforeExport
     if (!saved) return
-    this._probeInitialized = saved.initialized
-    this._probeNextFace = saved.nextFace
+    if (!saved.started || this._probeSourceToken === saved.sourceToken) {
+      this._probeInitialized = saved.initialized
+      this._probeNextFace = saved.nextFace
+      this._probeSourceToken = saved.sourceToken
+    }
     this._probeStateBeforeExport = null
   }
 
@@ -2418,6 +2455,8 @@ export class SceneRenderer {
     this._probeSize = 0
     this._probeInitialized = false
     this._probeNextFace = 0
+    this._probeSourceToken = null
+    this._probeSourceTokens = new WeakMap()
     this._holdsShares = false
     this._filteredEnvWidth = 0
     this._filteredEnvHeight = 0
