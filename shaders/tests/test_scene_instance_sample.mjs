@@ -13,6 +13,15 @@ const rgb = ['r', 'g', 'b']
 const nearest = { filter: 'nearest' }
 const f32 = Math.fround
 
+test('unmapped opacity is validated from the same snapshot that is returned', () => {
+  let reads = 0
+  const source = { ...item, get opacity() { return ++reads === 1 ? NaN : 0.5 } }
+  assert.throws(() => mapFieldToInstances([source], grid, { baseColor: rgb }), RangeError)
+  assert.equal(reads, 1)
+  const hidden = Object.defineProperty({ ...item }, 'opacity', { value: NaN })
+  assert.throws(() => mapFieldToInstances([hidden], grid, { baseColor: rgb }), RangeError)
+})
+
 test('normalized texel centers, row order and nearest and bilinear filtering', () => {
   assert.deepEqual(sampleField2D(grid, 0.25, 0.25), new Float32Array([0]))
   assert.deepEqual(sampleField2D(grid, 0.75, 0.75), new Float32Array([6]))

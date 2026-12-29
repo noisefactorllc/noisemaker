@@ -186,7 +186,8 @@ export function mapFieldToInstances(instances, field, mappings) {
       record.rotation = angles
     }
     if (ink) record.baseColor = Float32Array.from(ink, key => channels[key])
-    const alpha = opacity ? opacity.read(channels) : ownOption(source, 'opacity')
+    const alpha = opacity ? opacity.read(channels)
+      : ownOption(Object.hasOwn(record, 'opacity') ? record : source, 'opacity')
     if (alpha !== undefined && (finite(alpha) < 0 || alpha > 1)) throw new RangeError('Invalid field opacity')
     if (opacity) record.opacity = Math.fround(alpha)
     records.push(record)

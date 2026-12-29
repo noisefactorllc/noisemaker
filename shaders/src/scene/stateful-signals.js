@@ -45,7 +45,11 @@ function bounded(node, value, min, max, discrete) {
     throw new RangeError('Invalid signal wrap interval')
   }
   if (value >= min && (discrete ? value <= max : value < max)) return value
-  const offset = (value - min) % width
+  const delta = value - min
+  // Reduce first when the subtraction loses the lower bound.
+  const offset = !discrete && value !== max && delta - value !== -min
+    ? (value % width - min % width) % width
+    : delta % width
   const wrapped = min + (offset < 0 ? offset + width : offset)
   return !discrete && wrapped >= max ? min : wrapped
 }

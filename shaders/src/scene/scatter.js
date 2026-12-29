@@ -135,11 +135,17 @@ function curve(options, closed, sample) {
   })
 }
 
+function curvePhase(options) {
+  const phase = scalar(ownOption(options, 'phase') ?? 0)
+  // Reduce large phases before adding the sweep so neighboring angles stay distinct.
+  return Math.abs(phase) <= TAU ? phase : Math.atan2(Math.sin(phase), Math.cos(phase))
+}
+
 export function scatterRing(options = {}) {
   const radius = scalar(ownOption(options, 'radius') ?? 1, 0)
   const inner = scalar(ownOption(options, 'innerRadius') ?? radius, 0, radius)
   const sweep = scalar(ownOption(options, 'sweep') ?? TAU)
-  const phase = scalar(ownOption(options, 'phase') ?? 0)
+  const phase = curvePhase(options)
   const sign = sweep < 0 ? -1 : 1
   return curve(options, Math.abs(sweep) === TAU, (u, draw) => {
     const angle = phase + sweep * u
@@ -152,7 +158,7 @@ export function scatterRing(options = {}) {
 export function scatterSpiral(options = {}) {
   const radius = scalar(ownOption(options, 'radius') ?? 1, 0)
   const turns = scalar(ownOption(options, 'turns') ?? 1)
-  const phase = scalar(ownOption(options, 'phase') ?? 0)
+  const phase = curvePhase(options)
   const sweep = TAU * turns
   const rise = scalar(turns * scalar(ownOption(options, 'pitch') ?? 0))
   // Integrate the speed of (r*t*cos(w*t), r*t*sin(w*t), rise*t).

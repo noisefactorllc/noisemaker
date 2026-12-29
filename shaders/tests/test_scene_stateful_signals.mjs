@@ -79,6 +79,14 @@ test('integrate accumulates seconds and supports one-sided clamping and signed, 
   assert.deepEqual(sequence('integrate', samples, { min: 0, max: 2, wrap: true }), [1, 0, 1, 0])
 })
 
+test('large signed wrap steps retain a nonzero lower bound', () => {
+  for (const sign of [1, -1]) {
+    const store = new StatefulSignalStore(1)
+    store.step([{ _id: 'a', op: 'integrate', input: sign * 2 ** 60, min: -1, max: 2, wrap: true }])
+    assert.equal(store.get('a'), sign)
+  }
+})
+
 test('select clamps a discrete index into a finite candidate list', () => {
   assert.deepEqual(sequence('select', [-1, 1, 5].map(index => ({ index })), { values: [4, 2, 8] }), [4, 2, 8])
   assert.throws(() => sequence('select', [{ values: [], index: 0 }]))

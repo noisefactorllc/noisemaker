@@ -107,6 +107,19 @@ test('a full ring closes without a duplicate, an arc includes both endpoints', (
   assert.equal(arc[2][0], -1)
 })
 
+test('large phases preserve ring spacing and spiral orientation', () => {
+  for (const phase of [2 ** 60, -(2 ** 60)]) {
+    const ring = xyz(scatterRing({ count: 4, phase }))
+    for (let i = 0; i < ring.length; i++) {
+      const next = ring[(i + 1) % ring.length]
+      assert.ok(Math.abs(Math.hypot(...ring[i].map((v, k) => v - next[k])) - Math.SQRT2) < 1e-6)
+    }
+    const end = xyz(scatterSpiral({ count: 2, turns: 0.25, phase }))[1]
+    assert.ok(Math.abs(end[0] + Math.sin(phase)) < 1e-6)
+    assert.ok(Math.abs(end[1] - Math.cos(phase)) < 1e-6)
+  }
+})
+
 test('spiral follows arc length with pitch per revolution', () => {
   const spiral = scatterSpiral({ count: 129, radius: 2, turns: 2, pitch: 1 })
   check(spiral, 129)
