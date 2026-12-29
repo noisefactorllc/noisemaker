@@ -275,9 +275,18 @@ function sceneCycle(incoming, start) {
     }
 }
 
+function isPlainRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function ownProp(obj, key) {
+    return isPlainRecord(obj) && Object.hasOwn(obj, key) ? obj[key] : undefined
+}
+
 function isStandaloneUseStmt(node) {
-    return Array.isArray(node?.chain) && node.chain.length === 1 &&
-        node.chain[0]?.type === 'Use' && !node.write && !node.write3d
+    const chain = ownProp(node, 'chain')
+    if (!Array.isArray(chain) || chain.length !== 1 || !Object.hasOwn(chain, 0)) return false
+    return ownProp(chain[0], 'type') === 'Use' && !ownProp(node, 'write') && !ownProp(node, 'write3d')
 }
 
 /**
@@ -288,27 +297,30 @@ function isStandaloneUseStmt(node) {
  * @returns {object[]}
  */
 export function resolveActivePlans(plans) {
-    const isResolvedStatementBlock = (entry) => {
-        if (!entry || typeof entry !== 'object' || entry.type !== 'Branch') return false
-        if (typeof entry.cond !== 'boolean') return false
-        const src = entry.source
-        if (!src || typeof src !== 'object') return false
-        if (src.type === 'MaybeStmt') return true
-        return isStandaloneUseStmt(src)
+    const resolvedStatementCond = (entry) => {
+        if (ownProp(entry, 'type') !== 'Branch') return null
+        const cond = ownProp(entry, 'cond')
+        if (typeof cond !== 'boolean') return null
+        const src = ownProp(entry, 'source')
+        if (!isPlainRecord(src)) return null
+        if (ownProp(src, 'type') === 'MaybeStmt' || isStandaloneUseStmt(src)) return cond
+        return null
     }
     const flattenPlans = (list, out = [], seen = new Set()) => {
         if (!Array.isArray(list)) return out
         for (let i = 0; i < list.length; i++) {
             if (!Object.hasOwn(list, i)) continue
             const entry = list[i]
-            if (isResolvedStatementBlock(entry)) {
+            const cond = resolvedStatementCond(entry)
+            if (cond !== null) {
                 if (seen.has(entry)) continue
                 seen.add(entry)
-                if (entry.cond && Array.isArray(entry.then)) {
-                    for (let j = 0; j < entry.then.length; j++) {
-                        if (!Object.hasOwn(entry.then, j)) continue
-                        const child = entry.then[j]
-                        if (child && typeof child === 'object' && child.type === 'VarAssign') continue
+                const thenList = ownProp(entry, 'then')
+                if (cond && Array.isArray(thenList)) {
+                    for (let j = 0; j < thenList.length; j++) {
+                        if (!Object.hasOwn(thenList, j)) continue
+                        const child = thenList[j]
+                        if (ownProp(child, 'type') === 'VarAssign') continue
                         flattenPlans([child], out, seen)
                     }
                 }
@@ -335,15 +347,13 @@ export function analyzeSceneDependencies(plans, isFeedback) {
         indices.push(i)
         if (!Object.hasOwn(plans, i)) continue
         const plan = plans[i]
-        if (!plan || typeof plan !== 'object' || Array.isArray(plan)) continue
-        const chain = Object.hasOwn(plan, 'chain') && Array.isArray(plan.chain) ? plan.chain : null
-        if (!chain) continue
+        const chain = ownProp(plan, 'chain')
+        if (!Array.isArray(chain)) continue
         for (let j = 0; j < chain.length; j++) {
             if (!Object.hasOwn(chain, j)) continue
             const step = chain[j]
-            if (!step || typeof step !== 'object' || Array.isArray(step)) continue
-            const stepArgs = Object.hasOwn(step, 'args') && step.args && typeof step.args === 'object' && !Array.isArray(step.args) ? step.args : null
-            if (step.op === '_scene.scene' && stepArgs?._skip !== true) {
+            const stepArgs = ownProp(step, 'args')
+            if (ownProp(step, 'op') === '_scene.scene' && ownProp(stepArgs, '_skip') !== true) {
                 connected.add(i)
                 break
             }
@@ -366,45 +376,52 @@ export function analyzeSceneDependencies(plans, isFeedback) {
     for (let index = 0; index < plans.length; index++) {
         if (!Object.hasOwn(plans, index)) continue
         const plan = plans[index]
-        if (!plan || typeof plan !== 'object' || Array.isArray(plan)) continue
+        if (!isPlainRecord(plan)) continue
         function write(ref) {
-            if (!ref || typeof ref !== 'object' || !ref.name || ref.name === 'none') return
-            const { writers } = surface(ref.name)
+            const refName = ownProp(ref, 'name')
+            if (typeof refName !== 'string' || !refName || refName === 'none') return
+            const { writers } = surface(refName)
             if (writers.at(-1) === index) return
             if (writers.length) precede(writers.at(-1), index)
             writers.push(index)
         }
-        const chain = Object.hasOwn(plan, 'chain') && Array.isArray(plan.chain) ? plan.chain : []
+        const rawChain = ownProp(plan, 'chain')
+        const chain = Array.isArray(rawChain) ? rawChain : []
         for (let j = 0; j < chain.length; j++) {
             if (!Object.hasOwn(chain, j)) continue
             const step = chain[j]
-            if (!step || typeof step !== 'object' || Array.isArray(step)) continue
-            const stepArgs = Object.hasOwn(step, 'args') && step.args && typeof step.args === 'object' && !Array.isArray(step.args) ? step.args : {}
-            if (stepArgs._skip === true) continue
+            if (!isPlainRecord(step)) continue
+            const rawStepArgs = ownProp(step, 'args')
+            const stepArgs = isPlainRecord(rawStepArgs) ? rawStepArgs : {}
+            if (ownProp(stepArgs, '_skip') === true) continue
             const read = (ref, loc) => {
-                if (!ref || typeof ref !== 'object' || !ref.name || ref.name === 'none' || feedbackFn?.(step, ref)) return
-                const { writers, reads } = surface(ref.name)
+                const refName = ownProp(ref, 'name')
+                if (typeof refName !== 'string' || !refName || refName === 'none' || feedbackFn?.(step, ref)) return
+                const { writers, reads } = surface(refName)
                 // Inline writes are already visible within their own chain.
                 if (writers.at(-1) === index) return
-                reads.push({ index, name: ref.name, loc, version: Math.max(0, writers.length - 1) })
+                reads.push({ index, name: refName, loc, version: Math.max(0, writers.length - 1) })
             }
-            if (step.op === '_scene.scene') {
-                visitSceneReads(stepArgs._ast, read)
-            } else if (step.op === '_write' || step.op === '_write3d') {
-                write(stepArgs.tex)
-                write(stepArgs.tex3d)
-                write(stepArgs.geo)
+            const stepOp = ownProp(step, 'op')
+            if (stepOp === '_scene.scene') {
+                visitSceneReads(ownProp(stepArgs, '_ast'), read)
+            } else if (stepOp === '_write' || stepOp === '_write3d') {
+                write(ownProp(stepArgs, 'tex'))
+                write(ownProp(stepArgs, 'tex3d'))
+                write(ownProp(stepArgs, 'geo'))
             } else {
                 for (const [key, ref] of Object.entries(stepArgs)) {
-                    if (ref && typeof ref === 'object' && ['output', 'vol', 'tex3d', 'geo', 'xyz', 'vel', 'rgba'].includes(ref.kind)) {
-                        read(ref, step.rawKwargs?.[key]?.loc ?? step.sourceCall?.loc ?? step.sourceLoc)
+                    const refKind = ownProp(ref, 'kind')
+                    if (typeof refKind === 'string' && ['output', 'vol', 'tex3d', 'geo', 'xyz', 'vel', 'rgba'].includes(refKind)) {
+                        read(ref, ownProp(ownProp(ownProp(step, 'rawKwargs'), key), 'loc') ?? ownProp(ownProp(step, 'sourceCall'), 'loc') ?? ownProp(step, 'sourceLoc'))
                     }
                 }
             }
         }
-        write(plan.write)
-        write(plan.write3d?.tex3d)
-        write(plan.write3d?.geo)
+        write(ownProp(plan, 'write'))
+        const write3d = ownProp(plan, 'write3d')
+        write(ownProp(write3d, 'tex3d'))
+        write(ownProp(write3d, 'geo'))
     }
 
     for (const { writers, reads } of surfaces.values()) {
@@ -751,8 +768,16 @@ export function validate(ast, options = {}) {
         for (const value of Object.values(node)) markLetIds(value)
     }
 
-    const programSearchOrder = ast.namespace?.searchOrder
-    if (!programSearchOrder || programSearchOrder.length === 0) {
+    const rawSearchOrder = ownProp(ownProp(ast, 'namespace'), 'searchOrder')
+    const programSearchOrder = []
+    if (Array.isArray(rawSearchOrder)) {
+        for (let i = 0; i < rawSearchOrder.length; i++) {
+            if (!Object.hasOwn(rawSearchOrder, i)) continue
+            const ns = rawSearchOrder[i]
+            if (typeof ns === 'string' && ns) programSearchOrder.push(ns)
+        }
+    }
+    if (programSearchOrder.length === 0) {
         throw new Error("Missing required 'search' directive. Every program must start with 'search <namespace>, ...' to specify namespace search order.")
     }
 
@@ -1214,8 +1239,9 @@ export function validate(ast, options = {}) {
     }
 
     function resolveEnum(path) {
-        if (!Array.isArray(path) || path.length === 0) return undefined
-        let [head, ...rest] = path
+        if (!Array.isArray(path) || path.length === 0 || !Object.hasOwn(path, 0)) return undefined
+        const head = path[0]
+        if (typeof head !== 'string' || !head) return undefined
         let cur
         if (symbols.has(head)) {
             cur = symbols.get(head)
@@ -1228,8 +1254,10 @@ export function validate(ast, options = {}) {
         } else {
             return undefined
         }
-        for (const part of rest) {
-            if (cur && Object.prototype.hasOwnProperty.call(cur, part)) {
+        for (let i = 1; i < path.length; i++) {
+            if (!Object.hasOwn(path, i)) return undefined
+            const part = path[i]
+            if (typeof part === 'string' && cur && Object.prototype.hasOwnProperty.call(cur, part)) {
                 cur = cur[part]
             } else {
                 return undefined
@@ -1291,7 +1319,9 @@ export function validate(ast, options = {}) {
             const source = value.type === 'Ident' ? literalSource(value) : literalSources.get(value)
             if (source) literalSources.set(out, source)
             if (Array.isArray(value)) {
-                for (let i = 0; i < value.length; i++) out.push(copy(value[i]) ?? null)
+                for (let i = 0; i < value.length; i++) {
+                    out.push(Object.hasOwn(value, i) ? (copy(value[i]) ?? null) : null)
+                }
             } else {
                 for (const key of Object.keys(value)) {
                     const child = copy(value[key])

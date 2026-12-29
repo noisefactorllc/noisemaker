@@ -95,7 +95,14 @@ export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEn
     if (type === 'Member') {
         const path = Object.hasOwn(node, 'path') ? node.path : undefined
         if (!Array.isArray(path) || path.length === 0) return undefined
-        return asEnumNumber(resolve(path))
+        const densePath = new Array(path.length)
+        for (let i = 0; i < path.length; i++) {
+            if (!Object.hasOwn(path, i)) return undefined
+            const seg = path[i]
+            if (typeof seg !== 'string' || !seg) return undefined
+            densePath[i] = seg
+        }
+        return asEnumNumber(resolve(densePath))
     }
     if (type === 'Ident') {
         const name = Object.hasOwn(node, 'name') ? node.name : undefined

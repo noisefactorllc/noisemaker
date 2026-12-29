@@ -61,10 +61,10 @@ export function rememberSourceLocation(loc, position) {
   sourceLocations.set(loc, {
     line: Object.hasOwn(loc, 'line') ? loc.line : undefined,
     col: Object.hasOwn(loc, 'col') ? loc.col : undefined,
-    source: {
+    source: Object.freeze({
       line: validSourceCoord(Object.hasOwn(position, 'line') ? position.line : undefined),
       col: validSourceCoord(Object.hasOwn(position, 'column') ? position.column : undefined),
-    }
+    })
   })
 }
 

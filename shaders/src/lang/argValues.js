@@ -32,6 +32,9 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                 }
                 if (v !== raw) return serializeArgValue(v, key, active, toJsonDepth + 1)
             }
+            if ((ArrayBuffer.isView(v) && v.buffer?.detached) || (v instanceof ArrayBuffer && v.detached)) {
+                return JSON.stringify('\u0000detached')
+            }
             if (Array.isArray(v)) {
                 const items = new Array(v.length)
                 for (let index = 0; index < v.length; index++) {
@@ -63,11 +66,41 @@ function serializeArgValue(raw, key, active, toJsonDepth = 0) {
                     if (!Array.isArray(pair) || pair.length < 2) {
                         return JSON.stringify('\u0000error:iterator')
                     }
-                    const entryKey = Object.hasOwn(pair, 0) ? pair[0] : undefined
-                    const entryVal = Object.hasOwn(pair, 1) ? pair[1] : undefined
-                    const k = serializeArgValue(entryKey, '0', active, toJsonDepth)
-                    const val = serializeArgValue(entryVal, '1', active, toJsonDepth)
-                    entries.push(`[${k === undefined ? 'null' : k},${val === undefined ? 'null' : val}]`)
+                    let k
+                    if (!Object.hasOwn(pair, 0)) {
+                        k = 'null'
+                    } else {
+                        let entryKey
+                        let keyFailed = false
+                        try {
+                            entryKey = pair[0]
+                        } catch {
+                            keyFailed = true
+                            k = JSON.stringify('\u0000error:getter')
+                        }
+                        if (!keyFailed) {
+                            const encodedKey = serializeArgValue(entryKey, '0', active, toJsonDepth)
+                            k = encodedKey === undefined ? 'null' : encodedKey
+                        }
+                    }
+                    let val
+                    if (!Object.hasOwn(pair, 1)) {
+                        val = 'null'
+                    } else {
+                        let entryVal
+                        let valFailed = false
+                        try {
+                            entryVal = pair[1]
+                        } catch {
+                            valFailed = true
+                            val = JSON.stringify('\u0000error:getter')
+                        }
+                        if (!valFailed) {
+                            const encodedVal = serializeArgValue(entryVal, '1', active, toJsonDepth)
+                            val = encodedVal === undefined ? 'null' : encodedVal
+                        }
+                    }
+                    entries.push(`[${k},${val}]`)
                 }
                 return `{${JSON.stringify('\u0000map')}:[${entries.join(',')}]}`
             }

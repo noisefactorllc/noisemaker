@@ -461,7 +461,9 @@ export function unpinParameter(compiled, stepIndex, param, keep = []) {
     const kept = new Set()
     const recordKeepEntry = (entry) => {
         if (!Array.isArray(entry) || entry.length < 2) return
-        const [index, name] = entry
+        if (!Object.hasOwn(entry, 0) || !Object.hasOwn(entry, 1)) return
+        const index = entry[0]
+        const name = entry[1]
         for (const { origin } of callsOf(compiled, index, name).pairs) kept.add(origin)
     }
     if (Array.isArray(keep)) {
@@ -706,8 +708,14 @@ function sanitizeForKey(value, active = new Set(), toJsonDepth = 0) {
             }
             return arr
         }
+        let keys
+        try {
+            keys = Object.keys(target)
+        } catch {
+            return '[Unserializable]'
+        }
         const out = {}
-        for (const key of Object.keys(target)) {
+        for (const key of keys) {
             let prop
             try {
                 prop = target[key]
