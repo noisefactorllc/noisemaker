@@ -69,6 +69,16 @@ test('descriptorEnums.js rejects sparse or non-string Member paths before callin
     })
     assert.equal(resolveDescriptorEnum({ type: 'Member', path: ['oscKind', 123] }, 'oscKind', spy), undefined)
     assert.equal(resolveDescriptorEnum({ type: 'Member', path: ['oscKind', ''] }, 'oscKind', spy), undefined)
+    const shrinkingPath = ['oscKind', 'sine']
+    Object.defineProperty(shrinkingPath, 0, {
+        configurable: true,
+        enumerable: true,
+        get() {
+            shrinkingPath.length = 1
+            return 'oscKind'
+        },
+    })
+    assert.equal(resolveDescriptorEnum({ type: 'Member', path: shrinkingPath }, 'oscKind', spy), undefined)
     assert.equal(calls, 0)
 
     assert.equal(resolveDescriptorEnum({ type: 'Member', path: ['oscKind', 'sine'] }, 'oscKind', spy), 0)

@@ -49,8 +49,9 @@ function asEnumNumber(resolved) {
  */
 export function resolveStdEnumPath(path) {
     if (!Array.isArray(path) || path.length === 0) return undefined
+    const length = path.length
     let cur = stdEnums
-    for (let i = 0; i < path.length; i++) {
+    for (let i = 0; i < length; i++) {
         if (!Object.hasOwn(path, i)) return undefined
         const part = path[i]
         if (typeof part !== 'string') return undefined
@@ -95,8 +96,9 @@ export function resolveDescriptorEnum(node, enumName, resolvePath = resolveStdEn
     if (type === 'Member') {
         const path = Object.hasOwn(node, 'path') ? node.path : undefined
         if (!Array.isArray(path) || path.length === 0) return undefined
-        const densePath = new Array(path.length)
-        for (let i = 0; i < path.length; i++) {
+        const length = path.length
+        const densePath = new Array(length)
+        for (let i = 0; i < length; i++) {
             if (!Object.hasOwn(path, i)) return undefined
             const seg = path[i]
             if (typeof seg !== 'string' || !seg) return undefined
