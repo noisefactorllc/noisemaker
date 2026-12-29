@@ -298,6 +298,10 @@ export function comparePixelFrames(webgl, webgpu) {
     if (webgl.data.length !== webgpu.data.length) {
         throw new Error('backend frame byte lengths differ')
     }
+    if ((Array.isArray(webgl.data) && !isDenseArray(webgl.data)) ||
+        (Array.isArray(webgpu.data) && !isDenseArray(webgpu.data))) {
+        throw new Error('missing RGBA frame channel')
+    }
 
     const rowBytes = webgl.width * 4
     const expected = rowBytes * webgl.height

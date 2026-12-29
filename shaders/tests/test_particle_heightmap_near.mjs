@@ -162,6 +162,16 @@ test('host matching admits only Windows NVIDIA ANGLE D3D11 + hardware WebGPU for
     }
 })
 
+test('comparison rejects impossible RGBA counts before applying thresholds', () => {
+    for (const [changedChannels, changedPixels] of [[1, 2], [5, 1], [1.5, 1], [2, 1.5]]) {
+        assert.throws(() => evaluateParticleHeightmapComparison({
+            metrics: { changedChannels, changedPixels, maxChannelDelta: 1 },
+            strictMaxChannels: 5,
+            strictMaxDelta: 1,
+        }), /inconsistent diff metrics/)
+    }
+})
+
 test('comparison rejects diff metrics that disagree on whether pixels changed', () => {
     for (const [changedChannels, changedPixels, maxChannelDelta] of [
         [0, 1, 255], [0, 1, 0], [0, 0, 1], [1, 0, 0], [1, 0, 1], [1, 1, 0],

@@ -92,6 +92,16 @@ test('texture validation handles either attribute order and restricts programs t
     }
 })
 
+test('pixel comparison rejects an inherited channel from either backend', () => {
+    const frame = { width: 1, height: 1, data: new Uint8Array(4) }
+    const data = Array(4).fill(0)
+    delete data[0]
+    Object.setPrototypeOf(data, [0])
+    const incomplete = { ...frame, data }
+    assert.throws(() => comparePixelFrames(incomplete, frame), /frame/)
+    assert.throws(() => comparePixelFrames(frame, incomplete), /frame/)
+})
+
 test('pixel comparison requires complete finite RGBA frames', () => {
     const frame = { width: 1, height: 1, data: new Uint8Array(4) }
     assert.equal(comparePixelFrames(frame, frame).maxDiff, 0)

@@ -317,6 +317,8 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
         let min995 = Infinity
         let max995 = -Infinity
         let sum995 = 0
+        let mean005 = 0
+        let mean995 = 0
         for (let mIdx = 0; mIdx < seedMeasurements.length; mIdx++) {
             const m = Object.hasOwn(seedMeasurements, mIdx) ? seedMeasurements[mIdx] : undefined
             const c = ownProp(m, channel)
@@ -331,13 +333,21 @@ export function computeReferenceTolerance(seedMeasurements, channels = ['r', 'g'
             if (p995 < min995) min995 = p995
             if (p995 > max995) max995 = p995
             sum995 += p995
+            // Keep a running mean as a fallback when the sum overflows.
+            mean005 += (p005 - mean005) / (mIdx + 1)
+            mean995 += (p995 - mean995) / (mIdx + 1)
         }
         const n = seedMeasurements.length
-        defineOwn(reference, channel, { p005: sum005 / n, p995: sum995 / n })
-        defineOwn(tolerances, channel, {
-            p005Spread: max005 - min005,
-            p995Spread: max995 - min995,
+        const p005Spread = max005 - min005
+        const p995Spread = max995 - min995
+        if (!Number.isFinite(p005Spread) || !Number.isFinite(p995Spread)) {
+            throw new RangeError(`Non-finite seed spread for channel ${formatValue(channel)}`)
+        }
+        defineOwn(reference, channel, {
+            p005: Number.isFinite(sum005) ? sum005 / n : mean005,
+            p995: Number.isFinite(sum995) ? sum995 / n : mean995,
         })
+        defineOwn(tolerances, channel, { p005Spread, p995Spread })
     }
     return { reference, tolerances }
 }

@@ -143,6 +143,18 @@ test('encodeFloat16 promotes subnormal values rounding to 1024 to smallest norma
     assert.throws(() => decodeRawTextureValues([0, 0, 0, 255], 'rgba8'), TypeError)
 })
 
+test('reference means stay finite when summing large finite seed measurements', () => {
+    const r = { p005: 1e308, p995: Number.MAX_VALUE }
+    const { reference, tolerances } = computeReferenceTolerance([{ r }, { r }, { r }], ['r'])
+    assert.deepEqual(reference.r, r)
+    assert.deepEqual(tolerances.r, { p005Spread: 0, p995Spread: 0 })
+})
+
+test('reference tolerances reject unrepresentable seed spreads', () => {
+    const samples = [-1e308, 1e308].map(value => ({ r: { p005: value, p995: value } }))
+    assert.throws(() => computeReferenceTolerance(samples, ['r']), /non-finite.*spread/i)
+})
+
 test('measureChannelPercentiles and computeReferenceTolerance guard null options, invalid bounds, prototype keys, and non-finite inputs', () => {
     const rgba = new Float64Array([0, 0.25, 0.5, 1, 0.5, 0.75, 1, 1])
     assert.ok(measureChannelPercentiles(rgba, null).r)
