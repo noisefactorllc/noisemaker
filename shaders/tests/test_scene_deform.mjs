@@ -96,6 +96,12 @@ test('twist, bend, taper and wave match known positions and slopes', () => {
   near(wave.normal, unit([-6, 1, 0]))
 })
 
+test('wave height and normal use the shader float32 angle', () => {
+  const at = phase => deformVertex('wave', [2 ** 25, 0, 0], up, { strength: 1, frequency: 1, phase })
+  assert.deepEqual(at(1), at(0))
+  assert.notDeepEqual(at(4), at(0))
+})
+
 test('noise uses the signal lattice and height maps sample rest-space XZ', () => {
   for (const seed of [0, 39, 0xffffffff]) {
     const result = deformVertex('noise', point, up, { strength: 0.5, frequency: 2, seed })

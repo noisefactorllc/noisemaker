@@ -101,9 +101,11 @@ test('Gaussian GL clears both outputs once at the first row and preserves overla
     const inputs = gaussianPasses.project.inputs.map(texture)
     const outputs = [texture(), texture()]
     runner.run(draw => {
-        for (const row of [0, 1]) {
-            draw('project', inputs, outputs, { firstRow: [row], capacity: [4] })
-        }
+        let reads = 0
+        const firstRow = Object.defineProperty(new Array(1), 0, { get() { return reads++ } })
+        draw('project', inputs, outputs, { firstRow, capacity: [4] })
+        assert.equal(reads, 1)
+        draw('project', inputs, outputs, { firstRow: new Uint32Array([1]), capacity: [4] })
         draw('over', [texture()], [texture()])
     })
     assert.deepEqual(calls, [0, 1, 'draw', 'draw', 'draw'])
@@ -200,6 +202,19 @@ test('createGaussianGPU rejects malformed backend, non-function render, prototyp
         /outputs/i
     )
     runner.dispose()
+})
+
+test('Gaussian camera rows cannot come from sparse array prototypes', () => {
+    const firstRow = Object.setPrototypeOf(new Array(1), [1])
+    const texture = { width: 2, height: 2, handle: {}, renderView: {} }
+    const camera = { firstRow, capacity: [4], offset: 0, bytes: new Uint8Array(16) }
+    for (const runner of [createGaussianGL(makeMockGLBackend()), createGaussianGPU(makeMockGPUBackend())]) {
+        try {
+            assert.throws(() => runner.run(draw => draw('project', [texture], [texture], camera, {})), /camera\.firstRow/)
+        } finally {
+            runner.dispose()
+        }
+    }
 })
 
 test('Gaussian camera passes require a source texture for the viewport height', () => {

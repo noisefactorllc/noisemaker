@@ -68,7 +68,7 @@ export function deformVertex(mode, position, normal, options = {}) {
       dy = [k * x, 1, k * z]
       dz = [0, 0, scale]
     } else if (mode === 'wave') {
-      const a = x * frequency + phase
+      const a = f(x * frequency + phase)
       q = [x, y + k * Math.sin(a), z]
       dx = [1, k * frequency * Math.cos(a), 0]
     } else {

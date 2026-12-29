@@ -54,8 +54,8 @@ function formatValue(value) {
 
 const CLEAR_RGBA = new Float32Array(4)
 
-function loadsPreviousRows(name, camera) {
-    return name === 'over' || camera?.firstRow?.[0] > 0
+function loadsPreviousRows(name, row) {
+    return name === 'over' || row > 0
 }
 
 function assertPassIO(table, name, inputs, outputs, camera, maxOutputs) {
@@ -65,13 +65,15 @@ function assertPassIO(table, name, inputs, outputs, camera, maxOutputs) {
     if (!Array.isArray(inputs)) {
         throw new TypeError(`Gaussian pass '${name}' requires an inputs array`)
     }
+    let row = 0
     if (camera) {
         const firstRow = typeof camera === 'object' && !Array.isArray(camera) && Object.hasOwn(camera, 'firstRow')
             ? camera.firstRow
             : null
-        const validRow = (Array.isArray(firstRow) || ArrayBuffer.isView(firstRow)) &&
-            typeof firstRow[0] === 'number' && Number.isFinite(firstRow[0])
-        if (!validRow) {
+        row = (Array.isArray(firstRow) || ArrayBuffer.isView(firstRow)) && Object.hasOwn(firstRow, 0)
+            ? firstRow[0]
+            : undefined
+        if (!Number.isFinite(row)) {
             throw new TypeError(`Gaussian pass '${name}' requires camera.firstRow with a finite numeric first element`)
         }
         if (inputs.length === 0) {
@@ -91,7 +93,7 @@ function assertPassIO(table, name, inputs, outputs, camera, maxOutputs) {
             throw new TypeError(`Gaussian pass '${name}' output[${i}] must be a texture object`)
         }
     }
-    return table[name]
+    return row
 }
 
 // Keep projection and accumulation independent of the caller's GL state.
@@ -125,11 +127,12 @@ export function createGaussianGL(backend) {
         throw error
     }
     function draw(name, inputs, outputs, camera) {
-        const pass = assertPassIO(programs, name, inputs, outputs, camera, 2)
+        const row = assertPassIO(programs, name, inputs, outputs, camera, 2)
+        const pass = programs[name]
         gl.useProgram(pass.program)
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fbo)
         const { width, height } = outputs[0]
-        if (camera) gl.viewport(0, camera.firstRow[0], width, inputs[0].height)
+        if (camera) gl.viewport(0, row, width, inputs[0].height)
         else gl.viewport(0, 0, width, height)
         for (const i of [0, 1]) {
             gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, outputs[i]?.handle ?? null, 0)
@@ -138,7 +141,7 @@ export function createGaussianGL(backend) {
         if (gl.checkFramebufferStatus(gl.DRAW_FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
             throw new Error(`Incomplete Gaussian framebuffer for ${name}`)
         }
-        if (!loadsPreviousRows(name, camera)) {
+        if (!loadsPreviousRows(name, row)) {
             for (let i = 0; i < outputs.length; i++) gl.clearBufferfv(gl.COLOR, i, CLEAR_RGBA)
         }
         inputs.forEach((tex, i) => {
@@ -151,7 +154,7 @@ export function createGaussianGL(backend) {
             gl.uniformMatrix4fv(pass.projection, false, camera.projection)
             gl.uniform4fv(pass.viewport, camera.viewport)
             gl.uniform1i(pass.capacity, camera.capacity[0])
-            gl.uniform1i(pass.firstRow, camera.firstRow[0])
+            gl.uniform1i(pass.firstRow, row)
         }
         if (name === 'over') {
             const rgb = gl.getParameter(gl.BLEND_EQUATION_RGB), alpha = gl.getParameter(gl.BLEND_EQUATION_ALPHA)
@@ -257,7 +260,8 @@ export function createGaussianGPU(backend) {
         // Scene lighting and depth are still in the open frame's command encoder.
         const encoder = backend.commandEncoder ?? device.createCommandEncoder({ label: 'Gaussian projection' })
         const output = render((name, inputs, outputs, camera, buffer) => {
-            const { pipeline, layout } = assertPassIO(pipelines, name, inputs, outputs, camera)
+            const row = assertPassIO(pipelines, name, inputs, outputs, camera)
+            const { pipeline, layout } = pipelines[name]
             const entries = inputs.map((input, binding) => ({ binding, resource: input.renderView }))
             if (camera) {
                 const { offset, bytes } = camera
@@ -268,11 +272,11 @@ export function createGaussianGPU(backend) {
                 label: name,
                 colorAttachments: outputs.map(output => ({
                     view: output.renderView, storeOp: 'store',
-                    loadOp: loadsPreviousRows(name, camera) ? 'load' : 'clear',
+                    loadOp: loadsPreviousRows(name, row) ? 'load' : 'clear',
                 })),
             })
             try {
-                if (camera) pass.setViewport(0, camera.firstRow[0], outputs[0].width, inputs[0].height, 0, 1)
+                if (camera) pass.setViewport(0, row, outputs[0].width, inputs[0].height, 0, 1)
                 pass.setPipeline(pipeline)
                 pass.setBindGroup(0, device.createBindGroup({ layout, entries }))
                 pass.draw(3)
