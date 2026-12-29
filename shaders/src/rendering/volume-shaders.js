@@ -310,6 +310,13 @@ const WRITES_WGSL = `  output.albedoMetallic = vec4f(albedo, u.u_metallic);
   output.positionEmission = vec4f(worldHit.xyz, u.u_emissionStrength);
 `
 
+function volumePassOptions(options) {
+  const opts = options && typeof options === 'object' && !Array.isArray(options) ? options : {}
+  const depthOnly = Object.hasOwn(opts, 'depthOnly') && opts.depthOnly
+  const shadows = !depthOnly && Object.hasOwn(opts, 'shadows') && opts.shadows
+  return { depthOnly, shadows }
+}
+
 /**
  * The fragment stage of a volume in GLSL.
  * @param {object} [options]
@@ -318,7 +325,8 @@ const WRITES_WGSL = `  output.albedoMetallic = vec4f(albedo, u.u_metallic);
  * @param {boolean} [options.shadows=false] - Read the maps of a scene with a light that casts
  *   shadows, and write the shares of the lights beside the depth
  */
-export function volumeFragmentGLSL({ depthOnly = false, shadows = false } = {}) {
+export function volumeFragmentGLSL(options = {}) {
+  const { depthOnly, shadows } = volumePassOptions(options)
   return `#version 300 es
 precision highp float;
 
@@ -625,7 +633,8 @@ ${depthOnly ? '' : WRITES_GLSL}${shadows ? CUT_FACE_GLSL : ''}  gDepth = ${shado
 }
 
 /** The fragment stage of a volume in WGSL. See volumeFragmentGLSL. */
-export function volumeFragmentWGSL({ depthOnly = false, shadows = false } = {}) {
+export function volumeFragmentWGSL(options = {}) {
+  const { depthOnly, shadows } = volumePassOptions(options)
   return `const MAX_STEPS: i32 = ${MAX_STEPS};
 const BISECTION_STEPS: i32 = ${BISECTION_STEPS};
 const VOXEL_MAX_STEPS: i32 = ${VOXEL_MAX_STEPS};

@@ -6,6 +6,16 @@ import { GLSL_FRAGMENTS, WGSL_FRAGMENTS } from '../src/rendering/marcher-fragmen
 const glsl = volumeFragmentGLSL()
 const wgsl = volumeFragmentWGSL()
 
+// A depth-only pass has no surface normal for the shadow receiver.
+for (const fragment of [volumeFragmentGLSL, volumeFragmentWGSL]) {
+  const depth = fragment({ depthOnly: true })
+  assert.ok(fragment({ depthOnly: true, shadows: true }) === depth, 'depth-only output cannot read shadow shares')
+  assert.strictEqual(fragment(Object.create({ depthOnly: true, shadows: true })), fragment())
+  assert.strictEqual(fragment(Object.assign(Object.create({ depthOnly: true }), { shadows: true })), fragment({ shadows: true }))
+  assert.strictEqual(fragment(Object.assign([], { shadows: true })), fragment())
+  assert.strictEqual(fragment(null), fragment())
+}
+
 // Both variants fill the SAME four G-buffer targets the mesh pass fills.
 // Anything less and the deferred lighting pass reads an undefined channel for
 // every pixel the volume covers.
