@@ -4726,6 +4726,73 @@ render(o0)`)))
       assert.strictEqual(backend.programs.size, 0)
     }
 
+    for (const lang of ['glsl', 'wgsl']) {
+      for (const mode of ['screen', 'world', 'full']) {
+        const backend = makePipelineBackend(lang)
+        const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(32, 32, true)
+        const entry = (count, shadow = false) => {
+          const lights = Array.from({ length: count }, (_, i) =>
+            `light(type: "directional", dir: [0, -1, 0], shadow: ${shadow && i === 0})`)
+          const gi = count ? `gi(mode: "${mode}"), ${lights.join(', ')}, ` : ''
+          const tree = SceneTree.fromIR(compileScene(compile(`search synth\nscene(${gi}mesh("box")).write(o0)\nrender(o0)`)))
+          tree.updateWorldMatrices()
+          tree.loopBoxes = () => null
+          return { tree, bindings: [] }
+        }
+        const shadow = mode === 'full'
+        const a = entry(1, shadow)
+        const b = entry(1, shadow)
+        const c = entry(2, shadow)
+        const plain = entry(0)
+        c.tree.gi.intensity = 0
+        c.bindings.push({ target: c.tree.gi, channel: 'intensity' })
+        const stage = () => renderer.prepareSequence([a, plain, b, c], false)
+        const discarded = await stage()
+        discarded.discard()
+        assert.strictEqual(renderer._gi, null)
+        assert.strictEqual(renderer._giLighting, null)
+        const ready = await stage()
+        ready.install()
+        const owner = renderer._gi
+        const passes = renderer._giLighting
+        const installed = backend.built.length
+        const revision = renderer._programRevision
+        assert.strictEqual(owner.mode, mode)
+        const draw = async ({ tree }) => {
+          backend.passSnapshots.length = 0
+          await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+          return backend.passSnapshots.some(pass => pass.id === 'scene_world_trace_pass')
+        }
+        assert.strictEqual(await draw(a), Boolean(owner.world))
+        assert.strictEqual(await draw(a), false)
+        await draw(plain)
+        assert.strictEqual(renderer._gi, owner)
+        assert.strictEqual(await draw(b), Boolean(owner.world), 'equal numbers in a different tree need fresh world hits')
+        await draw(c)
+        c.tree.gi.intensity = 1
+        await draw(c)
+        await draw(a)
+        assert.strictEqual(renderer._gi, owner)
+        assert.strictEqual(renderer._giLighting, passes)
+        assert.strictEqual(backend.built.length, installed)
+        assert.strictEqual(renderer._programRevision, revision)
+        await assert.rejects(() => renderer.prepareSequence([a, entry(1, !shadow)], false), /shadow/)
+        const other = entry(1, shadow)
+        other.tree.gi.mode = mode === 'screen' ? 'world' : 'screen'
+        await assert.rejects(() => renderer.prepareSequence([a, other], false), /gi\(\) modes/)
+        assert.strictEqual(renderer._gi, owner)
+        assert.strictEqual(renderer._giLighting, passes)
+        assert.strictEqual(backend.built.length, installed)
+        await draw(entry(0))
+        assert.strictEqual(renderer._gi, null)
+        assert.strictEqual(renderer._giLighting, null)
+        renderer.dispose()
+        assert.strictEqual(backend.programs.size, 0)
+      }
+    }
+
     // 5f. Conflict refusal, unproven incompatible cases, disposal during staging, and single-entry delegation.
     {
       const backend = makePipelineBackend('glsl')
@@ -4750,7 +4817,8 @@ render(o0)`)))
 
       // Refuse unsupported layouts and malformed inputs before building any shader.
       const giTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(gi(), mesh("box")).write(o0)\nrender(o0)')))
-      await assert.rejects(() => renderer.prepareSequence([entries[0], { tree: giTree, bindings: [] }], false), /gi\(\)/)
+      const worldTree = SceneTree.fromIR(compileScene(compile('search synth\nscene(gi(mode: "world"), mesh("box")).write(o0)\nrender(o0)')))
+      await assert.rejects(() => renderer.prepareSequence([{ tree: giTree }, { tree: worldTree }], false), /gi\(\) modes/)
       await assert.rejects(() => renderer.prepareSequence(entries, false, true), /cubemap export/)
       await assert.rejects(() => renderer.prepareSequence([], false), TypeError)
       const sparse = new Array(2)
@@ -4767,7 +4835,7 @@ render(o0)`)))
         return { tree: SceneTree.fromIR(compileScene(compile(`search synth\nscene(${lights.join(', ')}, mesh("box")).write(o0)\nrender(o0)`))) }
       })
       await assert.rejects(() => renderer.prepareSequence(shadowEntries, false), /shadow lighting shader cache limit/)
-      await assert.rejects(() => renderer.prepareSequence([shadowEntries[0], { tree: giTree }], false), /gi\(\)/)
+      await assert.rejects(() => renderer.prepareSequence([shadowEntries[0], { tree: giTree }, { tree: worldTree }], false), /gi\(\) modes/)
       assert.strictEqual(backend.built.length, builtBefore, 'all incompatible refusals perform zero builds')
       assert.strictEqual(renderer._shadows, null)
 

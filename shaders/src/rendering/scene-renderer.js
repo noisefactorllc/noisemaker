@@ -579,6 +579,8 @@ export class SceneRenderer {
     // What gi() adds, and its lighting passes. Null in a scene without gi().
     this._gi = null
     this._giLighting = null
+    this._giSequenceTrees = null
+    this._giSourceToken = null
     // The maps of the lights that cast shadows, shared by an installed sequence.
     this._shadows = null
     this._shadowSequenceTrees = null
@@ -1046,7 +1048,9 @@ export class SceneRenderer {
     const shadowed = lights.some(castsShadow)
     const giNode = sceneTree.gi ?? null
     const giActive = giNode !== null && giNode.intensity > 0
-    if (!giNode || (this._gi !== null && (this._gi.mode !== giNode.mode || (!giActive && !this._gi.fits(shadowed))))) this._releaseGi()
+    if (this._giSequenceTrees && !this._giSequenceTrees.has(sceneTree)) this._giSequenceTrees = null
+    if (this._gi && !this._giSequenceTrees &&
+        (this._gi.mode !== giNode?.mode || (!giActive && !this._gi.fits(shadowed)))) this._releaseGi()
     if (!this._initialized || !this.backend || epoch !== this._lifecycleEpoch) return
     if (!shadowed && !giActive) this._useLightingProgram(Math.max(lights.length, 1))
     if (width !== this._width || height !== this._height) {
@@ -1091,6 +1095,10 @@ export class SceneRenderer {
     this.meshRenderer.billboardView = camera.getViewMatrix()
     const gi = giActive ? this._gi : null
     if (gi) {
+      // Equal bodies and a missing loop do not identify the scene that produced the hits.
+      const token = this._giSequenceTrees ? this._probeTokenFor(sceneTree) : null
+      if (token !== this._giSourceToken) gi.forget()
+      this._giSourceToken = token
       gi.prepare(giNode, meshNodes, materials, camera, width, height, cameraOverride === this._cubeExportCamera, {
         volumeNodes,
         meshRenderer: this.meshRenderer,
@@ -1889,6 +1897,7 @@ export class SceneRenderer {
   async prepare(tree, bindings, extended, cube = false) {
     const batch = this._plan(tree, bindings, extended, cube, tree.getMeshNodes() || [], tree.getVolumeNodes() || [])
     batch.onInstall = () => {
+      this._giSequenceTrees = null
       this._shadowSequenceTrees = null
       this._filteredEnvSequenceTokens = null
       if (!tree?.environment) this._releaseFilteredEnvironment()
@@ -1941,6 +1950,7 @@ export class SceneRenderer {
       ? new Set(validated.map(entry => this._probeTokenFor(entry.tree)))
       : null
     batch.onInstall = () => {
+      this._giSequenceTrees = batch.giTrees
       this._shadowSequenceTrees = batch.shadowTrees
       this._filteredEnvSequenceTokens = sequenceTokens
       if (!sequenceTokens) this._releaseFilteredEnvironment()
@@ -2002,24 +2012,58 @@ export class SceneRenderer {
     return { specs, meshes, volumes, reflections }
   }
 
+  _lightingNeeds(tree, bindings) {
+    const driven = (target, channel) => bindings?.some(b => b.target === target && b.channel === channel)
+    const indirect = tree.gi
+    const variable = indirect && driven(indirect, 'intensity')
+    const useGi = indirect && (indirect.intensity > 0 || variable)
+    return { driven, useGi, direct: !useGi || variable }
+  }
+
+  _giFor(mode, active, shadowed) {
+    if (this._gi?.mode === mode && (active || this._gi.fits(shadowed))) return this._gi
+    return new GiRenderer(this.backend, this._shaderLang, mode, this._still)
+  }
+
+  _planGi(batch, gi, tree, nodes, copies, driven, count, cube, shadowed) {
+    const mean = Object.values(tree.materials || {}).some(m =>
+      m?.albedoSurface && (gi.world || m.emissionVaries || m.emission > 0 || driven(m, 'emission'))) ||
+      (copies && nodes.some(n => n?.instances?.some(r => r?.albedoSurface || r?.emission > 0)))
+    gi.plan(this.gbufferConfig, count, cube, shadowed, batch, mean)
+  }
+
+  _installGi(batch, gi) {
+    if (gi !== this._gi) batch.accept.push(() => {
+      this._releaseGi()
+      this._gi = gi
+      this._giLighting = this._createGiLighting()
+    })
+  }
+
   _planSequence(entries, extended, cube) {
     if (cube) throw new Error('Joint scene staging does not support cubemap export')
     const plans = []
     const distinctLightCounts = new Set()
+    let layout = null
     for (const { tree, bindings } of entries) {
       const rawNodes = tree.getMeshNodes() || []
       const volumeNodes = tree.getVolumeNodes() || []
       const lights = Array.isArray(tree.lights) ? tree.lights : []
       const shadowed = lights.some(castsShadow)
-      if (tree.gi) {
-        throw new Error('Joint scene staging does not support gi()')
+      const needs = this._lightingNeeds(tree, bindings)
+      if (needs.useGi) {
+        const { mode, intensity } = tree.gi
+        if (layout && layout.mode !== mode) throw new Error('Joint scene staging cannot mix gi() modes')
+        if (layout && layout.shadowed !== shadowed) throw new Error('Joint scene staging cannot mix gi() shadow layouts')
+        layout ??= { mode, shadowed, active: false }
+        if (intensity > 0) layout.active = true
       }
       const lightCount = Math.max(lights.length, 1)
-      if (!shadowed) distinctLightCounts.add(lightCount)
+      if (needs.direct && !shadowed) distinctLightCounts.add(lightCount)
       const split = partitionMeshes(rawNodes, tree.materials || {})
       const opaqueNodes = split ? split.opaque : rawNodes
       const copies = opaqueNodes.some(HAS_INSTANCES)
-      plans.push({ tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies, shadowed })
+      plans.push({ tree, bindings, opaqueNodes, split, volumeNodes, lightCount, copies, shadowed, needs })
     }
     if (distinctLightCounts.size > MAX_DIRECT_LIGHTING_PROGRAMS) {
       throw new Error('Joint scene staging exceeds the direct lighting shader cache limit')
@@ -2050,7 +2094,7 @@ export class SceneRenderer {
       }
       if (plan.shadowed) {
         plan.shadowNeeds = {
-          lightCount: plan.lightCount, meshes, copies: plan.copies, volumes, nodes: plan.opaqueNodes
+          lightCount: plan.needs.direct ? plan.lightCount : 0, meshes, copies: plan.copies, volumes, nodes: plan.opaqueNodes
         }
       } else if (plan.copies && !this._instancedMeshProgramCompiled) {
         mergeBatchSpec(batch.specs, this._instancedMeshProgram, this._instancedMeshSpec())
@@ -2072,6 +2116,7 @@ export class SceneRenderer {
         shadows.plan(this.gbufferConfig, plan.shadowNeeds, batch)
         continue
       }
+      if (!plan.needs.direct) continue
       const count = plan.lightCount
       if (this._hasLightingProgram(count)) {
         cachedLightCounts.add(count)
@@ -2108,7 +2153,17 @@ export class SceneRenderer {
       if (shadows !== this._shadows) batch.accept.push(() => { this._shadows = shadows })
       this._applyWinding(batch, shadowMeshWinding, shadowCopyWinding, shadows)
     }
-    batch.shadowTrees = shadows ? new WeakSet(entries.map(entry => entry.tree)) : null
+    if (layout) {
+      const gi = this._giFor(layout.mode, layout.active, layout.shadowed)
+      for (const plan of plans) {
+        if (plan.needs.useGi) this._planGi(batch, gi, plan.tree, plan.opaqueNodes, plan.copies,
+          plan.needs.driven, plan.lightCount, cube, plan.shadowed)
+      }
+      this._installGi(batch, gi)
+    }
+    const trees = shadows || layout ? new WeakSet(entries.map(entry => entry.tree)) : null
+    batch.shadowTrees = shadows ? trees : null
+    batch.giTrees = layout ? trees : null
     return batch
   }
 
@@ -2119,11 +2174,8 @@ export class SceneRenderer {
     const count = Math.max(lights.length, 1)
     const shadowed = lights.some(castsShadow)
     const copies = nodes.some(HAS_INSTANCES)
-    const driven = (target, channel) => bindings?.some(b => b.target === target && b.channel === channel)
+    const { driven, useGi, direct } = this._lightingNeeds(tree, bindings)
     const indirect = tree.gi
-    const variable = indirect && driven(indirect, 'intensity')
-    const useGi = indirect && (indirect.intensity > 0 || variable)
-    const direct = !indirect || !useGi || variable
     const { specs, meshes, volumes, reflections } = this._collectTreeSpecs(
       tree, bindings, extended, nodes, split, volumeNodes, shadowed
     )
@@ -2140,17 +2192,9 @@ export class SceneRenderer {
       this._planWinding(batch, nodes, bindings, reflections, null)
     }
     if (useGi) {
-      const reuse = this._gi?.mode === indirect.mode && (indirect.intensity > 0 || this._gi.fits(shadowed))
-      const gi = reuse ? this._gi : new GiRenderer(this.backend, this._shaderLang, indirect.mode, this._still)
-      const mean = Object.values(tree.materials || {}).some(m =>
-        m?.albedoSurface && (gi.world || m.emissionVaries || m.emission > 0 || driven(m, 'emission'))) ||
-        (copies && nodes.some(n => n?.instances?.some(r => r?.albedoSurface || r?.emission > 0)))
-      gi.plan(this.gbufferConfig, count, cube, shadowed, batch, mean)
-      if (gi !== this._gi) batch.accept.push(() => {
-        this._releaseGi()
-        this._gi = gi
-        this._giLighting = this._createGiLighting()
-      })
+      const gi = this._giFor(indirect.mode, indirect.intensity > 0, shadowed)
+      this._planGi(batch, gi, tree, nodes, copies, driven, count, cube, shadowed)
+      this._installGi(batch, gi)
     }
     return batch
   }
@@ -2801,6 +2845,7 @@ export class SceneRenderer {
    * after its lifecycle cannot touch the programs of a later one, here or in another renderer.
    */
   _renewPrograms() {
+    this._giSequenceTrees = null
     this._shadowSequenceTrees = null
     for (const entry of this._lightingPrograms.values()) {
       try { this._releaseProgram(entry.id) } catch { /* best-effort cleanup */ }
@@ -2910,6 +2955,7 @@ export class SceneRenderer {
   releaseGeometry(next = null) {
     // Keep the allocation, but refresh every face before lighting the new scene.
     this._primeProbe()
+    this._giSequenceTrees = null
     this._shadowSequenceTrees = null
     this._filteredEnvSequenceTokens = null
     this._filteredEnvLastNoEnvToken = null
