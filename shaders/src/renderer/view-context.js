@@ -77,17 +77,15 @@ function copyInto(out, values, length) {
     return out
 }
 
-function isArrayLikeOfLength(value, length) {
+function isFiniteVector(value, length, float32 = false) {
     if (value == null || typeof value !== 'object') return false
-    if (ArrayBuffer.isView(value)) {
-        if (value instanceof DataView || value instanceof BigInt64Array || value instanceof BigUint64Array) {
-            return false
-        }
-        return typeof value.length === 'number' && value.length >= length
-    }
-    if (!Array.isArray(value) || value.length < length) return false
+    const array = Array.isArray(value)
+    if (!array && (!ArrayBuffer.isView(value) || value instanceof DataView)) return false
+    if (value.length < length) return false
     for (let i = 0; i < length; i++) {
-        if (!Object.hasOwn(value, i)) return false
+        if (array && !Object.hasOwn(value, i)) return false
+        const component = value[i]
+        if (!Number.isFinite(component) || (float32 && !Number.isFinite(Math.fround(component)))) return false
     }
     return true
 }
@@ -211,8 +209,8 @@ export class ViewContext {
     copyFrom(view) {
         if (!view || typeof view !== 'object' || Array.isArray(view) ||
             !view._sets || typeof view._sets !== 'object' || Array.isArray(view._sets) ||
-            !isArrayLikeOfLength(view.position, 3) || !isArrayLikeOfLength(view.target, 3) ||
-            !isArrayLikeOfLength(view.up, 3) || !isArrayLikeOfLength(view.viewMatrix, 16)) {
+            !isFiniteVector(view.position, 3) || !isFiniteVector(view.target, 3) ||
+            !isFiniteVector(view.up, 3) || !isFiniteVector(view.viewMatrix, 16, true)) {
             throw new TypeError('ViewContext.copyFrom requires a ViewContext')
         }
         for (const backend of BACKENDS) {
@@ -223,9 +221,9 @@ export class ViewContext {
             for (const projection of PROJECTIONS) {
                 const from = Object.hasOwn(backendSets, projection) ? backendSets[projection] : null
                 if (!from || typeof from !== 'object' || Array.isArray(from) ||
-                    !isArrayLikeOfLength(from.projection, 16) ||
-                    !isArrayLikeOfLength(from.viewProjection, 16) ||
-                    !isArrayLikeOfLength(from.inverseViewProjection, 16)) {
+                    !isFiniteVector(from.projection, 16, true) ||
+                    !isFiniteVector(from.viewProjection, 16, true) ||
+                    !isFiniteVector(from.inverseViewProjection, 16, true)) {
                     throw new TypeError('ViewContext.copyFrom requires a ViewContext')
                 }
             }

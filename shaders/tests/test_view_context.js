@@ -875,6 +875,18 @@ check('ViewContext.copyFrom validates before mutating receiver and latch normali
         assert.deepEqual(Array.from(vc.viewMatrix), prevView)
     }
 
+    const saved = Array.from(vc.matrices('webgl2', 'perspective').projection)
+    for (const bad of [NaN, Infinity, Number.MAX_VALUE, Symbol('entry'), 1n]) {
+        const other = new ViewContext().latch(300, 100)
+        const last = other.matrices('webgpu', 'orthographic')
+        if (!Number.isNaN(bad)) last.inverseViewProjection = Array.from(last.inverseViewProjection)
+        last.inverseViewProjection[15] = bad
+        assert.throws(() => vc.copyFrom(other), TypeError)
+        assert.equal(vc.camera, prevCamera)
+        assert.equal(vc.width, 64)
+        assert.deepEqual(Array.from(vc.matrices('webgl2', 'perspective').projection), saved)
+    }
+
     for (const badScale of [NaN, Infinity, -Infinity, 0, -2, '2', null]) {
         const vcScale = new ViewContext().latch(64, 64, { offset: [0, 0], fullResolution: [128, 128], renderScale: badScale })
         assert.equal(vcScale.renderScale, 1, `expected renderScale fallback to 1 for ${String(badScale)}`)
