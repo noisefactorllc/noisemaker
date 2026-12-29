@@ -9,6 +9,7 @@ import { unparse } from '../src/lang/unparser.js'
 import { compileScene, compileScenes } from '../src/rendering/scene-compiler.js'
 import { compileGraph } from '../src/runtime/compiler.js'
 import { createMeshGeometry } from '../src/geometry/primitives.js'
+import { GBufferConfig } from '../src/rendering/gbuffer.js'
 import { EmitterSet, EMITTER_ROWS, isAreaLight, MAX_EMITTERS } from '../src/rendering/gi-emitters.js'
 import { GiRenderer, guideSize } from '../src/rendering/gi-renderer.js'
 import { giCubeGatherShader, giGatherShader } from '../src/rendering/gi-shaders.js'
@@ -100,6 +101,41 @@ test('a GI batch protects live hits only on install, in either planning order', 
         assert.equal(select(1), first)
         assert.equal(select(9).fragment, 'lights 9')
         assert.equal(programs.size, 8)
+    }
+})
+
+test('joint GI planning stages shared programs once and includes means in either order', () => {
+    const config = new GBufferConfig(64, 64)
+    for (const mode of ['screen', 'world', 'full']) {
+        for (const firstMean of [false, true]) {
+            const programs = new Map()
+            const gi = new GiRenderer({ programs }, 'glsl', mode)
+            const batch = { specs: new Map(), accept: [] }
+            const plan = (mean, count = 1) => gi.plan(config, count, false, true, batch, mean)
+            const means = () => [...batch.specs.keys()].filter(id => id.startsWith('scene_gi_mean@'))
+            plan(firstMean)
+            const initial = new Map(batch.specs)
+            const callbacks = batch.accept.length
+            assert.equal(means().length, Number(firstMean))
+            plan(!firstMean)
+            plan(true)
+            assert.equal(means().length, 1)
+            assert.equal(batch.accept.length, callbacks + Number(!firstMean))
+            for (const [id, spec] of initial) assert.equal(batch.specs.get(id), spec)
+            const size = batch.specs.size
+            plan(false, 2)
+            assert.equal(batch.specs.size, size + (gi.world ? 2 : 1))
+            assert.equal(gi.shadowed, false)
+            for (const [id, spec] of batch.specs) programs.set(id, spec)
+            for (const accept of batch.accept) accept()
+            assert.equal(gi.shadowed, true)
+            const hit = { specs: new Map(), accept: [] }
+            gi.plan(config, 1, false, true, hit, true)
+            assert.deepEqual([hit.specs.size, hit.accept.length], [0, 0])
+            assert.throws(() => gi.plan(config, 1, false, false, hit, false), /GI lighting.*shadow/)
+            assert.equal(gi.shadowed, true)
+            assert.deepEqual([hit.specs.size, hit.accept.length], [0, 0])
+        }
     }
 })
 

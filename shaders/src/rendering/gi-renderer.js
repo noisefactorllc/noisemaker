@@ -132,6 +132,7 @@ export class GiRenderer {
     this._axes = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]
     this._extent = 1
     this._programs = new OwnPrograms(backend)
+    this._shadowPlans = new WeakSet()
     this._hasTables = false
     this._means = new KeptMeans(still)
     this._intensity = 0
@@ -340,12 +341,16 @@ export class GiRenderer {
       [this._names.mean, 0, () => giMeanShader(lang), [color]]
     ]
     for (const [id, version, source, targets = [light]] of programs) {
-      if (this._programs.has(id, version)) continue
+      if (batch.specs.has(id) || this._programs.has(id, version)) continue
       if (!mean && id === this._names.mean) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets }, version)
     }
     if (this.world) this.world.plan(config, lightCount, cube, shadowed, this._names.mean, batch)
-    if (this.shadowed !== shadowed) batch.accept.push(() => { this.shadowed = shadowed })
+    // The lighting plan already requires one shadow layout throughout the batch.
+    if (this.shadowed !== shadowed && !this._shadowPlans.has(batch)) {
+      this._shadowPlans.add(batch)
+      batch.accept.push(() => { this.shadowed = shadowed })
+    }
   }
 
   /** Whether the programs and the guide that an idle gi() keeps fit a frame with or without shadows. */

@@ -624,6 +624,39 @@ function worldPrograms(lang, withPicture) {
     return { light, plan, programs: backend.programs }
 }
 
+test('joint world planning rejects conflicting layouts without changing the live trace', () => {
+    const config = new GBufferConfig(64, 64)
+    for (const lang of ['glsl', 'wgsl']) {
+        const { light, plan, programs } = worldPrograms(lang, true)
+        const install = batch => {
+            for (const [id, spec] of batch.specs) programs.set(id, spec)
+            for (const accept of batch.accept) accept()
+        }
+        install(plan())
+        const trace = light.tracePass
+        const live = light.lightingProgram
+        const batch = plan(2, true, true)
+        const specs = new Map(batch.specs)
+        const callbacks = batch.accept.length
+        const add = (cube, shadowed, mean) => light.plan(config, 2, cube, shadowed, mean, batch)
+        add(true, true, 'mean')
+        for (const args of [[false, true, 'mean'], [true, false, 'mean'], [true, true, 'other']]) {
+            assert.throws(() => add(...args), /world lighting.*layout/)
+        }
+        assert.equal(batch.accept.length, callbacks)
+        assert.equal(batch.specs.size, specs.size)
+        for (const [id, spec] of specs) assert.equal(batch.specs.get(id), spec)
+        assert.equal(light.tracePass, trace)
+        assert.equal(light.lightingProgram, live)
+        const retained = plan()
+        assert.deepEqual([retained.specs.size, retained.accept.length], [0, 0])
+        assert.throws(() => light.plan(config, 1, false, false, 'other', retained), /world lighting.*layout/)
+        install(plan(2, true, true))
+        assert.notEqual(light.tracePass, trace)
+        assert.notEqual(light.lightingProgram, live)
+    }
+})
+
 test('world programs are reused only after acceptance and while the backend holds the same version', () => {
     const { light, plan, programs } = worldPrograms('glsl', true)
     const batch = plan()

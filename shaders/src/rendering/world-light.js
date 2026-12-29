@@ -116,6 +116,7 @@ export class WorldLight {
     this.grid = new WorldGrid()
     this.withPicture = withPicture
     this._programs = new OwnPrograms(backend)
+    this._layouts = new WeakMap()
     this._cube = false
     this._shadowed = false
     this._boxes = new LoopBoxes()
@@ -244,7 +245,12 @@ export class WorldLight {
 
   /** A refused build must not invalidate the guide that the current scene uses. */
   plan(config, lightCount, cube, shadowed, meanProgram, batch) {
-    if (this._cube !== cube || this._meanProgram !== meanProgram || this._shadowed !== shadowed) {
+    const layout = this._layouts.get(batch)
+    if (layout && (layout.cube !== cube || layout.meanProgram !== meanProgram || layout.shadowed !== shadowed)) {
+      throw new Error('Joint scene staging cannot mix world lighting layouts')
+    }
+    if (!layout) this._layouts.set(batch, { cube, meanProgram, shadowed })
+    if (!layout && (this._cube !== cube || this._meanProgram !== meanProgram || this._shadowed !== shadowed)) {
       batch.accept.push(() => {
         this._cube = cube
         this._meanProgram = meanProgram
@@ -269,7 +275,7 @@ export class WorldLight {
       [names.spread, 0, () => worldSpreadShader(lang, view, this.withPicture)]
     ]
     for (const [id, version, source, formats = ['rgba32f']] of programs) {
-      if (this._programs.has(id, version)) continue
+      if (batch.specs.has(id) || this._programs.has(id, version)) continue
       this._programs.plan(batch, id, { fragment: source(), perBindingUniforms: true, targets: [{ formats }] }, version)
       if (id === names.trace) batch.accept.push(() => { this._holds = false })
       if (id === names[picture]) batch.accept.push(() => { this._joined = false })
