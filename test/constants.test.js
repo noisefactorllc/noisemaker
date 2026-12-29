@@ -52,6 +52,10 @@ assert.ok(isAbsolute(DistanceMetric.euclidean))
 assert.ok(!isAbsolute(DistanceMetric.triangular))
 assert.ok(isSigned(DistanceMetric.triangular))
 assert.ok(!isSigned(DistanceMetric.euclidean))
+for (const unknown of [DistanceMetric.euclidean / 2, DistanceMetric.triangular - 1, Math.max(...distanceMetricAll()) + 1]) {
+  assert.equal(isAbsolute(unknown), false)
+  assert.equal(isSigned(unknown), false)
+}
 assert.ok(distanceMetricAll().includes(DistanceMetric.euclidean))
 assert.ok(distanceMetricAll().includes(DistanceMetric.triangular))
 assert.ok(!distanceMetricAll().includes(DistanceMetric.none))

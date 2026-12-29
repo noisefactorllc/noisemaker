@@ -1171,6 +1171,17 @@ const smOut = await readTensorData(
 const smExpected = loadFixture("smoothstep.json")
 arraysClose(Array.from(smOut), smExpected)
 
+const zeroSample = Tensor.fromArray(null, new Float32Array([0]), [1, 1, 1])
+for (const [a, b, expected] of [
+  [-Number.MAX_VALUE, Number.MAX_VALUE, 0.5],
+  [Number.MAX_VALUE, -Number.MAX_VALUE, 0.5],
+  [0, Number.MIN_VALUE, 0],
+  [Number.MIN_VALUE, 0, 1],
+]) {
+  const result = await readTensorData(smoothstep(zeroSample, [1, 1, 1], 0, 1, a, b))
+  assert.strictEqual(result[0], expected)
+}
+
 // convolve regression
 const cvTensor = Tensor.fromArray(
   null,
@@ -1362,6 +1373,10 @@ arraysClose(Array.from(fxOut), fxExpected)
   )
   assert.deepStrictEqual(kOut.shape, [4, 4, 3])
 
+  const sparseShape = [4, 4, 3]
+  delete sparseShape[2]
+  Object.setPrototypeOf(sparseShape, [4, 4, 1])
+  assert.throws(() => saturation(unitTensor, sparseShape, 0, 1), RangeError)
   assert.throws(() => saturation(unitTensor, [4, 4, 3], 0, 1, Number.NaN), RangeError)
   assert.throws(() => saturation(unitTensor, [4, 4, 3], 0, 1, Number.POSITIVE_INFINITY), RangeError)
   const hdrInf = Tensor.fromArray(null, new Float32Array([Number.POSITIVE_INFINITY, 0, 1]), [1, 1, 3])

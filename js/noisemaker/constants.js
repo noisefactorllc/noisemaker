@@ -14,8 +14,10 @@ function isFiniteNumber(value) {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+const distanceMetrics = new Set(Object.values(DistanceMetric))
+
 export function isAbsolute(metric) {
-  return isFiniteNumber(metric) && metric > DistanceMetric.none && metric < DistanceMetric.triangular
+  return distanceMetrics.has(metric) && metric > DistanceMetric.none && metric < DistanceMetric.triangular
 }
 
 export function isCenterDistribution(distrib) {
@@ -23,7 +25,7 @@ export function isCenterDistribution(distrib) {
 }
 
 export function isSigned(metric) {
-  return isFiniteNumber(metric) && metric >= DistanceMetric.triangular
+  return distanceMetrics.has(metric) && metric >= DistanceMetric.triangular
 }
 
 function enumArray(name, values) {

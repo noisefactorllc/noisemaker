@@ -1764,13 +1764,11 @@ function assertEffectShape(shape, fnName) {
   if (!Array.isArray(shape) || shape.length < 3) {
     throw new TypeError(`${fnName} requires a [height, width, channels] shape array`)
   }
-  const [h, w, c] = shape
-  if (
-    !Number.isSafeInteger(h) || h <= 0 ||
-    !Number.isSafeInteger(w) || w <= 0 ||
-    !Number.isSafeInteger(c) || c <= 0
-  ) {
-    throw new RangeError(`${fnName} shape dimensions must be positive safe integers`)
+  for (let i = 0; i < 3; i++) {
+    const dimension = Object.hasOwn(shape, i) ? shape[i] : undefined
+    if (!Number.isSafeInteger(dimension) || dimension <= 0) {
+      throw new RangeError(`${fnName} shape dimensions must be positive safe integers`)
+    }
   }
 }
 
@@ -2846,12 +2844,15 @@ export async function smoothstep(tensor, shape, time, speed, a = 0, b = 1) {
   if (!delta) {
     delta = 1
   }
+  const scale = Number.isFinite(delta) ? 1 : 0.5
+  if (scale !== 1) delta = b * scale - a * scale
   const invRange = 1 / delta
   const src = await tensor.read()
   assertEffectDataLength(src, shape, "smoothstep")
   const out = new Float32Array(src.length)
   for (let i = 0; i < src.length; i++) {
-    let t = (src[i] - a) * invRange
+    const offset = src[i] * scale - a * scale
+    let t = Number.isFinite(invRange) ? offset * invRange : offset / delta
     if (t < 0) t = 0
     else if (t > 1) t = 1
     out[i] = t * t * (3 - 2 * t)
