@@ -380,16 +380,20 @@ export class GiRenderer {
       }
       this._guideShadowed = this.shadowed
     }
-    if (this.cube) {
-      if (this._cubeWidth === 0) {
-        this._cubeWidth = width * CUBE_DIRECTIONS
-        for (const [id, format] of [[CUBE_LIGHT, 'rgba32f'], [CUBE_NORMAL, 'rgba16f']]) {
-          const spec = { width: this._cubeWidth, height, format, usage: ['render', 'sample', 'copySrc'] }
-          // Each keeps the row order of the guide's own target.
-          if (this._shaderLang === 'wgsl' && id === CUBE_LIGHT) spec.rowOrder = 'top-down'
-          this.backend.createTexture(id, spec)
-        }
+    if (this.cube && this._cubeWidth === 0) {
+      const cubeWidth = width * CUBE_DIRECTIONS
+      const spec = { width: cubeWidth, height, format: 'rgba32f', usage: ['render', 'sample', 'copySrc'] }
+      // Each keeps the row order of the guide's own target.
+      const normal = { ...spec, format: 'rgba16f' }
+      if (this._shaderLang === 'wgsl') spec.rowOrder = 'top-down'
+      this.backend.createTexture(CUBE_LIGHT, spec)
+      try {
+        this.backend.createTexture(CUBE_NORMAL, normal)
+      } catch (error) {
+        try { this.backend.destroyTexture(CUBE_LIGHT) } catch { /* preserve the allocation error */ }
+        throw error
       }
+      this._cubeWidth = cubeWidth
     }
     if (!this._hasTables) {
       this.backend.createTexture(MEAN_TEXTURE, { width: MAX_EMITTERS, height: 1, format: 'rgba16f', usage: ['render', 'sample', 'copySrc'] })

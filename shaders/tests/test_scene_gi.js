@@ -682,6 +682,33 @@ test('the gather of a cube face takes more steps than the shared kernel', () => 
     }
 })
 
+test('a refused cubemap texture leaves no partial pair and the same guide can retry', () => {
+    for (const failed of ['scene_gi_cube_light', 'scene_gi_cube_normal']) {
+        const textures = new Map()
+        let refuse = true
+        const backend = {
+            createTexture(id, spec) {
+                if (refuse && id === failed) throw new Error('cube allocation refused')
+                assert.ok(!textures.has(id), id)
+                textures.set(id, spec)
+            },
+            destroyTexture(id) { textures.delete(id) },
+            uploadDataTexture() {}
+        }
+        const gi = new GiRenderer(backend, 'wgsl')
+        const camera = new CameraNode({ position: [1, 2, 3], target: [0, 0, 0], fov: 70 })
+        gi.prepare({ intensity: 1, radius: 1 }, [], {}, camera, 64, 64, true)
+        assert.throws(() => gi.allocate(), /cube allocation refused/)
+        assert.ok(!textures.has('scene_gi_cube_light') && !textures.has('scene_gi_cube_normal'))
+        refuse = false
+        gi.allocate()
+        assert.equal(textures.get('scene_gi_cube_light').width, gi.width * 6)
+        assert.equal(textures.get('scene_gi_cube_normal').width, gi.width * 6)
+        gi.release(() => {})
+        assert.equal(textures.size, 0)
+    }
+})
+
 test('the guide holds the whole frame and its margin, for any size and tile', () => {
     const size = [[1920, 1080], [4096, 3], [3, 4096], [8000, 500], [333, 777], [640, 361], [1, 1]]
     for (const projection of ['perspective', 'orthographic']) {
