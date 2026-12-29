@@ -108,10 +108,12 @@ function stripComments(src, nested) {
 /**
  * Tokenize comment-free GLSL/WGSL source into tokens.
  * @param {string} src - Source code without comments
+ * @param {boolean} wgsl - Allow WGSL Unicode identifiers
  * @returns {Array<[string, string]>} Array of [type, value] tokens
  */
-function tokenize(src) {
+function tokenize(src, wgsl) {
     const tokens = []
+    const identifier = wgsl ? /[_\p{XID_Start}][_\p{XID_Continue}]*/uy : /[a-zA-Z_][a-zA-Z0-9_]*/y
     let i = 0
     const n = src.length
     let startOfLine = true
@@ -181,13 +183,10 @@ function tokenize(src) {
         }
 
         // Identifier
-        if (/[a-zA-Z_]/.test(ch)) {
-            let j = i + 1
-            while (j < n && /[a-zA-Z0-9_]/.test(src[j])) {
-                j++
-            }
-            tokens.push(['IDENT', src.slice(i, j)])
-            i = j
+        identifier.lastIndex = i
+        if (identifier.test(src)) {
+            tokens.push(['IDENT', src.slice(i, identifier.lastIndex)])
+            i = identifier.lastIndex
             continue
         }
 
@@ -382,9 +381,9 @@ export function minifyShader(src, language) {
     if (src.includes('\0')) {
         throw new TypeError('minifyShader input must not contain NUL bytes')
     }
-    const nested = language === undefined ? !/^\s*#\s*version\b/.test(src) : language === 'wgsl'
-    const withoutComments = stripComments(src, nested)
-    const tokens = tokenize(withoutComments)
+    const wgsl = language === undefined ? !/^\s*#\s*version\b/.test(src) : language === 'wgsl'
+    const withoutComments = stripComments(src, wgsl)
+    const tokens = tokenize(withoutComments, wgsl)
     return minifyTokens(tokens)
 }
 

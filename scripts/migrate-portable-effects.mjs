@@ -244,7 +244,7 @@ export function unheldMembers(module, exported, instance) {
  * unless the module holds nothing that its metadata does not (unheldMembers).
  */
 export function stripInertDimKeys(declaration) {
-    const copy = JSON.parse(JSON.stringify(declaration))
+    const copy = structuredClone(declaration)
     const scrub = (spec, dimensions) => {
         if (!isPlainRecord(spec)) return
         for (const dimension of dimensions) {

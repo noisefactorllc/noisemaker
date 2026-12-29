@@ -23,6 +23,7 @@ import {
 import {
     convertEffects,
     parseMigratePortableArgs,
+    stripInertDimKeys,
     wrapperDrift,
     wrapperFor,
 } from '../../scripts/migrate-portable-effects.mjs'
@@ -113,6 +114,17 @@ test('check-w25-input-textures.mjs rejects duplicate boolean flags and NUL-byte 
     } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true })
     }
+})
+
+test('migration preserves signed zero in the metadata used for comparison', () => {
+    const declaration = {
+        globals: { gain: { type: 'float', default: -0 } },
+        textures: { aux: { width: { inherit: true, default: 8 } } },
+    }
+    const baseline = stripInertDimKeys(declaration)
+    assert.ok(Object.is(baseline.globals.gain.default, -0))
+    assert.deepEqual(baseline.textures.aux.width, { default: 8 })
+    assert.equal(declaration.textures.aux.width.inherit, true)
 })
 
 test('migrate-portable-effects.mjs rejects NUL-byte paths/IDs and duplicate --check flags', async () => {
