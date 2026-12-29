@@ -113,6 +113,12 @@ for (const generate of [rand, squareGrid, spiral, circular]) {
   })
 }
 
+test('squareGrid rejects overflow after applying fractional frequency drift', () => {
+  assert.deepStrictEqual(squareGrid({ freq: 0.125, rangeX: 2 ** 1021 }), [[], []])
+  assert.deepStrictEqual(squareGrid({ freq: 0.125, rangeY: 2 ** 1021 }), [[], []])
+  assert.deepStrictEqual(squareGrid({ freq: 0.125, rangeX: 2 ** 1020 }), [[0], [0]])
+})
+
 test('a frequency whose square underflows cannot generate nonfinite coordinates', () => {
   assert.deepStrictEqual(squareGrid({ freq: Number.MIN_VALUE }), [[], []])
   assert.deepStrictEqual(pointCloud(Number.MIN_VALUE, { distrib: PointDistribution.square }), [[], []])

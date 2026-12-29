@@ -178,6 +178,8 @@ assert.doesNotThrow(
 
   const unused = new SettingsDict({ alpha_beta: 1 })
   assert.throws(() => unused.raiseIfUnaccessed(), UnusedKeys)
+  const inherited = Object.setPrototypeOf(new Array(1), ['alpha_beta'])
+  assert.throws(() => unused.raiseIfUnaccessed(inherited), UnusedKeys)
   assert.doesNotThrow(() => unused.raiseIfUnaccessed(['alpha_beta']))
 
   s.hasOwnProperty = 'stored'

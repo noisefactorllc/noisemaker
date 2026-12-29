@@ -460,10 +460,11 @@ export function squareGrid(opts = {}) {
         yDrift = a % 2 === 1 ? 0 : driftAmount
       }
 
-      const _x = pyMod(centerX + (((a / freq) + drift + xDrift) * rangeX * 2), width)
-      const _y = pyMod(centerY + (((b / freq) + drift + yDrift) * rangeY * 2), height)
-      x.push(_x)
-      y.push(_y)
+      const rawX = centerX + (((a / freq) + drift + xDrift) * rangeX * 2)
+      const rawY = centerY + (((b / freq) + drift + yDrift) * rangeY * 2)
+      if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) return [[], []]
+      x.push(pyMod(rawX, width))
+      y.push(pyMod(rawY, height))
     }
   }
   return [x, y]

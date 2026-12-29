@@ -275,6 +275,10 @@ function writeUniformLayout(view, layout, params, defaults) {
     if (typeof field.size !== 'number' || !Number.isFinite(field.size) || field.size < 0) {
       continue
     }
+    const baseOffset = field.offset
+    if (!Number.isSafeInteger(baseOffset) || baseOffset < 0 || baseOffset + 4 > view.byteLength) {
+      continue
+    }
     const paramVal = params && typeof params === 'object' && !Array.isArray(params) && Object.hasOwn(params, field.name)
       ? params[field.name]
       : undefined
@@ -290,9 +294,9 @@ function writeUniformLayout(view, layout, params, defaults) {
     )
     const slots = Math.min(Math.max(1, Math.floor(field.size / 4)), maxViewSlots)
     for (let i = 0; i < slots; i += 1) {
-      const offset = field.offset + i * 4
-      if (!Number.isInteger(offset) || offset < 0 || offset + 4 > view.byteLength) {
-        continue
+      const offset = baseOffset + i * 4
+      if (offset + 4 > view.byteLength) {
+        break
       }
       let value = values[i] !== undefined ? values[i] : 0
       if (field.bool) {

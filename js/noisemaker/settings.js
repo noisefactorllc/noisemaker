@@ -99,9 +99,12 @@ export class SettingsDict {
 
   raiseIfUnaccessed(unusedOkay = []) {
     const allowedList = Array.isArray(unusedOkay) ? unusedOkay : []
-    const allowed = new Set(
-      allowedList.filter((k) => typeof k === 'string').map((k) => normalizeKey(k))
-    )
+    const allowed = new Set()
+    for (let i = 0; i < allowedList.length; i += 1) {
+      if (!Object.hasOwn(allowedList, i)) continue
+      const key = allowedList[i]
+      if (typeof key === 'string') allowed.add(normalizeKey(key))
+    }
     const keys = []
     for (const key of Object.keys(this.__data)) {
       if (!this.wasAccessed(key) && !allowed.has(key)) {

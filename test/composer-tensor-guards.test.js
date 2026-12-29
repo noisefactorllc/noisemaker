@@ -15,7 +15,7 @@ test('writeProgramUniforms ignores Object.prototype keys and skips out-of-bounds
         fields: [
           { name: 'toString', offset: 0, size: 4, components: 1, bool: true, defaultValue: 0 },
           { name: 'oob', offset: 16, size: 4, components: 1, scalarType: 'u32', defaultValue: 99 },
-          { name: 'neg', offset: -4, size: 4, components: 1, scalarType: 'u32', defaultValue: 88 },
+          { name: 'neg', offset: -4, size: 8, components: 2, scalarType: 'u32', defaultValue: [88, 99] },
           { name: 'afterOob', offset: 4, size: 4, components: 1, scalarType: 'u32', defaultValue: 7 },
         ],
       },
@@ -25,7 +25,7 @@ test('writeProgramUniforms ignores Object.prototype keys and skips out-of-bounds
   }
 
   writeProgramUniforms(program, [{ signature: 's0', params: {} }], 0)
-  assert.equal(view.getUint32(0, true), 0, 'prototype toString must not coerce bool uniform to 1')
+  assert.equal(view.getUint32(0, true), 0, 'neither prototype keys nor a vector starting before the buffer may change the first word')
   assert.equal(view.getUint32(4, true), 7, 'subsequent in-bounds field must still be written')
 })
 
