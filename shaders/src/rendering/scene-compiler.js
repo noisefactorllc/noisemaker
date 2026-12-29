@@ -340,8 +340,8 @@ function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
         for (const item of node) collectDeclaredBinders(item, out, seen)
         return out
     }
-    if (node.type === 'Call' && node.name === 'iterate' && node.kwargs) {
-        const keys = Object.keys(node.kwargs)
+    if (node.type === 'Call' && node.name === 'iterate') {
+        const keys = Object.keys(ownProperty(node, 'kwargs') ?? {})
         if (keys.length > 0) out.add(keys[0])
     }
     for (const value of Object.values(node)) collectDeclaredBinders(value, out, seen)
@@ -515,7 +515,7 @@ function litValue(node, anchor) {
             const root = path[0]
             const prop = path[1]
             const ctx = activeEvalContext
-            if (node._outerBinderNames?.has(root)) {
+            if (ownProperty(node, '_outerBinderNames')?.has(root)) {
                 throw sceneError(
                     `Iterate binder '${root}' is not in lexical scope (cannot escape through let binding)`,
                     here
@@ -549,7 +549,7 @@ function litValue(node, anchor) {
         }
         case 'Ident': {
             const ctx = activeEvalContext
-            if (node._outerBinderNames?.has(node.name)) {
+            if (ownProperty(node, '_outerBinderNames')?.has(node.name)) {
                 throw sceneError(
                     `Iterate binder '${node.name}' is not in lexical scope (cannot escape through let binding)`,
                     here
@@ -1456,19 +1456,21 @@ function parseIterateHeader(head, links, scopeBinders) {
             located(firstLink, head)
         )
     }
-    if (head._duplicateBinderKey) {
+    const duplicate = ownProperty(head, '_duplicateBinderKey')
+    if (duplicate) {
         throw sceneError(
-            `Cannot reassign iterate() binder '${head._duplicateBinderKey.key}'`,
-            head._duplicateBinderKey
+            `Cannot reassign iterate() binder '${duplicate.key}'`,
+            duplicate
         )
     }
-    if (head._positionalBeforeBinder) {
+    const positional = ownProperty(head, '_positionalBeforeBinder')
+    if (positional) {
         throw sceneError(
             'iterate() binder keyword must be the first argument (e.g. iterate(i: 4, ...))',
-            located(head._positionalBeforeBinder, head)
+            located(positional, head)
         )
     }
-    const kwEntries = Object.entries(head.kwargs ?? {})
+    const kwEntries = Object.entries(ownProperty(head, 'kwargs') ?? {})
     if (kwEntries.length === 0) {
         throw sceneError(
             'iterate() requires a binder keyword as its first argument (e.g. iterate(i: 4, ...))',

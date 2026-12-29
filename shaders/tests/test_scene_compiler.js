@@ -2607,6 +2607,33 @@ scene(
     'scene 0 compiles identically after sibling scene throws'
   )
 
+  // Only the current iterate call and its own references carry lexical metadata.
+  const sibling = body => compile([
+    'search synth',
+    'scene(iterate(i: 2, mesh("box", pos: [i.index, 0, 0]))).write(o1)',
+    body + '.write(o0)',
+    'render(o0)'
+  ].join('\n'))
+  const paired = sibling('scene(iterate(i: 3, mesh("box", pos: [i.pos, 0, 0])))')
+  const original = compileScenes(paired).map(entry => entry.ir)
+  const iteration = paired.plans[1].chain[0].args._ast.args[0]
+  const member = iteration.args[0].kwargs.pos.elements[0]
+  Object.setPrototypeOf(iteration, { _duplicateBinderKey: { key: 'i' }, _positionalBeforeBinder: member })
+  Object.setPrototypeOf(member, { _outerBinderNames: new Set(['i']) })
+  assert.deepStrictEqual(compileScenes(paired).map(entry => entry.ir), original)
+  Object.setPrototypeOf(iteration, { kwargs: iteration.kwargs })
+  delete iteration.kwargs
+  assert.throws(() => compileScenes(paired), /requires a binder keyword.*line 3 col 7/)
+  assert.deepStrictEqual(compileScenes(paired, { order: [0] })[0].ir, original[0])
+
+  const bare = sibling('scene(iterate(i: 3, mesh("box", pos: [i, 0, 0])))')
+  const ident = bare.plans[1].chain[0].args._ast.args[0].args[0].kwargs.pos.elements[0]
+  Object.setPrototypeOf(ident, { _outerBinderNames: new Set(['i']) })
+  assert.throws(() => compileScenes(bare), /must be read as.*line 3 col 38/)
+  assert.throws(() => compileScenes(sibling('scene(iterate(i: 3, i: 4, mesh("box")))')), /Cannot reassign iterate/)
+  assert.throws(() => compileScenes(sibling('scene(iterate(mesh("box"), i: 3))')), /binder keyword must be the first/)
+  assert.throws(() => compileScenes(sibling('let x = i.pos\nscene(iterate(i: 3, mesh("box", pos: [x, 0, 0])))')), /cannot escape through let binding/)
+
   // Error in scene 0 leaves scene 1 isolated and unaffected.
   const failThenOk = compile([
     'search synth',
