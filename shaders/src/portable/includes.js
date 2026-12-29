@@ -245,7 +245,10 @@ export function scanIncludeDirectives(source, language, stagePath, options = {})
     const isIncluded = rawIsIncluded === undefined ? false : rawIsIncluded
     const text = decodeUtf8(source)
     if (text === null) {
-        return { lines: [], directives: [], diagnostics: [] }
+        const diagnostics = source instanceof Uint8Array
+            ? [diagnostic('invalid-encoding', stagePath, `${safeText(stagePath)} must be valid UTF-8`)]
+            : []
+        return { lines: [], directives: [], diagnostics }
     }
     // Normalize only the scanned text. Include digests use the original bytes.
     const { lines, unclosedLine } = scanPhysicalLines(text.replace(/^\uFEFF+/, ''), { nestedBlockComments: language === 'wgsl' })

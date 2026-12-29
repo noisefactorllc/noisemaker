@@ -546,12 +546,22 @@ export function normalizeCapabilityDescriptors(list, pathOf = 'capabilityDescrip
     const sources = []
     for (let index = 0; index < list.length; index++) {
         const path = at(index)
-        if (!Object.hasOwn(list, index)) {
+        let property
+        try {
+            property = Object.getOwnPropertyDescriptor(list, index)
+        } catch (error) {
+            diagnostics.push(diagnostic('invalid-value', path, `${path} could not be read: ${formatError(error)}`))
+            continue
+        }
+        if (!property) {
             diagnostics.push(diagnostic('invalid-value', path, `${path}: a capability descriptor is an object`))
             continue
         }
-        const raw = list[index]
-        const result = normalizeCapabilityDescriptor(raw)
+        if (!Object.hasOwn(property, 'value')) {
+            diagnostics.push(diagnostic('accessor-value', path, `${path} is an accessor; a descriptor holds data only`))
+            continue
+        }
+        const result = normalizeCapabilityDescriptor(property.value)
         for (const entry of result.diagnostics) diagnostics.push({ ...entry, path: entry.path ? join(path, entry.path) : path })
         if (!result.descriptor) continue
         const other = descriptors.findIndex(entry => entry.id === result.descriptor.id && entry.version === result.descriptor.version)

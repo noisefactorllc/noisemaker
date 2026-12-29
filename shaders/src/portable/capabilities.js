@@ -250,13 +250,9 @@ export function markProgramCamera(effect) {
  * @returns {boolean}
  */
 export function usesProgramCamera(effect) {
-    return Boolean(
-        effect &&
-        typeof effect === 'object' &&
-        !Array.isArray(effect) &&
-        Object.hasOwn(effect, PROGRAM_CAMERA_SYMBOL) &&
-        effect[PROGRAM_CAMERA_SYMBOL] === true
-    )
+    if (!effect || typeof effect !== 'object' || Array.isArray(effect)) return false
+    const marker = Object.getOwnPropertyDescriptor(effect, PROGRAM_CAMERA_SYMBOL)
+    return marker?.enumerable === false && Object.hasOwn(marker, 'value') && marker.value === true
 }
 
 /**

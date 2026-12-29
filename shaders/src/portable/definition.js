@@ -95,6 +95,9 @@ function formatDiagnosticError(error) {
 }
 
 function formatDiagnosticJsonValue(value) {
+    // Serializing an unvalidated value can invoke its getters or toJSON hook.
+    if (value !== null && typeof value === 'object') return '[object]'
+    if (typeof value === 'function') return '[function]'
     if (typeof value === 'bigint') return `${value}n`
     if (typeof value === 'symbol') return value.toString()
     try {
@@ -545,8 +548,16 @@ export function normalizePortableDefinition(pkg, options = {}) {
     const opts = options && typeof options === 'object' ? options : {}
     const rawLoadedShaders = Object.hasOwn(opts, 'loadedShaders') ? opts.loadedShaders : undefined
     const loadedShaders = rawLoadedShaders === undefined ? false : rawLoadedShaders
-    if (!isRecord(pkg)) {
-        return { profile: null, definition: null, diagnostics: [diagnostic('not-an-object', '', 'a package is a JSON object')] }
+    try {
+        if (!isRecord(pkg)) {
+            return { profile: null, definition: null, diagnostics: [diagnostic('not-an-object', '', 'a package is a JSON object')] }
+        }
+    } catch (error) {
+        return {
+            profile: null,
+            definition: null,
+            diagnostics: [diagnostic('invalid-value', '', `the package could not be read: ${formatDiagnosticError(error)}`)],
+        }
     }
 
     let formatProp
@@ -569,8 +580,10 @@ export function normalizePortableDefinition(pkg, options = {}) {
 
     if (formatProp.kind === 'missing' || formatProp.value === undefined) {
         let passesProp
+        let keyedPasses
         try {
             passesProp = readOwnDataProperty(pkg, 'passes')
+            keyedPasses = passesProp.kind === 'data' && isRecord(passesProp.value)
         } catch (error) {
             return {
                 profile: 'legacy',
@@ -588,7 +601,7 @@ export function normalizePortableDefinition(pkg, options = {}) {
         // Passes keyed by name are the version 2 form, which no core ever
         // registered without its marker: say so here, instead of leaving the
         // author with the legacy path's "passes must be a nonempty array".
-        if (passesProp.kind === 'data' && isRecord(passesProp.value)) {
+        if (keyedPasses) {
             return {
                 profile: 'legacy',
                 definition: null,

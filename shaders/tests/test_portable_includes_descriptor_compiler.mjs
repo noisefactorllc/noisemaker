@@ -154,6 +154,33 @@ test('swapGraph rejects array pipelines and tolerates thrown errors with throwin
     }
 })
 
+test('invalid UTF-8 stage bytes produce a path diagnostic during scanning and expansion', () => {
+    const stagePath = 'glsl/main.glsl'
+    const source = new Uint8Array([0xc3, 0x28])
+    const language = 'glsl'
+    const scanned = scanIncludeDirectives(source, language, stagePath)
+    const resolved = resolvePackageIncludes({ stageEntries: [{ stagePath, source, language }] })
+    for (const result of [scanned, resolved]) {
+        assert.deepEqual(result.diagnostics.map(({ code, path }) => [code, path]), [['invalid-encoding', stagePath]])
+    }
+})
+
+test('descriptor lists report unreadable indices at the supplied path', () => {
+    const list = new Proxy([{}], { getOwnPropertyDescriptor() { throw new Error('invalid slot') } })
+    const result = normalizeCapabilityDescriptors(list, index => 'entry.' + index)
+    assert.deepEqual(result.descriptors, [])
+    assert.deepEqual(result.diagnostics.map(d => [d.code, d.path]), [['invalid-value', 'entry.0']])
+})
+
+test('descriptor lists report accessor entries without invoking them', () => {
+    let reads = 0
+    const list = Object.defineProperty([], 0, { get() { reads++; throw new Error('descriptor accessor') } })
+    const result = normalizeCapabilityDescriptors(list)
+    assert.equal(reads, 0)
+    assert.deepEqual(result.descriptors, [])
+    assert.deepEqual(result.diagnostics.map(d => [d.code, d.path]), [['accessor-value', 'capabilityDescriptors.0']])
+})
+
 test('a leading BOM does not hide stage or shared include directives', () => {
     const stagePath = 'glsl/main.glsl'
     const source = '\uFEFF#include "shared/a.glsl"\r\nvoid main() {}'

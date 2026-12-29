@@ -92,6 +92,15 @@ test('the prepared catalog marks plane and spatial effects for the program camer
     }
 })
 
+test('usesProgramCamera requires a non-enumerable data marker without invoking getters', () => {
+    const sym = Symbol.for('noisemaker.portable.programCamera')
+    let reads = 0
+    const accessor = Object.defineProperty({}, sym, { get() { reads++; return true } })
+    assert.equal(usesProgramCamera(accessor), false)
+    assert.equal(reads, 0)
+    assert.equal(usesProgramCamera({ [sym]: true }), false)
+})
+
 test('usesProgramCamera guards non-objects, arrays, and prototype pollution, and works cross-realm via Symbol.for', () => {
     for (const bad of [null, undefined, 0, 1, 'cam', true, [], [1], () => {}]) {
         assert.equal(usesProgramCamera(bad), false)

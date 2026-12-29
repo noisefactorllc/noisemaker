@@ -56,6 +56,26 @@ test('a package without a readable definition.json fails', () => {
     }
 })
 
+test('normalization reports revoked package and legacy passes proxies as invalid data', () => {
+    const { proxy, revoke } = Proxy.revocable({}, {})
+    revoke()
+    for (const [pkg, path] of [[proxy, ''], [{ passes: proxy }, 'passes']]) {
+        const result = normalizePortableDefinition(pkg)
+        assert.equal(result.definition, null)
+        assert.deepEqual(result.diagnostics.map(d => [d.code, d.path]), [['invalid-value', path]])
+    }
+})
+
+test('unsupported version diagnostics never run package getters or serialization hooks', () => {
+    let reads = 0
+    for (const version of [{ get value() { reads++; return 2 } }, { toJSON() { reads++; return 2 } }]) {
+        const result = normalizePortableDefinition({ format: 'noisemaker-portable-effect', version })
+        assert.equal(result.definition, null)
+        assert.equal(result.diagnostics[0].code, 'unsupported-version')
+        assert.equal(reads, 0)
+    }
+})
+
 test('normalizePortableDefinition and toPortablePackage handle BigInt, cyclic, Symbol, and null-prototype Proxy errors safely (GAP-338)', () => {
     const cyclic = {}
     cyclic.self = cyclic
