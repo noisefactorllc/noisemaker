@@ -93,14 +93,20 @@ function checkLifecycle(lifecycle, provider, index) {
     if (lifecycle === null || typeof lifecycle !== 'object' || Array.isArray(lifecycle)) {
         return {
             diagnostics: [{ code: 'invalid-provider', path, message: `the provider of ${name} returned no lifecycle object` }],
+            hooks: {},
             methods: new Map(),
         }
     }
     const diagnostics = []
+    const hooks = {}
     for (const hook of LIFECYCLE) {
         const fn = lifecycle[hook]
-        if (fn !== undefined && typeof fn !== 'function') {
-            diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave a ${hook} that is not a function` })
+        if (fn !== undefined) {
+            if (typeof fn !== 'function') {
+                diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gave a ${hook} that is not a function` })
+            } else {
+                hooks[hook] = fn
+            }
         }
     }
     const rawDeclared = ownProp(ownProp(provider, 'descriptor'), 'methods')
@@ -138,7 +144,7 @@ function checkLifecycle(lifecycle, provider, index) {
             diagnostics.push({ code: 'invalid-provider', path, message: `the provider of ${name} gives a method ${method} that its descriptor does not name` })
         }
     }
-    return { diagnostics, methods: methodsMap }
+    return { diagnostics, hooks, methods: methodsMap }
 }
 
 /**
@@ -234,7 +240,7 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
             })
             const checked = checkLifecycle(lifecycle, provider, index)
             if (checked.diagnostics.length > 0) throw refuse(checked.diagnostics)
-            lifecycles.push({ lifecycle, methods: checked.methods })
+            lifecycles.push({ lifecycle, hooks: checked.hooks, methods: checked.methods })
         })
     } catch (error) {
         for (const controller of controllers) controller.abort()
@@ -324,6 +330,14 @@ function composeCapabilities(definition, { capabilities, host, recordEmptyUse })
     }
 }
 
+function resolveHook(lifecycle, hooks, name) {
+    if (Object.hasOwn(hooks, name)) return hooks[name]
+    // Preserve compose-stage property access for abort-on-throw callers without
+    // adopting a hook that was absent during checkLifecycle().
+    if (lifecycle[name] !== undefined) return undefined
+    return undefined
+}
+
 function composeHooks(lifecycles, resolved) {
     const config = {}
     const initHooks = []
@@ -331,14 +345,14 @@ function composeHooks(lifecycles, resolved) {
     const asyncInitHooks = []
     const destroyHooks = []
     for (let index = 0; index < lifecycles.length; index++) {
-        const lifecycle = lifecycles[index].lifecycle
-        const onInit = lifecycle.onInit
+        const { lifecycle, hooks } = lifecycles[index]
+        const onInit = resolveHook(lifecycle, hooks, 'onInit')
         if (typeof onInit === 'function') initHooks.push(onInit)
-        const onUpdate = lifecycle.onUpdate
+        const onUpdate = resolveHook(lifecycle, hooks, 'onUpdate')
         if (typeof onUpdate === 'function') updateHooks.push(onUpdate)
-        const asyncInit = lifecycle.asyncInit
+        const asyncInit = resolveHook(lifecycle, hooks, 'asyncInit')
         if (typeof asyncInit === 'function') asyncInitHooks.push({ index, fn: asyncInit })
-        const onDestroy = lifecycle.onDestroy
+        const onDestroy = resolveHook(lifecycle, hooks, 'onDestroy')
         if (typeof onDestroy === 'function') destroyHooks.push(onDestroy)
     }
     if (initHooks.length > 0) {

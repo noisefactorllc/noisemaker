@@ -223,14 +223,16 @@ test('instantiatePortableEffect reads lifecycle hooks, methods, and declaration 
             return {
                 get onInit() {
                     onInitReads += 1
-                    return () => { initCalls += 1 }
+                    return onInitReads === 1 ? () => { initCalls += 1 } : undefined
                 },
                 get onUpdate() {
                     onUpdateReads += 1
-                    return () => {
-                        updateCalls += 1
-                        return { uVal: 1 }
-                    }
+                    return onUpdateReads === 1
+                        ? () => {
+                            updateCalls += 1
+                            return { uVal: 1 }
+                        }
+                        : undefined
                 },
                 get methods() {
                     methodsPropReads += 1
@@ -280,8 +282,8 @@ test('instantiatePortableEffect reads lifecycle hooks, methods, and declaration 
     assert.equal(effect.ping(), 'pong')
     assert.equal(initCalls, 2)
     assert.equal(updateCalls, 2)
-    assert.equal(onInitReads, 2)
-    assert.equal(onUpdateReads, 2)
+    assert.equal(onInitReads, 1)
+    assert.equal(onUpdateReads, 1)
     assert.equal(methodsPropReads, 1)
     assert.equal(methodReads, 1)
     assert.equal(optionReads, 2)
