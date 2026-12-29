@@ -481,7 +481,9 @@ function generateNormals(positions, indices) {
       Math.abs(e1x), Math.abs(e1y), Math.abs(e1z),
       Math.abs(e2x), Math.abs(e2y), Math.abs(e2z)
     )
-    if (maxEdge > 0 && Number.isFinite(maxEdge) && (maxEdge > 1e150 || maxEdge < 1e-150)) {
+    // A non-finite face must not poison the normals of shared vertices.
+    if (!Number.isFinite(maxEdge)) continue
+    if (maxEdge > 0 && (maxEdge > 1e150 || maxEdge < 1e-150)) {
       e1x /= maxEdge; e1y /= maxEdge; e1z /= maxEdge
       e2x /= maxEdge; e2y /= maxEdge; e2z /= maxEdge
     }

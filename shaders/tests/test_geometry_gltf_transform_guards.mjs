@@ -94,6 +94,23 @@ test('glTF refuses index accessors that would silently change vertex references'
     }
 })
 
+test('a non-finite glTF face leaves the normals of its valid neighbour intact', () => {
+    const indices = new Uint16Array([0, 1, 2, 0, 1, 3])
+    for (const bad of [NaN, Infinity, -Infinity]) {
+        const positions = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1, bad, 1, 0])
+        const [geometry] = parseGLTF({
+            bufferViews: [{ buffer: 0, byteLength: positions.byteLength }, { buffer: 1, byteLength: indices.byteLength }],
+            accessors: [
+                { bufferView: 0, componentType: 5126, count: 4, type: 'VEC3' },
+                { bufferView: 1, componentType: 5123, count: 6, type: 'SCALAR' },
+            ],
+            meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+        }, [positions, indices]).toGeometries()
+        assert.deepEqual(Array.from(geometry.normals), [0, -1, 0, 0, -1, 0, 0, -1, 0, 0, 1, 0])
+        assert.equal(geometry.toPackedTextures(3, 2).positionData[23], 0)
+    }
+})
+
 test('parseGLTF requires own JSON properties and produces finite fallback UVs when positions contain Infinity', () => {
     const inheritedAccessor = Object.create({
         componentType: 5126,
