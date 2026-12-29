@@ -144,6 +144,19 @@ test('loaded triangles must be complete before packing or caching bounds and wir
   }
 })
 
+test('loaded wireframes reject missing vertices without caching an edge to the origin', () => {
+  const renderer = new MeshRenderer(null)
+  const wire = { ...loadedTriangle(1), wireframe: 0.1 }
+  const missing = new Geometry({ positions: [10, 10, 0, 10, 11, 0, 11, 10, 0], indices: [0, 1, 5] })
+  assert.throws(() => renderer.getBounds('loaded', {
+    ...wire, toPackedTextures: missing.toPackedTextures.bind(missing)
+  }), /invalid vertex/)
+  // A real vertex at the origin remains valid on a retry of the same generation.
+  const bounds = renderer.getBounds('loaded', wire)
+  assert.ok(bounds.middle[0] < 1 && bounds.half[0] < 1)
+  assert.equal(renderer.getGeometry('loaded', wire).vertexCount, 18)
+})
+
 test('a failed scene upload leaves the previous loaded generation usable and the replacement retryable', () => {
   const uploads = []
   const destroyed = []

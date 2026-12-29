@@ -27,6 +27,7 @@ function trianglePositions(geo) {
   const { positionData } = packLoadedMesh(geo, geo.vertexCount, texWidth, texHeight)
   const positions = new Float32Array(geo.vertexCount * 3)
   for (let i = 0; i < geo.vertexCount; i++) {
+    if (positionData[i * 4 + 3] !== 1) throw new RangeError('Loaded wireframe contains an invalid vertex')
     for (let k = 0; k < 3; k++) positions[i * 3 + k] = positionData[i * 4 + k]
   }
   return positions
