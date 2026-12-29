@@ -1859,7 +1859,9 @@ export class ProgramState extends Emitter {
      * @private
      */
     _cloneValue(value) {
-        if (Array.isArray(value)) return [...value]
+        if (Array.isArray(value)) {
+            return Array.from({ length: value.length }, (_, i) => Object.hasOwn(value, i) ? value[i] : undefined)
+        }
         if (value && typeof value === 'object') return { ...value }
         return value
     }

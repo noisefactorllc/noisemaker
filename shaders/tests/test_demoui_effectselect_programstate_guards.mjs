@@ -295,6 +295,27 @@ test('ProgramState ignores inherited renderer/overrides/_varRef/spec fields and 
     })
 })
 
+test('ProgramState resets sparse vector defaults without copying inherited components', () => {
+    const ps = new ProgramState({})
+    const value = new Array(2)
+    value[1] = 0.75
+    const proto = Object.create(Array.prototype)
+    Object.defineProperty(proto, '0', { value: 999 })
+    Object.setPrototypeOf(value, proto)
+    ps._stepStates.set('step_0', {
+        effectKey: 'filter.demo',
+        effectDef: { globals: { offset: { type: 'vec2', default: value } } },
+        stepIndex: 0,
+        values: { offset: [0, 0], _skip: true },
+    })
+    ps.resetStep('step_0')
+    const result = ps.getValue('step_0', 'offset')
+    assert.deepEqual(result, [undefined, 0.75])
+    assert.equal(ps.isSkipped('step_0'), true)
+    result[1] = 0
+    assert.equal(value[1], 0.75)
+})
+
 test('ProgramState handles cyclic automation arrays, BigInt/cyclic define and DSL updates, and own-property override/preserve checks', () => {
     const ps = new ProgramState({})
 
