@@ -757,8 +757,26 @@ test('a marked scene input keeps the last completed contents across writes and r
     }
 })
 
-test('whole frames cannot overwrite committed history or present an interrupted sequence', async () => {
-    for (const method of ['render', 'renderPaced']) {
+test('single-scene completion cannot present an unfinished ordered frame', async () => {
+    for (const graph of [sequenceGraph(), historyGraph(2)]) {
+        const { pipeline, backend } = await pipelineFor(graph)
+        let submitted = 0
+        let draws = 0
+        pipeline.sinkManager.submit = () => submitted++
+        assert.equal(await pipeline.renderSceneSequence(0.25, graph.sceneDraws, () => {
+            draws++
+            assert.equal(pipeline.renderAfterScene(), false)
+            assert.equal(submitted, 0)
+        }), true)
+        assert.equal(draws, graph.sceneDraws.length)
+        assert.equal(submitted, 1)
+        assert.equal(backend.open, 0)
+        pipeline.dispose()
+    }
+})
+
+test('single-scene and whole frames cannot overwrite committed history or present an interrupted sequence', async () => {
+    for (const method of ['render', 'renderPaced', 'renderBeforeScene']) {
         for (const writers of [1, 2]) {
             const graph = historyGraph(writers)
             const { pipeline, backend } = await pipelineFor(graph)
@@ -776,7 +794,8 @@ test('whole frames cannot overwrite committed history or present an interrupted 
             assert.equal(committed.tag, writers)
             const start = backend.log.length
             // Two single writes rotate back to the old handle. A double write can overwrite it at once.
-            pipeline[method](0.5)
+            const split = pipeline[method](0.5)
+            if (method === 'renderBeforeScene') assert.equal(split, null)
             if (writers === 1) pipeline[method](0.6)
             assert.equal(committed.tag, writers)
             assert.equal(backend.log.length, start)

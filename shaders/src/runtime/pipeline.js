@@ -4410,8 +4410,8 @@ export class Pipeline {
         }
         this.cancelSceneSplit()
         const history = this._prepareSceneHistory(sceneDraws, passes)
-        let split = this.renderBeforeScene(time, sceneDraws[0].passIndex, history)
-        if (!split) return false
+        this._openFrame(time)
+        let split = this._runToScene(0, sceneDraws[0].passIndex, time, 0, history)
         const current = () => {
             if (this._sceneSplit !== split || this._disposed || this.isCompiling ||
                 this.graph !== split.graph || this.graph.passes !== split.passes) return false
@@ -4431,7 +4431,7 @@ export class Pipeline {
                 if (!current() || await drawScene(sceneDraws[i], previousSurface) === false || !current()) return false
                 const next = sceneDraws[i + 1]
                 if (!next) {
-                    const presented = this.renderAfterScene(split, presentationTimestamp)
+                    const presented = this._finishSceneSplit(split, presentationTimestamp)
                     if (presented && history) {
                         for (const entry of history.values()) entry.surface.sceneHistory.committed = entry.write
                     }
@@ -4463,12 +4463,12 @@ export class Pipeline {
      * @param {number} time - Normalized loop time
      * @param {number} [firstPass] - First expanded scene draw boundary
      * @returns {?object} The split, which renderAfterScene() and
-     *   cancelSceneSplit() take, or null when none began (while compiling)
+     *   cancelSceneSplit() take, or null when none began
      */
     renderBeforeScene(time, firstPass, history) {
         if (this._disposed) return null
         this.cancelSceneSplit()
-        if (this.isCompiling) return null
+        if (this.isCompiling || requiresSceneSequence(this.graph)) return null
         this._openFrame(time)
         return this._runToScene(0, firstPass ?? this.sceneStartIndex(), time, 0, history)
     }
@@ -4518,6 +4518,12 @@ export class Pipeline {
      * @returns {boolean} Whether the frame was rendered and presented
      */
     renderAfterScene(split, presentationTimestamp) {
+        // Only the ordered draw loop can finish its last scene and commit history.
+        if (requiresSceneSequence(this._sceneSplit?.graph)) return false
+        return this._finishSceneSplit(split, presentationTimestamp)
+    }
+
+    _finishSceneSplit(split, presentationTimestamp) {
         if (this._disposed || !this._sceneSplit || (split && split !== this._sceneSplit)) return false
         const open = this.cancelSceneSplit()
         if (this.isCompiling) return false
