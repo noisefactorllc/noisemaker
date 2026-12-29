@@ -17,6 +17,7 @@ import { collectBindings, evaluateBindings } from '../src/scene/bindings.js'
 import { SceneTree } from '../src/scene/tree.js'
 import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compileGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
+import { expandScenePlans } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { MidiState } from '../src/runtime/external-input.js'
 
@@ -96,6 +97,62 @@ await test('ordered scenes share the loaded mesh and inputs but own their tree a
     assert.deepStrictEqual(plane.material.baseColor, [0, 0.75, 1])
     assert.strictEqual(plane.tree.camera.fov, 60)
     assert.deepStrictEqual([freshBox.values(), freshPlane.values()], fresh)
+})
+
+await test('Canvas stages all ordered trees before changing any live scene state', async () => {
+    const renderer = new CanvasRenderer({ width: 8, height: 8 })
+    const live = compileGraph('search synth\nscene(mesh("box", pos: [time, 0, 0])).write(o0)')
+    const accepted = await renderer._prepareSceneState(live)
+    const [current] = accepted.draws
+    assert.strictEqual(current.draw, null)
+    renderer._pipeline = { graph: live }
+    renderer._sceneTree = current.tree
+    renderer._sceneBindings = current.bindings
+    renderer._clock = accepted.clock
+    renderer._clock.tick(100)
+    current.tree.camera.set({ fov: 38 })
+
+    const compiled = compile(`search synth
+scene(mesh(mesh0).material(surface(o1, tint: [0, time, 0]))).write(o0)
+scene(camera(fov: 48), mesh("box", pos: [time, 0, 0])).write(o1)
+render(o0)`)
+    const { order } = analyzeSceneDependencies(compiled.plans)
+    const scenes = compileScenes(compiled, { order })
+    const graph = expandScenePlans(compiled, order)
+    graph.camera = compileProgramCamera(compiled)
+    graph.sceneDraws.forEach((draw, i) => {
+        assert.strictEqual(draw.step, scenes[i].step)
+        draw.ir = scenes[i].ir
+    })
+    const assertLive = () => {
+        assert.strictEqual(renderer._pipeline.graph, live)
+        assert.strictEqual(renderer._sceneTree, current.tree)
+        assert.strictEqual(renderer._sceneBindings, current.bindings)
+        assert.strictEqual(renderer._clock, accepted.clock)
+        assert.strictEqual(renderer._clock.frame, 1)
+        assert.strictEqual(current.tree.camera.fov, 38)
+        assert.deepStrictEqual(current.tree.getMeshNodes()[0].position, [0, 0, 0])
+    }
+    // The first draw can already be prepared when the second needs a missing mesh.
+    await assert.rejects(renderer._prepareSceneState(graph), /mesh0 is not loaded/)
+    assertLive()
+    const snapshot = Object.freeze({ meshId: 'mesh0', generation: 1, vertexCount: 3 })
+    renderer._meshCache.set('mesh0', { snapshot })
+    const staged = await renderer._prepareSceneState(graph)
+    assert.notStrictEqual(staged.clock, accepted.clock)
+    assert.strictEqual(staged.clock.frame, 0)
+    const [box, plane] = staged.draws
+    assert.strictEqual(box.draw, graph.sceneDraws[0])
+    assert.strictEqual(plane.draw, graph.sceneDraws[1])
+    assert.deepStrictEqual(staged.draws.map(item => item.draw.planIndex), [1, 0])
+    assert.deepStrictEqual(staged.draws.map(item => item.tree.camera.fov), [48, 60])
+    assert.strictEqual(plane.tree.getMeshNodes()[0].meshParams, snapshot)
+    evaluateBindings(box.bindings, 0.25)
+    evaluateBindings(plane.bindings, 0.75)
+    assert.strictEqual(box.tree.loopBoxes(), box.tree.loopBoxes())
+    assert.deepStrictEqual(box.tree.getMeshNodes()[0].position, [0.25, 0, 0])
+    assert.deepStrictEqual(plane.tree.materials.mat_0.baseColor, [0, 0.75, 0])
+    assertLive()
 })
 
 /** Let queued microtasks and timers drain. */

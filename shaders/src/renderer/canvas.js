@@ -2754,6 +2754,22 @@ export class CanvasRenderer {
         return pipeline
     }
 
+    /** @private Stage the complete CPU scene state without touching the accepted frame. */
+    async _prepareSceneState(graph) {
+        const { SceneTree, Clock, collectBindings } = await loadSceneModules()
+        const prepare = (ir, draw) => {
+            if (!ir) throw new Error('Missing compiled scene for draw')
+            const tree = SceneTree.fromIR(ir, this._meshCache)
+            tree.loopBoxes = loopBoxesOf(ir, this._meshCache)
+            const bindings = collectBindings(tree, this._loopDuration, graph.camera)
+            return { draw, tree, bindings }
+        }
+        const draws = graph.sceneDraws
+            ? graph.sceneDraws.map(draw => prepare(draw.ir, draw))
+            : [prepare(graph.sceneIR, null)]
+        return { clock: new Clock(), draws }
+    }
+
     /** @private Build the pipeline for `dsl`, or recompile the active one. */
     async _compileSource(dsl, options = {}) {
         const opts = (options && typeof options === 'object') ? options : {}
@@ -2816,11 +2832,11 @@ export class CanvasRenderer {
         let nextSceneBindings = null
         let nextClock = null
         if (graph._isScene) {
-            const { SceneTree, Clock, collectBindings } = await loadSceneModules()
-            nextSceneTree = SceneTree.fromIR(graph.sceneIR, this._meshCache)
-            nextSceneTree.loopBoxes = loopBoxesOf(graph.sceneIR, this._meshCache)
-            nextSceneBindings = collectBindings(nextSceneTree, this._loopDuration, graph.camera)
-            nextClock = new Clock()
+            const prepared = await this._prepareSceneState(graph)
+            if (prepared.draws.length !== 1) throw new Error('Canvas requires a single prepared scene')
+            nextSceneTree = prepared.draws[0].tree
+            nextSceneBindings = prepared.draws[0].bindings
+            nextClock = prepared.clock
         }
 
         if (!this._isLifecycleCurrent(lifecycleGeneration)) return null
