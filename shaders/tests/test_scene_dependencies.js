@@ -155,12 +155,26 @@ test('only a marked read breaks its own cycle and preserves history in the order
     assert.equal(cycle.code, 'S005')
     assert.equal(cycle.identifier, 'o2')
     assert.deepEqual(cycle.location, { line: 3, column: alsoCurrent.indexOf('surface(') + 1 })
-    for (const read of [prior, consumer.replace('o2', 'previous(o2)')]) {
+    for (const read of [prior, consumer.replace('o2', 'previous(o1)')]) {
         const source = ['search synth', producer, read, 'render(o0)'].join('\n')
         const { ir } = compileGraph(source).sceneDraws[1]
         assert.equal((read === prior ? ir.environment : ir.materials.mat_0).previousFrame, true)
         assert.throws(() => compileScenes(program(read)), /previous\(\).*multiple/)
         assert.throws(() => compileScene(program(read)), /previous\(\).*multiple/)
+    }
+})
+
+test('history requires a writer in the expanded frame, regardless of declaration order', () => {
+    const writer = 'scene(mesh("box")).write(o7)'
+    const graph = (...lines) => compileGraph(['search synth', ...lines, 'render(o0)'].join('\n'))
+    for (const read of ['environment(previous(o7))', 'mesh("plane").material(surface(previous(o7)))']) {
+        const draw = `scene(${read}).write(o0)`
+        assert.throws(() => graph(producer, draw), /writer for previous\(o7\)/)
+        assert.throws(() => graph(producer, `maybe(0) { ${writer} }`, draw), /writer for previous\(o7\)/)
+        for (const lines of [[draw, writer], [writer, draw], [producer, draw, 'read(o1).write(o7)'],
+            [writer, draw, writer], [`part emit { ${writer} }`, draw, 'use(emit)']]) {
+            assert.ok(graph(...lines).passes.some(pass => pass.outputs?.color === 'global_o7'))
+        }
     }
 })
 

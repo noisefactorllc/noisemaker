@@ -114,6 +114,46 @@ function passOutputIds(pass) {
     return ids
 }
 
+function parseGlobalName(texId) {
+    return typeof texId === 'string' && texId.startsWith('global_') ? texId.slice(7) : null
+}
+
+// Compilation and live graph validation must agree on the writes that
+// rotate a marked output. Physical texture compatibility is checked at draw time.
+export function sceneHistoryWriters(draws, passes) {
+    const history = new Map()
+    const mark = name => {
+        if (typeof name !== 'string' || !/^o[0-7]$/.test(name)) throw new RangeError('Invalid previous scene output')
+        history.set(name, { remaining: 0 })
+    }
+    for (const { ir } of draws) {
+        for (const material of Object.values(ir?.materials ?? {})) {
+            if (material?.previousFrame === true) mark(material.albedoSurface)
+        }
+        if (ir?.environment?.previousFrame === true) mark(ir.environment.surface)
+    }
+    if (!history.size) return null
+    for (const pass of passes) {
+        const seen = new Set()
+        for (const id of passOutputIds(pass)) {
+            const name = parseGlobalName(id)
+            const entry = history.get(name)
+            if (!entry) continue
+            if (seen.has(name) || pass.conditions || Object.values(pass.storageTextures ?? {}).includes(id) ||
+                (pass.repeat != null && (!Number.isSafeInteger(pass.repeat) || pass.repeat < 1))) {
+                throw new RangeError(`Unresolved write to previous(${name})`)
+            }
+            seen.add(name)
+            entry.remaining += pass.repeat ?? 1
+            if (!Number.isSafeInteger(entry.remaining)) throw new RangeError(`Too many writes to previous(${name})`)
+        }
+    }
+    for (const [name, entry] of history) {
+        if (!entry.remaining) throw new RangeError(`Missing writer for previous(${name})`)
+    }
+    return history
+}
+
 // Whole-frame passes cannot supply the scene images between ordered draws.
 function requiresSceneSequence(graph) {
     return graph?.sceneDraws?.length > 1
@@ -1995,14 +2035,7 @@ export class Pipeline {
      * Returns null if not a global, otherwise returns the surface name.
      */
     parseGlobalName(texId) {
-        if (typeof texId !== 'string') return null
-
-        // "global_name" (underscore separator)
-        if (texId.startsWith('global_')) {
-            return texId.replace('global_', '')
-        }
-
-        return null
+        return parseGlobalName(texId)
     }
 
     /**
@@ -4321,39 +4354,14 @@ export class Pipeline {
     // rotation. With several writes, alternate a spare and the normal write
     // target, ending on the normal target so presentation owns the swap.
     _prepareSceneHistory(draws, passes) {
-        const history = new Map()
-        const mark = name => {
-            if (typeof name !== 'string' || !/^o[0-7]$/.test(name)) throw new RangeError('Invalid previous scene output')
-            history.set(name, { remaining: 0 })
-        }
-        for (const { ir } of draws) {
-            for (const material of Object.values(ir?.materials ?? {})) {
-                if (material?.previousFrame === true) mark(material.albedoSurface)
-            }
-            if (ir?.environment?.previousFrame === true) mark(ir.environment.surface)
-        }
-        if (!history.size) return null
-        for (const pass of passes) {
-            const seen = new Set()
-            for (const id of passOutputIds(pass)) {
-                const name = this.parseGlobalName(id)
-                const entry = history.get(name)
-                if (!entry) continue
-                if (seen.has(name) || pass.conditions || Object.values(pass.storageTextures ?? {}).includes(id) ||
-                    (pass.repeat != null && (!Number.isSafeInteger(pass.repeat) || pass.repeat < 1))) {
-                    throw new RangeError(`Unresolved write to previous(${name})`)
-                }
-                seen.add(name)
-                entry.remaining += this.resolveRepeatCount(pass)
-                if (!Number.isSafeInteger(entry.remaining)) throw new RangeError(`Too many writes to previous(${name})`)
-            }
-        }
+        const history = sceneHistoryWriters(draws, passes)
+        if (!history) return null
         const textures = this.backend.textures
         for (const [name, entry] of history) {
             const surface = this.surfaces.get(name)
             const read = textures.get(surface?.read)
             const write = textures.get(surface?.write)
-            if (!entry.remaining || !read || !write || read === write || read.is3D || read.mipmaps ||
+            if (!read || !write || read === write || read.is3D || read.mipmaps ||
                 write.width !== read.width || write.height !== read.height || write.format !== read.format) {
                 throw new RangeError(`Missing or incompatible writer for previous(${name})`)
             }

@@ -8,7 +8,7 @@ import { analyzeSceneDependencies } from '../lang/validator.js'
 import { expand, expandScenePlans, resolveActivePlans } from './expander.js'
 import { isLegacy1xEdition } from './shaders-pragma.js'
 import { allocateResources } from './resources.js'
-import { createPipeline, Pipeline } from './pipeline.js'
+import { createPipeline, Pipeline, sceneHistoryWriters } from './pipeline.js'
 import { compileScene, compileScenes, compileProgramCamera, SCENE_COLOR_TEXTURE } from '../rendering/scene-compiler.js'
 
 function ownProp(obj, key) {
@@ -103,6 +103,7 @@ export function compileGraph(source, options = {}) {
             lastPass = draw.passIndex
             volumeProducers.push(...findSceneVolumeProducers(ir, passes, draw.passIndex))
         }
+        sceneHistoryWriters(sceneDraws, passes)
     }
     const volumeSizeErrors = checkSceneVolumeAtlasSizes(volumeProducers)
     if (volumeSizeErrors.length > 0) {
