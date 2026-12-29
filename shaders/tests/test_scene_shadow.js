@@ -634,6 +634,42 @@ function shadowBatch(renderer, shadows, counts) {
     return batch
 }
 
+test('shadow release visits every map and program once even when cleanup throws', async () => {
+    const backend = makeShadowBackend('glsl')
+    const renderer = new SceneRenderer(backend, null)
+    await renderer.initialize(32, 32)
+    const shadows = new ShadowRenderer(backend, 'glsl')
+    const batch = shadowBatch(renderer, shadows, [1, 2])
+    const staged = await renderer._stage(batch)
+    staged.install()
+    shadows.count = 2
+    shadows.allocate()
+
+    const destroyed = []
+    const released = []
+    const failure = new Error('first map cleanup failed')
+    const destroy = backend.destroyTexture.bind(backend)
+    backend.destroyTexture = id => {
+        destroyed.push(id)
+        destroy(id)
+        if (destroyed.length === 1) throw failure
+    }
+    const release = id => {
+        released.push(id)
+        renderer._releaseProgram(id)
+        if (released.length === 1) throw new Error('lighting cleanup failed')
+    }
+    assert.throws(() => shadows.release(release), error => error === failure)
+    assert.equal(shadows.count, 0)
+    assert.equal(shadows.lightingProgram, null)
+    shadows.release(release)
+    assert.equal(destroyed.length, 2)
+    assert.equal(new Set(destroyed).size, 2)
+    assert.deepEqual(released.sort(), [...batch.specs.keys()].sort())
+    renderer.dispose()
+    assert.equal(backend.released.size, backend.compiled)
+})
+
 test('a shadow batch prepares shared casters, receivers and lighting once per variant', async () => {
     for (const lang of ['glsl', 'wgsl']) {
         const backend = makeShadowBackend(lang)

@@ -414,18 +414,25 @@ export class ShadowRenderer {
    * @param {(id: string) => void} releaseProgram
    */
   release(releaseProgram) {
-    for (const map of this._maps) {
-      if (map.created) this.backend.destroyTexture(map.slot.texture)
-      map.created = false
+    let failure
+    const attempt = fn => {
+      try { fn() } catch (error) { failure ??= { error } }
     }
+    const release = id => attempt(() => releaseProgram(id))
     this.count = 0
+    for (const map of this._maps) {
+      if (!map.created) continue
+      map.created = false
+      attempt(() => this.backend.destroyTexture(map.slot.texture))
+    }
     const programs = this.backend?.programs
     for (const entry of this._lightingPrograms.values()) {
       if (typeof programs?.get === 'function' && entry.program !== undefined && programs.get(entry.id) !== entry.program) continue
-      releaseProgram(entry.id)
+      release(entry.id)
     }
     this._lightingPrograms.clear()
     this.lightingProgram = null
-    this._programs.release(releaseProgram)
+    this._programs.release(release)
+    if (failure) throw failure.error
   }
 }
