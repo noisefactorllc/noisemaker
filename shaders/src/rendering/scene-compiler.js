@@ -337,7 +337,9 @@ function collectDeclaredBinders(node, out = new Set(), seen = new Set()) {
     if (!node || typeof node !== 'object' || seen.has(node)) return out
     seen.add(node)
     if (Array.isArray(node)) {
-        for (const item of node) collectDeclaredBinders(item, out, seen)
+        for (let i = 0; i < node.length; i++) {
+            if (Object.hasOwn(node, i)) collectDeclaredBinders(node[i], out, seen)
+        }
         return out
     }
     if (node.type === 'Call' && node.name === 'iterate') {
@@ -2085,9 +2087,8 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
 
     const ir = withEvalContext(evalCtx, () => {
         const settings = {}
-        const sceneKwargs = sceneAst.kwargs && typeof sceneAst.kwargs === 'object' && !Array.isArray(sceneAst.kwargs)
-            ? sceneAst.kwargs
-            : {}
+        const kwargs = ownProperty(sceneAst, 'kwargs')
+        const sceneKwargs = isPlainRecord(kwargs) ? kwargs : {}
         for (const [key, val] of Object.entries(sceneKwargs)) {
             if (!SCENE_SETTING_KEYS.has(key)) {
                 throw sceneError(
@@ -2109,7 +2110,7 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
             }
         }
         const reflectionProbe = settings.reflectionProbe
-        const reflectionProbeNode = located(sceneAst.kwargs?.reflectionProbe, sceneAst)
+        const reflectionProbeNode = located(ownProperty(sceneKwargs, 'reflectionProbe'), sceneAst)
         if (reflectionProbe !== undefined) {
             let validProbe = Array.isArray(reflectionProbe) && reflectionProbe.length === 3
             if (validProbe) {
@@ -2128,14 +2129,14 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
             if (reflectionProbe === undefined) {
                 throw sceneError(
                     'reflectionProbeSize requires reflectionProbe',
-                    located(sceneAst.kwargs?.reflectionProbeSize, sceneAst)
+                    located(ownProperty(sceneKwargs, 'reflectionProbeSize'), sceneAst)
                 )
             }
             const size = settings.reflectionProbeSize
             if (!Number.isInteger(size) || size < 16 || size > 512) {
                 throw sceneError(
                     'reflectionProbeSize must be an integer between 16 and 512',
-                    located(sceneAst.kwargs?.reflectionProbeSize, sceneAst)
+                    located(ownProperty(sceneKwargs, 'reflectionProbeSize'), sceneAst)
                 )
             }
         }
@@ -2152,7 +2153,8 @@ function compileSceneStepCore(step, compilationResult, partsMap, multiple = fals
         const reflectorState = { seen: false }
         let giCall = null
 
-        const sceneArgs = Array.isArray(sceneAst.args) ? sceneAst.args : []
+        const args = ownProperty(sceneAst, 'args')
+        const sceneArgs = Array.isArray(args) ? args : []
         for (let argIdx = 0; argIdx < sceneArgs.length; argIdx++) {
             if (!Object.hasOwn(sceneArgs, argIdx)) continue
             const child = sceneArgs[argIdx]

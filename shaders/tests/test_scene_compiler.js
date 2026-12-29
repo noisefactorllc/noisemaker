@@ -2766,4 +2766,27 @@ scene(
   )
 }
 
+// Inherited arguments must not introduce meshes or settings into a scene plan.
+{
+  const scene = compile('search synth\nscene(ambient: 0.5, mesh("box")).write(o0)\nrender(o0)')
+  const ast = scene.plans[0].chain[0].args._ast
+  const authored = compileScene(scene)
+  assert.strictEqual(authored.nodes.length, 1)
+  assert.strictEqual(authored.settings.ambient, 0.5)
+  Object.setPrototypeOf(ast, { args: ast.args, kwargs: ast.kwargs })
+  delete ast.args
+  delete ast.kwargs
+  for (const ir of [compileScene(scene), compileScenes(scene)[0].ir]) {
+    assert.deepStrictEqual(ir.nodes, [])
+    assert.deepStrictEqual(ir.settings, {})
+  }
+  const args = new Array(1)
+  Object.setPrototypeOf(args, Object.create(Array.prototype, {
+    0: { get() { throw new Error('inherited scene child') } }
+  }))
+  ast.args = args
+  ast.kwargs = Object.create({ get reflectionProbe() { throw new Error('inherited probe') } })
+  assert.deepStrictEqual(compileScene(scene).nodes, [])
+}
+
 console.log('Scene compiler tests passed')
