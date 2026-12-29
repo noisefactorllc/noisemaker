@@ -25,14 +25,16 @@ export const GI_KEYWORD_ORDER = Object.freeze(['mode', 'intensity', 'radius'])
 
 // Ordered draws share one GI renderer. A bound intensity can enable it
 // later even if the current frame uses direct lighting alone.
-export function includeGiLayout(layout, gi, shadowed, driven = isAnimationDescriptor(ownOption(gi, 'intensity'))) {
+export function includeGiLayout(layout, gi, shadowed, driven = undefined) {
     const intensity = ownOption(gi, 'intensity')
-    if (!gi || !(intensity > 0 || driven)) return layout
+    const isDriven = driven === undefined ? isAnimationDescriptor(intensity) : Boolean(driven)
+    const positiveIntensity = typeof intensity === 'number' && Number.isFinite(intensity) && intensity > 0
+    if (!gi || !(positiveIntensity || isDriven)) return layout
     const mode = ownOption(gi, 'mode', GI_DEFAULTS.mode)
     if (layout && layout.mode !== mode) throw new Error('Joint scene staging cannot mix gi() modes')
     if (layout && layout.shadowed !== shadowed) throw new Error('Joint scene staging cannot mix gi() shadow layouts')
     layout ??= { mode, shadowed, active: false }
-    if (intensity > 0) layout.active = true
+    if (positiveIntensity) layout.active = true
     return layout
 }
 
@@ -52,7 +54,7 @@ export function strengthVaries(value) {
 function meshCopies(nodes, ancestry, index, scopes = null) {
     let copies = 1
     for (const i of ancestry(index)) {
-        const scope = nodes[i]
+        const scope = Object.hasOwn(nodes, i) ? nodes[i] : undefined
         const type = ownOption(scope, 'type')
         if (!isInstanceContainer(type)) continue
         const size = ownOption(scope, type === 'replicate' || type === 'echo' ? 'copies' : 'count')
@@ -79,17 +81,21 @@ function countsMesh(node, counts) {
  * @returns {number}
  */
 export function countGlowing(ir, counts) {
-    const ancestry = sceneAncestry(ir.nodes, 'countGlowing')
-    const materials = ownOption(ir, 'materials')
+    const nodes = ownOption(ir, 'nodes')
+    const ancestry = sceneAncestry(nodes, 'countGlowing')
+    const rawMaterials = ownOption(ir, 'materials')
+    const materials = rawMaterials && typeof rawMaterials === 'object' ? rawMaterials : null
     let total = 0
-    for (const [index, node] of ir.nodes.entries()) {
+    for (let index = 0; index < nodes.length; index++) {
+        if (!Object.hasOwn(nodes, index)) continue
+        const node = nodes[index]
         if (!countsMesh(node, counts)) continue
         const id = ownOption(node, 'material')
         if (!materials || id === undefined || !Object.hasOwn(materials, id)) continue
         const emission = ownOption(materials[id], 'emission')
         if (!emission) continue
         const scopes = []
-        const copies = meshCopies(ir.nodes, ancestry, index, scopes)
+        const copies = meshCopies(nodes, ancestry, index, scopes)
         if (!hasBinderSignal(emission)) {
             total += copies
             continue
@@ -119,11 +125,14 @@ export function countGlowing(ir, counts) {
  * @returns {number}
  */
 export function countCopies(ir, counts) {
-    const ancestry = sceneAncestry(ir.nodes, 'countCopies')
+    const nodes = ownOption(ir, 'nodes')
+    const ancestry = sceneAncestry(nodes, 'countCopies')
     let total = 0
-    for (const [index, node] of ir.nodes.entries()) {
+    for (let index = 0; index < nodes.length; index++) {
+        if (!Object.hasOwn(nodes, index)) continue
+        const node = nodes[index]
         if (!countsMesh(node, counts)) continue
-        total += meshCopies(ir.nodes, ancestry, index)
+        total += meshCopies(nodes, ancestry, index)
     }
     return total
 }

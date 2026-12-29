@@ -29,9 +29,20 @@ function rgbHsl([r, g, b]) {
     return [turn(h / 6), d / span, l]
 }
 
-function ownChannels(color, maxLen = color.length) {
-    const len = Math.min(color.length, maxLen)
+function isNumericTypedArray(value) {
+    return ArrayBuffer.isView(value) &&
+        !(value instanceof DataView) &&
+        !(value instanceof BigInt64Array) &&
+        !(value instanceof BigUint64Array) &&
+        !value.buffer?.detached
+}
+
+function ownChannels(color, maxLen) {
     const isArray = Array.isArray(color)
+    if (!isArray && !isNumericTypedArray(color)) {
+        throw new TypeError('scene colors require an array or numeric typed array')
+    }
+    const len = maxLen === undefined ? color.length : Math.min(color.length, maxLen)
     const out = new Array(len)
     for (let i = 0; i < len; i++) {
         out[i] = (!isArray || Object.hasOwn(color, i)) ? color[i] : undefined

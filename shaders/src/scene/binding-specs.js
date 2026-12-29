@@ -93,7 +93,8 @@ function isNumericVectorLike(value) {
         ArrayBuffer.isView(value) &&
         !(value instanceof DataView) &&
         !(value instanceof BigInt64Array) &&
-        !(value instanceof BigUint64Array)
+        !(value instanceof BigUint64Array) &&
+        !value.buffer?.detached
     )
 }
 
@@ -253,15 +254,18 @@ export function validateEvaluatedSceneBindings(tree, bindings) {
         if ((channel === 'near' || channel === 'far') && kind === 'fog') fogTargets.add(target)
     }
 
-    if (tree?.fog) fogTargets.add(tree.fog)
+    const treeFog = ownProp(tree, 'fog')
+    if (isRecord(treeFog)) fogTargets.add(treeFog)
     for (const fog of fogTargets) {
-        if (fog.mode !== 'linear') continue
-        assertFiniteScalar(fog.near, 'fog', 'near')
-        assertFiniteScalar(fog.far, 'fog', 'far')
-        if (fog.near < 0) throw new RangeError('Scene binding fog.near evaluated below minimum 0')
-        if (fog.far < 0) throw new RangeError('Scene binding fog.far evaluated below minimum 0')
-        if (!(fog.far > fog.near)) {
-            throw new RangeError(`Scene binding fog.far must be greater than fog.near (got near=${fog.near}, far=${fog.far})`)
+        if (ownProp(fog, 'mode') !== 'linear') continue
+        const near = ownProp(fog, 'near')
+        const far = ownProp(fog, 'far')
+        assertFiniteScalar(near, 'fog', 'near')
+        assertFiniteScalar(far, 'fog', 'far')
+        if (near < 0) throw new RangeError('Scene binding fog.near evaluated below minimum 0')
+        if (far < 0) throw new RangeError('Scene binding fog.far evaluated below minimum 0')
+        if (!(far > near)) {
+            throw new RangeError(`Scene binding fog.far must be greater than fog.near (got near=${near}, far=${far})`)
         }
     }
 }

@@ -14,7 +14,10 @@ function formatIdSuffix(value) {
 export class MeshNode extends SceneNode {
   constructor(options = {}) {
     const meshType = ownOption(options, 'meshType')
-    const meshParams = ownOption(options, 'meshParams', {})
+    const rawMeshParams = ownOption(options, 'meshParams')
+    const meshParams = rawMeshParams && typeof rawMeshParams === 'object' && !Array.isArray(rawMeshParams)
+      ? rawMeshParams
+      : {}
     const material = ownOption(options, 'material', null)
     const planarReflection = ownOption(options, 'planarReflection', false)
     const instances = ownOption(options, 'instances', null)
@@ -27,7 +30,9 @@ export class MeshNode extends SceneNode {
     this.meshParams = meshParams
     this.materialId = material
     const deform = ownOption(options, 'deform')
-    if (deform) this.deform = Object.freeze({ ...deform })
+    if (deform && typeof deform === 'object' && !Array.isArray(deform)) {
+      this.deform = Object.freeze({ ...deform })
+    }
     this.planarReflection = planarReflection === true
     if (instances !== null && instances !== undefined) {
       this.instances = instances
