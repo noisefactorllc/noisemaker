@@ -19,6 +19,7 @@ import { CanvasRenderer } from '../src/renderer/canvas.js'
 import { compileGraph, compileSceneSequenceGraph, createRuntime, recompile } from '../src/runtime/compiler.js'
 import { expandScenePlans } from '../src/runtime/expander.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
+import { Backend } from '../src/runtime/backend.js'
 import { MidiState } from '../src/runtime/external-input.js'
 
 let passed = 0
@@ -856,6 +857,216 @@ render(o0)`
     assert.strictEqual(canvas.sceneTree, tree)
     assert.strictEqual(canvas._clock, clock)
     assert.strictEqual(canvas.sceneRenderer, renderer)
+})
+
+const orderedSource = `search synth
+scene(mesh("plane").material(surface(o1))).write(o0)
+scene(camera(fov: smooth(45, tau: 0, _id: "zoom") + time), mesh("box", pos: [time, 0, 0])).write(o1)
+render(o0)`
+
+async function orderedCanvas() {
+    const canvas = new CanvasRenderer({ width: 8, height: 8 })
+    const draws = []
+    const submissions = []
+    const backend = Object.assign(new Backend(null), {
+        getName: () => 'WebGL2',
+        createTexture(id, spec) { this.textures.set(id, { id, ...spec }) },
+        destroyTexture(id) { this.textures.delete(id) },
+        async init() {}, async compileProgram() {}, async buildProgram(id) { return { id } },
+        beginFrame() {}, endFrame() {}, abortFrame() {}, clearTexture() {}, executePass() {},
+        uploadMeshData(id) {
+            for (const field of ['positions', 'normals', 'uvs']) {
+                const key = `global_${id}_${field}`
+                this.textures.set(key, { id: key })
+            }
+            return { success: true }
+        }
+    })
+    canvas._createRuntime = async (_, { graph, viewContext }) => {
+        const pipeline = new Pipeline(graph, backend)
+        pipeline.viewContext = viewContext
+        await pipeline.init(8, 8)
+        pipeline.sinkManager.submit = id => submissions.push(id)
+        return pipeline
+    }
+    const graph = compileSceneSequenceGraph(orderedSource)
+    const pipeline = await canvas._installGraph(orderedSource, graph)
+    const sequence = canvas._sceneSequence
+    const scenes = canvas.sceneRenderer
+    const render = scenes.render.bind(scenes)
+    scenes.render = (...args) => {
+        draws.push(sequence.draws.findIndex(state => state.tree === args[0]))
+        return render(...args)
+    }
+    return { canvas, pipeline, backend, sequence, draws, submissions }
+}
+
+await test('accepted ordered draws share one clock and one submission per capture or loop frame', async () => {
+    const { canvas, pipeline, sequence, draws, submissions } = await orderedCanvas()
+    assert.strictEqual(canvas.sceneTree, null)
+    assert.strictEqual(sequence.graph, pipeline.graph)
+    assert.strictEqual(canvas._clock, sequence.clock)
+    const signals = []
+    for (const { bindings } of sequence.draws) {
+        const clock = bindings.signalClock
+        for (const method of ['setLoopDuration', 'seek']) {
+            const call = clock[method].bind(clock)
+            clock[method] = value => { signals.push([method, value]); call(value) }
+        }
+    }
+    canvas.setLoopDuration(4)
+    canvas.syncTime(0.25)
+    assert.deepStrictEqual(signals, [['setLoopDuration', 4], ['setLoopDuration', 4], ['seek', 0.25], ['seek', 0.25]])
+    const seen = []
+    canvas._onFrame = count => seen.push(count)
+    await canvas.render(0.25)
+    assert.deepStrictEqual(draws, [0, 1])
+    assert.strictEqual(submissions.length, 1)
+    assert.strictEqual(canvas.camera.fov, 45.25)
+    const raf = globalThis.requestAnimationFrame
+    try {
+        globalThis.requestAnimationFrame = () => 0
+        canvas._isRunning = true
+        canvas._loopStartTime = 0
+        await canvas._renderLoop(2000)
+        assert.strictEqual(canvas.camera.fov, 45.5)
+        assert.deepStrictEqual(seen, [2])
+        assert.strictEqual(canvas.getFrameTimeStats().count, 1)
+    } finally {
+        canvas._isRunning = false
+        canvas._animationFrameId = null
+        globalThis.requestAnimationFrame = raf
+    }
+    assert.deepStrictEqual(draws, [0, 1, 0, 1])
+    assert.strictEqual(submissions.length, 2)
+    assert.strictEqual(sequence.clock.frame, 2)
+    assert.strictEqual(pipeline.frameIndex, 2)
+    assert.strictEqual(canvas._frameCount, 2)
+    assert.strictEqual(canvas._lastPassCount, pipeline.lastPassCount)
+    await Promise.all([canvas.render(0.6), canvas.render(0.7)])
+    assert.deepStrictEqual(draws.slice(4), [0, 1, 0, 1])
+    assert.strictEqual(submissions.length, 4)
+    canvas.dispose()
+    assert.strictEqual(canvas._sceneSequence, null)
+    assert.strictEqual(canvas._clock, null)
+    assert.strictEqual(await canvas._renderPreparedScenes(sequence, 1, 0.1), false)
+})
+
+await test('an interrupted frame and a rejected swap retain the ordered state until a single scene takes over', async () => {
+    const { canvas, backend, pipeline, sequence, draws, submissions } = await orderedCanvas()
+    await canvas.render(0.25)
+    const view = () => [canvas.camera.fov, canvas._view.fov, ...pipeline.globalUniforms.projectionMatrix, sequence.clock.frame,
+        canvas._frameCount, canvas._lastPassCount, submissions.length, sequence.draws[0].tree.signalPhase]
+    const before = view()
+    const scenes = canvas.sceneRenderer
+    const render = scenes.render
+    scenes.render = async (...args) => {
+        await render(...args)
+        if (args[0] === sequence.draws[1].tree) pipeline.cancelSceneSplit()
+    }
+    await canvas.render(0.5)
+    assert.deepStrictEqual(view(), before)
+    assert.strictEqual(canvas._sceneRenderPending, null)
+    scenes.render = render
+    const candidate = orderedSource.replace('mesh("plane")', 'mesh("plane").deform(mode: "bend", strength: 1)')
+    const build = backend.buildProgram
+    backend.buildProgram = async id => {
+        if (id.endsWith('_deform_bend')) throw new Error('failed replacement')
+        return build(id)
+    }
+    await assert.rejects(canvas._installGraph(candidate, compileSceneSequenceGraph(candidate)), /failed replacement/)
+    assert.strictEqual(canvas._sceneSequence, sequence)
+    assert.strictEqual(pipeline.graph, sequence.graph)
+    assert.deepStrictEqual(view(), before)
+    backend.buildProgram = build
+    await canvas.render(0.75)
+    assert.strictEqual(submissions.length, 2)
+    assert.strictEqual(await canvas.compile('search synth\nscene(mesh("box")).write(o0)\nrender(o0)'), pipeline)
+    assert.strictEqual(canvas._sceneSequence, null)
+    assert.ok(canvas.sceneTree)
+    assert.notStrictEqual(canvas._clock, sequence.clock)
+    assert.strictEqual(await canvas._renderPreparedScenes(sequence, 1, 0.1), false)
+    await canvas.render(0.5)
+    assert.strictEqual(submissions.length, 3)
+    assert.strictEqual(draws.at(-1), -1)
+    const simulation = 'search synth\nread(o2).write(o3)\nscene(mesh("box")).write(o0)\nread(o3).write(o2)\nrender(o0)'
+    assert.strictEqual(await canvas.compile(simulation), pipeline)
+    assert.ok(pipeline.hasSimulation)
+    const count = draws.length
+    await canvas.render(0.6)
+    assert.strictEqual(submissions.length, 4)
+    assert.strictEqual(draws.length, count + 1)
+    assert.strictEqual(canvas._sceneSequence, null)
+    canvas.dispose()
+})
+
+await test('a stopped ordered loop cannot finish the abandoned draw or change telemetry', async () => {
+    const { canvas, pipeline, sequence, submissions } = await orderedCanvas()
+    await canvas.render(0.25)
+    const raf = globalThis.requestAnimationFrame
+    const scenes = canvas.sceneRenderer
+    const render = scenes.render
+    scenes.render = async (...args) => {
+        await render(...args)
+        canvas.stop()
+    }
+    try {
+        globalThis.requestAnimationFrame = () => null
+        canvas._isRunning = true
+        canvas._loopStartTime = 0
+        await canvas._renderLoop(5000)
+        assert.strictEqual(canvas._isRunning, false)
+        assert.strictEqual(canvas._sceneRenderPending, null)
+        assert.strictEqual(pipeline._sceneSplit, null)
+        assert.strictEqual(canvas.getFrameTimeStats().count, 0)
+        assert.strictEqual(canvas._frameCount, 1)
+        assert.strictEqual(canvas.camera.fov, 45.25)
+        assert.strictEqual(canvas._view.fov, 45.25)
+        assert.strictEqual(sequence.clock.frame, 1)
+        assert.strictEqual(submissions.length, 1)
+    } finally {
+        globalThis.requestAnimationFrame = raf
+        canvas.dispose()
+    }
+})
+
+await test('a new ordered graph replaces both trees together and expires the previous sequence', async () => {
+    const { canvas, pipeline, sequence, submissions } = await orderedCanvas()
+    await canvas.render(0.25)
+    const source = orderedSource.replace('smooth(45', 'smooth(52')
+    const next = compileSceneSequenceGraph(source)
+    assert.strictEqual(await canvas._installGraph(source, next), pipeline)
+    assert.strictEqual(canvas._sceneSequence.graph, next)
+    assert.strictEqual(canvas._clock.frame, 0)
+    assert.notStrictEqual(canvas._clock, sequence.clock)
+    for (const [index, state] of canvas._sceneSequence.draws.entries()) {
+        assert.strictEqual(state.draw, next.sceneDraws[index])
+        assert.notStrictEqual(state.tree, sequence.draws[index].tree)
+        assert.notStrictEqual(state.bindings, sequence.draws[index].bindings)
+    }
+    assert.strictEqual(await canvas._renderPreparedScenes(sequence, 100, 0.1), false)
+    await canvas.render(0.5)
+    assert.strictEqual(canvas.camera.fov, 52.5)
+    assert.strictEqual(submissions.length, 2)
+    assert.strictEqual(canvas._frameCount, 1)
+    canvas.dispose()
+})
+
+await test('a stale ordered graph cannot take ownership of a live sequence', async () => {
+    const { canvas, backend, pipeline, sequence, submissions } = await orderedCanvas()
+    await canvas.render(0.25)
+    const candidate = orderedSource.replace('mesh("plane")', 'mesh("plane").deform(mode: "wave", strength: 1)')
+    backend.buildProgram = async id => {
+        if (id.endsWith('_deform_wave')) canvas._advanceLifecycle()
+        return { id }
+    }
+    assert.strictEqual(await canvas._installGraph(candidate, compileSceneSequenceGraph(candidate)), null)
+    assert.strictEqual(canvas._sceneSequence, sequence)
+    assert.strictEqual(pipeline.graph, sequence.graph)
+    assert.strictEqual(canvas._clock, sequence.clock)
+    assert.strictEqual(submissions.length, 1)
+    assert.strictEqual(await canvas._renderPreparedScenes(sequence, 1, 0.1), false)
+    canvas.dispose()
 })
 
 await test('a same-backend scene recompile releases the cached geometry', async () => {

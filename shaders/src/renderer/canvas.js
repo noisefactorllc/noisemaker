@@ -556,6 +556,7 @@ export class CanvasRenderer {
         // including the wait for an in-flight loop render. See _renderSceneCubemap.
         this._cubemapExportActive = false
         this._sceneTree = null
+        this._sceneSequence = null
         this._sceneRenderer = null
         this._clock = null
         // The program camera a host reads and writes (camera-contract.js), and
@@ -1259,6 +1260,9 @@ export class CanvasRenderer {
         // The simulation clock's steps per loop; the state is kept.
         this._pipeline?.setLoopDuration?.(duration)
         this._sceneBindings?.signalClock?.setLoopDuration(duration)
+        for (const { bindings } of this._sceneSequence?.draws ?? []) {
+            bindings.signalClock?.setLoopDuration(duration)
+        }
     }
 
     /**
@@ -1721,6 +1725,9 @@ export class CanvasRenderer {
      */
     syncTime(normalizedTime) {
         this._sceneBindings?.signalClock?.seek(normalizedTime)
+        for (const { bindings } of this._sceneSequence?.draws ?? []) {
+            bindings.signalClock?.seek(normalizedTime)
+        }
         if (this._pipeline) {
             this._pipeline.syncTime(normalizedTime)
         }
@@ -1793,11 +1800,33 @@ export class CanvasRenderer {
     /** @private Core body of render(), synchronous for single-step and WebGL2 frames. */
     async _renderFrameBody(normalizedTime, { queued = false } = {}) {
         const pipeline = this._pipeline
+        const sequence = this._sceneSequence
         // A tiled render draws a window of a provider overlay traced from the
         // full image. Wait for a pending trace so that the single render after
         // setTileRegion draws the tile's overlay, as the tiled-rendering
         // contract states. With no pending trace this awaits nothing.
         if (this._tileRegion && pipeline?.whenAsyncInitsSettled) await pipeline.whenAsyncInitsSettled()
+        if (sequence !== this._sceneSequence) return
+        if (sequence) {
+            // Captures need their own complete sequence. The last scene image
+            // alone cannot stand in for any earlier draw.
+            while (this._sceneRenderPending) {
+                await this._sceneRenderPending
+                if (sequence !== this._sceneSequence) return
+            }
+            try {
+                const timeMs = normalizedTime * this._loopDuration * 1000
+                if (await this._renderPreparedScenes(sequence, timeMs, normalizedTime) &&
+                    sequence === this._sceneSequence) {
+                    this._lastPassCount = pipeline.lastPassCount
+                    this._frameCount++
+                }
+            } catch (err) {
+                console.error('Render error:', err)
+                this._onError?.(err)
+            }
+            return
+        }
         const simulationScene = this._isScene && pipeline?.hasSimulation && !this._isContextLost
         // The scene renders at its chain's place in the program: the chains
         // before it render first, so it reads this frame of what they write.
@@ -1837,7 +1866,8 @@ export class CanvasRenderer {
         // A split that will not finish here gives its surfaces their
         // frame-start bindings back: the context was lost, or the pipeline was
         // replaced, during the scene render.
-        if (split && (this._isContextLost || this._pipeline !== pipeline)) pipeline.cancelSceneSplit(split)
+        if (split && (this._isContextLost || this._pipeline !== pipeline || this._sceneSequence)) pipeline.cancelSceneSplit(split)
+        if (this._sceneSequence) return
 
         if (this._pipeline && !this._isContextLost && !this._isDisposed) {
             try {
@@ -1911,7 +1941,7 @@ export class CanvasRenderer {
         // The program camera is checked first. A refused request does no
         // work: no simulation step, scene state, pass or frame count, and it
         // reports every time, so a capture never takes an old frame for it.
-        const refusal = this._preflightCamera(normalizedTime)
+        const refusal = this._sceneSequence ? null : this._preflightCamera(normalizedTime)
         if (refusal) {
             console.error('Render error:', refusal)
             if (this._onError) this._onError(refusal)
@@ -1966,18 +1996,18 @@ export class CanvasRenderer {
      * live tree. The pipeline owns the intervening passes and presentation.
      * @private
      */
-    async _renderPreparedScenes(prepared, timeMs, normalizedTime, presentationTimestamp) {
+    async _renderPreparedScenes(prepared, timeMs, normalizedTime, presentationTimestamp, loopGeneration) {
         const pipeline = this._pipeline
         const renderer = this._sceneRenderer
         const graph = pipeline?.graph
         const draws = graph?.sceneDraws
         if (!renderer || !draws || draws.length < 2 || !prepared || prepared.graph !== graph ||
-            this._sceneRenderPending || pipeline.hasSimulation) return false
+            this._sceneRenderPending || pipeline.isCompiling || pipeline.hasSimulation) return false
         const { clock, draws: states, generation } = prepared
         const view = this._view
         const target = pipeline.backend?.textures?.get(SCENE_COLOR_TEXTURE)
         const current = () => this._isLifecycleCurrent(generation) && !this._isDisposed && !this._isContextLost &&
-            !pipeline.isCompiling && this._view === view && pipeline.viewContext === view && renderer.viewContext === view &&
+            this._view === view && pipeline.viewContext === view && renderer.viewContext === view &&
             this._pipeline === pipeline && pipeline.graph === graph && graph.sceneDraws === draws &&
             this._sceneRenderer === renderer && pipeline.backend?.textures?.get(SCENE_COLOR_TEXTURE) === target
         const matches = (state, draw) => draw && state?.draw === draw && state.ir === draw.ir
@@ -1986,7 +2016,8 @@ export class CanvasRenderer {
 
         const previousClock = { ...clock }
         const restore = []
-        const ownsFrame = () => this._sceneRenderPending === pending && current()
+        const ownsFrame = () => this._sceneRenderPending === pending && !pipeline.isCompiling && current() &&
+            (loopGeneration === undefined || (this._isRunning && this._renderLoopGeneration === loopGeneration))
         const drawScene = async (draw, previousSurface) => {
             const state = states[restore.length]
             if (!ownsFrame() || !matches(state, draw)) return false
@@ -2009,8 +2040,7 @@ export class CanvasRenderer {
         let restoreView
         const frame = Promise.resolve().then(() => {
             if (!ownsFrame()) return false
-            // The internal sequence has no compile-time camera preview. Sample
-            // the program at this frame's phase before opening the first split.
+            // An uninstalled preview still needs to stage the program camera.
             if (this._programCamera !== graph.camera) this._stageProgramCamera(graph.camera)
             const keepView = this._keepPreparedView(prepared)
             const refusal = this._preflightCamera(normalizedTime, states[0].bindings)
@@ -2386,11 +2416,12 @@ export class CanvasRenderer {
             // and awaiting anyway moves every draw out of the rAF callback and into
             // a microtask after it.
             const deferRender = this._pipeline && this._pipeline.shouldDeferRender?.()
+            const sequence = this._sceneSequence
             // A frame that draws from the camera checks it first: a program with
             // no scene, or a scene frame that starts a render. A refused frame
             // does no work and keeps the last image; the loop stays alive and
             // reports once for each run of refused frames.
-            if (!deferRender && this._pipeline && (!this._isScene || !this._sceneRenderPending)) {
+            if (!sequence && !deferRender && this._pipeline && (!this._isScene || !this._sceneRenderPending)) {
                 const refusal = this._preflightCamera(normalizedTime)
                 if (refusal) {
                     if (!this._cameraRefusing) {
@@ -2414,7 +2445,7 @@ export class CanvasRenderer {
             // this frame's split (Pipeline.render()); this frame then renders
             // whole too when its scene image lands.
             let split = null
-            if (!deferRender && this._isScene && !this._sceneRenderPending) {
+            if (!sequence && !deferRender && this._isScene && !this._sceneRenderPending) {
                 this._beginSceneFrameView(true)
                 try {
                     if (simulationScene) {
@@ -2442,17 +2473,17 @@ export class CanvasRenderer {
                 // Teardown, a lost context or a replaced pipeline can land while
                 // the scene render is in flight. A split frame that will not
                 // finish gives its surfaces their frame-start bindings back.
-                if (split && (!this._isRunning || this._isContextLost || this._pipeline !== pipeline)) {
+                if (split && (!this._isRunning || this._isContextLost || this._pipeline !== pipeline || this._sceneSequence)) {
                     pipeline.cancelSceneSplit(split)
                 }
-                if (!this._isRunning) return
+                if (!this._isRunning || this._sceneSequence) return
             }
 
             if (deferRender) {
                 // An output sink is behind (for example an encoder backlog). Skip
                 // this draw so the sink's GPU work can complete; time still advances.
                 this._deferredFrameCount++
-            } else if (this._isScene && this._pipeline?.backend?.textures?.get?.(SCENE_COLOR_TEXTURE) !== this._sceneImage) {
+            } else if (!sequence && this._isScene && this._pipeline?.backend?.textures?.get?.(SCENE_COLOR_TEXTURE) !== this._sceneImage) {
                 // Subsequent ticks can reuse a finished scene, but a fresh
                 // target has nothing to composite until its first draw.
                 if (split) pipeline.cancelSceneSplit(split)
@@ -2462,8 +2493,14 @@ export class CanvasRenderer {
                     const activePipeline = this._pipeline
                     // The passes composite the last completed scene image: this
                     // frame's, or, while a render is in flight, the one before.
-                    if (this._isScene) this._presentSceneView()
-                    if (simulationScene && activePipeline === pipeline) {
+                    if (this._isScene && !sequence) this._presentSceneView()
+                    if (sequence) {
+                        if (this._sceneRenderPending ||
+                            !await this._renderPreparedScenes(sequence, time, normalizedTime, undefined, loopGeneration) ||
+                            this._sceneSequence !== sequence || !this._isRunning ||
+                            this._renderLoopGeneration !== loopGeneration) return
+                        this._cameraRefusing = false
+                    } else if (simulationScene && activePipeline === pipeline) {
                         if (!advanced) {
                             if (pipeline.usesPacedWebGPUSteps?.()) {
                                 const paced = pipeline.advancePaced(normalizedTime)
@@ -2519,6 +2556,10 @@ export class CanvasRenderer {
                         this._onFrame(this._frameCount)
                     }
                 } catch (err) {
+                    if (sequence && err?.code === 'ERR_CAMERA_REFUSED') {
+                        if (this._cameraRefusing) return
+                        this._cameraRefusing = true
+                    }
                     console.error('Render loop error:', err)
                     if (this._onError) {
                         this._onError(err)
@@ -2666,6 +2707,7 @@ export class CanvasRenderer {
         // With no scene, the pipeline latches its view again for each render.
         this._view.release()
         this._sceneTree = null
+        this._sceneSequence = null
         this._sceneRenderer = null
         // A disposed or context-lost scene's in-flight render must not be handed
         // to the first frame of whatever is compiled next: that tree was never
@@ -2959,15 +3001,26 @@ export class CanvasRenderer {
             graph.scopedInstances = new Set(scopeRecord.instances)
         }
 
+        return this._installGraph(dsl, graph, {
+            scope, scopeRecord, shaderOverrides, legacyEdition, lifecycleGeneration, recovering
+        })
+    }
+
+    /** @private Stage and accept a compiled graph through the same swap for every frame mode. */
+    async _installGraph(dsl, graph, {
+        scope = null, scopeRecord = null, shaderOverrides, legacyEdition, lifecycleGeneration = this._lifecycleGeneration,
+        recovering = false
+    } = {}) {
         // Prepare scene state without replacing the active scene. Compilation
         // can fail or be cancelled before the new pipeline is ready.
         let prepared = null
         let nextSceneTree = null
         let nextSceneBindings = null
+        const ordered = graph.sceneDraws?.length > 1
         if (graph._isScene) {
             prepared = await this._prepareSceneState(graph)
-            if (prepared.draws.length !== 1) throw new Error('Canvas requires a single prepared scene')
-            nextSceneTree = prepared.draws[0].tree
+            if (!ordered && prepared.draws.length !== 1) throw new Error('Canvas requires a single prepared scene')
+            if (!ordered) nextSceneTree = prepared.draws[0].tree
             nextSceneBindings = prepared.draws[0].bindings
         }
 
@@ -2999,7 +3052,8 @@ export class CanvasRenderer {
             const oldRenderer = this._sceneRenderer
             try {
                 if (!current()) return false
-                if (nextSceneTree && pipeline.backend) {
+                if (ordered && (!prepared || !pipeline.backend)) return false
+                if (prepared && pipeline.backend) {
                     if (oldRenderer?.backend === pipeline.backend) {
                         nextRenderer = oldRenderer
                     } else {
@@ -3057,12 +3111,13 @@ export class CanvasRenderer {
                 this._uniformBindings = new Map()
                 this._reuploadCachedMeshes()
                 this._commitProgramCamera(graph.camera, nextSceneBindings)
-                if (nextSceneTree) {
-                    nextSceneTree.camera = this._camera
+                if (prepared) {
+                    if (nextSceneTree) nextSceneTree.camera = this._camera
                     this._view.hold()
                     this._isScene = true
+                    this._sceneSequence = ordered ? prepared : null
                     this._sceneTree = nextSceneTree
-                    this._sceneBindings = nextSceneBindings
+                    this._sceneBindings = ordered ? null : nextSceneBindings
                     this._clock = prepared.clock
                     this._sceneImage = undefined
                     this._sceneRenderPending = null
