@@ -11,7 +11,9 @@
 import assert from 'node:assert/strict'
 
 import { compile } from '../src/lang/index.js'
+import { INSTANCED_MESH_PROGRAM } from '../src/rendering/mesh-instancing.js'
 import { SceneRenderer } from '../src/rendering/scene-renderer.js'
+import { ShadowRenderer } from '../src/rendering/shadow-renderer.js'
 import { compileScene } from '../src/rendering/scene-compiler.js'
 import { Pipeline } from '../src/runtime/pipeline.js'
 import { WebGPUBackend } from '../src/runtime/backends/webgpu.js'
@@ -183,7 +185,201 @@ async function checkMirroredEdit() {
     renderer.dispose()
 }
 
+// Repeated winding planning on one batch must union and deduplicate all cull
+// modes for fresh specs and live program extensions without draw-time links.
+async function checkRepeatedShadowWindingPlanning() {
+    const buildTree = source => {
+        const tree = SceneTree.fromIR(compileScene(compile(source)))
+        tree.updateWorldMatrices()
+        if (tree.hasReplicateNodes) tree.expandReplicatedInstances()
+        return tree
+    }
+    const backSource = program(`${sun(true)}, ${box('plain')}, ${copies}`)
+    const frontSource = program(`${sun(true)}, group(scale: [-1, 1, 1], ${box('mirrored')}, ${copies})`)
+    const noneSource = program(`${sun(true)}, ${floor}.reflector(), ${box('plain')}, ${copies}`)
+
+    const createHarness = async () => {
+        const state = { pipelines: [], open: false, frame: 0, program: null }
+        const device = standIn(state)
+        const backend = new WebGPUBackend(device, null, {})
+        await backend.init()
+        const around = (name, before, after) => {
+            const call = backend[name]
+            if (!call) return
+            backend[name] = function (...args) {
+                before(...args)
+                try { return call.apply(this, args) } finally { after() }
+            }
+        }
+        around('buildProgram', id => { state.program = id }, () => { state.program = null })
+        around('beginFrame', () => { state.open = true }, () => {})
+        around('endFrame', () => {}, () => { state.open = false })
+        for (const id of ['scene_color', 'global_vol0', 'global_geo0']) {
+            backend.createTexture(id, { width: 64, height: 36, format: 'rgba16f', usage: ['render', 'sample'] })
+        }
+        const pipeline = new Pipeline({ passes: [], programs: {}, textures: {} }, backend)
+        const renderer = new SceneRenderer(backend, pipeline)
+        await renderer.initialize(64, 36, true)
+        return { state, device, backend, renderer }
+    }
+
+    const planShadowBatch = (renderer, trees) => {
+        const batch = { specs: new Map(), accept: [], extend: [] }
+        const shadows = renderer._shadows ?? new ShadowRenderer(renderer.backend, renderer._shaderLang)
+        const addedBase = new Set()
+        for (const tree of trees) {
+            const nodes = tree.getMeshNodes() || []
+            const volumeNodes = tree.getVolumeNodes() || []
+            const copiesPresent = nodes.some(n => Boolean(n?.instances?.length))
+            const { specs, meshes, volumes, reflections } = renderer._collectTreeSpecs(
+                tree, [], false, nodes, null, volumeNodes, true
+            )
+            for (const [id, spec] of specs) {
+                if (!batch.specs.has(id)) batch.specs.set(id, spec)
+                if (!addedBase.has(id)) {
+                    addedBase.add(id)
+                    batch.accept.push(() => renderer._basePrograms.add(id))
+                }
+            }
+            shadows.plan(renderer.gbufferConfig, {
+                lightCount: Math.max(tree.lights.length, 1),
+                meshes,
+                copies: copiesPresent,
+                volumes,
+                nodes
+            }, batch)
+            renderer._planWinding(batch, nodes, [], reflections, shadows)
+        }
+        if (shadows !== renderer._shadows) batch.accept.push(() => { renderer._shadows = shadows })
+        return { batch, shadows }
+    }
+
+    const targetCullModes = targets => targets.map(t => t.cullMode).sort()
+
+    // 1. Fresh shadowed batch in both disjoint orders (plus repeated compatible calls).
+    for (const [label, sources] of [
+        ['back then front', [backSource, frontSource, backSource]],
+        ['front then back', [frontSource, backSource, frontSource]]
+    ]) {
+        const { state, backend, renderer } = await createHarness()
+        const trees = sources.map(buildTree)
+        // Admission guard for prepareSequence stays intact.
+        await assert.rejects(
+            renderer.prepareSequence([{ tree: trees[0] }, { tree: trees[1] }], false),
+            /Joint scene staging does not support shadowed lights/
+        )
+        assert.equal(renderer._shadows, null, `${label}: refused sequence creates no shadow state`)
+
+        const { batch, shadows } = planShadowBatch(renderer, trees)
+        const meshId = shadows.receiverFor('scene_mesh_gbuf')
+        const instId = shadows.receiverFor(INSTANCED_MESH_PROGRAM)
+        assert.deepEqual(targetCullModes(batch.specs.get(meshId).targets), ['back', 'front'], `${label}: mesh spec retains both windings`)
+        assert.deepEqual(targetCullModes(batch.specs.get(instId).targets), ['back', 'front'], `${label}: instanced spec retains both windings`)
+        assert.equal(batch.extend.length, 0, `${label}: fresh batch uses spec targets, not live extend`)
+
+        // Discard path: discarding before install leaves renderer and backend untouched.
+        const discarded = await renderer._stage(batch)
+        const revBeforeDiscard = renderer._programRevision
+        discarded.discard()
+        assert.equal(renderer._shadows, null, `${label}: discard keeps _shadows null`)
+        assert.equal(renderer._programRevision, revBeforeDiscard, `${label}: discard keeps revision`)
+        assert.ok(!backend.programs.has(meshId) && !backend.programs.has(instId), `${label}: discard releases fresh receiver programs`)
+
+        // Re-plan, install, and draw both disjoint trees with zero draw-time links.
+        const { batch: liveBatch, shadows: liveShadows } = planShadowBatch(renderer, trees)
+        const staged = await renderer._stage(liveBatch)
+        staged.install()
+        const liveMeshId = liveShadows.receiverFor('scene_mesh_gbuf')
+        const liveInstId = liveShadows.receiverFor(INSTANCED_MESH_PROGRAM)
+        assert.deepEqual([...renderer._winding.get(backend.programs.get(liveMeshId))].sort(), ['back', 'front'], `${label}: _winding retains both mesh modes`)
+        assert.deepEqual([...renderer._winding.get(backend.programs.get(liveInstId))].sort(), ['back', 'front'], `${label}: _winding retains both instanced modes`)
+        const countAfterInstall = state.pipelines.length
+        const revAfterInstall = renderer._programRevision
+        for (const tree of [trees[0], trees[1]]) {
+            state.frame++
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+        }
+        assert.equal(state.pipelines.length, countAfterInstall, `${label}: zero draw-time pipeline links`)
+        assert.equal(renderer._programRevision, revAfterInstall, `${label}: zero revision bumps during draws`)
+        renderer.dispose()
+    }
+
+    // 2. Live program extensions in both orders (with overlapping duplicate calls),
+    //    plus failure and discard controls.
+    for (const [label, extSources] of [
+        ['front then none', [frontSource, noneSource, frontSource]],
+        ['none then front', [noneSource, frontSource, noneSource]]
+    ]) {
+        const { state, device, backend, renderer } = await createHarness()
+        const backTree = buildTree(backSource)
+        const extTrees = extSources.map(buildTree)
+        const initBuilt = await renderer.prepare(backTree, [], false)
+        initBuilt.install()
+        const meshId = renderer._shadows.receiverFor('scene_mesh_gbuf')
+        const instId = renderer._shadows.receiverFor(INSTANCED_MESH_PROGRAM)
+        const meshProgram = backend.programs.get(meshId)
+        const instProgram = backend.programs.get(instId)
+        const meshCacheBefore = new Map(meshProgram.pipelineCache)
+        const instCacheBefore = new Map(instProgram.pipelineCache)
+        const revBefore = renderer._programRevision
+
+        // Extension plan deduplicates to one extend entry per receiver with ['front', 'none'].
+        const { batch: failBatch } = planShadowBatch(renderer, extTrees)
+        assert.equal(failBatch.extend.length, 2, `${label}: one deduplicated extend entry per receiver`)
+        for (const [, , targets] of failBatch.extend) {
+            assert.deepEqual(targetCullModes(targets), ['front', 'none'], `${label}: deduplicated needed cull modes`)
+        }
+
+        // Failed prepareGeometryTargets must leave live cache, _winding, and revision untouched.
+        const realLink = device.createRenderPipelineAsync
+        device.createRenderPipelineAsync = async () => { throw new Error('refused winding extension') }
+        await assert.rejects(renderer._stage(failBatch), error => error.code === 'ERR_SHADER_LINK')
+        device.createRenderPipelineAsync = realLink
+        assert.deepEqual(meshProgram.pipelineCache, meshCacheBefore, `${label}: failed extend leaves mesh cache intact`)
+        assert.deepEqual(instProgram.pipelineCache, instCacheBefore, `${label}: failed extend leaves instanced cache intact`)
+        assert.deepEqual([...renderer._winding.get(meshProgram)], ['back'], `${label}: failed extend leaves mesh _winding intact`)
+        assert.deepEqual([...renderer._winding.get(instProgram)], ['back'], `${label}: failed extend leaves instanced _winding intact`)
+        assert.equal(renderer._programRevision, revBefore, `${label}: failed extend leaves revision intact`)
+
+        // Discarded live extension leaves live cache, _winding, and revision untouched.
+        const { batch: discardBatch } = planShadowBatch(renderer, extTrees)
+        const stagedDiscard = await renderer._stage(discardBatch)
+        stagedDiscard.discard()
+        assert.deepEqual(meshProgram.pipelineCache, meshCacheBefore, `${label}: discard leaves mesh cache intact`)
+        assert.deepEqual(instProgram.pipelineCache, instCacheBefore, `${label}: discard leaves instanced cache intact`)
+        assert.deepEqual([...renderer._winding.get(meshProgram)], ['back'], `${label}: discard leaves mesh _winding intact`)
+        assert.deepEqual([...renderer._winding.get(instProgram)], ['back'], `${label}: discard leaves instanced _winding intact`)
+        assert.equal(renderer._programRevision, revBefore, `${label}: discard leaves revision intact`)
+
+        // Successful retry installs all three cull modes with one extend call per receiver.
+        let extendCalls = 0
+        const origPrepareTargets = backend.prepareGeometryTargets
+        backend.prepareGeometryTargets = function (...args) {
+            extendCalls++
+            return origPrepareTargets.apply(this, args)
+        }
+        const { batch: okBatch } = planShadowBatch(renderer, extTrees)
+        const stagedOk = await renderer._stage(okBatch)
+        backend.prepareGeometryTargets = origPrepareTargets
+        assert.equal(extendCalls, 2, `${label}: exactly one prepareGeometryTargets call per receiver`)
+        stagedOk.install()
+        assert.deepEqual([...renderer._winding.get(meshProgram)].sort(), ['back', 'front', 'none'], `${label}: mesh _winding keeps all three modes`)
+        assert.deepEqual([...renderer._winding.get(instProgram)].sort(), ['back', 'front', 'none'], `${label}: instanced _winding keeps all three modes`)
+
+        const countAfterInstall = state.pipelines.length
+        const revAfterInstall = renderer._programRevision
+        for (const tree of [backTree, extTrees[0], extTrees[1]]) {
+            state.frame++
+            await renderer.render(tree, { elapsed: 0 }, 'scene_color')
+        }
+        assert.equal(state.pipelines.length, countAfterInstall, `${label}: zero draw-time pipeline links across all three cull modes`)
+        assert.equal(renderer._programRevision, revAfterInstall, `${label}: zero revision bumps across all three draws`)
+        renderer.dispose()
+    }
+}
+
 await checkMirroredEdit()
+await checkRepeatedShadowWindingPlanning()
 
 const wrong = []
 const shown = ({ program: id, targets, depth, cull }) => `${id.replace(/@\d+$/, '')} (${[targets, depth, `cull ${cull}`].filter(Boolean).join(', ')})`

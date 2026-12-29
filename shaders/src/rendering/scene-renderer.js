@@ -845,6 +845,7 @@ export class SceneRenderer {
     const compiledPrograms = []
     this._basePrograms = new Set()
     this._winding = new WeakMap()
+    this._windingPlans = new WeakMap()
     try {
       // Create G-buffer and work textures
       this._holdsShares = false
@@ -1786,20 +1787,60 @@ export class SceneRenderer {
 
   _applyWinding(batch, mesh, copies, shadows) {
     if (!this.backend.prepareGeometryTargets) return
+    const shadowed = Boolean(shadows)
+    const windingPlans = this._windingPlans ?? (this._windingPlans = new WeakMap())
+    let plans = windingPlans.get(batch)
     for (const [name, modes] of [['scene_mesh_gbuf', mesh], [this._instancedMeshProgram, copies]]) {
       if (!modes.size) continue
       const id = shadows ? shadows.receiverFor(name === this._instancedMeshProgram ? INSTANCED_MESH_PROGRAM : name) : name
-      const spec = batch.specs.get(id)
-      const program = this.backend.programs.get(id)
-      const ready = spec ? undefined : this._winding.get(program)
-      const needed = geometryTargets(Boolean(shadows)).filter(t => modes.has(t.cullMode) && !ready?.has(t.cullMode))
-      if (!needed.length) continue
-      if (spec) spec.targets = needed
-      else batch.extend.push([id, program, needed])
-      batch.accept.push(() => {
-        const target = this.backend.programs.get(id)
-        if (target) this._winding.set(target, new Set([...(ready || []), ...modes]))
-      })
+      let entry = plans?.get(id)
+      if (!entry) {
+        const spec = batch.specs.get(id)
+        const program = this.backend.programs.get(id)
+        if (!spec && !program) continue
+        const ready = spec ? undefined : this._winding.get(program)
+        const planned = new Set()
+        for (const mode of modes) {
+          if (!ready?.has(mode)) planned.add(mode)
+        }
+        if (!planned.size) continue
+        const needed = geometryTargets(shadowed).filter(t => planned.has(t.cullMode))
+        if (!needed.length) continue
+        if (!plans) {
+          plans = new Map()
+          windingPlans.set(batch, plans)
+        }
+        let extendEntry = null
+        if (spec) {
+          spec.targets = needed
+        } else {
+          extendEntry = [id, program, needed]
+          batch.extend.push(extendEntry)
+        }
+        entry = { shadowed, spec, program, ready, modes: planned, extendEntry }
+        plans.set(id, entry)
+        batch.accept.push(() => {
+          const target = this.backend.programs.get(id)
+          if (target && (spec || target === program)) {
+            this._winding.set(target, new Set([...(this._winding.get(target) || ready || []), ...entry.modes]))
+          }
+        })
+        continue
+      }
+      if (entry.shadowed !== shadowed) {
+        throw new Error(`Incompatible winding targets for ${id}`)
+      }
+      let added = false
+      for (const mode of modes) {
+        if (!entry.ready?.has(mode) && !entry.modes.has(mode)) {
+          entry.modes.add(mode)
+          added = true
+        }
+      }
+      if (!added) continue
+      const needed = geometryTargets(shadowed).filter(t => entry.modes.has(t.cullMode))
+      if (entry.spec) entry.spec.targets = needed
+      else entry.extendEntry[2] = needed
     }
   }
 
