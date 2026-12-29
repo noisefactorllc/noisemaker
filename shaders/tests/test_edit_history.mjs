@@ -142,6 +142,23 @@ test('replay preserves each revision and route, including gaps, and uses ordinar
     assert.equal(replay.history.entries.at(-1).revision, 4)
 })
 
+test('exhausted revision numbers cannot change the renderer or enter a gesture', async () => {
+    const { history, renderer, calls } = session('a')
+    const last = { revision: Number.MAX_SAFE_INTEGER, route: 'host', before: 'a', after: 'b' }
+    await history.replay([last])
+    assert.equal(await history.commit('b', 'host'), null)
+    await assert.rejects(history.commit('c', 'host'), RangeError)
+    await assert.rejects(history.beginGesture('host'), RangeError)
+    assert.deepEqual(calls, ['b'])
+    assert.equal(renderer.currentDsl, 'b')
+    assert.equal(history.cursor, 1)
+    assert.deepEqual(history.entries, [last])
+    await history.undo()
+    assert.equal(renderer.currentDsl, 'a')
+    await history.redo()
+    assert.equal(renderer.currentDsl, 'b')
+})
+
 test('replay checks the initial program and chain, and stops on a compile diagnostic', async () => {
     const { history, rejected, renderer, calls } = session()
     const a = { revision: 4, route: 'mcp', before: initial, after: changed }

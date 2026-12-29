@@ -169,6 +169,25 @@ test('EditHistory requires own options/entry properties and rejects sparse repla
     )
 })
 
+test('crossLayout keeps the first face and its width stable during validation', () => {
+    const face = () => ({ width: 2, height: 2, data: new Uint8Array(16) })
+    const replaced = Array.from({ length: 6 }, face)
+    let reads = 0
+    Object.defineProperty(replaced, 0, {
+        get() { return ++reads === 1 ? { ...face(), height: 3 } : face() },
+    })
+    assert.throws(() => crossLayout(replaced), RangeError)
+    assert.equal(reads, 1)
+
+    const valid = Array.from({ length: 6 }, face)
+    let widths = 0
+    Object.defineProperty(valid[0], 'width', {
+        get() { return ++widths === 1 ? 2 : 3 },
+    })
+    assert.equal(crossLayout(valid).width, 8)
+    assert.equal(widths, 1)
+})
+
 test('crossLayout requires own face fields and reads face.data once per face', () => {
     const validFace = () => ({ width: 2, height: 2, data: new Uint8Array(16).fill(42) })
 

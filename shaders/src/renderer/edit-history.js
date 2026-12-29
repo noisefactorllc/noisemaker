@@ -65,6 +65,10 @@ export class EditHistory {
         return result
     }
 
+    #checkRevision() {
+        if (this.#revision === Number.MAX_SAFE_INTEGER) throw new RangeError('Edit history revision limit reached')
+    }
+
     #record(route, before, after, revision = this.#revision + 1) {
         if (before === after) return null
         const entry = Object.freeze({ revision, route, before, after })
@@ -92,7 +96,9 @@ export class EditHistory {
         return this.#run(async () => {
             checkRoute(route)
             const before = program(this.#renderer.currentDsl)
-            if (before === dsl || !await this.#apply(dsl)) return null
+            if (before === dsl) return null
+            this.#checkRevision()
+            if (!await this.#apply(dsl)) return null
             return this.#record(route, before, dsl)
         })
     }
@@ -100,6 +106,7 @@ export class EditHistory {
     beginGesture(route) {
         return this.#run(() => {
             checkRoute(route)
+            this.#checkRevision()
             const before = program(this.#renderer.currentDsl)
             this.#gesture = { route, before, after: before }
         })

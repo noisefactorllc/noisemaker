@@ -61,11 +61,11 @@ export function crossLayout(faces) {
   }
   const faceData = new Array(6)
   for (let f = 0; f < 6; f++) {
-    const face = Object.hasOwn(faces, f) ? faces[f] : undefined
+    const face = f === 0 ? first : (Object.hasOwn(faces, f) ? faces[f] : undefined)
     if (!face || typeof face !== 'object' || Array.isArray(face)) {
       throw new TypeError(`crossLayout face ${f} must be an object`)
     }
-    const faceWidth = Object.hasOwn(face, 'width') ? face.width : undefined
+    const faceWidth = f === 0 ? size : (Object.hasOwn(face, 'width') ? face.width : undefined)
     const faceHeight = Object.hasOwn(face, 'height') ? face.height : undefined
     if (faceWidth !== size || faceHeight !== size) {
       throw new RangeError(
