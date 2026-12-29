@@ -98,7 +98,12 @@ export const gradientProvider = Object.freeze({
                 for (let row = 0; row < height; row++) {
                     if (typeof context.isCancelled === 'function' && context.isCancelled()) return
                     const t = height > 1 ? row / (height - 1) : 0
-                    const [r, g, b] = from.map((value, index) => channel(value + (to[index] - value) * t))
+                    const [r, g, b] = from.map((value, index) => {
+                        const end = to[index]
+                        if (t === 1) return channel(end)
+                        const delta = end - value
+                        return channel(Number.isFinite(delta) ? value + delta * t : value * (1 - t) + end * t)
+                    })
                     ctx.fillStyle = `rgb(${r}, ${g}, ${b})`
                     ctx.fillRect(0, row, width, 1)
                 }

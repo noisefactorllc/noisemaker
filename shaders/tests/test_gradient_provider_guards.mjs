@@ -55,6 +55,26 @@ test('gradientProvider clamps non-finite/short colors and guards dimensions and 
     )
 })
 
+test('gradientProvider keeps endpoint colors when finite channel differences overflow or cancel', async () => {
+    const fills = []
+    const provider = gradientProvider.create({
+        bindings: { parameters: { top: 'a', bottom: 'b' }, textures: { target: 'g' } },
+        host: { createCanvas: () => ({
+            getContext: () => ({ fillRect() { fills.push(this.fillStyle) } }),
+        }) },
+    })
+    const high = Number.MAX_VALUE
+    await provider.asyncInit({
+        width: 1, height: 5,
+        params: { a: [high, -high, 2 ** 60], b: [-high, high, 0.5] },
+        updateTexture() {},
+    })
+    assert.deepEqual(fills, [
+        'rgb(255, 0, 255)', 'rgb(255, 0, 255)', 'rgb(0, 0, 255)',
+        'rgb(0, 255, 255)', 'rgb(0, 255, 128)',
+    ])
+})
+
 test('gradientProvider validates bindings, canvas/2D context, updateTexture, own params, and post-loop cancellation', async () => {
     // Missing or malformed bindings throw clear TypeError
     assert.throws(() => gradientProvider.create(), TypeError)
